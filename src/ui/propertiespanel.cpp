@@ -16,6 +16,8 @@
 #include "session.h"
 
 #include "core/frame.h"
+#include "core/artboard.h"
+#include "core/fileformat.h"
 #include "core/geometry.h"
 
 #include <QAction>
@@ -241,6 +243,10 @@ void PropertiesPanel::rebuild()
         kindText = tr("Document");
         iconName = QStringLiteral("image");
         documentBody(v);
+    } else if (l->artboard) {
+        kindText = tr("Plan de travail");
+        iconName = QStringLiteral("frame");
+        artboardBody(v);
     } else {
         if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
@@ -256,6 +262,103 @@ void PropertiesPanel::rebuild()
     icon_->setPixmap(iconName.isEmpty() ? QPixmap() : icons::get(iconName).pixmap(16, 16));
     v->addStretch(1);
     rebuilding_ = false;
+}
+
+void PropertiesPanel::artboardBody(QVBoxLayout* v)
+{
+    using Background = img::Artboard::Background;
+    const auto& layer = *session_->doc().activeLayer();
+    const img::Artboard board = *layer.artboard;
+    const auto r = board.rect;
+    const bool movable = !session_->isTransforming() && !layer.positionLocked();
+    const auto current = [this, uid = layer.uid] {
+        const auto* l = session_ ? session_->doc().activeLayer() : nullptr;
+        return !rebuilding_ && l && l->uid == uid && l->artboard && !session_->isTransforming();
+    };
+    auto* sec = section(v, tr("Plan de travail"));
+    auto* sizes = new QComboBox;
+    sizes->setObjectName(QStringLiteral("propertiesArtboardPreset"));
+    sizes->setAccessibleName(tr("Taille"));
+    sizes->addItem(tr("Personnalisé"));
+    for (const auto& preset : img::artboardPresets()) {
+        sizes->addItem(QString::fromUtf8(preset.name), QSize(preset.width, preset.height));
+        if (preset.width == r.w && preset.height == r.h) sizes->setCurrentIndex(sizes->count() - 1);
+    }
+    sizes->setEnabled(movable);
+    sec->addWidget(sizes);
+    connect(sizes, &QComboBox::activated, this, [this, current, sizes, r](int i) {
+        if (!current()) return;
+        const QSize size = sizes->itemData(i).toSize();
+        if (size.isEmpty()) {
+            rebuild();
+            return;
+        }
+        session_->setArtboardRect(session_->doc().active(), QRect(QPoint(r.x, r.y), size));
+    });
+    auto* grid = new QGridLayout;
+    const QString labels[] = {tr("L"), tr("H"), tr("X"), tr("Y")};
+    const QString fields[] = {QStringLiteral("artboardWidth"), QStringLiteral("artboardHeight"), QStringLiteral("artboardX"), QStringLiteral("artboardY")};
+    const int values[] = {r.w, r.h, r.x, r.y};
+    for (int i = 0; i < 4; ++i) {
+        auto* f = lengthField(fields[i], values[i], movable);
+        f->setAccessibleName(labels[i]);
+        f->setRange(i < 2 ? 1 : -img::kMaxDocumentSide, img::kMaxDocumentSide);
+        grid->addWidget(new QLabel(labels[i]), i / 2, i % 2 * 2);
+        grid->addWidget(f, i / 2, i % 2 * 2 + 1);
+        connect(f, &QDoubleSpinBox::editingFinished, this, [this, current, f, i] {
+            if (!current() || f->objectName().isEmpty()) return;
+            const auto& doc = session_->doc();
+            const auto box = doc.activeLayer()->artboard->rect;
+            QRect next(box.x, box.y, box.w, box.h);
+            const int value = qRound(f->value());
+            if (i == 0) next.setWidth(value);
+            if (i == 1) next.setHeight(value);
+            if (i == 2) next.moveLeft(value);
+            if (i == 3) next.moveTop(value);
+            const QRect canvas = session_->docRect().united(next);
+            if (canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide) {
+                rebuild();
+                return;
+            }
+            session_->setArtboardRect(doc.active(), next, true);
+        });
+    }
+    sec->addLayout(grid);
+
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("Fond")));
+    auto* background = new QComboBox;
+    background->setObjectName(QStringLiteral("propertiesArtboardBackground"));
+    background->setAccessibleName(tr("Fond du plan de travail"));
+    background->addItems({tr("Blanc"), tr("Noir"), tr("Transparent"), tr("Autre…")});
+    background->setCurrentIndex(int(board.background));
+    auto* color = new QToolButton;
+    color->setObjectName(QStringLiteral("propertiesArtboardColor"));
+    color->setToolTip(tr("Couleur du fond du plan de travail"));
+    color->setIcon(artboardBackgroundIcon(board));
+    row->addWidget(background, 1);
+    row->addWidget(color);
+    sec->addLayout(row);
+    const auto choose = [this, current, board, box = QPointer<QComboBox>(background)](int i) {
+        if (!current()) return;
+        img::Artboard next = board;
+        next.background = static_cast<Background>(i);
+        if (next.background == Background::Custom) {
+            const auto c = board.background == Background::Custom ? board.color : board.fill();
+            const QColor start = c.a ? QColor(c.r, c.g, c.b) : QColor(Qt::white);
+            const auto picked = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"));
+            if (!current()) return;
+            if (!picked.isValid()) {
+                if (box) box->setCurrentIndex(int(board.background));
+                return;
+            }
+            next.color = toRgba8(picked);
+        }
+        // Les propriétés ciblent le seul plan actif, même avec plusieurs plans sélectionnés.
+        session_->setArtboardBackground(next, session_->doc().active());
+    };
+    connect(background, &QComboBox::activated, this, choose);
+    connect(color, &QToolButton::clicked, this, [choose] { choose(int(Background::Custom)); });
 }
 
 void PropertiesPanel::documentBody(QVBoxLayout* v)

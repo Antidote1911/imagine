@@ -235,6 +235,20 @@ QFrame* separator()
 
 } // namespace
 
+QIcon artboardBackgroundIcon(const img::Artboard& shown)
+{
+    QPixmap swatch(16, 16);
+    swatch.fill(Qt::white);
+    QPainter painter(&swatch);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x)
+            if ((x + y) % 2) painter.fillRect(x * 4, y * 4, 4, 4, Qt::lightGray);
+    const auto c = shown.background == img::Artboard::Background::Custom ? shown.color : shown.fill();
+    painter.fillRect(swatch.rect(), QColor(c.r, c.g, c.b, c.a));
+    painter.end();
+    return swatch;
+}
+
 QIcon gradientStyleIcon(img::GradientType type, QSize size) { return gradientIcon(type, Qt::black, Qt::white, size); }
 
 OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options"), parent), tools_(tools)
@@ -3992,16 +4006,7 @@ void OptionsBar::refreshArtboardPage()
     artboardAutoNest_->setChecked(a.autoNest);
     const auto& shown = a.firstSelected ? *a.firstSelected : a.next;
     artboardBackground_->setCurrentIndex(int(shown.background));
-    QPixmap swatch(16, 16);
-    swatch.fill(Qt::white);
-    QPainter painter(&swatch);
-    for (int y = 0; y < 4; ++y)
-        for (int x = 0; x < 4; ++x)
-            if ((x + y) % 2) painter.fillRect(x * 4, y * 4, 4, 4, Qt::lightGray);
-    const auto c = shown.background == img::Artboard::Background::Custom ? shown.color : shown.fill();
-    painter.fillRect(swatch.rect(), QColor(c.r, c.g, c.b, c.a));
-    painter.end();
-    artboardColor_->setIcon(swatch);
+    artboardColor_->setIcon(artboardBackgroundIcon(shown));
     syncing_ = was;
 }
 

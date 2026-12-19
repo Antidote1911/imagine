@@ -2,10 +2,15 @@
 #include "canvaswidget.h"
 
 #include "core/artboard.h"
+#include "core/effects.h"
+#include "core/stroke.h"
 #include "core/fileformat.h"
 
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
 
 #include <cmath>
 
@@ -115,6 +120,66 @@ int CanvasWidget::artboardLabelAt(QPointF pos) const
         if (metrics.boundingRect(QString::fromStdString(layer.name)).translated(at).adjusted(-2, -2, 2, 2).contains(pos)) return i;
     }
     return -1;
+}
+
+namespace {
+// Zone que laisse apparaître un calque libre, effets compris. styleFrame garde en mémoire
+// les limites exactes des pixels tant que les tuiles n'ont pas changé.
+img::Rect looseBounds(const img::Document& doc, int index)
+{
+    const img::Layer& l = doc.layer(index);
+    if (!l.visible || l.adjustment) return {};
+    img::Rect r;
+    if (l.group) {
+        for (const int child : doc.childrenOf(index)) r = r.united(looseBounds(doc, child));
+    } else if (l.filterLayer) r = doc.bounds();
+    else if (l.vmask && l.vmask->enabled && !l.vmask->inverted) {
+        r = img::shownBounds(doc, index);
+        if (!l.fill) r = r.intersected(doc.styleFrame(index));
+    } else r = doc.styleFrame(index);
+    if (r.empty()) return {};
+    int margin = l.style && l.style->active() ? img::effectsMargin(*l.style) : 0;
+    if (l.stroke) margin += qCeil(img::strokeReach(*l.stroke));
+    return {r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin};
+}
+} // namespace
+
+bool CanvasWidget::hasArtboardPasteboard() const
+{
+    return !patternPreview_ && std::ranges::any_of(session_->doc().layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
+}
+
+void CanvasWidget::paintArtboardPasteboard(QPainter& painter)
+{
+    if (!hasArtboardPasteboard()) return;
+    // Le plan de montage recouvre seulement l'affichage. Les plans et les calques
+    // libres y ouvrent des fenêtres dont les recouvrements restent visibles (#5712).
+    const auto& d = displayDocument();
+    const auto canvas = d.bounds();
+    QRegion cover(pixels(canvas));
+    bool wide = false, widePixels = false, wideFill = false;
+    for (const int i : d.childrenOf(-1)) {
+        const auto& l = d.layer(i);
+        if (l.artboard) {
+            cover -= pixels(l.artboard->rect);
+            continue;
+        }
+        if (!l.visible || l.background) continue;
+        const img::Rect bounds = looseBounds(d, i).intersected(canvas);
+        if (bounds == canvas) {
+            wide = true;
+            widePixels |= l.hasPixels() && !l.text && !l.smart && !l.group && !l.shape;
+            wideFill |= bool(l.fill);
+        } else if (!bounds.empty()) cover -= pixels(bounds);
+    }
+    // Un fond global ne découvre pas l'espace entre les plans (#17309). Un ancien
+    // arrière-plan ne découvre que la partie qu'il couvrait avant agrandissement (#9549).
+    if (widePixels && !wideFill) return;
+    if (!wide && d.hasBackground() && d.layer(0).visible) cover -= pixels(looseBounds(d, 0));
+    if (cover.isEmpty()) return;
+    QPainterPath path;
+    for (const QRect& r : cover) path.addRect(onScreen(*this, r));
+    painter.fillPath(path, pasteboard_);
 }
 
 void CanvasWidget::paintArtboards(QPainter& p)

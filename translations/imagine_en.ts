@@ -16658,6 +16658,18 @@ Do you want to continue?</translation>
         <translation>W</translation>
     </message>
     <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Personnalisé</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
         <source>H</source>
         <translation>H</translation>
     </message>
@@ -16668,6 +16680,38 @@ Do you want to continue?</translation>
     <message>
         <source>Y</source>
         <translation>Y</translation>
+    </message>
+    <message>
+        <source>Fond</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Fond du plan de travail</source>
+        <translation>Artboard Background</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Transparent</source>
+        <translation>Transparent</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Couleur du fond du plan de travail</source>
+        <translation>Artboard Background Color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du fond du plan de travail)</source>
+        <translation>Color Picker (Artboard Background Color)</translation>
     </message>
     <message>
         <source>Portrait</source>

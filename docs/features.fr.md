@@ -267,6 +267,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans les options de l’outil Plan de travail, choisissez un fond blanc, noir, transparent ou personnalisé.
   Le réglage s’applique au prochain plan et à tous les plans sélectionnés, y compris par l’un de leurs calques.
   Une seule annulation rétablit les fonds précédents.
+- Sélectionnez le plan lui-même dans Calques pour régler son format, sa position et son fond dans
+  **Propriétés**. Les coordonnées X et Y déplacent ses calques avec lui. Même si plusieurs plans sont
+  sélectionnés, ce panneau modifie uniquement le plan actif.
+- L’espace entre les plans reprend la couleur du plan de montage choisie dans les préférences.
+  Les calques placés hors des plans restent visibles. Cette couleur ne fait pas partie de l’image exportée.
 - Dans l’engrenage, décochez **Imbriquer les calques automatiquement** pour déplacer un calque avec les
   flèches sans changer de plan de travail.
 - Quand vous glissez un calque sur un plan de travail, il le rejoint automatiquement. Dans le panneau Calques,

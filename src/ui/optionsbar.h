@@ -29,6 +29,7 @@ class GradientPicker;
 
 // Icône d'un style de dégradé (noir vers blanc), celle des boutons de la barre d'options
 QIcon gradientStyleIcon(img::GradientType type, QSize size);
+QIcon artboardBackgroundIcon(const img::Artboard& shown);
 
 class OptionsBar : public QToolBar {
     Q_OBJECT

@@ -609,7 +609,7 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
     p.save();
     p.setTransform(viewRotation());
     const QRect shown = !viewTransformed() ? exposed : viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect();
-    if (!f.document.isEmpty()) paintShadow(p, f.document, shown);
+    if (!f.document.isEmpty() && !hasArtboardPasteboard()) paintShadow(p, f.document, shown);
     const QRectF visible = f.document.intersected(shown);
     if (!visible.isEmpty()) {
         // Damier de transparence, aligné sur le document
@@ -819,6 +819,7 @@ void CanvasWidget::paintEditBox(QPainter& p)
 
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
 {
+    paintArtboardPasteboard(p);
     if (isTransforming()) {
         paintTransform(p); // comme dans Photoshop, le contour de la sélection est caché pendant la transformation
         return;

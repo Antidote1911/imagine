@@ -539,9 +539,12 @@ Fait :
       en évitant les autres plans, y compris vers la gauche et le haut. Insér ajoute un plan à droite.
 - [x] Huit poignées pour redimensionner un plan sans déplacer son contenu. Glisser son nom ou son contenu
       le déplace avec ses calques. Un clic sur une partie vide passe à l’outil Déplacement.
+- [x] Propriétés du plan actif avec formats prédéfinis, largeur, hauteur, position et fond. Le contenu
+      suit les changements de position.
+- [x] Plan de montage entre les plans de travail. Les calques libres et la partie couverte par un ancien
+      arrière-plan restent visibles (#5712, #9549, #17309).
 - [ ] Outil Plan de travail (règles de PhotoCraft). Les trois autres options de l’engrenage restent grisées.
-      Le panneau Propriétés du plan manque. Un plan est fusionné comme un groupe isolé, pas en passe-transmission.
-      Le dehors des plans n'est pas gris comme le plan de montage de Photoshop.
+      Un plan est fusionné comme un groupe isolé, pas en passe-transmission.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image. Il manque encore celle

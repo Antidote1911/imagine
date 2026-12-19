@@ -451,7 +451,7 @@ public:
     // reste en place), et canevas agrandi pour contenir les plans après un déplacement (état label)
     int makeArtboard(const QRect& r, const QString& name, img::Artboard board = {});
     std::vector<int> selectedArtboards() const;
-    void setArtboardBackground(const img::Artboard& board);
+    void setArtboardBackground(const img::Artboard& board, int only = -1); // toute la sélection, ou le plan indiqué
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
     bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
@@ -461,7 +461,7 @@ public:
     // transparentes sont remplies d'après le contenu (chaque étape est un état de l'historique)
     bool autoBlend(const img::AutoBlendOptions& options, bool fill, QString& error);
     void setSnapshot(const img::Document& doc) { history_.setSnapshot(doc); }
-    void setArtboardRect(int i, const QRect& r);
+    void setArtboardRect(int i, const QRect& r, bool moveContents = false);
     void fitArtboards(const QString& label);
     // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide
     QString fitFrame(int frame, img::FrameFit how);

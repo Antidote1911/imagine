@@ -295,6 +295,7 @@ public:
     };
     Frame frame(const QRect& exposed);
     // Fond autour de l'image : gris, ou noir en mode plein écran (comme Photoshop)
+    bool hasArtboardPasteboard() const;
     QColor pasteboard() const { return pasteboard_; }
     bool spaceHeld() const { return spaceDown_; }
     void setPasteboard(const QColor& c)
@@ -430,6 +431,7 @@ private:
     // Outil Image : le cadre tracé, autour du calque actif s'il a une image sous la forme ; cadres vides en pointillés
     void commitFrame(const img::Path& outline);
     void paintFramePlaceholders(QPainter& p);
+    void paintArtboardPasteboard(QPainter& painter);
     void paintArtboards(QPainter& p);
     struct BoardDrag {
         uint64_t uid = 0;

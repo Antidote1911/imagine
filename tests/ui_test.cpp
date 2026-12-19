@@ -31903,6 +31903,160 @@ private slots:
 
 
     // Le verrou garde la hiérarchie des plans sans interdire de déplacer ou peindre le calque.
+    void artboardProperties()
+    {
+        using Background = img::Artboard::Background;
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        auto* p = w.propertiesPanel();
+        img::Layer child, first, last;
+        child.depth = 1;
+        child.pixels.fillRect({60, 75, 12, 8}, {125, 0, 0, 255});
+        first.group = last.group = true;
+        first.artboard = img::Artboard{{50, 60, 120, 80}, Background::Black};
+        last.artboard = img::Artboard{{300, 60, 120, 80}, Background::White};
+        d.restore({child, first, last}, 1, {});
+        s->commit(QStringLiteral("Plans"));
+        emit s->layersChanged();
+        w.setTool(Tool::Artboard);
+        QTRY_COMPARE(p->kind(), QStringLiteral("Plan de travail"));
+        const auto field = [p](const char* name) { return p->field(QString::fromLatin1(name)); };
+        const auto set = [&](const char* name, int value) {
+            auto* f = field(name);
+            QVERIFY(f && f->isEnabled());
+            f->setValue(value);
+            emit f->editingFinished();
+        };
+        QVERIFY(field("artboardWidth") && field("artboardY"));
+        QCOMPARE(field("artboardWidth")->value(), 120);
+        QCOMPARE(field("artboardY")->value(), 60);
+        const int before = s->history().index();
+        set("artboardWidth", 172);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{50, 60, 172, 80}));
+        QCOMPARE(d.layer(0).pixelAt(60, 75).r, 125);
+        QCOMPARE(s->history().index(), before + 1);
+        set("artboardX", 80);
+        QCOMPARE(d.layer(1).artboard->rect.x, 80);
+        QCOMPARE(d.layer(0).pixelAt(90, 75).r, 125);
+        set("artboardY", -10);
+        QCOMPARE(d.height(), 410);
+        QCOMPARE(d.layer(1).artboard->rect.y, 0);
+        QCOMPARE(d.layer(0).pixelAt(90, 15).r, 125);
+        QCOMPARE(d.layer(2).artboard->rect.y, 70);
+        s->undo();
+        s->undo();
+        s->undo();
+        QCOMPARE(d.layer(1).artboard, first.artboard);
+        auto* presets = p->findChild<QComboBox*>(QStringLiteral("propertiesArtboardPreset"));
+        QVERIFY(presets);
+        const int android = presets->findText(QStringLiteral("Android 1080p"));
+        QVERIFY(android > 0);
+        emit presets->activated(android);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{50, 60, 360, 640}));
+        QCOMPARE(d.height(), 700);
+        QCOMPARE(field("artboardHeight")->value(), 640);
+        s->undo();
+        // La barre d'options agit sur la sélection. Propriétés vise seulement le plan actif.
+        d.setLayerSelected(2, true);
+        emit s->layersChanged();
+        auto* bg = p->findChild<QComboBox*>(QStringLiteral("propertiesArtboardBackground"));
+        QVERIFY(bg);
+        QCOMPARE(bg->currentIndex(), int(Background::Black));
+        emit bg->activated(int(Background::Transparent));
+        QCOMPARE(d.layer(1).artboard->background, Background::Transparent);
+        QCOMPARE(d.layer(2).artboard->background, Background::White);
+        auto* color = p->findChild<QToolButton*>(QStringLiteral("propertiesArtboardColor"));
+        QVERIFY(color);
+        QTimer::singleShot(0, [] {
+            auto* picker = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+            QVERIFY(picker);
+            picker->setColor(QColor(12, 34, 56));
+            picker->accept();
+        });
+        color->click();
+        QCOMPARE(d.layer(1).artboard->fill(), (img::Rgba8{12, 34, 56, 255}));
+        QCOMPARE(d.layer(2).artboard->background, Background::White);
+        QCOMPARE(w.tools().artboard.next.background, Background::White);
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        s->undo();
+        d.layer(1).locks = img::LockPosition;
+        emit s->layersChanged();
+        QVERIFY(!field("artboardX")->isEnabled());
+        s->setActiveLayer(0);
+        QCOMPARE(p->kind(), QStringLiteral("Calque de pixels"));
+        QVERIFY(!field("artboardX"));
+    }
+
+    void artboardPasteboard()
+    {
+        MainWindow w;
+        w.resize(1350, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 250, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Hand);
+        img::Layer board, white, loose, hidden;
+        board.group = white.group = true;
+        board.artboard = img::Artboard{{40, 60, 110, 110}, img::Artboard::Background::Transparent};
+        white.artboard = img::Artboard{{230, 60, 110, 110}};
+        loose.pixels.fillRect({175, 100, 25, 16}, {175, 29, 21, 255});
+        hidden.pixels.fillRect({175, 150, 25, 16}, {11, 42, 91, 255});
+        hidden.visible = false;
+        d.restore({board, white, loose, hidden}, 0, {});
+        s->commit(QStringLiteral("Plans et calques libres"));
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        c->zoomTo(1.0, c->rect().center());
+        const QColor grey(51, 53, 56);
+        c->setPasteboard(grey);
+        const auto color = [&](const QImage& image, int x, int y) {
+            return image.pixelColor((c->viewRotation().map(c->fromDoc(QPointF(x, y))) * image.devicePixelRatio()).toPoint());
+        };
+        QApplication::processEvents();
+        QImage view = canvasView(c);
+        QCOMPARE(color(view, 185, 87), grey);
+        QCOMPARE(color(view, 185, 155), grey);
+        QCOMPARE(color(view, 185, 108), QColor(175, 29, 21));
+        QCOMPARE(color(view, 260, 100), QColor(Qt::white));
+        QVERIFY(color(view, 80, 100) != grey && color(view, 80, 100) != color(view, 88, 100));
+        // Le gris appartient uniquement à la vue.
+        uint8_t px[4]{};
+        d.composite({185, 87, 1, 1}, px, 4);
+        QCOMPARE(px[3], 0);
+        // Une couche de pixels qui couvre le document reste visible. Une fois masquée, la vue se referme.
+        img::Layer wide;
+        wide.pixels.fillRect(d.bounds(), {8, 42, 91, 255});
+        d.restore({wide, board, white, loose}, 1, {});
+        emit s->pixelsChanged(s->docRect());
+        view = canvasView(c);
+        QCOMPARE(color(view, 185, 87), QColor(8, 42, 91));
+        d.layer(0).visible = false;
+        emit s->pixelsChanged(s->docRect());
+        view = canvasView(c);
+        QCOMPARE(color(view, 185, 87), grey);
+        // Un arrière-plan non agrandi ouvre seulement le rectangle qu'il couvrait (#9549).
+        wide.background = true;
+        wide.pixels.clear();
+        wide.pixels.fillRect({0, 0, 190, 250}, {71, 23, 12, 255});
+        d.restore({wide, board, white}, 1, {});
+        emit s->pixelsChanged(s->docRect());
+        view = canvasView(c);
+        QCOMPARE(color(view, 185, 87), QColor(71, 23, 12));
+        QCOMPARE(color(view, 212, 87), grey);
+        d.restore({loose}, 0, {});
+        emit s->pixelsChanged(s->docRect());
+        view = canvasView(c);
+        QVERIFY(color(view, 185, 87) != grey);
+    }
+
     void artboardHandles()
     {
         MainWindow w;
