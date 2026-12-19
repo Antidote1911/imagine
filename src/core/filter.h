@@ -12,6 +12,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -312,6 +313,27 @@ void shear(FloatImage& px, int w, int h, Rect frame, std::vector<std::array<floa
 // plein décalent de 128 px. La carte (mw × mh, RGBA non prémultiplié) est étirée sur le cadre ou juxtaposée.
 void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scaleY, bool stretch, bool wrap, const FloatImage& map, int mw, int mh,
               bool levels = true); // levels : carte 8 bits, dont le zéro est le niveau 128 ; sinon la moitié
+// Une Dispersion dynamique emporte deux couches de 8 bits (PhotoCraft, displace_map.rs).
+// La carte est partagée entre les états d’historique et les réglages successifs du filtre.
+struct DisplaceMap {
+    static constexpr int64_t maxPixels = int64_t{1} << 24;
+    int w = 0, h = 0;
+    std::array<std::vector<uint8_t>, 2> planes;
+    static bool fits(int w, int h) { return w > 0 && h > 0 && int64_t(w) * h <= maxPixels; }
+    bool valid() const { return fits(w, h) && planes[0].size() == size_t(w) * h && planes[1].size() == planes[0].size(); }
+    bool operator==(const DisplaceMap&) const = default;
+};
+struct Displacement {
+    std::shared_ptr<const DisplaceMap> map;
+    int horizontal = 10, vertical = 10;
+    bool stretch = true, wrap = false;
+    bool operator==(const Displacement& o) const
+    {
+        return horizontal == o.horizontal && vertical == o.vertical && stretch == o.stretch && wrap == o.wrap &&
+               (map == o.map || (map && o.map && *map == *o.map));
+    }
+};
+void displace(FloatImage& px, int w, int h, Rect frame, const Displacement& settings);
 float shearCurveAt(std::vector<std::array<float, 2>> points, float t); // la courbe du Cisaillement (pour l'afficher)
 enum class ZigZagStyle { AroundCenter, OutFromCenter, PondRipples };
 void zigzag(FloatImage& px, int w, int h, Rect frame, float amount, float ridges, ZigZagStyle style); // Zigzag

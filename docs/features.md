@@ -629,6 +629,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Displace, set the horizontal and vertical scales, map fit and edge handling first. Click OK to
   choose a displacement map file, including PSD and PSB files up to 512 MB. Alternatively, select
   an open document as the map to preview changes on the canvas. Last Filter keeps a copy of the map.
+  On a Smart Object, the Imagine file includes the map. Double-click Displace and keep Embedded Map
+  selected to adjust the effect, or choose another map. Embedding uses two 8-bit channels and accepts
+  up to 16,777,216 pixels.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.

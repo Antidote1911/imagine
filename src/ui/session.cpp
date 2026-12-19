@@ -6823,13 +6823,13 @@ void Session::addLayerQuiet(const QString& name)
     emit layersChanged();
 }
 
-bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy)
+bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy, const std::optional<img::Displacement>& displacement)
 {
     if (capturing_) {
         captured_ = filter;
         return false;
     }
-    if (!layerCopy && smartFilterPreview(filter)) return endSmartPreview(true, label);
+    if (!layerCopy && smartFilterPreview(filter, displacement)) return endSmartPreview(true, label);
     if (!canAdjust(layerCopy)) return false;
     if (layerCopy) {
         previewFilter(filter);
@@ -7080,7 +7080,14 @@ void Session::beginSmartFilter(const QString& command, int replace, const QStrin
     smartValues_.clear();
 }
 
-bool Session::smartFilterPreview(const Filter& filter)
+std::optional<img::Displacement> Session::editedDisplacement() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!smartFilterPending() || !l || !l->smart || smartReplace_ < 0 || size_t(smartReplace_) >= l->smart->filters.size()) return {};
+    return l->smart->filters[size_t(smartReplace_)].displacement;
+}
+
+bool Session::smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement)
 {
     if (!smartFilterPending() || !smartFilterTarget()) return false;
     img::Layer& l = doc_.layer(doc_.active());
@@ -7097,7 +7104,8 @@ bool Session::smartFilterPreview(const Filter& filter)
         img::SmartFilter f;
         f.command = command;
         f.name = name;
-        f.fn = filter;
+        if (displacement) f.displacement = displacement;
+        else f.fn = filter;
         if (replace >= 0 && replace < static_cast<int>(sm.filters.size())) {
             img::SmartFilter& old = sm.filters[static_cast<size_t>(replace)];
             f.name = old.name;

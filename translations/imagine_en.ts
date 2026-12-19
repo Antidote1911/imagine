@@ -21379,6 +21379,14 @@ Do you want to continue?</translation>
         <source>Forme personnalisée</source>
         <translation>Custom Shape</translation>
     </message>
+    <message>
+        <source>Carte incorporée</source>
+        <translation>Embedded Map</translation>
+    </message>
+    <message>
+        <source>La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques.</source>
+        <translation>The displacement map exceeds the Smart Filter limit of 16,777,216 pixels.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

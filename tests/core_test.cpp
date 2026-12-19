@@ -20374,6 +20374,50 @@ void testSmartFilters()
     CHECK(convertToSmartObject(d));
     Layer& l = d.layer(1);
     const Rgba8 plain = l.pixelAt(12, 10);
+    // Dispersion dynamique (#7423). Les deux couches et les réglages suivent le filtre.
+    {
+        Document copy = d;
+        auto map = std::make_shared<DisplaceMap>();
+        map->w = 3;
+        map->h = 2;
+        map->planes[0].assign(6, 148);
+        map->planes[1].assign(6, 118);
+        CHECK(map->valid());
+        CHECK(DisplaceMap::fits(4096, 4096) && !DisplaceMap::fits(4097, 4096) && !DisplaceMap::fits(-1, 10));
+        SmartFilter f;
+        f.command = "filter.distort.displace";
+        f.name = "Dispersion";
+        f.displacement = Displacement{map, 10, -10, false, true};
+        Layer& placed = copy.layer(1);
+        CHECK(editSmartFilters(placed, d.bounds(), [&](SmartObject& sm) { sm.filters = {f}; }));
+        CHECK(placed.pixelAt(8, 7) == plain && placed.pixelAt(18, 8).a == 0);
+        const auto bytes = encodeDocument(copy);
+        std::string err;
+        Document reopened;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), reopened, err));
+        auto& layer = reopened.layer(1);
+        CHECK(layer.smart && layer.smart->filters.size() == 1 && f.sameSettings(layer.smart->filters[0]));
+        CHECK(canSetSmartInterpolation(layer));
+        CHECK(editSmartFilters(layer, d.bounds(), [](SmartObject& sm) { sm.filtersEnabled = false; }));
+        CHECK(layer.pixelAt(8, 7).a == 0 && layer.pixelAt(18, 8) == plain);
+        CHECK(editSmartFilters(layer, d.bounds(), [](SmartObject& sm) { sm.filtersEnabled = true; }));
+        CHECK(layer.pixelAt(8, 7) == plain && layer.pixelAt(18, 8).a == 0);
+        f.displacement->wrap = false;
+        CHECK(!f.sameSettings(layer.smart->filters[0]));
+        const std::string tag = "LSFD";
+        const auto at = std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end());
+        CHECK(at != bytes.end());
+        if (at != bytes.end()) {
+            const size_t start = size_t(at - bytes.begin()) + 12;
+            // Mauvais filtre, échelle hors limites, booléen inconnu, taille excessive et flux comprimé abîmé.
+            for (size_t offset : {0u, 7u, 12u, 17u, 30u}) {
+                auto corrupt = bytes;
+                corrupt[start + offset] ^= 0x7f;
+                Document bad;
+                CHECK(!decodeDocument(corrupt.data(), corrupt.size(), bad, err));
+            }
+        }
+    }
     // Les épingles suivent l'objet placé, indépendamment de la zone de calcul et des filtres précédents.
     {
         Layer copy = l;

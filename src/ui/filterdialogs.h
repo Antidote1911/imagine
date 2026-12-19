@@ -33,6 +33,7 @@ struct FilterFn {
     std::function<void(img::FloatImage&, int, int, int, int)> fn;
     // Effets dont les poignées dépendent des limites de la cible au moment du rendu.
     std::function<decltype(fn)(const img::FilterArea&, const img::Mask&)> atBounds;
+    std::optional<img::Displacement> displacement; // la carte à incorporer sur un objet dynamique
     img::FilterReach reach = img::FilterReach::Canvas;
     img::FilterExact exact; // ce qu'il reçoit d'un document qui n'est pas en RVB 8 bits
     FilterFn() = default;

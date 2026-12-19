@@ -29,6 +29,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -1387,30 +1388,70 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
                                        static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
     auto* source = new QComboBox;
     source->setObjectName(QStringLiteral("displaceSource"));
+    const auto stored = session->editedDisplacement();
+    const bool smart = session->smartFilterPending();
+    if (stored) {
+        source->addItem(QObject::tr("Carte incorporée"));
+        sx->setValue(stored->horizontal);
+        sy->setValue(stored->vertical);
+        fit.buttons[stored->stretch ? 0 : 1]->setChecked(true);
+        undefined.buttons[stored->wrap ? 0 : 1]->setChecked(true);
+    }
     for (const auto& entry : sources) source->addItem(entry.name);
     dlg.addRow(QObject::tr("Document de déplacement :"), source);
     QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
 
-    // La carte est figée pour les réglages successifs et Dernier filtre, même si sa fenêtre se ferme.
+    // Les filtres dynamiques ne gardent que les couches de déplacement. Sur un calque ordinaire,
+    // le calcul garde toute la précision, y compris avec une carte de 16 ou 32 bits.
     struct Map {
         img::FloatImage pixels;
-        int w, h;
-        bool levels;
-        explicit Map(const img::Document& doc)
-            : pixels(size_t(doc.width()) * doc.height() * 4), w(doc.width()), h(doc.height()), levels(doc.color.format.sample == img::SampleType::U8)
+        std::shared_ptr<const img::DisplaceMap> embedded;
+        int w = 0, h = 0;
+        bool levels = false;
+        explicit Map(std::shared_ptr<const img::DisplaceMap> saved) : embedded(std::move(saved)) {}
+        Map(const img::Document& doc, bool smart)
+            : w(doc.width()), h(doc.height()), levels(doc.color.format.sample == img::SampleType::U8)
         {
-            doc.compositeNative(doc.bounds(), pixels.data());
+            if (!smart) {
+                pixels.resize(size_t(w) * h * 4);
+                doc.compositeNative(doc.bounds(), pixels.data());
+            }
+            if (!img::DisplaceMap::fits(w, h)) return;
+            auto data = std::make_shared<img::DisplaceMap>();
+            data->w = w;
+            data->h = h;
+            for (auto& plane : data->planes) plane.resize(size_t(w) * h);
+            // Petites bandes pour ne pas allouer l’image complète en flottants lors de l’incorporation.
+            const int rows = std::clamp(65536 / w, 1, h);
+            img::FloatImage strip(smart ? size_t(w) * rows * 4 : 0);
+            for (int y = 0; y < h; y += rows) {
+                const int n = std::min(h - y, rows);
+                const size_t start = size_t(y) * w;
+                if (smart) doc.compositeNative({0, y, w, n}, strip.data());
+                const float* src = smart ? strip.data() : pixels.data() + start * 4;
+                for (size_t i = 0; i < size_t(n) * w; ++i)
+                    for (size_t c = 0; c < 2; ++c) {
+                        const float v = src[i * 4 + c];
+                        data->planes[c][start + i] = std::isfinite(v) ? uint8_t(std::lround(std::clamp(v, 0.f, 1.f) * 255)) : 0;
+                    }
+            }
+            embedded = std::move(data);
         }
     };
-    const img::Rect frame = frameOf(session);
-    const bool selected = session->doc().hasSelection();
     const auto filter = [&](std::shared_ptr<const Map> map) {
-        const float hx = static_cast<float>(sx->value()), hy = static_cast<float>(sy->value());
-        const bool stretch = fit.index() == 0, wrap = undefined.index() == 0;
-        return Fn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
-            const img::Rect over = selected ? frame.translated(-x0, -y0) : img::Rect{0, 0, w, h};
-            img::displace(px, w, h, over, hx, hy, stretch, wrap, map->pixels, map->w, map->h, map->levels);
-        }, img::FilterReach::Source, kChannels);
+        const img::Displacement settings{map->embedded, int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0};
+        const auto render = [=](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
+            const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
+            if (map->pixels.empty()) img::displace(px, w, h, over, settings);
+            else img::displace(px, w, h, over, float(settings.horizontal), float(settings.vertical), settings.stretch, settings.wrap,
+                               map->pixels, map->w, map->h, map->levels);
+        };
+        Fn fn(std::bind_front(render, img::Rect{}), img::FilterReach::Source, kChannels);
+        fn.atBounds = [render](const img::FilterArea& area, const img::Mask& sel) {
+            return std::bind_front(render, sel.empty() ? img::Rect{} : sel.bounds().intersected(area.canvas));
+        };
+        if (settings.map) fn.displacement = settings;
+        return fn;
     };
     std::shared_ptr<const Map> map;
     int loaded = -1;
@@ -1419,14 +1460,18 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         if (loaded == i) return;
         // La cible elle-même peut servir de carte. Repartir des pixels d'origine.
         session->hidePreview();
-        const auto* doc = sources.at(size_t(i)).doc;
-        map = doc ? std::make_shared<Map>(*doc) : nullptr;
+        if (stored && i == 0) map = std::make_shared<Map>(stored->map);
+        else {
+            const auto* doc = sources.at(size_t(i - (stored ? 1 : 0))).doc;
+            map = doc ? std::make_shared<Map>(*doc, smart) : nullptr;
+        }
         loaded = i;
     };
     dlg.setOwnPreview(nullptr, [&](bool shown) {
         selectedMap();
-        dlg.setPreviewAvailable(bool(map));
-        if (map && shown) session->previewFilter(makeFilter(session, filter(map)));
+        const bool available = map && (!smart || map->embedded);
+        dlg.setPreviewAvailable(available);
+        if (available && shown) session->previewFilter(makeFilter(session, filter(map)));
         else session->hidePreview();
     });
     const QString label = QObject::tr("Dispersion");
@@ -1437,10 +1482,14 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
     if (!map) {
         img::Document doc;
         if (!choose(doc)) return std::nullopt;
-        map = std::make_shared<Map>(doc);
+        map = std::make_shared<Map>(doc, smart);
+    }
+    if (smart && !map->embedded) {
+        QMessageBox::warning(parent, QObject::tr("Imagine"), QObject::tr("La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques."));
+        return std::nullopt;
     }
     const Fn fn = filter(map);
-    if (!session->applyFilterNow(makeFilter(session, fn), label)) return std::nullopt;
+    if (!session->applyFilterNow(makeFilter(session, fn), label, false, fn.displacement)) return std::nullopt;
     remember(QStringLiteral("displaceX"), sx->value());
     remember(QStringLiteral("displaceY"), sy->value());
     remember(QStringLiteral("displaceTile"), fit.index());

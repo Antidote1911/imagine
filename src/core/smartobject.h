@@ -49,11 +49,12 @@ struct SmartFilter {
     PlaneFilter fn;
     // Calque › Convertir en maquette : la Dispersion de la maquette et son ombrage (core/mockup.h), calculés ici sans fn
     std::shared_ptr<const Mockup> mockup;
+    std::optional<Displacement> displacement; // carte incorporée, indépendante du fichier ou du document d’origine
     bool sameSettings(const SmartFilter& o) const
     {
         const bool sameMockup = mockup == o.mockup || (mockup && o.mockup && mockup->sameSettings(*o.mockup));
         return command == o.command && name == o.name && values == o.values && blend == o.blend && opacity == o.opacity && visible == o.visible &&
-               sameMockup;
+               sameMockup && displacement == o.displacement;
     }
 };
 

@@ -623,9 +623,12 @@ Fait :
 - [x] Nuages, Nuages par différence et Fibres suivent le cadre du contenu placé sur un objet dynamique.
       Le motif se déplace avec lui, même hors de la page. Fibres et Onde conservent le motif choisi avec
       « Randomiser » à la réouverture et dans Dernier filtre. Annuler préserve le dernier filtre validé.
+- [x] Dispersion sur objet dynamique (#7423). Les réglages et la carte incorporée sont conservés dans le
+      fichier Imagine. La boîte peut reprendre ou remplacer la carte. Comme dans PhotoCraft, l’incorporation
+      garde deux couches de 8 bits et accepte jusqu’à 16 777 216 pixels.
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Dispersion, Correction de l'objectif, rendus
+      Correction de l'objectif, rendus
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; le masque filtrant peint n'est appliqué qu'à la
       fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
