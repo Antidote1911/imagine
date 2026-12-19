@@ -28,7 +28,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
-- Boîte Nouveau document disposée comme celle de Photoshop (catégories et préréglages, tailles récentes et presse-papiers, unités, orientation, résolution, contenu de l'arrière-plan)
+- **Nouveau document** s'ouvre sur les éléments récents. Au premier lancement, les champs proposent
+  1 920 × 1 080 pixels à 72 ppp. Si le presse-papiers contient une image, ses dimensions sont prioritaires.
+  Les six catégories regroupent 44 formats. Choisissez une unité physique avant de changer la résolution
+  pour conserver la taille du papier. En pixels, la largeur et la hauteur restent fixes.
 - Dans **Fichier › Nouveau**, le bouton à droite du nom enregistre un préréglage sans créer de document.
   L'onglet **Enregistrés** peut en contenir 256. Sélectionnez une ligne pour reprendre ses réglages,
   appuyez sur `F2` pour la renommer ou sur `Suppr` pour la supprimer. Un double-clic crée le document.

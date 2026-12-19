@@ -15247,6 +15247,78 @@ private slots:
         QCOMPARE(int(d.layer(d.active()).color), 4);
     }
 
+    void newDocumentFormats()
+    {
+        QSettings().remove(QStringLiteral("new"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("new")); });
+        QTimer::singleShot(40, [] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+            auto* tabs = d->findChild<QTabBar*>("newDocCategories");
+            auto* list = d->findChild<QListWidget*>("newDocPresets");
+            auto* width = d->findChild<QDoubleSpinBox*>("newDocWidth");
+            auto* height = d->findChild<QDoubleSpinBox*>("newDocHeight");
+            auto* res = d->findChild<QDoubleSpinBox*>("newDocResolution");
+            auto* unit = d->findChild<QComboBox*>("newDocUnit");
+            QCOMPARE(tabs->currentIndex(), 0);
+            QCOMPARE(list->count(), 2);
+            QCOMPARE(width->value(), 1920.);
+            QCOMPARE(height->value(), 1080.);
+            QCOMPARE(res->value(), 72.);
+            const int counts[] = {9, 14, 6, 5, 5, 5};
+            for (int tab = 2; tab < 8; ++tab) {
+                tabs->setCurrentIndex(tab);
+                QCOMPARE(list->count(), counts[tab - 2]);
+            }
+            tabs->setCurrentIndex(6);
+            list->setCurrentRow(1);
+            QVERIFY(list->currentItem()->text().startsWith("iPhone 16 Pro Max"));
+            QCOMPARE(width->value(), 1320.);
+            QCOMPARE(height->value(), 2868.);
+            tabs->setCurrentIndex(4);
+            list->setCurrentRow(0);
+            QCOMPARE(width->value(), 1000.);
+            QCOMPARE(height->value(), 1000.);
+            QCOMPARE(res->value(), 300.);
+            QCOMPARE(unit->currentIndex(), 0);
+            tabs->setCurrentIndex(2);
+            list->setCurrentRow(2);
+            QCOMPARE(unit->currentIndex(), 1);
+            QCOMPARE(width->value(), 6.);
+            QCOMPARE(height->value(), 4.);
+            unit->setCurrentIndex(3);
+            tabs->setCurrentIndex(3);
+            list->setCurrentRow(13);
+            QCOMPARE(width->value(), 110.);
+            QCOMPARE(height->value(), 220.);
+            list->setCurrentRow(3);
+            QCOMPARE(width->value(), 210.);
+            QCOMPARE(height->value(), 297.);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                d->grab().save(dir + QStringLiteral("/nouveau-impression.png"));
+            for (int ppi : {72, 254, 150, 600, 300}) {
+                res->setValue(ppi);
+                QCOMPARE(width->value(), 210.);
+                QCOMPARE(height->value(), 297.);
+            }
+            unit->setCurrentIndex(0);
+            QCOMPARE(width->value(), 2480.);
+            QCOMPARE(height->value(), 3508.);
+            unit->setCurrentIndex(3);
+            d->findChild<QToolButton*>("newDocLandscape")->click();
+            res->setValue(254.);
+            QCOMPARE(width->value(), 297.);
+            QCOMPARE(height->value(), 210.);
+            d->findChild<QPushButton*>("newDocCreate")->click();
+        });
+        auto spec = askNewDocument(nullptr, "A4", Qt::white, std::nullopt);
+        QVERIFY(spec);
+        QCOMPARE(spec->width, 2970);
+        QCOMPARE(spec->height, 2100);
+        QCOMPARE(spec->resolution, 254.);
+    }
+
     void newDocumentArtboards()
     {
         QSettings settings;

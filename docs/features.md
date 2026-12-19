@@ -26,7 +26,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
-- New Document dialog laid out like Photoshop (categories and presets, recent sizes and clipboard, units, orientation, resolution, background contents)
+- **New Document** opens on Recent. The initial size is 1920 × 1080 pixels at 72 ppi. An image on the
+  clipboard takes precedence. The six categories offer 44 presets. Choose a physical unit before changing
+  resolution to keep the paper size. In pixels, width and height stay fixed.
 - In **File › New**, the button next to the name saves a preset without creating a document. The **Saved** tab
   holds up to 256 presets. Select a row to restore its settings, press `F2` to rename it or `Delete` to remove it.
   Double-click a row to create the document. The image keeps the name you typed.
