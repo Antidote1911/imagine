@@ -546,7 +546,10 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     page.settings = settings;
     auto* w = page.widget = new QWidget;
     QHBoxLayout* l = row(w);
-    if (stamp) l->setSpacing(2); // laisser la place aux réglages du motif à 1 200 px, même avec une police large
+    if (stamp) {
+        w->setObjectName(QStringLiteral("patternStampOptions"));
+        l->setSpacing(2); // laisser la place aux réglages du motif à 1 200 px
+    }
 
     page.preset = presetButton(&page.size, &page.hardness);
     l->addWidget(page.preset);
@@ -574,7 +577,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         fillBlendModes(page.mode, true, !history); // la Forme d'historique a Derrière, pas Effacer (PhotoCraft)
         if (stamp) { // barre la plus chargée : menu plus étroit que le plus long des modes, dont la liste garde sa largeur
             page.mode->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            page.mode->setMinimumContentsLength(9);
+            page.mode->setMinimumContentsLength(7);
             page.mode->view()->setMinimumWidth(page.mode->view()->sizeHintForColumn(0) + 24);
         }
         l->addWidget(page.mode);
@@ -703,7 +706,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         connect(page.artArea, &QSpinBox::valueChanged, this, apply);
         connect(page.artTolerance, &QSpinBox::valueChanged, this, apply);
     }
-    if (stamp) page.widget = scrollableRow(w);
+    page.widget = scrollableRow(w);
     return page.widget;
 }
 
@@ -849,6 +852,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         if (s) connect(s, &QSpinBox::valueChanged, this, apply);
     for (QCheckBox* c : {page.protect, page.finger, page.allLayers, page.vibrance, page.protectTones, page.antialias, page.protectFg})
         if (c) connect(c, &QCheckBox::toggled, this, apply);
+    page.widget = scrollableRow(w);
 }
 
 void OptionsBar::syncRetouch(RetouchPage& page)
@@ -919,15 +923,16 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         moveOnDrop_->setObjectName(QStringLiteral("contentMoveTransformOnDrop"));
         moveOnDrop_->setToolTip(tr("Permet de faire pivoter et de mettre à l'échelle la sélection"));
         l->addStretch();
-        // Pendant la boîte de Transformer en cas de dépôt : ⊘ et ✓ au bout de la barre (PhotoCraft)
+        // Les réglages défilent, mais ⊘ et ✓ restent au bout de la barre, même dans une fenêtre étroite.
+        page.widget = scrollableRow(page.widget);
         moveBoxCancel_ = iconButton("ban", tr("Annuler la transformation"), false);
         moveBoxApply_ = iconButton("check", tr("Valider la transformation"), false);
         moveBoxCancel_->setObjectName(QStringLiteral("contentMoveCancel"));
         moveBoxApply_->setObjectName(QStringLiteral("contentMoveApply"));
         moveBoxCancel_->hide();
         moveBoxApply_->hide();
-        l->addWidget(moveBoxCancel_);
-        l->addWidget(moveBoxApply_);
+        page.widget->layout()->addWidget(moveBoxCancel_);
+        page.widget->layout()->addWidget(moveBoxApply_);
         connect(moveBoxCancel_, &QToolButton::clicked, this, [this] { emit contentMoveAnswered(false); });
         connect(moveBoxApply_, &QToolButton::clicked, this, [this] { emit contentMoveAnswered(true); });
         const auto apply = [this] {
@@ -2663,6 +2668,7 @@ QWidget* OptionsBar::transformPage()
     l->addWidget(iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), false));
     transformY_ = field(tr("Y :"), tr(" px"), -big, big, 1, 76);
     transformW_ = field(tr("L :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
+    transformW_->setObjectName(QStringLiteral("transformWidth"));
     transformLink_ = iconButton("link", tr("Conserver les proportions"), true);
     transformLink_->setCheckable(true);
     l->addWidget(transformLink_);

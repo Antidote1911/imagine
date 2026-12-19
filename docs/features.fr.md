@@ -439,7 +439,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sélectionniez à nouveau plusieurs couches de couleur.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
-  Si la barre d'options du Tampon de motif manque de place, utilisez les flèches pour voir les autres réglages.
+  Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
+  des pinceaux et des outils de retouche.
 - Les panneaux Motifs et Dégradés s'ouvrent en grille. Utilisez les boutons du bas pour passer de la grille
   à la liste avec les noms. Le curseur règle la taille des vignettes de 20 à 96 pixels. Le changement de vue
   conserve la sélection et les dossiers ouverts.
@@ -499,7 +500,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
   entourage (Déplacer) ou gardée (Etendre). Transformer en cas de dépôt : une boîte sur la pièce déposée la met à
   l'échelle et la fait pivoter, avec un aperçu quand la boîte se repose ; Entrée ou ✓ valide, Échap abandonne tout le
-  déplacement
+  déplacement. Dans une fenêtre étroite, les flèches font défiler les réglages. Les boutons Annuler et Valider
+  restent visibles à droite.
 - Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
 
 ## Édition, recadrage et transformation

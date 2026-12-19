@@ -30,6 +30,16 @@ ne les ouvre plus.
 ./build/imagine photo.jpg
 ```
 
+Les tests d'interface utilisent le thème sombre d'Imagine et s'exécutent hors écran. Pour enregistrer des
+captures de la fenêtre, des menus et de la boîte À propos, lancez la commande suivante. Le dossier de
+destination est créé au besoin.
+
+```sh
+IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
+```
+
+Sans les noms des tests, la commande exécute toute la suite d'interface et enregistre toutes les captures.
+
 ## Installer sur le système
 
 Ces commandes installent le programme, son entrée de menu, son icône, le type de fichier `.imagine` et les données
