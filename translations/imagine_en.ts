@@ -13103,6 +13103,18 @@ Do you want to continue?</translation>
         <translation>Invalid numeric entry. An integer between %1 and %2 is required. Last valid value restored.</translation>
     </message>
     <message>
+        <source>Définir la taille de la forme</source>
+        <translation>Set the brush size</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Curseur</source>
+        <translation>Slider</translation>
+    </message>
+    <message>
         <source>Sélecteur de formes prédéfinies</source>
         <translation>Brush Tip Shape Picker</translation>
     </message>

@@ -3105,15 +3105,11 @@ QWidget* OptionsBar::cloneStampPage()
 
 QWidget* OptionsBar::removePage()
 {
-    // Dans l'ordre de PhotoCraft : forme, pression pour la taille, ajouter ou soustraire, mode IA générative,
+    // Dans l'ordre de PhotoCraft : ajouter ou soustraire, taille, pression, mode IA générative,
     // Échantillonner tous les calques, Supprimer après chaque trait, Créer un nouveau calque, Incrustation, puis la
     // réponse aux traits en attente
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
-    l->addWidget(removePreset_ = presetButton(&removeSize_, &removeHardness_));
-    removePressure_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
-    removePressure_->setCheckable(true);
-    l->addWidget(removePressure_);
     QToolButton* add = iconButton("plus", tr("Ajouter à la zone peinte"), true);
     add->setObjectName(QStringLiteral("removeAdd"));
     removeSubtract_ = iconButton("minus", tr("Soustraire de la zone peinte"), true);
@@ -3125,6 +3121,15 @@ QWidget* OptionsBar::removePage()
     }
     add->setChecked(true);
     removeAdd_ = add;
+    l->addWidget(separator());
+    auto* label = new QLabel(tr("Taille :"));
+    l->addWidget(label);
+    l->addWidget(removeSize_ = removeSizeField());
+    label->setBuddy(removeSize_);
+    removePressure_ = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
+    removePressure_->setObjectName(QStringLiteral("removePressure"));
+    removePressure_->setCheckable(true);
+    l->addWidget(removePressure_);
     l->addWidget(separator());
     auto* generative = new QComboBox;
     generative->addItems({tr("Mode IA générative : désactivé")});
@@ -3166,14 +3171,12 @@ QWidget* OptionsBar::removePage()
         if (syncing_) return;
         RemoveSettings& r = tools_->remove;
         r.brush.size = static_cast<float>(removeSize_->value());
-        r.brush.hardness = removeHardness_->value() / 100.0f;
         r.brush.pressureSize = removePressure_->isChecked();
         r.allLayers = removeAll_->isChecked();
         r.afterEach = removeEach_->isChecked();
         r.newLayer = removeNewLayer_->isChecked();
         r.subtract = removeSubtract_->isChecked();
         r.overlayOpacity = removeOpacity_->value();
-        removePreset_->setText(QString::number(removeSize_->value()));
         emit changed();
     };
     connect(removeColor_, &QToolButton::clicked, this, [this, apply] {
@@ -3183,8 +3186,7 @@ QWidget* OptionsBar::removePage()
         removeColor_->setIcon(swatchIcon(c));
         apply();
     });
-    connect(removeSize_, &QSlider::valueChanged, this, apply);
-    connect(removeHardness_, &QSlider::valueChanged, this, apply);
+    connect(removeSize_, &QSpinBox::valueChanged, this, apply);
     for (QToolButton* b : {removePressure_, removeSubtract_}) connect(b, &QToolButton::toggled, this, apply);
     for (QCheckBox* b : {removeAll_, removeEach_, removeNewLayer_}) connect(b, &QCheckBox::toggled, this, apply);
     connect(removeOpacity_, &QSpinBox::valueChanged, this, apply);
@@ -4799,7 +4801,6 @@ void OptionsBar::refresh()
     {
         const RemoveSettings& r = tools_->remove;
         removeSize_->setValue(static_cast<int>(r.brush.size));
-        removeHardness_->setValue(static_cast<int>(std::lround(r.brush.hardness * 100)));
         removePressure_->setChecked(r.brush.pressureSize);
         removeAll_->setChecked(r.allLayers);
         removeEach_->setChecked(r.afterEach);
@@ -4807,7 +4808,6 @@ void OptionsBar::refresh()
         (r.subtract ? removeSubtract_ : removeAdd_)->setChecked(true);
         removeColor_->setIcon(swatchIcon(r.overlay));
         removeOpacity_->setValue(r.overlayOpacity);
-        removePreset_->setText(QString::number(removeSize_->value()));
     }
     {
         const SpotHealSettings& h = tools_->spotHeal;

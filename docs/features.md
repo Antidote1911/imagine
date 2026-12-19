@@ -262,7 +262,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Retouching tools (rules from PhotoCraft, measured on Photoshop): Blur, Sharpen (Protect Detail), Smudge
   (finger painting), Dodge and Burn (range, exposure, Protect Tones), Sponge (desaturate or saturate,
   Vibrance), Color Replacement and Background Eraser (sampling, limits, tolerance); Alt swaps Dodge and Burn, Blur and Sharpen
-- Remove tool: paint over an object (or around it) and it is replaced by its surroundings
+- With the Remove tool, paint over an object or around it to replace it with its surroundings.
+  Type a size from 1 to 5,000 px or click the arrow to open the slider.
+  The pen pressure toggle controls size independently of other tools.
 - Spot Healing Brush: the stroke is filled from around it (Content-Aware, Create Texture or Proximity Match)
   and blended in
 - Healing Brush: Alt+click sets the source (shared with the Clone Stamp); the copied texture takes the colour

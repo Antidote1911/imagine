@@ -479,6 +479,8 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     for (auto it = presets.begin(); it != presets.end(); ++it)
         if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::Zoom)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
     eachOption(t, OptionReader{settings});
+    // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
+    t.remove.brush.shapeDynamics.size.control = img::BrushControl::Off;
     t.crop.load(value("cropPreset").toStringList());
     if (const QList<int> o = value("cropView").value<QList<int>>(); o.size() == 8) {
         t.crop.guide = static_cast<img::CropGuide>(std::clamp(o[0], 0, 5));
