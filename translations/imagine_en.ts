@@ -21167,6 +21167,26 @@ Do you want to continue?</translation>
         <source>Le profil d’épreuve est indisponible.</source>
         <translation>The proof profile is unavailable.</translation>
     </message>
+    <message>
+        <source>Effacer les échantillons</source>
+        <translation>Clear Samples</translation>
+    </message>
+    <message>
+        <source>1 échantillon</source>
+        <translation>1 sample</translation>
+    </message>
+    <message>
+        <source>%1 échantillons</source>
+        <translation>%1 samples</translation>
+    </message>
+    <message>
+        <source>1 soustrait</source>
+        <translation>1 subtracted</translation>
+    </message>
+    <message>
+        <source>%1 soustraits</source>
+        <translation>%1 subtracted</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

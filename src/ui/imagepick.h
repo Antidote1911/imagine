@@ -43,7 +43,7 @@ struct Drag {
 void attachDrag(QWidget* dialog, Drag d);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
 using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
-void attachPick(QWidget* dialog, Pick picked);
+QWidget* attachPick(QWidget* dialog, Pick picked); // la fenêtre dont la boîte peut régler le curseur
 // Pour les tests : un glisser de a à b (points de l'écran) sur la fenêtre de la boîte
 void dragAt(QWidget* dialog, QPoint from, QPoint to);
 
