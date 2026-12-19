@@ -10529,6 +10529,7 @@ void MainWindow::updateActions()
     if (CanvasWidget* c = currentCanvas()) optionsBar_->setViewAngle(c->viewAngle());
     Session* s = currentSession();
     optionsBar_->setHasSelection(s && s->doc().hasSelection());
+    optionsBar_->setMixerTarget(s);
     optionsBar_->setPaintTarget(!s || s->targetHasTransparency(), !s || !s->editingMask(),
                                 s ? img::greyedLayerModes(s->doc().color.format) : std::vector<img::BlendMode>(),
                                 s && s->doc().color.format.mode == img::ColorMode::Indexed);

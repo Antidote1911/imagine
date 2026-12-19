@@ -23337,6 +23337,64 @@ private slots:
         QCOMPARE(d.width(), 200);
     }
 
+    void mixerLoadPreview()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, true);
+        QTRY_VERIFY(canvas->width() > 120);
+        auto* session = canvas->session();
+        auto& pixels = session->doc().layer(0).pixels;
+        pixels.fillRect({0, 0, 60, 80}, {0, 0, 255, 255});
+        pixels.fillRect({60, 0, 60, 80}, {255, 0, 0, 255});
+        session->notifyPixels(session->docRect());
+        session->commit(QStringLiteral("Remplir"));
+        w.setTool(Tool::MixerBrush);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* load = w.findChild<QToolButton*>(QStringLiteral("mixerLoad"));
+        auto* solid = w.findChild<QAction*>(QStringLiteral("mixerSolidOnly"));
+        QVERIFY(bar && load && load->menu() && solid && solid->isEnabled() && solid->isCheckable() && !solid->isChecked());
+        w.tools().mixerBrush.size = 32;
+        w.tools().mixerBrush.hardness = 1;
+        w.tools().foreground = QColor(80, 160, 40);
+        const auto swatch = [&] { return load->icon().pixmap(QSize(64, 64)).toImage(); };
+        const auto sample = [&] { QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->fromDoc({61, 40}).toPoint()); };
+        sample();
+        QCOMPARE(swatch().pixelColor(16, 32), QColor(Qt::blue));
+        QCOMPARE(swatch().pixelColor(48, 32), QColor(Qt::red));
+        QCOMPARE(swatch().pixelColor(0, 0).alpha(), 0);
+        solid->trigger();
+        QVERIFY(w.tools().mixerSolidOnly);
+        // Le choix s'applique au prochain prélèvement.
+        QCOMPARE(swatch().pixelColor(16, 32), QColor(Qt::blue));
+        sample();
+        QVERIFY(w.tools().mixerState.tip.empty());
+        QCOMPARE(swatch().pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(swatch().pixelColor(16, 32), QColor(Qt::red));
+        load->menu()->actions()[1]->trigger();
+        QVERIFY(!w.tools().mixerState.reservoir);
+        QCOMPARE(swatch().pixelColor(10, 10), QColor(Qt::white));
+        QVERIFY(swatch().pixelColor(32, 31).green() < 30);
+        load->menu()->actions()[0]->trigger();
+        QCOMPARE(swatch().pixelColor(32, 32), w.tools().foreground);
+        bar->resetTools(false);
+        QVERIFY(!w.tools().mixerSolidOnly && !solid->isChecked());
+        w.tools().mixerBrush.hardness = 1;
+        w.command(QStringLiteral("image.mode.bits32"))->trigger();
+        QCOMPARE(session->doc().color.format.sample, img::SampleType::F32);
+        sample();
+        QCOMPARE(swatch().pixelColor(16, 32), QColor(Qt::blue));
+        QCOMPARE(swatch().pixelColor(48, 32), QColor(Qt::red));
+        w.tools().foreground = QColor(190, 45, 80);
+        bar->refresh();
+        QCOMPARE(swatch().pixelColor(16, 32), w.tools().foreground);
+        load->menu()->actions()[0]->trigger();
+        QCOMPARE(swatch().pixelColor(16, 32), w.tools().foreground);
+        QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[0] < 0.6f);
+    }
+
     void mixerBrush()
     {
         MainWindow w;

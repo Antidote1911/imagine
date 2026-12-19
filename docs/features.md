@@ -393,7 +393,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Press `Escape` to cancel. Fill the shape, stroke it, or do both with a background-colored stroke.
   Average samples the active layer or all visible layers. Your selection limits the paint and stays in place.
   A single undo reverses the operation, including the optional new layer.
-- Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
+- The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
+  brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
+  just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.

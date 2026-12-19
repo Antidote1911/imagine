@@ -3846,25 +3846,25 @@ QWidget* OptionsBar::mixerPage()
     mixerLoad_->setObjectName(QStringLiteral("mixerLoad"));
     mixerLoad_->setToolTip(tr("Charge actuelle de la forme"));
     mixerLoad_->setFixedSize(36, 22);
+    mixerLoad_->setIconSize(QSize(18, 18));
     mixerLoad_->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(mixerLoad_);
     QAction* load = menu->addAction(tr("Charger la forme"));
     QAction* clean = menu->addAction(tr("Nettoyer la forme"));
     QAction* solid = menu->addAction(tr("Charger uniquement les couleurs unies"));
+    solid->setObjectName(QStringLiteral("mixerSolidOnly"));
     solid->setCheckable(true);
     connect(solid, &QAction::toggled, this, [this](bool on) { tools_->mixerSolidOnly = on; });
     styleSyncs_.push_back([this, solid] { solid->setChecked(tools_->mixerSolidOnly); });
     mixerLoad_->setMenu(menu);
     connect(load, &QAction::triggered, this, [this] {
-        const QColor fg = tools_->foreground;
-        tools_->mixerState.load({static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1});
+        tools_->mixerState.load(mixerForeground());
         tools_->mixerState.color = tools_->mixerState.reservoir;
         refresh();
     });
     connect(clean, &QAction::triggered, this, [this] {
-        const QColor fg = tools_->foreground;
         tools_->mixerState.cleanBrush();
-        tools_->mixerState.color = {static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1};
+        tools_->mixerState.color = mixerForeground();
         refresh();
     });
     l->addWidget(mixerLoad_);
@@ -4789,6 +4789,49 @@ void OptionsBar::showPencilMode()
     selectBlendMode(pencil_.mode, pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
 }
 
+void OptionsBar::setMixerTarget(Session* session)
+{
+    mixerTarget_ = session;
+    if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
+}
+
+std::array<float, 4> OptionsBar::mixerForeground() const
+{
+    const auto fg = toRgba8(tools_->foreground);
+    if (mixerTarget_) return mixerTarget_->mixerColor(fg);
+    return {fg.r / 255.f, fg.g / 255.f, fg.b / 255.f, 1};
+}
+
+// Charge actuelle (PhotoCraft, paint::mixer_load). La vignette montre ce que portera le prochain
+// trait, y compris les détails et la transparence d'une charge prélevée sur l'image.
+void OptionsBar::refreshMixerLoad()
+{
+    const auto& m = tools_->mixerState;
+    const auto fg = mixerForeground();
+    const bool same = m.color == fg;
+    const auto next = same ? m.reservoir : std::optional(fg);
+    const bool linear = mixerTarget_ && !mixerTarget_->grayTarget() && img::linearLight(mixerTarget_->doc().color.format);
+    const auto rgba = [linear](const std::array<float, 4>& c) {
+        const auto byte = [](float x) { return static_cast<int>(std::lround(255 * std::clamp(x, 0.f, 1.f))); };
+        const auto rgb = [&](float x) { return byte(linear ? img::linearToSrgb(x) : x); };
+        return qRgba(rgb(c[0]), rgb(c[1]), rgb(c[2]), byte(c[3]));
+    };
+    QImage swatch(64, 64, QImage::Format_ARGB32);
+    if (next && same && m.tip.size() == 64 * 64) {
+        for (int y = 0; y < 64; ++y) {
+            auto* row = reinterpret_cast<QRgb*>(swatch.scanLine(y));
+            for (int x = 0; x < 64; ++x) row[x] = rgba(m.tip[static_cast<size_t>(y) * 64 + x]);
+        }
+    } else if (next) swatch.fill(rgba(*next));
+    else {
+        swatch.fill(Qt::white);
+        QPainter p(&swatch);
+        p.setPen(QPen(QColor(204, 0, 0), 5));
+        p.drawLine(0, 63, 63, 0);
+    }
+    mixerLoad_->setIcon(QIcon(QPixmap::fromImage(swatch)));
+}
+
 void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient, bool indexed)
 {
     setPaintModesEnabled(brush_.mode, transparency, colour);
@@ -5023,14 +5066,7 @@ void OptionsBar::refresh()
         mixerLoadAfter_->setChecked(tools_->mixer.loadAfterStroke);
         mixerCleanAfter_->setChecked(tools_->mixer.cleanAfterStroke);
         mixerSampleAll_->setChecked(tools_->mixerSampleAll);
-        // Charge actuelle : la couleur que portera le prochain trait, ou une forme propre (damier)
-        const QColor fg = tools_->foreground;
-        const std::array<float, 4> fgc{static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1};
-        const img::MixerState& ms = tools_->mixerState;
-        const std::optional<std::array<float, 4>> next = ms.color != fgc ? std::optional(fgc) : ms.reservoir;
-        mixerLoad_->setStyleSheet(next ? QStringLiteral("QToolButton { background: rgb(%1, %2, %3); border: 1px solid #222; }")
-                                             .arg(std::lround((*next)[0] * 255)).arg(std::lround((*next)[1] * 255)).arg(std::lround((*next)[2] * 255))
-                                       : QStringLiteral("QToolButton { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #fff, stop:0.49 #fff, stop:0.5 #c00, stop:0.52 #fff, stop:1 #fff); border: 1px solid #222; }"));
+        if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
     }
     refreshFramePage();
     refreshArtboardPage();

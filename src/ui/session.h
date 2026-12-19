@@ -529,6 +529,8 @@ public:
     bool spotTarget() const { return alphaTarget() >= 0 && doc_.channels[static_cast<size_t>(alphaTarget())].spot; }
     // Couleur telle que le document peut la montrer (gris, CMJN, Lab) : celle que pose un outil (règle de PhotoCraft)
     img::Rgba8 docColor(img::Rgba8 straight) const;
+    // Couleur de la charge du Pinceau mélangeur, dans le même espace que les pixels peints.
+    std::array<float, 4> mixerColor(img::Rgba8 straight) const;
     std::array<float, 3> docColor(const std::array<float, 3>& c) const;
     img::TextContent docText(img::TextContent t, const img::TextContent* before = nullptr) const;
     // Ctrl + clic sur une vignette : la sélection devient la transparence du calque i, ou son masque.

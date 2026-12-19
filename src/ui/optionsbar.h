@@ -26,6 +26,7 @@ class QSpinBox;
 class QStackedWidget;
 class QToolButton;
 class GradientPicker;
+class Session;
 
 // Icône d'un style de dégradé (noir vers blanc), celle des boutons de la barre d'options
 QIcon gradientStyleIcon(img::GradientType type, QSize size);
@@ -64,6 +65,7 @@ private:
     void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
+    void setMixerTarget(Session* session);
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
@@ -507,6 +509,9 @@ private:
     QSlider *adjBrushSize_ = nullptr, *adjBrushHardness_ = nullptr;
     QCheckBox* adjBrushOverlay_ = nullptr;
     QSpinBox *adjBrushOpacity_ = nullptr, *adjBrushFlow_ = nullptr;
+    QPointer<Session> mixerTarget_;
+    std::array<float, 4> mixerForeground() const;
+    void refreshMixerLoad();
     QToolButton *mixerPreset_ = nullptr, *mixerLoad_ = nullptr, *mixerLoadAfter_ = nullptr, *mixerCleanAfter_ = nullptr;
     QSlider *mixerSize_ = nullptr, *mixerHardness_ = nullptr;
     QSpinBox *mixerWet_ = nullptr, *mixerCharge_ = nullptr, *mixerMix_ = nullptr, *mixerFlow_ = nullptr;

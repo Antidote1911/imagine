@@ -202,7 +202,12 @@ void resetTool(ToolState& t, Tool tool)
         break;
     case Tool::RedEye: t.redEye = d.redEye; break;
     case Tool::Pencil: t.autoErase = d.autoErase; break;
-    case Tool::MixerBrush: t.mixer = d.mixer, t.mixerSampleAll = d.mixerSampleAll; break;
+    case Tool::MixerBrush:
+        t.mixer = d.mixer;
+        t.mixerSampleAll = d.mixerSampleAll;
+        t.mixerSolidOnly = d.mixerSolidOnly;
+        t.mixerCombination = d.mixerCombination;
+        break;
     case Tool::AdjustmentBrush: {
         const uint64_t followed = t.adjustmentBrush.followed;
         t.adjustmentBrush = d.adjustmentBrush;
