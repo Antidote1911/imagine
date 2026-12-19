@@ -27317,6 +27317,120 @@ private slots:
         QCOMPARE(int(alpha(150, 101)), 255);
     }
 
+    // PhotoCraft #12493 : le menu de la grille revient à la boîte sans valider la déformation.
+    void warpUnderBox()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 180, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        auto* s = canvas->session();
+        const auto run = [&](const char* command) { w.command(QLatin1String(command))->trigger(); };
+        w.setTool(Tool::Move);
+        auto* l = s->doc().activeLayer();
+        l->pixels.fillRect({20, 15, 180, 150}, {255, 0, 0, 255});
+        l->pixels.fillRect({70, 55, 20, 20}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Deux couleurs"));
+        const int base = s->history().index();
+        const auto original = s->render();
+        auto& t = w.tools().transform;
+        const auto bend = [&] {
+            run("edit.transform.warp");
+            QVERIFY(t.warp && t.warp->mesh);
+            canvas->setWarpGrid(3);
+            auto& m = *t.warp->mesh;
+            const size_t k = 3 * m.nx() + 3;
+            const auto before = m.points;
+            m.dragPoints(before, {k}, k, {15, 10});
+            canvas->warpChanged();
+        };
+        bend();
+        const auto grid = *t.warp;
+        canvas->commitTransform();
+        const auto bent = s->render();
+        QVERIFY(bent != original);
+        s->undo();
+        bend();
+        run("edit.transform.scale");
+        QVERIFY(canvas->isTransforming() && t.held && !t.warp);
+        QCOMPARE(s->history().index(), base);
+        // Une seule touche pour distinguer dans Annuler le déplacement des changements de mode.
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        const auto moved = t.carriedWarp();
+        QVERIFY(moved && moved->mesh);
+        QCOMPARE(moved->mesh->points.size(), grid.mesh->points.size());
+        for (size_t i = 0; i < grid.mesh->points.size(); ++i) {
+            QVERIFY(std::abs(moved->mesh->points[i][0] - grid.mesh->points[i][0] - 10) < 1e-6);
+            QVERIFY(std::abs(moved->mesh->points[i][1] - grid.mesh->points[i][1]) < 1e-6);
+        }
+        // L'aperçu déplace le carré déjà déformé, sans redessiner la grille.
+        const QImage view = canvasView(canvas);
+        const auto at = [&](int x, int y) { return (canvas->fromDoc({x + 0.5, y + 0.5}) * view.devicePixelRatio()).toPoint(); };
+        QCOMPARE(view.pixelColor(at(105, 75)), QColor(Qt::blue));
+        QCOMPARE(view.pixelColor(at(85, 60)), QColor(Qt::red));
+        run("edit.transform.warp");
+        QVERIFY(t.warp && !t.held && *t.warp == *moved);
+        run("edit.undo");
+        QVERIFY(!t.warp && t.carriedWarp() == moved);
+        run("edit.redo");
+        QVERIFY(t.warp == moved && !t.held);
+        run("edit.undo");
+        run("edit.undo");
+        QVERIFY(!t.warp && t.carriedWarp() == grid);
+        run("edit.undo");
+        QVERIFY(t.warp == grid && !t.held);
+        run("edit.redo");
+        QVERIFY(!t.warp && t.carriedWarp() == grid);
+        run("edit.redo");
+        QVERIFY(t.carriedWarp() == moved);
+        canvas->commitTransform();
+        QCOMPARE(s->history().index(), base + 1);
+        const QImage together = s->render();
+        QCOMPARE(together.copy(10, 0, 230, 180), bent.copy(0, 0, 230, 180));
+        s->undo();
+        QCOMPARE(s->render(), original);
+        // Les six modes de boîte rendent la grille modifiable. Échap abandonne l'ensemble.
+        for (const char* id : {"edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew",
+                               "edit.transform.perspective", "edit.transform.distort"}) {
+            bend();
+            run(id);
+            QVERIFY2(!t.warp && t.held && t.carriedWarp(), id);
+            canvas->toggleWarp();
+            QVERIFY(t.warp && !t.held);
+            canvas->toggleWarp();
+            QVERIFY(!t.warp && t.held);
+            canvas->cancelTransform();
+            QCOMPARE(s->render(), original);
+            QCOMPARE(s->history().index(), base);
+        }
+        // Une grille intacte, même en 3 × 3, n'impose pas de déformation.
+        run("edit.transform.warp");
+        canvas->setWarpGrid(3);
+        run("edit.transform.scale");
+        QVERIFY(!t.warp && !t.held);
+        canvas->cancelTransform();
+        // Une boîte dégénérée reste ouverte. Aucune sauvegarde de la couche provisoirement vidée.
+        bend();
+        run("edit.transform.distort");
+        QVERIFY(t.held && t.quad);
+        auto& q = *t.quad;
+        q[2] = (q[1] + q[3]) / 2;
+        QVERIFY(!t.carriedWarp());
+        QSignalSpy errors(canvas, &CanvasWidget::message);
+        canvas->commitTransform();
+        QVERIFY(canvas->isTransforming() && t.held && !errors.isEmpty());
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("test.imagine"));
+        QString why;
+        QVERIFY(!w.writeFile(canvas, path, false, &why));
+        QVERIFY(!why.isEmpty() && !QFile::exists(path));
+        QCOMPARE(s->history().index(), base);
+        canvas->cancelTransform();
+        QCOMPARE(s->render(), original);
+    }
+
     void warpTransform()
     {
         MainWindow w;

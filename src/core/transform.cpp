@@ -219,12 +219,16 @@ Layer forwardWarpedLayer(const Layer& source, std::array<double, 4> box, const s
     if (b.empty() || !(box[2] > box[0]) || !(box[3] > box[1])) return out;
     // Grille des sommets : la boîte agrandie d'un pixel, assez fine pour suivre les courbes
     const double x0 = box[0] - 1, y0 = box[1] - 1, x1 = box[2] + 1, y1 = box[3] + 1;
+    // Seule la variation du déplacement justifie de subdiviser davantage. Une simple
+    // translation de toute la grille doit garder les mêmes triangles et le même lissage.
+    const auto [anchorX, anchorY] = f(box[0], box[1]);
+    const double tx = anchorX - box[0], ty = anchorY - box[1];
     double extent = 0;
     for (const auto& [cx, cy] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}, std::pair{(x0 + x1) / 2, (y0 + y1) / 2}}) {
         const auto [px, py] = f(cx, cy);
-        extent = std::max({extent, std::abs(px - cx), std::abs(py - cy)});
+        extent = std::max({extent, std::abs(px - cx - tx), std::abs(py - cy - ty)});
     }
-    const auto count = [&](double len) { return std::clamp(static_cast<int>(std::ceil((len + extent) / std::max(cell, 1.0))), 4, 512); };
+    const auto count = [&](double len) { return static_cast<int>(std::clamp(std::ceil((len + extent) / std::max(cell, 1.0)), 4.0, 512.0)); };
     const int nx = count(x1 - x0), ny = count(y1 - y0);
     std::vector<std::array<double, 4>> v(static_cast<size_t>(nx + 1) * static_cast<size_t>(ny + 1)); // source x, y, arrivée x, y
     double ox0 = 1e300, oy0 = 1e300, ox1 = -1e300, oy1 = -1e300;

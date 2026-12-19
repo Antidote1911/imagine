@@ -3995,7 +3995,7 @@ void MainWindow::createMenus()
                 if (undo) return;
             }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
-            if (c && (undo || id == QLatin1String("edit.redo")) && c->stepCrop(undo ? -1 : 1)) return;
+            if (c && (undo || id == QLatin1String("edit.redo")) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;
             if (c && c->isPuppetWarping() && (undo || id == QLatin1String("edit.redo"))) {
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();
@@ -4015,6 +4015,7 @@ void MainWindow::createMenus()
                     return;
                 }
                 c->commitTransform();
+                if (c->isTransforming()) return;
             }
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
             QElapsedTimer timer;
@@ -4340,7 +4341,7 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
-    settleTransforms(); // changer d'outil valide la transformation en cours, comme dans Photoshop
+    if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     tools_.tool = tool;
@@ -5896,7 +5897,13 @@ void MainWindow::openDialog()
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
     // Les appels directs doivent enregistrer le même résultat que les commandes du menu Fichier.
-    if (canvas->isTransforming()) canvas->commitTransform();
+    if (canvas->isTransforming()) {
+        canvas->commitTransform();
+        if (canvas->isTransforming()) {
+            if (failure) *failure = tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin.");
+            return false;
+        }
+    }
     const QPointer<Session> session = canvas->session();
     if (!writeSessionFile(session, path, copy, failure, options)) return false;
     // Un autre document ouvert sur le même fichier n'est plus celui du disque (#6597).
@@ -6238,6 +6245,7 @@ bool MainWindow::closeTab(int index)
     if (!canvas) return true;
     if (canvas == currentCanvas() && !settlePerspectiveCrop(tr("Recadrer l'image avant de fermer ?"))) return false;
     canvas->commitTransform();
+    if (canvas->isTransforming()) return false;
     canvas->commitText();
     // Une autre vue du même document reste ouverte : fermer celle-ci ne perd rien
     for (int i = 0; i < area_->count(); ++i)
@@ -8462,7 +8470,7 @@ void MainWindow::currentChanged()
 {
     if (familyCanvas_) familyCanvas_->previewTextFamily({});
     familyCanvas_ = nullptr;
-    settleTransforms(currentCanvas()); // la transformation d'un autre document est validée
+    if (!settleTransforms(currentCanvas())) return; // la transformation d'un autre document est validée
     Session* s = currentSession();
     layersPanel_->setSession(s);
     channelsPanel_->setSession(s);
@@ -10174,14 +10182,19 @@ void MainWindow::addMask(int kind)
     if (s && s->addMask(static_cast<Session::MaskKind>(kind))) updateActions();
 }
 
-void MainWindow::settleTransforms(CanvasWidget* except)
+bool MainWindow::settleTransforms(CanvasWidget* except)
 {
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i); c && c != except) {
             c->commitTransform();
+            if (c->isTransforming()) {
+                tabs_->setCurrentIndex(i);
+                return false;
+            }
             c->commitText();
             c->cancelContentMoveBox(); // la boîte de Transformer en cas de dépôt abandonne le déplacement (PhotoCraft)
         }
+    return true;
 }
 
 // Pendant la transformation, la barre d'options montre ses valeurs ; les panneaux Calques et Historique sont
@@ -10321,6 +10334,10 @@ void MainWindow::updateActions()
     }
     optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString());
     // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
+    if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
+        commands_[QStringLiteral("edit.undo")]->setEnabled(true);
+        commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepWarp(1));
+    }
     if (CanvasWidget* c = currentCanvas(); c && c->isPuppetWarping() && tools_.transform.puppet) {
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.puppet->undo.empty());
         commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.puppet->redo.empty());

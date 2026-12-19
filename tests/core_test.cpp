@@ -9933,6 +9933,15 @@ static void testWarp()
     CHECK(shifted.pixelAt(130, 45).a == 255 && shifted.pixelAt(20, 45).a == 0);
     const Mask sm = warpedMask(Mask::rect(200, 100, {10, 20, 100, 50}), moved, Resample::Bilinear, 200, 100);
     CHECK(sm.bounds() == (Rect{40, 20, 100, 50}));
+    // Une déformation suivie d'une translation garde son lissage, y compris au bord du carré.
+    l.pixels.fillRect({32, 29, 22, 18}, {0, 0, 255, 255});
+    Warp bent = w;
+    bent.mesh->points[5] = {63, 54};
+    const Layer first = warpedLayerMesh(l, bent, Resample::Bilinear);
+    for (P2& p : bent.mesh->points) p[0] += 19, p[1] -= 7;
+    const Layer second = warpedLayerMesh(l, bent, Resample::Bilinear);
+    for (int y = 19; y < 71; ++y)
+        for (int x = 9; x < 111; ++x) CHECK(second.pixelAt(x + 19, y - 7) == first.pixelAt(x, y));
 }
 
 static void testScanCrop()

@@ -314,7 +314,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder
-  (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD files
+  (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD files. Switch from the grid to Scale,
+  Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
+  preserve the control points. Enter applies both changes in one step and Escape discards them together.
 - Edit › Puppet Warp: pins on a mesh over the layer's opaque pixels, deformed as rigidly as possible (Rigid,
   Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
   removes a pin, Ctrl+Z steps back through the pins, Enter applies; View › Show › Mesh shows or hides the mesh, and

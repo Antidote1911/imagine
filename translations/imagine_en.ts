@@ -2245,6 +2245,10 @@
         <translation>The requested size exceeds 300000 pixels.</translation>
     </message>
     <message>
+        <source>La boîte est trop déformée pour conserver la grille. Déplacez un coin.</source>
+        <translation>The transform box is too distorted to preserve the grid. Move a corner.</translation>
+    </message>
+    <message>
         <source>La symétrie et l&apos;aperçu du motif ne sont pas pris en charge avec cet outil. Le tracé de symétrie est masqué avec les outils non pris en charge. Le mode Aperçu du motif n&apos;effectue pas de bouclage avec les outils non pris en charge.</source>
         <translation>Symmetry and Pattern Preview are not supported with this tool. The symmetry path is hidden with unsupported tools. Pattern Preview mode does not wrap with unsupported tools.</translation>
     </message>
@@ -9221,6 +9225,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Lecture de « %1 »…</source>
         <translation>Reading &quot;%1&quot;…</translation>
+    </message>
+    <message>
+        <source>La boîte est trop déformée pour conserver la grille. Déplacez un coin.</source>
+        <translation>The transform box is too distorted to preserve the grid. Move a corner.</translation>
     </message>
     <message>
         <source>Enregistrement annulé.</source>

@@ -2442,8 +2442,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       du bord et garde les positions exactes à l’intérieur (#25183).
 - [x] Pendant la transformation, l’aperçu compose les pixels déplacés sous le masque délié du calque ou du
       groupe, avec l’opacité, les effets et l’écrêtage du document (#4560).
-- [ ] Boîte choisie pendant la Déformation (#12493) ;
-      poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
+- [x] Une boîte choisie pendant la Déformation garde la grille et emporte les points de contrôle. Retour à la
+      grille, Annuler et Rétablir avant validation, une seule application, refus d’un cadre dégénéré (#12493).
+- [ ] Poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
       droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du
       contour du triangle actif, et Créer une ellipse sur la taille de l'ellipse active ou 100 × 100 sur un calque de

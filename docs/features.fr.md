@@ -342,7 +342,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et
   déplacées ensemble, les quinze styles et le Cylindre (cinq poignées : coins, inflexion, bas, enroulement), gardé
-  comme cylindre dans les PSD
+  comme cylindre dans les PSD. Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
+  perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
+  points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
 - Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
   déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
   profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur

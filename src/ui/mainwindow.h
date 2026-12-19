@@ -466,7 +466,7 @@ private:
     void addMask(int kind); // Session::MaskKind
     void addRulerUnits(QMenu* menu);
     void rulerChanged(); // valeurs de la Règle du document actif dans la barre d'options
-    void settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
+    bool settleTransforms(CanvasWidget* except = nullptr); // valide les transformations en cours
     void transformStateChanged();
     void fillWith(const QColor& color);
     bool canPaint(Session* s);
