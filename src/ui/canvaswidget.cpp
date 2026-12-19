@@ -4586,7 +4586,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
     if (drag_ != Drag::None || stroke_) return false;
     if (polygon_) cancelPolygon();
     // Transformation libre du tracé : la boîte encadre ses ancrages et ses tangentes (un tracé droit garde un pixel)
-    if (!outline && (path || pathTransformTarget())) {
+    if (!placement && !outline && (path || pathTransformTarget())) {
         const int active = session_->activePath();
         const img::Path* p = session_->pathAt(active);
         const auto cb = p ? p->controlBounds() : std::nullopt;
@@ -4597,7 +4597,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
         tools_->transform.start(QRectF(QPointF((*cb)[0], (*cb)[1]), QPointF(std::max((*cb)[2], (*cb)[0] + 1), std::max((*cb)[3], (*cb)[1] + 1))));
     } else {
         const std::optional<QRectF> frame = outline ? std::nullopt : session_->loneTextFrame();
-        if (!session_->beginTransform(outline)) return false;
+        if (!session_->beginTransform(outline, placement.has_value())) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
         tools_->transform.start(placement.value_or(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect())));
     }

@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <map>
 
@@ -552,9 +553,23 @@ void MainWindow::placeFile(bool linked, const QString& given)
     }
     const int dw = doc.width(), dh = doc.height();
     const bool smart = linked || prefs_.alwaysCreateSmartObjectsWhenPlacing;
-    const double k = prefs_.resizeImageDuringPlace ? std::min({1.0, double(dw) / cw, double(dh) / ch}) : 1.0;
+    // Une source plus dense conserve ses dimensions physiques (#14105). Seule une image
+    // encore trop grande à cette échelle est réduite pour tenir sur la page.
+    const double base = doc.resolution > 0 && c->resolution > doc.resolution && std::isfinite(c->resolution) ? doc.resolution / c->resolution : 1.0;
+    const double k = prefs_.resizeImageDuringPlace ? std::min({base, double(dw) / cw, double(dh) / ch}) : base;
+    // Un rectangle net prime pour l'incorporation (#14102). Sinon, les deux commandes visent
+    // la partie visible si la vue coupe la page sur les deux axes et n'est pas tournée (#14103).
+    const bool onSelection = !linked && doc.selection().sharpRect();
+    const QRectF page(0, 0, dw, dh);
+    QPointF center = page.center();
+    if (onSelection) {
+        center = QRectF(toQRect(doc.selection().bounds())).center();
+    } else if (std::abs(canvas->viewAngle()) <= 1e-6) {
+        const auto visible = canvas->visibleDocArea().boundingRect().intersected(page);
+        if (!visible.isEmpty() && visible.width() < dw && visible.height() < dh) center = visible.center();
+    }
     const auto offset = [smart](double v) { return smart && v >= 0 ? v : std::round(v); };
-    const double tx = offset((dw - cw * k) / 2), ty = offset((dh - ch * k) / 2);
+    const double tx = offset(center.x() - cw * k / 2), ty = offset(center.y() - ch * k / 2);
     img::Layer placed = place({k, 0, 0, k, tx, ty});
     if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
     const int before = s->history().index();
@@ -565,6 +580,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
             l.depth = d.layer(i).depth;
             d.layer(i) = std::move(l);
             d.setActive(i);
+            if (onSelection) d.clearSelection();
             return true;
         },
         linked ? tr("Importer et lier") : tr("Importer et incorporer"));
