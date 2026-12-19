@@ -2479,6 +2479,10 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Cadre du Mode masque montré par les commandes de transformation de l'outil Déplacement (8d6ded454f) ; propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
       en longueur et épaisseur, angle en lecture seule, symétries) ; lignes angle et longueur du panneau Informations
       pendant la Règle (A, D ou D1/D2 du rapporteur, X/Y et L/H tirés de la mesure)
+- [x] Placement hors cadre (#14102, #14103, #14105). Résolution physique de la source avant ajustement à
+      la page. Centrage sur la partie visible si les deux axes sont coupés dans une vue sans rotation.
+      Pour Importer et incorporer, priorité au rectangle de sélection à bords nets. Sa désélection
+      s'annule avec le placement. Le calque importé se transforme en entier, même avec une autre sélection.
 - [x] Demi-pixel à l'importation (#14114, 58e4597989). Les objets dynamiques liés ou incorporés conservent leur
       centre exact dans la transformation, à 100 % et après réduction. Seuls les pixels affichés sont arrondis.
 

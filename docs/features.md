@@ -313,8 +313,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Linked files and frame contents remain Smart Objects. A frame centers a smaller embedded image
   at 100% if it fits on both axes. Larger or linked images fill the frame by default. You can undo
   a replacement in one step.
-- Place Embedded and Place Linked preserve the exact image center in the transform, including half-pixel
-  offsets at 100% and when scaled down. The initial display snaps to the pixel grid to keep details sharp.
+- Outside a frame, a higher-resolution image keeps its physical size before fitting to the canvas.
+  A lower-resolution image keeps its pixel dimensions. Smart Objects preserve positive half-pixel
+  offsets in the transform. The initial display snaps to the pixel grid to keep details sharp.
+- When zoom crops both axes of an unrotated view, Place Embedded and Place Linked center the image
+  on the visible part of the canvas. Otherwise they use the canvas center. For Place Embedded, a
+  hard-edged rectangular selection takes priority. Placing the image clears the selection and Undo
+  restores it.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
   Each change renders the placement from the original contents and can be undone in one step.
 - Smart Filters: a Filter menu command or an Image › Adjustments command (all but HDR Toning and Match Color) applied

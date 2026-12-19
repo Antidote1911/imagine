@@ -339,9 +339,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les fichiers liés et le contenu des cadres restent des objets dynamiques. Dans un cadre, une image
   incorporée qui tient en largeur et en hauteur se centre à 100 %. Par défaut, une image plus grande
   ou liée couvre le cadre. Le remplacement de son contenu s'annule en une étape.
-- Importer et incorporer et Importer et lier centrent l’image au demi-pixel près, à 100 % comme après réduction.
-  La transformation conserve ce centre exact. Les pixels affichés à l’import s’alignent sur la grille pour
-  garder les détails nets.
+- Hors cadre, une image de résolution supérieure garde sa taille physique avant l'ajustement à la page.
+  Une image de résolution inférieure garde ses dimensions en pixels. Les objets dynamiques conservent
+  les décalages positifs au demi-pixel près et l'affichage initial s'aligne sur la grille des pixels.
+- Si le zoom coupe la page sur les deux axes sans rotation de la vue, Importer et incorporer et
+  Importer et lier centrent l'image sur la partie visible. Sinon, le centre de la page sert de repère.
+  Pour Importer et incorporer, une sélection rectangulaire à bords nets est prioritaire. L'importation
+  la désélectionne et Annuler la rétablit.
 - Dans Propriétés › Objet dynamique, le réglage Interpolation propose Au plus proche, Bilinéaire et Bicubique.
   Chaque changement recalcule le placement depuis le contenu d'origine et s'annule en une étape.
 - Filtres dynamiques : une commande du menu Filtre ou d'Image › Réglages (sauf Virage HDR et Correspondance de la couleur)

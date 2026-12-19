@@ -28161,6 +28161,94 @@ private slots:
         QCOMPARE(c->session()->doc().layerCount(), 1);
     }
 
+    void placePositionAndResolution()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.newDocument(400, 300, false);
+        Session* s = view->session();
+        const auto page = QRectF(0, 0, 400, 300);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto image = [&](int width, int height, int dpi) {
+            img::Document source(width, height);
+            source.resolution = dpi;
+            source.addLayer("Source");
+            source.layer(0).pixels.fillRect(source.bounds(), {110, 75, 35, 255});
+            const QString file = dir.filePath(QStringLiteral("%1-%2-%3.imagine").arg(width).arg(height).arg(dpi));
+            QString error;
+            return Session(std::move(source), QStringLiteral("Test")).writeNative(file, error) ? file : QString();
+        };
+        const QString small = image(100, 60, 72), big = image(1000, 800, 72);
+        const QString print = image(600, 300, 300), low = image(100, 60, 36);
+        QVERIFY(!small.isEmpty() && !big.isEmpty() && !print.isEmpty() && !low.isEmpty());
+        const auto place = [&](const QString& file, bool linked, QRectF expected, bool clearsSelection) {
+            const auto selection = s->doc().selection();
+            const auto before = s->history().index();
+            w.placeFile(linked, file);
+            QVERIFY(view->isTransforming());
+            const auto box = w.tools().transform.box;
+            view->commitTransform();
+            QCOMPARE(box, expected);
+            QCOMPARE(s->doc().hasSelection(), !selection.empty() && !clearsSelection);
+            QCOMPARE(s->history().index(), before + 1);
+            const auto pose = img::smartPose(*s->doc().activeLayer());
+            QVERIFY(pose);
+            QCOMPARE(pose->m[2], expected.x());
+            QCOMPARE(pose->m[5], expected.y());
+            s->undo();
+            QCOMPARE(s->doc().layerCount(), 1);
+            QVERIFY(s->doc().selection() == selection);
+        };
+        view->zoomTo(1, {});
+        view->centerOn(page.center());
+        // Le fichier à 300 ppp entre sur la page après correction de sa taille physique.
+        place(print, false, {128, 114, 144, 72}, false);
+        place(print, true, {128, 114, 144, 72}, false);
+        place(low, false, {150, 120, 100, 60}, false);
+        QImage png(254, 127, QImage::Format_RGB32);
+        png.setDotsPerMeterX(10000);
+        png.setDotsPerMeterY(10000);
+        png.fill(Qt::blue);
+        const auto high = dir.filePath(QStringLiteral("254-ppp.png"));
+        QVERIFY(png.save(high));
+        place(high, false, {164, 132, 72, 36}, false);
+        view->zoomTo(5, {});
+        view->centerOn({147.5, 82});
+        const auto visible = [&] { return page.intersected(view->visibleDocArea().boundingRect()).center(); };
+        const auto around = [&](QPointF center) { return QRectF(center.x() - 50, center.y() - 30, 100, 60); };
+        const QPointF target = visible();
+        QVERIFY(target != page.center());
+        place(small, false, around(target), false);
+        place(small, true, around(target), false);
+        place(big, false, {std::round(target.x() - 187.5), std::round(target.y() - 150), 375, 300}, false);
+        // Une sélection rectangulaire nette prime seulement pour Importer et incorporer.
+        s->selectMask(img::Mask::rect(400, 300, {300, 200, 80, 80}), QStringLiteral("Rectangle"));
+        place(small, false, {290, 210, 100, 60}, true);
+        place(small, true, around(target), false);
+        w.placeFile(false, small);
+        QVERIFY(!s->doc().hasSelection());
+        view->cancelTransform();
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{300, 200, 80, 80}));
+        s->selectMask(img::Mask::ellipse(400, 300, 300, 200, 380, 280, true), QStringLiteral("Ellipse"));
+        place(small, false, around(target), false);
+        s->deselect();
+        view->centerOn({35, 20});
+        const auto clipped = visible();
+        QVERIFY(clipped.x() > 35 && clipped.y() > 20);
+        place(small, false, around(clipped), false);
+        view->setViewAngle(25);
+        place(small, false, {150, 120, 100, 60}, false);
+        view->setViewAngle(0);
+        view->zoomTo(view->height() / 330., {});
+        view->centerOn({90. - view->width() / (2 * view->zoom()), 150.});
+        const QRectF strip = page.intersected(view->visibleDocArea().boundingRect());
+        QVERIFY(strip.width() < 400 && strip.height() == 300);
+        place(small, false, {150, 120, 100, 60}, false);
+    }
+
     void placeHalfPixel()
     {
         MainWindow w;
@@ -28173,6 +28261,9 @@ private slots:
         QVERIFY(dir.isValid());
         const auto image = [&](int width, int height) {
             QImage source(width, height, QImage::Format_RGB32);
+            // Qt ajoute par défaut la résolution de l'écran au PNG. On veut ici la taille en pixels.
+            source.setDotsPerMeterX(2500);
+            source.setDotsPerMeterY(2500);
             source.fill(Qt::red);
             for (int x = 1; x < width; x += 2)
                 for (int y = 0; y < height; ++y) source.setPixelColor(x, y, Qt::blue);
