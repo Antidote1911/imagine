@@ -40,6 +40,8 @@ QStringList defaultAlternateKeys(const QString& id);
 
 // Un raccourci de menu (format portable) contient Ctrl ou une touche de fonction (règle de Photoshop) ; vide : permis
 bool menuKeysAllowed(const QString& keys);
+// Vide sauf si le système intercepte cette combinaison avant Imagine.
+QString reservedShortcutWarning(const QString& keys);
 // « Résumer… » : page HTML des commandes qui ont un raccourci, par menu
 QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 

@@ -79,6 +79,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Keyboard Shortcuts, select a menu command and click **Add Shortcut**. You can add up to
   eight alternatives to its primary shortcut. Click a combination to edit or remove it.
   **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
+  Imagine flags shortcuts reserved by your operating system when you enter or import them.
 - In Edit › Keyboard Shortcuts, click **Import…** to read a Photoshop set (`.kys` or
   `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
   and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.

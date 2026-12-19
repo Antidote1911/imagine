@@ -21565,6 +21565,10 @@ Do you want to continue?</translation>
         <source>Touches non exportées pour %1.</source>
         <translation>Shortcuts not exported for %1.</translation>
     </message>
+    <message>
+        <source>Le système réserve le raccourci « %1 ».</source>
+        <translation>The shortcut “%1” is reserved by the system.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

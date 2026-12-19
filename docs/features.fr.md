@@ -89,6 +89,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Ajouter un raccourci**. Vous pouvez ajouter jusqu’à huit combinaisons à la touche principale.
   Cliquez sur une combinaison pour la modifier ou la supprimer. **Utiliser par défaut** rétablit
   toutes les touches de la commande. F2, F3 et F4 servent aussi à couper, copier et coller.
+  Imagine signale les touches réservées par votre système lors de la saisie et de l’import.
 - Dans Édition › Raccourcis clavier, cliquez sur **Importer…** pour lire un ensemble Photoshop
   (`.kys` ou `Keyboard Shortcuts.psp`). Vous pouvez aussi l’ouvrir ou le déposer dans Imagine.
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.

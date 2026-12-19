@@ -500,6 +500,8 @@ Fait :
 - [x] Raccourcis de menus multiples. Jusqu'à huit touches supplémentaires, modifiables et supprimables
       séparément. Configurations nommées, résumé, import et export Photoshop. F2, F3, F4, Maj + Retour
       arrière, Maj + F7, Ctrl + +, Ctrl + Alt + 0, F9 et Ctrl + F4 hors Mac suivent PhotoCraft.
+- [x] Signaler les raccourcis réservés par le système à la saisie et lors du chargement d'un
+      ensemble. Les combinaisons dépendent de la plateforme, comme dans PhotoCraft.
 - [ ] Raccourcis clavier. Un seul raccourci par outil, les suivants sont signalés dans l'aperçu.
       Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
       les propositions de correspondances et l'offre d'import au premier démarrage.
