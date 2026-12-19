@@ -654,6 +654,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
+  Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
+  Déplacez une épingle ou tournez son anneau pour régler le flou. Sur un diaphragme, les points intérieurs
+  règlent le contour progressif et le carré règle l’arrondi. Dans Inclinaison-Décalage, déplacez les lignes
+  pleines pour délimiter la zone nette, les pointillés pour régler la transition et les points pour orienter
+  la bande. Avec une sélection active, les épingles se placent dans ses limites. Affichage › Afficher ›
+  Modifier les épingles masque ou montre les poignées sur l’image.
 - Dans Flou de l’objectif, choisissez la transparence, le masque de fusion ou une couche alpha comme
   carte de profondeur. Cliquez sur l’image pour régler la distance focale du flou. Inverser s’applique
   aussi à la distance prélevée. Sur une image de plus de cinq mégapixels, Plus rapide peut réduire

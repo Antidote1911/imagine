@@ -118,7 +118,14 @@ public:
             if (shape != mask()) setMask(shape);
         }
         if (!isVisible() && parentWidget() && parentWidget()->isVisible()) show();
-        if (!picked_) setCursor(drag_.enabled && drag_.enabled() ? Qt::SizeAllCursor : Qt::ArrowCursor);
+        if (!picked_) {
+            Qt::CursorShape cursor = Qt::ArrowCursor;
+            if (drag_.enabled && drag_.enabled()) {
+                const auto point = at(QCursor::pos());
+                cursor = drag_.cursor && point ? drag_.cursor(*point) : Qt::SizeAllCursor;
+            }
+            setCursor(cursor);
+        }
     }
     std::optional<QPointF> at(QPoint global) const { return source().docPointF ? source().docPointF(global) : std::nullopt; }
     void pressAt(QPoint global, Qt::KeyboardModifiers mods = {})
@@ -151,7 +158,14 @@ public:
     }
 
 protected:
-    void paintEvent(QPaintEvent*) override { QPainter(this).fillRect(rect(), QColor(0, 0, 0, 1)); }
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.fillRect(rect(), QColor(0, 0, 0, 1));
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        if (drag_.paint) drag_.paint(p);
+    }
     void mousePressEvent(QMouseEvent* e) override
     {
         if (e->button() == Qt::LeftButton) pressAt(e->globalPosition().toPoint(), e->modifiers());
@@ -203,7 +217,7 @@ QWidget* attach(QWidget* dialog, Drag d, Pick picked)
 
 } // namespace
 
-void attachDrag(QWidget* dialog, Drag d) { attach(dialog, std::move(d), {}); }
+QWidget* attachDrag(QWidget* dialog, Drag d) { return attach(dialog, std::move(d), {}); }
 
 QWidget* attachPick(QWidget* dialog, Pick picked) { return attach(dialog, {}, std::move(picked)); }
 

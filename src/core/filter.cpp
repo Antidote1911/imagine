@@ -3035,16 +3035,17 @@ void unpremulPx(float acc[4])
 
 } // namespace
 
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins)
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas)
 {
     if (w <= 0 || h <= 0 || pins.empty()) return;
-    const float ss = std::max(static_cast<float>(std::min(w, h)), 1.0f);
+    if (canvas.empty()) canvas = {0, 0, w, h};
+    const float ss = static_cast<float>(std::min(canvas.w, canvas.h));
     const FloatImage src = px;
     parallelFor(static_cast<size_t>(h), [&](size_t yy) {
         for (int x = 0; x < w; ++x) {
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(yy) + 0.5f;
             for (const SpinPin& p : pins) {
-                const float cx = p.x * static_cast<float>(w), cy = p.y * static_cast<float>(h);
+                const float cx = canvas.x + p.x * static_cast<float>(canvas.w), cy = canvas.y + p.y * static_cast<float>(canvas.h);
                 const float a = (std::isfinite(p.angle) ? p.angle : 0.0f) * 3.14159265f / 180, sa = std::sin(a), ca = std::cos(a);
                 const float dx = fx - cx, dy = fy - cy;
                 const float u = (dx * ca + dy * sa) / (std::max(p.radiusX, 1e-3f) * ss), v = (-dx * sa + dy * ca) / (std::max(p.radiusY, 1e-3f) * ss);

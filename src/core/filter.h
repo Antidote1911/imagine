@@ -244,7 +244,7 @@ struct SpinPin {
     float angle = 0;
     float blurAngle = 15; // 0 à 360
 };
-void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins);
+void spinBlur(FloatImage& px, int w, int h, const std::vector<SpinPin>& pins, Rect canvas = {});
 // Flou de tracé : flou directionnel qui suit les tracés (tangentes pondérées par l'inverse de la distance), de
 // longueur Vitesse, diminuée vers la fin du tracé par Effilé (%)
 struct BlurPath {
