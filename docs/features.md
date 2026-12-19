@@ -144,6 +144,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
+- Precise inner and outer glows round the width of the solid area to the nearest pixel. Outer Glow noise
+  stays within the selected amount and tapers off at the edge.
 - Layer styles: drop shadow, inner shadow, outer and inner glow, bevel and emboss, satin, color, gradient and pattern overlays, stroke; Layer Style dialog with live preview, global light, copy/paste/clear style, scale effects, hide all effects, rasterize style, create layers from the effects; `fx` and the effects list in the Layers panel; Styles panel (presets, New Style, new group, load and save .asl style libraries)
 - File › Scripts › Flatten All Layer Effects
 

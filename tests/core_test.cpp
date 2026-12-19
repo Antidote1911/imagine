@@ -12645,6 +12645,56 @@ static void testGlowDetails()
         return g;
     };
     const auto at = [](const std::vector<Rgba8>& px, int x, int y) { return px[static_cast<size_t>(y) * 400 + static_cast<size_t>(x)]; };
+    // Lueur Précise, taille 16 et diffusion 40 % : six pixels pleins puis la pente sur onze pixels (#24009).
+    for (FxKind kind : {FxKind::OuterGlow, FxKind::InnerGlow}) {
+        Effect g = glow(kind);
+        g.size = 16;
+        g.spread = 0.4f;
+        g.precise = true;
+        const auto px = renderAll(orangeDocument(g));
+        for (const auto& [distance, coverage] : {std::pair{6, 255}, {7, 232}, {10, 162}, {16, 23}}) {
+            const int x = kind == FxKind::OuterGlow ? 100 - distance : 99 + distance;
+            CHECK(std::abs(255 - at(px, x, 150).r - coverage) <= 2);
+        }
+        g.spread = 6.f / 16;
+        CHECK(px == renderAll(orangeDocument(g)));
+    }
+    // Bruit de la lueur externe (#24914). La variation est bornée et s'atténue vers le bord.
+    {
+        Effect g = glow(FxKind::OuterGlow);
+        const auto base = renderAll(orangeDocument(g));
+        for (int p : {1, 5, 10, 15, 20, 30, 50, 100}) {
+            g.noise = p / 100.f;
+            const auto doc = orangeDocument(g);
+            const auto px = renderAll(doc);
+            int lo = 0, hi = 0, gone = 0, strongGone = 0;
+            for (int y = 66; y <= 74; ++y)
+                for (int x = 110; x <= 289; ++x) {
+                    const int r = at(px, x, y).r;
+                    const int delta = r - at(base, x, y).r;
+                    lo = std::min(lo, delta);
+                    hi = std::max(hi, delta);
+                    gone += r == 255;
+                    strongGone += y >= 70 && r == 255;
+                }
+            const int bound = static_cast<int>(std::ceil(255 * g.noise)) + 1;
+            CHECK(lo < 0 && hi > 0 && lo >= -bound && hi <= bound);
+            CHECK(at(px, 200, 30).r == 255);
+            if (p == 1) CHECK(gone == 0);
+            if (p == 5) CHECK(strongGone == 0);
+            if (p == 50) CHECK(gone >= 240 && gone <= 400);
+            if (p == 100) {
+                CHECK(gone >= 400 && gone <= 600);
+                for (const auto& [y, min, max] : {std::tuple{66, 15, 27}, {67, 54, 74}, {68, 115, 140}, {69, 195, 230}}) {
+                    int peak = 0;
+                    for (int x = 110; x <= 289; ++x) peak = std::max(peak, 255 - at(px, x, y).r);
+                    CHECK(peak >= min && peak <= max);
+                }
+                CHECK(renderAll(doc) == px);
+                CHECK(compositeAt(doc, 212, 72) == at(px, 212, 72)); // même grain sur un rendu partiel
+            }
+        }
+    }
     // Bruit 50 d'une lueur interne : 260 à 430 pixels sans lueur dans la bande du haut (343 dans Photoshop), un noir
     // plein, et au bord un mélange de lueur entière et partielle
     for (const auto& [noise, lo, hi] : {std::tuple{0.5f, 260, 430}, std::tuple{1.0f, 400, 580}}) {
