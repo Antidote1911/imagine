@@ -141,6 +141,7 @@ add_library(imagine_core STATIC
     src/core/lens.h src/core/lens.cpp
     src/core/exif.h src/core/exif.cpp
     src/core/fill.h       src/core/fill.cpp
+    src/core/outlinefill.h src/core/outlinefill.cpp
     src/core/stack.h      src/core/stack.cpp
     src/core/pathexport.h src/core/pathexport.cpp
     src/core/lutexport.h  src/core/lutexport.cpp

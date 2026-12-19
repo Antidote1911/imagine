@@ -734,6 +734,9 @@ private:
     // Rectangle de a à cur selon le style (Maj : carré, Alt : à partir du centre), coins sur les bords des pixels
     static QRect styledRect(QPointF a, QPointF cur, bool square, bool center, const RectStyle& style);
     void finishMarquee();
+    bool canStartOutline();
+    void paintOutline(const std::vector<img::PointF>& points);
+    void outlineMarquee(const QRect& rect);
     void finishLasso();
     void polygonClick(QPointF pos, Qt::KeyboardModifiers mods);
     void closePolygon();
@@ -1003,6 +1006,7 @@ private:
     bool altPolygon_ = false; // lasso passé en lasso polygonal par Alt (Photoshop) : relâcher Alt ferme
     bool polygon_ = false;               // un lasso polygonal ou magnétique est en cours (entre deux clics)
     Tool polygonTool_ = Tool::PolygonLasso;
+    std::optional<OutlineFillSettings::Shape> outlineGesture_;
     // Lasso magnétique : contour posé (path_), rangs des points d'ancrage, contour vivant jusqu'au pointeur et
     // trajet du pointeur depuis le dernier point d'ancrage
     std::unique_ptr<img::EdgeTracer> tracer_;

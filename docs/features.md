@@ -7,7 +7,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Interface and workspaces
 
-- Interface laid out like Photoshop: options bar, toolbar (all 71 Photoshop tools, all working), complete
+- Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
@@ -248,6 +248,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
+- Outline Fill (`G`, grouped with Gradient and Paint Bucket). Draw freehand, hold `Alt` and click for
+  straight segments, or drag a rectangle or ellipse. Release `Alt` or press `Enter` to close the outline.
+  Press `Escape` to cancel. Fill the shape, stroke it, or do both with a background-colored stroke.
+  Average samples the active layer or all visible layers. Your selection limits the paint and stays in place.
+  A single undo reverses the operation, including the optional new layer.
 - Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool

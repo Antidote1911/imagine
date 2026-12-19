@@ -194,6 +194,7 @@
 #include <QFontComboBox>
 #include <QAbstractItemView>
 #include <QOpenGLWidget>
+#include <QScrollArea>
 #include <QPainter>
 #include <QGlyphRun>
 #include <QRawFont>
@@ -770,6 +771,261 @@ private slots:
     }
 
     // Baguette magique (W) : région de couleur proche, modes de sélection, tous les calques, taille d'échantillonnage.
+    void outlineFill()
+    {
+        MainWindow w;
+        w.resize(1540, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 180, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        Session* s = canvas->session();
+        const auto& d = s->doc();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+            QTest::mouseMove(canvas, (a + b) / 2);
+            QTest::mouseMove(canvas, b);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+        };
+        w.setTool(Tool::PaintBucket);
+        QTest::keyClick(&w, Qt::Key_G, Qt::ShiftModifier);
+        QCOMPARE(w.tools().tool, Tool::OutlineFill);
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        const img::Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255}, white{255, 255, 255, 255};
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* shape = page->findChild<QComboBox*>(QStringLiteral("outlineShape"));
+        auto* style = page->findChild<QComboBox*>(QStringLiteral("outlineStyle"));
+        auto* width = page->findChild<QSpinBox*>(QStringLiteral("outlineWidth"));
+        auto* location = page->findChild<QComboBox*>(QStringLiteral("outlinePosition"));
+        auto* source = page->findChild<QComboBox*>(QStringLiteral("outlineSource"));
+        auto* mode = page->findChild<QComboBox*>(QStringLiteral("outlineMode"));
+        auto* all = page->findChild<QCheckBox*>(QStringLiteral("outlineAllLayers"));
+        auto* fresh = page->findChild<QCheckBox*>(QStringLiteral("outlineNewLayer"));
+        QVERIFY(shape && style && width && location && source && mode && all && fresh);
+        // Une fenêtre étroite ne doit pas faire disparaître toute la page dans le chevron de QToolBar.
+        auto* next = page->findChild<QToolButton*>(QStringLiteral("optionsNext"));
+        auto* previous = page->findChild<QToolButton*>(QStringLiteral("optionsPrevious"));
+        QVERIFY(next && previous);
+        w.resize(1024, 800);
+        QTRY_VERIFY(shape->isVisible() && next->isVisible() && next->isEnabled());
+        auto* view = page->findChild<QScrollArea*>();
+        QVERIFY(view);
+        QTRY_COMPARE(view->viewport()->width(), page->width() - previous->width() - next->width());
+        for (int i = 0; i < 5 && next->isEnabled(); ++i) next->click();
+        QVERIFY(!next->isEnabled() && previous->isEnabled());
+        QVERIFY(fresh->mapTo(page, fresh->rect().topRight()).x() < page->width());
+        w.resize(1540, 850);
+        QTRY_VERIFY(!previous->isVisible() && shape->mapTo(page, QPoint()).x() >= 0);
+        QVERIFY(!width->isEnabled() && !location->isEnabled() && !all->isEnabled());
+        QCOMPARE(width->value(), 3);
+        QCOMPARE(location->currentIndex(), 1);
+        const auto enabled = [&](img::BlendMode m) {
+            return qobject_cast<QStandardItemModel*>(mode->model())->item(mode->findData(int(m)))->isEnabled();
+        };
+        QVERIFY(!enabled(img::BlendMode::Behind));
+        // Main levée, sur l'arrière-plan. Le relâchement ferme la forme, un clic seul ne fait rien.
+        const int start = s->history().index();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(60, 40));
+        QCOMPARE(s->history().index(), start);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 30));
+        for (auto v : {at(180, 30), at(180, 140), at(30, 140)}) QTest::mouseMove(canvas, v);
+        QCOMPARE(d.layer(0).pixelAt(80, 80), white);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(30, 140));
+        QCOMPARE(d.layer(0).pixelAt(80, 80), red);
+        QCOMPARE(d.layer(0).pixelAt(10, 80), white);
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(!d.hasSelection());
+        s->undo();
+        // La sélection limite le dessin, y compris si l'appui tombe dedans. Le trait mixte prend le bleu.
+        const img::Mask sel = img::Mask::rect(240, 180, {10, 10, 100, 145});
+        s->combineSelection(sel, img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        const int before = s->history().index();
+        shape->setCurrentIndex(1);
+        style->setCurrentIndex(2);
+        QVERIFY(width->isEnabled() && location->isEnabled());
+        width->setValue(4);
+        location->setCurrentIndex(0);
+        fresh->setChecked(true);
+        QVERIFY(enabled(img::BlendMode::Behind));
+        drag(at(30, 30), at(180, 140));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.active(), 1);
+        QCOMPARE(d.layer(1).pixelAt(31, 80), blue);
+        QCOMPARE(d.layer(1).pixelAt(80, 80), red);
+        QCOMPARE(d.layer(1).pixelAt(120, 80).a, 0);
+        QCOMPARE(d.layer(0).pixelAt(80, 80), white);
+        QVERIFY(d.selection() == sel);
+        s->undo();
+        QCOMPARE(d.layerCount(), 1);
+        drag(at(130, 20), at(180, 140));
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(d.layerCount(), 1);
+        s->redo();
+        QCOMPARE(d.layerCount(), 2);
+        s->undo();
+        // Échap en cours de glisser et changement de forme avec un contour ouvert.
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(30, 30));
+        QTest::mouseMove(canvas, at(130, 100));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(130, 100));
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(d.selection() == sel);
+        s->deselect();
+        shape->setCurrentIndex(2);
+        style->setCurrentIndex(0);
+        drag(at(30, 30), at(180, 140));
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.layer(1).pixelAt(80, 80), red);
+        QCOMPARE(d.layer(1).pixelAt(32, 32).a, 0);
+        // Moyenne lue sur le calque existant avant l'insertion, sans y prendre les pixels transparents.
+        source->setCurrentIndex(1);
+        QVERIFY(all->isEnabled());
+        shape->setCurrentIndex(1);
+        drag(at(30, 30), at(180, 140));
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(d.layer(2).pixelAt(32, 32), red);
+        s->undo();
+        all->setChecked(true);
+        drag(at(30, 30), at(180, 140));
+        const auto mean = d.layer(2).pixelAt(32, 32);
+        QVERIFY(mean.r == 255 && mean.g > 35 && mean.g < 85 && mean.g == mean.b);
+        mode->setCurrentIndex(mode->findData(int(img::BlendMode::Clear)));
+        QVERIFY(!fresh->isEnabled() && fresh->isChecked());
+        drag(at(45, 50), at(95, 110));
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(d.layer(2).pixelAt(60, 70).a, 0);
+        QCOMPARE(d.layer(2).pixelAt(32, 32), mean);
+        mode->setCurrentIndex(mode->findData(int(img::BlendMode::Normal)));
+        QVERIFY(fresh->isEnabled() && fresh->isChecked());
+        source->setCurrentIndex(0);
+        fresh->setChecked(false);
+        // Le même outil sur un masque de fusion ne touche pas les pixels du calque.
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s->editingMask() && !enabled(img::BlendMode::Clear));
+        w.tools().foreground = Qt::black;
+        drag(at(30, 30), at(120, 120));
+        QCOMPARE(d.layer(2).mask->pixelAt(40, 40).r, 0);
+        QCOMPARE(d.layer(2).mask->pixelAt(160, 40).r, 255);
+        QCOMPARE(d.layer(2).pixelAt(40, 40), mean);
+        s->undo();
+        QCOMPARE(d.layer(2).mask->pixelAt(40, 40).r, 255);
+    }
+
+    void outlineFillSegments()
+    {
+        MainWindow w;
+        w.resize(1360, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(180, 160, true);
+        auto* s = canvas->session();
+        const auto& d = s->doc();
+        w.setTool(Tool::OutlineFill);
+        w.tools().foreground = Qt::red;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto start = [&] {
+            QTest::keyPress(canvas, Qt::Key_Alt);
+            for (const QPoint& pt : {at(20, 20), at(120, 20), at(120, 110), at(20, 110)})
+                QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, pt);
+        };
+        const int before = s->history().index();
+        for (bool enter : {false, true}) {
+            start();
+            QCOMPARE(s->history().index(), before);
+            if (enter) QTest::keyClick(canvas, Qt::Key_Return, Qt::AltModifier);
+            QTest::keyRelease(canvas, Qt::Key_Alt);
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(d.layer(0).pixelAt(80, 60), (img::Rgba8{255, 0, 0, 255}));
+            QCOMPARE(d.layer(0).pixelAt(12, 12).g, 255);
+            s->undo();
+        }
+        auto* shape = w.findChild<OptionsBar*>()->findChild<QComboBox*>(QStringLiteral("outlineShape"));
+        QVERIFY(shape);
+        for (int cancel = 0; cancel < 3; ++cancel) {
+            start();
+            if (cancel == 0) QTest::keyClick(canvas, Qt::Key_Escape, Qt::AltModifier);
+            if (cancel == 1) w.setTool(Tool::Brush);
+            if (cancel == 2) shape->setCurrentIndex(1);
+            QTest::keyRelease(canvas, Qt::Key_Alt);
+            QCOMPARE(s->history().index(), before);
+            w.setTool(Tool::OutlineFill);
+        }
+        auto& o = w.tools().outlineFill;
+        o.shape = OutlineFillSettings::Shape::Rectangle;
+        o.newLayer = true;
+        s->setLayerVisible(0, false);
+        const int hidden = s->history().index();
+        QSignalSpy status(canvas, &CanvasWidget::message);
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        disconnect(canvas, &CanvasWidget::refused, &w, nullptr);
+        const auto draw = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 20));
+            QTest::mouseMove(canvas, at(120, 100));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(120, 100));
+        };
+        o.mode = img::BlendMode::Clear;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(20, 20));
+        QVERIFY(!status.isEmpty() && status.last().at(0).toString().contains(QStringLiteral("masqué")));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(20, 20));
+        QCOMPARE(s->history().index(), hidden);
+        o.mode = img::BlendMode::Normal;
+        draw();
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(s->history().index(), hidden + 1);
+        QCOMPARE(d.layer(1).pixelAt(60, 60), (img::Rgba8{255, 0, 0, 255}));
+        s->addLayer();
+        const int empty = s->history().index();
+        o.average = true;
+        draw();
+        QCOMPARE(refused.size(), 1);
+        QVERIFY(refused.last().at(0).toString().contains(QStringLiteral("Tous les calques")));
+        QCOMPARE(s->history().index(), empty);
+        QCOMPARE(d.layerCount(), 3);
+        o.allLayers = true;
+        draw();
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(d.layer(3).pixelAt(60, 60), (img::Rgba8{255, 0, 0, 255}));
+    }
+
+    void outlineFillOptions()
+    {
+        ToolState t;
+        t.tool = Tool::OutlineFill;
+        auto& o = t.outlineFill;
+        o.shape = OutlineFillSettings::Shape::Ellipse;
+        o.style = img::OutlineFillOptions::Style::FillStroke;
+        o.width = 45;
+        o.location = 2;
+        o.antialias = false;
+        o.feather = 2.5;
+        o.mode = img::BlendMode::Multiply;
+        o.opacity = 65;
+        o.newLayer = o.average = o.allLayers = true;
+        const QVariantMap preset = captureToolOptions(t, t.tool);
+        QVERIFY(toolPaintsColor(t.tool));
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("tools.ini")), QSettings::IniFormat);
+        saveToolSettings(settings, t);
+        ToolState back;
+        loadToolSettings(settings, back);
+        QCOMPARE(back.tool, Tool::OutlineFill);
+        QCOMPARE(captureToolOptions(back, back.tool), preset);
+        resetTool(t, t.tool);
+        QCOMPARE(o.shape, OutlineFillSettings::Shape::Freehand);
+        QCOMPARE(o.width, 3);
+        QVERIFY(!o.newLayer && o.antialias && !o.average);
+        applyToolOptions(t, t.tool, preset);
+        QCOMPARE(captureToolOptions(t, t.tool), preset);
+        applyToolOptions(t, t.tool, {{QStringLiteral("width"), 999}, {QStringLiteral("feather"), -5}, {QStringLiteral("opacity"), 0}});
+        QCOMPARE(o.width, 250);
+        QCOMPARE(o.feather, 0.);
+        QCOMPARE(o.opacity, 1);
+        QCOMPARE(toolOfFileKey(toolFileKey(t.tool)), std::optional<Tool>(t.tool));
+    }
+
     void magicWand()
     {
         MainWindow w;
@@ -8962,7 +9218,7 @@ private slots:
         QCOMPARE(dlg.extrasList()->topLevelItemCount(), 1);
         dlg.findChild<QPushButton*>(QStringLiteral("toolbarClear"))->click();
         QVERIFY(dlg.toolbarLayout().groups.empty());
-        QCOMPARE(dlg.extrasList()->topLevelItemCount(), 71); // tous les outils
+        QCOMPARE(dlg.extrasList()->topLevelItemCount(), 72); // tous les outils
         dlg.findChild<QPushButton*>(QStringLiteral("toolbarRestore"))->click();
         QCOMPARE(dlg.toolbarLayout(), ToolbarLayout::defaults());
         // Un outil déposé sur un autre dans les outils supplémentaires : la liste reste plate

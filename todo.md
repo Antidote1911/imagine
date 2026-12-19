@@ -10,8 +10,8 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
-  (71), tables de formats, `docs/gaps.md`.
-- Avancement : menus 669/692, outils 71/71.
+  (72), tables de formats, `docs/gaps.md`.
+- Avancement : menus 669/692, outils 72/72.
 
 ## 0. La base
 
@@ -71,7 +71,7 @@ Fait :
 
 - [x] Barre d'options de l'outil en haut, sous les menus ; réglages du pinceau et de la gomme dans l'ordre de
       Photoshop (les réglages pas encore faits sont présents et grisés)
-- [x] Barre d'outils à icônes : les 71 outils, dans l'ordre et les groupes de Photoshop, menu du groupe par
+- [x] Barre d'outils à icônes : les 72 outils, dans l'ordre et les groupes de Photoshop, menu du groupe par
       appui long ou clic droit, raccourcis (lettre, Maj + lettre pour l'outil suivant du groupe)
 - [x] Couleurs de premier plan et d'arrière-plan en bas de la barre d'outils (X permute, D rétablit)
 - [x] Espace de travail « Les indispensables » : Couleur, Nuancier, Dégradés, Motifs ; Propriétés, Réglages ;
@@ -977,7 +977,7 @@ Fait :
 - [ ] Pyramide d'affichage : limite de mémoire (aujourd'hui toutes les tuiles vues sont gardées)
 - [ ] Très grands documents (PSB, plus de 30 000 px) sans tout charger en mémoire
 
-## 2. Outils (71)
+## 2. Outils (72)
 
 **Déplacement et sélection**
 
@@ -1043,6 +1043,7 @@ Fait :
 - [x] Gomme magique (MagicEraser) — `E`
 - [x] Dégradé (Gradient) — `G`
 - [x] Pot de peinture (PaintBucket) — `G`
+- [x] Remplissage de contour (OutlineFill) — `G`
 
 **Texte et vectoriel**
 
@@ -2397,7 +2398,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
-- [ ] Peinture et retouche : outil Remplissage de contour (#22322)
+- [x] Remplissage de contour (#22322). Main levée, segments avec Alt, rectangle et ellipse. Fond, trait ou les
+      deux en une seule étape, couleur moyenne avant adoucissement sur le calque ou l’image visible, sélection
+      conservée, création facultative d’un calque. La barre d’options défile dans les fenêtres étroites.
 - [x] Contour du tracé (#16182). Les 17 outils utilisent chacun leur forme et leur traitement. Les sous-tracés
       sélectionnés se peignent en une seule étape d’historique. La pression simulée varie même sur un segment droit.
       Le bouton du panneau utilise le Pinceau quel que soit l’outil actif.

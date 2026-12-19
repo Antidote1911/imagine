@@ -61,6 +61,7 @@ const std::array kTools{
     ToolInfo{Tool::MagicEraser, QT_TRANSLATE_NOOP("Tools", "Outil Gomme magique"), "eraser", 'E', true},
     ToolInfo{Tool::Gradient, QT_TRANSLATE_NOOP("Tools", "Outil Dégradé"), "blend", 'G', true},
     ToolInfo{Tool::PaintBucket, QT_TRANSLATE_NOOP("Tools", "Outil Pot de peinture"), "paint-bucket", 'G', true},
+    ToolInfo{Tool::OutlineFill, QT_TRANSLATE_NOOP("Tools", "Outil Remplissage de contour"), "lasso", 'G', true},
     ToolInfo{Tool::Blur, QT_TRANSLATE_NOOP("Tools", "Outil Flou"), "droplet", 0, true},
     ToolInfo{Tool::Sharpen, QT_TRANSLATE_NOOP("Tools", "Outil Netteté"), "triangle", 0, true},
     ToolInfo{Tool::Smudge, QT_TRANSLATE_NOOP("Tools", "Outil Doigt"), "pointer", 0, true},
@@ -212,7 +213,7 @@ constexpr std::pair<Tool, const char*> kFileKeys[] = {
     {Tool::AdjustmentBrush, "adjb"}, {Tool::CloneStamp, "stam"}, {Tool::PatternStamp, "stmp"},
     {Tool::HistoryBrush, "hstB"}, {Tool::ArtHistoryBrush, "ahbt"}, {Tool::Eraser, "eras"},
     {Tool::BackgroundEraser, "sera"}, {Tool::MagicEraser, "mera"}, {Tool::Gradient, "bndT"},
-    {Tool::PaintBucket, "buck"}, {Tool::Blur, "blur"}, {Tool::Sharpen, "shar"}, {Tool::Smudge, "smud"},
+    {Tool::PaintBucket, "buck"}, {Tool::OutlineFill, "OtFl"}, {Tool::Blur, "blur"}, {Tool::Sharpen, "shar"}, {Tool::Smudge, "smud"},
     {Tool::Dodge, "dodg"}, {Tool::Burn, "burn"}, {Tool::Sponge, "dsat"}, {Tool::Pen, "penT"},
     {Tool::FreeformPen, "mpen"}, {Tool::CurvaturePen, "cpen"}, {Tool::AddAnchorPoint, "aknt"},
     {Tool::DeleteAnchorPoint, "dknt"}, {Tool::ConvertPoint, "cknt"}, {Tool::Type, "txBx"},
@@ -269,7 +270,7 @@ const std::vector<std::vector<Tool>>& toolGroups()
         {CloneStamp, PatternStamp},
         {HistoryBrush, ArtHistoryBrush},
         {Eraser, BackgroundEraser, MagicEraser},
-        {Gradient, PaintBucket},
+        {Gradient, PaintBucket, OutlineFill},
         {Blur, Sharpen, Smudge},
         {AdjustmentBrush},
         {Dodge, Burn, Sponge},
@@ -902,6 +903,7 @@ QString toolAbout(Tool tool)
     case Tool::BackgroundEraser: return QCoreApplication::translate("Tools", "Efface la couleur sous le centre de la forme et garde les contours.");
     case Tool::MagicEraser: return QCoreApplication::translate("Tools", "Efface d'un clic les pixels de couleur semblable.");
     case Tool::Gradient: return QCoreApplication::translate("Tools", "Remplit d'un passage entre des couleurs le long d'une ligne tracée.");
+    case Tool::OutlineFill: return QCoreApplication::translate("Tools", "Remplit la forme que vous dessinez ou en trace le contour.");
     case Tool::PaintBucket: return QCoreApplication::translate("Tools", "Remplit de la couleur de premier plan les pixels de couleur semblable.");
     case Tool::Blur: return QCoreApplication::translate("Tools", "Adoucit la zone sur laquelle vous peignez.");
     case Tool::Sharpen: return QCoreApplication::translate("Tools", "Accentue la netteté de la zone sur laquelle vous peignez.");

@@ -47,7 +47,7 @@ img::BrushSettings& brushOf(ToolState& s, Tool t)
 
 bool toolPaintsColor(Tool t)
 {
-    return t == Tool::Brush || t == Tool::Pencil || t == Tool::MixerBrush || t == Tool::ColorReplacement || t == Tool::PaintBucket ||
+    return t == Tool::Brush || t == Tool::Pencil || t == Tool::MixerBrush || t == Tool::ColorReplacement || t == Tool::PaintBucket || t == Tool::OutlineFill ||
            t == Tool::Gradient || ToolState::shapeTool(t) || t == Tool::Type || t == Tool::VerticalType;
 }
 
@@ -66,6 +66,7 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("aligned"), tools.clone.aligned);
         m.insert(QStringLiteral("sample"), static_cast<int>(tools.clone.sample));
         break;
+    case Tool::OutlineFill: return outlineToMap(tools.outlineFill);
     case Tool::PaintBucket:
         m.insert(QStringLiteral("tolerance"), tools.bucket.tolerance);
         m.insert(QStringLiteral("contiguous"), tools.bucket.contiguous);
@@ -116,6 +117,7 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         tools.clone.sample = static_cast<CloneSample>(sample);
         break;
     }
+    case Tool::OutlineFill: outlineFromMap(m, tools.outlineFill); break;
     case Tool::PaintBucket: {
         number("tolerance", tools.bucket.tolerance, 0, 255);
         flag("contiguous", tools.bucket.contiguous);
@@ -215,6 +217,7 @@ void resetTool(ToolState& t, Tool tool)
         break;
     }
     case Tool::PaintBucket: t.bucket = d.bucket; break;
+    case Tool::OutlineFill: t.outlineFill = d.outlineFill; break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
     case Tool::ColorReplacement: case Tool::BackgroundEraser: t.retouchTools.erase(tool); break;
     case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;
@@ -289,7 +292,7 @@ std::vector<ToolPreset> readToolPresets(const QSettings& settings)
         const QVariantMap m = v.toMap();
         const int tool = m.value(QStringLiteral("tool"), -1).toInt();
         const QString name = m.value(QStringLiteral("name")).toString().trimmed();
-        if (tool < 0 || tool > static_cast<int>(Tool::Zoom) || name.isEmpty()) continue;
+        if (tool < 0 || tool > static_cast<int>(Tool::OutlineFill) || name.isEmpty()) continue;
         ToolPreset p{name, static_cast<Tool>(tool), m.value(QStringLiteral("options")).toMap(), std::nullopt};
         if (const QColor c(m.value(QStringLiteral("color")).toString()); c.isValid()) p.color = c;
         presets.push_back(std::move(p));
