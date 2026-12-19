@@ -684,6 +684,15 @@ bool defaultShadows(const SmartFilter& f)
     return n == 0 || n == usual.size();
 }
 
+void readBlendOptions(const Descriptor& item, SmartFilter& f)
+{
+    f.visible = item.flag("enab", true);
+    if (const Descriptor* o = item.obj("blendOptions")) {
+        f.opacity = static_cast<uint8_t>(std::lround(std::clamp(o->number("Opct", 100), 0.0, 100.0) * 2.55));
+        f.blend = blendFromId(o->enumValue("Md  ")).value_or(BlendMode::Normal);
+    }
+}
+
 Value blendOptions(const SmartFilter& f)
 {
     Descriptor d("blendOptions");
@@ -814,11 +823,7 @@ std::optional<Descriptor> displaceItem(const SmartFilter& f)
 SmartFilter filterFromItem(const Descriptor& item)
 {
     SmartFilter f;
-    f.visible = item.flag("enab", true);
-    if (const Descriptor* o = item.obj("blendOptions")) {
-        f.opacity = static_cast<uint8_t>(std::lround(std::clamp(o->number("Opct", 100), 0.0, 100.0) * 2.55));
-        f.blend = blendFromId(o->enumValue("Md  ")).value_or(BlendMode::Normal);
-    }
+    readBlendOptions(item, f);
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
     if (d && d->classId == "LnsF") {
@@ -895,8 +900,17 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
         try {
             Reader r(*raw);
             Descriptor d = readDescriptor(r);
-            d.set("blendOptions", blendOptions(f));
-            d.set("enab", Value::boolean(f.visible));
+            // Un filtre opaque doit retrouver son descripteur exact, y compris les clés inconnues
+            // et la terminaison des noms. Ne remplacer que les options réellement modifiées.
+            SmartFilter before;
+            readBlendOptions(d, before);
+            if (f.opacity != before.opacity || f.blend != before.blend) {
+                Descriptor options = d.obj("blendOptions") ? *d.obj("blendOptions") : Descriptor("blendOptions");
+                if (f.opacity != before.opacity) options.set("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255));
+                if (f.blend != before.blend) options.set("Md  ", blendValue(f.blend, true));
+                d.set("blendOptions", Value::obj(std::move(options)));
+            }
+            if (f.visible != before.visible) d.set("enab", Value::boolean(f.visible));
             return d;
         } catch (const PsdError&) {
             return std::nullopt;
