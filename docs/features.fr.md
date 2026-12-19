@@ -7,6 +7,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Interface et espaces de travail
 
+- L'écran d'accueil permet de créer un document, de déposer une image ou de rouvrir un fichier récent.
+  Affichez les fichiers en grille ou en liste et triez-les par dernière ouverture, nom ou date de création.
+  Un clic droit permet d'ouvrir le dossier ou de retirer un fichier de la liste sans le supprimer du disque.
+- Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
+  les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
+  automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau

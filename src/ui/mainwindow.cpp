@@ -97,6 +97,7 @@
 #include "channeldialogs.h"
 #include "theme.h"
 #include "titlebar.h"
+#include "homescreen.h"
 #include "panelicons.h"
 #include "adjustdialogs.h"
 #include "adjusticon.h"
@@ -371,7 +372,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     // repères d'ancrage : la barre dessinée par ADS gère elle-même le déplacement.
     if (QGuiApplication::platformName() == QLatin1String("xcb")) DM::setConfigFlag(DM::FloatingContainerForceQWidgetTitleBar, true);
     // Pas de panneaux masqués sur le bord (onglets verticaux d'ADS) : Photoshop réduit les panneaux en icônes
-    dm_ = new DM(this);
+    pages_ = new QStackedWidget(this);
+    setCentralWidget(pages_);
+    dm_ = new DM(pages_);
+    pages_->addWidget(dm_);
     dm_->setStyleSheet(dm_->styleSheet() + theme::dockStyleSheet());
     connect(dm_, &DM::dockAreaCreated, this, &MainWindow::installPanelMenu);
     auto* floatingParent = new FloatingParent(this);
@@ -479,6 +483,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     refreshWorkspaceMenu();
     fitIconColumn();
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
+    createHome();
     currentChanged();
     // De retour dans Imagine : les objets liés dont le fichier a changé sont mis à jour (comme Photoshop)
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
@@ -487,6 +492,67 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 }
 
 MainWindow::~MainWindow() = default;
+
+void MainWindow::createHome()
+{
+    home_ = new HomeScreen;
+    pages_->addWidget(home_);
+    connect(home_, &HomeScreen::shown, this, &MainWindow::refreshHome);
+    connect(home_, &HomeScreen::newRequested, command(QStringLiteral("file.new")), &QAction::trigger);
+    connect(home_, &HomeScreen::openRequested, command(QStringLiteral("file.open")), &QAction::trigger);
+    connect(home_, &HomeScreen::openRecent, this, &MainWindow::openRecent);
+    connect(home_, &HomeScreen::removeRecent, this, &MainWindow::removeRecent);
+    connect(home_, &HomeScreen::clearRecent, command(QStringLiteral("file.openRecent.clear")), &QAction::trigger);
+    connect(home_, &HomeScreen::returnRequested, this, [this] { setHomeVisible(false); });
+    connect(optionsBar_, &OptionsBar::homeRequested, command(QStringLiteral("window.home")), &QAction::trigger);
+    connect(area_, &DocumentArea::openRequested, command(QStringLiteral("file.open")), &QAction::trigger);
+    for (auto it = commands_.cbegin(); it != commands_.cend(); ++it)
+        if (it.key().startsWith(QLatin1String("window.panel.")))
+            connect(it.value(), &QAction::triggered, this, [this] { setHomeVisible(false); });
+}
+
+void MainWindow::setHomeVisible(bool visible)
+{
+    if (!home_ || visible == (pages_->currentWidget() == home_)) return;
+    if (visible) {
+        if (screenMode_ == 2) setScreenMode(0);
+        panelIcons_->close();
+        restoreOptions_ = !optionsBar_->isHidden();
+        restoreTools_ = !toolBox_->isHidden();
+        optionsBar_->hide();
+        toolBox_->hide();
+        statusBar()->hide();
+        // ADS garde les panneaux détachés et leurs onglets pour le prochain affichage du gestionnaire.
+        dm_->hideManagerAndFloatingWidgets();
+        home_->setHasDocument(tabs_->count() > 0);
+        pages_->setCurrentWidget(home_);
+        home_->setFocus();
+    } else {
+        optionsBar_->setVisible(restoreOptions_);
+        toolBox_->setVisible(restoreTools_);
+        statusBar()->show();
+        pages_->setCurrentWidget(dm_);
+        fitIconColumn();
+        if (CanvasWidget* c = currentCanvas()) c->setFocus();
+    }
+}
+
+void MainWindow::refreshHome()
+{
+    if (!home_ || !home_->isVisible()) return;
+    const QSettings settings;
+    QStringList paths;
+    if (prefs_.showHomeRecentFiles) paths = settings.value(QStringLiteral("files/recent")).toStringList().mid(0, prefs_.recentFiles);
+    QHash<QString, QImage> previews;
+    // Pour un document ouvert, montrer aussi les modifications qui ne sont pas encore enregistrées.
+    for (int i = 0; i < tabs_->count() && !paths.isEmpty(); ++i) {
+        Session* s = canvasAt(i)->session();
+        if (s->path().isEmpty()) continue;
+        const QString path = QFileInfo(s->path()).absoluteFilePath();
+        if (paths.contains(path) && !previews.contains(path)) previews.insert(path, s->thumbnail(256));
+    }
+    home_->setRecent(paths, settings.value(QStringLiteral("files/recentOpened")).toMap(), previews);
+}
 
 // ---------------------------------------------------------------- construction
 
@@ -858,6 +924,10 @@ void MainWindow::createBars()
     auto* tab = new QShortcut(QKeySequence(Qt::Key_Tab), this);
     auto* shiftTab = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Tab), this);
     const auto tabKey = [this, tab, shiftTab](bool shift) {
+        if (home_ && home_->isVisible()) {
+            focusNextPrevChild(!shift);
+            return;
+        }
         QWidget* fw = QApplication::focusWidget();
         CanvasWidget* c = currentCanvas();
         const bool typing = (c && c->isEditingText()) || qobject_cast<QLineEdit*>(fw) || qobject_cast<QAbstractSpinBox*>(fw) ||
@@ -922,7 +992,7 @@ void MainWindow::createBars()
 
 void MainWindow::createDocks()
 {
-    // Zone centrale : les documents en onglets, ou un message d'accueil quand rien n'est ouvert.
+    // Zone centrale de l'espace de travail, également accessible sans document par Échap depuis l'accueil.
     area_ = new DocumentArea;
     tabs_ = area_->tabs();
     area_->imageSize = [](const QWidget* view) {
@@ -2740,11 +2810,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("view.twoHundredPercent"), {onCanvas([](CanvasWidget* c) { c->zoomTo(2, c->rect().center()); })}},
     };
     // Fichiers récents, préférences, raccourcis : sans document
-    h.insert(QStringLiteral("file.openRecent.clear"), {[this] {
-                 QSettings().remove(QStringLiteral("files/recent"));
-                 fillRecentMenu();
-             },
-                                                         false});
+    h.insert(QStringLiteral("file.openRecent.clear"), {[this] { storeRecent({}); }, false});
+    h.insert(QStringLiteral("window.home"), {[this] { setHomeVisible(tabs_->count() == 0 || pages_->currentWidget() != home_); }, false});
     const QStringList pages = preferencePageIds();
     for (int k = 0; k < pages.size(); ++k) h.insert(pages[k], {[this, k] { openPreferences(k); }, false});
     h.insert(QStringLiteral("edit.keyboardShortcuts"), {[this] { editShortcuts(); }, false});
@@ -3557,6 +3624,7 @@ void MainWindow::storeWorkspaceChanges()
 
 void MainWindow::selectWorkspace(const QString& id)
 {
+    setHomeVisible(false);
     if (!kBuiltinWorkspaces.contains(id) && !(id.startsWith(QLatin1String("custom:")) && customWorkspaces().contains(id.mid(7)))) return;
     if (id != workspace_) {
         storeWorkspaceChanges(); // Photoshop garde les changements d'un espace jusqu'à Réinitialiser
@@ -4005,7 +4073,7 @@ void MainWindow::createMenus()
         setCommandKeys(id, keys);
         const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
                                    id != QLatin1String("filter.convertForSmartFilters");
-        const bool keepsTransform = id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
+        const bool keepsTransform = id == QLatin1String("window.home") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
                                     id == QLatin1String("edit.transform.scale") || id == QLatin1String("edit.transform.rotate") ||
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
@@ -4018,6 +4086,7 @@ void MainWindow::createMenus()
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
         const bool recordable = actionRecordable(id);
         connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo = id == QLatin1String("edit.undo")] {
+            if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             const bool announced = recordable && actionsPanel_;
             if (announced && !actionsPanel_->beginCommand(id, actionLabel(a))) return;
@@ -4398,6 +4467,7 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
+    setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
@@ -5225,6 +5295,7 @@ void MainWindow::maskDisplayOptions()
 
 CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
 {
+    setHomeVisible(false);
     // Options d'affichage du masque de fusion : un document sans les siennes prend les dernières choisies (PhotoCraft)
     if (session->doc().maskOverlayColor == std::array<uint8_t, 3>{255, 0, 0} && session->doc().maskOverlayOpacity == 50) {
         const QSettings settings;
@@ -5928,6 +5999,7 @@ bool MainWindow::openFile(const QString& path, const QString& format)
             return false;
         }
         auto* panel = docks_[QStringLiteral("patterns")];
+        setHomeVisible(false);
         panel->toggleView(true);
         panel->setAsCurrentTab();
         panel->raise();
@@ -8542,6 +8614,7 @@ void MainWindow::showEvent(QShowEvent* e)
             fitIconColumn(); // tailles du séparateur connues après la mise en page
             // La disposition est relue avant que la fenêtre soit montrée : ADS laisse alors cachées les fenêtres
             // flottantes, même quand leurs panneaux sont ouverts
+            if (!dm_->isVisible()) return;
             for (ads::CFloatingDockContainer* f : dm_->floatingWidgets())
                 if (f && !f->isVisible() && !f->dockContainer()->openedDockWidgets().isEmpty()) f->show();
         });
@@ -8565,6 +8638,7 @@ void MainWindow::showSelectedNote()
 
 void MainWindow::currentChanged()
 {
+    setHomeVisible(tabs_->count() == 0 && prefs_.autoShowHome);
     if (familyCanvas_) familyCanvas_->previewTextFamily({});
     familyCanvas_ = nullptr;
     if (!settleTransforms(currentCanvas())) return; // la transformation d'un autre document est validée
@@ -9301,6 +9375,7 @@ void MainWindow::setScreenMode(int mode)
 {
     mode = std::clamp(mode, 0, 2);
     if (mode == screenMode_) return;
+    setHomeVisible(false);
     if (screenMode_ == 0) wasMaximized_ = isMaximized();
     const bool full = mode == 2;
     // Plein écran : ni menus, ni panneaux, ni barres ; l'image seule sur fond noir
@@ -11210,6 +11285,7 @@ void MainWindow::closeEvent(QCloseEvent* e)
         e->ignore();
         return;
     }
+    setHomeVisible(false); // enregistrer les panneaux de l'espace de travail, y compris les fenêtres flottantes
     setScreenMode(0); // la disposition et la taille enregistrées sont celles du mode standard
     if (panelsHidden_ != 0) togglePanels(true); // panneaux masqués par Tab : rendus avant d'enregistrer
     QSettings settings;
@@ -11293,13 +11369,57 @@ void MainWindow::dropEvent(QDropEvent* e)
 
 void MainWindow::addRecent(const QString& path)
 {
-    QSettings settings;
-    QStringList list = settings.value(QStringLiteral("files/recent")).toStringList();
+    QStringList list = QSettings().value(QStringLiteral("files/recent")).toStringList();
     const QString full = QFileInfo(path).absoluteFilePath();
     list.removeAll(full);
     list.prepend(full);
-    while (list.size() > prefs_.recentFiles) list.removeLast();
-    settings.setValue(QStringLiteral("files/recent"), list);
+    storeRecent(list.mid(0, prefs_.recentFiles), full);
+}
+
+void MainWindow::storeRecent(const QStringList& paths, const QString& opened)
+{
+    QSettings settings;
+    if (paths.isEmpty()) {
+        settings.remove(QStringLiteral("files/recent"));
+        settings.remove(QStringLiteral("files/recentOpened"));
+    } else {
+        QVariantMap times = settings.value(QStringLiteral("files/recentOpened")).toMap();
+        if (!opened.isEmpty()) times.insert(opened, QDateTime::currentSecsSinceEpoch());
+        times.removeIf([&](auto it) { return !paths.contains(it.key()); });
+        settings.setValue(QStringLiteral("files/recent"), paths);
+        settings.setValue(QStringLiteral("files/recentOpened"), times);
+    }
+    command(QStringLiteral("file.openRecent.clear"))->setEnabled(!paths.isEmpty());
+    refreshHome();
+}
+
+void MainWindow::removeRecent(const QString& path)
+{
+    QStringList list = QSettings().value(QStringLiteral("files/recent")).toStringList();
+    list.removeAll(path);
+    storeRecent(list);
+}
+
+void MainWindow::openRecent(const QString& path)
+{
+    if (pages_->currentWidget() == home_) {
+        // Revenir au document déjà ouvert, sans perdre ses modifications ni créer un second onglet.
+        for (int i = 0; i < tabs_->count(); ++i) {
+            const QString file = canvasAt(i)->session()->path();
+            if (!file.isEmpty() && QFileInfo(file).absoluteFilePath() == path) {
+                tabs_->setCurrentIndex(i);
+                setHomeVisible(false);
+                addRecent(path);
+                return;
+            }
+        }
+    }
+    if (!QFileInfo::exists(path)) {
+        QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'existe plus : il est retiré de la liste.").arg(path));
+        removeRecent(path);
+        return;
+    }
+    openFile(path);
 }
 
 void MainWindow::fillPixelAspectMenu()
@@ -11341,17 +11461,7 @@ void MainWindow::fillRecentMenu()
         // Comme dans Photoshop : le nom du fichier, le chemin en info-bulle
         auto* a = new QAction(QFileInfo(path).fileName(), recentMenu_);
         a->setToolTip(path);
-        connect(a, &QAction::triggered, this, [this, path] {
-            if (!QFileInfo::exists(path)) {
-                QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'existe plus : il est retiré de la liste.").arg(path));
-                QSettings settings;
-                QStringList l = settings.value(QStringLiteral("files/recent")).toStringList();
-                l.removeAll(path);
-                settings.setValue(QStringLiteral("files/recent"), l);
-                return;
-            }
-            openFile(path);
-        });
+        connect(a, &QAction::triggered, this, [this, path] { openRecent(path); });
         recentMenu_->insertAction(clear, a);
     }
     if (!list.isEmpty()) recentMenu_->insertSeparator(clear);
@@ -12971,7 +13081,8 @@ void MainWindow::applyPreferences()
     // La liste des fichiers récents suit sa nouvelle longueur
     QSettings settings;
     QStringList list = settings.value(QStringLiteral("files/recent")).toStringList();
-    if (list.size() > prefs_.recentFiles) settings.setValue(QStringLiteral("files/recent"), list.mid(0, prefs_.recentFiles));
+    if (list.size() > prefs_.recentFiles) storeRecent(list.mid(0, prefs_.recentFiles));
+    else refreshHome();
     fillRecentMenu();
 }
 

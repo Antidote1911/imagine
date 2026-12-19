@@ -5,6 +5,15 @@
 Les raccourcis sont ceux de Photoshop. Cette page donne les principaux ; les autres sont affichés à côté de chaque
 commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… (Ctrl+Alt+Maj+K).
 
+## Écran d'accueil
+
+| Touche | Action |
+|---|---|
+| Ctrl+N, Ctrl+O | créer un document, ouvrir un fichier |
+| Entrée ou Espace | ouvrir le fichier récent sélectionné |
+| Suppr | retirer le fichier sélectionné de la liste sans le supprimer du disque |
+| Échap | revenir à l'éditeur |
+
 ## Outils
 
 | Touche | Action |

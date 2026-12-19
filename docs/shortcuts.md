@@ -5,6 +5,15 @@
 The shortcuts are the same as in Photoshop. This page lists the main ones; the others are shown next to each command
 in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Shift+K).
 
+## Home screen
+
+| Key | Action |
+|---|---|
+| Ctrl+N, Ctrl+O | create a document, open a file |
+| Enter or Space | open the selected recent file |
+| Delete | remove the selected file from the list without deleting it from disk |
+| Esc | return to the editor |
+
 ## Tools
 
 | Key | Action |

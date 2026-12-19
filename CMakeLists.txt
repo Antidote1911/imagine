@@ -289,14 +289,17 @@ set(QT_VERSION_MAJOR 6)
 set(BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
+# Relancer aussi les correctifs sur les arbres de compilation où ADS est déjà téléchargé.
+set(qtads_patch "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-qtads.cmake")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${qtads_patch}")
+file(SHA256 "${qtads_patch}" qtads_patch_hash)
 FetchContent_Declare(qtads
     GIT_REPOSITORY https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
     GIT_TAG        v5.1.1
     GIT_SHALLOW    TRUE
     SYSTEM
     EXCLUDE_FROM_ALL
-    # Fenêtres flottantes sans parent (fenêtres natives orphelines avec Qt 6.12) : voir le script
-    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-qtads.cmake
+    PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_VERSION=${qtads_patch_hash} -P "${qtads_patch}"
 )
 FetchContent_MakeAvailable(qtads)
 target_compile_options(qtadvanceddocking-qt6 PRIVATE -w)
@@ -347,6 +350,7 @@ add_library(imagine_ui STATIC
     src/ui/toolbardialog.h src/ui/toolbardialog.cpp
     src/ui/colormenu.h src/ui/colormenu.cpp
     src/ui/documentarea.h src/ui/documentarea.cpp
+    src/ui/homescreen.h   src/ui/homescreen.cpp
     src/ui/characterpanel.h src/ui/characterpanel.cpp
     src/ui/typefields.h src/ui/typefields.cpp
     src/ui/opentype.h src/ui/opentype.cpp

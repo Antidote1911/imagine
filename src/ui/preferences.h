@@ -15,6 +15,7 @@ class QWidget;
 struct Preferences {
     // Général
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
+    bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
     bool autoCollapseIconPanels = false;
@@ -56,6 +57,7 @@ struct Preferences {
     bool useGpu = true; // prend effet au prochain lancement
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
+    bool showHomeRecentFiles = true;
     // Transparence et couleurs non imprimables : le damier (taille : aucune, petite, moyenne, grande ; couleurs : les
     // huit paires de Photoshop, puis personnalisées)
     static constexpr int kCustomCheckerColors = 8;

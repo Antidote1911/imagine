@@ -860,6 +860,8 @@ Window	---		---
 Window	Options		window.panel.options
 Window	Tools		window.panel.tools
 Window	Contextual Task Bar		window.panel.contextualTaskBar
+Window	---		---
+Window	Home		window.home
 # Commandes de PhotoCraft sans ligne de menu (chemin précédé de « - ») : raccourcis, recherche exclue
 -View/Show	Pixel Grid		view.show.pixelGrid
 -View/Show	Brush Preview		view.show.brushPreview

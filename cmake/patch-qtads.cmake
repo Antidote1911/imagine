@@ -75,3 +75,21 @@ if(done EQUAL -1)
     file(WRITE "${file}" "${text}")
     message(STATUS "patch-qtads : destruction du gestionnaire sans comportement indéfini")
 endif()
+
+# Quatrième correctif : une disposition restaurée peut supprimer des fenêtres flottantes
+# avant le premier affichage de l'éditeur. Avec l'accueil, les deleteLater() ont alors
+# le temps de s'exécuter. Ne pas garder ces fenêtres dans les listes que showEvent() parcourt.
+set(file "${CMAKE_CURRENT_SOURCE_DIR}/src/DockManager.cpp")
+file(READ "${file}" text)
+set(before "int removed = d->FloatingWidgets.removeAll(FloatingWidget);")
+set(after "d->UninitializedFloatingWidgets.removeAll(FloatingWidget); // Imagine (cmake/patch-qtads.cmake)\n\td->HiddenFloatingWidgets.removeAll(FloatingWidget);\n\t${before}")
+string(FIND "${text}" "${after}" done)
+if(done EQUAL -1)
+    string(FIND "${text}" "${before}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "patch-qtads : ligne attendue introuvable dans ${file} (version d'ADS changée ?)")
+    endif()
+    string(REPLACE "${before}" "${after}" text "${text}")
+    file(WRITE "${file}" "${text}")
+    message(STATUS "patch-qtads : oublier les fenêtres supprimées avant l'affichage du gestionnaire")
+endif()

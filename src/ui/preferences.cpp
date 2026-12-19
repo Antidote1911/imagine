@@ -173,6 +173,8 @@ Preferences Preferences::load()
     QSettings s;
     Preferences p;
     p.resetOnQuit = s.value(QStringLiteral("prefs/resetOnQuit"), p.resetOnQuit).toBool();
+    p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
+    p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
     p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
@@ -245,6 +247,8 @@ void Preferences::save() const
 {
     QSettings s;
     s.setValue(QStringLiteral("prefs/resetOnQuit"), resetOnQuit);
+    s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
+    s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
@@ -403,6 +407,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs HUD :"), greyedCombo({QCoreApplication::translate("Preferences", "Bande de teinte")}));
     general->addRow(QCoreApplication::translate("Preferences", "Interpolation de l'image :"), greyedCombo({QCoreApplication::translate("Preferences", "Bicubique automatique")}));
     auto* generalOptions = new QVBoxLayout;
+    auto* autoHome = check(QCoreApplication::translate("Preferences", "Afficher automatiquement l'écran d'accueil"), prefs.autoShowHome);
+    autoHome->setObjectName(QStringLiteral("prefsAutoShowHome"));
+    generalOptions->addWidget(autoHome);
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Mettre à jour automatiquement les documents ouverts"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Signal sonore à la fin"), false, false));
     generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Exporter le presse-papiers"), true, false));
@@ -441,6 +448,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
     languageNote->setWordWrap(true);
     look->addRow(QString(), languageNote);
+    auto* homeRecent = check(QCoreApplication::translate("Preferences", "Afficher les fichiers récents sur l'écran d'accueil"), prefs.showHomeRecentFiles);
+    homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));
+    look->addRow(homeRecent);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
 
     // Espace de travail : les options de Photoshop, dans l'ordre de PhotoCraft
@@ -1126,6 +1136,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
     prefs.resetOnQuit = reset;
+    prefs.autoShowHome = autoHome->isChecked();
+    prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.shiftKeyForTools = shiftTools->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();

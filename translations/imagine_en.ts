@@ -6406,6 +6406,109 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>HomeScreen</name>
+    <message>
+        <source>À l&apos;instant</source>
+        <translation>Just now</translation>
+    </message>
+    <message>
+        <source>Il y a %1 min</source>
+        <translation>%1 min ago</translation>
+    </message>
+    <message>
+        <source>Il y a %1 h</source>
+        <translation>%1 h ago</translation>
+    </message>
+    <message>
+        <source>Nouveau…</source>
+        <translation>New…</translation>
+    </message>
+    <message>
+        <source>Ouvrir…</source>
+        <translation>Open…</translation>
+    </message>
+    <message>
+        <source>Accueil</source>
+        <translation>Home</translation>
+    </message>
+    <message>
+        <source>Apprendre</source>
+        <translation>Learn</translation>
+    </message>
+    <message>
+        <source>Site web</source>
+        <translation>Website</translation>
+    </message>
+    <message>
+        <source>Retour à l&apos;éditeur</source>
+        <translation>Back to editor</translation>
+    </message>
+    <message>
+        <source>Retour à l&apos;éditeur (Échap)</source>
+        <translation>Back to editor (Esc)</translation>
+    </message>
+    <message>
+        <source>Fichiers récents</source>
+        <translation>Recent files</translation>
+    </message>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>Liste</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>Trier par</source>
+        <translation>Sort by</translation>
+    </message>
+    <message>
+        <source>Dernière ouverture</source>
+        <translation>Last opened</translation>
+    </message>
+    <message>
+        <source>Nom</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Date de création</source>
+        <translation>Date created</translation>
+    </message>
+    <message>
+        <source>Déposez une image ici</source>
+        <translation>Drop an image here</translation>
+    </message>
+    <message>
+        <source>ou cliquez pour choisir un fichier</source>
+        <translation>or click to choose a file</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>Taille</source>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>Supprimer de la liste des fichiers récents</source>
+        <translation>Remove from Recent</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Afficher dans le dossier</source>
+        <translation>Show in Folder</translation>
+    </message>
+    <message>
+        <source>Effacer la liste des fichiers récents</source>
+        <translation>Clear Recent File List</translation>
+    </message>
+</context>
+<context>
     <name>ImageDialogs</name>
     <message>
         <source>%1 Mo</source>
@@ -14307,6 +14410,10 @@ Do you want to continue?</translation>
         <translation>Previous options</translation>
     </message>
     <message>
+        <source>Accueil</source>
+        <translation>Home</translation>
+    </message>
+    <message>
         <source>Supprimer les pixels recadrés</source>
         <translation>Delete Cropped Pixels</translation>
     </message>
@@ -15900,6 +16007,10 @@ Do you want to continue?</translation>
         <translation>Notifications</translation>
     </message>
     <message>
+        <source>Afficher automatiquement l&apos;écran d&apos;accueil</source>
+        <translation>Auto-show the Home Screen</translation>
+    </message>
+    <message>
         <source>Réinitialiser toutes les boîtes d&apos;avertissement</source>
         <translation>Reset All Warning Dialogs</translation>
     </message>
@@ -15910,6 +16021,10 @@ Do you want to continue?</translation>
     <message>
         <source>OK</source>
         <translation type="unfinished">OK</translation>
+    </message>
+    <message>
+        <source>Afficher les fichiers récents sur l&apos;écran d&apos;accueil</source>
+        <translation>Show recent files on the Home Screen</translation>
     </message>
     <message>
         <source>Définissez vos préférences de notification.</source>

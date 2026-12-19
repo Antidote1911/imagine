@@ -619,6 +619,10 @@ void DocumentArea::cascade()
 
 bool DocumentArea::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == welcome_ && event->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+        emit openRequested();
+        return true;
+    }
     if (event->type() != QEvent::MouseButtonPress || !watched->isWidgetType()) return false;
     // Clic dans une vue de document (ou dans une fenêtre flottante) : elle devient active
     for (auto* w = static_cast<QWidget*>(watched); w && w != this; w = w->parentWidget()) {
