@@ -2425,9 +2425,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     const bool keepAlpha = !mask && layer->transparencyLocked();
     const img::Rgba8 paint = keepAlpha && strokeErases_ ? session_->docColor(toRgba8(tools_->background)) : color;
     // Le mode du pinceau, Normal à la place d'un mode que la cible ne peut pas prendre (grisé dans la barre)
-    img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->activeBrush();
+    img::BrushSettings brush = eraserTip ? tools_->eraser : tools_->strokeBrush();
     brush.mode = strokeErases_ ? img::BlendMode::Normal : usableMode(brush.mode, session_->targetHasTransparency(), !mask);
-    if (strokeErases_ && tools_->eraserMode == EraserMode::Pencil) brush.aliased = true;
+    if (strokeErases_ && tools_->eraserMode == EraserMode::Pencil) {
+        brush.aliased = true;
+        if (historySource) brush.hardness = 1; // la gomme d’historique garde le contour dur
+    }
     if (strokeErases_ && tools_->eraserMode == EraserMode::Block) {
         // Pavé : 16 pixels d'écran, quel que soit le zoom ; taille, opacité, flux et pression ne comptent pas
         brush.square = true;

@@ -102,7 +102,7 @@ struct BrushSettings {
     bool pressureOpacity = false;
     BlendMode mode = BlendMode::Normal; // « Mode » de la barre d'options (la gomme n'en a pas)
     // Crayon (et gomme en mode Crayon) : chaque pixel est peint en entier ou pas du tout, tampons centrés sur la
-    // grille des pixels, dureté et flux ignorés (règle de PhotoCraft, pencil_shape)
+    // grille des pixels, flux ignoré. En RVB 8 bits, la dureté modifie quelques pixels du bord.
     bool aliased = false;
     // Gomme en mode Pavé : carré net de size pixels du document (16 pixels d'écran), du 7/16e avant le point aux
     // 9/16e après, bords arrondis au pixel ; taille, opacité, flux et pression ignorés (PhotoCraft, block_square)
@@ -226,6 +226,7 @@ public:
         float x = 0, y = 0, radius = 0.5f, angle = 0, roundness = 1, flow = 1, opacity = 1;
         Rgba8 color{};
         bool enlarged = false; // Crayon : la pression donnait moins que la largeur minimale
+        bool pressureSized = false; // la taille réduite par la pression garde le disque ordinaire
     };
     // Les tampons d'un pas (Dynamique de forme, Diffusion, Transfert, Dynamique de la couleur), règle de PhotoCraft
     std::vector<Dab> dabsAt(float x, float y, float pressure, float direction);

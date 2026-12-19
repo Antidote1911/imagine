@@ -121,6 +121,10 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
         if (syncing_) return;
         const int row = sections_->row(item);
         const bool on = item->checkState() == Qt::Checked;
+        if (row == 6 && pencilPressureOpacity()) {
+            if (!on) item->setCheckState(Qt::Checked);
+            return;
+        }
         edit([row, on](img::BrushSettings& b) {
             if (bool* f = sectionFlag(b, row)) *f = on;
         });
@@ -146,7 +150,7 @@ void BrushSettingsPanel::refresh()
     syncing_ = true;
     img::BrushSettings& b = tools_->activeBrush();
     for (int i = 0; i < sections_->count(); ++i)
-        if (bool* f = sectionFlag(b, i)) sections_->item(i)->setCheckState(*f ? Qt::Checked : Qt::Unchecked);
+        if (bool* f = sectionFlag(b, i)) sections_->item(i)->setCheckState(*f || (i == 6 && pencilPressureOpacity()) ? Qt::Checked : Qt::Unchecked);
     for (const auto& r : readers_) r();
     syncing_ = false;
     updatePreview();
@@ -437,7 +441,7 @@ void BrushSettingsPanel::updatePreview()
 {
     if (!preview_) return;
     const int w = std::max(120, preview_->width() - 4), h = 64;
-    img::BrushSettings b = tools_->activeBrush();
+    img::BrushSettings b = tools_->strokeBrush();
     b.size = std::min(b.size, 36.0f);
     b.seed = 1;
     b.opacity = 1;

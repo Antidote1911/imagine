@@ -714,6 +714,17 @@ struct ToolState {
         if (tool == Tool::AdjustmentBrush) return adjustmentBrush.brush;
         return tool == Tool::Eraser ? eraser : tool == Tool::Pencil ? pencil : brush;
     }
+    // Le Crayon force le Transfert quand le bouton de pression d’opacité est enfoncé.
+    // Le réglage mémorisé revient dès que le bouton est relâché (PhotoCraft #23682).
+    img::BrushSettings strokeBrush()
+    {
+        auto b = activeBrush();
+        if (tool == Tool::Pencil) {
+            b.aliased = true;
+            if (b.pressureOpacity) b.transfer.enabled = true;
+        }
+        return b;
+    }
     // Forme prédéfinie dont vient la forme de chaque outil : le panneau Formes et le sélecteur la marquent (PhotoCraft #9014)
     std::map<Tool, std::string> brushPresets;
     std::string brushPreset() const

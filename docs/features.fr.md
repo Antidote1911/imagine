@@ -243,7 +243,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Peinture
 
 - Pinceau et gomme (taille, dureté, opacité, flux), pression du stylet sur la taille et l'opacité, pipette, main, zoom
-- Crayon (bord net, effacement automatique) ; gomme en mode pinceau, crayon ou pavé
+- Crayon à bord net avec effacement automatique. La pression d’opacité active temporairement le Transfert
+  et ses variations d’opacité. La gomme propose les modes Pinceau, Crayon et Pavé.
+  Pour les pointes rondes mesurées en RVB, le Crayon et la gomme en mode Crayon suivent le même contour
+  pixel par pixel. En 8 bits, la dureté modifie aussi quelques pixels du bord.
 - Aérographe (accumulation pointeur immobile)
 - Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches)
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)

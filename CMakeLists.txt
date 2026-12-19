@@ -128,6 +128,7 @@ add_library(imagine_core STATIC
     src/core/document.h   src/core/document.cpp
     src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp
+    src/core/pencilrim.h
     src/core/smoothing.h src/core/smoothing.cpp
     src/core/brushpresets.h src/core/brushpresets.cpp
     src/core/psd/presetfolders.h src/core/psd/presetfolders.cpp src/core/psd/abr.h src/core/psd/abr.cpp

@@ -226,7 +226,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Painting
 
 - Brush and eraser (size, hardness, opacity, flow), pen pressure for size and opacity, eyedropper, hand, zoom
-- Pencil (hard edge, auto erase); eraser in brush, pencil or block mode
+- Hard-edged Pencil with Auto Erase. Pressure for Opacity temporarily enables Transfer and its Opacity Jitter.
+  The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser
+  in Pencil mode share the same pixel outline. In 8-bit RGB, hardness also affects a few edge pixels.
 - Airbrush build-up
 - Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits)
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)

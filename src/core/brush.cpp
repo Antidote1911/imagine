@@ -1,4 +1,5 @@
 #include "brush.h"
+#include "pencilrim.h"
 
 #include <algorithm>
 #include <cmath>
@@ -282,6 +283,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
         if (!s_.tip && s_.flipX != s_.flipY) angle = -angle; // une pointe ronde retournée : son angle en miroir
         Dab d;
         d.enlarged = baseD > unflooredDiameter(pressure);
+        d.pressureSized = pressure < 1 && (s_.pressureSize || (sd.enabled && sd.size.control == BrushControl::PenPressure));
         d.radius = std::max(diameter / 2, 0.5f);
         d.x = x;
         d.y = y;
@@ -700,6 +702,8 @@ Rect BrushStroke::dab(const Dab& dd)
     const float ro = tiny ? 1.0f : std::min(std::max(dd.roundness, 0.5f / r), 1.0f);
     const float rm = tiny ? r : std::max(r * ro, 0.5f);
     const bool thin = s_.aliased && !sampled && ro < 1 && r > 1.5f && r * ro < 1.5f && measuredThinTip(2 * r, dd.roundness, dd.angle);
+    const bool plainPencil = s_.aliased && !sampled && !s_.square && dd.roundness >= 1 && dd.angle == 0 && !dd.pressureSized && !dd.enlarged;
+    const auto* rim = plainPencil ? pencilRim(exact_.get(), 2 * r, s_.hardness) : nullptr;
     const RoundTip round(cx, cy, r, s_.hardness, dd.angle, dd.roundness, erase_ && s_.buildUp);
 
     // Zone du tampon dans le document, puis dans le calque (qui a sa propre position)
@@ -748,6 +752,9 @@ Rect BrushStroke::dab(const Dab& dd)
                     } else if (s_.square) {
                         const double px = x + ox, py = y + oy;
                         if (px < bx0 || px >= bx1 || py < by0 || py >= by1) continue;
+                        a = 1;
+                    } else if (rim) {
+                        if (!rim->covers(fx, fy)) continue;
                         a = 1;
                     } else if (s_.aliased) {
                         // Tout ou rien : le centre du pixel dans la pointe
