@@ -390,7 +390,16 @@ struct TransformState {
     std::optional<img::Warp> warp;
     int warpGrid = 0;
     std::optional<img::WarpSplit> pendingSplit;
-    void makeWarp(); // passe en déformation, depuis la transformation du moment
+    struct HeldWarp {
+        img::Warp grid;
+        std::array<double, 9> start; // boîte au moment de quitter la grille
+        bool operator==(const HeldWarp&) const = default;
+    };
+    std::optional<HeldWarp> held; // déformation conservée sous les poignées de la boîte
+    std::optional<img::Homography> boxProjection() const;
+    std::optional<img::Warp> carriedWarp() const;
+    bool leaveWarp();
+    bool makeWarp(); // passe en déformation, depuis la transformation du moment
 
     // Edition › Déformation de la marionnette : les épingles et les options de la barre ; épingles choisies ; pas
     // annulables propres à la déformation (Ctrl+Z et Ctrl+Maj+Z pendant qu'elle est ouverte, comme dans Photoshop)

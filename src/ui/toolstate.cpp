@@ -1,6 +1,7 @@
 #include "toolstate.h"
 
 #include "core/layer.h"
+#include "core/smartobject.h"
 #include "core/shapes.h"
 #include "i18n.h"
 
@@ -360,9 +361,64 @@ void TransformState::makeQuad()
     quad = std::array<QPointF, 4>{map(box.topLeft()), map(box.topRight()), map(box.bottomRight()), map(box.bottomLeft())};
 }
 
-void TransformState::makeWarp()
+std::optional<img::Homography> TransformState::boxProjection() const
 {
-    if (warp) return;
+    return quad ? homography() : std::optional(img::homographyOf(matrix()));
+}
+
+// Passer d'une grille au cadre sans toucher aux pixels. Une grille restée plane sur la boîte
+// (même fractionnée) laisse simplement la main à la transformation affine ou aux quatre coins.
+bool TransformState::leaveWarp()
+{
+    if (!warp) return true;
+    const auto start = boxProjection();
+    if (!start || !start->inverted()) return false;
+    const auto mesh = warp->toMesh();
+    const auto flat = img::BezierMesh::fit([&](double u, double v) {
+        return img::P2{box.left() + u * box.width(), box.top() + v * box.height()};
+    }, mesh.us, mesh.vs);
+    const double epsilon = 1e-6 * std::max(1.0, box.width() + box.height());
+    const bool plain = std::equal(flat.points.begin(), flat.points.end(), mesh.points.begin(), mesh.points.end(), [&](img::P2 p, img::P2 q) {
+        const auto [x, y] = start->apply(p[0], p[1]);
+        return std::abs(x - q[0]) <= epsilon && std::abs(y - q[1]) <= epsilon;
+    });
+    if (!plain) held = HeldWarp{std::move(*warp), start->m};
+    warp.reset();
+    pendingSplit.reset();
+    return true;
+}
+
+// Reporter le mouvement de la boîte sur chaque point de contrôle. Toujours repartir de la
+// grille de départ évite de cumuler les arrondis pendant les glissements.
+std::optional<img::Warp> TransformState::carriedWarp() const
+{
+    if (!held) return std::nullopt;
+    const auto now = boxProjection();
+    if (!now || !now->inverted()) return std::nullopt;
+    if (now->m == held->start) return held->grid;
+    const auto inverse = img::Homography{held->start}.inverted();
+    if (!inverse) return std::nullopt;
+    const auto map = *now * *inverse;
+    img::Warp result;
+    result.bounds = held->grid.bounds;
+    result.mesh = held->grid.toMesh();
+    for (auto& p : result.mesh->points) {
+        const auto [x, y] = map.apply(p[0], p[1]);
+        if (!std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
+        p = {x, y};
+    }
+    return result;
+}
+
+bool TransformState::makeWarp()
+{
+    if (warp) return true;
+    if (held) {
+        warp = carriedWarp();
+        if (!warp) return false;
+        held.reset();
+        return true;
+    }
     img::Warp w;
     w.bounds = {box.left(), box.top(), box.right(), box.bottom()};
     const QRectF b = box;
@@ -374,6 +430,7 @@ void TransformState::makeWarp()
         {0, 1}, {0, 1});
     warp = std::move(w);
     warpGrid = 0;
+    return true;
 }
 
 std::optional<img::Homography> TransformState::homography() const
@@ -387,6 +444,7 @@ std::optional<img::Homography> TransformState::homography() const
 bool TransformState::isIdentity() const
 {
     if (warp) return warp->isIdentity();
+    if (held) return false;
     if (!quad) return matrix().isIdentity();
     const std::array<QPointF, 4> corners{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
     for (size_t i = 0; i < 4; ++i)

@@ -4,7 +4,6 @@
 #include "canvaswidget.h"
 
 #include "core/artboard.h"
-#include "core/smartobject.h"
 #include "core/frame.h"
 
 #include "core/gradientmask.h"
@@ -151,6 +150,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     : QWidget(parent), session_(session), tools_(tools)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
+    connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
     if (const auto& r = session->doc().ruler)
@@ -476,17 +476,19 @@ const img::Document& CanvasWidget::displayDocument()
         clearTransformPreview();
         return familyPreview_.shown ? *familyPreview_.shown : session_->doc();
     }
-    const auto h = t.quad ? t.homography() : std::optional(img::homographyOf(t.matrix()));
-    if (!h) {
+    const auto h = t.boxProjection();
+    const auto carried = t.carriedWarp();
+    const auto& grid = t.held ? carried : t.warp;
+    if (!h || (t.held && !grid)) {
         clearTransformPreview();
         return session_->doc();
     }
     auto& p = maskedPreview_;
-    if (!p.shown || p.matrix.m != h->m || p.method != t.method || p.warp != t.warp) {
-        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, t.method, t.warp ? &*t.warp : nullptr));
+    if (!p.shown || p.matrix.m != h->m || p.method != t.method || p.warp != grid) {
+        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, t.method, grid ? &*grid : nullptr));
         p.matrix = *h;
         p.method = t.method;
-        p.warp = t.warp;
+        p.warp = grid;
         pyramid_.invalidate(pyramid_.extent(0));
     }
     return *p.shown;
@@ -4492,8 +4494,9 @@ img::Path CanvasWidget::pathTransformPreview() const
     img::Path p = session_->pathBeforeTransform();
     const TransformState& t = tools_->transform;
     const double tol = 0.25 / std::max(zoom_, 0.01);
-    if (t.warp) {
-        const img::Warp& w = *t.warp;
+    const auto carried = t.carriedWarp();
+    if (t.warp || carried) {
+        const img::Warp& w = carried ? *carried : *t.warp;
         img::bendPath(p, [&w](double x, double y) { return w.map(x, y); }, tol);
     } else if (t.quad) {
         if (const auto h = t.homography()) img::bendPath(p, [&h](double x, double y) { return h->apply(x, y); }, tol);
@@ -4507,9 +4510,17 @@ img::Path CanvasWidget::pathTransformPreview() const
 bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path)
 {
     if (isTransforming()) {
+        auto& t = tools_->transform;
+        if (t.warp && mode != TransformMode::Warp && warpSteps_.empty()) warpSteps_.emplace_back(transformMode_, t);
+        rememberWarpStep();
+        if (mode == TransformMode::Warp ? !t.makeWarp() : !t.leaveWarp()) {
+            emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
+            return true;
+        }
         transformMode_ = mode;
-        if (mode == TransformMode::Warp) tools_->transform.makeWarp();
-        else if (!tools_->transform.warp && (mode == TransformMode::Distort || mode == TransformMode::Perspective)) tools_->transform.makeQuad();
+        if (mode == TransformMode::Distort || mode == TransformMode::Perspective) t.makeQuad();
+        warpSelected_.clear();
+        warpClick_.reset();
         updateCursorShape();
         update();
         emit transformChanged();
@@ -4550,6 +4561,10 @@ void CanvasWidget::commitTransform()
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform) drag_ = Drag::None;
     TransformState& t = tools_->transform;
+    if (t.held && !t.makeWarp()) {
+        emit message(tr("La boîte est trop déformée pour conserver la grille. Déplacez un coin."));
+        return;
+    }
     t.active = false;
     t.pendingSplit.reset();
     if (t.puppet) {
@@ -4924,37 +4939,57 @@ void CanvasWidget::releaseWarp()
     update();
 }
 
-// Bouton de la barre d'options : passer de la transformation manuelle à la déformation et retour. Une
-// déformation qui a changé quelque chose est validée avant le retour aux poignées de la boîte (Photoshop la garde
-// en cours et transforme le résultat : ici, cela fait deux états d'historique).
-void CanvasWidget::toggleWarp()
+// Grille, boîte puis grille à nouveau : ces pas ne touchent ni le document ni son historique.
+// Une poignée produit un seul pas au relâchement, quelle que soit la longueur du glissement.
+void CanvasWidget::rememberWarpStep()
 {
-    if (!isTransforming()) return;
-    TransformState& t = tools_->transform;
-    if (!t.warp) {
-        beginTransform(TransformMode::Warp);
+    if (!isTransforming()) {
+        warpSteps_.clear();
+        warpStep_ = 0;
         return;
     }
-    transformMode_ = TransformMode::Free;
-    if (t.isIdentity()) {
-        t.warp.reset();
-        t.pendingSplit.reset();
-    } else {
-        const bool outline = session_->transformingOutline(), path = session_->transformingPath();
-        commitTransform();
-        beginTransform(TransformMode::Free, outline, path);
-        return;
-    }
+    if (warpSteps_.empty() || drag_ == Drag::Transform) return;
+    const auto& t = tools_->transform;
+    const auto& [mode, before] = warpSteps_[warpStep_];
+    if (mode == transformMode_ && before.warp == t.warp && before.held == t.held && before.quad == t.quad &&
+        before.x == t.x && before.y == t.y && before.scaleX == t.scaleX && before.scaleY == t.scaleY &&
+        before.angle == t.angle && before.skewX == t.skewX && before.skewY == t.skewY && before.method == t.method) return;
+    warpSteps_.resize(warpStep_ + 1);
+    if (warpSteps_.size() == 64) warpSteps_.erase(warpSteps_.begin());
+    warpSteps_.emplace_back(transformMode_, t);
+    warpStep_ = warpSteps_.size() - 1;
+}
+
+bool CanvasWidget::canStepWarp(int by) const
+{
+    return isTransforming() && !warpSteps_.empty() && (by < 0 ? warpStep_ > 0 : warpStep_ + 1 < warpSteps_.size());
+}
+
+bool CanvasWidget::stepWarp(int by)
+{
+    if (!canStepWarp(by)) return false;
+    warpStep_ = by < 0 ? warpStep_ - 1 : warpStep_ + 1;
+    const auto& [mode, state] = warpSteps_[warpStep_];
+    transformMode_ = mode;
+    tools_->transform = state;
+    warpSelected_.clear();
+    warpClick_.reset();
     updateCursorShape();
     update();
     emit transformChanged();
+    return true;
+}
+
+void CanvasWidget::toggleWarp()
+{
+    if (isTransforming()) beginTransform(tools_->transform.warp ? TransformMode::Free : TransformMode::Warp);
 }
 
 void CanvasWidget::warpSplit(img::WarpSplit how)
 {
     if (!isTransforming()) return;
     TransformState& t = tools_->transform;
-    t.makeWarp();
+    if (!t.makeWarp()) return;
     transformMode_ = TransformMode::Warp;
     if (t.warp->style == img::WarpStyle::Cylinder) return; // un cylindre n'a pas de fractionnement (PhotoCraft)
     if (t.warp->style != img::WarpStyle::Custom) t.warp = img::resizeWarp(*t.warp, 1);
@@ -4989,10 +5024,9 @@ void CanvasWidget::warpChanged()
 
 // Aperçu de la déformation : les pixels flottants passés par la grille, calculés à la taille de l'affichage (au
 // plus), puis la grille, ses repères et ses points.
-void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
+void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::Warp& w, bool showGrid)
 {
     const TransformState& t = tools_->transform;
-    const img::Warp& w = *t.warp;
     const img::Layer& layer = session_->floatingLayer();
     const QImage& src = session_->floatingImage();
     const QRect sr = session_->floatingRect();
@@ -5035,6 +5069,10 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
         p.drawImage(warpPreviewRect_, displayed(warpPreview_));
         p.resetTransform();
         p.setOpacity(1);
+    }
+    if (!showGrid) {
+        p.restore();
+        return;
     }
     // Grille : les bornes des carreaux ; sur la grille par défaut, les tiers en repères
     const img::BezierMesh m = w.toMesh();
@@ -5154,7 +5192,7 @@ void CanvasWidget::paintTransform(QPainter& p)
         return;
     }
     if (t.warp) {
-        paintWarp(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
+        paintWarp(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()), *t.warp, true);
         return;
     }
     const img::Affine m = t.matrix();
@@ -5168,7 +5206,9 @@ void CanvasWidget::paintTransform(QPainter& p)
     const img::Layer& layer = session_->floatingLayer();
     p.save();
     const bool overlay = layer.visible && !maskedPreview_.shown;
-    if (overlay && t.contentAware) {
+    if (t.held) {
+        if (const auto w = t.carriedWarp()) paintWarp(p, view, *w, false);
+    } else if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
         const QSize size = dst.toAlignedRect().size();
@@ -5789,8 +5829,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
         if (!d.isNull()) { // flèches : la boîte se déplace d'un pixel, dix avec Maj
-            tools_->transform.x += d.x();
-            tools_->transform.y += d.y();
+            if (tools_->transform.quad) {
+                for (auto& corner : *tools_->transform.quad) corner += d;
+            } else {
+                tools_->transform.x += d.x();
+                tools_->transform.y += d.y();
+            }
             update();
             emit transformChanged();
             return;

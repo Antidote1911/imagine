@@ -243,6 +243,8 @@ public:
     bool beginContentAwareScale(); // Edition › Echelle basée sur le contenu
     // Déformation : passer d'un mode à l'autre (bouton de la barre d'options), changer la grille ou le style
     void toggleWarp();
+    bool canStepWarp(int by) const;
+    bool stepWarp(int by);
     void setWarpGrid(int n); // 0 : par défaut ; 3 à 5
     void warpChanged();      // la barre d'options a changé le style ou ses valeurs
     // Edition › Transformation › Fractionner… : arme le fractionnement (placé au clic suivant) ; Supprimer le
@@ -781,7 +783,10 @@ private:
     const img::Document& displayDocument();
     int warpPartAt(QPointF pos) const;
     void dragWarp(QPointF mouse);
-    void paintWarp(QPainter& p, const QTransform& view);
+    void paintWarp(QPainter& p, const QTransform& view, const img::Warp& w, bool showGrid);
+    void rememberWarpStep();
+    std::vector<std::pair<TransformMode, TransformState>> warpSteps_;
+    size_t warpStep_ = 0;
     QImage warpPreview_; // aperçu de la déformation, à warpPreviewRect_ (document)
     QRectF warpPreviewRect_;
     std::optional<img::Warp> warpPreviewOf_;
