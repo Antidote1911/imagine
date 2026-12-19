@@ -311,6 +311,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
+- Clouds, Difference Clouds and Fibers follow the bounds of the Smart Object’s content.
+  Moving the object moves the pattern with it. In Fibers and Wave, Randomize generates a new pattern.
+  The Imagine file and Filter › Last Filter keep the pattern you accept.
 - A layer's Smart Filter list can be collapsed in the Layers panel
 - Convert to Mockup (right-click on selected rows of the Layers panel): artwork placed over a photograph (fabric,
   paper…) takes its folds, light and weave; select the base image, an optional hidden depth map and the artwork. The

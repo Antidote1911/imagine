@@ -403,7 +403,11 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
         if (!fn) continue;
         any = true;
         const Plane before = placed;
-        fn(placed, FilterArea(extent, content, sm.filterCanvas), Mask{});
+        // Les textures remplissent le cadre du contenu placé, même s’il déborde du document.
+        // Comme dans PhotoCraft (filter_bounds), le motif ne dépend pas des filtres précédents.
+        const bool texture = f.command == "filter.render.clouds" || f.command == "filter.render.differenceClouds" || f.command == "filter.render.fibers";
+        const Rect area = texture && !content.empty() ? content : extent;
+        fn(placed, FilterArea(area, content, sm.filterCanvas), Mask{});
         if (f.blend != BlendMode::Normal || f.opacity != 255) {
             // Options de fusion : le résultat fondu sur ce que le filtre a reçu, comme Édition › Atténuer
             Plane out = before;

@@ -20396,6 +20396,33 @@ void testSmartFilters()
         CHECK(transformSmartObject(copy, homographyOf(Affine::translation(-14, 4))));
         CHECK(work == (Rect{-4, 0, 44, 30}) && seen == (Rect{-4, 12, 10, 6}));
     }
+    // Les textures restent dans le cadre de l’objet même si le filtre précédent a rempli la page.
+    for (const char* command : {"filter.render.clouds", "filter.render.differenceClouds", "filter.render.fibers"}) {
+        SmartObject sm;
+        sm.filterCanvas = d.bounds();
+        SmartFilter base, texture;
+        base.fn = [](Plane& p, const Rect& r, const Mask&) {
+            p.pixels.fillRect(r.translated(-p.x, -p.y), {10, 10, 10, 255});
+            return r;
+        };
+        texture.command = command;
+        texture.fn = [](Plane& p, const FilterArea& r, const Mask&) {
+            CHECK(r == (r.content.empty() ? r.canvas : r.content));
+            p.pixels.fillRect(r.translated(-p.x, -p.y), {50, 50, 50, 255});
+            return r;
+        };
+        sm.filters = {base, texture};
+        Layer placed;
+        placed.x = -12;
+        placed.y = 4;
+        placed.pixels.fillRect({0, 0, 18, 8}, {255, 0, 0, 255});
+        applySmartFilters(placed, sm);
+        CHECK(placed.pixelAt(-12, 4).r == 50 && placed.pixelAt(5, 11).r == 50);
+        CHECK(placed.pixelAt(6, 11).r == 10 && placed.pixelAt(15, 20).r == 10);
+        Layer empty;
+        applySmartFilters(empty, sm);
+        CHECK(empty.pixelAt(0, 0).r == 50 && empty.pixelAt(39, 29).r == 50 && empty.pixelAt(40, 29).a == 0);
+    }
     // Négatif : 255 − v sur toute la zone de travail
     const auto invert = [](Plane& p, const Rect& area, const Mask& sel) {
         return applyFilter(p, area, sel, false, [](FloatImage& px, int w, int h, int, int) {
