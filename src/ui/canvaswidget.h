@@ -787,7 +787,7 @@ private:
     void outlineMarquee(const QRect& rect);
     void finishLasso();
     void polygonClick(QPointF pos, Qt::KeyboardModifiers mods);
-    void closePolygon();
+    void closePolygon(bool straight = false);
     void cancelPolygon();
     void onSelectionChanged();
     void updateSelectionArea(); // redessine la zone du contour
@@ -1072,24 +1072,15 @@ private:
     bool polygon_ = false;               // un lasso polygonal ou magnétique est en cours (entre deux clics)
     Tool polygonTool_ = Tool::PolygonLasso;
     std::optional<OutlineFillSettings::Shape> outlineGesture_;
-    // Lasso magnétique : contour posé (path_), rangs des points d'ancrage, contour vivant jusqu'au pointeur et
-    // trajet du pointeur depuis le dernier point d'ancrage
-    std::unique_ptr<img::EdgeTracer> tracer_;
-    std::vector<size_t> anchors_;
-    std::vector<QPointF> live_;
-    std::vector<img::Point2> guide_;
-    void magneticClick(QPointF pos, Qt::KeyboardModifiers mods);
-    void magneticMove(QPointF docPos);
-    img::MagneticSettings magneticSettings() const;
+    std::unique_ptr<img::MagneticOutline> magnetic_;
+    void magneticClick(QPointF pos, Qt::KeyboardModifiers mods, double pressure);
+    void magneticRelease(QPointF pos, Qt::KeyboardModifiers mods);
+    bool nearMagneticStart(QPointF pos) const;
+    img::MagneticSettings magneticSettings(double pressure = -1) const;
 public:
     // Tests : contour du lasso magnétique en cours (posé puis vivant)
-    std::vector<QPointF> magneticOutline() const
-    {
-        std::vector<QPointF> out = path_;
-        if (!live_.empty()) out.insert(out.end(), live_.begin() + 1, live_.end());
-        return out;
-    }
-    size_t magneticAnchors() const { return anchors_.size(); }
+    std::vector<QPointF> magneticOutline() const;
+    size_t magneticAnchors() const { return magnetic_ ? magnetic_->anchors().size() : 0; }
 private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;

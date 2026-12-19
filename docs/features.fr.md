@@ -352,7 +352,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pinceau et la gomme respectent la sélection
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
 - Sélection › Transformer la sélection
-- Lasso magnétique (`L`) : le contour se colle aux bords de l'image en suivant le pointeur
+- Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
+  d'ancrage ou cliquez pour en poser un. Alt + glisser trace à main levée, Alt + clic pose un segment droit.
+  Activez la pression du stylet dans la barre d'options pour réduire la largeur de recherche en appuyant plus fort.
 - Avec Sélection rapide (`W`), peignez sur une zone pour étendre la sélection jusqu'aux contours. Cochez
   « Améliorer le contour » pour ajuster le bord aux détails de l'image et l'adoucir légèrement vers l'intérieur.
   En mode Nouvelle sélection, un clic dans la sélection la désélectionne et un glissement à l'intérieur déplace

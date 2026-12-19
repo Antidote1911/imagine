@@ -5137,6 +5137,70 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
     }
 
+    void magneticLassoGestures()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 180, true);
+        QTRY_VERIFY(canvas->width() > 260);
+        canvas->zoomActual();
+        w.setTool(Tool::MagneticLasso);
+        auto* s = canvas->session();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        auto* pressure = w.findChild<QToolButton*>(QStringLiteral("magneticPressureWidth"));
+        QVERIFY(pressure && pressure->isEnabled() && !pressure->isChecked());
+        QTest::keyClick(&w, Qt::Key_BracketRight, Qt::ShiftModifier);
+        QCOMPARE(w.tools().magnetic.width, 256);
+        QTest::keyClick(&w, Qt::Key_BracketLeft, Qt::ShiftModifier);
+        QCOMPARE(w.tools().magnetic.width, 1);
+        w.findChild<QSpinBox*>(QStringLiteral("magneticWidth"))->setValue(10);
+        pressure->click();
+        QVERIFY(w.tools().magnetic.pressureWidth);
+        s->doc().layer(0).pixels.fillRect({100, 40, 100, 100}, {0, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 240, 180));
+        const auto penStart = [&](double force) {
+            const QPointF pos = at(94, 90);
+            for (const bool press : {true, false}) {
+                QTabletEvent event(press ? QEvent::TabletPress : QEvent::TabletRelease, QPointingDevice::primaryPointingDevice(),
+                                   pos, canvas->mapToGlobal(pos), force, 0, 0, 0, 0, 0, {}, Qt::LeftButton, press ? Qt::LeftButton : Qt::NoButton);
+                QApplication::sendEvent(canvas, &event);
+            }
+        };
+        penStart(1.0);
+        QVERIFY(!canvas->magneticOutline().empty());
+        QVERIFY(std::abs(canvas->magneticOutline().front().x() - 94) <= 1);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        penStart(0.1);
+        QVERIFY(!canvas->magneticOutline().empty());
+        QVERIFY(std::abs(canvas->magneticOutline().front().x() - 100) <= 1);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(w.tools().magnetic.width, 10);
+        const int before = s->history().index();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 20));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::AltModifier, at(80, 20));
+        const auto drag = [&](QPoint pos) {
+            QMouseEvent move(QEvent::MouseMove, pos, canvas->mapToGlobal(pos), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+            QApplication::sendEvent(canvas, &move);
+        };
+        drag(at(60, 40));
+        drag(at(80, 70));
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::AltModifier, at(80, 70));
+        QCOMPARE(canvas->magneticAnchors(), size_t(3));
+        QTest::mouseMove(canvas, at(20, 70));
+        const auto outline = canvas->magneticOutline();
+        QCOMPARE(outline.size(), size_t(5));
+        QVERIFY(QLineF(outline[2], QPointF(60, 40)).length() < 1);
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::AltModifier);
+        QVERIFY(canvas->magneticOutline().empty());
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->doc().selection().at(40, 35), uint8_t(255));
+        QCOMPARE(s->doc().selection().at(74, 40), uint8_t(0));
+        s->undo();
+        QVERIFY(!s->doc().hasSelection());
+    }
+
     void magneticLasso()
     {
         MainWindow w;
@@ -5542,6 +5606,7 @@ private slots:
         t.clone.aligned = false;
         t.wand.tolerance = 77;
         t.quick.enhanceEdge = true;
+        t.magnetic.pressureWidth = true;
         t.selectionBrush.overlayColor = 10;
         t.object.manualRefresh = t.object.showAll = true;
         t.object.hardEdge = false;
@@ -5569,6 +5634,7 @@ private slots:
         loadToolSettings(settings, back);
         QCOMPARE(back.tool, Tool::Eraser);
         QVERIFY(back.quick.enhanceEdge);
+        QVERIFY(back.magnetic.pressureWidth);
         QCOMPARE(back.selectionBrush.overlayColor, 10);
         QVERIFY(back.object.manualRefresh && !back.object.hardEdge && !back.object.showAll);
         QCOMPARE(back.object.overlayColor, 3);

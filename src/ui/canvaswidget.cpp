@@ -1121,11 +1121,19 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
             else p.drawRect(v);
         } else {
             QPolygonF line;
-            for (const QPointF& pt : path_) line << fromDoc(pt);
-            if (polygon_ && polygonTool_ == Tool::MagneticLasso)
-                for (size_t k = 1; k < live_.size(); ++k) line << fromDoc(live_[k]);
-            else if (polygon_) line << fromDoc(currentDoc_);
+            if (magnetic_) {
+                for (const QPointF& pt : magneticOutline()) line << fromDoc(pt);
+            } else {
+                for (const QPointF& pt : path_) line << fromDoc(pt);
+                if (polygon_) line << fromDoc(currentDoc_);
+            }
             p.drawPolyline(line);
+            if (magnetic_) {
+                p.setPen(QColor(0, 0, 0, 180));
+                p.setBrush(Qt::white);
+                for (const size_t index : magnetic_->anchors())
+                    p.drawRect(QRectF(line[static_cast<qsizetype>(index)] - QPointF(2, 2), QSizeF(4, 4)));
+            }
         }
     }
     p.restore();
@@ -2155,7 +2163,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::PolygonLasso || tools_->tool == Tool::MagneticLasso) {
-        polygonClick(pos, mods);
+        if (tools_->tool == Tool::MagneticLasso) magneticClick(pos, mods, pressure);
+        else polygonClick(pos, mods);
         return;
     }
     if (tools_->tool == Tool::SelectionBrush) {
@@ -3071,6 +3080,7 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
 
 void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifiers mods)
 {
+    if (magnetic_ && bool(mods_ & Qt::AltModifier) != bool(mods & Qt::AltModifier)) magnetic_->altChanged(mods & Qt::AltModifier);
     mods_ = mods;
     holdShift(mods & Qt::ShiftModifier);
     if (drag_ == Drag::EditBox) {
@@ -3335,7 +3345,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (extras_.rulers) update(QRect(0, 0, width(), 16) | QRect(0, 0, 16, height()));
         if (polygon_) {
             currentDoc_ = toDoc(pos);
-            if (polygonTool_ == Tool::MagneticLasso) magneticMove(currentDoc_);
+            if (magnetic_) magnetic_->move({currentDoc_.x(), currentDoc_.y()}, magneticSettings(pressure),
+                                             img::MagneticOutline::spacing(tools_->magnetic.frequency, zoom_));
             update();
         }
         if (tools_->tool == Tool::Pen && tools_->rubberBand && penSub_ >= 0) {
@@ -3992,10 +4003,6 @@ void CanvasWidget::finishLasso()
 // ferment le polygone ; Échap l'abandonne ; Retour arrière retire le dernier sommet.
 void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
 {
-    if (tools_->tool == Tool::MagneticLasso) {
-        magneticClick(pos, mods);
-        return;
-    }
     polygonTool_ = Tool::PolygonLasso;
     const QPointF docPos = toDoc(pos);
     if (!polygon_) {
@@ -4012,23 +4019,21 @@ void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
     update();
 }
 
-void CanvasWidget::closePolygon()
+void CanvasWidget::closePolygon(bool straight)
 {
     if (!polygon_) return;
-    if (polygonTool_ == Tool::MagneticLasso && tracer_ && !path_.empty()) {
-        // Un contour magnétique du dernier point d'ancrage au point de départ, par le trajet du pointeur
-        const QPointF last = path_.back(), first = path_.front();
-        if (QLineF(last, first).length() > 0.5) {
-            std::vector<img::Point2> guide = guide_;
-            const auto back = tracer_->trace({last.x(), last.y()}, {first.x(), first.y()}, guide, magneticSettings());
-            for (size_t k = 1; k + 1 < back.size(); ++k) path_.emplace_back(back[k].first, back[k].second);
-        }
-    }
     polygon_ = false;
-    tracer_.reset();
-    anchors_.clear();
-    live_.clear();
-    guide_.clear();
+    if (magnetic_) {
+        const auto points = magnetic_->close(straight, magneticSettings());
+        magnetic_.reset();
+        path_.clear();
+        if (points.size() < 3) {
+            update();
+            return;
+        }
+        path_.reserve(points.size());
+        for (const auto& [x, y] : points) path_.emplace_back(x, y);
+    }
     finishLasso();
 }
 
@@ -4036,93 +4041,75 @@ void CanvasWidget::cancelPolygon()
 {
     polygon_ = altPolygon_ = false;
     path_.clear();
-    tracer_.reset();
-    anchors_.clear();
-    live_.clear();
-    guide_.clear();
+    magnetic_.reset();
     update();
 }
 
-img::MagneticSettings CanvasWidget::magneticSettings() const
+img::MagneticSettings CanvasWidget::magneticSettings(double pressure) const
 {
-    img::MagneticSettings s;
-    s.width = tools_->magnetic.width;
-    s.contrast = static_cast<float>(tools_->magnetic.contrast) / 100.0f;
-    return s;
+    const auto& m = tools_->magnetic;
+    const img::MagneticSettings settings{double(m.width), m.contrast / 100.0f};
+    return pen_ && m.pressureWidth && pressure >= 0 ? settings.withPressure(pressure) : settings;
 }
 
-// Lasso magnétique, comme dans Photoshop : un clic pose le premier point d'ancrage, le contour suit ensuite les
-// bords sous le pointeur et se fixe de lui-même (Fréquence) ; un clic pose un point d'ancrage, Alt + clic un
-// segment droit ; un clic sur le point de départ, un double-clic ou Entrée ferment le contour ; Retour arrière
-// retire le dernier point d'ancrage ; Échap abandonne.
-void CanvasWidget::magneticClick(QPointF pos, Qt::KeyboardModifiers mods)
+std::vector<QPointF> CanvasWidget::magneticOutline() const
+{
+    std::vector<QPointF> points;
+    if (!magnetic_) return points;
+    const auto& live = magnetic_->live();
+    points.reserve(magnetic_->fixed().size() + live.size());
+    for (const auto& [x, y] : magnetic_->fixed()) points.emplace_back(x, y);
+    for (size_t i = 1; i < live.size(); ++i) points.emplace_back(live[i].first, live[i].second);
+    return points;
+}
+
+// On peut fermer sur le premier clic ou sur le bord auquel il s'est accroché, dans un carré à l'écran.
+bool CanvasWidget::nearMagneticStart(QPointF pos) const
+{
+    if (!magnetic_) return false;
+    const auto view = viewRotation();
+    const auto near = [&](img::Point2 point) {
+        const auto d = view.map(fromDoc({point.first, point.second})) - view.map(pos);
+        return std::abs(d.x()) <= 3.001 && std::abs(d.y()) <= 3.001;
+    };
+    return (near(magnetic_->start()) || near(magnetic_->fixed().front())) &&
+           img::polylineLength(magnetic_->fixed()) + img::polylineLength(magnetic_->live()) > 6 / std::max(zoom_, 0.01);
+}
+
+void CanvasWidget::magneticClick(QPointF pos, Qt::KeyboardModifiers mods, double pressure)
 {
     const QPointF docPos = toDoc(pos);
-    if (!polygon_) {
+    const img::Point2 point{docPos.x(), docPos.y()};
+    if (!magnetic_) {
         polygon_ = true;
         polygonTool_ = Tool::MagneticLasso;
         dragOp_ = opFor(mods);
-        // Les bords de l'image fusionnée visible, quel que soit le calque actif (règle de PhotoCraft)
-        tracer_ = std::make_unique<img::EdgeTracer>(session_->docRect().isEmpty() ? img::Rect{} : img::Rect{0, 0, session_->doc().width(), session_->doc().height()},
-                                                    [doc = &session_->doc()](img::Rect r, std::vector<img::Rgba8>& out) {
-                                                        out.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
-                                                        doc->composite(r, reinterpret_cast<uint8_t*>(out.data()), static_cast<std::ptrdiff_t>(r.w) * 4);
-                                                    });
-        const img::Point2 p = tracer_->snap({docPos.x(), docPos.y()}, magneticSettings());
-        path_.assign(1, QPointF(p.first, p.second));
-        anchors_.assign(1, 0);
-        live_.clear();
-        guide_.clear();
-        currentDoc_ = docPos;
-        update();
+        path_.clear();
+        const auto& doc = session_->doc();
+        // PhotoCraft suit la fusion visible en RVB et les pixels du calque actif dans les autres modes.
+        img::EdgeTracer tracer({0, 0, doc.width(), doc.height()}, [doc = &doc](img::Rect r, std::vector<img::Rgba8>& out) {
+            out.resize(static_cast<size_t>(r.w) * r.h);
+            auto* pixels = reinterpret_cast<uint8_t*>(out.data());
+            if (doc->color.format.mode == img::ColorMode::Rgb) doc->composite(r, pixels, r.w * 4);
+            else if (const auto* layer = doc->activeLayer()) layer->pixels.readRect(r.translated(-layer->x, -layer->y), pixels, r.w * 4);
+        });
+        magnetic_ = std::make_unique<img::MagneticOutline>(std::move(tracer), point, magneticSettings(pressure));
+    } else if (nearMagneticStart(pos)) {
+        closePolygon(mods & Qt::AltModifier);
         return;
-    }
-    if (path_.size() >= 3 && QLineF(fromDoc(path_.front()), pos).length() <= kCloseDistance) {
-        closePolygon();
-        return;
-    }
-    if (mods & Qt::AltModifier) {
-        path_.push_back(docPos); // segment droit depuis le dernier point
     } else {
-        magneticMove(docPos);
-        if (!live_.empty()) path_.insert(path_.end(), live_.begin() + 1, live_.end());
+        magnetic_->press(point, mods & Qt::AltModifier, magneticSettings(pressure));
     }
-    anchors_.push_back(path_.size() - 1);
-    live_.clear();
-    guide_.clear();
     currentDoc_ = docPos;
     update();
 }
 
-void CanvasWidget::magneticMove(QPointF docPos)
+void CanvasWidget::magneticRelease(QPointF pos, Qt::KeyboardModifiers mods)
 {
-    if (!tracer_ || path_.empty()) return;
-    if ((mods_ & Qt::AltModifier)) { // Alt : segment droit jusqu'au pointeur
-        live_ = {path_.back(), docPos};
-        return;
-    }
-    const img::MagneticSettings s = magneticSettings();
-    guide_.emplace_back(docPos.x(), docPos.y());
-    const auto trace = [&] {
-        const QPointF a = path_.back();
-        const auto pts = tracer_->trace({a.x(), a.y()}, {docPos.x(), docPos.y()}, guide_, s);
-        live_.clear();
-        for (const auto& p : pts) live_.emplace_back(p.first, p.second);
-    };
-    trace();
-    // Fréquence : le contour se fixe de lui-même tous les « interval » pixels (100 : souvent, 0 : rarement)
-    const double interval = 8.0 + (100 - tools_->magnetic.frequency) * 0.8;
-    double acc = 0;
-    for (size_t k = 1; k < live_.size(); ++k) {
-        acc += QLineF(live_[k - 1], live_[k]).length();
-        if (acc >= interval && k + 1 < live_.size()) {
-            path_.insert(path_.end(), live_.begin() + 1, live_.begin() + static_cast<ptrdiff_t>(k) + 1);
-            anchors_.push_back(path_.size() - 1);
-            guide_.assign(1, {docPos.x(), docPos.y()});
-            trace();
-            break;
-        }
-    }
+    if (!magnetic_ || !magnetic_->down()) return;
+    const auto d = toDoc(pos);
+    magnetic_->release(mods & Qt::AltModifier, {d.x(), d.y()});
+    update();
 }
 
 QPointF CanvasWidget::gradientEnd() const
@@ -5693,7 +5680,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
         return;
     }
     // Le premier clic du double-clic a déjà posé le sommet
-    if (e->button() == Qt::LeftButton && polygon_) closePolygon();
+    if (e->button() == Qt::LeftButton && polygon_) closePolygon(e->modifiers() & Qt::AltModifier);
     else mousePressEvent(e);
 }
 
@@ -5712,6 +5699,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const QPointF to = toDoc(unrotate(e->position()));
         if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
     }
+    if (magnetic_ && e->button() == Qt::LeftButton) magneticRelease(unrotate(e->position()), e->modifiers());
     if (drag_ == Drag::Count && e->buttons() == Qt::NoButton) lastPos_ = unrotate(e->position());
     if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
         const auto end = toDoc(unrotate(e->position()));
@@ -5753,10 +5741,11 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         pointerPress(unrotate(e->position()), e->pressure(), e->button(), e->modifiers(), eraser);
         break;
     case QEvent::TabletMove:
-        pointerMove(unrotate(e->position()), drag_ == Drag::Paint ? e->pressure() : 1.0, e->modifiers());
+        pointerMove(unrotate(e->position()), drag_ == Drag::Paint || magnetic_ ? e->pressure() : 1.0, e->modifiers());
         emit hoverChanged(toDoc(unrotate(e->position())));
         break;
     case QEvent::TabletRelease:
+        if (magnetic_) magneticRelease(unrotate(e->position()), e->modifiers());
         if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
         mods_ = e->modifiers();
         pointerRelease();
@@ -5787,6 +5776,11 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
     selectionBrushModifier(e->key(), true);
+    if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
+        mods_.setFlag(Qt::AltModifier, true);
+        magnetic_->altChanged(true);
+        update();
+    }
     if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, true);
     if (tools_->tool == Tool::SelectionBrush && !isTransforming() && !(e->modifiers() & ~Qt::KeypadModifier)) {
         if (drag_ == Drag::SelectBrush && e->key() == Qt::Key_Escape) {
@@ -5988,20 +5982,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (polygon_) {
         switch (e->key()) {
         case Qt::Key_Return:
-        case Qt::Key_Enter: closePolygon(); return;
+        case Qt::Key_Enter: closePolygon(e->modifiers() & Qt::AltModifier); return;
         case Qt::Key_Escape: cancelPolygon(); return;
         case Qt::Key_Backspace:
         case Qt::Key_Delete:
-            if (polygonTool_ == Tool::MagneticLasso) {
-                // Retire le dernier point d'ancrage et le contour qui y mène
-                if (anchors_.size() > 1) {
-                    anchors_.pop_back();
-                    path_.resize(anchors_.back() + 1);
-                    live_.clear();
-                    guide_.clear();
-                } else {
-                    cancelPolygon();
-                }
+            if (magnetic_) {
+                if (!magnetic_->retract(magneticSettings())) cancelPolygon();
             } else if (path_.size() > 1) {
                 path_.pop_back();
             } else {
@@ -6050,6 +6036,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
     selectionBrushModifier(e->key(), false);
+    if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
+        mods_.setFlag(Qt::AltModifier, false);
+        magnetic_->altChanged(false);
+        update();
+    }
     if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);

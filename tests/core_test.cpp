@@ -10005,6 +10005,41 @@ static void testMagnetic()
     const std::vector<Point2> stairs{{0, 0}, {1, 0.2}, {2, 0}, {3, 0.2}, {4, 0}};
     CHECK(simplifyPolyline(stairs, 0.5).size() == 2);
     CHECK(std::abs(polylineLength({{0, 0}, {3, 4}}) - 5) < 1e-9);
+
+    // La fréquence règle un espacement à l'écran. Un seul mouvement peut fixer plusieurs ancres.
+    CHECK(std::abs(MagneticOutline::spacing(57, 1) - 46.7) < 1e-8);
+    CHECK(MagneticOutline::spacing(100, 2) == 4 && MagneticOutline::spacing(0, 0.5) == 196);
+    CHECK(s.withPressure(0).width == 10 && s.withPressure(0.5).width == 5.5 && s.withPressure(1).width == 1);
+    MagneticOutline fast(t, {20, 20}, s);
+    fast.release(false, {20, 20});
+    fast.move({89, 20}, s, 8);
+    CHECK(fast.anchors().size() == 9);
+    for (size_t i = 1; i < fast.anchors().size(); ++i)
+        CHECK(std::abs(fast.fixed()[fast.anchors()[i]].first - (20.0 + 8.0 * i)) < 0.1);
+    CHECK(fast.retract(s) && fast.anchors().size() == 8);
+    CHECK(!fast.live().empty() && std::abs(fast.live().back().first - 89) < 0.1);
+    fast.move({89, 20}, s, 8);
+    CHECK(fast.anchors().size() == 8);
+    // Alt tenu pendant le glisser donne une seule portion à main levée. Le segment qui suit est droit.
+    MagneticOutline freehand(t, {20, 20}, s);
+    freehand.release(false, {20, 20});
+    freehand.press({80, 20}, true, s);
+    freehand.move({71, 33}, s, 8);
+    freehand.move({80, 60}, s, 8);
+    freehand.release(true, {80, 60});
+    CHECK(freehand.anchors().size() == 3 && freehand.straight() && !freehand.freehand());
+    freehand.move({20, 60}, s, 8);
+    CHECK((freehand.live() == std::vector<Point2>{{80, 60}, {20, 60}}));
+    CHECK((freehand.close(true, s) == std::vector<Point2>{{20, 20}, {80, 20}, {71, 33}, {80, 60}, {20, 60}}));
+    MagneticOutline alternate(t, {20, 20}, s);
+    alternate.move({40, 20}, s, 46.7);
+    alternate.altChanged(true);
+    CHECK(alternate.freehand());
+    alternate.move({40, 60}, s, 46.7);
+    alternate.altChanged(false);
+    CHECK(!alternate.freehand() && alternate.anchors().size() == 3);
+    alternate.release(false, {40, 60});
+    CHECK(alternate.retract(s) && alternate.retract(s) && !alternate.retract(s));
 }
 
 static void testArtHistory()
