@@ -48,6 +48,9 @@ class CDockWidget;
 class CDockAreaWidget;
 } // namespace ads
 
+namespace kys {
+struct Set;
+}
 struct PendingPlace;
 class CanvasWidget;
 class ColorPanel;
@@ -498,7 +501,7 @@ private:
     void applyPreferences();
     std::vector<class QShortcut*> toolShortcuts_;
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
-    void editShortcuts(int tab = 0); // tab 1 : onglet Menus (Edition › Menus…)
+    void editShortcuts(int tab = 0, const kys::Set* incoming = nullptr); // tab 1 : onglet Menus (Edition › Menus…)
     void setCommandKeys(const QString& id, const QString& keys);
     // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »
     // inversé pour ce seul zoom (PhotoCraft #18196) ; chaque variante suit la touche de sa commande et cède à un

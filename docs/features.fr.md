@@ -85,6 +85,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
   (Préférences › Notifications)
+- Dans Édition › Raccourcis clavier, cliquez sur **Importer…** pour lire un ensemble Photoshop
+  (`.kys` ou `Keyboard Shortcuts.psp`). Vous pouvez aussi l’ouvrir ou le déposer dans Imagine.
+  L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.
+  Cliquez sur **Importer**, puis sur **OK** pour appliquer les changements. Les commandes absentes
+  du fichier gardent leur raccourci sauf si une autre commande le reprend.
 - Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
   document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic

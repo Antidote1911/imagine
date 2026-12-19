@@ -1,0 +1,328 @@
+#include "kys.h"
+
+#include "shortcutsdialog.h"
+#include "toolcatalog.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QKeySequence>
+#include <QObject>
+#include <QXmlStreamReader>
+
+#include <algorithm>
+
+namespace kys {
+namespace {
+
+// Comme craft-keymap, on choisit une seule convention pour tout le fichier. Sur Mac,
+// Control et Command sont deux touches distinctes. Sous Windows Ctrl équivaut à Command.
+bool macShortcut(const QString& text)
+{
+    const auto key = text.toLower();
+    return key.contains(u'⌘') || key.contains(u'⌥') || key.contains("cmd") || key.contains("command") || key.contains("opt");
+}
+
+Qt::Key foreignKey(QString key, Qt::KeyboardModifiers& mods)
+{
+    key = key.simplified().remove(u' ').toLower();
+    if (key.startsWith("numpad") && key.size() > 6) key.remove(0, 6);
+    else if (key.startsWith("num") && key.size() > 3) key.remove(0, 3);
+    if (key.size() == 1) {
+        const QChar ch = key.front().toUpper();
+        if ((ch >= u'A' && ch <= u'Z') || (ch >= u'0' && ch <= u'9') || QStringLiteral("-=+[]\\;'`,./:|?!{}").contains(ch))
+            return Qt::Key(ch.unicode());
+        // Caractères du clavier AZERTY français enregistrés à la place du nom de la touche.
+        const auto at = QStringLiteral("&é\"(èçàù²*<>").indexOf(key.front());
+        if (at >= 0) {
+            if (key == QLatin1String(">")) mods |= Qt::ShiftModifier;
+            return Qt::Key(QStringLiteral("1235790'`\\<<").at(at).unicode());
+        }
+    }
+    if (key.startsWith(u'f')) {
+        bool ok = false;
+        const int number = key.mid(1).toInt(&ok);
+        if (ok && number >= 1 && number <= 35 && key == "f" + QString::number(number)) return Qt::Key(Qt::Key_F1 + number - 1);
+    }
+    static const QHash<QString, Qt::Key> aliases{
+        {"up", Qt::Key_Up}, {"arrowup", Qt::Key_Up}, {"uparrow", Qt::Key_Up}, {"↑", Qt::Key_Up},
+        {"down", Qt::Key_Down}, {"arrowdown", Qt::Key_Down}, {"downarrow", Qt::Key_Down}, {"↓", Qt::Key_Down},
+        {"left", Qt::Key_Left}, {"arrowleft", Qt::Key_Left}, {"leftarrow", Qt::Key_Left}, {"←", Qt::Key_Left},
+        {"right", Qt::Key_Right}, {"arrowright", Qt::Key_Right}, {"rightarrow", Qt::Key_Right}, {"→", Qt::Key_Right},
+        {"pgup", Qt::Key_PageUp}, {"pageup", Qt::Key_PageUp}, {"⇞", Qt::Key_PageUp},
+        {"pgdn", Qt::Key_PageDown}, {"pagedown", Qt::Key_PageDown}, {"⇟", Qt::Key_PageDown},
+        {"home", Qt::Key_Home}, {"↖", Qt::Key_Home}, {"end", Qt::Key_End}, {"↘", Qt::Key_End},
+        {"escape", Qt::Key_Escape}, {"esc", Qt::Key_Escape}, {"⎋", Qt::Key_Escape}, {"menu", Qt::Key_Menu},
+        {"enter", Qt::Key_Return}, {"return", Qt::Key_Return}, {"⌤", Qt::Key_Return}, {"↩", Qt::Key_Return}, {"⏎", Qt::Key_Return},
+        {"insert", Qt::Key_Insert}, {"ins", Qt::Key_Insert}, {"help", Qt::Key_Insert}, {"tab", Qt::Key_Tab}, {"⇥", Qt::Key_Tab},
+        {"del", Qt::Key_Delete}, {"delete", Qt::Key_Delete}, {"forwarddelete", Qt::Key_Delete}, {"⌦", Qt::Key_Delete},
+        {"backspace", Qt::Key_Backspace}, {"⌫", Qt::Key_Backspace}, {"space", Qt::Key_Space}, {"spacebar", Qt::Key_Space},
+        {"minus", Qt::Key_Minus}, {"−", Qt::Key_Minus}, {"equals", Qt::Key_Equal}, {"equal", Qt::Key_Equal}, {"plus", Qt::Key_Plus},
+        {"openbracket", Qt::Key_BracketLeft}, {"closebracket", Qt::Key_BracketRight}, {"backslash", Qt::Key_Backslash},
+        {"semicolon", Qt::Key_Semicolon}, {"quote", Qt::Key_Apostrophe}, {"apostrophe", Qt::Key_Apostrophe},
+        {"backtick", Qt::Key_QuoteLeft}, {"grave", Qt::Key_QuoteLeft}, {"backquote", Qt::Key_QuoteLeft},
+        {"comma", Qt::Key_Comma}, {"period", Qt::Key_Period}, {"slash", Qt::Key_Slash}, {"intlbackslash", Qt::Key_Less},
+        {"colon", Qt::Key_Colon}, {"pipe", Qt::Key_Bar}, {"questionmark", Qt::Key_Question}, {"exclamationmark", Qt::Key_Exclam},
+        {"opencurlybracket", Qt::Key_BraceLeft}, {"closecurlybracket", Qt::Key_BraceRight}
+    };
+    return aliases.value(key, Qt::Key_unknown);
+}
+
+QString portable(QString text, bool mac, bool tool)
+{
+    if (text.toUtf8().size() > 72) return {};
+    text = text.toLower();
+    Qt::KeyboardModifiers mods;
+    while (!text.isEmpty()) {
+        const bool glyph = QStringLiteral("⌘⌃⌥⇧").contains(text.front());
+        qsizetype i = 1;
+        if (!glyph) {
+            while (i < text.size() && !QStringLiteral("+- ").contains(text.at(i))) ++i;
+            if (i + 1 >= text.size()) break;
+        }
+        const auto word = text.left(i);
+        if (word == "command" || word == "cmd" || word == QStringLiteral("⌘")) mods |= Qt::ControlModifier;
+        else if (word == "control" || word == "ctrl" || word == QStringLiteral("⌃")) mods |= mac ? Qt::MetaModifier : Qt::ControlModifier;
+        else if (word == "option" || word == "opt" || word == "alt" || word == QStringLiteral("⌥")) mods |= Qt::AltModifier;
+        else if (word == "shift" || word == QStringLiteral("⇧")) mods |= Qt::ShiftModifier;
+        else break;
+        text = text.mid(glyph ? i : i + 1).trimmed();
+        if (text.size() > 1 && (text.startsWith(u'+') || (!glyph && text.startsWith(u'-')))) text = text.mid(1).trimmed();
+    }
+    if (tool && mods != Qt::NoModifier) return {};
+    const auto key = foreignKey(text, mods);
+    if (key == Qt::Key_unknown) return {};
+    return QKeySequence(QKeyCombination(mods, key)).toString(QKeySequence::PortableText);
+}
+
+QString setName(QString name)
+{
+    if (name.startsWith("$$$/")) name.remove(0, 4);
+    const auto prefix = QStringLiteral("FileName/Presets/KeyboardCustomization/");
+    if (name.startsWith(prefix)) name.remove(0, prefix.size());
+    const qsizetype mid = name.size() / 2;
+    if (name.size() % 2 && name.at(mid) == u'=' && name.left(mid) == name.mid(mid + 1)) return name.left(mid).trimmed();
+    return name.mid(name.indexOf(u'=') + 1).trimmed();
+}
+
+} // namespace
+
+Set read(const QByteArray& data)
+{
+    const auto fail = [](const QString& error) { return Set{{}, {}, error}; };
+    if (data.size() > maxBytes) return fail(QObject::tr("Cet ensemble de raccourcis dépasse 4 Mio."));
+    if (!data.isValidUtf8()) return fail(QObject::tr("Cet ensemble de raccourcis n'est pas en UTF-8."));
+    QXmlStreamReader xml(QString::fromUtf8(data));
+    Set set;
+    bool mac = false, inRow = false, inKey = false;
+    int depth = 0;
+    Row row;
+    QString text;
+    const auto invalid = [&] { return fail(QObject::tr("Ensemble de raccourcis Photoshop incorrect à la ligne %1.").arg(xml.lineNumber())); };
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::DTD) return invalid();
+        if (xml.isStartElement()) {
+            if (++depth > 512) return invalid();
+            const auto tag = xml.qualifiedName();
+            const auto attrs = xml.attributes();
+            if (depth == 1) {
+                if (tag != QLatin1String("photoshop-keyboard-shortcuts")) return invalid();
+                set.name = setName(attrs.value("filename").toString());
+            } else if (depth == 2 && (tag == QLatin1String("command") || tag == QLatin1String("tool"))) {
+                row = {};
+                row.name = attrs.value("name").toString().trimmed();
+                row.id = attrs.value("craft-id").toString().trimmed();
+                if (row.id.isEmpty()) row.id = attrs.value("pc-id").toString().trimmed();
+                row.tool = tag == QLatin1String("tool");
+                row.line = int(xml.lineNumber());
+                inRow = true;
+                text.clear();
+            } else if (depth == 3 && inRow && !row.tool && tag == QLatin1String("shortcut")) {
+                inKey = true;
+                text.clear();
+            }
+        } else if (xml.isCharacters() && ((depth == 2 && inRow && row.tool) || (depth == 3 && inKey))) {
+            text += xml.text();
+        } else if (xml.isEndElement()) {
+            if ((depth == 3 && inKey) || (depth == 2 && inRow && row.tool)) {
+                text = text.trimmed();
+                if (!text.isEmpty()) {
+                    if (!row.tool && macShortcut(text)) mac = true;
+                    row.shortcuts.push_back({text, {}});
+                }
+                inKey = false;
+            }
+            if (depth == 2 && inRow) {
+                if (!row.name.isEmpty()) set.rows.push_back(std::move(row));
+                inRow = false;
+            }
+            --depth;
+        }
+    }
+    if (xml.hasError()) return invalid();
+    std::stable_partition(set.rows.begin(), set.rows.end(), [](const Row& row) { return !row.tool; });
+    for (auto& r : set.rows)
+        for (auto& key : r.shortcuts) key.keys = portable(key.text, mac, r.tool);
+    return set;
+}
+
+Set readFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {{}, {}, file.errorString()};
+    const auto data = file.read(maxBytes + 1);
+    if (file.error() != QFileDevice::NoError) return {{}, {}, file.errorString()};
+    auto set = read(data);
+    if (set.name.isEmpty()) set.name = QFileInfo(path).completeBaseName();
+    return set;
+}
+
+namespace {
+
+QString normalized(QString name)
+{
+    return name.remove(u'…').remove("...").remove(u'&').replace(u':', u' ').simplified().toLower();
+}
+
+bool allowed(const ShortcutEntry& e, const QString& keys)
+{
+    if (keys.isEmpty()) return false;
+    if (e.inTools()) {
+        if (keys.size() == 1 && keys.front() >= u'A' && keys.front() <= u'Z') return fixedLetterCommand(keys.front().toLatin1()).isEmpty();
+        return e.held && menuKeysAllowed(keys);
+    }
+    return menuKeysAllowed(keys) || keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText);
+}
+
+// Un fichier Photoshop donne le libellé seul. À égalité, la touche par défaut, puis
+// l'existence d'un raccourci par défaut et d'une ligne de menu départagent les homonymes.
+struct Catalog {
+    QHash<QString, const ShortcutEntry*> ids;
+    QHash<QString, QList<const ShortcutEntry*>> commands, tools;
+
+    explicit Catalog(const std::vector<ShortcutEntry>& entries)
+    {
+        for (const auto& e : entries) {
+            if (ids.contains(e.id)) continue;
+            ids.insert(e.id, &e);
+            auto& names = e.tool >= 0 ? tools : commands;
+            const auto add = [&](const QString& name) {
+                auto& list = names[normalized(name)];
+                if (!list.contains(&e)) list << &e;
+            };
+            add(e.label);
+            for (const auto& name : e.importNames) add(name);
+            if (e.tool >= 0 && size_t(e.tool) < std::size(catalogTools)) {
+                const auto& tool = catalogTools[e.tool];
+                ids.insert(QStringLiteral("tools.select.") + QLatin1String(tool.id), &e);
+                add(QString::fromUtf8(tool.label));
+                add(QString::fromUtf8(toolInfo(static_cast<Tool>(e.tool)).name));
+            }
+        }
+    }
+
+    const ShortcutEntry* match(const Row& row) const
+    {
+        if (const auto* exact = ids.value(row.id); exact && (exact->tool >= 0) == row.tool) return exact;
+        const auto list = (row.tool ? tools : commands).value(normalized(row.name));
+        if (list.size() == 1) return list.front();
+        int best = -1;
+        const ShortcutEntry* found = nullptr;
+        for (const auto* e : list) {
+            const auto defaults = QKeySequence(e->defaults).toString(QKeySequence::PortableText);
+            const bool carried = !defaults.isEmpty() && std::ranges::any_of(row.shortcuts, [&](const Shortcut& key) { return key.keys == defaults; });
+            const int score = 4 * carried + 2 * !defaults.isEmpty() + !e->shortcutOnly;
+            if (score > best) {
+                best = score;
+                found = e;
+            } else if (score == best) found = nullptr;
+        }
+        return found;
+    }
+};
+
+} // namespace
+
+Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
+{
+    Plan plan;
+    if (!set.error.isEmpty()) return plan;
+    const Catalog catalog(entries);
+    struct Choice {
+        const ShortcutEntry* entry;
+        const Row* row;
+        QString keys;
+        int order;
+    };
+    QHash<QString, Choice> choices;
+    int order = 0;
+    // Bornes du rapport de craft-keymap. Un ensemble peut contenir des milliers de lignes.
+    int cut = 0;
+    const auto bounded = [&](const QString& text) {
+        if (text.size() <= 1024) return text;
+        const auto chars = text.toStdU32String();
+        if (chars.size() <= 1024) return text;
+        ++cut;
+        return QString::fromUcs4(chars.data(), 1024);
+    };
+    for (size_t i = 0; i < set.rows.size(); ++i) {
+        if (i == 20000) {
+            cut += int(set.rows.size() - i);
+            break;
+        }
+        const auto& row = set.rows[i];
+        const auto* entry = catalog.match(row);
+        if (!entry) {
+            plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Commande inconnue ou ambiguë")});
+            continue;
+        }
+        const auto defaults = QKeySequence(entry->defaults).toString(QKeySequence::PortableText);
+        for (size_t j = 0; j < row.shortcuts.size(); ++j) {
+            if (j == 64) {
+                cut += int(row.shortcuts.size() - j);
+                break;
+            }
+            const auto& key = row.shortcuts[j];
+            ++order;
+            if (!allowed(*entry, key.keys)) {
+                plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Touche non disponible (%1)").arg(bounded(key.text))});
+                continue;
+            }
+            auto chosen = choices.find(entry->id);
+            if (chosen != choices.end()) {
+                if (chosen->keys == key.keys) continue;
+                // Imagine garde une touche par commande. Celle d'origine reste prioritaire.
+                const bool main = key.keys == defaults;
+                const Row& skipped = main ? *chosen->row : row;
+                plan.notices.push_back({skipped.line, bounded(skipped.name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(main ? chosen->keys : key.text)});
+                if (!main) continue;
+            }
+            choices.insert(entry->id, {entry, &row, key.keys, order});
+        }
+    }
+    // La dernière attribution l'emporte. Résoudre toutes les lignes avant de modifier les
+    // raccourcis permet aussi l'échange de deux touches et le cycle des outils d'un même groupe.
+    auto ordered = choices.values();
+    std::ranges::sort(ordered, {}, &Choice::order);
+    QHash<QString, const ShortcutEntry*> owners;
+    const auto conflicts = [](const ShortcutEntry& a, const ShortcutEntry& b) {
+        return a.id != b.id && !(a.tool >= 0 && b.tool >= 0 && sameToolGroup(static_cast<Tool>(a.tool), static_cast<Tool>(b.tool)));
+    };
+    for (const auto& choice : ordered) owners.insert(choice.keys, choice.entry);
+    for (const auto& choice : ordered) {
+        if (conflicts(*choice.entry, *owners.value(choice.keys))) {
+            plan.notices.push_back({choice.row->line, bounded(choice.row->name), QObject::tr("Raccourci repris plus loin dans le fichier (%1)").arg(choice.keys)});
+            continue;
+        }
+        if (choice.keys != choice.entry->keys) plan.changes.insert(choice.entry->id, choice.keys);
+    }
+    for (const auto& entry : entries) {
+        if (plan.changes.contains(entry.id)) continue;
+        if (const auto* owner = owners.value(entry.keys); owner && conflicts(entry, *owner)) plan.changes.insert(entry.id, {});
+    }
+    if (cut) plan.notices.push_back({0, {}, QObject::tr("Limite de lecture atteinte. Éléments abrégés ou omis (%1)").arg(cut)});
+    return plan;
+}
+
+} // namespace kys

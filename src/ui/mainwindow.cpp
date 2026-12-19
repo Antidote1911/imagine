@@ -50,6 +50,7 @@
 #include "core/history.h"
 
 #include "shortcutsdialog.h"
+#include "kys.h"
 
 #include "blendcombo.h"
 #include "colorrangedialog.h"
@@ -5985,6 +5986,8 @@ static const QMap<QString, QString> presetPanels{
     {QStringLiteral("aco"), QStringLiteral("swatches")},
     {QStringLiteral("act"), QStringLiteral("swatches")},
     {QStringLiteral("ase"), QStringLiteral("swatches")},
+    {QStringLiteral("kys"), QStringLiteral("shortcuts")},
+    {QStringLiteral("psp"), QStringLiteral("shortcuts")},
 };
 
 bool MainWindow::openPresetFile(const QString& path, const QString& panel)
@@ -5993,7 +5996,14 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
     QStringList notes;
     QString firstBrush;
     QString status;
-    if (panel == QLatin1String("brushes") || panel == QLatin1String("gradients")) {
+    if (panel == QLatin1String("shortcuts")) {
+        const auto set = kys::readFile(path);
+        if (set.error.isEmpty()) {
+            editShortcuts(0, &set);
+            return true;
+        }
+        error = set.error;
+    } else if (panel == QLatin1String("brushes") || panel == QLatin1String("gradients")) {
         const bool brushes = panel == QLatin1String("brushes");
         const auto result = brushes ? BrushLibrary::instance().importAbr(path, this) : GradientStore::instance().importFile(path, this);
         error = result.error;
@@ -13369,7 +13379,7 @@ void MainWindow::applyMenuCustomization()
     }
 }
 
-void MainWindow::editShortcuts(int tab)
+void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
 {
     std::vector<ShortcutEntry> entries;
     for (const MenuEntry& e : kMenus) {
@@ -13381,6 +13391,8 @@ void MainWindow::editShortcuts(int tab)
                                                 : QKeySequence(a->text().section(QLatin1Char('\t'), 1), QKeySequence::NativeText).toString(QKeySequence::PortableText);
         entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
+        entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
+        entries.back().shortcutOnly = e.hidden();
     }
     for (const auto& group : toolGroups())
         for (Tool t : group) {
@@ -13392,8 +13404,9 @@ void MainWindow::editShortcuts(int tab)
     const QString key = objectPreviewKey_.key() == Qt::Key_unknown ? QString() : QKeySequence(objectPreviewKey_).toString(QKeySequence::PortableText);
     ShortcutEntry preview{kPreviewMode, tr("Outils"), tr("Basculer le mode d'aperçu"), kPreviewKey, key};
     preview.held = true;
+    preview.importNames = {QStringLiteral("Toggle Preview Mode"), QStringLiteral("Basculer le mode d'aperçu")};
     entries.push_back(preview);
-    const auto result = askShortcuts(this, entries, tab, shortcutCategory_);
+    const auto result = askShortcuts(this, std::move(entries), tab, shortcutCategory_, incoming);
     if (!result) return;
     std::map<Tool, char> letters;
     for (const ShortcutEntry& e : *result)

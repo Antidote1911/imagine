@@ -76,6 +76,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
+- In Edit › Keyboard Shortcuts, click **Import…** to read a Photoshop set (`.kys` or
+  `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
+  and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.
+  Commands missing from the file keep their keys unless another command takes them.
 - History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
   merged layers or the current layer, rename, delete) and History Options
 - In the History panel, New Document opens an independent copy at the state you choose. You can also

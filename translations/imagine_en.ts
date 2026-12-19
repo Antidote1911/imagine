@@ -21465,6 +21465,82 @@ Do you want to continue?</translation>
         <source>Remplacer</source>
         <translation>Replace</translation>
     </message>
+    <message>
+        <source>Cet ensemble de raccourcis dépasse 4 Mio.</source>
+        <translation>This shortcut set exceeds 4 MiB.</translation>
+    </message>
+    <message>
+        <source>Cet ensemble de raccourcis n&apos;est pas en UTF-8.</source>
+        <translation>This shortcut set is not encoded in UTF-8.</translation>
+    </message>
+    <message>
+        <source>Ensemble de raccourcis Photoshop incorrect à la ligne %1.</source>
+        <translation>Invalid Photoshop shortcut set at line %1.</translation>
+    </message>
+    <message>
+        <source>Commande inconnue ou ambiguë</source>
+        <translation>Unknown or ambiguous command</translation>
+    </message>
+    <message>
+        <source>Touche non disponible (%1)</source>
+        <translation>Unavailable key (%1)</translation>
+    </message>
+    <message>
+        <source>Raccourci supplémentaire ignoré (%1)</source>
+        <translation>Additional shortcut skipped (%1)</translation>
+    </message>
+    <message>
+        <source>Raccourci repris plus loin dans le fichier (%1)</source>
+        <translation>Shortcut reassigned later in the file (%1)</translation>
+    </message>
+    <message>
+        <source>Limite de lecture atteinte. Éléments abrégés ou omis (%1)</source>
+        <translation>Import limit reached. Items shortened or omitted (%1)</translation>
+    </message>
+    <message>
+        <source>Importer des raccourcis clavier</source>
+        <translation>Import Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Ensemble « %1 »</source>
+        <translation>Set “%1”</translation>
+    </message>
+    <message>
+        <source>Actuel</source>
+        <translation>Current</translation>
+    </message>
+    <message>
+        <source>Après importation</source>
+        <translation>After Import</translation>
+    </message>
+    <message>
+        <source>Modifications (%1)</source>
+        <translation>Changes (%1)</translation>
+    </message>
+    <message>
+        <source>Nom dans le fichier</source>
+        <translation>Name in File</translation>
+    </message>
+    <message>
+        <source>Raison</source>
+        <translation>Reason</translation>
+    </message>
+    <message>
+        <source>Ignorés (%1)</source>
+        <translation>Skipped (%1)</translation>
+    </message>
+    <message>
+        <source>Aucun raccourci à modifier.</source>
+        <translation>No shortcuts to change.</translation>
+    </message>
+    <message>
+        <source>Les changements prendront effet après validation de la boîte Raccourcis clavier et menus.</source>
+        <translation>Changes take effect when you click OK in Keyboard Shortcuts and Menus.</translation>
+    </message>
+    <message>
+        <source>Raccourcis Photoshop (*.kys *.KYS *.psp *.PSP)</source>
+        <translation>Photoshop Shortcuts (*.kys *.KYS *.psp *.PSP)</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

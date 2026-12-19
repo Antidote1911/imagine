@@ -12,6 +12,9 @@
 #include <vector>
 
 class QWidget;
+namespace kys {
+struct Set;
+}
 
 struct ShortcutEntry {
     QString id;
@@ -23,6 +26,8 @@ struct ShortcutEntry {
     int color = 0;       // onglet Menus : couleur (ColorMenu::colorNames)
     int tool = -1;       // sélection d'un outil (Tool), une lettre de A à Z
     bool held = false;   // commande temporaire du panneau Outils, active tant que la touche est enfoncée
+    QStringList importNames{}; // noms originaux et traduits, quelle que soit la langue de la fenêtre
+    bool shortcutOnly = false;
     bool inTools() const { return tool >= 0 || held; }
 };
 
@@ -33,7 +38,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
 // tab : 0 « Raccourcis clavier », 1 « Menus »
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category);
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming = nullptr);
 
 // Ensembles nommés (PhotoCraft #14450 pour les menus, #14326 pour les raccourcis clavier) : une copie nommée des
 // réglages, gardée dans un fichier du dossier des réglages (menu-sets/*.mnu, shortcut-sets/*.kys) dont le nom est

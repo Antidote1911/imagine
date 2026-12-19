@@ -491,11 +491,14 @@ Fait :
       note. « Paramètres RAW par défaut… » reste grisé
 - [x] Dans Raccourcis clavier › Outils, « Basculer le mode d'aperçu » permet de remplacer ou d'effacer la touche
       N de Sélection d'objet. L'infobulle suit le raccourci et les ensembles de touches le conservent.
-- [ ] Raccourcis clavier des menus de l'application et des outils. Les catégories Menus des panneaux et Espaces de travail
-      restent vides comme dans PhotoCraft. Un seul
-      raccourci par commande ; les ensembles enregistrés (fichiers .kys du dossier shortcut-sets) nomment les commandes
-      par leur identifiant d'Imagine : un fichier .kys de Photoshop n'est pas lu (PhotoCraft le lit par la table de
-      correspondance de craft-keymap, absente ici)
+- [x] Import des raccourcis Photoshop (`.kys` et `Keyboard Shortcuts.psp`, #1163) par la boîte Raccourcis
+      clavier, Fichier › Ouvrir et glisser-déposer. Commandes en français ou en anglais, identifiants
+      PhotoCraft, outils, touches Windows, Mac et AZERTY. Vérification des modifications et conflits avant
+      validation. Une entrée sans touche conserve le réglage actuel, sauf réaffectation.
+- [ ] Raccourcis clavier. Un seul raccourci par commande, les suivants sont signalés dans l'aperçu.
+      Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
+      l'export Photoshop, les propositions de correspondances et l'offre d'import au premier démarrage.
+      Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
 - [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
       de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque
       de groupe fixe donne le même résultat en aperçu et après validation. Les masques de fusion liés des

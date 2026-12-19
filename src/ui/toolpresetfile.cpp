@@ -1,5 +1,6 @@
 // Jeux d'outils de PhotoCraft (.pcpresets, presets/tools.rs et edit_menu_cmds/presets.rs).
 #include "toolpresets.h"
+#include "toolcatalog.h"
 #include "presetnames.h"
 #include "preferences.h"
 
@@ -22,20 +23,6 @@ namespace {
 constexpr qint64 maxFileSize = 16 * 1024 * 1024;
 constexpr int maxSavedSets = 100;
 constexpr auto savedKey = "toolPresets/sets";
-
-// Dans l'ordre de Tool, identifiants de shell_commands.rs. Les noms traduits ne sont pas des clés de fichier.
-constexpr const char* toolIds[] = {
-    "move", "artboard", "rectMarquee", "ellipseMarquee", "singleRowMarquee", "singleColumnMarquee", "lasso", "polygonLasso",
-    "magneticLasso", "selectionBrush", "objectSelection", "quickSelection", "magicWand", "crop", "perspectiveCrop", "slice",
-    "sliceSelect", "frame", "eyedropper", "colorSampler", "ruler", "note", "count", "spotHealing", "remove", "healing",
-    "patch", "contentAwareMove", "redEye", "brush", "pencil", "colorReplacement", "mixerBrush", "adjustmentBrush",
-    "cloneStamp", "patternStamp", "historyBrush", "artHistoryBrush", "eraser", "backgroundEraser", "magicEraser", "gradient",
-    "paintBucket", "blur", "sharpen", "smudge", "dodge", "burn", "sponge", "pen", "freeformPen", "curvaturePen",
-    "addAnchorPoint", "deleteAnchorPoint", "convertPoint", "type", "verticalType", "verticalTypeMask", "horizontalTypeMask",
-    "pathSelection", "directSelection", "rectangle", "ellipseShape", "triangle", "polygon", "star", "line", "customShape",
-    "hand", "rotateView", "zoom", "outlineFill"
-};
-static_assert(std::size(toolIds) == static_cast<size_t>(Tool::OutlineFill) + 1);
 
 const QStringList modes{"Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn",
                         "HardLight", "SoftLight", "Difference", "Exclusion", "LinearDodge", "PassThrough", "Dissolve",
@@ -395,7 +382,7 @@ bool ToolPresetLibrary::saveSet(const QString& path, QString& error) const
             error = tr("Impossible d'enregistrer l'outil prédéfini « %1 ».").arg(p.name);
             return false;
         }
-        const QJsonObject row{{"name", p.name}, {"tool", toolIds[static_cast<size_t>(p.tool)]}, {"options", options}};
+        const QJsonObject row{{"name", p.name}, {"tool", catalogTools[static_cast<size_t>(p.tool)].id}, {"options", options}};
         size += QJsonDocument(row).toJson(QJsonDocument::Compact).size();
         if (size > maxFileSize) break;
         entries.append(row);
@@ -446,13 +433,13 @@ bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error)
         ToolPreset p;
         p.name = row.value("name").toString().trimmed();
         const auto id = row.value("tool").toString();
-        const auto it = std::ranges::find_if(toolIds, [&id](const char* key) { return id == QLatin1String(key); });
+        const auto it = std::ranges::find_if(catalogTools, [&id](const CatalogTool& tool) { return id == QLatin1String(tool.id); });
         auto options = row.value("options").toObject();
-        if (p.name.isEmpty() || p.name.toUcs4().size() > 255 || it == std::end(toolIds) || !row.value("options").isObject()) {
+        if (p.name.isEmpty() || p.name.toUcs4().size() > 255 || it == std::end(catalogTools) || !row.value("options").isObject()) {
             error = tr("L'outil prédéfini n° %1 est invalide ou inconnu.").arg(next.size() + 1);
             return false;
         }
-        p.tool = static_cast<Tool>(it - std::begin(toolIds));
+        p.tool = static_cast<Tool>(it - std::begin(catalogTools));
         if (!transfer(p, options, true)) {
             error = tr("Les réglages de l'outil prédéfini « %1 » sont invalides.").arg(p.name);
             return false;
