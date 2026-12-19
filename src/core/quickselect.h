@@ -21,10 +21,12 @@ struct QuickRegion {
     std::vector<uint8_t> coverage; // 0 à 255, bounds.w × bounds.h
 };
 
+// layerAlpha fait de la transparence un bord (pixels du calque RVB 8 bits). Sur l'image fusionnée
+// et aux autres profondeurs, le fond est le gris moyen de PhotoCraft.
 // Trace points (pixels du document), forme de diamètre size, document de width × height : la zone à ajouter à la
 // sélection (ou à en retirer), vide si la trace manque le document
 std::optional<QuickRegion> quickSelect(const QuickSampler& sampler, int width, int height, const std::vector<std::pair<float, float>>& points,
-                                       float size);
+                                       float size, bool layerAlpha = true);
 
 // Sélection d'objet sans « Contour net » : l'objet trouvé avec un bord adouci (un pixel de plus à gauche et en haut, deux à
 // droite et en bas), plus large sur les bords en pente. Au bord du document, l'objet reste plein (PhotoCraft).

@@ -921,6 +921,16 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         p.drawEllipse(e.adjusted(-1, -1, 1, 1));
         p.setPen(QPen(QColor(255, 255, 255, 220), 1));
         p.drawEllipse(e);
+        if (tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
+            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier) {
+            // Le signe moins ne remplace pas l'anneau (PhotoCraft #12925).
+            const double half = std::clamp(c.width() / 4, 1.0, 4.0);
+            const QLineF minus(c.center() - QPointF(half, 0), c.center() + QPointF(half, 0));
+            p.setPen(QPen(QColor(0, 0, 0, 180), 3));
+            p.drawLine(minus);
+            p.setPen(QPen(Qt::white, 1));
+            p.drawLine(minus);
+        }
         p.restore();
     }
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
@@ -1599,6 +1609,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
     case Tool::Gradient:
     case Tool::OutlineFill:
     case Tool::MagicEraser:
+    case Tool::QuickSelection:
     case Tool::MixerBrush: why = indexed ? fromIndexed : bitmap ? fromBitmap : QString(); break;
     case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
         why = indexed ? fromIndexed : bitmap ? fromBitmap : QString();
@@ -2081,8 +2092,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::QuickSelection) {
-        // Maj ajoute, Alt soustrait ; sinon le mode de la barre (« Nouvelle sélection » au premier trait)
+        if (const auto why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
+            emit refused(why);
+            return;
+        }
+        // Sans sélection, Alt et le mode Soustraire commencent une nouvelle sélection (#12925).
         quickOp_ = (mods & Qt::AltModifier) ? img::Mask::Op::Subtract : (mods & Qt::ShiftModifier) ? img::Mask::Op::Add : tools_->quick.op;
+        if (quickOp_ == img::Mask::Op::Subtract && !session_->doc().hasSelection()) quickOp_ = img::Mask::Op::Replace;
         path_ = {docPos};
         drag_ = Drag::Quick;
         update();
@@ -3586,14 +3602,35 @@ void CanvasWidget::pointerRelease()
         break;
     }
     case Drag::Quick: {
-        const std::vector<QPointF> points = path_;
-        path_.clear();
+        const auto points = std::exchange(path_, {});
         update();
+        if (points.empty()) break;
+        const bool selected = session_->doc().hasSelection();
+        const bool plainNew = tools_->quick.op == img::Mask::Op::Replace && !(pressMods_ & (Qt::ShiftModifier | Qt::AltModifier));
+        const auto inside = [this](QPointF p) {
+            return session_->doc().selection().at(static_cast<int>(std::floor(p.x())), static_cast<int>(std::floor(p.y()))) > 0;
+        };
+        // En mode Nouvelle sélection, cliquer à l'intérieur désélectionne et glisser à l'intérieur
+        // déplace le contour. Un trait qui en sort ajoute à la sélection (PhotoCraft #12925).
+        if (plainNew && selected && inside(points.front())) {
+            if (points.size() == 1) {
+                session_->deselect();
+                break;
+            }
+            if (inside(points.back())) {
+                const QPoint delta = (points.back() - points.front()).toPoint();
+                if (!delta.isNull()) {
+                    session_->moveOutlineTo(session_->doc().selection(), delta.x(), delta.y());
+                    session_->endMoveOutline();
+                }
+                break;
+            }
+            quickOp_ = img::Mask::Op::Add;
+        }
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool done = session_->quickSelection(points, tools_->quick.brush.size, tools_->quick.allLayers, quickOp_);
+        const bool done = session_->quickSelection(points, tools_->quick.brush.size, tools_->quick.allLayers, quickOp_, tools_->quick.enhanceEdge);
         QApplication::restoreOverrideCursor();
-        // Comme Photoshop : après le premier trait, « Nouvelle sélection » passe à « Ajouter à la sélection »
-        if (done && tools_->quick.op == img::Mask::Op::Replace) {
+        if (done && plainNew && !selected) {
             tools_->quick.op = img::Mask::Op::Add;
             emit toolOptionsChanged();
         }
@@ -5577,6 +5614,10 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const QPointF to = toDoc(unrotate(e->position()));
         if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
     }
+    if (drag_ == Drag::Quick && e->buttons() == Qt::NoButton) {
+        const auto end = toDoc(unrotate(e->position()));
+        if (path_.empty() || path_.back() != end) path_.push_back(end);
+    }
     mods_ = e->modifiers(); // Alt au relâchement du lasso
     if (e->buttons() == Qt::NoButton) pointerRelease();
     showSymmetryAlert();
@@ -5633,6 +5674,10 @@ bool CanvasWidget::gradientPickerKey(const QKeyEvent* e) const
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (tools_->tool == Tool::QuickSelection && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Shift || e->key() == Qt::Key_Control)) {
+        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, true);
+        updateBrushOutline(lastPos_);
+    }
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, true);
         syncObjectFinder();
@@ -5884,6 +5929,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if (tools_->tool == Tool::QuickSelection && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Shift || e->key() == Qt::Key_Control)) {
+        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, false);
+        updateBrushOutline(lastPos_);
+    }
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

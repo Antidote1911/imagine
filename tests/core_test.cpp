@@ -9924,6 +9924,20 @@ static void testQuickSelect()
         const auto d = img::distanceTransform(seeds, 5, 5);
         CHECK(d[12] == 0 && std::abs(d[0] - std::sqrt(8.0f)) < 1e-5f && d[13] == 1);
     }
+    // Sur un calque RVB 8 bits, la transparence est un bord. En fusionné, le même fond gris
+    // moyen se confond avec le carré (PhotoCraft #12921).
+    {
+        const auto gray = [](Rect r, std::vector<std::array<float, 4>>& out) {
+            out.clear();
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x)
+                    out.push_back({0.5f, 0.5f, 0.5f, Rect{75, 75, 90, 90}.contains(x, y) ? 1.f : 0.f});
+        };
+        const auto layer = quickSelect(gray, 240, 240, {{120, 120}}, 30, true);
+        const auto merged = quickSelect(gray, 240, 240, {{120, 120}}, 30, false);
+        CHECK(layer && layer->bounds == (Rect{75, 75, 90, 90}));
+        CHECK(layer && merged && merged->bounds != layer->bounds);
+    }
     // Carré rouge sur fond bleu (règles mesurées par PhotoCraft) : un clic de 30 px prend un carré de 100 px entier
     const int W = 400, H = 300;
     const auto sampler = [&](img::Rect r, std::vector<std::array<float, 4>>& out) {
@@ -16044,6 +16058,25 @@ static void testApplyImage()
 // pinceau d'amélioration du contour, bande du contour, décontamination, retouches de l'espace de travail
 static void testRefineEdge()
 {
+    // Sélection rapide › Améliorer le contour. Le bord adouci traverse les tuiles mais ne
+    // franchit pas le rectangle. Aucune perte de couverture au bord du document.
+    {
+        const Rect box{120, 60, 200, 150};
+        const QuickSampler sampler = [&](Rect r, std::vector<std::array<float, 4>>& out) {
+            out.clear();
+            for (int y = r.y; y < r.bottom(); ++y)
+                for (int x = r.x; x < r.right(); ++x) {
+                    const float bg = box.contains(x, y) ? 0.f : 1.f;
+                    out.push_back({1, bg, bg, 1});
+                }
+        };
+        const Mask edge = enhanceQuickSelection(sampler, Mask::rect(400, 300, box));
+        CHECK(edge.bounds() == box && edge.at(220, 135) == 255);
+        CHECK(edge.at(119, 130) == 0 && edge.at(120, 130) >= 253 && edge.at(120, 130) < 255);
+        CHECK(edge.at(255, 60) == edge.at(256, 60) && edge.at(256, 60) < 255);
+        const Mask full = Mask::all(500, 300);
+        CHECK(enhanceQuickSelection(sampler, full) == full);
+    }
     // Contour progressif : σ mesuré, interpolé, puis un demi par pixel au-delà de 4
     {
         RefineParams p;

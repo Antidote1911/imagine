@@ -15677,8 +15677,12 @@ Do you want to continue?</translation>
         <translation>Blending Options</translation>
     </message>
     <message>
-        <source>Accentuation automatique</source>
-        <translation>Auto Enhance</translation>
+        <source>Améliorer le contour</source>
+        <translation>Enhance Edge</translation>
+    </message>
+    <message>
+        <source>Alt pour soustraire</source>
+        <translation>Alt to subtract</translation>
     </message>
     <message>
         <source>Mode de dégradé</source>

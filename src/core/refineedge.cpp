@@ -614,6 +614,48 @@ Mask refineMask(const QuickSampler& sampler, const Mask& sel, const RefineParams
     return assemble(W, H, tiles);
 }
 
+Mask enhanceQuickSelection(const QuickSampler& sampler, const Mask& sel)
+{
+    // PhotoCraft (smartselect_cmds::ENHANCE et enhance_rim). La retouche finale retire au plus 1 %
+    // de la couverture, au prorata du voisinage extérieur. Rien ne déborde au-delà de la coupe.
+    constexpr RefineParams params{.radius = 4, .smartRadius = true, .smooth = 10, .contrast = 25};
+    constexpr int halo = 3 * static_cast<int>(params.radius) + 1;
+    const Mask cut = refineMask(sampler, sel, params);
+    Mask out = cut;
+    const Rect canvas = cut.extent();
+    for (int ty = 0; ty < cut.tilesY(); ++ty)
+        for (int tx = 0; tx < cut.tilesX(); ++tx) {
+            const auto* src = cut.tile(tx, ty);
+            if (!src) continue;
+            const Rect tile = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(canvas);
+            const Rect read = inflated(tile, halo).intersected(canvas);
+            const auto cover = maskValues(cut, read);
+            Rect inside, outside;
+            for (int y = 0; y < read.h; ++y)
+                for (int x = 0; x < read.w; ++x) {
+                    const float v = cover[idx(x, y, read.w)];
+                    const Rect pixel{read.x + x, read.y + y, 1, 1};
+                    if (v > 0) inside = inside.united(pixel);
+                    if (v < 1) outside = outside.united(pixel);
+                }
+            if (inside.empty() || outside.empty()) continue;
+            // Une tuile uniforme n'a rien à faire. Près d'un bord, ne flouter que la bande utile.
+            const Rect band = inflated(outside, halo).intersected(inside).intersected(tile);
+            if (band.empty()) continue;
+            const Rect win = inflated(band, halo).intersected(read);
+            const auto near = gaussianBlur(maskValues(cut, win), win.w, win.h, params.radius);
+            auto dst = std::make_shared<MaskTile>(*src);
+            for (int y = band.y; y < band.bottom(); ++y)
+                for (int x = band.x; x < band.right(); ++x) {
+                    auto& v = dst->v[idx(x - tile.x, y - tile.y, kTile)];
+                    const float fraction = near[idx(x - win.x, y - win.y, win.w)];
+                    v = static_cast<uint8_t>(std::lround(v * (1 - 0.01f * (1 - fraction))));
+                }
+            out.setTile(tx, ty, std::move(dst));
+        }
+    return out;
+}
+
 Mask edgeBand(const Mask& sel, int r, const EdgeBrush* brush)
 {
     const int W = sel.width(), H = sel.height();

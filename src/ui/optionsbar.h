@@ -534,7 +534,7 @@ private:
     QToolButton* quickOps_[3] = {};
     QToolButton* quickPreset_ = nullptr;
     QSlider* quickSize_ = nullptr;
-    QCheckBox* quickAllLayers_ = nullptr;
+    QCheckBox *quickAllLayers_ = nullptr, *quickEnhance_ = nullptr;
     QComboBox* bucketSource_ = nullptr;
     QToolButton* bucketPattern_ = nullptr;
     std::vector<std::pair<QToolButton*, bool>> patternButtons_; // vrai : le motif propre au Tampon de motif

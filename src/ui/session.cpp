@@ -2821,33 +2821,28 @@ bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, boo
     return true;
 }
 
-bool Session::quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op)
+bool Session::quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op, bool enhanceEdge)
 {
     if (points.empty()) return false;
-    const img::Layer* layer = doc_.activeLayer();
-    const bool composite = allLayers || !layer || !layer->hasPixels();
-    // Comme Photoshop : le calque actif, ou l'image fusionnée avec « Échantillonner tous les calques »
-    const img::QuickSampler sampler = [&](img::Rect r, std::vector<std::array<float, 4>>& out) {
-        std::vector<uint8_t> px(static_cast<size_t>(r.w) * r.h * 4);
-        if (composite) doc_.composite(r, px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-        else layer->pixels.readRect(r.translated(-layer->x, -layer->y), px.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-        out.resize(static_cast<size_t>(r.w) * r.h);
-        for (size_t i = 0; i < out.size(); ++i) {
-            const uint8_t* p = &px[i * 4];
-            const float a = p[3] / 255.0f;
-            for (int c = 0; c < 3; ++c) out[i][static_cast<size_t>(c)] = p[3] ? std::min(1.0f, p[c] / 255.0f / a) : 0.0f;
-            out[i][3] = a;
-        }
-    };
+    const auto* layer = doc_.activeLayer();
+    const bool layerAlpha = !allLayers && layer && layer->hasPixels() && doc_.color.format.plainRgb8();
+    const auto sampler = smartSampler(doc_, allLayers);
     std::vector<std::pair<float, float>> pts;
     for (const QPointF& p : points) pts.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
-    const auto region = img::quickSelect(sampler, doc_.width(), doc_.height(), pts, size);
-    if (!region) return false;
-    std::vector<uint8_t> full(static_cast<size_t>(doc_.width()) * doc_.height());
-    for (int y = 0; y < region->bounds.h; ++y)
-        std::copy_n(region->coverage.begin() + static_cast<std::ptrdiff_t>(y) * region->bounds.w, region->bounds.w,
-                    full.begin() + static_cast<std::ptrdiff_t>(region->bounds.y + y) * doc_.width() + region->bounds.x);
-    combineSelection(img::Mask::fromBytes(doc_.width(), doc_.height(), full.data(), doc_.width()), op, tr("Sélection rapide"));
+    const auto region = img::quickSelect(sampler, doc_.width(), doc_.height(), pts, size, layerAlpha);
+    if (!region) {
+        // Un clic sur la table de montage désélectionne, sauf en soustraction (PhotoCraft #12931).
+        if (op == img::Mask::Op::Subtract || std::ranges::any_of(points, [&](QPointF p) {
+                return p.x() >= 0 && p.x() < doc_.width() && p.y() >= 0 && p.y() < doc_.height();
+            })) return false;
+        if (doc_.hasSelection()) setSelection(img::Mask(doc_.width(), doc_.height()), tr("Sélection rapide"));
+        else commit(tr("Sélection rapide"));
+        return true;
+    }
+    auto mask = regionMask(*region, doc_.width(), doc_.height());
+    if (enhanceEdge) mask = img::enhanceQuickSelection(sampler, mask);
+    if (mask.empty()) return false;
+    combineSelection(mask, op, tr("Sélection rapide"));
     return true;
 }
 

@@ -92,6 +92,8 @@ std::vector<std::array<float, 3>> guideImage(const QuickSampler& sampler, Rect r
 
 // Sélection améliorée (vide : plus rien de sélectionné). sel a la taille du document.
 Mask refineMask(const QuickSampler& sampler, const Mask& sel, const RefineParams& p, const EdgeBrush* brush = nullptr);
+// Sélection rapide › Améliorer le contour. Recoupe guidée par l'image et léger adoucissement côté intérieur.
+Mask enhanceQuickSelection(const QuickSampler& sampler, const Mask& sel);
 
 // Afficher le contour : la bande de r pixels de part et d'autre du bord (dilatée − érodée), avec les traits du pinceau
 // (ajout : au moins leur valeur ; retrait : diminuée d'autant)
