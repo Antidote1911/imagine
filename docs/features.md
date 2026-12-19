@@ -412,7 +412,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   restores your previous mode.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
-  If the Pattern Stamp options bar runs out of space, use the arrows to see the remaining settings.
+  If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
+  brushes and retouching tools.
 - The Patterns and Gradients panels open in grid view. Use the buttons at the bottom to switch between the
   grid and a list with names. The slider changes the thumbnail size from 20 to 96 pixels. Switching views
   keeps your selection and open folders.
@@ -465,7 +466,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (its default type) and the Patch tool
 - Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend).
   Transform On Drop: a box on the dropped patch scales and rotates it, with a preview once the box rests; Enter or ✓
-  applies, Esc cancels the whole move
+  applies, Esc cancels the whole move. In narrow windows, use the arrows to scroll through the settings.
+  Cancel and Commit stay visible on the right.
 - Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
 
 ## Editing, cropping and transforming

@@ -115,6 +115,7 @@ void apply(QApplication& app)
         "QToolTip { color: #dedede; background-color: #323232; border: 1px solid #4a4a4a; padding: 3px; }"
         "QToolBar { border: none; spacing: 2px; padding: 3px; }"
         "QToolBar QToolButton { padding: 5px 8px; border-radius: 4px; }"
+        "QToolBar #patternStampOptions QToolButton { padding: 5px 2px; }"
         "QToolBar QToolButton:hover { background: #424242; }"
         "QToolBar QToolButton:checked { background: #378ef0; color: white; }"
         "QStatusBar { background: #323232; }"

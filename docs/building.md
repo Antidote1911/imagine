@@ -29,6 +29,15 @@ Windows x86-64. `-DIMAGINE_PDF=OFF` builds without it: Imagine still writes PDF 
 ./build/imagine photo.jpg
 ```
 
+The interface tests run off-screen with Imagine's dark theme. Use the following command to capture the
+main window, menus and About dialog. The test runner creates the destination directory if needed.
+
+```sh
+IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
+```
+
+Omit the test names to run the full interface suite and save all available screenshots.
+
 ## Installing system-wide
 
 This installs the program, its desktop entry, its icon, the `.imagine` file type and the AppStream data:

@@ -782,7 +782,9 @@ Fait :
 - [x] Pression du stylet sur l'opacité (bouton de la barre d'options des outils de peinture et du tampon) : elle
       remplace le pilotage et le minimum de l'opacité du Transfert (règle et mesures de PhotoCraft)
 - [ ] Raccourcis des commandes grisées montrés dans les menus mais inactifs tant que la commande n'est pas faite
-- [ ] Thème sombre absent des tests d'interface (les captures de `ui_test` sont en clair)
+- [x] Les tests d'interface et les captures de `ui_test` utilisent le thème sombre d'Imagine dès la première fenêtre.
+- [x] Les flèches de la barre d'options donnent accès aux réglages des pinceaux, de la Forme d'historique
+      artistique et des outils de retouche même quand la fenêtre est étroite.
 - [x] Champ de zoom modifiable dans la barre d'état, menu des informations du document (Tailles du document,
       Profil, Dimensions, Échelle de mesure, Tailles du disque de travail, Efficacité, Durée, Outil actif,
       Progression de l'enregistrement, Nombre de calques ; choix gardé)
@@ -1099,7 +1101,8 @@ Fait :
 - [x] Supprimer (Remove) — `J`
 - [x] Correcteur (Healing) — `J`
 - [x] Pièce (Patch) — `J`
-- [x] Déplacement basé sur le contenu (ContentAwareMove) — `J`
+- [x] Déplacement basé sur le contenu (ContentAwareMove) — `J`. Les réglages défilent dans une fenêtre
+      étroite et les boutons de validation et d'annulation restent visibles après le dépôt.
 - [x] Œil rouge (RedEye) — `J`
 - [x] Tampon de duplication (CloneStamp) — `S`
 - [x] Tampon de motif (PatternStamp) — `S`. Espacement resserré pour une fenêtre de 1 200 px. Si la police est

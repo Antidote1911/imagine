@@ -225,11 +225,25 @@ private slots:
         QStandardPaths::setTestModeEnabled(true); // réglages à part de ceux de l'utilisateur
         MainWindow::keepToolSettings = false;     // chaque fenêtre part des réglages de Photoshop
         QSettings().clear();
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            QVERIFY2(QDir().mkpath(dir), qPrintable(dir));
     }
 
     // Chaque essai part de la disposition de départ : les fenêtres fermées l'une après l'autre élargissaient la colonne
     // des panneaux de quelques pixels à chaque fois, et la vue finissait trop étroite pour viewTiles() et geometry()
     void cleanup() { QSettings().remove(QStringLiteral("window")); }
+
+    void darkTheme()
+    {
+        // Même palette et mêmes champs que dans l'application, dès la première capture.
+        QCOMPARE(qApp->palette().color(QPalette::Window), QColor(50, 50, 50));
+        QCOMPARE(qApp->palette().color(QPalette::WindowText), QColor(222, 222, 222));
+        QCOMPARE(qApp->palette().color(QPalette::Highlight), QColor(55, 142, 240));
+        QLineEdit edit;
+        edit.resize(120, 32);
+        const QImage field = edit.grab().toImage();
+        QCOMPARE(field.pixelColor(field.width() / 2, field.height() / 2), QColor(36, 36, 36));
+    }
 
     void appIcon()
     {
@@ -255,6 +269,7 @@ private slots:
             QCOMPARE(butterfly->pixmap().deviceIndependentSize().toSize(), QSize(88, 88));
             QVERIFY(box->width() < 600 && box->height() < 520);
             auto* version = box->findChild<QLabel*>(QStringLiteral("aboutVersion"));
+            QVERIFY(!QApplication::applicationVersion().isEmpty());
             QVERIFY(version && version->text() == QStringLiteral("Version ") + QApplication::applicationVersion());
             auto* tabs = box->findChild<QTabWidget*>(QStringLiteral("aboutTabs"));
             QVERIFY(tabs);
@@ -917,7 +932,8 @@ private slots:
         for (int i = 0; i < 5 && next->isEnabled(); ++i) next->click();
         QVERIFY(!next->isEnabled() && previous->isEnabled());
         QVERIFY(fresh->mapTo(page, fresh->rect().topRight()).x() < page->width());
-        w.resize(1540, 850);
+        // La largeur des libellés dépend de la police et des marges du thème.
+        w.resize(w.width() - page->width() + view->widget()->width() + 80, 850);
         QTRY_VERIFY(!previous->isVisible() && shape->mapTo(page, QPoint()).x() >= 0);
         QVERIFY(!width->isEnabled() && !location->isEnabled() && !all->isEnabled());
         QCOMPARE(width->value(), 3);
@@ -4898,6 +4914,15 @@ private slots:
         next->click();
         QVERIFY(previous->isEnabled());
         QVERIFY(angle->mapTo(page, angle->rect().topRight()).x() < page->width());
+        // Les réglages de la Forme d'historique artistique sont eux aussi accessibles à 960 px.
+        w.setTool(Tool::ArtHistoryBrush);
+        auto* art = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* pen = art->findChild<QToolButton*>(QStringLiteral("artPressureSize"));
+        auto* more = art->findChild<QToolButton*>(QStringLiteral("optionsNext"));
+        QVERIFY(pen && more);
+        QTRY_VERIFY(pen->isVisible() && more->isVisible() && more->isEnabled());
+        for (int i = 0; i < 5 && more->isEnabled(); ++i) more->click();
+        QVERIFY(pen->mapTo(art, pen->rect().topRight()).x() < more->x());
         w.resize(1200, 800);
         for (const auto& [tool, shown] : std::initializer_list<std::pair<Tool, int>>{{Tool::Brush, 1}, {Tool::Pencil, 1}, {Tool::Eraser, 0}, {Tool::CloneStamp, 0},
                                                                                       {Tool::Healing, 1}, {Tool::HistoryBrush, 1}, {Tool::ArtHistoryBrush, 1}, {Tool::Blur, 0},
@@ -12019,7 +12044,10 @@ private slots:
         QVERIFY(edit->showAllAction() && edit->showAllAction()->isVisible());
         QCOMPARE(edit->actions().back(), edit->showAllAction());
         QVERIFY(edit->actions().at(edit->actions().size() - 2)->isSeparator());
-        // Hors écran, Qt peut placer cette ligne dans une deuxième colonne en partie hors de la vue.
+        // Dans le menu défilant, descendre jusqu'à la dernière ligne pour pouvoir cliquer dessus.
+        for (int i = 0; i < edit->actions().size() && edit->activeAction() != edit->showAllAction(); ++i)
+            QTest::keyClick(edit, Qt::Key_Down);
+        QCOMPARE(edit->activeAction(), edit->showAllAction());
         const QRect row = edit->actionGeometry(edit->showAllAction()).intersected(edit->rect());
         QVERIFY(!row.isEmpty());
         QTest::mouseClick(edit, Qt::LeftButton, {}, row.center());
@@ -17132,7 +17160,7 @@ private slots:
     void contentMoveTransform()
     {
         MainWindow w;
-        w.resize(1200, 800);
+        w.resize(960, 800);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         CanvasWidget* canvas = w.newDocument(200, 120, true);
@@ -17170,7 +17198,16 @@ private slots:
         QVERIFY(canvas->contentMoveBoxUp());
         QCOMPARE(s->history().index(), steps);
         auto* apply = w.findChild<QToolButton*>(QStringLiteral("contentMoveApply"));
-        QVERIFY(apply && apply->isVisible() && apply->isEnabled() && w.findChild<QToolButton*>(QStringLiteral("contentMoveCancel"))->isVisible());
+        auto* cancel = w.findChild<QToolButton*>(QStringLiteral("contentMoveCancel"));
+        QVERIFY(apply && cancel && apply->isEnabled() && cancel->isEnabled());
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* next = page->findChild<QToolButton*>(QStringLiteral("optionsNext"));
+        QTRY_VERIFY(next && next->isVisible() && next->isEnabled());
+        for (QToolButton* button : {cancel, apply}) {
+            QVERIFY(button->isVisible());
+            QVERIFY(page->rect().contains(button->geometry()));
+            QVERIFY(button->x() >= next->geometry().right());
+        }
         QVERIFY(!w.findChild<QSpinBox*>(QStringLiteral("moveStructure"))->isEnabled() && !onDrop->isEnabled());
         auto place = canvas->contentMovePlacement();
         QVERIFY(place && place->first == QPoint(100, 0) && place->second.plain());
@@ -21096,14 +21133,6 @@ private slots:
     void tooltipColors()
     {
         // Bulles d'aide : texte clair sur fond sombre, même quand le thème du bureau (GTK) impose les siennes
-        const QString sheet = qApp->styleSheet();
-        const QPalette palette = qApp->palette(), tipPalette = QToolTip::palette();
-        const auto restore = qScopeGuard([&] {
-            qApp->setStyleSheet(sheet);
-            qApp->setPalette(palette);
-            QToolTip::setPalette(tipPalette);
-        });
-        theme::apply(*qApp);
         MainWindow w;
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
@@ -27791,9 +27820,6 @@ private slots:
     void longMenusScroll()
     {
         // Un menu plus haut que l'écran défile (flèches en haut et en bas) au lieu de dépasser, comme Photoshop
-        const QString sheet = qApp->styleSheet();
-        const auto restore = qScopeGuard([&] { qApp->setStyleSheet(sheet); });
-        theme::apply(*qApp);
         QMenu menu;
         for (int i = 0; i < 300; ++i) menu.addAction(QStringLiteral("Commande %1").arg(i));
         QVERIFY(menu.style()->styleHint(QStyle::SH_Menu_Scrollable, nullptr, &menu));
@@ -34779,10 +34805,11 @@ private slots:
         QVERIFY(std::abs(t.scaleX - 2) < 0.05 && std::abs(t.scaleY - 2) < 0.05);
         QVERIFY(std::abs(t.map({100, 100}).x() - 100) < 0.5); // le coin opposé ne bouge pas
         // Les champs de la barre d'options suivent
-        QDoubleSpinBox* width = nullptr;
-        for (QDoubleSpinBox* f : w.findChild<OptionsBar*>()->findChildren<QDoubleSpinBox*>())
-            if (f->isVisible() && f->suffix() == QStringLiteral(" %") && !width) width = f;
-        QVERIFY(width && std::abs(width->value() - t.scaleX * 100) < 0.01);
+        auto* width = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"));
+        QVERIFY(width);
+        QTRY_VERIFY(width->isVisible()); // la barre se réorganise après le changement d'outil
+        QCOMPARE(width->suffix(), QStringLiteral(" %"));
+        QVERIFY(std::abs(width->value() - t.scaleX * 100) < 0.01);
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) {
             t.angle = 20;
@@ -37290,6 +37317,8 @@ int main(int argc, char** argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    QApplication::setApplicationVersion(QStringLiteral(IMAGINE_VERSION));
+    theme::apply(app);
     UiTest test;
     return QTest::qExec(&test, argc, argv);
 }
