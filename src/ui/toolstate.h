@@ -526,7 +526,7 @@ struct ToolState {
     bool pathAlignToCanvas = false; // Alignement des tracés › Aligner sur : Sélection (faux) ou Zone de travail
     bool rubberBand = false;
     bool penShape = false; // mode des plumes : Forme (vrai : un calque de forme) ou Tracé // Plume › Élastique : le segment suivant suit le pointeur (désactivé, comme Photoshop)
-    QColor pathColor{0, 120, 215}; // « Par défaut »
+    QColor pathColor; // sans couleur choisie, celle du thème
     static bool pathTool(Tool t)
     {
         return t == Tool::Pen || t == Tool::FreeformPen || t == Tool::CurvaturePen || t == Tool::AddAnchorPoint || t == Tool::DeleteAnchorPoint ||

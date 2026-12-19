@@ -17467,13 +17467,36 @@ private slots:
         s->setActivePath(work);
         QWidget* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
         auto* thickness = page->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"));
-        auto* color = page->findChild<QComboBox*>(QStringLiteral("pathColor"));
+        auto* color = page->findChild<QToolButton*>(QStringLiteral("pathColor"));
+        auto* reset = page->findChild<QToolButton*>(QStringLiteral("pathColorDefault"));
         QVERIFY(thickness && thickness->isEnabled() && color && color->isEnabled());
-        QCOMPARE(color->currentText(), QStringLiteral("Par défaut"));
+        QVERIFY(reset && !reset->isEnabled() && !w.tools().pathColor.isValid());
+        const auto chip = [](QToolButton* b) { return b->icon().pixmap(14, 14).toImage().pixelColor(7, 7); };
+        const QColor accent = QApplication::palette().color(QPalette::Active, QPalette::Highlight);
+        QCOMPARE(chip(color), accent);
         thickness->setValue(5);
-        const int red = color->findText(QStringLiteral("Rouge clair"));
-        QVERIFY(red > 0);
-        emit color->activated(red);
+        const auto pick = [&](QColor chosen, bool accept) {
+            auto* menu = qobject_cast<QMenu*>(color->window());
+            QVERIFY(menu);
+            menu->popup(page->mapToGlobal(QPoint(15, 15)));
+            QTRY_VERIFY(color->isVisible());
+            bool opened = false;
+            QTimer::singleShot(40, &w, [&] {
+                auto* dlg = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                opened = true;
+                dlg->setColor(chosen);
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            QTest::mouseClick(color, Qt::LeftButton);
+            menu->close();
+            QVERIFY(opened);
+        };
+        pick(QColor(17, 27, 38), false);
+        QVERIFY(!reset->isEnabled() && !w.tools().pathColor.isValid());
+        pick(QColor(0xff, 0x4a, 0x4a), true);
+        QVERIFY(reset->isEnabled());
         QCOMPARE(w.tools().pathThickness, 5.0);
         QCOMPARE(w.tools().pathColor, QColor(0xff, 0x4a, 0x4a));
         // L'écran : une ligne rouge d'au moins 4 px d'épaisseur au milieu du tracé
@@ -17514,7 +17537,9 @@ private slots:
             QVERIFY(redAt({100, 40}));
             canvas->endPath();
         }
-        QCOMPARE(page->findChild<QComboBox*>(QStringLiteral("pathColor"))->currentText(), QStringLiteral("Rouge clair"));
+        auto* shapeColor = page->findChild<QToolButton*>(QStringLiteral("pathColor"));
+        QVERIFY(shapeColor);
+        QCOMPARE(chip(shapeColor), QColor(0xff, 0x4a, 0x4a));
         // Préférences › Repères, grille et tranches › Tracé : le même réglage que l'engrenage (PhotoCraft #18995) ;
         // Commandes › Couleur des commandes, séparateur après Par défaut
         QTimer::singleShot(0, this, [] {
@@ -17547,7 +17572,54 @@ private slots:
         QCOMPARE(w.tools().pathColor, QColor(0x4a, 0xff, 0xff));
         QCOMPARE(w.tools().pathThickness, 2.5);
         QCOMPARE(page->findChild<QDoubleSpinBox*>(QStringLiteral("pathThickness"))->value(), 2.5);
-        QCOMPARE(page->findChild<QComboBox*>(QStringLiteral("pathColor"))->currentText(), QStringLiteral("Cyan"));
+        QCOMPARE(chip(shapeColor), QColor(0x4a, 0xff, 0xff));
+        QCOMPARE(chip(color), chip(shapeColor));
+        auto* shapeReset = page->findChild<QToolButton*>(QStringLiteral("pathColorDefault"));
+        QVERIFY(shapeReset && shapeReset->isEnabled());
+        shapeReset->click();
+        QVERIFY(!reset->isEnabled() && !shapeReset->isEnabled());
+        QVERIFY(!w.tools().pathColor.isValid());
+        QCOMPARE(chip(color), accent);
+        QCOMPARE(chip(shapeColor), accent);
+        QCOMPARE(w.tools().pathThickness, 2.5);
+        // Une couleur personnalisée identique à l'accent reste un choix explicite.
+        pick(accent, true);
+        QVERIFY(reset->isEnabled());
+        pick(Qt::black, false);
+        QCOMPARE(w.tools().pathColor, accent);
+        reset->click();
+        QTimer::singleShot(0, this, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* choice = dlg->findChild<QComboBox*>(QStringLiteral("prefsPathColor"));
+            QCOMPARE(choice->currentText(), QStringLiteral("Par défaut"));
+            QCOMPARE(choice->count(), 10);
+            dlg->reject();
+        });
+        w.command(QStringLiteral("edit.preferences.guidesGridAndSlices"))->trigger();
+    }
+
+    void pathColorSettings()
+    {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("traces.ini")), QSettings::IniFormat);
+        ToolState t;
+        const QColor oldBlue(0, 120, 215);
+        t.pathColor = oldBlue;
+        saveToolSettings(settings, t);
+        ToolState back;
+        loadToolSettings(settings, back);
+        QCOMPARE(back.pathColor, oldBlue);
+        settings.setValue(QStringLiteral("tools/version"), 2);
+        loadToolSettings(settings, back);
+        QVERIFY(!back.pathColor.isValid());
+        settings.setValue(QStringLiteral("tools/pathColor"), QStringLiteral("#123456"));
+        loadToolSettings(settings, back);
+        QCOMPARE(back.pathColor, QColor(0x12, 0x34, 0x56));
+        t.pathColor = QColor();
+        saveToolSettings(settings, t);
+        loadToolSettings(settings, back);
+        QVERIFY(!back.pathColor.isValid());
     }
 
     // Alignement et Disposition des tracés : Sélection de tracé sur trois composants, Maj + clic pour en ajouter
@@ -18272,7 +18344,7 @@ private slots:
         // Traits d'un pixel : principale pleine, subdivision un pixel sur deux, bord gauche plus sombre (e5d168a774)
         canvas->zoomTo(1.0, QPointF(canvas->rect().center()));
         {
-            const QImage shot = canvas->grab().toImage();
+            const QImage shot = canvasView(canvas);
             const QPoint o = canvas->fromDoc({0, 0}).toPoint();
             const int dpr = int(shot.devicePixelRatio());
             const auto px = [&](int x, int y) { return shot.pixelColor((o.x() + x) * dpr, (o.y() + y) * dpr); };

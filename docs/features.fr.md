@@ -563,6 +563,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Tracés et formes
 
+- Dans l’engrenage des plumes et des formes, cliquez sur la pastille pour choisir la couleur d’affichage des tracés.
+  **Par défaut** reprend la couleur du thème et conserve l’épaisseur. Ces options sont partagées avec les préférences.
 - Dans le panneau Tracés, le bouton de contour utilise le Pinceau. Alt + clic ouvre « Contour du tracé ».
   Choisissez parmi 17 outils de peinture et de retouche, chacun avec ses propres réglages.
   « Simuler la pression » fait varier la pression de zéro aux extrémités à son maximum au milieu de chaque sous-tracé.

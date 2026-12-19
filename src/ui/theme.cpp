@@ -14,6 +14,11 @@
 // panneaux 50, zone de travail 40, joints 30, champs 36 bordés de 74, accent bleu (55, 142, 240).
 namespace theme {
 
+QColor pathColor(const QColor& chosen)
+{
+    return chosen.isValid() ? chosen : QApplication::palette().color(QPalette::Active, QPalette::Highlight);
+}
+
 namespace {
 const QColor kWindow(50, 50, 50);
 const QColor kBase(36, 36, 36);

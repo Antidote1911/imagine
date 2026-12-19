@@ -13,6 +13,7 @@
 #include "blendcombo.h"
 #include "textrender.h"
 #include "icons.h"
+#include "theme.h"
 
 #include <QBoxLayout>
 #include <QButtonGroup>
@@ -1251,11 +1252,11 @@ void OptionsBar::pathAlignButtons(QHBoxLayout* l)
     l->addWidget(arrange);
 }
 
-// Options de tracé, comme Photoshop : Épaisseur (1 à 10 px) et Couleur de l'affichage des tracés, partagées par
+// Options de tracé, comme Photoshop : Épaisseur (0,5 à 8 px) et Couleur de l'affichage des tracés, partagées par
 // les plumes et les outils de forme
 std::vector<std::pair<QString, QColor>> OptionsBar::pathColors()
 {
-    return {{tr("Par défaut"), QColor(0, 120, 215)}, {tr("Bleu clair"), QColor(0x4a, 0x84, 0xff)}, {tr("Rouge clair"), QColor(0xff, 0x4a, 0x4a)},
+    return {{tr("Par défaut"), QColor()}, {tr("Bleu clair"), QColor(0x4a, 0x84, 0xff)}, {tr("Rouge clair"), QColor(0xff, 0x4a, 0x4a)},
             {tr("Vert"), QColor(0x4a, 0xff, 0x4a)},  {tr("Bleu moyen"), QColor(0x4a, 0x4a, 0xff)}, {tr("Jaune"), QColor(0xff, 0xff, 0x4a)},
             {tr("Magenta"), QColor(0xff, 0x4a, 0xff)}, {tr("Cyan"), QColor(0x4a, 0xff, 0xff)},   {tr("Gris clair"), QColor(0xe6, 0xe6, 0xe6)},
             {tr("Noir"), QColor(0, 0, 0)}};
@@ -1276,29 +1277,38 @@ void OptionsBar::pathOptionsRows(QFormLayout* form)
         emit changed();
     });
     form->addRow(tr("Épaisseur :"), thickness);
-    auto* color = new QComboBox;
+    auto* row = new QHBoxLayout;
+    auto* color = new QToolButton;
     color->setObjectName(QStringLiteral("pathColor"));
-    // Les couleurs de Préférences › Repères, grille et tranches › Options de tracé (PhotoCraft #18995)
-    for (const auto& [name, c] : pathColors()) {
-        QPixmap chip(12, 12);
-        chip.fill(c);
-        color->addItem(QIcon(chip), name, c);
-    }
-    color->addItem(tr("Personnalisé…"));
-    const auto select = [this, color] {
-        const QSignalBlocker b(color);
-        const int i = color->findData(tools_->pathColor);
-        color->setCurrentIndex(i >= 0 ? i : color->count() - 1);
-    };
-    select();
-    connect(color, &QComboBox::activated, this, [this, color, select](int i) {
-        QColor c = color->itemData(i).value<QColor>();
-        if (!c.isValid()) c = ColorPickerDialog::getColor(tools_->pathColor, this, tr("Sélecteur de couleurs (couleur du tracé)"));
-        if (c.isValid()) tools_->pathColor = c;
-        select();
+    color->setAccessibleName(tr("Couleur"));
+    color->setToolTip(tr("Sélecteur de couleurs (couleur du tracé)"));
+    color->setIcon(swatchIcon(theme::pathColor(tools_->pathColor)));
+    auto* reset = iconButton("undo-2", tr("Par défaut"), tools_->pathColor.isValid());
+    reset->setObjectName(QStringLiteral("pathColorDefault"));
+    reset->setAccessibleName(reset->toolTip());
+    row->addWidget(color);
+    row->addWidget(reset);
+    row->addStretch();
+    const auto setColor = [this](const QColor& chosen) {
+        if (tools_->pathColor == chosen) return;
+        tools_->pathColor = chosen;
+        syncPathColors();
         emit changed();
+    };
+    connect(color, &QToolButton::clicked, this, [this, color, setColor] {
+        const QColor initial = tools_->pathColor.isValid() ? tools_->pathColor : QColor(Qt::black);
+        const QColor picked = ColorPickerDialog::getColor(initial, this, color->toolTip());
+        if (picked.isValid()) setColor(picked);
     });
-    form->addRow(tr("Couleur :"), color);
+    connect(reset, &QToolButton::clicked, this, [setColor] { setColor({}); });
+    form->addRow(tr("Couleur :"), row);
+}
+
+void OptionsBar::syncPathColors()
+{
+    const auto chip = swatchIcon(theme::pathColor(tools_->pathColor));
+    for (auto* color : findChildren<QToolButton*>(QStringLiteral("pathColor"))) color->setIcon(chip);
+    for (auto* reset : findChildren<QToolButton*>(QStringLiteral("pathColorDefault"))) reset->setEnabled(tools_->pathColor.isValid());
 }
 
 void OptionsBar::setPerspectiveSize(QSize size)
@@ -4859,11 +4869,7 @@ void OptionsBar::refresh()
         const QSignalBlocker b(sp);
         sp->setValue(tools_->pathThickness);
     }
-    for (QComboBox* c : findChildren<QComboBox*>(QStringLiteral("pathColor"))) {
-        const QSignalBlocker b(c);
-        const int i = c->findData(tools_->pathColor);
-        c->setCurrentIndex(i >= 0 ? i : c->count() - 1);
-    }
+    syncPathColors();
     for (const ShapePage& p : shapePages_) {
         const ToolState::ShapeSettings& s = tools_->shape;
         const QSignalBlocker b1(p.mode), b2(p.blend), b3(p.opacity), b4(p.antialias);
