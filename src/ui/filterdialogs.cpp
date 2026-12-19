@@ -1577,8 +1577,10 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const QImage& mapImage)
+std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
+                                      const std::function<bool(img::Document&)>& choose)
 {
+    if (sources.empty()) return std::nullopt;
     // La boîte de Photoshop : Echelle horizontale et verticale, Carte de déplacement (Adapter, Juxtaposer),
     // Zones non définies (Boucler, Répéter les pixels de bord)
     AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
@@ -1588,35 +1590,67 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const Q
                                  static_cast<int>(remembered(QStringLiteral("displaceTile"), 0)));
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
                                        static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
-    // Une carte de plus de 8 bits garde sa finesse (PhotoCraft : son zéro est la moitié, pas le niveau 128)
-    const QPixelFormat mapFormat = mapImage.pixelFormat();
-    const bool deep = mapFormat.redSize() > 8 || mapFormat.blackSize() > 8 || mapImage.format() == QImage::Format_Grayscale16;
-    const QImage m = mapImage.convertToFormat(deep ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
-    auto map = std::make_shared<img::FloatImage>(static_cast<size_t>(m.width()) * static_cast<size_t>(m.height()) * 4);
-    for (int y = 0; y < m.height(); ++y) {
-        const uchar* line = m.constScanLine(y);
-        float* out = map->data() + static_cast<size_t>(y) * static_cast<size_t>(m.width()) * 4;
-        for (int x = 0; x < m.width() * 4; ++x) out[x] = deep ? reinterpret_cast<const quint16*>(line)[x] / 65535.0f : line[x] / 255.0f;
-    }
-    const int mw = m.width(), mh = m.height();
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("displaceSource"));
+    for (const auto& entry : sources) source->addItem(entry.name);
+    dlg.addRow(QObject::tr("Document de déplacement :"), source);
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+
+    // La carte est figée pour les réglages successifs et Dernier filtre, même si sa fenêtre se ferme.
+    struct Map {
+        img::FloatImage pixels;
+        int w, h;
+        bool levels;
+        explicit Map(const img::Document& doc)
+            : pixels(size_t(doc.width()) * doc.height() * 4), w(doc.width()), h(doc.height()), levels(doc.color.format.sample == img::SampleType::U8)
+        {
+            doc.compositeNative(doc.bounds(), pixels.data());
+        }
+    };
     const img::Rect frame = frameOf(session);
     const bool selected = session->doc().hasSelection();
-    const auto r = runFilter(dlg, session, QObject::tr("Dispersion"), [=] {
+    const auto filter = [&](std::shared_ptr<const Map> map) {
         const float hx = static_cast<float>(sx->value()), hy = static_cast<float>(sy->value());
         const bool stretch = fit.index() == 0, wrap = undefined.index() == 0;
         return Fn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
-            // Sans sélection, la carte couvre le document et les pixels du calque qui en dépassent
             const img::Rect over = selected ? frame.translated(-x0, -y0) : img::Rect{0, 0, w, h};
-            img::displace(px, w, h, over, hx, hy, stretch, wrap, *map, mw, mh, !deep);
+            img::displace(px, w, h, over, hx, hy, stretch, wrap, map->pixels, map->w, map->h, map->levels);
         }, img::FilterReach::Source, kChannels);
+    };
+    std::shared_ptr<const Map> map;
+    int loaded = -1;
+    const auto selectedMap = [&] {
+        const int i = source->currentIndex();
+        if (loaded == i) return;
+        // La cible elle-même peut servir de carte. Repartir des pixels d'origine.
+        session->hidePreview();
+        const auto* doc = sources.at(size_t(i)).doc;
+        map = doc ? std::make_shared<Map>(*doc) : nullptr;
+        loaded = i;
+    };
+    dlg.setOwnPreview(nullptr, [&](bool shown) {
+        selectedMap();
+        dlg.setPreviewAvailable(bool(map));
+        if (map && shown) session->previewFilter(makeFilter(session, filter(map)));
+        else session->hidePreview();
     });
-    if (r) {
-        remember(QStringLiteral("displaceX"), sx->value());
-        remember(QStringLiteral("displaceY"), sy->value());
-        remember(QStringLiteral("displaceTile"), fit.index());
-        remember(QStringLiteral("displaceRepeat"), undefined.index());
+    const QString label = QObject::tr("Dispersion");
+    const bool accepted = dlg.run(label);
+    session->endPreview(false, label);
+    if (!accepted) return std::nullopt;
+    selectedMap(); // un choix validé au clavier peut encore attendre sa mise à jour
+    if (!map) {
+        img::Document doc;
+        if (!choose(doc)) return std::nullopt;
+        map = std::make_shared<Map>(doc);
     }
-    return r;
+    const Fn fn = filter(map);
+    if (!session->applyFilterNow(makeFilter(session, fn), label)) return std::nullopt;
+    remember(QStringLiteral("displaceX"), sx->value());
+    remember(QStringLiteral("displaceY"), sy->value());
+    remember(QStringLiteral("displaceTile"), fit.index());
+    remember(QStringLiteral("displaceRepeat"), undefined.index());
+    return LastFilter{label, fn};
 }
 
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)

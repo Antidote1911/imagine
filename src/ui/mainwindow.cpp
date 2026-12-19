@@ -1664,12 +1664,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("edit.purge.histories"), {[this] { purge(2); }}},
         {QStringLiteral("edit.purge.all"), {[this] { purge(3); }}},
         {QStringLiteral("edit.purge.videoCache"), {[this] { purge(4); }}}, // pas de vidéo : rien à libérer (PhotoCraft)
-        {QStringLiteral("filter.distort.displace"), {[this] {
-             if (!idleSession() || !idleSession()->canAdjust()) return;
-             const QString path = QFileDialog::getOpenFileName(this, tr("Choisir une carte de déplacement"), QString(),
-                                                               tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd *.psb)"));
-             if (!path.isEmpty()) displaceWith(path);
-         }}},
+        {QStringLiteral("filter.distort.displace"), {[this] { displaceWith(); }}},
         {QStringLiteral("filter.blurGallery.fieldBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 0); }); }}},
         {QStringLiteral("filter.blurGallery.irisBlur"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 1); }); }}},
         {QStringLiteral("filter.blurGallery.tiltShift"), {[this] { filterDialog([](QWidget* p, Session* s) { return runBlurGallery(p, s, 2); }); }}},
@@ -9497,12 +9492,39 @@ void MainWindow::purge(int what)
 
 bool MainWindow::displaceWith(const QString& mapPath)
 {
-    const QImage map(mapPath);
-    if (map.isNull()) {
-        QMessageBox::warning(this, tr("Imagine"), tr("Impossible de lire la carte de déplacement « %1 ».").arg(QFileInfo(mapPath).fileName()));
+    Session* s = idleSession();
+    if (!s || !s->canAdjust()) return false;
+    const auto load = [&](const QString& path, img::Document& doc) {
+        if (path.isEmpty()) return false;
+        QString error;
+        if (QFileInfo(path).size() > (512LL << 20))
+            error = tr("La carte de déplacement dépasse 512 Mo.");
+        else if (readDocument(path, doc, {}, &error)) return true;
+        QMessageBox::warning(this, tr("Imagine"), tr("Impossible de lire la carte de déplacement « %1 ».").arg(QFileInfo(path).fileName())
+                                                   + QLatin1Char('\n') + error);
         return false;
+    };
+    img::Document supplied;
+    std::vector<DisplaceSource> sources;
+    if (mapPath.isEmpty()) sources.push_back({tr("Choisir un fichier après OK…")});
+    else {
+        if (!load(mapPath, supplied)) return false;
+        sources.push_back({QFileInfo(mapPath).fileName(), &supplied});
     }
-    filterDialog([map](QWidget* p, Session* s) { return runDisplace(p, s, map); });
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* c = canvasAt(i)) {
+            Session* src = c->session();
+            if (std::none_of(sources.begin(), sources.end(), [&](const auto& entry) { return entry.doc == &src->doc(); }))
+                sources.push_back({src->title(), &src->doc()});
+        }
+    auto done = runDisplace(this, s, sources, [&](img::Document& doc) {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Choisir une carte de déplacement"), QString(),
+                                                         tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd *.psb)"));
+        return load(path, doc);
+    });
+    if (!done) return false;
+    lastFilter_ = std::move(done);
+    updateActions();
     return true;
 }
 

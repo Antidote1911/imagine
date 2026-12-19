@@ -12912,6 +12912,14 @@ Do you want to continue?</translation>
         <source>Certaines images n&apos;ont pas pu être alignées automatiquement.</source>
         <translation>Some images could not be automatically aligned.</translation>
     </message>
+    <message>
+        <source>La carte de déplacement dépasse 512 Mo.</source>
+        <translation>The displacement map exceeds 512 MB.</translation>
+    </message>
+    <message>
+        <source>Choisir un fichier après OK…</source>
+        <translation>Choose a file after OK…</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -21186,6 +21194,10 @@ Do you want to continue?</translation>
     <message>
         <source>%1 soustraits</source>
         <translation>%1 subtracted</translation>
+    </message>
+    <message>
+        <source>Document de déplacement :</source>
+        <translation>Map Document:</translation>
     </message>
 </context>
 <context>

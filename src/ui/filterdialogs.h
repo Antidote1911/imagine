@@ -103,7 +103,13 @@ std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session);
 // 2 inclinaison-décalage, 3 tracé, 4 rotation)
 std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, int first);
 std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session);
-std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const QImage& map);
+// Source sans document : demander le fichier après OK. Une carte déjà ouverte permet l'aperçu.
+struct DisplaceSource {
+    QString name;
+    const img::Document* doc = nullptr;
+};
+std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
+                                      const std::function<bool(img::Document&)>& choose);
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session);
 std::optional<LastFilter> runCustom(QWidget* parent, Session* session);
 std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session);
