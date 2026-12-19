@@ -398,6 +398,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Fade changes the opacity and blend mode of the last filter, adjustment, fill or stroke.
   It also works on layer masks, alpha channels and in Quick Mask mode at 8, 16 and 32 bits.
   Repeating Fade replaces the previous Fade step in History.
+  After changing opacity, Alt-click Cancel to restore the values the dialog opened with.
+  If only the mode changed, this restores Normal at 100%.
 - Crop tool: ratio and size presets (and your own), W x H x Resolution, rotated box, straightening by drawing a line,
   overlays (thirds, grid, diagonals, triangle, golden ratio, golden spiral), adjustable shield, corners filled by
   content-aware fill; Undo steps back through the box before committing

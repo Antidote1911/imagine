@@ -426,6 +426,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Édition › Atténuer modifie l’opacité et le mode de fusion du dernier filtre, réglage, remplissage ou trait.
   La commande agit aussi sur les masques de fusion, les couches alpha et en mode Masque, en 8, 16 et 32 bits.
   Si vous la répétez, la nouvelle atténuation remplace la précédente dans l’historique.
+  Après un changement d’opacité, Alt + Annuler rétablit les valeurs d’ouverture de la boîte.
+  Si seul le mode a changé, ce raccourci rétablit le mode Normal à 100 %.
 - Outil Recadrage : proportions et tailles prédéfinies (et les vôtres), L x H x Résolution, cadre incliné, redressement par
   une ligne tracée, superpositions (tiers, grille, diagonales, triangle, nombre d'or, spirale d'or), masque réglable, bords
   remplis d'après le contenu ; Annuler reprend les pas du cadre avant la validation

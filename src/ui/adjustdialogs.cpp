@@ -220,12 +220,7 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     cancel_ = new QPushButton(tr("Annuler"));
     cancel_->setObjectName(QStringLiteral("adjustCancel"));
     connect(ok, &QPushButton::clicked, this, &QDialog::accept);
-    connect(cancel_, &QPushButton::clicked, this, [this] {
-        if (reset_ && altDown_) {
-            reset_();
-            changed();
-        } else reject();
-    });
+    connect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
     buttons_->addWidget(ok);
     buttons_->addWidget(cancel_);
     preview_ = new QCheckBox(tr("Aperçu"));
@@ -247,24 +242,30 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     }
 }
 
-void AdjustDialog::setReset(std::function<void()> reset)
-{
-    if (embedded_) return;
-    reset_ = std::move(reset);
-    // Garder le bouton et la boîte à leur place quand le texte change sous la souris.
-    cancel_->setText(tr("Réinitialiser"));
-    cancel_->setMinimumWidth(cancel_->sizeHint().width());
-    cancel_->setText(tr("Annuler"));
-    qApp->installEventFilter(this);
-}
+namespace {
+class AltReset final : public QObject {
+public:
+    AltReset(QDialog* dialog, QPushButton* cancel, std::function<void()> reset)
+        : QObject(cancel), dialog_(dialog), cancel_(cancel), cancelText_(cancel->text())
+    {
+        // Éviter de déplacer le bouton sous la souris au changement de libellé.
+        cancel_->setText(resetText_);
+        cancel_->setMinimumWidth(cancel_->sizeHint().width());
+        cancel_->setText(cancelText_);
+        connect(cancel_, &QPushButton::clicked, this, [this, reset = std::move(reset)] {
+            if (altDown_) reset();
+            else dialog_->reject();
+        });
+        qApp->installEventFilter(this);
+    }
 
-bool AdjustDialog::eventFilter(QObject* object, QEvent* e)
-{
-    if (reset_) {
+private:
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
         bool alt = altDown_;
-        if (object == this && e->type() == QEvent::WindowDeactivate) alt = false;
-        else if (object == this && e->type() == QEvent::WindowActivate) alt = QApplication::keyboardModifiers().testFlag(Qt::AltModifier);
-        else if ((e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) && QApplication::activeModalWidget() == this) {
+        if (object == dialog_ && e->type() == QEvent::WindowDeactivate) alt = false;
+        else if (object == dialog_ && e->type() == QEvent::WindowActivate) alt = QApplication::keyboardModifiers().testFlag(Qt::AltModifier);
+        else if ((e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) && QApplication::activeModalWidget() == dialog_) {
             const auto* key = static_cast<QKeyEvent*>(e);
             if (key->key() == Qt::Key_Alt && !key->isAutoRepeat()) alt = e->type() == QEvent::KeyPress;
         } else if (object == cancel_ && e->type() == QEvent::MouseButtonPress) {
@@ -272,10 +273,31 @@ bool AdjustDialog::eventFilter(QObject* object, QEvent* e)
         }
         if (altDown_ != alt) {
             altDown_ = alt;
-            cancel_->setText(alt ? tr("Réinitialiser") : tr("Annuler"));
+            cancel_->setText(alt ? resetText_ : cancelText_);
         }
+        return false;
     }
-    return QDialog::eventFilter(object, e);
+
+    QDialog* dialog_;
+    QPushButton* cancel_;
+    const QString cancelText_, resetText_ = AdjustDialog::tr("Réinitialiser");
+    bool altDown_ = false;
+};
+} // namespace
+
+void bindResetButton(QDialog* dialog, QPushButton* cancel, std::function<void()> reset)
+{
+    new AltReset(dialog, cancel, std::move(reset));
+}
+
+void AdjustDialog::setReset(std::function<void()> reset)
+{
+    if (embedded_) return;
+    disconnect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
+    bindResetButton(this, cancel_, [this, reset = std::move(reset)] {
+        reset();
+        changed();
+    });
 }
 
 void AdjustDialog::done(int r)
