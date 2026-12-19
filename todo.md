@@ -783,9 +783,11 @@ Fait :
       largeur et hauteur dans six unités, orientation, résolution, contenu de l'arrière-plan) ; résolution du
       document enregistrée dans le fichier
 - [x] Nouveau document : mode, profondeur et profil colorimétrique
-- [ ] Nouveau document : préréglages enregistrés (onglet Enregistrés, bouton d'enregistrement), plans de travail et format
-      des pixels présents et grisés ; les listes de préréglages reprennent les plus courants de Photoshop, sans garantie
-      qu'elles soient identiques à sa dernière version
+- [x] Nouveau document. Enregistrer, renommer et supprimer jusqu'à 256 préréglages. Le volet de saisie garde
+      le nom du document. Les 20 créations récentes et les préréglages reprennent aussi les unités, le mode,
+      la profondeur, le profil et le fond. Les anciens formats récents restent lisibles.
+- [ ] Nouveau document. Les plans de travail et le format des pixels restent grisés. Aligner les catégories
+      de formats fournis sur celles de PhotoCraft.
 - [x] Calque « Arrière-plan » verrouillé comme dans Photoshop : seul calque d'un nouveau document blanc et
       d'une image opaque ouverte, toujours en bas, pixels transparents et position verrouillés ; la gomme et Effacer posent la couleur d'arrière-plan ; ce que la zone de travail, le
       recadrage ou la rotation ajoutent prend une couleur ; un clic sur le cadenas ou un double-clic le change

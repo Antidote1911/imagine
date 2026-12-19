@@ -15,9 +15,12 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QSettings>
+#include <QShortcut>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QTabBar>
 #include <QToolButton>
@@ -108,29 +111,56 @@ const std::vector<Preset>& presets(int category)
 
 constexpr double kPerInch[] = {0, 1, 2.54, 25.4, 72, 6}; // unités par pouce (0 : pixels)
 
-struct Recent {
-    int width, height;
+constexpr int kMaxSaved = 256;
+constexpr int kMaxRecent = 20;
+constexpr int kMaxName = 255;
+
+struct DocumentPreset {
+    QString name;
+    int w, h;
     double ppi;
+    QVariantMap options = {}; // vide pour un format fourni ou un ancien élément des récents
 };
 
-std::vector<Recent> readRecents()
+using Library = std::vector<DocumentPreset>;
+
+bool nameTaken(const Library& saved, const QString& name, int except = -1)
 {
-    std::vector<Recent> out;
-    for (const QString& s : QSettings().value(QStringLiteral("new/recents")).toStringList()) {
-        const QStringList p = s.split(QLatin1Char(' '));
-        if (p.size() == 3 && p[0].toInt() > 0 && p[1].toInt() > 0 && p[2].toDouble() > 0) out.push_back({p[0].toInt(), p[1].toInt(), p[2].toDouble()});
+    for (int i = 0; i < int(saved.size()); ++i)
+        if (i != except && !saved[i].name.compare(name, Qt::CaseInsensitive)) return true;
+    return false;
+}
+
+// Chaque entrée est indépendante. Les anciens récents n'avaient que largeur, hauteur et résolution.
+Library readLibrary(const QVariant& data, bool saved)
+{
+    Library out;
+    for (const auto& entry : data.toList()) {
+        if (int(out.size()) == (saved ? kMaxSaved : kMaxRecent)) break;
+        const auto m = entry.toMap();
+        DocumentPreset p{m.value("name").toString().trimmed(), m.value("width").toInt(), m.value("height").toInt(),
+                         m.value("resolution").toDouble(), m.value("options").toMap()};
+        if (!saved && m.isEmpty()) {
+            const auto parts = entry.toString().split(QLatin1Char(' '));
+            if (parts.size() != 3) continue;
+            p.w = parts[0].toInt();
+            p.h = parts[1].toInt();
+            p.ppi = parts[2].toDouble();
+        }
+        if (p.w < 1 || p.h < 1 || p.w > 300000 || p.h > 300000 || !std::isfinite(p.ppi) || p.ppi < 1 || p.ppi > 30000) continue;
+        if (saved && (p.name.isEmpty() || p.name.size() > kMaxName || nameTaken(out, p.name))) continue;
+        if (!saved) p.name = QStringLiteral("%1 x %2").arg(p.w).arg(p.h);
+        out.push_back(std::move(p));
     }
     return out;
 }
 
-void addRecent(int w, int h, double ppi)
+QVariantList writeLibrary(const Library& items)
 {
-    QStringList list = QSettings().value(QStringLiteral("new/recents")).toStringList();
-    const QString entry = QStringLiteral("%1 %2 %3").arg(w).arg(h).arg(ppi);
-    list.removeAll(entry);
-    list.prepend(entry);
-    while (list.size() > 20) list.removeLast();
-    QSettings().setValue(QStringLiteral("new/recents"), list);
+    QVariantList list;
+    for (const auto& p : items)
+        list.push_back(QVariantMap{{"name", p.name}, {"width", p.w}, {"height", p.h}, {"resolution", p.ppi}, {"options", p.options}});
+    return list;
 }
 
 QString sizeText(int w, int h, double ppi)
@@ -163,7 +193,6 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     tabs->setExpanding(false);
     for (const char* c : {"Récents", "Enregistrés", "Photo", "Impression", "Graphisme et illustration", "Web", "Mobile", "Film et vidéo"})
         tabs->addTab(QCoreApplication::translate("NewDocument", c));
-    tabs->setTabEnabled(1, false); // préréglages enregistrés : pas encore faits
     outer->addWidget(tabs);
     auto* body = new QHBoxLayout;
     outer->addLayout(body, 1);
@@ -177,6 +206,10 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     list->setIconSize(QSize(64, 64));
     list->setWordWrap(true);
     body->addWidget(list, 1);
+    auto* empty = new QLabel(QCoreApplication::translate("NewDocument", "Aucun préréglage enregistré."));
+    empty->setAlignment(Qt::AlignCenter);
+    empty->hide();
+    body->addWidget(empty, 1);
 
     // Détails du préréglage
     auto* details = new QWidget;
@@ -192,7 +225,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     auto* savePreset = new QToolButton;
     savePreset->setIcon(icons::get(QStringLiteral("download")));
     savePreset->setToolTip(QCoreApplication::translate("NewDocument", "Enregistrer le préréglage de document"));
-    savePreset->setEnabled(false); // préréglages enregistrés : pas encore faits
+    savePreset->setObjectName(QStringLiteral("newDocSave"));
     nameRow->addWidget(nameEdit, 1);
     nameRow->addWidget(savePreset);
     dl->addLayout(nameRow);
@@ -232,6 +265,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     resolution->setObjectName(QStringLiteral("newDocResolution"));
     resolution->setDecimals(2);
     auto* resUnit = new QComboBox;
+    resUnit->setObjectName(QStringLiteral("newDocResolutionUnit"));
     resUnit->addItem(QCoreApplication::translate("NewDocument", "Pixels/pouce"));
     resUnit->addItem(QCoreApplication::translate("NewDocument", "Pixels/centimètre"));
     auto* resRow = new QHBoxLayout;
@@ -293,7 +327,39 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     buttons->addWidget(create);
     buttons->addWidget(close);
     dl->addLayout(buttons);
-    body->addWidget(details);
+    // Le volet d'enregistrement remplace les détails. Entrée y valide le nom sans créer d'image.
+    auto* pages = new QStackedWidget;
+    pages->addWidget(details);
+    auto* naming = new QWidget;
+    auto* nl = new QVBoxLayout(naming);
+    nl->setContentsMargins(12, 0, 0, 0);
+    auto* heading = new QLabel;
+    heading->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    nl->addWidget(heading);
+    auto* presetName = new QLineEdit;
+    presetName->setObjectName(QStringLiteral("newDocPresetName"));
+    presetName->setMaxLength(kMaxName);
+    auto* label = new QLabel(QCoreApplication::translate("NewDocument", "Nom du préréglage"));
+    label->setBuddy(presetName);
+    nl->addWidget(label);
+    nl->addWidget(presetName);
+    auto* refusal = new QLabel;
+    refusal->setWordWrap(true);
+    refusal->setObjectName(QStringLiteral("newDocPresetError"));
+    nl->addWidget(refusal);
+    auto* confirm = new QPushButton;
+    confirm->setObjectName(QStringLiteral("newDocSavePreset"));
+    auto* cancel = new QPushButton(QCoreApplication::translate("NewDocument", "Annuler"));
+    cancel->setObjectName(QStringLiteral("newDocCancelPreset"));
+    auto* saveButtons = new QHBoxLayout;
+    saveButtons->addStretch();
+    saveButtons->addWidget(confirm);
+    saveButtons->addWidget(cancel);
+    nl->addLayout(saveButtons);
+    nl->addStretch();
+    pages->addWidget(naming);
+    pages->setFixedWidth(details->width());
+    body->addWidget(pages);
     QObject::connect(create, &QPushButton::clicked, &dlg, &QDialog::accept);
     QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::reject);
 
@@ -301,6 +367,11 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     QSettings settings;
     int pxW = settings.value(QStringLiteral("new/width"), 2100).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1500).toInt();
     double ppi = settings.value(QStringLiteral("new/resolution"), 300.0).toDouble();
+    pxW = std::clamp(pxW, 1, 300000);
+    pxH = std::clamp(pxH, 1, 300000);
+    if (!std::isfinite(ppi) || ppi < 1 || ppi > 30000) ppi = 300;
+    unit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/unit")).toInt(), 0, 5));
+    resUnit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/resUnit")).toInt(), 0, 1));
     QColor custom = settings.value(QStringLiteral("new/custom"), QColor(Qt::white)).value<QColor>();
     content->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/content"), 0).toInt(), 0, 4));
     // Le Bitmap n'a que 1 bit et pas de transparence ; chaque mode a ses profils, l'espace de travail en tête
@@ -342,7 +413,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         }
         width->setValue(pixelsToUnit(pxW, u, ppi));
         height->setValue(pixelsToUnit(pxH, u, ppi));
-        resolution->setRange(resUnit->currentIndex() == 0 ? 1 : 0.4, resUnit->currentIndex() == 0 ? 10000 : 3937);
+        resolution->setRange(resUnit->currentIndex() == 0 ? 1 : 0.4, resUnit->currentIndex() == 0 ? 30000 : 11811);
         resolution->setValue(resUnit->currentIndex() == 0 ? ppi : ppi / 2.54);
         portrait->setChecked(pxH > pxW);
         landscape->setChecked(pxW >= pxH);
@@ -352,14 +423,9 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
                                               : QStringLiteral("background: transparent; border: 1px dashed #888;"));
         updating = false;
     };
-    const auto read = [&] {
-        if (updating) return;
-        pxW = std::max(1, unitToPixels(width->value(), unit->currentIndex(), ppi));
-        pxH = std::max(1, unitToPixels(height->value(), unit->currentIndex(), ppi));
-        show();
-    };
-    QObject::connect(width, &QDoubleSpinBox::editingFinished, &dlg, read);
-    QObject::connect(height, &QDoubleSpinBox::editingFinished, &dlg, read);
+    // Les champs physiques arrondis ne doivent pas modifier les pixels quand on les quitte sans saisie.
+    QObject::connect(width, &QDoubleSpinBox::editingFinished, &dlg, show);
+    QObject::connect(height, &QDoubleSpinBox::editingFinished, &dlg, show);
     QObject::connect(width, &QDoubleSpinBox::valueChanged, &dlg, [&] {
         if (!updating) pxW = std::max(1, unitToPixels(width->value(), unit->currentIndex(), ppi));
     });
@@ -374,8 +440,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         const double before = ppi;
         ppi = resUnit->currentIndex() == 0 ? v : v * 2.54;
         if (unit->currentIndex() != 0) {
-            pxW = std::max(1, static_cast<int>(std::lround(pxW * ppi / before)));
-            pxH = std::max(1, static_cast<int>(std::lround(pxH * ppi / before)));
+            pxW = qRound(std::clamp(pxW * ppi / before, 1., 300000.));
+            pxH = qRound(std::clamp(pxH * ppi / before, 1., 300000.));
             show();
         }
     });
@@ -400,25 +466,90 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         show();
     });
 
-    // Préréglages : un clic les pose dans les détails
-    struct Item {
-        QString name;
-        int w, h;
-        double ppi;
+    Library saved = readLibrary(settings.value(QStringLiteral("new/presets")), true);
+    Library recents = readLibrary(settings.value(QStringLiteral("new/recents")), false);
+    const auto snapshot = [&](const QString& title) {
+        return DocumentPreset{title, pxW, pxH, ppi,
+                              {{"unit", unit->currentIndex()}, {"resUnit", resUnit->currentIndex()}, {"mode", mode->currentIndex()},
+                               {"depth", depth->currentData()}, {"profile", profile->currentData().toString()},
+                               {"content", content->currentIndex()}, {"custom", custom}}};
     };
-    std::vector<Item> items;
+    const auto apply = [&](const DocumentPreset& it) {
+        pxW = it.w;
+        pxH = it.h;
+        ppi = it.ppi;
+        const auto& o = it.options;
+        if (!o.isEmpty()) {
+            const QSignalBlocker b(mode);
+            unit->setCurrentIndex(std::clamp(o.value("unit").toInt(), 0, 5));
+            resUnit->setCurrentIndex(std::clamp(o.value("resUnit").toInt(), 0, 1));
+            content->setCurrentIndex(std::clamp(o.value("content").toInt(), 0, 4));
+            const auto color = o.value("custom").value<QColor>();
+            if (color.isValid()) custom = color;
+            mode->setCurrentIndex(std::clamp(o.value("mode", 2).toInt(), 0, 4));
+            fitMode(static_cast<img::SampleType>(o.value("depth").toInt()), o.value("profile").toString());
+        } else {
+            // Les anciens formats n'ont pas d'unité explicite. Les séries A et B sont en millimètres.
+            const auto& n = it.name;
+            const bool metric = n.size() == 2 && (n.startsWith(QLatin1Char('A')) || n.startsWith(QLatin1Char('B')));
+            unit->setCurrentIndex(it.ppi == 72 ? 0 : metric ? 3 : 1);
+        }
+        show();
+    };
+
+    Library items;
+    const auto updateEmpty = [&] {
+        const bool none = tabs->currentIndex() == 1 && saved.empty();
+        empty->setVisible(none);
+        list->setVisible(!none);
+        create->setEnabled(!none);
+    };
+    const auto remove = [&](int row) {
+        if (tabs->currentIndex() != 1 || row < 0 || row >= int(saved.size())) return;
+        saved.erase(saved.begin() + row);
+        items.erase(items.begin() + row);
+        settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
+        const QSignalBlocker block(list);
+        delete list->takeItem(row);
+        list->setCurrentRow(-1);
+        updateEmpty();
+    };
     const auto fill = [&](int category) {
+        const QSignalBlocker block(list);
         list->clear();
         items.clear();
+        const bool rows = category == 1;
+        list->setViewMode(rows ? QListView::ListMode : QListView::IconMode);
+        list->setMovement(QListView::Static);
+        list->setGridSize(rows ? QSize() : QSize(150, 120));
+        list->setWordWrap(!rows);
         if (category == 0) {
             if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(), clipboard->height(), 72});
-            for (const Recent& r : readRecents()) items.push_back({QStringLiteral("%1 x %2").arg(r.width).arg(r.height), r.width, r.height, r.ppi});
+            items.insert(items.end(), recents.begin(), recents.end());
             items.push_back({QCoreApplication::translate("NewDocument", "Taille par défaut de Photoshop"), 2100, 1500, 300});
-        } else {
+        } else if (rows) items = saved;
+        else
             for (const Preset& p : presets(category)) items.push_back({QCoreApplication::translate("NewDocument", p.name), p.width, p.height, p.ppi});
-        }
-        for (const Item& it : items) {
-            // Vignette : le format du préréglage
+        updateEmpty();
+        for (const auto& it : items) {
+            const QString text = it.name + QLatin1Char('\n') + sizeText(it.w, it.h, it.ppi);
+            if (rows) {
+                auto* item = new QListWidgetItem(text, list);
+                item->setToolTip(text);
+                item->setSizeHint(QSize(0, 2 * list->fontMetrics().height() + 16));
+                auto* row = new QWidget;
+                auto* layout = new QHBoxLayout(row);
+                layout->setContentsMargins(0, 0, 8, 0);
+                layout->addStretch();
+                auto* trash = new QToolButton;
+                trash->setIcon(icons::get(QStringLiteral("trash-2")));
+                trash->setObjectName(QStringLiteral("newDocDeletePreset"));
+                trash->setToolTip(QCoreApplication::translate("NewDocument", "Supprimer le préréglage"));
+                layout->addWidget(trash);
+                QObject::connect(trash, &QToolButton::clicked, &dlg, [&, item] { remove(list->row(item)); });
+                list->setItemWidget(item, row);
+                continue;
+            }
             QPixmap pm(64, 64);
             pm.fill(Qt::transparent);
             {
@@ -429,39 +560,108 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
                 p.setBrush(QColor(0x3a, 0x3a, 0x3a));
                 p.drawRect(r);
             }
-            auto* li = new QListWidgetItem(QIcon(pm), it.name + QLatin1Char('\n') + sizeText(it.w, it.h, it.ppi));
+            auto* li = new QListWidgetItem(QIcon(pm), text);
             li->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
             list->addItem(li);
         }
     };
     QObject::connect(tabs, &QTabBar::currentChanged, &dlg, fill);
     QObject::connect(list, &QListWidget::currentRowChanged, &dlg, [&](int row) {
-        if (row < 0 || row >= static_cast<int>(items.size())) return;
-        const Item& it = items[static_cast<size_t>(row)];
-        pxW = it.w;
-        pxH = it.h;
-        ppi = it.ppi;
-        // L'unité du préréglage : pixels à 72 ppp, pouces sinon (millimètres pour les formats A et B)
-        const QString n = it.name;
-        unit->setCurrentIndex(it.ppi == 72 ? 0 : (n.startsWith(QLatin1Char('A')) || n.startsWith(QLatin1Char('B'))) && n.size() == 2 ? 3 : 1);
-        show();
+        if (row >= 0 && row < int(items.size())) apply(items[row]);
     });
     QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
-    tabs->setCurrentIndex(clipboard || !readRecents().empty() ? 0 : 2);
-    fill(tabs->currentIndex());
-    if (clipboard) list->setCurrentRow(0); // comme dans Photoshop : la taille du presse-papiers d'office
+    if (!clipboard && recents.empty()) tabs->setCurrentIndex(2);
+    else fill(0);
+    if (clipboard) list->setCurrentRow(0);
     show();
 
+    int editing = -1;
+    const auto beginName = [&](int index) {
+        editing = index;
+        QString proposed;
+        if (index >= 0) proposed = saved[index].name;
+        else {
+            int n = 0;
+            do {
+                proposed = QCoreApplication::translate("NewDocument", "Enregistré %1").arg(++n);
+            } while (nameTaken(saved, proposed));
+        }
+        heading->setText(index < 0 ? savePreset->toolTip() : QCoreApplication::translate("NewDocument", "Renommer le préréglage"));
+        confirm->setText(index < 0 ? QCoreApplication::translate("NewDocument", "Enregistrer le préréglage")
+                                   : QCoreApplication::translate("NewDocument", "Renommer"));
+        presetName->setText(proposed);
+        refusal->clear();
+        list->setEnabled(false);
+        tabs->setEnabled(false);
+        pages->setCurrentWidget(naming);
+        confirm->setDefault(true);
+        presetName->setFocus();
+        presetName->selectAll();
+    };
+    const auto endName = [&] {
+        list->setEnabled(true);
+        tabs->setEnabled(true);
+        pages->setCurrentWidget(details);
+        create->setDefault(true);
+        savePreset->setFocus();
+    };
+    QObject::connect(savePreset, &QToolButton::clicked, &dlg, [&] { beginName(-1); });
+    QObject::connect(cancel, &QPushButton::clicked, &dlg, endName);
+    QObject::connect(new QShortcut(Qt::Key_Escape, naming), &QShortcut::activated, &dlg, endName);
+    QObject::connect(presetName, &QLineEdit::textChanged, refusal, &QLabel::clear);
+    QObject::connect(confirm, &QPushButton::clicked, &dlg, [&] {
+        const QString key = presetName->text().trimmed();
+        if (key.isEmpty()) refusal->setText(QCoreApplication::translate("NewDocument", "Saisissez un nom."));
+        else if (nameTaken(saved, key, editing)) refusal->setText(QCoreApplication::translate("NewDocument", "Ce nom est déjà utilisé."));
+        else if (editing < 0 && saved.size() >= kMaxSaved)
+            refusal->setText(QCoreApplication::translate("NewDocument", "Vous pouvez enregistrer jusqu'à %1 préréglages.").arg(kMaxSaved));
+        else {
+            if (editing < 0) saved.push_back(snapshot(key));
+            else saved[editing].name = key;
+            settings.setValue(QStringLiteral("new/presets"), writeLibrary(saved));
+            endName();
+            if (tabs->currentIndex() == 1) fill(1);
+            else tabs->setCurrentIndex(1);
+            const QSignalBlocker block(list);
+            list->setCurrentRow(editing < 0 ? int(saved.size()) - 1 : editing);
+            list->setFocus();
+            return;
+        }
+        presetName->setFocus();
+        presetName->selectAll();
+    });
+    list->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(list, &QListWidget::customContextMenuRequested, &dlg, [&](QPoint pos) {
+        auto* item = list->itemAt(pos);
+        if (tabs->currentIndex() != 1 || !item) return;
+        const int row = list->row(item);
+        QMenu menu(&dlg);
+        auto* rename = menu.addAction(QCoreApplication::translate("NewDocument", "Renommer le préréglage"));
+        auto* del = menu.addAction(QCoreApplication::translate("NewDocument", "Supprimer le préréglage"));
+        const auto* chosen = menu.exec(list->viewport()->mapToGlobal(pos));
+        if (chosen == rename) beginName(row);
+        else if (chosen == del) remove(row);
+    });
+    for (const auto key : {Qt::Key_Delete, Qt::Key_F2}) {
+        auto* shortcut = new QShortcut(key, list);
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        QObject::connect(shortcut, &QShortcut::activated, &dlg, [&, key] {
+            if (tabs->currentIndex() != 1 || list->currentRow() < 0) return;
+            if (key == Qt::Key_Delete) remove(list->currentRow());
+            else beginName(list->currentRow());
+        });
+    }
+
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    const auto last = snapshot({});
     settings.setValue(QStringLiteral("new/width"), pxW);
     settings.setValue(QStringLiteral("new/height"), pxH);
     settings.setValue(QStringLiteral("new/resolution"), ppi);
-    settings.setValue(QStringLiteral("new/content"), content->currentIndex());
-    settings.setValue(QStringLiteral("new/custom"), custom);
-    settings.setValue(QStringLiteral("new/mode"), mode->currentIndex());
-    settings.setValue(QStringLiteral("new/depth"), depth->currentData().toInt());
-    settings.setValue(QStringLiteral("new/profile"), profile->currentData().toString());
-    addRecent(pxW, pxH, ppi);
+    for (auto it = last.options.cbegin(); it != last.options.cend(); ++it)
+        settings.setValue(QStringLiteral("new/") + it.key(), it.value());
+    recents.insert(recents.begin(), last);
+    if (recents.size() > kMaxRecent) recents.resize(kMaxRecent);
+    settings.setValue(QStringLiteral("new/recents"), writeLibrary(recents));
     NewDocumentSpec spec;
     spec.mode = kModes[mode->currentIndex()];
     spec.depth = static_cast<img::SampleType>(depth->currentData().toInt());

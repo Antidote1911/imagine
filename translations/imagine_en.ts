@@ -13378,6 +13378,50 @@ Do you want to continue?</translation>
         <source>Presse-papiers</source>
         <translation>Clipboard</translation>
     </message>
+    <message>
+        <source>Aucun préréglage enregistré.</source>
+        <translation>No saved presets yet.</translation>
+    </message>
+    <message>
+        <source>Nom du préréglage</source>
+        <translation>Preset Name</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Enregistré %1</source>
+        <translation>Saved %1</translation>
+    </message>
+    <message>
+        <source>Renommer le préréglage</source>
+        <translation>Rename Preset</translation>
+    </message>
+    <message>
+        <source>Supprimer le préréglage</source>
+        <translation>Delete Preset</translation>
+    </message>
+    <message>
+        <source>Enregistrer le préréglage</source>
+        <translation>Save Preset</translation>
+    </message>
+    <message>
+        <source>Renommer</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Saisissez un nom.</source>
+        <translation>Enter a name.</translation>
+    </message>
+    <message>
+        <source>Ce nom est déjà utilisé.</source>
+        <translation>This name is already in use.</translation>
+    </message>
+    <message>
+        <source>Vous pouvez enregistrer jusqu&apos;à %1 préréglages.</source>
+        <translation>You can save up to %1 presets.</translation>
+    </message>
 </context>
 <context>
     <name>NotesPanel</name>
