@@ -573,11 +573,10 @@ Fait :
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
       Tons foncés/Tons clairs à ses seules valeurs par défaut ; un Tons foncés/Tons clairs réglé autrement et les autres
       réglages (Luminosité/Contraste, Vibrance, Balance des couleurs…) ne sont pas écrits, comme dans PhotoCraft
-- [ ] Outil Image (règles de PhotoCraft) : l'image d'un cadre devient un objet dynamique, sauf un calque vide qui
-      reste tel quel ; « Convertir en cadre » donne à un texte un cadre rectangulaire
-      (pas la forme de ses lettres) ;
-      le choix Cadre / Image / Les deux se fait dans Propriétés et dans la vue. Il reste à afficher les deux
-      vignettes dans Calques. Le nom d'un cadre autour d'un calque (« Cadre Rouge ») n'est pas relevé sur un Photoshop français
+- [x] Outil Image (règles de PhotoCraft). L’image devient un objet dynamique sauf si le calque est vide.
+      Convertir en cadre donne à un texte un cadre rectangulaire. La vue, Propriétés et les deux vignettes de
+      Calques permettent de cibler le cadre, son image ou les deux. Le masque de fusion reste distinct.
+      Le nom « Cadre Rouge » suit la traduction d’Imagine, sans vérification sur un Photoshop français.
 - [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
       (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
       Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous) ; « Choisir un

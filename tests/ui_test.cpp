@@ -21346,6 +21346,88 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Adapter le cadre au contenu"));
     }
 
+    void frameThumbnails()
+    {
+        using Target = Session::FrameTarget;
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        const int child = doc.addLayer("Image");
+        doc.layer(child).pixels.fillRect({20, 10, 80, 60}, {255, 0, 0, 255});
+        const int f = img::makeFrame(doc, img::ellipseShape(30, 20, 60, 40), {}, "Cadre", child);
+        doc.setActive(0);
+        Session session(std::move(doc), QStringLiteral("Nouveau"));
+        const auto& d = session.doc();
+        const auto childUid = d.layer(child).uid;
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        auto* trash = panel.findChild<QToolButton*>(QStringLiteral("deleteLayerButton"));
+        QVERIFY(list && trash);
+        QCOMPARE(list->count(), 2);
+        QCOMPARE(list->currentRow(), 1);
+        const auto click = [&](int row, int x) {
+            const QRect rect = list->visualItemRect(list->item(row));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(x, rect.center().y()));
+            QApplication::processEvents();
+        };
+        // La sélection de la ligne ne doit pas écraser la cible choisie sur la vignette.
+        click(0, 109);
+        QCOMPARE(d.activeOrNone(), child);
+        QCOMPARE(session.frameTarget(f), Target::Content);
+        QCOMPARE(list->currentRow(), 0);
+        QCOMPARE(list->count(), 2);
+        QVERIFY(!d.layer(f).expanded);
+        const auto pixel = [&](int x) {
+            const auto view = list->viewport()->grab().toImage();
+            const auto rect = list->visualItemRect(list->item(0));
+            return view.pixelColor((QPointF(x, rect.center().y()) * view.devicePixelRatio()).toPoint());
+        };
+        QCOMPARE(pixel(109), QColor(Qt::red));
+        QCOMPARE(pixel(58), QColor(Qt::white));
+        click(0, 58);
+        QCOMPARE(session.frameTarget(f), Target::Frame);
+        QCOMPARE(d.activeOrNone(), f);
+        click(0, 212);
+        QCOMPARE(session.frameTarget(f), Target::Both);
+        click(1, 152);
+        QCOMPARE(d.activeOrNone(), 0);
+        click(0, 58);
+        QCOMPARE(session.frameTarget(f), Target::Frame);
+        QCOMPARE(d.activeOrNone(), f);
+        QVERIFY(session.addMask(Session::MaskKind::HideAll));
+        QApplication::processEvents();
+        click(0, 109);
+        QCOMPARE(session.frameTarget(f), Target::Content);
+        QVERIFY(!session.editingMask());
+        click(0, 164);
+        QCOMPARE(d.activeOrNone(), f);
+        QVERIFY(session.editingMask());
+        const int before = session.history().index();
+        trash->click();
+        QCOMPARE(session.history().index(), before + 1);
+        QCOMPARE(d.layerCount(), 3);
+        QVERIFY(d.layer(f).frame && d.layer(f).vmask && !d.layer(f).mask);
+        QCOMPARE(d.layer(img::frameContent(d, f)).uid, childUid);
+        session.undo();
+        QVERIFY(d.layer(f).mask);
+        QApplication::processEvents();
+        click(0, 109);
+        click(0, 226);
+        QCOMPARE(session.frameTarget(f), Target::Both);
+        QVERIFY(!session.editingMask());
+        // Un cadre vide ne peut cibler que sa forme.
+        const int empty = session.makeFrame(img::rectShape(70, 50, 20, 20), {}, QStringLiteral("Vide"), -1);
+        QApplication::processEvents();
+        QCOMPARE(list->count(), 3);
+        click(0, 109);
+        QCOMPARE(d.activeOrNone(), empty);
+        QCOMPARE(session.frameTarget(empty), Target::Frame);
+        QCOMPARE(pixel(109), QColor(Qt::white));
+    }
+
     void frameHandles()
     {
         MainWindow w;

@@ -246,6 +246,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Hold **Shift** on a corner to keep the aspect ratio or **Alt** to keep the center fixed. The image stays in place.
 - Drag inside the frame to move its image. Double-click to switch between **Image** and **Both**.
   Image handles work even outside the frame. Release to apply a change or press **Esc** to cancel.
+- In Layers, click the first thumbnail to select the frame shape, the second to select the image,
+  or the name to select both. A layer mask has its own separate thumbnail.
 - In Properties, choose **Frame**, **Image** or **Both** to set what the arrow keys move (one pixel,
   ten with **Shift**). You can also fill the frame, fit it to the image or center the image.
 - With the Artboard tool, click a **+** to add an empty artboard on that side with the same size and
