@@ -112,8 +112,10 @@ struct File {
 };
 
 bool isPsd(View data);
+Header parseHeader(Reader& r);
 // Lance PsdError si l'en-tête ou une section est illisible ; des calques illisibles laissent l'image fusionnée.
-File parseFile(View data);
+enum class ReadMode { Document, MergedOnly };
+File parseFile(View data, ReadMode mode = ReadMode::Document);
 Bytes writeFile(const File& f);
 
 // Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.

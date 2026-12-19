@@ -1,6 +1,7 @@
 #include "imageio.h"
 
 #include "core/gif.h"
+#include "core/parallel.h"
 #include "core/rastercodecs.h"
 #include "session.h"
 
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <mutex>
 
 namespace imageio {
 
@@ -469,6 +471,64 @@ QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, co
         img::settle(doc, nullptr);
     }
     return write(doc, suffix, options, error);
+}
+
+QImage thumbnail(const img::Document& doc, int maxSide)
+{
+    const int w = doc.width(), h = doc.height();
+    if (w <= 0 || h <= 0 || maxSide <= 0) return {};
+    const double scale = std::min(1.0, static_cast<double>(maxSide) / std::max(w, h));
+    const int tw = std::max(1, static_cast<int>(std::lround(w * scale))), th = std::max(1, static_cast<int>(std::lround(h * scale)));
+    // Moyenne des pixels de chaque case de la vignette, bande par bande
+    std::vector<double> acc(static_cast<size_t>(tw) * th * 4, 0.0);
+    std::vector<int> count(static_cast<size_t>(tw) * th, 0);
+    // Bandes fusionnées en parallèle ; chacune ajoute ses lignes de vignette sous le verrou
+    // Limiter la mémoire de chaque fil sur les documents très larges.
+    const int band = std::clamp(262144 / w, 1, 64);
+    const int bands = (h + band - 1) / band;
+    std::mutex lock;
+    img::parallelFor(static_cast<size_t>(bands), [&](size_t k) {
+        const int y0 = static_cast<int>(k) * band, bh = std::min(band, h - y0);
+        std::vector<uint8_t> row(static_cast<size_t>(w) * bh * 4);
+        doc.composite({0, y0, w, bh}, row.data(), w * 4);
+        const int ty0 = std::min(th - 1, static_cast<int>(y0 * scale)), ty1 = std::min(th - 1, static_cast<int>((y0 + bh - 1) * scale));
+        const size_t first = static_cast<size_t>(ty0) * tw, cells = static_cast<size_t>(ty1 - ty0 + 1) * tw;
+        std::vector<double> a(cells * 4, 0.0);
+        std::vector<int> n(cells, 0);
+        for (int y = 0; y < bh; ++y) {
+            const int ty = std::min(th - 1, static_cast<int>((y0 + y) * scale));
+            const uint8_t* src = &row[static_cast<size_t>(y) * w * 4];
+            for (int x = 0; x < w; ++x) {
+                const int tx = std::min(tw - 1, static_cast<int>(x * scale));
+                const size_t o = static_cast<size_t>(ty) * tw + tx - first;
+                for (int c = 0; c < 4; ++c) a[o * 4 + c] += src[x * 4 + c];
+                ++n[o];
+            }
+        }
+        const std::lock_guard g(lock);
+        for (size_t o = 0; o < cells; ++o) {
+            for (int c = 0; c < 4; ++c) acc[(first + o) * 4 + c] += a[o * 4 + c];
+            count[first + o] += n[o];
+        }
+    });
+    QImage out(tw, th, QImage::Format_RGBA8888_Premultiplied);
+    if (out.isNull()) return {};
+    for (int y = 0; y < th; ++y) {
+        uchar* line = out.scanLine(y);
+        for (int x = 0; x < tw; ++x) {
+            const size_t o = static_cast<size_t>(y) * tw + x;
+            const int n = std::max(count[o], 1);
+            for (int c = 0; c < 4; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(acc[o * 4 + c] / n));
+        }
+    }
+    return out;
+}
+
+QImage filePreview(const img::Document& doc, int maxSide)
+{
+    QImage out = thumbnail(doc, maxSide);
+    convertToSrgb(out, shownProfile(doc));
+    return out;
 }
 
 img::IccProfilePtr shownProfile(const img::Document& doc)

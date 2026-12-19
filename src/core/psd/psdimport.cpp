@@ -107,7 +107,7 @@ public:
     Reading(Import& in) : in_(in), h_(in.file.header) {}
 
     void layers();
-    void merged();
+    void merged(ReadMode mode = ReadMode::Document);
     void keepMerged();
 
 private:
@@ -635,7 +635,7 @@ void Reading::extraChannels(const Bytes& all, size_t plane, int first)
     }
 }
 
-void Reading::merged()
+void Reading::merged(ReadMode mode)
 {
     const File& f = in_.file;
     if (!mergedNeeded(f)) return;
@@ -653,7 +653,7 @@ void Reading::merged()
     }
     const int colors = h_.colorChannels();
     const int first = colors + (layered && mergedHasAlpha(f) ? 1 : 0);
-    extraChannels(all, plane, std::min(first, h_.channels));
+    if (mode == ReadMode::Document || h_.mode == Mode::Multichannel) extraChannels(all, plane, std::min(first, h_.channels));
     if (haveLayers) return;
     if (!layered) return flatPixels(all, plane);
     const bool alpha = first > colors;
@@ -757,6 +757,49 @@ bool mergedHasAlpha(const File& f)
 namespace img {
 
 bool isPsd(std::span<const uint8_t> data) { return psd::isPsd(data); }
+
+bool psdPreviewFits(std::span<const uint8_t> header, uint64_t fileSize)
+{
+    // Limites de PhotoCraft (home_recent_ui), avant toute allocation de pixels.
+    constexpr uint64_t budget = 64ULL << 20;
+    if (fileSize > budget || fileSize < 26) return false;
+    try {
+        psd::Reader reader(header);
+        const psd::Header h = psd::parseHeader(reader);
+        if (h.width > 2048 || h.height > 2048 || h.channels < h.colorChannels()) return false;
+        if (h.depth == 1 && h.mode != psd::Mode::Bitmap) return false;
+        const uint64_t pixels = static_cast<uint64_t>(h.width) * h.height;
+        return pixels * h.channels * ((h.depth + 7) / 8) <= budget;
+    } catch (const psd::PsdError&) {
+        return false;
+    }
+}
+
+std::optional<Document> readPsdPreview(std::span<const uint8_t> data)
+{
+    using namespace psd;
+    if (!psdPreviewFits(data, data.size())) return std::nullopt;
+    try {
+        const File file = parseFile(data, ReadMode::MergedOnly);
+        // Sans compatibilité maximale, la dernière section peut n'être qu'un fond blanc.
+        const Resource* version = file.resource(1057);
+        if (version && version->data->size() >= 5 && Reader(*version->data).u32() == 1 && !(*version->data)[4]) return std::nullopt;
+        if (file.merged.empty()) return std::nullopt;
+        Document doc(file.header.width, file.header.height);
+        const PsdReadOptions options;
+        std::vector<std::string> notes;
+        Import in{file, doc, {}, options, notes, 0, {}, false, {}};
+        readColor(in);
+        Reading(in).merged(ReadMode::MergedOnly);
+        return doc;
+    } catch (const PsdError&) {
+        return std::nullopt;
+    } catch (const std::bad_alloc&) {
+        return std::nullopt;
+    } catch (const std::length_error&) {
+        return std::nullopt;
+    }
+}
 
 std::string psdXmp(const Document& doc) { return doc.psd ? doc.psd->xmp : std::string(); }
 

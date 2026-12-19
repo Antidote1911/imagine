@@ -156,7 +156,7 @@ using LayerView = std::pair<std::string, View>;
 
 // Blocs étiquetés jusqu'à la fin ; ce qui ne se lit plus est abandonné. Ceux des calques, souvent
 // énormes, sont rendus à part sans être copiés.
-std::vector<Block> parseBlocks(Reader& r, bool big, std::vector<LayerView>* layers = nullptr)
+std::vector<Block> parseBlocks(Reader& r, bool big, std::vector<LayerView>* layers = nullptr, ReadMode mode = ReadMode::Document)
 {
     std::vector<Block> out;
     while (r.remaining() >= 12 && signature(r.rest(), 0)) {
@@ -174,7 +174,13 @@ std::vector<Block> parseBlocks(Reader& r, bool big, std::vector<LayerView>* laye
         r.skip(skip < 4 ? std::min(skip, r.remaining()) : std::min<size_t>(n & 1, r.remaining()));
         if (b.sig == "MIB8" || b.sig == "46B8") continue; // autre ordre d'octets : contenu illisible
         if (layers && layersKey(b.key)) {
+            if (mode == ReadMode::MergedOnly && std::ranges::any_of(*layers, [&](const LayerView& v) { return v.first == b.key; })) continue;
             layers->emplace_back(b.key, d);
+            continue;
+        }
+        if (mode == ReadMode::MergedOnly) {
+            // Seule la présence du marqueur de transparence compte pour l'image fusionnée.
+            if (out.empty() && (b.key == "Mtrn" || b.key == "MTrn" || b.key == "Mt16" || b.key == "Mt32")) out.push_back(std::move(b));
             continue;
         }
         b.data = std::make_shared<const Bytes>(d.begin(), d.end());
@@ -532,13 +538,11 @@ bool isPsd(View d)
     return d.size() >= 6 && d[0] == '8' && d[1] == 'B' && d[2] == 'P' && d[3] == 'S' && d[4] == 0 && (d[5] == 1 || d[5] == 2);
 }
 
-File parseFile(View data)
+Header parseHeader(Reader& r)
 {
-    if (!isPsd(data)) throw PsdError(translate("core", "ce n'est pas un fichier PSD"));
-    File f;
-    Reader r(data);
+    if (!isPsd(r.rest())) throw PsdError(translate("core", "ce n'est pas un fichier PSD"));
     r.skip(4);
-    Header& h = f.header;
+    Header h;
     h.big = r.u16() == 2;
     r.skip(6);
     h.channels = r.u16();
@@ -552,9 +556,19 @@ File parseFile(View data)
     h.width = static_cast<int>(width);
     h.height = static_cast<int>(height);
     h.mode = static_cast<Mode>(mode);
+    return h;
+}
+
+File parseFile(View data, ReadMode mode)
+{
+    Reader r(data);
+    File f;
+    f.header = parseHeader(r);
+    const Header& h = f.header;
+    const bool preview = mode == ReadMode::MergedOnly;
 
     const View table = r.bytes(r.u32());
-    f.colorModeData.assign(table.begin(), table.end());
+    if (!preview || h.mode == Mode::Indexed || h.mode == Mode::Duotone) f.colorModeData.assign(table.begin(), table.end());
 
     Reader res(r.bytes(r.u32()));
     while (res.remaining() >= 12) {
@@ -565,14 +579,23 @@ File parseFile(View data)
         const size_t n = res.u8();
         if (n + 1 > res.remaining()) break;
         const View name = res.bytes(n);
-        x.name.assign(name.begin(), name.end());
+        if (!preview) x.name.assign(name.begin(), name.end());
         if (n % 2 == 0) res.skip(1);
         if (res.remaining() < 4) break;
         const uint32_t len = res.u32();
         if (len > res.remaining()) break;
         const View d = res.bytes(len);
-        x.data = std::make_shared<const Bytes>(d.begin(), d.end());
         if (len % 2) res.skip(std::min<size_t>(1, res.remaining()));
+        if (preview) {
+            // Profil, noms des couches, palette, encres et indicateur de compatibilité.
+            switch (x.id) {
+            case 1006: case 1007: case 1022: case 1039: case 1045: case 1046: case 1047:
+            case 1053: case 1057: case 1066: case 1067: case 1077: break;
+            default: continue;
+            }
+            if (f.resource(x.id) || (x.id != 1039 && len > 65536)) continue;
+        }
+        x.data = std::make_shared<const Bytes>(d.begin(), d.end());
         f.resources.push_back(std::move(x));
     }
 
@@ -582,10 +605,10 @@ File parseFile(View data)
         if (section.remaining() >= 4) {
             const uint32_t n = section.u32();
             const View mask = section.bytes(std::min<size_t>(n, section.remaining()));
-            f.globalMask.assign(mask.begin(), mask.end());
+            if (!preview) f.globalMask.assign(mask.begin(), mask.end());
         }
         std::vector<LayerView> blocks;
-        f.blocks = parseBlocks(section, h.big, &blocks);
+        f.blocks = parseBlocks(section, h.big, &blocks, mode);
         // En 16 et 32 bits, Photoshop met les calques dans un bloc global et laisse la section vide.
         const std::string_view own = h.depth == 16 ? "Lr16" : h.depth == 32 ? "Lr32" : "Layr";
         View layers = info;
@@ -595,7 +618,12 @@ File parseFile(View data)
                 break;
             }
         if (layers.empty() && !blocks.empty()) layers = blocks.front().second;
-        if (layers.size() >= 2) {
+        if (preview && layers.size() >= 2) {
+            // Le signe du nombre de calques indique l'alpha, même pour les blocs Lr16 et Lr32.
+            const int count = Reader(layers).i16();
+            f.hasLayers = count != 0;
+            f.mergedAlpha = count < 0;
+        } else if (layers.size() >= 2) {
             try {
                 parseLayers(layers, h.big, f);
             } catch (const PsdError& e) {

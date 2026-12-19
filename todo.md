@@ -63,8 +63,15 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
       fichiers récents en grille ou en liste avec vignettes, tri, dossier et retrait de la liste. Retour par la
       maison de la barre d'options ou Fenêtre › Accueil, Échap pour retrouver l'éditeur. Affichage automatique
       et fichiers récents réglables dans Préférences › Général et Interface.
-- [x] Aide › À propos d'Imagine : papillon animé, version, onglets Présentation (environnement technique, carte
-      graphique, liens), Informations système, Crédits et Licences (NOTICE et textes livrés), Copier les informations.
+- [x] Vignettes de l'accueil. Les PSD et PSB sans JPEG lisible montrent leur image fusionnée sans ouvrir les
+      calques ni les objets incorporés. Comme dans PhotoCraft, le décodage est limité à 2 048 px par côté,
+      64 Mio pour le fichier et 64 Mio pour les couches décompressées. Les fichiers `.imagine` peuvent contenir
+      un aperçu PNG de 256 px au plus (bloc facultatif `THMB` après `HEAD`). L'accueil lit les aperçus intégrés
+      même dans les fichiers de plus de 64 Mio et garde la fusion des anciens fichiers Imagine de petite taille.
+- [x] Aide › À propos d'Imagine. Boîte compacte avec papillon animé et version sur la même rangée que le titre.
+      Présentation réunit l'environnement technique, la carte graphique et les liens Site officiel et Code source
+      GitHub sur une ligne. Informations système, Crédits et Licences défilent dans la boîte. Le bouton Copier les
+      informations reste disponible dans les quatre onglets.
 - [x] Quatre correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
       sur un bord sans plantage, destruction du gestionnaire et retrait des fenêtres supprimées par la
       disposition enregistrée avant de quitter l'accueil (plantage au clic sur une vignette).
@@ -119,14 +126,14 @@ Fait :
 
 Écarts qui restent :
 
-- [ ] Accueil : icône générique pour les PSD et PSB sans aperçu JPEG intégré et les documents trop
-      lourds à décoder ou à fusionner en arrière-plan. Le fichier reste accessible par la même vignette.
+- [ ] Accueil. L'icône générique reste pour les fichiers sans aperçu exploitable qui dépassent les limites
+      de décodage et les PSD et PSB sans JPEG ni image fusionnée véritable. Pour limiter le coût à l'enregistrement,
+      Imagine omet le PNG au-delà de 64 Mipixels ou de 512 Mipixels cumulés sur les calques. Comme pour le JPEG
+      des PSD, « Jamais » désactive l'écriture et « Demander » suit « Toujours » sans poser la question.
 
 - [ ] Maquettes (Convertir en maquette, règles de PhotoCraft) : en PSD, le filtre « Paramètres de la maquette » ne s'écrit
       pas (Imagine n'a pas de Dispersion en filtre dynamique ; PhotoCraft y écrit la Dispersion et sa carte, sans l'ombrage) :
-      seuls les pixels rendus sont gardés, avec un avertissement ; pendant un déplacement à la souris, l'aperçu montre
-      l'objet tel quel, la maquette est refaite au relâchement (PhotoCraft la refait pendant le geste) ; libellés français
-      de la boîte déduits de l'anglais
+      seuls les pixels rendus sont gardés, avec un avertissement. Libellés français de la boîte déduits de l'anglais.
 - [ ] Boîtes d'options d'enregistrement : Options JPEG sans Cache ni nombre de Balayages (grisés : le codeur JPEG de Qt
       pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
       non plus) ; la qualité de départ d'un JPEG est lue dans le fichier du document au moment d'enregistrer (PhotoCraft
@@ -804,6 +811,8 @@ Fait :
 - [x] Recadrage (outil et Image › Recadrer) ; taille de l'image ; taille de la zone de travail ; rotation et
       symétrie de l'image et du calque ; rogner ; tout faire apparaître
 - [x] Transformation manuelle d'un calque ou de la sélection (échelle, rotation, inclinaison, déplacement)
+- [x] Transformation manuelle et Déformation gardent leurs réglages accessibles par les flèches de la barre
+      d'options quand la fenêtre est étroite ou que la police prend plus de place.
 - [x] Masques de fusion : menu Calque › Masque de fusion, bouton du panneau Calques, vignette (cible des outils,
       Maj + clic, lien, Ctrl + clic), pinceau, gomme, remplissages et dégradé sur le masque, suivi dans la
       géométrie et le format `.imagine`
@@ -1070,8 +1079,8 @@ Fait :
 - [x] Déplacement basé sur le contenu (ContentAwareMove) — `J`
 - [x] Œil rouge (RedEye) — `J`
 - [x] Tampon de duplication (CloneStamp) — `S`
-- [x] Tampon de motif (PatternStamp) — `S`. Espacement resserré pour que les réglages du motif restent visibles
-      dans une fenêtre de 1 200 px avec la police système.
+- [x] Tampon de motif (PatternStamp) — `S`. Espacement resserré pour une fenêtre de 1 200 px. Si la police est
+      plus large ou la fenêtre plus étroite, deux flèches permettent de parcourir les réglages de la barre d'options.
 - [x] Goutte d'eau (Blur)
 - [x] Netteté (Sharpen)
 - [x] Doigt (Smudge)
@@ -2673,9 +2682,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       au plus ; boîte de réglages avec aperçu (double-clic sur le filtre) ; commande au clic droit d'une ligne sélectionnée
       du panneau Calques quand elle est possible. La carte est refaite quand le fond ou la carte de profondeur change, quand
       la zone de travail change et quand l'éclairage global change pour un fond qui s'en sert (0a71077e16, 533ef44acd,
-      dans l'ordre des dépendances) ; l'objet déplacé est refait à sa place (0faa6b41f8) ; Taille de l'image met les échelles
-      à l'échelle ; Convertir en objet dynamique du fond le garde. Gardée dans le fichier `.imagine` ; Enregistrer sous
-      propose `.imagine`, un autre format écrit une copie et refuse d'écraser le fichier du document (mockup_export_loses_editability)
+      dans l'ordre des dépendances). Les plis et l'ombrage restent ancrés sur le fond pendant le déplacement de
+      l'illustration et suivent le fond quand on le déplace (0faa6b41f8). Taille de l'image ajuste les échelles de
+      dispersion. Convertir le fond en objet dynamique conserve la maquette. Enregistrer sous propose le format
+      `.imagine` pour garder la maquette modifiable. Les autres formats écrivent une copie sans écraser le fichier
+      du document (mockup_export_loses_editability).
 - [x] Effets de calque anciens (`lrFX`) gardés à côté des nouveaux quand le style n'a pas changé (056fce6633) : déjà le cas
       (un style inchangé réécrit tous ses blocs d'origine)
 

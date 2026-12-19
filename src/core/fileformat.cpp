@@ -405,7 +405,7 @@ bool readColor(Reader& r, DocumentColor& out)
 
 } // namespace
 
-std::vector<uint8_t> encodeDocument(const Document& doc)
+std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng)
 {
     Writer w;
     w.bytes(kMagic, 8);
@@ -421,6 +421,11 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
     w.u32(static_cast<uint32_t>(std::lround(doc.resolution * 1000))); // ajoutée en fin : ignorée par les anciennes versions
     if (!doc.hasActive() && doc.layerCount()) w.u8(1); // aucune cible, garder l’indice comme repère
     w.endChunk(c);
+    if (!thumbnailPng.empty()) {
+        c = w.beginChunk("THMB");
+        w.bytes(thumbnailPng.data(), thumbnailPng.size());
+        w.endChunk(c);
+    }
     if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
         c = w.beginChunk("COLR");
         writeColor(w, doc.color);
