@@ -3,16 +3,20 @@
 #include "shortcutsdialog.h"
 #include "toolcatalog.h"
 
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QKeySequence>
 #include <QObject>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <QSet>
 
 #include <algorithm>
+#include <tuple>
 
 namespace kys {
 namespace {
@@ -181,6 +185,59 @@ Set readFile(const QString& path)
     return set;
 }
 
+LiveSet liveSetIn(Layout layout, const QString& root)
+{
+    if (root.isEmpty()) return {};
+    // apps/photocraft/src/photoshop_settings.rs. Sous Windows, chaque installation
+    // possède son propre sous-dossier dans %APPDATA%/Adobe.
+    const QDir base(QDir(root).filePath(layout == Layout::Mac ? QStringLiteral("Library/Preferences") : QStringLiteral("Adobe")));
+    constexpr auto dirs = QDir::Dirs | QDir::NoDotAndDotDot;
+    QStringList parents;
+    if (layout == Layout::Mac) parents.append(base.absolutePath());
+    else for (const auto& dir : base.entryInfoList({QStringLiteral("Adobe Photoshop *")}, dirs)) parents.append(dir.absoluteFilePath());
+    struct Candidate {
+        qulonglong version;
+        qint64 modified;
+        QString path;
+    };
+    std::vector<Candidate> files;
+    const QRegularExpression digits(QStringLiteral("[0-9]+"));
+    for (const auto& parent : parents) {
+        for (const auto& dir : QDir(parent).entryInfoList({QStringLiteral("Adobe Photoshop * Settings")}, dirs)) {
+            const QFileInfo file(QDir(dir.absoluteFilePath()).filePath(QStringLiteral("Keyboard Shortcuts.psp")));
+            if (!file.isFile() || file.size() > maxBytes) continue;
+            qulonglong version = 0;
+            auto numbers = digits.globalMatch(dir.fileName());
+            while (numbers.hasNext()) version = std::max(version, numbers.next().captured().toULongLong());
+            files.push_back({version, file.lastModified().toMSecsSinceEpoch(), file.absoluteFilePath()});
+        }
+    }
+    std::ranges::sort(files, [](const Candidate& a, const Candidate& b) {
+        return std::tie(a.version, a.modified, a.path) > std::tie(b.version, b.modified, b.path);
+    });
+    for (const auto& candidate : files) {
+        QFile file(candidate.path);
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        const auto data = file.read(maxBytes + 1);
+        if (file.error() != QFileDevice::NoError || data.size() > maxBytes || !data.isValidUtf8() || !data.contains("<photoshop-keyboard-shortcuts")) continue;
+        auto set = read(data);
+        if (set.name.isEmpty()) set.name = QFileInfo(candidate.path).fileName();
+        return {candidate.path, std::move(set)};
+    }
+    return {};
+}
+
+LiveSet liveSet()
+{
+#ifdef Q_OS_MACOS
+    return liveSetIn(Layout::Mac, qEnvironmentVariable("HOME"));
+#elif defined(Q_OS_WIN)
+    return liveSetIn(Layout::Windows, qEnvironmentVariable("APPDATA"));
+#else
+    return {};
+#endif
+}
+
 namespace {
 
 QString normalized(QString name)
@@ -246,6 +303,12 @@ struct Catalog {
 };
 
 } // namespace
+
+void Plan::apply(std::vector<ShortcutEntry>& entries) const
+{
+    for (auto& e : entries)
+        if (const auto found = changes.constFind(e.id); found != changes.cend()) e.setBindings(*found);
+}
 
 Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
 {

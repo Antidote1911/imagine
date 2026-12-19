@@ -101,6 +101,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.
   Cliquez sur **Importer**, puis sur **OK** pour appliquer les changements. Les commandes absentes
   du fichier gardent leur raccourci sauf si une autre commande le reprend.
+- Sous Windows et macOS, Imagine peut proposer au démarrage l’ensemble actif de la version la plus
+  récente de Photoshop. Cette offre apparaît une seule fois si elle change des touches et que vous
+  n’avez pas déjà personnalisé les vôtres. Cliquez sur **Importer** ou **Ne pas importer**. Fermer
+  la fenêtre sans répondre reporte la question au prochain démarrage.
 - **Exporter au format .kys…** enregistre les raccourcis affichés dans la boîte, y compris les touches
   par défaut et les modifications en cours. Le format Photoshop ne garde que la première lettre de
   chaque outil. Imagine signale les touches omises. Les ensembles nommés d’Imagine les conservent

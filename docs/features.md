@@ -89,6 +89,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
   and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.
   Commands missing from the file keep their keys unless another command takes them.
+- On Windows and macOS, Imagine offers to import the active set from the newest installed version
+  of Photoshop at startup. It asks once, only when shortcuts would change and you have no custom
+  bindings. Click **Import** or **Don’t Import**. Closing the window without answering postpones
+  the question until the next launch.
 - **Export as .kys…** saves the shortcuts shown in the dialog, including defaults and pending edits.
   Photoshop sets store only the first letter of each tool. Imagine reports skipped keys and keeps all
   letters in its own named sets. Cancel the dialog after exporting to keep your current shortcuts.

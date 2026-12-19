@@ -50,7 +50,9 @@ class CDockAreaWidget;
 
 namespace kys {
 struct Set;
+struct LiveSet;
 }
+struct ShortcutEntry;
 struct PendingPlace;
 class CanvasWidget;
 class ColorPanel;
@@ -94,6 +96,7 @@ public:
     void mergeChannels();
     CanvasWidget* newDocument(int width, int height, bool whiteBackground);
     bool openFile(const QString& path, const QString& format = {});
+    void offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& find);
     // Fichier › Assemblage : un dossier « nom » dans dir, avec le document et un dossier Links (fichiers liés)
     bool packageTo(CanvasWidget* canvas, const QString& dir, bool replace = false);
     // Fichier › Scripts › Chargement des fichiers dans une pile : un calque par fichier, le premier en haut
@@ -501,6 +504,8 @@ private:
     void applyPreferences();
     std::vector<class QShortcut*> toolShortcuts_;
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
+    std::vector<ShortcutEntry> shortcutEntries() const;
+    void applyShortcutKeys(const std::vector<ShortcutEntry>& entries);
     void editShortcuts(int tab = 0, const kys::Set* incoming = nullptr); // tab 1 : onglet Menus (Edition › Menus…)
     void setCommandKeys(const QString& id, const QString& keys, const QStringList& alternates);
     // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »

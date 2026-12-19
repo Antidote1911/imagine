@@ -12812,6 +12812,132 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void photoshopShortcutOffer()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto install = [&](const QString& subdir, const QByteArray& data, qint64 time) -> QString {
+            const QString dir = root.filePath(subdir);
+            if (!QDir().mkpath(dir)) return {};
+            QFile file(QDir(dir).filePath(QStringLiteral("Keyboard Shortcuts.psp")));
+            if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.flush()) return {};
+            if (!file.setFileTime(QDateTime::fromSecsSinceEpoch(time), QFileDevice::FileModificationTime)) return {};
+            return file.fileName();
+        };
+        const QByteArray data = R"(<photoshop-keyboard-shortcuts filename="Graphisme">
+            <command name="Open..." craft-id="file.open"><shortcut>Cmd+F21</shortcut><shortcut>Cmd+O</shortcut></command>
+            <command name="Duplicate..." craft-id="image.duplicate"><shortcut>Cmd+F22</shortcut></command>
+        </photoshop-keyboard-shortcuts>)";
+        const auto mac = kys::Layout::Mac;
+        const auto windows = kys::Layout::Windows;
+        QVERIFY(kys::liveSetIn(mac, {}).path.isEmpty());
+        QVERIFY(kys::liveSetIn(windows, root.path()).path.isEmpty());
+        const auto prefs = QStringLiteral("Library/Preferences/Adobe Photoshop ");
+        QVERIFY(!install(prefs + "CC 2019 Settings", data, 1700000300).isEmpty());
+        QVERIFY(!install(prefs + "2026 Beta Settings", data, 1700000100).isEmpty());
+        const auto latest = install(prefs + "2026 Settings", data, 1700000200);
+        QVERIFY(!latest.isEmpty());
+        QVERIFY(!install(prefs + "2027 Settings", QByteArray::fromHex("fffe0062"), 1700000400).isEmpty());
+        QVERIFY(!install(prefs + "2028 Settings", data + QByteArray(kys::maxBytes, ' '), 1700000400).isEmpty());
+        const auto win = install("Adobe/Adobe Photoshop CS6/Adobe Photoshop CS6 Settings", data, 1700000100);
+        QVERIFY(!win.isEmpty());
+        QCOMPARE(kys::liveSetIn(windows, root.path()).path, win);
+        const auto found = kys::liveSetIn(mac, root.path());
+        QCOMPARE(found.path, latest);
+        QCOMPARE(found.set.name, QStringLiteral("Graphisme"));
+
+        const auto record = QStringLiteral("dialogs/photoshopShortcuts");
+        const auto key = QStringLiteral("shortcuts/image.duplicate");
+        const auto other = QStringLiteral("alternateShortcuts/file.open");
+        QSettings settings;
+        const auto reset = [&] {
+            for (const auto& k : {record, key, other}) settings.remove(k);
+        };
+        const auto clean = qScopeGuard(reset);
+        reset();
+        int reads = 0;
+        const auto find = [&] { ++reads; return found; };
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* open = w.command(QStringLiteral("file.open"));
+        auto* duplicate = w.command(QStringLiteral("image.duplicate"));
+        const auto before = open->shortcuts();
+        const auto initial = duplicate->shortcuts();
+        QTimer guard;
+        guard.setInterval(2000);
+        connect(&guard, &QTimer::timeout, &w, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                dlg->reject();
+                QFAIL("Unexpected keyboard shortcut prompt");
+            }
+        });
+        guard.start();
+        w.offerPhotoshopShortcuts([] { return kys::LiveSet{}; });
+        QVERIFY(!settings.contains(record));
+        w.offerPhotoshopShortcuts([&] { return kys::LiveSet{latest, kys::read("<photoshop-keyboard-shortcuts/>")}; });
+        QVERIFY(settings.contains(record));
+        QVERIFY(!settings.value(record).toMap().value("imported").toBool());
+        reset();
+        settings.setValue(other, QStringList{"F20"});
+        {
+            MainWindow customized;
+            customized.offerPhotoshopShortcuts(find);
+            QVERIFY(settings.contains(record));
+            QVERIFY(!settings.value(record).toMap().value("imported").toBool());
+            QVERIFY(customized.command("file.open")->shortcuts().contains(QKeySequence("F20")));
+        }
+        reset();
+        enum Answer { Close, Escape, Decline, Import };
+        const auto offer = [&](Answer answer) {
+            bool shown = false;
+            QTimer respond;
+            respond.setSingleShot(true);
+            connect(&respond, &QTimer::timeout, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg && dlg->objectName() == "shortcutOffer");
+                if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && answer == Import)
+                    dlg->grab().save(shots + QStringLiteral("/proposition-raccourcis.png"));
+                shown = true;
+                if (answer == Close) dlg->close();
+                else if (answer == Escape) QTest::keyClick(dlg, Qt::Key_Escape);
+                else {
+                    auto* button = dlg->findChild<QPushButton*>(answer == Import ? "shortcutOfferImport" : "shortcutOfferSkip");
+                    QVERIFY(button);
+                    button->click();
+                }
+            });
+            guard.start();
+            respond.start(30);
+            w.offerPhotoshopShortcuts(find);
+            QVERIFY(shown);
+        };
+        offer(Close);
+        QVERIFY(!settings.contains(record));
+        offer(Escape);
+        QVERIFY(settings.contains(record));
+        QCOMPARE(open->shortcuts(), before);
+        reset();
+        offer(Decline);
+        const auto declined = settings.value(record).toMap();
+        QCOMPARE(declined.value("source").toString(), latest);
+        QVERIFY(!declined.value("imported").toBool());
+        QCOMPARE(duplicate->shortcuts(), initial);
+        const int checked = reads;
+        w.offerPhotoshopShortcuts(find);
+        QCOMPARE(reads, checked);
+        reset();
+        offer(Import);
+        QVERIFY(settings.value(record).toMap().value("imported").toBool());
+        QCOMPARE(open->shortcuts(), (QList<QKeySequence>{QKeySequence("Ctrl+O"), QKeySequence("Ctrl+F21")}));
+        QCOMPARE(duplicate->shortcut(), QKeySequence("Ctrl+F22"));
+        MainWindow restarted;
+        QCOMPARE(restarted.command("file.open")->shortcuts(), open->shortcuts());
+        QCOMPARE(restarted.command("image.duplicate")->shortcuts(), duplicate->shortcuts());
+        restarted.offerPhotoshopShortcuts(find);
+        QCOMPARE(reads, checked + 1);
+    }
+
     void shortcutEditHistory()
     {
         const auto incoming = kys::read(R"(<photoshop-keyboard-shortcuts>

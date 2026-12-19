@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "kys.h"
 #include "mainwindow.h"
 #include "theme.h"
 
@@ -57,6 +58,8 @@ int main(int argc, char** argv)
         QTimer::singleShot(0, &window, [&window, path, files] { window.runDroplet(path, files); });
     } else {
         for (const QString& path : parser.positionalArguments()) window.openFile(path);
+        if (!parser.isSet(screenshot))
+            QTimer::singleShot(0, &window, [&window] { window.offerPhotoshopShortcuts(kys::liveSet); });
     }
 
     if (parser.isSet(screenshot)) {

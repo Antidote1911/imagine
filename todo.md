@@ -507,8 +507,10 @@ Fait :
       gardent toutes les lettres, le format Photoshop ne garde que la première pour chaque outil.
 - [x] Annuler, rétablir et tout réinitialiser dans Raccourcis clavier. Un import ou une réaffectation
       forme un seul pas. Historique propre à chaque ensemble, limité à 500 pas et 64 Mio comme dans PhotoCraft.
-- [ ] Raccourcis clavier. Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
-      les propositions de correspondances et l'offre d'import au premier démarrage.
+- [x] Proposer une seule fois au démarrage l’ensemble actif de Photoshop sous Windows et macOS.
+      Ignorer un ensemble identique ou des raccourcis déjà personnalisés. Import manuel sous Linux.
+- [ ] Raccourcis clavier. Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine.
+      Restent les propositions de correspondances à l'import.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
 - [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
       de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque

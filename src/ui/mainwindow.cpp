@@ -13416,7 +13416,7 @@ void MainWindow::applyMenuCustomization()
     }
 }
 
-void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
+std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
 {
     std::vector<ShortcutEntry> entries;
     for (const MenuEntry& e : kMenus) {
@@ -13447,12 +13447,77 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     preview.setBindings(previewKeys);
     preview.importNames = {QStringLiteral("Toggle Preview Mode"), QStringLiteral("Basculer le mode d'aperçu")};
     entries.push_back(preview);
-    const auto result = askShortcuts(this, std::move(entries), tab, shortcutCategory_, incoming);
+    return entries;
+}
+
+void MainWindow::offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& find)
+{
+    QSettings settings;
+    const auto key = QStringLiteral("dialogs/photoshopShortcuts");
+    if (settings.contains(key)) return;
+    const auto live = find();
+    if (live.path.isEmpty()) return;
+    const auto remember = [&](bool imported) {
+        settings.setValue(key, QVariantMap{{QStringLiteral("source"), live.path}, {QStringLiteral("imported"), imported}});
+    };
+    if (!live.set.error.isEmpty()) {
+        remember(false);
+        statusBar()->showMessage(live.set.error, 8000);
+        return;
+    }
+    auto entries = shortcutEntries();
+    // Une personnalisation existante, même sur une touche secondaire, reste prioritaire.
+    if (std::ranges::any_of(entries, [](const auto& e) { return e.bindings() != e.defaultBindings(); })) {
+        remember(false);
+        return;
+    }
+    const auto plan = kys::plan(live.set, entries);
+    if (plan.changes.isEmpty()) {
+        remember(false);
+        return;
+    }
+
+    QDialog prompt(this);
+    prompt.setObjectName(QStringLiteral("shortcutOffer"));
+    prompt.setWindowTitle(tr("Importer les raccourcis clavier ?"));
+    auto* layout = new QVBoxLayout(&prompt);
+    const auto changes = plan.changes.size() == 1 ? tr("Le raccourci d’une commande changera.")
+                                                 : tr("Les raccourcis de %1 commandes changeront.").arg(plan.changes.size());
+    auto* question = new QLabel(tr("Voulez-vous importer l’ensemble de raccourcis Photoshop « %1 » ?").arg(live.set.name) + u' ' + changes);
+    question->setTextFormat(Qt::PlainText);
+    question->setWordWrap(true);
+    question->setToolTip(live.path);
+    layout->addWidget(question);
+    auto* hint = new QLabel(tr("Pour annuler cet import, choisissez Édition › Raccourcis clavier › Tout réinitialiser."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto* buttons = new QDialogButtonBox;
+    auto* yes = buttons->addButton(QObject::tr("Importer"), QDialogButtonBox::AcceptRole);
+    auto* no = buttons->addButton(tr("Ne pas importer"), QDialogButtonBox::RejectRole);
+    yes->setObjectName(QStringLiteral("shortcutOfferImport"));
+    no->setObjectName(QStringLiteral("shortcutOfferSkip"));
+    yes->setDefault(true);
+    layout->addWidget(buttons);
+    prompt.resize(430, prompt.sizeHint().height());
+    connect(yes, &QPushButton::clicked, &prompt, &QDialog::accept);
+    // Fermer la fenêtre sans répondre laisse la proposition pour le démarrage suivant.
+    const auto decline = [&] { prompt.done(QMessageBox::No); };
+    connect(no, &QPushButton::clicked, &prompt, decline);
+    connect(new QShortcut(QKeySequence(Qt::Key_Escape), &prompt), &QShortcut::activated, &prompt, decline);
+    const int answer = prompt.exec();
+    if (answer == QDialog::Rejected) return;
+    remember(answer == QDialog::Accepted);
+    if (answer != QDialog::Accepted) return;
+    plan.apply(entries);
+    applyShortcutKeys(entries);
+    const auto message = tr("Raccourcis clavier de « %1 » importés.").arg(live.set.name);
+    statusBar()->showMessage(plan.notices.empty() ? message : message + tr(" Touches ou commandes ignorées (%1).").arg(plan.notices.size()), 8000);
+}
+
+void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
+{
+    const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming);
     if (!result) return;
-    std::map<Tool, QStringList> letters;
-    for (const ShortcutEntry& e : *result)
-        if (e.tool >= 0) letters[static_cast<Tool>(e.tool)] = e.bindings();
-    setToolBindings(letters);
     QSettings settings;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;
@@ -13466,7 +13531,17 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     if (colors.isEmpty()) settings.remove(QStringLiteral("menus/colors"));
     else settings.setValue(QStringLiteral("menus/colors"), colors);
     applyMenuCustomization();
-    for (const ShortcutEntry& e : *result) {
+    applyShortcutKeys(*result);
+}
+
+void MainWindow::applyShortcutKeys(const std::vector<ShortcutEntry>& entries)
+{
+    std::map<Tool, QStringList> letters;
+    for (const ShortcutEntry& e : entries)
+        if (e.tool >= 0) letters[static_cast<Tool>(e.tool)] = e.bindings();
+    setToolBindings(letters);
+    QSettings settings;
+    for (const ShortcutEntry& e : entries) {
         if (e.tool >= 0) continue;
         if (e.id == kPreviewMode) setObjectPreviewKeys(e.bindings());
         else setCommandKeys(e.id, e.keys, e.alternates);

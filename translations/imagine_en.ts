@@ -12998,6 +12998,38 @@ Do you want to continue?</translation>
         <source>Groupe « %1 » importé depuis « %2 ».</source>
         <translation>Imported group “%1” from “%2”.</translation>
     </message>
+    <message>
+        <source>Importer les raccourcis clavier ?</source>
+        <translation>Import keyboard shortcuts?</translation>
+    </message>
+    <message>
+        <source>Le raccourci d’une commande changera.</source>
+        <translation>This will change the shortcut for one command.</translation>
+    </message>
+    <message>
+        <source>Les raccourcis de %1 commandes changeront.</source>
+        <translation>This will change shortcuts for %1 commands.</translation>
+    </message>
+    <message>
+        <source>Voulez-vous importer l’ensemble de raccourcis Photoshop « %1 » ?</source>
+        <translation>Would you like to import the Photoshop keyboard shortcut set “%1”?</translation>
+    </message>
+    <message>
+        <source>Pour annuler cet import, choisissez Édition › Raccourcis clavier › Tout réinitialiser.</source>
+        <translation>To undo the import, choose Edit › Keyboard Shortcuts › Reset All.</translation>
+    </message>
+    <message>
+        <source>Ne pas importer</source>
+        <translation>Don’t Import</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier de « %1 » importés.</source>
+        <translation>Imported keyboard shortcuts from “%1”.</translation>
+    </message>
+    <message>
+        <source> Touches ou commandes ignorées (%1).</source>
+        <translation> Skipped keys or commands (%1).</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
