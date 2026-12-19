@@ -1,6 +1,7 @@
 #include "colorrange.h"
 
 #include "adjust.h"
+#include "colormanage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -124,6 +125,12 @@ float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const C
 std::vector<uint8_t> colorRange(const uint8_t* rgba, int width, int height, std::ptrdiff_t stride, const ColorRangeOptions& o)
 {
     std::vector<uint8_t> out(static_cast<size_t>(width) * static_cast<size_t>(height));
+    const auto& t = o.tones;
+    const auto [low, high] = std::minmax(t.midLow, t.midHigh);
+    const float falloff = std::clamp(t.fuzziness, 0, 100) / 100.0f * 255;
+    // Sur un aplat, une seule conversion aller-retour par le profil d'épreuve suffit.
+    std::array<float, 3> previous{-1, -1, -1};
+    float outside = 0;
     for (int y = 0; y < height; ++y) {
         const uint8_t* row = rgba + y * stride;
         for (int x = 0; x < width; ++x) {
@@ -139,9 +146,16 @@ std::vector<uint8_t> colorRange(const uint8_t* rgba, int width, int height, std:
                 case RangeSelect::Cyans: k = hueRange(c, 180); break;
                 case RangeSelect::Blues: k = hueRange(c, 240); break;
                 case RangeSelect::Magentas: k = hueRange(c, 300); break;
-                case RangeSelect::Highlights: k = toneRange(c, 190, 255, std::min(o.fuzziness, 100.0f) / 100 * 255); break;
-                case RangeSelect::Midtones: k = toneRange(c, 105, 150, std::min(o.fuzziness, 100.0f) / 100 * 255); break;
-                case RangeSelect::Shadows: k = toneRange(c, 0, 65, std::min(o.fuzziness, 100.0f) / 100 * 255); break;
+                case RangeSelect::Highlights: k = toneRange(c, t.highlights, 255, falloff); break;
+                case RangeSelect::Midtones: k = toneRange(c, low, high, falloff); break;
+                case RangeSelect::Shadows: k = toneRange(c, 0, t.shadows, falloff); break;
+                case RangeSelect::OutOfGamut:
+                    if (c != previous) {
+                        outside = o.gamutDelta && o.gamutDelta(c) > kGamutThreshold ? 1.f : 0.f;
+                        previous = c;
+                    }
+                    k = outside;
+                    break;
                 case RangeSelect::SkinTones: k = skinTones(c, std::min(o.fuzziness, 200.0f)); break;
                 }
             }

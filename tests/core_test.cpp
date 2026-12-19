@@ -16050,9 +16050,32 @@ static void testColorRange()
     c = img::colorRange(px, 4, 1, 16, o);
     CHECK(c[0] == 255 && c[1] == 0 && c[2] == 0);
     o.select = img::RangeSelect::Midtones;
-    o.fuzziness = 20;
     c = img::colorRange(px, 4, 1, 16, o);
-    CHECK(c[2] == 255);
+    CHECK(c[2] == 255 && c[0] > 0 && c[0] < 255); // tolérance des tons à 20 %
+    o.tones = {0, 100, 140, 135, 120}; // bornes centrales croisées
+    o.fuzziness = 200; // indépendante des niveaux
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[0] == 0 && c[1] == 0 && c[2] == 255 && c[3] == 0);
+    o.select = img::RangeSelect::Shadows;
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[0] == 255 && c[1] == 0 && c[2] == 0 && c[3] == 0);
+    o.select = img::RangeSelect::Highlights;
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[0] == 0 && c[1] == 255 && c[2] == 0 && c[3] == 0);
+    o.tones.fuzziness = 10;
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[2] == 135); // 12 niveaux sur la pente de 25,5
+    o.select = img::RangeSelect::OutOfGamut;
+    o.gamutDelta = img::gamutDelta({}, {});
+    CHECK(o.gamutDelta);
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[0] == 255 && c[1] == 255 && c[2] == 0 && c[3] == 0);
+    img::ProofSetup srgb;
+    srgb.kind = img::ProofKind::InternetSrgb;
+    o.gamutDelta = img::gamutDelta({}, srgb);
+    CHECK(o.gamutDelta);
+    c = img::colorRange(px, 4, 1, 16, o);
+    CHECK(c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0);
     // Couverture Lab : une moitié de la tolérance donne la moitié (B-spline quadratique), au-delà rien
     const img::LabRange zero = img::LabRange::point({50, 0, 0});
     CHECK(img::labRangeCoverage8({50, 0, 0}, zero, 40) == 1.0f);

@@ -29825,6 +29825,121 @@ private slots:
         QCOMPARE(s->history().count(), before + 1);
     }
 
+    void colorRangeLevels()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(300, 100, false);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 100, 100}, {50, 50, 50, 255});
+        d.layer(0).pixels.fillRect({100, 0, 100, 100}, {95, 95, 95, 255});
+        d.layer(0).pixels.fillRect({200, 0, 100, 100}, {180, 180, 180, 255});
+        s->pixelsChanged(QRect(0, 0, 300, 100));
+        s->commit(QStringLiteral("Trois gris"));
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* select = dlg->findChild<QComboBox*>("rangeSelect");
+            auto* fuzz = dlg->findChild<QSpinBox*>("rangeFuzziness");
+            auto* tone = dlg->findChild<QSpinBox*>("rangeToneFuzz");
+            auto* shadows = dlg->findChild<QSpinBox*>("rangeShadows");
+            auto* highlights = dlg->findChild<QSpinBox*>("rangeHighlights");
+            auto* lo = dlg->findChild<QSpinBox*>("rangeMidLow");
+            auto* hi = dlg->findChild<QSpinBox*>("rangeMidHigh");
+            auto* radius = dlg->findChild<QSpinBox*>("rangeRadius");
+            auto* local = dlg->findChild<QCheckBox*>("rangeLocalized");
+            QVERIFY(select && tone && shadows && highlights && lo && hi && fuzz && local && radius);
+            dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+            select->setCurrentIndex(0);
+            local->setChecked(true);
+            QVERIFY(radius->isVisible());
+            local->setChecked(false);
+            QVERIFY(!radius->isVisible());
+            fuzz->setValue(171);
+            select->setCurrentIndex(select->findText(QStringLiteral("Tons foncés")));
+            QVERIFY(shadows->isVisible() && tone->isVisible() && !fuzz->isVisible() && !highlights->isVisible());
+            QCOMPARE(tone->maximum(), 100);
+            QCOMPARE(tone->suffix(), QStringLiteral(" %"));
+            tone->setValue(0);
+            shadows->setValue(61);
+            select->setCurrentIndex(select->findText(QStringLiteral("Tons clairs")));
+            QVERIFY(highlights->isVisible() && !shadows->isVisible() && !lo->isVisible());
+            QCOMPARE(tone->value(), 0);
+            select->setCurrentIndex(select->findText(QStringLiteral("Tons chair")));
+            QVERIFY(fuzz->isVisible() && fuzz->isEnabled() && !tone->isVisible());
+            QCOMPARE(fuzz->value(), 171);
+            select->setCurrentIndex(select->findText(QStringLiteral("Tons moyens")));
+            QVERIFY(lo->isVisible() && hi->isVisible() && !highlights->isVisible());
+            lo->setValue(100);
+            hi->setValue(90);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/plage-tons-moyens.png"));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+        QCOMPARE(d.selection().bounds(), (img::Rect{100, 0, 100, 100}));
+        QCOMPARE(d.selection().at(150, 50), 255);
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            QCOMPARE(dlg->findChild<QSpinBox*>("rangeMidHigh")->value(), 90);
+            QCOMPARE(dlg->findChild<QSpinBox*>("rangeShadows")->value(), 61);
+            QCOMPARE(dlg->findChild<QSpinBox*>("rangeToneFuzz")->value(), 0);
+            QCOMPARE(dlg->findChild<QSpinBox*>("rangeFuzziness")->value(), 171);
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+    }
+
+    void colorRangeGamut()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(200, 100, false);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 100, 100}, {0, 255, 0, 255});
+        d.layer(0).pixels.fillRect({100, 0, 100, 100}, {128, 128, 128, 255});
+        s->pixelsChanged(QRect(0, 0, 200, 100));
+        s->commit(QStringLiteral("Vert et gris"));
+        const auto run = [&](img::ProofKind proof, bool green) {
+            img::ViewColor v;
+            v.setup.kind = proof;
+            canvas->setViewColor(v);
+            QTimer::singleShot(40, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* select = dlg->findChild<QComboBox*>("rangeSelect");
+                const int idx = select->findText(QStringLiteral("Couleurs non imprimables"));
+                QVERIFY(idx >= 0 && select->model()->flags(select->model()->index(idx, 0)).testFlag(Qt::ItemIsEnabled));
+                select->setCurrentIndex(idx);
+                QVERIFY(!dlg->findChild<QSpinBox*>("rangeFuzziness")->isEnabled());
+                QVERIFY(!dlg->findChild<QToolButton*>("rangePick0")->isEnabled());
+                dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+                auto* preview = dlg->findChild<QComboBox*>("rangePreviewMode");
+                preview->setCurrentIndex(1);
+                const QImage view = canvas->grab().toImage();
+                QCOMPARE(view.pixelColor(canvas->fromDoc({50., 50.}).toPoint()), green ? QColor(Qt::white) : QColor(Qt::black));
+                QCOMPARE(view.pixelColor(canvas->fromDoc({150., 50.}).toPoint()), QColor(Qt::black));
+                preview->setCurrentIndex(0);
+                if (green) dlg->accept();
+            });
+            w.command(QStringLiteral("select.colorRange"))->trigger();
+        };
+        run(img::ProofKind::InternetSrgb, false);
+        QVERIFY(!d.hasSelection());
+        run(img::ProofKind::WorkingCmyk, true);
+        QCOMPARE(d.selection().bounds(), (img::Rect{0, 0, 100, 100}));
+        QVERIFY(!canvas->viewColor().gamutWarning);
+    }
+
     void pointPickers()
     {
         MainWindow w;
@@ -29911,6 +30026,9 @@ private slots:
             // La boîte garde le dernier choix : on revient aux couleurs échantillonnées
             auto* select = dlg->findChild<QComboBox*>(QStringLiteral("rangeSelect"));
             select->setCurrentIndex(select->findText(QStringLiteral("Couleurs échantillonnées")));
+            dlg->findChild<QSpinBox*>("rangeFuzziness")->setValue(40);
+            dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+            dlg->findChild<QCheckBox*>("rangeLocalized")->setChecked(false);
             auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"));
             QVERIFY(pick);
             QTRY_VERIFY(pick->isVisible());

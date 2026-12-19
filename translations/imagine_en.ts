@@ -21147,6 +21147,26 @@ Do you want to continue?</translation>
         <source>Grand-angle adaptatif</source>
         <translation>Adaptive Wide Angle</translation>
     </message>
+    <message>
+        <source>Tons foncés jusqu’à :</source>
+        <translation>Shadows up to:</translation>
+    </message>
+    <message>
+        <source>Tons clairs à partir de :</source>
+        <translation>Highlights from:</translation>
+    </message>
+    <message>
+        <source>Tons moyens de :</source>
+        <translation>Midtones from:</translation>
+    </message>
+    <message>
+        <source>à :</source>
+        <translation>to:</translation>
+    </message>
+    <message>
+        <source>Le profil d’épreuve est indisponible.</source>
+        <translation>The proof profile is unavailable.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
