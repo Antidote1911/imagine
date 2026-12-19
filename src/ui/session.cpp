@@ -3489,11 +3489,11 @@ std::optional<img::Pattern> Session::patternFromImage() const
 bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contiguous, bool allLayers, int opacity, img::Rgba8 background)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !docRect().contains(at) || targetLocked()) return false;
+    if (!layer || !layer->hasPixels() || grayTarget() || !docRect().contains(at) || targetLocked()) return false;
     const img::Rect bounds = doc_.bounds();
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
     if (allLayers) doc_.composite(bounds, sample.bits(), sample.bytesPerLine());
-    else paintTarget()->pixels.readRect(bounds.translated(-paintTarget()->x, -paintTarget()->y), sample.bits(), sample.bytesPerLine());
+    else layer->pixels.readRect(bounds.translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
     // Avec une sélection nette (pixels tout ou rien), la zone contiguë se cherche dans son rectangle englobant,
     // pixels sélectionnés ou non ; un clic hors de ce rectangle ne trouve rien (mesuré par PhotoCraft)
     img::Rect area = bounds;
@@ -3535,19 +3535,19 @@ bool Session::magicEraser(QPoint at, int tolerance, bool antialias, bool contigu
         if (!touches) return false;
     }
     // Photoshop rend l'arrière-plan transparent : il devient d'abord un calque ordinaire
-    const bool converted = !grayTarget() && layer->background;
+    const bool converted = layer->background;
     if (converted) {
         unlockBackground(*layer);
         emit layersChanged();
     }
-    const bool lock = grayTarget() || layer->transparencyLocked();
-    const img::Rgba8 seed = paintTarget()->pixelAt(at.x(), at.y());
+    const bool lock = layer->transparencyLocked();
+    const img::Rgba8 seed = layer->pixelAt(at.x(), at.y());
     // Opacité : 255 pas en 8 bits (50 % donne 128) ; couleur d'arrière-plan avec tous les calques ou depuis un
     // pixel transparent : non mesuré, opacité / 100
     const float pct = static_cast<float>(std::clamp(opacity, 1, 100));
     const float amount = lock && (allLayers || seed.a == 0) ? pct / 100 : std::round(pct * 255 / 100) / 255;
     const img::Rgba8 color = targetColor(background);
-    const img::Rect dirty = img::magicErase(*paintTarget(), bounds, region, amount, doc_.selection(), lock ? &color : nullptr);
+    const img::Rect dirty = img::magicErase(*layer, bounds, region, amount, doc_.selection(), lock ? &color : nullptr);
     if (dirty.empty()) {
         if (converted) commit(tr("Gomme magique"));
         return converted;

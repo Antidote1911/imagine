@@ -18,6 +18,8 @@
 #include "icons.h"
 #include "theme.h"
 
+#include <bit>
+
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QContextMenuEvent>
@@ -202,13 +204,15 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
-    const auto historyCursor = [this] {
-        if (tools_->tool != Tool::HistoryBrush) return;
+    const auto paintCursor = [this] {
+        if (!tools_->painting() && tools_->tool != Tool::MagicEraser) return;
         updateCursorShape();
-        update(brushOutline(lastPos_).toAlignedRect().adjusted(-3, -3, 3, 3));
+        if (tools_->painting()) update(brushOutline(lastPos_).toAlignedRect().adjusted(-3, -3, 3, 3));
     };
-    connect(session_, &Session::historyChanged, this, historyCursor);
-    connect(session_, &Session::layersChanged, this, historyCursor);
+    connect(session_, &Session::historyChanged, this, [this, paintCursor] {
+        if (tools_->tool == Tool::HistoryBrush) paintCursor();
+    });
+    connect(session_, &Session::layersChanged, this, paintCursor);
     const auto resetFrame = [this] {
         frameContentBox_.reset();
         if (drag_ == Drag::FrameEdit) cancelFrameDrag();
@@ -1165,27 +1169,49 @@ void CanvasWidget::holdShift(bool held)
     if (strokeEnd_ && tools_->painting()) update();
 }
 
-// Refus au survol mesurés en RVB 8 bits (#19628). Les refus de format, de taille
-// ou de source absente conservent leur alerte au clic et la pointe habituelle.
-bool CanvasWidget::missingHistoryChannel() const
+// Le curseur et le refus au clic ont des règles distinctes dans PhotoCraft.
+// Par exemple, deux composantes ne suffisent pas à remplacer une couleur, mais gardent la pointe.
+bool CanvasWidget::paintCursorBlocked() const
 {
-    if (tools_->tool != Tool::HistoryBrush || !session_->grayTarget()) return false;
+    const auto tool = tools_->tool;
+    if (tool != Tool::HistoryBrush && tool != Tool::BackgroundEraser && tool != Tool::MagicEraser && tool != Tool::ColorReplacement) return false;
     const auto& doc = session_->doc();
-    const auto& h = session_->history();
-    if (!doc.color.format.plainRgb8() || !h.hasSource() || !h.sourceFormat().plainRgb8() ||
-        h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height()) return false;
-    if (session_->alphaTarget() >= 0) {
-        if (session_->spotTarget()) return false;
-    } else {
-        const auto* l = doc.activeLayer();
-        if (!l || l->group || l->smart || l->text || l->shape || l->filterLayer || session_->editingFilterMask()) return false;
+    const auto format = doc.color.format;
+    const bool rgb = format.mode == img::ColorMode::Rgb;
+    const bool rgb8 = rgb && format.sample == img::SampleType::U8;
+    const auto* l = doc.activeLayer();
+    const bool alpha = session_->alphaTarget() >= 0;
+    const bool mask = session_->editingMask() && !session_->editingFilterMask();
+    const bool raster = l && l->hasPixels() && !l->smart && !l->text && !l->shape;
+    // #18097, #19627 et #20162 : ne pas étendre aux autres profondeurs les mesures faites en RVB 8 bits.
+    if (tool == Tool::BackgroundEraser) {
+        if (mask) return rgb8 || (l && !l->adjustment);
+        if (alpha) return rgb8;
+        return !session_->grayTarget() && session_->allColorsTargeted() && format.sample == img::SampleType::F32;
     }
+    if (tool == Tool::MagicEraser)
+        return rgb8 && (alpha || (mask && l && (raster || l->adjustment || l->fill)));
+    if (tool == Tool::ColorReplacement) {
+        if (alpha) return rgb;
+        if (!l || session_->editingFilterMask()) return false;
+        const bool shown = doc.shown(doc.active());
+        if (!mask && (raster || l->group) && ((l->allLocks() & img::LockAll) || (shown && l->pixelsLocked()))) return true;
+        if (!rgb || !shown || l->pixelsLocked()) return false;
+        if (mask) return l->mask && l->mask->enabled && (raster || l->adjustment || (rgb8 && l->fill));
+        return std::has_single_bit(session_->colorTarget()) || (l->smart && session_->allColorsTargeted());
+    }
+    // #19628 : les autres refus de source conservent l'alerte au clic et la pointe habituelle.
+    if (!rgb8 || !session_->grayTarget()) return false;
+    const auto& h = session_->history();
+    if (!h.hasSource() || h.sourceFormat() != format ||
+        h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height()) return false;
+    if (alpha ? session_->spotTarget() : !mask || !l || !(raster || l->adjustment || l->fill)) return false;
     return !session_->historyPaintSource(false);
 }
 
 bool CanvasWidget::showsBrush() const
 {
-    if (missingHistoryChannel()) return false;
+    if (paintCursorBlocked()) return false;
     return tools_->painting() || tools_->tool == Tool::QuickSelection || tools_->tool == Tool::SelectionBrush;
 }
 
@@ -1251,7 +1277,7 @@ void CanvasWidget::updateCursorShape()
     } else if (tools_->tool == Tool::Crop) {
         // pendant le glissement, le curseur ne change pas
     }
-    else if (missingHistoryChannel()) setCursor(Qt::ForbiddenCursor);
+    else if (paintCursorBlocked()) setCursor(Qt::ForbiddenCursor);
     else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
     else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -2183,6 +2209,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::MagicEraser) {
+        if (session_->grayTarget()) {
+            emit message(tr("La gomme magique ne peut pas effacer un masque ou une couche alpha."));
+            return;
+        }
         const MagicEraserSettings& m = tools_->magicEraser;
         const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
         session_->magicEraser(at, m.tolerance, m.antialias, m.contiguous, m.allLayers, m.opacity, session_->docColor(toRgba8(tools_->background)));
@@ -2229,6 +2259,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
 void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
+    if (tools_->tool == Tool::ColorReplacement && !eraserTip &&
+        (session_->grayTarget() || !session_->allColorsTargeted())) {
+        emit message(tr("Le remplacement de couleur nécessite toutes les composantes de l'image composite."));
+        return;
+    }
     strokeEnd_ = StrokePoint{docPos, pressure};
     if (tools_->retouching() && !eraserTip) {
         // Outils de retouche. Alt échange Densité − et +, Goutte d'eau et Netteté ; avec le Doigt, il donne la

@@ -2251,6 +2251,14 @@
         <translation>Could not use the Red Eye Tool because more than one layer is selected.</translation>
     </message>
     <message>
+        <source>La gomme magique ne peut pas effacer un masque ou une couche alpha.</source>
+        <translation>The Magic Eraser cannot erase a mask or an alpha channel.</translation>
+    </message>
+    <message>
+        <source>Le remplacement de couleur nécessite toutes les composantes de l&apos;image composite.</source>
+        <translation>Color Replacement requires all composite color channels.</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;utiliser l&apos;outil Pinceau correcteur : la zone à dupliquer n&apos;est pas définie (cliquez en appuyant sur Alt pour définir un point source).</source>
         <translation>Could not use the Healing Brush Tool because the area to clone has not been defined (Alt-click to define a source point).</translation>
     </message>

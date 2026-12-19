@@ -433,7 +433,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Édition › Remplir, cliquez sur l’image pour choisir la couleur de premier plan. Le panneau Informations
   rappelle ce geste. Le verrou des pixels transparents impose leur conservation. Les modes Derrière et Effacer
   désactivent la case sans perdre le réglage choisi en mode Normal.
-- Gomme magique (tolérance, pixels contigus, tous les calques, opacité ; l'arrière-plan devient « Calque 0 »)
+- La Gomme magique règle la tolérance et l’opacité, peut se limiter aux pixels contigus ou échantillonner
+  tous les calques. L’arrière-plan devient « Calque 0 ».
+- La Gomme magique, la Gomme d’arrière-plan et le Remplacement de couleur laissent les masques et les couches
+  alpha intacts. En RVB 8 bits, le curseur interdit signale ces cibles sur les calques de pixels, de réglage
+  et de remplissage. Pour remplacer une couleur, sélectionnez toutes les composantes de l’image.
 - Contenu pris en compte (correspondance de pièces à plusieurs échelles, sur le modèle de PhotoCraft) :
   Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
 - Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
