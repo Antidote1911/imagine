@@ -502,7 +502,7 @@ private:
     std::vector<class QShortcut*> toolShortcuts_;
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
     void editShortcuts(int tab = 0, const kys::Set* incoming = nullptr); // tab 1 : onglet Menus (Edition › Menus…)
-    void setCommandKeys(const QString& id, const QString& keys);
+    void setCommandKeys(const QString& id, const QString& keys, const QStringList& alternates);
     // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »
     // inversé pour ce seul zoom (PhotoCraft #18196) ; chaque variante suit la touche de sa commande et cède à un
     // raccourci que l'utilisateur a donné à une autre commande (#21635)
@@ -731,6 +731,7 @@ private:
     StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)
     QHash<QString, QAction*> commands_;
+    QHash<QString, QStringList> alternateKeys_;
     QHash<QString, QString> defaultKeys_; // raccourcis de Photoshop, par commande
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)

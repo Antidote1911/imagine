@@ -85,6 +85,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   états d'historique, processeur graphique), raccourcis clavier et menus modifiables, enregistrés en ensembles nommés
   (Edition › Raccourcis clavier…, Edition › Menus…) ; info-bulles enrichies des outils et mode silencieux
   (Préférences › Notifications)
+- Dans Édition › Raccourcis clavier, sélectionnez une commande de menu, puis cliquez sur
+  **Ajouter un raccourci**. Vous pouvez ajouter jusqu’à huit combinaisons à la touche principale.
+  Cliquez sur une combinaison pour la modifier ou la supprimer. **Utiliser par défaut** rétablit
+  toutes les touches de la commande. F2, F3 et F4 servent aussi à couper, copier et coller.
 - Dans Édition › Raccourcis clavier, cliquez sur **Importer…** pour lire un ensemble Photoshop
   (`.kys` ou `Keyboard Shortcuts.psp`). Vous pouvez aussi l’ouvrir ou le déposer dans Imagine.
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.

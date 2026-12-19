@@ -194,7 +194,7 @@ bool allowed(const ShortcutEntry& e, const QString& keys)
         if (keys.size() == 1 && keys.front() >= u'A' && keys.front() <= u'Z') return fixedLetterCommand(keys.front().toLatin1()).isEmpty();
         return e.held && menuKeysAllowed(keys);
     }
-    return menuKeysAllowed(keys) || keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText);
+    return menuKeysAllowed(keys) || e.defaultBindings().contains(keys);
 }
 
 // Un fichier Photoshop donne le libellé seul. À égalité, la touche par défaut, puis
@@ -232,8 +232,8 @@ struct Catalog {
         int best = -1;
         const ShortcutEntry* found = nullptr;
         for (const auto* e : list) {
-            const auto defaults = QKeySequence(e->defaults).toString(QKeySequence::PortableText);
-            const bool carried = !defaults.isEmpty() && std::ranges::any_of(row.shortcuts, [&](const Shortcut& key) { return key.keys == defaults; });
+            const auto defaults = e->defaultBindings();
+            const bool carried = std::ranges::any_of(row.shortcuts, [&](const Shortcut& key) { return defaults.contains(key.keys); });
             const int score = 4 * carried + 2 * !defaults.isEmpty() + !e->shortcutOnly;
             if (score > best) {
                 best = score;
@@ -252,13 +252,11 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
     if (!set.error.isEmpty()) return plan;
     const Catalog catalog(entries);
     struct Choice {
-        const ShortcutEntry* entry;
-        const Row* row;
         QString keys;
-        int order;
+        const Row* row;
     };
-    QHash<QString, Choice> choices;
-    int order = 0;
+    QHash<QString, QList<Choice>> choices;
+    QHash<QString, const ShortcutEntry*> owners;
     // Bornes du rapport de craft-keymap. Un ensemble peut contenir des milliers de lignes.
     int cut = 0;
     const auto bounded = [&](const QString& text) {
@@ -286,42 +284,48 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
                 break;
             }
             const auto& key = row.shortcuts[j];
-            ++order;
             if (!allowed(*entry, key.keys)) {
                 plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Touche non disponible (%1)").arg(bounded(key.text))});
                 continue;
             }
-            auto chosen = choices.find(entry->id);
-            if (chosen != choices.end()) {
-                if (chosen->keys == key.keys) continue;
-                // Imagine garde une touche par commande. Celle d'origine reste prioritaire.
-                const bool main = key.keys == defaults;
-                const Row& skipped = main ? *chosen->row : row;
-                plan.notices.push_back({skipped.line, bounded(skipped.name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(main ? chosen->keys : key.text)});
-                if (!main) continue;
+            auto& chosen = choices[entry->id];
+            if (std::ranges::any_of(chosen, [&](const Choice& c) { return c.keys == key.keys; })) continue;
+            const auto limit = entry->inTools() ? 1 : maxShortcutAlternates + 1;
+            const bool main = key.keys == defaults;
+            if (chosen.size() == limit) {
+                if (!main) {
+                    plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(key.text)});
+                    continue;
+                }
+                const auto skipped = chosen.takeLast();
+                if (owners.value(skipped.keys) == entry) owners.remove(skipped.keys);
+                plan.notices.push_back({skipped.row->line, bounded(skipped.row->name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(skipped.keys)});
             }
-            choices.insert(entry->id, {entry, &row, key.keys, order});
+            if (main) chosen.prepend({key.keys, &row});
+            else chosen.append({key.keys, &row});
+            owners.insert(key.keys, entry);
         }
     }
     // La dernière attribution l'emporte. Résoudre toutes les lignes avant de modifier les
     // raccourcis permet aussi l'échange de deux touches et le cycle des outils d'un même groupe.
-    auto ordered = choices.values();
-    std::ranges::sort(ordered, {}, &Choice::order);
-    QHash<QString, const ShortcutEntry*> owners;
-    const auto conflicts = [](const ShortcutEntry& a, const ShortcutEntry& b) {
-        return a.id != b.id && !(a.tool >= 0 && b.tool >= 0 && sameToolGroup(static_cast<Tool>(a.tool), static_cast<Tool>(b.tool)));
-    };
-    for (const auto& choice : ordered) owners.insert(choice.keys, choice.entry);
-    for (const auto& choice : ordered) {
-        if (conflicts(*choice.entry, *owners.value(choice.keys))) {
-            plan.notices.push_back({choice.row->line, bounded(choice.row->name), QObject::tr("Raccourci repris plus loin dans le fichier (%1)").arg(choice.keys)});
-            continue;
-        }
-        if (choice.keys != choice.entry->keys) plan.changes.insert(choice.entry->id, choice.keys);
-    }
     for (const auto& entry : entries) {
-        if (plan.changes.contains(entry.id)) continue;
-        if (const auto* owner = owners.value(entry.keys); owner && conflicts(entry, *owner)) plan.changes.insert(entry.id, {});
+        if (catalog.ids.value(entry.id) != &entry) continue;
+        const auto taken = [&](const QString& key) {
+            const auto* owner = owners.value(key);
+            return owner && owner->id != entry.id && !(entry.tool >= 0 && owner->tool >= 0 &&
+                       sameToolGroup(static_cast<Tool>(entry.tool), static_cast<Tool>(owner->tool)));
+        };
+        QStringList result;
+        for (const auto& choice : choices.value(entry.id)) {
+            if (taken(choice.keys))
+                plan.notices.push_back({choice.row->line, bounded(choice.row->name), QObject::tr("Raccourci repris plus loin dans le fichier (%1)").arg(choice.keys)});
+            else result << choice.keys;
+        }
+        // Une ligne vide ou illisible laisse en place toute touche qui n'a pas été réattribuée.
+        if (result.isEmpty())
+            for (const auto& key : entry.bindings())
+                if (!taken(key)) result << key;
+        if (result != entry.bindings()) plan.changes.insert(entry.id, result);
     }
     if (cut) plan.notices.push_back({0, {}, QObject::tr("Limite de lecture atteinte. Éléments abrégés ou omis (%1)").arg(cut)});
     return plan;
@@ -373,11 +377,13 @@ Export write(const QString& name, const std::vector<ShortcutEntry>& entries)
         for (const auto& entry : entries) {
             if ((entry.tool >= 0) != tools || entry.keys.isEmpty() || seen.contains(entry.id)) continue;
             seen.insert(entry.id);
-            const auto shortcut = photoshopKey(entry.keys, tools);
-            if (shortcut.isEmpty()) {
-                result.skipped << entry.label;
-                continue;
+            QStringList shortcuts;
+            for (const auto& key : entry.bindings()) {
+                const auto text = photoshopKey(key, tools);
+                if (text.isEmpty()) result.skipped << entry.label + QStringLiteral(" (") + key + u')';
+                else shortcuts << text;
             }
+            if (shortcuts.isEmpty()) continue;
             QString id = entry.id;
             QString label = entry.importNames.value(0, entry.label);
             if (tools && size_t(entry.tool) < std::size(catalogTools)) {
@@ -389,8 +395,8 @@ Export write(const QString& name, const std::vector<ShortcutEntry>& entries)
             if (!tools) xml.writeAttribute(QStringLiteral("kind"), QStringLiteral("static"));
             xml.writeAttribute(QStringLiteral("name"), label.replace(u'…', QStringLiteral("...")));
             xml.writeAttribute(QStringLiteral("craft-id"), id);
-            if (tools) xml.writeCharacters(shortcut);
-            else xml.writeTextElement(QStringLiteral("shortcut"), shortcut);
+            if (tools) xml.writeCharacters(shortcuts.front());
+            else for (const auto& text : shortcuts) xml.writeTextElement(QStringLiteral("shortcut"), text);
             xml.writeEndElement();
         }
     }

@@ -76,6 +76,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and
   quiet mode (Preferences > Notifications)
+- In Edit › Keyboard Shortcuts, select a menu command and click **Add Shortcut**. You can add up to
+  eight alternatives to its primary shortcut. Click a combination to edit or remove it.
+  **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
 - In Edit › Keyboard Shortcuts, click **Import…** to read a Photoshop set (`.kys` or
   `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
   and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.
