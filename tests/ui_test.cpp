@@ -5006,6 +5006,109 @@ private slots:
         QCOMPARE(d.layer(1).pixels.pixel(50, 50).a, uint8_t(0));
     }
 
+    void historyBrushMaskSource()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        w.setTool(Tool::HistoryBrush);
+        w.tools().historyBrush.size = 10;
+        w.tools().historyBrush.hardness = 1;
+        for (bool group : {false, true}) {
+            if (group) s->newGroup(QStringLiteral("Dossier"));
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, !group);
+            QVERIFY(s->setHistorySource(s->history().index()));
+            QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
+            QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Noir")));
+            const int before = s->history().index();
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({50, 30}).toPoint());
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(s->doc().activeLayer()->mask->value(50, 30), 255);
+            QCOMPARE(s->doc().activeLayer()->mask->value(10, 30), 0);
+            QVERIFY(s->setHistorySourceSnapshot(0));
+            QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, !group);
+        }
+    }
+
+    void historyBrushChannels()
+    {
+        for (auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* canvas = w.newDocument(100, 60, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            auto* s = canvas->session();
+            auto& d = s->doc();
+            if (depth != img::SampleType::U8)
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QVERIFY(s->setHistorySource(s->history().index()));
+            w.setTool(Tool::HistoryBrush);
+            w.tools().historyBrush.size = 10;
+            w.tools().historyBrush.hardness = 1;
+            const auto click = [&] { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({50, 30}).toPoint()); };
+            const auto at = [&](int x) {
+                float v;
+                img::readMaskRow(d.channels.at(static_cast<size_t>(s->alphaTarget())).plane, x, 30, 1, &v);
+                return v;
+            };
+            const auto checkCursor = [&](bool missing) {
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, missing && depth == img::SampleType::U8);
+            };
+            QVERIFY(s->newChannel(QStringLiteral("Première")));
+            checkCursor(true);
+            const int empty = s->history().index();
+            click();
+            QCOMPARE(s->history().index(), empty);
+            QVERIFY(s->setHistorySource(empty));
+            checkCursor(false);
+            QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Blanc")));
+            const int before = s->history().index();
+            click();
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(at(50), 0.f);
+            QCOMPARE(at(10), 1.f);
+            s->undo();
+            QCOMPARE(at(50), 1.f);
+            s->redo();
+            QCOMPARE(at(50), 0.f);
+            // La position dans la liste de la source compte, même après un changement de nom ou d'ordre.
+            QVERIFY(s->newChannel(QStringLiteral("Deuxième")));
+            checkCursor(true);
+            QVERIFY(s->moveChannel(1, 0));
+            s->selectChannel(3, false);
+            checkCursor(false);
+            QVERIFY(s->fill({255, 255, 255, 255}, {}, QStringLiteral("Blanc")));
+            click();
+            QCOMPARE(at(50), 0.f);
+            QCOMPARE(at(10), 1.f);
+            s->selectChannel(4, false);
+            checkCursor(true);
+            s->selectChannel(-1, false);
+            s->toggleQuickMask();
+            checkCursor(true);
+            QVERIFY(s->setHistorySource(s->history().index()));
+            checkCursor(false);
+            // La couche Masque a sa propre source, même si on intercale une couche alpha devant elle.
+            QVERIFY(s->newChannel(QStringLiteral("Troisième")));
+            checkCursor(true);
+            s->selectChannel(6, false);
+            checkCursor(false);
+            QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Noir")));
+            click();
+            QCOMPARE(at(50), 1.f);
+            QCOMPARE(at(10), 0.f);
+            QCOMPARE(d.channels[2].plane.value(50, 30), 0);
+            QCOMPARE(d.activeLayer()->pixelAt(50, 30), (img::Rgba8{255, 255, 255, 255}));
+        }
+    }
+
     void historyBrush()
     {
         MainWindow w;

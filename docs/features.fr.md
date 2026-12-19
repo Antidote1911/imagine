@@ -407,6 +407,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Forme d'historique, Forme d'historique artistique et « Effacer de l'historique » de la gomme, depuis la source choisie
   dans la colonne de gauche du panneau Historique (un état ou un instantané ; par défaut le document tel qu'il a été
   ouvert) ; Edition › Remplir › Historique (Ctrl+Alt+Retour arrière) remplit depuis la même source
+- La Forme d’historique restaure aussi le masque de fusion, la couche alpha ciblée et le mode Masque.
+  Pour une couche alpha, elle lit la même position dans la liste de l’état source, même après un changement de nom.
+  Le masque temporaire possède sa propre source.
 - Dans Édition › Remplir, cliquez sur l’image pour choisir la couleur de premier plan. Le panneau Informations
   rappelle ce geste. Le verrou des pixels transparents impose leur conservation. Les modes Derrière et Effacer
   désactivent la case sans perdre le réglage choisi en mode Normal.

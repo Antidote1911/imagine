@@ -745,6 +745,7 @@ private:
     std::pair<int, int> countDrag_{-1, -1};
     bool countMoved_ = false;
     img::Mask::Op quickOp_ = img::Mask::Op::Replace;
+    bool missingHistoryChannel() const;
     bool showsBrush() const; // contour de la forme sous le pointeur
     void paintSamplers(QPainter& p);
     int samplerDrag_ = -1;

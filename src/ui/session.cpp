@@ -2937,6 +2937,20 @@ bool Session::fill(img::Rgba8 color, const img::FillOptions& options, const QStr
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), doc_.selection(), o), label);
 }
 
+const img::Plane* Session::historyPaintSource(bool erase) const
+{
+    if (const int k = alphaTarget(); k >= 0) {
+        const auto* channel = history_.sourceChannel(k, doc_.channels[static_cast<size_t>(k)].quickMask);
+        return channel ? &channel->plane : nullptr;
+    }
+    const auto* layer = doc_.activeLayer();
+    const auto* src = layer ? historySourceLayer(*layer, erase) : nullptr;
+    if (!src) return nullptr;
+    if (editingFilterMask()) return src->smart && src->smart->filterMask ? &*src->smart->filterMask : nullptr;
+    if (editingMask()) return src->mask ? &*src->mask : nullptr;
+    return src->hasPixels() ? src : nullptr;
+}
+
 bool Session::fillHistoryUsable() const
 {
     const img::History& h = history_;
@@ -2967,12 +2981,8 @@ QString Session::fillHistory(const img::FillOptions& options, const QString& lab
     const img::Plane* from = nullptr;
     const img::Layer* layer = doc_.activeLayer();
     const img::Layer* src = layer ? h.sourceLayer(layer->uid) : nullptr;
-    if (const int k = alphaTarget(); k >= 0) {
-        if (const img::AlphaChannel* c = h.sourceChannel(k)) from = &c->plane;
-    } else if (editingFilterMask()) {
-        if (src && src->smart && src->smart->filterMask) from = &*src->smart->filterMask;
-    } else if (editingMask()) {
-        if (src && src->mask) from = &*src->mask;
+    if (grayTarget()) {
+        from = historyPaintSource(false);
     } else if (src && src->hasPixels()) {
         from = src;
     } else if (!src) {

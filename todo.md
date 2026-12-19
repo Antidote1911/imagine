@@ -600,9 +600,10 @@ Fait :
 - [x] Panneau Couches : Nouvelle couche… et Alt + clic sur « Créer une couche » ouvrent la boîte Nouvelle couche (nom, La
       couleur indique, couleur, opacité ; PhotoCraft #11451) ; une couche alpha se glisse pour changer l'ordre (« Ordre des
       couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)
-- [ ] Panneau Couches : peinture dans une seule
-      couche de couleur : l'aperçu pendant le trait montre la couleur entière, la règle des couches ciblées est
-      appliquée à la validation. La forme d'historique ne peint pas une couche alpha.
+- [x] Forme d'historique sur la couche alpha de même rang, le mode Masque et les masques de fusion.
+      En RVB 8 bits, curseur interdit si la source ne contient pas la couche correspondante (#19628).
+- [ ] Panneau Couches : pendant le trait sur une seule couche de couleur, l'aperçu montre la couleur
+      entière. La règle des couches ciblées est appliquée à la validation.
 - [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),
       calque (Transformer L/H liés, X, Y ; Aligner et répartir ; Actions rapides), masque (Affiner, boutons du masque),
       Aspect d'un calque de forme (fond, contour, épaisseur, type, alignement, extrémités, angles)

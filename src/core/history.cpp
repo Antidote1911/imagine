@@ -251,10 +251,18 @@ const Layer* History::sourceLayer(uint64_t uid) const
     return nullptr;
 }
 
-const AlphaChannel* History::sourceChannel(int k) const
+const AlphaChannel* History::sourceChannel(int k, bool quickMask) const
 {
     const State* s = source();
-    return s && k >= 0 && k < static_cast<int>(s->channels.size()) ? &s->channels[static_cast<size_t>(k)] : nullptr;
+    if (!s) return nullptr;
+    if (quickMask) {
+        for (const auto& channel : s->channels)
+            if (channel.quickMask) return &channel;
+        return nullptr;
+    }
+    if (k < 0 || k >= static_cast<int>(s->channels.size())) return nullptr;
+    const auto& channel = s->channels[static_cast<size_t>(k)];
+    return channel.quickMask ? nullptr : &channel;
 }
 
 const Layer* History::currentLayer(uint64_t uid) const
