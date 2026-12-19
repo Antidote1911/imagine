@@ -10,7 +10,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Key | Action |
 |---|---|
 | V, M, L, W | move, rectangular or elliptical marquee, lasso, magic wand (Shift + letter: next tool of the group) |
-| B, E, G, I, H, Z | brush or pencil, eraser, gradient or paint bucket, eyedropper, hand, zoom |
+| B, E, G, I, H, Z | brush or pencil, eraser, gradient / paint bucket / outline fill, eyedropper, hand, zoom |
 | O | dodge, burn or sponge |
 | S, Y | clone stamp, history brush |
 
@@ -77,6 +77,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Ctrl+Enter or Esc, Ctrl+. (typing) | commit, cancel |
 | Ctrl (typing) | move or transform the box |
 | Assign in Keyboard Shortcuts › Type | toggle point/paragraph text |
+| Arrows, Shift + arrows (Path Selection) | move selected components by 1 or 10 px |
 | Enter, Esc (pen) | finish the path, give it up |
 | Ctrl + drag (other tools) | Move tool for a moment |
 

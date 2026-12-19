@@ -181,6 +181,8 @@ Preferences Preferences::load()
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
+    p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
+    p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
     p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
@@ -252,6 +254,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
+    s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
+    s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
     s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
     s.setValue(QStringLiteral("prefs/generatorEnabled"), generatorEnabled);
@@ -508,6 +512,17 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     tools->addWidget(wheel);
     tools->addWidget(clicked);
     tools->addWidget(arrows);
+    auto* bundle = check(QCoreApplication::translate("Preferences", "Regrouper les déplacements avec les flèches dans l’historique"), prefs.bundleNudges);
+    bundle->setObjectName(QStringLiteral("bundleNudges"));
+    tools->addWidget(bundle);
+    auto* pause = spin(100, 10000, prefs.nudgeBundlePauseMs);
+    pause->setObjectName(QStringLiteral("nudgeBundlePauseMs"));
+    pause->setSuffix(QStringLiteral(" ms"));
+    auto* delay = new QFormLayout;
+    delay->addRow(QCoreApplication::translate("Preferences", "Délai entre deux déplacements"), pause);
+    tools->addLayout(delay);
+    delay->setRowVisible(pause, bundle->isChecked());
+    QObject::connect(bundle, &QCheckBox::toggled, delay, [=](bool on) { delay->setRowVisible(pause, on); });
     tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer le zoom par glissement"), true, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), tools)}));
 
@@ -1121,6 +1136,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
+    prefs.bundleNudges = bundle->isChecked();
+    prefs.nudgeBundlePauseMs = pause->value();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();
     prefs.generatorEnabled = generator->isChecked();
     prefs.extraPluginsFolder = chosenFolder;

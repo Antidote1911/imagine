@@ -543,14 +543,13 @@ private slots:
         QCOMPARE(s->doc().layer(1).x, 101);
         QCOMPARE(s->doc().layer(1).y, 60);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 10));
-        QCOMPARE(s->history().count(), states + 3);
+        QCOMPARE(s->history().count(), states + 2); // les deux flèches partagent leur état
 
         // Le calque sort du document puis revient : rien n'est perdu
         s->moveActiveLayerBy(-300, 0);
         QCOMPARE(s->render().pixelColor(201, 160), QColor(255, 255, 255));
         s->moveActiveLayerBy(300, 0);
         QCOMPARE(s->render().pixelColor(201, 160), QColor(255, 0, 0));
-        s->undo();
         s->undo();
         QCOMPARE(s->doc().layer(1).x, 100);
 
@@ -4762,7 +4761,7 @@ private slots:
             QCOMPARE(tinted, 1);
             canvas->zoomTo(4, QPointF(canvas->rect().center()));
             hover(10.6, 12);
-            const QImage g = canvas->grab().toImage();
+            const QImage g = canvasView(canvas);
             const qreal dpr = g.devicePixelRatio();
             const auto at = [&](double x, double y) { return g.pixelColor((canvas->fromDoc({x, y}) * dpr).toPoint()); };
             const QPointF edge = canvas->fromDoc({4, 4});
@@ -4957,6 +4956,139 @@ private slots:
     }
 
     // Entrée et Échap des outils de tracé, copier-coller de composants, menus du canevas (PhotoCraft bca19b7cb8…)
+    void pathComponentArrows()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(300, 180, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        const int index = s->newPath(QStringLiteral("Deux carrés"));
+        const auto square = [](double x) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(x, 20), img::Knot::corner(x + 60, 20), img::Knot::corner(x + 60, 80), img::Knot::corner(x, 80)};
+            sp.knots.front().out = {x + 15, 16};
+            return sp;
+        };
+        s->pathAt(index)->subpaths = {square(30), square(160)};
+        s->pathEdited(QStringLiteral("Carrés"));
+        const auto path = [&]() -> const img::Path& { return *s->pathAt(index); };
+        const auto history = [&] { return s->history().index(); };
+        const auto click = [&](int x, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(canvas, Qt::LeftButton, mods, canvas->fromDoc({double(x), 45}).toPoint());
+        };
+        const auto press = [&](Qt::Key key, Qt::KeyboardModifiers mods = {}) { QTest::keyClick(canvas, key, mods); };
+        w.setTool(Tool::PathSelection);
+        QVERIFY(w.tools().bundleNudges);
+        const auto initial = path();
+        const int before = history();
+        press(Qt::Key_Right);
+        QCOMPARE(history(), before); // aucun composant choisi
+        click(60);
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{0});
+        press(Qt::Key_Right);
+        press(Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(history(), before + 1);
+        auto moved = initial;
+        img::moveSubpath(moved.subpaths[0], 1, 10);
+        QVERIFY(path() == moved); // les deux tangentes suivent le point et l'autre composant ne bouge pas
+        QCOMPARE(canvas->selectedComponents(), std::vector<int>{0});
+        s->undo();
+        QVERIFY(path() == initial);
+        s->redo();
+        QVERIFY(path() == moved);
+        press(Qt::Key_Up);
+        QCOMPARE(history(), before + 2); // rétablir commence une nouvelle série
+        click(60);
+        press(Qt::Key_Left);
+        QCOMPARE(history(), before + 3); // un clic, même sur la même forme
+        click(180, Qt::ShiftModifier);
+        QCOMPARE(canvas->selectedComponents(), (std::vector<int>{0, 1}));
+        press(Qt::Key_Left, Qt::ShiftModifier);
+        press(Qt::Key_Up);
+        QCOMPARE(history(), before + 4);
+        QCOMPARE(path().subpaths[0].knots.front().anchor.x, 20.);
+        QCOMPARE(path().subpaths[1].knots.front().anchor.x, 150.);
+        QCOMPARE(path().subpaths[1].knots.front().anchor.y, 19.);
+        QTemporaryDir dir;
+        QVERIFY(w.writeFile(canvas, dir.filePath(QStringLiteral("tracé.imagine")), false));
+        QVERIFY(!s->isModified());
+        press(Qt::Key_Right);
+        QCOMPARE(history(), before + 5);
+        w.tools().bundleNudges = false;
+        press(Qt::Key_Right);
+        press(Qt::Key_Right);
+        QCOMPARE(history(), before + 7);
+        w.tools().bundleNudges = true;
+        w.tools().nudgeBundlePauseMs = 100;
+        press(Qt::Key_Left);
+        QTest::qWait(125);
+        press(Qt::Key_Left);
+        QCOMPARE(history(), before + 9);
+        const auto keep = path();
+        press(Qt::Key_Down, Qt::AltModifier);
+        QVERIFY(path() == keep);
+        QCOMPARE(history(), before + 9);
+    }
+
+    void arrowBundlePreferences()
+    {
+        const Preferences saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(300, 180, true);
+        Session* s = canvas->session();
+        w.setTool(Tool::RectMarquee);
+        s->combineSelection(img::Mask::rect(300, 180, {20, 20, 50, 50}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        const int before = s->history().index();
+        const auto move = [&] {
+            QTest::keyClick(canvas, Qt::Key_Right);
+            QTest::keyClick(canvas, Qt::Key_Down, Qt::ShiftModifier);
+        };
+        move();
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{21, 30, 50, 50}));
+        s->undo();
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{20, 20, 50, 50}));
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({20, 20, 50, 50}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Carré"));
+        w.setTool(Tool::Move);
+        const int painted = s->history().index();
+        move();
+        QCOMPARE(s->history().index(), painted + 1);
+        QCOMPARE(s->doc().layer(1).pixelAt(20, 20).a, 0);
+        QCOMPARE(s->doc().layer(1).pixelAt(70, 79).r, 255);
+        s->undo();
+        QCOMPARE(s->doc().layer(1).pixelAt(20, 20).r, 255);
+        w.setTool(Tool::RectMarquee);
+        QTimer::singleShot(0, &w, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto finish = qScopeGuard([&] { dialog->accept(); });
+            auto* enabled = dialog->findChild<QCheckBox*>(QStringLiteral("bundleNudges"));
+            auto* delay = dialog->findChild<QSpinBox*>(QStringLiteral("nudgeBundlePauseMs"));
+            QVERIFY(enabled && delay && enabled->isChecked() && delay->isVisible());
+            QCOMPARE(delay->minimum(), 100);
+            QCOMPARE(delay->maximum(), 10000);
+            QCOMPARE(delay->value(), 5000);
+            delay->setValue(1200);
+            enabled->click();
+            QVERIFY(!delay->isVisible());
+        });
+        w.command(QStringLiteral("edit.preferences.tools"))->trigger();
+        QVERIFY(!w.tools().bundleNudges && !Preferences::load().bundleNudges);
+        QCOMPARE(Preferences::load().nudgeBundlePauseMs, 1200);
+        move();
+        QCOMPARE(s->history().index(), painted + 2);
+    }
+
     void pathKeysAndMenus()
     {
         MainWindow w;
@@ -17126,6 +17258,16 @@ private slots:
         drag({cx, cy}, {cx + 10, cy});
         live = img::liveShape(*s->doc().layer(index).vmask);
         QVERIFY(live && std::abs(live->rect[0] - (left + 10)) < 0.5);
+        const auto box = live->rect;
+        const int steps = s->history().index();
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(canvas, Qt::Key_Down);
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect[0] == box[0] + 10 && live->rect[1] == box[1] + 1);
+        QCOMPARE(s->history().index(), steps + 1);
+        s->undo();
+        live = img::liveShape(*s->doc().layer(index).vmask);
+        QVERIFY(live && live->rect == box);
         // Supprimer le point d'ancrage : la question ; Non ne change rien, Oui fait un tracé normal
         const auto answer = [&](QMessageBox::StandardButton button) {
             QTimer::singleShot(0, [button] {

@@ -10,7 +10,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Touche | Action |
 |---|---|
 | V, M, L, W | déplacement, rectangle ou ellipse de sélection, lasso, baguette magique (Maj + lettre : outil suivant du groupe) |
-| B, E, G, I, H, Z | pinceau ou crayon, gomme, dégradé ou pot de peinture, pipette, main, zoom |
+| B, E, G, I, H, Z | pinceau ou crayon, gomme, dégradé / pot de peinture / remplissage de contour, pipette, main, zoom |
 | O | densité −, densité + ou éponge |
 | S, Y | tampon de duplication, forme d'historique |
 
@@ -77,6 +77,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl + Entrée ou Échap, Ctrl + . (saisie d'un texte) | valider, annuler |
 | Ctrl (saisie d'un texte) | déplacer ou transformer le cadre |
 | À attribuer dans Raccourcis clavier › Texte | basculer entre texte de point et texte de paragraphe |
+| Flèches, Maj + flèches (Sélection de tracé) | déplacer les composants choisis de 1 ou 10 px |
 | Entrée, Échap (plume) | terminer le tracé, abandonner |
 | Ctrl + glisser (autres outils) | outil Déplacement un instant |
 

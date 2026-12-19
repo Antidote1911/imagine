@@ -15528,6 +15528,14 @@ Do you want to continue?</translation>
         <translation>Zoom Clicked Point to Center</translation>
     </message>
     <message>
+        <source>Regrouper les déplacements avec les flèches dans l’historique</source>
+        <translation>Bundle Arrow-Key Nudges</translation>
+    </message>
+    <message>
+        <source>Délai entre deux déplacements</source>
+        <translation>Nudge Bundle Pause</translation>
+    </message>
+    <message>
         <source>Activer le zoom par glissement</source>
         <translation>Enable Scrubby Zoom</translation>
     </message>

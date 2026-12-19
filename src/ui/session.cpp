@@ -44,6 +44,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 
 namespace {
 // Comme dans Photoshop (et PhotoCraft) : avant une modification que l'arrière-plan ne peut pas recevoir
@@ -66,6 +67,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
 {
     doc_.refreshGroupLocks();
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
+    for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
+        connect(this, signal, this, &Session::endNudges);
     img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
     history_.reset(doc_, firstStateLabel.toStdString());
     for (const auto& p : doc_.samplers)
@@ -851,6 +854,18 @@ bool Session::purgeHistory(bool panel)
     return true;
 }
 
+void Session::nudge(const QString& target, int pauseMs, const std::function<void()>& move)
+{
+    const bool join = pauseMs > 0 && nudgeAt_.isValid() && nudgeAt_.elapsed() <= pauseMs && nudgeTarget_ == target;
+    endNudges();
+    const QScopedValueRollback scope(nudge_, join ? Nudge::Join : Nudge::First);
+    move();
+    if (pauseMs > 0 && nudge_ == Nudge::Recorded) {
+        nudgeTarget_ = target;
+        nudgeAt_.start();
+    }
+}
+
 void Session::commit(const QString& label)
 {
     syncFilterMask();
@@ -876,7 +891,11 @@ void Session::commit(const QString& label)
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
-    history_.push(doc_, label.toStdString());
+    if (nudge_ == Nudge::Join && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == label.toStdString())
+        history_.amend(doc_);
+    else
+        history_.push(doc_, label.toStdString());
+    if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     setModified(true);
     emit historyChanged();
 }

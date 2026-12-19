@@ -491,6 +491,8 @@ struct ToolState {
     bool handScrollAll = false;   // outil Main : « Défilement de toutes les fenêtres » (Maj fait de même)
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
+    bool bundleNudges = true;
+    int nudgeBundlePauseMs = 5000;
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
     bool zoomClickedToCenter = false; // Préférences › Outils › « Zoomer sur le point cliqué » : il vient au centre
     bool rotateAll = false; // outil Rotation de l'affichage : « Pivoter toutes les fenêtres »
