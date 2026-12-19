@@ -22204,6 +22204,50 @@ private slots:
         Preferences().save();
     }
 
+    void undoClearHistory()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(60, 40, true)->session();
+        auto* panel = w.findChild<HistoryPanel*>();
+        QVERIFY(panel);
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("historyList"));
+        QVERIFY(list);
+        for (int i = 0; i < 2; ++i) {
+            s->doc().addLayer("Calque");
+            s->layersChanged();
+            s->commit(QStringLiteral("Nouveau calque"));
+        }
+        s->undo();
+        s->setUnsaved(false);
+        QTRY_COMPARE(list->count(), 4);
+        const auto id = s->history().stateId(1);
+        QSignalSpy pixels(s, &Session::pixelsChanged);
+        QVERIFY(s->purgeHistory(true));
+        QTRY_COMPARE(list->count(), 2);
+        auto* undo = w.command(QStringLiteral("edit.undo"));
+        auto* redo = w.command(QStringLiteral("edit.redo"));
+        QTRY_VERIFY(undo->isEnabled() && !redo->isEnabled());
+        QVERIFY(w.command(QStringLiteral("edit.purge.histories"))->isEnabled());
+        undo->trigger();
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(s->history().index(), 1);
+        QCOMPARE(s->history().stateId(1), id);
+        QTRY_VERIFY(redo->isEnabled());
+        QVERIFY(s->purgeHistory(true));
+        w.command(QStringLiteral("edit.toggleLastState"))->trigger();
+        QTRY_COMPARE(list->count(), 4);
+        QVERIFY(!s->isModified());
+        QCOMPARE(pixels.count(), 0);
+        redo->trigger();
+        QCOMPARE(s->doc().layerCount(), 3);
+        QVERIFY(s->purgeHistory(true));
+        QVERIFY(s->purgeHistory());
+        QTRY_VERIFY(!undo->isEnabled() && !redo->isEnabled());
+        QVERIFY(!w.command(QStringLiteral("edit.purge.histories"))->isEnabled());
+    }
+
     void purge()
     {
         MainWindow w;

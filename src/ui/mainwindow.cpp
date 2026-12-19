@@ -10848,7 +10848,7 @@ void MainWindow::updateActions()
         {
             bool histories = false;
             for (int i = 0; i < tabs_->count(); ++i)
-                if (auto* c = canvasAt(i); c && c->session()->history().count() > 1) histories = true;
+                if (auto* c = canvasAt(i); c && (c->session()->history().count() > 1 || c->session()->history().isCleared())) histories = true;
             commands_[QStringLiteral("edit.purge.undo")]->setEnabled(s && s->history().canUndo());
             commands_[QStringLiteral("edit.purge.clipboard")]->setEnabled(canPurgeClipboard());
             commands_[QStringLiteral("edit.purge.histories")]->setEnabled(histories);

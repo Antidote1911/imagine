@@ -280,7 +280,7 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
     if (session_) {
         const img::History& h = session_->history();
         menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->redo(); })->setEnabled(h.canRedo());
-        menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.index() > 0);
+        menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.canUndo());
         menu.addSeparator();
         menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
         // Un instantané choisi part ; sinon l'état actuel
@@ -297,7 +297,7 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     const img::History& h = session_->history();
     const bool snapshot = isSnapshotRow(row);
     menu.addAction(tr("Avancer d'un pas"), this, [this] { session_->redo(); })->setEnabled(h.canRedo());
-    menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.index() > 0);
+    menu.addAction(tr("Reculer d'un pas"), this, [this] { session_->undo(); })->setEnabled(h.canUndo());
     menu.addSeparator();
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
