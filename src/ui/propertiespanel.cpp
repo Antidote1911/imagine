@@ -1,4 +1,5 @@
 #include "propertiespanel.h"
+#include "angledial.h"
 #include <QCheckBox>
 #include "core/livegradient.h"
 #include "core/filllayer.h"
@@ -869,9 +870,9 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     const img::FillContent fill = *session_->doc().layer(index).fill;
     QVBoxLayout* sec = section(v, tr("Dégradé"));
     // Le dégradé modifié du calque, s'il l'a toujours ; commit inscrit l'état
-    const auto current = [this, index]() -> const img::FillContent* {
+    const auto current = [this, index, uid = session_->doc().layer(index).uid]() -> const img::FillContent* {
         Session* ss = session_;
-        if (!ss || index >= ss->doc().layerCount()) return nullptr;
+        if (!ss || index != ss->doc().activeOrNone() || ss->doc().layer(index).uid != uid) return nullptr;
         const img::Layer& l = ss->doc().layer(index);
         return l.fill && l.fill->kind == img::FillContent::Kind::Gradient ? l.fill.get() : nullptr;
     };
@@ -971,6 +972,35 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     angle->setKeyboardTracking(false);
     angle->setValue(std::remainder(fill.angle, 360.0f));
     angle->setAccessibleName(tr("Angle"));
+    auto* dial = new AngleDial;
+    dial->setObjectName(QStringLiteral("propertiesGradientDial"));
+    dial->setAngle(fill.angle);
+    angleRow->addWidget(dial);
+    auto initialAngle = std::make_shared<std::optional<float>>();
+    connect(dial, &AngleDial::moved, this, [this, index, dial, angle, current, initialAngle](double a) {
+        const auto* cur = current();
+        if (!cur) return;
+        if (!dial->dragging()) {
+            angle->setValue(a);
+            return;
+        }
+        if (!*initialAngle) *initialAngle = cur->angle;
+        auto n = *cur;
+        n.angle = static_cast<float>(a);
+        if (std::remainder(n.angle - **initialAngle, 360.f) == 0) n.angle = **initialAngle;
+        session_->setLayerFill(index, n);
+        const QSignalBlocker block(angle);
+        angle->setValue(a);
+    });
+    connect(dial, &AngleDial::finished, this, [this, current, initialAngle] {
+        const auto* cur = current();
+        const bool changed = cur && *initialAngle && cur->angle != **initialAngle;
+        initialAngle->reset();
+        if (!changed) return;
+        session_->commit(tr("Modifier l'angle du dégradé"));
+        emit session_->layersChanged();
+    });
+    connect(angle, &QDoubleSpinBox::valueChanged, dial, &AngleDial::setAngle);
     connect(angle, &QDoubleSpinBox::valueChanged, this, [this, edit](double a) {
         edit(tr("Modifier l'angle du dégradé"), [a](img::FillContent& f) { f.angle = static_cast<float>(a); });
     });

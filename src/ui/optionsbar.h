@@ -66,6 +66,7 @@ public:
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
     void setGradientTarget(bool forced, bool maskControls);
+    void popupGradientPreset(QPoint globalPos);
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
@@ -522,6 +523,8 @@ private:
     QToolButton* bucketPattern_ = nullptr;
     std::vector<std::pair<QToolButton*, bool>> patternButtons_; // vrai : le motif propre au Tampon de motif
     std::vector<QWidget*> patchNeedsSelection_;
+    class GradientMenu;
+    GradientMenu* gradientMenu_ = nullptr;
     GradientPicker* gradientPicker_ = nullptr;
     QToolButton* gradientPreview_ = nullptr;
     QToolButton* gradientTypes_[5] = {};

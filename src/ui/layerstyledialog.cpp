@@ -1,4 +1,5 @@
 #include "layerstyledialog.h"
+#include "angledial.h"
 #include "channeldialogs.h"
 #include "colorpicker.h"
 
@@ -66,45 +67,6 @@ QString kindName(FxKind k) { return QString::fromStdString(img::effectName(k)); 
 
 QColor toQColor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
 std::array<float, 3> fromQColor(const QColor& q) { return {static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())}; }
-
-// Cadran d'angle de Photoshop : un cercle et son rayon ; un clic ou un glisser choisit l'angle
-class AngleDial : public QWidget {
-public:
-    std::function<void(int)> moved;
-    void setAngle(int a)
-    {
-        angle_ = a;
-        update();
-    }
-    QSize sizeHint() const override { return {30, 30}; }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        p.setPen(QPen(palette().color(QPalette::Text), 1));
-        p.setBrush(palette().color(QPalette::Base));
-        p.drawEllipse(r);
-        const double a = angle_ * M_PI / 180;
-        const QPointF c = r.center();
-        p.drawLine(c, c + QPointF(std::cos(a), -std::sin(a)) * r.width() / 2);
-    }
-    void mousePressEvent(QMouseEvent* e) override { pick(e->position()); }
-    void mouseMoveEvent(QMouseEvent* e) override { pick(e->position()); }
-
-private:
-    void pick(QPointF p)
-    {
-        const QPointF d = p - QRectF(rect()).center();
-        if (d.isNull()) return;
-        angle_ = static_cast<int>(std::lround(std::atan2(-d.y(), d.x()) * 180 / M_PI));
-        update();
-        if (moved) moved(angle_);
-    }
-    int angle_ = 0;
-};
 
 // Petit aperçu d'un contour
 QIcon contourIcon(const img::FxContour& c)
@@ -866,9 +828,9 @@ void LayerStyleDialog::buildPages()
         g->addWidget(new QLabel(tr("Angle :")), row, 0);
         g->addLayout(line, row, 1, 1, 3);
         const auto angle = [this](Effect& e) -> float& { return e.globalLight && e.kind != FxKind::Satin ? state_.light.angle : e.angle; };
-        dial->moved = [f](int a) { f->setValue(a); };
+        connect(dial, &AngleDial::moved, f, &QDoubleSpinBox::setValue);
         connect(f, &QDoubleSpinBox::valueChanged, this, [dial, angle, edited](double v) {
-            dial->setAngle(static_cast<int>(v));
+            dial->setAngle(v);
             edited([&](Effect& e) { angle(e) = static_cast<float>(v); });
         });
         if (use) connect(use, &QCheckBox::toggled, this, [edited, this, f](bool on) {
@@ -880,7 +842,7 @@ void LayerStyleDialog::buildPages()
             Effect* e = current();
             if (!e) return;
             f->setValue(angle(*e));
-            dial->setAngle(static_cast<int>(angle(*e)));
+            dial->setAngle(angle(*e));
             if (use) use->setChecked(e->globalLight);
         });
     };
@@ -1506,7 +1468,7 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     angle->setSuffix(QStringLiteral(" °"));
     angle->setValue(start.angle);
     angle->setObjectName(QStringLiteral("lightAngle"));
-    dial->setAngle(static_cast<int>(start.angle));
+    dial->setAngle(start.angle);
     auto* altitude = new QDoubleSpinBox;
     altitude->setRange(0, 90);
     altitude->setDecimals(0);
@@ -1535,9 +1497,9 @@ std::optional<img::GlobalLight> askGlobalLight(QWidget* parent, img::GlobalLight
     const auto update = [&] {
         if (preview) preview(show->isChecked() ? read() : start);
     };
-    dial->moved = [angle](int a) { angle->setValue(a); };
+    QObject::connect(dial, &AngleDial::moved, angle, &QDoubleSpinBox::setValue);
     QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
-        dial->setAngle(static_cast<int>(v));
+        dial->setAngle(v);
         update();
     });
     QObject::connect(altitude, &QDoubleSpinBox::valueChanged, &dlg, update);

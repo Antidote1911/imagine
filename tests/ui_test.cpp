@@ -8114,6 +8114,133 @@ private slots:
         QCOMPARE(fresh->doc().layer(0).name, std::string("Encre"));
     }
 
+    // Entrée seule ouvre le sélecteur au pointeur dans les deux modes, sans toucher au document (#17545).
+    void gradientPickerAtPointer()
+    {
+        MainWindow w;
+        w.resize(1220, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        auto* options = w.findChild<OptionsBar*>();
+        auto* picker = options->findChild<GradientPicker*>(QStringLiteral("gradientPicker"));
+        auto* preview = options->findChild<QToolButton*>(QStringLiteral("gradientPreview"));
+        QVERIFY(picker && preview && preview->menu());
+        QMenu* menu = preview->menu();
+        w.setTool(Tool::Gradient);
+        const int steps = c->session()->history().count();
+        const QPoint pos(75, 58);
+        for (bool classic : {false, true}) {
+            w.tools().gradient.classic = classic;
+            options->refresh();
+            c->setFocus();
+            QTest::mouseMove(c, pos - QPoint(2, 0));
+            QTest::mouseMove(c, pos);
+            QTest::keyClick(c, Qt::Key_Return, Qt::ShiftModifier);
+            QVERIFY(!menu->isVisible());
+            const auto prior = w.tools().gradient.preset.name;
+            QTest::keyClick(c, Qt::Key_Return);
+            QTRY_VERIFY(picker->isVisible());
+            const QPoint at = c->mapToGlobal(pos);
+            QVERIFY((menu->pos() - at).manhattanLength() <= 4);
+            QKeyEvent held(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+            QApplication::sendEvent(picker, &held);
+            QVERIFY(menu->isVisible());
+            QTest::keyClick(picker, Qt::Key_Return);
+            QTRY_VERIFY(!menu->isVisible());
+            QCOMPARE(w.tools().gradient.preset.name, prior);
+            QApplication::sendEvent(c, &held);
+            QVERIFY(!menu->isVisible());
+            QTest::keyClick(c, Qt::Key_Enter, Qt::KeypadModifier);
+            QTRY_VERIFY(picker->isVisible());
+            picker->choose(0, 2);
+            QTRY_VERIFY(!menu->isVisible());
+            QCOMPARE(QString::fromStdString(w.tools().gradient.preset.name), QStringLiteral("Noir, Blanc"));
+            QCOMPARE(c->session()->history().count(), steps);
+        }
+        auto* opacity = options->findChild<QSpinBox*>(QStringLiteral("gradientOpacity"));
+        w.resize(1024, 800);
+        QTRY_VERIFY(opacity && opacity->isVisible() && preview->isVisible());
+        opacity->setFocus();
+        opacity->selectAll();
+        QTest::keyClicks(opacity, "50");
+        QTest::keyClick(opacity, Qt::Key_Return);
+        QCOMPARE(w.tools().gradient.opacity, 50);
+        QVERIFY(!menu->isVisible());
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_Return);
+        QTRY_VERIFY(menu->isVisible());
+        w.setTool(Tool::Move);
+        QTRY_VERIFY(!menu->isVisible());
+        w.tools().gradient.classic = false;
+        w.setTool(Tool::Gradient);
+        const QPoint from = c->fromDoc({60, 120}).toPoint(), to = c->fromDoc({340, 120}).toPoint();
+        QTest::mousePress(c, Qt::LeftButton, {}, from);
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(!menu->isVisible());
+        QTest::mouseMove(c, to);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, to);
+        QVERIFY(c->liveGradientForced());
+        QTest::keyClick(c, Qt::Key_Return);
+        QVERIFY(!menu->isVisible());
+        QCOMPARE(c->session()->history().count(), steps + 1);
+    }
+
+    void gradientAngleDial()
+    {
+        MainWindow w;
+        w.resize(1360, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 240, true);
+        Session* s = c->session();
+        img::FillContent f;
+        img::setFillGradient(f, w.tools().gradient.preset, {0, 0, 0}, {1, 1, 1});
+        f.angle = -20.5f;
+        const int i = s->newFillLayer(f, QStringLiteral("Dégradé 1"), QStringLiteral("Dégradé"));
+        w.setTool(Tool::Gradient);
+        auto* props = w.findChild<PropertiesPanel*>();
+        auto dial = [props] { return props->findChild<QWidget*>(QStringLiteral("propertiesGradientDial")); };
+        auto angle = [props] { return props->findChild<QDoubleSpinBox*>(QStringLiteral("propertiesGradientAngle")); };
+        const auto value = [s, i] { return s->doc().layer(i).fill->angle; };
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("gradient"));
+        w.taskBar()->findChild<QToolButton*>(QStringLiteral("gradientTaskProperties"))->click();
+        QTRY_VERIFY(dial() && angle() && dial()->isVisible() && dial()->size() == QSize(30, 30));
+        const int before = s->history().count();
+        const QPoint right(27, 15), top(15, 3), diagonal(25, 8);
+        QTest::mousePress(dial(), Qt::LeftButton, {}, right);
+        QTest::mouseMove(dial(), top);
+        QCOMPARE(value(), 90.f);
+        QCOMPARE(angle()->value(), 90.);
+        QCOMPARE(s->history().count(), before);
+        QTest::keyClick(dial(), Qt::Key_Escape);
+        QTest::mouseRelease(dial(), Qt::LeftButton, {}, top);
+        QCOMPARE(value(), -20.5f);
+        QCOMPARE(angle()->value(), -20.5);
+        QCOMPARE(s->history().count(), before);
+        QTest::mousePress(dial(), Qt::LeftButton, {}, right);
+        QTest::mouseMove(dial(), top);
+        QTest::mouseRelease(dial(), Qt::LeftButton, Qt::ShiftModifier, diagonal);
+        QCOMPARE(value(), 45.f);
+        QCOMPARE(s->history().count(), before + 1);
+        QTRY_VERIFY(dial() && angle() && angle()->value() == 45.);
+        QTest::keyClick(dial(), Qt::Key_PageUp);
+        QCOMPARE(value(), 90.f);
+        QTRY_VERIFY(dial() && angle() && angle()->value() == 90.);
+        QTest::keyClick(dial(), Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(value(), 90.1f);
+        QTRY_VERIFY(dial() && angle() && angle()->value() == 90.1);
+        angle()->setValue(179.);
+        QTRY_VERIFY(dial() && angle() && angle()->value() == 179.);
+        QTest::keyClick(dial(), Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(value(), -171.f);
+        s->undo();
+        QCOMPARE(value(), 179.f);
+        s->undo();
+        QCOMPARE(value(), 90.1f);
+    }
+
     // Barre Dégradé (#19546) : les poignées, le panneau Propriétés et la barre partagent le même arrêt.
     void gradientTaskBar()
     {

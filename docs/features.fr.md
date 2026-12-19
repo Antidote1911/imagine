@@ -210,6 +210,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de changer de style et d’inverser le dégradé. Cliquez sur **Modifier les arrêts d’opacité**, puis sur un arrêt
   de la ligne. Le cercle de la barre ouvre le curseur d’opacité. Le panneau Propriétés et l’image indiquent le
   même arrêt. Un seul **Annuler** rétablit la valeur d’avant le glissement.
+- Avec l’outil Dégradé, **Entrée** ouvre le sélecteur de dégradés prédéfinis au pointeur. Appuyez à nouveau
+  sur **Entrée** pour le refermer sans rien choisir. Le raccourci laisse la priorité aux champs de saisie,
+  au tracé en cours et aux poignées du dégradé.
+- Dans Propriétés, tournez le cadran **Angle** pour orienter le dégradé. Maintenez **Maj** pour avancer
+  par pas de 45°. **Échap** annule le geste. Les flèches et la molette règlent l’angle par pas de 1°,
+  de 10° avec **Maj** ou de 0,1° avec **Alt**.
 - En RVB et en niveaux de gris 32 bits, le Dégradé classique peint les dégradés opaques noir et blanc en
   lumière linéaire. Permuter les deux couleurs revient à cocher Inverser. La méthode Bandes garde la
   première couleur jusqu’au deuxième arrêt.

@@ -354,6 +354,7 @@ add_library(imagine_ui STATIC
     src/ui/warptextdialog.h src/ui/warptextdialog.cpp
     src/ui/glyphspanel.h src/ui/glyphspanel.cpp
     src/ui/measurementlogpanel.h src/ui/measurementlogpanel.cpp
+    src/ui/angledial.h src/ui/angledial.cpp
     src/ui/propertiespanel.h src/ui/propertiespanel.cpp
     src/ui/analysisdialogs.h src/ui/analysisdialogs.cpp
     src/ui/toolstate.h    src/ui/toolstate.cpp

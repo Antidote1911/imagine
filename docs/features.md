@@ -196,6 +196,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the gradient. Click **Edit Opacity Stops**, then select a stop on the line. Click the circle in the bar to
   open the opacity slider. The canvas and Properties panel share the selected stop. One **Undo** restores the
   value from before the drag.
+- With the Gradient tool, press **Enter** to open the preset picker at the pointer. Press **Enter** again
+  to close it without choosing a preset. Text fields, a drag in progress and visible gradient handles take
+  precedence over this shortcut.
+- In Properties, turn the **Angle** dial to rotate the gradient. Hold **Shift** to snap to 45° increments.
+  **Esc** cancels the drag. The arrow keys and mouse wheel adjust the angle by 1°, by 10° with **Shift**
+  or by 0.1° with **Alt**.
 - In 32-bit RGB and Grayscale documents, Classic Gradient paints opaque black and white gradients in
   linear light. Swapping the two colors gives the same result as selecting Reverse. The Stripes method
   holds the first color until the second stop.
