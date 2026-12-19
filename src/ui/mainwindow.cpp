@@ -1245,7 +1245,7 @@ void MainWindow::createDocks()
         QAction* show = filters->addAction(tr("Afficher les filtres"), this, [this](bool on) { layersPanel_->setFiltersShown(on); });
         show->setCheckable(true);
         show->setChecked(layersPanel_->filtersShown());
-        m.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
+        m.addAction(tr("Options de panneau…"), layersPanel_, &LayersPanel::editOptions);
         m.addSeparator();
         m.addAction(tr("Réduire tous les groupes"), this, [this] { layersPanel_->collapseAllGroups(); })->setEnabled(currentCanvas() != nullptr);
         m.addSeparator();
@@ -7374,7 +7374,7 @@ void MainWindow::duplicateLayerDialog()
     if (blocks.empty()) return;
     const img::Layer& l = s->doc().layer(blocks.back());
     const bool several = s->doc().selectedLayers().size() > 1;
-    const QString own = QString::fromStdString(l.name), copy = QString::fromStdString(s->doc().copyName(l.name, Session::tr("copie").toStdString()));
+    const QString own = QString::fromStdString(l.name), copy = QString::fromStdString(s->doc().copyName(l.name, Session::copySuffix()));
     QDialog dlg(this);
     dlg.setObjectName(QStringLiteral("duplicateLayerDialog"));
     dlg.setWindowTitle(several ? tr("Dupliquer les calques") : l.group ? tr("Dupliquer le groupe") : tr("Dupliquer le calque"));

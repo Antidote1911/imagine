@@ -61,6 +61,7 @@ void Document::refreshGroupLocks()
 
 std::string Document::copyName(const std::string& name, const std::string& copy) const
 {
+    if (copy.empty()) return name;
     const std::string mark = " " + copy;
     std::string root = name;
     if (const size_t at = name.rfind(mark); at != std::string::npos) {

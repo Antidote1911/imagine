@@ -30,7 +30,6 @@
 #include "core/applyimage.h"
 
 #include <QColor>
-#include <QSettings>
 #include <algorithm>
 #include <mutex>
 
@@ -1193,10 +1192,15 @@ void Session::removeHiddenLayers()
     commit(tr("Supprimer les calques masqués"));
 }
 
+std::string Session::copySuffix()
+{
+    return QSettings().value(QStringLiteral("layers/addCopy"), true).toBool() ? tr("copie").toStdString() : std::string();
+}
+
 bool Session::duplicateLayer(const QString& name)
 {
     const size_t n = doc_.selectedBlocks().size();
-    if (!doc_.duplicateSelected(tr("copie").toStdString())) return false;
+    if (!doc_.duplicateSelected(copySuffix())) return false;
     if (n == 1 && !name.isEmpty()) doc_.layer(doc_.active()).name = name.toStdString();
     emit layersChanged();
     emit pixelsChanged(docRect());
@@ -1423,7 +1427,7 @@ void Session::endFade(bool keep)
 
 bool Session::duplicateForMove()
 {
-    if (!doc_.duplicateSelected(tr("copie").toStdString())) return false;
+    if (!doc_.duplicateSelected(copySuffix())) return false;
     emit layersChanged();
     emit pixelsChanged(docRect());
     return true;
@@ -1476,7 +1480,7 @@ static std::unique_ptr<img::Document> reordered(const img::Document& source, int
     }
     if (copy) {
         const uint64_t refUid = ref >= 0 ? doc.layer(ref).uid : 0;
-        if (!doc.duplicateSelected(Session::tr("copie").toStdString())) return {};
+        if (!doc.duplicateSelected(Session::copySuffix())) return {};
         if (refUid)
             for (int k = 0; k < doc.layerCount(); ++k)
                 if (doc.layer(k).uid == refUid) {
@@ -1702,6 +1706,7 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
         l.advanced = original->advanced;
     }
     const bool styled = style && !style->items.empty();
+    if (styled && (!l.style || l.style->items.empty())) emit firstLayerEffect(l.uid);
     if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault()))) {
         unlockBackground(l); // l'arrière-plan devient « Calque 0 » (Photoshop)
         emit layersChanged();
@@ -2201,7 +2206,7 @@ bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Docum
     img::Plane pixels{source.x, source.y, source.pixels};
     if (o.decontaminate) img::decontaminate(pixels, region, o.params.radius, o.amount);
     img::Layer layer;
-    layer.name = doc_.copyName(source.name, tr("copie").toStdString());
+    layer.name = doc_.copyName(source.name, copySuffix());
     const bool withMask = output == O::NewLayerWithMask || output == O::NewDocumentWithMask;
     if (withMask) {
         layer.x = pixels.x;
@@ -3549,6 +3554,11 @@ QString freeLayerName(const img::Document& doc, const QString& base)
 }
 } // namespace
 
+static bool defaultFillMasks()
+{
+    return QSettings().value(QStringLiteral("layers/useDefaultMasks"), true).toBool();
+}
+
 int Session::gradientDropTarget(QPoint p) const
 {
     if (!docRect().contains(p)) return -1;
@@ -3672,12 +3682,13 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
             for (int k = above(anchor); k >= 0 && doc_.layer(k).clipped; k = above(k)) anchor = k;
         doc_.setActive(anchor);
     }
-    // La sélection reste et le calque garde un masque blanc (PhotoCraft, layer_place::insert_new)
+    // La sélection reste et le calque prend le masque par défaut (PhotoCraft, layer_place::insert_new)
     const img::Mask selection = doc_.selection(), last = lastSelection_;
     const int at = newFillLayer(gradientFill(nullptr), freeLayerName(doc_, tr("Dégradé")), tr("Dégradé"), img::BlendMode::Normal, 100, false);
     if (at < 0) return -1;
     if (!selection.empty()) {
-        doc_.layer(at).mask = img::LayerMask(255);
+        if (defaultFillMasks()) doc_.layer(at).mask = img::LayerMask(255);
+        else doc_.layer(at).mask.reset();
         doc_.setSelection(selection);
         lastSelection_ = last;
         emit selectionChanged();
@@ -3993,12 +4004,12 @@ bool Session::contentAwareFillWorkspace(int index, const img::CafRequest& reques
         if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
         changed = img::writeContentAwareFill(result, *plan, filled);
         doc_.setActive(index);
-        const int at = doc_.addLayer(doc_.copyName(source.name, tr("copie").toStdString()));
+        const int at = doc_.addLayer(doc_.copyName(source.name, copySuffix()));
         static_cast<img::Plane&>(doc_.layer(at)) = std::move(result);
         break;
     }
     case CafOutput::Duplicate: {
-        const std::string name = doc_.copyName(source.name, tr("copie").toStdString());
+        const std::string name = doc_.copyName(source.name, copySuffix());
         const int at = doc_.duplicateLayer(index);
         doc_.layer(at).name = name;
         doc_.setActive(at);
@@ -5546,7 +5557,7 @@ bool Session::layerVia(bool cut, img::Rgba8 background)
     if (!layer) return false;
     const QString label = cut ? tr("Calque par Couper") : tr("Calque par Copier");
     if (!doc_.hasSelection() && !cut) {
-        if (!doc_.duplicateSelected(tr("copie").toStdString())) return false;
+        if (!doc_.duplicateSelected(copySuffix())) return false;
         emit layersChanged();
         emit pixelsChanged(docRect());
         commit(label);
@@ -6190,7 +6201,7 @@ int Session::liveGradientLayer(const img::FillContent& fill, const QString& base
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
         emit selectionChanged();
-    } else {
+    } else if (defaultFillMasks()) {
         l.mask = img::LayerMask(255);
     }
     editingMask_ = false;
@@ -6233,7 +6244,7 @@ void Session::setLayerFill(int i, const img::FillContent& fill)
 }
 
 // Nouveau calque de réglage ou de remplissage, au-dessus du calque actif, avec son masque (la sélection, qui est
-// retirée comme dans Photoshop, sinon blanc) ; un seul état d'historique
+// retirée comme dans Photoshop, sinon blanc selon les options du panneau) ; un seul état d'historique
 int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
                              int opacityPercent, bool commitNow)
 {
@@ -6248,7 +6259,7 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
         lastSelection_ = doc_.selection();
         doc_.clearSelection();
         emit selectionChanged();
-    } else {
+    } else if (!l.fill || defaultFillMasks()) {
         l.mask = img::LayerMask(255);
     }
     editingMask_ = activeIsAdjustment();

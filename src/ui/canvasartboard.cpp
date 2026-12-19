@@ -312,7 +312,7 @@ void CanvasWidget::artboardRelease()
 void CanvasWidget::addArtboardBeside(int board, int side, bool copy)
 {
     const bool added = session_->editLayers([&](img::Document& doc) {
-        const auto name = copy ? doc.copyName(doc.layer(board).name, tr("copie").toStdString())
+        const auto name = copy ? doc.copyName(doc.layer(board).name, Session::copySuffix())
                                : img::nextArtboardName(doc, tr("Plan de travail").toStdString());
         return img::addArtboardBeside(doc, board, static_cast<img::ArtboardSide>(side), copy, name) >= 0;
     }, copy ? tr("Dupliquer le plan de travail") : tr("Nouveau plan de travail"));

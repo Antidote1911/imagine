@@ -121,6 +121,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Faites un clic droit sur une vignette ou dans l’espace vide du panneau Calques pour choisir sa taille
   ou remplacer les aperçus par des icônes. Le cadrage peut suivre le document, le plan de travail du calque
   ou les pixels du calque. Les masques restent cliquables dans les quatre tailles.
+- Dans le menu du panneau Calques, **Options de panneau…** regroupe la taille et le cadrage des vignettes,
+  l’aperçu des déplacements, l’ajout de « copie » aux noms des duplicatas et l’ouverture de la liste des
+  nouveaux effets. Activez les icônes de masque pour distinguer un masque de fusion (cercle) d’un masque
+  vectoriel (trait oblique). Si vous désactivez le masque par défaut des remplissages, une sélection active
+  crée toujours son propre masque. Les calques de réglage gardent leur masque.
 - Dans le panneau Calques, choisissez **Plan de travail** pour voir les plans qui contiennent les calques
   sélectionnés. Sans sélection ou avec un calque hors plan, toute la pile reste visible. **Groupe** montre les
   dossiers et leur contenu. Ces deux filtres gardent les dossiers ouverts ou fermés.

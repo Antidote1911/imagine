@@ -75,6 +75,7 @@ public:
     ThumbnailSize thumbnailSize() const { return thumbnailSize_; }
     bool clipThumbnails() const { return clipThumbnails_; }
     void setThumbnails(ThumbnailSize size, bool clip);
+    void editOptions();
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
@@ -124,6 +125,7 @@ signals:
     void contextMenuRequested(int layer, LayersPanel::MenuPart part, QPoint globalPos); // layer −1 : hors des lignes
 
 private:
+    static int thumbnailSide(ThumbnailSize size);
     void rebuild();
     void updateThumbnails();
     int layerIndexOfRow(int row) const; // la liste montre le calque du haut en premier
@@ -173,7 +175,7 @@ private:
         QSet<uint64_t> isolated;
     };
     QHash<const QObject*, SessionFilter> filterStates_;
-    std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
+    QSet<uint64_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
     bool listsClosedContents() const;
     std::vector<bool> filterMatches() const; // indépendamment de l'ouverture des groupes
@@ -186,6 +188,7 @@ private:
     QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
     QToolButton* filterSwitch_ = nullptr;
     bool previewReorder_ = true;
+    bool maskBadges_ = false;
     ThumbnailSize thumbnailSize_ = ThumbnailSize::Small;
     bool clipThumbnails_ = false;
     bool filterOn_ = true;
