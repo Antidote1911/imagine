@@ -278,7 +278,9 @@ public:
     void newGroup(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100);
     bool groupSelected(const QString& name, img::BlendMode mode = img::BlendMode::PassThrough, int opacity = 100, bool fromLayers = false);
     bool ungroupLayers(); // groupe actif : dissous ; calque dans un groupe : il en sort
-    void setGroupExpanded(int i, bool on); // n'entre pas dans l'historique
+    enum class GroupScope { Single, All, Others };
+    void setGroupExpanded(int i, bool on, GroupScope scope = GroupScope::Single);
+    void collapseAllGroups(); // seul le menu Réduire tous les groupes crée une étape d’historique
     bool activeIsGroup() const { return doc_.activeLayer() && doc_.activeLayer()->group; }
     void flatten();
     bool mergeVisible(); // Calque › Fusionner les calques visibles

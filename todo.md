@@ -465,8 +465,11 @@ Fait :
       correspondance de craft-keymap, absente ici)
 - [ ] Groupes : avec une sélection active, la transformation emporte les calques entiers (pas les seuls pixels
       sélectionnés) ; Remplir et l'échelle basée sur le contenu restent grisés sur un groupe, et un calque de texte
-      parmi eux grise torsion, perspective et déformation. Ouvrir ou fermer un groupe n'entre pas dans l'historique,
-      mais une annulation remet l'état enregistré
+      parmi eux grise torsion, perspective et déformation.
+- [x] Triangle de groupe. Alt ouvre ou ferme tous les dossiers. Clic droit pour agir sur le dossier ou sur
+      les autres, sans étape d’historique (#17358). Dans une sélection mixte, refermer un groupe remplace
+      ses enfants sélectionnés par le dossier. Réduire tous les groupes crée une étape seulement si nécessaire.
+      Annuler retrouve précisément les dossiers ouverts avant la commande (#17363).
 - [x] Verrou « Empêcher l’imbrication automatique dans les plans de travail » (#18156, #18158) dans le panneau
       Calques et la boîte Verrouiller les calques. Il s’applique aux calques, groupes et plans, y compris aux
       calques écrêtés et aux sélections multiples, et se conserve en Imagine, PSD et PSB.

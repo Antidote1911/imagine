@@ -26,6 +26,8 @@ public:
     Change change(int i) const { return i >= 0 && i < count() ? states_[static_cast<size_t>(i)].change : Change::Other; }
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
+    // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
+    void updateGroupView(const Document& doc);
 
     bool canUndo() const { return index_ > 0; }
     // L'état gardé comme source (#12844) est listé après les autres mais n'est pas un état où avancer

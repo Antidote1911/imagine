@@ -676,7 +676,7 @@ public:
             } else if (background && e->type() == QEvent::MouseButtonDblClick && !layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::FromBackground; // au lieu de renommer
             } else if (isGroup(index) && !isFrame(index) && arrowBox(r, index).contains(pos)) {
-                what = LayersPanel::Click::Expand;
+                what = alt ? LayersPanel::Click::ExpandAll : LayersPanel::Click::Expand;
             } else if (index.data(kTextRole).toBool() && dbl && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditText; // comme dans Photoshop : tout le texte sélectionné, en saisie
             } else if (index.data(kSmartRole).toInt() && dbl && layerBox(r, index).contains(pos)) {
@@ -938,7 +938,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 if (!maskAlone_) panel->clicked(at.row(), Click::MaskThumb);
                 return;
             }
-            pressedSelection = plain && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
+            const bool arrow = LayerDelegate::isGroup(at) && !LayerDelegate::isFrame(at) &&
+                               LayerDelegate::arrowBox(visualRect(at), at).contains(event->position().toPoint());
+            pressedSelection = plain && !arrow && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
             // Le nom cible les deux. La vignette choisie doit gagner sur currentRowChanged
             // qui, en changeant de ligne, active d'abord le cadre.
             std::optional<Session::FrameTarget> frame;
@@ -1090,6 +1092,23 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         // Comme dans Photoshop : un calque hors de la sélection devient le calque actif, une sélection de plusieurs
         // calques qui le contient reste
         if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        if (index.data(kEffectRole).toInt() == -1 && LayerDelegate::isGroup(index) && !LayerDelegate::isFrame(index) &&
+            LayerDelegate::arrowBox(r, index).contains(pos) && !listsClosedContents()) {
+            const auto& doc = session_->doc();
+            const auto uid = doc.layer(i).uid;
+            const bool open = doc.layer(i).expanded;
+            const bool otherClosed = std::any_of(doc.layers().begin(), doc.layers().end(), [uid](const img::Layer& l) {
+                return l.group && !l.frame && l.uid != uid && !l.expanded;
+            });
+            QMenu menu(this);
+            auto* one = menu.addAction(open ? tr("Fermer ce groupe") : tr("Ouvrir ce groupe"));
+            auto* others = menu.addAction(otherClosed ? tr("Ouvrir les autres groupes") : tr("Fermer tous les autres groupes"));
+            auto* choice = menu.exec(global);
+            if (!session_ || i >= session_->doc().layerCount() || session_->doc().layer(i).uid != uid) return;
+            if (choice == one) session_->setGroupExpanded(i, !open);
+            else if (choice == others) session_->setGroupExpanded(i, otherClosed, Session::GroupScope::Others);
+            return;
+        }
         emit contextMenuRequested(i, LayerDelegate::menuPartAt(r, index, pos), global);
     });
 
@@ -2024,10 +2043,7 @@ void LayersPanel::addColorItems(QMenu* menu)
 
 void LayersPanel::collapseAllGroups()
 {
-    if (!session_) return;
-    const auto& layers = session_->doc().layers();
-    for (int i = 0; i < static_cast<int>(layers.size()); ++i)
-        if (layers[static_cast<size_t>(i)].group && layers[static_cast<size_t>(i)].expanded) session_->setGroupExpanded(i, false);
+    if (session_) session_->collapseAllGroups();
 }
 
 void LayersPanel::collapseEffects(const img::Document& doc)
@@ -2117,9 +2133,10 @@ void LayersPanel::clicked(int row, Click what)
         rebuild();
         return;
     }
-    if (what == Click::Expand) {
+    if (what == Click::Expand || what == Click::ExpandAll) {
         if (session_->doc().layer(i).frame || listsClosedContents()) return; // l'ouverture est imposée dans cette vue
-        session_->setGroupExpanded(i, !session_->doc().layers()[static_cast<size_t>(i)].expanded);
+        const auto scope = what == Click::ExpandAll ? Session::GroupScope::All : Session::GroupScope::Single;
+        session_->setGroupExpanded(i, !session_->doc().layer(i).expanded, scope);
         return;
     }
     if (what == Click::Toggle) {
