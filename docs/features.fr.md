@@ -648,6 +648,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Dans Flou de l’objectif, choisissez la transparence, le masque de fusion ou une couche alpha comme
+  carte de profondeur. Cliquez sur l’image pour régler la distance focale du flou. Inverser s’applique
+  aussi à la distance prélevée. Sur une image de plus de cinq mégapixels, Plus rapide peut réduire
+  la résolution de l’aperçu selon le zoom. Plus précis et OK conservent la pleine résolution.
 - Dans Dispersion, réglez les échelles horizontale et verticale, l’ajustement de la carte et les bords.
   Cliquez sur OK pour choisir un fichier de 512 Mo maximum, y compris au format PSD ou PSB. Pour voir
   l’effet en direct, choisissez un document ouvert comme carte. Dernier filtre conserve une copie de la carte.

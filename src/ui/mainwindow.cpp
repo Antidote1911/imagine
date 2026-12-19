@@ -1651,7 +1651,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.render.tree"), {[this] { renderArt(runTree); }}},
         {QStringLiteral("filter.blur.shapeBlur"), {[this] { filterDialog(runShapeBlur); }}},
         {QStringLiteral("filter.render.lightingEffects"), {[this] { filterDialog(runLightingEffects); }}},
-        {QStringLiteral("filter.blur.lensBlur"), {[this] { filterDialog(runLensBlur); }}},
+        {QStringLiteral("filter.blur.lensBlur"), {[this] { filterDialog([this](QWidget* p, Session* s) { return runLensBlur(p, s, currentCanvas()); }); }}},
         // Edition › Purger : comme Photoshop, une confirmation (l'opération ne s'annule pas)
         // Calque › Combiner les formes
         {QStringLiteral("layer.combineShapes.unite"), {[this] { combineShapes(int(img::PathOp::Combine)); }}},

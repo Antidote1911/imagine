@@ -14509,6 +14509,31 @@ static void testLensBlur()
     m.depth = img::LensSpec::Depth::Map;
     img::lensBlur(q, w, h, 0, 0, m, &depth);
     CHECK(at(q, 15, 15) == 1 && at(q, 16, 15) == 0);
+    CHECK(lensPreviewStep(2500, 2000, 0.25) == 1);
+    CHECK(lensPreviewStep(2501, 2000, 0.25) == 2);
+    CHECK(lensPreviewStep(6016, 6016, 0.125) == 4);
+    CHECK(lensPreviewStep(6016, 6016, 0.5) == 2);
+    CHECK(lensPreviewStep(6016, 6016, 1) == 1);
+    // Le proxy prend les mêmes points dans la couche noire et la carte, même sur le bord impair.
+    FloatImage color(5 * 3 * 4, 1.f), black = color;
+    std::vector<float> z(5 * 3, 0.f);
+    for (int i = 0; i < 15; ++i) {
+        color[i * 4] = i / 20.f;
+        black[i * 4] = i / 30.f;
+    }
+    m.previewStep = 2;
+    lensBlur(color, black, {ColorMode::Cmyk, SampleType::U16}, 5, 3, 0, 0, m, &z);
+    for (int i = 0; i < 15; ++i) {
+        const int from = (i / 5 / 2) * 10 + (i % 5 / 2) * 2;
+        CHECK(std::abs(color[i * 4] - from / 20.f) < 1.e-5f && std::abs(black[i * 4] - from / 30.f) < 1.e-5f);
+    }
+    auto fast = orig;
+    lensBlur(fast, w, h, 0, 0, m, &depth);
+    CHECK(at(fast, 15, 15) == 0);
+    m.previewStep = 1;
+    fast = orig;
+    lensBlur(fast, w, h, 0, 0, m, &depth);
+    CHECK(fast == orig);
 }
 
 // Un document d'un format donné : un calque uni par couleur native (couleurs puis alpha), sur ses w × h pixels

@@ -3283,15 +3283,59 @@ void lensBlurOn(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& sp
     });
 }
 
+// L'aperçu rapide échantillonne une ligne et une colonne sur k comme le document réduit de
+// PhotoCraft. Le noir CMJN et la profondeur suivent les mêmes coordonnées que les couleurs.
+void lensProxy(FloatImage& px, FloatImage* black, PixelFormat format, int w, int h, int x0, int y0,
+               LensSpec spec, const std::vector<float>* depthMap)
+{
+    const int k = spec.previewStep;
+    const int rw = (w - 1) / k + 1, rh = (h - 1) / k + 1;
+    const auto reduced = [=](const FloatImage& src, int channels) {
+        FloatImage out(static_cast<size_t>(rw) * rh * channels);
+        for (int y = 0; y < rh; ++y)
+            for (int x = 0; x < rw; ++x) {
+                const size_t from = (static_cast<size_t>(y * k) * w + x * k) * channels;
+                std::copy_n(src.data() + from, channels, out.data() + (static_cast<size_t>(y) * rw + x) * channels);
+            }
+        return out;
+    };
+    FloatImage small = reduced(px, 4), ink, depth;
+    if (black && !black->empty()) ink = reduced(*black, 4);
+    if (depthMap && depthMap->size() == static_cast<size_t>(w) * h) depth = reduced(*depthMap, 1);
+    spec.radius /= k;
+    spec.previewStep = 1;
+    const auto* map = depth.empty() ? nullptr : &depth;
+    if (black) lensBlur(small, ink, format, rw, rh, x0 / k, y0 / k, spec, map);
+    else lensBlur(small, rw, rh, x0 / k, y0 / k, spec, map);
+    const auto expand = [&](FloatImage& dst, const FloatImage& src) {
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (int x = 0; x < w; ++x)
+                std::copy_n(src.data() + (y / k * rw + x / k) * 4, 4, dst.data() + (y * w + x) * 4);
+        });
+    };
+    expand(px, small);
+    if (!ink.empty()) expand(*black, ink);
+}
+
 } // namespace
+
+int lensPreviewStep(int width, int height, double zoom)
+{
+    constexpr double target = 2500000;
+    const double area = static_cast<double>(width) * height;
+    if (area <= 2 * target || !(zoom > 0) || zoom >= 1) return 1;
+    return static_cast<int>(std::min(std::ceil(std::sqrt(area / target)), std::floor(1.0 / zoom)));
+}
 
 void lensBlur(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap)
 {
+    if (spec.previewStep > 1 && w > 0 && h > 0) return lensProxy(px, nullptr, {}, w, h, x0, y0, spec, depthMap);
     lensBlurOn(px, w, h, x0, y0, spec, depthMap, nullptr, false, 0, true);
 }
 
 void lensBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap)
 {
+    if (spec.previewStep > 1 && w > 0 && h > 0) return lensProxy(px, &black, format, w, h, x0, y0, spec, depthMap);
     std::vector<float> gains;
     const float boost = std::clamp(spec.brightness, 0.0f, 100.0f) / 100 * 4, th = std::clamp(spec.threshold, 0.0f, 255.0f) / 255;
     if (boost > 0) {

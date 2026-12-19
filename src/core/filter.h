@@ -271,7 +271,10 @@ struct LensSpec {
     bool gaussian = false;
     bool mono = false;
     uint32_t seed = 0;
+    int previewStep = 1; // 1 pour le résultat final et l'aperçu précis
 };
+// Réduction du seul aperçu rapide, limitée par le zoom en pixels physiques.
+int lensPreviewStep(int width, int height, double zoom);
 // depthMap : w × h valeurs 0..1 (Depth::Map)
 void lensBlur(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap = nullptr);
 // Sur les couches du document (FilterSamples::Together)

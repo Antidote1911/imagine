@@ -1,6 +1,8 @@
 #include "filterdialogs.h"
 
 #include "adjustdialogs.h"
+#include "canvaswidget.h"
+#include "imagepick.h"
 #include "icons.h"
 #include "pluginpreview.h"
 #include "shapepicker.h"
@@ -1461,33 +1463,42 @@ std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, int 
     return r;
 }
 
-std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
+std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasWidget* view)
 {
     // La boîte de Photoshop, dans son ordre : Aperçu, Carte de profondeur (Source, Distance focale du flou,
     // Inverser), Ouverture (Forme, Rayon, Courbure de la lame, Rotation), Spéculaires (Luminosité, Seuil), Bruit
     // (Quantité, Répartition, Monochromatique)
     AdjustDialog dlg(parent, session, QObject::tr("Flou de l'objectif"));
     const img::Document& doc = session->doc();
-    // Cartes de profondeur possibles : le masque du calque actif, puis les couches alpha
-    std::vector<std::pair<QString, std::shared_ptr<std::vector<float>>>> maps;
-    const auto readPlane = [&doc](const img::LayerMask& m) {
-        auto v = std::make_shared<std::vector<float>>(static_cast<size_t>(doc.width()) * static_cast<size_t>(doc.height()));
-        std::vector<uint8_t> row(static_cast<size_t>(doc.width()));
-        for (int y = 0; y < doc.height(); ++y) {
-            img::readMaskRow(m, 0, y, doc.width(), row.data());
-            for (int x = 0; x < doc.width(); ++x) (*v)[static_cast<size_t>(y) * static_cast<size_t>(doc.width()) + static_cast<size_t>(x)] = row[static_cast<size_t>(x)] / 255.0f;
+    // Garder les tuiles d'origine. Une seule carte à la fois est dépliée, à sa précision native.
+    const auto original = session->paintTargetBeforePreview();
+    std::vector<std::pair<QString, img::LayerMask>> maps;
+    if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), *l->mask);
+    for (const img::AlphaChannel& c : doc.channels) maps.emplace_back(QString::fromStdString(c.name), c.plane);
+    std::shared_ptr<std::vector<float>> depthMap;
+    int loaded = -1;
+    const auto readDepth = [&](int src) {
+        if (src == loaded) return depthMap;
+        depthMap.reset();
+        if (src >= 2) {
+            const auto& plane = maps.at(size_t(src - 2)).second;
+            depthMap = std::make_shared<std::vector<float>>(size_t(doc.width()) * doc.height());
+            for (int y = 0; y < doc.height(); ++y)
+                img::readMaskRow(plane, 0, y, doc.width(), depthMap->data() + size_t(y) * doc.width());
         }
-        return v;
+        loaded = src;
+        return depthMap;
     };
-    if (const img::Layer* l = doc.activeLayer(); l && l->mask) maps.emplace_back(QObject::tr("Masque de fusion"), readPlane(*l->mask));
-    for (const img::AlphaChannel& c : doc.channels) maps.emplace_back(QString::fromStdString(c.name), readPlane(c.plane));
     auto* speed = new QWidget;
     auto* sr = new QHBoxLayout(speed);
     sr->setContentsMargins(0, 0, 0, 0);
     auto* faster = new QRadioButton(QObject::tr("Plus rapide"));
     auto* accurate = new QRadioButton(QObject::tr("Plus précis"));
+    faster->setObjectName(QStringLiteral("lensFaster"));
+    accurate->setObjectName(QStringLiteral("lensAccurate"));
     faster->setChecked(true);
-    accurate->setEnabled(false);
+    faster->setToolTip(QObject::tr("Réduire l’aperçu des grandes images selon le zoom."));
+    accurate->setToolTip(QObject::tr("Calculer l’aperçu à la résolution du document."));
     sr->addWidget(faster);
     sr->addWidget(accurate);
     sr->addStretch();
@@ -1498,9 +1509,14 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
     source->addItem(QObject::tr("Transparence"));
     for (const auto& m : maps) source->addItem(m.first);
     dlg.addRow(QObject::tr("Source :"), source);
+    const int depthFirst = dlg.rowCount();
     QDoubleSpinBox* focal = dlg.addSlider(QObject::tr("Distance focale du flou :"), 0, 255, 0, 0);
     auto* invert = new QCheckBox(QObject::tr("Inverser"));
+    focal->setObjectName(QStringLiteral("lensFocal"));
+    invert->setObjectName(QStringLiteral("lensInvert"));
+    focal->setToolTip(QObject::tr("Cliquez sur l’image pour choisir la distance focale du flou."));
     dlg.addRow(invert);
+    const int depthEnd = dlg.rowCount();
     auto* shape = new QComboBox;
     shape->setObjectName(QStringLiteral("lensShape"));
     shape->addItems({QObject::tr("Triangle (3)"), QObject::tr("Carré (4)"), QObject::tr("Pentagone (5)"), QObject::tr("Hexagone (6)"),
@@ -1526,23 +1542,38 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
     auto* mono = new QCheckBox(QObject::tr("Monochromatique"));
     mono->setChecked(remembered(QStringLiteral("lensMono"), 0) != 0);
     dlg.addRow(mono);
-    const auto depthChanged = [source, focal, invert] {
+    QWidget* pick = imagepick::attachPick(&dlg, [&](QPoint p, Qt::KeyboardModifiers) {
+        const int src = source->currentIndex();
+        if (src <= 0 || !doc.bounds().contains(p.x(), p.y())) return;
+        float depth = 0;
+        if (src == 1) {
+            if (!original) return;
+            depth = original->pixelAt(p.x(), p.y()).a / 255.f;
+        } else {
+            img::readMaskRow(maps.at(size_t(src - 2)).second, p.x(), p.y(), 1, &depth);
+        }
+        focal->setValue(std::lround(255 * std::clamp(invert->isChecked() ? 1.f - depth : depth, 0.f, 1.f)));
+    });
+    const auto depthChanged = [&] {
         const bool on = source->currentIndex() > 0;
-        focal->setEnabled(on);
-        invert->setEnabled(on);
+        dlg.enableRows(depthFirst, depthEnd, on);
+        if (pick) pick->setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
     };
     depthChanged();
-    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&dlg, depthChanged] {
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {
         depthChanged();
         dlg.changed();
     });
+    QObject::connect(accurate, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
     for (QComboBox* c : {shape})
         QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     for (QAbstractButton* b : std::initializer_list<QAbstractButton*>{invert, gaussian, mono})
         QObject::connect(b, &QAbstractButton::toggled, &dlg, &AdjustDialog::changed);
     const uint32_t seed = filterSeed();
-    const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [=] {
+    const auto build = [&](bool preview) {
         img::LensSpec l;
+        if (preview && faster->isChecked() && view && doc.filterMargin() < 0)
+            l.previewStep = img::lensPreviewStep(doc.width(), doc.height(), view->zoom() * view->devicePixelRatioF());
         l.radius = static_cast<float>(radius->value());
         l.blades = shape->currentIndex() + 3;
         l.curvature = static_cast<float>(curvature->value());
@@ -1557,12 +1588,14 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session)
         l.gaussian = gaussian->isChecked();
         l.mono = mono->isChecked();
         l.seed = seed;
-        const std::shared_ptr<std::vector<float>> map = src >= 2 ? maps[static_cast<size_t>(src - 2)].second : nullptr;
+        const auto map = readDepth(src);
         return Fn([l, map](img::FloatImage& px, int w, int h, int x0, int y0) { img::lensBlur(px, w, h, x0, y0, l, map.get()); }, map ? img::FilterReach::Canvas : kLayer,
                   {img::FilterSamples::Together, [l, map](img::FloatImage& px, img::FloatImage& black, const img::DocumentColor& c, int w, int h, int x0, int y0) {
                        img::lensBlur(px, black, c.format, w, h, x0, y0, l, map.get());
                    }});
-    });
+    };
+    dlg.setPreviewFilter([&] { return makeFilter(session, build(true)); });
+    const auto r = runFilter(dlg, session, QObject::tr("Flou de l'objectif"), [&] { return build(false); });
     if (r) {
         remember(QStringLiteral("lensBlades"), shape->currentIndex() + 3);
         remember(QStringLiteral("lensRadius"), radius->value());

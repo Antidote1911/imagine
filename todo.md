@@ -1047,8 +1047,9 @@ Fait :
 - [x] Dispersion. La commande demande le fichier après OK. Une carte prise parmi les documents ouverts
       permet l'aperçu direct. Le lecteur de documents accepte aussi les PSD et PSB et la carte garde sa
       profondeur. Annuler l'une ou l'autre étape ne modifie ni l'image ni le dernier filtre.
-- [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
-      focale
+- [x] Flou de l'objectif. Un clic sur l'aperçu de l'image règle la distance focale d'après la transparence
+      d'origine, le masque de fusion ou une couche alpha, avec Inverser. Plus rapide réduit l'aperçu au-delà
+      de cinq mégapixels si le zoom le permet. Plus précis, OK et Dernier filtre gardent la pleine résolution.
 - [ ] Déformation de perspective (calculs de PhotoCraft : une homographie par plan, raccord aux arêtes partagées) :
       grisée sur un objet dynamique (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de
       remplissage et sur l'arrière-plan, comme la marionnette ; le masque vectoriel ne suit pas ; pas de poignées sur

@@ -114,6 +114,8 @@ public:
     void setAdjustment(std::function<img::Adjustment()> build);
     void setReset(std::function<void()> reset); // Alt + Annuler, dans la boîte modale seulement
     void setFilter(std::function<Session::Filter()> build) { build_ = std::move(build); }
+    // Construction moins coûteuse pendant les réglages. OK repasse par le filtre définitif.
+    void setPreviewFilter(std::function<Session::Filter()> build) { previewBuild_ = std::move(build); }
     // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
@@ -126,6 +128,7 @@ public:
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);
     int rowCount() const { return rows_; } // la prochaine ligne
+    void enableRows(int from, int to, bool on);
     void showRows(int from, int to, bool on); // montre ou cache les lignes from à to − 1
     void changed();
     // Ouvre la boîte ; à OK, le réglage est gardé sous ce nom d'historique
@@ -193,7 +196,7 @@ private:
     QGridLayout* form_;
     QBoxLayout* buttons_;
     QCheckBox* preview_;
-    std::function<Session::Filter()> build_;
+    std::function<Session::Filter()> build_, previewBuild_;
     std::function<void(bool)> ownPreview_;
     bool pending_ = false;
     int rows_ = 0;
