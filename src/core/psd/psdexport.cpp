@@ -253,7 +253,7 @@ std::vector<Block> Writing::content(const Layer& l)
     dropBlocks(raw, [](std::string_view k) { return k == "pcFr"; });
     std::vector<Block> made;
     const Context& ctx = out_.ctx;
-    const bool untouched = l.psd && l.psd->frozen && l.pixels.revision() == l.psd->revision && l.x == l.psd->x && l.y == l.psd->y;
+    const bool untouched = originalPixels(l);
     const auto find = [&](std::string_view key) { return findBlock(raw, key); };
 
     const bool sameStyle = [&] {

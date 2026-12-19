@@ -17011,6 +17011,60 @@ static std::vector<uint8_t> savePsd(const img::Document& d, const img::PsdWriteO
     return bytes;
 }
 
+// objet_style.psd dont l'élément lié est remplacé par encode_library_linked_file de PhotoCraft (#18654).
+static void testPsdLibraryLinks()
+{
+    using namespace img;
+    using Source = psd::SmartSource;
+    const auto data = readFixture("psd/objet_bibliotheque.psd");
+    Document d = openPsd(data);
+    CHECK(d.layerCount() == 2);
+    if (d.layerCount() != 2) return;
+    CHECK(!d.layer(1).smart && psd::cachedSmartSource(d.layer(1)) == Source::Library);
+    CHECK(psd::cachedSmartSource(d.layer(0)) == Source::None);
+    const auto linkBlock = [](const psd::Bytes& bytes) {
+        const auto file = psd::parseFile(bytes);
+        const auto* link = file.block("lnk2");
+        return link ? *link->data : psd::Bytes{};
+    };
+    const auto source = linkBlock(data);
+    CHECK(!source.empty());
+    d.layer(1).name = "Logo renommé";
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto bytes = savePsd(d, options);
+        const Document back = openPsd(bytes);
+        CHECK(linkBlock(bytes) == source);
+        CHECK(back.layer(1).name == d.layer(1).name && psd::cachedSmartSource(back.layer(1)) == Source::Library);
+        CHECK(flatPixels(back) == flatPixels(d));
+    }
+    d.layer(1).pixels.fillRect({1, 1, 2, 2}, {18, 19, 20, 255});
+    CHECK(psd::cachedSmartSource(d.layer(1)) == Source::None);
+    CHECK(psd::cachedSmartSource(openPsd(savePsd(d)).layer(1)) == Source::None);
+
+    // L'adresse de l'élément est indispensable. Un nom de bibliothèque seul, ou un
+    // descripteur illisible, ne change pas un lien externe en lien de bibliothèque.
+    for (bool broken : {false, true}) {
+        auto file = psd::parseFile(data);
+        for (auto& block : file.blocks) {
+            if (block.key != "lnk2") continue;
+            auto raw = *block.data;
+            const std::string key = "elementReference";
+            auto at = std::search(raw.begin(), raw.end(), key.begin(), key.end());
+            CHECK(at != raw.end());
+            if (at == raw.end()) return;
+            if (broken) std::fill(at, raw.end(), 0);
+            else *at = 'X';
+            block.data = psd::share(std::move(raw));
+        }
+        const auto bytes = psd::writeFile(file);
+        const Document external = openPsd(bytes);
+        CHECK(psd::cachedSmartSource(external.layer(1)) == Source::Linked);
+        CHECK(linkBlock(savePsd(external)) == linkBlock(bytes));
+    }
+}
+
 // tests/fixtures/psd : fichiers écrits par PhotoCraft (photocraft-io), relus puis réécrits
 static void testPsdFixtures()
 {
@@ -22179,6 +22233,7 @@ int main()
     testLayerComps();
     testTextStyles();
     testPsdFixtures();
+    testPsdLibraryLinks();
     testPsdModes();
     testPsdLayers();
     testPsdUnknownBlocks();

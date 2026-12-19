@@ -343,8 +343,9 @@ Fait :
       Les deux gardent les groupes fermés. Les autres filtres explorent aussi les groupes fermés et conservent
       le retrait. Isoler l'image d'un cadre conserve sa ligne et la cible active. Les 18 choix d'Attribut couvrent
       aussi les formes masquées et les options de fusion avancées (#10881)
-- [ ] Filtre Objet dynamique : le bouton des objets liés aux bibliothèques reste grisé. Les bulles sont traduites
-      de l'anglais
+- [x] Filtre Objet dynamique (#18181, #18654) : les liens de bibliothèque d'un PSD ou PSB ont leur bouton et
+      leur badge. La référence du descripteur externe les distingue des fichiers locaux ou incorporés. Quand
+      l'image de remplacement est retouchée, le filtre et le badge suivent le changement, y compris après annulation
 - [x] Sélection › Désélectionner les calques (PhotoCraft) : aucun calque actif ni sélectionné, sans étape d'historique ; aussi par
       un clic dans l'espace vide du panneau Calques, un filtre changé dans sa barre qui cache tous les calques sélectionnés,
       un clic de l'outil Déplacement sur le plan de travail, et la sélection automatique pressée sur un calque qu'elle ne
@@ -2102,8 +2103,10 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
       Halo, Dispersion, Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
       la réunion de sous-tracés est approchée
-- [ ] Objets dynamiques : les objets liés sont incorporés ; ceux à fichier externe ou déformés en cylindre deviennent des
-      pixels ; déformations ramenées à une grille 4 × 4 ; mode d'empilement non enregistré
+- [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et
+      une déformation en cylindre gardent le rendu du PSD et les blocs originaux tant que ses pixels restent
+      intacts et en place. Pas d'édition du contenu dans ce cas. Déformations ramenées à une grille 4 × 4,
+      mode d'empilement non enregistré
 - [ ] Texte : réglages de paragraphe pour tout le calque ; un texte sur tracé perd son tracé si on le modifie
 - [ ] Les blocs inconnus d'un PSD sont réécrits dans un PSD, mais pas gardés dans un `.imagine`
 - [ ] Échantillonnages de couleur non repris ; débords et groupe des tranches perdus si on les modifie ; « Maximiser la

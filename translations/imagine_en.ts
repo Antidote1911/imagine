@@ -7858,8 +7858,8 @@ or drop a file in the window.</translation>
         <translation>Layer Effects</translation>
     </message>
     <message>
-        <source>Filtre pour les objets dynamiques liés à jour</source>
-        <translation>Filter for up-to-date linked Smart Objects</translation>
+        <source>Filtre pour les objets dynamiques liés localement</source>
+        <translation>Filter for Smart Objects linked locally</translation>
     </message>
     <message>
         <source>Filtre pour les objets dynamiques liés modifiés</source>
@@ -7874,8 +7874,8 @@ or drop a file in the window.</translation>
         <translation>Filter for embedded Smart Objects</translation>
     </message>
     <message>
-        <source>Filtre pour les objets dynamiques des bibliothèques</source>
-        <translation>Filter for Library Smart Objects</translation>
+        <source>Filtre pour les objets dynamiques liés à une bibliothèque</source>
+        <translation>Filter for Smart Objects linked in a library</translation>
     </message>
     <message>
         <source>Activer/désactiver le filtrage des calques</source>
