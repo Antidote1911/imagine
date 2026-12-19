@@ -1907,7 +1907,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (tools_->artboard.adding) {
             const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
             const QSize size = tools_->artboard.board.value_or(QSize(tools_->artboard.width, tools_->artboard.height));
-            session_->makeArtboard(QRect(at, size), QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())));
+            session_->makeArtboard(QRect(at, size), QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())), tools_->artboard.next);
             emit toolOptionsChanged();
             return;
         }
@@ -3461,7 +3461,7 @@ void CanvasWidget::pointerRelease()
         const QRect px(QPoint(static_cast<int>(std::lround(r.left())), static_cast<int>(std::lround(r.top()))),
                        QPoint(static_cast<int>(std::lround(r.right())) - 1, static_cast<int>(std::lround(r.bottom())) - 1));
         if (px.width() >= 1 && px.height() >= 1 && QLineF(fromDoc(shapeStart_), fromDoc(shapeEnd_)).length() >= 3) {
-            session_->makeArtboard(px, QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())));
+            session_->makeArtboard(px, QString::fromStdString(img::nextArtboardName(session_->doc(), tr("Plan de travail").toStdString())), tools_->artboard.next);
             emit toolOptionsChanged();
         }
         update();
@@ -5339,7 +5339,8 @@ void CanvasWidget::nudgeLayer(int dx, int dy)
     }
     session_->nudge(QStringLiteral("layer/%1").arg(layer->uid), nudgePause(), [&] {
         session_->moveActiveLayerBy(dx, dy);
-        session_->commitMove(tr("Déplacement"));
+        // Seuls les déplacements aux flèches suivent l'option de l'engrenage (#18153, #18155).
+        session_->commitMove(tr("Déplacement"), tools_->artboard.autoNest);
     });
 }
 

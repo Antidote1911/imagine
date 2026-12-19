@@ -532,15 +532,18 @@ Fait :
       la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
 - [x] Correction de perspective par recadrage avec magnétisme des coins et des poignées sur les bords de la zone de travail
-- [ ] Outil Plan de travail (règles de PhotoCraft) : les quatre options de l'engrenage sont grisées.
-      L’outil Déplacement gère l’imbrication des calques. Pas de boutons « + » autour du plan choisi, pas de
-      poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
-      déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
-      panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
+- [x] Outil Plan de travail, option « Imbriquer les calques automatiquement » pour les déplacements aux
+      flèches (#18153). Un glisser avec Déplacement garde l’imbrication automatique (#18155).
+- [x] Fond du prochain plan de travail et des plans sélectionnés dans la barre d’options, en une seule étape.
+- [ ] Outil Plan de travail (règles de PhotoCraft). Les trois autres options de l’engrenage restent grisées.
+      Pas de boutons « + » autour du plan choisi, pas de poignées pour le redimensionner à la souris
+      (la taille se règle dans la barre). Un clic dans une partie vide devrait passer à l’outil Déplacement.
+      Le panneau Propriétés du plan manque. Un plan est fusionné comme un groupe isolé, pas en passe-transmission. Le
       dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
-      masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique) et calque d'image ; pas encore celles des calques
-      de remplissage dégradé et du calque détouré (Supprimer l'arrière-plan manque) ; les pastilles Fond et Contour de
+      masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
+      et calque d'image. Il manque encore celle
+      du calque détouré (Supprimer l'arrière-plan manque) ; les pastilles Fond et Contour de
       la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran

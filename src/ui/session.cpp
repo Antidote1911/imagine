@@ -5694,10 +5694,10 @@ bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, co
     return true;
 }
 
-int Session::makeArtboard(const QRect& r, const QString& name)
+int Session::makeArtboard(const QRect& r, const QString& name, img::Artboard board)
 {
     const QSize before = docRect().size();
-    const int b = img::makeArtboard(doc_, toRect(r), img::Artboard{}, name.toStdString(), true);
+    const int b = img::makeArtboard(doc_, toRect(r), board, name.toStdString(), true);
     const int shown = doc_.active();
     editingMask_ = false;
     geometryChanged(before, tr("Nouveau plan de travail"));
@@ -5757,6 +5757,36 @@ bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const 
     editingMask_ = false;
     geometryChanged(before, label);
     return true;
+}
+
+std::vector<int> Session::selectedArtboards() const
+{
+    std::vector<int> boards;
+    for (const int i : doc_.selectedLayers()) {
+        const int b = img::artboardOf(doc_, i);
+        // Les calques d'un même plan sont consécutifs dans la pile.
+        if (b >= 0 && (boards.empty() || boards.back() != b)) boards.push_back(b);
+    }
+    return boards;
+}
+
+void Session::setArtboardBackground(const img::Artboard& board)
+{
+    int changed = 0;
+    for (const int i : selectedArtboards()) {
+        auto& current = *doc_.layer(i).artboard;
+        const bool custom = board.background == img::Artboard::Background::Custom;
+        // La pastille ne montre que le RVB. Garder l'alpha importé si cette couleur est déjà la bonne.
+        if (current.background == board.background && (!custom || (current.color.r == board.color.r &&
+            current.color.g == board.color.g && current.color.b == board.color.b))) continue;
+        current.background = board.background;
+        if (custom) current.color = board.color;
+        ++changed;
+    }
+    if (!changed) return;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    commit(changed == 1 ? tr("Modifier le plan de travail") : tr("Modifier les plans de travail"));
 }
 
 void Session::setArtboardRect(int i, const QRect& r)

@@ -257,7 +257,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
 - Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer).
-- Quand vous déplacez un calque sur un plan de travail, il le rejoint automatiquement. Dans le panneau Calques,
+- Dans les options de l’outil Plan de travail, choisissez un fond blanc, noir, transparent ou personnalisé.
+  Le réglage s’applique au prochain plan et à tous les plans sélectionnés, y compris par l’un de leurs calques.
+  Une seule annulation rétablit les fonds précédents.
+- Dans l’engrenage, décochez **Imbriquer les calques automatiquement** pour déplacer un calque avec les
+  flèches sans changer de plan de travail.
+- Quand vous glissez un calque sur un plan de travail, il le rejoint automatiquement. Dans le panneau Calques,
   activez **Empêcher l’imbrication automatique dans les plans de travail** pour le garder dans son groupe ou
   son plan actuel. Sur un plan de travail, ce verrou empêche aussi de capturer les calques qu’il recouvre.
   Vous pouvez toujours déplacer les pixels et réorganiser les calques à la main dans le panneau.

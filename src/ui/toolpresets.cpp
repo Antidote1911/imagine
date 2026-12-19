@@ -164,7 +164,13 @@ void resetTool(ToolState& t, Tool tool)
     };
     switch (tool) {
     case Tool::Move: t.move = d.move; break;
-    case Tool::Artboard: t.artboard.width = d.artboard.width, t.artboard.height = d.artboard.height, t.artboard.adding = false; break;
+    case Tool::Artboard:
+        t.artboard.width = d.artboard.width;
+        t.artboard.height = d.artboard.height;
+        t.artboard.adding = false;
+        t.artboard.autoNest = d.artboard.autoNest;
+        t.artboard.next = d.artboard.next;
+        break;
     case Tool::RectMarquee: case Tool::EllipseMarquee: case Tool::SingleRowMarquee: case Tool::SingleColumnMarquee:
     case Tool::Lasso: case Tool::PolygonLasso: selection(); break;
     case Tool::MagneticLasso: selection(), t.magnetic = d.magnetic; break;

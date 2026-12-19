@@ -449,7 +449,9 @@ public:
     // Outil Image : un nouveau cadre de forme outline, autour du calque content (-1 : vide) ; état « Nouveau cadre »
     // Outil Plan de travail : nouveau plan (état « Nouveau plan de travail »), nouveau rectangle d'un plan (son contenu
     // reste en place), et canevas agrandi pour contenir les plans après un déplacement (état label)
-    int makeArtboard(const QRect& r, const QString& name);
+    int makeArtboard(const QRect& r, const QString& name, img::Artboard board = {});
+    std::vector<int> selectedArtboards() const;
+    void setArtboardBackground(const img::Artboard& board);
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
     bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
