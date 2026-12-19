@@ -74,6 +74,8 @@ struct Preferences {
     int gridUnit = 2;      // 0 pixels, 1 pouces, 2 cm, 3 mm, 4 points, 5 picas, 6 pourcentage
     int subdivisions = 4;
     int rulerUnit = 0; // unité des règles, mêmes valeurs que gridUnit
+    double printResolution = 300; // préréglages d'impression, en pixels par pouce
+    double screenResolution = 72; // préréglages écran et Affichage › Taille d'impression
     QColor sliceColor{74, 132, 255};
     QColor smartGuideColor{255, 74, 255}; // Repères commentés
     bool showSliceNumbers = true;

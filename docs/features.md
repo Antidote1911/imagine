@@ -96,6 +96,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
 - View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)
 - View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
+- Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
+  Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
+  and the clipboard keep their pixel dimensions at the screen resolution.
+- **Print Size** divides the whole-number part of your screen resolution setting by the image resolution.
+  **Actual Size** uses the physical screen dimensions reported by the system and falls back to the screen
+  resolution setting when measurements are unavailable. Both commands change only the zoom.
 - Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image) and the text being typed; drag it by its grip, pin or reset its position
 - Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl reading), new swatch, new group, rename, delete, reset
 - Panel menu (≡ button of each panel group): tab group, the panel's own rows, float, dock, move to another group, close, move the group up or down

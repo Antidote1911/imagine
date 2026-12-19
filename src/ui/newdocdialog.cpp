@@ -124,12 +124,12 @@ struct DocumentPreset {
     double ppi;
     QVariantMap options = {}; // vide pour un format fourni ou un ancien élément des récents
     QSizeF paper = {};
-    bool pixelGrid = false;
+    bool pixelSized = false;
 
     int shownUnit(int current) const
     {
         if (!options.isEmpty()) return std::clamp(options.value("unit").toInt(), 0, 5);
-        if (pixelGrid || ppi == 72) return 0;
+        if (pixelSized) return 0;
         return current > 0 ? current : 1;
     }
 };
@@ -162,6 +162,7 @@ Library readLibrary(const QVariant& data, bool saved)
         if (p.w < 1 || p.h < 1 || p.w > 300000 || p.h > 300000 || !std::isfinite(p.ppi) || p.ppi < 1 || p.ppi > 30000) continue;
         if (saved && (p.name.isEmpty() || p.name.size() > kMaxName || nameTaken(out, p.name))) continue;
         if (!saved) p.name = QStringLiteral("%1 x %2").arg(p.w).arg(p.h);
+        p.pixelSized = p.ppi == 72; // anciens récents sans unité
         out.push_back(std::move(p));
     }
     return out;
@@ -183,6 +184,20 @@ QSizeF paperSize(int w, int h, double ppi, QSizeF nominal)
         std::abs(nominal.width() * ppi / 25.4 - w) <= 0.500001 && std::abs(nominal.height() * ppi / 25.4 - h) <= 0.500001)
         return nominal;
     return QSizeF(w * 25.4 / ppi, h * 25.4 / ppi);
+}
+
+DocumentPreset builtIn(const Preset& p, const NewDocumentDefaults& defaults)
+{
+    const bool screen = p.ppi == 72;
+    const double ppi = screen ? defaults.screenResolution : defaults.printResolution;
+    DocumentPreset result{QCoreApplication::translate("NewDocument", p.name), p.width, p.height, ppi};
+    result.pixelSized = screen || p.pixelGrid;
+    if (!result.pixelSized) {
+        result.paper = paperSize(p.width, p.height, p.ppi, p.paper);
+        result.w = qRound(std::clamp(result.paper.width() * ppi / 25.4, 1., 300000.));
+        result.h = qRound(std::clamp(result.paper.height() * ppi / 25.4, 1., 300000.));
+    }
+    return result;
 }
 
 QString sizeText(const DocumentPreset& item, int current)
@@ -214,8 +229,9 @@ int unitToPixels(double value, int unit, double ppi)
 }
 
 std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
-                                              std::optional<QSize> clipboard, const std::vector<DocumentPixelAspect>& aspects)
+                                              std::optional<QSize> clipboard, const NewDocumentDefaults& defaults)
 {
+    const auto& aspects = defaults.aspects;
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("NewDocument", "Nouveau document"));
     dlg.resize(980, 560);
@@ -583,18 +599,19 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         list->setGridSize(rows ? QSize() : QSize(198, 142));
         list->setWordWrap(!rows);
         if (category == 0) {
-            if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(), clipboard->height(), 72});
+            if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(),
+                                            clipboard->height(), defaults.screenResolution, {}, {}, true});
             items.insert(items.end(), recents.begin(), recents.end());
             for (const auto* p : {&presets(2).front(), &presets(7).front()}) {
+                auto card = builtIn(*p, defaults);
                 const bool present = std::ranges::any_of(recents, [&](const DocumentPreset& r) {
-                    return r.w == p->width && r.h == p->height && r.ppi == p->ppi;
+                    return r.w == card.w && r.h == card.h && r.ppi == card.ppi;
                 });
-                if (!present) items.push_back({QCoreApplication::translate("NewDocument", p->name), p->width, p->height, p->ppi});
+                if (!present) items.push_back(std::move(card));
             }
         } else if (rows) items = saved;
         else
-            for (const Preset& p : presets(category))
-                items.push_back({QCoreApplication::translate("NewDocument", p.name), p.width, p.height, p.ppi, {}, p.paper, p.pixelGrid});
+            for (const Preset& p : presets(category)) items.push_back(builtIn(p, defaults));
         updateEmpty();
         for (const auto& it : items) {
             const QString text = itemText(it);
