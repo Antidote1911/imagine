@@ -704,7 +704,9 @@ private:
             else blendLayer(b, whole, l);
             return;
         }
-        std::optional<Buf> own = content(i, r);
+        // plain() a déjà posé le fond du plan sous le groupe. Un groupe isolé
+        // part du transparent, sans répéter ce fond sous ses calques.
+        std::optional<Buf> own = content(i, r, 3, false);
         clip(clipped, *own);
         blendLayer(b, *own, l);
     }

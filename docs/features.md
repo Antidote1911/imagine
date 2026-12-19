@@ -254,6 +254,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select the artboard itself in Layers to edit its preset, dimensions, position and background in
   **Properties**. Changing X or Y moves its layers with it. When several artboards are selected,
   this panel edits only the active one.
+- In **Pass Through** mode, adjustment layers affect the artboard background and visible layers below it,
+  within the artboard boundaries. Choose **Normal** to isolate the artboard’s layers.
 - The space between artboards uses the pasteboard color set in Preferences. Layers outside artboards
   remain visible. The pasteboard color is excluded from exported images.
 - In the gear menu, uncheck **Auto-nest Layers** to move a layer with the arrow keys while keeping it in

@@ -270,6 +270,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélectionnez le plan lui-même dans Calques pour régler son format, sa position et son fond dans
   **Propriétés**. Les coordonnées X et Y déplacent ses calques avec lui. Même si plusieurs plans sont
   sélectionnés, ce panneau modifie uniquement le plan actif.
+- En **Passe-transmission**, les calques de réglage agissent sur le fond du plan et sur les calques
+  visibles dessous, dans les limites du plan. Choisissez **Normal** pour isoler ses calques.
 - L’espace entre les plans reprend la couleur du plan de montage choisie dans les préférences.
   Les calques placés hors des plans restent visibles. Cette couleur ne fait pas partie de l’image exportée.
 - Dans l’engrenage, décochez **Imbriquer les calques automatiquement** pour déplacer un calque avec les

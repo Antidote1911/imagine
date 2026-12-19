@@ -543,8 +543,9 @@ Fait :
       suit les changements de position.
 - [x] Plan de montage entre les plans de travail. Les calques libres et la partie couverte par un ancien
       arrière-plan restent visibles (#5712, #9549, #17309).
-- [ ] Outil Plan de travail (règles de PhotoCraft). Les trois autres options de l’engrenage restent grisées.
-      Un plan est fusionné comme un groupe isolé, pas en passe-transmission.
+- [x] Passe-transmission des plans de travail en 8, 16 et 32 bits. Le fond est peint une seule fois
+      sous les calques du plan et les réglages restent dans son rectangle (#9329).
+- [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image. Il manque encore celle
