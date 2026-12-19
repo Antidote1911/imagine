@@ -234,6 +234,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
   Click to try a brush, double-click or press Enter to keep it, or press Escape to restore the previous brush and settings.
+  Invalid input keeps the last valid value. Out-of-range numbers are set to the nearest limit.
+- With painting tools, including the Pencil, Mixer Brush and Pattern Stamp, right-click outside the image
+  to change the pasteboard colour.
 - Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
