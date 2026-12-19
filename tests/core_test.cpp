@@ -19601,6 +19601,58 @@ void testArtboards()
     CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
 }
 
+static void testArtboardBeside()
+{
+    using Side = ArtboardSide;
+    Document d(600, 300);
+    Layer child, group, board;
+    child.name = "Contenu";
+    child.depth = 2;
+    child.pixels.fillRect({24, 34, 3, 5}, {91, 0, 0, 255});
+    child.mask.emplace(0);
+    child.mask->linked = false;
+    child.mask->pixels.fillRect({24, 34, 3, 5}, {255, 255, 255, 255});
+    child.link = 3;
+    group.depth = 1;
+    group.group = true;
+    group.link = 3;
+    board.group = true;
+    board.name = "Plan";
+    board.artboard = Artboard{{20, 30, 80, 60}, Artboard::Background::Custom, {31, 52, 73, 125}};
+    d.restore({child, group, board}, 0, {});
+    // Deux plans sur le trajet et un autre hors de l'axe du bouton.
+    makeArtboard(d, {200, 39, 50, 10}, {}, "A", false);
+    makeArtboard(d, {380, 20, 60, 30}, {}, "B", false);
+    makeArtboard(d, {540, 90, 60, 20}, {}, "C", false);
+    d.setActive(0);
+    const int right = addArtboardBeside(d, 2, Side::Right, true, "Copie");
+    CHECK(right == 5 && d.active() == right && d.layerCount() == 9 && d.validTree());
+    if (right < 0) return;
+    CHECK(d.layer(right).artboard->rect == (Rect{540, 30, 80, 60}));
+    CHECK(d.layer(right).artboard->color == board.artboard->color && d.layer(right).name == "Copie");
+    CHECK(d.width() == 620 && d.height() == 300 && d.layer(6).name == "A");
+    CHECK(d.layer(3).pixelAt(544, 34).r == 91 && d.layer(0).pixelAt(24, 34).r == 91);
+    CHECK(d.layer(3).mask && !d.layer(3).mask->linked && d.layer(3).mask->value(544, 34) == 255);
+    CHECK(d.layer(3).uid != child.uid && d.layer(4).uid != group.uid && d.layer(5).uid != board.uid);
+    CHECK(d.layer(3).link != 3 && d.layer(3).link == d.layer(4).link && d.layer(3).link != 0);
+    CHECK(d.selectedLayers() == (std::vector<int>{5}));
+    const int left = addArtboardBeside(d, 2, Side::Left, false, "Gauche");
+    CHECK(left == 3 && d.width() == 780 && d.layer(3).artboard->rect == (Rect{0, 30, 80, 60}));
+    CHECK(d.layer(2).artboard->rect.x == 180 && d.layer(0).pixelAt(184, 34).r == 91);
+    CHECK(d.childrenOf(left).empty() && d.layer(left).artboard->fill() == board.artboard->fill());
+    const int top = addArtboardBeside(d, left, Side::Top, false, "Haut");
+    CHECK(top == 4 && d.height() == 430 && d.layer(4).artboard->rect == (Rect{0, 0, 80, 60}));
+    CHECK(d.layer(0).pixelAt(184, 164).r == 91);
+    const int bottom = addArtboardBeside(d, top, Side::Bottom, false, "Bas");
+    CHECK(bottom == 5 && d.layer(5).artboard->rect == (Rect{0, 320, 80, 60}));
+    CHECK(d.validTree() && d.layerCount() == 12);
+    CHECK(addArtboardBeside(d, 0, Side::Top, false, "X") < 0 && d.active() == bottom);
+    Document large(300000, 64);
+    makeArtboard(large, {299990, 0, 10, 64}, {}, "A", false);
+    CHECK(addArtboardBeside(large, 0, Side::Right, true, "B") < 0);
+    CHECK(large.width() == 300000 && large.layerCount() == 1 && large.active() == 0);
+}
+
 void testArtboardExport()
 {
     // Deux plans qui se chevauchent : A (blanc, 0..40) et B au-dessus (noir, 30..70)
@@ -21946,6 +21998,7 @@ int main()
     testPuppetThinShapes();
     testPerspectiveWarp();
     testArtboards();
+    testArtboardBeside();
     testArtboardAndFrameCommands();
     testArtboardExport();
     testPdf();

@@ -31903,6 +31903,151 @@ private slots:
 
 
     // Le verrou garde la hiérarchie des plans sans interdire de déplacer ou peindre le calque.
+    void artboardHandles()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        img::Layer child, board;
+        child.depth = 1;
+        child.pixels.fillRect({240, 150, 25, 16}, {125, 0, 0, 255});
+        board.group = true;
+        board.name = "Plan 1";
+        board.artboard = img::Artboard{{210, 120, 120, 80}, img::Artboard::Background::Black};
+        d.restore({child, board}, 0, {});
+        s->commit(QStringLiteral("Plan"));
+        emit s->layersChanged();
+        w.setTool(Tool::Artboard);
+        auto extras = c->extras();
+        extras.snap = false;
+        c->setExtras(extras);
+        c->zoomTo(1.0, c->rect().center());
+        const auto at = [&](int x, int y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mods = {}, bool cancel = false) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QMouseEvent move(QEvent::MouseMove, QPointF(b), c->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &move);
+            if (cancel) QTest::keyClick(c, Qt::Key_Escape);
+            QTest::mouseRelease(c, Qt::LeftButton, mods, b);
+        };
+        // Même si un enfant est actif, redimensionner laisse le contenu à sa place.
+        const int before = s->history().index();
+        drag(at(210, 160), at(190, 160));
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{190, 120, 140, 80}));
+        QCOMPARE(d.layer(0).pixelAt(240, 150).r, 125);
+        QCOMPARE(d.active(), 0);
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        drag(at(330, 200), at(390, 202), Qt::ShiftModifier);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{210, 120, 180, 120}));
+        s->undo();
+        drag(at(270, 120), at(270, 100), Qt::AltModifier);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{210, 100, 120, 120}));
+        s->undo();
+        drag(at(330, 200), at(360, 201), Qt::ShiftModifier | Qt::AltModifier);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{180, 100, 180, 120}));
+        s->undo();
+        drag(at(210, 160), at(360, 160));
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{330, 120, 30, 80}));
+        s->undo();
+        drag(at(210, 120), at(227, 151), {}, true);
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        QCOMPARE(s->history().index(), before);
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier | Qt::AltModifier);
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{210, 120, 130, 80}));
+        QCOMPARE(d.layer(0).pixelAt(240, 150).r, 125);
+        s->undo();
+        QTest::keyClick(c, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(d.layer(1).artboard->rect.y, 130);
+        QCOMPARE(d.layer(0).pixelAt(240, 160).r, 125);
+        s->undo();
+        // Déplacer par le nom, puis par le contenu. Échap ne crée pas d'état.
+        drag(at(222, 110), at(252, 130));
+        QCOMPARE(d.layer(1).artboard->rect, (img::Rect{240, 140, 120, 80}));
+        QCOMPARE(d.layer(0).pixelAt(270, 170).r, 125);
+        s->undo();
+        drag(at(250, 155), at(260, 155), {}, true);
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+        QCOMPARE(d.layer(0).pixelAt(240, 150).r, 125);
+        QCOMPARE(s->history().index(), before);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(300, 180));
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QCOMPARE(d.layer(1).artboard, board.artboard);
+    }
+
+    void artboardAddBeside()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(600, 400, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        img::Layer child, board;
+        child.depth = 1;
+        child.pixels.fillRect({240, 150, 25, 16}, {125, 0, 0, 255});
+        board.group = true;
+        board.name = "Plan de travail 1";
+        board.artboard = img::Artboard{{210, 120, 120, 80}, img::Artboard::Background::Custom, {31, 52, 73, 255}};
+        d.restore({child, board}, 0, {});
+        s->commit(QStringLiteral("Plan"));
+        emit s->layersChanged();
+        w.setTool(Tool::Artboard);
+        c->zoomTo(1.0, c->rect().center());
+        const int before = s->history().index();
+        const auto at = [&](int x, int y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+        const auto plus = [&](int x, int y, int dx, int dy) { return at(x, y) + QPoint(dx * 22, dy * 22); };
+        const auto click = [&](QPoint p, bool copy = false) { QTest::mouseClick(c, Qt::LeftButton, copy ? Qt::AltModifier : Qt::NoModifier, p); };
+        const auto right = [&] { return plus(330, 160, 1, 0); };
+        QTest::mousePress(c, Qt::LeftButton, {}, right());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(420, 160));
+        QCOMPARE(d.layerCount(), 2);
+        click(right());
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(d.active(), 2);
+        QCOMPARE(d.layer(2).artboard->rect, (img::Rect{430, 120, 120, 80}));
+        QCOMPARE(d.layer(2).name, std::string("Plan de travail 2"));
+        QCOMPARE(d.layer(2).artboard->color, board.artboard->color);
+        QVERIFY(d.childrenOf(2).empty());
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        click(plus(270, 200, 0, 1), true);
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(d.active(), 3);
+        QCOMPARE(d.layer(3).artboard->rect, (img::Rect{210, 300, 120, 80}));
+        QCOMPARE(d.layer(3).name, std::string("Plan de travail 1 copie"));
+        QCOMPARE(d.layer(2).pixelAt(240, 330).r, 125);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Dupliquer le plan de travail"));
+        s->undo();
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(d.active(), 0);
+        click(plus(210, 160, -1, 0));
+        QCOMPARE(d.width(), 610);
+        QCOMPARE(d.activeLayer()->artboard->rect, (img::Rect{0, 120, 120, 80}));
+        QCOMPARE(d.layer(0).pixelAt(250, 150).r, 125);
+        s->undo();
+        QCOMPARE(d.width(), 600);
+        c->zoomTo(0.5, c->rect().center());
+        click(plus(270, 120, 0, -1));
+        QCOMPARE(d.height(), 460);
+        QCOMPARE(d.activeLayer()->artboard->rect, (img::Rect{210, 0, 120, 80}));
+        s->undo();
+        QTest::keyClick(c, Qt::Key_Insert);
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(d.activeLayer()->artboard->rect, (img::Rect{430, 120, 120, 80}));
+        QVERIFY(d.validTree());
+        if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
+            c->fitToWindow();
+            QApplication::processEvents();
+            w.grab().save(out + QStringLiteral("/plans-voisins.png"));
+        }
+    }
+
     void artboardAutoNestOption()
     {
         MainWindow w;

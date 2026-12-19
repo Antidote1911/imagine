@@ -241,6 +241,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   New › Frame from Layers… and Convert to Frame
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
 - Frames: the image fits its frame (fill the frame, fit the frame to its content, center).
+- With the Artboard tool, click a **+** to add an empty artboard on that side with the same size and
+  background. **Alt-click** to copy its layers as well. **Insert** adds an artboard on the right.
+- Drag a handle to resize the artboard without moving its contents. **Shift** on a corner keeps the aspect
+  ratio and **Alt** keeps the center fixed. Arrow keys move the artboard, **Alt + arrow** resizes it and
+  **Shift** increases the step to ten pixels. **Esc** cancels a drag.
+- Drag the artboard name or its contents to move the artboard with its layers. Click an empty part to
+  switch to the Move tool.
 - In the Artboard tool options, choose a white, black, transparent or custom background. The setting applies to
   the next artboard and to all selected artboards, including those selected through their layers. One undo
   restores all previous backgrounds.

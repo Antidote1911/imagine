@@ -1,0 +1,293 @@
+// Plan de travail. Les poignées et les boutons restent de taille fixe dans la vue.
+#include "canvaswidget.h"
+
+#include "core/artboard.h"
+#include "core/fileformat.h"
+
+#include <QKeyEvent>
+#include <QPainter>
+
+#include <cmath>
+
+namespace {
+constexpr QPoint directions[] = {{-1, -1}, {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}};
+constexpr int firstPlus = 8;
+constexpr double plusOffset = 22, plusRadius = 9;
+
+QRect pixels(img::Rect r) { return {r.x, r.y, r.w, r.h}; }
+
+QRectF onScreen(const CanvasWidget& view, QRect r)
+{
+    return {view.fromDoc(r.topLeft()), view.fromDoc(r.topLeft() + QPoint(r.width(), r.height()))};
+}
+
+QPointF handle(QRectF r, int part)
+{
+    const bool plus = part >= firstPlus;
+    const QPoint d = directions[plus ? 2 * (part - firstPlus) + 1 : part];
+    const double gap = plus ? plusOffset : 0;
+    return r.center() + QPointF(d.x() * (r.width() / 2 + gap), d.y() * (r.height() / 2 + gap));
+}
+
+QFont labelFont(QFont font)
+{
+    font.setPointSizeF(std::max(7.0, font.pointSizeF() * 0.9));
+    return font;
+}
+
+// Un bord peut croiser son opposé. Maj sur un coin conserve les proportions, Alt fixe le centre.
+QRect resized(QRect r, QPoint dir, QPoint delta, Qt::KeyboardModifiers mods)
+{
+    const bool centre = mods & Qt::AltModifier;
+    const auto span = [centre](int start, int length, int side, int move) {
+        const int a = start + (side < 0 ? move : side && centre ? -move : 0);
+        const int b = start + length + (side > 0 ? move : side && centre ? -move : 0);
+        return std::pair{std::min(a, b), std::max(1, std::abs(b - a))};
+    };
+    if ((mods & Qt::ShiftModifier) && dir.x() && dir.y()) {
+        const int factor = centre ? 2 : 1;
+        const double dx = dir.x() * r.width() + factor * delta.x();
+        const double dy = dir.y() * r.height() + factor * delta.y();
+        const double ratio = std::max(std::abs(dx) / r.width(), std::abs(dy) / r.height());
+        const auto axis = [centre, ratio](int start, int size, int side, double towards) {
+            const int length = std::clamp(qRound(size * ratio), 1, img::kMaxDocumentSide);
+            if (centre) return std::pair{qRound(start + (size - length) / 2.0), length};
+            return std::pair{start + (side < 0 ? size : 0) - (towards < 0 ? length : 0), length};
+        };
+        const auto [x, w] = axis(r.x(), r.width(), dir.x(), dx);
+        const auto [y, h] = axis(r.y(), r.height(), dir.y(), dy);
+        return {x, y, w, h};
+    }
+    const auto [x, w] = span(r.x(), r.width(), dir.x(), delta.x());
+    const auto [y, h] = span(r.y(), r.height(), dir.y(), delta.y());
+    return {x, y, w, h};
+}
+
+bool overContent(const img::Document& doc, int board, QPointF point)
+{
+    for (int i = doc.subtreeStart(board); i < board; ++i) {
+        const auto& l = doc.layer(i);
+        if (l.group || !doc.shown(i)) continue;
+        if (l.fill && !l.vmask && l.mask && l.mask->enabled && l.mask->density >= 1.f && l.mask->outside() == 0) {
+            if (l.mask->value(qFloor(point.x()), qFloor(point.y())) > 0) return true;
+            continue;
+        }
+        if (QRectF(pixels(img::shownBounds(doc, i))).contains(point)) return true;
+    }
+    return false;
+}
+} // namespace
+
+int CanvasWidget::activeArtboard() const
+{
+    const auto& d = session_->doc();
+    const int b = img::artboardOf(d, d.activeOrNone());
+    return b >= 0 && d.layer(b).visible ? b : -1;
+}
+
+int CanvasWidget::artboardPartAt(QPointF pos) const
+{
+    const int b = activeArtboard();
+    if (b < 0) return -1;
+    const auto& layer = session_->doc().layer(b);
+    const QRectF r = onScreen(*this, pixels(layer.artboard->rect));
+    int hit = -1;
+    double best = 1e9;
+    for (int part = layer.positionLocked() ? firstPlus : 0; part < 12; ++part) {
+        const double distance = QLineF(pos, handle(r, part)).length();
+        if (distance <= (part < firstPlus ? 6.0 : plusRadius + 2) && distance < best) {
+            hit = part;
+            best = distance;
+        }
+    }
+    return hit;
+}
+
+int CanvasWidget::artboardLabelAt(QPointF pos) const
+{
+    if (!extras_.artboardNames) return -1;
+    const auto& d = session_->doc();
+    const QFontMetricsF metrics(labelFont(font()));
+    for (int i = d.layerCount() - 1; i >= 0; --i) {
+        const auto& layer = d.layer(i);
+        if (!layer.artboard || !layer.visible) continue;
+        const QPointF at = fromDoc(pixels(layer.artboard->rect).topLeft()) - QPointF(0, 5);
+        if (metrics.boundingRect(QString::fromStdString(layer.name)).translated(at).adjusted(-2, -2, 2, 2).contains(pos)) return i;
+    }
+    return -1;
+}
+
+void CanvasWidget::paintArtboards(QPainter& p)
+{
+    const auto& d = session_->doc();
+    const bool tool = tools_->tool == Tool::Artboard && !isTransforming();
+    const int chosen = tool || tools_->tool == Tool::Move ? activeArtboard() : -1;
+    const QColor accent(0, 120, 215);
+    p.save();
+    p.setFont(labelFont(font()));
+    QRectF selected;
+    for (int i = 0; i < d.layerCount(); ++i) {
+        const auto& l = d.layer(i);
+        if (!l.artboard || !l.visible) continue;
+        const bool preview = drag_ == Drag::Artboard && boardDrag_.uid == l.uid;
+        const QRectF r = onScreen(*this, preview ? boardDrag_.preview : pixels(l.artboard->rect));
+        if (i == chosen) selected = r;
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(i == chosen ? accent : QColor(110, 110, 110), 1));
+        p.drawRect(r.adjusted(-0.5, -0.5, 0.5, 0.5));
+        if (!extras_.artboardNames) continue;
+        p.setPen(i == chosen ? QColor(230, 230, 230) : QColor(170, 170, 170));
+        p.drawText(r.topLeft() - QPointF(0, 5), QString::fromStdString(l.name));
+    }
+    if (tool && chosen >= 0 && drag_ != Drag::FrameMove && drag_ != Drag::Shape) {
+        p.setRenderHint(QPainter::Antialiasing);
+        if (!d.layer(chosen).positionLocked()) {
+            p.setBrush(Qt::white);
+            p.setPen(QPen(accent, 1.2));
+            for (int part = 0; part < firstPlus; ++part) p.drawRect(QRectF(handle(selected, part) - QPointF(3, 3), QSizeF(6, 6)));
+        }
+        if (drag_ != Drag::Artboard || boardDrag_.part >= firstPlus) {
+            const int hot = hover_ ? artboardPartAt(lastPos_) : -1;
+            for (int part = firstPlus; part < 12; ++part) {
+                const QPointF at = handle(selected, part);
+                p.setBrush(part == hot ? accent : QColor(250, 250, 250));
+                p.setPen(QPen(accent, 1));
+                p.drawEllipse(at, plusRadius, plusRadius);
+                p.setPen(QPen(part == hot ? Qt::white : accent, 1.6));
+                p.drawLine(at - QPointF(4, 0), at + QPointF(4, 0));
+                p.drawLine(at - QPointF(0, 4), at + QPointF(0, 4));
+            }
+        }
+    }
+    p.restore();
+}
+
+void CanvasWidget::artboardCursor(QPointF pos)
+{
+    static constexpr Qt::CursorShape cursors[] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor};
+    const int part = drag_ == Drag::Artboard ? boardDrag_.part : artboardPartAt(pos);
+    if (part >= firstPlus) setCursor(Qt::PointingHandCursor);
+    else if (part >= 0) setCursor(cursors[part % 4]);
+    else if (drag_ == Drag::FrameMove || artboardLabelAt(pos) >= 0 ||
+             (!tools_->artboard.adding && img::artboardAt(session_->doc(), toDoc(pos).x(), toDoc(pos).y()) >= 0)) setCursor(Qt::SizeAllCursor);
+    else setCursor(Qt::CrossCursor);
+}
+
+void CanvasWidget::artboardPress(QPointF pos, double pressure, Qt::KeyboardModifiers mods)
+{
+    const img::Document& d = session_->doc();
+    const QPointF point = toDoc(pos);
+    if (const int part = artboardPartAt(pos); part >= 0) {
+        const auto& layer = d.layer(activeArtboard());
+        const QRect rect = pixels(layer.artboard->rect);
+        boardDrag_ = {layer.uid, part, rect, rect, bool(mods & Qt::AltModifier)};
+        pressDoc_ = point;
+        drag_ = Drag::Artboard;
+        update();
+        return;
+    }
+    const int label = artboardLabelAt(pos);
+    const int b = label >= 0 ? label : img::artboardAt(d, point.x(), point.y());
+    if (b >= 0) {
+        if (label < 0 && !overContent(d, b, point)) {
+            // Le même appui commence le geste de Déplacement dans la zone vide du plan.
+            emit moveToolRequested();
+            if (tools_->tool == Tool::Move) movePress(pos, pressure, Qt::LeftButton, mods, false);
+            return;
+        }
+        session_->setActiveLayer(b);
+        if (d.layer(b).positionLocked()) return;
+        frameMove_ = b;
+        frameMoved_ = {};
+        moveBounds_ = d.layer(b).artboard->rect;
+        pressDoc_ = point;
+        drag_ = Drag::FrameMove;
+        emit toolOptionsChanged();
+        return;
+    }
+    if (tools_->artboard.adding) {
+        const QSize size = tools_->artboard.board.value_or(QSize(tools_->artboard.width, tools_->artboard.height));
+        const QRect rect(QPoint(qFloor(point.x()), qFloor(point.y())), size);
+        session_->makeArtboard(rect, QString::fromStdString(img::nextArtboardName(d, tr("Plan de travail").toStdString())), tools_->artboard.next);
+        emit toolOptionsChanged();
+        return;
+    }
+    shapeStart_ = shapeEnd_ = point;
+    shapeMods_ = mods;
+    drag_ = Drag::Shape;
+}
+
+void CanvasWidget::artboardDrag(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    if (boardDrag_.part < firstPlus) {
+        const QPoint delta = (toDoc(pos) - pressDoc_).toPoint();
+        boardDrag_.preview = resized(boardDrag_.from, directions[boardDrag_.part], delta, mods);
+    }
+    update();
+}
+
+void CanvasWidget::artboardRelease()
+{
+    const int b = activeArtboard();
+    update();
+    if (b < 0) return;
+    const auto& layer = session_->doc().layer(b);
+    if (layer.uid != boardDrag_.uid || boardDrag_.from != pixels(layer.artboard->rect)) return;
+    if (boardDrag_.part >= firstPlus) {
+        if (artboardPartAt(lastPos_) == boardDrag_.part) addArtboardBeside(b, boardDrag_.part - firstPlus, boardDrag_.copy);
+    } else if (!layer.positionLocked()) {
+        const QRect canvas = session_->docRect().united(boardDrag_.preview);
+        if (canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide)
+            emit message(tr("Le plan de travail dépasserait la taille maximale du document."));
+        else session_->setArtboardRect(b, boardDrag_.preview);
+    }
+    updateCursorShape();
+}
+
+void CanvasWidget::addArtboardBeside(int board, int side, bool copy)
+{
+    const bool added = session_->editLayers([&](img::Document& doc) {
+        const auto name = copy ? doc.copyName(doc.layer(board).name, tr("copie").toStdString())
+                               : img::nextArtboardName(doc, tr("Plan de travail").toStdString());
+        return img::addArtboardBeside(doc, board, static_cast<img::ArtboardSide>(side), copy, name) >= 0;
+    }, copy ? tr("Dupliquer le plan de travail") : tr("Nouveau plan de travail"));
+    if (!added) emit message(tr("Le plan de travail dépasserait la taille maximale du document."));
+}
+
+bool CanvasWidget::artboardKey(QKeyEvent* e, QPoint delta)
+{
+    if (e->key() == Qt::Key_Escape && (drag_ == Drag::Artboard || drag_ == Drag::Shape || drag_ == Drag::FrameMove)) {
+        if (drag_ == Drag::FrameMove && !frameMoved_.isNull() && frameMove_ == activeArtboard())
+            session_->moveActiveLayerBy(-frameMoved_.x(), -frameMoved_.y());
+        frameMove_ = -1;
+        drag_ = Drag::None;
+        smartGuides_.clear();
+        updateCursorShape();
+        update();
+        return true;
+    }
+    if (drag_ != Drag::None || (e->modifiers() & (Qt::ControlModifier | Qt::MetaModifier))) return false;
+    const int b = activeArtboard();
+    if (b < 0) return false;
+    if (e->key() == Qt::Key_Insert && e->modifiers() == Qt::NoModifier) {
+        addArtboardBeside(b, int(img::ArtboardSide::Right), false);
+        return true;
+    }
+    if (delta.isNull()) return false;
+    const auto& layer = session_->doc().layer(b);
+    if (layer.positionLocked()) return true;
+    const bool resize = e->modifiers() & Qt::AltModifier;
+    const QRect r = pixels(layer.artboard->rect);
+    const QRect next = resize ? r.adjusted(0, 0, delta.x(), delta.y()) : r.translated(delta);
+    const QRect canvas = session_->docRect().united(next);
+    if (next.isEmpty() || canvas.width() > img::kMaxDocumentSide || canvas.height() > img::kMaxDocumentSide) return true;
+    session_->nudge(QStringLiteral("artboard/%1/%2").arg(layer.uid).arg(resize), nudgePause(), [&] {
+        if (resize) session_->setArtboardRect(b, next);
+        else session_->editLayers([&](img::Document& doc) {
+            doc.moveLayerBy(b, delta.x(), delta.y());
+            img::fitCanvasToArtboards(doc);
+            return true;
+        }, tr("Déplacement"));
+    });
+    return true;
+}

@@ -2,6 +2,7 @@
 
 #include "document.h"
 #include "geometry.h"
+#include "fileformat.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -52,6 +53,73 @@ int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, boo
     if (bySteps) growCanvasBySteps(doc);
     else fitCanvasToArtboards(doc);
     return at;
+}
+
+int addArtboardBeside(Document& doc, int index, ArtboardSide side, bool copy, std::string name)
+{
+    if (index < 0 || index >= doc.layerCount() || !doc.layer(index).artboard) return -1;
+    const Artboard source = *doc.layer(index).artboard;
+    const Rect r = source.rect;
+    if (r.empty()) return -1;
+    // Sur l'axe du bouton, dans le sens du déplacement. Ne sauter que les plans qui
+    // recouvrent le nouvel emplacement, avec les mêmes 100 px d'écart des quatre côtés.
+    const bool horizontal = side == ArtboardSide::Left || side == ArtboardSide::Right;
+    const bool reverse = side == ArtboardSide::Left || side == ArtboardSide::Top;
+    const auto interval = [](Rect b, bool alongX) {
+        const int64_t start = alongX ? b.x : b.y;
+        return std::pair{start, start + (alongX ? b.w : b.h)};
+    };
+    const auto axis = [&](Rect b) {
+        const auto [start, end] = interval(b, horizontal);
+        return reverse ? std::pair{-end, -start} : std::pair{start, end};
+    };
+    const auto [lo, hi] = interval(r, !horizontal);
+    std::vector<std::pair<int64_t, int64_t>> obstacles;
+    for (const Layer& l : doc.layers()) {
+        if (!l.artboard) continue;
+        const auto [a, b] = interval(l.artboard->rect, !horizontal);
+        if (a < hi && b > lo) obstacles.push_back(axis(l.artboard->rect));
+    }
+    std::sort(obstacles.begin(), obstacles.end());
+    const int64_t length = horizontal ? r.w : r.h;
+    int64_t pos = axis(r).second + 100;
+    for (const auto& [start, end] : obstacles) {
+        if (start >= pos + length) break;
+        if (end > pos) pos = end + 100;
+    }
+    if (reverse) pos = -pos - length;
+    const int64_t x = horizontal ? pos : r.x, y = horizontal ? r.y : pos;
+    const auto extent = [](int64_t start, int64_t length, int64_t canvas) {
+        return std::max(canvas, start + length) - std::min<int64_t>(0, start);
+    };
+    if (extent(x, r.w, doc.width()) > kMaxDocumentSide || extent(y, r.h, doc.height()) > kMaxDocumentSide) return -1;
+
+    // insertLayers renouvelle les identifiants et recrée les liens internes de la copie.
+    std::vector<Layer> layers;
+    if (copy) {
+        layers.assign(doc.layers().begin() + doc.subtreeStart(index), doc.layers().begin() + index + 1);
+    } else {
+        Layer& board = layers.emplace_back();
+        board.group = true;
+        board.blend = BlendMode::PassThrough;
+        board.artboard = source;
+    }
+    layers.back().name = std::move(name);
+    Document next = doc;
+    next.setActive(index);
+    if (!next.insertLayers(std::move(layers))) return -1;
+    const int added = next.active();
+    const int dx = static_cast<int>(x - r.x), dy = static_cast<int>(y - r.y);
+    next.moveLayerBy(added, dx, dy);
+    // Un masque délié reste délié mais vient avec le contenu du plan dupliqué.
+    for (int i = next.subtreeStart(added); i <= added; ++i) {
+        Layer& l = next.layer(i);
+        if (l.mask && !l.mask->linked) next.moveMaskBy(i, dx, dy);
+        if (l.vmask && !l.vmask->linked) translateVectorMask(*l.vmask, dx, dy);
+    }
+    fitCanvasToArtboards(next);
+    doc = std::move(next);
+    return added;
 }
 
 std::pair<int, int> fitCanvasToArtboards(Document& doc)
