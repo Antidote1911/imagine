@@ -2399,8 +2399,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
       barre de l'outil Supprimer (#21916) ; Crayon, bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ;
-      saisie incorrecte dans le sélecteur de formes (#25073) ; clic droit sur le plan de travail pour neuf outils de plus (#25107) ;
       outil Remplissage de contour (#22322)
+- [x] Clic droit avec les quatorze outils de peinture. Dans l’image, il ouvre les formes. Hors de l’image, il
+      donne accès aux couleurs de la zone de travail (#25107).
+- [x] Saisie dans le sélecteur de formes. Un texte incorrect conserve la dernière valeur et ferme le sélecteur.
+      Un dépassement insère la valeur limite et laisse le sélecteur ouvert sous l’alerte (#25073, #11817).
 - [x] Sélecteur de formes prédéfinies. Recherche dans les dossiers, clic pour essayer une forme, double-clic
       ou Entrée pour valider, Échap pour revenir aux réglages initiaux, même depuis la recherche (#25070 à #25072).
       Le sélecteur se centre sous le bouton ou s’ouvre près du clic droit dans l’image (#25074, #25075).

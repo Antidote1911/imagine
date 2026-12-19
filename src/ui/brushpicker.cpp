@@ -6,6 +6,7 @@
 #include "scaledslider.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -13,10 +14,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPersistentModelIndex>
 #include <QScreen>
 #include <QScopedValueRollback>
 #include <QSpinBox>
+#include <QStackedWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QWidgetAction>
@@ -30,6 +34,7 @@ public:
     explicit BrushMenu(QToolButton* button) : QMenu(button), button_(button) {}
 
     std::function<void()> restore;
+    bool cancelling = false;
     void openAt(QPoint pointer)
     {
         pointer_ = pointer;
@@ -84,11 +89,78 @@ protected:
 private:
     void cancel()
     {
-        close(); // les champs terminent d’abord leur éventuelle édition
+        const QScopedValueRollback<bool> hold(cancelling, true);
+        close();
         if (restore) restore();
     }
     QToolButton* button_;
     std::optional<QPoint> pointer_;
+};
+
+// QSpinBox rejette d’ordinaire les lettres et les dépassements dès la frappe.
+// Ici le sélecteur examine la saisie entière en quittant le champ.
+class BrushNumber final : public QSpinBox {
+public:
+    explicit BrushNumber(BrushMenu* menu) : menu_(menu)
+    {
+        setKeyboardTracking(false);
+        connect(menu, &QMenu::aboutToHide, this, [this] { submit(); });
+    }
+
+protected:
+    QValidator::State validate(QString& text, int& pos) const override
+    {
+        // La validation native retire les espaces à la frappe et transformerait « 8 30 » en « 830 ».
+        QString copy = text;
+        int cursor = pos;
+        return QSpinBox::validate(copy, cursor) == QValidator::Acceptable ? QValidator::Acceptable : QValidator::Intermediate;
+    }
+    void focusOutEvent(QFocusEvent* event) override
+    {
+        submit();
+        QSpinBox::focusOutEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            if (submit()) menu_->close();
+            return;
+        }
+        QSpinBox::keyPressEvent(event);
+    }
+
+private:
+    BrushMenu* menu_;
+
+    bool submit()
+    {
+        if (!lineEdit()->isModified()) return true;
+        const QString input = cleanText().trimmed();
+        lineEdit()->setModified(false);
+        if (menu_->cancelling) {
+            setValue(value());
+            return true;
+        }
+        bool ok = false;
+        const double typed = std::trunc(QString(input).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok));
+        ok = ok && std::isfinite(typed);
+        const int entered = ok ? static_cast<int>(std::clamp(typed, double(minimum()), double(maximum()))) : value();
+        setValue(entered);
+        if (ok && typed == entered) return true;
+        const auto message = ok
+            ? QCoreApplication::translate("OptionsBar", "Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.")
+            : QCoreApplication::translate("OptionsBar", "Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
+        QTimer::singleShot(0, menu_, [menu = menu_, ok, text = message.arg(minimum()).arg(maximum())] {
+            if (!ok) menu->close();
+            auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Imagine"), text, QMessageBox::Ok, menu);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setObjectName(QStringLiteral("brushEntryWarning"));
+            // Une deuxième fenêtre de type Popup conserve le sélecteur sous l’avertissement.
+            if (ok && menu->isVisible()) box->setWindowFlags(Qt::Popup);
+            box->open();
+        });
+        return false;
+    }
 };
 
 // Une recherche garde les dossiers qui contiennent une correspondance et le contenu de ceux dont le nom convient.
@@ -109,12 +181,11 @@ bool filterPresets(QTreeWidgetItem* parent, const QString& text)
 
 bool OptionsBar::popupBrushPreset(QPoint globalPos)
 {
-    for (auto* b : findChildren<QToolButton*>(QStringLiteral("brushPresetButton")))
-        if (b->isVisibleTo(this)) {
-            static_cast<BrushMenu*>(b->menu())->openAt(globalPos);
-            return true;
-        }
-    return false;
+    // Une barre trop étroite peut masquer la page active. Le clic dans le canevas reste disponible.
+    auto* button = stack_->currentWidget()->findChild<QToolButton*>(QStringLiteral("brushPresetButton"));
+    if (!button) return false;
+    static_cast<BrushMenu*>(button->menu())->openAt(globalPos);
+    return true;
 }
 
 // Sélecteur de forme prédéfinie : aperçu de la taille, menu avec Taille et Dureté
@@ -126,13 +197,14 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     preset->setPopupMode(QToolButton::InstantPopup);
     preset->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     preset->setIcon(icons::get(QStringLiteral("circle")));
+    auto* menu = new BrushMenu(preset);
     auto* popup = new QWidget;
     auto* grid = new QGridLayout(popup);
     grid->setContentsMargins(8, 8, 8, 8);
     grid->setVerticalSpacing(4);
     const auto slider = [&](int rowIndex, const QString& label, int min, int max, const QString& suffix) {
         auto* s = new ScaledSlider(max == 5000 ? TrackScale::BrushSize : TrackScale::Linear);
-        auto* spin = new QSpinBox;
+        auto* spin = new BrushNumber(menu);
         s->setRange(min, max);
         s->setMinimumWidth(190);
         spin->setObjectName(rowIndex ? QStringLiteral("brushPresetHardness") : QStringLiteral("brushPresetSize"));
@@ -181,7 +253,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     auto* rows = new QFormLayout(compact);
     rows->setContentsMargins(0, 0, 0, 0);
     const auto number = [&](const char* name, const QString& label, int min, int max, const QString& suffix) {
-        auto* box = new QSpinBox;
+        auto* box = new BrushNumber(menu);
         box->setObjectName(QLatin1String(name));
         box->setRange(min, max);
         box->setSuffix(suffix);
@@ -210,7 +282,6 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     };
     connect(control, &QComboBox::currentIndexChanged, warning, showWarning);
     grid->addWidget(compact, 6, 0, 1, 2);
-    auto* menu = new BrushMenu(preset);
     connect(library, &QMenu::aboutToShow, list, [this, list, library] {
         library->clear();
         BrushesPanel::fillLibraryMenu(*library, list, this);
@@ -280,8 +351,5 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     menu->addAction(action);
     preset->setMenu(menu);
     menu->watch(popup);
-    // Entrée dans un champ valide et ferme le sélecteur (PhotoCraft b5f21008fa)
-    for (QSpinBox* box : popup->findChildren<QSpinBox*>())
-        connect(box->findChild<QLineEdit*>(), &QLineEdit::returnPressed, menu, &QMenu::close);
     return preset;
 }

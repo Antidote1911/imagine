@@ -15422,6 +15422,45 @@ private slots:
         QCOMPARE(s->doc().layerCount(), layers);
     }
 
+    // Le même outil donne le sélecteur sur l'image et le menu des couleurs à côté (PhotoCraft #25107).
+    void paintingPasteboard()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 80, true);
+        const QPoint global = canvas->mapToGlobal(canvas->rect().center());
+        const auto reset = qScopeGuard([&] {
+            w.setTool(Tool::Brush);
+            w.contextChoice_ = QStringLiteral("Par défaut");
+            emit canvas->contextMenuRequested(QPointF(-5, 40), global);
+            w.contextChoice_.clear();
+        });
+        for (auto tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::MixerBrush, Tool::CloneStamp, Tool::PatternStamp,
+                          Tool::HistoryBrush, Tool::ArtHistoryBrush, Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge}) {
+            w.setTool(tool);
+            w.contextChoice_ = QStringLiteral("Gris clair");
+            emit canvas->contextMenuRequested(QPointF(100, 40), global);
+            QVERIFY(!QApplication::activePopupWidget());
+            QCOMPARE(canvas->pasteboard(), QColor(184, 184, 184));
+            w.contextChoice_ = QStringLiteral("Noir");
+            emit canvas->contextMenuRequested(QPointF(30, -0.5), global);
+            QCOMPARE(canvas->pasteboard(), QColor(Qt::black));
+            emit canvas->contextMenuRequested(QPointF(99.9, 79.9), global);
+            auto* popup = QApplication::activePopupWidget();
+            QVERIFY2(popup && popup->findChild<QTreeWidget*>(QStringLiteral("brushPresetList")), qPrintable(toolName(tool)));
+            popup->close();
+        }
+        // Le Correcteur garde sa forme compacte, même hors de l’image.
+        w.setTool(Tool::Healing);
+        emit canvas->contextMenuRequested(QPointF(-5, 40), global);
+        auto* compact = QApplication::activePopupWidget();
+        QVERIFY(compact && compact->findChild<QWidget*>(QStringLiteral("compactBrush"))->isVisible());
+        compact->close();
+        w.contextChoice_.clear();
+    }
+
     void screenModes()
     {
         MainWindow w;
@@ -24533,6 +24572,100 @@ private slots:
         QVERIFY(!menu->isVisible());
         QCOMPARE(tools.brushPreset(), std::string("Rond flou"));
         QCOMPARE(session->history().count(), before);
+    }
+
+    // Une saisie incorrecte annule le champ. Un dépassement insère la borne et laisse continuer (#25073, #11817).
+    void brushPickerEntry()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(200, 200, true);
+        w.setTool(Tool::Brush);
+        auto* bar = w.findChild<OptionsBar*>();
+        auto& b = w.tools().brush;
+        b.size = 93;
+        b.hardness = 0.43f;
+        bar->refresh();
+        QVERIFY(bar->popupBrushPreset(QPoint(90, 90)));
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        auto* size = menu->findChild<QSpinBox*>(QStringLiteral("brushPresetSize"));
+        auto* hardness = menu->findChild<QSpinBox*>(QStringLiteral("brushPresetHardness"));
+        QVERIFY(size && hardness);
+        const auto enter = [](QSpinBox* box, const char* text, Qt::Key key = Qt::Key_Tab) {
+            box->setFocus();
+            box->selectAll();
+            QTest::keyClicks(box, QLatin1String(text));
+            QTest::keyClick(box, key);
+            QCoreApplication::processEvents();
+        };
+        const auto alert = [&]() -> QMessageBox* {
+            for (auto* box : w.findChildren<QMessageBox*>(QStringLiteral("brushEntryWarning")))
+                if (box->isVisible()) return box;
+            return nullptr;
+        };
+        enter(size, "2.5");
+        QCOMPARE(b.size, 2.f);
+        QVERIFY(menu->isVisible() && !alert());
+        enter(size, "40");
+        QCOMPARE(b.size, 40.f);
+        enter(size, "9999");
+        QCOMPARE(b.size, 5000.f);
+        QTRY_VERIFY(alert());
+        QVERIFY(alert()->text().contains(QStringLiteral("5000")));
+        QVERIFY(menu->isVisible());
+        QTest::keyClick(alert(), Qt::Key_Return);
+        QTRY_VERIFY(menu->isVisible() && !alert());
+        enter(hardness, "150", Qt::Key_Return);
+        QCOMPARE(b.hardness, 1.f);
+        QTRY_VERIFY(alert());
+        QVERIFY(menu->isVisible());
+        alert()->accept();
+        QTRY_VERIFY(menu->isVisible() && !alert());
+        enter(size, "0");
+        QCOMPARE(b.size, 1.f);
+        QTRY_VERIFY(alert());
+        alert()->accept();
+        QTRY_VERIFY(menu->isVisible() && !alert());
+        enter(size, "abc", Qt::Key_Escape);
+        QVERIFY(!menu->isVisible() && !alert());
+        QCOMPARE(b.size, 93.f);
+        QCOMPARE(b.hardness, 0.43f);
+        for (auto* field : {size, hardness}) {
+            for (const char* text : {"8 30", "8x", "abc"}) {
+                QVERIFY(bar->popupBrushPreset(QPoint(90, 90)));
+                enter(field, text);
+                QTRY_VERIFY2_WITH_TIMEOUT(alert(), qPrintable(QStringLiteral("%1 %2 ➜ %3").arg(field->objectName(), QLatin1String(text), field->text())), 1000);
+                QVERIFY(alert()->text().contains(QStringLiteral("incorrecte")));
+                QVERIFY(!menu->isVisible());
+                alert()->accept();
+                QTRY_VERIFY(!menu->isVisible() && !alert());
+                QCOMPARE(b.size, 93.f);
+                QCOMPARE(b.hardness, 0.43f);
+            }
+        }
+        QVERIFY(bar->popupBrushPreset(QPoint(90, 90)));
+        enter(size, "24", Qt::Key_Return);
+        QCOMPARE(b.size, 24.f);
+        QVERIFY(!menu->isVisible() && !alert());
+        // La fermeture valide aussi le nombre resté en cours de saisie, une seule fois.
+        QVERIFY(bar->popupBrushPreset(QPoint(90, 90)));
+        size->setFocus();
+        size->selectAll();
+        QTest::keyClicks(size, QStringLiteral("9999"));
+        menu->close();
+        QTRY_VERIFY(alert());
+        alert()->accept();
+        QCOMPARE(b.size, 5000.f);
+        QVERIFY(!menu->isVisible());
+        QVERIFY(bar->popupBrushPreset(QPoint(90, 90)));
+        size->setFocus();
+        QTest::keyClick(size, Qt::Key_Tab);
+        QCoreApplication::processEvents();
+        QVERIFY(!alert());
+        menu->close();
     }
 
     // Sélecteur de forme réduit du Correcteur, de la Gomme d'arrière-plan… : Pas, Angle, Arrondi, Taille au lieu de la liste ;

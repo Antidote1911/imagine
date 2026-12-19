@@ -13095,6 +13095,14 @@ Do you want to continue?</translation>
         <translation>Protect Tones</translation>
     </message>
     <message>
+        <source>Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.</source>
+        <translation>An integer between %1 and %2 is required. Closest value inserted.</translation>
+    </message>
+    <message>
+        <source>Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
+        <translation>Invalid numeric entry. An integer between %1 and %2 is required. Last valid value restored.</translation>
+    </message>
+    <message>
         <source>Sélecteur de formes prédéfinies</source>
         <translation>Brush Tip Shape Picker</translation>
     </message>

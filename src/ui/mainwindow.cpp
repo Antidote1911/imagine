@@ -9178,9 +9178,8 @@ bool MainWindow::pasteboardMenuAt(QPointF docPos) const
     if (docPos.x() >= image.left() && docPos.y() >= image.top() && docPos.x() < image.right() && docPos.y() < image.bottom()) return false;
     switch (tools_.tool) {
     case Tool::FreeformPen: case Tool::CurvaturePen: case Tool::AddAnchorPoint: case Tool::DeleteAnchorPoint: case Tool::ConvertPoint:
-    case Tool::DirectSelection: case Tool::Pencil: case Tool::ColorReplacement: case Tool::MixerBrush: case Tool::AdjustmentBrush:
-    case Tool::PatternStamp: case Tool::HistoryBrush: case Tool::ArtHistoryBrush: case Tool::BackgroundEraser: case Tool::Sharpen:
-    case Tool::Smudge: case Tool::Burn: case Tool::Sponge: case Tool::Healing: case Tool::SelectionBrush: return false;
+    case Tool::DirectSelection: case Tool::ColorReplacement: case Tool::AdjustmentBrush: case Tool::BackgroundEraser:
+    case Tool::Healing: case Tool::SelectionBrush: return false;
     default: return true;
     }
 }

@@ -251,6 +251,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.
   Un clic essaie la forme. Un double-clic ou Entrée la valide. Échap rétablit la forme et les réglages de départ.
+  Une saisie incorrecte conserve la dernière valeur valide. Un dépassement ramène la valeur à la limite du champ.
+- Avec les outils de peinture, y compris le Crayon, le Pinceau mélangeur et le Tampon de motif, faites un clic droit
+  autour de l’image pour changer la couleur de la zone de travail.
 - Panneau Formes avec les formes prédéfinies générales ; Edition › Définir une forme prédéfinie fait une pointe de la sélection
 - Dans le panneau Formes ou le sélecteur de la barre d’options, importez des formes Photoshop (`.abr`, versions 1, 2 et 6 à 10)
   ou exportez les formes sélectionnées (version 6.2). Le bouton Charger du Gestionnaire des paramètres prédéfinis accepte
