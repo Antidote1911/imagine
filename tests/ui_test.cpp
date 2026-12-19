@@ -195,6 +195,7 @@
 #include <QDir>
 #include <QInputMethodEvent>
 #include <QLineEdit>
+#include <QKeySequenceEdit>
 #include <QScreen>
 #include <QComboBox>
 #include <QFontInfo>
@@ -12806,6 +12807,134 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void alternateShortcuts()
+    {
+        const auto id = QStringLiteral("view.rulers");
+        QSettings settings;
+        const auto reset = [&] {
+            for (const auto& command : {id, QStringLiteral("edit.copy")}) {
+                settings.remove(QStringLiteral("shortcuts/") + command);
+                settings.remove(QStringLiteral("alternateShortcuts/") + command);
+            }
+            settings.remove(QStringLiteral("keyboard/set"));
+            QFile::remove(QDir(shortcutSetsFolder()).filePath(QStringLiteral("Secondaires.kys")));
+            askSetFile = nullptr;
+        };
+        reset();
+        const auto restore = qScopeGuard(reset);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 180, false);
+        auto* rulers = w.command(id);
+        const auto extra = QKeySequence(QStringLiteral("Ctrl+F10"));
+        const auto primary = QKeySequence(QStringLiteral("Ctrl+R"));
+        const auto f3 = QKeySequence(QStringLiteral("F3"));
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->shortcuts().contains(f3));
+        QVERIFY(w.command(QStringLiteral("edit.cut"))->shortcuts().contains(QKeySequence("F2")));
+        QVERIFY(w.command(QStringLiteral("edit.paste"))->shortcuts().contains(QKeySequence("F4")));
+        QVERIFY(w.command(QStringLiteral("edit.fill"))->shortcuts().contains(QKeySequence("Shift+Backspace")));
+        QVERIFY(w.command(QStringLiteral("view.zoomIn"))->shortcuts().contains(QKeySequence("Ctrl++")));
+        QCOMPARE(rulers->shortcuts(), QList<QKeySequence>{primary});
+        askSetFile = [](QWidget*, const QString&) { return QDir(shortcutSetsFolder()).filePath(QStringLiteral("Secondaires.kys")); };
+        const auto edit = [&](int step, bool commit = true) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { commit ? dlg->accept() : dlg->reject(); });
+                auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+                auto* add = dlg->findChild<QPushButton*>(QStringLiteral("shortcutAdd"));
+                auto* remove = dlg->findChild<QPushButton*>(QStringLiteral("shortcutRemove"));
+                auto* useDefault = dlg->findChild<QPushButton*>(QStringLiteral("shortcutDefault"));
+                auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+                QVERIFY(tree && add && remove && useDefault && kind);
+                kind->setCurrentIndex(0);
+                const auto items = tree->findItems(QStringLiteral("Règles"), Qt::MatchExactly | Qt::MatchRecursive);
+                QVERIFY(!items.isEmpty());
+                auto* item = items.first();
+                tree->expandItem(item->parent());
+                tree->setCurrentItem(item, 1);
+                tree->scrollToItem(item);
+                QVERIFY(add->isEnabled() && remove->isEnabled());
+                if (step <= 1) {
+                    add->click();
+                    auto* editor = tree->findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditor"));
+                    QVERIFY(editor && editor->keySequence().isEmpty());
+                    editor->setFocus();
+                    QTRY_VERIFY_WITH_TIMEOUT(editor->hasFocus(), 800);
+                    if (step == 0) QTest::keyClick(editor, Qt::Key_F10, Qt::ControlModifier);
+                    else QTest::keyClick(editor, Qt::Key_F3);
+                    QCOMPARE(editor->keySequence(), step == 0 ? extra : f3);
+                    QCOMPARE(editor->property("binding").toInt(), step + 1);
+                    tree->setFocus();
+                    QTRY_VERIFY_WITH_TIMEOUT(item->toolTip(1).contains((step == 0 ? extra : f3).toString(QKeySequence::NativeText)), 800);
+                    if (step == 0 && commit) dlg->findChild<QToolButton*>(QStringLiteral("shortcutSetNew"))->click();
+                    if (step == 1) {
+                        if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                            dlg->grab().save(shots + QStringLiteral("/raccourcis-multiples.png"));
+                    }
+                } else if (step == 2) {
+                    // Cliquer sur la deuxième touche, puis la retirer sans toucher à la première ni à la troisième.
+                    const int x = tree->columnViewportPosition(1) + tree->fontMetrics().horizontalAdvance(item->text(1)) + 30;
+                    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, {x, tree->visualItemRect(item).center().y()});
+                    remove->click();
+                } else if (step == 3) {
+                    remove->click();
+                } else if (step == 4) {
+                    QVERIFY(useDefault->isEnabled());
+                    useDefault->click();
+                    const auto copyItems = tree->findItems(QStringLiteral("Copier"), Qt::MatchExactly | Qt::MatchRecursive);
+                    QVERIFY(!copyItems.isEmpty());
+                    tree->setCurrentItem(copyItems.first());
+                    useDefault->click();
+                } else {
+                    auto* sets = dlg->findChild<QComboBox*>(QStringLiteral("shortcutSet"));
+                    const int index = sets->findData(QStringLiteral("Secondaires"));
+                    QVERIFY(index > 0);
+                    emit sets->activated(index);
+                }
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        };
+        edit(0, false);
+        QCOMPARE(rulers->shortcuts(), QList<QKeySequence>{primary});
+        edit(0);
+        QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, extra}));
+        const auto path = QDir(shortcutSetsFolder()).filePath(QStringLiteral("Secondaires.kys"));
+        const auto rows = readSetFile(path, QStringLiteral("imagine-keyboard-shortcuts"));
+        QVERIFY(rows && rows->at(id).at(QStringLiteral("alt1")) == QStringLiteral("Ctrl+F10"));
+        QSignalSpy triggered(rulers, &QAction::triggered);
+        w.activateWindow();
+        canvas->setFocus();
+        QTRY_VERIFY(w.isActiveWindow());
+        QTest::keyClick(canvas, Qt::Key_F10, Qt::ControlModifier);
+        QTRY_COMPARE(triggered.count(), 1);
+        edit(1);
+        QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, extra, f3}));
+        QCOMPARE(w.command(QStringLiteral("edit.copy"))->shortcuts(), QList<QKeySequence>{QKeySequence("Ctrl+C")});
+        {
+            MainWindow restored;
+            QCOMPARE(restored.command(id)->shortcuts(), rulers->shortcuts());
+            QCOMPARE(restored.command(QStringLiteral("edit.copy"))->shortcuts(), QList<QKeySequence>{QKeySequence("Ctrl+C")});
+        }
+        edit(2);
+        QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, f3}));
+        edit(3);
+        QCOMPARE(rulers->shortcuts(), QList<QKeySequence>{f3});
+        edit(4);
+        QCOMPARE(rulers->shortcuts(), QList<QKeySequence>{primary});
+        QVERIFY(w.command(QStringLiteral("edit.copy"))->shortcuts().contains(f3));
+        settings.remove(QStringLiteral("keyboard/set"));
+        edit(5);
+        QCOMPARE(rulers->shortcuts(), (QList<QKeySequence>{primary, extra}));
+        ShortcutEntry entry{id, "View", "Rulers", "Ctrl+R", "Ctrl+R"};
+        entry.alternates = {"Ctrl+F10", "F3"};
+        const auto set = kys::read(kys::write("Test", {entry}).data);
+        QCOMPARE(set.rows.at(0).shortcuts.size(), size_t(3));
+        QVERIFY(kys::plan(set, {entry}).changes.isEmpty());
+        QVERIFY(shortcutsSummary({entry}).contains(QStringLiteral("F3")));
+    }
+
     void photoshopShortcutExport()
     {
         std::vector<ShortcutEntry> entries{
@@ -12821,7 +12950,7 @@ private slots:
         QVERIFY(output.data.startsWith(QByteArray::fromHex("efbbbf") + "<?xml"));
         QVERIFY(output.data.contains("version=\"4\"") && output.data.contains("Gaussian Blur...") && output.data.contains("A &amp; B..."));
         QVERIFY(output.data.contains("Control+Opt+Cmd+G") && output.data.contains("Cmd++"));
-        QCOMPARE(output.skipped, QStringList{QStringLiteral("Unsupported")});
+        QCOMPARE(output.skipped, QStringList{QStringLiteral("Unsupported (Ctrl+F1, Ctrl+G)")});
         const auto back = kys::read(output.data);
         QVERIFY2(back.error.isEmpty(), qPrintable(back.error));
         QCOMPARE(back.name, QStringLiteral("L’été & moi"));
@@ -12927,18 +13056,18 @@ private slots:
         const auto plan = kys::plan(read(R"(<command name="Levels..."><shortcut>F3</shortcut><shortcut>Ctrl+L</shortcut></command>
 <command name="Gamma"/><command name="X" craft-id="b"><shortcut>Ctrl+C</shortcut></command>)"), entries);
         QCOMPARE(plan.changes.size(), 4);
-        QCOMPARE(plan.changes.value("a"), QStringLiteral("Ctrl+L"));
-        QCOMPARE(plan.changes.value("b"), QStringLiteral("Ctrl+C"));
+        QCOMPARE(plan.changes.value("a"), (QStringList{"Ctrl+L", "F3"}));
+        QCOMPARE(plan.changes.value("b"), QStringList{"Ctrl+C"});
         QVERIFY(plan.changes.value("c").isEmpty() && plan.changes.value("d").isEmpty());
-        QCOMPARE(plan.notices.size(), size_t(1));
+        QVERIFY(plan.notices.empty());
         const auto overlap = kys::plan(read(R"(<command name="Copy"><shortcut>F7</shortcut></command>
 <command name="Gamma"><shortcut>F7</shortcut></command>)"), entries);
         QCOMPARE(overlap.changes.size(), 1);
-        QCOMPARE(overlap.changes.value("c"), QStringLiteral("F7"));
+        QCOMPARE(overlap.changes.value("c"), QStringList{"F7"});
         QCOMPARE(overlap.notices.size(), size_t(1));
         const auto many = read("<command name='Copy'>" + QByteArray("<shortcut>F3</shortcut>").repeated(65) + "</command>");
         const auto capped = kys::plan(many, entries);
-        QCOMPARE(capped.changes.value("d"), QStringLiteral("F3"));
+        QCOMPARE(capped.changes.value("d"), QStringList{"F3"});
         QVERIFY(capped.notices.size() == 1 && capped.notices.front().line == 0);
     }
 

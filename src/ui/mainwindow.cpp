@@ -963,7 +963,6 @@ void MainWindow::createBars()
     });
     key("Alt+Backspace", [this] { fillWith(tools_.foreground); });
     key("Ctrl+Backspace", [this] { fillWith(tools_.background); });
-    key("Shift+Backspace", [this] { fillDialog(); });
     // Remplir avec l'historique (edit.fillHistory de PhotoCraft) : la source de la Forme d'historique
     key("Ctrl+Alt+Backspace", [this] {
         Session* s = currentSession();
@@ -4060,13 +4059,21 @@ void MainWindow::createMenus()
         labels_.insert(id, label);
         // Raccourci changé dans Edition › Raccourcis clavier…
         const QString keys = saved.contains(id) ? saved.value(id).toString() : defaults;
+        const QString path = QStringLiteral("alternateShortcuts/") + id;
+        QStringList alternates = settings.value(path, defaultAlternateKeys(id)).toStringList();
+        if (!settings.contains(path)) {
+            // Les raccourcis personnalisés avant l'arrivée des touches secondaires ont priorité.
+            for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+                if (it.key() != id) alternates.removeAll(it.value().toString());
+            if (saved.contains(id) && keys.isEmpty()) alternates.clear();
+        }
         if (QAction* panel = panels.value(id)) {
             panel->setText(label);
             if (menu) menu->addAction(panel);
             else addAction(panel); // sans ligne de menu
             commands_.insert(id, panel);
             done_.insert(id);
-            setCommandKeys(id, keys);
+            setCommandKeys(id, keys, alternates);
             continue;
         }
         QAction* a = menu ? menu->addAction(label) : new QAction(label, this);
@@ -4075,12 +4082,12 @@ void MainWindow::createMenus()
         const auto h = known.constFind(id);
         if (h == known.constEnd()) {
             a->setEnabled(false); // commande de Photoshop pas encore faite
-            setCommandKeys(id, keys);
+            setCommandKeys(id, keys, alternates);
             continue;
         }
         done_.insert(id);
         commandRuns_.insert(id, h->run);
-        setCommandKeys(id, keys);
+        setCommandKeys(id, keys, alternates);
         const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
                                    id != QLatin1String("filter.convertForSmartFilters");
         const bool keepsTransform = id == QLatin1String("window.home") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
@@ -11706,7 +11713,7 @@ void MainWindow::rebuildToolShortcuts()
             if (toolInfo(t).done && toolKey(t)) keys.insert(toolKey(t));
     // Une touche qu'une autre commande tient déjà lui reste (Maj + F : mode d'affichage)
     const auto taken = [this](const QKeySequence& k) {
-        return std::any_of(done_.cbegin(), done_.cend(), [&](const QString& id) { return commands_.value(id) && commands_.value(id)->shortcut() == k; });
+        return std::any_of(done_.cbegin(), done_.cend(), [&](const QString& id) { return commands_.value(id) && commands_.value(id)->shortcuts().contains(k); });
     };
     for (char key : std::as_const(keys)) {
         if (!fixedLetterCommand(key).isEmpty()) continue;
@@ -13311,14 +13318,25 @@ void MainWindow::applyPreferences()
     fillRecentMenu();
 }
 
-void MainWindow::setCommandKeys(const QString& id, const QString& keys)
+void MainWindow::setCommandKeys(const QString& id, const QString& keys, const QStringList& alternates)
 {
     QAction* a = commands_.value(id);
     if (!a) return;
+    QList<QKeySequence> shortcuts;
+    if (!keys.isEmpty()) shortcuts << QKeySequence(keys);
+    auto& other = alternateKeys_[id];
+    other.clear();
+    for (const auto& text : alternates) {
+        const auto key = QKeySequence::fromString(text, QKeySequence::PortableText);
+        if (key.count() != 1 || key[0].key() == Qt::Key_unknown || shortcuts.contains(key)) continue;
+        shortcuts << key;
+        other << key.toString(QKeySequence::PortableText);
+        if (other.size() == maxShortcutAlternates) break;
+    }
     const QString label = labels_.value(id, a->text().section(QLatin1Char('\t'), 0, 0));
     if (done_.contains(id)) {
         a->setText(label);
-        a->setShortcut(QKeySequence(keys));
+        a->setShortcuts(shortcuts);
     } else {
         // Commande pas encore faite : son raccourci est montré mais pas actif, la touche reste libre.
         a->setText(keys.isEmpty() ? label : label + QLatin1Char('\t') + QKeySequence(keys).toString(QKeySequence::NativeText));
@@ -13356,7 +13374,7 @@ void MainWindow::updateZoomVariants()
             else if (k[0].key() == Qt::Key_Plus) variants.push_back(Qt::Key_Equal);
             for (const Qt::Key key : variants) {
                 const QKeyCombination chord(mods | Qt::AltModifier, key);
-                if (!taken.contains(chord)) keys << QKeySequence(chord);
+                if (!taken.contains(chord) && !keys.contains(QKeySequence(chord))) keys << QKeySequence(chord);
             }
         }
         variant->setShortcuts(keys);
@@ -13393,6 +13411,7 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
                            a->property(ColorMenu::kColor).toInt()});
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
         entries.back().shortcutOnly = e.hidden();
+        entries.back().alternates = alternateKeys_.value(id);
     }
     for (const auto& group : toolGroups())
         for (Tool t : group) {
@@ -13428,7 +13447,12 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     for (const ShortcutEntry& e : *result) {
         if (e.tool >= 0) continue;
         if (e.id == kPreviewMode) setObjectPreviewKey(e.keys);
-        else setCommandKeys(e.id, e.keys);
+        else {
+            setCommandKeys(e.id, e.keys, e.alternates);
+            const auto path = QStringLiteral("alternateShortcuts/") + e.id;
+            if (e.alternates == defaultAlternateKeys(e.id)) settings.remove(path);
+            else settings.setValue(path, e.alternates);
+        }
         // Seuls les raccourcis différents de ceux de Photoshop sont enregistrés
         if (e.keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText)) settings.remove(QStringLiteral("shortcuts/") + e.id);
         else settings.setValue(QStringLiteral("shortcuts/") + e.id, e.keys);

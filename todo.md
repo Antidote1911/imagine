@@ -497,7 +497,10 @@ Fait :
       validation. Une entrée sans touche conserve le réglage actuel, sauf réaffectation.
 - [x] Exporter au format Photoshop `.kys` l'ensemble affiché dans la boîte, commandes puis outils.
       Libellés anglais, identifiants PhotoCraft, touches Mac et indication des combinaisons non représentables.
-- [ ] Raccourcis clavier. Un seul raccourci par commande, les suivants sont signalés dans l'aperçu.
+- [x] Raccourcis de menus multiples. Jusqu'à huit touches supplémentaires, modifiables et supprimables
+      séparément. Configurations nommées, résumé, import et export Photoshop. F2, F3, F4, Maj + Retour
+      arrière, Maj + F7, Ctrl + +, Ctrl + Alt + 0, F9 et Ctrl + F4 hors Mac suivent PhotoCraft.
+- [ ] Raccourcis clavier. Un seul raccourci par outil, les suivants sont signalés dans l'aperçu.
       Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
       les propositions de correspondances et l'offre d'import au premier démarrage.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.

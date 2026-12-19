@@ -39,7 +39,7 @@ struct Notice {
 };
 
 struct Plan {
-    QHash<QString, QString> changes; // une valeur vide libère la touche de cette commande
+    QHash<QString, QStringList> changes; // une valeur vide libère la touche de cette commande
     std::vector<Notice> notices;
 };
 

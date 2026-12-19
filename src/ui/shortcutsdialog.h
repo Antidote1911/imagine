@@ -28,8 +28,15 @@ struct ShortcutEntry {
     bool held = false;   // commande temporaire du panneau Outils, active tant que la touche est enfoncée
     QStringList importNames{}; // noms originaux et traduits, quelle que soit la langue de la fenêtre
     bool shortcutOnly = false;
+    QStringList alternates{}; // format portable, après le raccourci principal
+    QStringList bindings() const;
+    QStringList defaultBindings() const;
+    void setBindings(QStringList list);
     bool inTools() const { return tool >= 0 || held; }
 };
+
+constexpr int maxShortcutAlternates = 8; // prefs/shortcuts.rs de PhotoCraft
+QStringList defaultAlternateKeys(const QString& id);
 
 // Un raccourci de menu (format portable) contient Ctrl ou une touche de fonction (règle de Photoshop) ; vide : permis
 bool menuKeysAllowed(const QString& keys);

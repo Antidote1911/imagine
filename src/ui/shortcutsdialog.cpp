@@ -2,6 +2,9 @@
 #include "kys.h"
 
 #include <QTimer>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QScopedValueRollback>
 
 #include "colormenu.h"
 #include "toolstate.h"
@@ -245,25 +248,127 @@ QString shown(const QString& keys)
     return QKeySequence(keys).toString(QKeySequence::NativeText);
 }
 
-// La colonne « Raccourci » se modifie en tapant la combinaison
+QString shownList(QStringList keys)
+{
+    for (auto& key : keys) key = shown(key);
+    return keys.join(QStringLiteral(" · "));
+}
+
+constexpr int kBindingsRole = Qt::UserRole + 2;
+
+void showKeys(QTreeWidgetItem* item, const ShortcutEntry& e)
+{
+    item->setText(1, shown(e.keys));
+    item->setData(1, kBindingsRole, e.bindings());
+    item->setToolTip(1, shownList(e.bindings()));
+}
+
+// Dans la colonne Raccourci, chaque combinaison se choisit et se modifie séparément.
 class KeyDelegate : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit KeyDelegate(QTreeWidget* tree) : QStyledItemDelegate(tree), tree_(tree) {}
+    std::function<void(QTreeWidgetItem*, int, const QString&)> change;
+
+    int selected(const QTreeWidgetItem* item) const
+    {
+        const auto count = item->data(1, kBindingsRole).toStringList().size();
+        return item == current_ && slot_ < count ? slot_ : 0;
+    }
+    void add(QTreeWidgetItem* item)
+    {
+        tree_->setCurrentItem(item, 1);
+        const QScopedValueRollback guard(adding_, true);
+        tree_->editItem(item, 1);
+    }
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex& index) const override
     {
         if (index.column() != 1 || index.siblingAtColumn(0).data(kEntryRole).toInt() < 0) return nullptr;
         auto* e = new QKeySequenceEdit(parent);
+        e->setObjectName(QStringLiteral("shortcutEditor"));
         e->setMaximumSequenceLength(1);
+        e->setProperty("binding", adding_ ? int(index.data(kBindingsRole).toStringList().size()) : selected(tree_->itemFromIndex(index)));
         return e;
     }
     void setEditorData(QWidget* editor, const QModelIndex& index) const override
     {
-        static_cast<QKeySequenceEdit*>(editor)->setKeySequence(QKeySequence(index.data().toString(), QKeySequence::NativeText));
+        const auto keys = index.data(kBindingsRole).toStringList().value(editor->property("binding").toInt());
+        static_cast<QKeySequenceEdit*>(editor)->setKeySequence(QKeySequence(keys, QKeySequence::PortableText));
     }
-    void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
+    void setModelData(QWidget* editor, QAbstractItemModel*, const QModelIndex& index) const override
     {
-        model->setData(index, static_cast<QKeySequenceEdit*>(editor)->keySequence().toString(QKeySequence::NativeText));
+        change(tree_->itemFromIndex(index), editor->property("binding").toInt(),
+               static_cast<QKeySequenceEdit*>(editor)->keySequence().toString(QKeySequence::PortableText));
     }
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        const auto rects = chips(option, index);
+        if (!rects.isEmpty()) size.setHeight(rects.back().bottom() + 3);
+        return size;
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const auto rects = chips(option, index);
+        if (rects.isEmpty()) return QStyledItemDelegate::paint(painter, option, index);
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        tree_->style()->drawControl(QStyle::CE_ItemViewItem, &opt, painter, tree_);
+        painter->save();
+        painter->setClipRect(opt.rect);
+        painter->setRenderHint(QPainter::Antialiasing);
+        const auto keys = index.data(kBindingsRole).toStringList();
+        const int chosen = selected(tree_->itemFromIndex(index));
+        for (int i = 0; i < rects.size(); ++i) {
+            const QRect rect = rects[i].translated(opt.rect.topLeft());
+            const bool active = opt.state.testFlag(QStyle::State_Selected) && chosen == i;
+            painter->setPen(active ? opt.palette.highlightedText().color() : opt.palette.mid().color());
+            painter->setBrush(active ? opt.palette.highlight() : opt.palette.button());
+            painter->drawRoundedRect(rect.adjusted(0, 0, -1, -1), 3, 3);
+            painter->setPen(active ? opt.palette.highlightedText().color() : opt.palette.buttonText().color());
+            painter->drawText(rect, Qt::AlignCenter, shown(keys[i]));
+        }
+        painter->restore();
+    }
+    bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option, const QModelIndex& index) override
+    {
+        if (event->type() == QEvent::MouseButtonPress) {
+            current_ = tree_->itemFromIndex(index);
+            slot_ = 0;
+            const auto pt = static_cast<QMouseEvent*>(event)->position().toPoint() - option.rect.topLeft();
+            const auto rects = chips(option, index);
+            for (int i = 0; i < rects.size(); ++i)
+                if (rects[i].contains(pt)) slot_ = i;
+            tree_->viewport()->update(option.rect);
+        }
+        return QStyledItemDelegate::editorEvent(event, model, option, index);
+    }
+
+private:
+    QList<QRect> chips(const QStyleOptionViewItem& option, const QModelIndex& index) const
+    {
+        if (index.column() != 1) return {};
+        const auto keys = index.data(kBindingsRole).toStringList();
+        if (keys.size() < 2) return {};
+        const int h = option.fontMetrics.height() + 4, limit = tree_->columnWidth(1) - 3;
+        int x = 3, y = 2;
+        QList<QRect> result;
+        for (const auto& k : keys) {
+            const int w = option.fontMetrics.horizontalAdvance(shown(k)) + 12;
+            if (x > 3 && x + w > limit) {
+                x = 3;
+                y += h + 3;
+            }
+            result.append(QRect(x, y, w, h));
+            x += w + 4;
+        }
+        return result;
+    }
+
+    QTreeWidget* tree_;
+    QTreeWidgetItem* current_ = nullptr;
+    int slot_ = 0;
+    bool adding_ = false;
 };
 
 // La colonne « Couleur » de l'onglet Menus : une liste des couleurs de Photoshop
@@ -302,6 +407,39 @@ bool filterCommands(QTreeWidgetItem* item, const QString& path, const QStringLis
 
 } // namespace
 
+QStringList defaultAlternateKeys(const QString& id)
+{
+    static const QHash<QString, QString> defaults{
+        {"edit.cut", "F2"}, {"edit.copy", "F3"}, {"edit.paste", "F4"}, {"edit.fill", "Shift+Backspace"},
+        {"select.inverse", "Shift+F7"}, {"view.zoomIn", "Ctrl++"}, {"view.actualPixels", "Ctrl+Alt+0"}, {"window.panel.actions", "F9"},
+#ifndef Q_OS_MACOS
+        {"file.close", "Ctrl+F4"},
+#endif
+    };
+    const auto key = defaults.value(id);
+    return key.isEmpty() ? QStringList{} : QStringList{key};
+}
+
+QStringList ShortcutEntry::bindings() const
+{
+    return keys.isEmpty() ? alternates : QStringList{keys} + alternates;
+}
+
+QStringList ShortcutEntry::defaultBindings() const
+{
+    QStringList list = defaultAlternateKeys(id);
+    if (!defaults.isEmpty()) list.prepend(QKeySequence(defaults).toString(QKeySequence::PortableText));
+    return list;
+}
+
+void ShortcutEntry::setBindings(QStringList list)
+{
+    list.removeAll(QString());
+    list.removeDuplicates();
+    keys = list.isEmpty() ? QString() : list.takeFirst();
+    alternates = inTools() ? QStringList{} : list.mid(0, maxShortcutAlternates);
+}
+
 bool menuKeysAllowed(const QString& keys)
 {
     const QKeySequence seq(keys, QKeySequence::PortableText);
@@ -324,7 +462,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
         seen << e.id;
         const QString menu = e.path.section(QLatin1Char('/'), 0, 0);
         if (!menus.contains(menu)) menus << menu;
-        rows[menu] += QStringLiteral("<tr><td>%1</td><td>%2</td></tr>\n").arg(e.label.toHtmlEscaped(), shown(e.keys).toHtmlEscaped());
+        rows[menu] += QStringLiteral("<tr><td>%1</td><td>%2</td></tr>\n").arg(e.label.toHtmlEscaped(), shownList(e.bindings()).toHtmlEscaped());
     }
     for (const QString& m : menus)
         out += QStringLiteral("<h2>%1</h2>\n<table><tr><th>%2</th><th>%3</th></tr>\n").arg(m.toHtmlEscaped(),
@@ -359,14 +497,16 @@ static bool reviewShortcuts(QWidget* parent, const kys::Set& set, std::vector<Sh
     changes->header()->resizeSection(1, 142);
     changes->header()->resizeSection(2, 158);
     QSet<QString> seen;
-    const auto key = [](const QString& k) { return k.isEmpty() ? QStringLiteral("—") : shown(k); };
+    const auto key = [](const QStringList& k) { return k.isEmpty() ? QStringLiteral("—") : shownList(k); };
     for (const auto& e : entries) {
         const auto found = plan.changes.constFind(e.id);
         if (found == plan.changes.cend() || seen.contains(e.id)) continue;
         seen.insert(e.id);
         const auto label = QString(e.path).replace(u'/', QStringLiteral(" › ")) + QStringLiteral(" › ") + e.label;
-        auto* item = new QTreeWidgetItem(changes, {label, key(e.keys), key(*found)});
+        auto* item = new QTreeWidgetItem(changes, {label, key(e.bindings()), key(*found)});
         item->setToolTip(0, label);
+        item->setToolTip(1, item->text(1));
+        item->setToolTip(2, item->text(2));
         item->setData(0, Qt::UserRole, e.id);
     }
     tabs->addTab(changes, QObject::tr("Modifications (%1)").arg(seen.size()));
@@ -398,7 +538,7 @@ static bool reviewShortcuts(QWidget* parent, const kys::Set& set, std::vector<Sh
     layout->addWidget(buttons);
     if (review.exec() != QDialog::Accepted) return false;
     for (auto& e : entries)
-        if (const auto found = plan.changes.constFind(e.id); found != plan.changes.cend()) e.keys = *found;
+        if (const auto found = plan.changes.constFind(e.id); found != plan.changes.cend()) e.setBindings(*found);
     return true;
 }
 
@@ -430,7 +570,11 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     tree->headerItem()->setText(1, QCoreApplication::translate("ShortcutsDialog", "Raccourci"));
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree->header()->resizeSection(1, 200);
-    tree->setItemDelegate(new KeyDelegate(tree));
+    auto* keyDelegate = new KeyDelegate(tree);
+    tree->setItemDelegate(keyDelegate);
+    QObject::connect(tree->header(), &QHeaderView::sectionResized, tree, [tree](int column) {
+        if (column == 1) tree->doItemsLayout();
+    });
     tree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
 
     // Arbre des menus ; une commande présente dans deux menus n'apparaît qu'une fois
@@ -464,6 +608,8 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         items.insert(e.id, item);
     }
 
+    for (const auto& e : entries)
+        if (auto* item = items.value(e.id)) showKeys(item, e);
     auto* keySearch = new QLineEdit;
     keySearch->setObjectName(QStringLiteral("shortcutsSearch"));
     keySearch->setClearButtonEnabled(true);
@@ -516,67 +662,91 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     warning->setWordWrap(true);
     const auto where = [&](const ShortcutEntry& e) { return QString(e.path).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
 
-    // Un raccourci changé : il est retiré à la commande qui l'avait
-    QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
+    const auto refreshKeys = [&] {
+        const QSignalBlocker block(tree);
+        for (const auto& e : entries)
+            if (auto* item = items.value(e.id)) showKeys(item, e);
+        keySets.refresh();
+    };
+
+    // Retirer seulement la combinaison réattribuée. La première touche restante prend la
+    // place de la touche principale, comme dans le menu et au prochain démarrage.
+    const auto assign = [&](ShortcutEntry& e, const QStringList& keys) {
+        warning->clear();
+        for (auto& other : entries) {
+            if (other.id == e.id) {
+                other.setBindings(keys);
+                continue;
+            }
+            if (e.tool >= 0 && other.tool >= 0 && sameToolGroup(static_cast<Tool>(e.tool), static_cast<Tool>(other.tool))) continue;
+            auto held = other.bindings();
+            for (const auto& key : keys) {
+                if (!held.removeAll(key)) continue;
+                other.setBindings(held);
+                warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(key), where(other)));
+            }
+        }
+        refreshKeys();
+    };
+    keyDelegate->change = [&](QTreeWidgetItem* item, int slot, const QString& keys) {
         const int i = item->data(0, kEntryRole).toInt();
-        if (column != 1 || i < 0) return;
-        ShortcutEntry& e = entries[static_cast<size_t>(i)];
-        const QString keys = QKeySequence(item->text(1), QKeySequence::NativeText).toString(QKeySequence::PortableText);
-        if (keys == e.keys) return;
+        if (i < 0) return;
+        auto& e = entries[static_cast<size_t>(i)];
+        auto list = e.bindings();
+        if (slot < 0 || slot > list.size() || list.value(slot) == keys) return;
         if (e.inTools() && !keys.isEmpty()) {
             const bool letter = keys.size() == 1 && keys[0] >= QLatin1Char('A') && keys[0] <= QLatin1Char('Z');
             const QString holder = letter ? fixedLetterCommand(keys[0].toLatin1()) : QString();
             if ((!letter && !(e.held && menuKeysAllowed(keys))) || !holder.isEmpty()) {
-                const QSignalBlocker b(tree);
-                item->setText(1, shown(e.keys));
+                refreshKeys();
                 warning->setText(letter ? QCoreApplication::translate("ShortcutsDialog", "Le raccourci « %1 » est déjà utilisé par %2.").arg(keys, holder)
                                         : QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Seules les lettres de A à Z servent aux outils.").arg(shown(keys)));
                 return;
             }
         }
-        // Les touches d'origine de la commande restent permises (Q, Maj+Retour arrière)
-        if (!e.inTools() && !menuKeysAllowed(keys) && keys != QKeySequence(e.defaults).toString(QKeySequence::PortableText)) {
-            const QSignalBlocker b(tree);
-            item->setText(1, shown(e.keys));
+        if (!e.inTools() && !menuKeysAllowed(keys) && !e.defaultBindings().contains(keys)) {
+            refreshKeys();
             warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Les commandes de menu doivent avoir Ctrl ou une touche F dans leur raccourci.").arg(shown(keys)));
             return;
         }
-        e.keys = keys;
-        warning->clear();
-        if (keys.isEmpty()) return;
-        for (ShortcutEntry& other : entries) {
-            if (other.id == e.id || other.keys != keys) continue;
-            // Les outils d'un même groupe partagent leur lettre (PhotoCraft #14208)
-            if (e.tool >= 0 && other.tool >= 0 && sameToolGroup(static_cast<Tool>(e.tool), static_cast<Tool>(other.tool))) continue;
-            other.keys.clear();
-            if (QTreeWidgetItem* o = items.value(other.id)) {
-                const QSignalBlocker b(tree);
-                o->setText(1, QString());
-            }
-            warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(keys), where(other)));
+        if (list.contains(keys)) {
+            refreshKeys();
+            return;
         }
-        for (ShortcutEntry& same : entries) // même commande dans un autre menu
-            if (same.id == e.id) same.keys = keys;
+        if (slot < list.size()) list.removeAt(slot);
+        if (!keys.isEmpty()) list.insert(slot, keys);
+        assign(e, list);
+    };
+    QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
+        if (column == 1) keyDelegate->change(item, 0, QKeySequence(item->text(1), QKeySequence::NativeText).toString(QKeySequence::PortableText));
     });
 
-    // Les ensembles de raccourcis : les raccourcis qui diffèrent de ceux par défaut
-    const auto portable = [](const QString& k) { return QKeySequence(k).toString(QKeySequence::PortableText); };
-    keySets.current = [&entries, portable] {
+    // Chaque touche est un attribut distinct. Une ancienne ligne « keys » n'a pas de touches secondaires.
+    keySets.current = [&entries] {
         SetRows rows;
-        for (const ShortcutEntry& e : entries)
-            if (e.keys != portable(e.defaults)) rows[e.id][QStringLiteral("keys")] = e.keys;
+        for (const auto& e : entries) {
+            if (e.bindings() == e.defaultBindings()) continue;
+            auto& row = rows[e.id];
+            row[QStringLiteral("keys")] = e.keys;
+            for (int i = 0; i < e.alternates.size(); ++i) row[QStringLiteral("alt%1").arg(i + 1)] = e.alternates[i];
+        }
         return rows;
     };
-    keySets.apply = [&entries, &items, tree, portable](const SetRows& rows) {
-        for (ShortcutEntry& e : entries) {
+    keySets.apply = [&](const SetRows& rows) {
+        for (auto& e : entries) {
             const auto it = rows.find(e.id);
-            e.keys = it != rows.end() && it->second.count(QStringLiteral("keys")) ? it->second.at(QStringLiteral("keys")) : portable(e.defaults);
+            auto list = e.defaultBindings();
+            if (it != rows.end() && it->second.contains(QStringLiteral("keys"))) {
+                list = {it->second.at(QStringLiteral("keys"))};
+                for (int n = 1; n <= maxShortcutAlternates; ++n) {
+                    const auto alt = it->second.find(QStringLiteral("alt%1").arg(n));
+                    if (alt != it->second.end()) list << alt->second;
+                }
+            }
+            e.setBindings(list);
         }
-        const QSignalBlocker block(tree);
-        for (const ShortcutEntry& e : entries)
-            if (QTreeWidgetItem* item = items.value(e.id)) item->setText(1, shown(e.keys));
+        refreshKeys();
     };
-    QObject::connect(tree, &QTreeWidget::itemChanged, &dlg, [&keySets] { keySets.refresh(); });
 
     // Boutons de droite
     auto* buttons = new QDialogButtonBox(Qt::Vertical);
@@ -585,7 +755,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* side = new QVBoxLayout;
     auto* useDefault = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Utiliser par défaut"));
     auto* add = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Ajouter un raccourci"));
-    add->setEnabled(false); // un seul raccourci par commande pour l'instant
+    add->setObjectName(QStringLiteral("shortcutAdd"));
     auto* remove = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Supprimer le raccourci"));
     auto* summarize = new QPushButton(QCoreApplication::translate("ShortcutsDialog", "Résumer…"));
     QObject::connect(summarize, &QPushButton::clicked, &dlg, [&] {
@@ -604,11 +774,8 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             return;
         }
         if (!reviewShortcuts(&dlg, set, entries)) return;
-        const QSignalBlocker block(tree);
-        for (const auto& e : entries)
-            if (auto* item = items.value(e.id)) item->setText(1, shown(e.keys));
         warning->clear();
-        keySets.refresh();
+        refreshKeys();
     };
     auto* importButton = new QPushButton(QObject::tr("Importer…"));
     importButton->setObjectName(QStringLiteral("shortcutImport"));
@@ -642,11 +809,29 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         QTreeWidgetItem* item = tree->currentItem();
         return item && item->data(0, kEntryRole).toInt() >= 0 ? item : nullptr;
     };
+    useDefault->setObjectName(QStringLiteral("shortcutDefault"));
+    remove->setObjectName(QStringLiteral("shortcutRemove"));
+    const auto updateButtons = [&] {
+        const auto* item = selectedEntry();
+        const auto* e = item ? &entries[static_cast<size_t>(item->data(0, kEntryRole).toInt())] : nullptr;
+        add->setEnabled(e && !e->inTools() && e->alternates.size() < maxShortcutAlternates);
+        useDefault->setEnabled(e && e->bindings() != e->defaultBindings());
+        remove->setEnabled(e && !e->bindings().isEmpty());
+    };
+    QObject::connect(tree, &QTreeWidget::currentItemChanged, &dlg, updateButtons);
+    QObject::connect(tree->model(), &QAbstractItemModel::dataChanged, &dlg, updateButtons);
+    updateButtons();
+    QObject::connect(add, &QPushButton::clicked, &dlg, [&] {
+        if (auto* item = selectedEntry()) keyDelegate->add(item);
+    });
     QObject::connect(useDefault, &QPushButton::clicked, &dlg, [&] {
-        if (QTreeWidgetItem* item = selectedEntry()) item->setText(1, shown(entries[static_cast<size_t>(item->data(0, kEntryRole).toInt())].defaults));
+        if (auto* item = selectedEntry()) {
+            auto& e = entries[static_cast<size_t>(item->data(0, kEntryRole).toInt())];
+            assign(e, e.defaultBindings());
+        }
     });
     QObject::connect(remove, &QPushButton::clicked, &dlg, [&] {
-        if (QTreeWidgetItem* item = selectedEntry()) item->setText(1, QString());
+        if (auto* item = selectedEntry()) keyDelegate->change(item, keyDelegate->selected(item), {});
     });
 
     auto* keysLayout = new QVBoxLayout(keysTab);
