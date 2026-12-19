@@ -705,11 +705,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans un PSD ou PSB, les piles composées de Chrome et de Motif de demi-teintes restent modifiables,
   avec leurs couleurs, leur ordre et la visibilité de chaque effet. Utilisez le format Imagine pour
   garder les autres effets modifiables.
-- Quand Imagine ne reconnaît pas un filtre dynamique PSD, son contenu est conservé dans le fichier
-  Imagine pour le prochain export PSD. L’effet lui-même reste non modifiable.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.
+- Dans les fichiers PSD et PSB, Négatif, Niveaux, Courbes et Teinte/Saturation restent modifiables
+  et se recalculent quand le contenu de l'objet change. Tons foncés/Tons clairs se relit et s'exporte
+  avec ses valeurs par défaut. Pour conserver des valeurs personnalisées, enregistrez au format Imagine.
+- Quand Imagine ne reconnaît pas un filtre dynamique PSD, son contenu est conservé dans le fichier
+  Imagine pour le prochain export PSD. L’effet lui-même reste non modifiable.
 - Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
 - Filtre › Grand-angle adaptatif (`Alt+Maj+Ctrl+A`) : des contraintes tracées sur l'image (Maj pour horizontale ou
   verticale) redressent les lignes qu'un objectif fisheye, grand-angle ou sphérique courbe ; focale d'après l'EXIF du

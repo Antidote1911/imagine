@@ -2254,8 +2254,12 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 - [ ] Les 45 autres effets de galerie ne sont pas exportés en filtres dynamiques PSD.
 - [x] Le fichier Imagine conserve aussi les données de filtre qui dépassent 64 Kio. Les filtres PSD
       non reconnus n’occupent pas le cache des calculs et leurs données sont conservées pour le retour en PSD.
-- [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
-      Camera Raw, Déformation de la marionnette, Déformation de perspective
+- [x] Filtres dynamiques PSD et PSB recalculés par le moteur, même dans un objet imbriqué ou sans fenêtre.
+      Négatif, Niveaux, Courbes et Teinte/Saturation sont modifiables. Tons foncés/Tons clairs se lit et
+      s'écrit aux valeurs par défaut (identifiant 781 sans descripteur). Le format Imagine garde les valeurs
+      personnalisées. Les réglages de Désaturation et d'Égaliser se recalculent aussi dans ce format.
+- [ ] Filtres dynamiques gardés sans recalcul comme dans PhotoCraft. Tons foncés/Tons clairs avec des valeurs
+      personnalisées dans un PSD, Camera Raw, Déformation de la marionnette, Déformation de perspective.
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
       la réunion de sous-tracés est approchée
 - [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et

@@ -35,6 +35,7 @@
 #include "actionspanel.h"
 #include "batchdialog.h"
 #include "typetaskbar.h"
+#include "core/smartadjustment.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "exportdialog.h"
@@ -27305,6 +27306,93 @@ private slots:
         s->setLayerVisible(s->doc().active(), false);
         for (const char* id : ids) QVERIFY(!cmd(id)->isEnabled());
         QVERIFY(cmd("image.adjustments.levels")->isEnabled());
+    }
+
+    void psdSmartAdjustments()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        img::Document contents(36, 24), doc(36, 24);
+        contents.addLayer("Source");
+        for (int x = 0; x < 36; ++x)
+            contents.layer(0).pixels.fillRect({x, 0, 1, 24}, {uint8_t(7 * x), uint8_t(230 - 5 * x), uint8_t(68 + x), 255});
+        img::Layer placed = img::smartLayerFromDocument(contents, "Couleurs", "couleurs.imagine");
+        img::Adjustment levels{.kind = img::Adjustment::Kind::Levels};
+        levels.levelsMaster = {12 / 255.f, 230 / 255.f, 1.4f, 0, 1};
+        img::Adjustment curves{.kind = img::Adjustment::Kind::Curves};
+        curves.curveMaster = {{0, 0}, {65 / 255.f, 115 / 255.f}, {1, 1}};
+        img::Adjustment hue{.kind = img::Adjustment::Kind::HueSaturation};
+        hue.hue = 15;
+        hue.saturation = 24;
+        const std::array<std::string, 5> commands{"image.adjustments.levels", "image.adjustments.curves", "image.adjustments.hueSaturation",
+                                                 "image.adjustments.invert", "image.adjustments.shadowsHighlights"};
+        QVERIFY(img::editSmartFilters(placed, doc.bounds(), [&](img::SmartObject& sm) {
+            for (const auto& command : commands) sm.filters.emplace_back().command = command;
+            sm.filters[0].values = {"-", img::smartAdjustmentValue(levels)};
+            sm.filters[1].values = {"-", img::smartAdjustmentValue(curves)};
+            sm.filters[2].values = {"-", img::smartAdjustmentValue(hue)};
+        }));
+        doc.restore({placed}, 0);
+        const QString path = dir.filePath(QStringLiteral("réglages.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(path, doc, error, nullptr, true), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentSession();
+        const auto smart = [&] { return s->doc().layer(0).smart; };
+        QVERIFY(smart() && smart()->filters.size() == commands.size());
+        for (size_t i = 0; i < commands.size(); ++i) {
+            QCOMPARE(smart()->filters[i].command, commands[i]);
+            QVERIFY(smart()->filters[i].fn);
+            QVERIFY(!smart()->filters[i].name.empty());
+        }
+        const auto image = s->render();
+        for (int i = 0; i < int(commands.size()); ++i) {
+            w.setSmartFilterVisible(0, i, false);
+            QVERIFY(s->render() != image);
+            w.setSmartFilterVisible(0, i, true);
+            QCOMPARE(s->render(), image);
+        }
+        QTimer::singleShot(20, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* gamma = dlg->findChild<QDoubleSpinBox*>();
+            QVERIFY(gamma);
+            QCOMPARE(gamma->value(), 1.4);
+            gamma->setValue(0.7);
+            dlg->accept();
+        });
+        w.editSmartFilter(0, 0);
+        QVERIFY(s->render() != image);
+        s->undo();
+        QCOMPARE(s->render(), image);
+        // Une quantité autre que celle du descripteur PSD sans options reste éditable dans Imagine.
+        QTimer::singleShot(20, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto fields = dlg->findChildren<QDoubleSpinBox*>();
+            QCOMPARE(fields.size(), 10);
+            QCOMPARE(fields.front()->value(), 35.0);
+            fields.front()->setValue(75);
+            fields[4]->setValue(12);
+            dlg->accept();
+        });
+        w.editSmartFilter(0, 4);
+        const auto edited = s->render();
+        QVERIFY(edited != image);
+        QVERIFY(img::recordedAdjustmentFilter(smart()->filters[4]));
+        const auto native = dir.filePath(QStringLiteral("réglages.imagine"));
+        QVERIFY2(s->writeNative(native, error), qPrintable(error));
+        QVERIFY(w.openFile(native));
+        s = w.currentSession();
+        w.setSmartFilterVisible(0, 4, false);
+        QVERIFY(s->render() != edited);
+        w.setSmartFilterVisible(0, 4, true);
+        QCOMPARE(s->render(), edited);
     }
 
     void smartAdjustments()
