@@ -12211,6 +12211,43 @@ static void testObjectSelection()
     const auto subject = selectSubject(sampler, W, H);
     CHECK(subject && std::abs(area(*subject) - disc) < disc * 0.1);
     CHECK(subject && at(*subject, 100, 90) == 255 && at(*subject, 10, 10) == 0);
+    // Afficher tous les objets : deux disques, le fond et un objet transparent. Une seule lecture de
+    // l'image de travail, même quand les points de la grille rencontrent plusieurs fois le même objet.
+    int fullReads = 0;
+    const QuickSampler discs = [&](Rect box, std::vector<std::array<float, 4>>& out) {
+        if (box == Rect{0, 0, W, H}) ++fullReads;
+        out.clear();
+        for (int y = box.y; y < box.bottom(); ++y)
+            for (int x = box.x; x < box.right(); ++x) {
+                const auto in = [&](int cx, int cy) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= 23 * 23; };
+                using Pixel = std::array<float, 4>;
+                out.push_back(in(50, 50) ? Pixel{1, 0, 0, 1} : in(150, 145) ? Pixel{0, 0, 1, 1} :
+                              in(50, 145) ? Pixel{1, 1, 0, 0} : Pixel{1, 1, 1, 1});
+            }
+    };
+    const auto objects = findAllObjects(discs, W, H);
+    CHECK(objects.size() == 2 && fullReads == 1);
+    const auto shown = [&](int x, int y) {
+        return std::ranges::any_of(objects, [&](const auto& obj) { return objectCovers(obj, x, y); });
+    };
+    CHECK(shown(50, 50) && shown(150, 145) && !shown(50, 145) && !shown(10, 10));
+    CHECK(!objectCovers({{1, 1, 1, 1}, {127}}, 1, 1) && objectCovers({{1, 1, 1, 1}, {128}}, 1, 1));
+    int calls = 0;
+    CHECK(findAllObjects(discs, W, H, [&] { return ++calls > 48; }).empty() && calls == 49);
+    CHECK(findAllObjects({}, 1, 1).empty());
+    // Une image plus grande que la bande de lecture. Le disque traverse la limite des deux bandes.
+    int largest = 0;
+    const QuickSampler large = [&](Rect box, std::vector<std::array<float, 4>>& out) {
+        largest = std::max(largest, box.w * box.h);
+        out.clear();
+        for (int y = box.y; y < box.bottom(); ++y)
+            for (int x = box.x; x < box.right(); ++x) {
+                const bool red = (x - 700) * (x - 700) + (y - 740) * (y - 740) < 70 * 70;
+                out.push_back({1, red ? 0.f : 1.f, red ? 0.f : 1.f, 1});
+            }
+    };
+    const auto band = objectAt(large, 1400, 900, 700, 740);
+    CHECK(band && objectCovers(*band, 700, 710) && objectCovers(*band, 700, 790) && largest <= 1024 * 1024);
     // Modèle de couleurs : un rouge est plus probable pour le mélange du rouge
     std::vector<std::array<float, 3>> reds(200, {0.85f, 0.1f, 0.1f}), greys(200, {0.45f, 0.47f, 0.5f});
     for (size_t i = 0; i < 200; ++i) reds[i][0] += static_cast<float>(i % 7) / 255.f, greys[i][1] += static_cast<float>(i % 5) / 255.f;

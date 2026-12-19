@@ -286,6 +286,13 @@ struct QuickSelectSettings {
 // Lasso, échantillonner tous les calques, soustraction d'objet (Alt : l'objet trouvé dans la forme est retiré)
 struct ObjectSelectSettings {
     bool finder = true;
+    bool manualRefresh = false;
+    bool showAll = false; // transitoire, jusqu'au changement d'outil
+    int overlayColor = 6, overlayOpacity = 32, overlayOutline = 0;
+    int overlayShow = 0; // automatique, toujours, jamais
+    static constexpr std::array<QRgb, 13> colors{
+        0x78adf6, 0x85dc6a, 0xb5dc6a, 0xdcd64b, 0xf79744, 0xfc5d5b, 0xcc1a7e,
+        0xa96adc, 0x544be7, 0xb014c0, 0x1c8488, 0xf2f2f2, 0x1a1a1a};
     bool lasso = false;
     bool allLayers = false;
     bool subtract = true;

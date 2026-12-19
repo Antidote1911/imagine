@@ -5156,6 +5156,12 @@ private slots:
         t.eraserMode = EraserMode::Block;
         t.clone.aligned = false;
         t.wand.tolerance = 77;
+        t.object.manualRefresh = t.object.showAll = true;
+        t.object.hardEdge = false;
+        t.object.overlayColor = 3;
+        t.object.overlayOpacity = 84;
+        t.object.overlayOutline = 5;
+        t.object.overlayShow = 2;
         // Retouche, Retirer, Pièce, mélangeur… : PhotoCraft garde toutes les options des barres
         t.retouchSettings(Tool::Burn).brush.size = 33;
         t.retouchSettings(Tool::Burn).retouch.exposure = 0.25f;
@@ -5175,6 +5181,11 @@ private slots:
         ToolState back;
         loadToolSettings(settings, back);
         QCOMPARE(back.tool, Tool::Eraser);
+        QVERIFY(back.object.manualRefresh && !back.object.hardEdge && !back.object.showAll);
+        QCOMPARE(back.object.overlayColor, 3);
+        QCOMPARE(back.object.overlayOpacity, 84);
+        QCOMPARE(back.object.overlayOutline, 5);
+        QCOMPARE(back.object.overlayShow, 2);
         QCOMPARE(back.foreground, QColor(12, 34, 56));
         QCOMPARE(back.background, QColor(200, 100, 50));
         QCOMPARE(back.brush.size, 77.0f);
@@ -20169,6 +20180,153 @@ private slots:
             QApplication::processEvents();
             w.grab().save(dir + QStringLiteral("/tranches.png"));
         }
+    }
+
+    void objectFinderPreview()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(200, 200, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        std::vector<uint8_t> px(200 * 200 * 4, 255);
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 200; ++x) {
+                auto* q = &px[static_cast<size_t>(y * 200 + x) * 4];
+                if ((x - 50) * (x - 50) + (y - 50) * (y - 50) < 625) q[1] = q[2] = 0;
+                if ((x - 150) * (x - 150) + (y - 145) * (y - 145) < 484) q[0] = q[1] = 0;
+            }
+        d.layer(0).pixels.writeRect({0, 0, 200, 200}, px.data(), 800);
+        s->pixelsChanged(s->docRect());
+        const int before = s->history().index();
+        w.setTool(Tool::ObjectSelection);
+        auto* refresh = w.findChild<QToolButton*>(QStringLiteral("objectRefresh"));
+        auto* show = w.findChild<QToolButton*>(QStringLiteral("objectShowAll"));
+        auto* finder = w.findChild<QCheckBox*>(QStringLiteral("objectFinder"));
+        auto* color = w.findChild<QComboBox*>(QStringLiteral("objectOverlayColor"));
+        auto* opacity = w.findChild<QSpinBox*>(QStringLiteral("objectOverlayOpacity"));
+        auto* outline = w.findChild<QSpinBox*>(QStringLiteral("objectOverlayOutline"));
+        auto* manual = w.findChild<QRadioButton*>(QStringLiteral("objectRefreshMode1"));
+        auto* never = w.findChild<QRadioButton*>(QStringLiteral("objectOverlayShow2"));
+        auto* always = w.findChild<QRadioButton*>(QStringLiteral("objectOverlayShow1"));
+        QVERIFY(refresh && refresh->isEnabled() && show && show->isCheckable() && !show->isChecked());
+        QVERIFY(finder && finder->isChecked() && manual && never && always && color && opacity && outline);
+        QVERIFY(color->count() == 13 && !color->itemIcon(6).isNull() && color->currentIndex() == 6);
+        QVERIFY(opacity->value() == 32 && outline->value() == 0 && outline->maximum() == 50);
+        const auto enter = [&](QPoint p) {
+            QEnterEvent event(p, p, canvas->mapToGlobal(QPointF(p)));
+            QApplication::sendEvent(canvas, &event);
+        };
+        const auto leave = [&] {
+            QEvent event(QEvent::Leave);
+            QApplication::sendEvent(canvas, &event);
+        };
+        const auto overlay = [&](QPoint p) {
+            QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            canvas->paintOverlay(painter, canvas->rect());
+            painter.end();
+            return image.pixelColor(p);
+        };
+        const QPoint red = canvas->fromDoc({50, 50}).toPoint(), blue = canvas->fromDoc({150, 145}).toPoint();
+        enter(red);
+        QCOMPARE(overlay(red).alpha(), 0);
+        QTRY_COMPARE(overlay(red).alpha(), 82);
+        QCOMPARE(overlay(blue).alpha(), 0);
+        color->setCurrentIndex(1);
+        opacity->setValue(100);
+        QCOMPARE(overlay(red), QColor(0x85, 0xdc, 0x6a));
+        never->click();
+        QCOMPARE(overlay(red).alpha(), 0);
+        always->click();
+        opacity->setValue(0);
+        outline->setValue(6);
+        QCOMPARE(overlay(red).alpha(), 0);
+        QVERIFY(overlay(canvas->fromDoc({75, 50}).toPoint()).alpha() > 0);
+        opacity->setValue(100);
+        leave();
+        QCOMPARE(overlay(red).alpha(), 0);
+        show->click();
+        QTRY_COMPARE(overlay(blue).alpha(), 255);
+        QCOMPARE(overlay(red).alpha(), 255);
+        QCOMPARE(overlay(canvas->fromDoc({100, 100}).toPoint()).alpha(), 0);
+        QTest::keyPress(canvas, Qt::Key_N);
+        QVERIFY(show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_N);
+        QVERIFY(!show->isChecked());
+        QCOMPARE(overlay(blue).alpha(), 0);
+        QTest::keyPress(canvas, Qt::Key_N);
+        QVERIFY(show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_N);
+        QVERIFY(!show->isChecked());
+        QVERIFY(!d.hasSelection() && before == s->history().index());
+        manual->click();
+        s->pixelsChanged(s->docRect());
+        enter(red);
+        QTest::qWait(220);
+        QCOMPARE(overlay(red).alpha(), 0);
+        refresh->click();
+        QTRY_COMPARE(overlay(red).alpha(), 255);
+        finder->click();
+        QCOMPARE(overlay(red).alpha(), 0);
+        finder->click();
+        QCOMPARE(overlay(red).alpha(), 255);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, red);
+        QCOMPARE(overlay(red).alpha(), 0);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, red);
+        QVERIFY(d.hasSelection() && d.selection().at(50, 50) == 255 && !d.selection().at(150, 145));
+        QCOMPARE(overlay(red).alpha(), 255);
+        s->deselect();
+        show->click();
+        w.setTool(Tool::Move);
+        QVERIFY(!w.tools().object.showAll);
+        w.setTool(Tool::ObjectSelection);
+        enter(red);
+        QCOMPARE(overlay(red).alpha(), 255);
+        // Changer de source périme l'analyse, y compris si un travail de fond se termine ensuite.
+        auto* composite = w.findChild<QCheckBox*>(QStringLiteral("objectAllLayers"));
+        QVERIFY(composite);
+        composite->click();
+        QTest::qWait(180);
+        QCOMPARE(overlay(red).alpha(), 0);
+        refresh->click();
+        QTRY_COMPARE(overlay(red).alpha(), 255);
+        composite->click();
+        s->addLayer();
+        refresh->click();
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Échantillonner tous les calques")));
+        leave();
+        QVERIFY(w.statusBar()->currentMessage().isEmpty());
+        enter(red);
+        composite->click();
+        refresh->click();
+        QTRY_COMPARE(overlay(red).alpha(), 255);
+        // Le pinceau cherche sur l'image fusionnée avec son propre aperçu, même si celui de l'outil est masqué.
+        never->click();
+        w.setTool(Tool::AdjustmentBrush);
+        auto* choose = w.findChild<QToolButton*>(QStringLiteral("adjustmentBrushChooseObject"));
+        QVERIFY(choose);
+        choose->click();
+        enter(red);
+        QTRY_COMPARE(overlay(red).alpha(), 82);
+        QTest::keyPress(canvas, Qt::Key_Alt);
+        QCOMPARE(overlay(red).alpha(), 0);
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        QTRY_COMPARE(overlay(red).alpha(), 82);
+        w.setTool(Tool::ObjectSelection);
+        always->click();
+        refresh->click();
+        QTRY_COMPARE(overlay(red).alpha(), 255);
+        std::fill(px.begin(), px.end(), uint8_t(255));
+        d.layer(0).pixels.writeRect({0, 0, 200, 200}, px.data(), 800);
+        s->pixelsChanged(s->docRect());
+        QCOMPARE(overlay(red).alpha(), 0);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, red);
+        QVERIFY(!d.hasSelection());
     }
 
     void objectSelectionTool()

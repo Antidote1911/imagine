@@ -187,6 +187,12 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("objectLasso", t.object.lasso);
     OPTION("objectAllLayers", t.object.allLayers);
     OPTION("objectSubtract", t.object.subtract);
+    OPTION("objectHardEdge", t.object.hardEdge);
+    OPTION("objectManualRefresh", t.object.manualRefresh);
+    OPTION("objectOverlayColor", t.object.overlayColor, 0, static_cast<int>(ObjectSelectSettings::colors.size()) - 1);
+    OPTION("objectOverlayOpacity", t.object.overlayOpacity, 0, 100);
+    OPTION("objectOverlayOutline", t.object.overlayOutline, 0, 50);
+    OPTION("objectOverlayShow", t.object.overlayShow, 0, 2);
     OPTION("magneticWidth", t.magnetic.width, 1, 256);
     OPTION("magneticContrast", t.magnetic.contrast, 1, 100);
     OPTION("magneticFrequency", t.magnetic.frequency, 0, 100);

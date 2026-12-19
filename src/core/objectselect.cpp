@@ -187,19 +187,23 @@ struct Work {
 Work sample(const QuickSampler& sampler, Rect r, int step)
 {
     std::vector<std::array<float, 4>> src;
-    sampler(r, src);
     Work out;
     out.w = (r.w + step - 1) / step;
     out.h = (r.h + step - 1) / step;
     out.px.assign(static_cast<size_t>(out.w) * out.h, {0, 0, 0});
     out.alpha.assign(out.px.size(), 0);
-    for (int y = 0; y < out.h; ++y)
+    // Au survol d'une grande image, ne déplier en flottants qu'une bande à la fois. Les bandes
+    // se terminent toujours entre deux blocs, pour garder exactement les mêmes moyennes.
+    const int rows = std::max(1, (1024 * 1024 / r.w) / step);
+    for (int y = 0; y < out.h; ++y) {
+        const int start = y / rows * rows * step;
+        if (y % rows == 0) sampler({r.x, r.y + start, r.w, std::min(rows * step, r.h - start)}, src);
         for (int x = 0; x < out.w; ++x) {
             std::array<double, 4> acc{};
             int n = 0;
             for (int yy = y * step; yy < std::min(r.h, (y + 1) * step); ++yy)
                 for (int xx = x * step; xx < std::min(r.w, (x + 1) * step); ++xx) {
-                    const auto& p = src[static_cast<size_t>(yy) * r.w + xx];
+                    const auto& p = src[static_cast<size_t>(yy - start) * r.w + xx];
                     for (int c = 0; c < 3; ++c) acc[static_cast<size_t>(c)] += p[3] * p[static_cast<size_t>(c)] + (1 - p[3]) * 0.5;
                     acc[3] += p[3];
                     ++n;
@@ -208,6 +212,7 @@ Work sample(const QuickSampler& sampler, Rect r, int step)
             for (int c = 0; c < 3; ++c) out.px[i][static_cast<size_t>(c)] = static_cast<float>(acc[static_cast<size_t>(c)] / std::max(1, n));
             out.alpha[i] = static_cast<float>(acc[3] / std::max(1, n));
         }
+    }
     return out;
 }
 
@@ -640,9 +645,8 @@ bool mostlyOneColour(const std::vector<Rgb>& lab, const std::vector<bool>& grown
 
 // fine : croissance sur la copie non lissée, avec un pas de bord plus petit, pour un objet uni à peine contrasté
 // (« Choisir un objet ») ; canvas est alors une fenêtre de document
-std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, Rect canvas, int px, int py, int step, bool fine)
+std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, Rect canvas, int px, int py, int step, bool fine, const Work& im)
 {
-    const Work im = sample(sampler, canvas, step);
     const int w = im.w, h = im.h;
     if (w < 2 || h < 2) return std::nullopt;
     std::vector<bool> opaque(im.px.size());
@@ -704,7 +708,7 @@ std::optional<QuickRegion> objectIn(const QuickSampler& sampler, Rect document, 
     return finish(sampler, canvas, step, low, w, h, &models->first, &models->second);
 }
 
-std::optional<QuickRegion> objectAtTuned(const QuickSampler& sampler, int width, int height, float x, float y, bool fine)
+std::optional<QuickRegion> objectAtTuned(const QuickSampler& sampler, int width, int height, float x, float y, bool fine, const Work* whole = nullptr)
 {
     if (width < 4 || height < 4 || !std::isfinite(x) || !std::isfinite(y)) return std::nullopt;
     const int px = static_cast<int>(std::floor(x)), py = static_cast<int>(std::floor(y));
@@ -716,7 +720,12 @@ std::optional<QuickRegion> objectAtTuned(const QuickSampler& sampler, int width,
         if (one.empty() || one[0][3] < 0.5f) return std::nullopt;
     }
     int step = scaleFor(canvas, kObjectAtWork);
-    if (auto r = objectIn(sampler, canvas, canvas, px, py, step, fine)) return r;
+    Work work;
+    if (!whole) {
+        work = sample(sampler, canvas, step);
+        whole = &work;
+    }
+    if (auto r = objectIn(sampler, canvas, canvas, px, py, step, fine, *whole)) return r;
     // Un petit objet se perd dans la copie réduite : recherche plus fine autour du point
     const int side = static_cast<int>(std::sqrt(static_cast<double>(kObjectAtWork)));
     while (step > 1) {
@@ -724,12 +733,17 @@ std::optional<QuickRegion> objectAtTuned(const QuickSampler& sampler, int width,
         const int half = side * step / 2;
         const Rect window = Rect{px - half, py - half, 2 * half, 2 * half}.intersected(canvas);
         if (window.w < 4 || window.h < 4) continue;
-        if (auto r = objectIn(sampler, canvas, window, px, py, step, fine)) return r;
+        if (auto r = objectIn(sampler, canvas, window, px, py, step, fine, sample(sampler, window, step))) return r;
     }
     return std::nullopt;
 }
 
 } // namespace
+
+bool objectCovers(const QuickRegion& r, int x, int y)
+{
+    return r.bounds.contains(x, y) && r.coverage[static_cast<size_t>(y - r.bounds.y) * r.bounds.w + (x - r.bounds.x)] >= 128;
+}
 
 std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y)
 {
@@ -1373,14 +1387,41 @@ float spread(const std::vector<float>& v)
     return static_cast<float>(std::sqrt(sq / n));
 }
 
-bool covers(const QuickRegion& r, int x, int y)
-{
-    return r.bounds.contains(x, y) && r.coverage[static_cast<size_t>(y - r.bounds.y) * r.bounds.w + (x - r.bounds.x)] >= 128;
-}
-
 size_t coveredCount(const QuickRegion& r)
 {
     return static_cast<size_t>(std::count_if(r.coverage.begin(), r.coverage.end(), [](uint8_t v) { return v >= 128; }));
+}
+
+// Sur le fond, deux couleurs qui diffèrent de deux niveaux au plus par composante valent un seul essai.
+bool sameSeedColour(const std::array<float, 4>& a, const std::array<float, 4>& b)
+{
+    for (size_t c = 0; c < 4; ++c)
+        if (std::abs(a[c] - b[c]) > 2 / 255.f) return false;
+    return true;
+}
+
+bool missedColour(const std::vector<std::array<float, 4>>& misses, const std::array<float, 4>& colour)
+{
+    return std::ranges::any_of(misses, [&](const auto& m) { return sameSeedColour(m, colour); });
+}
+
+// PhotoCraft (smartselect_cmds::mostly_found) écarte les fins morceaux de bord et les doublons.
+bool mostlyFound(const QuickRegion& r, const std::vector<QuickRegion>& found)
+{
+    if (found.empty()) return false;
+    const size_t count = coveredCount(r);
+    for (const auto& f : found) {
+        const Rect b{f.bounds.x - 2, f.bounds.y - 2, f.bounds.w + 4, f.bounds.h + 4};
+        if (b.intersected(r.bounds) == r.bounds && count * 10 <= coveredCount(f)) return true;
+    }
+    size_t inside = 0, covered = 0;
+    for (int y = r.bounds.y; y < r.bounds.bottom(); y += 4)
+        for (int x = r.bounds.x; x < r.bounds.right(); x += 4)
+            if (objectCovers(r, x, y)) {
+                ++inside;
+                if (std::ranges::any_of(found, [&](const auto& f) { return objectCovers(f, x, y); })) ++covered;
+            }
+    return covered * 2 > inside;
 }
 
 // Les deux zones en une : la plus forte couverture de chaque pixel
@@ -1476,19 +1517,14 @@ std::optional<QuickRegion> enclosing(const QuickSampler& sampler, Rect canvas, i
     std::vector<std::array<float, 4>> misses, one; // couleurs où rien n'a été trouvé : cherchées une seule fois
     for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
         int x = px, y = py;
-        while (covers(r, x, y) && canvas.contains(x, y)) x += dx, y += dy;
+        while (objectCovers(r, x, y) && canvas.contains(x, y)) x += dx, y += dy;
         x += dx * gap;
         y += dy * gap;
-        if (!canvas.contains(x, y) || std::any_of(seen.begin(), seen.end(), [&](const QuickRegion& s) { return covers(s, x, y); })) continue;
+        if (!canvas.contains(x, y) || std::any_of(seen.begin(), seen.end(), [&](const QuickRegion& s) { return objectCovers(s, x, y); })) continue;
         sampler({x, y, 1, 1}, one);
         if (one.empty()) continue;
         const std::array<float, 4> colour = one[0];
-        if (std::any_of(misses.begin(), misses.end(), [&](const std::array<float, 4>& m) {
-                for (size_t c = 0; c < 4; ++c)
-                    if (std::abs(m[c] - colour[c]) > 2 / 255.f) return false;
-                return true;
-            }))
-            continue;
+        if (missedColour(misses, colour)) continue;
         std::optional<QuickRegion> g = objectAtTuned(sampler, canvas.w, canvas.h, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, false);
         if (!g) {
             misses.push_back(colour);
@@ -1498,7 +1534,7 @@ std::optional<QuickRegion> enclosing(const QuickSampler& sampler, Rect canvas, i
         size_t inside = 0;
         for (size_t i = 0; i < r.coverage.size(); ++i)
             if (r.coverage[i] >= 128)
-                inside += covers(filled, r.bounds.x + static_cast<int>(i % static_cast<size_t>(r.bounds.w)), r.bounds.y + static_cast<int>(i / static_cast<size_t>(r.bounds.w)));
+                inside += objectCovers(filled, r.bounds.x + static_cast<int>(i % static_cast<size_t>(r.bounds.w)), r.bounds.y + static_cast<int>(i / static_cast<size_t>(r.bounds.w)));
         if (static_cast<float>(inside) >= static_cast<float>(inner) * 0.9f && coveredCount(filled) > inner) return g;
         seen.push_back(std::move(*g));
     }
@@ -1642,6 +1678,40 @@ std::optional<QuickRegion> textureAt(const QuickSampler& sampler, Rect canvas, i
 }
 
 } // namespace
+
+std::vector<QuickRegion> findAllObjects(const QuickSampler& sampler, int width, int height, const std::function<bool()>& cancelled)
+{
+    if (width < 4 || height < 4) return {};
+    constexpr int grid = 12;
+    const Rect canvas{0, 0, width, height};
+    const float cw = static_cast<float>(width) / grid, ch = static_cast<float>(height) / grid;
+    std::vector<QuickRegion> found;
+    std::vector<std::array<float, 4>> misses, one;
+    std::optional<Work> whole;
+    for (int gy = 0; gy < grid; ++gy)
+        for (int gx = 0; gx < grid; ++gx) {
+            if (cancelled && cancelled()) return {};
+            const float x = (gx + 0.5f) * cw, y = (gy + 0.5f) * ch;
+            const int px = static_cast<int>(x), py = static_cast<int>(y);
+            if (std::ranges::any_of(found, [&](const auto& f) { return objectCovers(f, px, py); })) continue;
+            sampler({px, py, 1, 1}, one);
+            if (one.empty() || one.front()[3] < 0.5f || missedColour(misses, one.front())) continue;
+            // Une seule copie réduite pour tous les points, et aucune sur un calque vide.
+            if (!whole) whole = sample(sampler, canvas, scaleFor(canvas, kObjectAtWork));
+            auto object = objectAtTuned(sampler, width, height, x, y, false, &*whole);
+            if (!object) {
+                // Près du contour, le double lissage 3 × 3 peut faire manquer l'objet. Ne pas écarter
+                // sa couleur pour le reste de la grille si le voisinage contient aussi du fond.
+                std::vector<std::array<float, 4>> neighbours;
+                sampler(Rect{px - 2, py - 2, 5, 5}.intersected(canvas), neighbours);
+                if (std::ranges::all_of(neighbours, [&](const auto& v) { return sameSeedColour(v, one.front()); }))
+                    misses.push_back(one.front());
+            } else if (!mostlyFound(*object, found)) {
+                found.push_back(std::move(*object));
+            }
+        }
+    return found;
+}
 
 std::optional<QuickRegion> chooseObjectAt(const QuickSampler& sampler, int width, int height, float x, float y)
 {

@@ -276,6 +276,8 @@ public:
 protected:
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;
+    void keyReleaseEvent(QKeyEvent*) override;
     void showEvent(QShowEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
@@ -285,6 +287,8 @@ protected:
     Session* layerDropTarget(QPoint pos) const;
 
 private:
+    bool objectPreviewHeld_ = false;
+    void holdObjectPreview(bool down);
     struct Handler {
         std::function<void()> run;
         bool needsDocument = true;

@@ -103,6 +103,7 @@ public:
     bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
     void fitRectToWindow(const img::Rect& box); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
+    void refreshObjectFinder();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
     // Cadre de recadrage : celui qu'on a tracé, sinon la sélection ou tout le document, aux proportions choisies
     img::CropFrame cropFrame() const;
@@ -381,6 +382,7 @@ signals:
     void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)
     void colorPicked(const QColor& color, bool background);
     void message(const QString& text);
+    void objectLayerHint(bool show);
     void brushResized(); // taille, dureté ou opacité changées en glissant sur l'image
     void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
@@ -751,6 +753,11 @@ private:
     int samplerDrag_ = -1;
     QPointF samplerPress_; // début du glisser d'un échantillon
     QPoint samplerAnchor_; // Maj : la rangée ou la colonne gardée
+    struct ObjectFinder;
+    ObjectFinder* finder_ = nullptr;
+    void syncObjectFinder(bool pixelsChanged = false);
+    void paintObjectFinder(QPainter& painter);
+    std::shared_ptr<const img::QuickRegion> cachedObject(QPointF point) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage cloneOverlay_;                // source rendue, gardée tant que son document ne change pas
