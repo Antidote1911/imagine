@@ -448,6 +448,31 @@ bool menuKeysAllowed(const QString& keys)
     return c.keyboardModifiers().testFlag(Qt::ControlModifier) || (c.key() >= Qt::Key_F1 && c.key() <= Qt::Key_F35);
 }
 
+QString reservedShortcutWarning(const QString& keys)
+{
+    const QKeySequence seq(keys, QKeySequence::PortableText);
+    if (seq.isEmpty()) return {};
+    const auto key = seq[0].key();
+    const auto mods = seq[0].keyboardModifiers();
+    // PhotoCraft, prefs/shortcuts.rs. Qt représente Commande par ControlModifier sur Mac.
+#ifdef Q_OS_MACOS
+    constexpr auto switcher = Qt::ControlModifier;
+    const bool reserved = (key == Qt::Key_Escape && mods == (Qt::ControlModifier | Qt::AltModifier))
+                       || (key == Qt::Key_QuoteLeft && mods == Qt::ControlModifier);
+#else
+    constexpr auto switcher = Qt::AltModifier;
+    const bool reserved = (key == Qt::Key_F4 && mods == Qt::AltModifier)
+                       || (key == Qt::Key_Delete && mods == (Qt::ControlModifier | Qt::AltModifier))
+#ifdef Q_OS_WIN
+                       || (key == Qt::Key_Escape && (mods & ~Qt::ShiftModifier) == Qt::ControlModifier);
+#else
+                       || (key >= Qt::Key_F1 && key <= Qt::Key_F12 && mods == (Qt::ControlModifier | Qt::AltModifier));
+#endif
+#endif
+    if (!reserved && !((key == Qt::Key_Tab || key == Qt::Key_Backtab) && (mods & ~Qt::ShiftModifier) == switcher)) return {};
+    return QObject::tr("Le système réserve le raccourci « %1 ».").arg(shown(keys));
+}
+
 QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
 {
     const QString title = QCoreApplication::translate("ShortcutsDialog", "Imagine par défaut").toHtmlEscaped();
@@ -659,6 +684,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     changeCategory(kind->currentIndex());
 
     auto* warning = new QLabel;
+    warning->setObjectName(QStringLiteral("shortcutWarning"));
     warning->setWordWrap(true);
     const auto where = [&](const ShortcutEntry& e) { return QString(e.path).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
 
@@ -694,6 +720,11 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         auto& e = entries[static_cast<size_t>(i)];
         auto list = e.bindings();
         if (slot < 0 || slot > list.size() || list.value(slot) == keys) return;
+        if (const auto reason = reservedShortcutWarning(keys); !reason.isEmpty()) {
+            refreshKeys();
+            warning->setText(reason);
+            return;
+        }
         if (e.inTools() && !keys.isEmpty()) {
             const bool letter = keys.size() == 1 && keys[0] >= QLatin1Char('A') && keys[0] <= QLatin1Char('Z');
             const QString holder = letter ? fixedLetterCommand(keys[0].toLatin1()) : QString();
@@ -733,6 +764,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         return rows;
     };
     keySets.apply = [&](const SetRows& rows) {
+        warning->clear();
         for (auto& e : entries) {
             const auto it = rows.find(e.id);
             auto list = e.defaultBindings();
@@ -742,6 +774,12 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                     const auto alt = it->second.find(QStringLiteral("alt%1").arg(n));
                     if (alt != it->second.end()) list << alt->second;
                 }
+                list.removeIf([&](const QString& key) {
+                    const auto reason = reservedShortcutWarning(key);
+                    if (reason.isEmpty()) return false;
+                    warning->setText(reason);
+                    return true;
+                });
             }
             e.setBindings(list);
         }

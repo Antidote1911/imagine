@@ -11439,7 +11439,12 @@ private slots:
     {
         MainWindow w;
         w.show();
-        const auto restore = qScopeGuard([] {
+        const auto previewKey = QStringLiteral("shortcuts/tools.togglePreviewMode");
+        const auto preview = QSettings().value(previewKey);
+        const auto restore = qScopeGuard([&] {
+            // Les deux lassos reprennent temporairement la touche N de l'aperçu.
+            if (preview.isValid()) QSettings().setValue(previewKey, preview);
+            else QSettings().remove(previewKey);
             std::map<Tool, char> keys;
             for (const auto& g : toolGroups())
                 for (Tool t : g) keys[t] = toolInfo(t).key;
@@ -12891,6 +12896,11 @@ private slots:
                     auto* sets = dlg->findChild<QComboBox*>(QStringLiteral("shortcutSet"));
                     const int index = sets->findData(QStringLiteral("Secondaires"));
                     QVERIFY(index > 0);
+                    // Une préférence résiduelle peut déclencher une demande d'enregistrement.
+                    QTimer::singleShot(0, dlg, [] {
+                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                        if (box && box->objectName() == QStringLiteral("setSwitchBox")) box->button(QMessageBox::No)->click();
+                    });
                     emit sets->activated(index);
                 }
             });
@@ -12983,7 +12993,18 @@ private slots:
             category->setCurrentIndex(0);
             const auto items = tree->findItems(QStringLiteral("Dupliquer…"), Qt::MatchExactly | Qt::MatchRecursive);
             QVERIFY(!items.isEmpty());
-            items.first()->setText(1, QKeySequence(QStringLiteral("Ctrl+Alt+F7")).toString(QKeySequence::NativeText));
+#ifdef Q_OS_MACOS
+            const auto reserved = QStringLiteral("Ctrl+Alt+Esc");
+#else
+            const auto reserved = QStringLiteral("Alt+F4");
+#endif
+            const auto previous = items.first()->text(1);
+            items.first()->setText(1, QKeySequence(reserved).toString(QKeySequence::NativeText));
+            QCOMPARE(items.first()->text(1), previous);
+            auto* warning = dlg->findChild<QLabel*>(QStringLiteral("shortcutWarning"));
+            QVERIFY(warning);
+            QCOMPARE(warning->text(), reservedShortcutWarning(reserved));
+            items.first()->setText(1, QKeySequence(QStringLiteral("Ctrl+Shift+F10")).toString(QKeySequence::NativeText));
             if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
                 dlg->grab().save(shots + QStringLiteral("/export-raccourcis.png"));
             QTimer::singleShot(0, dlg, [&] {
@@ -13008,7 +13029,7 @@ private slots:
                 if (row.id == id && !row.shortcuts.empty()) return row.shortcuts.front().keys;
             return QString();
         };
-        QCOMPARE(exported(QStringLiteral("image.duplicate")), QStringLiteral("Ctrl+Alt+F7"));
+        QCOMPARE(exported(QStringLiteral("image.duplicate")), QStringLiteral("Ctrl+Shift+F10"));
         QCOMPARE(exported(QStringLiteral("file.open")), w.command(QStringLiteral("file.open"))->shortcut().toString(QKeySequence::PortableText));
         QCOMPARE(exported(QStringLiteral("tools.select.move")), QString(QLatin1Char(toolKey(Tool::Move))));
     }
@@ -13065,6 +13086,15 @@ private slots:
         QCOMPARE(overlap.changes.size(), 1);
         QCOMPARE(overlap.changes.value("c"), QStringList{"F7"});
         QCOMPARE(overlap.notices.size(), size_t(1));
+#ifdef Q_OS_MACOS
+        const auto refused = read("<command name='Copy'><shortcut>Cmd+Alt+Esc</shortcut></command>");
+#else
+        const auto refused = read("<command name='Copy'><shortcut>Alt+F4</shortcut></command>");
+#endif
+        const auto blocked = kys::plan(refused, entries);
+        QVERIFY(blocked.changes.isEmpty());
+        QCOMPARE(blocked.notices.size(), size_t(1));
+        QVERIFY(blocked.notices.front().message.contains(QStringLiteral("réserve")));
         const auto many = read("<command name='Copy'>" + QByteArray("<shortcut>F3</shortcut>").repeated(65) + "</command>");
         const auto capped = kys::plan(many, entries);
         QCOMPARE(capped.changes.value("d"), QStringList{"F3"});
@@ -13094,7 +13124,7 @@ private slots:
         file.write(QByteArray::fromHex("efbbbf"));
         file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
 <photoshop-keyboard-shortcuts version="4" filename="$$$/FileName/Presets/KeyboardCustomization/Mon=jeu=Mon=jeu">
-  <command kind="static" name="Open..." id="183"><shortcut>Cmd+Alt+F8</shortcut></command>
+  <command kind="static" name="Open..." id="183"><shortcut>Cmd+F8</shortcut></command>
   <command kind="static" name="Dupliquer…"><shortcut>Cmd+Shift+F8</shortcut></command>
   <command name="Missing command"><shortcut>Cmd+F3</shortcut></command>
   <tool name="Move Tool">V</tool><tool name="Pencil Tool">N</tool>
@@ -13157,7 +13187,7 @@ private slots:
         QCOMPARE(toolKey(Tool::Pencil), pencil);
         run(true, true, false);
         QCOMPARE(reviews, 3);
-        QCOMPARE(open->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+F8")));
+        QCOMPARE(open->shortcut(), QKeySequence(QStringLiteral("Ctrl+F8")));
         QCOMPARE(duplicate->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+F8")));
         QCOMPARE(toolKey(Tool::Pencil), 'N');
         QCOMPARE(toolKey(Tool::Move), 'V');
@@ -38422,6 +38452,21 @@ private slots:
     {
         QVERIFY(menuKeysAllowed(QStringLiteral("Ctrl+K")) && menuKeysAllowed(QStringLiteral("Shift+F5")) && menuKeysAllowed(QString()));
         QVERIFY(!menuKeysAllowed(QStringLiteral("J")) && !menuKeysAllowed(QStringLiteral("Alt+Shift+J")));
+        const auto reserved = [](const char* key) { return !reservedShortcutWarning(QString::fromLatin1(key)).isEmpty(); };
+        QVERIFY(!reserved("") && !reserved("Ctrl+Shift+F5") && !reserved("Ctrl+Alt+Shift+F1"));
+#ifdef Q_OS_MACOS
+        QVERIFY(reserved("Ctrl+Tab") && reserved("Ctrl+Shift+Tab") && reserved("Ctrl+`") && reserved("Ctrl+Alt+Esc"));
+        QVERIFY(!reserved("Alt+F4") && !reserved("Ctrl+Alt+Del"));
+#else
+        QVERIFY(reserved("Alt+Tab") && reserved("Alt+Shift+Tab") && reserved("Alt+F4") && reserved("Ctrl+Alt+Del"));
+        QVERIFY(!reserved("Ctrl+Tab") && !reserved("Ctrl+Shift+Tab"));
+#ifdef Q_OS_WIN
+        QVERIFY(reserved("Ctrl+Esc") && reserved("Ctrl+Shift+Esc") && !reserved("Ctrl+Alt+F1"));
+#else
+        QVERIFY(reserved("Ctrl+Alt+F1") && reserved("Ctrl+Alt+F12") && !reserved("Ctrl+Alt+F13"));
+        QVERIFY(!reserved("Ctrl+Esc"));
+#endif
+#endif
         const QString page = shortcutsSummary({{QStringLiteral("a"), QStringLiteral("Filtre <x>/Flou"), QStringLiteral("Gaussien & co"), {}, QStringLiteral("Ctrl+G")},
                                                {QStringLiteral("b"), QStringLiteral("Vide"), QStringLiteral("Rien"), {}, {}}});
         QVERIFY(page.contains(QStringLiteral("<h2>Filtre &lt;x&gt;</h2>")) && page.contains(QStringLiteral("<td>Gaussien &amp; co</td>")) &&

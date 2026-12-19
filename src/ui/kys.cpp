@@ -284,6 +284,10 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
                 break;
             }
             const auto& key = row.shortcuts[j];
+            if (const auto reason = reservedShortcutWarning(key.keys); !reason.isEmpty()) {
+                plan.notices.push_back({row.line, bounded(row.name), reason});
+                continue;
+            }
             if (!allowed(*entry, key.keys)) {
                 plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Touche non disponible (%1)").arg(bounded(key.text))});
                 continue;
