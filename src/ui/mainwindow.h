@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/channels.h"
+#include "core/channelshortcuts.h"
 #include "core/colormanage.h"
 #include "core/measure.h"
 #include "pathdialogs.h"
@@ -507,6 +508,7 @@ private:
     std::vector<ShortcutEntry> shortcutEntries() const;
     void applyShortcutKeys(const std::vector<ShortcutEntry>& entries);
     void editShortcuts(int tab = 0, const kys::Set* incoming = nullptr); // tab 1 : onglet Menus (Edition › Menus…)
+    void updateChannelShortcuts(Session* s);
     void setCommandKeys(const QString& id, const QString& keys, const QStringList& alternates);
     // Ctrl+Alt avec les touches de Zoom avant et Zoom arrière : le même pas, « Le zoom redimensionne les fenêtres »
     // inversé pour ce seul zoom (PhotoCraft #18196) ; chaque variante suit la touche de sa commande et cède à un
@@ -737,6 +739,9 @@ private:
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)
     QHash<QString, QAction*> commands_;
     QHash<QString, QStringList> alternateKeys_;
+    QHash<QString, QString> primaryKeys_; // affectations avant adaptation au mode des couches
+    std::optional<img::ChannelKeys> channelLayout_;
+    bool legacyChannels_ = false;
     QHash<QString, QString> defaultKeys_; // raccourcis de Photoshop, par commande
     QHash<QString, QString> labels_;      // libellé de chaque commande
     QSet<QString> done_;                  // commandes faites (les autres sont grisées)

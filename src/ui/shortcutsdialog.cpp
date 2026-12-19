@@ -925,6 +925,11 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             QMessageBox::information(&dlg, QObject::tr("Raccourcis clavier"), QObject::tr("Cette modification prendra effet au prochain lancement d’Imagine."));
     });
     keysLayout->addWidget(legacyUndo);
+    auto* legacyChannels = new QCheckBox(QObject::tr("Utiliser les anciens raccourcis des couches"));
+    legacyChannels->setObjectName(QStringLiteral("legacyChannelShortcuts"));
+    const auto channelKey = QStringLiteral("prefs/useLegacyChannelShortcuts");
+    legacyChannels->setChecked(QSettings().value(channelKey).toBool());
+    keysLayout->addWidget(legacyChannels);
     auto* keySearchRow = new QHBoxLayout;
     keySearchRow->addWidget(keySearch, 1);
     keySearchRow->addWidget(keyCase);
@@ -1049,6 +1054,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     keySets.refresh();
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    QSettings().setValue(channelKey, legacyChannels->isChecked());
     menuSets.commit();
     keySets.commit();
     return entries;

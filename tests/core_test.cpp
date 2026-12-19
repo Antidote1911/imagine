@@ -1,6 +1,7 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
 #include "core/adjustnative.h"
+#include "core/channelshortcuts.h"
 #include "core/matchfont.h"
 #include "core/variables.h"
 #include "core/webexport.h"
@@ -12726,6 +12727,43 @@ static void testAlign()
 
 // Panneau Couches d'un document CMJN, Lab ou gris : valeurs, affichage, peinture dans une couche, diviser et fusionner.
 // Les valeurs de Diviser et de Fusionner la couche de ton direct ont été comparées à PhotoCraft.
+static void testChannelShortcuts()
+{
+    using Keys = ChannelKeys;
+    for (const auto sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (const bool mask : {false, true}) {
+            CHECK(channelKeys({ColorMode::Rgb, sample}, mask, false) == Keys::Standard);
+            CHECK(channelKeys({ColorMode::Rgb, sample}, mask, true) == Keys::LegacyColor);
+            const bool legacy = sample == SampleType::U8 && !mask;
+            for (const auto mode : {ColorMode::Lab, ColorMode::Cmyk})
+                CHECK(channelKeys({mode, sample}, mask, true) == (legacy ? Keys::LegacyColor : Keys::Standard));
+            CHECK(channelKeys({ColorMode::Grayscale, sample}, mask, true) == (legacy ? Keys::LegacyGray : Keys::Standard));
+            for (const auto mode : {ColorMode::Bitmap, ColorMode::Indexed, ColorMode::Duotone, ColorMode::Multichannel})
+                CHECK(channelKeys({mode, sample}, mask, true) == Keys::Standard);
+        }
+    for (const auto layout : {Keys::Standard, Keys::LegacyColor, Keys::LegacyGray}) {
+        CHECK(channelSlot(layout, -1) == -1 && channelSlot(layout, 10) == -1);
+        CHECK(channelSlot(layout, 0) == (layout == Keys::Standard ? -1 : 2));
+        for (int digit = 1; digit < 10; ++digit) {
+            const int slot = channelSlot(layout, digit);
+            if (layout == Keys::Standard) CHECK(slot == (digit == 1 ? -1 : digit));
+            else CHECK(slot == digit + (layout == Keys::LegacyColor ? 2 : 1));
+        }
+    }
+    Document d(20, 10);
+    d.channels.resize(7);
+    CHECK(channelAtSlot(d, 2) == -1 && channelAtSlot(d, 5) == 2);
+    CHECK(channelAtSlot(d, 6) == alphaBase(d) && channelAtSlot(d, 11) == alphaBase(d) + 5);
+    CHECK(!channelAtSlot(d, 12));
+    d.color.format.mode = ColorMode::Cmyk;
+    CHECK(channelAtSlot(d, 6) == 3 && channelAtSlot(d, 7) == 4);
+    d.color.format.mode = ColorMode::Grayscale;
+    CHECK(channelAtSlot(d, 2) == -1 && channelAtSlot(d, 3) == alphaBase(d));
+    CHECK(!channelAtSlot(d, 10));
+    d.color.format.mode = ColorMode::Multichannel;
+    CHECK(!channelAtSlot(d, 2) && channelAtSlot(d, 3) == alphaBase(d));
+}
+
 static void testChannelsByMode()
 {
     const auto make = [](ColorMode mode, SampleType sample) {
@@ -23477,6 +23515,7 @@ int main()
     testStylePresets();
     testAsl();
     testGrd();
+    testChannelShortcuts();
     testChannelsByMode();
     testChannels();
     testResizeFilters();

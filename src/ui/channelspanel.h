@@ -16,6 +16,8 @@
 
 #include <vector>
 
+namespace img { enum class ChannelKeys; }
+
 class QListWidget;
 class QListWidgetItem;
 class QToolButton;
@@ -26,6 +28,7 @@ class ChannelsPanel : public QWidget {
 public:
     explicit ChannelsPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    void setShortcutLayout(img::ChannelKeys layout);
     void click(int row, Qt::KeyboardModifiers mods); // pour les tests ; ligne 0 : la composite
 
     void fillPanelMenu(QMenu& menu); // lignes du menu du panneau
@@ -57,6 +60,7 @@ private:
     int alphaOf(int channel) const; // numéro de la couche alpha ; −1 : ce n'en est pas une
     std::vector<int> rows_;
     bool maskRow_ = false;
+    img::ChannelKeys layout_{};
 
     QPointer<Session> session_;
     QListWidget* list_;

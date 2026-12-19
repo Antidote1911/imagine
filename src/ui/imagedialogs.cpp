@@ -396,9 +396,9 @@ std::optional<double> askRotation(QWidget* parent)
     return ccw->isChecked() ? -angle->value() : angle->value();
 }
 
-void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection)
+void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection, bool includeEmpty)
 {
-    if (selection.empty() || img::hasVisibleOutline(selection)) return;
+    if (selection.empty() ? !includeEmpty : img::hasVisibleOutline(selection)) return;
     QMessageBox::warning(parent, QCoreApplication::applicationName(),
                          QCoreApplication::translate("ImageDialogs", "Avertissement : aucun pixel n'est sélectionné à plus de 50 %. Les contours de la sélection ne seront pas visibles."));
 }

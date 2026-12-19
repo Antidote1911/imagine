@@ -72,6 +72,24 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | B, L, H, Z (Content-Aware Fill) | Sampling Brush, Lasso, Hand, Zoom |
 | E, [ and ], Ctrl+H (Content-Aware Fill) | next tool mode, brush size, hide the sampling area tint |
 
+## Channels
+
+| Key | Action |
+|---|---|
+| Ctrl+2 | Target the composite channel |
+| Ctrl+3 through Ctrl+9 | Target the color channels, then the alpha channels in panel order |
+| Ctrl+Alt+2 | Load the composite image’s luminosity as a selection |
+| Ctrl+\ | Target the active layer’s mask |
+
+In **Edit › Keyboard Shortcuts**, select **Use Legacy Channel Shortcuts** and click **OK**.
+Ctrl plus the grave accent targets the composite channel. Ctrl+1 through Ctrl+9 target the
+channels starting with the first color channel. In grayscale images, Ctrl+1 also targets Gray
+and Ctrl+2 targets the first alpha channel. Add Alt to load a channel as a selection.
+Ctrl+Alt+0 still zooms to 100%.
+
+These keys work in RGB at all bit depths. In CMYK, Lab and grayscale, they apply in 8-bit
+documents when the layer mask is not targeted. Other modes keep the standard shortcuts.
+
 ## Editing, transforming and cropping
 
 With **Use Legacy Undo Shortcuts** enabled in Edit › Keyboard Shortcuts, restart Imagine to change

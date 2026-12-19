@@ -481,6 +481,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
   even with no layer selected. On a lone Background layer, save a channel or enter Quick Mask first.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
+- Press Ctrl+Alt+2 to load the image’s luminosity as a selection or Ctrl+\ to target the active
+  layer’s mask. You can assign keys to individual channel loads in **Edit › Keyboard Shortcuts**.
+  If no pixel is more than 50% selected, Imagine warns you that the selection edges will be invisible.
+- Select **Use Legacy Channel Shortcuts** and click **OK** to change the channel keys immediately.
+  The Channels panel shows the new numbers. Hold Alt as well to load the corresponding selection.
+  Custom shortcuts take priority. See [channel shortcuts](shortcuts.md#channels).
 - Image › Apply Image and Calculations (new channel, new document or selection)
 
 ## Painting

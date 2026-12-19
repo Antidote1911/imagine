@@ -518,6 +518,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
   enregistrée ou le mode Masque.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
+- Appuyez sur Ctrl+Alt+2 pour récupérer la luminosité de l’image comme sélection ou sur Ctrl+\ pour
+  cibler le masque de fusion du calque actif. Dans **Édition › Raccourcis clavier**, vous pouvez
+  attribuer une touche à la récupération de chaque couche. Si aucun pixel n’est sélectionné à plus
+  de 50 %, Imagine vous prévient que les contours de la sélection seront invisibles.
+- Cochez **Utiliser les anciens raccourcis des couches** et validez avec **OK**. Le panneau Couches
+  affiche immédiatement la nouvelle numérotation. Ajoutez Alt pour récupérer la sélection correspondante.
+  Vos raccourcis personnels restent prioritaires. Voir les [raccourcis des couches](shortcuts.fr.md#couches).
 - Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
 
 ## Peinture
