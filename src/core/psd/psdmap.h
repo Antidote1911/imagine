@@ -70,6 +70,16 @@ struct Export {
 // « Calque « nom » : message »
 std::string layerNote(const std::string& layer, const std::string& message);
 
+// Cadres de PhotoCraft, bloc pcFr du groupe extérieur. La forme reste aussi dans
+// un masque vectoriel de groupe, pour les lecteurs qui ignorent ces données.
+struct FrameInfo {
+    Path path;
+    bool inverted = false;
+    std::optional<ShapeStroke> stroke;
+};
+Bytes writeFrame(const Layer& layer);
+std::optional<FrameInfo> readFrame(View data);
+
 // psdextra.cpp : ressources et blocs du document entier
 void readDocumentExtras(Import& in); // profil, résolution, repères, tracés, notes, comptage, échelle, éclairage
 void readLayerExtras(Import& in); // ce qui renvoie aux calques : compositions, tranches

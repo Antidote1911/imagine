@@ -23916,6 +23916,54 @@ private slots:
         QVERIFY(!keepsBlue());
     }
 
+    void psdFrameEditing()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(320, 220, true)->session();
+        const int child = s->doc().addLayer("Image");
+        s->doc().layer(child).pixels.fillRect({40, 30, 200, 160}, {255, 0, 0, 255});
+        img::ShapeStroke stroke;
+        stroke.width = 3.5f;
+        stroke.color = {0, 0, 1};
+        s->makeFrame(img::rectShape(80, 60, 120, 80), stroke, QStringLiteral("Cadre"), child);
+        QString error;
+        for (const QString& name : {QStringLiteral("cadre.psd"), QStringLiteral("cadre.psb")}) {
+            const QString file = dir.filePath(name);
+            QVERIFY2(psdfiles::write(file, s->doc(), error, nullptr, true), qPrintable(error));
+            QVERIFY(w.openFile(file));
+            auto* c = w.currentCanvas();
+            auto* opened = c->session();
+            const auto& d = opened->doc();
+            QCOMPARE(d.layerCount(), 3);
+            QVERIFY(d.layer(2).frame && d.layer(2).vmask && d.layer(1).smart);
+            QCOMPARE(d.layer(2).stroke, std::optional(stroke));
+            w.setTool(Tool::Frame);
+            opened->selectFrame(2, Session::FrameTarget::Frame);
+            c->zoomTo(1, c->rect().center());
+            const QPoint handle = c->fromDoc({200, 100}).toPoint();
+            const auto before = img::contentBounds(d.layer(1));
+            QTest::mousePress(c, Qt::LeftButton, {}, handle);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, handle + QPoint(20, 0));
+            QCOMPARE((*d.layer(2).vmask->path.controlBounds())[2], 220.0);
+            QCOMPARE(img::contentBounds(d.layer(1)), before);
+            QVERIFY(opened->isModified());
+            w.command(QStringLiteral("file.save"))->trigger();
+            QVERIFY(!opened->isModified());
+            img::Document again(1, 1);
+            QVERIFY2(psdfiles::read(file, again, error), qPrintable(error));
+            QCOMPARE(again.layerCount(), 3);
+            QVERIFY(again.layer(2).frame && again.layer(2).vmask && again.layer(1).smart);
+            QCOMPARE((*again.layer(2).vmask->path.controlBounds())[2], 220.0);
+            QCOMPARE(again.layer(2).stroke, std::optional(stroke));
+            QCOMPARE(img::contentBounds(again.layer(1)), before);
+        }
+    }
+
     void psdFiles()
     {
         QTemporaryDir dir;

@@ -556,6 +556,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   names. Imagine reports oversized RLE rows and recovers the layer pixels.
   When saving back to the same format with Maximize Compatibility, Imagine preserves the original merged image
   if it is valid and the content is unchanged, including after undoing an edit.
+- In PSD and PSB files, Imagine and PhotoCraft can reopen editable frames, including their image,
+  clipping path, layer mask and solid-color stroke. Other readers see editable groups, a vector mask
+  and a separate border. Photoshop’s native Frame layer format remains unverified.
 - OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
   opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied
 - Krita files (`.kra`, `.krz`): opened with their paint layers (RGB and grayscale, 8 and 16 bits), groups, transparency masks,

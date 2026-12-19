@@ -2089,7 +2089,9 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
 
-- [ ] Cadres (image dans un cadre)
+- [x] Cadres PSD et PSB au format de PhotoCraft. Échange dans les deux sens en RVB 8, 16 et 32 bits.
+      Les groupes, le masque vectoriel et le contour sont lisibles séparément. Les blocs pcFr, pcFc et pcFs
+      rétablissent le cadre éditable. Le format de cadre propre à Photoshop reste inconnu.
 - [ ] Lus et gardés dans le PSD, mais sans effet : niveaux, courbes et mélangeur par encre CMJN ou Lab,
       ancienne luminosité étendue, température et teinte de Vibrance
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,

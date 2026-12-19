@@ -416,7 +416,8 @@ void Reading::layers()
 {
     const std::vector<LayerRecord>& records = in_.file.layers;
     // Un séparateur que rien ne referme n'ouvre pas de groupe.
-    std::vector<bool> closed(records.size(), false);
+    std::vector<bool> closed(records.size(), false), skip(records.size(), false);
+    std::vector<size_t> start(records.size(), records.size());
     std::vector<size_t> open;
     int deepest = 0;
     for (size_t i = 0; i < records.size(); ++i) {
@@ -426,16 +427,39 @@ void Reading::layers()
             deepest = std::max(deepest, static_cast<int>(open.size()));
         } else if ((s == 1 || s == 2) && !open.empty()) {
             closed[open.back()] = true;
+            start[i] = open.back();
             open.pop_back();
         }
     }
     if (deepest > kMaxGroupDepth) throw PsdError(translate("core", "groupes trop imbriqués"));
+
+    // Ne jamais déduire un cadre du nom d'un groupe masqué. Les balises de PhotoCraft
+    // identifient les deux groupes et le contour. Si une autre application a intercalé
+    // un calque, garder la pile entière plutôt que de perdre cet ajout.
+    struct FrameGroup {
+        size_t clip;
+        FrameInfo info;
+    };
+    std::unordered_map<size_t, FrameGroup> frames;
+    for (size_t i = 0; i < records.size(); ++i) {
+        const auto* tag = records[i].block("pcFr");
+        if (!tag || start[i] >= i || i < 2) continue;
+        auto info = readFrame(*tag->data);
+        if (!info) continue;
+        const size_t clip = i - (info->stroke ? 2 : 1);
+        if (start[clip] != start[i] + 1 || !records[clip].block("pcFc")) continue;
+        if (info->stroke && (records[i - 1].section() != 0 || !records[i - 1].block("pcFs"))) continue;
+        skip[start[clip]] = skip[clip] = true;
+        if (info->stroke) skip[i - 1] = true;
+        frames.emplace(i, FrameGroup{clip, std::move(*info)});
+    }
 
     std::vector<Layer> out;
     std::vector<uint64_t> uids(records.size(), 0);
     const Resource* links = in_.file.resource(1026);
     int depth = 0;
     for (size_t i = 0; i < records.size(); ++i) {
+        if (skip[i]) continue;
         const LayerRecord& r = records[i];
         const int s = r.section();
         if (s == 3) {
@@ -443,6 +467,19 @@ void Reading::layers()
             continue;
         }
         Layer l = s == 1 || s == 2 ? group(r) : layer(r);
+        if (auto frame = frames.find(i); frame != frames.end()) {
+            auto& [clip, info] = frame->second;
+            Layer image = group(records[clip]);
+            l.frame = true;
+            l.expanded = false;
+            l.mask = std::move(image.mask);
+            l.vmask = std::move(image.vmask);
+            if (!l.vmask) l.vmask.emplace();
+            // Le tracé JSON évite la quantification des coordonnées du masque PSD.
+            l.vmask->path = std::move(info.path);
+            l.vmask->inverted = info.inverted;
+            l.stroke = std::move(info.stroke);
+        }
         if (l.group && depth > 0) --depth;
         l.depth = depth;
         if (l.artboard && depth > 0) l.artboard.reset(); // toujours au premier niveau
