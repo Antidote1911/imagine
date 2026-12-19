@@ -335,6 +335,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Déposez des images sur le canevas pour les incorporer au document visé dans l'ordre reçu.
   Un dépôt sur un cadre remplace son contenu, même si le cadre n'est pas sélectionné.
   Hors du canevas, les fichiers s'ouvrent dans des onglets distincts, dans l'ordre naturel de leurs noms.
+- Déposez un PDF multipage sur le canevas pour placer chaque page sur son propre calque. Imagine
+  suit la plage choisie dans Préférences › Gestion des fichiers, dans la limite de 16 pages. Échap
+  ignore la page en cours. Un dépôt sur un cadre et la commande Importer et incorporer conservent
+  les pages côte à côte dans une seule image.
 - Dans Fichier › Importer et incorporer, sélectionnez plusieurs fichiers pour placer chaque image
   sur son propre calque. Validez la transformation pour passer à la suivante ou appuyez sur Échap pour
   ignorer l'image en cours. Chaque placement validé s'annule en une étape. La série attend votre retour

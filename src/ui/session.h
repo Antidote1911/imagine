@@ -47,6 +47,15 @@
 inline QRect toQRect(const img::Rect& r) { return {r.x, r.y, r.w, r.h}; }
 inline img::Rect toRect(const QRect& r) { return {r.x(), r.y(), r.width(), r.height()}; }
 
+// Un seul exemplaire des octets du PDF pour ses pages en attente, même si le fichier change entre deux validations.
+struct PendingPlace {
+    QString path;
+    std::optional<uint64_t> frame = {}; // absent pour le cadre actif, 0 pour un calque indépendant
+    bool splitPdf = false;
+    int page = 0;
+    QByteArray pdf = {};
+};
+
 struct PatchSettings;
 struct RemoveSettings;
 
@@ -466,14 +475,12 @@ public:
     void setArtboardBackground(const img::Artboard& board, int only = -1); // toute la sélection, ou le plan indiqué
     // Le placement et sa transformation manuelle forment un seul état. Échap abandonne
     // le calque provisoire sans perdre les états rétablissables du document.
-    struct PendingPlace {
-        QString path;
-        uint64_t frame = 0; // cadre sous le pointeur au dépôt, ou 0 pour un calque indépendant
-    };
-    void queuePlaces(const QStringList& paths, uint64_t frame = 0)
+    void queuePlaces(const QStringList& paths, std::optional<uint64_t> dropTarget = {})
     {
-        for (const QString& path : paths) pendingPlaces_.append(PendingPlace{path, frame});
+        const bool onCanvas = dropTarget && *dropTarget == 0;
+        for (const QString& path : paths) pendingPlaces_.append(PendingPlace{path, dropTarget.value_or(0), onCanvas});
     }
+    void prependPlace(PendingPlace place) { pendingPlaces_.prepend(std::move(place)); }
     bool hasPendingPlaces() const { return !pendingPlaces_.isEmpty(); }
     PendingPlace takeNextPlace() { return pendingPlaces_.takeFirst(); }
     void stagePlacement(img::Layer layer, bool deselect, const QString& label);

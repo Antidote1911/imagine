@@ -46,6 +46,14 @@ std::string fill(std::string text, std::initializer_list<std::string> values)
 
 } // namespace
 
+PdfPageRange pdfPageRange(int total, int first, int last)
+{
+    first = std::max(1, first);
+    last = last <= 0 ? total : std::min(total, std::max(first, last));
+    const int wanted = first <= last ? last - first + 1 : 0;
+    return {first, std::min(wanted, kMaxPages), wanted};
+}
+
 bool isPdf(const uint8_t* data, size_t size) { return size >= 5 && std::memcmp(data, "%PDF-", 5) == 0; }
 
 double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, double>>& sizes)
@@ -68,6 +76,7 @@ double pdfEffectiveDpi(double requested, const std::vector<std::pair<double, dou
 #ifndef IMAGINE_PDFIUM
 
 bool pdfImportAvailable() { return false; }
+int pdfPageCount(const uint8_t*, size_t) { return 0; }
 
 PdfImportResult importPdf(const uint8_t*, size_t, const PdfImportOptions&, const std::function<bool(float)>&)
 {
@@ -185,12 +194,21 @@ struct Pause : IFSDK_PAUSE {
 
 } // namespace
 
+static std::mutex pdfMutex; // PDFium ne sert qu'un fil à la fois
+
 bool pdfImportAvailable() { return pdfium(); }
+
+int pdfPageCount(const uint8_t* data, size_t size)
+{
+    const std::lock_guard lock(pdfMutex);
+    if (!pdfium() || size > static_cast<size_t>(std::numeric_limits<int>::max())) return 0;
+    const Owned<FPDF_DOCUMENT> pdf(fn.FPDF_LoadMemDocument64(data, size, nullptr));
+    return pdf ? std::max(0, fn.FPDF_GetPageCount(pdf.get())) : 0;
+}
 
 PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptions& options, const std::function<bool(float)>& progress)
 {
-    static std::mutex mutex; // PDFium ne sert qu'un fil à la fois
-    const std::lock_guard lock(mutex);
+    const std::lock_guard lock(pdfMutex);
 
     PdfImportResult r;
     if (!pdfium()) {
@@ -216,14 +234,9 @@ PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptio
     }
     const int total = fn.FPDF_GetPageCount(pdf.get());
     if (total <= 0) return fail(translate("core", "Ce PDF n'a pas de page."));
-    int first = 1, last = total;
-    if (options.firstPage > 0 || options.lastPage > 0) {
-        first = std::max(1, options.firstPage);
-        if (first > total)
-            return fail(fill(translate("core", "La lecture commence à la page %1, mais le PDF a %2 page(s)."), {std::to_string(first), std::to_string(total)}));
-        last = options.lastPage <= 0 ? total : std::min(total, std::max(first, options.lastPage));
-    }
-    const int wanted = last - first + 1, count = std::min(wanted, kMaxPages);
+    const auto [first, count, wanted] = pdfPageRange(total, options.firstPage, options.lastPage);
+    if (!count)
+        return fail(fill(translate("core", "La lecture commence à la page %1, mais le PDF a %2 page(s)."), {std::to_string(first), std::to_string(total)}));
 
     std::vector<std::pair<double, double>> sizes;
     for (int k = 0; k < count; ++k) {
@@ -245,7 +258,7 @@ PdfImportResult importPdf(const uint8_t* data, size_t size, const PdfImportOptio
         largest = std::max(largest, w * h);
     }
     if (tiles + largest * 4 > kMaxBytes) return fail(translate("core", "Ce PDF demande trop de mémoire ; baissez la résolution."));
-    if (first > 1 || last < total || count < wanted) {
+    if (count < wanted || (count < total && !options.singlePage)) {
         std::string w = fill(translate("core", "Le PDF a %1 pages ; pages lues : %2 à %3."),
                              {std::to_string(total), std::to_string(first), std::to_string(first + count - 1)});
         if (count < wanted) w += " " + translate("core", "Imagine lit au plus 16 pages.");

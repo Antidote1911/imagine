@@ -310,6 +310,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Drop images onto a canvas to embed them in that document in the order received. Dropping onto
   a frame replaces its contents even if the frame is not selected. Outside the canvas, files open
   in separate tabs in natural filename order.
+- Drop a multipage PDF onto the canvas to place each page on its own layer. Imagine follows the
+  range in Preferences › File Handling, up to 16 pages. Press Esc to skip the current page. Dropping
+  onto a frame or using Place Embedded keeps the pages side by side in one image.
 - In File › Place Embedded, select several files to place each image on its own layer. Confirm the
   transform to move on to the next image or press Esc to skip the current one. Undo removes one
   confirmed placement at a time. If you switch documents, placement resumes when you return.

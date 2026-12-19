@@ -5916,10 +5916,16 @@ std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc,
                                                         : tr("Ce fichier n'est pas un PDF."));
         return std::nullopt; // une image mal nommée
     }
+    return readPdfData(path, bytes, doc, 0, failure);
+}
+
+bool MainWindow::readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure)
+{
     img::PdfImportOptions options;
     options.dpi = prefs_.pdfDpi;
-    options.firstPage = prefs_.pdfFirstPage;
-    options.lastPage = prefs_.pdfLastPage;
+    options.singlePage = page > 0;
+    options.firstPage = page ? page : prefs_.pdfFirstPage;
+    options.lastPage = page ? page : prefs_.pdfLastPage;
     options.pageName = tr("Page %1").toStdString();
     QProgressDialog wait(tr("Lecture de « %1 »…").arg(QFileInfo(path).fileName()), tr("Annuler"), 0, 100, this);
     wait.setWindowModality(Qt::WindowModal);
@@ -5933,7 +5939,12 @@ std::optional<bool> MainWindow::readPdf(const QString& path, img::Document& doc,
         if (failure) *failure = QString::fromStdString(r.error);
         return false; // annulé par l'utilisateur : pas de message
     }
-    if (!r.error.empty()) return refuse(QString::fromStdString(r.error));
+    if (!r.error.empty()) {
+        const auto why = QString::fromStdString(r.error);
+        if (failure) *failure = why;
+        else QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        return false;
+    }
     doc = std::move(r.doc);
     QStringList notes;
     for (const std::string& w : r.warnings) notes << QString::fromStdString(w);

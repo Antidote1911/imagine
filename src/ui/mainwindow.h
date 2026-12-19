@@ -48,6 +48,7 @@ class CDockWidget;
 class CDockAreaWidget;
 } // namespace ads
 
+struct PendingPlace;
 class CanvasWidget;
 class ColorPanel;
 class HistoryPanel;
@@ -236,7 +237,8 @@ public:
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
     // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
-    void placeOne(CanvasWidget* canvas, const QString& path, bool linked, std::optional<uint64_t> frame = {}, QString* failure = nullptr);
+    void placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure = nullptr);
+    bool queuePdfPages(Session* s, const QString& path);
     void placeNextFile();
     bool placingFile_ = false;
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
@@ -384,7 +386,8 @@ private:
     void applyDataSetDialog();
     void importDataSets();
     void exportDataSets();
-        bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
+    bool readDocument(const QString& path, img::Document& doc, const QString& format = {}, QString* failure = nullptr); // format : celui d'Ouvrir sous, sinon d'après le fichier
+    bool readPdfData(const QString& path, const QByteArray& bytes, img::Document& doc, int page, QString* failure);
     std::optional<bool> readPdf(const QString& path, img::Document& doc, const QString& format, QString* failure);
     void revert();
     void closeOthers();
