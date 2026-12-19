@@ -305,7 +305,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   overlays (thirds, grid, diagonals, triangle, golden ratio, golden spiral), adjustable shield, corners filled by
   content-aware fill; Undo steps back through the box before committing
 - Image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
-- Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad
+- Perspective Crop (`C`). Drag a box or click four corners. Side handles follow the perspective lines and snap to
+  the document edges within eight screen pixels. Hold Shift to maintain proportions, Alt to also move the opposite
+  edge or Ctrl to reverse snapping. Drag outside the box to rotate it. Press Enter or double-click inside to apply.
 - Image Size with resolution, physical units and the Resample option
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective

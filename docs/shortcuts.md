@@ -68,6 +68,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
 | C; Enter or double-click, Esc (crop) | crop tool; commit, cancel |
+| Page Down / Page Up, arrows (Perspective Crop) | select the box, a corner or an edge, then move it by 1 pixel or 10 with Shift |
 | O, Shift+O, X, H (crop box) | next overlay, its orientation; swap width and height; show or hide the cropped area |
 
 ## Type and paths

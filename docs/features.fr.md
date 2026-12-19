@@ -331,7 +331,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   remplis d'après le contenu ; Annuler reprend les pas du cadre avant la validation
 - Taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
   symétrie de l'image ou d'un calque
-- Outil Correction de perspective par recadrage (`C`) : un cadre tracé ou quatre coins cliqués, chaque coin se déplace, Entrée redresse le quadrilatère
+- Correction de perspective par recadrage (`C`). Tracez un cadre ou cliquez ses quatre coins. Les poignées de côté
+  suivent les lignes de fuite et s’aimantent aux bords du document à huit pixels d’écran. Maintenez Maj pour garder
+  les proportions, Alt pour déplacer aussi le côté opposé ou Ctrl pour inverser le magnétisme. Glissez à l’extérieur
+  pour faire pivoter le cadre. Entrée ou un double-clic à l’intérieur redresse l’image.
 - Taille de l'image avec résolution, unités physiques et case Rééchantillonnage
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
   répétition et rotation paramétrée de l'image. Une réduction droite en 8 bits conserve l’opacité des pixels de

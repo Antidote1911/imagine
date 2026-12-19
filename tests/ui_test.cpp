@@ -19416,6 +19416,106 @@ private slots:
         QVERIFY(d.layer(0).vmask);
     }
 
+    // Correction de perspective : les côtés restent sur leurs lignes de fuite, sauf le déplacement
+    // libre au clavier. Le magnétisme du milieu se mesure dans la vue (#11801, #18081).
+    void perspectiveCropHandles()
+    {
+        MainWindow w;
+        w.resize(1440, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 400);
+        w.setTool(Tool::PerspectiveCrop);
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        const auto at = [&](QPointF p) { return canvas->viewRotation().map(canvas->fromDoc(p)).toPoint(); };
+        const auto drag = [&](QPointF a, QPointF b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(a));
+            const QPointF pos = at(b);
+            QMouseEvent move(QEvent::MouseMove, pos, canvas->mapToGlobal(pos), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &move);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, pos.toPoint());
+        };
+        const auto quad = [&] { return canvas->perspectiveQuad().value_or(img::Quad{}); };
+        const auto box = [&] {
+            canvas->cancelCrop();
+            drag({100, 100}, {300, 200});
+            QVERIFY(canvas->perspectiveQuad());
+        };
+        ViewExtras settings = canvas->extras();
+        settings.snap = settings.snapBounds = true;
+        canvas->setExtras(settings);
+        box();
+        drag({200, 200}, {210, 180});
+        QCOMPARE(quad(), (img::Quad{{{100, 100}, {300, 100}, {300, 180}, {100, 180}}}));
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(quad(), (img::Quad{{{100, 100}, {300, 100}, {310, 180}, {110, 180}}}));
+        box();
+        drag({200, 200}, {200, 180}, Qt::ShiftModifier);
+        QCOMPARE(quad(), (img::Quad{{{120, 100}, {280, 100}, {280, 180}, {120, 180}}}));
+        box();
+        drag({200, 200}, {200, 180}, Qt::AltModifier);
+        QCOMPARE(quad(), (img::Quad{{{100, 120}, {300, 120}, {300, 180}, {100, 180}}}));
+        box();
+        drag({100, 100}, {75, 90}, Qt::AltModifier);
+        QCOMPARE(quad(), (img::Quad{{{75, 90}, {300, 90}, {300, 200}, {75, 200}}}));
+        drag({75, 90}, {59, 83}, Qt::ShiftModifier);
+        QCOMPARE(quad()[0], (img::P2{59, 90}));
+        box();
+        QTest::mouseDClick(canvas, Qt::LeftButton, {}, at({300, 150}));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at({300, 150}));
+        QVERIFY(canvas->perspectiveQuad());
+        drag({300, 150}, {393, 150});
+        QCOMPARE(quad(), (img::Quad{{{100, 100}, {400, 100}, {400, 200}, {100, 200}}}));
+        box();
+        drag({300, 150}, {393, 150}, Qt::ControlModifier);
+        QCOMPARE(quad()[1][0], 393.);
+        settings.snapBounds = false;
+        canvas->setExtras(settings);
+        box();
+        drag({300, 150}, {393, 150});
+        QCOMPARE(quad()[1][0], 393.);
+        settings.snapBounds = true;
+        canvas->setExtras(settings);
+        // Le milieu du côté du bas doit rejoindre y = 300 le long de la diagonale.
+        canvas->cancelCrop();
+        for (auto v : {QPointF(50, 50), QPointF(150, 50), QPointF(350, 250), QPointF(250, 250)})
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(v));
+        drag({300, 250}, {343, 293});
+        QCOMPARE(quad(), (img::Quad{{{50, 50}, {150, 50}, {400, 300}, {300, 300}}}));
+        box();
+        // Une rotation autour du centre, sans créer un autre cadre.
+        drag({370, 150}, {200, 280});
+        const img::Quad turned = quad();
+        QVERIFY(std::abs(turned[0][0] - 250) < 1e-6 && std::abs(turned[0][1] - 50) < 1e-6);
+        QVERIFY(std::abs(turned[2][0] - 150) < 1e-6 && std::abs(turned[2][1] - 250) < 1e-6);
+        box();
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QTest::keyClick(canvas, Qt::Key_Down);
+        QCOMPARE(quad()[0], (img::P2{100, 101}));
+        QCOMPARE(quad()[1], (img::P2{300, 100}));
+        QTest::keyClick(canvas, Qt::Key_PageUp);
+        QTest::keyClick(canvas, Qt::Key_Left);
+        QCOMPARE(quad()[0], (img::P2{99, 101}));
+        QCOMPARE(quad()[2], (img::P2{299, 200}));
+        // À 200 %, sept pixels du document sont hors de portée, quatre sont à la limite.
+        canvas->zoomTo(2, at({200, 150}));
+        box();
+        drag({300, 150}, {393, 150});
+        QCOMPARE(quad()[1][0], 393.);
+        drag({393, 150}, {396, 150});
+        QCOMPARE(quad()[1][0], 400.);
+        const auto before = quad();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at({250, 100}));
+        QTest::mouseMove(canvas, at({250, 120}));
+        QVERIFY(quad() != before);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at({250, 120}));
+        QCOMPARE(quad(), before);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QVERIFY(!canvas->perspectiveQuad());
+    }
+
     void perspectiveCrop()
     {
         MainWindow w;
