@@ -737,7 +737,8 @@ Fait :
       d'opacité, milieux, groupe Arrêts ; méthodes Perceptive, Linéaire, Classique et Lisse (cuisson de PhotoCraft)
 - [ ] Éditeur de dégradé : type Bruit grisé (Nouveau : le dégradé entre dans le premier groupe ; Importer et
       Exporter : fichiers .grd) ;
-      lissage à 0 % par défaut, comme PhotoCraft (Photoshop ouvre ses dégradés à 100 %) ; dans la Courbe de transfert et les
+      lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
+      dans la Courbe de transfert et les
       calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes ; pas de dégradé
       modifiable après coup sur le document
 - [ ] Pot de peinture : la région est cherchée sur tout le document en mémoire
@@ -2390,8 +2391,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       conserve les valeurs initiales de 7,68 et 0,5296 pour l’aperçu et le rendu.
 - [x] Vibrance dans Propriétés (#25343). Les deux champs indiquent le signe des valeurs positives.
       Les bulles et descriptions accessibles des champs et des curseurs donnent la plage de −100 à +100.
-- [ ] Filtres, réglages et effets : Balance des couleurs, Alt + Réinitialiser
-      (#25535, attend Alt + Annuler dans les boîtes de réglage) ; Lueur Précise, partie pleine arrondie (#24009) ; bruit de la
+- [x] Alt + Annuler dans les quinze boîtes des réglages proposés en calque. Réinitialiser conserve la boîte
+      et l’état de l’aperçu. Balance des couleurs (#25535) remet les neuf décalages à zéro, revient aux tons
+      moyens et garde le choix de luminosité. La Courbe de transfert reprend les couleurs actives, la méthode
+      Classique et le lissage à 100 %.
+- [ ] Filtres, réglages et effets : Lueur Précise, partie pleine arrondie (#24009) ; bruit de la
       Lueur externe en grain borné (#24914) ; Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
       #23763, #15697) ; Estampage du contour extérieur (#24006) ; Fusion si, paires indépendantes (#23998) ; contour en dégradé
       d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond

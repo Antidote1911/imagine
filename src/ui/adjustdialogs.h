@@ -109,6 +109,7 @@ public:
     QGridLayout* form() const { return form_; }
     QBoxLayout* buttons() const { return buttons_; }
     void setAdjustment(std::function<img::Adjustment()> build);
+    void setReset(std::function<void()> reset); // Alt + Annuler, dans la boîte modale seulement
     void setFilter(std::function<Session::Filter()> build) { build_ = std::move(build); }
     // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
@@ -172,7 +173,11 @@ public:
     QWidget* pointPickers(std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:
+    bool eventFilter(QObject* object, QEvent* e) override;
     void refresh();
+    QPushButton* cancel_ = nullptr;
+    bool altDown_ = false;
+    std::function<void()> reset_;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;
     uint64_t uid_ = 0;
