@@ -4016,8 +4016,9 @@ void MainWindow::createMenus()
     settings.beginGroup(QStringLiteral("shortcuts"));
     QHash<QString, QVariant> saved;
     for (const QString& id : settings.childKeys()) saved.insert(id, settings.value(id));
-    setObjectPreviewKey(saved.value(kPreviewMode, kPreviewKey).toString());
     settings.endGroup();
+    setObjectPreviewKeys(QStringList{saved.value(kPreviewMode, kPreviewKey).toString()} +
+                         settings.value(QStringLiteral("alternateShortcuts/") + kPreviewMode).toStringList());
 
     QHash<QString, QMenu*> menus;
     const auto menuFor = [&](const QString& path) {
@@ -4437,7 +4438,10 @@ void MainWindow::setTool(Tool tool)
     if (!toolInfo(tool).done) return;
     setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
-    if (tool != Tool::ObjectSelection) objectPreviewHeld_ = tools_.object.showAll = false;
+    if (tool != Tool::ObjectSelection) {
+        objectPreviewHeld_.clear();
+        tools_.object.showAll = false;
+    }
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     tools_.tool = tool;
@@ -8693,17 +8697,25 @@ void MainWindow::fitIconColumn()
     }
 }
 
-void MainWindow::setObjectPreviewKey(const QString& keys)
+void MainWindow::setObjectPreviewKeys(const QStringList& keys)
 {
-    if (objectPreviewHeld_) holdObjectPreview(false);
-    const QKeySequence seq(keys, QKeySequence::PortableText);
-    objectPreviewKey_ = seq.isEmpty() ? QKeyCombination() : seq[0];
-    optionsBar_->setObjectPreviewKey(seq.toString(QKeySequence::NativeText));
+    if (!objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
+    objectPreviewKeys_.clear();
+    QStringList names;
+    for (const auto& key : keys) {
+        const QKeySequence seq(key, QKeySequence::PortableText);
+        if (seq.count() != 1 || seq[0].key() == Qt::Key_unknown || objectPreviewKeys_.contains(seq[0])) continue;
+        objectPreviewKeys_ << seq[0];
+        names << seq.toString(QKeySequence::NativeText);
+        if (names.size() > maxShortcutAlternates) break;
+    }
+    optionsBar_->setObjectPreviewKey(names.join(QStringLiteral(" · ")));
 }
 
 void MainWindow::holdObjectPreview(bool down)
 {
-    objectPreviewHeld_ = tools_.object.showAll = down;
+    if (!down) objectPreviewHeld_.clear();
+    tools_.object.showAll = down;
     optionsBar_->refresh();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
 }
@@ -8711,9 +8723,11 @@ void MainWindow::holdObjectPreview(bool down)
 void MainWindow::keyPressEvent(QKeyEvent* e)
 {
     // Les champs de saisie ont d'abord reçu la touche.
-    if (objectPreviewKey_.key() != Qt::Key_unknown && e->keyCombination() == objectPreviewKey_ &&
-        tools_.tool == Tool::ObjectSelection && currentCanvas()) {
-        if (!e->isAutoRepeat()) holdObjectPreview(true);
+    if (objectPreviewKeys_.contains(e->keyCombination()) && tools_.tool == Tool::ObjectSelection && currentCanvas()) {
+        if (!e->isAutoRepeat()) {
+            objectPreviewHeld_.insert(e->key());
+            if (objectPreviewHeld_.size() == 1) holdObjectPreview(true);
+        }
         return;
     }
     QMainWindow::keyPressEvent(e);
@@ -8721,8 +8735,12 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
 
 void MainWindow::keyReleaseEvent(QKeyEvent* e)
 {
-    if (objectPreviewHeld_ && e->key() == objectPreviewKey_.key()) {
-        if (!e->isAutoRepeat()) holdObjectPreview(false);
+    // La touche de modification peut avoir été relâchée avant la lettre.
+    if (objectPreviewHeld_.contains(e->key())) {
+        if (!e->isAutoRepeat()) {
+            objectPreviewHeld_.remove(e->key());
+            if (objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
+        }
         return;
     }
     QMainWindow::keyReleaseEvent(e);
@@ -8730,7 +8748,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
 
 void MainWindow::changeEvent(QEvent* e)
 {
-    if (e->type() == QEvent::ActivationChange && !isActiveWindow() && objectPreviewHeld_) holdObjectPreview(false);
+    if (e->type() == QEvent::ActivationChange && !isActiveWindow() && !objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
     if (e->type() == QEvent::WindowStateChange) titleBar_->windowStateChanged();
     QMainWindow::changeEvent(e);
 }
@@ -11710,7 +11728,8 @@ void MainWindow::rebuildToolShortcuts()
     QSet<char> keys;
     for (const auto& group : toolGroups())
         for (Tool t : group)
-            if (toolInfo(t).done && toolKey(t)) keys.insert(toolKey(t));
+            if (toolInfo(t).done)
+                for (const auto& key : toolBindings(t)) keys.insert(key.front().toLatin1());
     // Une touche qu'une autre commande tient déjà lui reste (Maj + F : mode d'affichage)
     const auto taken = [this](const QKeySequence& k) {
         return std::any_of(done_.cbegin(), done_.cend(), [&](const QString& id) { return commands_.value(id) && commands_.value(id)->shortcuts().contains(k); });
@@ -13227,7 +13246,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
             SearchEntry e;
             e.title = toolName(t);
             e.where = tr("Outils");
-            if (const char key = toolKey(t)) e.shortcut = QString(QLatin1Char(key));
+            e.shortcut = toolBindings(t).join(QStringLiteral(" · "));
             e.icon = icons::get(QString::fromLatin1(info.icon));
             e.enabled = info.done;
             e.run = [this, t] { setTool(t); };
@@ -13415,22 +13434,25 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     }
     for (const auto& group : toolGroups())
         for (Tool t : group) {
-            const auto text = [](char k) { return k ? QString(QLatin1Char(k)) : QString(); };
-            ShortcutEntry e{QStringLiteral("tools.select.%1").arg(static_cast<int>(t)), tr("Outils"), toolName(t), text(toolInfo(t).key), text(toolKey(t))};
+            const char key = toolInfo(t).key;
+            ShortcutEntry e{QStringLiteral("tools.select.%1").arg(static_cast<int>(t)), tr("Outils"), toolName(t), key ? QString(QLatin1Char(key)) : QString(), {}};
             e.tool = static_cast<int>(t);
+            e.setBindings(toolBindings(t));
             entries.push_back(e);
         }
-    const QString key = objectPreviewKey_.key() == Qt::Key_unknown ? QString() : QKeySequence(objectPreviewKey_).toString(QKeySequence::PortableText);
-    ShortcutEntry preview{kPreviewMode, tr("Outils"), tr("Basculer le mode d'aperçu"), kPreviewKey, key};
+    QStringList previewKeys;
+    for (const auto key : std::as_const(objectPreviewKeys_)) previewKeys << QKeySequence(key).toString(QKeySequence::PortableText);
+    ShortcutEntry preview{kPreviewMode, tr("Outils"), tr("Basculer le mode d'aperçu"), kPreviewKey, {}};
     preview.held = true;
+    preview.setBindings(previewKeys);
     preview.importNames = {QStringLiteral("Toggle Preview Mode"), QStringLiteral("Basculer le mode d'aperçu")};
     entries.push_back(preview);
     const auto result = askShortcuts(this, std::move(entries), tab, shortcutCategory_, incoming);
     if (!result) return;
-    std::map<Tool, char> letters;
+    std::map<Tool, QStringList> letters;
     for (const ShortcutEntry& e : *result)
-        if (e.tool >= 0) letters[static_cast<Tool>(e.tool)] = e.keys.isEmpty() ? 0 : e.keys[0].toLatin1();
-    setToolKeys(letters);
+        if (e.tool >= 0) letters[static_cast<Tool>(e.tool)] = e.bindings();
+    setToolBindings(letters);
     QSettings settings;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;
@@ -13446,13 +13468,11 @@ void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
     applyMenuCustomization();
     for (const ShortcutEntry& e : *result) {
         if (e.tool >= 0) continue;
-        if (e.id == kPreviewMode) setObjectPreviewKey(e.keys);
-        else {
-            setCommandKeys(e.id, e.keys, e.alternates);
-            const auto path = QStringLiteral("alternateShortcuts/") + e.id;
-            if (e.alternates == defaultAlternateKeys(e.id)) settings.remove(path);
-            else settings.setValue(path, e.alternates);
-        }
+        if (e.id == kPreviewMode) setObjectPreviewKeys(e.bindings());
+        else setCommandKeys(e.id, e.keys, e.alternates);
+        const auto path = QStringLiteral("alternateShortcuts/") + e.id;
+        if (e.alternates == defaultAlternateKeys(e.id)) settings.remove(path);
+        else settings.setValue(path, e.alternates);
         // Seuls les raccourcis différents de ceux de Photoshop sont enregistrés
         if (e.keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText)) settings.remove(QStringLiteral("shortcuts/") + e.id);
         else settings.setValue(QStringLiteral("shortcuts/") + e.id, e.keys);

@@ -437,7 +437,7 @@ void ShortcutEntry::setBindings(QStringList list)
     list.removeAll(QString());
     list.removeDuplicates();
     keys = list.isEmpty() ? QString() : list.takeFirst();
-    alternates = inTools() ? QStringList{} : list.mid(0, maxShortcutAlternates);
+    alternates = list.mid(0, maxShortcutAlternates);
 }
 
 bool menuKeysAllowed(const QString& keys)
@@ -714,12 +714,15 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         }
         refreshKeys();
     };
-    keyDelegate->change = [&](QTreeWidgetItem* item, int slot, const QString& keys) {
+    keyDelegate->change = [&](QTreeWidgetItem* item, int slot, QString keys) {
         const int i = item->data(0, kEntryRole).toInt();
         if (i < 0) return;
         auto& e = entries[static_cast<size_t>(i)];
         auto list = e.bindings();
         if (slot < 0 || slot > list.size() || list.value(slot) == keys) return;
+        // Maj sert à parcourir les outils qui partagent une lettre (#14308).
+        if (e.tool >= 0 && keys.startsWith("Shift+") && keys.size() == 7 && keys.back() >= u'A' && keys.back() <= u'Z')
+            keys = keys.right(1);
         if (const auto reason = reservedShortcutWarning(keys); !reason.isEmpty()) {
             refreshKeys();
             warning->setText(reason);
@@ -852,7 +855,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     const auto updateButtons = [&] {
         const auto* item = selectedEntry();
         const auto* e = item ? &entries[static_cast<size_t>(item->data(0, kEntryRole).toInt())] : nullptr;
-        add->setEnabled(e && !e->inTools() && e->alternates.size() < maxShortcutAlternates);
+        add->setEnabled(e && e->alternates.size() < maxShortcutAlternates);
         useDefault->setEnabled(e && e->bindings() != e->defaultBindings());
         remove->setEnabled(e && !e->bindings().isEmpty());
     };

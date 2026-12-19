@@ -91,9 +91,10 @@ QString portable(QString text, bool mac, bool tool)
         text = text.mid(glyph ? i : i + 1).trimmed();
         if (text.size() > 1 && (text.startsWith(u'+') || (!glyph && text.startsWith(u'-')))) text = text.mid(1).trimmed();
     }
-    if (tool && mods != Qt::NoModifier) return {};
     const auto key = foreignKey(text, mods);
     if (key == Qt::Key_unknown) return {};
+    if (tool && mods == Qt::ShiftModifier && key >= Qt::Key_A && key <= Qt::Key_Z) mods = Qt::NoModifier;
+    if (tool && mods != Qt::NoModifier) return {};
     return QKeySequence(QKeyCombination(mods, key)).toString(QKeySequence::PortableText);
 }
 
@@ -294,9 +295,8 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
             }
             auto& chosen = choices[entry->id];
             if (std::ranges::any_of(chosen, [&](const Choice& c) { return c.keys == key.keys; })) continue;
-            const auto limit = entry->inTools() ? 1 : maxShortcutAlternates + 1;
             const bool main = key.keys == defaults;
-            if (chosen.size() == limit) {
+            if (chosen.size() == maxShortcutAlternates + 1) {
                 if (!main) {
                     plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(key.text)});
                     continue;
@@ -384,7 +384,8 @@ Export write(const QString& name, const std::vector<ShortcutEntry>& entries)
             QStringList shortcuts;
             for (const auto& key : entry.bindings()) {
                 const auto text = photoshopKey(key, tools);
-                if (text.isEmpty()) result.skipped << entry.label + QStringLiteral(" (") + key + u')';
+                // Une ligne <tool> ne contient que la lettre principale (craft-keymap, import/kys.rs).
+                if (text.isEmpty() || (tools && !shortcuts.isEmpty())) result.skipped << entry.label + QStringLiteral(" (") + key + u')';
                 else shortcuts << text;
             }
             if (shortcuts.isEmpty()) continue;

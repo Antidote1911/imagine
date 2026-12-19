@@ -186,7 +186,7 @@ void ToolBox::rebuild()
             for (Tool t : members) {
                 const ToolInfo& info = toolInfo(t);
                 QString text = toolName(t);
-                if (const char key = toolKey(t)) text += QStringLiteral("\t%1").arg(QLatin1Char(key));
+                if (const auto keys = toolBindings(t); !keys.isEmpty()) text += u'\t' + keys.join(QStringLiteral(" · "));
                 QAction* a = menu->addAction(icons::get(QLatin1String(info.icon)), text);
                 a->setEnabled(info.done);
                 connect(a, &QAction::triggered, this, [this, t] { emit toolClicked(t); });
@@ -315,11 +315,11 @@ void ToolBox::showGroupTool(Group& g, Tool tool)
 
 QString ToolBox::toolTip(Tool tool)
 {
-    const char key = toolKey(tool);
-    if (!richTooltips) return key ? QStringLiteral("%1 (%2)").arg(toolName(tool)).arg(QLatin1Char(key)) : toolName(tool);
+    const auto keys = toolBindings(tool);
+    if (!richTooltips) return keys.isEmpty() ? toolName(tool) : QStringLiteral("%1 (%2)").arg(toolName(tool), keys.join(QStringLiteral(" · ")));
     // Carte : le nom, la lettre dans une pastille, puis une ligne sur ce que fait l'outil
     QString card = QStringLiteral("<p style='white-space:pre'><b>%1</b>").arg(toolName(tool).toHtmlEscaped());
-    if (key) card += QStringLiteral("&nbsp;&nbsp;<span style='background-color:#5a5a5a; color:#ffffff'>&nbsp;%1&nbsp;</span>").arg(QLatin1Char(key));
+    for (const auto& key : keys) card += QStringLiteral("&nbsp;&nbsp;<span style='background-color:#5a5a5a; color:#ffffff'>&nbsp;%1&nbsp;</span>").arg(key);
     return card + QStringLiteral("</p><p>%1</p>").arg(toolAbout(tool).toHtmlEscaped());
 }
 
@@ -352,7 +352,7 @@ void ToolBox::selectByKey(char key, bool cycle)
     std::optional<Tool> last;
     const auto take = [&](const std::vector<Tool>& tools) {
         for (Tool t : tools)
-            if (toolInfo(t).done && toolKey(t) == key) usable.push_back(t);
+            if (toolInfo(t).done && toolBindings(t).contains(QString(QLatin1Char(key)))) usable.push_back(t);
     };
     for (const Group& g : groups_) {
         take(g.tools);

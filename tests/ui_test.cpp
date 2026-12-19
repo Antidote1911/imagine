@@ -12812,6 +12812,107 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void alternateToolKeys()
+    {
+        std::map<Tool, QStringList> original;
+        for (const auto& group : toolGroups())
+            for (Tool t : group) original[t] = toolBindings(t);
+        const auto preview = QStringLiteral("alternateShortcuts/tools.togglePreviewMode");
+        QSettings settings;
+        const auto saved = settings.value(preview);
+        const auto restore = qScopeGuard([&] {
+            setToolBindings(original);
+            if (saved.isValid()) settings.setValue(preview, saved);
+            else settings.remove(preview);
+        });
+        settings.remove(preview);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, true);
+        const auto add = [&](const QString& name, Qt::Key key, Qt::KeyboardModifiers mods, const QString& expected) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+                auto* button = dlg->findChild<QPushButton*>(QStringLiteral("shortcutAdd"));
+                auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+                QVERIFY(tree && button && kind);
+                kind->setCurrentIndex(2);
+                const auto rows = tree->findItems(name, Qt::MatchExactly);
+                QCOMPARE(rows.size(), 1);
+                auto* item = rows.front();
+                tree->setCurrentItem(item, 1);
+                tree->scrollToItem(item);
+                QVERIFY(button->isEnabled());
+                button->click();
+                auto* editor = tree->findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditor"));
+                QVERIFY(editor);
+                editor->setFocus();
+                QTRY_VERIFY_WITH_TIMEOUT(editor->hasFocus(), 800);
+                QTest::keyClick(editor, key, mods);
+                tree->setFocus();
+                QTRY_COMPARE_WITH_TIMEOUT(item->toolTip(1), expected, 800);
+                if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && name == toolName(Tool::PolygonLasso))
+                    dlg->grab().save(shots + QStringLiteral("/raccourcis-outils.png"));
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        };
+        add(toolName(Tool::Lasso), Qt::Key_B, Qt::ShiftModifier, QStringLiteral("L · B"));
+        add(toolName(Tool::PolygonLasso), Qt::Key_B, {}, QStringLiteral("L · B"));
+        add(QStringLiteral("Basculer le mode d'aperçu"), Qt::Key_F23, {}, QStringLiteral("N · F23"));
+        QCOMPARE(toolBindings(Tool::Lasso), (QStringList{"L", "B"}));
+        QCOMPARE(toolKey(Tool::PolygonLasso), 'L');
+        QCOMPARE(toolKey(Tool::Brush), '\0');
+        const auto stored = settings.value(QStringLiteral("toolbar/letters")).toMap();
+        QCOMPARE(stored.value(QString::number(int(Tool::Lasso))).toStringList(), (QStringList{"L", "B"}));
+        QCOMPARE(settings.value(preview).toStringList(), QStringList{"F23"});
+        w.activateWindow();
+        canvas->setFocus();
+        QTRY_VERIFY(w.isActiveWindow());
+        w.setTool(Tool::Move);
+        QTest::keyClick(canvas, Qt::Key_B);
+        QCOMPARE(w.tools().tool, Tool::Lasso);
+        QTest::keyClick(canvas, Qt::Key_B, Qt::ShiftModifier);
+        QCOMPARE(w.tools().tool, Tool::PolygonLasso);
+        QTest::keyClick(canvas, Qt::Key_L, Qt::ShiftModifier);
+        QCOMPARE(w.tools().tool, Tool::MagneticLasso);
+
+        MainWindow restored;
+        restored.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&restored));
+        canvas = restored.newDocument(120, 80, true);
+        restored.setTool(Tool::ObjectSelection);
+        auto* show = restored.findChild<QToolButton*>(QStringLiteral("objectShowAll"));
+        QVERIFY(show && show->toolTip().contains(QStringLiteral("N · F23")));
+        QTest::keyPress(canvas, Qt::Key_F23);
+        QVERIFY(restored.tools().object.showAll);
+        QTest::keyPress(canvas, Qt::Key_N);
+        QTest::keyRelease(canvas, Qt::Key_F23);
+        QVERIFY(restored.tools().object.showAll);
+        QTest::keyRelease(canvas, Qt::Key_N);
+        QVERIFY(!restored.tools().object.showAll);
+
+        ShortcutEntry lasso{"tools.select.lasso", "Tools", "Lasso Tool", "L", "L"};
+        lasso.tool = int(Tool::Lasso);
+        const auto set = kys::read(R"(<photoshop-keyboard-shortcuts>
+            <tool name="Lasso Tool">Shift+B</tool><tool name="Lasso Tool">L</tool>
+            <tool name="Lasso Tool">Ctrl+F</tool></photoshop-keyboard-shortcuts>)");
+        const auto plan = kys::plan(set, {lasso});
+        QCOMPARE(plan.changes.value(lasso.id), (QStringList{"L", "B"}));
+        QCOMPARE(plan.notices.size(), size_t(1));
+        lasso.setBindings(plan.changes.value(lasso.id));
+        const auto out = kys::write("Mes outils", {lasso});
+        QCOMPARE(out.skipped, QStringList{"Lasso Tool (B)"});
+        QCOMPARE(kys::read(out.data).rows.at(0).shortcuts.at(0).keys, QStringLiteral("L"));
+        // Un changement de la lettre de la barre d'outils ne remplace pas les touches supplémentaires.
+        setToolKeys({{Tool::Lasso, 'P'}});
+        QCOMPARE(toolBindings(Tool::Lasso), (QStringList{"P", "B"}));
+        setToolKeys({{Tool::Lasso, 'B'}});
+        QCOMPARE(toolBindings(Tool::Lasso), QStringList{"B"});
+    }
+
     void alternateShortcuts()
     {
         const auto id = QStringLiteral("view.rulers");

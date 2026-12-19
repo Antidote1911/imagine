@@ -97,6 +97,8 @@ QString toolAbout(Tool tool); // une ligne sur ce que fait l'outil (info-bulles 
 // Lettre de l'outil : celle que l'utilisateur lui a donnée (0 : aucune), sinon celle d'origine. Les outils d'une même
 // lettre forment un groupe que Maj + lettre parcourt (règle de PhotoCraft)
 char toolKey(Tool tool);
+QStringList toolBindings(Tool tool); // lettre principale, suivie des autres lettres dans l'ordre de saisie
+void setToolBindings(const std::map<Tool, QStringList>& changes);
 // Enregistre des lettres ; celles d'origine ne sont pas gardées
 void setToolKeys(const std::map<Tool, char>& keys);
 // Deux outils du même groupe de la barre d'outils d'origine peuvent partager une lettre
