@@ -32,6 +32,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 
@@ -198,6 +199,10 @@ public:
     // Les outils modifient les pixels eux-mêmes, signalent la zone, puis valident l'action.
     void notifyPixels(const QRect& r) { emit pixelsChanged(r); }
     void commit(const QString& label);
+    // Flèches successives sur le même objet. Un clic, un changement de cible, une sauvegarde ou
+    // un autre état d'historique mettent fin à la série, même si on revient à l'objet précédent.
+    void nudge(const QString& target, int pauseMs, const std::function<void()>& move);
+    void endNudges() { nudgeAt_.invalidate(); }
     // Remplace l'état courant de l'historique par le document (une suite de changements en un seul état)
     void amendLast()
     {
@@ -1013,6 +1018,10 @@ signals:
     void samplersChanged();
 
 private:
+    enum class Nudge { None, First, Join, Recorded };
+    Nudge nudge_ = Nudge::None;
+    QString nudgeTarget_;
+    QElapsedTimer nudgeAt_;
     bool pickable(int i, LayerPick pick) const;
     bool hitsLayer(int i, QPoint p, LayerPick pick) const;
     int outerGroup(int i) const;

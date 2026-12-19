@@ -211,6 +211,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         std::erase_if(selectedGuides_, [this](int i) { return i >= static_cast<int>(session_->doc().guides.size()); });
         update();
     });
+    connect(this, &CanvasWidget::pathSelectionChanged, session_, &Session::endNudges);
     connect(session_, &Session::pathsChanged, this, [this] {
         const img::Path* p = currentPath();
         if (drag_ != Drag::PathEdit) {
@@ -1180,6 +1181,7 @@ void CanvasWidget::updateCursorShape()
 
 void CanvasWidget::toolChanged()
 {
+    session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
     if (tools_->tool != Tool::ContentAwareMove) cancelContentMoveBox(); // un autre outil abandonne la boîte (PhotoCraft)
     removeLive();
@@ -1595,6 +1597,7 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
 
 void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
 {
+    session_->endNudges();
     if (drag_ != Drag::None) return;
     lastPos_ = pos;
     // Début d'un trait éventuel : le lissage part de ce point
@@ -5209,8 +5212,26 @@ void CanvasWidget::paintTransform(QPainter& p)
 
 // Pendant un lasso polygonal ou un recadrage, Entrée et Échap (et les touches d'effacement pour le lasso)
 // vont au tracé et non aux menus.
+static QPoint arrowDelta(const QKeyEvent* e)
+{
+    const int step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
+    switch (e->key()) {
+    case Qt::Key_Left: return {-step, 0};
+    case Qt::Key_Right: return {step, 0};
+    case Qt::Key_Up: return {0, -step};
+    case Qt::Key_Down: return {0, step};
+    default: return {};
+    }
+}
+
+static bool componentArrow(const QKeyEvent* e)
+{
+    return !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !arrowDelta(e).isNull();
+}
+
 bool CanvasWidget::event(QEvent* e)
 {
+    if (e->type() == QEvent::FocusOut) session_->endNudges();
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;
@@ -5239,7 +5260,8 @@ bool CanvasWidget::event(QEvent* e)
     }
     if (e->type() == QEvent::ShortcutOverride && ToolState::pathTool(tools_->tool)) {
         const int key = static_cast<QKeyEvent*>(e)->key();
-        if (((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || session_->pathAt(session_->activePath()))) ||
+        if ((tools_->tool == Tool::PathSelection && !pathSel_.empty() && componentArrow(static_cast<QKeyEvent*>(e))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || session_->pathAt(session_->activePath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
             return true;
@@ -5278,6 +5300,28 @@ bool CanvasWidget::event(QEvent* e)
     return QWidget::event(e);
 }
 
+// La flèche noire déplace des composants entiers. Un point resté choisi avec la flèche blanche
+// ne doit pas entraîner le reste du tracé. Comme après un glisser, une forme dynamique suit le tracé.
+bool CanvasWidget::nudgeComponents(QPoint delta)
+{
+    img::Path* p = currentPath();
+    if (!p || pathSel_.empty()) return false;
+    const auto parts = selectedComponents();
+    QString key = QStringLiteral("path/%1").arg(session_->activePath());
+    size_t count = 0;
+    for (int i : parts) {
+        if (i < 0 || i >= int(p->subpaths.size())) return false;
+        count += p->subpaths[static_cast<size_t>(i)].knots.size();
+        key += QLatin1Char('/') + QString::number(i);
+    }
+    if (!count || count != pathSel_.size()) return false;
+    session_->nudge(key, nudgePause(), [&] {
+        for (int i : parts) img::moveSubpath(p->subpaths[static_cast<size_t>(i)], delta.x(), delta.y());
+        session_->pathEdited(tr("Déplacer le tracé"));
+    });
+    return true;
+}
+
 void CanvasWidget::nudgeLayer(int dx, int dy)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
@@ -5288,17 +5332,22 @@ void CanvasWidget::nudgeLayer(int dx, int dy)
     img::Layer* layer = session_->doc().activeLayer();
     if (!layer || !session_->doc().shown(session_->doc().active()) || drag_ != Drag::None) return;
     if (session_->doc().hasSelection()) { // les pixels sélectionnés, comme dans Photoshop
-        const QString error = session_->beginMoveSelected(false, session_->docColor(toRgba8(tools_->background)));
-        if (!error.isEmpty()) {
-            emit message(error);
-            return;
-        }
-        session_->moveSelectedTo(dx, dy);
-        session_->endMoveSelected();
+        // La mise en mouvement actualise déjà la sélection. Elle fait partie du même appui.
+        session_->nudge(QStringLiteral("pixels/%1").arg(layer->uid), nudgePause(), [&] {
+            const QString error = session_->beginMoveSelected(false, session_->docColor(toRgba8(tools_->background)));
+            if (!error.isEmpty()) {
+                emit message(error);
+                return;
+            }
+            session_->moveSelectedTo(dx, dy);
+            session_->endMoveSelected();
+        });
         return;
     }
-    session_->moveActiveLayerBy(dx, dy);
-    session_->commitMove(tr("Déplacement"));
+    session_->nudge(QStringLiteral("layer/%1").arg(layer->uid), nudgePause(), [&] {
+        session_->moveActiveLayerBy(dx, dy);
+        session_->commitMove(tr("Déplacement"));
+    });
 }
 
 void CanvasWidget::pick(QPointF pos)
@@ -5612,6 +5661,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             session_->selectionFromPath(session_->activePath(), 0, true, img::Mask::Op::Replace);
             return;
         }
+        if (tools_->tool == Tool::PathSelection && !isTransforming() && !text_ && !camBox_ && componentArrow(e) && nudgeComponents(arrowDelta(e))) return;
         if (pathEndKey(e)) return;
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
             if (deleteSelectedPathParts()) return;
@@ -5753,37 +5803,21 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         pointerMove(lastPos_, 1.0, e->modifiers() | (e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::AltModifier));
         return;
     }
-    if (outlineTool() && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
-        // Flèches : le contour de la sélection se décale d'un pixel, dix avec Maj
-        const int step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
-        QPoint d;
-        switch (e->key()) {
-        case Qt::Key_Left: d = {-step, 0}; break;
-        case Qt::Key_Right: d = {step, 0}; break;
-        case Qt::Key_Up: d = {0, -step}; break;
-        case Qt::Key_Down: d = {0, step}; break;
-        default: break;
-        }
-        if (!d.isNull()) {
+    const QPoint d = arrowDelta(e);
+    if (!d.isNull() && outlineTool() && session_->doc().hasSelection() && drag_ == Drag::None && !polygon_) {
+        session_->nudge(QStringLiteral("selection"), nudgePause(), [&] {
             session_->moveOutlineTo(session_->doc().selection(), d.x(), d.y());
             session_->endMoveOutline();
-            return;
-        }
+        });
+        return;
     }
     const bool momentary = ToolState::typeTool(tools_->tool) && (e->modifiers() & Qt::ControlModifier);
-    if (tools_->tool == Tool::Move || momentary) {
-        // Flèches : un pixel, dix avec Maj ; outils Texte : avec Ctrl, et Alt en plus duplique d'abord le calque
-        const bool arrow = e->key() == Qt::Key_Left || e->key() == Qt::Key_Right || e->key() == Qt::Key_Up || e->key() == Qt::Key_Down;
-        if (momentary && arrow && (e->modifiers() & Qt::AltModifier) && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
+    if (!d.isNull() && (tools_->tool == Tool::Move || momentary)) {
+        // Outils Texte : avec Ctrl, et Alt en plus duplique d'abord le calque.
+        if (momentary && (e->modifiers() & Qt::AltModifier) && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
             session_->duplicateForMove();
-        const int step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
-        switch (e->key()) {
-        case Qt::Key_Left: nudgeLayer(-step, 0); return;
-        case Qt::Key_Right: nudgeLayer(step, 0); return;
-        case Qt::Key_Up: nudgeLayer(0, -step); return;
-        case Qt::Key_Down: nudgeLayer(0, step); return;
-        default: break;
-        }
+        nudgeLayer(d.x(), d.y());
+        return;
     }
     if ((e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) && tools_->painting() && tools_->arrowsRotateTip && drag_ == Drag::None &&
         !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {

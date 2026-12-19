@@ -396,8 +396,6 @@ std::array<double, 4> subpathBounds(const Subpath& s)
     return b;
 }
 
-namespace {
-
 void moveSubpath(Subpath& s, double dx, double dy)
 {
     for (Knot& k : s.knots)
@@ -406,6 +404,8 @@ void moveSubpath(Subpath& s, double dx, double dy)
             q->y += dy;
         }
 }
+
+namespace {
 
 // La position de l'axe choisi dans un cadre : bord ou centre
 double edgeOf(const std::array<double, 4>& b, PathAlign how)

@@ -24,6 +24,8 @@ struct Preferences {
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
+    bool bundleNudges = true;
+    int nudgeBundlePauseMs = 5000;
     bool arrowsRotateTip = true;       // ← et → tournent la pointe de la forme
     bool zoomClickedToCenter = false;  // « Zoomer sur le point cliqué »
     // Modules externes : « Dossier de modules externes supplémentaires » (les *.wasm qu'il contient)

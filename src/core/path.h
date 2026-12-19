@@ -62,6 +62,7 @@ struct NamedPath {
 
 // Déplacement et transformation de tous les points d'un tracé (f donne la nouvelle position d'un point)
 void translatePath(Path& p, double dx, double dy);
+void moveSubpath(Subpath& s, double dx, double dy);
 
 // Alignement et disposition des composants d'un tracé (barre d'options des plumes, des formes et de la Sélection de
 // tracé, comme Photoshop). subs : les sous-tracés choisis ; leurs cadres sont ceux de la courbe (x0, y0, x1, y1).

@@ -12792,6 +12792,8 @@ void MainWindow::applyPreferences()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
+    tools_.bundleNudges = prefs_.bundleNudges;
+    tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus
     if (panelIcons_) panelIcons_->setAutoCollapse(prefs_.autoCollapseIconPanels);
     if (!prefs_.showTooltips && !tooltipFilter_) {

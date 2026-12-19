@@ -2434,7 +2434,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       « -0,0° » (#24077)
 - [x] Déformation et Fractionner la déformation grisées sur plusieurs calques, un groupe ou un plan de travail ; un
       calque dans le plan de travail se déforme (#18500, #25376)
-- [ ] Sélections, recadrage, tracés et transformations : flèches sur les composants de la Sélection de tracé (#16046) ; bornes d'une transformation lisse (#25147) et réduction
+- [x] Sélection de tracé (#16046). Les flèches déplacent les composants choisis de 1 px, de 10 avec Maj, sans perdre
+      la sélection ni la forme dynamique. Préférences › Outils regroupe les déplacements successifs des mêmes
+      composants, calques, pixels ou contours de sélection dans un état d’historique, avec un délai réglable (#18141).
+- [ ] Sélections, recadrage, tracés et transformations : bornes d'une transformation lisse (#25147) et réduction
       droite 8 bits (#25183) ; aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
       poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
