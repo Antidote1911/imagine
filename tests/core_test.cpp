@@ -356,6 +356,20 @@ static void testBlendModes()
 {
     // Modes séparables (gris : les trois couches identiques), valeurs calculées à la main
     const auto g = [](uint8_t v) { return Rgba8{v, v, v, 255}; };
+    CHECK(near(blendOne(BlendMode::Reflect, g(64), g(128)), g(32)));
+    CHECK(near(blendOne(BlendMode::Glow, g(64), g(128)), g(86)));
+    CHECK(near(blendOne(BlendMode::Negation, g(200), g(100)), g(210)));
+    CHECK(near(blendOne(BlendMode::Xor, g(64), g(128)), g(192)));
+    CHECK(near(blendOne(BlendMode::PaintNetColorBurn, g(255), g(0)), g(0)));
+    CHECK(near(blendOne(BlendMode::PaintNetColorDodge, g(0), g(255)), g(255)));
+    CHECK(near(blendOne(BlendMode::ColorBurn, g(255), g(0)), g(255)));
+    CHECK(near(blendOne(BlendMode::ColorDodge, g(0), g(255)), g(0)));
+    // Même formule dans les documents en virgule flottante. « Ou exclusif » arrondit d'abord chaque couleur sur huit bits.
+    for (const auto& [mode, expected] : std::vector<std::pair<BlendMode, float>>{{BlendMode::Reflect, 0.125f}, {BlendMode::Glow, 1.f / 3},
+             {BlendMode::Negation, 0.75f}, {BlendMode::Xor, 192.f / 255}, {BlendMode::PaintNetColorBurn, 0.f}, {BlendMode::PaintNetColorDodge, 0.5f}}) {
+        CHECK(!fillIsSpecial(mode));
+        CHECK(std::abs(blendExact(mode, {0.25f, 0, 0}, {0.5f, 0, 0}, {.hdr = true})[0] - expected) < 1e-6f);
+    }
     CHECK(near(blendOne(BlendMode::LinearBurn, g(200), g(100)), g(45)));
     CHECK(near(blendOne(BlendMode::Subtract, g(200), g(100)), g(100)));
     CHECK(near(blendOne(BlendMode::Divide, g(100), g(200)), g(128)));
@@ -1182,6 +1196,26 @@ static void testRasterDpx()
     RasterImage d;
     CHECK(decodeDpx(le, d, err) && d.width == 1 && d.height == 3 && d.sample == S::U8 && d.data == (std::vector<uint8_t>{1, 2, 3}));
     CHECK(d.warnings.size() == 2 && d.warnings[1].find("logarithmique (3)") != std::string::npos);
+    CHECK(d.textMetadata == (TextMetadata{{"DPX:Transfer", "3"}})); // pas d'en-tête industrie
+    // Champs génériques et repères du film lus en petit-boutiste, puis réécrits en gros-boutiste à 10 bits.
+    std::memcpy(le.data() + 136, "2026:12:19:12:10:00", 19);
+    std::memcpy(le.data() + 160, " Camera 7 ", 10);
+    std::memcpy(le.data() + 260, "Reel 7", 6);
+    std::memcpy(le.data() + 460, "Studio", 6);
+    le[802] = 6;
+    put(28, 384, 4), put(1712, 123456, 4), put(1724, 0x41c00000, 4), put(1920, 0x01000012, 4);
+    const TextMetadata fields{{"DPX:Creator", "Camera 7"}, {"DPX:Project", "Reel 7"}, {"DPX:Copyright", "Studio"},
+                              {"DPX:CreationTime", "2026:12:19:12:10:00"}, {"DPX:Transfer", "3"}, {"DPX:Colorimetric", "6"},
+                              {"DPX:FramePosition", "123456"}, {"DPX:FrameRate", "24"}, {"DPX:TimeCode", "01:00:00:12"}};
+    CHECK(decodeDpx(le, d, err) && d.textMetadata == fields);
+    const auto reel = encodeDpx(d, 10, err);
+    CHECK(reel.size() > 2048 && reel[803] == 10 && be32(reel, 1920) == 0x01000012);
+    CHECK(decodeDpx(reel, d, err) && d.textMetadata == fields);
+    d.textMetadata = {{"DPX:FrameRate", "23.976"}, {"DPX:TimeCode", "0x1a3245fc"}, {"DPX:Transfer", "256"}, {"DPX:FramePosition", "-3"}};
+    CHECK(decodeDpx(encodeDpx(d, 16, err), d, err));
+    CHECK(d.textMetadata == (TextMetadata{{"DPX:Creator", "Imagine"}, {"DPX:FrameRate", "23.976"}, {"DPX:TimeCode", "0x1a3245fc"}}));
+    d.textMetadata = {{"DPX:Creator", "Cinéma"}, {"DPX:FrameRate", "NaN"}, {"DPX:TimeCode", "1:23:45:67"}};
+    CHECK(decodeDpx(encodeDpx(d, 16, err), d, err) && d.textMetadata == (TextMetadata{{"DPX:Creator", "Cin?ma"}}));
     le[780 + 20] = 100; // descripteur ABGR : refusé
     CHECK(!decodeDpx(le, d, err) && !err.empty());
     // Cineon : 10 bits, gris ou RVB ; les valeurs 16 bits vont au code 10 bits le plus proche et reviennent élargies
@@ -1427,9 +1461,21 @@ static void testRasterFits()
     }
     CHECK(rasterFormatOf(b) == RasterFormat::Fits && decodeFits(b, t, err) && t.sample == S::U16);
     CHECK(t.u16(0) == 40000 && t.u16(1) == 65535 && t.u16(2) == 0 && t.u16(3) == 1000);
+    CHECK(t.textMetadata == (TextMetadata{{"OBJECT", "M 31"}}));
+    // Mots-clés longs, commentaires répétés et chaînes qui coupent une paire d'apostrophes à la limite des 80 colonnes.
+    const TextMetadata cards{{"OBJECT", "NGC 246"}, {"EXPTIME", "480.0"}, {"OBSERVER", "O'Brien"}, {"Software", "Imagine"},
+                             {"COMMENT", "first"}, {"COMMENT", "second"}, {"HISTORY", "stacked"}, {"FILTER", "R&"},
+                             {"LONGTEXT", std::string(66, 'a') + "' " + std::string(100, 'b')}, {"QUOTES", std::string(100, '\'')}};
+    t.textMetadata = cards;
+    for (const char* key : {"NAXIS1", "NAXIS42", "BITPIX", "BZERO", "DATASUM", "CHECKSUM", "CONTINUE"}) t.textMetadata.emplace_back(key, "999");
+    const auto fits = encodeFits(t, err);
+    CHECK(decodeFits(fits, t, err) && t.textMetadata == cards && t.width == 2 && t.height == 2 && t.u16(0) == 40000);
+    const std::string block(fits.begin(), fits.begin() + 2880);
+    CHECK(block.find("EXPTIME =                480.0") != std::string::npos && block.find("HIERARCH Software = ") != std::string::npos);
+    CHECK(block.find("CONTINUE  '") != std::string::npos && block.find("CHECKSUM") == std::string::npos);
     std::vector<uint8_t> td = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 2", "ROWORDER= 'TOP-DOWN'"});
     td.insert(td.end(), {10, 20});
-    CHECK(decodeFits(td, t, err) && t.data == (std::vector<uint8_t>{10, 20}));
+    CHECK(decodeFits(td, t, err) && t.data == (std::vector<uint8_t>{10, 20}) && t.textMetadata.empty());
     // Flottants en ADU ramenés par 65535 ; NaN lu 0
     std::vector<uint8_t> adu = header({"SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 2", "NAXIS1  = 2", "NAXIS2  = 1"});
     for (uint32_t u : {0x477fff00u, 0x7fc00000u}) // 65535.0 et NaN
@@ -1440,11 +1486,14 @@ static void testRasterFits()
     neg.insert(neg.end(), {0xff, 0x9c, 0x03, 0xe8});
     CHECK(decodeFits(neg, t, err) && t.sample == S::F32);
     // Extension IMAGE après une primaire vide ; fpack refusé ; plans en trop signalés
-    std::vector<uint8_t> ext = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T"});
-    const std::vector<uint8_t> image = header({"XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 1", "PCOUNT  = 0", "GCOUNT  = 1"});
+    std::vector<uint8_t> ext = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "TELESCOP= 'Seestar S50'", "HISTORY original"});
+    const std::vector<uint8_t> image = header({"XTENSION= 'IMAGE   '", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 1", "NAXIS2  = 1", "PCOUNT  = 0", "GCOUNT  = 1",
+                                               "HISTORY stacked", "EXPTIME = 1.2D+02 / seconds", "HIERARCH CAMERA MODE = 'Narrow'", "        A note"});
     ext.insert(ext.end(), image.begin(), image.end());
     ext.push_back(42);
     CHECK(decodeFits(ext, t, err) && t.data == (std::vector<uint8_t>{42}));
+    CHECK(t.textMetadata == (TextMetadata{{"TELESCOP", "Seestar S50"}, {"HISTORY", "original"}, {"HISTORY", "stacked"},
+                                         {"EXPTIME", "1.2D+02"}, {"CAMERA MODE", "Narrow"}, {"COMMENT", "A note"}}));
     std::vector<uint8_t> fpack = header({"SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0"});
     for (const auto& h : {header({"XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 0", "NAXIS2  = 0", "ZIMAGE  = T"}), header({"XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 1", "NAXIS1  = 0"})})
         fpack.insert(fpack.end(), h.begin(), h.end());
@@ -3658,9 +3707,9 @@ static std::vector<uint8_t> pdnFixture(const std::vector<int>& modes, bool legac
 
 static void testPdn()
 {
-    const BlendMode expected[14] = {BlendMode::Normal,  BlendMode::Multiply,   BlendMode::Add,    BlendMode::ColorBurn, BlendMode::ColorDodge,
-                                    BlendMode::Normal,  BlendMode::Normal,     BlendMode::Overlay, BlendMode::Difference, BlendMode::Normal,
-                                    BlendMode::Lighten, BlendMode::Darken,     BlendMode::Screen, BlendMode::Normal};
+    const BlendMode expected[14] = {BlendMode::Normal, BlendMode::Multiply, BlendMode::Add, BlendMode::PaintNetColorBurn, BlendMode::PaintNetColorDodge,
+                                    BlendMode::Reflect, BlendMode::Glow, BlendMode::Overlay, BlendMode::Difference, BlendMode::Negation,
+                                    BlendMode::Lighten, BlendMode::Darken, BlendMode::Screen, BlendMode::Xor};
     std::vector<int> modes;
     for (int i = 0; i < 14; ++i) modes.push_back(i);
     for (bool legacy : {false, true})
@@ -3688,7 +3737,12 @@ static void testPdn()
                         for (int c = 0; c < 3; ++c) CHECK(std::abs(std::lround(p[static_cast<size_t>(c)] * 255) - want[static_cast<size_t>(c)]) <= 1);
                 }
             }
-            CHECK(anyWarning(w, {"Réflexion", "Normal"}) && anyWarning(w, {"Densité couleur +"}));
+            CHECK(!anyWarning(w, {"Normal"}) && !anyWarning(w, {"Densité couleur"}));
+            const auto native = encodeDocument(d);
+            Document back;
+            CHECK(decodeDocument(native.data(), native.size(), back, error) && back.layerCount() == 14);
+            for (int i = 0; i < back.layerCount(); ++i) CHECK(back.layer(i).blend == expected[i]);
+            CHECK(flatFromDocument(d).px == flatFromDocument(back).px);
         }
 
     // Troncatures, mode inconnu, morceaux abîmés : des erreurs, jamais un plantage
@@ -5560,8 +5614,21 @@ static void testFileFormat()
     CHECK(decodeDocument(withQuality.data(), withQuality.size(), back, error));
     CHECK(back.sourceJpegQuality == 95 && encodeDocument(back) == withQuality);
     d.sourceJpegQuality = 0;
+    d.textMetadata = {{"HISTORY", "Création"}, {"HISTORY", "Retouche"}, {"OBJECT", ""}};
+    auto withMetadata = encodeDocument(d);
+    CHECK(decodeDocument(withMetadata.data(), withMetadata.size(), back, error));
+    CHECK(back.textMetadata == d.textMetadata && encodeDocument(back) == withMetadata);
+    // Une longueur qui dépasse le bloc ne doit ni effacer le document chargé ni lire le bloc suivant.
+    const std::string tag = "META";
+    const auto meta = std::search(withMetadata.begin(), withMetadata.end(), tag.begin(), tag.end());
+    CHECK(withMetadata.end() - meta >= 20);
+    if (withMetadata.end() - meta >= 20) {
+        std::fill(meta + 16, meta + 20, 0xff);
+        CHECK(!decodeDocument(withMetadata.data(), withMetadata.size(), back, error) && back.textMetadata == d.textMetadata);
+    }
+    d.textMetadata.clear();
     CHECK(decodeDocument(file.data(), file.size(), back, error));
-    CHECK(back.sourceJpegQuality == 0);
+    CHECK(back.sourceJpegQuality == 0 && back.textMetadata.empty());
     CHECK(back.width() == 600 && back.height() == 300 && back.layerCount() == 2 && back.active() == 0);
     if (back.layerCount() == 2) {
         const Layer& l = back.layers()[1];
@@ -16028,15 +16095,71 @@ static void testRefineEdge()
         Plane layer;
         layer.pixels.fillRect({0, 0, 30, 20}, {255, 0, 0, 255});
         layer.pixels.fillRect({30, 0, 3, 20}, {0, 0, 128, 128}); // bleu, alpha 128 (prémultiplié)
-        const Rect changed = colorDecontaminate(layer, 4, 100, {0, 0, 60, 20});
+        const Rect changed = colorDecontaminate(layer, 4, 100);
         CHECK(!changed.empty());
         const Rgba8 f = layer.pixelAt(31, 10);
         CHECK(f.a == 128 && f.r > 100 && f.b < 30);
         CHECK(layer.pixelAt(10, 10) == (Rgba8{255, 0, 0, 255}));
         Plane opaque;
         opaque.pixels.fillRect({0, 0, 60, 20}, {0, 0, 255, 255});
-        colorDecontaminate(opaque, 4, 100, {0, 0, 60, 20}); // rien de transparent : rien ne change
+        CHECK(colorDecontaminate(opaque, 4, 100).empty()); // rien de transparent : rien ne change
         CHECK(opaque.pixelAt(31, 10) == (Rgba8{0, 0, 255, 255}));
+    }
+    // Deux fragments très éloignés, à cheval sur des limites de tuiles. Le second n'a de voisin
+    // opaque que dans la recherche élargie. Aucun tampon aux dimensions de la boîte englobante.
+    {
+        Plane layer;
+        layer.x = -20;
+        layer.y = 7;
+        constexpr int far = 256 * 20000;
+        layer.pixels.fillRect({-1, -3, 1, 1}, {255, 0, 0, 255});
+        layer.pixels.fillRect({0, -3, 1, 1}, {0, 0, 128, 128});
+        layer.pixels.fillRect({far - 9, far, 1, 1}, {0, 255, 0, 255});
+        layer.pixels.fillRect({far, far, 1, 1}, {0, 0, 128, 128});
+        const TileBuffer before = layer.pixels;
+        CHECK(colorDecontaminate(layer, 3, 0).empty() && layer.pixels.sameTiles(before));
+        CHECK(colorDecontaminate(layer, 3, 100) == (Rect{-20, 4, far + 1, far + 4}));
+        CHECK(layer.pixelAt(-20, 4) == (Rgba8{128, 0, 0, 128}));
+        CHECK(layer.pixelAt(far - 20, far + 7) == (Rgba8{0, 128, 0, 128}));
+        CHECK(layer.pixels.allocatedTiles() == before.allocatedTiles());
+        CHECK(layer.pixels.tile(-1, -1) == before.tile(-1, -1));
+        CHECK(before.pixel(0, -3) == (Rgba8{0, 0, 128, 128}));
+    }
+    // Valeurs droites du document, y compris les quatre encres et les hautes lumières au-delà de 1.
+    for (const PixelFormat fmt : {PixelFormat{ColorMode::Rgb, SampleType::U16}, PixelFormat{ColorMode::Grayscale, SampleType::F32},
+                                  PixelFormat{ColorMode::Cmyk, SampleType::U16}, PixelFormat{ColorMode::Lab, SampleType::U16}}) {
+        Plane layer;
+        layer.x = 2;
+        layer.y = -4;
+        auto color = std::make_shared<DocumentColor>();
+        color->format = fmt;
+        layer.pixels.setColor(color);
+        const int n = fmt.channels();
+        std::vector<float> p(static_cast<size_t>(3 * n));
+        for (int c = 0; c < n - 1; ++c) {
+            p[c] = fmt.sample == SampleType::F32 ? 3.12543f : 0.12345f + 0.11f * c;
+            p[n + c] = 0.65233f;
+            p[2 * n + c] = 0.23456f;
+        }
+        p[n - 1] = 1;
+        p[2 * n - 1] = 0.48312f;
+        p[3 * n - 1] = 0;
+        const Rect region{-1, 5, 3, 1};
+        writeNative(layer.pixels, *color, region, p.data());
+        readNative(layer.pixels, *color, region, p.data());
+        const Plane original = layer;
+        CHECK(colorDecontaminate(layer, 4, 50) == (Rect{2, 1, 1, 1}));
+        std::vector<float> out(p.size());
+        readNative(layer.pixels, *color, region, out.data());
+        for (int c = 0; c < n - 1; ++c) CHECK(std::abs(out[n + c] - (p[c] + p[n + c]) / 2) < 1.f / 65535);
+        CHECK(out[2 * n - 1] == p[2 * n - 1]);
+        CHECK(std::equal(p.begin(), p.begin() + n, out.begin()) && std::equal(p.begin() + 2 * n, p.end(), out.begin() + 2 * n));
+        layer = original;
+        const uint8_t mask[] = {0, 0, 0, 0, 0, 255, 128, 0};
+        decontaminate(layer, Mask::fromBytes(4, 2, mask, 4), 0, 100);
+        readNative(layer.pixels, *color, region, out.data());
+        for (int c = 0; c < n - 1; ++c) CHECK(std::abs(out[n + c] - p[c]) < 1.f / 65535);
+        CHECK(out[2 * n - 1] == p[2 * n - 1]);
     }
     // Retouches de l'espace de travail, dans l'ordre
     {
@@ -17358,6 +17481,22 @@ static void testSavedLayerSelection()
 static void testPsdLayers()
 {
     using namespace img;
+    // Les modes de Paint.NET n'ont pas de clé PSD. Le calque et son effet sont tous deux signalés.
+    {
+        Document imported(2, 2);
+        auto& layer = imported.layer(imported.addLayer("Reflet"));
+        layer.pixels.fillRect(imported.bounds(), {10, 20, 30, 255});
+        layer.blend = BlendMode::Reflect;
+        LayerStyle style;
+        style.items.push_back(defaultEffect(FxKind::ColorOverlay));
+        style.items[0].blend = BlendMode::Glow;
+        layer.style = std::make_shared<const LayerStyle>(std::move(style));
+        std::vector<std::string> warnings;
+        const auto bytes = savePsd(imported, {}, &warnings);
+        CHECK(anyWarning(warnings, {"Reflet", "Réflexion", "Normal"}) && anyWarning(warnings, {"Reflet", "Lueur", "Normal"}));
+        const auto back = openPsd(bytes);
+        CHECK(back.layer(0).blend == BlendMode::Normal && layer.blend == BlendMode::Reflect);
+    }
     Document d(64, 48);
     d.resolution = 150;
     d.addLayer("Fond");

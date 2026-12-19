@@ -962,6 +962,7 @@ bool decodeRasterFile(RasterFormat format, const std::vector<uint8_t>& file, Fla
         }
     }
     out.dpi = r.dpi;
+    out.textMetadata = std::move(r.textMetadata);
     out.warnings = std::move(r.warnings);
     return true;
 }
@@ -1044,6 +1045,7 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
     const int outColors = toRgb ? 3 : colors;
     const L layout = outColors == 1 ? (alpha ? L::GrayA : L::Gray) : outColors == 4 ? (alpha ? L::CmykA : L::Cmyk) : alpha ? L::Rgba : L::Rgb;
     if (!r.allocate(image.width, image.height, layout, sample)) return fail(error, "Image trop grande."), std::vector<uint8_t>();
+    if (format == RasterFormat::Fits || format == RasterFormat::Dpx) r.textMetadata = image.textMetadata;
     const size_t n = image.pixels(), nc = static_cast<size_t>(r.channels());
     for (size_t i = 0; i < n; ++i) {
         const uint8_t* p = image.at(i);

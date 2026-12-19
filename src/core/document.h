@@ -11,6 +11,7 @@
 #include "effects.h"
 #include "layer.h"
 #include "layercomps.h"
+#include "textmetadata.h"
 #include "textstyles.h"
 #include "slices.h"
 #include "variables.h"
@@ -105,6 +106,7 @@ public:
         bool operator==(const FileInfo&) const = default;
     };
     FileInfo info;
+    TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;
     std::vector<Note> notes;

@@ -6596,7 +6596,7 @@ void MainWindow::colorDecontaminate()
     form->addRow(box);
     const auto filter = [&]() -> Session::Filter {
         const float a = static_cast<float>(amount->value()), r = static_cast<float>(radius->value());
-        return [a, r](img::Plane& plane, const img::Rect& area, const img::Mask&) { return img::colorDecontaminate(plane, r, a, area); };
+        return [a, r](img::Plane& plane, const img::Rect&, const img::Mask&) { return img::colorDecontaminate(plane, r, a); };
     };
     const auto update = [&] {
         if (preview->isChecked()) s->previewFilter(filter());

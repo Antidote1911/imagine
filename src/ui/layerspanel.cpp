@@ -864,6 +864,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     // Ligne 2 : mode de fusion et opacité. Ordre et groupes du menu de Photoshop.
     auto* blendRow = new QHBoxLayout;
     blend_ = new QComboBox;
+    blend_->setObjectName(QStringLiteral("layerBlendMode"));
     blend_->setToolTip(tr("Définir le mode de fusion du calque"));
     fillBlendModes(blend_);
     opacity_ = new QSpinBox;
@@ -1952,7 +1953,7 @@ void LayersPanel::rebuild()
     link_->setEnabled(session_->canLinkLayers());
     if (const img::Layer* a = doc.activeLayer()) {
         setPassThroughOffered(blend_, a->group);
-        blend_->setCurrentIndex(blend_->findData(static_cast<int>(a->blend)));
+        selectBlendMode(blend_, a->blend);
         opacity_->setValue((a->opacity * 100 + 127) / 255);
         fill_->setValue((a->fillOpacity * 100 + 127) / 255);
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
@@ -1971,7 +1972,7 @@ void LayersPanel::rebuild()
         fill_->setEnabled(!all && !a->group); // un groupe n'a pas de fond, comme dans Photoshop
     } else { // aucun calque actif (Désélectionner les calques) : grisés à Normal, 100 % et déverrouillés (PhotoCraft)
         setPassThroughOffered(blend_, false);
-        blend_->setCurrentIndex(blend_->findData(static_cast<int>(img::BlendMode::Normal)));
+        selectBlendMode(blend_, img::BlendMode::Normal);
         opacity_->setValue(100);
         fill_->setValue(100);
         for (QWidget* w : {static_cast<QWidget*>(blend_), static_cast<QWidget*>(opacity_), static_cast<QWidget*>(fill_)}) w->setEnabled(false);

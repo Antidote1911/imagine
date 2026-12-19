@@ -1,4 +1,5 @@
 #include "blendcombo.h"
+#include "core/paintnetblend.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -88,5 +89,13 @@ img::BlendMode blendModeOf(const QComboBox* combo)
 
 void selectBlendMode(QComboBox* combo, img::BlendMode mode)
 {
+    // Un mode importé figure dans la liste tant que le calque ou l'effet l'utilise (PhotoCraft).
+    const int last = combo->count() - 1;
+    if (last >= 0 && img::isPaintNetBlend(static_cast<img::BlendMode>(combo->itemData(last).toInt())) && combo->itemData(last).toInt() != static_cast<int>(mode)) {
+        const QSignalBlocker block(combo);
+        combo->removeItem(last);
+    }
+    if (img::isPaintNetBlend(mode) && combo->findData(static_cast<int>(mode)) < 0)
+        combo->addItem(QString::fromStdString(img::paintNetBlendName(mode)), static_cast<int>(mode));
     combo->setCurrentIndex(combo->findData(static_cast<int>(mode)));
 }

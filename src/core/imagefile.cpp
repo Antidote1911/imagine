@@ -2,6 +2,7 @@
 
 #include "effects.h"
 #include "parallel.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +178,7 @@ Document documentFromFlat(const FlatImage& image, const std::string& background,
 {
     Document doc(image.width, image.height);
     colorFromFlat(doc, image);
+    doc.textMetadata = image.textMetadata;
     const bool opaque = image.opaque();
     doc.addLayer(opaque ? background : layer);
     Layer& l = doc.layer(0);
@@ -252,6 +254,7 @@ FlatImage flatFromDocument(const Document& doc)
     FlatImage out;
     if (!out.allocate(doc.width(), doc.height(), doc.color.format)) return out;
     out.dpi = doc.resolution;
+    out.textMetadata = doc.textMetadata;
     out.table = doc.color.table;
     if (doc.color.profile) out.icc = doc.color.profile->bytes();
     const auto n = static_cast<size_t>(out.format.channels());
@@ -420,7 +423,10 @@ FlatImage forFile(const Document& doc, FileTraits traits)
         image.table.reset();
     }
     if (image.format.mode == ColorMode::Multichannel) image.format.mode = ColorMode::Rgb;
-    if (image.alpha && !traits.alpha) matteOverWhite(image);
+    if (image.alpha && !traits.alpha) {
+        matteOverWhite(image);
+        image.warnings.push_back(img::translate("core", "La transparence a été remplacée par un fond blanc."));
+    }
     const ColorMode mode = image.format.mode;
     if ((mode == ColorMode::Cmyk && !traits.cmyk) || (mode == ColorMode::Lab && !traits.lab)) convertFlatToSrgb(image);
     const bool gray = image.format.colors() == 1;
@@ -431,6 +437,19 @@ FlatImage forFile(const Document& doc, FileTraits traits)
         if (!convertProfile(image, src, dst, RenderingIntent::RelativeColorimetric, false, SampleType::F32) && image.format.sample != SampleType::F32) toSample(image, SampleType::F32);
         image.icc.clear();
         image.table.reset();
+        return image;
+    }
+    // FITS et PFM ne portent pas de profil. PhotoCraft (prepare_flat) convertit les nombres du profil
+    // en sRVB ou sGray sans passer par des entiers. Sans profil source, les mesures restent inchangées.
+    if (!traits.icc && traits.deep32 && linearLight(image.format)) {
+        if (!image.icc.empty()) {
+            const char* target = gray ? "sgray" : "srgb";
+            const auto src = profileOf(image, gray ? IccSpace::Gray : IccSpace::Rgb, target);
+            if (convertProfile(image, src, IccProfile::builtin(target), gray ? RenderingIntent::RelativeColorimetric : RenderingIntent::Perceptual, !gray, SampleType::F32))
+                image.warnings.push_back(gray ? img::translate("core", "Niveaux de gris convertis en sGray car ce format ne conserve pas le profil.")
+                                              : img::translate("core", "Couleurs converties en sRVB car ce format ne conserve pas le profil."));
+            image.icc.clear();
+        }
         return image;
     }
     // Un fichier à 8 bits prend des valeurs encodées : la lumière linéaire y perdrait ses ombres

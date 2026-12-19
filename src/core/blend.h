@@ -1,5 +1,5 @@
-// Modes de fusion des calques : les 27 modes de Photoshop (formules de la spécification W3C Compositing et
-// de PhotoCraft, crates/color/src/blend.rs).
+// Modes de fusion des calques : les 27 modes de Photoshop et les modes importés de Paint.NET
+// (formules de la spécification W3C Compositing et de PhotoCraft, crates/color/src/blend.rs).
 #pragma once
 
 #include "types.h"
@@ -39,8 +39,17 @@ enum class BlendMode : uint8_t {
     Luminosity,
     Behind, // « Derrière » : outils de peinture et remplissages seulement (peint sous les pixels existants)
     Clear,  // « Effacer » : outils de peinture et remplissages seulement (rend transparent selon la couverture)
+    // Modes importés, absents de la liste de Photoshop. Les identifiants précédents restent ceux des anciens fichiers.
+    Reflect,
+    Glow,
+    Negation,
+    Xor,
+    PaintNetColorBurn,
+    PaintNetColorDodge,
     Count
 };
+
+constexpr bool isPaintNetBlend(BlendMode m) { return m >= BlendMode::Reflect && m <= BlendMode::PaintNetColorDodge; }
 
 // Fusionne n pixels source (prémultipliés) sur dst (prémultiplié), avec l'opacité du calque source.
 // (x, y) : position du premier pixel dans le document, pour le bruit du mode Fondu (stable par tuiles).

@@ -102,8 +102,8 @@ Mask edgeBand(const Mask& sel, int r, const EdgeBrush* brush);
 void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount);
 
 // Calque › Cache › Décontamination des couleurs… (PhotoCraft) : la même décontamination, l'alpha du calque servant de
-// sélection (dans le document canvas). Rayon 1 à 100 px, Quantité 0 à 100. Rend la zone modifiée.
-Rect colorDecontaminate(Plane& layer, float radius, float amount, Rect canvas);
+// sélection, même hors du document. Rayon 1 à 100 px, Quantité 0 à 100. Rend la zone modifiée.
+Rect colorDecontaminate(Plane& layer, float radius, float amount);
 
 // Pinceau de l'espace de travail : trait rond de dureté 0 à 100 (couverture adoucie au-delà du cœur)
 Mask brushMask(const std::vector<PointF>& points, float size, float hardness, int width, int height);

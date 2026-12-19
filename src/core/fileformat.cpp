@@ -21,7 +21,7 @@ constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
 constexpr uint32_t kVersion = 2; // la version 1 ne connaît pas les calques de filtre
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
 
-// Clés des modes de fusion : celles du format PSD.
+// Clés des modes de fusion du PSD, complétées par celles des six modes propres à Paint.NET.
 struct BlendKey {
     BlendMode mode;
     char key[5];
@@ -35,6 +35,8 @@ constexpr BlendKey kBlendKeys[] = {
     {BlendMode::VividLight, "vLit"}, {BlendMode::LinearLight, "lLit"}, {BlendMode::PinLight, "pLit"},  {BlendMode::HardMix, "hMix"},
     {BlendMode::Subtract, "fsub"},   {BlendMode::Divide, "fdiv"},     {BlendMode::Hue, "hue "},        {BlendMode::Saturation, "sat "},
     {BlendMode::Color, "colr"},      {BlendMode::Luminosity, "lum "},   {BlendMode::Behind, "bhnd"},     {BlendMode::Clear, "clar"},
+    {BlendMode::Reflect, "pRef"},    {BlendMode::Glow, "pGlw"},      {BlendMode::Negation, "pNeg"},   {BlendMode::Xor, "pXor"},
+    {BlendMode::PaintNetColorBurn, "pBrn"}, {BlendMode::PaintNetColorDodge, "pDdg"},
 };
 
 class Writer {
@@ -983,6 +985,16 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         w.u8(static_cast<uint8_t>(f.copyrightStatus));
         w.endChunk(c);
     }
+    if (!doc.textMetadata.empty()) {
+        c = w.beginChunk("META");
+        w.u32(static_cast<uint32_t>(doc.textMetadata.size()));
+        for (const auto& [key, value] : doc.textMetadata)
+            for (const std::string* t : {&key, &value}) {
+                w.u32(static_cast<uint32_t>(t->size()));
+                w.bytes(t->data(), t->size());
+            }
+        w.endChunk(c);
+    }
     // Annotations (une ancienne version ignore le bloc)
     if (!doc.notes.empty()) {
         c = w.beginChunk("NOTE");
@@ -1045,6 +1057,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
     uint8_t overlayOpacity = 50;
     Document::FileInfo info;
+    TextMetadata textMetadata;
     int sourceJpegQuality = 0;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
@@ -1703,6 +1716,18 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
             }
             f.copyrightStatus = std::min<int>(c.u8(), 2);
+        } else if (is("META")) {
+            const uint32_t n = c.u32();
+            if (!c.ok() || n > c.left() / 8) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
+            for (uint32_t i = 0; i < n; ++i) {
+                auto& [key, value] = textMetadata.emplace_back();
+                for (std::string* t : {&key, &value}) {
+                    const uint32_t length = c.u32();
+                    const uint8_t* bytes = c.take(length);
+                    if (!bytes) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
+                    t->assign(reinterpret_cast<const char*>(bytes), length);
+                }
+            }
         } else if (is("NOTE")) {
             const uint32_t n = c.u32();
             if (n > c.left() / 19) return fail(img::translate("core", "Le fichier est endommagé (annotations illisibles)."));
@@ -1752,6 +1777,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
     doc.info = std::move(info);
+    doc.textMetadata = std::move(textMetadata);
     doc.sourceJpegQuality = sourceJpegQuality;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

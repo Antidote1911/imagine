@@ -4,6 +4,8 @@
 // Ne dépend que de la bibliothèque standard.
 #pragma once
 
+#include "textmetadata.h"
+
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -38,6 +40,7 @@ struct RasterImage {
     Layout layout = Layout::Rgb;
     Sample sample = Sample::U8;
     std::vector<uint8_t> data;
+    TextMetadata textMetadata;
     std::vector<std::string> warnings; // ce que la lecture a laissé de côté (images en plus…)
     double dpi = 0;                    // résolution que dit le fichier (PCX), 0 : rien
 
@@ -73,6 +76,7 @@ struct RasterImage {
         height = h;
         layout = l;
         sample = s;
+        textMetadata.clear();
         return true;
     }
     // Échantillon i (compté sur toute l'image) en 16 bits ou en flottant, dans l'ordre de la machine

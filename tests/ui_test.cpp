@@ -16172,6 +16172,30 @@ private slots:
         QCOMPARE(s->history().count(), states);
     }
 
+    void importedBlendModes()
+    {
+        using B = img::BlendMode;
+        MainWindow w;
+        auto* s = w.newDocument(8, 8, true)->session();
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        auto* blend = panel->findChild<QComboBox*>(QStringLiteral("layerBlendMode"));
+        QVERIFY(blend);
+        const int standard = blend->count();
+        for (B mode : {B::Reflect, B::Glow, B::Negation, B::Xor, B::PaintNetColorBurn, B::PaintNetColorDodge}) {
+            s->setLayerBlend(0, mode);
+            QTRY_COMPARE(blendModeOf(blend), mode);
+            QCOMPARE(blend->count(), standard + 1);
+            QVERIFY(!blend->currentText().isEmpty());
+        }
+        s->setLayerBlend(0, B::Multiply);
+        QTRY_COMPARE(blendModeOf(blend), B::Multiply);
+        QCOMPARE(blend->count(), standard);
+        s->undo();
+        QTRY_COMPARE(blendModeOf(blend), B::PaintNetColorDodge);
+        QCOMPARE(blend->count(), standard + 1);
+    }
+
     void openRaster()
     {
         // Calques, groupe, mode, opacité, visibilité, verrous et position : écrits puis relus (PhotoCraft ora.rs)
@@ -16216,6 +16240,16 @@ private slots:
         QCOMPARE(back.layer(1).pixels.pixel(12, 7).r, 255);
         QVERIFY(!back.layer(2).visible);
         QCOMPARE(back.layer(2).blend, img::BlendMode::LinearLight); // krita:linear light
+        for (auto mode : {img::BlendMode::Reflect, img::BlendMode::Glow, img::BlendMode::Negation, img::BlendMode::Xor}) {
+            doc.layer(2).blend = mode;
+            warnings.clear();
+            const auto saved = orafile::encode(doc, error, &warnings);
+            const bool lost = mode == img::BlendMode::Xor;
+            QCOMPARE(warnings.join(QLatin1Char(' ')).contains(QStringLiteral("équivalent OpenRaster")), lost);
+            QVERIFY2(orafile::decode(saved, back, error), qPrintable(error));
+            QCOMPARE(back.layer(2).blend, lost ? img::BlendMode::Normal : mode);
+        }
+        doc.layer(2).blend = img::BlendMode::LinearLight;
         // Ce que le format ne garde pas est signalé
         doc.layer(1).style = std::make_shared<img::LayerStyle>();
         orafile::encode(doc, error, &warnings);
@@ -17467,6 +17501,77 @@ private slots:
         QCOMPARE(w.currentCanvas()->session()->doc().layerCount(), 3);
     }
 
+    void rasterMetadata()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        for (const QString& suffix : {QStringLiteral("fits"), QStringLiteral("dpx")}) {
+            const img::TextMetadata fields = suffix == QLatin1String("fits")
+                ? img::TextMetadata{{"OBJECT", "NGC 246"}, {"EXPTIME", "480.0"}, {"HISTORY", "first"}, {"HISTORY", "second"}}
+                : img::TextMetadata{{"DPX:Creator", "Camera"}, {"DPX:Project", "Reel 7"}, {"DPX:Transfer", "3"}, {"DPX:TimeCode", "01:00:00:12"}};
+            auto* canvas = w.newDocument(8, 6, true);
+            canvas->session()->doc().textMetadata = fields;
+            const QString source = dir.filePath(QStringLiteral("source.") + suffix);
+            const QString native = dir.filePath(suffix + QStringLiteral(".imagine"));
+            const QString exported = dir.filePath(QStringLiteral("copie.") + suffix);
+            QString why;
+            QVERIFY2(w.writeFile(canvas, source, true, &why), qPrintable(why));
+            QVERIFY(w.openFile(source));
+            QVERIFY(w.currentSession()->doc().textMetadata == fields);
+            w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+            QVERIFY(w.currentSession()->isModified());
+            QVERIFY2(w.writeFile(w.currentCanvas(), native, false, &why), qPrintable(why));
+            QVERIFY(w.openFile(native));
+            QVERIFY(w.currentSession()->doc().textMetadata == fields);
+            QVERIFY2(w.writeFile(w.currentCanvas(), exported, true, &why), qPrintable(why));
+            QVERIFY(w.openFile(exported));
+            const img::Document& back = w.currentSession()->doc();
+            QVERIFY(back.textMetadata == fields);
+            QCOMPARE(back.layer(0).pixelAt(0, 0).r, 0);
+        }
+    }
+
+    void floatingPointRasterProfiles()
+    {
+        using img::ColorMode;
+        using img::SampleType;
+        for (ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale}) {
+            img::FlatImage image;
+            QVERIFY(image.allocate(2, 1, {mode, SampleType::F32}));
+            for (size_t i = 0; i < 2; ++i) {
+                for (int c = 0; c < image.format.colors(); ++c) img::writeSample(image.at(i), SampleType::F32, c, i ? 0.250001f : 0.25f);
+                img::writeSample(image.at(i), SampleType::F32, image.format.colors(), 1.f);
+            }
+            auto doc = img::documentFromFlat(image, "Image", "Image");
+            for (bool tagged : {false, true}) {
+                if (tagged) doc.color.setProfile(img::IccProfile::builtin(mode == ColorMode::Rgb ? "linear-srgb" : "linear-gray"));
+                for (const QString& suffix : {QStringLiteral("fits"), QStringLiteral("pfm")}) {
+                    QString why;
+                    QStringList notes;
+                    const QByteArray b = imageio::write(doc, suffix, {}, why, &notes);
+                    QVERIFY2(!b.isEmpty(), qPrintable(why));
+                    const auto fmt = img::rasterFormatForSuffix(suffix.toStdString());
+                    img::FlatImage decoded;
+                    std::string err;
+                    QVERIFY2(img::decodeRasterFile(fmt, {b.begin(), b.end()}, decoded, err), err.c_str());
+                    QVERIFY(decoded.format == image.format && decoded.icc.empty());
+                    const float first = img::readSample(decoded.at(0), SampleType::F32, 0);
+                    const float second = img::readSample(decoded.at(1), SampleType::F32, 0);
+                    QVERIFY(second > first && second - first < 0.00001f);
+                    if (tagged) {
+                        QVERIFY(first > 0.48f && first < 0.56f);
+                        QVERIFY(!notes.isEmpty());
+                    } else {
+                        QCOMPARE(first, 0.25f);
+                        QCOMPARE(second, 0.250001f);
+                        QVERIFY(notes.isEmpty());
+                    }
+                }
+            }
+        }
+    }
+
     // Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm écrits puis rouverts par la fenêtre ; QOI et PCX lus seulement
     // (core/rastercodecs.h, Enregistrer sous de PhotoCraft)
     void openRasterFormats()
@@ -18321,6 +18426,95 @@ private slots:
         QSettings().remove(QStringLiteral("contentAwareFill"));
     }
 
+    void selectMaskBackgroundPreview()
+    {
+        img::Document doc(1664, 48);
+        auto& layer = doc.layer(doc.addLayer("Photo"));
+        layer.pixels.fillRect(doc.bounds(), {255, 0, 0, 255});
+        doc.setSelection(img::Mask::rect(1664, 48, {0, 0, 832, 48}));
+        Session session(std::move(doc), QStringLiteral("Ouvrir"));
+        {
+            SelectMaskDialog d(nullptr, &session, false);
+            auto* quality = d.findChild<QCheckBox*>(QStringLiteral("selectMaskHighQuality"));
+            QVERIFY(quality);
+            quality->setChecked(false);
+            d.setView(SelectMaskDialog::View::MarchingAnts);
+            // Démarrer le calcul sans livrer sa réponse. Plusieurs changements le remplacent par le dernier.
+            QCoreApplication::sendPostedEvents(&d, QEvent::MetaCall);
+            QVERIFY(d.previewPending());
+            QVERIFY(d.preview().isNull());
+            d.clearSelection();
+            d.invert();
+            quality->setChecked(true);
+            d.setView(SelectMaskDialog::View::BlackAndWhite);
+            QTRY_VERIFY(!d.previewPending());
+            QVERIFY(d.ants().empty());
+            QCOMPARE(d.preview().size(), QSize(1664, 48));
+            QCOMPARE(d.reduction(), 1);
+            QCOMPARE(d.coverage().at(1500, 24), uint8_t(255));
+            QCOMPARE(QColor(d.preview().pixel(1500, 24)), QColor(Qt::white));
+            // L'annulation raccourcit la liste des retouches mises en cache. Retour au masque d'origine.
+            d.undo();
+            d.undo();
+            quality->setChecked(false);
+            QTRY_VERIFY(!d.previewPending());
+            QCOMPARE(d.reduction(), 2);
+            QCOMPARE(d.preview().size(), QSize(832, 24));
+            QCOMPARE(d.coverage().at(100, 12), uint8_t(255));
+            QCOMPARE(d.coverage().at(700, 12), uint8_t(0));
+            d.redo();
+            QTRY_VERIFY(!d.previewPending());
+            QVERIFY(d.coverage().empty());
+            // La fermeture peut intervenir avant la fin d'un autre calcul.
+            d.redo();
+            QCoreApplication::sendPostedEvents(&d, QEvent::MetaCall);
+            QVERIFY(d.previewPending());
+        }
+        QVERIFY(!currentSelectMaskDialog());
+        QCOMPARE(session.doc().selection().at(1500, 24), uint8_t(0));
+        QCOMPARE(session.history().index(), 0);
+    }
+
+    void decontaminateKeepsDepth()
+    {
+        using Output = Session::RefineOutput;
+        img::Document doc(4, 1);
+        doc.color.format = {img::ColorMode::Rgb, img::SampleType::F32};
+        auto& layer = doc.layer(doc.addLayer("Frange"));
+        layer.x = 1;
+        const float px[] = {2.12543f, 0.43211f, 0.11111f, 1, 0.01f, 0.2f, 0.83214f, 0.43212f};
+        img::writeNative(layer.pixels, doc.color, {-1, 0, 2, 1}, px);
+        const uint8_t mask[] = {255, 128, 0, 0};
+        doc.setSelection(img::Mask::fromBytes(4, 1, mask, 4));
+        Session session(std::move(doc), QStringLiteral("Ouvrir"));
+        const auto fringe = [](const img::Document& d) {
+            const img::Layer& l = *d.activeLayer();
+            std::array<float, 4> p{};
+            img::readNative(l.pixels, d.color, {1 - l.x, -l.y, 1, 1}, p.data());
+            return p;
+        };
+        const auto original = fringe(session.doc());
+        for (Output output : {Output::NewDocument, Output::NewDocumentWithMask, Output::NewLayer, Output::NewLayerWithMask}) {
+            Session::RefineEdgeOptions o;
+            o.output = output;
+            o.decontaminate = true;
+            std::optional<img::Document> copy;
+            QVERIFY(session.selectAndMask(o, &copy));
+            QCOMPARE(bool(copy), output == Output::NewDocument || output == Output::NewDocumentWithMask);
+            const auto& d = copy ? *copy : session.doc();
+            const auto p = fringe(d);
+            const bool withMask = output == Output::NewLayerWithMask || output == Output::NewDocumentWithMask;
+            QCOMPARE(bool(d.activeLayer()->mask), withMask);
+            for (size_t c = 0; c < 3; ++c) QVERIFY(std::abs(p[c] - px[c]) < 1e-6f);
+            QVERIFY(std::abs(p[3] - px[7] * (withMask ? 1.f : 128.f / 255)) < 1e-6f);
+            if (withMask) QCOMPARE(d.activeLayer()->mask->value(1, 0), uint8_t(128));
+            if (!copy) session.undo();
+            QVERIFY(fringe(session.doc()) == original);
+            QCOMPARE(session.doc().layerCount(), 1);
+            QVERIFY(session.doc().hasSelection());
+        }
+    }
+
     void selectAndMask()
     {
         MainWindow w;
@@ -18346,11 +18540,10 @@ private slots:
             auto* timer = new QTimer;
             QObject::connect(timer, &QTimer::timeout, timer, [timer, finish, &seen] {
                 SelectMaskDialog* d = currentSelectMaskDialog();
-                if (!d || !d->isVisible()) return;
+                if (!d || !d->isVisible() || d->previewPending()) return;
                 timer->stop();
                 timer->deleteLater();
                 seen = true;
-                d->refreshNow();
                 finish(d);
             });
             timer->start(10);
@@ -18394,28 +18587,28 @@ private slots:
             d->handleKey(Qt::Key_E, {}, true, false);
             d->handleKey(Qt::Key_K, {}, true, false);
             QCOMPARE(d->view(), SelectMaskDialog::View::BlackAndWhite);
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
             QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
             d->handleKey(Qt::Key_F, {}, true, false);
             QCOMPARE(d->view(), SelectMaskDialog::View::OnLayers);
             d->handleKey(Qt::Key_M, {}, true, false);
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QVERIFY(!d->ants().empty()); // Tracés de sélection
             // X tenu : l'image sans affichage
             d->handleKey(Qt::Key_K, {}, true, false);
             d->handleKey(Qt::Key_X, {}, true, false);
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::blue));
             d->handleKey(Qt::Key_X, {}, false, false);
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
             // Un trait du Pinceau ajoute à la sélection, Ctrl+Z le reprend, Ctrl+Maj+Z le refait
             d->press(QPointF(150, 20), false, false, 1, 1);
             d->move(QPointF(150, 60), false, 1);
             d->release(QPointF(150, 100), 1);
             QCOMPARE(d->state().edits.size(), size_t(1));
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QCOMPARE(QColor(d->preview().pixel(150, 60)), QColor(Qt::white));
             QTest::keyClick(d, Qt::Key_Z, Qt::ControlModifier);
             QVERIFY(d->state().edits.empty());
@@ -18434,13 +18627,13 @@ private slots:
             // Effacer la sélection et Inverser
             d->findChild<QPushButton*>(QStringLiteral("selectMaskClear"))->click();
             d->findChild<QPushButton*>(QStringLiteral("selectMaskInvert"))->click();
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
             // Contour progressif : un bord doux ; Décontaminer passe la sortie à Nouveau calque avec masque de fusion
             d->reset();
             QVERIFY(d->state().edits.empty());
             d->findChild<QDoubleSpinBox*>(QStringLiteral("selectMaskFeather"))->setValue(4);
-            d->refreshNow();
+            QTRY_VERIFY(!d->previewPending());
             const int edge = qRed(d->preview().pixel(99, 60));
             QVERIFY(edge > 128 && edge < 230);
             d->findChild<QCheckBox*>(QStringLiteral("selectMaskDecontaminate"))->setChecked(true);
@@ -18448,7 +18641,7 @@ private slots:
             QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("selectMaskOutput"))->count(), 4);
             if (const char* dir = std::getenv("IMAGINE_CAPTURES")) {
                 d->handleKey(Qt::Key_O, {}, true, false);
-                d->refreshNow();
+                QTRY_VERIFY(!d->previewPending());
                 QCoreApplication::processEvents();
                 d->grab().save(QStringLiteral("%1/selectionner-et-masquer.png").arg(QLatin1String(dir)));
             }
@@ -18496,7 +18689,7 @@ private slots:
                 // Le masque de départ : la moitié gauche
                 d->handleKey(Qt::Key_P, {}, true, false);
                 d->handleKey(Qt::Key_K, {}, true, false);
-                d->refreshNow();
+                QTRY_VERIFY(!d->previewPending());
                 QCOMPARE(QColor(d->preview().pixel(20, 60)), QColor(Qt::white));
                 QCOMPARE(QColor(d->preview().pixel(180, 60)), QColor(Qt::black));
                 // Nouveau calque : les pixels dosés par la sélection, au-dessus du calque masqué
@@ -18532,9 +18725,27 @@ private slots:
             img::Layer& dl = *ds->doc().activeLayer();
             dl.pixels.fillRect({-dl.x, -dl.y, 30, 20}, {255, 0, 0, 255});
             dl.pixels.fillRect({30 - dl.x, -dl.y, 3, 20}, {0, 0, 128, 128});
+            dl.pixels.fillRect({-30 - dl.x, -dl.y, 2, 20}, {0, 255, 0, 255});
+            dl.pixels.fillRect({-28 - dl.x, -dl.y, 1, 20}, {0, 0, 128, 128});
+            ds->selectMask(img::Mask::rect(60, 20, {1, 1, 2, 2}), QStringLiteral("Sélection"));
+            const int before = ds->history().index();
             emit ds->pixelsChanged(QRect(0, 0, 60, 20));
             QAction* dc = w.command(QStringLiteral("layer.matting.colorDecontaminate"));
             QTRY_VERIFY(dc->isEnabled());
+            QTimer::singleShot(0, [ds] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto at = [ds] { return ds->doc().activeLayer()->pixelAt(-28, 10); };
+                const auto preview = at();
+                d->findChild<QSpinBox*>(QStringLiteral("decontaminateAmount"))->setValue(0);
+                const auto zero = at();
+                d->reject();
+                QVERIFY(preview == (img::Rgba8{0, 128, 0, 128}));
+                QVERIFY(zero == (img::Rgba8{0, 0, 128, 128}));
+            });
+            dc->trigger();
+            QCOMPARE(ds->history().index(), before);
+            QVERIFY(ds->doc().activeLayer()->pixelAt(-28, 10) == (img::Rgba8{0, 0, 128, 128}));
             QTimer::singleShot(0, [] {
                 auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(d && d->objectName() == QLatin1String("colorDecontaminateDialog"));
@@ -18546,6 +18757,12 @@ private slots:
             QCOMPARE(QString::fromStdString(ds->history().label(ds->history().index())), QStringLiteral("Décontamination des couleurs"));
             const img::Rgba8 f = ds->doc().activeLayer()->pixelAt(31, 10);
             QVERIFY(f.a == 128 && f.r > 100 && f.b < 30);
+            QVERIFY(ds->doc().activeLayer()->pixelAt(-28, 10) == (img::Rgba8{0, 128, 0, 128}));
+            QCOMPARE(ds->history().index(), before + 1);
+            ds->undo();
+            QVERIFY(ds->doc().activeLayer()->pixelAt(-28, 10) == (img::Rgba8{0, 0, 128, 128}));
+            ds->redo();
+            QVERIFY(ds->doc().activeLayer()->pixelAt(-28, 10) == (img::Rgba8{0, 128, 0, 128}));
         }
         // Image › Recouvrement… : document CMJN seulement ; largeur demandée, un état d'historique
         {

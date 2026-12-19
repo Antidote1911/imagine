@@ -1,4 +1,5 @@
 #include "blendnative.h"
+#include "paintnetblend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +75,7 @@ template <class T> T channel(BlendMode m, T cb, T cs, T hi)
     case BlendMode::Divide:
         if (cs <= T(0)) return cb <= T(0) ? T(0) : T(1);
         return std::min(cb / cs, hi);
-    default: return cs;
+    default: return paintNetChannel(m, cb, cs);
     }
 }
 
