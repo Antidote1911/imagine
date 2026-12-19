@@ -31893,6 +31893,104 @@ private slots:
     }
 
 
+    // Le verrou garde la hiérarchie des plans sans interdire de déplacer ou peindre le calque.
+    void autoNestLock()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 180, false);
+        Session* s = c->session();
+        auto& d = s->doc();
+        img::Layer board, pixels;
+        board.group = true;
+        board.artboard = img::Artboard{};
+        board.artboard->rect = {0, 0, 150, 150};
+        board.name = "Plan";
+        pixels.name = "Calque";
+        pixels.pixels.fillRect({220, 30, 25, 30}, {250, 0, 0, 255});
+        d.restore({board, pixels}, 1, {});
+        s->commit(QStringLiteral("Plan et calque"));
+        emit s->layersChanged();
+        w.setTool(Tool::Move);
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* lock = panel->findChild<QToolButton*>(QStringLiteral("lockAutoNest"));
+        QTRY_VERIFY(lock && lock->isEnabled() && !lock->isChecked());
+        const int before = s->history().count();
+        lock->click();
+        QCOMPARE(s->history().count(), before + 1);
+        QCOMPARE(d.layer(1).locks, img::LockAutoNest);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QVERIFY(!d.layer(1).positionLocked() && !d.layer(1).pixelsLocked());
+        s->moveActiveLayerBy(-200, 0);
+        s->commitMove(QStringLiteral("Déplacement"), true);
+        QCOMPARE(d.activeLayer()->pixelAt(20, 30).r, 250);
+        QCOMPARE(img::artboardOf(d, d.active()), -1);
+        s->undo();
+        QCOMPARE(d.activeLayer()->pixelAt(220, 30).r, 250);
+        s->undo();
+        QTRY_VERIFY(!lock->isChecked());
+        s->setActiveLayer(0);
+        QTRY_VERIFY(lock->isEnabled());
+        lock->click();
+        QCOMPARE(w.tools().tool, Tool::Artboard);
+        QCOMPARE(d.layer(0).locks, img::LockAutoNest);
+        w.setTool(Tool::Move);
+        s->setActiveLayer(1);
+        QTRY_VERIFY(!lock->isChecked());
+        s->moveActiveLayerBy(-200, 0);
+        s->commitMove(QStringLiteral("Déplacement"), true);
+        QCOMPARE(img::artboardOf(d, d.active()), -1);
+        s->setActiveLayer(0);
+        QTRY_VERIFY(lock->isChecked());
+        lock->click();
+        w.setTool(Tool::Move);
+        s->setActiveLayer(1);
+        s->moveActiveLayerBy(1, 0);
+        s->commitMove(QStringLiteral("Déplacement"), true);
+        QVERIFY(img::artboardOf(d, d.active()) >= 0);
+        QVERIFY(d.validTree());
+        // La boîte de dialogue agit en une étape sur la sélection. Un verrou mixte intact reste mixte.
+        auto* other = w.newDocument(32, 32, true);
+        s = other->session();
+        s->addLayer();
+        s->addLayer();
+        s->addLayer();
+        s->setLayerLocks(1, img::LockPosition);
+        s->setActiveLayer(3);
+        s->doc().setLayerSelected(1, true);
+        emit s->layersChanged();
+        const int count = s->history().count();
+        const auto dialog = [&](bool apply) {
+            QTimer::singleShot(0, &w, [apply] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* nesting = dlg->findChild<QCheckBox*>(QStringLiteral("lockAutoNest"));
+                auto* all = dlg->findChild<QCheckBox*>(QStringLiteral("lockAll"));
+                QVERIFY(nesting && all && nesting->isEnabled());
+                all->click();
+                QVERIFY(!nesting->isEnabled());
+                all->click();
+                nesting->click();
+                if (apply) dlg->accept();
+                else dlg->reject();
+            });
+            w.command(QStringLiteral("layer.lockLayers"))->trigger();
+        };
+        dialog(false);
+        QCOMPARE(s->history().count(), count);
+        dialog(true);
+        QCOMPARE(s->history().count(), count + 1);
+        QCOMPARE(s->doc().layer(1).locks, img::LockAutoNest | img::LockPosition);
+        QCOMPARE(s->doc().layer(2).locks, 0);
+        QCOMPARE(s->doc().layer(3).locks, img::LockAutoNest);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        s->undo();
+        QCOMPARE(s->doc().layer(1).locks, img::LockPosition);
+        QCOMPARE(s->doc().layer(3).locks, 0);
+    }
+
     // Plusieurs calques sélectionnés : mode, opacité, fond et verrous du panneau changent chacun d'eux, en un état
     void selectedLayersSettings()
     {
@@ -31980,7 +32078,8 @@ private slots:
 
         // Pixels transparents verrouillés : le pinceau ne colore que le carré
         QToolButton* transparency = button(QStringLiteral("Verrouiller les pixels transparents"));
-        QTRY_VERIFY(transparency && transparency->isEnabled() && !button(QStringLiteral("Empêcher l'imbrication automatique dans les plans de travail"))->isEnabled());
+        auto* nesting = button(QStringLiteral("Empêcher l'imbrication automatique dans les plans de travail"));
+        QTRY_VERIFY(transparency && transparency->isEnabled() && nesting && nesting->isEnabled());
         transparency->click();
         QCOMPARE(layer()->locks, uint8_t(img::LockTransparency));
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Verrouillage du calque"));
@@ -32031,6 +32130,7 @@ private slots:
         QVERIFY(layer()->pixelsLocked() && layer()->positionLocked() && layer()->transparencyLocked());
         QTRY_VERIFY(!button(QStringLiteral("Verrouiller la position"))->isEnabled());
         QVERIFY(button(QStringLiteral("Verrouiller la position"))->isChecked());
+        QVERIFY(!nesting->isEnabled() && nesting->isChecked());
         QComboBox* blend = nullptr;
         for (QComboBox* c : w.findChild<LayersPanel*>()->findChildren<QComboBox*>())
             if (c->toolTip() == QStringLiteral("Définir le mode de fusion du calque")) blend = c;

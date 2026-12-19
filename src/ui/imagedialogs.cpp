@@ -432,7 +432,7 @@ std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& t
     return ModifyChoice{value->value(), bounds && bounds->isChecked()};
 }
 
-std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current)
+std::optional<LockChoice> askLocks(QWidget* parent, const img::Document& doc)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Verrouiller les calques"));
@@ -442,33 +442,44 @@ std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current)
     auto* transparency = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Transparence"));
     auto* image = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Image"));
     auto* position = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Position"));
-    auto* nesting = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Imbrication automatique"));
-    nesting->setEnabled(false); // pas de plans de travail
+    auto* nesting = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Empêcher l'imbrication automatique dans les plans de travail"));
+    nesting->setObjectName(QStringLiteral("lockAutoNest"));
     auto* all = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Tout"));
-    transparency->setChecked(current & img::LockTransparency);
-    image->setChecked(current & img::LockPixels);
-    position->setChecked(current & img::LockPosition);
-    all->setChecked(current & img::LockAll);
+    all->setObjectName(QStringLiteral("lockAll"));
+    uint8_t any = 0, common = 0xff;
+    for (int i : doc.selectedLayers()) {
+        const auto& layer = doc.layer(i);
+        if (layer.background) continue;
+        any |= layer.locks;
+        common &= layer.locks;
+    }
+    const std::pair<QCheckBox*, uint8_t> controls[] = {{transparency, img::LockTransparency}, {image, img::LockPixels},
+                                                      {position, img::LockPosition}, {nesting, img::LockAutoNest}, {all, img::LockAll}};
+    for (const auto& [check, bit] : controls) {
+        if ((any & bit) && !(common & bit)) check->setCheckState(Qt::PartiallyChecked);
+        else check->setChecked(any & bit);
+    }
     grid->addWidget(transparency, 0, 0);
     grid->addWidget(image, 0, 1);
     grid->addWidget(position, 1, 0);
     grid->addWidget(nesting, 1, 1);
     grid->addWidget(all, 2, 0);
-    // « Tout » coche et grise les autres
+    // Le verrou global désactive les autres sans faire perdre leurs réglages individuels.
     const auto sync = [=] {
-        for (QCheckBox* c : {transparency, image, position}) c->setEnabled(!all->isChecked());
+        for (QCheckBox* c : {transparency, image, position, nesting}) c->setEnabled(all->checkState() != Qt::Checked);
     };
-    QObject::connect(all, &QCheckBox::toggled, &dlg, sync);
+    QObject::connect(all, &QCheckBox::clicked, &dlg, sync);
     sync();
     layout->addWidget(box);
     layout->addWidget(okCancel(&dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    uint8_t locks = 0;
-    if (transparency->isChecked()) locks |= img::LockTransparency;
-    if (image->isChecked()) locks |= img::LockPixels;
-    if (position->isChecked()) locks |= img::LockPosition;
-    if (all->isChecked()) locks |= img::LockAll;
-    return locks;
+    LockChoice result;
+    for (const auto& [check, bit] : controls) {
+        if (check->checkState() == Qt::PartiallyChecked) continue;
+        result.mask |= bit;
+        if (check->isChecked()) result.values |= bit;
+    }
+    return result;
 }
 
 namespace {

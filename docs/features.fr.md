@@ -256,7 +256,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
-- Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer) ; un calque glissé sur un plan de travail le rejoint
+- Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer).
+- Quand vous déplacez un calque sur un plan de travail, il le rejoint automatiquement. Dans le panneau Calques,
+  activez **Empêcher l’imbrication automatique dans les plans de travail** pour le garder dans son groupe ou
+  son plan actuel. Sur un plan de travail, ce verrou empêche aussi de capturer les calques qu’il recouvre.
+  Vous pouvez toujours déplacer les pixels et réorganiser les calques à la main dans le panneau.
+- **Calque › Verrouiller les calques** agit sur toute la sélection. Une case laissée dans l’état mixte conserve
+  le réglage de chaque calque.
 
 ## Sélections
 

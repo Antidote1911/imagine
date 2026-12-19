@@ -459,7 +459,9 @@ Fait :
       sélectionnés) ; Remplir et l'échelle basée sur le contenu restent grisés sur un groupe, et un calque de texte
       parmi eux grise torsion, perspective et déformation. Ouvrir ou fermer un groupe n'entre pas dans l'historique,
       mais une annulation remet l'état enregistré
-- [ ] Verrous : « Empêcher l'imbrication automatique dans les plans de travail » est grisé
+- [x] Verrou « Empêcher l’imbrication automatique dans les plans de travail » (#18156, #18158) dans le panneau
+      Calques et la boîte Verrouiller les calques. Il s’applique aux calques, groupes et plans, y compris aux
+      calques écrêtés et aux sélections multiples, et se conserve en Imagine, PSD et PSB.
 - [ ] Plusieurs calques sélectionnés : la sélection n'est pas enregistrée dans le fichier (mode, opacité, fond et
       verrous du panneau changent tous les calques sélectionnés, comme Photoshop)
 
@@ -530,8 +532,8 @@ Fait :
       la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
 - [x] Correction de perspective par recadrage avec magnétisme des coins et des poignées sur les bords de la zone de travail
-- [ ] Outil Plan de travail (règles de PhotoCraft) : les quatre options de l'engrenage sont grisées (pas
-      d'imbrication automatique des calques glissés dans un plan) ; pas de boutons « + » autour du plan choisi, pas de
+- [ ] Outil Plan de travail (règles de PhotoCraft) : les quatre options de l'engrenage sont grisées.
+      L’outil Déplacement gère l’imbrication des calques. Pas de boutons « + » autour du plan choisi, pas de
       poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
       déplace au lieu de passer à l'outil Déplacement sur une partie vide ; le fond ne se choisit pas encore (blanc ; le
       panneau Propriétés du plan manque) ; un plan est fusionné comme un groupe isolé, pas en passe-transmission ; le
@@ -2290,7 +2292,7 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
       Transformation libre du tracé prend tout le tracé (pas « Transformation manuelle des points » sur les points
       choisis, #13209) ; Transformation › Répéter ne la reprend pas. Un segment cliqué montre ses deux points choisis
       (pleins) là où Photoshop les montre creux
-- [ ] Verrou « Empêcher l'imbrication automatique » ; poignées des cadres (Déformation Cylindre : faite)
+- [ ] Poignées des cadres (Déformation Cylindre : faite)
 - [x] Cadre du Mode masque montré par les commandes de transformation de l'outil Déplacement (8d6ded454f) ; propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
       en longueur et épaisseur, angle en lecture seule, symétries) ; lignes angle et longueur du panneau Informations
       pendant la Règle (A, D ou D1/D2 du rapporteur, X/Y et L/H tirés de la mesure)

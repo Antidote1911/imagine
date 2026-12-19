@@ -18574,6 +18574,61 @@ void testAutoNest()
     CHECK(!autoNest(d, {at("c")}));
     d.layer(second).visible = true;
     CHECK(autoNest(d, {second}) && artboardOf(d, at("c")) >= 0);
+    // Le verrou du plan empêche aussi bien l’entrée d’un calque que sa capture par un plan déplacé.
+    square(20, "d");
+    const int first = artboardOf(d, at("a"));
+    CHECK(first >= 0);
+    d.layer(first).locks = LockAutoNest;
+    CHECK(!autoNest(d, {at("d")}) && !autoNest(d, {first}) && artboardOf(d, at("d")) == -1);
+    d.layer(first).locks = 0;
+    d.layer(at("d")).locks = LockAutoNest;
+    CHECK(!autoNest(d, {at("d")}) && !autoNest(d, {first}));
+    CHECK(!d.layer(at("d")).pixelsLocked() && !d.layer(at("d")).positionLocked());
+    d.layer(at("d")).locks = 0;
+    CHECK(autoNest(d, {at("d")}) && artboardOf(d, at("d")) >= 0);
+    // Le verrou d’un enfant écrêté garde aussi la base dans son plan.
+    d.layer(at("b")).locks = LockAutoNest;
+    CHECK(!autoNest(d, {at("a")}) && artboardOf(d, at("a")) == artboardOf(d, at("b")));
+    CHECK(d.layer(artboardOf(d, at("a"))).artboard->rect.x == 0);
+    // Un verrou hérité interdit une sortie automatique et permet toujours un déplacement manuel.
+    const int parent = artboardOf(d, at("d"));
+    d.layer(parent).locks = LockAutoNest;
+    CHECK(!move("d", 200) && artboardOf(d, at("d")) == parent);
+    CHECK(d.layer(at("d")).pixelAt(220, 10).r == 255 && d.layer(at("d")).pixelAt(20, 10).a == 0);
+    d.layer(parent).locks = 0;
+    CHECK(autoNest(d, {at("d")}) && d.layer(artboardOf(d, at("d"))).artboard->rect.x == 200);
+}
+
+static void testAutoNestLockFiles()
+{
+    Document d(24, 16);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {15, 25, 30, 255});
+    d.addLayer("Calque");
+    d.layer(1).pixels.fillRect({0, 0, 12, 12}, {0, 200, 30, 255});
+    d.layer(1).locks = LockAutoNest | LockPixels;
+    const auto bytes = encodeDocument(d);
+    Document back(1, 1);
+    std::string err;
+    CHECK(decodeDocument(bytes.data(), bytes.size(), back, err) && back.layer(1).locks == (LockAutoNest | LockPixels));
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto data = writePsd(d, err, nullptr, options);
+        auto file = psd::parseFile(data);
+        CHECK(file.layers.size() == 2);
+        auto& blocks = file.layers.back().blocks;
+        auto found = std::find_if(blocks.begin(), blocks.end(), [](const auto& b) { return b.key == "lspf"; });
+        CHECK(found != blocks.end());
+        if (found == blocks.end()) continue;
+        CHECK(*found->data == (psd::Bytes{0, 0, 0, 10})); // 8 + 2, pas « Tout »
+        for (uint8_t flags : {10, 18}) {
+            found->data = std::make_shared<psd::Bytes>(psd::Bytes{0, 0, 0, flags});
+            Document opened(1, 1);
+            CHECK(readPsd(psd::writeFile(file), opened, err) && opened.layer(1).locks == (LockAutoNest | LockPixels));
+            CHECK(!opened.layer(1).positionLocked() && opened.layer(1).pixelsLocked());
+        }
+    }
 }
 
 // Ajustements d'un cadre (PhotoCraft, layer.frame.fit) : remplir, adapter le cadre, centrer ; image mise dans un cadre
@@ -21877,6 +21932,7 @@ int main()
     testAdjustmentBrush();
     testFrameFit();
     testAutoNest();
+    testAutoNestLockFiles();
     testBendPath();
     testCropFrame();
     testSoftObjectEdge();

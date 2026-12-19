@@ -296,7 +296,8 @@ public:
     void setSelectedBlend(img::BlendMode mode);
     void setSelectedOpacity(int percent);
     void setSelectedFillOpacity(int percent);
-    void setSelectedLock(uint8_t bit, bool on);
+    void setSelectedLocks(uint8_t mask, uint8_t values);
+    void setSelectedLock(uint8_t bit, bool on) { setSelectedLocks(bit, on ? bit : 0); }
     // Styles de calque (Calque › Style de calque) : pas sur un calque de réglage ni « Tout verrouiller » ; l'arrière-plan
     // devient « Calque 0 ». Un nom vide : aperçu, sans état d'historique (la boîte Style de calque)
     bool canStyle(int i) const;

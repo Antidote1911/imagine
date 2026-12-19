@@ -43,8 +43,11 @@ std::optional<TrimChoice> askTrim(QWidget* parent);
 // Image › Rotation de l'image › Paramétrée : angle en degrés, positif dans le sens horaire.
 std::optional<double> askRotation(QWidget* parent);
 
-// Calque › Verrouiller les calques : verrous cochés (bits de img::Lock).
-std::optional<uint8_t> askLocks(QWidget* parent, uint8_t current);
+// Un verrou laissé dans l’état mixte garde sa valeur propre sur chaque calque.
+struct LockChoice {
+    uint8_t mask = 0, values = 0;
+};
+std::optional<LockChoice> askLocks(QWidget* parent, const img::Document& doc);
 
 // Boîtes de Sélection › Modifier : une valeur en pixels, et pour certaines la case « Appliquer l'effet aux
 // limites de la zone de travail ».

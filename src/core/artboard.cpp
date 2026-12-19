@@ -415,7 +415,9 @@ bool autoNest(Document& doc, const std::vector<int>& moved)
         if (const Layer& l = doc.layer(i); l.artboard && l.visible) boards.push_back({i, l.artboard->rect});
     if (std::none_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.artboard.has_value(); })) return false;
     const auto isMoved = [&](int i) { return std::find(moved.begin(), moved.end(), i) != moved.end(); };
-    const auto closed = [&](int b) { return (doc.layer(b).locks & LockAll) != 0; };
+    // Un plan verrouillé ne capture pas de calque. Un calque verrouillé, ou un groupe qui l’entoure,
+    // garde son parent même s’il est déplacé entièrement hors du plan.
+    const auto closed = [&](int b) { return (doc.layer(b).locks & (LockAutoNest | LockAll)) != 0; };
     const auto area = [](const Rect& r) { return r.empty() ? int64_t{0} : static_cast<int64_t>(r.w) * r.h; };
     const auto byArea = [&](const std::vector<Board>& among, const Rect& b) {
         int best = -1;
@@ -427,9 +429,9 @@ bool autoNest(Document& doc, const std::vector<int>& moved)
     std::vector<Board> takers; // plans déplacés, qui prennent les calques libres
     for (const Board& b : boards)
         if (isMoved(b.at) && !closed(b.at)) takers.push_back(b);
-    const auto lockedAll = [&](int i) {
+    const auto stays = [&](int i) {
         for (int k = i; k >= 0; k = doc.parentOf(k))
-            if (doc.layer(k).locks & LockAll) return true;
+            if (closed(k)) return true;
         return false;
     };
     std::vector<std::pair<uint64_t, int>> plan; // calque (uid), plan qui le prend (rang, ou −1)
@@ -465,7 +467,7 @@ bool autoNest(Document& doc, const std::vector<int>& moved)
             if (!doc.layer(k).clipped) break;
             group.push_back(k);
         }
-        if (std::any_of(group.begin(), group.end(), lockedAll)) continue;
+        if (std::any_of(group.begin(), group.end(), stays)) continue;
         for (int k : group) plan.emplace_back(doc.layer(k).uid, to >= 0 ? to : -1);
     }
     if (plan.empty()) return false;
