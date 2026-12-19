@@ -17310,6 +17310,90 @@ private slots:
 
     // Formes dynamiques : le Rectangle en donne une, le panneau Propriétés montre L, H et les rayons, la barre des
     // tâches du calque de forme modifie fond, contour et rayons ; une retouche du tracé en fait un tracé normal
+    // Les deux boutons de Propriétés visent le trait affiché même avec plusieurs calques sélectionnés (#24703).
+    void liveLineButtons()
+    {
+        MainWindow w;
+        w.resize(1440, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(500, 300, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        const int dots = d.active();
+        d.activeLayer()->pixels.fillRect({20, 20, 10, 15}, {255, 0, 0, 255});
+        const auto draw = [&](Tool tool, QPointF a, QPointF b) {
+            w.setTool(tool);
+            w.tools().shape.mode = ToolState::ShapeMode::Shape;
+            w.tools().shape.weight = 4;
+            QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc(a).toPoint());
+            QTest::mouseMove(canvas, canvas->fromDoc(b).toPoint());
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc(b).toPoint());
+        };
+        draw(Tool::Rectangle, {40, 50}, {120, 110});
+        const int rect = d.active();
+        draw(Tool::Line, {160, 130}, {300, 210});
+        const int line = d.active();
+        QVERIFY(line != rect && d.layer(line).vmask && d.layer(rect).vmask);
+        const auto live = [&] { return img::liveShape(*d.layer(line).vmask); };
+        QVERIFY(live() && live()->kind == img::LiveShape::Kind::Line);
+        const img::LiveShape first = *live();
+        const auto box = img::layerFrame(d.layer(line));
+        const auto original = d.layer(rect).vmask->path;
+        d.setLayerSelected(rect, true);
+        s->commit(QStringLiteral("Deux formes"));
+        auto* props = w.findChild<PropertiesPanel*>();
+        QVERIFY(props);
+        const auto button = [&](bool horizontal) {
+            props->refresh();
+            return props->findChild<QToolButton*>(horizontal ? QStringLiteral("edit.transform.flipHorizontal")
+                                                              : QStringLiteral("edit.transform.flipVertical"));
+        };
+        for (const bool horizontal : {true, false}) {
+            const int index = s->history().index();
+            auto* flip = button(horizontal);
+            QVERIFY(flip && flip->isEnabled());
+            flip->click();
+            QCOMPARE(s->history().index(), index + 1);
+            QVERIFY(d.layer(rect).vmask->path == original);
+            QCOMPARE(d.active(), line);
+            QVERIFY(d.isSelected(rect) && d.isSelected(line));
+            QVERIFY(live());
+            const auto mirror = [&](img::P2 p) {
+                if (horizontal) p[0] = box.x + box.right() - p[0];
+                else p[1] = box.y + box.bottom() - p[1];
+                return p;
+            };
+            QCOMPARE(live()->from, mirror(first.from));
+            QCOMPARE(live()->to, mirror(first.to));
+            s->undo();
+            QVERIFY(live() && *live() == first);
+        }
+        // Un calque lié suit le trait autour du centre du trait, même hors de son cadre.
+        d.setLayerSelected(rect, true);
+        d.setLayerSelected(dots, true);
+        s->toggleLinkLayers();
+        d.setLayerSelected(rect, false);
+        d.setLayerSelected(dots, false);
+        QVERIFY(d.layer(line).link && d.layer(rect).link == d.layer(line).link && d.layer(dots).link == d.layer(line).link);
+        const int before = s->history().index();
+        auto* flip = button(true);
+        QVERIFY(flip && flip->isEnabled());
+        flip->click();
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(img::layerFrame(d.layer(rect)), (img::Rect{box.x + box.right() - 120, 50, 80, 60}));
+        QCOMPARE(img::contentBounds(d.layer(dots)), (img::Rect{box.x + box.right() - 30, 20, 10, 15}));
+        QVERIFY(!d.isSelected(rect) && !d.isSelected(dots));
+        s->undo();
+        QVERIFY(d.layer(rect).vmask->path == original);
+        QCOMPARE(img::contentBounds(d.layer(dots)), (img::Rect{20, 20, 10, 15}));
+        s->setLayerLocks(dots, img::LockPosition);
+        flip = button(true);
+        QVERIFY(flip && !flip->isEnabled());
+        QVERIFY(live() && *live() == first);
+    }
+
     void liveShapes()
     {
         QSettings().remove(QStringLiteral("taskBar"));

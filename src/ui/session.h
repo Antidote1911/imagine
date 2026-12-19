@@ -575,6 +575,8 @@ public:
     // L et H d'un trait dynamique (barre d'options de l'outil Trait, Transformer du panneau Propriétés) : sa longueur
     // et son épaisseur dans son propre repère (PhotoCraft #13250, #13265), un état « Mettre à l'échelle les tracés »
     bool resizeLine(int i, double length, double thickness);
+    bool canFlipLine() const;
+    void flipLine(img::Turn turn);
     // Calques de texte. newTextLayer ajoute le calque au-dessus du calque actif sans valider : la saisie se fait
     // par setLayerText (pixels redessinés, nom qui suit le texte tant qu'il n'a pas été changé, « Calque N » pour un texte vide), puis commitText
     // ou cancelText (retour à l'état validé)

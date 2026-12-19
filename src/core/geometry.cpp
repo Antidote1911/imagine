@@ -663,7 +663,7 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
             layer.text = std::make_shared<const TextContent>(std::move(t));
         }
     }
-    if (!layer.hasPixels()) return;
+    if (!layer.hasPixels() && !(layer.mask && layer.mask->linked)) return;
     if (layer.smart) {
         // Objet dynamique : la même application, ajoutée à son placement
         const int ow = quarter ? b.h : b.w, oh = quarter ? b.w : b.h;
@@ -696,7 +696,13 @@ void turnLayer(Layer& layer, Turn turn, const Rect* about)
     // Même centre : un quart de tour échange largeur et hauteur autour de lui
     const int outW = quarter ? b.h : b.w, outH = quarter ? b.w : b.h;
     const Rect o{b.x + floorDiv(b.w - outW, 2), b.y + floorDiv(b.h - outH, 2), outW, outH};
-    turnContent(layer, b, turn, o.x, o.y);
+    // Le cadre de référence donne le centre, même quand les pixels d'un calque lié
+    // se trouvent entièrement en dehors de lui. Ne lire que le contenu de ce calque.
+    const Rect pixels = about ? contentBounds(layer) : b;
+    if (layer.hasPixels() && !pixels.empty()) {
+        const Rect to = turnedAbout(pixels, b, o, turn);
+        turnContent(layer, pixels, turn, to.x, to.y);
+    }
     // Le masque lié tourne de la même façon, autour du même centre
     if (layer.mask && layer.mask->linked)
         throughMask(layer, [&](Layer& d) {

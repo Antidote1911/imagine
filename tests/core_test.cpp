@@ -5813,6 +5813,16 @@ static void testGeometry()
     bar.pixels.fillRect({100, 100, 40, 10}, red);
     turnLayer(bar, Turn::Rotate90Cw);
     CHECK((contentBounds(bar) == Rect{115, 85, 10, 40})); // même centre (120, 105)
+    // Calque lié à un trait : son cadre donne le centre de la symétrie sans rogner les autres calques.
+    const Rect lineBox{200, 200, 80, 60};
+    bar.mask.emplace();
+    bar.mask->pixels.fillRect({115, 85, 3, 5}, {0, 0, 0, 255});
+    turnLayer(bar, Turn::FlipHorizontal, &lineBox);
+    CHECK((contentBounds(bar) == Rect{355, 85, 10, 40}));
+    CHECK(bar.pixelAt(357, 86) == red && bar.mask->value(364, 86) == 0 && bar.mask->value(115, 86) == 255);
+    turnLayer(bar, Turn::FlipVertical, &lineBox);
+    CHECK((contentBounds(bar) == Rect{355, 335, 10, 40}));
+    CHECK(bar.mask->value(364, 373) == 0);
 
     // Taille de l'image : moitié, puis double
     d = make();
