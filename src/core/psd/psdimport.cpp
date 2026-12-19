@@ -117,7 +117,7 @@ private:
     bool pixels(Layer& l, const LayerRecord& r); // faux : couches illisibles ou absentes
     void pixelMask(Layer& l, const LayerRecord& r);
     void vectorMask(Layer& l, const LayerRecord& r);
-    void freeze(Layer& l);
+    void freeze(Layer& l, SmartSource source = SmartSource::None);
     void extraChannels(const Bytes& planes, size_t plane, int first);
     void flatPixels(const Bytes& planes, size_t plane);
     void note(const Layer& l, const char* message) { in_.warn(layerNote(l.name, message)); }
@@ -275,10 +275,12 @@ void Reading::common(Layer& l, const LayerRecord& r, const std::string& blend)
     pixelMask(l, r);
 }
 
-void Reading::freeze(Layer& l)
+void Reading::freeze(Layer& l, SmartSource source)
 {
     auto d = std::make_shared<LayerData>(*l.psd);
     d->frozen = true;
+    d->source = source;
+    d->smart = l.smart;
     d->revision = l.pixels.revision();
     d->x = l.x;
     d->y = l.y;
@@ -324,14 +326,9 @@ Layer Reading::layer(const LayerRecord& r)
     }
     if (firstOf(r, {"SoLd", "SoLE", "PlLd"})) {
         pixels(l, r);
-        auto s = readSmart(in_, r, l);
-        freeze(l);
-        if (s) {
-            auto d = std::make_shared<LayerData>(*l.psd);
-            d->smart = s;
-            l.smart = std::move(s);
-            l.psd = std::move(d);
-        }
+        SmartSource source = SmartSource::None;
+        l.smart = readSmart(in_, r, l, source);
+        freeze(l, source);
         if (rendered) l.mask.reset();
         vectorMask(l, r);
         return l;
@@ -743,7 +740,7 @@ bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, s
         const uint64_t need = estimate(file);
         if (need > options.pixelBudget) throw PsdError(translate("core", "les pixels du fichier demandent trop de mémoire"));
         Document d(file.header.width, file.header.height);
-        Import in{file, d, {}, options, notes, options.pixelBudget - need, {}, false, {}, {}};
+        Import in{file, d, {}, options, notes, options.pixelBudget - need, {}, false, {}};
         readColor(in);
         in.ctx.width = file.header.width;
         in.ctx.height = file.header.height;

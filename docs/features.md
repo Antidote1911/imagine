@@ -114,6 +114,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter by name, kind, effect, mode, attribute, colour or Smart Object to find layers even in collapsed
   folders. Indentation shows the original depth. **Attribute** offers nine criteria and their opposites,
   including Advanced Blending (excluded channels, Blend If and other blending options).
+- Under **Smart Object**, the Library button finds objects linked to library assets in PSD and PSB files.
+  Imagine displays the saved rendering without connecting to the library. Saving as PSD or PSB preserves
+  the link as long as the rendered pixels are unchanged and stay in place.
 - Select › Find Layers, Isolate Layers.
   The Selected filter keeps the layers selected when you turned it on, even if the selection changes. Each
   document keeps its own list. Switch the filter off and on to capture the current selection.

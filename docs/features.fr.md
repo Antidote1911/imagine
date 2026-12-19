@@ -124,6 +124,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les recherches par nom, type, effet, mode, attribut, couleur ou objet dynamique trouvent aussi les calques
   des dossiers fermés. Le retrait indique leur profondeur. **Attribut** propose neuf critères et leurs
   contraires, dont les options de fusion avancées (couches exclues, fusion conditionnelle, etc.).
+- Dans **Objet dynamique**, le bouton Bibliothèque retrouve les éléments liés à une bibliothèque dans un
+  PSD ou PSB. Imagine utilise leur rendu enregistré sans se connecter à la bibliothèque. Le lien est conservé
+  lors du réenregistrement en PSD ou PSB tant que les pixels du rendu restent intacts et en place.
 - Sélection › Rechercher les calques, Isoler les calques.
   Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change. Chaque
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.

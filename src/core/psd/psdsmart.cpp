@@ -13,6 +13,16 @@
 
 namespace img::psd {
 
+bool originalPixels(const Layer& l)
+{
+    return l.psd && l.psd->frozen && l.pixels.revision() == l.psd->revision && l.x == l.psd->x && l.y == l.psd->y;
+}
+
+SmartSource cachedSmartSource(const Layer& l)
+{
+    return !l.smart && originalPixels(l) ? l.psd->source : SmartSource::None;
+}
+
 namespace {
 
 constexpr int kMaxNesting = 8;
@@ -31,7 +41,7 @@ template <class List> bool holds(const List& list, std::string_view key) { retur
 struct LinkedRecord {
     std::string uuid, name;
     View raw, data;
-    bool external = false;
+    SmartSource source = SmartSource::None;
 };
 
 std::vector<LinkedRecord> linkedRecords(View block)
@@ -55,8 +65,21 @@ std::vector<LinkedRecord> linkedRecords(View block)
                 q.skip(8); // type et créateur
                 const uint64_t size = q.u64();
                 if (q.u8()) readVersioned(q);
-                rec.external = kind != "liFD";
-                if (!rec.external) rec.data = q.bytes(size);
+                if (kind == "liFD") {
+                    rec.data = q.bytes(size);
+                    rec.source = SmartSource::Embedded;
+                } else if (kind == "liFE" || kind == "liFA") {
+                    rec.source = SmartSource::Linked;
+                    // Une bibliothèque est identifiée par la référence de son élément dans le
+                    // descripteur externe, jamais par le nom du fichier ni par le seul type liFE.
+                    if (kind == "liFE") {
+                        try {
+                            const auto ref = readVersioned(q).text("elementReference");
+                            if (ref && !ref->empty()) rec.source = SmartSource::Library;
+                        } catch (const PsdError&) { // lien ancien ou incomplet, garder le bloc d'origine
+                        }
+                    }
+                }
                 rec.uuid = uuid;
             } catch (const PsdError&) { // gardé sans être compris
             }
@@ -726,7 +749,7 @@ SmartObject currentSmart(const Layer& l)
 
 // ---------------------------------------------------------------- lecture
 
-std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l)
+std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source)
 {
     const Block* block = placedBlock(rec.blocks);
     const auto p = block ? parsePlaced(*block) : std::nullopt;
@@ -737,14 +760,14 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
     if (!p || !p->corners) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
     auto found = in.contents.find(p->uuid);
     if (found == in.contents.end()) {
-        std::pair<std::shared_ptr<const Document>, uint64_t> contents{nullptr, newContentsId()};
-        std::string name;
+        LinkedFile file;
         for (const Block& b : in.file.blocks) {
-            if (!holds(kLinkKeys, b.key) || contents.first) continue;
+            if (!holds(kLinkKeys, b.key) || file.contents) continue;
             for (const LinkedRecord& r : linkedRecords(*b.data)) {
                 if (r.uuid != p->uuid || r.uuid.empty()) continue;
-                name = r.name;
-                if (r.external || r.data.empty()) break;
+                file.name = r.name;
+                file.source = r.source;
+                if (r.data.empty()) break;
                 Document d(1, 1);
                 if (isPsd(r.data)) {
                     if (in.options.depth + 1 >= kMaxNesting) break;
@@ -760,22 +783,23 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
                     }
                     if (!readPsd(r.data, d, error, nullptr, o)) break;
                     in.budget -= std::min(in.budget, need);
-                    contents.first = std::make_shared<const Document>(std::move(d));
+                    file.contents = std::make_shared<const Document>(std::move(d));
                 } else if (in.options.openContents) {
                     if (auto other = in.options.openContents(r.name, Bytes(r.data.begin(), r.data.end()))) {
                         const uint64_t need = static_cast<uint64_t>(other->width()) * static_cast<uint64_t>(other->height()) * 4;
                         if (need > in.budget) break;
                         in.budget -= need;
-                        contents.first = std::make_shared<const Document>(std::move(*other));
+                        file.contents = std::make_shared<const Document>(std::move(*other));
                     }
                 }
                 break;
             }
         }
-        in.linked.push_back({p->uuid, name, {}, false});
-        found = in.contents.emplace(p->uuid, std::move(contents)).first;
+        found = in.contents.emplace(p->uuid, std::move(file)).first;
     }
-    const auto& [contents, id] = found->second;
+    const LinkedFile& file = found->second;
+    source = file.source;
+    const auto& contents = file.contents;
     if (!contents) return give(translate("core", "le contenu de cet objet dynamique ne s'ouvre pas ; gardé comme des pixels").c_str());
     if (!p->warpReadable) return give(translate("core", "déformation inconnue de cet objet dynamique ; gardé comme des pixels").c_str());
 
@@ -785,9 +809,8 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
     if (!placement) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
     auto sm = std::make_shared<SmartObject>();
     sm->contents = contents;
-    sm->contentsId = id;
-    for (const LinkedFile& f : in.linked)
-        if (f.uuid == p->uuid) sm->fileName = f.name;
+    sm->contentsId = file.id;
+    sm->fileName = file.name;
     Homography scale;
     scale.m = {w / cw, 0, 0, 0, h / ch, 0, 0, 0, 1};
     const bool scaled = std::abs(w - cw) > 1e-6 || std::abs(h - ch) > 1e-6;

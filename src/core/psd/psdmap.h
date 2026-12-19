@@ -29,11 +29,12 @@ struct MergedSource {
     std::vector<AlphaChannel> channels;
 };
 
-// Contenus incorporés au fichier (lnk2, lnkD, lnk3, lnkE) : nom et octets, par identifiant
+// Plusieurs placements peuvent partager le contenu et la provenance d'un même identifiant.
 struct LinkedFile {
-    std::string uuid, name;
-    View data; // vide : fichier externe
-    bool external = false;
+    std::string name;
+    SmartSource source = SmartSource::None;
+    std::shared_ptr<const Document> contents;
+    uint64_t id = newContentsId();
 };
 
 struct Import {
@@ -45,8 +46,7 @@ struct Import {
     uint64_t budget = 0; // ce qui reste pour les contenus incorporés
     std::shared_ptr<const EngineValue> txt2; // bloc Txt2, lu au premier texte
     bool txt2Read = false;
-    std::vector<LinkedFile> linked;
-    std::map<std::string, std::pair<std::shared_ptr<const Document>, uint64_t>> contents; // déjà lus
+    std::map<std::string, LinkedFile> contents; // déjà lus
 
     void warn(const std::string& s) { warnings.push_back(s); }
 };
@@ -114,7 +114,7 @@ void putBlock(std::vector<Block>& blocks, std::string_view key, Bytes data);
 
 // psdsmart.cpp
 // L'objet dynamique du calque l (ses pixels, déjà lus, reçoivent le masque filtrant) ; rien : il reste des pixels
-std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l);
+std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source);
 bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw);
 void finishSmart(Export& out); // contenus incorporés
 // Les pixels d'un objet dont les filtres passent par un masque : le fichier garde le résultat sans le masque

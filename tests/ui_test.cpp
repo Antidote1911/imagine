@@ -18,6 +18,7 @@
 #include "documentarea.h"
 #include <QMimeData>
 #include <QDropEvent>
+#include "core/psd/psd.h"
 #include "core/psd/psdfile.h"
 #include "core/plugin.h"
 #include "ffbuilder.h"
@@ -9641,6 +9642,48 @@ private slots:
         QVERIFY(!session.doc().layer(3).expanded);
     }
 
+    void layerFilterLibrary()
+    {
+        QFile f(QStringLiteral(IMAGINE_TEST_FIXTURES "/psd/objet_bibliotheque.psd"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto bytes = f.readAll();
+        std::string error;
+        img::Document doc(1, 1);
+        QVERIFY(img::readPsd({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())}, doc, error));
+        QVERIFY(doc.layerCount() >= 2);
+        Session session(std::move(doc), QStringLiteral("Bibliothèque"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.collapseEffects(session.doc());
+        panel.setFilter(LayersPanel::Filter::SmartObject);
+        QVERIFY(panel.smartButton(4)->isEnabled());
+        for (int k = 0; k < 4; ++k) panel.smartButton(k)->setChecked(true);
+        QCOMPARE(panel.rowCount(), 0); // ni fichier local manquant ou modifié, ni contenu incorporé
+        panel.smartButton(4)->setChecked(true);
+        QCOMPARE(panel.rowCount(), 1);
+        auto* list = panel.findChild<QListWidget*>();
+        QCOMPARE(list->item(0)->text(), QString::fromStdString(session.doc().layer(1).name));
+        for (int k = 0; k < 4; ++k) panel.smartButton(k)->setChecked(false);
+        QCOMPARE(panel.rowCount(), 1);
+        panel.setFilter(LayersPanel::Filter::Kind);
+        panel.kindButton(4)->setChecked(true);
+        QCOMPARE(panel.rowCount(), 1);
+        panel.kindButton(0)->setChecked(true);
+        panel.kindButton(4)->setChecked(false);
+        QCOMPARE(panel.rowCount(), session.doc().layerCount() - 1);
+        // Une retouche des pixels de remplacement retire aussi le lien à la réécriture du PSD.
+        session.doc().layer(1).pixels.fillRect({1, 1, 2, 2}, {18, 19, 20, 255});
+        session.commit(QStringLiteral("Pinceau"));
+        QApplication::processEvents();
+        QCOMPARE(panel.rowCount(), session.doc().layerCount());
+        panel.setFilter(LayersPanel::Filter::SmartObject);
+        QCOMPARE(panel.rowCount(), 0);
+        session.undo();
+        QTRY_COMPARE(panel.rowCount(), 1);
+        session.redo();
+        QTRY_COMPARE(panel.rowCount(), 0);
+    }
+
     void layerFilterAttributes()
     {
         using Filter = LayersPanel::Filter;
@@ -9670,6 +9713,12 @@ private slots:
         };
         QCOMPARE(names(1), QStringList{QStringLiteral("Peint")});
         QCOMPARE(names(2).size(), 5);
+        session.doc().layer(0).pixels.fillRect({2, 3, 10, 4}, {255, 0, 0, 255});
+        session.commit(QStringLiteral("Pinceau"));
+        QApplication::processEvents();
+        QCOMPARE(panel.rowCount(), 4);
+        session.undo();
+        QTRY_COMPARE(panel.rowCount(), 5);
         QCOMPARE(names(5), QStringList{QStringLiteral("Masque")});
         QCOMPARE(names(6).join(QLatin1Char(',')), QStringLiteral("Forme 1,Masque"));
         QCOMPARE(names(8).join(QLatin1Char(',')), QStringLiteral("Condition,Canal,Fusion"));
@@ -23659,7 +23708,7 @@ private slots:
         QCOMPARE(linkState(*active().smart), LinkState::UpToDate);
         panel->setFilterOn(true);
         panel->setFilter(LayersPanel::Filter::SmartObject);
-        QVERIFY(panel->smartButton(0)->isEnabled() && !panel->smartButton(4)->isEnabled());
+        QVERIFY(panel->smartButton(0)->isEnabled() && panel->smartButton(4)->isEnabled());
         panel->smartButton(0)->setChecked(true);
         auto* list = panel->findChild<QListWidget*>();
         QVERIFY(list);

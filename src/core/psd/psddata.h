@@ -5,10 +5,16 @@
 #include "psdfile.h"
 
 namespace img {
+struct Layer;
 struct SmartObject;
 }
 
 namespace img::psd {
+
+// Un objet dont on n'a que le rendu garde son type et ses blocs tant que ses pixels sont intacts.
+enum class SmartSource { None, Embedded, Linked, Library };
+bool originalPixels(const Layer& layer);
+SmartSource cachedSmartSource(const Layer& layer);
 
 struct LayerData {
     uint32_t id = 0;
@@ -19,6 +25,7 @@ struct LayerData {
     bool frozen = false;
     uint64_t revision = 0;
     int x = 0, y = 0;
+    SmartSource source = SmartSource::None;
     std::shared_ptr<const SmartObject> smart; // l'objet dynamique tel que lu
     bool operator==(const LayerData&) const = default;
 };

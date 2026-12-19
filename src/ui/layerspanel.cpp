@@ -2,6 +2,7 @@
 #include "layerspanel.h"
 
 #include "core/smartobject.h"
+#include "core/psd/psddata.h"
 #include "core/frame.h"
 #include "core/geometry.h"
 #include "core/layermask.h"
@@ -76,7 +77,22 @@ constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
 constexpr int kArtboardRole = Qt::UserRole + 18;  // plan de travail
 constexpr int kFrameContentRole = Qt::UserRole + 20;
 constexpr int kFrameTargetRole = Qt::UserRole + 21;
-constexpr int kSmartRole = Qt::UserRole + 19;     // objet dynamique : 1 incorporé, 2 lié à jour, 3 lié modifié, 4 lié manquant
+constexpr int kSmartRole = Qt::UserRole + 19;     // 0 ou 1 + LinkState
+
+// Le PSD peut ne fournir que le rendu d'un objet externe. Son descripteur permet le filtrage
+// sans jamais ouvrir le chemin ou l'adresse de bibliothèque qu'il contient.
+std::optional<LinkState> smartState(const img::Layer& l)
+{
+    if (l.smart) return linkState(*l.smart);
+    using Source = img::psd::SmartSource;
+    switch (img::psd::cachedSmartSource(l)) {
+    case Source::Embedded: return LinkState::Embedded;
+    case Source::Linked: return LinkState::UpToDate;
+    case Source::Library: return LinkState::Library;
+    case Source::None: return std::nullopt;
+    }
+    return std::nullopt;
+}
 constexpr int kFxWidth = 34;
 constexpr int kClipIndent = 16;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
@@ -429,7 +445,11 @@ public:
                     p->drawLine(o + QPointF(2.5, 7), o + QPointF(7.5, 7));
                     p->drawLine(o + QPointF(2.5, 9.5), o + QPointF(7.5, 9.5));
                 }
-                if (smart >= 3) {
+                if (smart == 1 + int(LinkState::Library)) {
+                    const QRect badge(f.left(), f.bottom() - 13, 14, 14);
+                    p->fillRect(badge, Qt::white);
+                    p->drawPixmap(badge.topLeft() + QPoint(1, 1), icons::pixmap(QStringLiteral("library"), 12, QColor(40, 40, 40)));
+                } else if (smart >= 3) {
                     // Fichier lié modifié (triangle jaune) ou introuvable (point d'interrogation rouge), comme dans Photoshop
                     const QPointF a(f.left() + 1, f.bottom() - 12);
                     p->setPen(QPen(QColor(40, 40, 40), 1));
@@ -708,21 +728,19 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     colorFilter_ = valueCombo(colors);
     for (int i = 0; i < colors.size(); ++i) colorFilter_->setItemIcon(i, layerColorIcon(i));
     {
-        // Objet dynamique : liés à jour, liés modifiés, liés manquants, incorporés, des bibliothèques (grisé : pas de
-        // bibliothèques Creative Cloud)
+        // Les cinq sources du filtre Objet dynamique de PhotoCraft.
         auto* smart = new QWidget;
         auto* sl = new QHBoxLayout(smart);
         sl->setContentsMargins(0, 0, 0, 0);
         sl->setSpacing(0);
         const char* icon[5] = {"link", "refresh-cw", "unlink", "file", "library"};
-        const QString tip[5] = {tr("Filtre pour les objets dynamiques liés à jour"), tr("Filtre pour les objets dynamiques liés modifiés"),
+        const QString tip[5] = {tr("Filtre pour les objets dynamiques liés localement"), tr("Filtre pour les objets dynamiques liés modifiés"),
                                 tr("Filtre pour les objets dynamiques liés manquants"), tr("Filtre pour les objets dynamiques incorporés"),
-                                tr("Filtre pour les objets dynamiques des bibliothèques")};
+                                tr("Filtre pour les objets dynamiques liés à une bibliothèque")};
         for (int k = 0; k < 5; ++k) {
             smartButtons_[k] = smallButton(icon[k], tip[k], true);
             smartButtons_[k]->setObjectName(QStringLiteral("layerSmartFilter%1").arg(k));
             smartButtons_[k]->setCheckable(true);
-            smartButtons_[k]->setEnabled(k < 4);
             connect(smartButtons_[k], &QToolButton::toggled, this, [this] { rebuild(); });
             connect(smartButtons_[k], &QToolButton::clicked, this, [this] { deselectHidden(); });
             sl->addWidget(smartButtons_[k]);
@@ -1221,8 +1239,9 @@ bool LayersPanel::passes(int i) const
     switch (filter()) {
     case Filter::Kind: {
         // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
-        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.filterLayer != nullptr, l.text != nullptr, l.shape,
-                              l.smart != nullptr};
+        const bool smart = l.smart || img::psd::cachedSmartSource(l) != img::psd::SmartSource::None;
+        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !smart, l.adjustment != nullptr || l.filterLayer != nullptr,
+                              l.text != nullptr, l.shape, smart};
         for (int k = 0; k < 5; ++k)
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
@@ -1240,7 +1259,9 @@ bool LayersPanel::passes(int i) const
             switch (choice % 9) {
             case 0: return l.visible;
             case 1: return l.locks != 0 || l.background;
-            case 2: return l.hasPixels() && !l.text && !l.shape && !l.smart && img::contentBounds(l).empty();
+            case 2:
+                return l.hasPixels() && !l.text && !l.shape && !l.smart && img::psd::cachedSmartSource(l) == img::psd::SmartSource::None
+                       && img::contentBounds(l).empty();
             case 3: return l.link != 0;
             case 4: return l.clipped;
             case 5: return l.mask.has_value();
@@ -1255,9 +1276,9 @@ bool LayersPanel::passes(int i) const
     case Filter::Color: return l.color == colorFilter_->currentIndex();
     case Filter::Selected: return isolated_.contains(l.uid);
     case Filter::SmartObject: {
-        if (!l.smart) return false;
-        static constexpr int button[] = {3, 0, 1, 2}; // incorporé, lié à jour, modifié, manquant
-        return smartButtons_[button[int(linkState(*l.smart))]]->isChecked();
+        const auto state = smartState(l);
+        static constexpr int button[] = {3, 0, 1, 2, 4}; // incorporé, local, modifié, manquant, bibliothèque
+        return state && smartButtons_[button[int(*state)]]->isChecked();
     }
     default: return true;
     }
@@ -1720,7 +1741,8 @@ void LayersPanel::rebuild()
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
-        item->setData(kSmartRole, l.smart ? 1 + int(linkState(*l.smart)) : 0);
+        const auto state = smartState(l);
+        item->setData(kSmartRole, state ? 1 + int(*state) : 0);
         item->setData(kDepthRole, l.depth); // le retrait réel reste visible quand un parent est filtré
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
@@ -1848,7 +1870,12 @@ void LayersPanel::updateThumbnails()
     std::vector<int> layerRows;
     for (size_t r = 0; r < rows_.size(); ++r)
         if (effects_[r] == -1) layerRows.push_back(rows_[r]);
-    if (visibleLayers() != layerRows || static_cast<int>(rows_.size()) != list_->count()) return; // une reconstruction est en attente
+    // Une retouche peut faire entrer ou sortir un calque du filtre (Vide, objet externe...)
+    // sans changer la pile ni émettre layersChanged.
+    if (visibleLayers() != layerRows || static_cast<int>(rows_.size()) != list_->count()) {
+        rebuild();
+        return;
+    }
     const QSignalBlocker block(list_);
     for (int row = 0; row < list_->count(); ++row) {
         if (effects_[static_cast<size_t>(row)] == -3) {
@@ -1858,6 +1885,10 @@ void LayersPanel::updateThumbnails()
         }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
+        if (l.psd && !l.smart) {
+            const auto state = smartState(l);
+            list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
+        }
         if (l.frame) frameThumbnails(list_->item(row), doc, layerIndexOfRow(row));
         else {
             if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
@@ -1949,7 +1980,7 @@ void LayersPanel::clicked(int row, Click what)
     }
     if (what == Click::EditContents) {
         session_->setActiveLayer(i);
-        emit editContentsRequested(i);
+        if (session_->doc().layer(i).smart) emit editContentsRequested(i);
         return;
     }
     if (what == Click::FromBackground) {

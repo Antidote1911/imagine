@@ -11,7 +11,7 @@ namespace img {
 struct SmartObject;
 }
 
-enum class LinkState { Embedded, UpToDate, Modified, Missing };
+enum class LinkState { Embedded, UpToDate, Modified, Missing, Library };
 
 LinkState linkState(const img::SmartObject& sm);
 int64_t linkedFileStamp(const QString& path); // 0 : fichier introuvable
