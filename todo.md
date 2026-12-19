@@ -489,7 +489,9 @@ Fait :
       présents et grisés, et plusieurs pages (Intégrations IA, Journal de l'historique,
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
-- [ ] Raccourcis clavier : menus de l'application et lettres des outils. Les catégories Menus des panneaux et Espaces de travail
+- [x] Dans Raccourcis clavier › Outils, « Basculer le mode d'aperçu » permet de remplacer ou d'effacer la touche
+      N de Sélection d'objet. L'infobulle suit le raccourci et les ensembles de touches le conservent.
+- [ ] Raccourcis clavier des menus de l'application et des outils. Les catégories Menus des panneaux et Espaces de travail
       restent vides comme dans PhotoCraft. Un seul
       raccourci par commande ; les ensembles enregistrés (fichiers .kys du dossier shortcut-sets) nomment les commandes
       par leur identifiant d'Imagine : un fichier .kys de Photoshop n'est pas lu (PhotoCraft le lit par la table de

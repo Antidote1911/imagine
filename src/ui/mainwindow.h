@@ -287,7 +287,9 @@ protected:
     Session* layerDropTarget(QPoint pos) const;
 
 private:
+    QKeyCombination objectPreviewKey_{Qt::Key_N};
     bool objectPreviewHeld_ = false;
+    void setObjectPreviewKey(const QString& keys);
     void holdObjectPreview(bool down);
     struct Handler {
         std::function<void()> run;

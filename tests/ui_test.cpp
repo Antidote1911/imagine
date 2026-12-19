@@ -11575,6 +11575,82 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void togglePreviewShortcut()
+    {
+        const QString settingsKey = QStringLiteral("shortcuts/tools.togglePreviewMode");
+        QSettings settings;
+        settings.remove(settingsKey);
+        const auto restore = qScopeGuard([&] { settings.remove(settingsKey); });
+        const auto assign = [](MainWindow& w, const QString& oldKey, const QString& newKey) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->accept(); });
+                auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+                auto* kind = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+                QVERIFY(tree && kind);
+                kind->setCurrentIndex(2);
+                const auto items = tree->findItems(QStringLiteral("Basculer le mode d'aperçu"), Qt::MatchExactly);
+                QCOMPARE(items.size(), 1);
+                auto* row = items.first();
+                QVERIFY(!row->isHidden());
+                QCOMPARE(row->text(1), oldKey);
+                row->setText(1, newKey);
+                QCOMPARE(row->text(1), newKey);
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        };
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.setTool(Tool::ObjectSelection);
+            QTest::keyPress(&w, Qt::Key_N);
+            QVERIFY(!w.tools().object.showAll);
+            QTest::keyRelease(&w, Qt::Key_N);
+            auto* canvas = w.newDocument(60, 60, true);
+            auto* field = w.findChild<QLineEdit*>(QStringLiteral("statusZoom"));
+            QVERIFY(field);
+            field->selectAll();
+            QTest::keyPress(field, Qt::Key_N);
+            QVERIFY(!w.tools().object.showAll);
+            QTest::keyRelease(field, Qt::Key_N);
+            assign(w, QStringLiteral("N"), QStringLiteral("F24"));
+            QCOMPARE(settings.value(settingsKey).toString(), QStringLiteral("F24"));
+            QTest::keyPress(canvas, Qt::Key_N);
+            QVERIFY(!w.tools().object.showAll);
+            QTest::keyRelease(canvas, Qt::Key_N);
+            QTest::keyPress(canvas, Qt::Key_F24);
+            QVERIFY(w.tools().object.showAll);
+            QTest::keyRelease(canvas, Qt::Key_F24);
+            QVERIFY(!w.tools().object.showAll);
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(60, 60, true);
+        auto* show = w.findChild<QToolButton*>(QStringLiteral("objectShowAll"));
+        QVERIFY(show && show->toolTip().contains(QStringLiteral("F24")));
+        QTest::keyPress(canvas, Qt::Key_F24);
+        QVERIFY(!show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_F24);
+        w.setTool(Tool::ObjectSelection);
+        QTest::keyPress(canvas, Qt::Key_F24);
+        QVERIFY(show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_F24);
+        assign(w, QStringLiteral("F24"), {});
+        QVERIFY(settings.contains(settingsKey) && settings.value(settingsKey).toString().isEmpty());
+        QVERIFY(!show->toolTip().contains(QStringLiteral("F24")));
+        QTest::keyPress(canvas, Qt::Key_F24);
+        QVERIFY(!show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_F24);
+        assign(w, {}, QStringLiteral("N"));
+        QVERIFY(!settings.contains(settingsKey));
+        QTest::keyPress(canvas, Qt::Key_N);
+        QVERIFY(show->isChecked());
+        QTest::keyRelease(canvas, Qt::Key_N);
+    }
+
     void shortcutCategories()
     {
         MainWindow w;

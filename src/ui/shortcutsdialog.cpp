@@ -368,7 +368,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         if (items.contains(e.id)) continue;
         QTreeWidgetItem* parentItem = nullptr;
         QString sofar;
-        if (e.tool >= 0) {
+        if (e.inTools()) {
             auto* item = new QTreeWidgetItem(tree, {e.label, shown(e.keys)});
             item->setData(0, kEntryRole, i);
             item->setFlags(item->flags() | Qt::ItemIsEditable);
@@ -411,7 +411,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
             auto* item = tree->topLevelItem(i);
             const int e = item->data(0, kEntryRole).toInt();
-            const bool tool = e >= 0 && entries[static_cast<size_t>(e)].tool >= 0;
+            const bool tool = e >= 0 && entries[static_cast<size_t>(e)].inTools();
             if (area != (tool ? 2 : 0)) item->setHidden(true);
             else any = filterCommands(item, {}, words, cs) || any;
         }
@@ -450,10 +450,10 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         ShortcutEntry& e = entries[static_cast<size_t>(i)];
         const QString keys = QKeySequence(item->text(1), QKeySequence::NativeText).toString(QKeySequence::PortableText);
         if (keys == e.keys) return;
-        if (e.tool >= 0 && !keys.isEmpty()) {
+        if (e.inTools() && !keys.isEmpty()) {
             const bool letter = keys.size() == 1 && keys[0] >= QLatin1Char('A') && keys[0] <= QLatin1Char('Z');
             const QString holder = letter ? fixedLetterCommand(keys[0].toLatin1()) : QString();
-            if (!letter || !holder.isEmpty()) {
+            if ((!letter && !(e.held && menuKeysAllowed(keys))) || !holder.isEmpty()) {
                 const QSignalBlocker b(tree);
                 item->setText(1, shown(e.keys));
                 warning->setText(letter ? QCoreApplication::translate("ShortcutsDialog", "Le raccourci « %1 » est déjà utilisé par %2.").arg(keys, holder)
@@ -462,7 +462,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             }
         }
         // Les touches d'origine de la commande restent permises (Q, Maj+Retour arrière)
-        if (e.tool < 0 && !menuKeysAllowed(keys) && keys != QKeySequence(e.defaults).toString(QKeySequence::PortableText)) {
+        if (!e.inTools() && !menuKeysAllowed(keys) && keys != QKeySequence(e.defaults).toString(QKeySequence::PortableText)) {
             const QSignalBlocker b(tree);
             item->setText(1, shown(e.keys));
             warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Les commandes de menu doivent avoir Ctrl ou une touche F dans leur raccourci.").arg(shown(keys)));
@@ -571,7 +571,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         QHash<QString, QTreeWidgetItem*> menuItems, seen;
         for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
             const ShortcutEntry& e = entries[static_cast<size_t>(i)];
-            if (e.tool >= 0 || seen.contains(e.id)) continue;
+            if (e.inTools() || seen.contains(e.id)) continue;
             QTreeWidgetItem* parentItem = nullptr;
             QString sofar;
             for (const QString& part : e.path.split(QLatin1Char('/'))) {
@@ -604,7 +604,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     menuSets.current = [&entries] {
         SetRows rows;
         for (const ShortcutEntry& e : entries) {
-            if (e.tool >= 0) continue;
+            if (e.inTools()) continue;
             if (e.hidden) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
             if (e.color > 0) rows[e.id][QStringLiteral("color")] = QString::number(e.color);
         }
@@ -612,7 +612,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     };
     menuSets.apply = [&entries, menuTree](const SetRows& rows) {
         for (ShortcutEntry& e : entries) {
-            if (e.tool >= 0) continue;
+            if (e.inTools()) continue;
             const auto it = rows.find(e.id);
             e.hidden = it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
             e.color = it != rows.end() && it->second.count(QStringLiteral("color")) ? std::clamp(it->second.at(QStringLiteral("color")).toInt(), 0, static_cast<int>(ColorMenu::colorNames().size()) - 1) : 0;

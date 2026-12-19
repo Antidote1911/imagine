@@ -9084,6 +9084,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Basculer le mode d&apos;aperçu</source>
+        <translation>Toggle Preview Mode</translation>
+    </message>
+    <message>
         <source>Le calque actif ne contient aucun pixel ici. Cochez « Échantillonner tous les calques » ou sélectionnez un calque contenant des pixels.</source>
         <translation>The active layer has no pixels here. Turn on Sample All Layers or select a layer with pixels.</translation>
     </message>
@@ -13913,8 +13917,12 @@ Do you want to continue?</translation>
         <translation>Refresh Object Finder</translation>
     </message>
     <message>
-        <source>Afficher tous les objets (maintenir N pour un aperçu)</source>
-        <translation>Show All Objects (hold N to preview)</translation>
+        <source>Afficher tous les objets</source>
+        <translation>Show All Objects</translation>
+    </message>
+    <message>
+        <source>Afficher tous les objets (maintenir %1 pour un aperçu)</source>
+        <translation>Show All Objects (hold %1 to preview)</translation>
     </message>
     <message>
         <source>Actualisation automatique</source>
