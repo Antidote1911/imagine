@@ -598,6 +598,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- In Blur Gallery, check the effects to combine and select one to edit it directly on the image. Click
+  to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
+  change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.
+  In Tilt-Shift, drag the solid lines to change the focus area, the dashed lines to adjust the transition
+  and the dots to rotate the band. With an active selection, the controls are relative to its bounds.
+  View › Show › Edit Pins hides or shows the controls on the image.
 - In Lens Blur, choose Transparency, Layer Mask or an alpha channel as the depth map. Click the canvas
   to set Blur Focal Distance from that source. Invert also affects the sampled distance. Faster can
   reduce the preview of images above five megapixels when zoomed out. More Accurate and OK always

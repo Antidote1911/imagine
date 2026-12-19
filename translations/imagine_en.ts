@@ -21251,6 +21251,46 @@ Do you want to continue?</translation>
         <source>Cliquez sur l’image pour choisir la distance focale du flou.</source>
         <translation>Click the image to set the blur focal distance.</translation>
     </message>
+    <message>
+        <source>Épingle</source>
+        <translation>Pin</translation>
+    </message>
+    <message>
+        <source>Épingle %1</source>
+        <translation>Pin %1</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;épingle</source>
+        <translation>Delete Pin</translation>
+    </message>
+    <message>
+        <source>Activez Affichage › Afficher › Modifier les épingles pour les régler sur l’image.</source>
+        <translation>Turn on View › Show › Edit Pins to edit pins on the image.</translation>
+    </message>
+    <message>
+        <source>Cochez le flou pour le régler sur l’image.</source>
+        <translation>Check the blur to edit it on the image.</translation>
+    </message>
+    <message>
+        <source>Cliquez sur l’image pour ajouter une épingle. Tournez son anneau pour régler le flou.</source>
+        <translation>Click the image to add a pin. Turn its ring to adjust the blur.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour ajouter un diaphragme. Les points intérieurs règlent le contour progressif, le carré règle l’arrondi.</source>
+        <translation>Click to add an iris. Drag the inner dots to adjust feathering and the square to adjust roundness.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour ajouter une ellipse. Déplacez ses poignées pour la redimensionner ou la tourner.</source>
+        <translation>Click to add an ellipse. Drag its handles to resize or rotate it.</translation>
+    </message>
+    <message>
+        <source>Les lignes pleines délimitent la zone nette, les pointillés règlent la transition. Les deux points orientent la bande.</source>
+        <translation>Solid lines define the focus area. Drag the dashed lines to adjust the transition or the dots to rotate the band.</translation>
+    </message>
+    <message>
+        <source>Glissez pour tracer le flou. Maj + clic ajoute un point au tracé.</source>
+        <translation>Drag to draw a blur path. Shift-click to add a point.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

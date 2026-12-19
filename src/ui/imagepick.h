@@ -11,6 +11,7 @@
 #include <optional>
 
 class QWidget;
+class QPainter;
 
 namespace imagepick {
 
@@ -39,8 +40,10 @@ void clickAt(QPoint global);
 struct Drag {
     std::function<bool()> enabled;
     std::function<void(QPointF)> press, move, release;
+    std::function<void(QPainter&)> paint = {}; // poignées en coordonnées de la vue
+    std::function<Qt::CursorShape(QPointF)> cursor = {};
 };
-void attachDrag(QWidget* dialog, Drag d);
+QWidget* attachDrag(QWidget* dialog, Drag d);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
 using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
 QWidget* attachPick(QWidget* dialog, Pick picked); // la fenêtre dont la boîte peut régler le curseur

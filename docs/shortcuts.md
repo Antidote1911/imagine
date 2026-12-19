@@ -114,6 +114,8 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Ctrl+Alt+I, Ctrl+Alt+C | image size, canvas size |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
 | Ctrl+I, Ctrl+Shift+U | invert, desaturate |
+| Page Up, Page Down, Delete (Blur Gallery) | select the previous or next pin, delete the selected pin while keeping at least one |
+| Shift-click (Path Blur), Esc while dragging | add a point to the path, cancel the current drag |
 | Alt + Cancel | reset the adjustment and keep the dialog open |
 
 ## Layers

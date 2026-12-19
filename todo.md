@@ -1078,10 +1078,14 @@ Fait :
       texture… » manque pour Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre. Les vignettes
       utilisent l'image ouverte et la première ouverture montre Crayon de couleur. La préférence « Afficher
       tous les groupes et noms de la Galerie de filtres » reste grisée.
-- [ ] Galerie d'effets de flou : une boîte avec une vignette au lieu de l'espace de travail de Photoshop ; une
-      épingle par flou ; Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le
-      bruit sont grisés ; la transition de l'inclinaison-décalage et le contour progressif du diaphragme gardent
-      leurs valeurs par défaut
+- [x] Galerie d'effets de flou. Les poignées se règlent directement sur la vue, en tenant compte du
+      zoom, de la rotation et de la sélection. Jusqu'à 64 épingles par flou de profondeur de champ,
+      de diaphragme ou de rotation, chacune avec sa propre intensité. Anneaux, axes, arrondi, contour
+      progressif, largeur et transition de la bande, orientation et points du tracé sont déplaçables.
+      Les cinq effets cochés se cumulent et Dernier filtre conserve leurs épingles.
+- [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
+      n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
+      mouvement et le bruit restent à faire, ainsi que l'édition sur un objet dynamique.
 - [ ] Eclairage : une boîte avec une vignette au lieu de l'espace de travail de Photoshop (poignées sur l'image) ;
       une seule lumière (les boutons d'ajout et les paramètres prédéfinis sont grisés), pas de couleur de
       colorisation de l'ambiance ; le cône du spot garde 45°

@@ -29721,6 +29721,148 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void blurGalleryPins()
+    {
+        QSettings().remove(QStringLiteral("view/editPins"));
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        for (int x = 0; x < 240; x += 2) {
+            const uint8_t v = (x / 2) % 2 ? 255 : 0;
+            s->doc().layer(0).pixels.fillRect({x, 0, 2, 160}, {v, v, v, 255});
+        }
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Rayures"));
+        const QImage original = s->render();
+        const int history = s->history().index();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        canvas->setViewAngle(90);
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->viewRotation().map(canvas->fromDoc(p)).toPoint()); };
+        const auto show = [&](const char* command, std::function<void(QDialog*, QWidget*)> edit) {
+            QTimer::singleShot(40, &w, [&, edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* overlay = dlg->findChild<QWidget*>("canvasDrag");
+                QVERIFY(overlay);
+                QTRY_VERIFY(overlay->isVisible());
+                edit(dlg, overlay);
+            });
+            w.command(QLatin1String(command))->trigger();
+        };
+        show("filter.blurGallery.fieldBlur", [&](QDialog* dlg, QWidget* overlay) {
+            auto* pins = dlg->findChild<QComboBox*>("galleryPin");
+            auto* remove = dlg->findChild<QPushButton*>("galleryRemovePin");
+            auto* amount = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            QVERIFY(pins && remove && amount && effects);
+            QCOMPARE(effects->count(), 5);
+            QCOMPARE(pins->count(), 1);
+            QVERIFY(!remove->isEnabled());
+            QCOMPARE(amount->value(), 15.);
+            // Échap reprend la pose, puis le relâchement ne fait rien.
+            const auto temp = overlay->mapFromGlobal(at({50, 30}));
+            QTest::mousePress(overlay, Qt::LeftButton, {}, temp);
+            QCOMPARE(pins->count(), 2);
+            QTest::keyClick(dlg, Qt::Key_Escape);
+            QTest::mouseRelease(overlay, Qt::LeftButton, {}, temp);
+            QCOMPARE(pins->count(), 1);
+            QVERIFY(dlg->isVisible());
+            imagepick::dragAt(dlg, at({131, 80}), at({120, 91}));
+            QCOMPARE(amount->value(), 140.); // un quart de tour de la couronne
+            amount->setValue(0);
+            imagepick::dragAt(dlg, at({120, 80}), at({40, 80}));
+            QCOMPARE(pins->count(), 1);
+            imagepick::dragAt(dlg, at({190, 80}), at({200, 80}));
+            QCOMPARE(pins->count(), 2);
+            QCOMPARE(pins->currentIndex(), 1);
+            QVERIFY(remove->isEnabled());
+            QCOMPARE(amount->value(), 0.); // la nouvelle épingle reprend l'intensité de la précédente
+            amount->setValue(30);
+            QTest::keyClick(dlg, Qt::Key_PageUp);
+            QCOMPARE(amount->value(), 0.);
+            QTest::keyClick(dlg, Qt::Key_PageDown);
+            QCOMPARE(amount->value(), 30.);
+            QTest::mouseClick(overlay, Qt::LeftButton, {}, overlay->mapFromGlobal(at({40, 80})));
+            QCOMPARE(pins->currentIndex(), 0);
+            QCOMPARE(amount->value(), 0.);
+            imagepick::dragAt(dlg, at({30, 30}), at({30, 30}));
+            QCOMPARE(pins->count(), 3);
+            remove->click();
+            QCOMPARE(pins->count(), 2);
+            QCOMPARE(pins->currentIndex(), 1);
+            QCOMPARE(amount->value(), 30.);
+            effects->item(1)->setCheckState(Qt::Checked);
+            QCOMPARE(effects->currentRow(), 1);
+            QCOMPARE(pins->count(), 1);
+            effects->item(1)->setCheckState(Qt::Unchecked);
+            effects->setCurrentRow(0);
+            QCOMPARE(pins->count(), 2);
+            QCOMPARE(amount->value(), 30.);
+            dlg->accept();
+        });
+        QCOMPARE(s->history().index(), history + 1);
+        const QImage result = s->render();
+        QVERIFY(result != original);
+        QVERIFY(result.pixelColor(40, 80).red() < 5);
+        const int right = result.pixelColor(200, 80).red();
+        QVERIFY(right > 60 && right < 195);
+        s->undo();
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(s->render(), result);
+        s->undo();
+        canvas->setViewAngle(0);
+        show("filter.blurGallery.irisBlur", [&](QDialog* dlg, QWidget* overlay) {
+            auto* pins = dlg->findChild<QComboBox*>("galleryPin");
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            QVERIFY(effects && pins);
+            const auto shot = [&] { return overlay->grab().toImage(); };
+            const auto start = shot();
+            // Quatre poignées d'axe, contour progressif, puis réglage de l'arrondi.
+            imagepick::dragAt(dlg, at({176, 80}), at({190, 80}));
+            const auto wider = shot();
+            QVERIFY(start != wider);
+            imagepick::dragAt(dlg, at({145, 94}), at({161, 103}));
+            const auto feathered = shot();
+            QVERIFY(feathered != wider);
+            imagepick::dragAt(dlg, at({169.5, 51.5}), at({182, 44}));
+            QVERIFY(shot() != feathered);
+            QCOMPARE(pins->count(), 1);
+            QCoreApplication::processEvents();
+            QVERIFY(s->render() != original);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+                dlg->grab().save(dir + QStringLiteral("/flou-epingles.png"));
+                QPixmap pix = canvas->grab();
+                QPainter painter(&pix);
+                painter.drawImage(0, 0, shot());
+                painter.end();
+                pix.save(dir + QStringLiteral("/flou-diaphragme.png"));
+            }
+            effects->item(2)->setCheckState(Qt::Checked);
+            QVERIFY(!pins->isVisible());
+            const auto band = shot();
+            imagepick::dragAt(dlg, at({70, 96}), at({70, 103}));
+            const auto widerBand = shot();
+            QVERIFY(widerBand != band);
+            imagepick::dragAt(dlg, at({70, 127}), at({70, 142}));
+            QVERIFY(shot() != widerBand);
+            effects->item(4)->setCheckState(Qt::Checked);
+            imagepick::dragAt(dlg, at({30, 30}), at({25, 30}));
+            QCOMPARE(pins->count(), 2);
+            auto* amount = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+            QVERIFY(amount);
+            QCOMPARE(amount->maximum(), 360.);
+            QTest::keyClick(dlg, Qt::Key_Delete);
+            QCOMPARE(pins->count(), 1);
+            dlg->reject();
+        });
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(s->render(), original);
+    }
+
     void lensBlurFocus()
     {
         MainWindow w;
@@ -30051,7 +30193,7 @@ private slots:
             const auto placerShot = [&](bool click) {
                 QImage shot;
                 whenDialog(QStringLiteral("Galerie d'effets de flou"), [&shot, click](QDialog* box) {
-                    auto* placer = box->findChild<QWidget*>(QStringLiteral("galleryPlacer"));
+                    auto* placer = box->findChild<QWidget*>(QStringLiteral("canvasDrag"));
                     if (click) QTest::mouseClick(placer, Qt::LeftButton, {}, QPoint(5, 5));
                     shot = placer->grab().toImage();
                     box->reject();

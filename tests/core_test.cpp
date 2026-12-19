@@ -14476,6 +14476,11 @@ static void testBlurGallery()
     img::FloatImage s = stripes();
     img::spinBlur(s, w, h, {img::SpinPin{0.5f, 0.5f, 0.3f, 0.3f, 0, 60}});
     CHECK(sharp(s, 2, 2) && grey(s, 60, 60));
+    // Les épingles prennent la sélection comme repère même dans une image de travail plus grande.
+    img::FloatImage pair = stripes();
+    img::spinBlur(pair, w, h, {{0.25f, 0.5f, 0.3f, 0.3f, 0, 120}, {0.75f, 0.5f, 0.3f, 0.3f, 0, 120}}, {10, 4, 80, 40});
+    CHECK(blurred(pair, 30, 32) && blurred(pair, 70, 32));
+    CHECK(sharp(pair, 50, 32) && sharp(pair, 30, 57));
     // Tracé horizontal : les rayures verticales se mêlent ; vitesse nulle : rien ne change
     img::FloatImage p = stripes();
     img::pathBlur(p, w, h, {img::BlurPath{}});
