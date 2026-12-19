@@ -4390,7 +4390,7 @@ img::Path CanvasWidget::pathTransformPreview() const
     return p;
 }
 
-bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path)
+bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, std::optional<QRectF> placement)
 {
     if (isTransforming()) {
         auto& t = tools_->transform;
@@ -4425,7 +4425,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path)
         const std::optional<QRectF> frame = outline ? std::nullopt : session_->loneTextFrame();
         if (!session_->beginTransform(outline)) return false;
         // Un texte seul : la boîte entoure son cadre ou sa ligne, pas son encre (PhotoCraft)
-        tools_->transform.start(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect()));
+        tools_->transform.start(placement.value_or(frame ? QRectF(frame->toAlignedRect()) : QRectF(session_->floatingRect())));
     }
     transformMode_ = mode;
     if (mode == TransformMode::Warp) tools_->transform.makeWarp();

@@ -570,6 +570,9 @@ void Session::toggleLastState()
 
 void Session::replaceDocument(img::Document doc, const QString& label)
 {
+    // La transformation en cours référence les rangs de la pile d'origine. Le demandeur
+    // doit la valider ou l'annuler avant de remplacer cette pile.
+    if (isTransforming()) return;
     const QSize before = docRect().size();
     doc_ = std::move(doc);
     editingMask_ = false;
@@ -579,6 +582,7 @@ void Session::replaceDocument(img::Document doc, const QString& label)
 
 void Session::replaceColors(img::Document doc, const QString& label)
 {
+    if (isTransforming()) return;
     colorTarget_ = kAllColors;
     alphaTarget_ = -1;
     replaceDocument(std::move(doc), label);

@@ -217,6 +217,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (always resampled from the contents), copies share their contents, a linked file that changed is updated when you
   come back to Imagine; Layers panel badge and Smart Object filter; Statistics, Load Files into Stack, frames and
   Package use them
+- Place Embedded and Place Linked preserve the exact image center in the transform, including half-pixel
+  offsets at 100% and when scaled down. The initial display snaps to the pixel grid to keep details sharp.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
   Each change renders the placement from the original contents and can be undone in one step.
 - Smart Filters: a Filter menu command or an Image › Adjustments command (all but HDR Toning and Match Color) applied

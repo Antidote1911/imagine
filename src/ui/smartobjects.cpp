@@ -484,6 +484,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     Session* s = idleSession();
     if (!canvas || !s) return;
     canvas->commitTransform();
+    if (canvas->isTransforming()) return;
     const QString path =
         given.isEmpty() ? QFileDialog::getOpenFileName(this, linked ? tr("Importer et lier") : tr("Importer et incorporer"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return;
@@ -499,7 +500,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     const int dw = s->doc().width(), dh = s->doc().height(), cw = c->width(), ch = c->height();
     const double k = std::min({1.0, static_cast<double>(dw) / cw, static_cast<double>(dh) / ch});
     const double tx = (dw - cw * k) / 2, ty = (dh - ch * k) / 2;
-    const img::Homography placement = img::homographyOf(img::Affine{k, 0, 0, k, k == 1.0 ? std::round(tx) : tx, k == 1.0 ? std::round(ty) : ty});
+    const img::Homography placement = img::homographyOf(img::Affine{k, 0, 0, k, tx, ty});
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
     const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
                                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
@@ -542,7 +543,9 @@ void MainWindow::placeFile(bool linked, const QString& given)
     // Comme Photoshop : la transformation manuelle s'ouvre ; Echap retire l'objet importé
     placing_ = canvas;
     placingState_ = s->history().index();
-    if (s->history().index() == before || !canvas->beginTransform(CanvasWidget::TransformMode::Free)) placing_ = nullptr;
+    // Le cadre de placement garde les demi-pixels, même si les pixels affichés sont alignés sur la grille.
+    const QRectF box(tx, ty, cw * k, ch * k);
+    if (s->history().index() == before || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box)) placing_ = nullptr;
 }
 
 void MainWindow::openAsSmartObject(const QString& given)
