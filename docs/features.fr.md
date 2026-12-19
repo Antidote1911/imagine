@@ -146,6 +146,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   leur ordre et une seule annulation les remet à leur place. Maintenez Alt pour les copier.
   Pendant le glissement, la toile montre le résultat du déplacement ou de la copie, y compris sous le masque
   d’un dossier. Échap annule l’aperçu sans ajouter d’étape à l’historique.
+- Alt + clic sur le triangle d’un dossier ouvre ou ferme tous les groupes. Un clic droit sur le triangle
+  permet d’agir sur ce dossier ou sur tous les autres. Pour retrouver les dossiers ouverts avec **Annuler**,
+  choisissez **Réduire tous les groupes** dans le menu du panneau Calques.
 - Pour sortir un calque du groupe, déposez-le sur le bord supérieur du dossier ou juste au-dessus du calque
   qui suit le groupe. Sous le dernier enfant, glissez vers la gauche pour remonter d’un ou plusieurs niveaux.
   Le trait indique le retrait choisi. Un dépôt dans le vide en bas de la liste place le calque à la racine,

@@ -135,6 +135,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a single Undo puts them all back. Hold Alt to copy the selected layers.
   As you drag, the canvas previews the move or copy, including the effect of a group mask.
   Press Escape to cancel the preview without adding a history step.
+- Alt-click a folder triangle to expand or collapse all groups. Right-click the triangle to open or close
+  just that group or all the others. To collapse groups and restore their previous state with **Undo**,
+  choose **Collapse All Groups** from the Layers panel menu.
 - To move a layer out of a group, drop it on the folder’s top edge or just above the layer following the group.
   Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
   Dropping in the empty space below the list moves the layer to the root, above any locked Background.

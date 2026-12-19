@@ -1603,11 +1603,52 @@ bool Session::ungroupLayers()
     return true;
 }
 
-void Session::setGroupExpanded(int i, bool on)
+void Session::setGroupExpanded(int i, bool on, GroupScope scope)
 {
-    if (i < 0 || i >= doc_.layerCount() || !doc_.isGroup(i) || doc_.layer(i).expanded == on) return;
+    if (i < 0 || i >= doc_.layerCount() || !doc_.isGroup(i) || doc_.layer(i).frame) return;
+    if (scope != GroupScope::Single) {
+        bool changed = false;
+        for (int k = 0; k < doc_.layerCount(); ++k) {
+            if (scope == GroupScope::Others && k == i) continue;
+            auto& layer = doc_.layer(k);
+            if (!layer.group || layer.frame || layer.expanded == on) continue;
+            layer.expanded = on;
+            changed = true;
+        }
+        if (changed) {
+            history_.updateGroupView(doc_);
+            emit layersChanged();
+        }
+        return;
+    }
+    if (doc_.layer(i).expanded == on) return;
     doc_.layer(i).expanded = on;
+    if (!on) {
+        // Une sélection à cheval sur le groupe garde les autres calques choisis.
+        // La ligne du groupe remplace ses descendants devenus invisibles.
+        const int first = doc_.subtreeStart(i);
+        const auto inside = [=](int k) { return k >= first && k < i; };
+        auto selected = doc_.selectedLayers();
+        if (std::erase_if(selected, inside) && std::any_of(selected.begin(), selected.end(), [i](int k) { return k != i; })) {
+            if (!doc_.isSelected(i)) selected.push_back(i);
+            setLayerSelection(selected, inside(doc_.active()) ? i : doc_.active());
+            history_.updateGroupView(doc_);
+            return;
+        }
+    }
+    history_.updateGroupView(doc_);
     emit layersChanged();
+}
+
+void Session::collapseAllGroups()
+{
+    const auto open = [](const img::Layer& l) { return l.group && !l.frame && l.expanded; };
+    if (std::none_of(doc_.layers().begin(), doc_.layers().end(), open)) return;
+    history_.updateGroupView(doc_);
+    for (int i = 0; i < doc_.layerCount(); ++i)
+        if (open(doc_.layers()[static_cast<size_t>(i)])) doc_.layer(i).expanded = false;
+    emit layersChanged();
+    commit(tr("Réduire tous les groupes"));
 }
 
 bool Session::mergeVisible()

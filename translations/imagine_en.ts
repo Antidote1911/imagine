@@ -7958,6 +7958,22 @@ or drop a file in the window.</translation>
         <translation>No layers match the filter.</translation>
     </message>
     <message>
+        <source>Fermer ce groupe</source>
+        <translation>Close This Group</translation>
+    </message>
+    <message>
+        <source>Ouvrir ce groupe</source>
+        <translation>Open This Group</translation>
+    </message>
+    <message>
+        <source>Ouvrir les autres groupes</source>
+        <translation>Open Other Groups</translation>
+    </message>
+    <message>
+        <source>Fermer tous les autres groupes</source>
+        <translation>Close All Other Groups</translation>
+    </message>
+    <message>
         <source>Lier les calques</source>
         <translation>Link Layers</translation>
     </message>
@@ -21599,6 +21615,10 @@ Do you want to continue?</translation>
     <message>
         <source>Dissocier les calques</source>
         <translation>Ungroup Layers</translation>
+    </message>
+    <message>
+        <source>Réduire tous les groupes</source>
+        <translation>Collapse All Groups</translation>
     </message>
     <message>
         <source>Fusionner les calques visibles</source>

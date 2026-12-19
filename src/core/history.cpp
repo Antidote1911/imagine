@@ -330,6 +330,22 @@ void History::amend(const Document& doc)
     record(doc, std::move(label), id, change);
 }
 
+void History::updateGroupView(const Document& doc)
+{
+    if (index_ < 0 || index_ >= count()) return;
+    auto& state = states_[static_cast<size_t>(index_)];
+    const auto& layers = doc.layers();
+    // Une opération en cours peut avoir changé la pile sans avoir encore enregistré son étape.
+    if (state.layers.size() != layers.size()) return;
+    for (size_t i = 0; i < layers.size(); ++i)
+        if (state.layers[i].uid != layers[i].uid) return;
+    state.active = doc.activeOrNone();
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (layers[i].group) state.layers[i].expanded = layers[i].expanded;
+        state.layers[i].selected = layers[i].selected;
+    }
+}
+
 void History::setLimit(int n)
 {
     limit_ = std::max(n, 1);

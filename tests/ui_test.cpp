@@ -2129,6 +2129,105 @@ private slots:
         }
     }
 
+    void layerGroupDisclosure()
+    {
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        doc.addGroup("Grand");
+        doc.addGroup("Petit");
+        doc.addLayer("Enfant");
+        doc.deselectLayers();
+        doc.addGroup("Voisin");
+        doc.deselectLayers();
+        const int frame = doc.addGroup("Cadre");
+        doc.layer(frame).frame = true;
+        doc.layer(frame).expanded = false;
+        doc.layer(frame).vmask.emplace();
+        Session s(std::move(doc), QStringLiteral("Ouvrir"));
+        s.markSaved(QStringLiteral("dossiers.imagine"));
+        const auto& d = s.doc();
+        LayersPanel panel;
+        panel.setSession(&s);
+        panel.resize(420, 520);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        const int steps = s.history().index();
+        const auto arrow = [&] {
+            auto* item = list->findItems(QStringLiteral("Grand"), Qt::MatchExactly).value(0);
+            const QRect box = list->visualItemRect(item);
+            return QPoint(40, box.center().y());
+        };
+        s.setLayerSelection({0, 1}, 1);
+        QTRY_COMPARE(list->count(), 6);
+        QApplication::processEvents();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, arrow());
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 3}));
+        QCOMPARE(d.activeOrNone(), 3);
+        QVERIFY(!s.isModified());
+        s.addLayer();
+        s.undo();
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 3}));
+        QCOMPARE(d.activeOrNone(), 3);
+        QVERIFY(!d.layer(3).expanded);
+        s.markSaved(QStringLiteral("dossiers.imagine"));
+        QApplication::processEvents();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::AltModifier, arrow());
+        QTRY_COMPARE(list->count(), 6);
+        QVERIFY(d.layer(2).expanded && d.layer(3).expanded && d.layer(4).expanded);
+        QVERIFY(!d.layer(frame).expanded);
+        QVERIFY(s.history().canRedo());
+        s.setLayerSelection({0, 1}, 0);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, arrow());
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{0, 3}));
+        QCOMPARE(d.activeOrNone(), 0);
+        s.setGroupExpanded(3, true);
+        QTRY_COMPARE(list->count(), 6);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::AltModifier, arrow());
+        QTRY_VERIFY(!d.layer(2).expanded && !d.layer(3).expanded && !d.layer(4).expanded);
+        QTRY_COMPARE(list->count(), 4);
+        s.setLayerSelection({}, 0);
+        const auto choose = [&](int row, const QString& first, const QString& second) {
+            QStringList labels;
+            QTimer::singleShot(0, &panel, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                for (auto* a : menu->actions()) labels << a->text();
+                menu->setActiveAction(menu->actions().value(row));
+                QTest::keyClick(menu, Qt::Key_Return);
+            });
+            emit list->customContextMenuRequested(arrow());
+            QCOMPARE(labels, (QStringList{first, second}));
+            QApplication::processEvents();
+        };
+        const auto open = QStringLiteral("Ouvrir ce groupe"), close = QStringLiteral("Fermer ce groupe");
+        const auto openOthers = QStringLiteral("Ouvrir les autres groupes"), closeOthers = QStringLiteral("Fermer tous les autres groupes");
+        choose(1, open, openOthers);
+        QCOMPARE(d.activeOrNone(), 3);
+        QVERIFY(d.layer(2).expanded && !d.layer(3).expanded && d.layer(4).expanded);
+        QVERIFY(!d.layer(frame).expanded);
+        choose(0, open, closeOthers);
+        QCOMPARE(list->count(), 6);
+        choose(1, close, closeOthers);
+        QVERIFY(!d.layer(2).expanded && d.layer(3).expanded && !d.layer(4).expanded);
+        QCOMPARE(list->count(), 5);
+        QCOMPARE(s.history().index(), steps);
+        QVERIFY(!s.isModified());
+        panel.collapseAllGroups();
+        QCOMPARE(s.history().index(), steps + 1);
+        QCOMPARE(s.history().label(steps + 1), std::string("Réduire tous les groupes"));
+        QTRY_COMPARE(list->count(), 4);
+        panel.collapseAllGroups();
+        QCOMPARE(s.history().index(), steps + 1);
+        s.undo();
+        QVERIFY(!d.layer(2).expanded && d.layer(3).expanded && !d.layer(4).expanded);
+        QTRY_COMPARE(list->count(), 5);
+        s.redo();
+        QTRY_COMPARE(list->count(), 4);
+    }
+
     void savedLayerSelection()
     {
         QTemporaryDir dir;
