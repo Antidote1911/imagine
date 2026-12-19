@@ -498,9 +498,12 @@ Fait :
 - [x] Dégradés : bibliothèque gardée dans les réglages (en .grd), import des .grd (un groupe au nom du fichier, ses
       dossiers en sous-groupes ; `core/psd/grd.h`), export du dégradé choisi (menu du panneau « Exporter les dégradés
       sélectionnés… », bouton Exporter de l'éditeur, chemin des groupes gardé en dossiers)
-- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille ; pas de renommage ni de suppression de
-      dégradés ni de groupes ; les couleurs des préréglages sont celles de PhotoCraft ; les dégradés de bruit d'un
-      .grd sont sautés (PhotoCraft)
+- [x] Panneau Dégradés après la version 0.17.0 (#17724, #17550). Le double-clic ou F2 renomme un dégradé,
+      un groupe ou un sous-groupe. Les doublons sont refusés. Suppr demande confirmation. Le menu du panneau
+      importe des fichiers `.grd` et exporte un groupe entier avec ses dossiers. Les noms et les groupes vides
+      restent en place à la réouverture.
+- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille. Les couleurs des préréglages sont celles
+      de PhotoCraft. Les dégradés de bruit d'un `.grd` sont sautés (PhotoCraft).
 - [ ] Comptage : les repères se dessinent par-dessus l'image, sans halo
 - [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
       les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
@@ -695,7 +698,8 @@ Fait :
       forme ; Nouvelle forme prédéfinie grisée comme « Créer une forme », verrous et Texture absents), Calques (ordre de PhotoCraft, Options de filtrage › Afficher les
       filtres), Histogramme (vues et cases) et Informations (Échantillonnages de couleur : cache les points dans la vue
       et le panneau) ; Tracés, Paragraphe et Compositions n'en ont pas (PhotoCraft), Propriétés (masque de fusion pour cible : options et
-      chargements en sélection), Dégradés (Exporter les dégradés sélectionnés…), Styles (vues, Nouveau groupe…,
+      chargements en sélection), Motifs et Dégradés (renommer, supprimer, importer et exporter),
+      Styles (vues, Nouveau groupe…,
       Charger…, Enregistrer… : le style choisi, sinon tous). Styles de caractères et de paragraphes : Effacer le
       remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
       tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Dans le menu Calques,

@@ -3992,6 +3992,143 @@ private slots:
     }
 
     // Bibliothèque des dégradés : Nouveau, import d'un .grd en groupe et sous-groupes, menu du panneau, réglages
+    void gradientPanelManagement()
+    {
+        auto& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(60, 40, true)->session();
+        const int history = s->history().index();
+        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        QVERIFY(panel);
+        auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
+        QVERIFY(color);
+        for (auto* dock : color->dockAreaWidget()->dockWidgets())
+            if (dock->objectName() == QLatin1String("gradients")) dock->setAsCurrentTab();
+        QTRY_VERIFY(panel->isVisible());
+        const auto rename = [&](QTreeWidgetItem* item, const QString& name) {
+            panel->setCurrentItem(item);
+            QTest::keyClick(panel, Qt::Key_F2);
+            QTRY_VERIFY(panel->findChild<QLineEdit*>());
+            auto* edit = panel->findChild<QLineEdit*>();
+            edit->setText(name);
+            QTest::keyClick(edit, Qt::Key_Return);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        auto* basic = panel->topLevelItem(0);
+        const auto old = basic->child(0)->text(0);
+        rename(basic->child(0), basic->child(1)->text(0));
+        QCOMPARE(panel->topLevelItem(0)->child(0)->text(0), old);
+        rename(panel->topLevelItem(0)->child(0), QStringLiteral("  Terre et ciel  "));
+        QVERIFY(panel->selectedPreset());
+        QCOMPARE(panel->selectedPreset()->first.name, std::string("Terre et ciel"));
+        store.reload();
+        QCOMPARE(panel->topLevelItem(0)->child(0)->text(0), QStringLiteral("Terre et ciel"));
+        const auto sample = store.groups().front().items.front();
+        store.setGroups({{"Chauds", {sample}, {{"Or", {sample}}, {"Rose", {sample}}}}, {"Froids", {sample}}});
+        auto* top = panel->topLevelItem(0);
+        top->setExpanded(true);
+        rename(top->child(0), QStringLiteral("Rose"));
+        QCOMPARE(panel->topLevelItem(0)->child(0)->text(0), QStringLiteral("Or"));
+        rename(panel->topLevelItem(0)->child(0), QStringLiteral("Ambre"));
+        rename(panel->topLevelItem(0), QStringLiteral("Soleil"));
+        store.reload();
+        QCOMPARE(store.groups().front().name, std::string("Soleil"));
+        QCOMPARE(store.groups().front().subgroups[0].name, std::string("Ambre"));
+        const auto remove = [&](QTreeWidgetItem* item, QMessageBox::StandardButton answer) {
+            panel->setCurrentItem(item);
+            QTimer::singleShot(0, &w, [answer] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->button(answer)->click();
+            });
+            QTest::keyClick(panel, Qt::Key_Delete);
+        };
+        remove(panel->topLevelItem(0), QMessageBox::No);
+        QCOMPARE(store.groups().size(), size_t(2));
+        remove(panel->topLevelItem(0)->child(0)->child(0), QMessageBox::Yes);
+        store.reload();
+        QCOMPARE(panel->topLevelItem(0)->child(0)->text(0), QStringLiteral("Ambre"));
+        QCOMPARE(panel->topLevelItem(0)->child(0)->childCount(), 0);
+        QCOMPARE(panel->topLevelItem(0)->child(1)->childCount(), 1);
+        remove(panel->topLevelItem(0)->child(1), QMessageBox::Yes);
+        QCOMPARE(store.groups()[0].subgroups.size(), size_t(1));
+        remove(panel->topLevelItem(0), QMessageBox::Yes);
+        QCOMPARE(store.groups().size(), size_t(1));
+        QCOMPARE(store.groups().front().name, std::string("Froids"));
+        remove(panel->topLevelItem(0), QMessageBox::Yes);
+        store.reload();
+        QVERIFY(store.groups().empty());
+        QCOMPARE(panel->topLevelItemCount(), 0);
+        QCOMPARE(s->doc().layerCount(), 1);
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(store.add(sample, QStringLiteral("Nouveau")), QStringLiteral("Nouveau"));
+        QCOMPARE(panel->topLevelItemCount(), 1);
+    }
+
+    void exportGradientGroup()
+    {
+        auto& store = GradientStore::instance();
+        store.reset();
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] {
+            store.reset();
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        const auto samples = store.groups()[0].items;
+        store.setGroups({{"Nuances", {samples[0]}, {{"Brouillard", {samples[1], samples[2]}}}}, {"Autres", {samples[1]}}});
+        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        QVERIFY(panel);
+        panel->setCurrentItem(panel->topLevelItem(0));
+        QMenu menu;
+        w.panelMenuRows(QStringLiteral("gradients"), menu);
+        auto* save = menu.findChild<QAction*>(QStringLiteral("gradientsExport"));
+        QVERIFY(save && save->isEnabled());
+        const auto path = dir.filePath(QStringLiteral("Choix.grd"));
+        const auto choose = [&] {
+            QTimer::singleShot(0, &w, [path] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+                QVERIFY(edit);
+                edit->setText(path);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        choose();
+        save->trigger();
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::ReadOnly));
+        const auto data = out.readAll();
+        const auto file = img::grd::parseWithFolders({reinterpret_cast<const uint8_t*>(data.data()), static_cast<size_t>(data.size())});
+        QVERIFY(file && file->gradients.size() == 3 && file->folders.size() == 3);
+        QCOMPARE(file->folders[0], (std::vector<std::string>{"Nuances", "Brouillard"}));
+        QCOMPARE(file->folders[2], (std::vector<std::string>{"Nuances"}));
+        // Les dossiers de troisième niveau sont conservés à l’export et signalés à l’import.
+        QTimer notice;
+        connect(&notice, &QTimer::timeout, &w, [] {
+            if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                message->accept();
+                QCOMPARE(message->icon(), QMessageBox::Information);
+            }
+        });
+        notice.start(40);
+        choose();
+        menu.findChild<QAction*>(QStringLiteral("gradientsImport"))->trigger();
+        QCOMPARE(store.groups().size(), size_t(3));
+        QCOMPARE(store.groups().back().name, std::string("Choix"));
+    }
+
     void gradientLibrary()
     {
         GradientStore& store = GradientStore::instance();

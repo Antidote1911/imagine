@@ -1,11 +1,17 @@
 #include "gradientpicker.h"
 
 #include "core/psd/grd.h"
+#include "gradienteditor.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
+#include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QPainter>
 #include <QSettings>
 
@@ -48,17 +54,36 @@ namespace {
 
 std::vector<img::GradientGroup> readGradients(const QSettings& settings)
 {
-    const QByteArray saved = QByteArray::fromBase64(settings.value(QStringLiteral("gradientLibrary")).toByteArray());
-    if (saved.isEmpty()) return {};
-    return img::grd::readLibrary(img::grd::View(reinterpret_cast<const uint8_t*>(saved.data()), static_cast<size_t>(saved.size())));
+    const auto saved = QByteArray::fromBase64(settings.value(QStringLiteral("gradientLibrary")).toByteArray());
+    std::vector<img::GradientGroup> groups;
+    if (!saved.isEmpty()) {
+        groups = img::grd::readLibrary({reinterpret_cast<const uint8_t*>(saved.data()), static_cast<size_t>(saved.size())});
+        if (groups.empty()) return {}; // bibliothèque illisible
+    }
+    // Un .grd ne décrit que les dossiers traversés par un dégradé. Réinsérer les dossiers vides à leur rang.
+    for (const auto& entry : settings.value(QStringLiteral("gradientEmptyFolders")).toList()) {
+        const auto row = entry.toList();
+        if (row.size() != 3 || row[2].toString().isEmpty()) continue;
+        const int parent = row[0].toInt(), index = row[1].toInt();
+        if (parent < -1 || parent >= static_cast<int>(groups.size())) continue;
+        auto& folders = parent < 0 ? groups : groups[static_cast<size_t>(parent)].subgroups;
+        if (index >= 0 && index <= static_cast<int>(folders.size()))
+            folders.insert(folders.begin() + index, img::GradientGroup{row[2].toString().toStdString(), {}});
+    }
+    return groups;
 }
 
 } // namespace
 
-GradientStore::GradientStore()
+GradientStore::GradientStore() { reload(); }
+
+void GradientStore::reload()
 {
-    groups_ = readGradients(QSettings());
-    if (groups_.empty()) groups_ = img::builtinGradients();
+    const QSettings settings;
+    groups_ = readGradients(settings);
+    if (groups_.empty() && (!settings.contains(QStringLiteral("gradientLibrary")) || !settings.value(QStringLiteral("gradientLibrary")).toByteArray().isEmpty()))
+        groups_ = img::builtinGradients();
+    emit changed();
 }
 
 int GradientStore::migrateFrom(QSettings& other)
@@ -80,18 +105,32 @@ void GradientStore::save()
 {
     // Les dégradés par défaut ne sont pas écrits : ils suivent la langue de l'interface
     QSettings settings;
-    if (groups_.empty() || [this] {
-            const auto builtin = img::builtinGradients();
-            if (builtin.size() != groups_.size()) return false;
-            for (size_t g = 0; g < builtin.size(); ++g)
-                if (builtin[g].name != groups_[g].name || builtin[g].items.size() != groups_[g].items.size() || !groups_[g].subgroups.empty()) return false;
-            return true;
-        }()) {
+    if (groups_ == img::builtinGradients()) {
         settings.remove(QStringLiteral("gradientLibrary"));
+        settings.remove(QStringLiteral("gradientEmptyFolders"));
         return;
     }
-    if (const auto bytes = img::grd::writeLibrary(groups_))
-        settings.setValue(QStringLiteral("gradientLibrary"), QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())).toBase64());
+    QVariantList empty;
+    bool any = false;
+    for (int i = 0; i < static_cast<int>(groups_.size()); ++i) {
+        const auto& group = groups_[static_cast<size_t>(i)];
+        const bool hasItems = !group.items.empty() || std::any_of(group.subgroups.begin(), group.subgroups.end(), [](const auto& sub) { return !sub.items.empty(); });
+        if (!hasItems) empty.push_back(QVariantList{-1, i, QString::fromStdString(group.name)});
+        any |= hasItems;
+        for (int j = 0; j < static_cast<int>(group.subgroups.size()); ++j) {
+            const auto& sub = group.subgroups[static_cast<size_t>(j)];
+            if (sub.items.empty()) empty.push_back(QVariantList{i, j, QString::fromStdString(sub.name)});
+        }
+    }
+    QByteArray data;
+    if (any) {
+        const auto bytes = img::grd::writeLibrary(groups_);
+        if (!bytes) return;
+        data = QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())).toBase64();
+    }
+    settings.setValue(QStringLiteral("gradientLibrary"), data);
+    if (empty.isEmpty()) settings.remove(QStringLiteral("gradientEmptyFolders"));
+    else settings.setValue(QStringLiteral("gradientEmptyFolders"), empty);
 }
 
 void GradientStore::setGroups(std::vector<img::GradientGroup> groups)
@@ -169,9 +208,10 @@ QString GradientStore::exportFile(const QString& path, const std::vector<std::pa
     std::string error;
     const auto bytes = img::grd::exportGradients(list, &error);
     if (!bytes) return QString::fromStdString(error);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return tr("Impossible d'écrire le fichier.");
-    f.write(reinterpret_cast<const char*>(bytes->data()), static_cast<qint64>(bytes->size()));
+    QSaveFile f(path);
+    const auto size = static_cast<qint64>(bytes->size());
+    if (!f.open(QIODevice::WriteOnly) || f.write(reinterpret_cast<const char*>(bytes->data()), size) != size || !f.commit())
+        return tr("Impossible d'écrire le fichier.");
     return {};
 }
 
@@ -200,22 +240,26 @@ GradientPicker::GradientPicker(QWidget* parent) : QTreeWidget(parent)
 // Place d'un dégradé : groupe, sous-groupe (−1 : aucun), rang
 void GradientPicker::rebuild()
 {
+    const QScopedValueRollback guard(rebuilding_, true);
     clear();
     groups_ = GradientStore::instance().groups();
-    const auto add = [](QTreeWidgetItem* parent, const std::vector<img::GradientPreset>& items, int g, int s) {
+    const auto add = [this](QTreeWidgetItem* parent, const std::vector<img::GradientPreset>& items, int g, int s) {
         for (size_t i = 0; i < items.size(); ++i) {
             auto* item = new QTreeWidgetItem(parent, {QString::fromStdString(items[i].name)});
+            if (panel_) item->setFlags(item->flags() | Qt::ItemIsEditable);
             item->setData(0, Qt::UserRole, QVariantList{g, s, static_cast<int>(i)});
             item->setToolTip(0, item->text(0));
         }
     };
     for (size_t g = 0; g < groups_.size(); ++g) {
         auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups_[g].name)});
-        group->setFlags(Qt::ItemIsEnabled);
+        group->setFlags(panel_ ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
+        group->setData(0, Qt::UserRole, QVariantList{static_cast<int>(g), -1, -1});
         // Les sous-groupes avant les dégradés du groupe, comme PhotoCraft
         for (size_t s = 0; s < groups_[g].subgroups.size(); ++s) {
             auto* sub = new QTreeWidgetItem(group, {QString::fromStdString(groups_[g].subgroups[s].name)});
-            sub->setFlags(Qt::ItemIsEnabled);
+            sub->setFlags(panel_ ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
+            sub->setData(0, Qt::UserRole, QVariantList{static_cast<int>(g), static_cast<int>(s), -1});
             add(sub, groups_[g].subgroups[s].items, static_cast<int>(g), static_cast<int>(s));
         }
         add(group, groups_[g].items, static_cast<int>(g), -1);
@@ -258,6 +302,7 @@ void GradientPicker::setColors(const QColor& foreground, const QColor& backgroun
 
 void GradientPicker::rebuildIcons()
 {
+    const QScopedValueRollback guard(rebuilding_, true);
     for (QTreeWidgetItemIterator it(this); *it; ++it)
         if (const img::GradientPreset* p = presetAt(*it))
             (*it)->setIcon(0, gradientPresetIcon(img::resolveGradient(*p, rgbOf(foreground_), rgbOf(background_)), iconSize()));
@@ -272,13 +317,6 @@ void GradientPicker::choose(int group, int index)
     QTreeWidgetItem* item = g->child(subs + index);
     setCurrentItem(item);
     if (const img::GradientPreset* p = presetAt(item)) emit chosen(*p);
-}
-
-void GradientPicker::enableCanvasDrag()
-{
-    setDragEnabled(true);
-    setDragDropMode(QAbstractItemView::DragOnly);
-    setDefaultDropAction(Qt::CopyAction);
 }
 
 QStringList GradientPicker::mimeTypes() const { return {QLatin1String(kMime)}; }
@@ -303,4 +341,149 @@ std::optional<img::GradientPreset> GradientPicker::presetFromMime(const QMimeDat
     for (const img::GradientGroup& g : groups)
         if (!g.items.empty()) return g.items.front();
     return std::nullopt;
+}
+
+// Seul le panneau gère la bibliothèque. Les sélecteurs des outils et des boîtes restent à choix simple.
+void GradientPicker::enablePanelActions()
+{
+    panel_ = true;
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
+    setDefaultDropAction(Qt::CopyAction);
+    setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setExpandsOnDoubleClick(false);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    for (QTreeWidgetItemIterator it(this); *it; ++it) (*it)->setFlags((*it)->flags() | Qt::ItemIsEditable | Qt::ItemIsSelectable);
+    connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+        if (auto* item = itemAt(at)) setCurrentItem(item);
+        QMenu menu(this);
+        fillMenu(menu);
+        menu.exec(viewport()->mapToGlobal(at));
+    });
+    connect(this, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) { editItem(item); });
+    connect(this, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item) {
+        if (rebuilding_) return;
+        // La mise à jour reconstruit toutes les listes. Attendre la fermeture de l'éditeur de la ligne.
+        const QPersistentModelIndex index = indexFromItem(item);
+        QMetaObject::invokeMethod(this, [this, index] {
+            if (index.isValid()) renameRow(itemFromIndex(index));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GradientPicker::renameRow(QTreeWidgetItem* item)
+{
+    const auto row = item->data(0, Qt::UserRole).toList();
+    const int g = row[0].toInt(), s = row[1].toInt(), i = row[2].toInt();
+    auto groups = groups_;
+    auto& top = groups[static_cast<size_t>(g)];
+    auto& folder = s < 0 ? top : top.subgroups[static_cast<size_t>(s)];
+    auto& label = i < 0 ? folder.name : folder.items[static_cast<size_t>(i)].name;
+    const auto text = item->text(0).trimmed();
+    const auto name = text.toStdString();
+    if (name == label && text == item->text(0)) return;
+    bool valid = !text.isEmpty();
+    if (i < 0) {
+        const auto& siblings = s < 0 ? groups : top.subgroups;
+        valid = valid && static_cast<size_t>(text.toUcs4().size()) <= img::grd::kMaxFolderName &&
+                std::none_of(siblings.begin(), siblings.end(), [&](const auto& other) { return &other != &folder && other.name == name; });
+    } else {
+        std::vector<std::string> taken;
+        for (const auto& group : groups) names(group, taken);
+        valid = valid && std::find(taken.begin(), taken.end(), name) == taken.end();
+    }
+    if (!valid || name == label) {
+        const QScopedValueRollback guard(rebuilding_, true);
+        item->setText(0, QString::fromStdString(label));
+        return;
+    }
+    label = name;
+    const bool open = item->isExpanded();
+    GradientStore::instance().setGroups(std::move(groups));
+    auto* renamed = topLevelItem(g);
+    if (s >= 0) renamed = renamed->child(s);
+    if (i >= 0) renamed = renamed->child((s < 0 ? int(groups_[static_cast<size_t>(g)].subgroups.size()) : 0) + i);
+    for (auto* parent = renamed->parent(); parent; parent = parent->parent()) parent->setExpanded(true);
+    if (open) renamed->setExpanded(true);
+    setCurrentItem(renamed);
+}
+
+void GradientPicker::deleteRow()
+{
+    const auto* item = currentItem();
+    if (!item) return;
+    const QPersistentModelIndex index = currentIndex();
+    const auto row = item->data(0, Qt::UserRole).toList();
+    const int g = row[0].toInt(), s = row[1].toInt(), i = row[2].toInt();
+    const auto question = i < 0 ? tr("Supprimer le groupe « %1 » et ses dégradés ?") : tr("Supprimer le dégradé « %1 » ?");
+    if (QMessageBox::question(this, tr("Dégradés"), question.arg(item->text(0)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes ||
+        !index.isValid()) return;
+
+    auto groups = groups_;
+    if (i >= 0) {
+        auto& top = groups[static_cast<size_t>(g)];
+        auto& folder = s < 0 ? top : top.subgroups[static_cast<size_t>(s)];
+        folder.items.erase(folder.items.begin() + i);
+    } else if (s >= 0) {
+        auto& sub = groups[static_cast<size_t>(g)].subgroups;
+        sub.erase(sub.begin() + s);
+    } else groups.erase(groups.begin() + g);
+    GradientStore::instance().setGroups(std::move(groups));
+}
+
+std::vector<std::pair<img::GradientPreset, std::vector<std::string>>> GradientPicker::selectedGradients() const
+{
+    std::vector<std::pair<img::GradientPreset, std::vector<std::string>>> out;
+    if (const auto preset = selectedPreset()) {
+        out.push_back(*preset);
+        return out;
+    }
+    if (!currentItem()) return out;
+    const auto row = currentItem()->data(0, Qt::UserRole).toList();
+    const auto& group = groups_[static_cast<size_t>(row[0].toInt())];
+    const int s = row[1].toInt();
+    for (int j = 0; j < static_cast<int>(group.subgroups.size()); ++j) {
+        if (s >= 0 && s != j) continue;
+        const auto& sub = group.subgroups[static_cast<size_t>(j)];
+        for (const auto& preset : sub.items) out.push_back({preset, {group.name, sub.name}});
+    }
+    if (s < 0)
+        for (const auto& preset : group.items) out.push_back({preset, {group.name}});
+    return out;
+}
+
+void GradientPicker::fillMenu(QMenu& menu)
+{
+    const bool group = currentItem() && !presetAt(currentItem());
+    auto* rename = menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer le dégradé…"), this, [this] {
+        if (currentItem()) editItem(currentItem());
+    });
+    rename->setObjectName(QStringLiteral("gradientsRename"));
+    rename->setEnabled(currentItem());
+    auto* remove = menu.addAction(group ? tr("Supprimer le groupe…") : tr("Supprimer le dégradé…"), this, &GradientPicker::deleteRow);
+    remove->setObjectName(QStringLiteral("gradientsDelete"));
+    remove->setEnabled(currentItem());
+    menu.addSeparator();
+    auto* load = menu.addAction(tr("Importer des dégradés…"), this, [this] { importGradientsFile(this); });
+    load->setObjectName(QStringLiteral("gradientsImport"));
+    auto* save = menu.addAction(tr("Exporter les dégradés sélectionnés…"), this, [this] { exportGradientsFile(this, selectedGradients()); });
+    save->setObjectName(QStringLiteral("gradientsExport"));
+    save->setEnabled(!selectedGradients().empty());
+}
+
+bool GradientPicker::event(QEvent* e)
+{
+    if (panel_ && state() != QAbstractItemView::EditingState && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)) {
+        const auto* key = static_cast<QKeyEvent*>(e);
+        const bool rename = key->key() == Qt::Key_F2;
+        if (!key->modifiers() && (rename || key->key() == Qt::Key_Delete || key->key() == Qt::Key_Backspace)) {
+            e->accept();
+            if (e->type() == QEvent::KeyPress && !key->isAutoRepeat() && currentItem()) {
+                if (rename) editItem(currentItem());
+                else deleteRow();
+            }
+            return true;
+        }
+    }
+    return QTreeWidget::event(e);
 }

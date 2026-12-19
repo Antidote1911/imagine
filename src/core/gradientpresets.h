@@ -17,6 +17,7 @@ struct GradientPreset {
     struct ColorStop {
         float location = 0; // 0 à 1
         Source source = Source::Rgb;
+        bool operator==(const ColorStop&) const = default;
         std::array<float, 3> rgb{}; // 0 à 1, pour Source::Rgb
     };
     std::string name;
@@ -28,9 +29,11 @@ struct GradientPreset {
     float smoothness = 0;
     // Dossiers d'un .grd importé sous le sous-groupe (le plus extérieur d'abord) : gardés pour l'export
     std::vector<std::string> folder{};
+    bool operator==(const GradientPreset&) const = default;
 };
 
 struct GradientGroup {
+    bool operator==(const GradientGroup&) const = default;
     std::string name;
     std::vector<GradientPreset> items;
     std::vector<GradientGroup> subgroups{}; // dessinés avant les dégradés du groupe (dossiers d'un .grd importé)
