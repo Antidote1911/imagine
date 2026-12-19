@@ -1295,6 +1295,28 @@ static bool altPicks(Tool t, Qt::KeyboardModifiers mods)
            t == Tool::BackgroundEraser || t == Tool::MagicEraser;
 }
 
+// Même flèche et même point actif pour les trois actions de l'outil Comptage.
+static QCursor countCursor(bool hit, bool alt)
+{
+    if (!hit && alt) return QCursor(Qt::ArrowCursor);
+    const auto marked = [](const QString& mark) {
+        QPixmap icon(32, 32);
+        icon.fill(Qt::transparent);
+        QPainter p(&icon);
+        for (const int offset : {1, 0}) {
+            const QColor ink = offset ? Qt::black : Qt::white;
+            p.drawPixmap(offset, offset, icons::pixmap(QStringLiteral("mouse-pointer-2"), 21, ink));
+            p.drawPixmap(15 + offset, 15 + offset, icons::pixmap(mark, 16, ink));
+        }
+        p.end();
+        return QCursor(icon, 3, 3);
+    };
+    static const QCursor add = marked(QStringLiteral("plus"));
+    static const QCursor move = marked(QStringLiteral("move"));
+    static const QCursor remove = marked(QStringLiteral("minus"));
+    return hit ? (alt ? remove : move) : add;
+}
+
 void CanvasWidget::updateCursorShape()
 {
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
@@ -1318,6 +1340,7 @@ void CanvasWidget::updateCursorShape()
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
+    else if (tools_->tool == Tool::Count) setCursor(countCursor(countAt(lastPos_).has_value(), mods_ & Qt::AltModifier));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
     else if (tools_->tool == Tool::Frame) frameCursor(lastPos_);
     else if (tools_->tool == Tool::PerspectiveCrop && drag_ == Drag::None) perspectiveCursor(lastPos_);
@@ -1785,6 +1808,12 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
     return;
 }
 
+// Le Compteur vise le centre du pixel, même sur la table de montage (PhotoCraft #11761).
+static QPointF countPixel(QPointF p)
+{
+    return {std::floor(p.x()) + 0.5, std::floor(p.y()) + 0.5};
+}
+
 void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     session_->endNudges();
@@ -2182,6 +2211,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         const auto hit = countAt(pos);
         if (hit && (mods & Qt::AltModifier)) {
             session_->removeCount(hit->first, hit->second);
+            updateCursorShape();
             return;
         }
         if (hit) {
@@ -2189,7 +2219,11 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             drag_ = Drag::Count;
             return;
         }
-        if (!(mods & Qt::AltModifier) && QRectF(session_->docRect()).contains(docPos)) session_->addCount(docPos);
+        if (!(mods & Qt::AltModifier)) {
+            session_->addCount(countPixel(docPos));
+            emit showCountsRequested();
+        }
+        updateCursorShape();
         return;
     }
     if (tools_->tool == Tool::MagicWand) {
@@ -3243,10 +3277,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         session_->moveNote(noteDrag_, toDoc(pos) - noteGrab_, false);
         noteMoved_ = true;
         break;
-    case Drag::Count:
-        session_->moveCount(countDrag_.first, countDrag_.second, toDoc(pos), false);
-        countMoved_ = true;
-        break;
+    case Drag::Count: break; // le déplacement est appliqué au relâchement
     case Drag::SelectBrush: {
         const auto d = toDoc(pos);
         if (path_.empty() || QLineF(path_.back(), d).length() >= 1.0) addSelectionDab(d);
@@ -3316,6 +3347,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
+    if (tools_->tool == Tool::Count && drag_ == Drag::None) updateCursorShape();
     syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
@@ -3644,10 +3676,9 @@ void CanvasWidget::pointerRelease()
         noteDrag_ = -1;
         break;
     case Drag::Count:
-        // Le repère a suivi le pointeur : un état d'historique s'il a bougé
-        if (countMoved_) session_->commit(tr("Déplacer un objet de comptage"));
-        countMoved_ = false;
+        session_->moveCount(countDrag_.first, countDrag_.second, countPixel(toDoc(lastPos_)));
         countDrag_ = {-1, -1};
+        updateCursorShape();
         break;
     case Drag::SelectBrush: {
         if (!path_.empty()) selectBrushEnd_ = path_.back();
@@ -5449,16 +5480,22 @@ void CanvasWidget::pick(QPointF pos)
 std::optional<std::pair<int, int>> CanvasWidget::countAt(QPointF pos) const
 {
     const auto& groups = session_->doc().countGroups;
-    if (!showCounts_) return std::nullopt;
-    for (int g = static_cast<int>(groups.size()) - 1; g >= 0; --g) {
-        const img::CountGroup& grp = groups[static_cast<size_t>(g)];
-        if (!grp.visible) continue;
-        for (int i = static_cast<int>(grp.points.size()) - 1; i >= 0; --i) {
-            const QPointF c = fromDoc(QPointF(grp.points[static_cast<size_t>(i)].x, grp.points[static_cast<size_t>(i)].y));
-            if (std::hypot(c.x() - pos.x(), c.y() - pos.y()) <= std::max(6, grp.markerSize + 4)) return std::pair{g, i};
+    // Le curseur et le clic visent le repère visible le plus proche à huit points d'écran (#11773).
+    // Afficher > Comptage change le dessin seul, la visibilité de chaque groupe change aussi la cible.
+    std::optional<std::pair<int, int>> hit;
+    double best = 8.0;
+    for (size_t g = 0; g < groups.size(); ++g) {
+        const auto& group = groups[g];
+        if (!group.visible) continue;
+        for (size_t i = 0; i < group.points.size(); ++i) {
+            const auto& point = group.points[i];
+            const double distance = QLineF(pos, fromDoc({point.x, point.y})).length();
+            if (distance > best || (hit && distance == best)) continue;
+            best = distance;
+            hit = std::pair{static_cast<int>(g), static_cast<int>(i)};
         }
     }
-    return std::nullopt;
+    return hit;
 }
 
 // Outil Comptage : un point de la couleur du groupe et son numéro, aux tailles du groupe (pixels d'écran)
@@ -5474,14 +5511,19 @@ void CanvasWidget::paintCounts(QPainter& p)
         QFont f = p.font();
         f.setPixelSize(g.labelSize);
         p.setFont(f);
-        const double radius = 1.5 + g.markerSize;
+        const double radius = 1.0 + g.markerSize;
+        const double descent = QFontMetricsF(f, p.device()).descent();
         for (size_t i = 0; i < g.points.size(); ++i) {
             const QPointF c = fromDoc(QPointF(g.points[i].x, g.points[i].y));
             p.setPen(Qt::NoPen);
             p.setBrush(color);
             p.drawEllipse(c, radius, radius);
-            p.setPen(color);
-            p.drawText(c + QPointF(radius + 2, -radius - 1), QString::number(i + 1));
+            const QPointF at = c + QPointF(radius + 2, -1 - descent);
+            const QString number = QString::number(i + 1);
+            p.setPen(QColor(0, 0, 0, 153));
+            p.drawText(at + QPointF(1, 1), number);
+            p.setPen(QColor(138, 191, 255));
+            p.drawText(at, number);
         }
     }
     p.restore();
@@ -5670,6 +5712,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const QPointF to = toDoc(unrotate(e->position()));
         if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
     }
+    if (drag_ == Drag::Count && e->buttons() == Qt::NoButton) lastPos_ = unrotate(e->position());
     if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
         const auto end = toDoc(unrotate(e->position()));
         if (path_.empty() || path_.back() != end) addSelectionDab(end);
@@ -5714,6 +5757,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         emit hoverChanged(toDoc(unrotate(e->position())));
         break;
     case QEvent::TabletRelease:
+        if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
         mods_ = e->modifiers();
         pointerRelease();
         QTimer::singleShot(0, this, [this] { showSymmetryAlert(); });
@@ -5743,6 +5787,7 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
     selectionBrushModifier(e->key(), true);
+    if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, true);
     if (tools_->tool == Tool::SelectionBrush && !isTransforming() && !(e->modifiers() & ~Qt::KeypadModifier)) {
         if (drag_ == Drag::SelectBrush && e->key() == Qt::Key_Escape) {
             pointerRelease(); // Le trait est conservé jusqu'à la touche. La suite du glisser est ignorée.
@@ -6005,6 +6050,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
     selectionBrushModifier(e->key(), false);
+    if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

@@ -391,6 +391,7 @@ signals:
     void gradientGestureChanged();
     void gradientPickerRequested(QPoint globalPos);
     void selectionBrushOpacityRequested();
+    void showCountsRequested();
     void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
@@ -749,7 +750,6 @@ public:
     }
 private:
     std::pair<int, int> countDrag_{-1, -1};
-    bool countMoved_ = false;
     img::Mask::Op quickOp_ = img::Mask::Op::Replace;
     bool paintCursorBlocked() const;
     bool showsBrush() const; // contour de la forme sous le pointeur

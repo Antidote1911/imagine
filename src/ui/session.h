@@ -129,7 +129,7 @@ public:
     // Outil Comptage (dans l'historique, comme dans Photoshop) ; le premier repère crée « Groupe de comptage 1 »
     void addCount(QPointF at);
     void removeCount(int group, int index);
-    void moveCount(int group, int index, QPointF to, bool commitNow);
+    void moveCount(int group, int index, QPointF to);
     void clearCount(); // repères du groupe actif
     static img::CountGroup countDefaults(); // couleur et tailles du prochain groupe : celles de la dernière modification
     void newCountGroup(const QString& name);

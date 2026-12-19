@@ -115,7 +115,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
-- Outil Comptage (`I`) : repères numérotés par groupes, gardés dans le document et l'historique
+- L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels. Glissez un repère
+  pour le déplacer ou faites Alt + clic pour le supprimer. Un ajout réactive Affichage › Afficher › Comptage
+  et laisse les groupes masqués. Imagine conserve les groupes dans le document et les modifications dans l'historique.
 - Outil Annotation (`I`) et panneau Annotations : notes avec auteur et couleur, gardées dans le document ; Fichier ›
   Importation › Annotations reprend celles d'un PSD ou d'un document Imagine. Le bouton de la barre d'options
   reste enfoncé tant que le panneau est visible.

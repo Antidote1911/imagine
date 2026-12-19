@@ -5346,6 +5346,97 @@ private slots:
         QVERIFY(w.command(QStringLiteral("window.panel.notes"))->isEnabled());
     }
 
+    void countMarkerFeedback()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, true);
+        QTRY_VERIFY(canvas->width() > 260);
+        canvas->zoomActual();
+        w.setTool(Tool::Count);
+        auto* s = canvas->session();
+        auto* show = w.command(QStringLiteral("view.show.count"));
+        QVERIFY(show && show->isChecked());
+        const auto& groups = s->doc().countGroups;
+        const auto send = [&](QEvent::Type type, QPointF point, Qt::KeyboardModifiers mods = {}) {
+            const QPointF pos = canvas->fromDoc(point);
+            QMouseEvent event(type, pos, canvas->mapToGlobal(pos), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, mods);
+            QApplication::sendEvent(canvas, &event);
+        };
+        const auto click = [&](QPointF at, Qt::KeyboardModifiers mods = {}) {
+            send(QEvent::MouseButtonPress, at, mods);
+            send(QEvent::MouseButtonRelease, at, mods);
+        };
+        show->trigger();
+        click({-4.1, 47.8});
+        QVERIFY(show->isChecked());
+        QCOMPARE(s->countTotal(), 1);
+        QCOMPARE(groups[0].points[0], (img::PointF{-4.5f, 47.5f}));
+        show->trigger();
+        click({-4.1, 47.8}, Qt::AltModifier);
+        QCOMPARE(s->countTotal(), 0);
+        QVERIFY(!show->isChecked());
+        click({80.2, 60.8});
+        QVERIFY(show->isChecked());
+        const int before = s->history().index();
+        click({80.8, 60.1});
+        QCOMPARE(s->history().index(), before);
+        click({87.8, 60.2});
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->countTotal(), 1);
+        QCOMPARE(groups[0].points[0], (img::PointF{87.5f, 60.5f}));
+        // Pas d'événement de mouvement entre l'appui et le relâchement.
+        send(QEvent::MouseButtonPress, {87.2, 60.5});
+        send(QEvent::MouseButtonRelease, {100.8, 74.4});
+        QCOMPARE(groups[0].points[0], (img::PointF{100.5f, 74.5f}));
+        QCOMPARE(s->history().index(), before + 2);
+        // Le repère le plus proche l'emporte, même si le second a été ajouté après lui.
+        click({111.2, 74.7});
+        QCOMPARE(s->countTotal(), 2);
+        click({104.2, 74.6}, Qt::AltModifier);
+        QCOMPARE(s->countTotal(), 1);
+        QCOMPARE(groups[0].points[0], (img::PointF{111.5f, 74.5f}));
+        send(QEvent::MouseMove, {150.0, 74.5});
+        const auto add = canvas->cursor().pixmap().cacheKey();
+        send(QEvent::MouseMove, {111.5, 74.5});
+        const auto move = canvas->cursor().pixmap().cacheKey();
+        QVERIFY(move && add && move != add);
+        QTest::keyPress(canvas, Qt::Key_Alt);
+        QVERIFY(canvas->cursor().pixmap().cacheKey() != move);
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        QCOMPARE(canvas->cursor().pixmap().cacheKey(), move);
+        s->editCountGroup([](img::CountGroup& g) { g.color = {255, 0, 0, 255}; g.labelSize = 26; }, QStringLiteral("Réglages"));
+        const auto render = [&] {
+            QImage overlay(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            overlay.fill(Qt::transparent);
+            QPainter p(&overlay);
+            canvas->paintOverlay(p, canvas->rect());
+            p.end();
+            return overlay;
+        };
+        const QPoint centre = canvas->fromDoc({111.5, 74.5}).toPoint();
+        const auto image = render();
+        QCOMPARE(image.pixelColor(centre), QColor(Qt::red));
+        bool blue = false, shadow = false;
+        for (int y = -32; y < 0; ++y)
+            for (int x = 5; x < 32; ++x) {
+                const auto color = image.pixelColor(centre + QPoint(x, y));
+                blue |= color.alpha() > 200 && color.blue() > color.red();
+                shadow |= color.alpha() > 40 && color.blue() == 0 && color.red() == 0;
+            }
+        QVERIFY(blue && shadow);
+        show->trigger();
+        QCOMPARE(render().pixelColor(centre).alpha(), 0);
+        s->editCountGroup([](img::CountGroup& g) { g.visible = false; }, QStringLiteral("Masquer"));
+        click({111.5, 74.5});
+        QVERIFY(show->isChecked() && !groups[0].visible);
+        QCOMPARE(s->countTotal(), 2);
+        QCOMPARE(render().pixelColor(centre).alpha(), 0);
+    }
+
     void countTool()
     {
         MainWindow w;

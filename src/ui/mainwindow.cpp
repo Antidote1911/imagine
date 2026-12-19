@@ -3798,7 +3798,7 @@ void MainWindow::createMenus()
         a->setChecked(true);
         connect(a, &QAction::toggled, this, [this](bool on) {
             showCounts_ = on;
-            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowCounts(on);
+            for (CanvasWidget* c : findChildren<CanvasWidget*>()) c->setShowCounts(on && extrasOn_);
         });
         panels.insert(QStringLiteral("view.show.count"), a);
     }
@@ -5349,6 +5349,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::gradientPickerRequested, optionsBar_, &OptionsBar::popupGradientPreset);
     connect(canvas, &CanvasWidget::selectionBrushOpacityRequested, optionsBar_, &OptionsBar::focusSelectionBrushOpacity);
+    connect(canvas, &CanvasWidget::showCountsRequested, this, [this] { command(QStringLiteral("view.show.count"))->setChecked(true); });
     connect(canvas->session(), &Session::gradientSelectionChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateTaskBar();
     });
@@ -5437,7 +5438,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         optionsBar_->setRemoveWaiting(strokes > 0);
         updateActions();
     });
-    canvas->setShowCounts(showCounts_);
+    canvas->setShowCounts(showCounts_ && extrasOn_);
     canvas->setShowNotes(showNotes_);
     canvas->setPatternPreview(patternPreview_);
     canvas->setPixelArtPreview(pixelArtPreview_);
