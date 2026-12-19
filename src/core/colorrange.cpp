@@ -2,6 +2,7 @@
 
 #include "adjust.h"
 #include "colormanage.h"
+#include "document.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +49,7 @@ std::array<float, 3> quantizeLab8(const std::array<float, 3>& lab)
     return {std::round(lab[0] * 2.55f) / 2.55f, std::round(lab[1]), std::round(lab[2])};
 }
 
-float labRangeCoverage8(const std::array<float, 3>& lab, const LabRange& range, float fuzziness)
+static float labCoverage(const std::array<float, 3>& lab, const LabRange& range, float fuzziness, bool grid8)
 {
     const auto outside = [](float v, float lo, float hi) { return std::max({lo - v, v - hi, 0.0f}); };
     if (std::isnan(fuzziness) || fuzziness <= 0) {
@@ -57,13 +58,39 @@ float labRangeCoverage8(const std::array<float, 3>& lab, const LabRange& range, 
         return d < 0.5f ? 1.0f : 0.0f;
     }
     // Grille Lab 8 bits : un pas au-dessus de la boîte compte un demi-point de plus, un pas au-dessous un de moins
-    const auto ab = [](float v, float lo, float hi) { return v > hi ? v - hi + 0.5f : v < lo ? std::max(lo - v - 0.5f, 0.0f) : 0.0f; };
+    const auto ab = [&](float v, float lo, float hi) {
+        if (!grid8) return outside(v, lo, hi);
+        return v > hi ? v - hi + 0.5f : v < lo ? std::max(lo - v - 0.5f, 0.0f) : 0.0f;
+    };
     const float dl = outside(lab[0], range.lo[0], range.hi[0]) * 2.55f;
     const float da = 3 * ab(lab[1], range.lo[1], range.hi[1]);
     const float db = 3 * ab(lab[2], range.lo[2], range.hi[2]);
     const float t = std::max({dl, da, db}) / (fuzziness * 256.0f / 255.0f);
     const float v = t <= 0.5f ? 1 - 2 * t * t : t < 1 ? 2 * (1 - t) * (1 - t) : 0.0f;
     return std::clamp(std::floor(v * 256), 0.0f, 255.0f) / 255.0f;
+}
+
+float labRangeCoverage8(const std::array<float, 3>& lab, const LabRange& range, float fuzziness)
+{
+    return labCoverage(lab, range, fuzziness, true);
+}
+
+ColorRangeOptions colorRangeFor(const DocumentColor& c)
+{
+    ColorRangeOptions o;
+    o.toLab = compositeToLab(c);
+    o.grid8 = c.format.sample == SampleType::U8;
+    return o;
+}
+
+std::array<float, 3> rangeLab(const std::array<float, 3>& rgb, const ColorRangeOptions& o)
+{
+    std::array<float, 3> lab;
+    if (o.toLab) {
+        o.toLab->exact(rgb.data(), lab.data());
+        lab = {lab[0] * 100, lab[1] * 255 - 128, lab[2] * 255 - 128};
+    } else lab = srgbToLab(rgb.data());
+    return o.grid8 ? quantizeLab8(lab) : lab;
 }
 
 namespace {
@@ -109,10 +136,10 @@ float toneRange(const std::array<float, 3>& c, float lo, float hi, float falloff
 
 float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const ColorRangeOptions& o)
 {
-    const float cf[3] = {rgb[0], rgb[1], rgb[2]};
-    // La boîte des échantillons sur la grille Lab 8 bits, comme les pixels
-    const LabRange range{quantizeLab8(o.range.lo), quantizeLab8(o.range.hi)};
-    float k = labRangeCoverage8(quantizeLab8(srgbToLab(cf)), range, o.fuzziness);
+    // Les pipettes quantifient avant les ajouts et retraits. Remplacement de couleur fournit encore
+    // directement les bornes en Lab et les arrondit ici.
+    const LabRange range = o.grid8 && !o.toLab ? LabRange{quantizeLab8(o.range.lo), quantizeLab8(o.range.hi)} : o.range;
+    float k = labCoverage(rangeLab(rgb, o), range, o.fuzziness, o.grid8);
     if (o.localized && k > 0 && !o.at.empty()) {
         float near = 0;
         for (const auto& s : o.at)
@@ -122,47 +149,184 @@ float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const C
     return k;
 }
 
-std::vector<uint8_t> colorRange(const uint8_t* rgba, int width, int height, std::ptrdiff_t stride, const ColorRangeOptions& o)
+namespace {
+
+using Rgb = std::array<float, 3>;
+using Pixel = std::array<float, 4>;
+
+Pixel straight(const uint8_t* p)
 {
-    std::vector<uint8_t> out(static_cast<size_t>(width) * static_cast<size_t>(height));
-    const auto& t = o.tones;
-    const auto [low, high] = std::minmax(t.midLow, t.midHigh);
-    const float falloff = std::clamp(t.fuzziness, 0, 100) / 100.0f * 255;
-    // Sur un aplat, une seule conversion aller-retour par le profil d'épreuve suffit.
-    std::array<float, 3> previous{-1, -1, -1};
-    float outside = 0;
-    for (int y = 0; y < height; ++y) {
-        const uint8_t* row = rgba + y * stride;
-        for (int x = 0; x < width; ++x) {
-            const uint8_t* p = row + static_cast<size_t>(x) * 4;
-            float k = 0;
-            if (p[3]) {
-                const std::array<float, 3> c{p[0] / static_cast<float>(p[3]), p[1] / static_cast<float>(p[3]), p[2] / static_cast<float>(p[3])};
-                switch (o.select) {
-                case RangeSelect::Sampled: k = sampledCoverage(c, static_cast<float>(x), static_cast<float>(y), o); break;
-                case RangeSelect::Reds: k = hueRange(c, 0); break;
-                case RangeSelect::Yellows: k = hueRange(c, 60); break;
-                case RangeSelect::Greens: k = hueRange(c, 120); break;
-                case RangeSelect::Cyans: k = hueRange(c, 180); break;
-                case RangeSelect::Blues: k = hueRange(c, 240); break;
-                case RangeSelect::Magentas: k = hueRange(c, 300); break;
-                case RangeSelect::Highlights: k = toneRange(c, t.highlights, 255, falloff); break;
-                case RangeSelect::Midtones: k = toneRange(c, low, high, falloff); break;
-                case RangeSelect::Shadows: k = toneRange(c, 0, t.shadows, falloff); break;
-                case RangeSelect::OutOfGamut:
-                    if (c != previous) {
-                        outside = o.gamutDelta && o.gamutDelta(c) > kGamutThreshold ? 1.f : 0.f;
-                        previous = c;
-                    }
-                    k = outside;
-                    break;
-                case RangeSelect::SkinTones: k = skinTones(c, std::min(o.fuzziness, 200.0f)); break;
-                }
+    if (!p[3]) return {};
+    const float a = p[3];
+    return {p[0] / a, p[1] / a, p[2] / a, a / 255};
+}
+
+// Les aperçus et le masque final interrogent la même couleur, dans les coordonnées du document.
+// Sur un aplat, une seule conversion par le profil suffit, sauf si la position intervient.
+struct Coverage {
+    const ColorRangeOptions& o;
+    Rgb previous{-1, -1, -1};
+    float cached = 0;
+
+    float match(const Rgb& c, int x, int y) const
+    {
+        const auto& t = o.tones;
+        const float falloff = std::clamp(t.fuzziness, 0, 100) / 100.0f * 255;
+        switch (o.select) {
+        case RangeSelect::Sampled: return sampledCoverage(c, static_cast<float>(x), static_cast<float>(y), o);
+        case RangeSelect::Reds: return hueRange(c, 0);
+        case RangeSelect::Yellows: return hueRange(c, 60);
+        case RangeSelect::Greens: return hueRange(c, 120);
+        case RangeSelect::Cyans: return hueRange(c, 180);
+        case RangeSelect::Blues: return hueRange(c, 240);
+        case RangeSelect::Magentas: return hueRange(c, 300);
+        case RangeSelect::Highlights: return toneRange(c, t.highlights, 255, falloff);
+        case RangeSelect::Midtones: return toneRange(c, std::min(t.midLow, t.midHigh), std::max(t.midLow, t.midHigh), falloff);
+        case RangeSelect::Shadows: return toneRange(c, 0, t.shadows, falloff);
+        case RangeSelect::OutOfGamut: return o.gamutDelta && o.gamutDelta(c) > kGamutThreshold ? 1.f : 0.f;
+        case RangeSelect::SkinTones: return skinTones(c, std::min(o.fuzziness, 200.0f));
+        }
+        return 0;
+    }
+
+    uint8_t operator()(const Pixel& p, int x, int y)
+    {
+        float k = 0;
+        if (p[3] > 0) {
+            const Rgb c{p[0], p[1], p[2]};
+            if (o.localized || c != previous) {
+                cached = match(c, x, y);
+                previous = c;
             }
-            if (o.invert) k = 1 - k;
-            out[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = static_cast<uint8_t>(std::lround(std::clamp(k, 0.0f, 1.0f) * 255));
+            k = cached;
+        }
+        if (o.invert) k = 1 - k;
+        return static_cast<uint8_t>(std::lround(std::clamp(k, 0.f, 1.f) * 255));
+    }
+};
+
+// Un bloc à la fois, sans image intermédiaire de la taille du document. En 32 bits, repasser par
+// la courbe du composite affichable, en flottant, avant la conversion ICC.
+struct Block {
+    std::vector<uint8_t> bytes;
+    std::vector<float> values;
+    bool linear = false;
+
+    void read(const Document& doc, Rect r)
+    {
+        const size_t n = static_cast<size_t>(r.w) * r.h * 4;
+        if (doc.color.format.plainRgb8()) {
+            bytes.resize(n);
+            doc.composite(r, bytes.data(), r.w * 4);
+        } else {
+            values.resize(n);
+            doc.compositeNative(r, values.data());
+            linear = linearLight(doc.color.format);
         }
     }
+
+    Pixel at(size_t i) const
+    {
+        if (!bytes.empty()) return straight(bytes.data() + i * 4);
+        const float* p = values.data() + i * 4;
+        Pixel out{0, 0, 0, p[3]};
+        for (int k = 0; k < 3; ++k) {
+            const float v = std::min(1.f, std::max(0.f, p[k]));
+            out[k] = linear ? linearToSrgb(v) : v;
+        }
+        return out;
+    }
+};
+
+} // namespace
+
+std::vector<uint8_t> colorRange(const uint8_t* rgba, int width, int height, std::ptrdiff_t stride, const ColorRangeOptions& o)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(width) * height);
+    Coverage coverage{o};
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            out[static_cast<size_t>(y) * width + x] = coverage(straight(rgba + y * stride + x * 4), x, y);
+    return out;
+}
+
+std::array<float, 3> rangeSample(const Document& doc, int x, int y)
+{
+    if (!doc.bounds().contains(x, y)) return {};
+    Block block;
+    block.read(doc, {x, y, 1, 1});
+    const Pixel p = block.at(0);
+    return {p[0], p[1], p[2]};
+}
+
+RangeImage rangeImage(const Document& doc, int maxSide)
+{
+    RangeImage image;
+    const int w = doc.width(), h = doc.height();
+    if (w <= 0 || h <= 0 || maxSide <= 0) return image;
+    const int step = image.step = (std::max(w, h) - 1) / maxSide + 1;
+    image.width = (w - 1) / step + 1;
+    image.height = (h - 1) / step + 1;
+    image.sourceWidth = w;
+    image.sourceHeight = h;
+    image.pixels.resize(static_cast<size_t>(image.width) * image.height);
+    if (doc.hasSelection()) image.selection.resize(image.pixels.size());
+    const int chunk = std::max(1, kTile / step);
+    Block block;
+    for (int y = 0; y < image.height; y += chunk) {
+        const int endY = std::min(y + chunk, image.height);
+        for (int x = 0; x < image.width; x += chunk) {
+            const int endX = std::min(x + chunk, image.width);
+            const Rect r{image.docX(x), image.docY(y), image.docX(endX - 1) - image.docX(x) + 1, image.docY(endY - 1) - image.docY(y) + 1};
+            block.read(doc, r);
+            for (int j = y; j < endY; ++j)
+                for (int i = x; i < endX; ++i) {
+                    const int dx = image.docX(i), dy = image.docY(j);
+                    const size_t index = static_cast<size_t>(j) * image.width + i;
+                    image.pixels[index] = block.at(static_cast<size_t>(dy - r.y) * r.w + (dx - r.x));
+                    if (!image.selection.empty()) image.selection[index] = doc.selection().at(dx, dy);
+                }
+        }
+    }
+    return image;
+}
+
+std::vector<uint8_t> RangeImage::coverage(const ColorRangeOptions& o) const
+{
+    std::vector<uint8_t> out(pixels.size());
+    Coverage eval{o};
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            const size_t i = static_cast<size_t>(y) * width + x;
+            out[i] = eval(pixels[i], docX(x), docY(y));
+            if (!selection.empty()) out[i] = std::min(out[i], selection[i]);
+        }
+    return out;
+}
+
+Mask colorRangeMask(const Document& doc, const ColorRangeOptions& o)
+{
+    Mask out(doc.width(), doc.height());
+    const bool limited = doc.hasSelection();
+    Coverage eval{o};
+    Block block;
+    for (int ty = 0; ty < out.tilesY(); ++ty)
+        for (int tx = 0; tx < out.tilesX(); ++tx) {
+            const auto* limit = limited ? doc.selection().tile(tx, ty) : nullptr;
+            if (limited && !limit) continue;
+            const Rect r = doc.bounds().intersected({tx * kTile, ty * kTile, kTile, kTile});
+            block.read(doc, r);
+            auto tile = std::make_shared<MaskTile>();
+            for (int y = 0; y < r.h; ++y)
+                for (int x = 0; x < r.w; ++x) {
+                    const size_t i = static_cast<size_t>(y) * kTile + x;
+                    if (limit && !limit->v[i]) continue;
+                    const uint8_t v = eval(block.at(static_cast<size_t>(y) * r.w + x), r.x + x, r.y + y);
+                    tile->v[i] = limit ? std::min(v, limit->v[i]) : v;
+                }
+            out.setTile(tx, ty, std::move(tile));
+        }
+    out.normalize();
     return out;
 }
 

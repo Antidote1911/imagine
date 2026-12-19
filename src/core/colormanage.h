@@ -101,6 +101,9 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view = {});
 // aperçu 32 bits
 void compositeExposed(const Document& doc, const HdrPreview& hdr, Rect r, uint8_t* out, std::ptrdiff_t stride);
 
+// Valeurs du composite affichable vers Lab D50, avec le profil de travail si le document est sans profil.
+std::shared_ptr<const ColorTransform> compositeToLab(const DocumentColor& c);
+
 // Écart (ΔE) d'une couleur du document avec ce que le profil CMJN peut en imprimer ; au-delà de kGamutThreshold, elle
 // n'est pas imprimable
 constexpr float kGamutThreshold = 4;

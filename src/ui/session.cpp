@@ -265,12 +265,7 @@ QImage Session::render() const
 
 bool Session::colorRangeSelect(const img::ColorRangeOptions& o)
 {
-    const int w = doc_.width(), h = doc_.height();
-    std::vector<uint8_t> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-    doc_.composite(doc_.bounds(), rgba.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    const std::vector<uint8_t> cover = img::colorRange(rgba.data(), w, h, static_cast<std::ptrdiff_t>(w) * 4, o);
-    img::Mask m = img::Mask::fromBytes(w, h, cover.data(), w);
-    if (doc_.hasSelection()) m.combine(doc_.selection(), img::Mask::Op::Intersect);
+    img::Mask m = img::colorRangeMask(doc_, o);
     if (m.empty()) return false;
     doc_.setSelection(std::move(m));
     emit selectionChanged();

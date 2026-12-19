@@ -1,7 +1,7 @@
 #include "colorrangedialog.h"
 
 #include "canvaswidget.h"
-#include "core/adjust.h"
+#include "core/colormanage.h"
 #include "icons.h"
 #include "imagepick.h"
 #include "session.h"
@@ -81,10 +81,16 @@ QCursor pickCursor(int mode)
     return QCursor(pm, 2, 20);
 }
 
-std::array<float, 3> labOf(const QColor& c)
+QImage thumbnail(const img::RangeImage& source, const img::DocumentColor& color)
 {
-    const float rgb[3] = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
-    return img::srgbToLab(rgb);
+    QImage out(source.width, source.height, QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < source.height; ++y)
+        for (int x = 0; x < source.width; ++x) {
+            const auto& p = source.pixels[size_t(y) * source.width + x];
+            out.setPixelColor(x, y, QColor::fromRgbF(p[0], p[1], p[2], std::clamp(p[3], 0.f, 1.f)));
+        }
+    if (const auto display = img::displayFilter(color)) display(out.bits(), out.width(), out.height(), out.bytesPerLine());
+    return out;
 }
 
 // Derniers réglages : Photoshop les garde d'une ouverture à l'autre
@@ -105,8 +111,8 @@ Last last;
 std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidget* canvas, const QColor& first)
 {
     if (!canvas) return std::nullopt;
-    const auto composite = canvas->session()->render();
-    if (composite.isNull()) return std::nullopt;
+    const auto& doc = canvas->session()->doc();
+    if (doc.bounds().empty()) return std::nullopt;
     QDialog dlg(parent);
     dlg.setWindowTitle(QObject::tr("Plage de couleurs"));
     auto* root = new QHBoxLayout(&dlg);
@@ -248,9 +254,11 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
     // L'image réduite, sur laquelle l'aperçu se calcule
-    const QImage small = composite.scaled(QSize(220, 220), Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-    img::ColorRangeOptions o;
-    const auto foreground = img::LabRange::point(labOf(first));
+    const auto small = img::rangeImage(doc, 220);
+    const QSize shown = QSize(doc.width(), doc.height()).scaled(220, 220, Qt::KeepAspectRatio).expandedTo({1, 1});
+    const auto image = QPixmap::fromImage(thumbnail(small, doc.color).scaled(shown));
+    img::ColorRangeOptions o = img::colorRangeFor(doc.color);
+    const auto foreground = img::LabRange::point(img::rangeLab({first.redF(), first.greenF(), first.blueF()}, o));
     struct Sample {
         std::array<float, 3> lab;
         bool subtract;
@@ -276,31 +284,12 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         r.fuzziness = static_cast<float>(fuzziness.value());
         r.invert = invert->isChecked();
         if (localized->isChecked() && r.select == img::RangeSelect::Sampled && !r.at.empty())
-            r.localized = static_cast<float>(range.value()) / 100.0f * std::max(composite.width(), composite.height());
+            r.localized = static_cast<float>(range.value()) / 100.0f * std::max(doc.width(), doc.height());
         return r;
     };
     // Comme dans PhotoCraft, deux tailles d'aperçu. La vignette reste petite, l'image peut
     // montrer un masque de 1 024 pixels sur son grand côté. Les pipettes lisent toujours l'original.
-    const auto maskAt = [&](const QImage& proxy) {
-        img::ColorRangeOptions r = options();
-        const float sx = float(proxy.width()) / composite.width();
-        const float sy = float(proxy.height()) / composite.height();
-        for (auto& a : r.at) a = {a[0] * sx, a[1] * sy};
-        if (r.localized) r.localized = *r.localized * std::max(proxy.width(), proxy.height()) / std::max(composite.width(), composite.height());
-        auto cover = img::colorRange(proxy.constBits(), proxy.width(), proxy.height(), proxy.bytesPerLine(), r);
-        const auto& doc = canvas->session()->doc();
-        if (doc.hasSelection()) {
-            for (int y = 0; y < proxy.height(); ++y)
-                for (int x = 0; x < proxy.width(); ++x) {
-                    auto& v = cover[size_t(y) * proxy.width() + x];
-                    const int dx = std::min(int((x + 0.5) / sx), composite.width() - 1);
-                    const int dy = std::min(int((y + 0.5) / sy), composite.height() - 1);
-                    v = std::min(v, doc.selection().at(dx, dy));
-                }
-        }
-        return cover;
-    };
-    QImage proxy;
+    img::RangeImage proxy;
     std::vector<uint8_t> mask;
     const auto updateCanvas = [&] {
         const int mode = previewMode->currentIndex();
@@ -308,17 +297,13 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
             canvas->setColorRangePreview({});
             return;
         }
-        if (proxy.isNull()) {
-            const int step = std::max(1, (std::max(composite.width(), composite.height()) + 1023) / 1024);
-            proxy = step == 1 ? composite : composite.scaled((composite.width() + step - 1) / step, (composite.height() + step - 1) / step,
-                                                             Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(composite.format());
-        }
-        if (mask.empty()) mask = maskAt(proxy);
-        QImage overlay(proxy.size(), QImage::Format_ARGB32_Premultiplied);
-        for (int y = 0; y < proxy.height(); ++y) {
+        if (proxy.pixels.empty()) proxy = img::rangeImage(doc, 1024);
+        if (mask.empty()) mask = proxy.coverage(options());
+        QImage overlay(proxy.width, proxy.height, QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < proxy.height; ++y) {
             auto* row = reinterpret_cast<QRgb*>(overlay.scanLine(y));
-            for (int x = 0; x < proxy.width(); ++x) {
-                const int v = mask[size_t(y) * proxy.width() + x];
+            for (int x = 0; x < proxy.width; ++x) {
+                const int v = mask[size_t(y) * proxy.width + x];
                 const int a = 255 - v;
                 if (mode == 1) row[x] = qRgb(v, v, v);
                 else if (mode == 2) row[x] = qRgba(0, 0, 0, a);
@@ -331,14 +316,14 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     RangeKeys keys;
     const auto updateThumbnail = [&] {
         if (showImage->isChecked() != keys.mods.testFlag(Qt::ControlModifier)) {
-            preview->setPixmap(QPixmap::fromImage(small));
+            preview->setPixmap(image);
             return;
         }
-        const auto cover = maskAt(small);
-        QImage gray(small.width(), small.height(), QImage::Format_Grayscale8);
+        const auto cover = small.coverage(options());
+        QImage gray(small.width, small.height, QImage::Format_Grayscale8);
         for (int y = 0; y < gray.height(); ++y)
-            std::copy_n(cover.data() + static_cast<size_t>(y) * static_cast<size_t>(small.width()), small.width(), gray.scanLine(y));
-        preview->setPixmap(QPixmap::fromImage(gray));
+            std::copy_n(cover.data() + static_cast<size_t>(y) * static_cast<size_t>(small.width), small.width, gray.scanLine(y));
+        preview->setPixmap(QPixmap::fromImage(gray.scaled(shown)));
     };
     const auto toolFor = [&](Qt::KeyboardModifiers mods) {
         if (mods & Qt::ShiftModifier) return 1;
@@ -370,7 +355,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         for (QToolButton* t : tools) t->setEnabled(sampled);
         fuzziness.setEnabled(sampled || k == Kind::SkinTones);
         if (k == Kind::OutOfGamut && !o.gamutDelta)
-            o.gamutDelta = img::gamutDelta(canvas->session()->doc().color, canvas->viewColor().setup);
+            o.gamutDelta = img::gamutDelta(doc.color, canvas->viewColor().setup);
         const bool unavailable = k == Kind::OutOfGamut && !o.gamutDelta;
         gamutError->setVisible(unavailable);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(!unavailable);
@@ -380,10 +365,8 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     };
     // Un prélèvement au pixel (dx, dy) du document, avec l'outil choisi ou les touches
     const auto pickDoc = [&](int dx, int dy, Qt::KeyboardModifiers mods) {
-        if (kind() != img::RangeSelect::Sampled || composite.isNull()) return;
-        if (dx < 0 || dy < 0 || dx >= composite.width() || dy >= composite.height()) return;
-        const QColor c = composite.pixelColor(dx, dy).toRgb();
-        const auto lab = labOf(c);
+        if (kind() != Kind::Sampled || !doc.bounds().contains(dx, dy)) return;
+        const auto lab = img::rangeLab(img::rangeSample(doc, dx, dy), o);
         // Maj ajoute, Alt soustrait, comme les pipettes de Photoshop
         const int tool = toolFor(mods);
         if (tool == 0) {
@@ -396,12 +379,11 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         refresh();
     };
     preview->picked = [&](QPoint at, Qt::KeyboardModifiers mods) {
-        if (small.isNull()) return;
-        // Position dans l'image réduite (centrée dans l'aperçu), puis dans le document
-        const QPoint origin((preview->width() - small.width()) / 2, (preview->height() - small.height()) / 2);
+        const QPoint origin((preview->width() - shown.width()) / 2, (preview->height() - shown.height()) / 2);
         const QPoint p = at - origin;
-        if (!QRect(QPoint(0, 0), small.size()).contains(p)) return;
-        pickDoc(int((p.x() + 0.5) * composite.width() / small.width()), int((p.y() + 0.5) * composite.height() / small.height()), mods);
+        if (!QRect(QPoint(0, 0), shown).contains(p)) return;
+        pickDoc(small.docX(int((p.x() + 0.5) * small.width / shown.width())),
+                small.docY(int((p.y() + 0.5) * small.height / shown.height())), mods);
     };
     overlay = imagepick::attachPick(&dlg, [&](QPoint at, Qt::KeyboardModifiers mods) { pickDoc(at.x(), at.y(), mods); });
     QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);

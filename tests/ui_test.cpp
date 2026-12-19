@@ -29940,6 +29940,46 @@ private slots:
         QVERIFY(!canvas->viewColor().gamutWarning);
     }
 
+    void colorRangeDepth()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(220, 40, false);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        d.color.format = {img::ColorMode::Rgb, img::SampleType::U16};
+        std::vector<float> pixels;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 220; ++x) {
+                const float v = x < 110 ? 0.5002f : 0.5038f;
+                pixels.insert(pixels.end(), {v, v, v, 1});
+            }
+        img::writeNative(d.layer(0).pixels, d.color, d.bounds(), pixels.data());
+        s->pixelsChanged(QRect(0, 0, 220, 40));
+        s->commit(QStringLiteral("Gris 16 bits"));
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            dlg->findChild<QComboBox*>("rangeSelect")->setCurrentIndex(0);
+            dlg->findChild<QSpinBox*>("rangeFuzziness")->setValue(0);
+            dlg->findChild<QCheckBox*>("rangeLocalized")->setChecked(false);
+            dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+            for (auto* b : dlg->findChildren<QRadioButton*>())
+                if (b->text() == QStringLiteral("Sélection")) b->setChecked(true);
+            auto* preview = dlg->findChild<QLabel*>("rangePreview");
+            QTest::mouseClick(preview, Qt::LeftButton, {}, preview->rect().center() + QPoint(50, 0));
+            const auto mask = preview->pixmap().toImage();
+            QCOMPARE(mask.pixelColor(50, 20), QColor(Qt::black));
+            QCOMPARE(mask.pixelColor(160, 20), QColor(Qt::white));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+        QCOMPARE(d.selection().bounds(), (img::Rect{110, 0, 110, 40}));
+    }
+
     void colorRangeSamples()
     {
         MainWindow w;

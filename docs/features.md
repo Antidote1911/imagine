@@ -392,6 +392,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   appears if you erased the entire original selection. Drag the row to Create New Channel to keep a copy
   of the mask as an alpha channel.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
+  Sampled colours are compared in Lab using the document profile, or the working space for an untagged
+  document. Sampling and selection keep the precision of 16-bit and 32-bit images.
   Click the image or the thumbnail to sample a colour. Shift adds a sample and Alt subtracts one.
   The counter tracks additions and subtractions. Changing Fuzziness recalculates the result in click
   order. Clear Samples returns to the foreground colour. Hold Ctrl to swap the thumbnail between

@@ -1039,6 +1039,9 @@ Fait :
       clics et les touches Maj et Alt. Ctrl maintenu inverse temporairement la vue de la vignette. La
       tolérance recalcule les ajouts et retraits dans leur ordre, sans ajouter le premier plan au premier
       prélèvement avec Maj.
+- [x] Plage de couleurs. La pipette et les deux aperçus suivent le profil du composite, y compris
+      l'espace de travail d'un document sans profil. Seuls les documents 8 bits passent par la grille
+      Lab 8 bits. Les autres gardent les valeurs du composite flottant. Calcul par tuiles dans la sélection.
 - [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft. Charger et
       Enregistrer restent grisés en l'absence de prise en charge du format de réglages.
 - [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
