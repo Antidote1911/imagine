@@ -828,6 +828,7 @@ private:
     enum TransformPart { TransformMove = 8, TransformRotate = 9, WarpCylinder = 90, WarpMarquee = 98, WarpBend = 99, WarpPoint = 100 };
     int transformPartAt(QPointF pos) const;
     void dragTransform(QPointF docPos, Qt::KeyboardModifiers mods);
+    void paintTransformSelection(QPainter& p, const img::Warp* warp = nullptr);
     void paintTransform(QPainter& p);
     struct {
         std::unique_ptr<img::Document> shown;
@@ -1170,6 +1171,7 @@ private:
 
     // Contour de la sélection
     std::vector<img::Edge> ants_;
+    QRect transformedAnts_;              // contour projeté, en pixels de la vue avant rotation
     QRect antsBounds_;                   // en pixels du document
     QTimer antsTimer_;
     int antsPhase_ = 0;

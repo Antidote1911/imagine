@@ -300,7 +300,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     antsTimer_.setInterval(120);
     connect(&antsTimer_, &QTimer::timeout, this, [this] {
         antsPhase_ = (antsPhase_ + 1) & 7;
-        if (isVisible()) updateSelectionArea();
+        if (!isVisible()) return;
+        if (isTransforming() || camBox_) {
+            if (extras_.selectionEdges && !transformedAnts_.isEmpty()) update(transformedAnts_);
+        } else updateSelectionArea();
     });
     onSelectionChanged();
     updateCursorShape();
@@ -878,7 +881,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
 {
     paintArtboardPasteboard(p);
     if (isTransforming()) {
-        paintTransform(p); // comme dans Photoshop, le contour de la sélection est caché pendant la transformation
+        paintTransform(p);
         return;
     }
     if (camBox_) {
@@ -1164,11 +1167,13 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
 
 void CanvasWidget::onSelectionChanged()
 {
+    if (!transformedAnts_.isEmpty()) update(transformedAnts_);
+    transformedAnts_ = {};
     updateSelectionArea(); // efface l'ancien contour
     const img::Mask& m = session_->doc().selection();
     ants_ = img::outline(m);
     antsBounds_ = toQRect(m.bounds());
-    if (ants_.empty() || tools_->tool == Tool::SelectionBrush) antsTimer_.stop();
+    if (ants_.empty() || (tools_->tool == Tool::SelectionBrush && !session_->transformingSelection())) antsTimer_.stop();
     else antsTimer_.start();
     updateSelectionArea();
 }
@@ -1419,7 +1424,7 @@ void CanvasWidget::toolChanged()
         drag_ = Drag::None;
     }
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
-    if (tools_->tool == Tool::SelectionBrush) antsTimer_.stop();
+    if (tools_->tool == Tool::SelectionBrush && !session_->transformingSelection()) antsTimer_.stop();
     else if (!ants_.empty() && !antsTimer_.isActive()) antsTimer_.start();
     if (drag_ == Drag::FrameEdit) cancelFrameDrag();
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
@@ -5080,7 +5085,6 @@ void CanvasWidget::warpChanged()
 // plus), puis la grille, ses repères et ses points.
 void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::Warp& w, bool showGrid)
 {
-    const TransformState& t = tools_->transform;
     const img::Layer& layer = session_->floatingLayer();
     const QImage& src = session_->floatingImage();
     const QRect sr = session_->floatingRect();
@@ -5116,14 +5120,15 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::War
         }
     }
     p.save();
-    if (layer.visible && !maskedPreview_.shown && !warpPreview_.isNull()) {
-        p.setTransform(view);
+    if (!session_->transformingOutline() && layer.visible && !maskedPreview_.shown && !warpPreview_.isNull()) {
+        p.save();
+        p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         p.drawImage(warpPreviewRect_, displayed(warpPreview_));
-        p.resetTransform();
-        p.setOpacity(1);
+        p.restore();
     }
+    paintTransformSelection(p, &w);
     if (!showGrid) {
         p.restore();
         return;
@@ -5232,6 +5237,66 @@ QCursor CanvasWidget::transformCursor(int part) const
     return QCursor(shapes[octant]);
 }
 
+// L’animation reste en pixels de la vue. La sélection conserve son masque d’origine pendant
+// le geste, comme la projection de PhotoCraft (transform_tool/draw.rs, selection_map).
+void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
+{
+    transformedAnts_ = {};
+    if ((!camBox_ && !session_->transformingSelection()) || !extras_.selectionEdges || ants_.empty()) return;
+    const auto& t = camBox_ ? camBox_->t : tools_->transform;
+    const QPointF offset = camBox_ ? QPointF(camBox_->offset) : QPointF();
+    const auto matrix = t.matrix();
+    const auto quad = t.homography();
+    if (!warp && (t.quad ? !quad.has_value() : !matrix.invertible())) return;
+    const auto depth = [&](QPointF v) { return quad->m[6] * v.x() + quad->m[7] * v.y() + quad->m[8]; };
+    const double front = quad ? depth(t.box.center()) : 1;
+    const auto map = [&](QPointF v) -> std::optional<QPointF> {
+        const double x = v.x(), y = v.y();
+        QPointF q;
+        if (warp) {
+            const auto [u, w] = warp->map(x, y);
+            q = {u, w};
+        } else if (quad) {
+            if (depth(v) * front <= 0) return {};
+            const auto [u, w] = quad->apply(x, y);
+            q = {u, w};
+        } else q = {matrix.a * x + matrix.c * y + matrix.tx, matrix.b * x + matrix.d * y + matrix.ty};
+        if (!std::isfinite(q.x()) || !std::isfinite(q.y())) return {};
+        return fromDoc(q);
+    };
+
+    // QPainter applique setBrushOrigin aux remplissages, pas à la texture du stylo.
+    static const QBrush pattern = antsBrush();
+    QBrush brush = pattern;
+    brush.setTransform(QTransform::fromTranslate(antsPhase_, 0));
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(brush, 1));
+    const auto& doc = session_->doc();
+    const QRectF page(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_));
+    p.setClipRect(page, Qt::IntersectClip);
+    QRectF painted;
+    for (const auto& e : ants_) {
+        const QPointF a = QPointF(e.x0, e.y0) + offset, b = QPointF(e.x1, e.y1) + offset;
+        // Une arête droite peut suivre plusieurs carreaux courbes de la grille de déformation.
+        const int steps = warp ? int(std::clamp(std::ceil(QLineF(a, b).length() * zoom_ / 6), 1., 512.)) : 1;
+        auto prev = map(a);
+        for (int i = 1; i <= steps; ++i) {
+            auto next = map(i == steps ? b : a + (b - a) * (double(i) / steps));
+            if (prev && next) {
+                const QRectF area = QRectF(*prev, *next).normalized().adjusted(-2, -2, 2, 2).intersected(page);
+                if (!area.isEmpty()) {
+                    painted = painted.united(area);
+                    p.drawLine(*prev, *next);
+                }
+            }
+            prev = next;
+        }
+    }
+    transformedAnts_ = painted.toAlignedRect();
+    p.restore();
+}
+
 // Aperçu : les pixels flottants dessinés transformés (par la carte graphique quand la vue l'utilise), puis la
 // boîte, ses poignées et le point de référence.
 void CanvasWidget::paintTransform(QPainter& p)
@@ -5259,7 +5324,7 @@ void CanvasWidget::paintTransform(QPainter& p)
     const QTransform view = QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y());
     const img::Layer& layer = session_->floatingLayer();
     p.save();
-    const bool overlay = layer.visible && !maskedPreview_.shown;
+    const bool overlay = !session_->transformingOutline() && layer.visible && !maskedPreview_.shown;
     if (t.held) {
         if (const auto w = t.carriedWarp()) paintWarp(p, view, *w, false);
     } else if (overlay && t.contentAware) {
@@ -5271,12 +5336,12 @@ void CanvasWidget::paintTransform(QPainter& p)
             casPreviewKey_ = key;
             casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
         }
-        p.setTransform(view);
+        p.save();
+        p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
         p.drawImage(dst, displayed(casPreview_));
-        p.resetTransform();
-        p.setOpacity(1);
+        p.restore();
     } else if (overlay && (!session_->floatingClipBase().isNull() || !session_->floatingClipped().empty())) {
         // Groupe d'écrêtage : le calque ne se montre qu'à travers sa base, qui reste ; une base emporte les calques
         // écrêtés sur elle, qui restent en place et se montrent à travers elle (PhotoCraft)
@@ -5301,17 +5366,17 @@ void CanvasWidget::paintTransform(QPainter& p)
             draw(group, {}, {}, shape, QPainter::CompositionMode_DestinationIn);
         }
         p.setOpacity(layer.opacity / 255.0);
-        p.resetTransform();
         p.drawImage(0, 0, displayed(group));
         p.setOpacity(1);
     } else if (overlay) {
-        p.setTransform(world * view);
+        p.save();
+        p.setTransform(world * view, true);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, t.method != img::Resample::Nearest);
         p.drawImage(QPointF(session_->floatingRect().topLeft()), displayed(session_->floatingImage()));
-        p.resetTransform();
-        p.setOpacity(1);
+        p.restore();
     }
+    if (!t.held && !t.contentAware) paintTransformSelection(p);
     QPolygonF quad;
     for (int i = 0; i < 8; i += 2) quad << fromDoc(t.map(boxHandle(t.box, i)));
     p.setRenderHint(QPainter::Antialiasing, true);

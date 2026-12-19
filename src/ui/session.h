@@ -992,6 +992,7 @@ public:
     bool transformingMany() const { return floating_ && !floating_->members.empty(); }
     // Les calques qu'une transformation emporterait ensemble (vide : le calque actif seul)
     std::vector<int> transformMembers() const;
+    bool transformingSelection() const { return floating_ && !floating_->selection.empty(); }
     bool transformingOutline() const { return floating_ && floating_->outline; }
     // Transformation libre du tracé (PhotoCraft begin_path) : le tracé de travail ou enregistré index se transforme
     // seul, sans pixels ; pathBeforeTransform() le donne tel qu'il était, pour l'aperçu. Faux sans point à transformer.

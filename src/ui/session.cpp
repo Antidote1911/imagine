@@ -4389,21 +4389,8 @@ bool Session::beginTransform(bool outline, bool whole)
         f.selection = doc_.selection();
         const img::Rect b = f.selection.bounds().intersected(doc_.bounds());
         if (b.empty()) return false;
-        // L'aperçu : la sélection en voile bleuté, le contour lui-même étant caché pendant la transformation
+        // Seul le contour se déplace. La vue le projette sans fabriquer d'image de la sélection.
         f.rect = toQRect(b);
-        f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
-        std::vector<uint8_t> row(static_cast<size_t>(b.w));
-        for (int y = 0; y < b.h; ++y) {
-            f.selection.readRow(b.y + y, b.x, b.w, row.data());
-            uchar* line = f.image.scanLine(y);
-            for (int x = 0; x < b.w; ++x) {
-                const uint8_t a = static_cast<uint8_t>(row[static_cast<size_t>(x)] * 90 / 255);
-                line[x * 4] = static_cast<uchar>(a * 40 / 255);
-                line[x * 4 + 1] = static_cast<uchar>(a * 120 / 255);
-                line[x * 4 + 2] = a;
-                line[x * 4 + 3] = a;
-            }
-        }
         floating_ = std::move(f);
         emit selectionChanged();
         emit pixelsChanged(toQRect(b));

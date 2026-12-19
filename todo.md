@@ -1103,8 +1103,9 @@ Fait :
       identifiants de formes des actions ATN de Photoshop ne sont pas importés.
 - [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
       grisés
-- [ ] Transformer la sélection : pendant la transformation, la sélection est montrée en voile bleuté au lieu
-      de son contour animé
+- [x] Transformer la sélection (#5297). Le contour animé suit la transformation du masque ou des pixels
+      sélectionnés, y compris en perspective et en déformation. Les trous restent visibles. Le déplacement
+      basé sur le contenu respecte aussi la visibilité des contours et anime la zone déplacée.
 - [x] Mode Masque (#17492, #19852) : quitter le mode après avoir effacé toute la sélection avertit « Aucun
       pixel n'est sélectionné ». « Ne plus afficher » reste indépendant de la Baguette magique. Un clic ou
       dépôt sur la corbeille du panneau Couches rend la sélection. Une copie devient une couche alpha ordinaire

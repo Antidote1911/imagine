@@ -397,7 +397,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sélection › Modifier (cadre, lisser, dilater, contracter, contour progressif), étendre, généraliser ; le
   pinceau et la gomme respectent la sélection
 - Outils de sélection : glisser à l'intérieur de la sélection ou les flèches déplacent son contour ; la barre d'espace pendant le tracé déplace la forme ; Alt au relâchement du lasso passe aux segments droits
-- Sélection › Transformer la sélection
+- Sélection › Transformer la sélection. Le contour animé suit les poignées, même en perspective ou en déformation. Les pixels restent visibles sans voile de couleur. Pour masquer le contour, décochez Affichage › Afficher › Contours de la sélection.
 - Le Lasso magnétique (`L`) suit les bords de l'image. Augmentez la fréquence pour rapprocher les points
   d'ancrage ou cliquez pour en poser un. Alt + glisser trace à main levée, Alt + clic pose un segment droit.
   Activez la pression du stylet dans la barre d'options pour réduire la largeur de recherche en appuyant plus fort.

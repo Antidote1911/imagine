@@ -21292,6 +21292,116 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie"));
     }
 
+    void transformedSelectionEdges()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(300, 180, false);
+        auto* s = canvas->session();
+        w.setTool(Tool::Move);
+        s->doc().layer(0).pixels.fillRect({0, 0, 300, 180}, {95, 140, 180, 255});
+        s->pixelsChanged(s->docRect());
+        s->combineSelection(img::Mask::rect(300, 180, {20, 40, 100, 90}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        s->combineSelection(img::Mask::rect(300, 180, {36, 57, 35, 44}), img::Mask::Op::Subtract, QStringLiteral("Trou"));
+        const int history = s->history().index();
+        const auto plain = s->render();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        auto& t = w.tools().transform;
+        const auto at = [&](QPointF v) { return canvas->viewRotation().map(canvas->fromDoc(v)).toPoint(); };
+        const auto overlay = [&] {
+            QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            canvas->paintOverlay(painter, canvas->rect());
+            painter.end();
+            return image;
+        };
+        const auto patch = [&](QPointF v) { return overlay().copy(QRect(at(v) - QPoint(5, 5), QSize(11, 11))); };
+        const auto blank = [](const QImage& image) {
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (qAlpha(image.pixel(x, y))) return false;
+            return true;
+        };
+        const auto edges = [&](bool show) {
+            auto extras = canvas->extras();
+            extras.selectionEdges = show;
+            canvas->setExtras(extras);
+        };
+        edges(true);
+        using Mode = CanvasWidget::TransformMode;
+        QVERIFY(canvas->beginTransform(Mode::Free, true));
+        QVERIFY(s->transformingOutline() && s->transformingSelection() && s->floatingImage().isNull());
+        t.x += 130;
+        t.y += 15;
+        const QPointF edge(36, 78);
+        const auto moved = t.map(edge);
+        QVERIFY(blank(patch(edge)));
+        QVERIFY(blank(patch(t.map({93, 65})))); // l'intérieur reste transparent
+        const auto first = patch(moved);
+        QVERIFY(!blank(first));
+        QTRY_VERIFY_WITH_TIMEOUT(patch(moved) != first, 800);
+        edges(false);
+        QVERIFY(blank(patch(moved)));
+        edges(true);
+        t.angle = 21;
+        t.scaleX = 1.15;
+        canvas->setViewAngle(15);
+        QVERIFY(!blank(patch(t.map(edge))));
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            canvas->grab().save(dir + QStringLiteral("/selection-transformee.png"));
+        canvas->setViewAngle(0);
+        QVERIFY(canvas->beginTransform(Mode::Distort));
+        QVERIFY(t.quad);
+        (*t.quad)[0] += QPointF(12, 3);
+        QVERIFY(!blank(patch(t.map(edge))));
+        QVERIFY(canvas->beginTransform(Mode::Warp));
+        QVERIFY(t.warp && t.warp->mesh);
+        t.warp->mesh->points[1][1] += 18;
+        t.warp->mesh->points[5][0] += 14;
+        canvas->warpChanged();
+        const auto curved = t.map(edge);
+        const auto on = patch(curved);
+        edges(false);
+        QVERIFY(on != patch(curved));
+        edges(true);
+        QVERIFY(canvas->beginTransform(Mode::Scale));
+        QVERIFY(t.held && !t.warp);
+        QVERIFY(!blank(patch(curved)));
+        canvas->cancelTransform();
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(s->render(), plain);
+        QCOMPARE(s->doc().selection().at(40, 70), uint8_t(0));
+        QCOMPARE(s->doc().selection().at(80, 70), uint8_t(255));
+
+        // La transformation des pixels sélectionnés emporte le même contour.
+        QVERIFY(canvas->beginTransform(Mode::Free));
+        QVERIFY(!s->transformingOutline() && s->transformingSelection());
+        t.x += 100;
+        const auto point = t.map(edge);
+        const auto selected = patch(point);
+        edges(false);
+        QVERIFY(selected != patch(point));
+        edges(true);
+        canvas->commitTransform();
+        QCOMPARE(s->doc().selection().at(140, 70), uint8_t(0));
+        QCOMPARE(s->doc().selection().at(180, 70), uint8_t(255));
+        s->undo();
+        QCOMPARE(s->render(), plain);
+
+        w.setTool(Tool::ContentAwareMove);
+        QVERIFY(canvas->beginContentMoveBox({130, 15}));
+        const auto dropped = patch(moved);
+        QVERIFY(!blank(dropped));
+        edges(false);
+        QVERIFY(blank(patch(moved)));
+        edges(true);
+        canvas->cancelContentMoveBox();
+        w.setTool(Tool::Move);
+    }
+
     void transformSelection()
     {
         MainWindow w;
