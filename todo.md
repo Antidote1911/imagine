@@ -339,9 +339,12 @@ Fait :
       non plus) ; crénage Métrique et Optique identiques
 - [ ] Taille de l'aperçu de la police : le texte d'exemple « Exemple » et les tailles en pixels sont des choix
       d'Imagine (ceux de Photoshop et de PhotoCraft n'ont pas été relevés) ; pas de taille « Sans »
-- [ ] Filtre du panneau Calques : le filtre Plan de travail est grisé, comme le bouton des objets dynamiques des
-      bibliothèques (pas de bibliothèques Creative Cloud) ; les bulles du filtre Objet dynamique sont traduites de
-      l'anglais ; Attribut n'a pas « Options de fusion avancées » ; la liste filtrée est à plat
+- [x] Filtre du panneau Calques : Plan de travail suit la sélection, Groupe montre les dossiers et leur contenu.
+      Les deux gardent les groupes fermés. Les autres filtres explorent aussi les groupes fermés et conservent
+      le retrait. Isoler l'image d'un cadre conserve sa ligne et la cible active. Les 18 choix d'Attribut couvrent
+      aussi les formes masquées et les options de fusion avancées (#10881)
+- [ ] Filtre Objet dynamique : le bouton des objets liés aux bibliothèques reste grisé. Les bulles sont traduites
+      de l'anglais
 - [x] Sélection › Désélectionner les calques (PhotoCraft) : aucun calque actif ni sélectionné, sans étape d'historique ; aussi par
       un clic dans l'espace vide du panneau Calques, un filtre changé dans sa barre qui cache tous les calques sélectionnés,
       un clic de l'outil Déplacement sur le plan de travail, et la sélection automatique pressée sur un calque qu'elle ne

@@ -7914,6 +7914,42 @@ or drop a file in the window.</translation>
         <translation>Prevent auto-nesting into and out of artboards</translation>
     </message>
     <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Options de fusion avancées</source>
+        <translation>Advanced Blending</translation>
+    </message>
+    <message>
+        <source>Non vide</source>
+        <translation>Not Empty</translation>
+    </message>
+    <message>
+        <source>Non lié</source>
+        <translation>Not Linked</translation>
+    </message>
+    <message>
+        <source>Non écrêté</source>
+        <translation>Not Clipped</translation>
+    </message>
+    <message>
+        <source>Sans masque de fusion</source>
+        <translation>No Layer Mask</translation>
+    </message>
+    <message>
+        <source>Sans masque vectoriel</source>
+        <translation>No Vector Mask</translation>
+    </message>
+    <message>
+        <source>Sans effets de calque</source>
+        <translation>No Layer Effects</translation>
+    </message>
+    <message>
+        <source>Sans options de fusion avancées</source>
+        <translation>No Adv. Blending</translation>
+    </message>
+    <message>
         <source>Fond :</source>
         <translation>Fill:</translation>
     </message>

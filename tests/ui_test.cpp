@@ -9567,6 +9567,124 @@ private slots:
         QCOMPARE(s->doc().activeOrNone(), 2);
     }
 
+    void layerFilterFolders()
+    {
+        using Filter = LayersPanel::Filter;
+        img::Document doc(200, 80);
+        img::Layer loose, plain, red, nested, a, blue, b, green, group;
+        loose.name = "Libre";
+        plain.name = "Image";
+        red.name = "Rouge";
+        nested.name = "Dossier A";
+        a.name = "Plan A";
+        blue.name = "Bleu";
+        b.name = "Plan B";
+        green.name = "Vert";
+        group.name = "Dossier";
+        a.group = b.group = nested.group = group.group = true;
+        a.artboard = img::Artboard{{0, 0, 80, 80}};
+        b.artboard = img::Artboard{{100, 0, 80, 80}};
+        plain.depth = nested.depth = blue.depth = green.depth = 1;
+        red.depth = 2;
+        doc.restore({loose, plain, red, nested, a, blue, b, green, group}, 2, {});
+        Session session(std::move(doc), QStringLiteral("Plans"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.resize(420, 620);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        auto* by = panel.findChild<QComboBox*>(QStringLiteral("layerFilterKind"));
+        const auto names = [&] {
+            QStringList result;
+            for (int i = 0; i < list->count(); ++i) result << list->item(i)->text();
+            return result.join(QLatin1Char(','));
+        };
+        QVERIFY(by->model()->index(int(Filter::Artboard), 0).flags().testFlag(Qt::ItemIsEnabled));
+        panel.setFilter(Filter::Artboard);
+        QVERIFY(panel.filtering());
+        QCOMPARE(names(), QStringLiteral("Plan A,Dossier A,Rouge,Image"));
+        // Un dépôt peut changer la profondeur sans changer l'ordre des lignes.
+        const QRect child = list->visualItemRect(list->item(2));
+        QVERIFY(panel.dropLayers(2, child.bottomLeft() + QPoint(8, -4), false));
+        QCOMPARE(session.doc().parentOf(2), 4);
+        session.undo();
+        QTRY_COMPARE(session.doc().parentOf(2), 3);
+        session.setLayerSelection({2, 5}, 5);
+        QTRY_COMPARE(names(), QStringLiteral("Plan B,Bleu,Plan A,Dossier A,Rouge,Image"));
+        session.setGroupExpanded(3, false);
+        QTRY_COMPARE(names(), QStringLiteral("Plan B,Bleu,Plan A,Dossier A,Image"));
+        session.setActiveLayer(6);
+        QTRY_COMPARE(names(), QStringLiteral("Plan B,Bleu"));
+        session.setLayerSelection({0, 6}, 6);
+        QTRY_COMPARE(panel.rowCount(), 8);
+        session.setActiveLayer(3);
+        QTRY_COMPARE(panel.rowCount(), 3);
+        session.deselectLayers();
+        QTRY_COMPARE(panel.rowCount(), 8);
+        panel.setFilter(Filter::Group);
+        QCOMPARE(names(), QStringLiteral("Dossier,Vert,Dossier A"));
+        session.setGroupExpanded(3, true);
+        QTRY_COMPARE(names(), QStringLiteral("Dossier,Vert,Dossier A,Rouge"));
+        session.setLayerSelection({2, 5}, 5);
+        panel.deselectHidden();
+        QCOMPARE(session.doc().selectedLayers(), std::vector<int>{2});
+        session.setGroupExpanded(3, false);
+        QTRY_COMPARE(panel.rowCount(), 3);
+        // Une recherche traverse les dossiers fermés, avec le retrait du calque dans le document.
+        panel.setFilter(Filter::Name);
+        panel.nameFilter()->setText(QStringLiteral("  rOuGe "));
+        QCOMPARE(names(), QStringLiteral("Rouge"));
+        QCOMPARE(list->item(0)->data(Qt::UserRole + 5).toInt(), 2);
+        panel.setFilterOn(false);
+        QCOMPARE(panel.rowCount(), 8);
+        QVERIFY(!session.doc().layer(3).expanded);
+    }
+
+    void layerFilterAttributes()
+    {
+        using Filter = LayersPanel::Filter;
+        img::Document doc(200, 80);
+        for (const char* name : {"Sans pixels", "Peint", "Masque", "Fusion", "Canal", "Condition"}) doc.addLayer(name);
+        doc.layer(0).visible = false;
+        doc.layer(1).locks = img::LockPosition;
+        doc.layer(1).pixels.fillRect({-10, 4, 1, 1}, {255, 0, 0, 255}); // hors du canevas
+        doc.layer(2).mask.emplace();
+        doc.layer(2).vmask.emplace();
+        doc.layer(3).advanced.maskHidesEffects = true;
+        doc.layer(4).advanced.excluded = 2;
+        doc.layer(5).advanced.blendIf[1][0] = {{13, 30}, {180, 200}};
+        Session session(std::move(doc), QStringLiteral("Masques"));
+        session.newShapeLayer(img::rectShape(20, 20, 50, 40), {255, 0, 0, 255}, QStringLiteral("Forme"));
+        LayersPanel panel;
+        panel.setSession(&session);
+        panel.setFilter(Filter::Attribute);
+        auto* attr = panel.filterValue(Filter::Attribute);
+        auto* list = panel.findChild<QListWidget*>();
+        QCOMPARE(attr->count(), 18);
+        const auto names = [&](int choice) {
+            attr->setCurrentIndex(choice);
+            QStringList result;
+            for (int i = 0; i < list->count(); ++i) result << list->item(i)->text();
+            return result;
+        };
+        QCOMPARE(names(1), QStringList{QStringLiteral("Peint")});
+        QCOMPARE(names(2).size(), 5);
+        QCOMPARE(names(5), QStringList{QStringLiteral("Masque")});
+        QCOMPARE(names(6).join(QLatin1Char(',')), QStringLiteral("Forme 1,Masque"));
+        QCOMPARE(names(8).join(QLatin1Char(',')), QStringLiteral("Condition,Canal,Fusion"));
+        for (int k = 0; k < 9; ++k) {
+            const QStringList with = names(k), without = names(k + 9);
+            QCOMPARE(with.size() + without.size(), 7);
+            for (const QString& name : with) QVERIFY(!without.contains(name));
+        }
+        panel.setFilter(Filter::Kind);
+        panel.kindButton(1)->setChecked(true);
+        QCOMPARE(panel.rowCount(), 0);
+        panel.kindButton(3)->setChecked(true);
+        QCOMPARE(panel.rowCount(), 1);
+    }
+
     void layerFilter()
     {
         MainWindow w;
@@ -9606,9 +9724,9 @@ private slots:
         QCOMPARE(panel->rowCount(), 1);
         // Attribut : verrouillé (aucun, le document est transparent), vide (tous)
         panel->setFilter(LayersPanel::Filter::Attribute);
-        panel->filterValue(LayersPanel::Filter::Attribute)->setCurrentIndex(2);
+        panel->filterValue(LayersPanel::Filter::Attribute)->setCurrentIndex(1);
         QCOMPARE(panel->rowCount(), 0);
-        panel->filterValue(LayersPanel::Filter::Attribute)->setCurrentIndex(4);
+        panel->filterValue(LayersPanel::Filter::Attribute)->setCurrentIndex(2);
         QCOMPARE(panel->rowCount(), all);
         // Type : calques de pixels (tous ici) ; texte : aucun ; sans bouton coché, pas de filtrage
         panel->setFilter(LayersPanel::Filter::Kind);
@@ -21522,6 +21640,15 @@ private slots:
         };
         QCOMPARE(pixel(109), QColor(Qt::red));
         QCOMPARE(pixel(58), QColor(Qt::white));
+        // Isoler le contenu montre la ligne du cadre et garde la vignette du contenu ciblée.
+        panel.toggleIsolate();
+        panel.deselectHidden();
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), QStringLiteral("Cadre"));
+        QCOMPARE(session.frameTarget(f), Target::Content);
+        QCOMPARE(d.activeOrNone(), child);
+        panel.toggleIsolate();
+        QCOMPARE(list->count(), 2);
         click(0, 58);
         QCOMPARE(session.frameTarget(f), Target::Frame);
         QCOMPARE(d.activeOrNone(), f);

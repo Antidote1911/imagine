@@ -118,7 +118,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
-- Filtre du panneau Calques (type, nom, effet, mode, attribut, couleur, sélectionné) ; Sélection › Rechercher les calques, Isoler les calques.
+- Dans le panneau Calques, choisissez **Plan de travail** pour voir les plans qui contiennent les calques
+  sélectionnés. Sans sélection ou avec un calque hors plan, toute la pile reste visible. **Groupe** montre les
+  dossiers et leur contenu. Ces deux filtres gardent les dossiers ouverts ou fermés.
+- Les recherches par nom, type, effet, mode, attribut, couleur ou objet dynamique trouvent aussi les calques
+  des dossiers fermés. Le retrait indique leur profondeur. **Attribut** propose neuf critères et leurs
+  contraires, dont les options de fusion avancées (couches exclues, fusion conditionnelle, etc.).
+- Sélection › Rechercher les calques, Isoler les calques.
   Le filtre Sélectionné garde les calques choisis à son activation, même quand la sélection change. Chaque
   document garde sa liste. Désactivez puis réactivez le filtre pour reprendre la sélection actuelle.
 - Faites glisser un calque par son nom ou sa vignette, même s’il n’est pas encore sélectionné. Relâchez au centre
