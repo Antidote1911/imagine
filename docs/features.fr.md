@@ -420,6 +420,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si vous avez effacé toute la sélection de départ, un avertissement le signale. Glissez la ligne sur
   « Créer une couche » pour garder une copie du masque dans une couche alpha.
 - Sélection › Plage de couleurs (couleurs échantillonnées en Lab, familles de teintes, tons, tons chair ; groupes de couleurs localisés)
+  Les couleurs prélevées sont comparées en Lab selon le profil du document ou, à défaut, l’espace de travail.
+  Le prélèvement et la sélection conservent la précision des images 16 et 32 bits.
   Cliquez sur l’image ou la vignette pour prélever une couleur. Maj ajoute un échantillon et Alt en
   soustrait un. Sur l’image, choisissez entre Niveaux de gris, Cache noir, Cache blanc et Masque pour
   prévisualiser le résultat. La pipette lit toujours l’image d’origine. Une sélection existante limite

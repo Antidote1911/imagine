@@ -16076,6 +16076,49 @@ static void testColorRange()
     CHECK(o.gamutDelta);
     c = img::colorRange(px, 4, 1, 16, o);
     CHECK(c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0);
+    // Dans le même code 8 bits (128), deux gris distincts de plus d'un demi-pas en Lab.
+    for (SampleType depth : {SampleType::U16, SampleType::F32}) {
+        const auto channel = [depth](float v) { return depth == SampleType::F32 ? srgbToLinear(v) : v; };
+        const float a = channel(0.5002f), b = channel(0.5038f);
+        auto d = exactDocument({ColorMode::Rgb, depth}, {{a, a, a, 1}}, 259, 1);
+        const float right[] = {b, b, b, 1, b, b, b, 1, b, b, b, 1};
+        writeNative(d.layer(0).pixels, d.color, {256, 0, 3, 1}, right);
+        auto q = colorRangeFor(d.color);
+        CHECK(q.toLab && !q.grid8);
+        q.fuzziness = 0;
+        q.range = LabRange::point(rangeLab(rangeSample(d, 258, 0), q));
+        const auto image = rangeImage(d, 1024);
+        CHECK(std::lround(image.pixels[0][0] * 255) == 128 && std::lround(image.pixels[258][0] * 255) == 128);
+        const auto cover = image.coverage(q);
+        const auto mask = colorRangeMask(d, q);
+        CHECK(cover[0] == 0 && cover[258] == 255);
+        CHECK(mask.bounds() == (Rect{256, 0, 3, 1}));
+        for (int x = 0; x < d.width(); ++x) CHECK(cover[x] == mask.at(x, 0));
+        q.at = {{258, 0}};
+        q.localized = 2;
+        const auto local = colorRangeMask(d, q);
+        CHECK(local.at(256, 0) == 0 && local.at(257, 0) == 128 && local.at(258, 0) == 255);
+        const auto small = rangeImage(d, 130);
+        CHECK(small.step == 2 && small.docX(129) == 258 && small.docY(0) == 0);
+        const auto reduced = small.coverage(q);
+        for (int x = 0; x < small.width; ++x) CHECK(reduced[x] == local.at(small.docX(x), 0));
+        d.setSelection(Mask::rect(259, 1, {257, 0, 2, 1}));
+        q.invert = true;
+        const auto cut = colorRangeMask(d, q);
+        CHECK(cut.at(0, 0) == 0 && cut.at(256, 0) == 0 && cut.at(257, 0) == 128 && cut.at(258, 0) == 0);
+        CHECK(rangeImage(d, 1024).coverage(q)[257] == cut.at(257, 0));
+    }
+    // Une même triplette RVB n'a pas les mêmes coordonnées Lab dans les primaires P3 et sRVB.
+    DocumentColor p3;
+    p3.setProfile(IccProfile::builtin("display-p3"));
+    auto wide = colorRangeFor(p3);
+    const auto normal = colorRangeFor({});
+    const auto greenP3 = rangeLab({0, 1, 0}, wide);
+    CHECK(wide.grid8 && wide.toLab && normal.toLab);
+    CHECK(std::abs(greenP3[1] - rangeLab({0, 1, 0}, normal)[1]) > 10);
+    wide.range = LabRange::point(greenP3);
+    wide.fuzziness = 0;
+    CHECK(sampledCoverage({0, 1, 0}, 0, 0, wide) == 1);
     // Couverture Lab : une moitié de la tolérance donne la moitié (B-spline quadratique), au-delà rien
     const img::LabRange zero = img::LabRange::point({50, 0, 0});
     CHECK(img::labRangeCoverage8({50, 0, 0}, zero, 40) == 1.0f);

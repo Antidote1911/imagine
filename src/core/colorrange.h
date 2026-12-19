@@ -10,10 +10,12 @@
 // - Couleurs non imprimables : écart au profil d'épreuve de la vue.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -21,10 +23,10 @@ namespace img {
 
 enum class RangeSelect { Sampled, Reds, Yellows, Greens, Cyans, Blues, Magentas, Highlights, Midtones, Shadows, SkinTones, OutOfGamut };
 
-struct RangeSample {
-    std::array<float, 3> rgb;             // sRGB 0 à 1
-    std::optional<std::array<float, 2>> at; // où il a été pris (pixels du document), pour les groupes localisés
-};
+class ColorTransform;
+class Document;
+class Mask;
+struct DocumentColor;
 
 // Boîte Lab couverte par les échantillons ; « Soustraire de l'échantillon » la resserre (règle mesurée de
 // PhotoCraft)
@@ -52,8 +54,28 @@ struct ColorRangeOptions {
     std::optional<float> localized;         // rayon des groupes de couleurs localisés, en pixels
     bool invert = false;
     ToneLevels tones;
+    std::shared_ptr<const ColorTransform> toLab;
+    bool grid8 = true; // grille Lab entière pour les documents 8 bits uniquement
     std::function<float(const std::array<float, 3>&)> gamutDelta; // profil du document et format d'épreuve
 };
+
+// La pipette et le masque emploient le même profil et la même précision.
+ColorRangeOptions colorRangeFor(const DocumentColor& c);
+std::array<float, 3> rangeLab(const std::array<float, 3>& rgb, const ColorRangeOptions& o);
+std::array<float, 3> rangeSample(const Document& doc, int x, int y);
+
+// Une image réduite conserve les valeurs des pixels du centre des blocs, sans moyenne entre deux couleurs.
+struct RangeImage {
+    int width = 0, height = 0, step = 1;
+    int sourceWidth = 0, sourceHeight = 0;
+    int docX(int x) const { return std::min(sourceWidth - 1, x * step + step / 2); }
+    int docY(int y) const { return std::min(sourceHeight - 1, y * step + step / 2); }
+    std::vector<std::array<float, 4>> pixels;
+    std::vector<uint8_t> selection;
+    std::vector<uint8_t> coverage(const ColorRangeOptions& o) const;
+};
+RangeImage rangeImage(const Document& doc, int maxSide);
+Mask colorRangeMask(const Document& doc, const ColorRangeOptions& o);
 
 // Couverture (0 à 1) d'une couleur (sRGB 0 à 1, alpha droit) en (x, y) par les couleurs échantillonnées
 float sampledCoverage(const std::array<float, 3>& rgb, float x, float y, const ColorRangeOptions& o);

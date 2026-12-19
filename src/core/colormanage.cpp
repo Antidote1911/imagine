@@ -465,6 +465,11 @@ IccProfilePtr monitorProfile()
     return IccProfile::builtin("srgb");
 }
 
+std::shared_ptr<const ColorTransform> compositeToLab(const DocumentColor& c)
+{
+    return ColorTransform::make(proxyProfile(c), IccProfile::builtin("lab-d50"));
+}
+
 std::function<float(const std::array<float, 3>&)> gamutDelta(const DocumentColor& c, const ProofSetup& setup)
 {
     constexpr auto REL = RenderingIntent::RelativeColorimetric;
