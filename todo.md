@@ -2243,6 +2243,8 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 - [x] Halo dans les PSD et PSB. Les quatre types d’objectif, la luminosité et les deux coordonnées
       du centre sont éditables. Les blocs de Halo, Nuages, Nuages par différence et Fibres obtenus à
       partir des exemples Photoshop de PhotoCraft sont réécrits à l’identique.
+- [x] Filtre PSD non reconnu. Le descripteur reste intact, y compris les options de fusion inconnues.
+      Changer l’œil, l’opacité ou le mode de fusion ne modifie que le champ correspondant.
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
       Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,

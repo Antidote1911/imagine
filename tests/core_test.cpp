@@ -18392,6 +18392,22 @@ static void testPsdSmartFilters()
     unknown.with("Nm  ", psd::Value::str("Filtre d'ailleurs...")).with("filterID", psd::Value::integer(123456)).with("enab", psd::Value::boolean(true));
     const SmartFilter kept = psd::filterFromItem(unknown);
     CHECK(kept.name == "Filtre d'ailleurs" && !kept.values.empty() && psd::filterToItem(kept).has_value());
+    // Le nom, les paramètres privés et la précision d’origine survivent au changement de visibilité.
+    psd::Descriptor options("blendOptions");
+    options.name = "Fusion";
+    options.nul = false;
+    options.with("Opct", psd::Value::unit("#Prc", 71.25)).with("Autr", psd::Value::integer(37));
+    unknown.with("blendOptions", psd::Value::obj(options));
+    auto opaque = psd::filterFromItem(unknown);
+    opaque.visible = false;
+    const auto hidden = psd::filterToItem(opaque);
+    CHECK(hidden && !hidden->flag("enab", true) && hidden->obj("blendOptions")->number("Opct") == 71.25);
+    opaque.opacity = 0;
+    opaque.blend = BlendMode::Multiply;
+    const auto changed = psd::filterToItem(opaque);
+    CHECK(changed && changed->obj("blendOptions")->number("Opct") == 0 && changed->obj("blendOptions")->number("Autr") == 37);
+    CHECK(changed && changed->obj("blendOptions")->name == "Fusion" && !changed->obj("blendOptions")->nul);
+    CHECK(changed && psd::filterFromItem(*changed).blend == BlendMode::Multiply);
 }
 
 // Réglages d'Image › Réglages en filtres dynamiques dans un PSD (tests de PhotoCraft : smart_map/tests.rs,
