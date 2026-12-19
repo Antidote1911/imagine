@@ -19138,6 +19138,63 @@ private slots:
 
     // Panneau Historique : instantanés, colonne de la source de la Forme d'historique, Remplir › Historique (règles de
     // PhotoCraft : history_cmds.rs, history_source_cmds.rs, fill_cmds.rs)
+    void snapshotThumbnails()
+    {
+        const auto make = [](img::Rgba8 c) {
+            img::Document doc(96, 48);
+            doc.addLayer("Fond");
+            doc.layer(0).pixels.fillRect({0, 0, 96, 48}, c);
+            return doc;
+        };
+        Session first(make({180, 90, 30, 255}), QStringLiteral("Original"));
+        Session second(make({80, 175, 90, 255}), QStringLiteral("Autre"));
+        first.doc().addLayer("Détail");
+        first.doc().layer(1).pixels.fillRect({0, 0, 48, 48}, {0, 80, 200, 255});
+        first.commit(QStringLiteral("Peinture"));
+        first.newSnapshot(QStringLiteral("Avant retouche"), img::History::SnapshotFrom::MergedLayers);
+        first.newSnapshot(QStringLiteral("Détail"), img::History::SnapshotFrom::ActiveLayer);
+        HistoryPanel panel;
+        panel.resize(310, 260);
+        auto* list = panel.findChild<QListWidget*>(QStringLiteral("historyList"));
+        QVERIFY(list);
+        const auto image = [&](int row) { return list->item(row)->data(Qt::UserRole + 3).value<QImage>(); };
+        const auto color = [&](int row, bool right) {
+            const auto view = image(row);
+            return view.isNull() ? QColor() : view.pixelColor(view.width() * (right ? 3 : 1) / 4, view.height() / 2);
+        };
+        panel.setSession(&first);
+        QCOMPARE(list->count(), 5);
+        QVERIFY(image(0).isNull()); // le panneau caché n'a encore rien composé
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        QTRY_COMPARE(color(0, false), QColor(180, 90, 30));
+        QTRY_COMPARE(color(1, false), QColor(0, 80, 200));
+        QCOMPARE(color(1, true), QColor(180, 90, 30));
+        QTRY_COMPARE(color(2, false), QColor(0, 80, 200));
+        QCOMPARE(color(2, true).alpha(), 0);
+        QVERIFY(image(3).isNull());
+        QVERIFY(list->visualItemRect(list->item(1)).height() >= 32);
+        QCOMPARE(first.history().index(), 1);
+        const auto cached = image(2).cacheKey();
+        QVERIFY(first.renameSnapshot(2, QStringLiteral("Premier plan")));
+        QTRY_COMPARE(list->item(2)->text(), QStringLiteral("Premier plan"));
+        QCOMPARE(image(2).cacheKey(), cached);
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            QVERIFY(panel.grab().save(dir + QStringLiteral("/history-snapshots.png")));
+        QVERIFY(first.deleteSnapshot(1));
+        QTRY_COMPARE(list->count(), 4);
+        QCOMPARE(image(1).cacheKey(), cached);
+        // Une autre session reprend le numéro 0. Le calcul en attente ne doit pas lui servir.
+        panel.setSession(&second);
+        panel.repaint();
+        panel.setSession(&first);
+        panel.setSession(&second);
+        QTRY_COMPARE(color(0, false), QColor(80, 175, 90));
+        QCOMPARE(list->count(), 2);
+        panel.setSession(nullptr);
+        QCOMPARE(list->count(), 0);
+    }
+
     void historySnapshots()
     {
         MainWindow w;
