@@ -68,6 +68,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
 | Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
 | C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
+| Page suivante / précédente, flèches (recadrage en perspective) | choisir le cadre, un coin ou un côté, puis le déplacer de 1 pixel ou de 10 avec Maj |
 | O, Maj+O, X, H (cadre de recadrage) | superposition suivante, son orientation ; permuter largeur et hauteur ; montrer ou cacher la zone recadrée |
 
 ## Texte et tracés

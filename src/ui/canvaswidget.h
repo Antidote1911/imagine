@@ -760,8 +760,12 @@ private:
     void endCropDrag();
     void setCrop(std::optional<img::CropFrame> frame); // un pas de plus dans l'historique du cadre
     bool cropKey(QKeyEvent* e);
-    int perspectivePartAt(QPointF pos) const; // 0 à 3 : un coin, 4 : l'intérieur, -1 : ailleurs
-    void dragPerspective(QPointF docPos);
+    // Coins 0 à 3 puis intérieur, poignées des quatre côtés et extérieur du quadrilatère.
+    enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
+    int perspectivePartAt(QPointF pos) const;
+    void perspectiveCursor(QPointF pos);
+    void dragPerspective(QPointF docPos, Qt::KeyboardModifiers mods);
+    bool perspectiveKey(QKeyEvent* e);
     void paintPerspective(QPainter& p);
     void paintCrop(QPainter& p);
     void onSizeChanged();
@@ -1103,7 +1107,7 @@ private:
     std::optional<img::Quad> pquad_;
     std::vector<QPointF> pclicks_;
     img::Quad pquadStart_{};
-    int pquadPart_ = -1;
+    int pquadPart_ = -1, pquadPicked_ = PerspectiveMove;
     int cropPart_ = CropNone;
 
     TransformState transformStart_;      // valeurs au début du glissement

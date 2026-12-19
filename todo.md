@@ -434,14 +434,12 @@ Fait :
       précédente et suivante, sans place pour ce focus dans le canevas d'Imagine) ; un cylindre vertical ou distordu
       lu dans un PSD reste illisible, comme dans PhotoCraft (seul l'horizontal a été mesuré). Taille de grille
       personnalisée ramène une valeur hors de 1 à 50 par le champ de Qt, sans l'alerte « Valeur la plus proche
-      insérée ». Les noms français des styles sont à vérifier sur Photoshop. Revenir à
-      la transformation manuelle valide d'abord la déformation (deux états d'historique), alors que Photoshop la
-      garde en cours. Un calque de texte ne se déforme pas (Photoshop passe par Déformer le texte)
+      insérée ». Les noms français des styles sont à vérifier sur Photoshop. Un calque de texte ne se déforme
+      pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
       un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas), point de référence toujours au centre (son emplacement est grisé), pas de
-      positionnement relatif. L'aperçu est dessiné au-dessus des autres calques et en mode Normal ; le
-      résultat validé est exact. Annuler (Ctrl+Z) abandonne toute la transformation au lieu de la dernière
-      retouche. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
+      positionnement relatif. Sans masque délié, l’aperçu ordinaire reste au-dessus des autres calques en
+      mode Normal. Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander
 - [x] Rotations et symétries d'Edition › Transformation : avec une sélection, seuls les pixels sélectionnés tournent
       (autour du centre de leur cadre) et la sélection les suit, comme Photoshop
@@ -531,7 +529,7 @@ Fait :
       estimée) et Alt + clic y pose un sommet ;
       la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
-- [ ] Correction de perspective par recadrage (règles de PhotoCraft) : pas de magnétisme sur les bords
+- [x] Correction de perspective par recadrage avec magnétisme des coins et des poignées sur les bords de la zone de travail
 - [ ] Outil Plan de travail (règles de PhotoCraft) : les quatre options de l'engrenage sont grisées (pas
       d'imbrication automatique des calques glissés dans un plan) ; pas de boutons « + » autour du plan choisi, pas de
       poignées pour le redimensionner à la souris (la taille se règle dans la barre) ; un clic dans un plan le
@@ -2444,7 +2442,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       groupe, avec l’opacité, les effets et l’écrêtage du document (#4560).
 - [x] Une boîte choisie pendant la Déformation garde la grille et emporte les points de contrôle. Retour à la
       grille, Annuler et Rétablir avant validation, une seule application, refus d’un cadre dégénéré (#12493).
-- [ ] Poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
+- [x] Correction de perspective par recadrage avec poignées de côté, mouvement sur les lignes de fuite,
+      modificateurs Maj et Alt, magnétisme des bords, rotation extérieure et déplacement au clavier
+      (#11801, #18081, #11803). Le double-clic sur une poignée ne valide pas le cadre (#11806).
+- [ ] Symétries d'un trait dynamique (#24703)
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
       droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du
       contour du triangle actif, et Créer une ellipse sur la taille de l'ellipse active ou 100 × 100 sur un calque de

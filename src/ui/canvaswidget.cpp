@@ -1181,6 +1181,7 @@ void CanvasWidget::updateCursorShape()
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
+    else if (tools_->tool == Tool::PerspectiveCrop && drag_ == Drag::None) perspectiveCursor(lastPos_);
     else if (tools_->tool == Tool::Crop && drag_ == Drag::None) {
         // Flèche selon la poignée survolée, main dans le cadre, croix en dehors
         static const Qt::CursorShape shapes[8] = {Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor,
@@ -1968,9 +1969,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::PerspectiveCrop) {
-        // Un coin se déplace seul, l'intérieur déplace tout ; ailleurs, un nouveau cadre (ou un coin cliqué)
-        pquadPart_ = pquad_ ? perspectivePartAt(pos) : -1;
-        if (pquadPart_ < 0) pquad_.reset();
+        pquadPart_ = perspectivePartAt(pos);
+        pquadPicked_ = pquadPart_ < 0 || pquadPart_ == PerspectiveTurn ? PerspectiveMove : pquadPart_;
         if (pquad_) pquadStart_ = *pquad_;
         drag_ = Drag::Perspective;
         return;
@@ -3093,7 +3093,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         dragCrop(toDoc(pos), mods);
         break;
     case Drag::Perspective:
-        dragPerspective(toDoc(pos));
+        dragPerspective(toDoc(pos), mods);
         break;
     case Drag::LayerMarquee:
     case Drag::BackgroundMove:
@@ -3220,7 +3220,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::None:
-        if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
+        if (tools_->tool == Tool::PerspectiveCrop) perspectiveCursor(pos);
+        else if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
         if (tools_->tool == Tool::Gradient && !spaceDown_ && !(mods & (Qt::AltModifier | Qt::ControlModifier)) && !isTransforming())
             setCursor(liveCursor(pos)); // parties de la ligne du dégradé dynamique
         if (extras_.guides && !extras_.lockGuides && (tools_->tool == Tool::Move || (mods & Qt::ControlModifier))) {
@@ -3524,6 +3525,7 @@ void CanvasWidget::pointerRelease()
             }
         }
         pquadPart_ = -1;
+        updateCursorShape();
         update();
         emit transformChanged();
         break;
@@ -4161,6 +4163,7 @@ void CanvasWidget::resetCrop()
 // orientation, H zone recadrée. Sur le cadre de départ, elles gardent leur sens habituel.
 bool CanvasWidget::cropKey(QKeyEvent* e)
 {
+    if (tools_->tool == Tool::PerspectiveCrop) return perspectiveKey(e);
     if (!cropPending() || drag_ != Drag::None || (e->modifiers() & ~Qt::ShiftModifier)) return false;
     CropSettings& c = tools_->crop;
     const bool shift = e->modifiers() & Qt::ShiftModifier, run = e->type() == QEvent::KeyPress;
@@ -4262,105 +4265,6 @@ void CanvasWidget::cancelCrop()
     pclicks_.clear();
     emit transformChanged();
     update();
-}
-
-QSize CanvasWidget::perspectiveSize() const
-{
-    if (!pquad_) return {};
-    // Champs L et H de la barre d'options ; vides, la taille vient de la perspective ; un seul garde les proportions
-    const auto [fw, fh] = img::quadFreeSize(*pquad_, {session_->doc().width() / 2.0, session_->doc().height() / 2.0});
-    double w = tools_->perspectiveWidth, h = tools_->perspectiveHeight;
-    if (w > 0 && h <= 0) h = w * fh / fw;
-    else if (h > 0 && w <= 0) w = h * fw / fh;
-    else if (w <= 0 && h <= 0) w = fw, h = fh;
-    const auto px = [](double v) { return static_cast<int>(std::clamp(std::round(v), 1.0, 300000.0)); };
-    return {px(w), px(h)};
-}
-
-int CanvasWidget::perspectivePartAt(QPointF pos) const
-{
-    if (!pquad_) return -1;
-    QPolygonF poly;
-    for (size_t i = 0; i < 4; ++i) {
-        const QPointF c = fromDoc(QPointF((*pquad_)[i][0], (*pquad_)[i][1]));
-        if (QLineF(c, pos).length() <= 7) return static_cast<int>(i);
-        poly << c;
-    }
-    return poly.containsPoint(pos, Qt::OddEvenFill) ? 4 : -1;
-}
-
-void CanvasWidget::dragPerspective(QPointF docPos)
-{
-    if (pquadPart_ >= 0 && pquad_) {
-        const QPointF d = docPos - pressDoc_;
-        img::Quad q = pquadStart_;
-        for (size_t i = 0; i < 4; ++i)
-            if (pquadPart_ == 4 || static_cast<size_t>(pquadPart_) == i) q[i] = {q[i][0] + d.x(), q[i][1] + d.y()};
-        pquad_ = q;
-    } else if (QLineF(fromDoc(pressDoc_), fromDoc(docPos)).length() >= 3) {
-        // Nouveau cadre : un rectangle, dont les coins se déplacent ensuite un par un
-        pclicks_.clear();
-        const double x0 = std::min(pressDoc_.x(), docPos.x()), x1 = std::max(pressDoc_.x(), docPos.x());
-        const double y0 = std::min(pressDoc_.y(), docPos.y()), y1 = std::max(pressDoc_.y(), docPos.y());
-        pquad_ = img::Quad{{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
-        pquadPart_ = -2; // cadre en cours de tracé (pas un clic)
-    }
-    update();
-    emit transformChanged();
-}
-
-// Correction de perspective : extérieur assombri, grille de perspective, bord et quatre poignées ; un
-// quadrilatère qu'on ne peut pas appliquer est rouge
-void CanvasWidget::paintPerspective(QPainter& p)
-{
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing, true);
-    if (!pquad_) {
-        // Coins déjà cliqués
-        p.setPen(QPen(Qt::white, 1));
-        for (size_t i = 0; i < pclicks_.size(); ++i) {
-            const QPointF c = fromDoc(pclicks_[i]);
-            if (i > 0) p.drawLine(fromDoc(pclicks_[i - 1]), c);
-            p.setBrush(Qt::white);
-            p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
-        }
-        p.restore();
-        return;
-    }
-    const img::Quad& q = *pquad_;
-    const auto at = [&](double u, double v) {
-        // Point (u, v) du carré unité, par l'homographie du quadrilatère
-        if (const auto h = img::Homography::rectToQuad({0, 0, 1, 1}, q)) {
-            const auto [x, y] = h->apply(u, v);
-            return fromDoc(QPointF(x, y));
-        }
-        return fromDoc(QPointF(q[0][0] + (q[1][0] - q[0][0]) * u, q[0][1] + (q[3][1] - q[0][1]) * v));
-    };
-    QPolygonF poly;
-    for (const auto& c : q) poly << fromDoc(QPointF(c[0], c[1]));
-    const bool ok = img::convexQuadAnyWinding(q);
-    QPainterPath shade;
-    shade.addRect(rect());
-    shade.addPolygon(poly);
-    shade.setFillRule(Qt::OddEvenFill);
-    p.fillPath(shade, QColor(0, 0, 0, 150));
-    const QColor line = ok ? QColor(255, 255, 255) : QColor(230, 40, 40);
-    if (ok && tools_->perspectiveGrid) {
-        p.setPen(QPen(QColor(line.red(), line.green(), line.blue(), 110), 1));
-        for (int i = 1; i < 10; ++i) {
-            const double t = i / 10.0;
-            p.drawLine(at(t, 0), at(t, 1));
-            p.drawLine(at(0, t), at(1, t));
-        }
-    }
-    p.setPen(QPen(line, 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawPolygon(poly);
-    p.setBrush(Qt::white);
-    p.setPen(QPen(QColor(0, 0, 0, 160), 1));
-    p.setRenderHint(QPainter::Antialiasing, false);
-    for (const QPointF& c : poly) p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7));
-    p.restore();
 }
 
 // Cadre de recadrage : extérieur masqué, incrustation, bordure et huit poignées ; la ligne de redressement par-dessus.
@@ -5628,7 +5532,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
         commitTransform();
         return;
     }
-    if (e->button() == Qt::LeftButton && tools_->tool == Tool::PerspectiveCrop && pquad_ && perspectivePartAt(unrotate(e->position())) == 4) {
+    if (e->button() == Qt::LeftButton && tools_->tool == Tool::PerspectiveCrop && pquad_ && perspectivePartAt(unrotate(e->position())) == PerspectiveMove) {
         drag_ = Drag::None;
         commitCrop(); // double-clic dans le quadrilatère : valider
         return;
@@ -5645,6 +5549,10 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (drag_ == Drag::Perspective && e->buttons() == Qt::NoButton) {
+        const QPointF to = toDoc(unrotate(e->position()));
+        if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
+    }
     mods_ = e->modifiers(); // Alt au relâchement du lasso
     if (e->buttons() == Qt::NoButton) pointerRelease();
     showSymmetryAlert();
@@ -5839,6 +5747,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             emit transformChanged();
             return;
         }
+    }
+    if (drag_ == Drag::Perspective && e->key() == Qt::Key_Escape) {
+        if (pquadPart_ >= 0) pquad_ = pquadStart_;
+        else pquad_.reset();
+        pquadPart_ = -1;
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
+        emit transformChanged();
+        return;
     }
     if ((tools_->tool == Tool::Crop || tools_->tool == Tool::PerspectiveCrop) && drag_ == Drag::None) {
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
