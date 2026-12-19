@@ -5345,6 +5345,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateTaskBar();
     });
     connect(canvas, &CanvasWidget::gradientPickerRequested, optionsBar_, &OptionsBar::popupGradientPreset);
+    connect(canvas, &CanvasWidget::selectionBrushOpacityRequested, optionsBar_, &OptionsBar::focusSelectionBrushOpacity);
     connect(canvas->session(), &Session::gradientSelectionChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateTaskBar();
     });

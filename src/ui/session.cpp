@@ -20,7 +20,6 @@
 #include "core/align.h"
 #include "core/objectselect.h"
 #include "textrender.h"
-#include "core/selectbrush.h"
 
 #include "core/quickselect.h"
 
@@ -2071,14 +2070,9 @@ void Session::setSelection(img::Mask mask, const QString& label)
     commit(label);
 }
 
-void Session::selectionBrush(const std::vector<QPointF>& points, float size, float hardness, float opacity, bool subtract)
+void Session::selectionBrush(img::Mask result)
 {
-    if (points.empty()) return;
-    std::vector<img::PointF> pts;
-    pts.reserve(points.size());
-    for (const QPointF& p : points) pts.push_back({static_cast<float>(p.x()), static_cast<float>(p.y())});
-    img::Mask m = img::selectionBrushStroke(doc_.selection(), doc_.width(), doc_.height(), pts, size, hardness, opacity, subtract);
-    setSelection(std::move(m), tr("Pinceau de sélection"));
+    setSelection(std::move(result), tr("Pinceau de sélection"));
 }
 
 void Session::combineSelection(const img::Mask& shape, img::Mask::Op op, const QString& label)

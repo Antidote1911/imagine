@@ -71,6 +71,7 @@ public:
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
     void setGradientTarget(bool forced, bool maskControls);
     void popupGradientPreset(QPoint globalPos);
+    void focusSelectionBrushOpacity();
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
@@ -516,6 +517,8 @@ private:
     QSlider *mixerSize_ = nullptr, *mixerHardness_ = nullptr;
     QSpinBox *mixerWet_ = nullptr, *mixerCharge_ = nullptr, *mixerMix_ = nullptr, *mixerFlow_ = nullptr;
     QCheckBox* mixerSampleAll_ = nullptr;
+    static QComboBox* overlayColors(const std::array<QRgb, 13>& colors);
+    QComboBox* selBrushColor_ = nullptr;
     QToolButton* selBrushOps_[2] = {};
     QSpinBox* selBrushOpacity_ = nullptr;
     QToolButton* selBrushPreset_ = nullptr;

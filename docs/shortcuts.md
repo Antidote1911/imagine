@@ -59,6 +59,8 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Shift, Alt, Shift + Alt when pressing (selection) | add, subtract, intersect |
 | Shift, Alt while dragging (selection) | square or circle, from the center |
 | Enter, Esc, Backspace (polygonal lasso) | close, cancel, remove the last point |
+| Alt, Shift-click (Selection Brush) | Switch between adding and subtracting for one stroke, draw a straight line from the previous endpoint |
+| Esc, Enter (Selection Brush) | Finish the stroke at the current point, focus the opacity field between strokes |
 | Hold N (Object Selection) | Preview all detected objects. Change this key in Keyboard Shortcuts › Tools › Toggle Preview Mode |
 | Ctrl+Alt+R | Select and Mask |
 | W, R, B, L, H, Z (Select and Mask) | Quick Selection and Object Selection, Refine Edge Brush, Brush, Lasso and Polygonal Lasso, Hand, Zoom |

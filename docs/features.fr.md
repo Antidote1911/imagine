@@ -362,7 +362,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant par la méthode de
   PhotoCraft (GrabCut et saillance). Pour Sujet et Sélection d'objet, le contour est affiné à la résolution de l'image.
   Calque › Masquer tous les objets utilise les objets trouvés comme masque de fusion.
-- Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
+- Le Pinceau de sélection (`L`) affiche la sélection pendant le tracé. La roue dentée donne le choix entre
+  13 couleurs de superposition. En mode Ajouter, tracez une boucle puis relâchez pour sélectionner son intérieur.
+  Alt inverse le mode pour un trait. Maj + clic trace une ligne droite depuis la fin du trait précédent.
 - Le mode Masque (`Q`) permet de peindre la sélection. Double-cliquez sur son bouton pour l’activer et régler la couleur, l’opacité et les zones à colorer (masquées ou sélectionnées). La session conserve ces réglages. La ligne Masque du panneau Couches ouvre les mêmes options au double-clic.
   Pour récupérer la sélection, appuyez sur `Q` ou glissez la ligne Masque sur la corbeille du panneau Couches.
   Si vous avez effacé toute la sélection de départ, un avertissement le signale. Glissez la ligne sur

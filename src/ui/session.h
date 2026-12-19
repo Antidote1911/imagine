@@ -137,9 +137,9 @@ public:
     void setActiveCountGroup(int group);
     void editCountGroup(const std::function<void(img::CountGroup&)>& change, const QString& label);
     int countTotal() const;
+    // Un trait du Pinceau de sélection produit un seul état d'historique au relâchement.
+    void selectionBrush(img::Mask result);
     // Outil Annotation (dans l'historique). La note choisie (celle du panneau Annotations) n'en fait pas partie.
-    // Pinceau de sélection : le trait peint la sélection (Ajouter ou Soustraire), un état d'historique
-    void selectionBrush(const std::vector<QPointF>& points, float size, float hardness, float opacity, bool subtract);
     int addNote(QPointF at, const QString& author, img::Rgba8 color);
     void setNoteText(int index, const QString& text);
     void setNoteAuthor(int index, const QString& author);

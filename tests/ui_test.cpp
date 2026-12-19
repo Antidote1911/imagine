@@ -4861,6 +4861,86 @@ private slots:
         d.color.format.mode = img::ColorMode::Rgb;
     }
 
+    void selectionBrushPreview()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 300, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        auto* s = canvas->session();
+        const auto& d = s->doc();
+        w.setTool(Tool::SelectionBrush);
+        auto* sub = w.findChild<QToolButton*>(QStringLiteral("selectionBrushSubtract"));
+        auto* add = w.findChild<QToolButton*>(QStringLiteral("selectionBrushAdd"));
+        auto* gear = w.findChild<QToolButton*>(QStringLiteral("selectionBrushOverlay"));
+        auto* color = w.findChild<QComboBox*>(QStringLiteral("selectionBrushColor"));
+        auto* opacity = w.findChild<QSpinBox*>(QStringLiteral("selectionBrushOpacity"));
+        QVERIFY(sub && !sub->isEnabled() && add && add->isChecked());
+        QVERIFY(gear && gear->isEnabled() && gear->menu() && color && opacity);
+        QVERIFY(color->count() == 13 && color->currentIndex() == 6 && !color->itemIcon(6).isNull());
+        const auto at = [canvas](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto overlay = [&](QPoint point) {
+            QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter p(&image);
+            canvas->paintOverlay(p, canvas->rect());
+            p.end();
+            return image.pixel(point);
+        };
+        const QPoint pos = at(200, 150), inside = at(220, 150);
+        QEnterEvent enter(pos, pos, canvas->mapToGlobal(QPointF(pos)));
+        QApplication::sendEvent(canvas, &enter);
+        const QPoint vertical = pos + QPoint(0, 3);
+        QVERIFY(qAlpha(overlay(vertical)) > 0);
+        QTest::keyPress(canvas, Qt::Key_Alt);
+        QVERIFY(qAlpha(overlay(pos)) > 0);
+        QCOMPARE(qAlpha(overlay(vertical)), 0);
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        QVERIFY(qAlpha(overlay(vertical)) > 0);
+        const int before = s->history().index();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, pos);
+        const QRgb preview = overlay(inside);
+        QCOMPARE(qAlpha(preview), 140);
+        QVERIFY(std::abs(qRed(preview) - 130) <= 1 && std::abs(qGreen(preview) - 49) <= 1 && std::abs(qBlue(preview) - 93) <= 1);
+        QVERIFY(!d.hasSelection() && s->history().index() == before);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, pos);
+        QCOMPARE(overlay(inside), preview);
+        QVERIFY(d.hasSelection() && s->history().index() == before + 1 && sub->isEnabled());
+        color->setCurrentIndex(0);
+        const QRgb blue = overlay(inside);
+        QVERIFY(qBlue(blue) > qRed(blue) && qAlpha(blue) == 140);
+        QCOMPARE(s->history().index(), before + 1);
+        ViewExtras extras = canvas->extras();
+        extras.selectionEdges = false;
+        canvas->setExtras(extras);
+        QCOMPARE(qAlpha(overlay(inside)), 0);
+        extras.selectionEdges = true;
+        canvas->setExtras(extras);
+        w.setTool(Tool::Move);
+        QCOMPARE(qAlpha(overlay(inside)), 0);
+        w.setTool(Tool::SelectionBrush);
+        QCOMPARE(overlay(inside), blue);
+        sub->click();
+        QVERIFY(w.tools().selectionBrush.subtract);
+        opacity->setValue(50);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, pos);
+        QCOMPARE(qAlpha(overlay(inside)), 70);
+        QCOMPARE(d.selection().at(220, 150), uint8_t(255));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, pos);
+        QCOMPARE(qAlpha(overlay(inside)), 70);
+        // Alt inverse aussi la soustraction du bouton.
+        opacity->setValue(100);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, pos);
+        QCOMPARE(d.selection().at(220, 150), uint8_t(255));
+        s->deselect();
+        QVERIFY(!sub->isEnabled() && add->isChecked() && !w.tools().selectionBrush.subtract);
+        s->undo();
+        QVERIFY(sub->isEnabled() && add->isChecked());
+        QCOMPARE(overlay(inside), blue);
+    }
+
     void selectionBrush()
     {
         MainWindow w;
@@ -4899,6 +4979,28 @@ private slots:
         // ] agrandit la forme
         QTest::keyClick(&w, Qt::Key_BracketRight);
         QVERIFY(w.tools().selectionBrush.brush.size > 200);
+        // Échap termine le trait à la position courante, Entrée ne l'interrompt pas.
+        w.tools().selectionBrush.brush.size = 20;
+        const int before = s->history().index();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(200, 100));
+        QTest::mouseMove(canvas, at(300, 100));
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(!opacity->hasFocus() && s->history().index() == before);
+        QTest::mouseMove(canvas, at(400, 100));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseMove(canvas, at(500, 100));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(500, 100));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(d.selection().at(400, 100), uint8_t(255));
+        QCOMPARE(d.selection().at(500, 100), uint8_t(0));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QCOMPARE(d.selection().at(400, 100), uint8_t(255));
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QVERIFY(opacity->hasFocus());
+        QTest::keyClicks(opacity, "50");
+        QTest::keyClick(opacity, Qt::Key_Return);
+        QCOMPARE(w.tools().selectionBrush.brush.opacity, 0.5f);
+        QCOMPARE(s->history().index(), before + 1);
     }
 
     void magneticLasso()
@@ -5213,6 +5315,7 @@ private slots:
         t.clone.aligned = false;
         t.wand.tolerance = 77;
         t.quick.enhanceEdge = true;
+        t.selectionBrush.overlayColor = 10;
         t.object.manualRefresh = t.object.showAll = true;
         t.object.hardEdge = false;
         t.object.overlayColor = 3;
@@ -5239,6 +5342,7 @@ private slots:
         loadToolSettings(settings, back);
         QCOMPARE(back.tool, Tool::Eraser);
         QVERIFY(back.quick.enhanceEdge);
+        QCOMPARE(back.selectionBrush.overlayColor, 10);
         QVERIFY(back.object.manualRefresh && !back.object.hardEdge && !back.object.showAll);
         QCOMPARE(back.object.overlayColor, 3);
         QCOMPARE(back.object.overlayOpacity, 84);
