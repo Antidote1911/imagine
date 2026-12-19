@@ -367,12 +367,8 @@ public:
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
-    bool historyHasActiveLayer() const
-    {
-        const img::Layer* layer = doc_.activeLayer();
-        const img::Layer* src = layer ? historySourceLayer(*layer, true) : nullptr;
-        return src && src->hasPixels() && (!editingMask() || src->mask) && alphaTarget() < 0;
-    }
+    const img::Plane* historyPaintSource(bool erase) const;
+    bool historyHasActiveLayer() const { return historyPaintSource(true) != nullptr; }
     // Le calque de la source d'historique qui peint layer : le même calque ; à défaut, sur les pixels du calque, le seul
     // calque d'une source qui n'en a qu'un (PhotoCraft #12620) : toujours pour Effacer de l'historique, pour la Forme
     // d'historique (et l'artistique) quand ce calque est un calque de pixels et que la source a le mode et la profondeur

@@ -201,6 +201,13 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    const auto historyCursor = [this] {
+        if (tools_->tool != Tool::HistoryBrush) return;
+        updateCursorShape();
+        update(brushOutline(lastPos_).toAlignedRect().adjusted(-3, -3, 3, 3));
+    };
+    connect(session_, &Session::historyChanged, this, historyCursor);
+    connect(session_, &Session::layersChanged, this, historyCursor);
     const auto resetFrame = [this] {
         frameContentBox_.reset();
         if (drag_ == Drag::FrameEdit) cancelFrameDrag();
@@ -1144,8 +1151,27 @@ void CanvasWidget::holdShift(bool held)
     if (strokeEnd_ && tools_->painting()) update();
 }
 
+// Refus au survol mesurés en RVB 8 bits (#19628). Les refus de format, de taille
+// ou de source absente conservent leur alerte au clic et la pointe habituelle.
+bool CanvasWidget::missingHistoryChannel() const
+{
+    if (tools_->tool != Tool::HistoryBrush || !session_->grayTarget()) return false;
+    const auto& doc = session_->doc();
+    const auto& h = session_->history();
+    if (!doc.color.format.plainRgb8() || !h.hasSource() || !h.sourceFormat().plainRgb8() ||
+        h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height()) return false;
+    if (session_->alphaTarget() >= 0) {
+        if (session_->spotTarget()) return false;
+    } else {
+        const auto* l = doc.activeLayer();
+        if (!l || l->group || l->smart || l->text || l->shape || l->filterLayer || session_->editingFilterMask()) return false;
+    }
+    return !session_->historyPaintSource(false);
+}
+
 bool CanvasWidget::showsBrush() const
 {
+    if (missingHistoryChannel()) return false;
     return tools_->painting() || tools_->tool == Tool::QuickSelection || tools_->tool == Tool::SelectionBrush;
 }
 
@@ -1211,6 +1237,7 @@ void CanvasWidget::updateCursorShape()
     } else if (tools_->tool == Tool::Crop) {
         // pendant le glissement, le curseur ne change pas
     }
+    else if (missingHistoryChannel()) setCursor(Qt::ForbiddenCursor);
     else if (tools_->tool == Tool::PaintBucket) setCursor(QCursor(icons::pixmap(QStringLiteral("paint-bucket"), 22, Qt::white), 3, 19));
     else if (tools_->tool == Tool::MagicWand) setCursor(QCursor(icons::pixmap(QStringLiteral("wand"), 22, Qt::white), 14, 8)); // l'étincelle
     else if (tools_->tool == Tool::Eyedropper) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
@@ -2415,13 +2442,14 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             emit refused(tr("Impossible d'utiliser %1, car %2.").arg(who, why));
             return;
         }
-        const img::Layer* src = session_->historySourceLayer(*layer, strokeErases_);
-        const bool onMask = session_->editingMask();
-        if (!src || !src->hasPixels() || (onMask && !src->mask) || session_->alphaTarget() >= 0) {
-            emit message(tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.").arg(who));
+        const img::Plane* src = session_->historyPaintSource(strokeErases_);
+        if (!src) {
+            const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer->uid));
+            emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
+                                         : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
             return;
         }
-        const img::Plane snap = onMask ? static_cast<const img::Plane&>(*src->mask) : static_cast<const img::Plane&>(*src);
+        const img::Plane snap = *src;
         if (art) {
             // Touches orientées qui lisent l'état source (règles de PhotoCraft) ; mode Normal seulement
             img::ArtHistorySettings a;
@@ -2433,7 +2461,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = img::artStyleDone(tools_->artStyle) ? tools_->artStyle : img::ArtStyle::TightShort;
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
-            art_.emplace(*session_->paintTarget(), snap, a, session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
+            art_.emplace(*session_->paintTarget(), snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()));
             drag_ = Drag::Paint;
             return;

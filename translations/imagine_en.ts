@@ -2267,6 +2267,10 @@
         <translation>Could not use the %1 because no history state has been set as the painting source.</translation>
     </message>
     <message>
+        <source>Impossible d&apos;utiliser %1, car l&apos;état d&apos;historique ne contient pas de couche correspondante.</source>
+        <translation>Could not use the %1 because the history state has no matching channel.</translation>
+    </message>
+    <message>
         <source>Impossible de créer un calque en mode Multicouche.</source>
         <translation>Cannot create a layer in Multichannel mode.</translation>
     </message>

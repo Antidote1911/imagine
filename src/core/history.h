@@ -73,7 +73,8 @@ public:
         const State* s = source();
         return s && s->layers.size() == 1 ? &s->layers.front() : nullptr;
     }
-    const AlphaChannel* sourceChannel(int k) const;
+    // Le mode Masque est indépendant du nombre de couches ordinaires dans les deux états.
+    const AlphaChannel* sourceChannel(int k, bool quickMask = false) const;
     int sourceWidth() const { return source() ? source()->width : 0; }
     int sourceHeight() const { return source() ? source()->height : 0; }
     PixelFormat sourceFormat() const { return source() ? source()->color.format : PixelFormat{}; }
