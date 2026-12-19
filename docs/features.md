@@ -593,6 +593,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- In Lens Blur, choose Transparency, Layer Mask or an alpha channel as the depth map. Click the canvas
+  to set Blur Focal Distance from that source. Invert also affects the sampled distance. Faster can
+  reduce the preview of images above five megapixels when zoomed out. More Accurate and OK always
+  use full resolution.
 - In Displace, set the horizontal and vertical scales, map fit and edge handling first. Click OK to
   choose a displacement map file, including PSD and PSB files up to 512 MB. Alternatively, select
   an open document as the map to preview changes on the canvas. Last Filter keeps a copy of the map.

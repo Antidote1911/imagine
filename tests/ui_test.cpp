@@ -29475,6 +29475,80 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void lensBlurFocus()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, false);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        auto& layer = d.layer(0);
+        layer.x = 7;
+        layer.y = 3;
+        layer.pixels.fillRect({0, 0, 90, 60}, {190, 80, 20, 255});
+        layer.pixels.fillRect({23, 17, 1, 1}, {40, 0, 0, 51});
+        layer.mask.emplace(255);
+        layer.mask->pixels.fillRect({30, 20, 1, 1}, {101, 101, 101, 255});
+        d.channels.push_back({});
+        d.channels.back().name = "Profondeur";
+        d.channels.back().plane.pixels.fillRect({30, 20, 1, 1}, {197, 197, 197, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Carte de profondeur"));
+        const QImage before = s->render();
+        const int history = s->history().index();
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        QTimer::singleShot(50, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* source = dlg->findChild<QComboBox*>("lensDepth");
+            auto* focal = dlg->findChild<QDoubleSpinBox*>("lensFocal");
+            auto* invert = dlg->findChild<QCheckBox*>("lensInvert");
+            auto* accurate = dlg->findChild<QRadioButton*>("lensAccurate");
+            auto* faster = dlg->findChild<QRadioButton*>("lensFaster");
+            auto* pick = dlg->findChild<QWidget*>("canvasPick");
+            QVERIFY(source && focal && invert && accurate && faster && pick);
+            QTRY_VERIFY(pick->isVisible());
+            const auto focus = [&] {
+                const QPoint at = canvas->mapToGlobal(canvas->fromDoc({30.5, 20.5}).toPoint());
+                QTest::mouseClick(pick, Qt::LeftButton, {}, pick->mapFromGlobal(at));
+            };
+            QCOMPARE(source->currentIndex(), 0);
+            QVERIFY(!focal->isEnabled() && !invert->isEnabled());
+            focus();
+            QCOMPARE(focal->value(), 0.);
+            QVERIFY(faster->isChecked() && accurate->isEnabled());
+            accurate->click();
+            QVERIFY(accurate->isChecked() && !faster->isChecked());
+            source->setCurrentIndex(1);
+            QVERIFY(focal->isEnabled() && invert->isEnabled());
+            QCOMPARE(pick->cursor().shape(), Qt::CrossCursor);
+            QCoreApplication::processEvents();
+            focus();
+            QCOMPARE(focal->value(), 51.); // opacité d'origine même si l'aperçu a modifié le calque
+            invert->click();
+            focus();
+            QCOMPARE(focal->value(), 204.);
+            invert->click();
+            source->setCurrentIndex(source->findText(QStringLiteral("Masque de fusion")));
+            focus();
+            QCOMPARE(focal->value(), 101.);
+            source->setCurrentIndex(source->findText(QStringLiteral("Profondeur")));
+            focus();
+            QCOMPARE(focal->value(), 197.);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/flou-distance.png"));
+            source->setCurrentIndex(0);
+            QCOMPARE(pick->cursor().shape(), Qt::ArrowCursor);
+            QVERIFY(!focal->isEnabled());
+        });
+        w.command(QStringLiteral("filter.blur.lensBlur"))->trigger();
+        QCOMPARE(s->render(), before);
+        QCOMPARE(s->history().index(), history);
+    }
+
     void displaceSource()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);

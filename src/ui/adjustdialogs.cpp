@@ -381,6 +381,13 @@ void AdjustDialog::addRow(const QString& label, QWidget* field)
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
+void AdjustDialog::enableRows(int from, int to, bool on)
+{
+    for (int row = from; row < to; ++row)
+        for (int column = 0; column < form_->columnCount(); ++column)
+            if (auto* item = form_->itemAtPosition(row, column); item && item->widget()) item->widget()->setEnabled(on);
+}
+
 void AdjustDialog::showRows(int from, int to, bool on)
 {
     for (int i = 0; i < form_->count(); ++i) {
@@ -432,7 +439,7 @@ void AdjustDialog::refresh()
         if (adjustment_) session_->setLayerAdjustment(layer_, adjustment_());
         return;
     }
-    if (build_ && preview_->isChecked()) session_->previewFilter(build_());
+    if (build_ && preview_->isChecked()) session_->previewFilter(previewBuild_ ? previewBuild_() : build_());
 }
 
 void AdjustDialog::setPreviewAvailable(bool available)
@@ -477,9 +484,9 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         }
         return ok;
     }
-    if (build_) session_->previewFilter(build_());
+    if (build_) session_->previewFilter(previewBuild_ ? previewBuild_() : build_());
     const bool ok = exec() == QDialog::Accepted;
-    if (ok && build_ && (!layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
+    if (ok && build_ && (previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
     session_->endPreview(ok, label, layerCopy);
     return ok;
 }

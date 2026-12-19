@@ -21199,6 +21199,18 @@ Do you want to continue?</translation>
         <source>Document de déplacement :</source>
         <translation>Map Document:</translation>
     </message>
+    <message>
+        <source>Réduire l’aperçu des grandes images selon le zoom.</source>
+        <translation>Reduce the preview size for large images according to the zoom level.</translation>
+    </message>
+    <message>
+        <source>Calculer l’aperçu à la résolution du document.</source>
+        <translation>Render the preview at full document resolution.</translation>
+    </message>
+    <message>
+        <source>Cliquez sur l’image pour choisir la distance focale du flou.</source>
+        <translation>Click the image to set the blur focal distance.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

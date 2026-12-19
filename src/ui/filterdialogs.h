@@ -15,6 +15,7 @@
 #include <memory>
 
 class QWidget;
+class CanvasWidget;
 
 // Calque de filtre autonome : création (index négatif) ou édition de ses paramètres.
 void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index = -1);
@@ -102,7 +103,7 @@ std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session);
 // Galerie d'effets de flou ; first : le flou coché à l'ouverture (0 profondeur de champ, 1 diaphragme,
 // 2 inclinaison-décalage, 3 tracé, 4 rotation)
 std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, int first);
-std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session);
+std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasWidget* view);
 // Source sans document : demander le fichier après OK. Une carte déjà ouverte permet l'aperçu.
 struct DisplaceSource {
     QString name;
