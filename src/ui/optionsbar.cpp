@@ -31,6 +31,7 @@
 #include <QLocale>
 #include <QSettings>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
@@ -4301,6 +4302,39 @@ QWidget* OptionsBar::quickSelectPage()
     return w;
 }
 
+// Le menu ouvert au clavier rend Entrée au canevas à sa fermeture, sans activer la vignette survolée.
+class OptionsBar::GradientMenu : public QMenu {
+public:
+    explicit GradientMenu(QWidget* parent) : QMenu(parent)
+    {
+        installEventFilter(this);
+        connect(this, &QMenu::aboutToHide, this, [this] { atPointer = false; });
+    }
+    bool atPointer = false;
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (atPointer && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) && !(key->modifiers() & ~Qt::KeypadModifier)) {
+                e->accept();
+                if (e->type() == QEvent::KeyPress && !key->isAutoRepeat()) close();
+                return true;
+            }
+        }
+        return QMenu::eventFilter(obj, e);
+    }
+};
+
+void OptionsBar::popupGradientPreset(QPoint globalPos)
+{
+    if (!gradientMenu_ || tools_->tool != Tool::Gradient) return;
+    gradientMenu_->atPointer = true;
+    gradientMenu_->popup(globalPos);
+    gradientPicker_->setFocus(Qt::PopupFocusReason);
+}
+
 QWidget* OptionsBar::gradientPage()
 {
     auto* w = new QWidget;
@@ -4332,8 +4366,9 @@ QWidget* OptionsBar::gradientPage()
         refresh();
         emit changed();
     });
-    auto* menu = new QMenu(gradientPreview_);
+    auto* menu = gradientMenu_ = new GradientMenu(gradientPreview_);
     gradientPicker_ = new GradientPicker;
+    gradientPicker_->installEventFilter(menu);
     gradientPicker_->setObjectName(QStringLiteral("gradientPicker"));
     gradientPicker_->setMinimumSize(260, 320);
     auto* action = new QWidgetAction(menu);
@@ -4371,6 +4406,7 @@ QWidget* OptionsBar::gradientPage()
     fillBlendModes(gradientMode_, true, false);
     l->addWidget(gradientOpacityLabel_ = new QLabel(tr("Opacité :")));
     l->addWidget(gradientOpacity_ = percent(100));
+    gradientOpacity_->setObjectName(QStringLiteral("gradientOpacity"));
     l->addWidget(gradientReverse_ = new QCheckBox(tr("Inverser l'ordre")));
     l->addWidget(gradientDither_ = new QCheckBox(tr("Tramage")));
     gradientReverse_->setObjectName(QStringLiteral("gradientReverse"));
@@ -4407,7 +4443,7 @@ QWidget* OptionsBar::gradientPage()
     connect(gradientDither_, &QCheckBox::toggled, this, apply);
     connect(gradientTransparency_, &QCheckBox::toggled, this, apply);
     connect(gradientMethod_, &QComboBox::currentIndexChanged, this, apply);
-    return w;
+    return scrollableRow(w);
 }
 
 // Cases du Dégradé selon le mode : Mode et Opacité pour le Dégradé classique ou un masque de fusion ciblé, Transparence
@@ -4708,6 +4744,7 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
 
 void OptionsBar::refresh()
 {
+    if (gradientMenu_ && gradientMenu_->atPointer && tools_->tool != Tool::Gradient) gradientMenu_->close();
     for (const auto& sync : styleSyncs_) sync();
     if (moveAuto_) {
         syncing_ = true;

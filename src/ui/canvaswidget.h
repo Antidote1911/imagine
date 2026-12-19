@@ -385,6 +385,7 @@ signals:
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void gradientGestureChanged();
+    void gradientPickerRequested(QPoint globalPos);
     void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
@@ -662,6 +663,7 @@ private:
     void liveRelease();
     bool liveDoubleClick(QPointF pos);
     bool liveKey(QKeyEvent* e);
+    bool gradientPickerKey(const QKeyEvent* e) const;
     void paintLiveGradient(QPainter& p);
     void gradientDrawMove(QPointF pos, Qt::KeyboardModifiers mods);
     void gradientDrawRelease();

@@ -5269,7 +5269,7 @@ bool CanvasWidget::event(QEvent* e)
                              (liveFocus_.part == LivePart::Stop || liveFocus_.part == LivePart::Start || liveFocus_.part == LivePart::End);
         const bool line = liveGradientLayer() >= 0 && drag_ == Drag::None && plain &&
                           (k->key() == Qt::Key_Left || k->key() == Qt::Key_Right || ((k->key() == Qt::Key_Delete || k->key() == Qt::Key_Backspace) && removes));
-        if ((k->key() == Qt::Key_Escape && (drag_ == Drag::Gradient || drag_ == Drag::LiveGradient)) || line) {
+        if ((k->key() == Qt::Key_Escape && (drag_ == Drag::Gradient || drag_ == Drag::LiveGradient)) || line || gradientPickerKey(k)) {
             e->accept();
             return true;
         }
@@ -5612,6 +5612,14 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
     e->accept();
 }
 
+// Entrée ouvre les paramètres prédéfinis dans les deux modes, hors tracé et hors ligne active (#17545).
+bool CanvasWidget::gradientPickerKey(const QKeyEvent* e) const
+{
+    return tools_->tool == Tool::Gradient && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+           !(e->modifiers() & ~Qt::KeypadModifier) && drag_ == Drag::None && !isTransforming() && liveGradientLayer() < 0 &&
+           !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
+}
+
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
     if (e->key() == Qt::Key_Shift) holdShift(true);
@@ -5645,6 +5653,13 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         liveDrag_ = {};
         update();
         emit gradientGestureChanged();
+        return;
+    }
+    if (gradientPickerKey(e)) {
+        if (!e->isAutoRepeat()) {
+            const QPoint at = lastPos_.isNull() ? rect().center() : viewRotation().map(lastPos_).toPoint();
+            emit gradientPickerRequested(mapToGlobal(at));
+        }
         return;
     }
     if (tools_->tool == Tool::Gradient && liveKey(e)) return;

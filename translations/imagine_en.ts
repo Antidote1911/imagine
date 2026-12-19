@@ -603,6 +603,13 @@
     </message>
 </context>
 <context>
+    <name>AngleDial</name>
+    <message>
+        <source>Angle</source>
+        <translation>Angle</translation>
+    </message>
+</context>
+<context>
     <name>ApplyDataSetDialog</name>
     <message>
         <source>Appliquer l&apos;ensemble de données</source>
