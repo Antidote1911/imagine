@@ -557,9 +557,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
   removes a pin, Ctrl+Z steps back through the pins, Enter applies; View › Show › Mesh shows or hides the mesh, and
   View › Show › Edit Pins hides the Blur Gallery pins
-- Edit › Perspective Warp: in Layout mode, draw planes along the image's perspective (a corner dropped near another
-  plane's corner snaps and links them); in Warp mode, drag the corners and the image follows; automatic
-  straightening of near-vertical and near-horizontal edges, Shift-click to straighten one edge
+- In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
+  handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a
+  corner to reshape the image, Shift-click an edge to straighten it or straighten near-vertical and
+  near-horizontal edges automatically. Page Up and Page Down cycle through corners. Use the arrow keys to
+  move the selected handle by one pixel, or ten with Shift.
 - Edit › Content-Aware Scale (seam carving, with Amount, an alpha channel or skin tones to protect)
 
 ## Adjustments

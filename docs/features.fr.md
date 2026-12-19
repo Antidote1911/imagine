@@ -604,10 +604,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
   les épingles, Entrée applique ; Affichage › Afficher › Filet montre ou masque le maillage, et Affichage › Afficher ›
   Modifier les épingles masque les épingles de la Galerie d'effets de flou
-- Edition › Déformation de perspective : en mode Disposition, tracer des plans qui suivent la perspective de l'image
-  (un coin lâché près du coin d'un autre plan s'y aimante et les lie) ; en mode Déformation, glisser les coins et
-  l'image suit ; redressement automatique des arêtes presque verticales et presque horizontales, Maj + clic pour
-  redresser une arête
+- Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
+  pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les
+  arêtes communes entraînent les deux plans. En mode Déformation, glisser un coin pour déformer l'image,
+  redresser une arête avec Maj + clic ou redresser automatiquement les arêtes presque verticales et horizontales.
+  Page précédente et Page suivante parcourent les coins. Les flèches déplacent la poignée choisie d'un pixel,
+  ou de dix avec Maj.
 - Edition › Echelle basée sur le contenu (coutures, avec Quantité, couche alpha ou tons chair à protéger)
 
 ## Réglages

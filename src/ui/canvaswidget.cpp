@@ -1357,7 +1357,7 @@ void CanvasWidget::updateCursorShape()
     } else if (isPuppetWarping()) {
         if (drag_ == Drag::None) setCursor(puppetCursor(lastPos_));
     } else if (isPerspectiveWarping()) {
-        if (drag_ == Drag::None) setCursor(perspectiveCornerAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
+        if (drag_ == Drag::None) setCursor(perspectiveHandleAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     } else if (isTransforming()) {
         if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_) : TransformMove));
     } else if (camBox_) {
@@ -5369,7 +5369,8 @@ bool CanvasWidget::event(QEvent* e)
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
-            key == Qt::Key_Up || key == Qt::Key_Down || ((isPuppetWarping() || isPerspectiveWarping()) && (key == Qt::Key_Delete || key == Qt::Key_Backspace))) {
+            key == Qt::Key_Up || key == Qt::Key_Down || (isPerspectiveWarping() && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) ||
+            ((isPuppetWarping() || isPerspectiveWarping()) && (key == Qt::Key_Delete || key == Qt::Key_Backspace))) {
             e->accept();
             return true;
         }
@@ -5835,6 +5836,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     if (tools_->tool == Tool::Frame && !isTransforming() && frameKey(e, arrowDelta(e))) return;
+    if (isPerspectiveWarping() && drag_ == Drag::PerspectiveWarp) {
+        if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
+        return;
+    }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
         gradientDrawCancel(true);
         emit gradientGestureChanged();
@@ -5900,7 +5905,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && commitRemove()) return;
         if (e->key() == Qt::Key_Escape && cancelRemove()) return;
     }
-    if (e->key() == Qt::Key_Escape && tools_->tool == Tool::RotateView && drag_ == Drag::None) {
+    if (e->key() == Qt::Key_Escape && tools_->tool == Tool::RotateView && !isTransforming() && drag_ == Drag::None) {
         setViewAngle(0); // Échap : retour à l'affichage droit, comme dans Photoshop
         return;
     }
@@ -5917,7 +5922,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         case Qt::Key_Escape: cancelTransform(); return;
         case Qt::Key_Delete:
         case Qt::Key_Backspace: perspectiveRemoveSelected(); return;
-        default: return; // pas de flèches : les plans ne se déplacent qu'à la souris
+        case Qt::Key_PageDown: perspectiveNextCorner(1); return;
+        case Qt::Key_PageUp: perspectiveNextCorner(-1); return;
+        default:
+            if (componentArrow(e)) perspectiveNudge(arrowDelta(e));
+            return;
         }
     }
     if (isPuppetWarping() && drag_ == Drag::None) {

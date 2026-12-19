@@ -885,10 +885,13 @@ private:
     double perspectivePreviewScale_ = 0;
     std::vector<img::PerspectivePlane> perspectiveDragStart_;
     QPointF perspectiveFrom_;
-    std::pair<int, int> perspectiveCorner_{-1, -1};
-    int perspectivePlane_ = -1;
+    std::pair<int, int> perspectiveFocusBefore_{-1, -1};
+    int perspectiveHandle_ = -1; // 0 à 3 pour les coins, 4 à 7 pour le milieu des arêtes
     bool perspectiveNew_ = false;
-    std::pair<int, int> perspectiveCornerAt(QPointF pos) const;
+    std::pair<int, int> perspectiveHandleAt(QPointF pos) const;
+    void perspectiveNextCorner(int direction);
+    void perspectiveNudge(QPoint delta);
+    void perspectiveCancelDrag();
     int perspectivePlaneAt(QPointF doc) const;
     bool perspectivePress(QPointF pos, Qt::KeyboardModifiers mods);
     void perspectiveMove(QPointF pos, Qt::KeyboardModifiers mods);

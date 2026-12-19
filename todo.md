@@ -1050,11 +1050,14 @@ Fait :
 - [x] Flou de l'objectif. Un clic sur l'aperçu de l'image règle la distance focale d'après la transparence
       d'origine, le masque de fusion ou une couche alpha, avec Inverser. Plus rapide réduit l'aperçu au-delà
       de cinq mégapixels si le zoom le permet. Plus précis, OK et Dernier filtre gardent la pleine résolution.
-- [ ] Déformation de perspective (calculs de PhotoCraft : une homographie par plan, raccord aux arêtes partagées) :
-      grisée sur un objet dynamique (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de
-      remplissage et sur l'arrière-plan, comme la marionnette ; le masque vectoriel ne suit pas ; pas de poignées sur
-      les arêtes en mode Disposition ni de message d'aide animé ; les plans ne se déplacent pas aux flèches ; les
-      bulles des trois boutons de redressement sont traduites de l'anglais, sans relevé sur un Photoshop français
+- [x] Déformation de perspective. En Disposition, les poignées rondes déplacent les arêtes en gardant les
+      coins liés. Page précédente et Page suivante parcourent les coins des plans. Les flèches déplacent le
+      coin, l'arête ou le plan choisi de 1 px ou de 10 avec Maj, dans le sens de la vue. Échap ou Annuler
+      pendant un glisser reprend le geste seul.
+- [ ] Déformation de perspective. La commande reste grisée sur un objet dynamique, un calque de texte,
+      de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel ne suit
+      pas. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
+      sur un Photoshop français.
 - [ ] Déformation de la marionnette (calculs de PhotoCraft : maillage et ARAP) : grisée sur un objet dynamique
       (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de remplissage (Photoshop propose
       de pixelliser) et sur l'arrière-plan (PhotoCraft) ; avec une sélection, seuls les pixels sélectionnés se
