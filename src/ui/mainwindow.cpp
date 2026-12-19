@@ -6636,17 +6636,13 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     }
     case A::Stroke: {
         if (!s->pathAt(index) || !canPaint(s)) return;
-        PathStrokeChoice c;
-        // Le bouton prend l'outil de peinture actif (crayon, gomme), sinon la forme
-        c.tool = tools_.tool == Tool::Pencil ? PathStrokeChoice::Pencil : tools_.tool == Tool::Eraser ? PathStrokeChoice::Eraser : PathStrokeChoice::Brush;
+        PathStrokeChoice c; // le bouton du panneau utilise toujours le Pinceau, Alt + clic ouvre le choix de l’outil
         if (dialog) {
             const auto chosen = askPathStroke(this, pathStroke_);
             if (!chosen) return;
             c = pathStroke_ = *chosen;
         }
-        const img::BrushSettings& brush = c.tool == PathStrokeChoice::Pencil ? tools_.pencil : c.tool == PathStrokeChoice::Eraser ? tools_.eraser : tools_.brush;
-        const bool erase = c.tool == PathStrokeChoice::Eraser;
-        s->strokePath(index, brush, s->docColor(toRgba8(erase ? tools_.background : tools_.foreground)), erase, c.simulatePressure, subs);
+        if (auto* canvas = currentCanvas()) canvas->strokePath(s->pathForPainting(index, subs), c.tool, c.simulatePressure);
         break;
     }
     case A::WorkPath: {

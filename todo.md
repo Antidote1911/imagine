@@ -528,7 +528,7 @@ Fait :
       forme)
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
       panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
-      estimée) et Alt + clic y pose un sommet ; « Contour du tracé » ne propose que le Crayon, la Forme et la Gomme ;
+      estimée) et Alt + clic y pose un sommet ;
       la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
       points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
 - [ ] Correction de perspective par recadrage (règles de PhotoCraft) : pas de magnétisme sur les bords
@@ -2397,8 +2397,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
-- [ ] Peinture et retouche : Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
-      outil Remplissage de contour (#22322)
+- [ ] Peinture et retouche : outil Remplissage de contour (#22322)
+- [x] Contour du tracé (#16182). Les 17 outils utilisent chacun leur forme et leur traitement. Les sous-tracés
+      sélectionnés se peignent en une seule étape d’historique. La pression simulée varie même sur un segment droit.
+      Le bouton du panneau utilise le Pinceau quel que soit l’outil actif.
 - [x] Correcteur localisé, Contenu pris en compte (#12583). Un clic recopie un motif opaque sans le décaler
       si toutes ses répétitions concordent autour du tampon. Sinon le remplissage habituel reste en place.
 - [x] Crayon et gomme en mode Crayon. Contours des pointes rondes mesurés en RVB 8 et 16 bits, y compris

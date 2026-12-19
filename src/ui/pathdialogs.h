@@ -3,10 +3,13 @@
 
 #include "core/blend.h"
 #include "core/mask.h"
+#include "toolstate.h"
 
 #include <QColor>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
+#include <array>
 #include <optional>
 
 class QWidget;
@@ -46,8 +49,11 @@ std::optional<PathFillChoice> askPathFill(QWidget* parent, const PathFillChoice&
 
 // « Contour du tracé » : Outil, Simuler la pression
 struct PathStrokeChoice {
-    enum Tool { Pencil, Brush, Eraser };
-    int tool = Brush;
+    static constexpr std::array tools = {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::BackgroundEraser, Tool::CloneStamp,
+                                         Tool::PatternStamp, Tool::Healing, Tool::SpotHealing, Tool::HistoryBrush, Tool::Blur, Tool::Sharpen,
+                                         Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::ColorReplacement, Tool::MixerBrush};
+    static bool accepts(Tool t) { return std::find(tools.begin(), tools.end(), t) != tools.end(); }
+    Tool tool = Tool::Brush;
     bool simulatePressure = false;
 };
 std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeChoice& last);

@@ -202,6 +202,13 @@
 #include <QToolTip>
 #include <QTabWidget>
 
+// Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
+static QImage canvasView(CanvasWidget* canvas)
+{
+    if (auto* gl = canvas->findChild<QOpenGLWidget*>()) return gl->grabFramebuffer();
+    return canvas->grab().toImage();
+}
+
 class UiTest : public QObject {
     Q_OBJECT
 private slots:
@@ -3972,8 +3979,7 @@ private slots:
         QVERIFY(canvas->removeWaiting() == 3 && dark(0, 45) && s->history().index() == states);
         QVERIFY(button("removeApply")->isEnabled() && !button("removeEach")->isEnabled());
         // L'incrustation teinte la zone peinte, pas l'image
-        auto* gl = canvas->findChild<QOpenGLWidget*>();
-        const QImage view = gl ? gl->grabFramebuffer() : canvas->grab().toImage();
+        const QImage view = canvasView(canvas);
         QVERIFY(view.pixelColor(at(45, 73) * view.devicePixelRatio()) != view.pixelColor(at(45, 100) * view.devicePixelRatio()));
         w.command(QStringLiteral("edit.undo"))->trigger(); // le dernier trait
         QVERIFY(canvas->removeWaiting() == 2 && s->history().index() == states);
@@ -4198,10 +4204,10 @@ private slots:
         QTest::mouseMove(canvas, at(84, 30));
         QEnterEvent enter(QPointF(at(84, 30)), QPointF(at(84, 30)), QPointF(canvas->mapToGlobal(at(84, 30))));
         QApplication::sendEvent(canvas, &enter);
-        const QImage withOverlay = canvas->grab().toImage();
+        const QImage withOverlay = canvasView(canvas);
         c.overlay.show = false;
         canvas->update();
-        const QImage without = canvas->grab().toImage();
+        const QImage without = canvasView(canvas);
         QVERIFY(withOverlay != without);
         c.overlay.show = true;
         c.overlay.clipped = true;
@@ -4212,7 +4218,7 @@ private slots:
             c.brush.hardness = 0;
             c.brush.opacity = 0.1f;
             c.overlay.opacity = 100;
-            const auto seen = [&](double x) { return canvas->grab().toImage().pixelColor(at(x, 30)); };
+            const auto seen = [&](double x) { return canvasView(canvas).pixelColor(at(x, 30) * canvas->devicePixelRatioF()); };
             c.overlay.show = false;
             const QColor middle = seen(84.5), edge = seen(95.5);
             c.overlay.show = true;
@@ -4868,6 +4874,103 @@ private slots:
         w.setTool(Tool::Rectangle);
         QTest::keyClick(canvas, Qt::Key_Escape);
         QVERIFY(!s->doc().hasSelection());
+    }
+
+    // Le dialogue exécute chacun des dix-sept vrais outils avec sa propre forme (PhotoCraft #16182).
+    void pathStrokeTools()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(144, 96, true);
+        auto* s = canvas->session();
+        s->addLayer();
+        auto& d = s->doc();
+        const int index = s->newPath(QStringLiteral("Deux lignes"));
+        s->setActivePath(index);
+        s->pathAt(index)->subpaths = {{false, {img::Knot::corner(40, 35), img::Knot::corner(104, 35)}},
+                                      {false, {img::Knot::corner(40, 65), img::Knot::corner(104, 65)}}};
+        d.layer(1).pixels.fillRect(d.bounds(), {75, 120, 190, 255});
+        s->notifyPixels(QRect(0, 0, 144, 96));
+        s->commit(QStringLiteral("Source"));
+        QVERIFY(s->setHistorySource(s->history().index()));
+        for (int y = 0; y < 96; y += 4)
+            for (int x = 0; x < 144; x += 4)
+                if (((x + y) / 4) % 2 == 0) d.layer(1).pixels.fillRect({x, y, 4, 4}, {210, 145, 75, 255});
+        for (int y : {35, 65}) d.layer(1).pixels.fillRect({67, y - 2, 10, 4}, {15, 30, 50, 255});
+        s->notifyPixels(QRect(0, 0, 144, 96));
+        s->commit(QStringLiteral("Damier"));
+        const auto before = d.layer(1).pixels;
+        const int step = s->history().index();
+        w.setTool(Tool::Pen);
+        auto& t = w.tools();
+        t.foreground = QColor(255, 0, 45);
+        t.clone.slot().source = QPointF(14, 12);
+        t.clone.slot().owner = s;
+        auto* panel = qobject_cast<PathsPanel*>(w.panel(QStringLiteral("paths")));
+        QVERIFY(panel);
+        const auto changed = [&](int row) {
+            for (int y = row - 5; y <= row + 5; ++y)
+                for (int x = 36; x < 109; ++x)
+                    if (d.layer(1).pixels.pixel(x, y) != before.pixel(x, y)) return true;
+            return false;
+        };
+        Tool last = Tool::Brush;
+        for (Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::BackgroundEraser, Tool::CloneStamp, Tool::PatternStamp,
+                          Tool::Healing, Tool::SpotHealing, Tool::HistoryBrush, Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge,
+                          Tool::Burn, Tool::Sponge, Tool::ColorReplacement, Tool::MixerBrush}) {
+            t.tool = tool;
+            t.activeBrush().size = tool == Tool::Pencil ? 3 : 13;
+            t.tool = Tool::Pen;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* combo = dlg->findChild<QComboBox*>(QStringLiteral("pathStrokeTool"));
+                QVERIFY(combo);
+                QCOMPARE(combo->count(), 17);
+                QCOMPARE(combo->currentData().toInt(), static_cast<int>(last));
+                const int item = combo->findData(static_cast<int>(tool));
+                QVERIFY(item >= 0 && combo->model()->index(item, 0).flags().testFlag(Qt::ItemIsEnabled));
+                combo->setCurrentIndex(item);
+                dlg->accept();
+            });
+            emit panel->actionRequested(PathsPanel::Action::Stroke, true);
+            QCOMPARE(t.tool, Tool::Pen);
+            QVERIFY(!canvas->isStroking());
+            QVERIFY2(s->history().index() == step + 1, qPrintable(toolName(tool)));
+            QCOMPARE(s->history().label(step + 1), QStringLiteral("Contour du tracé"));
+            QVERIFY2(changed(35) && changed(65), qPrintable(toolName(tool)));
+            QCOMPARE(d.layer(1).pixels.pixel(0, 0), before.pixel(0, 0));
+            if (tool == Tool::Pencil) QCOMPARE(d.layer(1).pixels.pixel(72, 39), before.pixel(72, 39));
+            if (tool == Tool::Brush) QVERIFY(d.layer(1).pixels.pixel(72, 39) != before.pixel(72, 39));
+            if (tool == Tool::Eraser) QCOMPARE(d.layer(1).pixels.pixel(72, 35).a, 0);
+            QVERIFY(!t.clone.slot().offset);
+            s->undo();
+            QCOMPARE(s->history().index(), step);
+            QVERIFY(!changed(35) && !changed(65));
+            last = tool;
+        }
+        // Un seul composant et un segment droit sans sommet central. La pression doit quand même monter au milieu.
+        t.brush.size = 17;
+        t.brush.pressureSize = true;
+        const auto part = s->pathForPainting(index, {1});
+        QVERIFY(canvas->strokePath(part, Tool::Brush, true));
+        QVERIFY(!changed(35) && changed(65));
+        QCOMPARE(d.layer(1).pixels.pixel(41, 70), before.pixel(41, 70));
+        QVERIFY(d.layer(1).pixels.pixel(72, 70) != before.pixel(72, 70));
+        s->undo();
+        w.setTool(Tool::Eraser);
+        emit panel->actionRequested(PathsPanel::Action::Stroke, false); // le bouton du panneau prend toujours le Pinceau
+        QCOMPARE(t.tool, Tool::Eraser);
+        QCOMPARE(d.layer(1).pixels.pixel(72, 35).a, 255);
+        QVERIFY(d.layer(1).pixels.pixel(72, 35).r > 240);
+        s->undo();
+        t.clone.slot().source.reset();
+        QVERIFY(!canvas->strokePath(part, Tool::CloneStamp, false));
+        QCOMPARE(s->history().index(), step);
+        QVERIFY(!canvas->isStroking());
     }
 
     void pathTools()
@@ -15129,11 +15232,11 @@ private slots:
         QCOMPARE(w.tools().pathThickness, 5.0);
         QCOMPARE(w.tools().pathColor, QColor(0xff, 0x4a, 0x4a));
         // L'écran : une ligne rouge d'au moins 4 px d'épaisseur au milieu du tracé
-        const QImage shot = canvas->grab().toImage();
+        const QImage shot = canvasView(canvas);
         const QPoint mid = canvas->fromDoc({100, 100}).toPoint();
         int reds = 0;
         for (int dy = -4; dy <= 4; ++dy) {
-            const QColor c = shot.pixelColor(mid.x(), mid.y() + dy);
+            const QColor c = shot.pixelColor((mid + QPoint(0, dy)) * shot.devicePixelRatio());
             if (c.red() > 200 && c.green() < 110 && c.blue() < 110) ++reds;
         }
         QVERIFY2(reds >= 4, qPrintable(QString::number(reds)));
@@ -15153,9 +15256,9 @@ private slots:
             QTest::mouseClick(canvas, Qt::LeftButton, {}, a);
             QVERIFY(canvas->penSubpath() >= 0);
             const auto redAt = [&](QPointF d) {
-                const QImage shot = canvas->grab().toImage();
+                const QImage shot = canvasView(canvas);
                 const QPoint q = canvas->fromDoc(d).toPoint();
-                const QColor c = shot.pixelColor(q);
+                const QColor c = shot.pixelColor(q * shot.devicePixelRatio());
                 return c.red() > 200 && c.green() < 110;
             };
             QTest::mouseMove(canvas, b);
@@ -18413,9 +18516,7 @@ private slots:
         QTest::keyClicks(canvas, QStringLiteral("I"));
         {
             // Le voile rouge à 50 % se mêle au blanc en lumière linéaire : 255, 187, 187 (PhotoCraft #12083)
-            // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
-            auto* gl = canvas->findChild<QOpenGLWidget*>();
-            const QImage view = gl ? gl->grabFramebuffer() : canvas->grab().toImage();
+            const QImage view = canvasView(canvas);
             const QColor veil = view.pixelColor(at(290, 190) * view.devicePixelRatio());
             QVERIFY2(veil.red() >= 253 && std::abs(veil.green() - 187) <= 3 && std::abs(veil.blue() - 187) <= 3,
                      qPrintable(QStringLiteral("%1 %2 %3").arg(veil.red()).arg(veil.green()).arg(veil.blue())));

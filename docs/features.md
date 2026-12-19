@@ -401,6 +401,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Paths and shapes
 
+- In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
+  and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
+  midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.
 - Paths: Pen, Freeform Pen and Curvature Pen (`P`), Add, Delete and Convert Anchor Point, Path Selection and Direct Selection (`A`); Paths panel (work path, saved paths, fill, stroke, load as selection with Ctrl+Enter, make work path from the selection, Clipping Path… with its flatness, kept in PSD files); Free Transform Path (with Path Selection or Direct Selection, Edit › Free Transform and the Transform commands act on the chosen path alone, warp and distort included); Direct Selection deletes a single clicked segment; paths follow crops, resizes and rotations
 - Shapes: Rectangle, Ellipse, Triangle, Polygon (with stars), Star, Line (with arrowheads) and Custom Shape (34 built-in shapes from PhotoCraft, Shapes panel, Edit › Define Custom Shape) (`U`), in Shape mode (shape layers), Path mode or Pixels mode; Shift for squares, circles and 45° lines, Alt to draw from the centre, a click opens « Create Rectangle »; Rectangle, Ellipse, Triangle, Polygon, Star and Line make live shapes: size, corner radii, sides, star ratio and line weight stay editable in the Properties panel (Shape section; a line's Transform shows its length, thickness and angle), moves and scales keep them, the path tools ask before turning one into a regular path, and PSD files keep them (vogk); shape layers can be edited with the path tools and transformed with Free Transform
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)

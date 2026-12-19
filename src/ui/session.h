@@ -648,9 +648,7 @@ public:
     // « Remplir le tracé » : la zone du tracé, comme Edition › Remplir (feather : rayon de contour progressif)
     bool fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern = nullptr,
                   const std::vector<int>& subs = {}); // subs : seuls ces composants (vide : tout le tracé)
-    // « Contour du tracé » : la forme de l'outil choisi suit chaque sous-tracé (erase : la gomme) ; simulatePressure :
-    // le trait s'affine aux deux bouts
-    bool strokePath(int index, const img::BrushSettings& brush, img::Rgba8 color, bool erase, bool simulatePressure, const std::vector<int>& subs = {});
+    img::Path pathForPainting(int index, const std::vector<int>& subs);
     // Ajoute des composants au tracé choisi, sinon au tracé de travail ; le premier ajouté, ou −1 si le calque les refuse
     int pasteComponents(const std::vector<img::Subpath>& subs);
     // Tracé de travail d'après la sélection (tolérance en pixels)
