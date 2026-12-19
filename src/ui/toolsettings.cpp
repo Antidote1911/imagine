@@ -178,6 +178,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("wandAllLayers", t.wand.allLayers);
     OPTION("quickSelection", t.quick.brush);
     OPTION("quickAllLayers", t.quick.allLayers);
+    OPTION("quickEnhanceEdge", t.quick.enhanceEdge);
     OPTION("selectionBrush", t.selectionBrush.brush);
     OPTION("selectionBrushSubtract", t.selectionBrush.subtract);
     OPTION("adjustmentBrush", t.adjustmentBrush.brush);

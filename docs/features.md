@@ -329,7 +329,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
 - Select › Transform Selection
 - Magnetic Lasso (`L`): the border snaps to the image's edges as the pointer moves
-- Quick Selection tool (`W`): the selection grows to the image's edges from a brush stroke
+- With Quick Selection (`W`), brush over an area to extend the selection to nearby edges. Enable Enhance Edge to
+  fit the boundary to image details and soften it slightly on the inside. In New Selection mode, click inside the
+  selection to deselect or drag within it to move the outline. Clicking the pasteboard also deselects unless
+  you are subtracting.
 - With Object Selection (`W`), hover over an object to highlight it, then click to select it. You can also draw a
   rectangle or lasso around it. Hold `N` to preview all detected objects or turn on Show All Objects. Use the gear
   menu to choose automatic or manual refresh and set the overlay color, outline, opacity and visibility. In manual

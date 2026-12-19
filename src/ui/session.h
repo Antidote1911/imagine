@@ -869,7 +869,7 @@ public:
     void setGuides(std::vector<img::Guide> guides, const QString& label);
     void removeGuides(std::vector<int> indices, const QString& label);
     void setSlicesLocked(bool on) { slicesLocked_ = on; }
-    bool quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op);
+    bool quickSelection(const std::vector<QPointF>& points, float size, bool allLayers, img::Mask::Op op, bool enhanceEdge = false);
     // Gomme magique (règle de PhotoCraft) : efface la zone de la baguette autour de at ; l'arrière-plan devient
     // d'abord « Calque 0 » ; pixels transparents verrouillés (ou masque) : peint la couleur d'arrière-plan
     bool magicEraser(QPoint at, int tolerance, bool antialias, bool contiguous, bool allLayers, int opacity, img::Rgba8 background);

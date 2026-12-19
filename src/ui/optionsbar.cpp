@@ -3832,7 +3832,7 @@ void OptionsBar::showCount(const img::Document* doc)
 }
 
 // Sélection rapide, dans l'ordre de Photoshop : Nouvelle sélection, Ajouter, Soustraire ; forme ; « Échantillonner
-// tous les calques », « Accentuation automatique » ; « Sélectionner le sujet », « Sélectionner et masquer… »
+// tous les calques », « Améliorer le contour » ; « Sélectionner le sujet », « Sélectionner et masquer… »
 // Pinceau mélangeur, dans l'ordre de Photoshop : forme, panneau Formes, charge actuelle (et son menu), Charger et
 // Nettoyer après chaque trait, combinaison, Humidité, Charge, Mélange, Flux, aérographe, lissage, Échantillonner tous
 // les calques, pression
@@ -4422,7 +4422,11 @@ QWidget* OptionsBar::quickSelectPage()
     l->addWidget(angleField([this] { return &tools_->quick.brush; }));
     l->addWidget(separator());
     l->addWidget(quickAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
-    l->addWidget(fixedCheck(tr("Accentuation automatique")));
+    quickAllLayers_->setObjectName(QStringLiteral("quickAllLayers"));
+    l->addWidget(quickEnhance_ = new QCheckBox(tr("Améliorer le contour")));
+    quickEnhance_->setObjectName(QStringLiteral("quickEnhanceEdge"));
+    l->addWidget(new QLabel(tr("Alt pour soustraire")));
+    l->addWidget(separator());
     auto* subject = new QPushButton(tr("Sélectionner le sujet"));
     subject->setObjectName(QStringLiteral("selectSubject"));
     connect(subject, &QPushButton::clicked, this, &OptionsBar::subjectRequested);
@@ -4436,11 +4440,13 @@ QWidget* OptionsBar::quickSelectPage()
         if (syncing_) return;
         tools_->quick.brush.size = static_cast<float>(quickSize_->value());
         tools_->quick.allLayers = quickAllLayers_->isChecked();
+        tools_->quick.enhanceEdge = quickEnhance_->isChecked();
         quickPreset_->setText(QString::number(quickSize_->value()));
         emit changed();
     };
     connect(quickSize_, &QSlider::valueChanged, this, apply);
     connect(quickAllLayers_, &QCheckBox::toggled, this, apply);
+    connect(quickEnhance_, &QCheckBox::toggled, this, apply);
     return w;
 }
 
@@ -5232,6 +5238,7 @@ void OptionsBar::refresh()
         quickSize_->setValue(static_cast<int>(q.brush.size));
         quickPreset_->setText(QString::number(quickSize_->value()));
         quickAllLayers_->setChecked(q.allLayers);
+        quickEnhance_->setChecked(q.enhanceEdge);
     }
     bucketSource_->setCurrentIndex(tools_->bucket.usePattern ? 1 : 0);
     bucketPattern_->setEnabled(tools_->bucket.usePattern);

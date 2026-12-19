@@ -53,14 +53,14 @@ RgbImage downsample(const RgbImage& in, int step)
 }
 
 // Les pixels coupés : la couleur, la transparence lue comme une couleur lointaine ; réduits d'un facteur step
-RgbImage cutImage(const QuickSampler& sampler, Rect r, int step)
+RgbImage cutImage(const QuickSampler& sampler, Rect r, int step, bool layerAlpha)
 {
     std::vector<std::array<float, 4>> rgba;
     sampler(r, rgba);
     RgbImage full{r.w, r.h, std::vector<std::array<float, 3>>(static_cast<size_t>(r.w) * r.h)};
     for (size_t i = 0; i < full.px.size() && i < rgba.size(); ++i) {
         const float a = std::isfinite(rgba[i][3]) ? std::clamp(rgba[i][3], 0.0f, 1.0f) : 0.0f;
-        for (size_t c = 0; c < 3; ++c) full.px[i][c] = std::clamp(rgba[i][c], 0.0f, 1.0f) * a + kTransparent * (1 - a);
+        for (size_t c = 0; c < 3; ++c) full.px[i][c] = std::clamp(rgba[i][c], 0.0f, 1.0f) * a + (layerAlpha ? kTransparent : 0.5f) * (1 - a);
     }
     return step > 1 ? downsample(full, step) : full;
 }
@@ -339,7 +339,7 @@ std::vector<float> distanceTransform(const std::vector<bool>& seeds, int w, int 
 }
 
 std::optional<QuickRegion> quickSelect(const QuickSampler& sampler, int width, int height, const std::vector<std::pair<float, float>>& points,
-                                       float size)
+                                       float size, bool layerAlpha)
 {
     const Rect canvas{0, 0, width, height};
     if (points.empty() || canvas.empty()) return std::nullopt;
@@ -364,7 +364,7 @@ std::optional<QuickRegion> quickSelect(const QuickSampler& sampler, int width, i
         const Rect grown = Rect{bbox.x - margin, bbox.y - margin, bbox.w + 2 * margin, bbox.h + 2 * margin}.intersected(canvas);
         const int wx = snap(grown.x), wy = snap(grown.y);
         const Rect window{wx, wy, grown.right() - wx, grown.bottom() - wy};
-        const RgbImage img = cutImage(sampler, window, step);
+        const RgbImage img = cutImage(sampler, window, step, layerAlpha);
         const auto s = static_cast<float>(step);
         std::vector<std::pair<float, float>> pts;
         for (const auto& [x, y] : points) pts.emplace_back((x - static_cast<float>(window.x)) / s, (y - static_cast<float>(window.y)) / s);

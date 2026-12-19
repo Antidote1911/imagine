@@ -4800,9 +4800,65 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection rapide"));
         QCOMPARE(d.selection().bounds(), (img::Rect{100, 60, 80, 80}));
         QCOMPARE(w.tools().quick.op, img::Mask::Op::Add);
-        // Alt + clic dans le carré : retiré
+        // Alt marque le centre de la forme d'un signe moins, puis le clic retire le carré.
+        const QPoint center = at(140, 100);
+        QEnterEvent enter(center, center, canvas->mapToGlobal(QPointF(center)));
+        QApplication::sendEvent(canvas, &enter);
+        const auto cursorCenter = [&] {
+            QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            canvas->paintOverlay(painter, canvas->rect());
+            painter.end();
+            return image.pixelColor(center).alpha();
+        };
+        QCOMPARE(cursorCenter(), 0);
+        QTest::keyPress(canvas, Qt::Key_Alt);
+        QVERIFY(cursorCenter() > 0);
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        QCOMPARE(cursorCenter(), 0);
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(140.25, 100.25));
         QVERIFY(!d.hasSelection() || d.selection().at(140, 100) == 0);
+        s->deselect();
+        auto* bar = w.findChild<OptionsBar*>();
+        auto* enhance = w.findChild<QCheckBox*>(QStringLiteral("quickEnhanceEdge"));
+        QVERIFY(bar && enhance && enhance->isEnabled() && !enhance->isChecked());
+        bar->resetTools(false);
+        enhance->click();
+        QVERIFY(w.tools().quick.enhanceEdge);
+        // Sans sélection, Alt choisit l'objet. La retouche suit le bord et ne change pas le mode.
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(140, 100));
+        QVERIFY(d.hasSelection() && d.selection().at(140, 100) == 255);
+        QVERIFY(d.selection().at(100, 100) > 0 && d.selection().at(100, 100) < 255);
+        QCOMPARE(w.tools().quick.op, img::Mask::Op::Replace);
+        // Nouvelle sélection sur le masque : déplacer le contour sans les pixels, puis désélectionner au clic.
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(135, 95));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 105));
+        QCOMPARE(d.selection().bounds().x, 110);
+        QCOMPARE(d.layer(0).pixels.pixel(102, 80).r, uint8_t(255));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacer la sélection"));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(140, 100));
+        QVERIFY(!d.hasSelection());
+        QCOMPARE(w.tools().quick.op, img::Mask::Op::Replace);
+        bar->resetTools(false);
+        QVERIFY(!enhance->isChecked());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(140, 100));
+        QCOMPARE(d.selection().at(100, 100), uint8_t(255));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, at(-40, 100));
+        QVERIFY(d.hasSelection());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-40, 100));
+        QVERIFY(!d.hasSelection());
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Sélection rapide"));
+        const int before = s->history().index();
+        for (auto mode : {img::ColorMode::Indexed, img::ColorMode::Bitmap}) {
+            d.color.format.mode = mode;
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, center);
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box && box->text().contains(mode == img::ColorMode::Indexed ? QStringLiteral("indexées") : QStringLiteral("Bitmap")));
+            box->accept();
+            QCOMPARE(s->history().index(), before);
+        }
+        d.color.format.mode = img::ColorMode::Rgb;
     }
 
     void selectionBrush()
@@ -5156,6 +5212,7 @@ private slots:
         t.eraserMode = EraserMode::Block;
         t.clone.aligned = false;
         t.wand.tolerance = 77;
+        t.quick.enhanceEdge = true;
         t.object.manualRefresh = t.object.showAll = true;
         t.object.hardEdge = false;
         t.object.overlayColor = 3;
@@ -5181,6 +5238,7 @@ private slots:
         ToolState back;
         loadToolSettings(settings, back);
         QCOMPARE(back.tool, Tool::Eraser);
+        QVERIFY(back.quick.enhanceEdge);
         QVERIFY(back.object.manualRefresh && !back.object.hardEdge && !back.object.showAll);
         QCOMPARE(back.object.overlayColor, 3);
         QCOMPARE(back.object.overlayOpacity, 84);

@@ -637,9 +637,10 @@ Fait :
       avec « Charger uniquement les couleurs unies ». La vignette montre la charge du prochain trait, y compris
       le prélèvement de 64 × 64 pixels et sa transparence. Elle suit le nettoyage et la couleur de premier plan.
 - [ ] Annotation : Fichier › Importation › Annotations… reste grisé
-- [ ] Sélection rapide : modèle de PhotoCraft (coupe minimale ajustée sur les masques de Photoshop) ; la sélection
-      se calcule au relâchement, pas pendant le trait ; Angle, « Accentuation automatique » et « Sélectionner le
-      sujet » grisés
+- [x] Sélection rapide (PhotoCraft). Le trait s'affiche pendant le geste et la coupe se fait au relâchement.
+      Angle, Échantillonner tous les calques, Améliorer le contour, Sélectionner le sujet. Alt soustrait et
+      marque le curseur, sauf sans sélection. En mode Nouvelle sélection, cliquer à l'intérieur désélectionne
+      et glisser à l'intérieur déplace le contour. Refus en couleurs indexées et en mode Bitmap.
 - [x] Panneau Motifs : les motifs intégrés de PhotoCraft (Géométriques, Textures) et « Mes motifs » ; un clic
       choisit le motif des outils et de Remplir
 - [x] Le panneau Motifs renomme (F2), supprime (Suppr, avec confirmation), importe et exporte une sélection

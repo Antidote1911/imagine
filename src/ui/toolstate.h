@@ -279,7 +279,7 @@ struct SliceSettings {
 // Sélection rapide : forme de 30 px (Photoshop) ; « Nouvelle sélection » passe à « Ajouter » après le premier trait
 struct QuickSelectSettings {
     img::BrushSettings brush = startBrush(30, 1);
-    bool allLayers = false;
+    bool allLayers = false, enhanceEdge = false;
     img::Mask::Op op = img::Mask::Op::Replace;
 };
 // Sélection d'objet : outil de recherche d'objets (un clic prend l'objet sous le pointeur), mode Rectangle ou
