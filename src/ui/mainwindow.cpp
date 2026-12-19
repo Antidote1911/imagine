@@ -12731,6 +12731,48 @@ std::vector<MainWindow::ContextItem> MainWindow::canvasContextItems(QPointF docP
     const auto cmd = [&](const char* id, const QString& label = QString()) { v.push_back({QLatin1String(id), label}); };
     const auto sep = [&] { v.push_back({}); };
     const Tool tool = tools_.tool;
+    // Déformation de la marionnette (PhotoCraft #16734). Le clic droit sur une épingle
+    // du groupe le garde. Seule la suppression porte sur tout le groupe.
+    if (canvas->isPuppetWarping()) {
+        const auto& p = *tools_.transform.puppet;
+        const auto& pins = p.warp.pins;
+        const int hit = canvas->puppetPinAt(canvas->fromDoc(docPos));
+        if (hit < 0 && !canvas->puppetRestPoint(docPos)) return {};
+        const auto pin = hit < 0 ? std::nullopt : std::optional{pins[size_t(hit)]};
+        const auto row = [&](const QString& name, std::function<void()> run, bool enabled = true) {
+            v.push_back({{}, name, [this, canvas, hit, pin, run = std::move(run)] {
+                // Une annulation ou un changement de document peut avoir invalidé la cible pendant le menu.
+                if (currentCanvas() != canvas || !canvas->isPuppetWarping()) return;
+                const auto& now = tools_.transform.puppet->warp.pins;
+                if (pin && (size_t(hit) >= now.size() || now[size_t(hit)] != *pin)) return;
+                run();
+            }, enabled});
+        };
+        if (pin) {
+            if (std::find(p.selected.begin(), p.selected.end(), hit) == p.selected.end()) canvas->puppetSelect({hit});
+            const auto change = [this, canvas, hit](auto apply) {
+                return [this, canvas, hit, apply] {
+                    const auto& current = *tools_.transform.puppet;
+                    auto edited = current.warp.pins;
+                    apply(edited[size_t(hit)]);
+                    canvas->puppetSetPins(std::move(edited), current.selected);
+                };
+            };
+            row(tr("Supprimer l'épingle"), [canvas] { canvas->puppetRemoveSelected(); });
+            row(tr("Rotation automatique"), change([](auto& target) { target.rotate.reset(); }), pin->rotate.has_value());
+            row(tr("Réinitialiser la profondeur"), change([](auto& target) { target.depth = 0; }));
+            sep();
+            row(tr("Avancer l'épingle"), change([](auto& target) { ++target.depth; }));
+            row(tr("Reculer l'épingle"), change([](auto& target) { --target.depth; }));
+        } else {
+            row(tr("Ajouter une épingle"), [canvas, docPos] { canvas->puppetAddPin(docPos); });
+        }
+        sep();
+        row(tr("Supprimer toutes les épingles"), [canvas] { canvas->puppetRemoveAll(); }, !pins.empty());
+        row(tr("Sélectionner toutes les épingles"), [canvas] { canvas->puppetSelectAll(); }, pins.size() > 1);
+        row(p.showMesh ? tr("Masquer le maillage") : tr("Afficher le maillage"), [this] { command(QStringLiteral("view.show.mesh"))->trigger(); });
+        return v;
+    }
     if (canvas->isEditingText()) return textContextItems(canvas, docPos);
     if (tool == Tool::Type || tool == Tool::VerticalType)
         if (const int i = canvas->textLayerUnder(docPos); i >= 0) return textLayerContextItems(canvas, i);

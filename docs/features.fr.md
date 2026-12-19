@@ -605,6 +605,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   épingle en rotation automatique. Glisser à proximité avec Alt pour fixer un angle à partir de cette orientation.
   Alt + clic supprime une épingle. H masque ou affiche les épingles et Affichage › Afficher › Filet règle
   séparément le maillage. Ctrl+Z annule un geste et Entrée applique la déformation en une seule étape.
+  Le clic droit sur le maillage ajoute une épingle. Sur une épingle, il permet de régler sa profondeur,
+  de rétablir sa rotation automatique ou de supprimer les épingles choisies. Les deux menus permettent
+  aussi de sélectionner ou de supprimer toutes les épingles et de masquer ou d'afficher le maillage.
 - Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
   pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les
   arêtes communes entraînent les deux plans. En mode Déformation, glisser un coin pour déformer l'image,

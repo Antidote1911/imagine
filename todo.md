@@ -1062,6 +1062,10 @@ Fait :
       sous l'épingle, y compris au début d'une rotation avec Alt. Inser pose une épingle. Page précédente et
       suivante, Début, Fin, Ctrl+A et les flèches permettent de choisir et de déplacer les épingles. La pose
       et son glisser forment un seul geste annulable, Échap le reprend sans quitter la déformation.
+- [x] Menu des épingles de la marionnette (#16734). Le clic droit sur le maillage propose la pose.
+      Sur une épingle, la rotation automatique et la profondeur s'appliquent à elle seule et Supprimer
+      au groupe choisi. Les deux menus proposent la sélection ou la suppression de toutes les épingles
+      et l'affichage du maillage.
 - [ ] Déformation de la marionnette. La commande reste grisée sur un objet dynamique, un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
       sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
