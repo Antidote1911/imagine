@@ -38,6 +38,8 @@ signals:
 private:
     void fillMenu(QMenu& menu, int row);
     void rebuild();
+    void requestThumbnail();
+    bool thumbnailPending_ = false;
     void rowClicked(int row);
     void setSourceAt(int row);
     void newSnapshotClicked(bool alt);

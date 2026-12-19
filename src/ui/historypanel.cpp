@@ -1,6 +1,7 @@
 #include "historypanel.h"
 
 #include "icons.h"
+#include "imageio.h"
 #include "session.h"
 
 #include <QApplication>
@@ -10,6 +11,13 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QStyledItemDelegate>
+#include <QThreadPool>
+
+#include <algorithm>
+#include <memory>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -22,9 +30,50 @@
 
 namespace {
 
-enum Role { KindRole = Qt::UserRole, IndexRole };
+enum Role { KindRole = Qt::UserRole, IndexRole, IdRole, PreviewRole, RatioRole };
 enum Kind { SnapshotKind, StateKind };
 constexpr int kSourceWidth = 24; // colonne de la source, à gauche de chaque ligne
+
+constexpr int kThumbSide = 32; // largeur en points du panneau de PhotoCraft
+constexpr QSize kSnapshotIcon(kSourceWidth + kThumbSide, kThumbSide);
+
+class HistoryDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (index.data(KindRole).toInt() == SnapshotKind) option->decorationSize = kSnapshotIcon;
+    }
+};
+
+// La colonne source garde sa largeur et sa zone de clic, même à côté d'une vignette.
+QIcon snapshotIcon(bool source, const QImage& image, qreal ratio)
+{
+    QPixmap pixmap(kSnapshotIcon * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    if (source) icons::get(QStringLiteral("brush")).paint(&painter, QRect(0, 8, 16, 16));
+    if (!image.isNull()) {
+        const QSize size = image.size().scaled(kThumbSide, kThumbSide, Qt::KeepAspectRatio).expandedTo({1, 1});
+        const QRect rect(kSourceWidth + (kThumbSide - size.width()) / 2, (kThumbSide - size.height()) / 2, size.width(), size.height());
+        painter.save();
+        painter.setClipRect(rect);
+        for (int y = 0; y < rect.height(); y += 4)
+            for (int x = 0; x < rect.width(); x += 4)
+                painter.fillRect(rect.x() + x, rect.y() + y, 4, 4, (x + y) % 8 ? QColor(195, 195, 195) : Qt::white);
+        painter.drawImage(rect, image);
+        painter.restore();
+        painter.setPen(QColor(0, 0, 0, 135));
+        painter.drawRect(rect.adjusted(0, 0, -1, -1));
+    }
+    painter.end();
+    QIcon result(pixmap);
+    result.addPixmap(pixmap, QIcon::Selected); // ne pas teinter les couleurs de l'instantané sélectionné
+    return result;
+}
 
 QToolButton* button(const char* icon, const QString& tip, const char* name)
 {
@@ -55,6 +104,7 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent)
     list_ = new QListWidget;
     list_->setObjectName(QStringLiteral("historyList"));
     list_->setIconSize({16, 16});
+    list_->setItemDelegate(new HistoryDelegate(list_));
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed); // nom d'un instantané
     list_->viewport()->installEventFilter(this);
     root->addWidget(list_);
@@ -156,6 +206,7 @@ void HistoryPanel::setSourceAt(int row)
 
 bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == list_->viewport() && event->type() == QEvent::Paint) requestThumbnail();
     // Clic dans la colonne de gauche : la ligne devient la source, sans changer d'état
     if (watched == list_->viewport() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
         const auto* e = static_cast<QMouseEvent*>(event);
@@ -314,15 +365,73 @@ void HistoryPanel::setSession(Session* session)
 {
     if (session_ == session) return;
     if (session_) disconnect(session_, nullptr, this, nullptr);
+    {
+        const QSignalBlocker block(list_);
+        list_->clear(); // deux documents peuvent avoir les mêmes numéros d’instantanés
+    }
     session_ = session;
     picked_.on = false;
     if (session_) connect(session_, &Session::historyChanged, this, &HistoryPanel::rebuild, Qt::QueuedConnection); // jamais pendant un signal de la liste
     rebuild();
 }
 
+// Lancer une seule composition à la fois, uniquement pour les lignes visibles. Les tuiles
+// de la copie sont partagées. Le fil de calcul ne touche ni à la session ni aux widgets.
+void HistoryPanel::requestThumbnail()
+{
+    if (!session_ || thumbnailPending_) return;
+    const auto& h = session_->history();
+    const qreal ratio = list_->devicePixelRatioF();
+    for (int i = std::max(0, list_->indexAt({1, 1}).row()); i < h.snapshotCount(); ++i) {
+        auto* item = list_->item(i);
+        if (!item || !isSnapshotRow(i) || list_->visualItemRect(item).top() >= list_->viewport()->height()) break;
+        const auto id = h.snapshotId(i);
+        if (item->data(IdRole).toULongLong() != id) continue; // reconstruction déjà en attente
+        if (item->data(PreviewRole).isValid() && item->data(RatioRole).toReal() == ratio) continue;
+        auto doc = std::make_shared<img::Document>();
+        if (!h.restoreSnapshot(i, *doc)) continue;
+        thumbnailPending_ = true;
+        auto* watcher = new QFutureWatcher<QImage>(this);
+        connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, session = session_, id, ratio] {
+            thumbnailPending_ = false;
+            watcher->deleteLater();
+            if (session && session == session_ && ratio == list_->devicePixelRatioF()) {
+                const auto& history = session->history();
+                for (int row = 0; row < history.snapshotCount(); ++row) {
+                    if (history.snapshotId(row) != id || !isSnapshotRow(row)) continue;
+                    auto* target = list_->item(row);
+                    if (target->data(IdRole).toULongLong() != id) break;
+                    const QSignalBlocker block(list_); // la vignette n'est pas un renommage
+                    const QImage image = watcher->result();
+                    target->setData(PreviewRole, image);
+                    target->setData(RatioRole, ratio);
+                    target->setIcon(snapshotIcon(row == history.sourceSnapshotIndex(), image, ratio));
+                    break;
+                }
+            }
+            list_->viewport()->update(); // ligne suivante ou document choisi pendant le calcul
+        });
+        auto job = std::make_shared<QPromise<QImage>>();
+        watcher->setFuture(job->future());
+        QThreadPool::globalInstance()->start([job, doc, side = qRound(kThumbSide * ratio)] {
+            job->start();
+            job->addResult(imageio::filePreview(*doc, side));
+            job->finish();
+        });
+        break;
+    }
+}
+
 void HistoryPanel::rebuild()
 {
     const QSignalBlocker block(list_);
+    const qreal ratio = list_->devicePixelRatioF();
+    QHash<quint64, QImage> previews;
+    for (int row = 0; row < list_->count() && isSnapshotRow(row); ++row) {
+        const auto* item = list_->item(row);
+        if (item->data(RatioRole).toReal() == ratio)
+            previews.insert(item->data(IdRole).toULongLong(), item->data(PreviewRole).value<QImage>());
+    }
     list_->clear();
     const bool on = session_;
     newDocument_->setEnabled(on);
@@ -335,7 +444,14 @@ void HistoryPanel::rebuild()
     const int sourceSnapshot = h.sourceSnapshotIndex(), sourceState = h.sourceStateIndex();
     const QColor dim = palette().color(QPalette::Disabled, QPalette::Text);
     for (int i = 0; i < h.snapshotCount(); ++i) {
-        auto* item = new QListWidgetItem(sourceIcon(i == sourceSnapshot), QString::fromStdString(h.snapshotName(i)), list_);
+        const quint64 id = h.snapshotId(i);
+        const auto preview = previews.value(id);
+        auto* item = new QListWidgetItem(snapshotIcon(i == sourceSnapshot, preview, ratio), QString::fromStdString(h.snapshotName(i)), list_);
+        item->setData(IdRole, id);
+        if (previews.contains(id)) {
+            item->setData(PreviewRole, preview);
+            item->setData(RatioRole, ratio);
+        }
         item->setData(KindRole, SnapshotKind);
         item->setData(IndexRole, i);
         item->setFlags(item->flags() | Qt::ItemIsEditable);

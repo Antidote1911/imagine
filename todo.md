@@ -822,7 +822,9 @@ Fait :
       document, nouvel instantané, supprimer), menu du panneau dans l'ordre de PhotoCraft avec « Options d'historique… »
       (premier instantané automatique, instantané à chaque enregistrement nommé avec l'heure, boîte Nouvel instantané
       par défaut)
-- [ ] Panneau Historique : pas de vignette sur les instantanés ; Options d'historique › « Autoriser l'historique non
+- [x] Vignettes des instantanés du panneau Historique (#6087). Les lignes visibles montrent le
+      contenu enregistré sur 32 points. Un changement de document écarte les anciennes vignettes.
+- [ ] Panneau Historique : Options d'historique › « Autoriser l'historique non
       linéaire » grisé (pas encore fait) et « Rendre les modifications de visibilité des calques annulables » coché et
       grisé (elles le sont toujours)
 - [x] Annuler « Effacer l’historique » rend les états précédents et suivants et la source de la Forme
