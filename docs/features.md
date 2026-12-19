@@ -405,6 +405,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
   If the Pattern Stamp options bar runs out of space, use the arrows to see the remaining settings.
+- The Patterns and Gradients panels open in grid view. Use the buttons at the bottom to switch between the
+  grid and a list with names. The slider changes the thumbnail size from 20 to 96 pixels. Switching views
+  keeps your selection and open folders.
 - The Patterns panel imports `.pat` files and exports the selected patterns. You can also open a file, drop it
   into Imagine or load it from Preset Manager. Press F2 in the panel to rename a pattern or Delete to remove
   selected patterns after confirmation. The library is saved between sessions.

@@ -89,6 +89,7 @@
 #include "gradientpicker.h"
 #include "colorwell.h"
 #include "patternpicker.h"
+#include "presetpanel.h"
 #include "presetmanager.h"
 #include "savewebdialog.h"
 #include "scriptevents.h"
@@ -4105,6 +4106,131 @@ private slots:
         QCOMPARE(QString::fromStdString(s->doc().layer(1).name), QStringLiteral("Niveaux 1"));
     }
 
+    void presetPanelViews()
+    {
+        auto* patterns = new PatternPicker;
+        patterns->enableLibraryActions();
+        PresetPanel panel(patterns);
+        panel.resize(310, 340);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QAbstractItemView*>(QStringLiteral("presetGrid"));
+        auto* rows = panel.findChild<QToolButton*>(QStringLiteral("presetListMode"));
+        auto* tiles = panel.findChild<QToolButton*>(QStringLiteral("presetGridMode"));
+        auto* size = panel.findChild<QSlider*>(QStringLiteral("presetSize"));
+        QVERIFY(grid && rows && tiles && size);
+        QVERIFY(grid->isVisible() && tiles->isChecked() && !patterns->isVisible());
+        QCOMPARE(size->minimum(), 20);
+        QCOMPARE(size->maximum(), 96);
+        QCOMPARE(size->value(), 40);
+        QCOMPARE(size->singleStep(), 6);
+        QCOMPARE(grid->selectionModel(), patterns->selectionModel());
+        const auto group = grid->model()->index(0, 0);
+        const auto first = grid->model()->index(0, 0, group);
+        const auto second = grid->model()->index(1, 0, group);
+        const auto fourth = grid->model()->index(3, 0, group);
+        auto at = [&](const QModelIndex& idx) { return grid->visualRect(idx).center(); };
+        QVERIFY(first.isValid() && fourth.isValid() && at(first).x() < at(second).x() && at(first).y() == at(second).y());
+        int choices = 0;
+        QString name;
+        connect(patterns, &PatternPicker::chosen, this, [&](const img::Pattern& p) {
+            name = QString::fromStdString(p.name);
+            ++choices;
+        });
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, at(fourth));
+        QCOMPARE(name, patterns->topLevelItem(0)->child(3)->text(0));
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, Qt::ControlModifier, at(second));
+        QCOMPARE(patterns->selectedItems().size(), 2);
+        QMenu menu;
+        patterns->fillMenu(menu);
+        QVERIFY(menu.findChild<QAction*>(QStringLiteral("patternsExport"))->isEnabled());
+        QVERIFY(!menu.findChild<QAction*>(QStringLiteral("patternsRename"))->isEnabled());
+        rows->click();
+        QVERIFY(patterns->isVisible() && !grid->isVisible());
+        QCOMPARE(patterns->selectedItems().size(), 2);
+        QVERIFY(patterns->isExpanded(group));
+        size->setValue(96);
+        QCOMPARE(patterns->iconSize(), QSize(96, 96));
+        QCOMPARE(patterns->topLevelItem(0)->child(1)->icon(0).actualSize({96, 96}), QSize(96, 96));
+        tiles->click();
+        QTRY_VERIFY(grid->isVisible() && at(fourth).y() > at(first).y());
+        QCOMPARE(patterns->selectedItems().size(), 2);
+        QCOMPARE(choices, 2);
+        size->setValue(40);
+        grid->scrollTo(group, QAbstractItemView::PositionAtTop);
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, at(group));
+        QVERIFY(!patterns->isExpanded(group) && grid->visualRect(first).isEmpty());
+        rows->click();
+        QVERIFY(!patterns->isExpanded(group));
+        patterns->expand(group);
+        tiles->click();
+        QTRY_VERIFY(!grid->visualRect(first).isEmpty());
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, at(first));
+        QTest::keyClick(grid, Qt::Key_Right);
+        QCOMPARE(grid->currentIndex(), second);
+        panel.resize(120, 200);
+        QTRY_VERIFY(at(fourth).y() > at(second).y());
+        QCOMPARE(grid->indexAt(at(fourth)), fourth);
+    }
+
+    void gradientGrid()
+    {
+        auto& store = GradientStore::instance();
+        store.reset();
+        const auto restore = qScopeGuard([&] { store.reset(); });
+        auto* gradients = new GradientPicker;
+        gradients->enablePanelActions();
+        PresetPanel panel(gradients);
+        panel.resize(310, 360);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QAbstractItemView*>(QStringLiteral("presetGrid"));
+        auto* rows = panel.findChild<QToolButton*>(QStringLiteral("presetListMode"));
+        auto* tiles = panel.findChild<QToolButton*>(QStringLiteral("presetGridMode"));
+        QVERIFY(grid && grid->isVisible() && rows && tiles);
+        const auto blackWhite = [&] { return gradients->topLevelItem(0)->child(2); };
+        const auto index = gradients->indexFromItem(blackWhite());
+        const QImage image = blackWhite()->icon(0).pixmap(40, 40).toImage();
+        QCOMPARE(image.size(), QSize(40, 40));
+        QVERIFY(qRed(image.pixel(2, 2)) < qRed(image.pixel(2, 32)));
+        QCOMPARE(image.pixel(2, 32), image.pixel(32, 2));
+        QVERIFY(qRed(image.pixel(32, 2)) < qRed(image.pixel(32, 32)));
+        int chosen = 0;
+        connect(gradients, &GradientPicker::chosen, this, [&](const img::GradientPreset&) { ++chosen; });
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualRect(index).center());
+        QCOMPARE(chosen, 1);
+        QVERIFY(gradients->selectedPreset());
+        QVERIFY(grid->dragEnabled());
+        std::unique_ptr<QMimeData> mime(grid->model()->mimeData(grid->selectionModel()->selectedIndexes()));
+        QVERIFY(mime && GradientPicker::presetFromMime(mime.get()));
+        rows->click();
+        QCOMPARE(gradients->currentItem(), blackWhite());
+        QCOMPARE(gradients->iconSize(), QSize(40, 23));
+        const auto strip = blackWhite()->icon(0).pixmap(40, 23).toImage();
+        QCOMPARE(strip.pixel(4, 3), strip.pixel(4, 19));
+        tiles->click();
+        QCOMPARE(chosen, 1);
+        QTest::keyClick(grid, Qt::Key_F2);
+        QTRY_VERIFY(grid->findChild<QLineEdit*>());
+        auto* edit = grid->findChild<QLineEdit*>();
+        edit->setText(QStringLiteral("Du clair au sombre"));
+        QTest::keyClick(edit, Qt::Key_Return);
+        QTRY_COMPARE(blackWhite()->text(0), QStringLiteral("Du clair au sombre"));
+        QTRY_COMPARE(QString::fromStdString(store.groups()[0].items[2].name), QStringLiteral("Du clair au sombre"));
+        QTRY_VERIFY(!grid->visualRect(gradients->indexFromItem(blackWhite())).isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QMenu menu;
+        panel.fillMenu(menu);
+        auto* rename = menu.findChild<QAction*>(QStringLiteral("gradientsRename"));
+        QVERIFY(rename && rename->isEnabled());
+        rename->trigger();
+        QTRY_VERIFY(grid->findChild<QLineEdit*>() && grid->findChild<QLineEdit*>()->isVisible());
+        QTest::keyClick(grid->findChild<QLineEdit*>(), Qt::Key_Escape);
+        QCOMPARE(chosen, 1);
+        if (!qEnvironmentVariableIsEmpty("IMAGINE_CAPTURES"))
+            panel.grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/grille-degrades.png"));
+    }
+
     // Bibliothèque des dégradés : Nouveau, import d'un .grd en groupe et sous-groupes, menu du panneau, réglages
     void gradientPanelManagement()
     {
@@ -4117,12 +4243,13 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         auto* s = w.newDocument(60, 40, true)->session();
         const int history = s->history().index();
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel);
         auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
         QVERIFY(color);
         for (auto* dock : color->dockAreaWidget()->dockWidgets())
             if (dock->objectName() == QLatin1String("gradients")) dock->setAsCurrentTab();
+        w.panel(QStringLiteral("gradients"))->findChild<QToolButton*>(QStringLiteral("presetListMode"))->click();
         QTRY_VERIFY(panel->isVisible());
         const auto rename = [&](QTreeWidgetItem* item, const QString& name) {
             panel->setCurrentItem(item);
@@ -4200,7 +4327,7 @@ private slots:
         MainWindow w;
         const auto samples = store.groups()[0].items;
         store.setGroups({{"Nuances", {samples[0]}, {{"Brouillard", {samples[1], samples[2]}}}}, {"Autres", {samples[1]}}});
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel);
         panel->setCurrentItem(panel->topLevelItem(0));
         QMenu menu;
@@ -4248,7 +4375,7 @@ private slots:
         GradientStore& store = GradientStore::instance();
         store.reset();
         MainWindow w;
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel);
         // Sans dégradé choisi, la ligne d'export est grisée
         {
@@ -4425,12 +4552,14 @@ private slots:
         QTRY_VERIFY(canvas->width() > 50);
         Session* s = canvas->session();
         // Le panneau Dégradés choisit le dégradé de l'outil : « Noir, Blanc » (Basiques, 3e)
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel);
         QCOMPARE(panel->groups().size(), size_t(12));
         if (!qEnvironmentVariableIsEmpty("IMAGINE_CAPTURES")) {
-            GradientPicker shot;
-            shot.topLevelItem(1)->setExpanded(true);
+            auto* presets = new GradientPicker;
+            presets->enablePanelActions();
+            presets->topLevelItem(1)->setExpanded(true);
+            PresetPanel shot(presets);
             shot.resize(300, 420);
             shot.show();
             QCoreApplication::processEvents();
@@ -4549,9 +4678,14 @@ private slots:
         auto* s = w.newDocument(60, 40, false)->session();
         const int history = s->history().index();
         const int base = static_cast<int>(lib.names().size());
-        auto* panel = qobject_cast<PatternPicker*>(w.panel(QStringLiteral("patterns")));
+        auto* panel = w.panel(QStringLiteral("patterns"))->findChild<PatternPicker*>();
         QVERIFY(panel);
-        w.command(QStringLiteral("window.panel.patterns"))->trigger();
+        auto* color = w.findChild<ads::CDockWidget*>(QStringLiteral("color"));
+        QVERIFY(color);
+        for (auto* dock : color->dockAreaWidget()->dockWidgets())
+            if (dock->objectName() == QLatin1String("patterns")) dock->setAsCurrentTab();
+        auto* grid = w.panel(QStringLiteral("patterns"))->findChild<QAbstractItemView*>(QStringLiteral("presetGrid"));
+        QTRY_VERIFY(grid && grid->isVisible());
         const auto choose = [&](const QString& name) {
             QTimer::singleShot(0, &w, [name] {
                 auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
@@ -4587,7 +4721,7 @@ private slots:
             });
         };
         confirm();
-        QTest::keyClick(panel, Qt::Key_Delete);
+        QTest::keyClick(grid, Qt::Key_Delete);
         QCOMPARE(lib.names().size(), base);
         QCOMPARE(s->doc().layerCount(), 1);
         QCOMPARE(s->history().index(), history);
@@ -4601,7 +4735,7 @@ private slots:
             dialog->setTextValue(QStringLiteral("Soie"));
             dialog->accept();
         });
-        QTest::keyClick(panel, Qt::Key_F2);
+        QTest::keyClick(grid, Qt::Key_F2);
         QCOMPARE(lib.names().at(base), QStringLiteral("Soie"));
         QCOMPARE(panel->selectedItems().size(), 1);
         panel->choose(panel->topLevelItemCount() - 1, 0);
@@ -4631,7 +4765,7 @@ private slots:
         QTRY_VERIFY(canvas->width() > 30);
         Session* s = canvas->session();
         // Le panneau Motifs choisit le motif (Géométriques › Grille)
-        auto* panel = qobject_cast<PatternPicker*>(w.panel(QStringLiteral("patterns")));
+        auto* panel = w.panel(QStringLiteral("patterns"))->findChild<PatternPicker*>();
         QVERIFY(panel);
         panel->choose(0, 3);
         QCOMPARE(QString::fromStdString(w.tools().pattern.name), QStringLiteral("Grille"));
@@ -10288,7 +10422,7 @@ private slots:
         w.show();
         QVERIFY(w.newDocument(40, 30, true));
         Session* s = w.currentSession();
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel);
         // Arrière-plan : seul l'outil change
         const int states = s->history().count();
@@ -17414,7 +17548,7 @@ private slots:
         while (s->doc().layerCount() > 1) s->undo();
 
         // Dépôt : le glisser du panneau porte le dégradé lui-même
-        auto* panel = qobject_cast<GradientPicker*>(w.panel(QStringLiteral("gradients")));
+        auto* panel = w.panel(QStringLiteral("gradients"))->findChild<GradientPicker*>();
         QVERIFY(panel && panel->dragEnabled());
         const img::GradientGroup& basics = panel->groups().front();
         const QModelIndex group = panel->model()->index(0, 0);
@@ -29751,7 +29885,7 @@ private slots:
         w.command(QStringLiteral("select.deselect"))->trigger();
         QVERIFY(!use->isEnabled());
         // Panneau Motifs avec le Tampon de motif : son motif à lui suit
-        auto* patterns = qobject_cast<PatternPicker*>(w.panel(QStringLiteral("patterns")));
+        auto* patterns = w.panel(QStringLiteral("patterns"))->findChild<PatternPicker*>();
         QVERIFY(patterns);
         w.setTool(Tool::PatternStamp);
         emit patterns->chosen(img::builtinPatterns()[0].items[1]);

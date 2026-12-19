@@ -432,6 +432,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options du Tampon de motif manque de place, utilisez les flèches pour voir les autres réglages.
+- Les panneaux Motifs et Dégradés s'ouvrent en grille. Utilisez les boutons du bas pour passer de la grille
+  à la liste avec les noms. Le curseur règle la taille des vignettes de 20 à 96 pixels. Le changement de vue
+  conserve la sélection et les dossiers ouverts.
 - Le panneau Motifs importe les fichiers `.pat` et exporte les motifs sélectionnés. Ouvrez ou déposez un fichier
   dans Imagine pour ajouter ses motifs. Le gestionnaire des paramètres prédéfinis peut aussi les charger.
   F2 renomme le motif dans le panneau. Suppr demande confirmation. La bibliothèque est conservée au redémarrage.

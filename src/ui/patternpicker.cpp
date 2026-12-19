@@ -90,6 +90,14 @@ QList<int> PatternPicker::selectedPatterns() const
 void PatternPicker::enableLibraryActions()
 {
     libraryActions_ = true;
+    connect(this, &QAbstractItemView::iconSizeChanged, this, [this](QSize size) {
+        const auto& groups = PatternLibrary::instance().groups();
+        for (int g = 0; g < topLevelItemCount(); ++g) {
+            auto* group = topLevelItem(g);
+            for (int i = 0; i < group->childCount(); ++i)
+                group->child(i)->setIcon(0, patternIcon(groups[static_cast<size_t>(g)].items[static_cast<size_t>(i)], size));
+        }
+    });
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
