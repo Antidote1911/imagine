@@ -1,4 +1,6 @@
 #include "blend.h"
+#include "paintnetblend.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <array>
@@ -6,6 +8,19 @@
 #include <cstring>
 
 namespace img {
+
+std::string paintNetBlendName(BlendMode mode)
+{
+    switch (mode) {
+    case BlendMode::Reflect: return img::translate("core", "Réflexion");
+    case BlendMode::Glow: return img::translate("core", "Lueur");
+    case BlendMode::Negation: return img::translate("core", "Négation");
+    case BlendMode::Xor: return img::translate("core", "Ou exclusif");
+    case BlendMode::PaintNetColorBurn: return img::translate("core", "Densité couleur + (Paint.NET)");
+    case BlendMode::PaintNetColorDodge: return img::translate("core", "Densité couleur − (Paint.NET)");
+    default: return {};
+    }
+}
 
 namespace {
 
@@ -69,7 +84,7 @@ inline float mix(BlendMode m, float cb, float cs)
     case BlendMode::Divide:
         if (cs <= 0) return cb <= 0 ? 0.0f : 1.0f;
         return std::min(1.0f, cb / cs);
-    default: return cs;
+    default: return paintNetChannel(m, cb, cs);
     }
 }
 

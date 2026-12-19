@@ -459,24 +459,22 @@ Graph parseNrbf(Reader& reader)
 struct PdnMode {
     const char* name;
     BlendMode mode;
-    const char* label;   // nom français dans Paint.NET
-    int approx;          // 0 exact, 1 formule de Paint.NET approchée, 2 sans équivalent (Normal)
 };
 constexpr PdnMode kModes[] = {
-    {"Normal", BlendMode::Normal, "Normal", 0},
-    {"Multiply", BlendMode::Multiply, "Produit", 0},
-    {"Additive", BlendMode::Add, "Additif", 0},
-    {"ColorBurn", BlendMode::ColorBurn, "Densité couleur +", 1},
-    {"ColorDodge", BlendMode::ColorDodge, "Densité couleur −", 1},
-    {"Reflect", BlendMode::Normal, "Réflexion", 2},
-    {"Glow", BlendMode::Normal, "Lueur", 2},
-    {"Overlay", BlendMode::Overlay, "Incrustation", 0},
-    {"Difference", BlendMode::Difference, "Différence", 0},
-    {"Negation", BlendMode::Normal, "Négation", 2},
-    {"Lighten", BlendMode::Lighten, "Éclaircir", 0},
-    {"Darken", BlendMode::Darken, "Assombrir", 0},
-    {"Screen", BlendMode::Screen, "Écran", 0},
-    {"Xor", BlendMode::Normal, "Ou exclusif", 2},
+    {"Normal", BlendMode::Normal},
+    {"Multiply", BlendMode::Multiply},
+    {"Additive", BlendMode::Add},
+    {"ColorBurn", BlendMode::PaintNetColorBurn},
+    {"ColorDodge", BlendMode::PaintNetColorDodge},
+    {"Reflect", BlendMode::Reflect},
+    {"Glow", BlendMode::Glow},
+    {"Overlay", BlendMode::Overlay},
+    {"Difference", BlendMode::Difference},
+    {"Negation", BlendMode::Negation},
+    {"Lighten", BlendMode::Lighten},
+    {"Darken", BlendMode::Darken},
+    {"Screen", BlendMode::Screen},
+    {"Xor", BlendMode::Xor},
 };
 
 size_t count(const Graph& g, const Value& object, const std::string& field)
@@ -678,11 +676,6 @@ bool readPdn(const std::vector<uint8_t>& bytes, Document& doc, std::string& erro
             l.opacity = s.opacity;
             l.blend = s.mode->mode;
             l.pixels = surfaces[surfaceOf[i]];
-            const auto note = [&](const std::string& m) {
-                if (std::find(notes.begin(), notes.end(), m) == notes.end()) notes.push_back(m);
-            };
-            if (s.mode->approx == 1) note(arg(tr("le mode « %1 » de Paint.NET a sa propre formule ; il s'ouvre dans le mode de Photoshop le plus proche"), tr(s.mode->label)));
-            else if (s.mode->approx == 2) note(arg(tr("le mode « %1 » de Paint.NET n'a pas d'équivalent ; ses calques s'ouvrent en mode Normal"), tr(s.mode->label)));
             layers.push_back(std::move(l));
         }
         if (const Value* meta = graph.optionalField(root, "userMetadataItems"))

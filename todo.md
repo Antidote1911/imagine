@@ -29,6 +29,10 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - [x] Fusion avec le calque inférieur, aplatir l'image
 - [x] Les 27 modes de fusion de Photoshop, dans l'ordre et les groupes de son menu (formules de PhotoCraft ;
       fondu par un bruit fonction de la position dans le document, stable d'une tuile à l'autre)
+- [x] Les 14 modes de Paint.NET sont lus dans les PDN3 récents et anciens. Réflexion, Lueur, Négation,
+      Ou exclusif et les deux formules de Densité couleur de Paint.NET apparaissent quand le calque ou
+      l'effet les emploie, sans allonger la liste habituelle. Le format `.imagine` les conserve.
+      Le PSD et le PSB signalent leur remplacement par Normal. OpenRaster garde Réflexion, Lueur et Négation.
 - [x] Pinceau rond et gomme : taille, dureté, opacité plafonnée par trait, flux, espacement
 - [x] Tablette graphique : pression sur la taille, gomme du stylet reconnue (pression sur le flux : dans le
       cœur, sans bouton dans l'interface)
@@ -45,6 +49,13 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - [x] Qualité du JPEG estimée à l'ouverture et conservée dans le document (bloc facultatif `JPGQ` du format
       `.imagine`). Si le cran proposé reste inchangé ou que le traitement par lots ne précise pas de qualité,
       le codeur reprend la valeur estimée sur 100, même si le fichier a été déplacé ou remplacé.
+- [x] Métadonnées FITS et DPX conservées pendant les retouches et dans le bloc facultatif `META` du format
+      `.imagine`. Les cartes FITS descriptives de l'en-tête principal et de l'extension IMAGE gardent leur ordre
+      et leurs répétitions, y compris COMMENT, HISTORY, les noms HIERARCH et les chaînes longues CONTINUE.
+      Les champs de structure sont recalculés. En DPX, les neuf champs de PhotoCraft sont conservés, dont
+      le projet, la cadence et le code temporel. Aller-retour vérifié avec les codecs de PhotoCraft.
+- [x] FITS et PFM 32 bits. Les couleurs d'un document avec profil sont converties en sRVB ou en sGray
+      en virgule flottante. Sans profil, les nombres du document sont gardés (PhotoCraft `prepare_flat`).
 - [x] Format natif à calques `.imagine` : calques, positions, modes, sélection ; tuiles compressées (zlib),
       blocs nommés (un bloc inconnu est ignoré à la lecture), écriture par fichier temporaire
 - [x] Calques avec leur propre position, sans limites : ce qui sort du document est gardé ; outil Déplacement
@@ -148,13 +159,9 @@ Fait :
       « L'inclusion de calques augmente la taille du fichier » ni « Ne plus afficher ») ; Options Targa : 16 bits/pixel
       grisé (absent de PhotoCraft), Compresser (RLE) coché et grisé (l'encodeur compresse toujours) ; Options DDS
       sans BC4 ni BC5 (que le codeur écrit, mais que PhotoCraft n'offre pas à l'enregistrement)
-- [ ] Petits formats de PhotoCraft (Targa, DDS, FITS, DPX/Cineon, IFF, Netpbm) : les cartes d'en-tête FITS et les textes
-      de l'en-tête DPX (créateur, projet, copyright) ne sont pas gardés (pas de métadonnées texte dans le document) ;
-      FITS et PFM 32 bits écrits en valeurs linéaires (celles du document), PhotoCraft y met des valeurs sRVB ;
-      DICOM compressé (JPEG, JPEG 2000, RLE), DDS BC6H, BC7 et cubemaps refusés comme dans PhotoCraft ; XPM lu par Qt
-- [ ] GIMP et Paint.NET (lecture seule, comme PhotoCraft) : les modes Réflexion, Lueur, Négation et Ou exclusif de
-      Paint.NET s'ouvrent en Normal, Densité couleur + et − prennent la formule de Photoshop (PhotoCraft a ces modes
-      dans son moteur de fusion, pas Imagine) ; un XCF flottant en gamma est ramené en lumière linéaire, celle des
+- [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
+      ni les textures cubiques. La lecture des XPM passe par Qt.
+- [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
       documents 32 bits (PhotoCraft garde les valeurs telles quelles, ce qui fausse l'affichage) ; le commentaire du XCF
       va dans Fichier › Informations › Description ; un profil ICC illisible ou d'un autre mode est ignoré avec un
       avertissement ; l'étiquette brune de GIMP n'a pas de couleur équivalente (aucune, comme PhotoCraft)
@@ -196,13 +203,15 @@ Fait :
       milieu de la plage (3,75) et un bruit nul, sans l'estimation de Photoshop ; la plage du bruit (0 à 1) n'est
       pas mesurée sur Photoshop. « Adoucir le contour » est un contour progressif d'un pixel
 
-- [ ] Sélectionner et masquer (règles de PhotoCraft : filtre guidé en couleur, rayon dynamique, lissage, contour
-      progressif mesuré, contraste, décalage du contour, pinceau d'amélioration, décontamination) : « Améliorer les
-      cheveux » et « Sensible aux objets » sont présents et grisés (il faut détecter les cheveux et un modèle de
-      segmentation, comme dans PhotoCraft). L'aperçu se calcule dans le fil de l'interface, au tour suivant de la
-      boucle (PhotoCraft le calcule en arrière-plan) ; il travaille sur une copie réduite (1600 pixels au plus, sauf
-      Aperçu haute qualité). Hors du RVB 8 bits, Décontaminer les couleurs calcule en 8 bits. Calque › Cache ›
-      Décontamination des couleurs ne traite que les pixels dans le document (PhotoCraft : tout le contenu du calque)
+- [x] Sélectionner et masquer. Le calcul de l'aperçu se fait en arrière-plan, sur une copie de 1600 pixels
+      de côté au plus ou à pleine taille avec « Aperçu haute qualité ». Les retouches sont conservées en pleine
+      taille. Seul le dernier réglage s'affiche. Fermer la boîte n'attend pas la fin du calcul.
+- [x] Décontaminer les couleurs garde les valeurs du document, y compris les quatre encres CMJN et les hautes
+      lumières en 32 bits. Les quatre sorties vers un calque ou un document conservent cette précision.
+      Calque › Cache › Décontamination des couleurs utilise l'alpha du calque entier, même hors du document,
+      et conserve la transparence (PhotoCraft `decontaminate_surface`).
+- [ ] Sélectionner et masquer. « Améliorer les cheveux » et « Sensible aux objets » sont présents et grisés.
+      La détection des cheveux et la segmentation par modèle sont aussi absentes de PhotoCraft.
 
 - [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
       les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. L'aperçu travaille sur

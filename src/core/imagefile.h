@@ -25,6 +25,7 @@ struct FlatImage {
         std::vector<float> a; // 0 à 1
     };
     std::vector<Extra> extras; // couches alpha du fichier
+    TextMetadata textMetadata;
     std::vector<std::string> warnings;
 
     size_t pixels() const { return static_cast<size_t>(width) * static_cast<size_t>(height); }

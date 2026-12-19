@@ -4,6 +4,7 @@
 
 #include "../geometry.h"
 #include "../imagefile.h"
+#include "../paintnetblend.h"
 #include "../smartobject.h"
 #include "../translate.h"
 
@@ -444,6 +445,18 @@ void Writing::record(const Layer& l)
         }
     }
     mask(r, l);
+    const auto warnMode = [&](BlendMode mode, const Effect* effect = nullptr) {
+        if (!isPaintNetBlend(mode)) return;
+        const std::string warning = arg(translate("core", "Le mode « %1 » sera enregistré en Normal dans le PSD. Enregistrez au format .imagine pour le conserver."),
+                                        paintNetBlendName(mode));
+        note(l, (effect ? effectName(effect->kind) + " — " + warning : warning).c_str());
+    };
+    warnMode(l.blend);
+    if (l.style)
+        for (const Effect& effect : l.style->items) {
+            warnMode(effect.blend, &effect);
+            if (effect.kind == FxKind::BevelEmboss) warnMode(effect.shadowBlend, &effect);
+        }
     r.blend = blendKey(l.blend);
     r.opacity = l.opacity;
     r.clipping = l.clipped;

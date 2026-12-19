@@ -172,6 +172,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Image › Recouvrement (CMJN : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
+- **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
+  calque reste intacte. La commande et l’option **Décontaminer les couleurs** de Sélectionner et masquer
+  conservent la précision du document, y compris les encres CMJN et les hautes lumières en 32 bits.
 - Calque › Supprimer › Calques masqués
 - Panneau Compositions de calques : visibilité, position et apparence des calques retenues et rétablies, dernier état
   du document, mise à jour par propriété, avertissement des calques supprimés ; Fichier › Exportation › Compositions
@@ -361,6 +364,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans cet espace de travail, chaque tracé du Lasso conserve ses réglages de Lissage et de Contour progressif.
   Les pixels du bord reçoivent une fraction du remplissage et restent exclus de l’échantillonnage.
 - Sélection › Sélectionner et masquer… (`Ctrl+Alt+R`) : l'espace de travail de Photoshop sur la sélection ou le masque de fusion, avec Sélection rapide, Pinceau Améliorer le contour, Pinceau, Sélection d'objet, Lasso et Lasso polygonal, Sélectionner un sujet ; sept affichages (Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques), Afficher le contour et Afficher l'original ; Rayon, Rayon dynamique, Lisser, Contour progressif, Contraste, Décaler le contour, Décontaminer les couleurs ; sortie vers la sélection, le masque de fusion, un nouveau calque ou un nouveau document, avec ou sans masque ; son propre historique et Mémoriser les paramètres (calculs de PhotoCraft)
+  L’aperçu se calcule en arrière-plan pendant que vous ajustez le contour. **Aperçu haute qualité** affiche
+  le résultat à pleine résolution. Les retouches et la sortie finale utilisent toujours la pleine résolution.
 - Sélection › Zone de mise au point… : les parties nettes de l'image, avec Plage de mise au point, Bruit d'image, Adoucir le contour et les six sorties de Photoshop (méthode de PhotoCraft)
 - Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
 
@@ -695,7 +700,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichiers GIMP (`.xcf`, `.xcf.gz`) : ouverts avec leurs calques, groupes, masques de calque, modes de fusion, verrous,
   couleurs d'étiquette, couches alpha, sélection, repères, résolution et profil ; images RVB, niveaux de gris et indexées,
   8, 16 et 32 bits
-- Fichiers Paint.NET (`.pdn`) : ouverts avec leurs calques, noms, visibilité, opacité et modes de fusion
+- Les fichiers Paint.NET (`.pdn`) s'ouvrent avec leurs calques, noms, visibilité, opacité et 14 modes de fusion.
+  Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
+  Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
+  Imagine signale les modes sans équivalent et les enregistre en Normal.
 - Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie), avec le profil ICC
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
@@ -711,6 +719,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   QOI, PCX et DICOM (non compressé) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
   seule couche alpha est enregistrée comme alpha du Targa ou du DDS. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
   32 bits ; DPX : 8 à 16 bits
+- FITS conserve les informations d'observation, notamment l'objet, le télescope, le temps de pose et les
+  commentaires successifs. Les dimensions et le codage des pixels sont recalculés à l'enregistrement.
+- DPX conserve le créateur, le projet, le copyright, la date de création, la caractéristique de transfert,
+  la colorimétrie, le numéro d'image, la cadence et le code temporel. Vous pouvez enregistrer vos retouches
+  en `.imagine` avant de revenir au format FITS ou DPX sans perdre ces métadonnées.
+- Pour les FITS et PFM 32 bits, Imagine convertit les couleurs du profil en sRVB ou en sGray en virgule
+  flottante. Les valeurs d'une image sans profil restent inchangées.
 - PNG 16 bits ; TIFF en 8, 16 et 32 bits (RVB, niveaux de gris, CMJN, Lab) ; JPEG en niveaux de gris et CMJN ; OpenEXR et
   Radiance HDR en 32 bits
 - Fichier › Ouvrir les parties EXR : les parties et groupes de couches d'un rendu OpenEXR à plusieurs parties ou à calques

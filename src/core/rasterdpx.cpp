@@ -7,8 +7,7 @@
 // lignes commencent sur un mot de 32 bits. Les valeurs 8 et 16 bits sont gardées telles quelles ; les 10 et 12 bits
 // deviennent du 16 bits par round(c × 65535 / (2^b − 1)), si bien qu'elles reviennent exactes une fois réécrites à leur
 // profondeur. Pas de transformation des couleurs : la caractéristique de transfert et la colorimétrie sont signalées.
-// L'orientation de l'en-tête est appliquée : l'image s'ouvre droite. Les champs texte de l'en-tête (auteur, projet,
-// copyright, date, cadence, code temporel) n'ont pas de place dans Imagine et ne sont pas lus.
+// L'orientation de l'en-tête est appliquée. Les champs descriptifs, le codage et les repères du film sont conservés.
 //
 // Écriture DPX : un élément, gros-boutiste, non compressé, descripteur 6, 50 ou 51 ; 8 et 16 bits en rangement 0,
 // 10 et 12 bits en rangement 1 (méthode A).
@@ -17,6 +16,8 @@
 #include "rastercodecs.h"
 
 #include <algorithm>
+#include <bit>
+#include <charconv>
 #include <cmath>
 #include <limits>
 
@@ -34,10 +35,15 @@ constexpr size_t kElementLen = 72;
 constexpr uint16_t kMaxElements = 8;
 constexpr size_t kOrientation = 768;
 constexpr size_t kFramePosition = 1712;
+constexpr size_t kFrameRate = 1724;
 constexpr size_t kTimeCode = 1920;
-constexpr size_t kCreator = 160, kCreatorLen = 100;
-// Valeur du champ « créateur » écrite quand le document n'en donne pas (PhotoCraft y met son nom)
-constexpr const char* kCreatorName = "Imagine";
+struct DpxString {
+    std::string_view key;
+    size_t at, length;
+    std::string_view fallback;
+};
+constexpr DpxString kStrings[] = {{"DPX:Creator", 160, 100, "Imagine"}, {"DPX:Project", 260, 200, {}},
+                                  {"DPX:Copyright", 460, 200, {}}, {"DPX:CreationTime", 136, 24, {}}};
 
 constexpr size_t kCineonHeaderLen = 2048;
 constexpr uint32_t kCineonGenericLen = 1024;
@@ -250,14 +256,100 @@ struct Writer {
     // Une suite de champs numériques « non définis » (tous les bits à un)
     void undefined(size_t from, size_t to) { std::fill(h.begin() + static_cast<std::ptrdiff_t>(from), h.begin() + static_cast<std::ptrdiff_t>(to), uint8_t(0xFF)); }
     // Chaîne ASCII, coupée pour laisser la place d'un NUL final
-    void string(size_t at, size_t len, const char* v)
+    void string(size_t at, size_t len, std::string_view v)
     {
-        for (size_t i = 0; v[i] && i + 1 < len; ++i) {
-            const auto c = static_cast<unsigned char>(v[i]);
-            h[at + i] = c >= 32 && c <= 126 ? c : '?';
-        }
+        const std::string s = headerAscii(v);
+        std::memcpy(h.data() + at, s.data(), std::min(s.size(), len - 1));
     }
 };
+
+// Le code temporel est en décimal codé binaire. Les codes qui contiennent d'autres bits sont gardés en hexadécimal.
+std::string timeCode(uint32_t value)
+{
+    std::string hex = "0x00000000";
+    for (unsigned i = 0; i < 8; ++i) hex[9 - i] = "0123456789abcdef"[(value >> (4 * i)) & 15];
+    if (hex.find_first_not_of("0123456789", 2) != std::string::npos) return hex;
+    return hex.substr(2, 2) + ":" + hex.substr(4, 2) + ":" + hex.substr(6, 2) + ":" + hex.substr(8, 2);
+}
+
+uint32_t numberOrUndefined(std::string_view text, int base = 10)
+{
+    if (text.starts_with('+')) text.remove_prefix(1);
+    if (text.empty()) return kUndef32;
+    uint32_t v;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), v, base);
+    return ec == std::errc{} && end == text.data() + text.size() ? v : kUndef32;
+}
+
+uint32_t parseTimeCode(std::string_view text)
+{
+    if (text.starts_with("0x")) return numberOrUndefined(text.substr(2), 16);
+    if (text.size() != 11) return kUndef32;
+    uint32_t value = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (i % 3 == 2) {
+            if (text[i] != ':') return kUndef32;
+        } else {
+            if (text[i] < '0' || text[i] > '9') return kUndef32;
+            value = (value << 4) | static_cast<uint32_t>(text[i] - '0');
+        }
+    }
+    return value;
+}
+
+std::string_view trimmed(std::string_view s)
+{
+    const auto first = s.find_first_not_of(" \t\r\n");
+    return first == s.npos ? std::string_view{} : s.substr(first, s.find_last_not_of(" \t\r\n") + 1 - first);
+}
+
+void readDpxMetadata(const Reader& r, uint8_t transfer, uint8_t colorimetric, TextMetadata& text)
+{
+    for (const auto& field : kStrings) {
+        if (field.at + field.length > r.n) continue;
+        std::string s;
+        for (size_t i = field.at; i < field.at + field.length && r.p[i]; ++i)
+            if (r.p[i] >= 32 && r.p[i] <= 126) s += static_cast<char>(r.p[i]);
+        if (const auto value = trimmed(s); !value.empty()) text.emplace_back(field.key, value);
+    }
+    if (transfer != kUndef8) text.emplace_back("DPX:Transfer", std::to_string(transfer));
+    if (colorimetric != kUndef8) text.emplace_back("DPX:Colorimetric", std::to_string(colorimetric));
+    // Sans en-tête industrie, ces positions peuvent déjà contenir des pixels.
+    uint32_t v;
+    if (r.n < kHeaderLen || !r.u32(28, v) || !v || v == kUndef32) return;
+    if (r.u32(kFramePosition, v) && v != kUndef32) text.emplace_back("DPX:FramePosition", std::to_string(v));
+    if (r.u32(kFrameRate, v) && std::isfinite(std::bit_cast<float>(v))) {
+        char buffer[64];
+        const auto end = std::to_chars(buffer, buffer + sizeof buffer, std::bit_cast<float>(v), std::chars_format::fixed);
+        if (end.ec == std::errc{}) text.emplace_back("DPX:FrameRate", std::string(buffer, end.ptr));
+    }
+    if (r.u32(kTimeCode, v) && v != kUndef32) text.emplace_back("DPX:TimeCode", timeCode(v));
+}
+
+void writeDpxMetadata(Writer& wr, const TextMetadata& text)
+{
+    const auto get = [&text](std::string_view key) {
+        for (const auto& [name, value] : text)
+            if (name == key) return trimmed(value);
+        return std::string_view{};
+    };
+    for (const auto& field : kStrings) {
+        const auto value = get(field.key);
+        wr.string(field.at, field.length, value.empty() ? field.fallback : value);
+    }
+    const auto code = [&get](std::string_view key) { return static_cast<uint8_t>(std::min(numberOrUndefined(get(key)), uint32_t(kUndef8))); };
+    wr.u8(kElement0 + 21, code("DPX:Transfer"));
+    wr.u8(kElement0 + 22, code("DPX:Colorimetric"));
+    wr.u32(kFramePosition, numberOrUndefined(get("DPX:FramePosition")));
+    auto rate = get("DPX:FrameRate");
+    if (rate.starts_with('+')) rate.remove_prefix(1);
+    if (!rate.empty()) {
+        float fps;
+        const auto [end, ec] = std::from_chars(rate.data(), rate.data() + rate.size(), fps);
+        if (ec == std::errc{} && end == rate.data() + rate.size() && std::isfinite(fps)) wr.u32(kFrameRate, std::bit_cast<uint32_t>(fps));
+    }
+    wr.u32(kTimeCode, parseTimeCode(get("DPX:TimeCode")));
+}
 
 uint32_t floatBits(float f)
 {
@@ -453,6 +545,7 @@ bool decodeDpx(const std::vector<uint8_t>& file, RasterImage& out, std::string& 
                 im.setU16(at + i, bits == 16 ? row[i] : widen(row[i], max));
         }
     }
+    readDpxMetadata(r, transfer, colorimetric, im.textMetadata);
     if (elements > 1)
         im.warnings.push_back("Seul le premier des " + std::to_string(elements) + " éléments d'image du fichier DPX a été importé.");
     if (transfer != kUndef8 || colorimetric != kUndef8)
@@ -509,7 +602,6 @@ std::vector<uint8_t> encodeDpx(const RasterImage& image, int bits, std::string& 
     wr.u32(24, kGenericLen);
     wr.u32(28, kIndustryLen);
     wr.u32(32, 0);
-    wr.string(kCreator, kCreatorLen, kCreatorName); // date, projet et copyright restent vides
     wr.u32(660, kUndef32);
     // Informations d'image : orientation par défaut, un élément
     wr.u16(kOrientation, 0);
@@ -523,8 +615,6 @@ std::vector<uint8_t> encodeDpx(const RasterImage& image, int bits, std::string& 
     wr.u32(e + 12, std::min<uint32_t>((uint32_t(1) << bits) - 1, 65535));
     wr.u32(e + 16, kUndef32);
     wr.u8(e + 20, descriptor);
-    wr.u8(e + 21, kUndef8); // rien n'est affirmé sur le transfert ni la colorimétrie
-    wr.u8(e + 22, kUndef8);
     wr.u8(e + 23, static_cast<uint8_t>(bits));
     wr.u16(e + 24, static_cast<uint16_t>(packing));
     wr.u16(e + 26, 0);
@@ -538,6 +628,7 @@ std::vector<uint8_t> encodeDpx(const RasterImage& image, int bits, std::string& 
     wr.undefined(1620, 1644);
     wr.undefined(kFramePosition, 1732);
     wr.undefined(kTimeCode, 1972);
+    writeDpxMetadata(wr, image.textMetadata);
 
     try {
         out.reserve(kHeaderLen + dataLen);

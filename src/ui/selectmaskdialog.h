@@ -16,6 +16,7 @@
 #include <QImage>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -29,6 +30,7 @@ class QSlider;
 class QSpinBox;
 class QToolButton;
 class QWidget;
+class QFutureWatcherBase;
 class QGroupBox;
 class SelectMaskView;
 
@@ -100,7 +102,7 @@ public:
     void clearSelection();                     // bouton Effacer la sélection
     void invert();                             // bouton Inverser
     Session::RefineEdgeOptions options() const; // ce que OK applique
-    void refreshNow();                         // l'aperçu recalculé tout de suite (sinon au prochain tour de la boucle)
+    bool previewPending() const { return scheduled_ || watcher_; }
 
     // Geste des outils (points du document), comme la vue les donne
     void press(QPointF doc, bool alt, bool shift, int clicks, double zoom);
@@ -139,24 +141,17 @@ private:
     bool addStroke(img::EdgeStroke s);
     void setError(const QString& text);
     void schedule();
-    void computePreview();
-    void ensureProxy();
-    img::Mask baseFor(const std::vector<img::SelectionEdit>& edits);
+    void startPreview();
     std::optional<img::SelectionEdit> builtEdit(const Gesture& g, double zoom) const;
     std::optional<img::EdgeStroke> builtStroke(const Gesture& g) const;
     void finishGesture(double zoom);
 
-    Session* session_;
     bool targetMask_;
     int w_ = 0, h_ = 0;
-    img::Mask start_; // la sélection de départ (pleine taille)
-    // Copie réduite du document pour l'aperçu (k_ = 1 : le document lui-même)
-    int k_ = 1, proxyK_ = 0;
-    img::Document proxy_;
-    // Sélection après les retouches déjà calculées (pleine taille), réutilisée tant qu'elles restent en tête
-    std::vector<img::SelectionEdit> cachedEdits_;
-    img::Mask cachedBase_;
-    bool cacheValid_ = false;
+    struct PreviewWorker;
+    std::shared_ptr<PreviewWorker> worker_;
+    QFutureWatcherBase* watcher_ = nullptr;
+    int k_ = 1;
 
     State state_;
     std::vector<State> history_;

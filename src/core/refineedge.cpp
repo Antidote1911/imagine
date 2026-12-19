@@ -2,6 +2,7 @@
 // matting/brush.rs, matting/morphology.rs, engine-core/src/select_mask_edits.rs.
 #include "refineedge.h"
 
+#include "nativepixels.h"
 #include "objectselect.h"
 #include "parallel.h"
 
@@ -747,86 +748,128 @@ std::vector<float> EdgeBrush::read(Rect r) const
 
 // --- Décontamination ---
 
-void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount)
+namespace {
+
+// Coordonnées du tampon, même si le calque dépasse du document. La sélection, elle, est en coordonnées
+// du document. Sans sélection fournie, c'est l'alpha du calque qui désigne la frange (Calque › Cache).
+Rect decontaminateTiles(Plane& plane, const Mask* selection, float radius, float amount)
 {
-    const int rad = static_cast<int>(std::ceil(std::max(radius, 3.0f)));
-    const int halo = rad * 4;
-    const float k0 = std::clamp(amount, 0.0f, 100.0f) / 100;
-    const auto soft = [](float a) { return a > 0.02f && a < 0.98f; };
-    struct Result {
-        Rect t;
-        std::vector<uint8_t> px;
+    if (!(amount > 0) || !std::isfinite(radius)) return {};
+    const int rad = static_cast<int>(std::ceil(std::clamp(radius, 3.0f, 250.0f)));
+    const float strength = std::min(amount, 100.0f) / 100;
+    const auto& color = plane.pixels.color();
+    const int nc = color ? color->format.colors() : 3;
+    const auto channels = static_cast<size_t>(nc + 1);
+    struct Block {
+        int tx, ty;
+        const Tile* source;
+        std::shared_ptr<Tile> result;
+        Rect changed;
     };
-    std::vector<std::pair<int, int>> blocks;
-    for (int ty = 0; ty < alpha.tilesY(); ++ty)
-        for (int tx = 0; tx < alpha.tilesX(); ++tx)
-            if (const MaskTile* m = alpha.tile(tx, ty); m && !std::ranges::all_of(m->v, [](uint8_t v) { return v == 0 || v == 255; }))
-                blocks.push_back({tx, ty});
-    std::vector<std::optional<Result>> results(blocks.size());
-    parallelFor(blocks.size(), [&](size_t b) {
-        const auto [tx, ty] = blocks[b];
-        const Rect t = Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(alpha.extent());
-        const std::vector<float> core = maskValues(alpha, t);
-        if (!std::ranges::any_of(core, soft)) return;
-        const Rect r = inflated(t, halo);
-        const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
-        std::vector<uint8_t> raw(n * 4);
-        plane.pixels.readRect(r.translated(-plane.x, -plane.y), raw.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-        const std::vector<float> al = maskValues(alpha, r);
-        // Couleurs droites (0 à 1) et poids : l'alpha des pixels entièrement sélectionnés
-        std::vector<std::array<float, 4>> px(n);
-        std::vector<float> wts(n);
-        for (size_t i = 0; i < n; ++i) {
-            const uint8_t* q = &raw[i * 4];
-            const float a = q[3] / 255.0f;
-            for (size_t c = 0; c < 3; ++c) px[i][c] = q[3] ? std::min(1.0f, q[c] / 255.0f / a) : 0.0f;
-            px[i][3] = a;
-            wts[i] = al[i] >= 0.98f ? a : 0.0f;
+    std::vector<Block> blocks;
+    const Rect bounds = selection ? selection->bounds().translated(-plane.x, -plane.y) : plane.pixels.bounds();
+    for (const auto& [key, tile] : plane.pixels.tiles()) {
+        const int tx = tileKeyX(key), ty = tileKeyY(key);
+        if (!bounds.intersected({tx * kTile, ty * kTile, kTile, kTile}).empty())
+            blocks.push_back({tx, ty, tile.get(), {}, {}});
+    }
+    const auto run = [&](size_t b) {
+        Block& block = blocks[b];
+        const Rect tile{block.tx * kTile, block.ty * kTile, kTile, kTile};
+        const Rect area = tile.intersected(bounds);
+        struct Fringe {
+            int x, y;
+            float k;
+        };
+        std::vector<Fringe> fringe;
+        std::array<uint8_t, kTile> row;
+        for (int y = area.y; y < area.bottom(); ++y) {
+            if (selection) selection->readRow(y + plane.y, area.x + plane.x, area.w, row.data());
+            for (int x = area.x; x < area.right(); ++x) {
+                const float a = (selection ? row[static_cast<size_t>(x - area.x)] : block.source->at(x - tile.x, y - tile.y)[3]) / 255.0f;
+                if (a > 0.02f && a < 0.98f) fringe.push_back({x, y, strength * std::clamp((1 - a) * 4, 0.0f, 1.0f)});
+            }
         }
-        const std::vector<float> den = boxMean(wts, r.w, r.h, rad), den2 = boxMean(wts, r.w, r.h, rad * 4);
-        std::array<std::pair<std::vector<float>, std::vector<float>>, 3> nums;
-        std::vector<float> v(n);
-        for (size_t c = 0; c < 3; ++c) {
-            for (size_t i = 0; i < n; ++i) v[i] = wts[i] * px[i][c];
-            nums[c] = {boxMean(v, r.w, r.h, rad), boxMean(v, r.w, r.h, rad * 4)};
-        }
-        Result res{t, std::vector<uint8_t>(static_cast<size_t>(t.w) * static_cast<size_t>(t.h) * 4)};
-        for (int y = 0; y < t.h; ++y)
-            for (int x = 0; x < t.w; ++x) {
-                const size_t i = idx(x + t.x - r.x, y + t.y - r.y, r.w);
-                const float a = al[i];
-                const float k = soft(a) ? k0 * std::clamp((1 - a) * 4, 0.0f, 1.0f) : 0.0f;
-                uint8_t* o = &res.px[idx(x, y, t.w) * 4];
-                const uint8_t* q = &raw[i * 4];
-                o[3] = q[3];
-                for (size_t c = 0; c < 3; ++c) {
-                    float s = px[i][c];
-                    if (k != 0) {
-                        const float f = den[i] > 1e-4f ? nums[c].first[i] / den[i] : den2[i] > 1e-4f ? nums[c].second[i] / den2[i] : s;
-                        s += (f - s) * k;
+        if (fringe.empty()) return;
+        std::shared_ptr<NativePixels> native;
+        // La deuxième recherche, quatre fois plus large, ne concerne que les pixels restés sans voisin opaque.
+        for (int window : {rad, rad * 4}) {
+            if (fringe.empty()) break;
+            Rect core;
+            for (const auto& f : fringe) core = core.united({f.x, f.y, 1, 1});
+            const Rect r = inflated(core, window);
+            const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+            std::vector<float> px(n * channels);
+            if (color) readNative(plane.pixels, *color, r, px.data());
+            else readRgba(plane.pixels, nullptr, r, px.data());
+            // La couverture est sur huit bits, le poids et les couleurs gardent la précision du calque.
+            std::vector<float> weights = selection ? maskValues(*selection, r.translated(plane.x, plane.y)) : std::vector<float>(n);
+            for (size_t i = 0; i < n; ++i) {
+                const float a = px[(i + 1) * channels - 1];
+                const float coverage = selection ? weights[i] : std::round(a * 255) / 255;
+                weights[i] = coverage >= 0.98f ? a : 0.0f;
+            }
+            const auto den = boxMean(weights, r.w, r.h, window);
+            const auto index = [&](const Fringe& f) { return idx(f.x - r.x, f.y - r.y, r.w); };
+            const auto found = [&](const Fringe& f) { return den[index(f)] > 1e-4f; };
+            if (std::ranges::none_of(fringe, found)) continue;
+            // Une composante à la fois, sans convertir les encres CMJN, le Lab ou la lumière linéaire en RVB écran.
+            std::vector<float> values(n);
+            for (int c = 0; c < nc; ++c) {
+                const auto channel = static_cast<size_t>(c);
+                for (size_t i = 0; i < n; ++i) values[i] = weights[i] * px[i * channels + channel];
+                const auto num = boxMean(values, r.w, r.h, window);
+                for (const auto& f : fringe) {
+                    if (!found(f)) continue;
+                    const size_t i = index(f);
+                    const float old = px[i * channels + channel];
+                    const float v = old + (num[i] / den[i] - old) * f.k;
+                    const int x = f.x - tile.x, y = f.y - tile.y;
+                    if (color) {
+                        if (v == old) continue;
+                        if (!native) native = std::make_shared<NativePixels>(*nativeOf(block.source, *color));
+                        uint8_t* out = native->at(x, y);
+                        writeSample(out, color->format.sample, c, v);
+                        if (readSample(out, color->format.sample, c) == old) continue;
+                    } else {
+                        const uint8_t* src = block.source->at(x, y);
+                        const auto value = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * src[3]));
+                        if (value == src[c]) continue;
+                        if (!block.result) block.result = std::make_shared<Tile>(*block.source);
+                        block.result->at(x, y)[c] = value;
                     }
-                    o[c] = k == 0 ? q[c] : static_cast<uint8_t>(std::lround(std::clamp(s, 0.0f, 1.0f) * px[i][3] * 255));
+                    block.changed = block.changed.united({f.x, f.y, 1, 1});
                 }
             }
-        results[b] = std::move(res);
-    });
-    for (const auto& r : results)
-        if (r) plane.pixels.writeRect(r->t.translated(-plane.x, -plane.y), r->px.data(), static_cast<std::ptrdiff_t>(r->t.w) * 4);
+            std::erase_if(fringe, found);
+        }
+        if (native && !block.changed.empty()) block.result = tileFromNative(std::move(native), *color);
+    };
+    // Les grands rayons nécessitent jusqu'à 1000 pixels de marge de chaque côté de la tuile.
+    if (rad > 32) {
+        for (size_t b = 0; b < blocks.size(); ++b) run(b);
+    } else {
+        parallelFor(blocks.size(), run);
+    }
+    Rect changed;
+    for (auto& block : blocks)
+        if (block.result) {
+            plane.pixels.setTile(block.tx, block.ty, std::move(block.result));
+            changed = changed.united(block.changed);
+        }
+    return changed.empty() ? Rect{} : changed.translated(plane.x, plane.y);
 }
 
-Rect colorDecontaminate(Plane& layer, float radius, float amount, Rect canvas)
+} // namespace
+
+void decontaminate(Plane& plane, const Mask& alpha, float radius, float amount)
 {
-    const Rect r = layer.bounds().intersected(canvas);
-    if (r.empty()) return {};
-    // L'alpha du calque, à la taille du document
-    std::vector<uint8_t> a(static_cast<size_t>(canvas.w) * static_cast<size_t>(canvas.h), 0), row(static_cast<size_t>(r.w) * 4);
-    for (int y = r.y; y < r.bottom(); ++y) {
-        layer.pixels.readRect({r.x - layer.x, y - layer.y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
-        for (int x = 0; x < r.w; ++x) a[idx(r.x - canvas.x + x, y - canvas.y, canvas.w)] = row[static_cast<size_t>(x) * 4 + 3];
-    }
-    const Mask alpha = Mask::fromBytes(canvas.w, canvas.h, a.data(), canvas.w);
-    decontaminate(layer, alpha, std::clamp(radius, 1.0f, 100.0f), amount);
-    return r;
+    decontaminateTiles(plane, &alpha, radius, amount);
+}
+
+Rect colorDecontaminate(Plane& layer, float radius, float amount)
+{
+    return decontaminateTiles(layer, nullptr, std::clamp(radius, 1.0f, 100.0f), amount);
 }
 
 // --- Outils de l'espace de travail ---

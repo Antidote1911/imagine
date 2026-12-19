@@ -159,6 +159,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
+- **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
+  Both this command and **Decontaminate Colors** in Select and Mask retain the document’s precision,
+  including individual CMYK inks and 32-bit highlights.
 - Layer › Delete › Hidden Layers
 - Layer Comps panel: layer visibility, position and appearance recorded and restored, Last Document State, update one
   property, warning for deleted layers; File › Export › Layer Comps to Files
@@ -339,6 +342,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In this workspace, each Lasso stroke keeps its own Anti-alias and Feather settings. Edge pixels receive a
   fraction of the fill and stay out of the sampling area.
 - Select › Select and Mask… (`Ctrl+Alt+R`): Photoshop's workspace on the selection or the layer mask, with Quick Selection, Refine Edge Brush, Brush, Object Selection, Lasso and Polygonal Lasso, Select Subject; seven views (Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers), Show Edge and Show Original; Radius, Smart Radius, Smooth, Feather, Contrast, Shift Edge, Decontaminate Colors; output to the selection, the layer mask, a new layer or a new document, with or without a mask; its own undo and Remember Settings (PhotoCraft's algorithms)
+  The preview updates in the background while you refine the edge. Turn on **High Quality Preview** to see
+  it at full resolution. Edits and final output always use the full resolution.
 - Select › Focus Area…: the in-focus parts of the image, with In-Focus Range, Image Noise Level, Soften Edge and Photoshop's six outputs (PhotoCraft's method)
 - Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
 
@@ -638,7 +643,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   blend modes and profile; other color spaces open as Krita's merged image
 - GIMP files (`.xcf`, `.xcf.gz`): opened with their layers, groups, layer masks, blend modes, locks, color labels, alpha
   channels, selection, guides, resolution and profile; RGB, grayscale and indexed images, 8, 16 and 32 bits
-- Paint.NET files (`.pdn`): opened with their layers, names, visibility, opacity and blend modes
+- Paint.NET files (`.pdn`) open with their layers, names, visibility, opacity and all 14 blend modes.
+  The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
+  format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
+  Imagine warns you about modes with no equivalent and saves them as Normal.
 - Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image), with the ICC profile
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.
@@ -653,6 +661,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   QOI, PCX and DICOM (uncompressed): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
   only alpha channel is saved as the Targa or DDS alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
   DPX: 8 to 16 bits
+- FITS keeps observation details such as the object, telescope, exposure time and successive comments.
+  Imagine updates the image dimensions and pixel encoding when you save.
+- DPX keeps the creator, project, copyright, creation date, transfer characteristic, colorimetry, frame
+  number, frame rate and timecode. You can save your edits as an `.imagine` document and return to FITS
+  or DPX later with the metadata intact.
+- For 32-bit FITS and PFM files, Imagine converts colors from the document profile to sRGB or sGray using
+  floating-point precision. Values in images without a profile stay unchanged.
 - 16-bit PNG; TIFF in 8, 16 and 32 bits (RGB, grayscale, CMYK, Lab); grayscale and CMYK JPEG; OpenEXR and Radiance HDR in
   32 bits
 - File › Open EXR Parts: the parts and channel groups of a multi-part or layered OpenEXR render open as layers (stereo

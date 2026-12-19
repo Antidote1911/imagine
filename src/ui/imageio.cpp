@@ -360,13 +360,11 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
 {
     using F = img::RasterFormat;
     img::FileTraits t;
-    t.icc = false;
+    t.alpha = format != F::Fits; // le fond blanc précède la conversion du profil
     t.deep16 = format == F::Fits || format == F::Dpx || format == F::Cineon || format == F::Netpbm;
     t.deep32 = format == F::Fits || format == F::Netpbm;
     t.cmyk = format == F::Netpbm; // PAM CMYK
-    // Sans profil, les couleurs passent en sRVB ; le 32 bits (FITS, PFM) et le CMJN (PAM) gardent leurs nombres
-    const img::PixelFormat f = doc.color.format;
-    if ((f.sample == img::SampleType::F32 && t.deep32 && (f.mode == img::ColorMode::Rgb || f.mode == img::ColorMode::Grayscale)) || (f.mode == img::ColorMode::Cmyk && t.cmyk)) t.icc = true;
+    t.icc = doc.color.format.mode == img::ColorMode::Cmyk && t.cmyk; // le PAM garde les valeurs CMJN
     img::FlatImage flat = img::forFile(doc, t);
     flat.icc.clear();
     if (flat.px.empty()) {
@@ -383,7 +381,7 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
     }
     flat.extras = std::move(alphas);
     std::string why;
-    std::vector<std::string> warnings;
+    std::vector<std::string> warnings = std::move(flat.warnings);
     const std::vector<uint8_t> bytes = img::encodeRasterFile(format, flat, why, &warnings, options);
     if (bytes.empty()) {
         error = why.empty() ? tr("Image trop grande.") : QString::fromStdString(why);

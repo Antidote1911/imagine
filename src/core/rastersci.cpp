@@ -215,8 +215,26 @@ bool fitsDataLen(const FitsHeader& h, int64_t bitpix, uint64_t& out, std::string
 
 bool holdsPixels(const std::vector<uint64_t>& ax) { return ax.size() >= 2 && std::all_of(ax.begin(), ax.end(), [](uint64_t n) { return n > 0; }); }
 
+// Après une modification, seule l'image à écrire peut donner les dimensions, le codage et les sommes de contrôle.
+bool fitsStructural(std::string_view key)
+{
+    constexpr std::string_view keys[] = {"SIMPLE", "BITPIX", "EXTEND", "BZERO", "BSCALE", "BLANK", "END", "XTENSION",
+                                         "PCOUNT", "GCOUNT", "ROWORDER", "CHECKSUM", "DATASUM", "DATAMIN", "DATAMAX", "ZIMAGE"};
+    return std::ranges::find(keys, key) != std::end(keys) ||
+           (key.starts_with("NAXIS") && key.find_first_not_of("0123456789", 5) == std::string_view::npos);
+}
+
+void appendFitsMetadata(const FitsHeader& h, TextMetadata& text)
+{
+    for (const FitsCard& card : h.cards) {
+        if (!card.hierarch && fitsStructural(card.key)) continue;
+        if (card.value) text.emplace_back(card.key, card.value->text);
+        else if (!card.key.empty() || !trim(card.text).empty()) text.emplace_back(card.key.empty() ? "COMMENT" : card.key, trim(card.text));
+    }
+}
+
 // La HDU de l'image : la primaire si elle a des pixels, sinon la première extension IMAGE qui en a
-bool fitsFindImage(const std::vector<uint8_t>& b, FitsHeader& out, std::string& error)
+bool fitsFindImage(const std::vector<uint8_t>& b, FitsHeader& out, TextMetadata& text, std::string& error)
 {
     FitsHeader primary;
     if (!fitsHeader(b, 0, primary, error)) return false;
@@ -241,6 +259,7 @@ bool fitsFindImage(const std::vector<uint8_t>& b, FitsHeader& out, std::string& 
         const std::string kind = h.string("XTENSION").value_or("");
         if (!fitsAxes(h, ax, error)) return false;
         if (kind == "IMAGE" && holdsPixels(ax)) {
+            appendFitsMetadata(primary, text);
             out = std::move(h);
             return true;
         }
@@ -264,6 +283,59 @@ void fitsValue(std::vector<uint8_t>& out, const std::string& key, const std::str
     std::string k = key;
     k.resize(8, ' ');
     fitsCard(out, k + "= " + std::string(v.size() < 20 ? 20 - v.size() : 0, ' ') + v);
+}
+
+void fitsComment(std::vector<uint8_t>& out, std::string key, const std::string& text)
+{
+    key.resize(8, ' ');
+    if (text.empty()) fitsCard(out, key);
+    for (size_t i = 0; i < text.size(); i += kCard - 8) fitsCard(out, key + text.substr(i, kCard - 8));
+}
+
+void fitsText(std::vector<uint8_t>& out, const std::string& key, const std::string& value)
+{
+    if (fitsStructural(key) || key == "CONTINUE") return;
+    std::string upper = key;
+    for (char& c : upper)
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    const std::string ascii = headerAscii(value);
+    if (upper == "COMMENT" || upper == "HISTORY") {
+        fitsComment(out, upper, ascii);
+        return;
+    }
+    double number;
+    const bool literal = ascii == "T" || ascii == "F" || parseFloat(ascii, number);
+    const bool standard = !key.empty() && key.size() <= 8 && key.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;
+    if (standard && literal && ascii.size() <= kCard - 10) {
+        fitsValue(out, key, ascii);
+        return;
+    }
+    std::string escaped;
+    for (char c : trimEnd(ascii)) {
+        escaped += c;
+        if (c == '\'') escaped += c;
+    }
+    if (!standard) {
+        // HIERARCH pour les noms longs ou en minuscules. Une carte trop longue reste lisible en commentaire.
+        const std::string name = headerAscii(key);
+        const std::string head = "HIERARCH " + name + " = ";
+        const std::string body = literal ? ascii : "'" + escaped + std::string(escaped.size() < 8 ? 8 - escaped.size() : 0, ' ') + "'";
+        if (name.find('=') == std::string::npos && !trim(name).empty() && head.size() + body.size() <= kCard) fitsCard(out, head + body);
+        else fitsComment(out, "COMMENT", name + " = " + ascii);
+        return;
+    }
+    // Chaînes longues (FITS 4.0). Garder la paire d'apostrophes sur la même carte et réserver une place au « & ».
+    std::string head = key + std::string(8 - key.size(), ' ') + "= ";
+    std::string_view rest = escaped;
+    while (rest.size() > kCard - 12) {
+        size_t cut = kCard - 13, start = cut;
+        while (start && rest[start - 1] == '\'') --start;
+        cut -= (cut - start) % 2;
+        fitsCard(out, head + "'" + std::string(rest.substr(0, cut)) + "&'");
+        rest.remove_prefix(cut);
+        head = "CONTINUE  ";
+    }
+    fitsCard(out, head + "'" + std::string(rest) + std::string(rest.size() < 8 ? 8 - rest.size() : 0, ' ') + "'");
 }
 
 // ---------------------------------------------------------------- DICOM
@@ -366,7 +438,8 @@ std::string dicomText(const std::vector<uint8_t>& b, size_t start, size_t len)
 bool decodeFits(const std::vector<uint8_t>& b, RasterImage& out, std::string& error)
 {
     FitsHeader h;
-    if (!fitsFindImage(b, h, error)) return false;
+    TextMetadata text;
+    if (!fitsFindImage(b, h, text, error)) return false;
     const std::optional<int64_t> bitpixValue = h.integer("BITPIX");
     if (!bitpixValue) return fail(error, "FITS : BITPIX manque.");
     const int64_t bitpix = *bitpixValue;
@@ -461,6 +534,8 @@ bool decodeFits(const std::vector<uint8_t>& b, RasterImage& out, std::string& er
         if (!out.allocate(static_cast<int>(w), static_cast<int>(hh), layout, RasterImage::Sample::F32)) return fail(error, "Image trop grande.");
         for (size_t i = 0; i < n; ++i) out.setF32(dest(i), static_cast<float>(physical(i).value_or(0.0) / white));
     }
+    appendFitsMetadata(h, text);
+    out.textMetadata = std::move(text);
     if (planes > nplanes) out.warnings.push_back("Le fichier FITS a " + std::to_string(planes) + " plans : seul le premier est ouvert.");
     return true;
 }
@@ -483,6 +558,7 @@ std::vector<uint8_t> encodeFits(const RasterImage& img, std::string& error)
         fitsValue(out, "BSCALE", "1");
     }
     fitsCard(out, "ROWORDER= 'BOTTOM-UP'");
+    for (const auto& [key, value] : img.textMetadata) fitsText(out, key, value);
     fitsCard(out, "END");
     out.resize((out.size() + kBlock - 1) / kBlock * kBlock, ' ');
     // Plans séparés, ligne du bas d'abord

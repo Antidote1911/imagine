@@ -118,7 +118,7 @@ add_library(imagine_core STATIC
     src/core/paintnative.h src/core/paintnative.cpp
     src/core/readout.h src/core/readout.cpp
     src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/hdrfile.cpp
-    src/core/blend.h      src/core/blend.cpp
+    src/core/blend.h      src/core/blend.cpp src/core/paintnetblend.h
     src/core/blendnative.h src/core/blendnative.cpp
     src/core/layer.h
     src/core/mask.h       src/core/mask.cpp
@@ -126,7 +126,7 @@ add_library(imagine_core STATIC
     src/core/selectioncoverage.h
     src/core/adjust.h src/core/adjust.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
-    src/core/document.h   src/core/document.cpp
+    src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp
     src/core/pencilrim.h

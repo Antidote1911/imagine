@@ -15,6 +15,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -25,11 +26,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPromise>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -401,13 +404,41 @@ private:
     double resizeSize_ = 30, resizeHardness_ = 100;
 };
 
+// Un seul calcul à la fois par boîte. Le travailleur ne connaît ni la session ni les widgets.
+// La copie du document partage ses tuiles en lecture et reste valable si la boîte se ferme.
+struct SelectMaskDialog::PreviewWorker {
+    PreviewWorker(const img::Document& doc, img::Mask start) : source(doc), start_(std::move(start)), cachedBase(start_) {}
+
+    img::Document source;
+    img::Mask start_;
+    img::Document proxy;
+    int proxyK = 0;
+    std::vector<img::SelectionEdit> cachedEdits;
+    img::Mask cachedBase;
+
+    State state;
+    std::optional<img::SelectionEdit> liveEdit;
+    int k = 1;
+    View view = View::OnionSkin;
+    bool sampleAll = false, showEdge = false, showOriginal = false, hideView = false, indicatesSelected = false;
+    double opacity = 1;
+    QColor overlayColor;
+
+    QImage image;
+    img::Mask coverage;
+    std::vector<img::Edge> ants;
+
+    img::Mask baseFor();
+    void render(const QPromise<void>& job);
+};
+
 // --- Boîte ---
 
 QString SelectMaskDialog::tr(const char* text) { return QCoreApplication::translate("SelectMaskDialog", text); }
 
 SelectMaskDialog* currentSelectMaskDialog() { return gCurrent; }
 
-SelectMaskDialog::SelectMaskDialog(QWidget* parent, Session* session, bool targetMask) : QDialog(parent), session_(session), targetMask_(targetMask)
+SelectMaskDialog::SelectMaskDialog(QWidget* parent, Session* session, bool targetMask) : QDialog(parent), targetMask_(targetMask)
 {
     gCurrent = this;
     setObjectName(QStringLiteral("selectMaskDialog"));
@@ -415,7 +446,7 @@ SelectMaskDialog::SelectMaskDialog(QWidget* parent, Session* session, bool targe
     w_ = doc.width();
     h_ = doc.height();
     name_ = session->title();
-    start_ = session->selectAndMaskStart(targetMask);
+    worker_ = std::make_shared<PreviewWorker>(doc, session->selectAndMaskStart(targetMask));
     // Masque de fusion seul, ou masque ciblé : la sortie part sur le masque de fusion
     const img::Layer* active = doc.activeLayer();
     const bool maskOnly = !doc.hasSelection() && active && active->mask;
@@ -430,7 +461,11 @@ SelectMaskDialog::SelectMaskDialog(QWidget* parent, Session* session, bool targe
     schedule();
 }
 
-SelectMaskDialog::~SelectMaskDialog() { gCurrent = nullptr; }
+SelectMaskDialog::~SelectMaskDialog()
+{
+    if (watcher_) watcher_->cancel();
+    gCurrent = nullptr;
+}
 
 void SelectMaskDialog::updateTitle(double zoomPercent)
 {
@@ -1428,136 +1463,162 @@ void SelectMaskDialog::schedule()
 {
     if (scheduled_) return;
     scheduled_ = true;
-    QTimer::singleShot(0, this, [this] {
-        if (scheduled_) computePreview();
+    if (watcher_) {
+        // Les réglages du dernier geste seront lus à la fin du calcul en cours.
+        watcher_->cancel();
+        return;
+    }
+    QTimer::singleShot(0, this, &SelectMaskDialog::startPreview);
+}
+
+void SelectMaskDialog::startPreview()
+{
+    scheduled_ = false;
+    auto& w = *worker_;
+    w.k = highQuality_ ? 1 : std::max(1, (std::max(w_, h_) + kProxySide - 1) / kProxySide);
+    w.state = state_;
+    w.view = view_;
+    w.opacity = opacities_[static_cast<size_t>(view_)] / 100.0;
+    w.sampleAll = sampleAll_;
+    w.showEdge = showEdge_;
+    w.showOriginal = showOriginal_;
+    w.hideView = hideView_;
+    w.indicatesSelected = indicatesSelected_;
+    w.overlayColor = overlayColor_;
+    w.liveEdit.reset();
+    if (gesture_ && realTime_) {
+        if (gesture_->tool == Tool::RefineEdge) {
+            if (auto s = builtStroke(*gesture_)) w.state.strokes.push_back(std::move(*s));
+        } else {
+            w.liveEdit = builtEdit(*gesture_, view_w_ ? view_w_->scale() : 1.0);
+        }
+    }
+
+    auto* watcher = new QFutureWatcher<void>(this);
+    watcher_ = watcher;
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        watcher_ = nullptr;
+        if (scheduled_) return startPreview(); // un résultat dépassé ne remplace jamais celui affiché
+        if (worker_->image.isNull()) return;
+        k_ = worker_->k;
+        image_ = std::move(worker_->image);
+        coverage_ = std::move(worker_->coverage);
+        ants_ = std::move(worker_->ants);
+        view_w_->update();
+    });
+    const auto job = std::make_shared<QPromise<void>>();
+    job->start();
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start([worker = worker_, job] {
+        worker->render(*job);
+        job->finish();
     });
 }
 
-void SelectMaskDialog::refreshNow() { computePreview(); }
-
-void SelectMaskDialog::ensureProxy()
+img::Mask SelectMaskDialog::PreviewWorker::baseFor()
 {
-    // L'aperçu tourne sur une copie réduite de k (le plus grand côté à 1600 pixels au plus), sauf en haute qualité
-    k_ = highQuality_ ? 1 : std::max(1, (std::max(w_, h_) + kProxySide - 1) / kProxySide);
-    if (proxyK_ == k_) return;
-    proxy_ = session_->doc();
-    proxy_.clearSelection();
-    if (k_ > 1) img::resizeDocument(proxy_, (w_ + k_ - 1) / k_, (h_ + k_ - 1) / k_, img::Resample::Bilinear);
-    proxyK_ = k_;
+    const auto samplerFor = [this](bool all) { return smartSampler(source, all); };
+    // Les retouches validées restent en pleine taille, y compris si la qualité de l'aperçu change.
+    const auto& done = state.edits;
+    if (cachedEdits != done) {
+        const bool extends = cachedEdits.size() <= done.size() && std::equal(cachedEdits.begin(), cachedEdits.end(), done.begin());
+        const auto first = done.begin() + static_cast<std::ptrdiff_t>(extends ? cachedEdits.size() : 0);
+        const std::vector<img::SelectionEdit> rest(first, done.end());
+        cachedBase = img::applyEdits(extends ? cachedBase : start_, rest, source.width(), source.height(), samplerFor);
+        cachedEdits = done;
+    }
+    if (!liveEdit) return cachedBase;
+    return img::applyEdits(cachedBase, {*liveEdit}, source.width(), source.height(), samplerFor);
 }
 
-img::Mask SelectMaskDialog::baseFor(const std::vector<img::SelectionEdit>& list)
+void SelectMaskDialog::PreviewWorker::render(const QPromise<void>& job)
 {
-    if (list.empty()) return start_;
-    const auto samplerFor = [this](bool all) { return smartSampler(session_->doc(), all); };
-    // Les retouches validées, reprises du cache tant qu'elles le prolongent ; la retouche en cours par-dessus
-    const std::vector<img::SelectionEdit>& done = state_.edits;
-    const bool prefix = list.size() >= done.size() && std::equal(done.begin(), done.end(), list.begin());
-    if (!prefix) return img::applyEdits(start_, list, w_, h_, samplerFor);
-    if (!cacheValid_ || cachedEdits_ != done) {
-        const bool extends = cacheValid_ && cachedEdits_.size() <= done.size() && std::equal(cachedEdits_.begin(), cachedEdits_.end(), done.begin());
-        const std::vector<img::SelectionEdit> rest(done.begin() + static_cast<std::ptrdiff_t>(extends ? cachedEdits_.size() : 0), done.end());
-        cachedBase_ = img::applyEdits(extends ? cachedBase_ : start_, rest, w_, h_, samplerFor);
-        cachedEdits_ = done;
-        cacheValid_ = true;
+    if (job.isCanceled()) return;
+    const int pw = (source.width() + k - 1) / k, ph = (source.height() + k - 1) / k;
+    if (proxyK != k) {
+        proxy = source;
+        proxy.clearSelection();
+        if (k > 1) img::resizeDocument(proxy, pw, ph, img::Resample::Bilinear);
+        proxyK = k;
     }
-    if (list.size() == done.size()) return cachedBase_;
-    return img::applyEdits(cachedBase_, std::vector<img::SelectionEdit>(list.begin() + static_cast<std::ptrdiff_t>(done.size()), list.end()), w_, h_,
-                           samplerFor);
-}
-
-void SelectMaskDialog::computePreview()
-{
-    scheduled_ = false;
-    // Pendant un trait, le pointeur reste celui de l'outil
-    const bool wait = !gesture_;
-    if (wait) QApplication::setOverrideCursor(Qt::WaitCursor);
-    ensureProxy();
-    const int k = k_, pw = (w_ + k - 1) / k, ph = (h_ + k - 1) / k;
-    // Le geste en cours fait partie de l'aperçu avec Affinage en temps réel
-    std::vector<img::SelectionEdit> list = state_.edits;
-    std::vector<img::EdgeStroke> strokes = state_.strokes;
-    if (gesture_ && realTime_) {
-        if (gesture_->tool == Tool::RefineEdge) {
-            if (auto s = builtStroke(*gesture_)) strokes.push_back(std::move(*s));
-        } else if (auto e = builtEdit(*gesture_, view_w_ ? view_w_->scale() : 1.0)) {
-            list.push_back(std::move(*e));
-        }
-    }
-    img::Document shown = proxy_;
-    ants_.clear();
-    if (!hideView_) {
-        const img::Mask sel = img::reduceMask(baseFor(list), k);
+    if (job.isCanceled()) return;
+    img::Document shown = proxy;
+    ants.clear();
+    coverage = {};
+    if (!hideView) {
+        const img::Mask sel = img::reduceMask(baseFor(), k);
+        if (job.isCanceled()) return;
         const img::Rect canvas{0, 0, pw, ph};
-        const Refine& r = state_.refine;
-        const std::vector<img::EdgeStroke> scaled = scaledStrokes(strokes, k);
-        if (showEdge_) {
+        const Refine& r = state.refine;
+        const std::vector<img::EdgeStroke> scaled = scaledStrokes(state.strokes, k);
+        if (showEdge) {
             const int radius = static_cast<int>(std::clamp(std::round(r.radius / k), 1.0, 250.0));
             // Rien de sélectionné : OK n'améliore rien, le pinceau ne se montre pas non plus
             const auto brush = sel.bounds().intersected(canvas).empty() ? std::nullopt : img::EdgeBrush::make(scaled, canvas);
-            coverage_ = img::edgeBand(sel, radius, brush ? &*brush : nullptr);
-        } else if (showOriginal_) {
-            coverage_ = sel;
+            coverage = img::edgeBand(sel, radius, brush ? &*brush : nullptr);
+        } else if (showOriginal) {
+            coverage = sel;
         } else {
             img::RefineParams p = paramsOf(r);
             p.radius /= static_cast<float>(k);
             p.feather /= static_cast<float>(k);
             const auto brush = img::EdgeBrush::make(scaled, canvas);
-            coverage_ = img::refineMask(smartSampler(proxy_, sampleAll_), sel, p, brush ? &*brush : nullptr);
+            coverage = img::refineMask(smartSampler(proxy, sampleAll), sel, p, brush ? &*brush : nullptr);
         }
+        if (job.isCanceled()) return;
         // Pelure d'oignon : seul le calque masqué (avec ses groupes et son contenu) reste visible, masqué par
         // c + (1 − c)(1 − o) ; Sur les calques : masqué par c
-        const double o = opacities_[static_cast<size_t>(view_)] / 100.0;
         const int a = shown.activeOrNone();
-        if (a >= 0 && (view_ == View::OnionSkin || view_ == View::OnLayers)) {
-            if (view_ == View::OnionSkin) {
+        if (a >= 0 && (view == View::OnionSkin || view == View::OnLayers)) {
+            if (view == View::OnionSkin) {
                 std::vector<bool> keep(static_cast<size_t>(shown.layerCount()), false);
                 for (int i = shown.subtreeStart(a); i <= a; ++i) keep[static_cast<size_t>(i)] = true;
                 for (int p = shown.parentOf(a); p >= 0; p = shown.parentOf(p)) keep[static_cast<size_t>(p)] = true;
                 for (int i = 0; i < shown.layerCount(); ++i)
                     if (!keep[static_cast<size_t>(i)]) shown.layer(i).visible = false;
             }
-            const double floor = view_ == View::OnionSkin ? 1 - o : 0;
+            const double floor = view == View::OnionSkin ? 1 - opacity : 0;
             std::vector<uint8_t> v(static_cast<size_t>(pw) * ph);
             for (int y = 0; y < ph; ++y) {
                 uint8_t* row = v.data() + static_cast<size_t>(y) * pw;
-                coverage_.readRow(y, 0, pw, row);
+                coverage.readRow(y, 0, pw, row);
                 for (int x = 0; x < pw; ++x) row[x] = static_cast<uint8_t>(std::lround(row[x] + (255 - row[x]) * floor));
             }
             img::Layer& l = shown.layer(a);
             l.background = false; // l'arrière-plan n'a pas de masque : dans l'aperçu, il en prend un
             l.mask = img::maskFromSelection(img::Mask::fromBytes(pw, ph, v.data(), pw), true);
         }
-        if (view_ == View::MarchingAnts) ants_ = img::outline(coverage_);
+        if (view == View::MarchingAnts) ants = img::outline(coverage);
     }
-    image_ = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
-    shown.composite({0, 0, pw, ph}, image_.bits(), image_.bytesPerLine());
+    if (job.isCanceled()) return;
+    image = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
+    if (image.isNull()) return;
+    shown.composite({0, 0, pw, ph}, image.bits(), image.bytesPerLine());
+    if (job.isCanceled()) return;
     // Voiles par-dessus l'image : Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc
-    if (!hideView_ && (view_ == View::Overlay || view_ == View::OnBlack || view_ == View::OnWhite || view_ == View::BlackAndWhite)) {
-        const double o = opacities_[static_cast<size_t>(view_)] / 100.0;
-        const QColor col = view_ == View::Overlay ? overlayColor_ : view_ == View::OnWhite ? QColor(Qt::white) : QColor(Qt::black);
+    if (!hideView && (view == View::Overlay || view == View::OnBlack || view == View::OnWhite || view == View::BlackAndWhite)) {
+        const QColor col = view == View::Overlay ? overlayColor : view == View::OnWhite ? QColor(Qt::white) : QColor(Qt::black);
         std::vector<uint8_t> row(static_cast<size_t>(pw));
         for (int y = 0; y < ph; ++y) {
-            coverage_.readRow(y, 0, pw, row.data());
-            uint8_t* px = image_.scanLine(y);
+            coverage.readRow(y, 0, pw, row.data());
+            uint8_t* px = image.scanLine(y);
             for (int x = 0; x < pw; ++x, px += 4) {
                 const double c = row[static_cast<size_t>(x)] / 255.0;
-                if (view_ == View::BlackAndWhite) {
+                if (view == View::BlackAndWhite) {
                     const auto g = static_cast<uint8_t>(std::lround(c * 255));
                     px[0] = px[1] = px[2] = g;
                     px[3] = 255;
                     continue;
                 }
-                const double m = view_ == View::Overlay && indicatesSelected_ ? c : 1 - c;
-                const double al = o * m;
+                const double m = view == View::Overlay && indicatesSelected ? c : 1 - c;
+                const double al = opacity * m;
                 const int rgb[3] = {col.red(), col.green(), col.blue()};
                 for (int ch = 0; ch < 3; ++ch) px[ch] = static_cast<uint8_t>(std::lround(px[ch] * (1 - al) + rgb[ch] * al));
                 px[3] = static_cast<uint8_t>(std::lround(px[3] * (1 - al) + 255 * al));
             }
         }
     }
-    if (wait) QApplication::restoreOverrideCursor();
-    if (view_w_) view_w_->update();
 }
 
 bool runSelectMask(QWidget* parent, Session* session, bool targetMask, Session::RefineEdgeOptions* options)

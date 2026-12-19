@@ -2222,7 +2222,7 @@ bool Session::selectAndMask(const RefineEdgeOptions& o, std::optional<img::Docum
         // Copie dosée par la sélection améliorée : rien hors de son étendue
         const img::Rect area = region.bounds().intersected(doc_.bounds());
         if (!area.empty()) {
-            if (!o.decontaminate && pixels.pixels.color()) {
+            if (pixels.pixels.color()) {
                 img::Plane exact = img::selectedPixels(pixels, region, area);
                 layer.x = exact.x;
                 layer.y = exact.y;

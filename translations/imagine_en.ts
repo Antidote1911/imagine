@@ -26861,6 +26861,18 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>type saved as pixels</translation>
     </message>
     <message>
+        <source>La transparence a été remplacée par un fond blanc.</source>
+        <translation>Transparency was replaced with a white background.</translation>
+    </message>
+    <message>
+        <source>Niveaux de gris convertis en sGray car ce format ne conserve pas le profil.</source>
+        <translation>Grayscale values were converted to sGray because this format cannot store the color profile.</translation>
+    </message>
+    <message>
+        <source>Couleurs converties en sRVB car ce format ne conserve pas le profil.</source>
+        <translation>Colors were converted to sRGB because this format cannot store the color profile.</translation>
+    </message>
+    <message>
         <source>maquette enregistrée en pixels, car le format PSD ne conserve pas sa projection modifiable</source>
         <translation>Mockup saved as pixels because PSD cannot preserve its editable surface projection</translation>
     </message>
@@ -27471,12 +27483,32 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>extra data at the end of the file</translation>
     </message>
     <message>
-        <source>le mode « %1 » de Paint.NET a sa propre formule ; il s&apos;ouvre dans le mode de Photoshop le plus proche</source>
-        <translation>the Paint.NET &quot;%1&quot; mode has its own formula; it opens in the closest Photoshop mode</translation>
+        <source>Réflexion</source>
+        <translation>Reflect</translation>
     </message>
     <message>
-        <source>le mode « %1 » de Paint.NET n&apos;a pas d&apos;équivalent ; ses calques s&apos;ouvrent en mode Normal</source>
-        <translation>the Paint.NET &quot;%1&quot; mode has no equivalent; its layers open in Normal mode</translation>
+        <source>Lueur</source>
+        <translation>Glow</translation>
+    </message>
+    <message>
+        <source>Négation</source>
+        <translation>Negation</translation>
+    </message>
+    <message>
+        <source>Ou exclusif</source>
+        <translation>XOR</translation>
+    </message>
+    <message>
+        <source>Densité couleur + (Paint.NET)</source>
+        <translation>Color Burn (Paint.NET)</translation>
+    </message>
+    <message>
+        <source>Densité couleur − (Paint.NET)</source>
+        <translation>Color Dodge (Paint.NET)</translation>
+    </message>
+    <message>
+        <source>Le mode « %1 » sera enregistré en Normal dans le PSD. Enregistrez au format .imagine pour le conserver.</source>
+        <translation>The “%1” blend mode will be saved as Normal in the PSD. Save as .imagine to keep it.</translation>
     </message>
     <message>
         <source>les métadonnées du document Paint.NET n&apos;ont pas été importées</source>

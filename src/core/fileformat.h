@@ -6,8 +6,9 @@
 //   HEAD  u32 largeur, u32 hauteur, u32 nombre de calques, i32 calque actif, u32 taille de tuile, u32 bits par couche
 //   THMB  (facultatif, juste après HEAD) vignette PNG de l'accueil, 256 px de côté au plus
 //   JPGQ  (facultatif) u8 qualité du JPEG d'origine, de 1 à 100
+//   META  (facultatif) u32 nombre de paires, puis clé et valeur (u32 longueur et octets UTF-8), dans l'ordre du fichier
 //   LAYR  (un par calque, de bas en haut) u32 longueur du nom, nom UTF-8, u8 visible, u8 opacité,
-//         4 octets de mode de fusion (les clés de PSD : « norm », « mul »…), i32 x, i32 y, u32 nombre de tuiles,
+//         4 octets de mode de fusion (clés PSD ou pRef, pGlw, pNeg, pXor, pBrn, pDdg), i32 x, i32 y, u32 nombre de tuiles,
 //         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
 //         puis u8 verrous (bits de img::Lock), u8 groupe (1 : groupe, 2 : ouvert, 4 : arrière-plan, 8 : écrêté, 16 : cadre), u32 profondeur (0 : niveau
 //         supérieur ; les enfants d'un groupe sont les calques juste en dessous, d'une profondeur de plus)

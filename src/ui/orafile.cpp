@@ -72,6 +72,10 @@ const KritaMode kKrita[] = {{"normal", BlendMode::Normal, false},
                             {"saturation", BlendMode::Saturation, false},
                             {"color", BlendMode::Color, false},
                             {"luminize", BlendMode::Luminosity, false},
+                            {"reflect", BlendMode::Reflect, false},
+                            {"glow", BlendMode::Glow, false},
+                            {"negation", BlendMode::Negation, false},
+                            {"xor", BlendMode::Xor, true},
                             {"dissolve", BlendMode::Dissolve, false}};
 
 const std::pair<const char*, BlendMode> kSvg[] = {
