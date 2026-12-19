@@ -2,6 +2,7 @@
 
 #include "parallel.h"
 #include "pixelsource.h"
+#include "strokeedges.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -17,7 +18,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 // Couverture au-dessus de laquelle un pixel est dans la forme (PhotoCraft, INSIDE_EPS)
-constexpr float kInsideEps = 0.5f / 255.0f;
+constexpr float kInsideEps = StrokeEdges::epsilon;
 // Distance au-delà de laquelle un effet n'est plus calculé (PhotoCraft, MAX_REACH)
 constexpr float kMaxReach = 512.0f;
 constexpr float kFar = 1.0e9f;
@@ -314,8 +315,12 @@ std::pair<std::vector<float>, std::vector<size_t>> edtNearest(const std::vector<
 }
 
 // Chanfrein 5 × 5 (pas exacts 1, √2, √5) depuis des valeurs de départ (kChamferInf : pas une graine)
-std::vector<float> chamferFrom(std::vector<float> d, int w, int h)
+std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<size_t>* nearest = nullptr)
 {
+    if (nearest) {
+        nearest->resize(d.size());
+        for (size_t i = 0; i < d.size(); ++i) (*nearest)[i] = i;
+    }
     constexpr float S2 = 1.41421356f, S5 = 2.236068f;
     struct Step {
         int ox, oy;
@@ -328,7 +333,11 @@ std::vector<float> chamferFrom(std::vector<float> d, int w, int h)
         for (const Step& s : fwd) {
             const int nx = x + s.ox * sign, ny = y + s.oy * sign;
             if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            best = std::min(best, d[static_cast<size_t>(ny) * w + nx] + s.wt);
+            const size_t j = static_cast<size_t>(ny) * w + nx;
+            if (d[j] + s.wt < best) {
+                best = d[j] + s.wt;
+                if (nearest) (*nearest)[i] = (*nearest)[j];
+            }
         }
         d[i] = best;
     };
@@ -343,12 +352,12 @@ enum class Metric { Euclidean, Chamfer };
 
 // Distance du centre de chaque pixel hors de la forme à son bord (le bord dans le pixel le plus proche est
 // placé par sa couverture) ; -0,5 dans la forme
-std::vector<float> distOutside(const Map& s, Metric m)
+std::vector<float> distOutside(const Map& s, Metric m, std::vector<size_t>* nearest = nullptr)
 {
     if (m == Metric::Chamfer) {
         std::vector<float> start(s.v.size());
         for (size_t i = 0; i < s.v.size(); ++i) start[i] = inside(s.v[i]) ? 1 - std::min(s.v[i], 1.f) : kChamferInf;
-        std::vector<float> d = chamferFrom(std::move(start), s.w, s.h);
+        std::vector<float> d = chamferFrom(std::move(start), s.w, s.h, nearest);
         for (size_t i = 0; i < d.size(); ++i) d[i] = inside(s.v[i]) ? -0.5f : d[i] - 0.5f;
         return d;
     }
@@ -356,6 +365,7 @@ std::vector<float> distOutside(const Map& s, Metric m)
     for (size_t i = 0; i < s.v.size(); ++i) in[i] = inside(s.v[i]);
     auto [d, near] = edtNearest(in, s.w, s.h);
     for (size_t i = 0; i < d.size(); ++i) d[i] = in[i] ? -0.5f : d[i] - 0.5f + (1 - std::min(s.v[near[i]], 1.f));
+    if (nearest) *nearest = std::move(near);
     return d;
 }
 
@@ -369,37 +379,34 @@ std::vector<float> distInside(const Map& s)
     return d;
 }
 
-// Alpha rapporté au maximum de son voisinage 3 × 3
-Map localCoverage(const Map& s)
+// Les champs du contour seuls mesurent la position et la direction des bords lissés.
+// Sur les formes à bord franc, on garde les distances initiales sans mémoriser les germes.
+std::vector<float> strokeInsideDistance(const Map& s, const StrokeEdges& edges, float width, bool raster)
 {
-    Map out = s;
-    for (long y = 0; y < s.h; ++y)
-        for (long x = 0; x < s.w; ++x) {
-            const float a = s.get(x, y);
-            if (!inside(a)) continue;
-            float mx = a;
-            for (long dy = -1; dy <= 1; ++dy)
-                for (long dx = -1; dx <= 1; ++dx) mx = std::max(mx, s.get(x + dx, y + dy));
-            out.v[static_cast<size_t>(y) * s.w + x] = std::min(a / mx, 1.f);
-        }
-    return out;
-}
-
-// Distance au chanfrein pour les contours intérieurs et centrés
-// raster : l'intérieur translucide d'un calque de pixels prend aussi le contour
-std::vector<float> strokeInsideDistance(const Map& s, bool raster = true)
-{
-    std::vector<float> seeds = localCoverage(s).v;
-    for (size_t i = 0; i < seeds.size(); ++i) seeds[i] = !inside(s.v[i]) ? 0.f : seeds[i] < 1 - kInsideEps ? seeds[i] : kChamferInf;
-    std::vector<float> d = chamferFrom(std::move(seeds), s.w, s.h);
+    std::vector<float> seeds(s.v.size());
+    for (size_t i = 0; i < seeds.size(); ++i)
+        seeds[i] = !inside(s.v[i]) ? 0.f : edges.coverage(i) < 1 - kInsideEps ? edges.coverage(i) : kChamferInf;
+    std::vector<size_t> nearest;
+    auto d = chamferFrom(std::move(seeds), s.w, s.h, edges.hasPartial() ? &nearest : nullptr);
     for (size_t i = 0; i < d.size(); ++i) {
+        // L'intérieur translucide d'un calque de pixels prend aussi le contour.
         const float a = s.v[i];
         d[i] = !inside(a) ? -0.5f : (raster && a < 1 && d[i] > 1) ? 0.f : d[i] - 0.5f;
     }
+    edges.refine(StrokeEdges::Field::Inside, width, nearest, d);
     return d;
 }
 
 bool strokeOutsideExact(float outW) { return outW >= 20.f; }
+
+std::vector<float> strokeOutsideDistance(const Map& s, const StrokeEdges& edges, float width)
+{
+    const bool exact = strokeOutsideExact(width);
+    std::vector<size_t> nearest;
+    auto d = distOutside(s, exact ? Metric::Euclidean : Metric::Chamfer, edges.hasSharp() ? &nearest : nullptr);
+    edges.refine(exact ? StrokeEdges::Field::OutsideExact : StrokeEdges::Field::Outside, width, nearest, d);
+    return d;
+}
 
 // Grossit la forme de r pixels (au chanfrein), en gardant son bord adouci
 Map dilate(const Map& s, float r)
@@ -1259,7 +1266,7 @@ int effectsMargin(const LayerStyle& s)
         case FxKind::InnerShadow: r = e.distance + e.size; break;
         case FxKind::OuterGlow:
         case FxKind::InnerGlow: r = e.size; break;
-        case FxKind::Stroke: r = e.size; break;
+        case FxKind::Stroke: r = e.size + StrokeEdges::radius; break;
         case FxKind::Satin: r = satinDistance(e) + e.size; break;
         case FxKind::BevelEmboss: r = e.size + e.soften; break;
         default: break;
@@ -1355,12 +1362,13 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                 }
                 // Contours intérieurs, centrés ou mixtes : biseau interne de la forme avec ses contours.
                 std::optional<Map> band;
+                const StrokeEdges edges(shape.v, w, h);
                 for (const Effect* s : items)
                     if (s->kind == FxKind::Stroke) {
                         const auto [inW, outW] = strokeWidths(*s);
                         std::vector<float> din, dout;
-                        if (inW > 0) din = strokeInsideDistance(shape, !color);
-                        if (outW > 0) dout = distOutside(shape, strokeOutsideExact(outW) ? Metric::Euclidean : Metric::Chamfer);
+                        if (inW > 0) din = strokeInsideDistance(shape, edges, inW, !color);
+                        if (outW > 0) dout = strokeOutsideDistance(shape, edges, outW);
                         Map b(w, h, 0);
                         for (size_t i = 0; i < b.v.size(); ++i)
                             b.v[i] = inside(shape.v[i]) ? (din.empty() ? 0.f : std::clamp(inW + 0.5f - din[i], 0.f, 1.f))
@@ -1408,7 +1416,6 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                 for (int x = 0; x < w; ++x)
                     if (!strokesEnd->contains(big.x + x, big.y + y)) ended.v[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
         }
-        din = strokeInsideDistance(shape, raster);
         if (color) {
             int x0 = w, y0 = h, x1 = 0, y1 = 0;
             for (int y = 0; y < h; ++y)
@@ -1417,11 +1424,17 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                         x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
             M->strokeBox = x1 > x0 ? Rect{big.x + x0, big.y + y0, x1 - x0, y1 - y0} : big;
         }
-        bool chamfer = false, exact = false;
-        for (const Effect* s : strokes)
-            if (const float ow = strokeWidths(*s).second; ow > 0) (strokeOutsideExact(ow) ? exact : chamfer) = true;
-        if (chamfer) dout = distOutside(shape, Metric::Chamfer);
-        if (exact) doutExact = distOutside(shape, Metric::Euclidean);
+        float in = 0, chamfer = 0, exact = 0;
+        for (const Effect* s : strokes) {
+            const auto [iw, ow] = strokeWidths(*s);
+            in = std::max(in, iw);
+            float& out = strokeOutsideExact(ow) ? exact : chamfer;
+            out = std::max(out, ow);
+        }
+        const StrokeEdges edges(shape.v, w, h);
+        if (in > 0) din = strokeInsideDistance(shape, edges, in, raster);
+        if (chamfer > 0) dout = strokeOutsideDistance(shape, edges, chamfer);
+        if (exact > 0) doutExact = strokeOutsideDistance(shape, edges, exact);
     }
     return M;
 }

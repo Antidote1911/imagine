@@ -2408,8 +2408,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Contour en dégradé (#16766). Simuler et Méthode, y compris Forme éclatée. Tramage continu entre
       tuiles en 8, 16 et 32 bits. Sans alignement, cadre du calque sans l’épaisseur du contour. Lecture et
       écriture du tramage Dthr et de la méthode dans les PSD.
+- [x] Contour rond autour des courbes lissées (#23372). Position et direction du bord selon sa couverture,
+      côté intérieur comme extérieur. Disque lissé, coins, formes translucides et rendu partiel vérifiés.
 - [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
-      #23763, #15697) ; Contour rond autour des courbes lissées (#23372) ; Remplissage d'après le contenu,
+      #23763, #15697) ; Remplissage d'après le contenu,
       contour progressif et lissage du Lasso (#23792) ;
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.

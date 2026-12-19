@@ -147,6 +147,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
   without Alt to keep the gap between its halves. This works on every channel for This Layer and
   Underlying Layer. Confirming unchanged settings leaves history intact.
+- Inside, center and outside strokes follow the subpixel edge of anti-aliased curves.
+  A round brush dab stays round even with a wide stroke.
 - Gradient strokes support Dither and the Perceptual, Linear, Classic and Smooth methods, including
   Shape Burst. Imagine and PSD files preserve these settings. With **Align with Layer** enabled, the gradient
   spans the document canvas for a plain group and the stroke itself for a pixel layer, an artboard or a
