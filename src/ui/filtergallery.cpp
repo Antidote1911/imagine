@@ -282,10 +282,37 @@ protected:
     }
 };
 
+FilterFn galleryRender(const std::vector<g::Effect>& stack, img::Rect docBounds)
+{
+    // Découpage trace ses zones sur tout le document. Les autres filtres suivent le calque hors du document.
+    const auto reach = g::reach(stack) >= 1 << 20 ? img::FilterReach::Canvas : img::FilterReach::Layer;
+    const auto render = [stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) {
+        g::apply(stack, px, w, h, x0, y0, docBounds);
+    };
+    const auto exact = [stack, docBounds](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int x0, int y0) {
+        // Les couleurs choisies, dans la lumière du document (linéaire en 32 bits).
+        auto effects = stack;
+        for (auto& e : effects) {
+            e.foreground = img::documentRgb(&c, e.foreground);
+            e.background = img::documentRgb(&c, e.background);
+            e.color = img::documentRgb(&c, e.color);
+        }
+        g::apply(effects, px, w, h, x0, y0, docBounds);
+    };
+    return {render, reach, {img::FilterSamples::Rgb, exact, {}}};
+}
+
 } // namespace
 
 QString galleryFilterName(int filter) { return filter >= 0 && filter < 47 ? tr(kFilterNames[filter]) : QString(); }
 QString galleryCategoryName(int category) { return category >= 0 && category < 6 ? tr(kCategoryNames[category]) : QString(); }
+
+std::optional<FilterFn> recordedFilterGallery(const std::vector<std::string>& values, img::Rect docBounds)
+{
+    const auto stack = g::recorded(values);
+    if (stack.empty()) return {};
+    return galleryRender(stack, docBounds);
+}
 
 std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
 {
@@ -304,6 +331,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     // Tout l'état tient dans ce champ caché : les actions et les filtres dynamiques le relèvent et le rejouent
     auto* field = new QLineEdit(&dlg);
     field->setObjectName(QStringLiteral("galleryState"));
+    field->setMaxLength(65536);
     field->hide();
 
     // ---- Aperçu
@@ -713,20 +741,7 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
 
     if (!dlg.run(name)) return std::nullopt;
     QSettings().setValue(QStringLiteral("filter/gallery"), encodeState(*state));
-    const std::vector<g::Effect> stack = state->stack;
-    // Découpage trace ses zones sur tout le document ; les autres filtres suivent le calque hors du document
-    const img::FilterReach reach = g::reach(stack) >= 1 << 20 ? img::FilterReach::Canvas : img::FilterReach::Layer;
-    LastFilter done{name, {[stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) { g::apply(stack, px, w, h, x0, y0, docBounds); }, reach,
-                           {img::FilterSamples::Rgb, [stack, docBounds](img::FloatImage& px, img::FloatImage&, const img::DocumentColor& c, int w, int h, int x0, int y0) {
-                                // Les couleurs choisies, dans la lumière du document (linéaire en 32 bits)
-                                std::vector<g::Effect> effects = stack;
-                                for (g::Effect& e : effects) {
-                                    e.foreground = img::documentRgb(&c, e.foreground);
-                                    e.background = img::documentRgb(&c, e.background);
-                                    e.color = img::documentRgb(&c, e.color);
-                                }
-                                g::apply(effects, px, w, h, x0, y0, docBounds);
-                            }, {}}}};
+    LastFilter done{name, galleryRender(state->stack, docBounds)};
     QApplication::setOverrideCursor(Qt::WaitCursor);
     session->applyFilterNow(makeFilter(session, done.fn), name);
     QApplication::restoreOverrideCursor();

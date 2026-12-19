@@ -68,4 +68,7 @@ void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int
 std::string encode(const std::vector<Effect>& effects);
 bool decode(const std::string& text, std::vector<Effect>& effects);
 
+// Le champ caché d’une action ou d’un filtre dynamique contient le rang courant puis la pile.
+std::vector<Effect> recorded(const std::vector<std::string>& values);
+
 } // namespace img::gallery

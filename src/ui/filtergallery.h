@@ -11,6 +11,7 @@
 class QWidget;
 class Session;
 
+std::optional<FilterFn> recordedFilterGallery(const std::vector<std::string>& values, img::Rect docBounds);
 std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background);
 
 // Noms français (interface) d'un filtre de la galerie et d'un dossier

@@ -696,6 +696,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
+  Dans un PSD ou PSB, les piles composées de Chrome et de Motif de demi-teintes restent modifiables,
+  avec leurs couleurs, leur ordre et la visibilité de chaque effet. Utilisez le format Imagine pour
+  garder les autres effets modifiables.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.

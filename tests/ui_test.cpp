@@ -26940,6 +26940,101 @@ private slots:
         panel->setSets(ActionsPanel::defaultSets());
     }
 
+    void psdFilterGallery()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(120, 80, true)->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Texture");
+            d.layer(layer).pixels.fillRect({0, 0, 120, 80}, {40, 60, 200, 255});
+            d.layer(layer).pixels.fillRect({20, 15, 50, 40}, {250, 210, 40, 255});
+            return true;
+        }, QStringLiteral("Motif"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(20, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        QSettings settings;
+        const auto previous = settings.value("filter/gallery");
+        const auto restore = qScopeGuard([&] {
+            if (previous.isValid()) settings.setValue("filter/gallery", previous);
+            else settings.remove("filter/gallery");
+        });
+        settings.remove("filter/gallery");
+        w.tools().foreground = QColor(200, 35, 18);
+        w.tools().background = QColor(245, 240, 50);
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto before = s->render();
+        modal([](QDialog* dlg) {
+            auto* box = dlg->findChild<QComboBox*>("galleryFilter");
+            QVERIFY(box);
+            box->setCurrentText(QStringLiteral("Chrome"));
+            emit box->activated(box->currentIndex());
+            auto* detail = dlg->findChild<QSpinBox*>("gallery_detail");
+            QVERIFY(detail);
+            detail->setValue(8);
+            dlg->findChild<QToolButton*>("galleryNewEffect")->click();
+            box->setCurrentText(QStringLiteral("Motif de demi-teintes"));
+            emit box->activated(box->currentIndex());
+            auto* pattern = dlg->findChild<QComboBox*>("gallery_patternType");
+            QVERIFY(pattern && dlg->findChild<QSpinBox*>("gallery_size") && dlg->findChild<QSpinBox*>("gallery_contrast"));
+            pattern->setCurrentIndex(1);
+            dlg->findChild<QSpinBox*>("gallery_size")->setValue(6);
+            dlg->findChild<QSpinBox*>("gallery_contrast")->setValue(24);
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            QCOMPARE(effects->count(), 2);
+            const QRect r = effects->visualItemRect(effects->item(1));
+            QTest::mouseClick(effects->viewport(), Qt::LeftButton, {}, QPoint(r.left() + 4, r.center().y()));
+            QVERIFY(dlg->findChild<QLineEdit*>("galleryState")->text().contains("visible=0"));
+            dlg->accept();
+        });
+        cmd("filter.filterGallery")->trigger();
+        const auto image = s->render();
+        QVERIFY(image != before);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("galerie.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(path, s->doc(), error, nullptr, true), qPrintable(error));
+        settings.remove("filter/gallery");
+        w.tools().foreground = QColor(Qt::black);
+        w.tools().background = QColor(Qt::white);
+        QVERIFY(w.openFile(path));
+        QVERIFY(!settings.contains("filter/gallery"));
+        s = w.currentSession();
+        s->setActiveLayer(layer);
+        const auto& active = s->doc().layer(layer);
+        QVERIFY(active.smart && active.smart->filters.size() == 1);
+        QVERIFY(active.smart->filters[0].command == "filter.filterGallery" && active.smart->filters[0].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), before);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), image);
+        modal([](QDialog* dlg) {
+            const QString state = dlg->findChild<QLineEdit*>("galleryState")->text();
+            QVERIFY(state.startsWith("1#chrome;detail=8;"));
+            QVERIFY(state.contains("visible=0|halftonePattern"));
+            QVERIFY(dlg->findChild<QComboBox*>("gallery_patternType"));
+            QCOMPARE(dlg->findChild<QComboBox*>("gallery_patternType")->currentIndex(), 1);
+            QCOMPARE(dlg->findChild<QSpinBox*>("gallery_contrast")->value(), 24);
+            QCOMPARE(dlg->findChild<QSpinBox*>("gallery_size")->value(), 6);
+            dlg->findChild<QComboBox*>("gallery_patternType")->setCurrentIndex(2);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        QVERIFY(s->render() != image);
+        s->undo();
+        QCOMPARE(s->render(), image);
+    }
+
     void filterGallery()
     {
         QSettings().remove(QStringLiteral("filter/gallery"));
