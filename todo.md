@@ -616,6 +616,9 @@ Fait :
       par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
       signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
       illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [x] Réimporter des formes ou des dégradés (#10640). En cas de doublon, nouveau groupe numéroté
+      par défaut, remplacement ou annulation. Une erreur de lecture laisse les groupes intacts.
+      Un remplacement conserve les formes intégrées et détache les références des autres outils.
 - [x] Fichier › Ouvrir et glisser-déposer des bibliothèques Photoshop dans le panneau correspondant.
       Formes (`.abr`) avec sélection de la première, dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) et
       nuances (`.aco`, `.act`, `.ase`). Un dépôt mixte garde le cadre visé pour l'image.

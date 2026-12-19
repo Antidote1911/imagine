@@ -498,6 +498,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Choose File › Open or drop a Photoshop library into Imagine to see its brushes (`.abr`),
   gradients (`.grd`), styles (`.asl`), patterns (`.pat`) or swatches (`.aco`, `.act`, `.ase`) in the corresponding
   panel. Imagine selects the first imported brush and adds swatches to your existing collection.
+- If a brush or gradient group already exists, choose **Import as New Group** to keep both versions.
+  The new group gets a number, such as “Inks (2)”. **Replace** removes the old entries after
+  the file loads successfully. This cannot be undone. Built-in brushes are preserved.
 - The Patterns and Gradients panels open in grid view. Use the buttons at the bottom to switch between the
   grid and a list with names. The slider changes the thumbnail size from 20 to 96 pixels. Switching views
   keeps your selection and open folders.

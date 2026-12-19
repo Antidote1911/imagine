@@ -353,11 +353,11 @@ void importGradientsFile(QWidget* parent)
 {
     const QString path = QFileDialog::getOpenFileName(parent, QObject::tr("Importer des dégradés"), {}, QObject::tr("Dégradés (*.grd)"));
     if (path.isEmpty()) return;
-    QStringList notes;
-    if (const QString error = GradientStore::instance().importFile(path, &notes); !error.isEmpty())
-        QMessageBox::warning(parent, QObject::tr("Importer des dégradés"), QObject::tr("Les dégradés n'ont pas pu être importés : %1").arg(error));
-    else if (!notes.isEmpty())
-        QMessageBox::information(parent, QObject::tr("Importer des dégradés"), notes.join(QLatin1Char('\n')));
+    const auto result = GradientStore::instance().importFile(path, parent);
+    if (!result.error.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("Importer des dégradés"), QObject::tr("Les dégradés n'ont pas pu être importés : %1").arg(result.error));
+    else if (!result.notes.isEmpty())
+        QMessageBox::information(parent, QObject::tr("Importer des dégradés"), result.notes.join(QLatin1Char('\n')));
 }
 
 void exportGradientsFile(QWidget* parent, const std::vector<std::pair<img::GradientPreset, std::vector<std::string>>>& items)

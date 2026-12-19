@@ -3,6 +3,8 @@
 // groupe, créer une forme et supprimer, grisés). Un clic choisit la forme de l'outil actif.
 #pragma once
 
+#include "presetimport.h"
+
 #include <QIcon>
 #include <QPixmap>
 #include <QWidget>
@@ -24,7 +26,7 @@ public:
     void add(img::BrushPreset preset);
     // Une conversion multiple ajoute un groupe entier et ne recharge les listes qu'une fois.
     void addConverted(std::vector<img::BrushPreset> presets, const QString& group);
-    int importAbr(const QString& path, QString& message);
+    PresetImport importAbr(const QString& path, QWidget* parent = nullptr);
     bool exportAbr(const QString& path, const QList<int>& indices, QString& message) const;
     bool askImport(QWidget* parent);
     void askExport(QWidget* parent, const QList<int>& indices) const;
@@ -44,6 +46,7 @@ public:
 
 signals:
     void changed();
+    void presetsRemoved(const QSet<QString>& names);
 
 private:
     struct Entry {

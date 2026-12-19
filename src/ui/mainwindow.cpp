@@ -5992,17 +5992,20 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
     QString error;
     QStringList notes;
     QString firstBrush;
-    if (panel == QLatin1String("brushes")) {
-        auto& lib = BrushLibrary::instance();
-        QString message;
-        const int n = lib.importAbr(path, message);
-        if (!n) error = message;
-        else {
-            firstBrush = QString::fromStdString(lib.at(lib.count() - n)->name);
-            if (!message.isEmpty()) notes << message;
+    QString status;
+    if (panel == QLatin1String("brushes") || panel == QLatin1String("gradients")) {
+        const bool brushes = panel == QLatin1String("brushes");
+        const auto result = brushes ? BrushLibrary::instance().importAbr(path, this) : GradientStore::instance().importFile(path, this);
+        error = result.error;
+        if (error.isEmpty() && !result.count) return false;
+        notes = result.notes;
+        if (result.count) {
+            if (brushes) {
+                const auto& lib = BrushLibrary::instance();
+                firstBrush = QString::fromStdString(lib.at(lib.count() - result.count)->name);
+            }
+            status = tr("Groupe « %1 » importé depuis « %2 ».").arg(result.group, QFileInfo(path).fileName());
         }
-    } else if (panel == QLatin1String("gradients")) {
-        error = GradientStore::instance().importFile(path, &notes);
     } else if (panel == QLatin1String("styles")) {
         error = StyleLibrary::instance().importFile(path, &notes);
     } else if (panel == QLatin1String("patterns")) {
@@ -6027,7 +6030,7 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
         dock->setAsCurrentTab();
         dock->raise();
     }
-    notes.prepend(tr("Bibliothèque « %1 » importée.").arg(QFileInfo(path).fileName()));
+    notes.prepend(status.isEmpty() ? tr("Bibliothèque « %1 » importée.").arg(QFileInfo(path).fileName()) : status);
     statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
     return true;
 }
