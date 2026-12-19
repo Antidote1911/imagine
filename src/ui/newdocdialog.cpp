@@ -36,66 +36,69 @@ struct Preset {
     const char* name;
     int width, height;
     double ppi;
+    QSizeF paper = {}; // dimensions nominales en millimètres, avant arrondi en pixels
+    bool pixelGrid = false;
 };
 
-// Préréglages de Photoshop par catégorie (le contenu exact de chaque catégorie change d'une version de
-// Photoshop à l'autre : ce sont les plus courants). Les tailles physiques sont données en pixels à leur
-// résolution.
+// Catalogue de PhotoCraft, ui-patterns/new_document/presets.rs. Les formats d'impression restent
+// aux dimensions du papier. Les grilles de l'illustration restent à leur taille en pixels.
 const std::vector<Preset>& presets(int category)
 {
     static const std::vector<Preset> photo{
-        {QT_TRANSLATE_NOOP("NewDocument", "Taille par défaut de Photoshop"), 2100, 1500, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 4 x 6"), 1800, 1200, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 5 x 7"), 2100, 1500, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 8 x 10"), 3000, 2400, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Taille par défaut d'Imagine"), 2100, 1500, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 3 x 2"), 900, 600, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 6 x 4"), 1800, 1200, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 7 x 5"), 2100, 1500, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Paysage, 10 x 8"), 3000, 2400, 300},
+        {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 2 x 3"), 600, 900, 300},
         {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 4 x 6"), 1200, 1800, 300},
         {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 5 x 7"), 1500, 2100, 300},
         {QT_TRANSLATE_NOOP("NewDocument", "Portrait, 8 x 10"), 2400, 3000, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Carré, 5 x 5"), 1500, 1500, 300},
     };
     static const std::vector<Preset> print{
         {QT_TRANSLATE_NOOP("NewDocument", "Lettre"), 2550, 3300, 300},
         {QT_TRANSLATE_NOOP("NewDocument", "Légal"), 2550, 4200, 300},
         {QT_TRANSLATE_NOOP("NewDocument", "Tabloïd"), 3300, 5100, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "A3"), 3508, 4961, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "A4"), 2480, 3508, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "A5"), 1748, 2480, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "B4"), 2953, 4169, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "B5"), 2079, 2953, 300},
+        {"A4", 2480, 3508, 300, {210, 297}},
+        {"A6", 1240, 1748, 300, {105, 148}},
+        {"A5", 1748, 2480, 300, {148, 210}},
+        {"A3", 3508, 4961, 300, {297, 420}},
+        {"B5", 2079, 2953, 300, {176, 250}},
+        {"B4", 2953, 4169, 300, {250, 353}},
+        {"B3", 4169, 5906, 300, {353, 500}},
+        {"C4", 2705, 3827, 300, {229, 324}},
+        {"C5", 1913, 2705, 300, {162, 229}},
+        {"C6", 1346, 1913, 300, {114, 162}},
+        {"DL", 1299, 2598, 300, {110, 220}},
     };
     static const std::vector<Preset> art{
+        {QT_TRANSLATE_NOOP("NewDocument", "Grille de 1 000 pixels"), 1000, 1000, 300, {}, true},
+        {QT_TRANSLATE_NOOP("NewDocument", "Grille de 2 000 pixels"), 2000, 2000, 300, {}, true},
         {QT_TRANSLATE_NOOP("NewDocument", "Affiche"), 5400, 7200, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Carte postale"), 1800, 1200, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Lettre"), 2550, 3300, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "Tabloïd"), 3300, 5100, 300},
-        {QT_TRANSLATE_NOOP("NewDocument", "1280 x 1024"), 1280, 1024, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "1920 x 1080"), 1920, 1080, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "Carte postale"), 1200, 1800, 300},
+        {"1080p", 1920, 1080, 72},
+        {"720p", 1280, 720, 72},
     };
     static const std::vector<Preset> web{
         {QT_TRANSLATE_NOOP("NewDocument", "Web le plus courant"), 1366, 768, 72},
         {QT_TRANSLATE_NOOP("NewDocument", "Web minimum"), 1024, 768, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "Web moyen"), 1280, 800, 72},
         {QT_TRANSLATE_NOOP("NewDocument", "Web large"), 1920, 1080, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "MacBook Pro 13"), 2560, 1600, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "iMac 27"), 5120, 2880, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "MacBook Pro 16 pouces"), 3456, 2234, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iMac 24 pouces"), 4480, 2520, 72},
     };
     static const std::vector<Preset> mobile{
-        {QT_TRANSLATE_NOOP("NewDocument", "iPhone X"), 1125, 2436, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "iPhone 8/7/6 Plus"), 1242, 2208, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "iPhone 8/7/6"), 750, 1334, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "iPad Pro 12,9"), 2048, 2732, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "iPad Pro 9,7"), 1536, 2048, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "Android 1080p"), 1080, 1920, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "Apple Watch 42 mm"), 312, 390, 72},
+        {"iPhone 16", 1179, 2556, 72},
+        {"iPhone 16 Pro Max", 1320, 2868, 72},
+        {QT_TRANSLATE_NOOP("NewDocument", "iPad Pro 13 pouces"), 2064, 2752, 72},
+        {"Android 1080p", 1080, 1920, 72},
+        {"Apple Watch 45 mm", 396, 484, 72},
     };
     static const std::vector<Preset> film{
-        {QT_TRANSLATE_NOOP("NewDocument", "HDTV 1080p"), 1920, 1080, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "HDV/HDTV 720p"), 1280, 720, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "UHD 4K"), 3840, 2160, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "UHD 8K"), 7680, 4320, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "Cinéma 4K DCI"), 4096, 2160, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "NTSC DV"), 720, 480, 72},
-        {QT_TRANSLATE_NOOP("NewDocument", "PAL D1/DV"), 720, 576, 72},
+        {"HDTV 1080p", 1920, 1080, 72},
+        {"HDTV 720p", 1280, 720, 72},
+        {"UHD 4K", 3840, 2160, 72},
+        {"DCI 4K", 4096, 2160, 72},
+        {"UHD 8K", 7680, 4320, 72},
     };
     static const std::vector<Preset> none;
     switch (category) {
@@ -120,6 +123,15 @@ struct DocumentPreset {
     int w, h;
     double ppi;
     QVariantMap options = {}; // vide pour un format fourni ou un ancien élément des récents
+    QSizeF paper = {};
+    bool pixelGrid = false;
+
+    int shownUnit(int current) const
+    {
+        if (!options.isEmpty()) return std::clamp(options.value("unit").toInt(), 0, 5);
+        if (pixelGrid || ppi == 72) return 0;
+        return current > 0 ? current : 1;
+    }
 };
 
 using Library = std::vector<DocumentPreset>;
@@ -163,9 +175,28 @@ QVariantList writeLibrary(const Library& items)
     return list;
 }
 
-QString sizeText(int w, int h, double ppi)
+// Lorsqu'un format papier fournit des dimensions nominales, les conversions repartent de ces
+// dimensions. Un A4 de 2 480 px à 300 ppp reste large de 210 mm, même après plusieurs changements.
+QSizeF paperSize(int w, int h, double ppi, QSizeF nominal)
 {
-    return QCoreApplication::translate("NewDocument", "%1 x %2 px à %3 ppp").arg(w).arg(h).arg(QLocale().toString(ppi, 'g', 6));
+    if (nominal.width() > 0 && nominal.height() > 0 &&
+        std::abs(nominal.width() * ppi / 25.4 - w) <= 0.500001 && std::abs(nominal.height() * ppi / 25.4 - h) <= 0.500001)
+        return nominal;
+    return QSizeF(w * 25.4 / ppi, h * 25.4 / ppi);
+}
+
+QString sizeText(const DocumentPreset& item, int current)
+{
+    const int unit = item.shownUnit(current);
+    const auto paper = paperSize(item.w, item.h, item.ppi, item.options.value("paper", item.paper).toSizeF());
+    const auto dimension = [unit](int px, double mm) {
+        if (!unit) return QString::number(px);
+        const double value = std::round(mm / 25.4 * kPerInch[unit] * 100) / 100;
+        return QLocale().toString(value, 'f', value == std::floor(value) ? 0 : 2);
+    };
+    static const char* const suffix[] = {"px", "in", "cm", "mm", "pt", "pc"};
+    return QCoreApplication::translate("NewDocument", "%1 × %2 %3 à %4 ppp")
+        .arg(dimension(item.w, paper.width()), dimension(item.h, paper.height()), QLatin1String(suffix[unit]), QLocale().toString(item.ppi, 'g', 6));
 }
 
 } // namespace
@@ -203,7 +234,6 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     list->setViewMode(QListView::IconMode);
     list->setResizeMode(QListView::Adjust);
     list->setMovement(QListView::Static);
-    list->setGridSize(QSize(150, 120));
     list->setIconSize(QSize(64, 64));
     list->setWordWrap(true);
     body->addWidget(list, 1);
@@ -223,6 +253,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     auto* nameRow = new QHBoxLayout;
     auto* nameEdit = new QLineEdit(name);
     nameEdit->setObjectName(QStringLiteral("newDocName"));
+    nameEdit->setMaxLength(kMaxName);
     auto* savePreset = new QToolButton;
     savePreset->setIcon(icons::get(QStringLiteral("download")));
     savePreset->setToolTip(QCoreApplication::translate("NewDocument", "Enregistrer le préréglage de document"));
@@ -373,11 +404,12 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     QSettings settings;
     artboards->setChecked(settings.value(QStringLiteral("new/artboard")).toBool());
     aspect->setCurrentIndex(std::max(0, aspect->findData(settings.value(QStringLiteral("new/pixelAspect")))));
-    int pxW = settings.value(QStringLiteral("new/width"), 2100).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1500).toInt();
-    double ppi = settings.value(QStringLiteral("new/resolution"), 300.0).toDouble();
+    int pxW = settings.value(QStringLiteral("new/width"), 1920).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1080).toInt();
+    double ppi = settings.value(QStringLiteral("new/resolution"), 72.0).toDouble();
     pxW = std::clamp(pxW, 1, 300000);
     pxH = std::clamp(pxH, 1, 300000);
-    if (!std::isfinite(ppi) || ppi < 1 || ppi > 30000) ppi = 300;
+    if (!std::isfinite(ppi) || ppi < 1 || ppi > 30000) ppi = 72;
+    QSizeF paper = paperSize(pxW, pxH, ppi, settings.value(QStringLiteral("new/paper")).toSizeF());
     unit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/unit")).toInt(), 0, 5));
     resUnit->setCurrentIndex(std::clamp(settings.value(QStringLiteral("new/resUnit")).toInt(), 0, 1));
     QColor custom = settings.value(QStringLiteral("new/custom"), QColor(Qt::white)).value<QColor>();
@@ -419,8 +451,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
             f->setDecimals(u == 0 ? 0 : 2);
             f->setRange(u == 0 ? 1 : 0.01, pixelsToUnit(300000, u, ppi));
         }
-        width->setValue(pixelsToUnit(pxW, u, ppi));
-        height->setValue(pixelsToUnit(pxH, u, ppi));
+        width->setValue(u ? paper.width() / 25.4 * kPerInch[u] : pxW);
+        height->setValue(u ? paper.height() / 25.4 * kPerInch[u] : pxH);
         resolution->setRange(resUnit->currentIndex() == 0 ? 1 : 0.4, resUnit->currentIndex() == 0 ? 30000 : 11811);
         resolution->setValue(resUnit->currentIndex() == 0 ? ppi : ppi / 2.54);
         portrait->setChecked(pxH > pxW);
@@ -435,26 +467,35 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     QObject::connect(width, &QDoubleSpinBox::editingFinished, &dlg, show);
     QObject::connect(height, &QDoubleSpinBox::editingFinished, &dlg, show);
     QObject::connect(width, &QDoubleSpinBox::valueChanged, &dlg, [&] {
-        if (!updating) pxW = std::max(1, unitToPixels(width->value(), unit->currentIndex(), ppi));
+        if (updating) return;
+        const int u = unit->currentIndex();
+        pxW = std::clamp(unitToPixels(width->value(), u, ppi), 1, 300000);
+        paper.setWidth(u ? width->value() / kPerInch[u] * 25.4 : pxW * 25.4 / ppi);
     });
     QObject::connect(height, &QDoubleSpinBox::valueChanged, &dlg, [&] {
-        if (!updating) pxH = std::max(1, unitToPixels(height->value(), unit->currentIndex(), ppi));
+        if (updating) return;
+        const int u = unit->currentIndex();
+        pxH = std::clamp(unitToPixels(height->value(), u, ppi), 1, 300000);
+        paper.setHeight(u ? height->value() / kPerInch[u] * 25.4 : pxH * 25.4 / ppi);
     });
     QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
     QObject::connect(resUnit, &QComboBox::currentIndexChanged, &dlg, [&] { show(); });
     QObject::connect(resolution, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         if (updating) return;
         // Comme dans Photoshop : en pixels, la taille reste ; dans une unité physique, la taille physique reste
-        const double before = ppi;
         ppi = resUnit->currentIndex() == 0 ? v : v * 2.54;
         if (unit->currentIndex() != 0) {
-            pxW = qRound(std::clamp(pxW * ppi / before, 1., 300000.));
-            pxH = qRound(std::clamp(pxH * ppi / before, 1., 300000.));
+            pxW = qRound(std::clamp(paper.width() / 25.4 * ppi, 1., 300000.));
+            pxH = qRound(std::clamp(paper.height() / 25.4 * ppi, 1., 300000.));
+            paper = paperSize(pxW, pxH, ppi, paper);
             show();
-        }
+        } else paper = paperSize(pxW, pxH, ppi, {});
     });
     const auto orient = [&](bool tall) {
-        if ((pxH > pxW) != tall) std::swap(pxW, pxH);
+        if ((pxH > pxW) != tall) {
+            std::swap(pxW, pxH);
+            paper.transpose();
+        }
         show();
     };
     QObject::connect(portrait, &QToolButton::clicked, &dlg, [&] { orient(true); });
@@ -478,7 +519,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     Library recents = readLibrary(settings.value(QStringLiteral("new/recents")), false);
     const auto snapshot = [&](const QString& title) {
         return DocumentPreset{title, pxW, pxH, ppi,
-                              {{"unit", unit->currentIndex()}, {"resUnit", resUnit->currentIndex()}, {"mode", mode->currentIndex()},
+                              {{"unit", unit->currentIndex()}, {"paper", paper}, {"resUnit", resUnit->currentIndex()}, {"mode", mode->currentIndex()},
                                {"depth", depth->currentData()}, {"profile", profile->currentData().toString()},
                                {"content", content->currentIndex()}, {"custom", custom}}};
     };
@@ -487,13 +528,14 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         pxH = it.h;
         ppi = it.ppi;
         const auto& o = it.options;
+        paper = paperSize(pxW, pxH, ppi, o.value("paper", it.paper).toSizeF());
+        unit->setCurrentIndex(it.shownUnit(unit->currentIndex()));
         if (!o.isEmpty()) {
             // Le dernier document garde ces deux options. Les jeux et les récents de PhotoCraft les omettent.
             presetArtboard = false;
             artboards->setChecked(false);
             aspect->setCurrentIndex(0);
             const QSignalBlocker b(mode);
-            unit->setCurrentIndex(std::clamp(o.value("unit").toInt(), 0, 5));
             resUnit->setCurrentIndex(std::clamp(o.value("resUnit").toInt(), 0, 1));
             content->setCurrentIndex(std::clamp(o.value("content").toInt(), 0, 4));
             const auto color = o.value("custom").value<QColor>();
@@ -509,10 +551,6 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
                 artboards->setChecked(false);
                 presetArtboard = false;
             }
-            // Les anciens formats n'ont pas d'unité explicite. Les séries A et B sont en millimètres.
-            const auto& n = it.name;
-            const bool metric = n.size() == 2 && (n.startsWith(QLatin1Char('A')) || n.startsWith(QLatin1Char('B')));
-            unit->setCurrentIndex(it.ppi == 72 ? 0 : metric ? 3 : 1);
         }
         show();
     };
@@ -534,6 +572,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         list->setCurrentRow(-1);
         updateEmpty();
     };
+    const auto itemText = [&](const DocumentPreset& it) { return it.name + QLatin1Char('\n') + sizeText(it, unit->currentIndex()); };
     const auto fill = [&](int category) {
         const QSignalBlocker block(list);
         list->clear();
@@ -541,18 +580,24 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         const bool rows = category == 1;
         list->setViewMode(rows ? QListView::ListMode : QListView::IconMode);
         list->setMovement(QListView::Static);
-        list->setGridSize(rows ? QSize() : QSize(150, 120));
+        list->setGridSize(rows ? QSize() : QSize(198, 142));
         list->setWordWrap(!rows);
         if (category == 0) {
             if (clipboard) items.push_back({QCoreApplication::translate("NewDocument", "Presse-papiers"), clipboard->width(), clipboard->height(), 72});
             items.insert(items.end(), recents.begin(), recents.end());
-            items.push_back({QCoreApplication::translate("NewDocument", "Taille par défaut de Photoshop"), 2100, 1500, 300});
+            for (const auto* p : {&presets(2).front(), &presets(7).front()}) {
+                const bool present = std::ranges::any_of(recents, [&](const DocumentPreset& r) {
+                    return r.w == p->width && r.h == p->height && r.ppi == p->ppi;
+                });
+                if (!present) items.push_back({QCoreApplication::translate("NewDocument", p->name), p->width, p->height, p->ppi});
+            }
         } else if (rows) items = saved;
         else
-            for (const Preset& p : presets(category)) items.push_back({QCoreApplication::translate("NewDocument", p.name), p.width, p.height, p.ppi});
+            for (const Preset& p : presets(category))
+                items.push_back({QCoreApplication::translate("NewDocument", p.name), p.width, p.height, p.ppi, {}, p.paper, p.pixelGrid});
         updateEmpty();
         for (const auto& it : items) {
-            const QString text = it.name + QLatin1Char('\n') + sizeText(it.w, it.h, it.ppi);
+            const QString text = itemText(it);
             if (rows) {
                 auto* item = new QListWidgetItem(text, list);
                 item->setToolTip(text);
@@ -586,12 +631,16 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         }
     };
     QObject::connect(tabs, &QTabBar::currentChanged, &dlg, fill);
+    QObject::connect(unit, &QComboBox::currentIndexChanged, &dlg, [&] {
+        const QSignalBlocker block(list);
+        for (int i = 0; i < list->count(); ++i)
+            if (items[i].options.isEmpty()) list->item(i)->setText(itemText(items[i]));
+    });
     QObject::connect(list, &QListWidget::currentRowChanged, &dlg, [&](int row) {
         if (row >= 0 && row < int(items.size())) apply(items[row]);
     });
     QObject::connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
-    if (!clipboard && recents.empty()) tabs->setCurrentIndex(2);
-    else fill(0);
+    fill(0);
     if (clipboard) list->setCurrentRow(0);
     show();
 

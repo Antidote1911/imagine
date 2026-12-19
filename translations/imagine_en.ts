@@ -13111,22 +13111,6 @@ Do you want to continue?</translation>
 <context>
     <name>NewDocument</name>
     <message>
-        <source>Taille par défaut de Photoshop</source>
-        <translation>Photoshop Default Size</translation>
-    </message>
-    <message>
-        <source>Paysage, 4 x 6</source>
-        <translation>Landscape, 4 x 6</translation>
-    </message>
-    <message>
-        <source>Paysage, 5 x 7</source>
-        <translation>Landscape, 5 x 7</translation>
-    </message>
-    <message>
-        <source>Paysage, 8 x 10</source>
-        <translation>Landscape, 8 x 10</translation>
-    </message>
-    <message>
         <source>Portrait, 4 x 6</source>
         <translation>Portrait, 4 x 6</translation>
     </message>
@@ -13137,10 +13121,6 @@ Do you want to continue?</translation>
     <message>
         <source>Portrait, 8 x 10</source>
         <translation>Portrait, 8 x 10</translation>
-    </message>
-    <message>
-        <source>Carré, 5 x 5</source>
-        <translation>Square, 5 x 5</translation>
     </message>
     <message>
         <source>Lettre</source>
@@ -13183,14 +13163,6 @@ Do you want to continue?</translation>
         <translation>Postcard</translation>
     </message>
     <message>
-        <source>1280 x 1024</source>
-        <translation>1280 x 1024</translation>
-    </message>
-    <message>
-        <source>1920 x 1080</source>
-        <translation>1920 x 1080</translation>
-    </message>
-    <message>
         <source>Web le plus courant</source>
         <translation>Common Web</translation>
     </message>
@@ -13199,56 +13171,16 @@ Do you want to continue?</translation>
         <translation>Web Minimum</translation>
     </message>
     <message>
-        <source>Web moyen</source>
-        <translation>Web Medium</translation>
-    </message>
-    <message>
         <source>Web large</source>
         <translation>Web Large</translation>
-    </message>
-    <message>
-        <source>MacBook Pro 13</source>
-        <translation>MacBook Pro 13</translation>
-    </message>
-    <message>
-        <source>iMac 27</source>
-        <translation>iMac 27</translation>
-    </message>
-    <message>
-        <source>iPhone X</source>
-        <translation>iPhone X</translation>
-    </message>
-    <message>
-        <source>iPhone 8/7/6 Plus</source>
-        <translation>iPhone 8/7/6 Plus</translation>
-    </message>
-    <message>
-        <source>iPhone 8/7/6</source>
-        <translation>iPhone 8/7/6</translation>
-    </message>
-    <message>
-        <source>iPad Pro 12,9</source>
-        <translation>iPad Pro 12.9</translation>
-    </message>
-    <message>
-        <source>iPad Pro 9,7</source>
-        <translation>iPad Pro 9.7</translation>
     </message>
     <message>
         <source>Android 1080p</source>
         <translation>Android 1080p</translation>
     </message>
     <message>
-        <source>Apple Watch 42 mm</source>
-        <translation>Apple Watch 42 mm</translation>
-    </message>
-    <message>
         <source>HDTV 1080p</source>
         <translation>HDTV 1080p</translation>
-    </message>
-    <message>
-        <source>HDV/HDTV 720p</source>
-        <translation>HDV/HDTV 720p</translation>
     </message>
     <message>
         <source>UHD 4K</source>
@@ -13257,22 +13189,6 @@ Do you want to continue?</translation>
     <message>
         <source>UHD 8K</source>
         <translation>UHD 8K</translation>
-    </message>
-    <message>
-        <source>Cinéma 4K DCI</source>
-        <translation>Cinema 4K DCI</translation>
-    </message>
-    <message>
-        <source>NTSC DV</source>
-        <translation>NTSC DV</translation>
-    </message>
-    <message>
-        <source>PAL D1/DV</source>
-        <translation>PAL D1/DV</translation>
-    </message>
-    <message>
-        <source>%1 x %2 px à %3 ppp</source>
-        <translation>%1 x %2 px at %3 ppi</translation>
     </message>
     <message>
         <source>Nouveau document</source>
@@ -13421,6 +13337,54 @@ Do you want to continue?</translation>
     <message>
         <source>Vous pouvez enregistrer jusqu&apos;à %1 préréglages.</source>
         <translation>You can save up to %1 presets.</translation>
+    </message>
+    <message>
+        <source>%1 × %2 %3 à %4 ppp</source>
+        <translation>%1 × %2 %3 at %4 ppi</translation>
+    </message>
+    <message>
+        <source>Grille de 1 000 pixels</source>
+        <translation>1000 pixel grid</translation>
+    </message>
+    <message>
+        <source>Grille de 2 000 pixels</source>
+        <translation>2000 pixel grid</translation>
+    </message>
+    <message>
+        <source>MacBook Pro 16 pouces</source>
+        <translation>MacBook Pro 16&quot;</translation>
+    </message>
+    <message>
+        <source>Paysage, 10 x 8</source>
+        <translation>Landscape, 10 x 8</translation>
+    </message>
+    <message>
+        <source>Paysage, 3 x 2</source>
+        <translation>Landscape, 3 x 2</translation>
+    </message>
+    <message>
+        <source>Paysage, 6 x 4</source>
+        <translation>Landscape, 6 x 4</translation>
+    </message>
+    <message>
+        <source>Paysage, 7 x 5</source>
+        <translation>Landscape, 7 x 5</translation>
+    </message>
+    <message>
+        <source>Portrait, 2 x 3</source>
+        <translation>Portrait, 2 x 3</translation>
+    </message>
+    <message>
+        <source>Taille par défaut d&apos;Imagine</source>
+        <translation>Default Imagine Size</translation>
+    </message>
+    <message>
+        <source>iMac 24 pouces</source>
+        <translation>iMac 24&quot;</translation>
+    </message>
+    <message>
+        <source>iPad Pro 13 pouces</source>
+        <translation>iPad Pro 13&quot;</translation>
     </message>
 </context>
 <context>
