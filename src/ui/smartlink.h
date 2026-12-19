@@ -1,17 +1,17 @@
 #pragma once
 
-// Etat d'un objet dynamique lié, d'après la date de modification de son fichier (smartobjects.cpp) : la date lue
-// à la dernière mise à jour est gardée dans l'objet ; une autre date veut dire que le fichier a changé depuis.
+// État d'un objet dynamique lié, d'après la taille et la date de modification de son fichier (smartobjects.cpp).
 
 #include <QString>
 
-#include <cstdint>
-
+class Session;
 namespace img {
+struct LinkedFileStamp;
 struct SmartObject;
 }
 
 enum class LinkState { Embedded, UpToDate, Modified, Missing, Library };
 
-LinkState linkState(const img::SmartObject& sm);
-int64_t linkedFileStamp(const QString& path); // 0 : fichier introuvable
+// Avec une session, le panneau Calques et la barre d’état utilisent la dernière observation sans accès au disque.
+LinkState linkState(const img::SmartObject& sm, const Session* session = nullptr);
+img::LinkedFileStamp linkedFileStamp(const QString& path); // taille négative si le fichier est introuvable

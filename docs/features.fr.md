@@ -323,9 +323,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Modifier le contenu dans son propre onglet, Remplacer et Exporter le contenu, Rééditer le lien, Mettre à jour le
   contenu modifié, Incorporer, Convertir en objet lié, Convertir en calques, Réinitialiser la transformation, Mode
   d'empilement), Fichier › Ouvrir en tant qu'objet dynamique, Importer et incorporer, Importer et lier ;
-  transformations sans perte (toujours recalculées depuis le contenu), contenu partagé par les copies, fichier lié
-  modifié mis à jour au retour dans Imagine ; badge et filtre Objet dynamique du panneau Calques ; Statistiques,
-  Chargement des fichiers dans une pile, les cadres et l'Assemblage s'en servent
+  transformations sans perte (toujours recalculées depuis le contenu). Les copies partagent leur contenu.
+  Le panneau Calques affiche un badge et permet de filtrer les objets selon l'état du lien. Statistiques,
+  Chargement des fichiers dans une pile, les cadres et l'Assemblage utilisent les objets dynamiques.
+- Imagine vérifie les fichiers liés du document actif toutes les deux secondes et au retour dans le document
+  ou l'application. Quand un fichier change, toutes ses copies se mettent à jour ensemble. Annuler rétablit
+  leur contenu précédent jusqu'à une mise à jour manuelle ou une nouvelle modification du fichier.
+- Si le fichier lié a changé pendant que le document était fermé, Imagine conserve l'image enregistrée et
+  signale le lien modifié. Choisissez Calque › Objets dynamiques › Mettre à jour le contenu modifié pour
+  charger la nouvelle version. L'image reste aussi intacte si le fichier est introuvable ou illisible.
 - Importer et incorporer et Importer et lier centrent l’image au demi-pixel près, à 100 % comme après réduction.
   La transformation conserve ce centre exact. Les pixels affichés à l’import s’alignent sur la grille pour
   garder les détails nets.

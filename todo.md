@@ -611,10 +611,13 @@ Fait :
       la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
       pour l'écran
-- [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les réglages du
-      menu Image restent grisés sur un objet (Photoshop applique Tons foncés/Tons clairs et Virage HDR… en filtres
-      dynamiques) ; un objet lié est mis à jour au retour dans Imagine, pas pendant qu'Imagine est au premier plan
-      (pas de surveillance du fichier) ; le cadre de Transformation manuelle reste aligné sur la page, pas sur
+- [x] Surveillance des objets dynamiques liés (#18180). Taille et date vérifiées en arrière-plan toutes les
+      deux secondes dans le document actif et au retour dans l'onglet ou l'application. Un état d'historique
+      par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
+      signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
+      illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues). Le cadre
+      de Transformation manuelle reste aligné sur la page, pas sur
       l'objet tourné, et L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
       convertit pas en calques (il faut le pixelliser) ; l'importation réduit toujours un fichier trop grand
       (préférence « Redimensionner l'image lors du positionnement » non réglable) ; « Ouvrir en tant qu'objet

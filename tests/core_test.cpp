@@ -15749,12 +15749,12 @@ static void testExactSmartObjects()
         const std::shared_ptr<const Document> inner = d.layer(0).smart->contents;
         Document plain(12, 10);
         plain.addLayer("o");
-        plain.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, 0, &plain.color);
+        plain.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, {}, &plain.color);
         CHECK(!plain.layer(0).pixels.color() && plain.layer(0).pixelAt(5, 5).a == 255);
         Document deep(12, 10);
         deep.color.format = rgb16;
         deep.addLayer("o");
-        deep.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, 0, &deep.color);
+        deep.layer(0) = smartLayerFromDocument(*inner, "o", "o.imagine", {}, {}, {}, &deep.color);
         CHECK(deep.layer(0).pixels.color() && *deep.layer(0).pixels.color() == deep.color);
         const std::array<float, 5> shown = exactAt(deep.layer(0), deep.color, 5, 5);
         const Rgba8 p = plain.layer(0).pixelAt(5, 5);
@@ -20905,6 +20905,24 @@ void testSmartObjects()
         Layer t = back.layer(2);
         renderSmartObject(t);
         CHECK(contentBounds(t) == contentBounds(d.layer(copy)));
+    }
+
+    // Les anciens fichiers ne donnent que la date en millisecondes. Les nouveaux distinguent
+    // deux fichiers de même date mais de tailles différentes et les sauvegardes très rapprochées.
+    {
+        const LinkedFileStamp disk{1700000000123, 918, 123456};
+        const LinkedFileStamp legacy{disk.milliseconds};
+        CHECK(legacy.matches(disk) && !disk.matches({disk.milliseconds, 919, disk.nanosecondsWithinMs}));
+        CHECK(!disk.matches({disk.milliseconds, disk.size, 123457}));
+        for (const auto stamp : {disk, legacy}) {
+            Document linked(12, 8);
+            linked.addLayer("Source");
+            linked.layer(0) = smartLayerFromDocument(green, "Vert", "vert.png", {}, "vert.png", stamp);
+            const auto saved = encodeDocument(linked);
+            Document read;
+            CHECK(decodeDocument(saved.data(), saved.size(), read, error));
+            CHECK(read.layer(0).smart && read.layer(0).smart->linkedStamp == stamp);
+        }
     }
 
     // Convertir en calques : le calque revient à sa place, avec les propriétés de l'objet

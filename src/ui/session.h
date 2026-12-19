@@ -41,6 +41,7 @@
 #include <QString>
 
 #include <functional>
+#include <map>
 #include <optional>
 
 inline QRect toQRect(const img::Rect& r) { return {r.x, r.y, r.w, r.h}; }
@@ -92,6 +93,14 @@ public:
     }
     Session* smartParent() const { return smartParent_; }
     uint64_t smartContentsId() const { return smartContentsId_; }
+    // Une observation par fichier, hors historique et commune à toutes les vues du document.
+    struct LinkedFile {
+        img::LinkedFileStamp last;
+        bool missing = false;
+    };
+    using LinkedFiles = std::map<std::string, LinkedFile>;
+    LinkedFiles& linkedFiles() { return linkedFiles_; }
+    const LinkedFiles& linkedFiles() const { return linkedFiles_; }
     bool isModified() const { return modified_; }
     // Fichier › Générer › Fichiers d'image : activé pour ce document (hors historique, comme dans Photoshop)
     bool imageAssets() const { return imageAssets_; }
@@ -1125,6 +1134,7 @@ private:
     bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document
     std::optional<uint64_t> saveSnapshot_; // instantané du dernier enregistrement (Options d'historique)
     uint64_t saveSnapshotStateId_ = 0;
+    LinkedFiles linkedFiles_;
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;
     bool modified_ = false;

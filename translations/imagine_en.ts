@@ -12960,6 +12960,10 @@ Do you want to continue?</translation>
         <source>Afficher le maillage</source>
         <translation>Show Mesh</translation>
     </message>
+    <message>
+        <source>Objets dynamiques liés mis à jour après modification du fichier : %1</source>
+        <translation>Linked Smart Objects updated after a file changed on disk: %1</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

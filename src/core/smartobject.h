@@ -58,13 +58,26 @@ struct SmartFilter {
     }
 };
 
+// Lors de la dernière lecture du fichier. Les anciens documents ne gardent que les millisecondes.
+struct LinkedFileStamp {
+    int64_t milliseconds = 0;
+    int64_t size = -1;
+    uint32_t nanosecondsWithinMs = 0;
+
+    bool operator==(const LinkedFileStamp&) const = default;
+    bool matches(const LinkedFileStamp& disk) const
+    {
+        return size < 0 ? milliseconds == disk.milliseconds : *this == disk;
+    }
+};
+
 struct SmartObject {
     std::shared_ptr<const Document> contents;
     uint64_t contentsId = newContentsId();
     std::string fileName; // nom du contenu (« Calque 1.imagine ») : titre de Modifier le contenu, nom proposé à l'export
     // Objet lié (Importer et lier, Convertir en objet lié) : le fichier dont le contenu est relu ; vide : incorporé
     std::string linkedPath;
-    int64_t linkedStamp = 0; // date de modification du fichier lié à sa dernière lecture (ms) : à jour ou modifié
+    LinkedFileStamp linkedStamp;
     // Du contenu (son pixel (0, 0) à l'origine) vers le document, dans l'ordre : homographies (une transformation
     // affine en est une) et déformations (coordonnées du document au moment où elles ont été faites)
     std::vector<std::variant<Homography, Warp>> steps;
@@ -144,8 +157,8 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
 // Un objet dynamique du document entier contents (Ouvrir en tant qu'objet dynamique, Importer et incorporer), nommé
 // name, pour un document au format host (nullptr : RVB 8 bits), placé par placement (identité : à 100 %, en (0, 0)) ; linkedPath : objet lié à ce fichier
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement = {},
-                             const std::string& linkedPath = {}, int64_t linkedStamp = 0, const DocumentColor* host = nullptr);
+                             const std::string& linkedPath = {}, LinkedFileStamp linkedStamp = {}, const DocumentColor* host = nullptr);
 // Les objets dynamiques liés au fichier path reprennent le contenu c, lu à la date stamp
-int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, int64_t stamp = 0);
+int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, LinkedFileStamp stamp = {});
 
 } // namespace img
