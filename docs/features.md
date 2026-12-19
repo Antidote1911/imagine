@@ -638,6 +638,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.
+  In PSD and PSB files, stacks of Chrome and Halftone Pattern stay editable and keep their colors,
+  order and individual visibility settings. Use the Imagine format to keep other effects editable.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)

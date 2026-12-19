@@ -1417,4 +1417,16 @@ bool decode(const std::string& text, std::vector<Effect>& effects)
     return true;
 }
 
+std::vector<Effect> recorded(const std::vector<std::string>& values)
+{
+    std::vector<Effect> effects;
+    for (const auto& field : values) {
+        if (!field.starts_with("l:")) continue;
+        const auto hash = field.find('#', 2);
+        if (hash == std::string::npos || !decode(field.substr(hash + 1), effects)) return {};
+        break;
+    }
+    return effects;
+}
+
 } // namespace img::gallery

@@ -7,6 +7,7 @@
 #include "../adjust.h"
 #include "../base64.h"
 #include "../json.h"
+#include "../filtergallery.h"
 
 #include <algorithm>
 #include <array>
@@ -713,6 +714,113 @@ Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descrip
     return item;
 }
 
+// GEfc contient un effet seul ou une liste GEfs dans l’ordre du calcul. On ne décompose
+// une pile que si chaque effet peut être reconstruit (PhotoCraft, smart_map/import.rs).
+constexpr const char* kGallery = "filter.filterGallery";
+constexpr std::array<std::string_view, 3> kScreens{"ScrD", "ScrC", "ScrL"};
+
+std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
+{
+    const auto* filter = d.get("GEfk");
+    const auto* visible = d.get("GELv");
+    if (d.classId != "GEfc" || !filter || filter->type != Value::Type::Enum || filter->text != "GEft" ||
+        (visible && visible->type != Value::Type::Boolean)) return {};
+    const bool chrome = filter->id == "Chrm";
+    if (!chrome && filter->id != "HlfS") return {};
+    gallery::Effect e = gallery::makeEffect(gallery::find(chrome ? "chrome" : "halftonePattern"));
+    e.visible = d.flag("GELv", true);
+    const auto read = [&](const char* key, const char* name, bool required) {
+        const auto* v = d.get(key);
+        if (!v) return !required;
+        if (v->type != Value::Type::Integer) return false;
+        e.set(name, static_cast<float>(v->number));
+        return e.get(name) == v->number;
+    };
+    if (chrome) {
+        if (!read("Dtl ", "detail", false) || !read("Smth", "smoothness", false)) return {};
+        if (d.items.size() != 1u + bool(visible) + bool(d.get("Dtl ")) + bool(d.get("Smth"))) return {};
+    } else {
+        if (!read("HlSz", "size", true) || !read("Cntr", "contrast", true) || d.items.size() != 4u + bool(visible)) return {};
+        const auto* shape = d.get("ScrT");
+        if (!shape || shape->type != Value::Type::Enum || shape->text != "ScrT") return {};
+        const auto at = std::find(kScreens.begin(), kScreens.end(), shape->id);
+        if (at == kScreens.end()) return {};
+        e.set("patternType", static_cast<float>(at - kScreens.begin()));
+    }
+    return e;
+}
+
+std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, const Descriptor& d)
+{
+    std::vector<gallery::Effect> stack;
+    if (const auto* list = d.list("GEfs")) {
+        if (d.items.size() != 1 || list->empty()) return {};
+        for (const auto& v : *list) {
+            if (v.type != Value::Type::Object || !v.desc()) return {};
+            const auto e = galleryEffect(*v.desc());
+            if (!e) return {};
+            stack.push_back(*e);
+        }
+    } else {
+        const auto e = galleryEffect(d);
+        if (!e) return {};
+        stack.push_back(*e);
+    }
+    std::vector<std::string> values{"-", {}};
+    for (const auto key : {"FrgC", "BckC"}) {
+        const auto* color = item.obj(key);
+        if (!color) continue;
+        const auto rgb = colorFromDesc(*color, nullptr);
+        if (!rgb) return {};
+        const bool fg = std::string_view(key) == "FrgC";
+        for (auto& e : stack) (fg ? e.foreground : e.background) = *rgb;
+        if (const auto text = colorText(item, key, false)) values.push_back((fg ? "x:fg=" : "x:bg=") + *text);
+    }
+    values[1] = "l:" + std::to_string(stack.size() - 1) + "#" + gallery::encode(stack);
+    return values;
+}
+
+std::optional<Descriptor> galleryItem(const SmartFilter& f)
+{
+    const auto stack = gallery::recorded(f.values);
+    if (stack.empty()) return {};
+    const bool single = stack.size() == 1 && stack.front().visible;
+    const auto galleryDesc = [] {
+        Descriptor d("GEfc");
+        d.name = "Filter Gallery";
+        return d;
+    };
+    Descriptor filter = galleryDesc();
+    std::vector<Value> list;
+    for (const auto& e : stack) {
+        const auto& key = gallery::filters()[size_t(e.filter)].key;
+        if (key != "chrome" && key != "halftonePattern") return {};
+        const bool chrome = key == "chrome";
+        const auto type = Value::enumeration("GEft", chrome ? "Chrm" : "HlfS");
+        Descriptor effect = galleryDesc();
+        if (single) effect.with("GEfk", type);
+        if (chrome) {
+            effect.with("Dtl ", Value::integer(int(std::lround(e.get("detail")))));
+            effect.with("Smth", Value::integer(int(std::lround(e.get("smoothness")))));
+        } else {
+            const float size = e.get("size"), contrast = e.get("contrast");
+            if (size != std::round(size) || contrast != std::round(contrast)) return {};
+            effect.with("HlSz", Value::integer(int(size))).with("Cntr", Value::integer(int(contrast)));
+            effect.with("ScrT", Value::enumeration("ScrT", kScreens[size_t(e.get("patternType"))]));
+        }
+        if (single) filter = std::move(effect);
+        else {
+            effect.with("GEfk", type).with("GELv", Value::boolean(e.visible));
+            list.push_back(Value::obj(std::move(effect)));
+        }
+    }
+    if (!single) filter.with("GEfs", Value::listOf(std::move(list)));
+    Descriptor item = itemFor(f, "Filter Gallery...", std::move(filter), codeOf("GEfc"));
+    item.set("FrgC", Value::obj(colorToDesc(stack.front().foreground)));
+    item.set("BckC", Value::obj(colorToDesc(stack.front().background)));
+    return item;
+}
+
 // Halo (PhotoCraft, smart_map/import.rs et export.rs). FlrC est une fraction de la
 // largeur et de la hauteur du contenu placé. Les quatre codes sont ceux des anciens objectifs.
 constexpr const char* kFlare = "filter.render.lensFlare";
@@ -826,6 +934,13 @@ SmartFilter filterFromItem(const Descriptor& item)
     readBlendOptions(item, f);
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
+    if (d && d->classId == "GEfc") {
+        if (auto fields = galleryFields(item, *d)) {
+            f.command = kGallery;
+            f.values = std::move(*fields);
+            return f;
+        }
+    }
     if (d && d->classId == "LnsF") {
         if (auto fields = flareFields(*d)) {
             f.command = kFlare;
@@ -891,6 +1006,7 @@ SmartFilter filterFromItem(const Descriptor& item)
 
 std::optional<Descriptor> filterToItem(const SmartFilter& f)
 {
+    if (f.command == kGallery) return galleryItem(f);
     if (f.command == kFlare) return flareItem(f);
     if (f.command == "filter.distort.displace") return displaceItem(f);
     if (f.command == kUnsupported) {

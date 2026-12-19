@@ -2245,8 +2245,12 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
       partir des exemples Photoshop de PhotoCraft sont réécrits à l’identique.
 - [x] Filtre PSD non reconnu. Le descripteur reste intact, y compris les options de fusion inconnues.
       Changer l’œil, l’opacité ou le mode de fusion ne modifie que le champ correspondant.
+- [x] Galerie de filtres dans les PSD et PSB. Chrome et Motif de demi-teintes sont éditables seuls
+      ou en pile, avec couleurs, ordre et visibilité. Les effets masqués sont conservés. Une pile
+      importée qui contient un effet inconnu reste intacte et non modifiable, comme dans PhotoCraft.
+- [ ] Les 45 autres effets de galerie ne sont pas exportés en filtres dynamiques PSD.
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
-      Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
+      Camera Raw, Déformation de la marionnette, Déformation de perspective
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
       la réunion de sous-tracés est approchée
 - [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et

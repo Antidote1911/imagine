@@ -10,6 +10,7 @@
 #include "blendcombo.h"
 #include "canvaswidget.h"
 #include "filterdialogs.h"
+#include "filtergallery.h"
 #include "session.h"
 
 #include "core/adjust.h"
@@ -270,11 +271,15 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
 Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img::SmartFilter& f)
 {
     const QString id = fromStd(f.command);
-    const bool gallery = id.startsWith(QLatin1String("filter.blurGallery."));
+    if (layer < 0 || layer >= s->doc().layerCount()) return {};
     // Une carte incorporée se calcule dans le cœur. Un filtre incomplet ne doit jamais rouvrir le sélecteur de fichier.
     if (id == QLatin1String("filter.distort.displace")) return {};
-    if (gallery || id == QLatin1String("filter.render.lightingEffects")) {
-        auto fn = gallery ? recordedBlurGallery(f.values) : recordedLighting(f.values, s->doc().bounds());
+    if (id.startsWith(QLatin1String("filter.blurGallery.")) || id == QLatin1String("filter.render.lightingEffects") ||
+        id == QLatin1String("filter.filterGallery")) {
+        std::optional<FilterFn> fn;
+        if (id == QLatin1String("filter.filterGallery")) fn = recordedFilterGallery(f.values, s->doc().bounds());
+        else if (id == QLatin1String("filter.render.lightingEffects")) fn = recordedLighting(f.values, s->doc().bounds());
+        else fn = recordedBlurGallery(f.values);
         if (fn) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
         return {};
     }
@@ -282,7 +287,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     if (const auto adj = storedAdjustment(f.values))
         return [a = *adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };
     const auto run = commandRuns_.value(id);
-    if (!run || layer < 0 || layer >= s->doc().layerCount()) return {};
+    if (!run) return {};
     // Les réglages retenus des boîtes et le dernier filtre ne changent pas
     QSettings settings;
     settings.beginGroup(QStringLiteral("filter"));

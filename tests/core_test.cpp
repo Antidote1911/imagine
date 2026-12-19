@@ -18265,6 +18265,79 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Galerie de filtres. Un effet visible est écrit directement, une pile ou un effet
+    // masqué passe par GEfs. Une option inconnue garde le descripteur entier.
+    {
+        auto chrome = gallery::makeEffect(gallery::find("chrome"));
+        chrome.set("detail", 10);
+        chrome.set("smoothness", 4);
+        chrome.foreground = {1, 0, 0};
+        chrome.background = {0, 0, 1};
+        const auto itemOf = [](const std::vector<gallery::Effect>& stack) {
+            SmartFilter effect;
+            effect.command = "filter.filterGallery";
+            effect.values = {"b:1", "l:0#" + gallery::encode(stack)};
+            return psd::filterToItem(effect);
+        };
+        const auto roundTrip = [&](const std::vector<gallery::Effect>& stack) {
+            const auto item = itemOf(stack);
+            CHECK(item && item->obj("Fltr"));
+            if (!item || !item->obj("Fltr")) return;
+            psd::Writer bytes;
+            psd::writeDescriptor(bytes, *item);
+            psd::Reader reader(bytes.out);
+            const auto effect = psd::filterFromItem(psd::readDescriptor(reader));
+            CHECK(effect.command == "filter.filterGallery");
+            CHECK(gallery::encode(gallery::recorded(effect.values)) == gallery::encode(stack));
+        };
+        roundTrip({chrome});
+        const auto single = itemOf({chrome});
+        CHECK(single && single->obj("Fltr")->enumValue("GEfk") == "Chrm" && single->obj("Fltr")->number("Smth") == 4);
+        chrome.visible = false;
+        roundTrip({chrome});
+        const auto hidden = itemOf({chrome});
+        CHECK(hidden && hidden->obj("Fltr")->list("GEfs") && hidden->obj("Fltr")->list("GEfs")->size() == 1);
+        auto half = gallery::makeEffect(gallery::find("halftonePattern"));
+        half.set("size", 12);
+        half.set("contrast", 50);
+        half.foreground = chrome.foreground;
+        half.background = chrome.background;
+        for (int i = 0; i < 3; ++i) {
+            half.set("patternType", float(i));
+            roundTrip({half});
+            roundTrip({chrome, half});
+            const char* codes[] = {"ScrD", "ScrC", "ScrL"};
+            const auto item = itemOf({half});
+            CHECK(item && item->obj("Fltr")->enumValue("ScrT") == codes[i]);
+        }
+        CHECK(!itemOf({half, gallery::makeEffect(gallery::find("cutout"))}));
+        const auto saved = itemOf({chrome, half});
+        if (!saved || !saved->obj("Fltr") || !saved->obj("Fltr")->list("GEfs")) {
+            CHECK(false);
+            return;
+        }
+        const auto list = *saved->obj("Fltr")->list("GEfs");
+        const auto unknown = [&](const char* key, psd::Value value) {
+            auto bad = *saved;
+            auto fx = *bad.obj("Fltr");
+            auto items = list;
+            auto effect = *items.back().desc();
+            effect.set(key, std::move(value));
+            items.back() = psd::Value::obj(effect);
+            fx.set("GEfs", psd::Value::listOf(items));
+            bad.set("Fltr", psd::Value::obj(fx));
+            const auto kept = psd::filterFromItem(bad);
+            CHECK(kept.command == "psd.unsupportedFilter");
+            CHECK(psd::filterToItem(kept).has_value());
+        };
+        unknown("ScrT", psd::Value::enumeration("ScrT", "Odd "));
+        unknown("GEfk", psd::Value::enumeration("GEft", "Ctot"));
+        unknown("HlSz", psd::Value::integer(13));
+        unknown("Cntr", psd::Value::dbl(10));
+        unknown("GELv", psd::Value::integer(1));
+        unknown("Autr", psd::Value::integer(1));
+    }
+
     // Photocraft, smart_map/tests.rs. Le filtre Photoshop mesure son centre dans l’objet placé.
     for (int i = 0; i < 4; ++i) {
         SmartFilter halo;
