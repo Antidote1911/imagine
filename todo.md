@@ -633,8 +633,9 @@ Fait :
       (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
       Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous). La barre des
       tâches contextuelle manque encore pour cet outil
-- [ ] Pinceau mélangeur (règles de PhotoCraft) : Alt + clic charge une couleur unie, pas l'image de la forme ; «
-      Charger uniquement les couleurs unies » grisé
+- [x] Pinceau mélangeur (PhotoCraft). Alt + clic charge l'image sous la forme ou la seule couleur du point
+      avec « Charger uniquement les couleurs unies ». La vignette montre la charge du prochain trait, y compris
+      le prélèvement de 64 × 64 pixels et sa transparence. Elle suit le nettoyage et la couleur de premier plan.
 - [ ] Annotation : Fichier › Importation › Annotations… reste grisé
 - [ ] Sélection rapide : modèle de PhotoCraft (coupe minimale ajustée sur les masques de Photoshop) ; la sélection
       se calcule au relâchement, pas pendant le trait ; Angle, « Accentuation automatique » et « Sélectionner le

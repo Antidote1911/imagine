@@ -34,6 +34,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | ← et → (outils de peinture) | tourner la pointe |
 | Maj + clic | segment droit depuis le dernier point |
 | Alt + clic (pinceau) | prélever une couleur |
+| Alt + clic (Pinceau mélangeur) | charger l’image sous la forme ou la couleur du point selon le réglage de la charge |
 | X, D | permuter les couleurs, noir et blanc |
 | F5 | panneau Paramètres de forme |
 | Maj+F5 ; Alt ou Ctrl + Retour arrière ; Ctrl+Alt+Retour arrière | remplir ; remplir avec la couleur de premier plan ou d'arrière-plan ; remplir avec l'historique |

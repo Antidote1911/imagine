@@ -559,6 +559,14 @@ void Session::replaceColors(img::Document doc, const QString& label)
 
 img::Rgba8 Session::docColor(img::Rgba8 straight) const { return img::swatchInDocument(doc_.color, straight); }
 
+std::array<float, 4> Session::mixerColor(img::Rgba8 straight) const
+{
+    const img::Rgba8 shown = docColor(straight);
+    const auto* exact = grayTarget() ? img::coverageColor(doc_.color.format.sample).get() : &doc_.color;
+    const auto rgb = img::documentRgb(exact, {shown.r / 255.f, shown.g / 255.f, shown.b / 255.f});
+    return {rgb[0], rgb[1], rgb[2], 1};
+}
+
 std::array<float, 3> Session::docColor(const std::array<float, 3>& c) const
 {
     if (doc_.color.format.plainRgb8()) return c;

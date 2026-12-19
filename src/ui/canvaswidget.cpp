@@ -2411,14 +2411,9 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         symmetryAlertPending_ = true;
     }
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
-        // Pinceau mélangeur. Alt + clic charge la forme de la couleur sous le pointeur (calque, ou image fusionnée
-        // avec « Échantillonner tous les calques »)
+        // Alt + clic charge l'image sous la forme ou la seule couleur du point cliqué.
         const img::Plane& target = *session_->paintTarget();
-        const img::Rgba8 shown = session_->docColor(toRgba8(tools_->foreground));
-        // La forme garde des couleurs en RVB du document (lumière linéaire en 32 bits)
-        const img::DocumentColor* exact = target.pixels.color().get();
-        const std::array<float, 3> paint = img::documentRgb(exact, {shown.r / 255.f, shown.g / 255.f, shown.b / 255.f});
-        const std::array<float, 4> fgc{paint[0], paint[1], paint[2], 1};
+        const auto fgc = session_->mixerColor(toRgba8(tools_->foreground));
         if (mods & Qt::AltModifier) {
             const std::optional<img::Plane> seen = tools_->mixerSampleAll ? std::optional(session_->visibleImage()) : std::nullopt;
             const auto read = [from = seen ? &*seen : &target](int x, int y) {
@@ -2883,10 +2878,7 @@ void CanvasWidget::finishPaint(bool commit)
     if (mixer_) {
         mixer_.reset();
         mixerSample_.reset();
-        const img::Rgba8 shown = session_->docColor(toRgba8(tools_->foreground));
-        const QColor fg(shown.r, shown.g, shown.b);
-        tools_->mixerState.endStroke({static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1},
-                                     tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
+        tools_->mixerState.endStroke(session_->mixerColor(toRgba8(tools_->foreground)), tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
         emit toolOptionsChanged();
     }
     if (art_) {

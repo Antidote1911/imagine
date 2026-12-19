@@ -419,7 +419,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   combinez les deux pour un trait de la couleur d’arrière-plan. La moyenne peut se prendre sur le calque
   actif ou tous les calques visibles. La sélection limite la peinture et reste en place. Même avec
   « Nouveau calque », une seule annulation suffit.
-- Pinceau mélangeur (`B`) : une peinture humide qui ramasse et mêle les couleurs du calque
+- Le Pinceau mélangeur (`B`) ramasse et mêle les couleurs du calque. Avec `Alt` + clic, prélevez l'image sous
+  la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
+  couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
+  ou de la charger avec la couleur de premier plan.
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
