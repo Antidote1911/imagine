@@ -430,6 +430,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
+- Transform a group to move its layers and linked masks together, including masks on nested groups.
+  Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
+  the pixel selection in place.
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder

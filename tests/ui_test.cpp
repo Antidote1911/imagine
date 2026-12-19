@@ -2129,6 +2129,148 @@ private slots:
         }
     }
 
+    void transformMaskedFolder()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(240, 160, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        c->zoomTo(1, c->rect().center());
+        d.addGroup("Grand");
+        d.addGroup("Petit");
+        const int child = d.addLayer("Rouge");
+        const int inner = d.parentOf(child), outer = d.parentOf(inner);
+        d.layer(child).pixels.fillRect({20, 20, 80, 80}, {255, 0, 0, 255});
+        d.layer(outer).mask.emplace(255);
+        d.layer(outer).mask->pixels.fillRect({20, 20, 30, 80}, {0, 0, 0, 255});
+        d.layer(inner).vmask.emplace();
+        d.layer(inner).vmask->path = img::rectShape(20, 20, 60, 80);
+        d.setActive(outer);
+        const auto sel = img::Mask::rect(240, 160, {43, 45, 10, 10});
+        d.setSelection(sel);
+        s->commit(QStringLiteral("Dossiers masqués"));
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        const auto seen = [&](int x) {
+            const QImage view = canvasView(c);
+            return view.pixelColor(c->fromDoc(QPointF(x, 68)).toPoint() * view.devicePixelRatio());
+        };
+        const auto pixel = [&](int x) { return s->render().pixelColor(x, 68); };
+        const QColor white(Qt::white), red(Qt::red);
+        QCOMPARE(pixel(35), white);
+        QCOMPARE(pixel(66), red);
+        QCOMPARE(pixel(90), white);
+        const int first = s->history().index();
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(20, 20, 80, 80));
+        w.tools().transform.x += 80;
+        c->update();
+        QCOMPARE(seen(115), white);
+        QCOMPARE(seen(146), red);
+        QCOMPARE(seen(170), white);
+        c->commitTransform();
+        QCOMPARE(pixel(115), white);
+        QCOMPARE(pixel(146), red);
+        QCOMPARE(pixel(170), white);
+        QCOMPARE(d.layer(outer).mask->value(115, 68), 0);
+        QCOMPARE(d.layer(inner).vmask->path.controlBounds()->at(0), 100.);
+        QCOMPARE(d.selection().bounds(), sel.bounds());
+        QCOMPARE(s->history().index(), first + 1);
+        s->undo();
+        QCOMPARE(pixel(66), red);
+        s->turnLayer(img::Turn::FlipHorizontal);
+        QCOMPARE(pixel(55), red);
+        QCOMPARE(pixel(75), white);
+        QCOMPARE(pixel(30), white);
+        QCOMPARE(d.layer(outer).mask->value(75, 68), 0);
+        QCOMPARE(d.layer(inner).vmask->path.controlBounds()->at(0), 40.);
+        QCOMPARE(d.selection().bounds(), sel.bounds());
+        s->undo();
+        for (bool warp : {false, true}) {
+            s->setEditingMask(true); // le masque lié emporte toujours le groupe
+            QVERIFY(s->beginTransform());
+            if (warp) {
+                img::Warp mesh;
+                mesh.bounds = {20, 20, 100, 100};
+                mesh.mesh = img::BezierMesh::identity(mesh.bounds, 1, 1);
+                for (auto& p : mesh.mesh->points) p[0] += 80;
+                s->endTransformWarp(mesh, img::Resample::Nearest);
+            } else {
+                s->endTransformProjective(img::homographyOf({1, 0, 0, 1, 80, 0}), img::Resample::Nearest);
+            }
+            QCOMPARE(pixel(115), white);
+            QCOMPARE(pixel(146), red);
+            QCOMPARE(pixel(170), white);
+            QCOMPARE(d.selection().bounds(), sel.bounds());
+            s->undo();
+            s->setEditingMask(false);
+        }
+        d.layer(outer).mask->linked = false;
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 80;
+        c->update();
+        QCOMPARE(seen(115), red);
+        QCOMPARE(seen(170), white);
+        c->commitTransform();
+        QCOMPARE(pixel(115), red);
+        QCOMPARE(pixel(170), white);
+        QCOMPARE(d.layer(outer).mask->value(35, 68), 0);
+        s->undo();
+        // Déplacer seulement l’enfant laisse les deux masques à leur place dès l’aperçu.
+        s->setActiveLayer(child);
+        s->deselect();
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 20;
+        c->update();
+        QCOMPARE(seen(54), red);
+        QCOMPARE(seen(90), white);
+        c->commitTransform();
+        QCOMPARE(pixel(54), red);
+        QCOMPARE(pixel(90), white);
+    }
+
+    void transformMaskedShape()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(240, 160, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        c->zoomTo(1, c->rect().center());
+        const int shape = s->newShapeLayer(img::rectShape(20, 20, 80, 80), {255, 0, 0, 255}, QStringLiteral("Rouge"));
+        d.layer(shape).mask.emplace(255);
+        d.layer(shape).mask->pixels.fillRect({20, 20, 30, 80}, {0, 0, 0, 255});
+        d.setSelection(img::Mask::rect(240, 160, {43, 45, 10, 10}));
+        s->commit(QStringLiteral("Masque de fusion"));
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        const auto seen = [&](int x) {
+            const QImage view = canvasView(c);
+            return view.pixelColor(c->fromDoc(QPointF(x, 68)).toPoint() * view.devicePixelRatio());
+        };
+        QVERIFY(c->beginTransform());
+        w.tools().transform.x += 80;
+        c->update();
+        QCOMPARE(seen(115), QColor(Qt::white));
+        QCOMPARE(seen(146), QColor(Qt::red));
+        c->commitTransform();
+        QCOMPARE(d.layer(shape).mask->value(115, 68), 0);
+        QCOMPARE(d.layer(shape).vmask->path.controlBounds()->at(0), 100.);
+        QCOMPARE(d.selection().bounds(), (img::Rect{43, 45, 10, 10}));
+        s->undo();
+        QCOMPARE(d.layer(shape).mask->value(35, 68), 0);
+        QCOMPARE(d.layer(shape).vmask->path.controlBounds()->at(0), 20.);
+    }
+
     void layerGroupDisclosure()
     {
         img::Document doc(120, 80);
