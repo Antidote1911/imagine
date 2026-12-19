@@ -80,12 +80,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   eight alternatives to its primary shortcut. Click a combination to edit or remove it.
   **Use Default** restores all shortcuts for that command. F2, F3 and F4 also cut, copy and paste.
   Imagine flags shortcuts reserved by your operating system when you enter or import them.
+- In the **Tools** category, add more letters from A to Z. Shift + letter cycles through the tools
+  sharing that letter. You can also set several keys to hold down for the Object Selection preview.
 - In Edit › Keyboard Shortcuts, click **Import…** to read a Photoshop set (`.kys` or
   `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
   and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.
   Commands missing from the file keep their keys unless another command takes them.
 - **Export as .kys…** saves the shortcuts shown in the dialog, including defaults and pending edits.
-  Imagine reports any incompatible keys. Cancel the dialog after exporting to keep your current shortcuts.
+  Photoshop sets store only the first letter of each tool. Imagine reports skipped keys and keeps all
+  letters in its own named sets. Cancel the dialog after exporting to keep your current shortcuts.
 - History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
   merged layers or the current layer, rename, delete) and History Options
 - In the History panel, New Document opens an independent copy at the state you choose. You can also

@@ -4,6 +4,7 @@
 #include "core/smartobject.h"
 #include "core/shapes.h"
 #include "i18n.h"
+#include "shortcutsdialog.h"
 
 #include <cmath>
 
@@ -148,15 +149,33 @@ bool followAdjustmentLayer(ToolState& tools, const img::Layer* active)
 }
 
 namespace {
-std::map<Tool, char>& ownKeys()
+QStringList defaultToolKeys(Tool tool)
 {
-    static std::map<Tool, char> keys = [] {
-        std::map<Tool, char> out;
+    const char key = toolInfo(tool).key;
+    return key ? QStringList{QString(QLatin1Char(key))} : QStringList{};
+}
+
+QStringList validToolKeys(const QStringList& letters)
+{
+    QStringList result;
+    for (const auto& letter : letters) {
+        if (letter.size() != 1 || letter.front() < u'A' || letter.front() > u'Z' || result.contains(letter)) continue;
+        if (!fixedLetterCommand(letter.front().toLatin1()).isEmpty()) continue;
+        result << letter;
+        if (result.size() > maxShortcutAlternates) break;
+    }
+    return result;
+}
+
+std::map<Tool, QStringList>& ownKeys()
+{
+    static auto keys = [] {
+        std::map<Tool, QStringList> out;
         const QVariantMap saved = QSettings().value(QStringLiteral("toolbar/letters")).toMap();
         for (const ToolInfo& i : kTools)
             if (const auto it = saved.constFind(QString::number(static_cast<int>(i.tool))); it != saved.constEnd()) {
-                const QString s = it->toString();
-                out[i.tool] = s.isEmpty() ? 0 : s[0].toLatin1();
+                // Anciennes préférences et fichiers .tbr, une lettre seule ou une chaîne vide.
+                out[i.tool] = validToolKeys(it->toStringList());
             }
         return out;
     }();
@@ -164,25 +183,50 @@ std::map<Tool, char>& ownKeys()
 }
 } // namespace
 
-char toolKey(Tool tool)
+QStringList toolBindings(Tool tool)
 {
     const auto& keys = ownKeys();
     const auto it = keys.find(tool);
-    return it == keys.end() ? toolInfo(tool).key : it->second;
+    return it == keys.end() ? defaultToolKeys(tool) : it->second;
+}
+
+char toolKey(Tool tool)
+{
+    const auto list = toolBindings(tool);
+    return list.isEmpty() ? 0 : list.front().front().toLatin1();
+}
+
+void setToolBindings(const std::map<Tool, QStringList>& changes)
+{
+    auto& keys = ownKeys();
+    for (const auto& [tool, list] : changes) {
+        const auto letters = validToolKeys(list);
+        if (letters == defaultToolKeys(tool)) keys.erase(tool);
+        else keys[tool] = letters;
+    }
+    QVariantMap saved;
+    for (const auto& [tool, letters] : keys) {
+        const auto id = QString::number(static_cast<int>(tool));
+        if (letters.size() <= 1) saved.insert(id, letters.value(0));
+        else saved.insert(id, letters);
+    }
+    QSettings s;
+    if (saved.isEmpty()) s.remove(QStringLiteral("toolbar/letters"));
+    else s.setValue(QStringLiteral("toolbar/letters"), saved);
 }
 
 void setToolKeys(const std::map<Tool, char>& changes)
 {
-    std::map<Tool, char>& keys = ownKeys();
+    // Personnaliser la barre d'outils ne modifie que la première lettre. Une ligne
+    // laissée sans raccourci efface toutes les lettres de l'outil.
+    std::map<Tool, QStringList> bindings;
     for (const auto& [tool, key] : changes) {
-        if (key == toolInfo(tool).key) keys.erase(tool);
-        else keys[tool] = key;
+        auto& list = bindings[tool];
+        if (!key) continue;
+        list = toolBindings(tool).mid(1);
+        list.prepend(QString(QLatin1Char(key)));
     }
-    QVariantMap saved;
-    for (const auto& [tool, key] : keys) saved.insert(QString::number(static_cast<int>(tool)), key ? QString(QLatin1Char(key)) : QString());
-    QSettings s;
-    if (saved.isEmpty()) s.remove(QStringLiteral("toolbar/letters"));
-    else s.setValue(QStringLiteral("toolbar/letters"), saved);
+    setToolBindings(bindings);
 }
 
 QString fixedLetterCommand(char key)
