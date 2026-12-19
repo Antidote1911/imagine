@@ -41,6 +41,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
   and keeps your current tolerance. Updates preserve your saved list, even if you removed every preset.
   The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
+- In the panel menu, **Save Tool Presets…** writes the entire library to a PhotoCraft file (`.pcpresets`),
+  including presets hidden by the filter. **Load Tool Presets…** appends a set and numbers duplicate names.
+  **Replace Tool Presets…** offers to save your current list first. To restore the 21 starting presets,
+  choose **Reset Tool Presets…**, then **Append** to keep your own presets or **OK** to replace them.
+  The menu also lists the last 100 sets you saved. The library holds up to 1,000 presets and each file
+  can be up to 16 MiB.
 - Choose **Convert to Brush Preset** in the Tool Presets panel menu to add the selected preset to the Brushes
   panel with a stroke preview. The brush keeps any included foreground color. The original stays in the list.
   **Convert All to Brush Presets…** creates a group and offers to remove only the converted tool presets.

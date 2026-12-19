@@ -44,6 +44,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Remplir tous les pixels similaires » décoche Pixels contigus et garde la tolérance en cours.
   Une mise à jour conserve votre liste, même si vous avez supprimé tous les outils prédéfinis.
   Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
+- Dans le menu du panneau, **Enregistrer les outils prédéfinis…** écrit la bibliothèque entière dans un fichier
+  PhotoCraft (`.pcpresets`), y compris les outils masqués par le filtre. **Charger des outils prédéfinis…** ajoute
+  un jeu et numérote les doublons. **Remplacer les outils prédéfinis…** propose d'abord de sauvegarder la liste
+  actuelle. Pour retrouver les 21 outils de départ, choisissez **Réinitialiser les outils prédéfinis…**, puis
+  **Ajouter** pour garder les vôtres ou **OK** pour les remplacer. Le menu donne aussi accès aux 100 derniers
+  jeux enregistrés. La bibliothèque accepte 1 000 outils et chaque fichier peut peser jusqu'à 16 Mio.
 - Dans le menu du panneau Outils prédéfinis, choisissez **Convertir en forme prédéfinie** pour retrouver
   l'outil sélectionné dans le panneau Formes avec un aperçu du trait. La forme reprend la couleur si vous
   l'aviez incluse. L'original reste dans la liste. **Tout convertir en formes prédéfinies…** crée un groupe

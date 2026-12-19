@@ -8320,6 +8320,10 @@ void MainWindow::chooseToolPreset(int index)
 
 void MainWindow::createToolPreset()
 {
+    if (ToolPresetLibrary::instance().presets().size() >= ToolPresetLibrary::MaxPresets) {
+        QMessageBox::warning(this, tr("Nouvel outil prédéfini"), ToolPresetLibrary::tr("La bibliothèque est limitée à 1 000 outils prédéfinis."));
+        return;
+    }
     const Tool tool = tools_.tool;
     ToolPreset preset{ToolPresetLibrary::instance().nextName(tool), tool, captureToolOptions(tools_, tool), std::nullopt};
     bool withColor = false;

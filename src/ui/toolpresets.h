@@ -23,6 +23,7 @@ struct ToolPreset {
     Tool tool = Tool::Brush;
     QVariantMap options;           // d'après captureToolOptions()
     std::optional<QColor> color;   // « Inclure la couleur »
+    QByteArray sourceOptions{};    // options du fichier PhotoCraft, y compris celles qu'Imagine ne règle pas
 };
 
 // Options d'un outil (forme et réglages de sa barre d'options que garde Imagine)
@@ -48,6 +49,12 @@ public:
     bool canConvert(int index) const;
     // Sans numéro, convertir tous les outils compatibles en un groupe de formes.
     int convertToBrushes(const img::BrushSettings& base, std::optional<int> index, bool remove = false);
+    enum class Mode { Append, Replace };
+    bool saveSet(const QString& path, QString& error) const;
+    bool loadSet(const QString& path, Mode mode, QString& error);
+    bool resetSet(Mode mode, QString& error);
+    static QStringList savedSets();
+    static constexpr int MaxPresets = 1000;
     // « Trier par outil » : la liste suit l'ordre des outils de Photoshop, puis les noms ; un ajout ou un nouveau nom y prend
     // sa place. Décochée, l'ordre actuel reste (PhotoCraft 12f7c21dbc)
     bool sortByTool() const { return sorted_; }
@@ -62,6 +69,7 @@ signals:
 private:
     ToolPresetLibrary();
     static std::vector<ToolPreset> defaults();
+    bool installSet(std::vector<ToolPreset> next, Mode mode, QString& error);
     void sort();
     bool sorted_ = false;
     void save() const;
@@ -88,6 +96,10 @@ signals:
 
 private:
     void askConvertAll();
+    bool askSaveSet();
+    void askLoadSet(bool replace);
+    void askResetSet(const QString& path = {});
+    bool confirmReplacement();
     ToolState* tools_;
     QListWidget* list_ = nullptr;
     QCheckBox* currentOnly_ = nullptr;
