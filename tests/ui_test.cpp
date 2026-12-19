@@ -15247,6 +15247,107 @@ private slots:
         QCOMPARE(int(d.layer(d.active()).color), 4);
     }
 
+    void newDocumentArtboards()
+    {
+        QSettings settings;
+        const QString custom = QStringLiteral("view/pixelAspects");
+        const auto previous = settings.value(custom);
+        const auto clean = qScopeGuard([&] {
+            settings.remove(QStringLiteral("new"));
+            if (previous.isValid()) settings.setValue(custom, previous);
+            else settings.remove(custom);
+        });
+        QApplication::clipboard()->clear();
+        settings.remove(QStringLiteral("new"));
+        settings.setValue(custom, QVariantMap{{"Cinéma", 1.7}});
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.tools().background = QColor(72, 120, 132);
+        const auto create = [&](int pass) {
+            QTimer::singleShot(40, &w, [&, pass] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                auto* tabs = d->findChild<QTabBar*>("newDocCategories");
+                auto* list = d->findChild<QListWidget*>("newDocPresets");
+                auto* board = d->findChild<QCheckBox*>("newDocArtboards");
+                auto* aspect = d->findChild<QComboBox*>("newDocAspect");
+                QVERIFY(tabs && list && board && aspect);
+                d->findChild<QToolButton*>("newDocAdvanced")->click();
+                QVERIFY(board->isEnabled() && aspect->isEnabled());
+                auto* bg = d->findChild<QComboBox*>("newDocBackground");
+                if (!pass) {
+                    QVERIFY(!board->isChecked());
+                    QCOMPARE(aspect->currentIndex(), 0);
+                    tabs->setCurrentIndex(5);
+                    list->setCurrentRow(0);
+                    QVERIFY(board->isChecked());
+                    tabs->setCurrentIndex(2);
+                    list->setCurrentRow(0);
+                    QVERIFY(!board->isChecked());
+                    board->click();
+                    tabs->setCurrentIndex(6);
+                    list->setCurrentRow(0);
+                    tabs->setCurrentIndex(7);
+                    list->setCurrentRow(0);
+                    QVERIFY(board->isChecked()); // le choix manuel reste
+                    aspect->setCurrentIndex(aspect->findText(QStringLiteral("Cinéma")));
+                    QVERIFY(aspect->currentIndex() > 0);
+                    bg->setCurrentIndex(2);
+                } else if (pass == 1) {
+                    QVERIFY(board->isChecked());
+                    QCOMPARE(aspect->currentText(), QStringLiteral("Cinéma"));
+                    list->setCurrentRow(0); // Les récents ne gardent ni le format des pixels, ni le plan.
+                    QVERIFY(!board->isChecked());
+                    QCOMPARE(aspect->currentIndex(), 0);
+                    board->click();
+                    aspect->setCurrentIndex(aspect->findData(QStringLiteral("view.pixelAspectRatio.anamorphic2To1")));
+                    bg->setCurrentIndex(3);
+                } else {
+                    QCOMPARE(aspect->currentData().toString(), QStringLiteral("view.pixelAspectRatio.anamorphic2To1"));
+                    aspect->setCurrentIndex(0);
+                    bg->setCurrentIndex(1);
+                }
+                d->findChild<QDoubleSpinBox*>("newDocWidth")->setValue(pass == 1 ? 1200 : 120);
+                d->findChild<QDoubleSpinBox*>("newDocHeight")->setValue(80);
+                if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty() && !pass)
+                    d->grab().save(dir + QStringLiteral("/nouveau-plan.png"));
+                d->findChild<QPushButton*>("newDocCreate")->click();
+            });
+            w.command(QStringLiteral("file.new"))->trigger();
+        };
+        for (int pass = 0; pass < 3; ++pass) {
+            create(pass);
+            auto* canvas = w.currentCanvas();
+            QVERIFY(canvas);
+            QCOMPARE(canvas->pixelAspect(), pass == 0 ? 1.7 : pass == 1 ? 2. : 1.);
+            auto* s = canvas->session();
+            const auto& d = s->doc();
+            QCOMPARE(s->history().count(), 1);
+            QCOMPARE(d.layerCount(), 2);
+            QVERIFY(d.layer(1).group && d.layer(1).artboard);
+            QCOMPARE(d.layer(1).name, std::string("Plan de travail 1"));
+            QCOMPARE(d.layer(1).artboard->rect, (img::Rect{0, 0, pass == 1 ? 1200 : 120, 80}));
+            if (pass == 1) {
+                QTRY_VERIFY(canvas->width() > 100);
+                QCOMPARE(canvas->viewStretch(), 2.);
+                canvas->fitToWindow();
+                QCOMPARE(canvas->zoom(), (canvas->width() - 24) / 2400.);
+                canvas->fitArtboardToWindow();
+                QCOMPARE(canvas->zoom(), (canvas->width() - 24) / 2400.);
+            }
+            QCOMPARE(d.layer(0).depth, 1);
+            QVERIFY(!d.layer(0).background);
+            QCOMPARE(d.layer(0).pixelAt(20, 20).a, 0);
+            std::array<uint8_t, 4> px{};
+            d.composite({20, 20, 1, 1}, px.data(), 4);
+            using Pixel = std::array<uint8_t, 4>;
+            QCOMPARE(px, (pass == 0 ? Pixel{72, 120, 132, 255} : pass == 1 ? Pixel{} : Pixel{0, 0, 0, 255}));
+        }
+    }
+
     void savedDocumentPresets()
     {
         QSettings settings;

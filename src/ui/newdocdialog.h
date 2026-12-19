@@ -11,13 +11,21 @@
 #include <QString>
 
 #include <optional>
+#include <vector>
 
 class QWidget;
+
+struct DocumentPixelAspect {
+    QString key, label;
+    double ratio;
+};
 
 struct NewDocumentSpec {
     QString name;
     int width = 0, height = 0;
     double resolution = 72; // pixels par pouce
+    bool artboard = false;
+    double pixelAspect = 1; // largeur d'un pixel pour une hauteur de 1
     std::optional<QColor> background; // rien : transparent (« Calque 1 ») ; sinon le calque Arrière-plan
     img::ColorMode mode = img::ColorMode::Rgb;
     img::SampleType depth = img::SampleType::U8;
@@ -27,7 +35,7 @@ struct NewDocumentSpec {
 // backgroundColor : la couleur d'arrière-plan des outils ; clipboard : taille de l'image du presse-papiers
 // (préréglage « Presse-papiers » des récents, choisi d'office comme dans Photoshop)
 std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
-                                              std::optional<QSize> clipboard);
+                                              std::optional<QSize> clipboard, const std::vector<DocumentPixelAspect>& aspects = {});
 
 // Conversions des unités de la boîte (pixels ↔ unité à la résolution donnée, en pixels par pouce) ; unités :
 // 0 pixels, 1 pouces, 2 centimètres, 3 millimètres, 4 points, 5 picas
