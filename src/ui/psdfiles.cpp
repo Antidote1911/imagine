@@ -1,5 +1,6 @@
 #include "psdfiles.h"
 #include "fileinfodialog.h"
+#include "imageio.h"
 #include "preferences.h"
 #include "session.h"
 
@@ -23,10 +24,8 @@ namespace {
 img::PsdWriteOptions::Thumbnail thumbnail(const img::Document& doc)
 {
     constexpr int kSide = 160;
-    QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+    const QImage image = imageio::filePreview(doc, kSide).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     if (image.isNull()) return {};
-    doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
-    if (std::max(image.width(), image.height()) > kSide) image = image.scaled(kSide, kSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QImage opaque(image.size(), QImage::Format_RGB32);
     for (int y = 0; y < image.height(); ++y) {
         const uchar* p = image.constScanLine(y);

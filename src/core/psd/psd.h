@@ -41,6 +41,10 @@ struct PsdWriteOptions {
 
 // Les premiers octets sont-ils ceux d'un PSD ou d'un PSB ?
 bool isPsd(std::span<const uint8_t> data);
+// Accueil, en l'absence de vignette JPEG. Vérifier les 26 premiers octets avant de lire le fichier,
+// puis décoder uniquement l'image fusionnée, sans ouvrir les calques ni les objets incorporés.
+bool psdPreviewFits(std::span<const uint8_t> header, uint64_t fileSize);
+std::optional<Document> readPsdPreview(std::span<const uint8_t> data);
 // Faux et error rempli si rien n'est lisible. warnings : ce qui n'a pas été repris tel quel (textes pour l'utilisateur).
 bool readPsd(std::span<const uint8_t> data, Document& doc, std::string& error, std::vector<std::string>* warnings = nullptr,
              const PsdReadOptions& options = {});

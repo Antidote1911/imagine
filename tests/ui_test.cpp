@@ -246,11 +246,13 @@ private slots:
             auto* box = qobject_cast<AboutDialog*>(QApplication::activeModalWidget());
             QVERIFY(box);
             const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
+            QVERIFY(QTest::qWaitForWindowActive(box));
             QCOMPARE(box->objectName(), QStringLiteral("aboutBox"));
             QCOMPARE(box->windowTitle(), QStringLiteral("À propos d'Imagine"));
             auto* butterfly = box->findChild<QLabel*>(QStringLiteral("aboutButterfly"));
             QVERIFY(butterfly);
-            QCOMPARE(butterfly->pixmap().deviceIndependentSize().toSize(), QSize(150, 150));
+            QCOMPARE(butterfly->pixmap().deviceIndependentSize().toSize(), QSize(88, 88));
+            QVERIFY(box->width() < 600 && box->height() < 520);
             auto* version = box->findChild<QLabel*>(QStringLiteral("aboutVersion"));
             QVERIFY(version && version->text() == QStringLiteral("Version ") + QApplication::applicationVersion());
             auto* tabs = box->findChild<QTabWidget*>(QStringLiteral("aboutTabs"));
@@ -260,9 +262,30 @@ private slots:
             QCOMPARE(titles, (QStringList{QStringLiteral("Présentation"), QStringLiteral("Informations système"),
                                           QStringLiteral("Crédits"), QStringLiteral("Licences")}));
             QCOMPARE(tabs->currentIndex(), 0);
-            QVERIFY(box->findChild<QPushButton*>(QStringLiteral("aboutWebsite")));
-            auto* github = box->findChild<QPushButton*>(QStringLiteral("aboutGithub"));
+            auto* website = box->findChild<QLabel*>(QStringLiteral("aboutWebsite"));
+            auto* github = box->findChild<QLabel*>(QStringLiteral("aboutGithub"));
+            QVERIFY(website && website->toolTip() == QStringLiteral("https://antidote1911.github.io/imagine/fr/"));
             QVERIFY(github && github->toolTip() == QStringLiteral("https://github.com/Antidote1911/imagine"));
+            QCOMPARE(website->geometry().center().y(), github->geometry().center().y());
+            QVERIFY(website->geometry().right() < github->geometry().left());
+            for (auto* link : {website, github}) {
+                QVERIFY(link->isVisible() && link->openExternalLinks() && !link->wordWrap());
+                QVERIFY(link->textInteractionFlags().testFlag(Qt::LinksAccessibleByKeyboard));
+                link->setOpenExternalLinks(false); // intercepter l'activation sans lancer de navigateur
+                QSignalSpy opened(link, &QLabel::linkActivated);
+                link->setFocus(Qt::TabFocusReason);
+                QTest::keyClick(link, Qt::Key_Return);
+                QCOMPARE(opened.count(), 1);
+                QCOMPARE(opened.takeFirst().first().toString(), link->toolTip());
+                QVERIFY(box->isVisible());
+                QTest::mouseClick(link, Qt::LeftButton, {}, link->rect().center());
+                QCOMPARE(opened.count(), 1);
+                QCOMPARE(opened.first().first().toString(), link->toolTip());
+                link->setOpenExternalLinks(true);
+            }
+            auto* system = box->findChild<QTextBrowser*>(QStringLiteral("aboutSystem"));
+            QVERIFY(system && system->toPlainText().contains(QSettings().fileName()));
+            QVERIFY(system->toPlainText().contains(QStringLiteral("Carte graphique")));
             // PhotoCraft est remercié dans l'onglet Crédits
             auto* credits = box->findChild<QTextBrowser*>(QStringLiteral("aboutCredits"));
             QVERIFY(credits && credits->openExternalLinks() && credits->toHtml().contains(QStringLiteral("https://github.com/storytold/photocraft")));
@@ -286,8 +309,7 @@ private slots:
             auto* wings = box->findChild<QTimer*>(QStringLiteral("aboutWings"));
             QVERIFY(wings && wings->isActive());
             const QImage first = butterfly->pixmap().toImage();
-            QTest::qWait(150);
-            QVERIFY(butterfly->pixmap().toImage() != first);
+            QTRY_VERIFY_WITH_TIMEOUT(butterfly->pixmap().toImage() != first, 3000);
             if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
                 for (int i = 0; i < tabs->count(); ++i) {
                     tabs->setCurrentIndex(i);
@@ -4690,6 +4712,17 @@ private slots:
         QVERIFY(angles == 1 && w.tools().patternStamp.angle == -30.0f);
         QVERIFY2(w.findChild<QSpinBox*>(QStringLiteral("patternScale"))->parentWidget()->sizeHint().width() < 1155,
                  qPrintable(QString::number(scale->parentWidget()->sizeHint().width()))); // tient dans une fenêtre de 1200 px
+        // Dans une fenêtre étroite, Qt ne doit pas masquer toute la barre, y compris au retour au Pinceau.
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* next = page->findChild<QToolButton*>(QStringLiteral("optionsNext"));
+        auto* previous = page->findChild<QToolButton*>(QStringLiteral("optionsPrevious"));
+        QVERIFY(next && previous);
+        w.resize(960, 800);
+        QTRY_VERIFY(scale->isVisible() && next->isVisible() && next->isEnabled());
+        next->click();
+        QVERIFY(previous->isEnabled());
+        QVERIFY(angle->mapTo(page, angle->rect().topRight()).x() < page->width());
+        w.resize(1200, 800);
         for (const auto& [tool, shown] : std::initializer_list<std::pair<Tool, int>>{{Tool::Brush, 1}, {Tool::Pencil, 1}, {Tool::Eraser, 0}, {Tool::CloneStamp, 0},
                                                                                       {Tool::Healing, 1}, {Tool::HistoryBrush, 1}, {Tool::ArtHistoryBrush, 1}, {Tool::Blur, 0},
                                                                                       {Tool::Sharpen, 1}, {Tool::Smudge, 1}, {Tool::Dodge, 1}, {Tool::Burn, 1}, {Tool::Sponge, 1},
@@ -25124,6 +25157,60 @@ private slots:
         QVERIFY(!s->doc().layer(2).smart);
     }
 
+    void mockupMove()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 90, true);
+        Session* s = canvas->session();
+        QVERIFY(s->editLayers([](img::Document& d) {
+            const int base = d.addLayer("Tissu");
+            d.layer(base).pixels.fillRect(d.bounds(), {210, 210, 210, 255});
+            d.layer(base).pixels.fillRect({42, 0, 20, 90}, {60, 60, 60, 255});
+            d.layer(d.addLayer("Logo")).pixels.fillRect({30, 20, 60, 50}, {200, 30, 30, 255});
+            d.setLayerSelected(base, true);
+            return img::convertToMockup(d) >= 0;
+        }, QStringLiteral("Maquette")));
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        w.command(QStringLiteral("view.snap"))->setChecked(false);
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        const auto at = [&](int dx) { return canvas->fromDoc({60.0 + dx, 45}).toPoint(); };
+        const img::Document start = s->doc();
+        const auto expected = [&](int layer, int dx) {
+            img::Document moved = start;
+            moved.moveLayerBy(layer, dx, 0);
+            img::refreshMockups(moved);
+            return Session(std::move(moved), QStringLiteral("Rendu")).render();
+        };
+        const int states = s->history().count();
+        const QImage original = s->render();
+        // Pendant le geste, les plis et l'ombrage restent sur le tissu, même après un changement de sens.
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(0));
+        QTest::mouseMove(canvas, at(-8));
+        QCOMPARE(s->render(), expected(start.active(), -8));
+        QTest::mouseMove(canvas, at(13));
+        const QImage preview = s->render();
+        QCOMPARE(preview, expected(start.active(), 13));
+        QCOMPARE(s->history().count(), states);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(13));
+        QCOMPARE(s->render(), preview);
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QCOMPARE(s->render(), original);
+        // Déplacer le fond actualise aussi l'illustration. Un aller-retour laisse l'historique intact.
+        s->setActiveLayer(1);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(0));
+        QTest::mouseMove(canvas, at(9));
+        QCOMPARE(s->render(), expected(1, 9));
+        QTest::mouseMove(canvas, at(0));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(0));
+        QCOMPARE(s->render(), original);
+        QVERIFY(s->history().canRedo());
+    }
+
     void smartInterpolation()
     {
         MainWindow w;
@@ -35349,6 +35436,79 @@ private slots:
         auto* styles = dm->findDockWidget(QStringLiteral("styles"));
         QVERIFY(styles && styles->isVisible() && !styles->dockContainer()->isFloating());
         QVERIFY(w.close());
+    }
+
+    void homeDiskPreviews()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        HomeScreen home;
+        auto* grid = home.findChild<QListView*>(QStringLiteral("homeGrid"));
+        QVERIFY(grid);
+        auto* model = grid->model();
+        const auto checkPreview = [&](const QString& path, QSize expected) {
+            home.setRecent({path}, {}, {});
+            // La taille est renseignée en même temps que l'aperçu, y compris si le décodage a échoué.
+            QTRY_VERIFY(model->index(0, 3).data().toString() != QStringLiteral("—"));
+            const QImage image = model->index(0, 0).data(Qt::DecorationRole).value<QPixmap>().toImage();
+            if (expected.isEmpty()) {
+                QVERIFY(image.isNull());
+                return;
+            }
+            QCOMPARE(image.size(), expected);
+            const QColor blue = image.pixelColor(image.width() / 4, image.height() / 2);
+            QVERIFY(blue.blue() >= 250 && blue.red() <= 5 && blue.green() <= 5);
+            if (expected.width() == 256) QCOMPARE(image.pixelColor(image.width() * 3 / 4, image.height() / 2), QColor(255, 0, 0, 128));
+        };
+        img::Document doc(512, 128);
+        doc.addLayer("Bleu");
+        doc.layer(0).pixels.fillRect({0, 0, 256, 128}, {0, 0, 255, 255});
+        doc.addLayer("Rouge");
+        doc.layer(1).pixels.fillRect({256, 0, 256, 128}, {128, 0, 0, 128});
+        doc.deselectLayers(); // bloc HEAD allongé d'un octet
+        Session session(doc, QStringLiteral("Ouvrir"));
+        const QString native = dir.filePath(QStringLiteral("calques.imagine"));
+        QString error;
+        QVERIFY2(session.writeNative(native, error), qPrintable(error));
+        img::Document back;
+        QVERIFY(Session::readNative(native, back, error));
+        QVERIFY(!back.hasActive() && back.layerCount() == 2);
+        QFile file(native);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        const QByteArray bytes = file.readAll();
+        const qsizetype thumb = bytes.indexOf("THMB");
+        QVERIFY(thumb > 0 && bytes.mid(thumb + 12, 4) == "\x89PNG");
+        // Fichier creux au-delà du budget de lecture. Seule la vignette peut être affichée.
+        constexpr qint64 large = (64LL << 20) + 1;
+        QVERIFY(file.resize(large));
+        file.close();
+        checkPreview(native, {256, 64});
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.resize(bytes.size()) && file.seek(thumb + 12) && file.write("xxxx", 4) == 4);
+        file.close();
+        checkPreview(native, {256, 64}); // le PNG abîmé est ignoré, les calques sont relus
+
+        const QString psd = dir.filePath(QStringLiteral("calques.psd"));
+        QVERIFY(psdfiles::write(psd, doc, error));
+        QVERIFY(QFile::resize(psd, large));
+        checkPreview(psd, {160, 40}); // priorité au JPEG, même au-delà de 64 Mio
+        QSettings().setValue(QStringLiteral("prefs/imagePreviews"), 1);
+        QVERIFY(session.writeNative(native, error));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(!file.readAll().contains("THMB"));
+        file.close();
+        checkPreview(native, {256, 64}); // fichier sans vignette, comme dans les versions précédentes
+        for (const QString& name : {QStringLiteral("sans.psd"), QStringLiteral("sans.psb")}) {
+            const QString path = dir.filePath(name);
+            QVERIFY(psdfiles::write(path, doc, error, nullptr, true));
+            checkPreview(path, {256, 64});
+            QVERIFY(QFile::resize(path, large));
+            checkPreview(path, {});
+            QVERIFY(psdfiles::write(path, doc, error, nullptr, false));
+            checkPreview(path, {}); // ni JPEG ni image fusionnée véritable
+        }
     }
 
     void homeRecentFiles()

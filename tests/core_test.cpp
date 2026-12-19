@@ -5548,6 +5548,11 @@ static void testFileFormat()
     CHECK(encodeDocument(d) == file); // même document, même fichier
     Document back;
     std::string error;
+    // L'aperçu est facultatif. Même un PNG illisible n'affecte ni la lecture ni le réenregistrement des calques.
+    const auto withPreview = encodeDocument(d, std::array<uint8_t, 4>{0x89, 'P', 'N', 'G'});
+    CHECK(withPreview.size() == file.size() + 16);
+    CHECK(decodeDocument(withPreview.data(), withPreview.size(), back, error));
+    CHECK(encodeDocument(back) == file);
     CHECK(decodeDocument(file.data(), file.size(), back, error));
     CHECK(back.width() == 600 && back.height() == 300 && back.layerCount() == 2 && back.active() == 0);
     if (back.layerCount() == 2) {
@@ -17508,6 +17513,53 @@ static void testPsdRleOverflow()
     }
 }
 
+static void testPsdPreview()
+{
+    using namespace img;
+    Document d(24, 12);
+    d.addLayer("Rouge");
+    d.layer(0).pixels.fillRect({0, 0, 12, 12}, {128, 0, 0, 128});
+    d.addLayer("Bleu");
+    d.layer(1).pixels.fillRect({12, 0, 12, 12}, {0, 0, 255, 255});
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            Document deep = d;
+            convertDepth(deep, sample, false, "Fond", "Fusion");
+            auto bytes = savePsd(deep, options);
+            const auto preview = readPsdPreview(bytes);
+            CHECK(preview && preview->layerCount() == 1 && preview->color.format.sample == sample);
+            CHECK(preview && worstGap(flatPixels(*preview), flatPixels(deep)) <= 1);
+            bytes.resize(bytes.size() - img::psd::parseFile(bytes).merged.size());
+            CHECK(!readPsdPreview(bytes));
+        }
+        options.maximizeCompatibility = false;
+        CHECK(!readPsdPreview(savePsd(d, options))); // fond blanc de remplacement
+    }
+    for (const char* name : {"psd/bitmap.psd", "psd/indexe.psd", "psd/bichromie.psd", "psd/multicouche.psd"}) {
+        const auto bytes = readFixture(name);
+        const auto preview = readPsdPreview(bytes);
+        CHECK(preview && flatPixels(*preview) == flatPixels(openPsd(bytes)));
+    }
+    // Sur le seul en-tête : dimensions, taille du fichier et cumul des couches à leur profondeur.
+    auto head = savePsd(d);
+    head.resize(26);
+    constexpr uint64_t limit = 64ULL << 20;
+    CHECK(psdPreviewFits(head, limit) && !psdPreviewFits(head, limit + 1));
+    CHECK(!psdPreviewFits({}, 100) && !readPsdPreview(head));
+    head[16] = head[20] = 8;
+    head[17] = head[21] = 0; // 2 048 × 2 048
+    head[13] = 4;
+    head[23] = 32;
+    CHECK(psdPreviewFits(head, 100));
+    head[13] = 5;
+    CHECK(!psdPreviewFits(head, 100));
+    head[23] = 8;
+    head[21] = 1;
+    CHECK(!psdPreviewFits(head, 100));
+}
+
 // Une image fusionnée bleue pour des calques rouges : la couleur distingue le rendu d'origine
 // de celui d'Imagine, et la comparaison des octets vérifie aussi la compression (#24316).
 static void testPsdKeptMerged()
@@ -17539,8 +17591,11 @@ static void testPsdKeptMerged()
                 file.mergedCompression = static_cast<uint16_t>(c);
                 file.mergedOwn = encodePlanes(c, blue, 6, 4, file.header.channels, 8, big);
                 file.merged = file.mergedOwn;
-                const auto opened = openPsd(writeFile(file));
+                const auto bytes = writeFile(file);
+                const auto opened = openPsd(bytes);
                 CHECK(opened.layer(0).pixelAt(0, 0) == (Rgba8{255, 0, 0, 255}));
+                const auto preview = readPsdPreview(bytes);
+                CHECK(preview && preview->channels.empty() && compositeAt(*preview, 0, 0) == (Rgba8{0, 0, 255, 255}));
                 const auto saved = savePsd(opened, options);
                 const auto back = parseFile(saved);
                 CHECK(back.mergedCompression == file.mergedCompression && std::ranges::equal(back.merged, file.merged));
@@ -22460,6 +22515,7 @@ int main()
     testPsdLayers();
     testPsdUnknownBlocks();
     testPsdPathNames();
+    testPsdPreview();
     testPsdKeptMerged();
     testPsdRleOverflow();
     testPsdDamaged();

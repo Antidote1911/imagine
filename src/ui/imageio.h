@@ -46,4 +46,9 @@ void convertToSrgb(QImage& image, const img::IccProfilePtr& profile);
 // Pose un profil sur l'image : Qt l'écrit alors dans le fichier
 void tag(QImage& image, const img::IccProfilePtr& profile);
 
+// Vignette fusionnée par bandes, dans les couleurs du document ou en sRVB pour le fichier.
+constexpr int kPreviewSide = 256;
+QImage thumbnail(const img::Document& doc, int maxSide);
+QImage filePreview(const img::Document& doc, int maxSide = kPreviewSide);
+
 } // namespace imageio

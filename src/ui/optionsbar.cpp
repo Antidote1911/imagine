@@ -700,7 +700,8 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         connect(page.artArea, &QSpinBox::valueChanged, this, apply);
         connect(page.artTolerance, &QSpinBox::valueChanged, this, apply);
     }
-    return w;
+    if (stamp) page.widget = scrollableRow(w);
+    return page.widget;
 }
 
 void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
@@ -2692,7 +2693,7 @@ QWidget* OptionsBar::transformPage()
         tools_->transform.method = static_cast<img::Resample>(transformMethod_->currentData().toInt());
         emit transformEdited();
     });
-    return w;
+    return scrollableRow(w);
 }
 
 void OptionsBar::setAlphaChannels(const QStringList& names)
@@ -2905,7 +2906,7 @@ QWidget* OptionsBar::warpPage()
     connect(warpStyle_, &QComboBox::currentIndexChanged, this, changed);
     connect(warpVertical_, &QToolButton::toggled, this, changed);
     for (QDoubleSpinBox* f : {warpBend_, warpH_, warpV_}) connect(f, &QDoubleSpinBox::valueChanged, this, changed);
-    return w;
+    return scrollableRow(w);
 }
 
 // Déformation de la marionnette, dans l'ordre de Photoshop : Mode, Densité, Extension, Afficher le maillage,

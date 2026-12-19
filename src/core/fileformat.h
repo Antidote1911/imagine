@@ -4,6 +4,7 @@
 // Fichier en petit-boutiste :
 //   « IMAGINE\0 », u32 version, puis des blocs [4 octets de nom][u64 taille][contenu] :
 //   HEAD  u32 largeur, u32 hauteur, u32 nombre de calques, i32 calque actif, u32 taille de tuile, u32 bits par couche
+//   THMB  (facultatif, juste après HEAD) vignette PNG de l'accueil, 256 px de côté au plus
 //   LAYR  (un par calque, de bas en haut) u32 longueur du nom, nom UTF-8, u8 visible, u8 opacité,
 //         4 octets de mode de fusion (les clés de PSD : « norm », « mul »…), i32 x, i32 y, u32 nombre de tuiles,
 //         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
@@ -35,6 +36,7 @@
 #include "document.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -42,7 +44,7 @@ namespace img {
 
 constexpr int kMaxDocumentSide = 300000; // comme le format PSB
 
-std::vector<uint8_t> encodeDocument(const Document& doc);
+std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
 // Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.
 bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string& error);
 

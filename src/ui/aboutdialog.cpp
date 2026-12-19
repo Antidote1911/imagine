@@ -7,9 +7,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDesktopServices>
 #include <QDirIterator>
 #include <QFile>
+#include <QFocusEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -25,7 +25,6 @@
 #include <QTextBrowser>
 #include <QThread>
 #include <QTimer>
-#include <QUrl>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -33,18 +32,24 @@
 
 namespace {
 
-constexpr int kButterfly = 150; // côté du papillon, en pixels logiques
+constexpr int kButterfly = 88; // côté du papillon, en pixels logiques
 
 // Le papillon bat des ailes : chaque moitié de l'image se replie vers le corps (deux battements, puis une pause)
 std::vector<QPixmap> wingFrames(const QPixmap& butterfly)
 {
     std::vector<QPixmap> frames;
     constexpr int kFlap = 14, kRest = 40; // images d'un battement, puis de la pause (à 30 images par seconde)
+    frames.reserve(2 * kFlap + kRest);
     const qreal dpr = butterfly.devicePixelRatio();
     const QImage src = butterfly.toImage();
     const int w = src.width(), h = src.height(), half = w / 2;
     for (int k = 0; k < 2 * kFlap + kRest; ++k) {
-        const qreal t = k < 2 * kFlap ? static_cast<qreal>(k % kFlap) / kFlap : 0;
+        // Les deux battements et la pause partagent les mêmes images.
+        if (k >= kFlap) {
+            frames.push_back(frames[k < 2 * kFlap ? k - kFlap : 0]);
+            continue;
+        }
+        const qreal t = static_cast<qreal>(k) / kFlap;
         const qreal open = 0.25 + 0.75 * (0.5 + 0.5 * std::cos(2 * M_PI * t)); // 1 : ailes ouvertes
         QImage frame(w, h, QImage::Format_ARGB32_Premultiplied);
         frame.fill(Qt::transparent);
@@ -59,16 +64,6 @@ std::vector<QPixmap> wingFrames(const QPixmap& butterfly)
         frames.push_back(px);
     }
     return frames;
-}
-
-QFrame* line(QFrame::Shape shape, const char* name)
-{
-    auto* f = new QFrame;
-    f->setObjectName(QLatin1String(name));
-    f->setFrameShape(QFrame::NoFrame);
-    if (shape == QFrame::VLine) f->setFixedWidth(1);
-    else f->setFixedHeight(1);
-    return f;
 }
 
 // Pastille verte (accélération active) ou grise
@@ -144,33 +139,46 @@ Rows systemRows()
     return rows;
 }
 
-// Grille « nom : valeur », valeurs sélectionnables
-QGridLayout* grid(const Rows& rows, QWidget* parent)
+// Les informations longues (chemin des réglages, modèle de carte) restent sélectionnables
+// et passent à la ligne sans imposer leur largeur à la boîte.
+QTextBrowser* systemDetails(const Rows& rows)
 {
-    auto* g = new QGridLayout(parent);
-    g->setHorizontalSpacing(40);
-    g->setVerticalSpacing(8);
-    g->setColumnStretch(1, 1);
-    int r = 0;
-    for (const auto& [name, value] : rows) {
-        g->addWidget(new QLabel(name), r, 0, Qt::AlignTop);
-        auto* v = new QLabel(value);
-        v->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        v->setWordWrap(true);
-        g->addWidget(v, r++, 1);
-    }
-    return g;
+    auto* details = new QTextBrowser;
+    details->setObjectName(QStringLiteral("aboutSystem"));
+    details->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    QString html = QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"2\">");
+    for (const auto& [name, value] : rows)
+        html += QStringLiteral("<tr><td nowrap><font color=\"#bcbcbc\">%1</font>&nbsp;&nbsp;&nbsp;</td><td>%2</td></tr>")
+                    .arg(name.toHtmlEscaped(), value.toHtmlEscaped());
+    details->setHtml(html + QStringLiteral("</table>"));
+    return details;
 }
 
-QPushButton* linkButton(const char* name, const QString& icon, const QString& text, const QString& url, QWidget* parent)
+// Un seul lien par libellé. Tab doit atteindre le lien directement, sans un premier arrêt
+// invisible sur le libellé où Entrée fermerait la boîte.
+class LinkLabel : public QLabel {
+protected:
+    void focusInEvent(QFocusEvent* event) override
+    {
+        QLabel::focusInEvent(event);
+        if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason)
+            QLabel::focusNextPrevChild(event->reason() == Qt::TabFocusReason);
+    }
+
+    // Le lien est déjà sélectionné. Tab et Maj + Tab passent au widget voisin.
+    bool focusNextPrevChild(bool next) override { return QWidget::focusNextPrevChild(next); }
+};
+
+QLabel* link(const char* name, const QString& text, const QString& url)
 {
-    auto* b = new QPushButton(icons::get(icon), text, parent);
-    b->setObjectName(QLatin1String(name));
-    b->setIconSize(QSize(20, 20));
-    b->setToolTip(url);
-    b->setAutoDefault(false);
-    QObject::connect(b, &QPushButton::clicked, b, [url] { QDesktopServices::openUrl(QUrl(url)); });
-    return b;
+    auto* label = new LinkLabel;
+    label->setObjectName(QLatin1String(name));
+    label->setText(QStringLiteral("<a href=\"%1\" style=\"color:#78baff\">%2</a>").arg(url.toHtmlEscaped(), text.toHtmlEscaped()));
+    label->setToolTip(url);
+    label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    label->setOpenExternalLinks(true);
+    label->setFocusPolicy(Qt::TabFocus);
+    return label;
 }
 
 const QString kGithub = QStringLiteral("https://github.com/Antidote1911/imagine");
@@ -184,39 +192,37 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     setWindowTitle(tr("À propos d'Imagine"));
     setWindowIcon(QIcon(QStringLiteral(":/app/imagine-32.png")));
     setStyleSheet(QStringLiteral(
-        "#aboutBox { background: #262626; }"
+        "#aboutBox { background: #282828; }"
         "QLabel { color: #dedede; }"
-        "#aboutTitle { color: #f4f4f4; font-size: 46px; font-weight: 700; }"
-        "#aboutVersion { color: #e6e6e6; font-size: 19px; font-weight: 700; }"
-        "#aboutTagline { color: #d2d2d2; font-size: 16px; }"
-        "#aboutSeparator, #aboutRule, #aboutFooterRule { background: #474747; }"
-        "#aboutTechRule { background: #444444; }"
-        "#aboutTech { background: #2e2e2e; border: 1px solid #4a4a4a; border-radius: 6px; }"
+        "#aboutTitle { color: #fafafa; font-size: 32px; font-weight: 700; }"
+        "#aboutVersion { color: #c3c3c3; font-size: 13px; }"
+        "#aboutTagline { color: #d2d2d2; font-size: 14px; }"
+        "#aboutTech, QTextBrowser, QPlainTextEdit { background: #303030; color: #e6e6e6;"
+        "  border: 1px solid #474747; border-radius: 4px; }"
         "#aboutTech QLabel { background: transparent; }"
-        "#aboutSection { color: #f2f2f2; font-size: 15px; font-weight: 700; }"
-        "#aboutIntro { font-size: 15px; }"
-        "#aboutLegal { color: #b4b4b4; }"
+        "#aboutTech QLabel[caption=true], #aboutLegal { color: #bcbcbc; }"
         "QTabWidget::pane { border: none; border-top: 1px solid #474747; }"
-        "QTabBar::tab { background: #2e2e2e; color: #cfcfcf; border: 1px solid #474747; border-bottom: none;"
-        "  border-top-left-radius: 4px; border-top-right-radius: 4px; padding: 7px 22px; margin-right: 2px; font-size: 13px; }"
-        "QTabBar::tab:selected { background: #353535; color: white; font-weight: 700; border-top: 2px solid #378ef0; }"
-        "QTabBar::tab:hover:!selected { background: #383838; color: white; }"
-        "#aboutWebsite, #aboutGithub, #aboutCopy { background: transparent; color: #e6e6e6; border: 1px solid #8a8a8a;"
-        "  border-radius: 4px; padding: 7px 20px; font-size: 13px; }"
-        "#aboutWebsite:hover, #aboutGithub:hover, #aboutCopy:hover { background: #3b3b3b; color: white; }"
-        "#aboutWebsite:focus, #aboutGithub:focus, #aboutCopy:focus { border-color: #65adff; }"
-        "#aboutClose { background: #126bd1; color: white; border: 1px solid #126bd1; border-radius: 4px; padding: 7px 32px; font-size: 13px; }"
-        "#aboutClose:hover { background: #217de5; } #aboutClose:focus { border-color: #65adff; }"
-        "QTextBrowser, QPlainTextEdit { background: #2e2e2e; color: #dedede; border: 1px solid #4a4a4a; border-radius: 6px; }"));
+        "QTabBar { background: #282828; }"
+        "QTabBar::tab { background: transparent; color: #c3c3c3; border: none; border-bottom: 2px solid transparent;"
+        "  margin: 0; padding: 6px 12px; font-size: 13px; }"
+        "QTabBar::tab:selected { color: white; border-bottom-color: #459cff; }"
+        "QTabBar::tab:hover:!selected { background: #343434; color: white; }"
+        "#aboutFooterRule { background: #474747; }"
+        "#aboutCopy, #aboutClose { color: #e6e6e6; border: 1px solid #757575; border-radius: 4px;"
+        "  padding: 5px 12px; font-size: 13px; background: transparent; }"
+        "#aboutCopy:hover { background: #3b3b3b; color: white; }"
+        "#aboutClose { background: #126bd1; color: white; border-color: #126bd1; padding: 5px 24px; }"
+        "#aboutClose:hover { background: #217de5; }"
+        "#aboutClose:focus, #aboutCopy:focus { border-color: #65adff; }"));
 
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 18, 0, 16);
+    root->setContentsMargins(0, 10, 0, 12);
     root->setSpacing(0);
 
-    // ---------------------------------------------------------------- en-tête : papillon, nom et version
+    // En-tête
     auto* header = new QHBoxLayout;
-    header->setContentsMargins(40, 0, 40, 16);
-    header->setSpacing(28);
+    header->setContentsMargins(18, 0, 18, 8);
+    header->setSpacing(16);
     auto* butterfly = new QLabel;
     butterfly->setObjectName(QStringLiteral("aboutButterfly"));
     const qreal dpr = devicePixelRatioF();
@@ -233,9 +239,6 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     wings->start();
     header->addStretch();
     header->addWidget(butterfly);
-    auto* separator = line(QFrame::VLine, "aboutSeparator");
-    separator->setFixedHeight(110);
-    header->addWidget(separator, 0, Qt::AlignVCenter);
     auto* names = new QVBoxLayout;
     names->setSpacing(2);
     auto* title = new QLabel(QStringLiteral("Imagine"));
@@ -246,9 +249,12 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     auto* tagline = new QLabel(tr("Éditeur d'images libre et open source"));
     tagline->setObjectName(QStringLiteral("aboutTagline"));
     names->addStretch();
-    names->addWidget(title);
-    names->addWidget(version);
-    names->addSpacing(4);
+    auto* identity = new QHBoxLayout;
+    identity->setSpacing(12);
+    identity->addWidget(title, 0, Qt::AlignBaseline);
+    identity->addWidget(version, 0, Qt::AlignBaseline);
+    identity->addStretch();
+    names->addLayout(identity);
     names->addWidget(tagline);
     names->addStretch();
     header->addLayout(names);
@@ -260,39 +266,43 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     tabs->setObjectName(QStringLiteral("aboutTabs"));
     tabs->setDocumentMode(true);
     tabs->tabBar()->setDrawBase(false);
-    tabs->setStyleSheet(QStringLiteral("QTabWidget::tab-bar { left: 28px; }"));
+    tabs->tabBar()->setExpanding(true);
 
     // Présentation
     const Graphics gfx = graphics();
     auto* presentation = new QWidget;
     auto* p = new QVBoxLayout(presentation);
-    p->setContentsMargins(44, 18, 44, 8);
+    p->setContentsMargins(18, 12, 18, 10);
     p->setSpacing(8);
     auto* intro = new QLabel(tr("Retouche photo et création d'images, calque par calque.") + QStringLiteral("<br>") +
                              tr("Disponible sur Linux et Windows."));
     intro->setObjectName(QStringLiteral("aboutIntro"));
+    intro->setWordWrap(true);
     p->addWidget(intro);
-    p->addSpacing(8);
-    auto* section = new QLabel(tr("Environnement technique"));
-    section->setObjectName(QStringLiteral("aboutSection"));
-    p->addWidget(section);
     auto* tech = new QFrame;
     tech->setObjectName(QStringLiteral("aboutTech"));
+    tech->setAccessibleName(tr("Environnement technique"));
     auto* t = new QGridLayout(tech);
-    t->setContentsMargins(20, 12, 20, 12);
-    t->setHorizontalSpacing(40);
-    t->setVerticalSpacing(8);
+    t->setContentsMargins(12, 8, 12, 8);
+    t->setHorizontalSpacing(22);
+    t->setVerticalSpacing(4);
     t->setColumnStretch(1, 1);
+    const auto caption = [t](int row, const QString& text) {
+        auto* label = new QLabel(text);
+        label->setProperty("caption", true);
+        t->addWidget(label, row, 0, Qt::AlignTop);
+    };
     const auto value = [](const QString& text) {
         auto* l = new QLabel(text);
+        l->setTextFormat(Qt::PlainText);
         l->setTextInteractionFlags(Qt::TextSelectableByMouse);
         return l;
     };
-    t->addWidget(new QLabel(tr("Moteur")), 0, 0);
+    caption(0, tr("Moteur"));
     t->addWidget(value(QStringLiteral("C++20 · Qt %1").arg(QString::fromLatin1(qVersion()))), 0, 1);
-    t->addWidget(new QLabel(tr("Rendu graphique")), 1, 0);
+    caption(1, tr("Rendu graphique"));
     t->addWidget(value(gfx.rendering), 1, 1);
-    t->addWidget(new QLabel(tr("Accélération de l'affichage")), 2, 0);
+    caption(2, tr("Accélération de l'affichage"));
     auto* state = new QHBoxLayout;
     state->setSpacing(8);
     auto* light = new QLabel;
@@ -302,21 +312,23 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     state->addWidget(value(gfx.accelerated ? tr("Activée") : tr("Désactivée")));
     state->addStretch();
     t->addLayout(state, 2, 1);
-    t->addWidget(line(QFrame::HLine, "aboutTechRule"), 3, 0, 1, 2);
-    t->addWidget(new QLabel(tr("Carte graphique")), 4, 0);
-    t->addWidget(value(gfx.card), 4, 1);
+    caption(3, tr("Carte graphique"));
+    auto* card = value(gfx.card);
+    card->setWordWrap(true);
+    card->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    card->setToolTip(gfx.card);
+    t->addWidget(card, 3, 1);
     p->addWidget(tech);
-    p->addSpacing(10);
     auto* links = new QHBoxLayout;
-    links->setSpacing(24);
+    links->setSpacing(10);
     links->addStretch();
     const QString site = QStringLiteral("https://antidote1911.github.io/imagine/") + (i18n::english() ? QString() : QStringLiteral("fr/"));
-    links->addWidget(linkButton("aboutWebsite", QStringLiteral("link"), tr("Site officiel"), site, this));
-    links->addWidget(linkButton("aboutGithub", QStringLiteral("github"), tr("Code source GitHub"), kGithub, this));
+    links->addWidget(link("aboutWebsite", tr("Site officiel"), site));
+    links->addWidget(new QLabel(QStringLiteral("·")));
+    links->addWidget(link("aboutGithub", tr("Code source GitHub"), kGithub));
     links->addStretch();
     p->addLayout(links);
-    p->addSpacing(6);
-    auto* legal = new QLabel(tr("Sous licence MIT ou Apache 2.0") + QStringLiteral("<br>© 2026 Antidote1911"));
+    auto* legal = new QLabel(tr("Sous licence MIT ou Apache 2.0") + QStringLiteral("  ·  © 2026 Antidote1911"));
     legal->setObjectName(QStringLiteral("aboutLegal"));
     legal->setAlignment(Qt::AlignCenter);
     p->addWidget(legal);
@@ -326,15 +338,11 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     // Informations système
     auto* system = new QWidget;
     auto* s = new QVBoxLayout(system);
-    s->setContentsMargins(44, 18, 44, 8);
-    auto* box = new QFrame;
-    box->setObjectName(QStringLiteral("aboutTech"));
+    s->setContentsMargins(18, 12, 18, 10);
     Rows rows = systemRows();
     rows.append({tr("Rendu graphique"), gfx.rendering});
     rows.append({tr("Carte graphique"), gfx.card});
-    grid(rows, box)->setContentsMargins(20, 12, 20, 12);
-    s->addWidget(box);
-    s->addStretch();
+    s->addWidget(systemDetails(rows));
     tabs->addTab(system, tr("Informations système"));
 
     // Crédits
@@ -370,14 +378,14 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
         QStringLiteral("</ul>"));
     auto* creditsPage = new QWidget;
     auto* c = new QVBoxLayout(creditsPage);
-    c->setContentsMargins(44, 18, 44, 8);
+    c->setContentsMargins(18, 12, 18, 10);
     c->addWidget(credits);
     tabs->addTab(creditsPage, tr("Crédits"));
 
     // Licences : texte de NOTICE et des licences livrées avec Imagine
     auto* licencesPage = new QWidget;
     auto* l = new QVBoxLayout(licencesPage);
-    l->setContentsMargins(44, 18, 44, 8);
+    l->setContentsMargins(18, 12, 18, 10);
     auto* choice = new QComboBox;
     choice->setObjectName(QStringLiteral("aboutLicenceChoice"));
     QStringList files = {QStringLiteral(":/legal/NOTICE"), QStringLiteral(":/legal/LICENSE-MIT"), QStringLiteral(":/legal/LICENSE-APACHE")};
@@ -402,21 +410,19 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     root->addWidget(tabs, 1);
 
     // ---------------------------------------------------------------- pied : copie, fermeture
-    auto* rule = line(QFrame::HLine, "aboutFooterRule");
-    auto* ruleRow = new QHBoxLayout;
-    ruleRow->setContentsMargins(22, 10, 22, 12);
-    ruleRow->addWidget(rule);
-    root->addLayout(ruleRow);
+    auto* rule = new QFrame;
+    rule->setObjectName(QStringLiteral("aboutFooterRule"));
+    rule->setFixedHeight(1);
+    root->addWidget(rule);
     auto* footer = new QHBoxLayout;
-    footer->setContentsMargins(32, 0, 20, 0);
-    footer->setSpacing(20);
-    footer->addStretch();
+    footer->setContentsMargins(18, 10, 18, 0);
     auto* copy = new QPushButton(icons::get(QStringLiteral("clipboard")), tr("Copier les informations"));
     copy->setObjectName(QStringLiteral("aboutCopy"));
-    copy->setIconSize(QSize(20, 20));
+    copy->setIconSize(QSize(16, 16));
     copy->setAutoDefault(false);
     connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(informations()); });
     footer->addWidget(copy);
+    footer->addStretch();
     auto* close = new QPushButton(tr("Fermer"));
     close->setObjectName(QStringLiteral("aboutClose"));
     close->setDefault(true);
@@ -424,7 +430,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     footer->addWidget(close);
     root->addLayout(footer);
 
-    setMinimumWidth(680);
+    setMinimumWidth(492);
     close->setFocus();
 }
 

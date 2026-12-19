@@ -1,7 +1,9 @@
 #include "homescreen.h"
 
+#include "core/psd/psd.h"
 #include "i18n.h"
 #include "icons.h"
+#include "imageio.h"
 #include "session.h"
 
 #include <QBuffer>
@@ -37,7 +39,8 @@
 
 namespace {
 enum Role { Path = Qt::UserRole + 1, Order, NameOrder, Created };
-constexpr int kCardWidth = 196, kPicture = 120, kSide = 256;
+constexpr int kCardWidth = 196, kPicture = 120, kSide = imageio::kPreviewSide;
+constexpr qint64 kMaxFile = 64LL << 20;
 
 // La vue en grille et le tableau ont les mêmes lignes, même quand les vignettes arrivent après un tri.
 class Cards : public QStyledItemDelegate {
@@ -128,18 +131,18 @@ QImage readPicture(QIODevice& device)
     const QSize size = reader.size();
     if (size.isEmpty() || size.width() > 16384 || size.height() > 16384) return {};
     if (qint64(size.width()) * size.height() > 16777216 && !reader.supportsOption(QImageIOHandler::ScaledSize)) return {};
-    if (std::max(size.width(), size.height()) > kSide) reader.setScaledSize(size.scaled(kSide, kSide, Qt::KeepAspectRatio));
+    if (std::max(size.width(), size.height()) > kSide) reader.setScaledSize(size.scaled(kSide, kSide, Qt::KeepAspectRatio).expandedTo({1, 1}));
     return reader.read();
 }
 
 // Dans un PSD ou PSB, chercher le JPEG des ressources 1036/1033 sans charger les calques.
-QImage psdPreview(QFile& file)
+QImage psdJpeg(QFile& file)
 {
     QDataStream in(&file);
     if (!file.seek(26)) return {};
     quint32 colorBytes = 0, resources = 0;
     in >> colorBytes;
-    if (!file.seek(30LL + colorBytes)) return {};
+    if (colorBytes > (16u << 20) || !file.seek(30LL + colorBytes)) return {};
     in >> resources;
     const qint64 end = file.pos() + resources;
     if (end > file.size() || resources > 32 * 1024 * 1024) return {};
@@ -151,15 +154,51 @@ QImage psdPreview(QFile& file)
         if (!file.seek(file.pos() + (name | 1))) return {}; // nom Pascal, complété à une taille paire
         in >> length;
         if (in.status() != QDataStream::Ok || file.pos() + length > end) return {};
+        const qint64 next = file.pos() + length + (length & 1);
         if ((id == 1036 || id == 1033) && length > 28 && length < 4 * 1024 * 1024) {
             QBuffer jpeg;
             jpeg.setData(file.read(length).mid(28));
             jpeg.open(QIODevice::ReadOnly);
-            return readPicture(jpeg);
+            if (QImage image = readPicture(jpeg); !image.isNull()) return image;
         }
-        if (!file.seek(file.pos() + length + (length & 1))) return {};
+        if (!file.seek(next)) return {};
     }
     return {};
+}
+
+std::span<const uint8_t> bytesOf(const QByteArray& data)
+{
+    return {reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())};
+}
+
+QImage psdPreview(QFile& file, const QByteArray& header)
+{
+    if (!img::isPsd(bytesOf(header))) return {};
+    if (QImage image = psdJpeg(file); !image.isNull()) return image;
+    const qint64 size = file.size();
+    if (!img::psdPreviewFits(bytesOf(header), size) || !file.seek(0)) return {};
+    const QByteArray data = file.read(size);
+    if (data.size() != size) return {};
+    const auto doc = img::readPsdPreview(bytesOf(data));
+    return doc ? imageio::filePreview(*doc) : QImage();
+}
+
+// Bloc THMB juste après HEAD. La taille du fichier et le nombre de calques n'interviennent pas ici.
+QImage nativePng(QFile& file, QDataStream& in, quint64 headSize)
+{
+    if (headSize < 24 || headSize > quint64(file.size() - 24) || !file.seek(24 + headSize) || file.read(4) != "THMB") return {};
+    quint64 size = 0;
+    in >> size;
+    if (in.status() != QDataStream::Ok || !size || size > (1u << 20) || size > quint64(file.size() - file.pos())) return {};
+    const QByteArray data = file.read(size);
+    if (!data.startsWith("\x89PNG\r\n\x1a\n")) return {};
+    QBuffer png;
+    png.setData(data);
+    png.open(QIODevice::ReadOnly);
+    QImageReader reader(&png, "PNG");
+    const QSize dimensions = reader.size();
+    if (dimensions.isEmpty() || dimensions.width() > kSide || dimensions.height() > kSide) return {};
+    return reader.read();
 }
 
 QImage diskPreview(const QFileInfo& info)
@@ -167,25 +206,25 @@ QImage diskPreview(const QFileInfo& info)
     QFile file(info.filePath());
     if (!info.isFile() || !file.open(QIODevice::ReadOnly)) return {};
     const QByteArray header = file.peek(36);
-    if (header.startsWith("8BPS")) return psdPreview(file);
-    if (info.size() > 64 * 1024 * 1024) return {};
-    if (!header.startsWith(QByteArrayView("IMAGINE\0", 8))) return readPicture(file);
+    if (header.startsWith("8BPS")) return psdPreview(file, header);
+    if (!header.startsWith(QByteArrayView("IMAGINE\0", 8))) return info.size() <= kMaxFile ? readPicture(file) : QImage();
 
-    // Les documents Imagine n'ont pas de vignette intégrée. Limiter le coût d'une fusion à l'accueil.
-    if (header.size() < 36 || header.mid(12, 4) != "HEAD" || !file.seek(24)) return {};
+    if (header.size() < 36 || header.mid(12, 4) != "HEAD" || !file.seek(16)) return {};
     QDataStream in(&file);
     in.setByteOrder(QDataStream::LittleEndian);
+    quint64 headSize;
     quint32 width, height, layers;
-    in >> width >> height >> layers;
+    in >> headSize >> width >> height >> layers;
+    if (in.status() != QDataStream::Ok || !width || !height) return {};
+    if (QImage image = nativePng(file, in, headSize); !image.isNull()) return image;
+
+    // Ancien document ou vignette absente ou illisible. Limiter le coût de la fusion à l'accueil.
     const quint64 pixels = quint64(width) * height;
-    if (in.status() != QDataStream::Ok || pixels > 16777216 || pixels * layers > 33554432) return {};
+    if (info.size() > kMaxFile || pixels > 16777216 || pixels * layers > 33554432) return {};
     img::Document doc;
     QString error;
     if (!Session::readNative(info.filePath(), doc, error)) return {};
-    QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
-    if (image.isNull()) return {};
-    doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
-    return std::max(image.width(), image.height()) > kSide ? image.scaled(kSide, kSide, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
+    return imageio::filePreview(doc);
 }
 
 struct Preview {

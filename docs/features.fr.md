@@ -10,12 +10,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'écran d'accueil permet de créer un document, de déposer une image ou de rouvrir un fichier récent.
   Affichez les fichiers en grille ou en liste et triez-les par dernière ouverture, nom ou date de création.
   Un clic droit permet d'ouvrir le dossier ou de retirer un fichier de la liste sans le supprimer du disque.
+- L'accueil lit les vignettes intégrées aux fichiers Imagine, PSD et PSB. Sans vignette, il peut afficher
+  l'image fusionnée d'un PSD ou d'un PSB de 2 048 px par côté au plus, dans la limite de 64 Mio pour le fichier
+  et pour les pixels décompressés. Pour ne pas enregistrer de vignette, choisissez « Jamais » pour
+  « Aperçus d'image » dans Préférences › Gestion des fichiers.
 - Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
   les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
   automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
-- Aide › À propos d'Imagine montre la version avec le papillon animé. Ses onglets donnent une présentation avec le
-  rendu graphique et la carte graphique, les informations système, les crédits et les textes des licences. Copier les
-  informations place ces détails dans le presse-papiers pour signaler un problème.
+- Aide › À propos d'Imagine affiche la version à côté du papillon animé. L'onglet Présentation indique le rendu
+  et la carte graphique, puis propose les liens Site officiel et Code source GitHub sur une seule ligne.
+  Les trois autres onglets regroupent les informations système, les crédits et les licences. Copier les
+  informations place la version et les détails techniques dans le presse-papiers pour signaler un problème.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
@@ -284,8 +289,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   photographie (tissu, papier…) en prend les plis, la lumière et la trame ; on sélectionne l'image de fond, une carte de
   profondeur masquée facultative et l'illustration. L'illustration devient un objet dynamique avec le filtre dynamique
   « Paramètres de la maquette » (profondeur, éclairage ambiant, texture fine, tons clairs et ombres, normales de surface,
-  segmentation et masquage des couleurs) ; les plis restent en place quand on déplace l'illustration et suivent les
-  retouches du fond. Reste modifiable dans le format `.imagine`
+  segmentation et masquage des couleurs). Pendant qu'on fait glisser l'illustration, les plis et l'ombrage restent
+  ancrés sur le fond. Ils s'actualisent aussi quand on déplace ou retouche le fond. La maquette reste modifiable
+  dans le format `.imagine`.
 
 ## Plans de travail, cadres et tranches
 
@@ -403,7 +409,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pinceau mélangeur (`B`) : une peinture humide qui ramasse et mêle les couleurs du calque
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
-  Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif
+  Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
+  Si la barre d'options du Tampon de motif manque de place, utilisez les flèches pour voir les autres réglages.
 - Le panneau Motifs importe les fichiers `.pat` et exporte les motifs sélectionnés. Ouvrez ou déposez un fichier
   dans Imagine pour ajouter ses motifs. Le gestionnaire des paramètres prédéfinis peut aussi les charger.
   F2 renomme le motif dans le panneau. Suppr demande confirmation. La bibliothèque est conservée au redémarrage.
@@ -487,6 +494,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
   L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
+- En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
+  les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans
   les sous-groupes. Si vous déplacez seulement un enfant, le masque du dossier reste en place. La sélection
   de pixels reste au même endroit quand vous transformez un groupe ou une forme.

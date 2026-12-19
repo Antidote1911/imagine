@@ -10,12 +10,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - From the Home screen, create a document, drop an image or reopen a recent file. Switch between grid and list
   views and sort by last opened, name or date created. Right-click a file to open its folder or remove it from
   the list without deleting it from disk.
+- Home reads embedded thumbnails from Imagine, PSD and PSB files. If a PSD or PSB has no thumbnail, Home
+  can show the merged image for files up to 2,048 pixels per side. The file and the decoded pixels must each
+  fit within 64 MiB. To save files without thumbnails, set Image previews to Never in Preferences › File Handling.
 - Use the house button in the options bar or Window › Home to return to Home without closing your documents.
   Press Esc to return to the editor. In Edit › Preferences, General controls whether Home appears automatically
   and Interface lets you hide recent files on Home.
-- Help › About Imagine shows the version with the animated butterfly. Its tabs give an overview with the graphics
-  rendering and graphics card, system information, credits and the license texts. Copy information puts these details
-  on the clipboard for a bug report.
+- Help › About Imagine shows the version beside the animated butterfly. The Overview tab lists the renderer
+  and graphics card, followed by links to the official website and GitHub source code on one line.
+  The other tabs contain system information, credits and licenses. Copy information puts the version and
+  technical details on the clipboard for a bug report.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
@@ -265,8 +269,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Convert to Mockup (right-click on selected rows of the Layers panel): artwork placed over a photograph (fabric,
   paper…) takes its folds, light and weave; select the base image, an optional hidden depth map and the artwork. The
   artwork becomes a Smart Object with a "Mockup Settings" smart filter (depth, environment lighting, fine texture,
-  accented highlights and shadows, surface normals, color segmentation and masking); the folds stay anchored to the
-  canvas when the artwork moves and follow edits to the base image. Kept editable in the `.imagine` format
+  accented highlights and shadows, surface normals, color segmentation and masking). Folds and shading stay anchored
+  to the base image as you drag the artwork. They also update as you move or edit the base image. The mockup stays
+  editable in the `.imagine` format.
 
 ## Artboards, frames and slices
 
@@ -378,7 +383,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Mixer Brush (`B`): wet paint that picks up and blends the layer's colours
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
-  (`S`), pattern source of the Healing Brush, Pattern fill layer
+  (`S`), pattern source of the Healing Brush, Pattern fill layer.
+  If the Pattern Stamp options bar runs out of space, use the arrows to see the remaining settings.
 - The Patterns panel imports `.pat` files and exports the selected patterns. You can also open a file, drop it
   into Imagine or load it from Preset Manager. Press F2 in the panel to rename a pattern or Delete to remove
   selected patterns after confirmation. The library is saved between sessions.
@@ -452,6 +458,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
+- In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
   the pixel selection in place.
