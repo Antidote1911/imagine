@@ -699,6 +699,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans un PSD ou PSB, les piles composées de Chrome et de Motif de demi-teintes restent modifiables,
   avec leurs couleurs, leur ordre et la visibilité de chaque effet. Utilisez le format Imagine pour
   garder les autres effets modifiables.
+- Quand Imagine ne reconnaît pas un filtre dynamique PSD, son contenu est conservé dans le fichier
+  Imagine pour le prochain export PSD. L’effet lui-même reste non modifiable.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.

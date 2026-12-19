@@ -20585,6 +20585,38 @@ void testSmartFilters()
     CHECK(convertToSmartObject(d));
     Layer& l = d.layer(1);
     const Rgba8 plain = l.pixelAt(12, 10);
+    // Un filtre non reconnu garde la totalité de ses données PSD. Une carte excède facilement
+    // les 64 Kio réservés aux noms et aux libellés dans le fichier Imagine.
+    {
+        psd::Bytes payload(96 * 1024);
+        for (size_t i = 0; i < payload.size(); ++i) payload[i] = uint8_t(i * 83);
+        psd::Descriptor raw("Autr");
+        raw.with("Data", psd::Value::rawData(payload));
+        psd::Descriptor item("filterFX");
+        item.with("Nm  ", psd::Value::str("Inconnu")).with("Fltr", psd::Value::obj(raw));
+        const auto opaque = psd::filterFromItem(item);
+        CHECK(opaque.command == "psd.unsupportedFilter" && opaque.values.front().size() > 65536);
+        Document copy = d;
+        CHECK(editSmartFilters(copy.layer(1), d.bounds(), [&](SmartObject& sm) { sm.filters = {opaque}; }));
+        auto bytes = encodeDocument(copy);
+        std::string err;
+        Document reopened;
+        const bool ok = decodeDocument(bytes.data(), bytes.size(), reopened, err);
+        CHECK(ok);
+        if (ok) {
+            const auto back = psd::filterToItem(reopened.layer(1).smart->filters.front());
+            CHECK(back && back->obj("Fltr") && back->obj("Fltr")->get("Data")->raw == payload);
+        }
+        // Un compte démesuré est refusé avant toute allocation.
+        const std::string& field = opaque.values.front();
+        const auto at = std::search(bytes.begin(), bytes.end(), field.begin(), field.begin() + 16);
+        CHECK(at != bytes.end());
+        if (at != bytes.end()) {
+            std::fill(at - 4, at, uint8_t(255));
+            Document bad;
+            CHECK(!decodeDocument(bytes.data(), bytes.size(), bad, err));
+        }
+    }
     // Dispersion dynamique (#7423). Les deux couches et les réglages suivent le filtre.
     {
         Document copy = d;
