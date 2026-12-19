@@ -52,6 +52,7 @@
 #include "spellingdialog.h"
 #include "searchdialog.h"
 #include "historypanel.h"
+#include "aboutdialog.h"
 #include "homescreen.h"
 #include "imageprocessor.h"
 #include "core/imagefile.h"
@@ -204,6 +205,7 @@
 #include <QFontDatabase>
 #include <QToolTip>
 #include <QTabWidget>
+#include <QTextBrowser>
 
 // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
 static QImage canvasView(CanvasWidget* canvas)
@@ -237,34 +239,67 @@ private slots:
             QCOMPARE(img.pixelColor(0, 0).alpha(), 0);
             QVERIFY(img.pixelColor(size / 2, size / 2).alpha() > 0);
         }
-        // La boîte « A propos d'Imagine » montre l'icône
+        // La boîte « À propos d'Imagine » : papillon animé, version, onglets, liens et copie des informations
         MainWindow w;
         bool shown = false;
         QTimer::singleShot(0, [&] {
-            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            auto* box = qobject_cast<AboutDialog*>(QApplication::activeModalWidget());
             QVERIFY(box);
             const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
             QCOMPARE(box->objectName(), QStringLiteral("aboutBox"));
-            QCOMPARE(box->iconPixmap().size(), QSize(96, 96));
-            QVERIFY(box->text().contains(QStringLiteral("Accélération vidéo")) && box->text().contains(QStringLiteral("Antidote1911")));
-            QVERIFY(box->text().contains(QStringLiteral("https://github.com/Antidote1911/imagine")) &&
-                    box->text().contains(QStringLiteral("https://github.com/storytold/photocraft")));
-            auto* label = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"));
-            QVERIFY(label && label->openExternalLinks());
+            QCOMPARE(box->windowTitle(), QStringLiteral("À propos d'Imagine"));
+            auto* butterfly = box->findChild<QLabel*>(QStringLiteral("aboutButterfly"));
+            QVERIFY(butterfly);
+            QCOMPARE(butterfly->pixmap().deviceIndependentSize().toSize(), QSize(150, 150));
+            auto* version = box->findChild<QLabel*>(QStringLiteral("aboutVersion"));
+            QVERIFY(version && version->text() == QStringLiteral("Version ") + QApplication::applicationVersion());
+            auto* tabs = box->findChild<QTabWidget*>(QStringLiteral("aboutTabs"));
+            QVERIFY(tabs);
+            QStringList titles;
+            for (int i = 0; i < tabs->count(); ++i) titles << tabs->tabText(i);
+            QCOMPARE(titles, (QStringList{QStringLiteral("Présentation"), QStringLiteral("Informations système"),
+                                          QStringLiteral("Crédits"), QStringLiteral("Licences")}));
+            QCOMPARE(tabs->currentIndex(), 0);
+            QVERIFY(box->findChild<QPushButton*>(QStringLiteral("aboutWebsite")));
+            auto* github = box->findChild<QPushButton*>(QStringLiteral("aboutGithub"));
+            QVERIFY(github && github->toolTip() == QStringLiteral("https://github.com/Antidote1911/imagine"));
+            // PhotoCraft est remercié dans l'onglet Crédits
+            auto* credits = box->findChild<QTextBrowser*>(QStringLiteral("aboutCredits"));
+            QVERIFY(credits && credits->openExternalLinks() && credits->toHtml().contains(QStringLiteral("https://github.com/storytold/photocraft")));
+            QVERIFY(!box->findChild<QLabel*>(QStringLiteral("aboutThanks")));
+            auto* closeButton = box->findChild<QPushButton*>(QStringLiteral("aboutClose"));
+            QVERIFY(closeButton && closeButton->isDefault());
+            // Licences : NOTICE d'abord, puis les licences d'Imagine et des éléments tiers
+            auto* choice = box->findChild<QComboBox*>(QStringLiteral("aboutLicenceChoice"));
+            QVERIFY(choice && choice->count() >= 4 && choice->itemText(0) == QStringLiteral("NOTICE"));
+            QVERIFY(choice->findText(QStringLiteral("LICENSE-lucide.txt")) >= 0);
+            auto* licence = box->findChild<QPlainTextEdit*>(QStringLiteral("aboutLicence"));
+            QVERIFY(licence && licence->toPlainText().contains(QStringLiteral("Antidote1911")));
+            choice->setCurrentIndex(choice->findText(QStringLiteral("LICENSE-APACHE")));
+            QVERIFY(licence->toPlainText().contains(QStringLiteral("Apache License")));
+            // Copier les informations : version, rendu et système
+            box->findChild<QPushButton*>(QStringLiteral("aboutCopy"))->click();
+            const QString copied = QApplication::clipboard()->text();
+            QVERIFY(copied.startsWith(QStringLiteral("Imagine ") + QApplication::applicationVersion()));
+            QVERIFY(copied.contains(QStringLiteral("Accélération de l'affichage : ")) && copied.contains(QStringLiteral("Système : ")));
             // Le papillon bat des ailes : l'image change
             auto* wings = box->findChild<QTimer*>(QStringLiteral("aboutWings"));
             QVERIFY(wings && wings->isActive());
-            const QImage first = box->iconPixmap().toImage();
+            const QImage first = butterfly->pixmap().toImage();
             QTest::qWait(150);
-            QVERIFY(box->iconPixmap().toImage() != first);
-            QCOMPARE(box->iconPixmap().size(), QSize(96, 96));
-            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) box->grab().save(dir + QStringLiteral("/a-propos.png"));
+            QVERIFY(butterfly->pixmap().toImage() != first);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+                for (int i = 0; i < tabs->count(); ++i) {
+                    tabs->setCurrentIndex(i);
+                    box->grab().save(dir + QStringLiteral("/a-propos-%1.png").arg(i + 1));
+                }
+            }
             shown = true;
         });
         for (QAction* menu : w.menuBar()->actions())
             if (menu->menu() && menu->menu()->title() == QStringLiteral("Aide"))
                 for (QAction* a : menu->menu()->actions())
-                    if (a->text().startsWith(QStringLiteral("A propos"))) a->trigger();
+                    if (a->text().startsWith(QStringLiteral("À propos"))) a->trigger();
         QVERIFY(shown);
     }
 
