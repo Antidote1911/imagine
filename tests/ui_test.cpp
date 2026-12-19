@@ -5408,7 +5408,9 @@ private slots:
         QVERIFY(canvas->cursor().pixmap().cacheKey() != move);
         QTest::keyRelease(canvas, Qt::Key_Alt);
         QCOMPARE(canvas->cursor().pixmap().cacheKey(), move);
-        s->editCountGroup([](img::CountGroup& g) { g.color = {255, 0, 0, 255}; g.labelSize = 26; }, QStringLiteral("Réglages"));
+        // Seul le rendu est testé ici. Les valeurs par défaut de l'application doivent rester intactes.
+        s->doc().countGroups[0].color = {255, 0, 0, 255};
+        s->doc().countGroups[0].labelSize = 26;
         const auto render = [&] {
             QImage overlay(canvas->size(), QImage::Format_ARGB32_Premultiplied);
             overlay.fill(Qt::transparent);
