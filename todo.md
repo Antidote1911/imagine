@@ -1058,12 +1058,14 @@ Fait :
       de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel ne suit
       pas. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
       sur un Photoshop français.
-- [ ] Déformation de la marionnette (calculs de PhotoCraft : maillage et ARAP) : grisée sur un objet dynamique
-      (Photoshop l'applique en filtre dynamique), un calque de texte, de forme ou de remplissage (Photoshop propose
-      de pixelliser) et sur l'arrière-plan (PhotoCraft) ; avec une sélection, seuls les pixels sélectionnés se
-      déforment et la sélection reste en place ; le masque vectoriel ne suit pas ; pas de touche H pour masquer les
-      épingles ; l'angle d'une épingle en rotation automatique n'est pas affiché ; les bulles des boutons de
-      profondeur sont traduites de l'anglais, sans relevé sur un Photoshop français
+- [x] Déformation de la marionnette. H masque les épingles. L'angle automatique suit la rotation du triangle
+      sous l'épingle, y compris au début d'une rotation avec Alt. Inser pose une épingle. Page précédente et
+      suivante, Début, Fin, Ctrl+A et les flèches permettent de choisir et de déplacer les épingles. La pose
+      et son glisser forment un seul geste annulable, Échap le reprend sans quitter la déformation.
+- [ ] Déformation de la marionnette. La commande reste grisée sur un objet dynamique, un calque de texte,
+      de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
+      sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
+      boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres (calculs de PhotoCraft, ses approximations des rendus de Photoshop) : Découpage remplit
       les zones de leur couleur moyenne et adoucit leurs bords (filtre de majorité) au lieu de tracer leurs
       contours en polygones comme PhotoCraft ; les noms des filtres viennent d'une table de traduction de

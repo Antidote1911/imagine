@@ -5414,7 +5414,7 @@ void OptionsBar::refresh()
         const bool fixed = first && first->rotate;
         puppetRotation_->setCurrentIndex(fixed ? 1 : 0);
         puppetAngle_->setEnabled(fixed);
-        puppetAngle_->setValue(fixed ? std::remainder(*first->rotate, 360.0) : 0);
+        puppetAngle_->setValue(fixed ? std::remainder(*first->rotate, 360.0) : p.autoAngle);
     }
     if (t.perspective && perspectiveLayout_) {
         const TransformState::PerspectiveWarp& pw = *t.perspective;

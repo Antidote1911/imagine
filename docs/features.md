@@ -553,10 +553,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD files. Switch from the grid to Scale,
   Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
   preserve the control points. Enter applies both changes in one step and Escape discards them together.
-- Edit › Puppet Warp: pins on a mesh over the layer's opaque pixels, deformed as rigidly as possible (Rigid,
-  Normal, Distort), with Density, Expansion, Show Mesh, pin depth and fixed rotation (Alt-drag); Alt-click
-  removes a pin, Ctrl+Z steps back through the pins, Enter applies; View › Show › Mesh shows or hides the mesh, and
-  View › Show › Edit Pins hides the Blur Gallery pins
+- In Edit › Puppet Warp, place pins on the mesh covering the layer’s opaque pixels. Choose Rigid, Normal or
+  Distort and adjust Density, Expansion and Pin Depth. Shift-click to select several pins and drag them together.
+  The options bar shows the local rotation of an Auto pin. Alt-drag near it to set a fixed angle starting from
+  that rotation. Alt-click a pin to remove it. H hides or shows the pins while View › Show › Mesh controls the
+  mesh separately. Ctrl+Z undoes a pin edit. Enter applies the whole warp in one step.
 - In Edit › Perspective Warp, draw planes in Layout mode. Drag a square handle to move a corner or a round
   handle to move an edge. Corners snap together and shared edges move with both planes. In Warp mode, drag a
   corner to reshape the image, Shift-click an edge to straighten it or straighten near-vertical and

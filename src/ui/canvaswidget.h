@@ -266,7 +266,11 @@ public:
     void puppetSetRotation(std::optional<double> degrees); // rotation des épingles choisies (rien : automatique)
     bool puppetUndo();                        // Ctrl+Z pendant la déformation : l'état des épingles d'avant
     bool puppetRedo();
-    void puppetNudge(QPointF d);              // flèches : déplace les épingles choisies
+    int puppetPinAt(QPointF pos) const;
+    std::optional<std::array<double, 2>> puppetRestPoint(QPointF doc) const;
+    void puppetSelect(std::vector<int> selected);
+    void puppetSelectAll();
+    void puppetAddPin(QPointF doc);
     void puppetSetPins(std::vector<img::PuppetPin> pins, std::vector<int> selected); // un pas annulable
     const img::PuppetMesh& puppetMesh() const { return puppetMesh_; }
     // Edition › Déformation de perspective (canvasperspective.cpp) : plans et mode dans ToolState::transform.perspective
@@ -869,12 +873,20 @@ private:
     double puppetPreviewScale_ = 0;
     std::vector<img::PuppetPin> puppetDragStart_;
     QPointF puppetDragFrom_;
-    bool puppetRotating_ = false;
+    std::vector<int> puppetSelectionBefore_;
+    int puppetRotating_ = -1;
+    bool puppetPinsHidden_ = false;
     double puppetRotateFrom_ = 0;
     void puppetSolve();
+    void puppetRefresh();
+    int puppetTurnTarget(QPointF pos) const;
+    std::optional<double> puppetTurnAt(const std::array<double, 2>& rest) const;
+    void puppetCancelDrag();
+    void puppetKey(QKeyEvent* e, QPoint delta);
+    void puppetInsert();
+    QPointF nudgeInView(QPoint delta) const;
+    void puppetNudge(QPoint delta);
     void puppetEdited(const std::vector<img::PuppetPin>& before);
-    int puppetPinAt(QPointF pos) const;
-    std::optional<std::array<double, 2>> puppetRestPoint(QPointF doc) const;
     bool puppetPress(QPointF pos, Qt::KeyboardModifiers mods);
     void puppetMove(QPointF pos, Qt::KeyboardModifiers mods);
     void puppetRelease();

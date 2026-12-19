@@ -83,6 +83,12 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Ctrl+T, Ctrl+Shift+T | free transform, repeat the last transform |
 | Shift, Alt, Ctrl (free transform) | toggle proportions or 15° steps, from the center, skew on a side handle |
 | Enter or double-click, Esc, arrows (free transform) | commit, cancel, move by 1 px (10 with Shift) |
+| Insert, H (Puppet Warp) | place a pin under the pointer or at the mesh center, hide or show the pins |
+| Page Up, Page Down, Home, End (Puppet Warp) | select the previous, next, first or last pin |
+| Arrows (Puppet Warp) | move the last selected pin by 1 px (10 with Shift) in the direction shown on screen |
+| Shift-click, Ctrl+A, Delete (Puppet Warp) | toggle a pin in the selection, select all pins, delete selected pins |
+| Alt-click, Alt-drag (Puppet Warp) | remove a pin, rotate the nearest selected pin |
+| Esc, Enter (Puppet Warp) | cancel the current drag or exit without applying, commit the warp |
 | Page Up, Page Down (Perspective Warp) | cycle through the corners of all planes |
 | Arrows (Perspective Warp) | move a corner or, in Layout mode, the selected edge or plane by 1 px (10 with Shift) |
 | Shift-click, Esc (Perspective Warp) | straighten an edge in Warp mode, cancel the current drag or exit without applying |

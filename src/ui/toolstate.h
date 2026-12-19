@@ -416,6 +416,7 @@ struct TransformState {
     struct Puppet {
         img::PuppetWarp warp;
         bool showMesh = true;
+        double autoAngle = 0; // angle du maillage sous la première épingle choisie en rotation automatique
         std::vector<int> selected;
         std::vector<std::vector<img::PuppetPin>> undo, redo;
     };

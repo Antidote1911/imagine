@@ -25166,11 +25166,85 @@ private slots:
 
         // Deux épingles aux bouts ; un clic hors du maillage n'en pose pas
         const auto& pins = [&]() -> const std::vector<img::PuppetPin>& { return w.tools().transform.puppet->warp.pins; };
+        auto& pw = *w.tools().transform.puppet;
+        // La pose suivie d'un glissement est un geste unique. Une annulation reprend aussi la pose.
+        drag({70, 100}, {85, 115});
+        QCOMPARE(pins().size(), size_t(1));
+        QCOMPARE(pins()[0].dst, (std::array<double, 2>{85, 115}));
+        QCOMPARE(pw.undo.size(), size_t(1));
+        cmd("edit.undo")->trigger();
+        QVERIFY(pins().empty());
+        QVERIFY(pw.selected.empty());
+        const auto pressAndMove = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, a);
+            QMouseEvent motion(QEvent::MouseMove, QPointF(b), canvas->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(canvas, &motion);
+        };
+        pressAndMove(at(70, 100), at(90, 110));
+        QCOMPARE(pins().size(), size_t(1));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(90, 110));
+        QVERIFY(canvas->isPuppetWarping() && pins().empty() && pw.undo.empty());
+        QCOMPARE(pw.redo.size(), size_t(1));
+        // Le dernier événement peut être le relâchement, sans mouvement intermédiaire.
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(60, 100));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(75, 110));
+        QCOMPARE(pins()[0].dst, (std::array<double, 2>{75, 110}));
+        QVERIFY(canvas->puppetUndo());
+        QVERIFY(pins().empty());
+        QTest::mouseMove(canvas, at(10, 10));
+        QTest::keyClick(canvas, Qt::Key_Insert);
+        QCOMPARE(pins().size(), size_t(1));
+        QVERIFY(std::abs(pins()[0].dst[0] - 150) < 10 && std::abs(pins()[0].dst[1] - 100) < 10);
+        QVERIFY(canvas->puppetUndo());
         click(60, 100);
         click(240, 100);
         click(150, 20);
         QCOMPARE(pins().size(), size_t(2));
         QCOMPARE(w.tools().transform.puppet->selected, std::vector<int>{});
+        // Les commandes de sélection ne changent ni l'image ni l'historique.
+        const auto pair = pins();
+        const auto undoCount = pw.undo.size();
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QCOMPARE(pw.selected, std::vector<int>{0});
+        QTest::keyClick(canvas, Qt::Key_PageUp);
+        QCOMPARE(pw.selected, std::vector<int>{1});
+        QTest::keyClick(canvas, Qt::Key_Home);
+        QCOMPARE(pw.selected, std::vector<int>{0});
+        QTest::keyClick(canvas, Qt::Key_End);
+        QCOMPARE(pw.selected, std::vector<int>{1});
+        QTest::keyClick(canvas, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(pw.selected, (std::vector<int>{0, 1}));
+        QVERIFY(!s->doc().hasSelection());
+        QCOMPARE(pw.undo.size(), undoCount);
+        const auto pinPixel = [&] { return canvas->grab().toImage().pixelColor(at(60, 100)); };
+        const QColor visible = pinPixel();
+        QTest::keyClick(canvas, Qt::Key_H);
+        QVERIFY(pinPixel() != visible);
+        QVERIFY(pw.showMesh);
+        QTest::keyClick(canvas, Qt::Key_H);
+        QCOMPARE(pinPixel(), visible);
+        canvas->setViewFlipped(true);
+        QTest::keyClick(canvas, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(pins()[1].dst[0], 250.0);
+        QCOMPARE(pins()[0], pair[0]);
+        canvas->setViewFlipped(false);
+        QVERIFY(canvas->puppetUndo());
+        drag({60, 100}, {80, 110});
+        QCOMPARE(pins()[0].dst[0], 80.0);
+        QCOMPARE(pins()[1].dst[0], 260.0);
+        QVERIFY(canvas->puppetUndo());
+        pressAndMove(at(60, 100), at(50, 95));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(50, 95));
+        QCOMPARE(pw.selected, (std::vector<int>{0, 1}));
+        QCOMPARE(pins(), pair);
+        QCOMPARE(pw.undo.size(), undoCount);
+        click(150, 100, Qt::AltModifier); // trop loin pour tourner, pas de nouvelle épingle
+        QCOMPARE(pins(), pair);
+        drag({60, 100}, {75, 110}, Qt::ShiftModifier);
+        QCOMPARE(pw.selected, std::vector<int>{1});
+        QCOMPARE(pins(), pair);
         // Glisser l'épingle de droite vers le bas : le bout droit suit ; elle reste choisie
         drag({240, 100}, {240, 160});
         QCOMPARE(pins()[1].dst[1], 160.0);
@@ -25182,6 +25256,19 @@ private slots:
         QCOMPARE(pins()[1].dst[1], 100.0);
         cmd("edit.redo")->trigger();
         QCOMPARE(pins()[1].dst[1], 160.0);
+        // L'angle automatique suit la barre. Alt tourne à partir de cet angle, sans saut à zéro.
+        auto* angle = w.findChild<QDoubleSpinBox*>(QStringLiteral("puppetAngle"));
+        QVERIFY(angle && !angle->isEnabled());
+        const double turn = pw.autoAngle;
+        QVERIFY(turn > 5 && turn < 35);
+        QCOMPARE(angle->value(), std::round(turn));
+        drag({260, 160}, {240, 180}, Qt::AltModifier);
+        QVERIFY(pins()[1].rotate.has_value());
+        QVERIFY(std::abs(*pins()[1].rotate - turn - 90) < 1e-6);
+        QVERIFY(angle->isEnabled());
+        QVERIFY(canvas->puppetUndo());
+        QVERIFY(!pins()[1].rotate);
+        QCOMPARE(angle->value(), std::round(turn));
         // Rotation fixe de l'épingle choisie, puis de nouveau automatique
         rotation->setCurrentIndex(1);
         QVERIFY(pins()[1].rotate.has_value());

@@ -1,7 +1,8 @@
 // Edition › Déformation de la marionnette sur le canevas, comme dans Photoshop : un clic sur le maillage pose une
 // épingle, glisser déplace les épingles choisies (Maj + clic en ajoute une au choix), Alt + clic sur une épingle la
 // supprime, Alt + glisser près de l'épingle choisie la fait tourner (rotation fixe). Suppr retire les épingles
-// choisies, les flèches les déplacent. Entrée valide, Échap annule ; Ctrl+Z et Ctrl+Maj+Z reprennent les épingles.
+// choisies, les flèches déplacent la dernière choisie. Entrée valide, Échap annule le geste ou quitte la déformation.
+// Ctrl+Z et Ctrl+Maj+Z reprennent les épingles. H les masque ou les montre, sans toucher au maillage.
 // La barre d'options règle le mode, la densité, l'extension, l'affichage du maillage, la profondeur et la rotation
 // des épingles. Le calcul (maillage et ARAP) est celui du cœur, core/puppet.h.
 #include "canvaswidget.h"
@@ -10,10 +11,12 @@
 #include "session.h"
 #include "core/geometry.h"
 
+#include <QKeyEvent>
 #include <QPainter>
 #include <QSettings>
 
 #include <cmath>
+#include <numeric>
 
 namespace {
 
@@ -45,6 +48,7 @@ bool CanvasWidget::beginPuppetWarp()
     p.warp.expansion = std::clamp(s.value(QStringLiteral("puppet/expansion"), 2.0).toDouble(), -200.0, 200.0);
     p.showMesh = s.value(QStringLiteral("puppet/showMesh"), true).toBool();
     t.puppet = std::move(p);
+    puppetPinsHidden_ = false;
     puppetMeshKey_.reset();
     puppetSolver_.reset();
     puppetSolve();
@@ -56,8 +60,7 @@ bool CanvasWidget::beginPuppetWarp()
     }
     cropEdited_ = false;
     updateCursorShape();
-    update();
-    emit transformChanged();
+    puppetRefresh();
     return true;
 }
 
@@ -102,8 +105,7 @@ void CanvasWidget::puppetEdited(const std::vector<img::PuppetPin>& before)
         p.redo.clear();
     }
     puppetSolve();
-    update();
-    emit transformChanged();
+    puppetRefresh();
 }
 
 void CanvasWidget::puppetOptionsChanged()
@@ -117,8 +119,7 @@ void CanvasWidget::puppetOptionsChanged()
     s.setValue(QStringLiteral("puppet/showMesh"), p.showMesh);
     puppetSolve();
     if (puppetMesh_.tris.empty()) emit message(tr("Impossible d'utiliser la déformation de la marionnette : aucun pixel opaque à cette densité et à cette extension."));
-    update();
-    emit transformChanged();
+    puppetRefresh();
 }
 
 void CanvasWidget::puppetSetPins(std::vector<img::PuppetPin> pins, std::vector<int> selected)
@@ -168,40 +169,129 @@ void CanvasWidget::puppetSetRotation(std::optional<double> degrees)
 
 bool CanvasWidget::puppetUndo()
 {
-    if (!isPuppetWarping() || tools_->transform.puppet->undo.empty()) return false;
+    if (!isPuppetWarping()) return false;
+    if (drag_ == Drag::Puppet) {
+        puppetCancelDrag();
+        return true;
+    }
+    if (tools_->transform.puppet->undo.empty()) return false;
     TransformState::Puppet& p = *tools_->transform.puppet;
     p.redo.push_back(p.warp.pins);
     p.warp.pins = std::move(p.undo.back());
     p.undo.pop_back();
     std::erase_if(p.selected, [&](int i) { return i < 0 || static_cast<size_t>(i) >= p.warp.pins.size(); }); // le choix reste, s'il existe encore
     puppetSolve();
-    update();
-    emit transformChanged();
+    puppetRefresh();
     return true;
 }
 
 bool CanvasWidget::puppetRedo()
 {
     if (!isPuppetWarping() || tools_->transform.puppet->redo.empty()) return false;
+    if (drag_ == Drag::Puppet) puppetCancelDrag();
     TransformState::Puppet& p = *tools_->transform.puppet;
     p.undo.push_back(p.warp.pins);
     p.warp.pins = std::move(p.redo.back());
     p.redo.pop_back();
     std::erase_if(p.selected, [&](int i) { return i < 0 || static_cast<size_t>(i) >= p.warp.pins.size(); }); // le choix reste, s'il existe encore
     puppetSolve();
-    update();
-    emit transformChanged();
+    puppetRefresh();
     return true;
 }
 
-void CanvasWidget::puppetNudge(QPointF d)
+void CanvasWidget::puppetSelect(std::vector<int> selected)
 {
     if (!isPuppetWarping()) return;
-    const TransformState::Puppet& p = *tools_->transform.puppet;
+    auto& p = *tools_->transform.puppet;
+    std::erase_if(selected, [&](int i) { return i < 0 || size_t(i) >= p.warp.pins.size(); });
+    p.selected = std::move(selected);
+    puppetRefresh();
+}
+
+void CanvasWidget::puppetSelectAll()
+{
+    if (!isPuppetWarping()) return;
+    std::vector<int> selection(tools_->transform.puppet->warp.pins.size());
+    std::iota(selection.begin(), selection.end(), 0);
+    puppetSelect(std::move(selection));
+}
+
+void CanvasWidget::puppetAddPin(QPointF doc)
+{
+    if (!isPuppetWarping()) return;
+    if (const auto rest = puppetRestPoint(doc)) {
+        auto pins = tools_->transform.puppet->warp.pins;
+        const int added = int(pins.size());
+        pins.push_back({*rest, p2(doc), std::nullopt, 0});
+        puppetSetPins(std::move(pins), {added});
+    }
+}
+
+// Inser pose l'épingle sous le pointeur, sinon au centre du maillage si ce point en fait partie.
+void CanvasWidget::puppetInsert()
+{
+    if (hover_ && puppetRestPoint(toDoc(lastPos_))) {
+        puppetAddPin(toDoc(lastPos_));
+        return;
+    }
+    const auto& verts = puppetMesh_.verts;
+    if (verts.empty()) return;
+    auto lo = verts.front(), hi = lo;
+    for (const auto& v : verts)
+        for (size_t j = 0; j < 2; ++j) {
+            lo[j] = std::min(lo[j], v[j]);
+            hi[j] = std::max(hi[j], v[j]);
+        }
+    puppetAddPin((qp(lo) + qp(hi)) / 2);
+}
+
+void CanvasWidget::puppetKey(QKeyEvent* e, QPoint delta)
+{
+    if (e->matches(QKeySequence::SelectAll)) {
+        puppetSelectAll();
+        return;
+    }
+    if (!delta.isNull()) {
+        puppetNudge(delta);
+        return;
+    }
+    if (e->modifiers() & ~Qt::KeypadModifier) return;
+    const auto& p = *tools_->transform.puppet;
+    const int count = int(p.warp.pins.size());
+    switch (e->key()) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter: commitTransform(); break;
+    case Qt::Key_Escape: cancelTransform(); break;
+    case Qt::Key_Delete:
+    case Qt::Key_Backspace: puppetRemoveSelected(); break;
+    case Qt::Key_H:
+        if (!e->isAutoRepeat()) {
+            puppetPinsHidden_ = !puppetPinsHidden_;
+            update();
+        }
+        break;
+    case Qt::Key_Insert: puppetInsert(); break;
+    case Qt::Key_Home: if (count) puppetSelect({0}); break;
+    case Qt::Key_End: if (count) puppetSelect({count - 1}); break;
+    case Qt::Key_PageDown:
+    case Qt::Key_PageUp: {
+        if (!count) return;
+        const int step = e->key() == Qt::Key_PageDown ? 1 : -1;
+        const int current = p.selected.empty() ? (step > 0 ? -1 : 0) : p.selected.back();
+        puppetSelect({(current + step + count) % count});
+        break;
+    }
+    }
+}
+
+void CanvasWidget::puppetNudge(QPoint delta)
+{
+    const auto& p = *tools_->transform.puppet;
     if (p.selected.empty()) return;
-    std::vector<img::PuppetPin> pins = p.warp.pins;
-    for (int i : p.selected)
-        if (i >= 0 && static_cast<size_t>(i) < pins.size()) pins[static_cast<size_t>(i)].dst = {pins[static_cast<size_t>(i)].dst[0] + d.x(), pins[static_cast<size_t>(i)].dst[1] + d.y()};
+    const QPointF d = nudgeInView(delta);
+    auto pins = p.warp.pins;
+    auto& pin = pins[size_t(p.selected.back())];
+    pin.dst = p2(qp(pin.dst) + d);
     puppetSetPins(std::move(pins), p.selected);
 }
 
@@ -237,87 +327,144 @@ std::optional<std::array<double, 2>> CanvasWidget::puppetRestPoint(QPointF doc) 
     return std::nullopt;
 }
 
+// Rotation locale de PhotoCraft (PinMeshView::turn_at). La décomposition polaire écarte
+// l'étirement du triangle pour ne garder que la rotation autour de l'épingle.
+std::optional<double> CanvasWidget::puppetTurnAt(const std::array<double, 2>& rest) const
+{
+    if (puppetDeformed_.size() != puppetMesh_.verts.size()) return std::nullopt;
+    const auto cross = [](QPointF u, QPointF v) { return u.x() * v.y() - u.y() * v.x(); };
+    for (auto it = puppetOrder_.rbegin(); it != puppetOrder_.rend(); ++it) {
+        const auto& t = puppetMesh_.tris[size_t(*it)];
+        const auto edge = [&](const auto& vertices, size_t i) { return qp(vertices[size_t(t[i])]) - qp(vertices[size_t(t[0])]); };
+        const auto& verts = puppetMesh_.verts;
+        const QPointF u = edge(verts, 1), v = edge(verts, 2);
+        const double det = cross(u, v);
+        if (std::abs(det) < 1e-12) continue;
+        const QPointF d = qp(rest) - qp(verts[size_t(t[0])]);
+        const double x = cross(d, v) / det, y = cross(u, d) / det;
+        if (x < -1e-9 || y < -1e-9 || x + y > 1 + 1e-9) continue;
+        const QPointF a = edge(puppetDeformed_, 1), b = edge(puppetDeformed_, 2);
+        const QPointF colX = (a * v.y() - b * u.y()) / det;
+        const QPointF colY = (b * u.x() - a * v.x()) / det;
+        return std::atan2(colX.y() - colY.x(), colX.x() + colY.y()) * 180 / kPi;
+    }
+    return std::nullopt;
+}
+
+void CanvasWidget::puppetRefresh()
+{
+    auto& p = *tools_->transform.puppet;
+    p.autoAngle = 0;
+    if (!p.selected.empty()) {
+        const auto& pin = p.warp.pins[size_t(p.selected.front())];
+        if (!pin.rotate) p.autoAngle = puppetTurnAt(pin.src).value_or(0);
+    }
+    update();
+    emit transformChanged();
+}
+
+int CanvasWidget::puppetTurnTarget(QPointF pos) const
+{
+    const auto& p = *tools_->transform.puppet;
+    int target = -1;
+    double best = kRotateReach;
+    for (int i : p.selected) {
+        const double d = QLineF(fromDoc(qp(p.warp.pins[size_t(i)].dst)), pos).length();
+        if (d <= best) best = d, target = i;
+    }
+    return target;
+}
+
 bool CanvasWidget::puppetPress(QPointF pos, Qt::KeyboardModifiers mods)
 {
-    TransformState::Puppet& p = *tools_->transform.puppet;
+    auto& p = *tools_->transform.puppet;
+    auto& pins = p.warp.pins;
     const QPointF doc = toDoc(pos);
     const int hit = puppetPinAt(pos);
-    puppetDragStart_ = p.warp.pins;
+    puppetDragStart_ = pins;
+    puppetSelectionBefore_ = p.selected;
     puppetDragFrom_ = doc;
-    puppetRotating_ = false;
+    puppetRotating_ = -1;
     if (hit >= 0 && (mods & Qt::AltModifier)) { // Alt + clic sur une épingle : la supprimer
-        std::vector<img::PuppetPin> pins = p.warp.pins;
         pins.erase(pins.begin() + hit);
-        puppetSetPins(std::move(pins), {});
+        std::erase(p.selected, hit);
+        for (int& i : p.selected)
+            if (i > hit) --i;
+        puppetEdited(puppetDragStart_);
         return false;
     }
     if (hit >= 0) {
-        const bool chosen = std::find(p.selected.begin(), p.selected.end(), hit) != p.selected.end();
-        if (mods & Qt::ShiftModifier) { // Maj : ajouter au choix, ou en retirer
-            if (chosen) p.selected.erase(std::find(p.selected.begin(), p.selected.end(), hit));
-            else p.selected.push_back(hit);
-        } else if (!chosen) {
-            p.selected = {hit};
-        }
-        update();
-        emit transformChanged();
-        return true; // glisser déplace les épingles choisies
-    }
-    // Alt près de l'épingle choisie : la faire tourner autour d'elle
-    if ((mods & Qt::AltModifier) && p.selected.size() == 1) {
-        const img::PuppetPin& pin = p.warp.pins[static_cast<size_t>(p.selected.front())];
-        if (QLineF(fromDoc(qp(pin.dst)), pos).length() <= kRotateReach) {
-            puppetRotating_ = true;
-            puppetRotateFrom_ = std::atan2(doc.y() - pin.dst[1], doc.x() - pin.dst[0]) * 180 / kPi - pin.rotate.value_or(0);
-            return true;
-        }
-    }
-    // Sur le maillage : une nouvelle épingle, choisie seule
-    if (const auto rest = puppetRestPoint(doc)) {
-        std::vector<img::PuppetPin> pins = p.warp.pins;
-        img::PuppetPin pin;
-        pin.src = *rest;
-        pin.dst = p2(doc);
-        pins.push_back(pin);
-        const int added = static_cast<int>(pins.size()) - 1;
-        puppetSetPins(std::move(pins), {added});
-        puppetDragStart_ = p.warp.pins;
-        update();
-        emit transformChanged();
+        const auto chosen = std::find(p.selected.begin(), p.selected.end(), hit);
+        if (mods & Qt::ShiftModifier) {
+            if (chosen != p.selected.end()) {
+                p.selected.erase(chosen);
+                puppetRefresh();
+                return false;
+            }
+            p.selected.push_back(hit);
+        } else if (chosen == p.selected.end()) p.selected = {hit};
+        puppetRefresh();
         return true;
     }
-    if (!(mods & Qt::ShiftModifier)) p.selected.clear(); // en dehors : plus d'épingle choisie
-    update();
-    emit transformChanged();
+    // Alt tourne l'épingle choisie la plus proche. Un clic Alt trop loin ne pose rien.
+    if (mods & Qt::AltModifier) {
+        const int i = puppetTurnTarget(pos);
+        if (i < 0) return false;
+        const auto& pin = pins[size_t(i)];
+        const auto base = pin.rotate ? pin.rotate : puppetTurnAt(pin.src);
+        if (!base) return false;
+        puppetRotating_ = i;
+        puppetRotateFrom_ = std::atan2(doc.y() - pin.dst[1], doc.x() - pin.dst[0]) * 180 / kPi - *base;
+        return true;
+    }
+    if (const auto rest = puppetRestPoint(doc)) {
+        // La pose et le déplacement jusqu'au relâchement forment un seul pas d'historique.
+        p.selected = {int(pins.size())};
+        pins.push_back({*rest, p2(doc), std::nullopt, 0});
+        puppetSolve();
+        puppetRefresh();
+        return true;
+    }
+    if (!(mods & Qt::ShiftModifier)) puppetSelect({});
     return false;
 }
 
 void CanvasWidget::puppetMove(QPointF pos, Qt::KeyboardModifiers)
 {
-    TransformState::Puppet& p = *tools_->transform.puppet;
+    auto& p = *tools_->transform.puppet;
     const QPointF doc = toDoc(pos);
-    if (puppetRotating_ && p.selected.size() == 1) {
-        img::PuppetPin& pin = p.warp.pins[static_cast<size_t>(p.selected.front())];
-        double a = std::atan2(doc.y() - pin.dst[1], doc.x() - pin.dst[0]) * 180 / kPi - puppetRotateFrom_;
-        a = std::remainder(a, 360.0);
-        pin.rotate = a;
+    if (puppetRotating_ >= 0) {
+        auto& pin = p.warp.pins[size_t(puppetRotating_)];
+        if (doc == qp(pin.dst)) return;
+        const double a = std::atan2(doc.y() - pin.dst[1], doc.x() - pin.dst[0]) * 180 / kPi - puppetRotateFrom_;
+        pin.rotate = std::remainder(a, 360.0);
     } else {
         const QPointF d = doc - puppetDragFrom_;
         for (int i : p.selected)
-            if (i >= 0 && static_cast<size_t>(i) < p.warp.pins.size() && static_cast<size_t>(i) < puppetDragStart_.size())
-                p.warp.pins[static_cast<size_t>(i)].dst = {puppetDragStart_[static_cast<size_t>(i)].dst[0] + d.x(), puppetDragStart_[static_cast<size_t>(i)].dst[1] + d.y()};
+            p.warp.pins[size_t(i)].dst = size_t(i) < puppetDragStart_.size() ? p2(qp(puppetDragStart_[size_t(i)].dst) + d) : p2(doc);
     }
     puppetSolve();
-    update();
-    emit transformChanged();
+    puppetRefresh();
+}
+
+void CanvasWidget::puppetCancelDrag()
+{
+    auto& p = *tools_->transform.puppet;
+    p.warp.pins = std::move(puppetDragStart_);
+    p.selected = std::move(puppetSelectionBefore_);
+    puppetRotating_ = -1;
+    drag_ = Drag::None;
+    puppetSolve();
+    puppetRefresh();
+    updateCursorShape();
 }
 
 void CanvasWidget::puppetRelease()
 {
-    TransformState::Puppet& p = *tools_->transform.puppet;
-    puppetRotating_ = false;
+    auto& p = *tools_->transform.puppet;
+    puppetRotating_ = -1;
     if (puppetDragStart_ != p.warp.pins) {
-        p.undo.push_back(puppetDragStart_);
+        p.undo.push_back(std::move(puppetDragStart_));
         p.redo.clear();
     }
     update();
@@ -377,6 +524,10 @@ void CanvasWidget::paintPuppet(QPainter& p, const QTransform& view)
         p.setPen(QPen(QColor(0, 0, 0, 110), 1));
         p.drawLines(lines);
     }
+    if (puppetPinsHidden_) {
+        p.restore();
+        return;
+    }
     // Épingles : jaunes cerclées de noir ; une épingle choisie a le centre noir (Photoshop)
     const double pinR = kPinRadius;
     for (size_t i = 0; i < pu.warp.pins.size(); ++i) {
@@ -408,9 +559,7 @@ QCursor CanvasWidget::puppetCursor(QPointF pos) const
     const int hit = puppetPinAt(pos);
     if (hit >= 0 && (held & Qt::AltModifier)) return QCursor(icons::pixmap(QStringLiteral("scissors"), 22, Qt::white), 11, 11);
     if (hit >= 0) return QCursor(Qt::SizeAllCursor);
-    const TransformState::Puppet& p = *tools_->transform.puppet;
-    if ((held & Qt::AltModifier) && p.selected.size() == 1 &&
-        QLineF(fromDoc(qp(p.warp.pins[static_cast<size_t>(p.selected.front())].dst)), pos).length() <= kRotateReach)
+    if ((held & Qt::AltModifier) && puppetTurnTarget(pos) >= 0)
         return QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 22, Qt::white), 11, 11);
     return QCursor(icons::pixmap(QStringLiteral("pin"), 22, Qt::white), 11, 21);
 }
