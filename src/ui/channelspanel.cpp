@@ -412,7 +412,7 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
         if (me->button() != Qt::LeftButton || !session_ || me->modifiers() != Qt::NoModifier) break;
         const int row = list_->indexAt(me->position().toPoint()).row();
         const int k = alphaOf(channelOfRow(row));
-        if (k >= 0 && !session_->doc().channels[static_cast<size_t>(k)].quickMask && me->position().x() >= kEyeWidth) {
+        if (k >= 0 && me->position().x() >= kEyeWidth) {
             dragRow_ = row;
             dragFrom_ = me->position().toPoint();
         }
@@ -425,9 +425,10 @@ bool ChannelsPanel::eventFilter(QObject* watched, QEvent* e)
         if (!dragging_ && (pos - dragFrom_).manhattanLength() < QApplication::startDragDistance()) break;
         dragging_ = true;
         list_->viewport()->setCursor(Qt::ClosedHandCursor);
-        // Le trait se pose entre deux lignes de couches alpha
+        // La couche Masque peut aller sur les boutons, mais reste en fin de liste.
+        const int from = alphaOf(channelOfRow(dragRow_));
         const QModelIndex at = list_->indexAt(pos);
-        if (at.isValid() && alphaOf(channelOfRow(at.row())) >= 0) {
+        if (from >= 0 && !session_->doc().channels[static_cast<size_t>(from)].quickMask && at.isValid() && alphaOf(channelOfRow(at.row())) >= 0) {
             const QRect r = list_->visualRect(at);
             const int y = pos.y() < r.center().y() ? r.top() : r.bottom() + 1;
             dropLine_->setGeometry(0, y - 1, list_->viewport()->width(), 2);

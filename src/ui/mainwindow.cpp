@@ -5430,18 +5430,24 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         box.exec();
         if (box.clickedButton() == convert) canvas->session()->layerFromBackground(tr("Calque 0"));
     });
-    // Baguette magique : un clic qui ne laisse rien de sélectionné le dit (PhotoCraft), avec « Ne plus afficher »
-    connect(canvas, &CanvasWidget::wandFoundNothing, this, [this] {
-        if (QSettings().value(QStringLiteral("magicWand/skipNoPixels")).toBool() || findChild<QMessageBox*>(QStringLiteral("wandNoPixels"))) return;
+    // La Baguette magique et le mode Masque ont le même message, mais deux préférences distinctes.
+    const auto warnNoPixels = [this](const QString& name, const QString& key) {
+        if (QSettings().value(key).toBool() || findChild<QMessageBox*>(name)) return;
         auto* box = new QMessageBox(QMessageBox::Warning, tr("Avertissement"), tr("Aucun pixel n'est sélectionné."), QMessageBox::Ok, this);
-        box->setObjectName(QStringLiteral("wandNoPixels"));
+        box->setObjectName(name);
         box->setAttribute(Qt::WA_DeleteOnClose);
         auto* skip = new QCheckBox(tr("Ne plus afficher"));
         box->setCheckBox(skip);
-        connect(box, &QDialog::finished, this, [skip] {
-            if (skip->isChecked()) QSettings().setValue(QStringLiteral("magicWand/skipNoPixels"), true);
+        connect(box, &QDialog::finished, this, [skip, key] {
+            if (skip->isChecked()) QSettings().setValue(key, true);
         });
         box->open();
+    };
+    connect(canvas, &CanvasWidget::wandFoundNothing, this, [warnNoPixels] {
+        warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
+    });
+    connect(canvas->session(), &Session::quickMaskEmptied, this, [warnNoPixels] {
+        warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
     connect(canvas, &CanvasWidget::standardScreenRequested, this, [this] { setScreenMode(0); });
     connect(canvas, &CanvasWidget::freeTransformRequested, this, [this] { startTransform(int(CanvasWidget::TransformMode::Free)); });

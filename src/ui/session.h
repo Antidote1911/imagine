@@ -1035,6 +1035,7 @@ signals:
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();
+    void quickMaskEmptied(); // sortie avec un masque tout noir après une entrée avec sélection
     void historyChanged();
     void titleChanged();
     void samplersChanged();
@@ -1111,6 +1112,7 @@ private:
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
+    int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
     uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées
