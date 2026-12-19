@@ -2561,6 +2561,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Sortie d’un groupe par glisser, même si seul le retrait change. Le trait de dépôt suit le niveau visé
       sous le dernier enfant, y compris dans les groupes imbriqués. Le vide en bas vise la racine en respectant
       l’Arrière-plan. Vérifié sur X11 et Wayland, avec un et plusieurs calques.
+- [x] Aperçu sur la toile pendant le déplacement des calques. Le survol suit la cible, le retrait et Alt,
+      y compris dans un groupe masqué. Sortir de la liste ou annuler rétablit l’image sans toucher à l’historique.
+      Alt au-dessus de la ligne d’origine duplique sur place.
 - [x] Corbeille du panneau Calques. Un masque de fusion ciblé est supprimé seul sur un calque ou un groupe,
       sans toucher aux enfants, même avec un masque délié. Suppr dans la liste suit la cible. Glisser la vignette
       du masque propose de le supprimer ou de l’appliquer sur un calque de pixels. Alt le supprime directement

@@ -70,6 +70,9 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::refreshMockups(doc_); // les rendus que lisent les maquettes, qui ne sont pas dans le fichier
     for (auto signal : {&Session::historyChanged, &Session::titleChanged, &Session::layersChanged, &Session::pathsChanged, &Session::selectionChanged})
         connect(this, signal, this, &Session::endNudges);
+    connect(this, &Session::layersChanged, this, &Session::clearLayerDrop);
+    connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
+    connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
     img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
     history_.reset(doc_, firstStateLabel.toStdString());
     for (const auto& p : doc_.samplers)
@@ -1453,22 +1456,68 @@ void Session::moveLayerBlock(int i, int at, int depth)
     commit(tr("Ordre des calques"));
 }
 
+// L’aperçu et le dépôt passent par le même déplacement. Une copie de travail partage les tuiles
+// et permet de refuser un dépôt après duplication sans modifier la sélection ni la pile de départ.
+static std::unique_ptr<img::Document> reordered(const img::Document& source, int layer, int ref, bool into, int depth, bool copy)
+{
+    if (layer >= source.layerCount() || ref >= source.layerCount() || (into && ref < 0)) return {};
+    auto result = std::make_unique<img::Document>(source);
+    auto& doc = *result;
+    if (layer >= 0 && !doc.isSelected(layer)) {
+        doc.setActive(layer);
+        doc.maskView = 0;
+    }
+    int at = ref + (into ? 0 : 1);
+    // Le bord du dernier enfant peut encore viser l’intérieur du groupe déplacé.
+    for (int top : doc.selectedBlocks()) {
+        if (!doc.isGroup(top)) continue;
+        const int first = doc.subtreeStart(top);
+        if (at <= top && (at > first || (at == first && depth > doc.depth(top)))) return {};
+    }
+    if (copy) {
+        const uint64_t refUid = ref >= 0 ? doc.layer(ref).uid : 0;
+        if (!doc.duplicateSelected(Session::tr("copie").toStdString())) return {};
+        if (refUid)
+            for (int k = 0; k < doc.layerCount(); ++k)
+                if (doc.layer(k).uid == refUid) {
+                    at = into ? k : k + 1;
+                    break;
+                }
+        // La duplication place déjà les copies juste au-dessus des originaux.
+        const auto blocks = doc.selectedBlocks();
+        if (!blocks.empty() && at == doc.subtreeStart(blocks.front()) && depth == doc.depth(blocks.front())) return result;
+    }
+    if (!doc.moveBlocks(doc.selectedBlocks(), at, depth)) return {};
+    return result;
+}
+
+void Session::previewLayerDrop(int layer, int ref, bool into, int depth, bool copy)
+{
+    const LayerDrop target{layer, ref, depth, into, copy};
+    if (dropTarget_ == target) return;
+    dropTarget_ = target;
+    const bool shown = dropPreview_ != nullptr;
+    dropPreview_ = reordered(doc_, layer, ref, into, depth, copy);
+    if (shown || dropPreview_) emit layerDropChanged();
+}
+
+void Session::clearLayerDrop()
+{
+    dropTarget_.reset();
+    if (!dropPreview_) return;
+    dropPreview_.reset();
+    emit layerDropChanged();
+}
+
 bool Session::moveSelectedBlocks(int ref, bool into, int depth, bool copy)
 {
-    const std::vector<img::Layer> before = doc_.layers();
-    const int active = doc_.active();
-    const uint64_t refUid = ref >= 0 ? doc_.layer(ref).uid : 0;
-    if (copy && !doc_.duplicateSelected(tr("copie").toStdString())) return false;
-    int at = 0;
-    if (refUid) {
-        for (int k = 0; k < doc_.layerCount(); ++k)
-            if (doc_.layer(k).uid == refUid) at = into ? k : k + 1;
-    }
-    if (!doc_.moveBlocks(doc_.selectedBlocks(), at, depth)) {
-        if (copy) doc_.restore(before, active, doc_.selection());
+    clearLayerDrop();
+    auto moved = reordered(doc_, -1, ref, into, depth, copy);
+    if (!moved) {
         emit layersChanged(); // la liste du panneau se remet d'accord
         return false;
     }
+    doc_ = std::move(*moved);
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(copy ? (doc_.selectedBlocks().size() > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque")) : tr("Ordre des calques"));

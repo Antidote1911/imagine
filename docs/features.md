@@ -127,6 +127,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   row when an outline appears to put the layer inside. The group can be empty or collapsed.
   To move several layers, select them with Ctrl or Shift and drag any one of them. They keep their order and
   a single Undo puts them all back. Hold Alt to copy the selected layers.
+  As you drag, the canvas previews the move or copy, including the effect of a group mask.
+  Press Escape to cancel the preview without adding a history step.
 - To move a layer out of a group, drop it on the folder’s top edge or just above the layer following the group.
   Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
   Dropping in the empty space below the list moves the layer to the root, above any locked Background.
