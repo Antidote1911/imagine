@@ -283,9 +283,8 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
     img::AlphaChannel c;
     c.name = nextChannelName().toStdString();
     c.plane = img::channelFromSelection(m);
-    doc_.channels.push_back(std::move(c));
     // Comme Nouvelle couche : la couche devient la cible, seule visible (PhotoCraft #14514)
-    selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false);
+    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false);
     commit(tr("Opérations"));
     return true;
 }
@@ -5067,6 +5066,7 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     }
     // Règle de PhotoCraft : tout blanc donne Tout sélectionner, sauf si l'on était entré sans sélection
     img::Mask back = img::selectionFromChannel(*it, doc_.width(), doc_.height());
+    const bool lostSelection = !it->fromNothing && back.empty();
     if (it->fromNothing && !it->selectedAreas) {
         bool white = back.bounds() == doc_.bounds();
         std::vector<uint8_t> row(static_cast<size_t>(doc_.width()));
@@ -5085,6 +5085,7 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Quitter le mode Masque"));
+    if (lostSelection) emit quickMaskEmptied();
 }
 
 uint8_t Session::colorTarget() const
@@ -5165,13 +5166,25 @@ QString freeChannelName(const img::Document& doc, const QString& pattern)
 QString Session::nextChannelName() const { return freeChannelName(doc_, tr("Alpha %1")); }
 QString Session::nextSpotName() const { return freeChannelName(doc_, tr("Ton direct %1")); }
 
+int Session::insertChannel(img::AlphaChannel channel)
+{
+    // Une copie du masque temporaire est une couche alpha ordinaire, indépendante du mode Masque.
+    channel.quickMask = channel.fromNothing = false;
+    auto& channels = doc_.channels;
+    const auto at = std::find_if(channels.begin(), channels.end(), [](const auto& c) { return c.quickMask; });
+    const int k = static_cast<int>(at - channels.begin());
+    channels.insert(at, std::move(channel));
+    if (alphaTarget_ >= k) ++alphaTarget_;
+    return k;
+}
+
 bool Session::newSpotChannel(const img::AlphaChannel& options)
 {
     img::AlphaChannel c = options;
     c.spot = true;
     c.visible = true;
     c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(0);
-    doc_.channels.push_back(std::move(c));
+    insertChannel(std::move(c));
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Nouvelle couche de ton direct"));
@@ -5193,7 +5206,7 @@ bool Session::saveSelection(int into, const QString& name, img::Mask::Op op)
         img::AlphaChannel c;
         c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
         c.plane = img::channelFromSelection(doc_.selection());
-        doc_.channels.push_back(std::move(c));
+        insertChannel(std::move(c));
     } else {
         if (into >= static_cast<int>(doc_.channels.size())) return false;
         img::AlphaChannel& c = doc_.channels[static_cast<size_t>(into)];
@@ -5243,8 +5256,7 @@ bool Session::newChannel(const QString& name)
 {
     img::AlphaChannel c;
     c.name = (name.isEmpty() ? nextChannelName() : name).toStdString();
-    doc_.channels.push_back(std::move(c));
-    selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false); // la nouvelle couche devient la cible
+    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false); // la nouvelle couche devient la cible
     commit(tr("Nouvelle couche"));
     return true;
 }
@@ -5256,8 +5268,7 @@ bool Session::newChannel(const img::AlphaChannel& options)
     c.color = options.color;
     c.opacity = options.opacity;
     c.selectedAreas = options.selectedAreas;
-    doc_.channels.push_back(std::move(c));
-    selectChannel(img::alphaBase(doc_) + static_cast<int>(doc_.channels.size()) - 1, false);
+    selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false);
     commit(tr("Nouvelle couche"));
     return true;
 }
@@ -5288,7 +5299,7 @@ bool Session::duplicateChannel(int k, const QString& name)
     img::AlphaChannel c = doc_.channels[static_cast<size_t>(k)];
     c.name = name.toStdString();
     c.visible = false;
-    doc_.channels.push_back(std::move(c));
+    insertChannel(std::move(c));
     emit layersChanged();
     commit(tr("Dupliquer la couche"));
     return true;
@@ -5304,7 +5315,7 @@ bool Session::duplicateMaskAsChannel(const QString& name)
     c.plane.enabled = true;
     c.plane.density = 1.f;
     c.plane.feather = 0.f;
-    doc_.channels.push_back(std::move(c));
+    insertChannel(std::move(c));
     emit layersChanged();
     commit(tr("Dupliquer la couche"));
     return true;
@@ -5313,6 +5324,10 @@ bool Session::duplicateMaskAsChannel(const QString& name)
 bool Session::deleteChannel(int k)
 {
     if (k < 0 || k >= static_cast<int>(doc_.channels.size())) return false;
+    if (doc_.channels[static_cast<size_t>(k)].quickMask) {
+        toggleQuickMask(); // la corbeille du panneau Couches rend la sélection, comme Q (#19852)
+        return true;
+    }
     doc_.channels.erase(doc_.channels.begin() + k);
     if (alphaTarget_ == k) selectChannel(-1, false);
     else if (alphaTarget_ > k) --alphaTarget_;

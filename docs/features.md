@@ -300,6 +300,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method); Layer › Mask All Objects turns the objects found into the layer mask
 - Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
 - Paint a selection in Quick Mask mode (`Q`). Double-click its toolbar button to enter the mode and choose the overlay colour, opacity and whether to highlight masked or selected areas. These settings last for the session. Double-clicking the Quick Mask row in Channels opens the same options.
+  To recover the selection, press `Q` or drag the Quick Mask row to the Channels panel trash. A warning
+  appears if you erased the entire original selection. Drag the row to Create New Channel to keep a copy
+  of the mask as an alpha channel.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
 - Edit › Content-Aware Fill…: Photoshop's workspace on the active layer's selection, with the Sampling Brush (add or subtract), the fill-area Lasso (new, add, subtract, intersect, Expand and Contract), Hand and Zoom; Auto, Rectangular or Custom sampling area, tinted in the chosen colour and opacity, Sample All Layers; Color and Rotation Adaptation, Scale, Mirror; a Preview panel computed in the background; output to the current layer, a new layer or a duplicate layer; Apply, OK and its own undo (PhotoCraft's algorithms)

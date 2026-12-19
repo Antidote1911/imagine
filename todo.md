@@ -979,7 +979,9 @@ Fait :
       grisés
 - [ ] Transformer la sélection : pendant la transformation, la sélection est montrée en voile bleuté au lieu
       de son contour animé
-- [ ] Mode Masque : pas d'avertissement « Aucun pixel n'est sélectionné » en sortant
+- [x] Mode Masque (#17492, #19852) : quitter le mode après avoir effacé toute la sélection avertit « Aucun
+      pixel n'est sélectionné ». « Ne plus afficher » reste indépendant de la Baguette magique. Un clic ou
+      dépôt sur la corbeille du panneau Couches rend la sélection. Une copie devient une couche alpha ordinaire
 - [x] Tracés et calques de forme vectoriels (panneau Tracés, plumes, sélection de tracé, outils de forme, calques de
       forme, masques vectoriels)
 - [ ] Plans de travail, compositions de calques, tranches, annotations, repères, grille

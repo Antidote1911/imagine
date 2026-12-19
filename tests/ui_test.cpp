@@ -12944,6 +12944,121 @@ private slots:
         s->markSaved({});
     }
 
+    // PhotoCraft #17492 et #19852 : avertir seulement en perdant toute une sélection.
+    void quickMaskExitWarning()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(60, 40, true);
+        auto* s = c->session();
+        const auto& d = s->doc();
+        auto* action = w.command(QStringLiteral("select.editInQuickMaskMode"));
+        const auto alert = [&] { return w.findChild<QMessageBox*>(QStringLiteral("quickMaskNoPixels")); };
+        const auto enter = [&](bool selection, bool black) {
+            if (selection) s->combineSelection(img::Mask::rect(60, 40, {5, 6, 12, 14}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+            else s->deselect();
+            action->trigger();
+            QVERIFY(s->inQuickMask());
+            if (black) QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        };
+        enter(false, true);
+        action->trigger();
+        QVERIFY(!alert() && !d.hasSelection());
+        enter(true, false);
+        action->trigger();
+        QVERIFY(!alert() && d.hasSelection());
+        enter(true, true);
+        const int before = s->history().index();
+        c->setFocus();
+        QTest::keyClick(&w, Qt::Key_Q);
+        QVERIFY(!s->inQuickMask() && !d.hasSelection());
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(alert() && alert()->isVisible());
+        QCOMPARE(alert()->text(), QStringLiteral("Aucun pixel n'est sélectionné."));
+        QVERIFY(alert()->checkBox() && !alert()->checkBox()->isChecked());
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QVERIFY(s->inQuickMask());
+        w.toolBox()->quickMaskButton()->click();
+        QVERIFY(!s->inQuickMask() && alert());
+        alert()->checkBox()->setChecked(true);
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
+        enter(true, true);
+        action->trigger();
+        QVERIFY(!alert() && !d.hasSelection());
+        QVERIFY(!QSettings().value(QStringLiteral("magicWand/skipNoPixels")).toBool());
+        resetWarningDialogs();
+        enter(true, true);
+        action->trigger();
+        QVERIFY(alert());
+        alert()->button(QMessageBox::Ok)->click();
+        QTRY_VERIFY(!alert());
+    }
+
+    void quickMaskChannelTrash()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, true)->session();
+        auto* action = w.command(QStringLiteral("select.editInQuickMaskMode"));
+        ChannelsPanel* panel = nullptr;
+        for (QWidget* x : QApplication::allWidgets())
+            if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+        QVERIFY(panel);
+        if (!panel->isVisible()) w.command(QStringLiteral("window.panel.channels"))->trigger();
+        if (!panel->isVisible())
+            if (auto* dock = qobject_cast<ads::CDockWidget*>(panel->parentWidget())) dock->toggleView(true);
+        QTRY_VERIFY(panel->isVisible());
+        auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+        auto* trash = panel->findChild<QToolButton*>(QStringLiteral("deleteChannel"));
+        s->combineSelection(img::Mask::rect(60, 40, {4, 8, 24, 15}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        action->trigger();
+        QTRY_VERIFY(trash->isEnabled());
+        QTRY_COMPARE(list->count(), 5);
+        const auto dragTo = [&](QToolButton* button) {
+            auto* vp = list->viewport();
+            const auto from = list->visualItemRect(list->item(list->count() - 1)).center();
+            const auto to = vp->mapFromGlobal(button->mapToGlobal(button->rect().center()));
+            QTest::mousePress(vp, Qt::LeftButton, {}, from);
+            QTest::mouseMove(vp, from + QPoint(0, 6));
+            QTest::mouseMove(vp, to);
+            QTest::mouseRelease(vp, Qt::LeftButton, {}, to);
+            QApplication::processEvents();
+        };
+        // Une copie devient une couche alpha permanente, le masque seul reste temporaire.
+        dragTo(panel->findChild<QToolButton*>(QStringLiteral("newChannel")));
+        QCOMPARE(s->doc().channels.size(), size_t(2));
+        QVERIFY(!s->doc().channels.front().quickMask && s->doc().channels.back().quickMask);
+        QCOMPARE(s->alphaTarget(), 1);
+        trash->click();
+        QVERIFY(!s->inQuickMask());
+        QCOMPARE(s->doc().channels.size(), size_t(1));
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{4, 8, 24, 15}));
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Quitter le mode Masque"));
+        action->trigger();
+        QVERIFY(s->fill({0, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QTRY_COMPARE(list->count(), 6);
+        dragTo(trash);
+        QVERIFY(!s->inQuickMask() && !s->doc().hasSelection());
+        auto* box = w.findChild<QMessageBox*>(QStringLiteral("quickMaskNoPixels"));
+        QVERIFY(box);
+        box->button(QMessageBox::Ok)->click();
+        s->undo();
+        QVERIFY(s->inQuickMask());
+        QCOMPARE(s->alphaTarget(), 1);
+        QVERIFY(s->newChannel(QStringLiteral("Alpha")));
+        QCOMPARE(s->alphaTarget(), 1);
+        QVERIFY(s->doc().channels.back().quickMask);
+        QCOMPARE(s->doc().channels.size(), size_t(3));
+    }
+
     void quickMask()
     {
         MainWindow w;
