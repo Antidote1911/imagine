@@ -6,6 +6,7 @@
 #include <vector>
 
 struct ShortcutEntry;
+class QWidget;
 
 namespace kys {
 
@@ -29,6 +30,7 @@ struct Set {
 };
 
 constexpr int maxBytes = 4 << 20;
+constexpr size_t maxRows = 20000;
 Set read(const QByteArray& data);
 Set readFile(const QString& path);
 
@@ -50,11 +52,17 @@ struct Notice {
 
 struct Plan {
     QHash<QString, QStringList> changes; // une valeur vide libère la touche de cette commande
+    QHash<size_t, QString> matched; // indice de la ligne du fichier et identifiant d'Imagine
     std::vector<Notice> notices;
     void apply(std::vector<ShortcutEntry>& entries) const;
 };
 
-Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries);
+// Les lignes absentes de targets gardent leur correspondance automatique. Une cible vide exclut la ligne.
+using Targets = QHash<size_t, QString>;
+Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries, const Targets& targets = {});
+QHash<size_t, QStringList> suggestions(const Set& set, const std::vector<ShortcutEntry>& entries, const Plan& initial);
+
+bool reviewShortcuts(QWidget* parent, const Set& set, std::vector<ShortcutEntry>& entries);
 
 // Exporter les touches du brouillon, y compris les raccourcis par défaut toujours en usage.
 struct Export {

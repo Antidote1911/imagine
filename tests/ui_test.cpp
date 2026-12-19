@@ -12812,6 +12812,114 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void shortcutMatches()
+    {
+        const auto set = kys::read(R"(<photoshop-keyboard-shortcuts filename="Retouche">
+            <command name="Gausian Blur"><shortcut>Ctrl+F16</shortcut></command>
+            <command name="Export"><shortcut>Ctrl+F19</shortcut></command>
+            <command name="Courbes"><shortcut>Ctrl+F20</shortcut></command>
+            <tool name="Laso Tool">L</tool></photoshop-keyboard-shortcuts>)");
+        std::vector<ShortcutEntry> entries{
+            {"filter.blur.gaussianBlur", "Filtre/Flou", "Flou gaussien…", "", ""},
+            {"a", "Fichier", "Export", "", ""},
+            {"b", "Calque", "Export", "", ""},
+            {"image.curves", "Image", "Courbes", "Ctrl+M", "Ctrl+M"},
+            {"tools.select.lasso", "Outils", "Lasso", "L", "L"}};
+        entries.front().importNames << "Gaussian Blur…";
+        entries.back().tool = int(Tool::Lasso);
+        const auto initial = kys::plan(set, entries);
+        QCOMPARE(initial.matched.size(), 1);
+        QCOMPARE(initial.changes.size(), 1);
+        const auto picks = kys::suggestions(set, entries, initial);
+        QCOMPARE(picks.value(0), QStringList{"filter.blur.gaussianBlur"});
+        QCOMPARE(picks.value(1), (QStringList{"a", "b"}));
+        QVERIFY(!picks.contains(2));
+        QCOMPARE(picks.value(3), QStringList{"tools.select.lasso"});
+        // Même une correspondance unique attend un choix. Aucune touche d'outil sur une commande.
+        const auto mapped = kys::plan(set, entries, {{0, entries.front().id}, {1, "b"}, {2, {}}, {3, "a"}});
+        QCOMPARE(mapped.changes.size(), 2);
+        QCOMPARE(mapped.changes.value("b"), QStringList{"Ctrl+F19"});
+        QCOMPARE(mapped.changes.value(entries.front().id), QStringList{"Ctrl+F16"});
+        QVERIFY(!mapped.matched.contains(3));
+        auto many = set;
+        many.rows.assign(201, set.rows.front());
+        const auto limited = kys::suggestions(many, entries, kys::plan(many, entries));
+        QCOMPARE(limited.size(), 200);
+        QVERIFY(!limited.contains(200));
+        // L'identifiant seul peut suffire à suggérer une correspondance.
+        many.rows.resize(1);
+        many.rows[0].name = "imagecurves";
+        QCOMPARE(kys::suggestions(many, entries, {}).value(0), QStringList{"image.curves"});
+
+        // La touche principale en fin de ligne évince F19 de la deuxième commande.
+        // La première en hérite donc et la commande qui la possédait auparavant la libère.
+        QByteArray crowded = "<photoshop-keyboard-shortcuts><command name='First'><shortcut>F19</shortcut></command><command name='Next'>";
+        for (int i = 11; i <= 19; ++i) crowded += "<shortcut>F" + QByteArray::number(i) + "</shortcut>";
+        crowded += "<shortcut>Ctrl+G</shortcut></command></photoshop-keyboard-shortcuts>";
+        const auto effective = kys::plan(kys::read(crowded), {{"a", "A", "First", "", ""}, {"b", "B", "Next", "Ctrl+G", "Ctrl+G"}, {"c", "C", "Old", "F19", "F19"}});
+        QCOMPARE(effective.changes.value("a"), QStringList{"F19"});
+        QCOMPARE(effective.changes.value("b").size(), 9);
+        QVERIFY(effective.changes.contains("c") && effective.changes.value("c").isEmpty());
+        QCOMPARE(effective.notices.size(), size_t(1));
+
+        const auto run = [&](bool apply) {
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { apply ? dlg->accept() : dlg->reject(); });
+                auto* tabs = dlg->findChild<QTabWidget*>();
+                auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutImportRows"));
+                auto* changes = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutImportChanges"));
+                auto* selector = dlg->findChild<QComboBox*>(QStringLiteral("shortcutMatchTarget"));
+                auto* filter = dlg->findChild<QLineEdit*>(QStringLiteral("shortcutMatchSearch"));
+                auto* import = dlg->findChild<QPushButton*>(QStringLiteral("shortcutImportApply"));
+                QVERIFY(tabs && tree && changes && selector && filter && import);
+                tabs->setCurrentIndex(1);
+                QCOMPARE(tree->topLevelItemCount(), 4);
+                QCOMPARE(changes->topLevelItemCount(), 1);
+                QCOMPARE(tree->currentItem(), tree->topLevelItem(0));
+                QVERIFY(selector->isEditable());
+                QCOMPARE(selector->itemData(1).toString(), entries.front().id);
+                QVERIFY(selector->itemText(1).contains("Suggestion"));
+                QCOMPARE(selector->findData(entries.back().id), -1);
+                tree->topLevelItem(2)->setCheckState(0, Qt::Unchecked);
+                QVERIFY(!import->isEnabled());
+                const auto pick = [&](int index) {
+                    selector->setCurrentIndex(index);
+                    emit selector->activated(index);
+                };
+                pick(1);
+                QVERIFY(import->isEnabled());
+                QCOMPARE(changes->topLevelItemCount(), 1);
+                QVERIFY(tree->topLevelItem(0)->text(2).contains(QStringLiteral("Flou gaussien")));
+                filter->setText("f19");
+                QCOMPARE(tree->currentItem(), tree->topLevelItem(1));
+                QCOMPARE(selector->itemData(2).toString(), QStringLiteral("b"));
+                pick(2);
+                filter->clear();
+                QCOMPARE(changes->topLevelItemCount(), 2);
+                tree->topLevelItem(1)->setCheckState(0, Qt::Unchecked);
+                QVERIFY(!selector->isEnabled());
+                QCOMPARE(changes->topLevelItemCount(), 1);
+                tree->topLevelItem(1)->setCheckState(0, Qt::Checked);
+                QCOMPARE(selector->currentData().toString(), QStringLiteral("b"));
+                QCOMPARE(changes->topLevelItemCount(), 2);
+                if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && apply)
+                    dlg->grab().save(shots + QStringLiteral("/correspondances-raccourcis.png"));
+                tree->setCurrentItem(tree->topLevelItem(3));
+                QCOMPARE(selector->findData("a"), -1);
+                QCOMPARE(selector->itemData(1).toString(), entries.back().id);
+            });
+            QCOMPARE(kys::reviewShortcuts(nullptr, set, entries), apply);
+        };
+        run(false);
+        QVERIFY(entries.front().keys.isEmpty() && entries[2].keys.isEmpty());
+        run(true);
+        QCOMPARE(entries.front().keys, QStringLiteral("Ctrl+F16"));
+        QCOMPARE(entries[2].keys, QStringLiteral("Ctrl+F19"));
+        QCOMPARE(entries[3].keys, QStringLiteral("Ctrl+M"));
+    }
+
     void photoshopShortcutOffer()
     {
         QTemporaryDir root;
