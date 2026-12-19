@@ -19,6 +19,7 @@ struct ProjectionOptions {
     std::optional<Rect> source; // bords de la source (zone de travail d'un objet dynamique), sinon le cadre du contenu
     // Bords répétés par le filtre de réduction : un calque opaque jusqu'au bord de la zone de travail y reste opaque
     std::optional<Rect> canvas;
+    bool crop = false; // la correction de perspective conserve son propre traitement des bords
     // Filtre de l'interpolation « Bicubique automatique » d'un recadrage droit : plus lisse ou plus net
     enum class Keys : uint8_t { None, Smoother, Sharper } keys = Keys::None;
 };

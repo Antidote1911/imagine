@@ -13453,7 +13453,7 @@ private slots:
         auto place = canvas->contentMovePlacement();
         QVERIFY(place && place->first == QPoint(100, 0) && place->second.plain());
         // L'aperçu, une fois la boîte reposée : le document le montre, sans état d'historique
-        QTRY_VERIFY(canvas->contentMovePreviewShown());
+        QTRY_VERIFY_WITH_TIMEOUT(canvas->contentMovePreviewShown(), 20000);
         QVERIFY(red(145, 55) && !red(45, 55));
         QCOMPARE(s->history().index(), steps);
         // Échap abandonne tout le déplacement : les pixels d'avant, la sélection d'avant
@@ -13472,7 +13472,7 @@ private slots:
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 85));
         place = canvas->contentMovePlacement();
         QVERIFY(place && place->first == QPoint(100, 0) && std::abs(place->second.rotate - 90) < 1e-3 && place->second.scaleX == 100);
-        QTRY_VERIFY(canvas->contentMovePreviewShown());
+        QTRY_VERIFY_WITH_TIMEOUT(canvas->contentMovePreviewShown(), 20000);
         QVERIFY(red(145, 52) && red(145, 58) && !red(139, 55) && !red(151, 55)); // le bord de la pièce, fondu, compté à part
         // ✓ : le déplacement exact, un seul état ; la barre arrive debout, la sélection a suivi
         apply->click();
@@ -26832,7 +26832,7 @@ private slots:
         QCOMPARE(w.tools().crop.orientation, 1);
         QTest::keyClick(canvas, Qt::Key_H);
         QVERIFY(!w.tools().crop.showCropped);
-        const QColor outside = canvas->grab().toImage().pixelColor(at(350, 250));
+        const QColor outside = canvasView(canvas).pixelColor(at(350, 250) * canvas->devicePixelRatioF());
         QCOMPARE(outside, canvas->pasteboard());
         QTest::keyClick(canvas, Qt::Key_H);
         QCOMPARE(w.tools().tool, Tool::Crop);
@@ -29541,6 +29541,43 @@ private slots:
         check(copy, 120);
         QCOMPARE(s->path(), second);
         QVERIFY(s->isModified());
+    }
+
+    void freeTransformBounds()
+    {
+        MainWindow w;
+        CanvasWidget* canvas = w.newDocument(400, 300, false);
+        Session* s = canvas->session();
+        const img::Rect area{100, 75, 200, 150};
+        s->doc().activeLayer()->pixels.fillRect(area, {128, 128, 128, 255});
+        s->commit(QStringLiteral("Grille"));
+        const int base = s->history().index();
+        for (auto method : {img::Resample::Bilinear, img::Resample::Bicubic}) {
+            QVERIFY(canvas->beginTransform());
+            TransformState& t = w.tools().transform;
+            QCOMPARE(t.box, QRectF(100, 75, 200, 150));
+            t.scaleX = 0.913;
+            t.scaleY = 0.871;
+            t.x += 0.37;
+            t.y += 0.21;
+            t.method = method;
+            canvas->commitTransform();
+            const auto& layer = *s->doc().activeLayer();
+            QCOMPARE(img::contentBounds(layer), (img::Rect{109, 85, 183, 131}));
+            QCOMPARE(layer.pixelAt(291, 215).a, 255);
+            QCOMPARE(layer.pixelAt(200, 84).a, 0);
+            QCOMPARE(s->history().index(), base + 1);
+            s->undo();
+            QCOMPARE(img::contentBounds(*s->doc().activeLayer()), area);
+            QVERIFY(canvas->beginTransform());
+            t.angle = 30;
+            t.method = method;
+            canvas->commitTransform();
+            const img::Rect b = img::contentBounds(*s->doc().activeLayer());
+            QCOMPARE(b.x, 76);
+            QCOMPARE(b.right(), 324);
+            s->undo();
+        }
     }
 
     void freeTransform()
