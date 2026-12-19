@@ -17008,6 +17008,14 @@ Do you want to continue?</translation>
         <source>Résolutions prédéfinies des nouveaux documents</source>
         <translation>New Document Preset Resolutions</translation>
     </message>
+    <message>
+        <source>Toujours créer des objets dynamiques lors du placement</source>
+        <translation>Always Create Smart Objects when Placing</translation>
+    </message>
+    <message>
+        <source>Ignorer la transformation lors du placement</source>
+        <translation>Skip Transform when Placing</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

@@ -28067,6 +28067,100 @@ private slots:
         QCOMPARE(s->doc().width(), 80);
     }
 
+    void placePreferences()
+    {
+        const auto saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        auto prefs = saved;
+        prefs.resizeImageDuringPlace = prefs.alwaysCreateSmartObjectsWhenPlacing = true;
+        prefs.skipTransformWhenPlacing = false;
+        prefs.save();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath(QStringLiteral("source.imagine"));
+        img::Document source(161, 81);
+        source.addLayer("Rouge");
+        source.layer(0).pixels.fillRect(source.bounds(), {240, 40, 40, 255});
+        QString error;
+        QVERIFY2(Session(std::move(source), QStringLiteral("Test")).writeNative(file, error), qPrintable(error));
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* view = w.newDocument(60, 40, false);
+            auto* s = view->session();
+            const auto select = [&](bool accept) {
+                QTimer::singleShot(20, &w, [accept] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    const auto* pages = dlg->findChild<QListWidget*>("preferencesPages");
+                    QVERIFY(pages && !pages->horizontalScrollBar()->isVisible());
+                    auto* fit = dlg->findChild<QCheckBox*>("prefsResizeImageDuringPlace");
+                    auto* smart = dlg->findChild<QCheckBox*>("prefsPlaceSmart");
+                    auto* skip = dlg->findChild<QCheckBox*>("prefsSkipPlaceTransform");
+                    QVERIFY(fit && smart && skip && fit->isEnabled() && smart->isEnabled() && skip->isEnabled());
+                    QVERIFY(fit->isChecked() && smart->isChecked() && !skip->isChecked());
+                    fit->setChecked(false);
+                    smart->setChecked(false);
+                    skip->setChecked(true);
+                    if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                        dlg->grab().save(shots + QStringLiteral("/preferences-placement.png"));
+                    if (accept) dlg->accept();
+                });
+                w.command(QStringLiteral("edit.preferences.general"))->trigger();
+            };
+            select(false);
+            w.placeFile(false, file);
+            QVERIFY(view->isTransforming() && s->doc().activeLayer()->smart);
+            QCOMPARE(w.tools().transform.box.width(), 60.);
+            view->cancelTransform();
+            QCOMPARE(s->doc().layerCount(), 1);
+            select(true);
+            const auto read = Preferences::load();
+            QVERIFY(!read.resizeImageDuringPlace && !read.alwaysCreateSmartObjectsWhenPlacing && read.skipTransformWhenPlacing);
+            const int before = s->history().index();
+            w.placeFile(false, file);
+            QVERIFY(!view->isTransforming() && !s->doc().activeLayer()->smart);
+            QCOMPARE(s->history().index(), before + 1);
+            QCOMPARE(img::contentBounds(*s->doc().activeLayer()), (img::Rect{-51, -21, 161, 81}));
+            s->undo();
+            QCOMPARE(s->doc().layerCount(), 1);
+        }
+        // Un fichier lié et l'image d'un cadre restent des objets dynamiques.
+        MainWindow again;
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        auto* view = again.newDocument(60, 40, false);
+        Session* s = view->session();
+        again.placeFile(true, file);
+        QVERIFY(!view->isTransforming() && s->doc().activeLayer()->smart);
+        QCOMPARE(s->doc().activeLayer()->smart->linkedPath, file.toStdString());
+        QCOMPARE(img::contentBounds(*s->doc().activeLayer()), (img::Rect{-51, -21, 161, 81}));
+        const int frame = s->makeFrame(img::rectShape(10, 10, 40, 20), std::nullopt, QStringLiteral("Cadre 1"), -1);
+        const int before = s->history().index();
+        again.placeFile(false, file);
+        QVERIFY(!view->isTransforming() && s->doc().layer(frame).smart);
+        QCOMPARE(s->doc().active(), frame);
+        QCOMPARE(img::contentBounds(s->doc().layer(frame)), (img::Rect{-51, -21, 161, 81}));
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QVERIFY(s->doc().layer(frame).frame && img::frameContent(s->doc(), frame) == -1);
+
+        // Le choix du calque de pixels reste indépendant de la transformation et du redimensionnement.
+        prefs.alwaysCreateSmartObjectsWhenPlacing = false;
+        prefs.save();
+        MainWindow pixels;
+        pixels.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pixels));
+        auto* c = pixels.newDocument(60, 40, false);
+        pixels.placeFile(false, file);
+        QVERIFY(c->isTransforming() && !c->session()->doc().activeLayer()->smart);
+        QCOMPARE(pixels.tools().transform.box.width(), 60.);
+        c->cancelTransform();
+        QCOMPARE(c->session()->doc().layerCount(), 1);
+    }
+
     void placeHalfPixel()
     {
         MainWindow w;

@@ -332,6 +332,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Si le fichier lié a changé pendant que le document était fermé, Imagine conserve l'image enregistrée et
   signale le lien modifié. Choisissez Calque › Objets dynamiques › Mettre à jour le contenu modifié pour
   charger la nouvelle version. L'image reste aussi intacte si le fichier est introuvable ou illisible.
+- Dans Préférences › Général, désactivez Redimensionner l'image lors du placement pour laisser
+  déborder une image trop grande. Désactivez Toujours créer des objets dynamiques lors du placement
+  pour incorporer l'image sur un calque de pixels. Cochez Ignorer la transformation lors du placement
+  pour valider l'importation directement.
+- Les fichiers liés et le contenu des cadres restent des objets dynamiques. Dans un cadre, une image
+  incorporée qui tient en largeur et en hauteur se centre à 100 %. Par défaut, une image plus grande
+  ou liée couvre le cadre. Le remplacement de son contenu s'annule en une étape.
 - Importer et incorporer et Importer et lier centrent l’image au demi-pixel près, à 100 % comme après réduction.
   La transformation conserve ce centre exact. Les pixels affichés à l’import s’alignent sur la grille pour
   garder les détails nets.

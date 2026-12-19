@@ -177,6 +177,9 @@ Preferences Preferences::load()
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
+    p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
+    p.alwaysCreateSmartObjectsWhenPlacing = s.value(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), p.alwaysCreateSmartObjectsWhenPlacing).toBool();
+    p.skipTransformWhenPlacing = s.value(QStringLiteral("prefs/skipTransformWhenPlacing"), p.skipTransformWhenPlacing).toBool();
     p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
     p.quietMode = s.value(QStringLiteral("prefs/quietMode"), p.quietMode).toBool();
@@ -258,6 +261,9 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
+    s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
+    s.setValue(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), alwaysCreateSmartObjectsWhenPlacing);
+    s.setValue(QStringLiteral("prefs/skipTransformWhenPlacing"), skipTransformWhenPlacing);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
     s.setValue(QStringLiteral("prefs/quietMode"), quietMode);
@@ -401,7 +407,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
     dlg.resize(880, 520);
     auto* list = new QListWidget;
-    list->setFixedWidth(300);
+    list->setObjectName(QStringLiteral("preferencesPages"));
     auto* stack = new QStackedWidget;
 
     // Général
@@ -426,7 +432,15 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* shiftTools = check(QCoreApplication::translate("Preferences", "Utiliser Maj pour changer d'outil"), prefs.shiftKeyForTools);
     shiftTools->setObjectName(QStringLiteral("prefsShiftTools"));
     generalOptions->addWidget(shiftTools);
-    generalOptions->addWidget(check(QCoreApplication::translate("Preferences", "Redimensionner l'image lors du placement"), true, false));
+    auto* resizeImageDuringPlace = check(QCoreApplication::translate("Preferences", "Redimensionner l'image lors du placement"), prefs.resizeImageDuringPlace);
+    resizeImageDuringPlace->setObjectName(QStringLiteral("prefsResizeImageDuringPlace"));
+    generalOptions->addWidget(resizeImageDuringPlace);
+    auto* alwaysCreateSmartObjectsWhenPlacing = check(QCoreApplication::translate("Preferences", "Toujours créer des objets dynamiques lors du placement"), prefs.alwaysCreateSmartObjectsWhenPlacing);
+    alwaysCreateSmartObjectsWhenPlacing->setObjectName(QStringLiteral("prefsPlaceSmart"));
+    generalOptions->addWidget(alwaysCreateSmartObjectsWhenPlacing);
+    auto* skipTransformWhenPlacing = check(QCoreApplication::translate("Preferences", "Ignorer la transformation lors du placement"), prefs.skipTransformWhenPlacing);
+    skipTransformWhenPlacing->setObjectName(QStringLiteral("prefsSkipPlaceTransform"));
+    generalOptions->addWidget(skipTransformWhenPlacing);
     // Réinitialiser toutes les boîtes d'avertissement (Photoshop, PhotoCraft) : après confirmation
     auto* warnings = new QPushButton(QCoreApplication::translate("Preferences", "Réinitialiser toutes les boîtes d'avertissement"));
     warnings->setObjectName(QStringLiteral("prefsResetWarnings"));
@@ -1054,6 +1068,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
                            group(QCoreApplication::translate("Preferences", "Orthographe"), spellingBox)}));
     while (stack->count() < static_cast<int>(std::size(kPages))) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
+    list->ensurePolished();
+    list->setFixedWidth(std::max(300, list->sizeHintForColumn(0) + 2 * list->frameWidth() + 4));
     QObject::connect(list, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
     list->setCurrentRow(std::clamp(start, 0, list->count() - 1));
 
@@ -1170,6 +1186,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.showHomeRecentFiles = homeRecent->isChecked();
     prefs.autoCollapseIconPanels = autoCollapse->isChecked();
     prefs.shiftKeyForTools = shiftTools->isChecked();
+    prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
+    prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
+    prefs.skipTransformWhenPlacing = skipTransformWhenPlacing->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();
     prefs.showTooltips = tooltips->isChecked();
     prefs.quietMode = quiet->isChecked();

@@ -19873,9 +19873,19 @@ void testFrameFit()
     Document image(20, 20);
     image.addLayer("i");
     image.layer(0).pixels.fillRect({0, 0, 20, 20}, {255, 0, 0, 255});
-    const int c = putInFrame(d, f, smartLayerFromDocument(image, "i", "i.png"));
+    const auto place = [&](int frame, const std::string& name, bool linked, bool resize) {
+        const auto pose = frameImagePlacement(d, frame, image.width(), image.height(), linked, resize);
+        return putInFrame(d, frame, smartLayerFromDocument(image, name, name + ".png", homographyOf(pose), linked ? "i.png" : ""));
+    };
+    const int c = place(f, "i", false, true);
     CHECK(d.validTree() && frameContent(d, c + 1) == c && d.active() == c + 1);
-    // 20 × 20 dans 40 × 20 : agrandie deux fois, centrée
+    // L'image incorporée tient dans le cadre. Le lien, lui, le couvre sauf si l'ajustement est désactivé.
+    CHECK(contentBounds(d.layer(c)) == (Rect{20, 10, 20, 20}));
+    CHECK(place(c + 1, "liée", true, false) == c && contentBounds(d.layer(c)) == (Rect{20, 10, 20, 20}));
+    CHECK(place(c + 1, "liée", true, true) == c && contentBounds(d.layer(c)) == (Rect{10, 0, 40, 40}));
+    const auto mixed = frameImagePlacement(d, c + 1, 21, 21, false, true);
+    CHECK(mixed.a == 40.0 / 21 && mixed.tx == 10 && mixed.ty == 0);
+    CHECK(place(c + 1, "i", false, true) == c && fitFrame(d, c + 1, FrameFit::Fill));
     Rect b = contentBounds(d.layer(c));
     CHECK(b.x == 10 && b.y == 0 && b.w == 40 && b.h == 40);
     d.layer(c).x += 7;
@@ -19883,7 +19893,7 @@ void testFrameFit()
     CHECK(fitFrame(d, c + 1, FrameFit::FrameToContent));
     CHECK((*d.layer(c + 1).vmask->path.controlBounds() == std::array<double, 4>{10, 0, 50, 40}));
     // Une autre image remplace la première
-    CHECK(putInFrame(d, c + 1, smartLayerFromDocument(image, "j", "j.png")) == c && d.layerCount() == 3 && d.layer(c).name == "j");
+    CHECK(place(c + 1, "j", false, true) == c && d.layerCount() == 3 && d.layer(c).name == "j");
     // Un calque de pixels
     d.layer(c) = Layer();
     d.layer(c).depth = 1;

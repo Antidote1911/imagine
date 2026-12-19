@@ -13,6 +13,7 @@ namespace img {
 
 class Document;
 struct Layer;
+struct Affine;
 
 // Crée le cadre de forme outline, au-dessus du calque content qu'il prend comme image (-1 : cadre vide, placé au-dessus
 // du calque actif) ; le cadre devient le calque actif. Rend son rang.
@@ -43,7 +44,10 @@ int frameOf(const Document& doc, int i);
 // l'étendue de l'image ; l'image se centre dans le cadre. Faux si le cadre est vide ou son image sans étendue.
 enum class FrameFit { Fill, FrameToContent, Center };
 bool fitFrame(Document& doc, int frame, FrameFit how);
-// content devient l'image du cadre, à la place de celle qu'il avait, et le remplit ; rend son rang
+// Placement initial dans un cadre. Une image incorporée qui tient dans les deux sens reste à 100 %.
+// Une image liée ou trop grande couvre le cadre, sauf si le redimensionnement est désactivé.
+Affine frameImagePlacement(const Document& doc, int frame, int width, int height, bool linked, bool resize);
+// Insère le contenu déjà placé dans le cadre, remplace son ancienne image et rend le rang de la nouvelle.
 int putInFrame(Document& doc, int frame, Layer content);
 // Le cadre, ou un groupe qui le contient, a sa position ou tout verrouillé
 bool frameLocked(const Document& doc, int frame);
