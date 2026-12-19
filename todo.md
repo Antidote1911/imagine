@@ -1070,14 +1070,14 @@ Fait :
       de forme ou de remplissage et sur l'arrière-plan. Seuls les pixels sélectionnés se déforment si une
       sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
       boutons de profondeur restent à vérifier sur un Photoshop français.
-- [ ] Galerie de filtres (calculs de PhotoCraft, ses approximations des rendus de Photoshop) : Découpage remplit
-      les zones de leur couleur moyenne et adoucit leurs bords (filtre de majorité) au lieu de tracer leurs
-      contours en polygones comme PhotoCraft ; les noms des filtres viennent d'une table de traduction de
-      Photoshop CC, et les libellés des réglages et de leurs choix sont traduits de l'anglais, sans relevé sur un
-      Photoshop français ; « Charger une texture… » (Placage de texture, Sous-couche, Pastels, Crayon Conté, Verre)
-      manque ; les vignettes sont faites avec l'image ouverte (Photoshop montre des images d'exemple) ; la première
-      fois, la galerie s'ouvre sur Crayon de couleur ; la préférence « Afficher tous les groupes et noms de la
-      Galerie de filtres » reste grisée
+- [x] Galerie de filtres. Découpage suit les contours communs aux zones, place les sommets d'après
+      les pixels mélangés du bord, conserve les angles vifs et simplifie les polygones selon Simplicité
+      et Fidélité. Le remplissage tient compte de la surface couverte dans chaque pixel.
+- [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
+      libellés des réglages et des choix restent à vérifier sur un Photoshop français. « Charger une
+      texture… » manque pour Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre. Les vignettes
+      utilisent l'image ouverte et la première ouverture montre Crayon de couleur. La préférence « Afficher
+      tous les groupes et noms de la Galerie de filtres » reste grisée.
 - [ ] Galerie d'effets de flou : une boîte avec une vignette au lieu de l'espace de travail de Photoshop ; une
       épingle par flou ; Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de mouvement et le
       bruit sont grisés ; la transition de l'inclinaison-décalage et le contour progressif du diaphragme gardent

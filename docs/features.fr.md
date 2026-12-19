@@ -663,7 +663,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   l’effet en direct, choisissez un document ouvert comme carte. Dernier filtre conserve une copie de la carte.
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
-  vignettes et aperçu zoomable ; aussi en filtre dynamique
+  vignettes et aperçu zoomable ; aussi en filtre dynamique.
+  Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
+  des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
+  règle la précision du tracé dans les détails.
 - Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
 - Filtre › Grand-angle adaptatif (`Alt+Maj+Ctrl+A`) : des contraintes tracées sur l'image (Maj pour horizontale ou
   verticale) redressent les lignes qu'un objectif fisheye, grand-angle ou sphérique courbe ; focale d'après l'EXIF du

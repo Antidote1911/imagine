@@ -19977,6 +19977,73 @@ void testFilterGallery()
         // Le fond, de tons voisins, devient uni
         CHECK(std::abs(kept[0] - kept[static_cast<size_t>((s * s - 1) * 4)]) < 1e-5f);
     }
+    // Découpage de PhotoCraft. Sur un disque, les sommets du polygone et les fractions de
+    // pixel au bord changent avec la fidélité, sans modifier la transparence.
+    {
+        constexpr int cw = 112, ch = 96;
+        img::FloatImage disk(size_t(cw * ch * 4), 1.f);
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                const bool on = (x - 52) * (x - 52) + (y - 46) * (y - 46) < 730;
+                const size_t i = size_t((y * cw + x) * 4);
+                disk[i] = disk[i + 1] = disk[i + 2] = on ? 1.f : 0.f;
+                disk[i + 3] = float(x) / cw;
+            }
+        const float top[]{0.22303f, 0.75f, 0.5f}, side[]{0.08891f, 0.625f, 0.125f};
+        for (int f = 1; f <= 3; ++f) {
+            auto out = disk;
+            auto cut = g::makeEffect(g::find("cutout"));
+            cut.set("numberOfLevels", 4);
+            cut.set("edgeSimplicity", 2);
+            cut.set("edgeFidelity", float(f));
+            g::apply({cut}, out, cw, ch, -40, 35, {-40, 35, cw, ch});
+            CHECK(std::abs(out[(19 * cw + 52) * 4] - top[f - 1]) < 1e-4f);
+            CHECK(std::abs(out[(29 * cw + 31) * 4] - side[f - 1]) < 1e-4f);
+            CHECK(out[(46 * cw + 52) * 4] == 1 && out[0] == 0);
+            for (size_t i = 3; i < out.size(); i += 4) CHECK(out[i] == disk[i]);
+        }
+    }
+    // Une oblique qui longe le bord gauche de sa zone jusqu'à la dernière ligne contribue
+    // encore au pixel précédent. Valeurs obtenues avec cutout::trace et render de PhotoCraft.
+    {
+        constexpr int cw = 257, ch = 223;
+        img::FloatImage ramp(size_t(cw * ch * 4), 1.f);
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                const size_t i = size_t((y * cw + x) * 4);
+                ramp[i] = float(x) / cw;
+                ramp[i + 1] = float(y) / ch;
+                ramp[i + 2] = float(x + y) / (cw + ch);
+            }
+        auto cut = g::makeEffect(g::find("cutout"));
+        cut.set("numberOfLevels", 4);
+        cut.set("edgeSimplicity", 3);
+        cut.set("edgeFidelity", 1);
+        g::apply({cut}, ramp, cw, ch, 0, 0, {0, 0, cw, ch});
+        const size_t i = ((ch - 1) * cw + 8) * 4;
+        CHECK(std::abs(ramp[i] - 0.48996192f) < 1e-5f && std::abs(ramp[i + 2] - 0.4904449f) < 1e-5f);
+    }
+    // Jonctions de quatre zones et bords de l'image. Le bleu constant ne doit présenter
+    // aucune couture et une valeur non finie ne doit pas contaminer une zone entière.
+    {
+        constexpr int cw = 94, ch = 81;
+        img::FloatImage checks(size_t(cw * ch * 4), 1.f);
+        for (int y = 0; y < ch; ++y)
+            for (int x = 0; x < cw; ++x) {
+                const size_t i = size_t((y * cw + x) * 4);
+                checks[i] = checks[i + 1] = (x / 8 + y / 9) % 2 ? 0.95f : 0.1f;
+                checks[i + 2] = 0.6f;
+            }
+        checks[0] = std::numeric_limits<float>::quiet_NaN();
+        checks[1] = std::numeric_limits<float>::infinity();
+        auto cut = g::makeEffect(g::find("cutout"));
+        cut.set("edgeSimplicity", 0);
+        g::apply({cut}, checks, cw, ch, 0, 0, {0, 0, cw, ch});
+        for (size_t i = 0; i < checks.size(); i += 4) {
+            CHECK(std::abs(checks[i + 2] - 0.6f) < 1e-5f);
+            CHECK(checks[i] > 0.08f && checks[i + 1] > 0.08f);
+        }
+    }
     // Texte : la pile revient telle quelle ; un texte abîmé est refusé
     {
         g::Effect a = g::makeEffect(g::find("neonGlow"));

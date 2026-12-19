@@ -1,15 +1,13 @@
 // Galerie de filtres : réglages et calculs de PhotoCraft (crates/algo/src/artistic.rs, artistic_fx.rs, cutout/).
 #include "filtergallery.h"
 
+#include "cutout.h"
 #include "parallel.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <mutex>
-#include <numeric>
-#include <queue>
-#include <unordered_map>
 
 namespace img::gallery {
 
@@ -640,200 +638,6 @@ std::array<float, 3> normalize3(std::array<float, 3> v)
 
 } // namespace
 
-// ---------------------------------------------------------------- Découpage (cutout/)
-
-namespace {
-
-uint32_t findRoot(std::vector<uint32_t>& parent, uint32_t i)
-{
-    while (parent[i] != i) {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
-    }
-    return i;
-}
-
-float bySimplicity(const std::array<float, 11>& table, float simplicity)
-{
-    const float s = std::isfinite(simplicity) ? std::clamp(simplicity, 0.0f, 10.0f) : 0.0f;
-    const size_t i = std::min<size_t>(static_cast<size_t>(std::floor(s)), 9);
-    const float t = s - static_cast<float>(i);
-    return table[i] + (table[i + 1] - table[i]) * t;
-}
-
-// Bandes de tons (moyenne des trois couches, Nombre de niveaux pas égaux), zones 4-connexes d'une bande ; les
-// zones plus petites que l'aire de Simplicité des contours se fondent, la plus petite d'abord, dans la voisine
-// avec qui elles partagent le plus de bord ; chaque zone prend la couleur moyenne de ses pixels. Les contours
-// sont adoucis (filtre de majorité dont le rayon suit la tolérance de PhotoCraft) au lieu d'être tracés en
-// polygones.
-void cutout(Win& win, int levelsIn, float simplicity, float fidelity)
-{
-    const size_t w = static_cast<size_t>(win.w), h = static_cast<size_t>(win.h);
-    if (w == 0 || h == 0) return;
-    const int levels = std::clamp(levelsIn, 2, 8);
-    std::vector<uint8_t> labels(w * h);
-    for (size_t i = 0; i < labels.size(); ++i) {
-        const Px& p = win.c[i];
-        float v = (p[0] + p[1] + p[2]) / 3;
-        v = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
-        labels[i] = static_cast<uint8_t>(std::min(static_cast<int>(v * static_cast<float>(levels)), levels - 1));
-    }
-    // Zones 4-connexes, numérotées dans l'ordre du balayage
-    std::vector<uint32_t> comp(w * h), parent;
-    for (size_t y = 0; y < h; ++y)
-        for (size_t x = 0; x < w; ++x) {
-            const size_t i = y * w + x;
-            const bool up = y > 0 && labels[i - w] == labels[i], left = x > 0 && labels[i - 1] == labels[i];
-            if (up && left) {
-                const uint32_t ra = findRoot(parent, comp[i - w]), rb = findRoot(parent, comp[i - 1]);
-                const uint32_t lo = std::min(ra, rb), hi = std::max(ra, rb);
-                parent[hi] = lo;
-                comp[i] = lo;
-            } else if (up) {
-                comp[i] = comp[i - w];
-            } else if (left) {
-                comp[i] = comp[i - 1];
-            } else {
-                parent.push_back(static_cast<uint32_t>(parent.size()));
-                comp[i] = static_cast<uint32_t>(parent.size() - 1);
-            }
-        }
-    std::vector<uint32_t> index(parent.size(), UINT32_MAX);
-    uint32_t n = 0;
-    for (uint32_t& c : comp) {
-        const uint32_t root = findRoot(parent, c);
-        if (index[root] == UINT32_MAX) index[root] = n++;
-        c = index[root];
-    }
-    // Fusion des petites zones
-    std::vector<uint32_t> area(n, 0);
-    std::vector<std::array<double, 3>> sum(n, {0, 0, 0});
-    for (size_t i = 0; i < comp.size(); ++i) {
-        ++area[comp[i]];
-        for (size_t c = 0; c < 3; ++c) sum[comp[i]][c] += win.c[i][c];
-    }
-    std::unordered_map<uint64_t, uint32_t> shared;
-    for (size_t y = 0; y < h; ++y)
-        for (size_t x = 0; x < w; ++x) {
-            const uint32_t a = comp[y * w + x];
-            for (const auto& [nx, ny] : {std::pair{x + 1, y}, std::pair{x, y + 1}})
-                if (nx < w && ny < h) {
-                    const uint32_t b = comp[ny * w + nx];
-                    if (a != b) ++shared[(static_cast<uint64_t>(std::min(a, b)) << 32) | std::max(a, b)];
-                }
-        }
-    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> adj(n);
-    std::vector<std::pair<uint64_t, uint32_t>> pairs(shared.begin(), shared.end());
-    std::sort(pairs.begin(), pairs.end());
-    for (const auto& [key, len] : pairs) {
-        const auto a = static_cast<uint32_t>(key >> 32), b = static_cast<uint32_t>(key);
-        adj[a].push_back({b, len});
-        adj[b].push_back({a, len});
-    }
-    static constexpr std::array<float, 11> kArea{25, 25, 25, 50, 100, 400, 1500, 5000, 10000, 16000, 30000};
-    const auto minArea = static_cast<uint32_t>(std::round(bySimplicity(kArea, simplicity)));
-    std::vector<uint32_t> owner(n);
-    std::iota(owner.begin(), owner.end(), 0u);
-    using Item = std::pair<uint32_t, uint32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<>> heap;
-    for (uint32_t i = 0; i < n; ++i)
-        if (area[i] < minArea) heap.push({area[i], i});
-    while (!heap.empty()) {
-        const auto [a, id] = heap.top();
-        heap.pop();
-        if (findRoot(owner, id) != id || area[id] != a || a >= minArea) continue;
-        std::vector<std::pair<uint32_t, uint32_t>> nb;
-        for (const auto& [k, len] : adj[id]) {
-            const uint32_t r = findRoot(owner, k);
-            if (r != id) nb.push_back({r, len});
-        }
-        adj[id].clear();
-        std::sort(nb.begin(), nb.end());
-        std::vector<std::pair<uint32_t, uint32_t>> merged;
-        for (const auto& e : nb) {
-            if (!merged.empty() && merged.back().first == e.first) merged.back().second += e.second;
-            else merged.push_back(e);
-        }
-        if (merged.empty()) continue;
-        // La voisine au plus long bord commun ; à égalité, la plus petite
-        auto best = merged.front();
-        for (const auto& e : merged)
-            if (e.second > best.second || (e.second == best.second && e.first < best.first)) best = e;
-        const uint32_t t = best.first;
-        owner[id] = t;
-        area[t] += area[id];
-        for (size_t c = 0; c < 3; ++c) sum[t][c] += sum[id][c];
-        for (const auto& e : merged)
-            if (e.first != t) adj[t].push_back(e);
-        if (area[t] < minArea) heap.push({area[t], t});
-    }
-    std::vector<uint32_t> reg(comp.size());
-    std::vector<Px> colours;
-    std::vector<uint32_t> regionOf(n, UINT32_MAX);
-    for (size_t i = 0; i < comp.size(); ++i) {
-        const uint32_t root = findRoot(owner, comp[i]);
-        if (regionOf[root] == UINT32_MAX) {
-            regionOf[root] = static_cast<uint32_t>(colours.size());
-            const double a = std::max<uint32_t>(area[root], 1);
-            colours.push_back({static_cast<float>(sum[root][0] / a), static_cast<float>(sum[root][1] / a), static_cast<float>(sum[root][2] / a)});
-        }
-        reg[i] = regionOf[root];
-    }
-    // Contours adoucis : majorité sur un carré dont le rayon suit la tolérance de PhotoCraft (plus grossière avec la
-    // Simplicité, plus fine avec la Fidélité)
-    static constexpr std::array<float, 11> kTol{0.5f, 0.5f, 0.6f, 0.8f, 1.0f, 1.5f, 2.5f, 4.0f, 7.0f, 12.0f, 20.0f};
-    const float tol = bySimplicity(kTol, simplicity) * std::pow(2.0f, 2.0f - std::clamp(fidelity, 1.0f, 3.0f));
-    const int r = std::clamp(static_cast<int>(std::round(tol * 0.5f)), 0, 3);
-    if (r > 0) {
-        std::vector<uint32_t> out(reg.size());
-        parallelFor(h, [&](size_t yy) {
-            std::vector<std::pair<uint32_t, int>> count;
-            for (size_t xx = 0; xx < w; ++xx) {
-                count.clear();
-                for (int dy = -r; dy <= r; ++dy)
-                    for (int dx = -r; dx <= r; ++dx) {
-                        const size_t sx = static_cast<size_t>(std::clamp(static_cast<int>(xx) + dx, 0, static_cast<int>(w) - 1));
-                        const size_t sy = static_cast<size_t>(std::clamp(static_cast<int>(yy) + dy, 0, static_cast<int>(h) - 1));
-                        const uint32_t l = reg[sy * w + sx];
-                        auto it = std::find_if(count.begin(), count.end(), [l](const auto& c) { return c.first == l; });
-                        if (it == count.end()) count.push_back({l, 1});
-                        else ++it->second;
-                    }
-                const uint32_t self = reg[yy * w + xx];
-                auto best = std::find_if(count.begin(), count.end(), [self](const auto& c) { return c.first == self; });
-                for (auto it = count.begin(); it != count.end(); ++it)
-                    if (it->second > best->second) best = it;
-                out[yy * w + xx] = best->first;
-            }
-        });
-        reg.swap(out);
-    }
-    for (size_t i = 0; i < reg.size(); ++i) win.c[i] = colours[reg[i]];
-    // Bords lissés : un pixel voisin d'une autre zone prend la moyenne de ses 3 × 3 voisins
-    const std::vector<Px> flat = win.c;
-    parallelFor(h, [&](size_t y) {
-        for (size_t x = 0; x < w; ++x) {
-            const size_t i = y * w + x;
-            const bool edge = (x > 0 && reg[i - 1] != reg[i]) || (x + 1 < w && reg[i + 1] != reg[i]) || (y > 0 && reg[i - w] != reg[i])
-                              || (y + 1 < h && reg[i + w] != reg[i]);
-            if (!edge) continue;
-            Px acc{0, 0, 0};
-            int k = 0;
-            for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const long sx = static_cast<long>(x) + dx, sy = static_cast<long>(y) + dy;
-                    if (sx < 0 || sy < 0 || sx >= static_cast<long>(w) || sy >= static_cast<long>(h)) continue;
-                    const Px& q = flat[static_cast<size_t>(sy) * w + static_cast<size_t>(sx)];
-                    for (size_t c = 0; c < 3; ++c) acc[c] += q[c];
-                    ++k;
-                }
-            win.c[i] = map(acc, [k](float v) { return v / static_cast<float>(k); });
-        }
-    });
-}
-
-} // namespace
-
 // ---------------------------------------------------------------- portée
 
 int reach(const std::vector<Effect>& effects)
@@ -925,7 +729,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Cutout: cutout(win, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
+    case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
     case DryBrush:
     case Fresco: {
         const bool fresco = e.filter == Fresco;
