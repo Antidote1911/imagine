@@ -519,10 +519,13 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->liveGradientOptionsEdited(style, reverse, dither); // mode Dégradé
     });
     connect(optionsBar_, &OptionsBar::colorsChanged, this, &MainWindow::colorsChanged);
+    connect(optionsBar_, &OptionsBar::artboardBackgroundChosen, this, [this] {
+        if (Session* s = idleSession()) s->setArtboardBackground(tools_.artboard.next);
+    });
     // Outil Plan de travail : la taille va au plan choisi (son coin haut gauche reste), sinon au prochain plan
     connect(optionsBar_, &OptionsBar::artboardSizeChosen, this, [this](int width, int height) {
         CanvasWidget* c = currentCanvas();
-        const int b = c ? img::artboardOf(c->session()->doc(), c->session()->doc().active()) : -1;
+        const int b = c && c->session()->doc().hasActive() ? img::artboardOf(c->session()->doc(), c->session()->doc().active()) : -1;
         if (b < 0) {
             tools_.artboard.width = width;
             tools_.artboard.height = height;
@@ -4965,12 +4968,17 @@ void MainWindow::syncArtboardOptions()
 {
     // La barre de l'outil Plan de travail montre la taille du plan choisi (celui du calque actif)
     std::optional<QSize> board;
+    std::optional<img::Artboard> first;
     if (CanvasWidget* c = currentCanvas()) {
         const img::Document& d = c->session()->doc();
-        if (const int b = img::artboardOf(d, d.active()); b >= 0) board = QSize(d.layer(b).artboard->rect.w, d.layer(b).artboard->rect.h);
+        const int b = d.hasActive() ? img::artboardOf(d, d.active()) : -1;
+        if (b >= 0) board = QSize(d.layer(b).artboard->rect.w, d.layer(b).artboard->rect.h);
+        const auto selected = c->session()->selectedArtboards();
+        if (!selected.empty()) first = d.layer(selected.front()).artboard;
     }
-    if (board == tools_.artboard.board) return;
+    if (board == tools_.artboard.board && first == tools_.artboard.firstSelected) return;
     tools_.artboard.board = board;
+    tools_.artboard.firstSelected = first;
     if (tools_.tool == Tool::Artboard) optionsBar_->refresh();
 }
 

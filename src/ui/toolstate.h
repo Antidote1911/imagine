@@ -592,8 +592,10 @@ struct ToolState {
     // « Ajouter un nouveau plan de travail » (un clic pose un plan), et la taille du plan choisi, que la barre montre
     struct ArtboardSettings {
         int width = 750, height = 1334;
-        bool adding = false;
+        bool adding = false, autoNest = true;
+        img::Artboard next; // fond du prochain plan, y compris la dernière couleur personnalisée
         std::optional<QSize> board;
+        std::optional<img::Artboard> firstSelected; // fond commun affiché pour la sélection
     } artboard;
     ShapeSettings frameShapeSettings() const; // réglages de forme du cadre, rayon compris
     // Forme de l'outil tool dans le rectangle (x, y, w, h) ; le Trait va de (x, y) à (x + w, y + h)

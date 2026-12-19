@@ -14992,6 +14992,30 @@ Do you want to continue?</translation>
         <translation>Add New Artboard</translation>
     </message>
     <message>
+        <source>Fond du plan de travail</source>
+        <translation>Artboard Background</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Fond :</source>
+        <translation>Background:</translation>
+    </message>
+    <message>
+        <source>Couleur du fond du plan de travail</source>
+        <translation>Artboard Background Color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du fond du plan de travail)</source>
+        <translation>Color Picker (Artboard Background Color)</translation>
+    </message>
+    <message>
         <source>Définir d&apos;autres options du plan de travail</source>
         <translation>Set additional artboard options</translation>
     </message>
@@ -22059,6 +22083,10 @@ Do you want to continue?</translation>
     <message>
         <source>Modifier le plan de travail</source>
         <translation>Edit Artboard</translation>
+    </message>
+    <message>
+        <source>Modifier les plans de travail</source>
+        <translation>Edit Artboards</translation>
     </message>
     <message>
         <source>Le cadre est verrouillé.</source>

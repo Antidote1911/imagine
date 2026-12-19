@@ -21489,7 +21489,11 @@ private slots:
         QCOMPARE(width->value(), 750);
 
         // Tracer un plan : il prend l'Arrière-plan, devenu « Calque 0 »
+        auto* bg = w.findChild<QComboBox*>(QStringLiteral("artboardBackground"));
+        QVERIFY(bg);
+        emit bg->activated(int(img::Artboard::Background::Transparent));
         drag({20, 10}, {120, 70});
+        QCOMPARE(d.activeLayer()->artboard->background, img::Artboard::Background::Transparent);
         QCOMPARE(d.layerCount(), 2);
         const int b = d.active();
         QVERIFY(d.layer(b).artboard);
@@ -21532,18 +21536,23 @@ private slots:
         QVERIFY(d.layer(0).background);
         preset->setCurrentIndex(preset->findText(QStringLiteral("Android 1080p")));
         QCOMPARE(w.tools().artboard.width, 360);
+        emit bg->activated(int(img::Artboard::Background::Black));
         add->click();
         QVERIFY(w.tools().artboard.adding);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(10, 10));
         const int p = d.active();
         QVERIFY(d.layer(p).artboard);
         QCOMPARE(d.layer(p).artboard->rect, (img::Rect{10, 10, 360, 640}));
+        QCOMPARE(d.layer(p).artboard->background, img::Artboard::Background::Black);
         QCOMPARE(d.width(), 370);
         QCOMPARE(d.height(), 650);
         add->click();
-        // Les options de l'engrenage sont là, grisées
         auto* gear = w.findChild<QToolButton*>(QStringLiteral("artboardOptions"));
-        QVERIFY(gear && gear->menu() && gear->menu()->actions().size() == 4 && !gear->menu()->actions().front()->isEnabled());
+        QVERIFY(gear && gear->menu() && gear->menu()->actions().size() == 4);
+        for (int k = 0; k < 4; ++k) {
+            QVERIFY(gear->menu()->actions().at(k)->isChecked());
+            QCOMPARE(gear->menu()->actions().at(k)->isEnabled(), k == 0);
+        }
         if (const QString out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty()) {
             canvas->fitToWindow();
             QApplication::processEvents();
@@ -31894,6 +31903,146 @@ private slots:
 
 
     // Le verrou garde la hiérarchie des plans sans interdire de déplacer ou peindre le calque.
+    void artboardAutoNestOption()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 180, false);
+        Session* s = c->session();
+        auto& d = s->doc();
+        img::Layer board, pixels;
+        board.group = true;
+        board.artboard = img::Artboard{};
+        board.artboard->rect = {0, 0, 150, 150};
+        pixels.pixels.fillRect({150, 30, 18, 18}, {250, 0, 0, 255});
+        d.restore({board, pixels}, 1, {});
+        s->commit(QStringLiteral("Plan et calque"));
+        emit s->layersChanged();
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        w.tools().move.transformControls = false;
+        QTest::keyClick(c, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(d.activeLayer()->uid, pixels.uid);
+        QCOMPARE(d.activeLayer()->pixelAt(140, 30).r, 250);
+        QVERIFY(img::artboardOf(d, d.active()) >= 0);
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(img::artboardOf(d, d.active()), -1);
+        s->undo();
+        QCOMPARE(d.activeLayer()->pixelAt(150, 30).r, 250);
+        QCOMPARE(img::artboardOf(d, d.active()), -1);
+
+        w.setTool(Tool::Artboard);
+        auto* action = w.findChild<QAction*>(QStringLiteral("artboardAutoNest"));
+        QVERIFY(action && action->isChecked());
+        action->trigger();
+        QVERIFY(!w.tools().artboard.autoNest);
+        w.setTool(Tool::Move);
+        QTest::keyClick(c, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(d.activeLayer()->pixelAt(140, 30).r, 250);
+        QCOMPARE(img::artboardOf(d, d.active()), -1);
+        // Le même calque entre tout de même dans le plan si on le glisse à la souris (#18155).
+        c->zoomTo(1.0, QPointF(c->rect().center()));
+        const auto at = [&](double x) { return c->fromDoc({x, 38}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(148));
+        const QPointF pt(at(88));
+        QMouseEvent move(QEvent::MouseMove, pt, c->mapToGlobal(pt), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(c, &move);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(88));
+        QVERIFY(img::artboardOf(d, d.active()) >= 0);
+        QCOMPARE(d.activeLayer()->uid, pixels.uid);
+        QVERIFY(d.validTree());
+        w.setTool(Tool::Artboard);
+        QVERIFY(!action->isChecked());
+        resetTool(w.tools(), Tool::Artboard);
+        QVERIFY(w.tools().artboard.autoNest);
+        QVERIFY(w.tools().artboard.board.has_value());
+    }
+
+    void artboardBackground()
+    {
+        using Background = img::Artboard::Background;
+        MainWindow w;
+        w.resize(1024, 750);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 180, false);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Artboard);
+        auto* bg = w.findChild<QComboBox*>(QStringLiteral("artboardBackground"));
+        auto* color = w.findChild<QToolButton*>(QStringLiteral("artboardBackgroundColor"));
+        QTRY_VERIFY(bg && bg->isVisible() && color && color->isVisible());
+        QCOMPARE(bg->currentIndex(), int(Background::White));
+        const auto choose = [bg](Background b) {
+            bg->setCurrentIndex(int(b));
+            emit bg->activated(int(b));
+        };
+        const int start = s->history().count();
+        choose(Background::Black);
+        QCOMPARE(s->history().count(), start);
+        QCOMPARE(w.tools().artboard.next.background, Background::Black);
+        // Sélection par un enfant, puis par le plan et son enfant en même temps.
+        img::Layer child, left, right;
+        child.depth = 1;
+        left.group = right.group = true;
+        left.artboard = img::Artboard{{0, 0, 150, 150}, Background::Custom, {3, 5, 7, 101}};
+        right.artboard = img::Artboard{{200, 0, 150, 150}, Background::Transparent};
+        d.restore({child, left, right}, 0, {});
+        s->commit(QStringLiteral("Deux plans"));
+        emit s->layersChanged();
+        QTRY_COMPARE(bg->currentIndex(), int(Background::Custom));
+        QCOMPARE(s->selectedArtboards(), (std::vector<int>{1}));
+        d.setLayerSelected(1, true);
+        d.setLayerSelected(2, true);
+        emit s->layersChanged();
+        QCOMPARE(s->selectedArtboards(), (std::vector<int>{1, 2}));
+        const int before = s->history().count();
+        const auto pick = [](QColor expected, QColor next, bool accept) {
+            QTimer::singleShot(0, [=] {
+                auto* dlg = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const QColor initial = dlg->color();
+                dlg->setColor(next);
+                if (accept) dlg->accept();
+                else dlg->reject();
+                QCOMPARE(initial, expected);
+            });
+        };
+        pick({3, 5, 7}, {3, 5, 7}, true);
+        color->click();
+        QCOMPARE(s->history().count(), before);
+        QCOMPARE(d.layer(1).artboard->color.a, 101);
+        QCOMPARE(d.layer(2).artboard->background, Background::Transparent);
+        choose(Background::Black);
+        QCOMPARE(s->history().count(), before + 1);
+        QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier les plans de travail"));
+        for (int i : {1, 2}) QCOMPARE(d.layer(i).artboard->background, Background::Black);
+        pick({3, 5, 7}, {12, 34, 56}, false);
+        choose(Background::Custom);
+        QCOMPARE(bg->currentIndex(), int(Background::Black));
+        QCOMPARE(s->history().count(), before + 1);
+        s->undo();
+        QCOMPARE(d.layer(1).artboard, left.artboard);
+        QCOMPARE(d.layer(2).artboard, right.artboard);
+        QCOMPARE(bg->currentIndex(), int(Background::Custom));
+        d.setLayerSelected(2, true);
+        emit s->layersChanged();
+        pick({3, 5, 7}, {12, 34, 56}, true);
+        color->click();
+        for (int i : {1, 2}) QCOMPARE(d.layer(i).artboard->fill(), (img::Rgba8{12, 34, 56, 255}));
+        s->setActiveLayer(2);
+        choose(Background::Transparent);
+        QCOMPARE(d.layer(1).artboard->background, Background::Custom);
+        QCOMPARE(d.layer(2).artboard->fill().a, 0);
+        s->setActiveLayer(0);
+        QCOMPARE(bg->currentIndex(), int(Background::Custom));
+        resetTool(w.tools(), Tool::Artboard);
+        QCOMPARE(w.tools().artboard.next.background, Background::White);
+        QCOMPARE(w.tools().artboard.firstSelected->background, Background::Custom);
+    }
+
     void autoNestLock()
     {
         MainWindow w;

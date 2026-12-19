@@ -96,6 +96,7 @@ signals:
     void changed();
     // Dégradé : le style, Inverser ou Simuler ont changé (mode Dégradé : ils modifient le calque Dégradé choisi)
     void gradientOptionsEdited(bool style, bool reverse, bool dither);
+    void artboardBackgroundChosen();
     void artboardSizeChosen(int width, int height); // taille du plan choisi, ou du prochain
     void colorsChanged(); // couleurs de premier plan et d'arrière-plan posées par une option (Pinceau de réglage)
     void zoomActualRequested();
@@ -485,6 +486,9 @@ private:
     QComboBox* artboardPreset_ = nullptr;
     QSpinBox *artboardWidth_ = nullptr, *artboardHeight_ = nullptr;
     QToolButton* artboardAdd_ = nullptr;
+    QAction* artboardAutoNest_ = nullptr;
+    QComboBox* artboardBackground_ = nullptr;
+    QToolButton* artboardColor_ = nullptr;
     QToolButton* frameShapes_[5] = {};
     QWidget *frameSidesBox_ = nullptr, *frameRadiusBox_ = nullptr, *frameStarBox_ = nullptr, *frameCustomBox_ = nullptr;
     QSpinBox *frameSides_ = nullptr, *frameStar_ = nullptr;

@@ -3857,7 +3857,7 @@ QWidget* OptionsBar::mixerPage()
 }
 
 // Outil Plan de travail, dans l'ordre de Photoshop : Taille (tailles prédéfinies), L, H, Portrait, Paysage, « Ajouter
-// un nouveau plan de travail », puis l'engrenage des options. Ils règlent le plan choisi, ou sinon le prochain plan.
+// un nouveau plan de travail », fond et engrenage. Ils règlent le plan choisi, ou sinon le prochain plan.
 QWidget* OptionsBar::artboardPage()
 {
     auto* w = new QWidget;
@@ -3891,12 +3891,51 @@ QWidget* OptionsBar::artboardPage()
     artboardAdd_->setCheckable(true);
     l->addWidget(artboardAdd_);
     l->addWidget(separator());
-    // Engrenage : les quatre options de Photoshop, cochées ; leur effet n'est pas encore fait (grisées)
+    using Background = img::Artboard::Background;
+    artboardBackground_ = new QComboBox;
+    artboardBackground_->setObjectName(QStringLiteral("artboardBackground"));
+    artboardBackground_->setAccessibleName(tr("Fond du plan de travail"));
+    artboardBackground_->addItems({tr("Blanc"), tr("Noir"), tr("Transparent"), tr("Autre…")});
+    l->addWidget(new QLabel(tr("Fond :")));
+    l->addWidget(artboardBackground_);
+    artboardColor_ = new QToolButton;
+    artboardColor_->setObjectName(QStringLiteral("artboardBackgroundColor"));
+    artboardColor_->setToolTip(tr("Couleur du fond du plan de travail"));
+    l->addWidget(artboardColor_);
+    const auto chooseBackground = [this](int index) {
+        if (syncing_) return;
+        auto& a = tools_->artboard;
+        const auto background = static_cast<Background>(index);
+        bool apply = true;
+        if (background == Background::Custom) {
+            // Les fonds nommés ne remplacent pas la dernière couleur choisie.
+            const auto rgb = a.firstSelected && a.firstSelected->background == Background::Custom ? a.firstSelected->color : a.next.color;
+            ColorPickerDialog picker(QColor(rgb.r, rgb.g, rgb.b), this, tr("Sélecteur de couleurs (couleur du fond du plan de travail)"));
+            const QColor start = picker.color();
+            if (picker.exec() != QDialog::Accepted) {
+                refreshArtboardPage();
+                return;
+            }
+            apply = picker.color() != start;
+            a.next.color = toRgba8(picker.color());
+        }
+        a.next.background = background;
+        if (apply) emit artboardBackgroundChosen();
+        refreshArtboardPage();
+    };
+    connect(artboardBackground_, &QComboBox::activated, this, chooseBackground);
+    connect(artboardColor_, &QToolButton::clicked, this, [chooseBackground] { chooseBackground(int(Background::Custom)); });
+    l->addWidget(separator());
+    // Dans PhotoCraft, seule l'imbrication automatique est activable (#18153, #18155).
     auto* gear = iconButton("settings", tr("Définir d'autres options du plan de travail"), true);
     gear->setObjectName(QStringLiteral("artboardOptions"));
     gear->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(gear);
-    for (const QString& label : {tr("Imbriquer les calques automatiquement"), tr("Redimensionner le canevas automatiquement"),
+    artboardAutoNest_ = menu->addAction(tr("Imbriquer les calques automatiquement"));
+    artboardAutoNest_->setObjectName(QStringLiteral("artboardAutoNest"));
+    artboardAutoNest_->setCheckable(true);
+    connect(artboardAutoNest_, &QAction::triggered, this, [this](bool on) { tools_->artboard.autoNest = on; });
+    for (const QString& label : {tr("Redimensionner le canevas automatiquement"),
                                  tr("Conserver la position relative lors de la réorganisation des calques"),
                                  tr("Réduire le canevas au contenu à l'enregistrement")}) {
         QAction* a = menu->addAction(label);
@@ -3933,7 +3972,7 @@ QWidget* OptionsBar::artboardPage()
         tools_->artboard.adding = on;
         emit changed();
     });
-    return w;
+    return scrollableRow(w);
 }
 
 void OptionsBar::refreshArtboardPage()
@@ -3950,6 +3989,19 @@ void OptionsBar::refreshArtboardPage()
         if (img::artboardPresets()[k].width == size.width() && img::artboardPresets()[k].height == size.height()) preset = static_cast<int>(k) + 1;
     artboardPreset_->setCurrentIndex(preset);
     artboardAdd_->setChecked(a.adding);
+    artboardAutoNest_->setChecked(a.autoNest);
+    const auto& shown = a.firstSelected ? *a.firstSelected : a.next;
+    artboardBackground_->setCurrentIndex(int(shown.background));
+    QPixmap swatch(16, 16);
+    swatch.fill(Qt::white);
+    QPainter painter(&swatch);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x)
+            if ((x + y) % 2) painter.fillRect(x * 4, y * 4, 4, 4, Qt::lightGray);
+    const auto c = shown.background == img::Artboard::Background::Custom ? shown.color : shown.fill();
+    painter.fillRect(swatch.rect(), QColor(c.r, c.g, c.b, c.a));
+    painter.end();
+    artboardColor_->setIcon(swatch);
     syncing_ = was;
 }
 

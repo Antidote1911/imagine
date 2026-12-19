@@ -241,7 +241,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   New › Frame from Layers… and Convert to Frame
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
 - Frames: the image fits its frame (fill the frame, fit the frame to its content, center).
-- When you move a layer over an artboard, it joins that artboard automatically. In the Layers panel, enable
+- In the Artboard tool options, choose a white, black, transparent or custom background. The setting applies to
+  the next artboard and to all selected artboards, including those selected through their layers. One undo
+  restores all previous backgrounds.
+- In the gear menu, uncheck **Auto-nest Layers** to move a layer with the arrow keys while keeping it in
+  its current artboard.
+- When you drag a layer over an artboard, it joins that artboard automatically. In the Layers panel, enable
   **Prevent auto-nesting into and out of artboards** to keep the layer in its current group or artboard.
   On an artboard, this lock also keeps it from picking up layers as you move it over them. You can still
   move pixels and rearrange layers manually in the panel.
