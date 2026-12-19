@@ -27487,6 +27487,79 @@ private slots:
         QVERIFY(names->isCheckable() && names->isChecked());
     }
 
+    void artHistoryPressureAndModes()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(180, 90, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        canvas->zoomActual();
+        auto* s = canvas->session();
+        const auto& d = s->doc();
+        s->doc().layer(0).pixels.fillRect(d.bounds(), {0, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 180, 90));
+        s->commit(QStringLiteral("Pinceau"));
+        w.setTool(Tool::ArtHistoryBrush);
+        auto* mode = w.findChild<QComboBox*>(QStringLiteral("artHistoryMode"));
+        QVERIFY(mode && mode->isVisible());
+        auto* model = qobject_cast<QStandardItemModel*>(mode->model());
+        QVERIFY(model && model->rowCount() == 7);
+        for (int i = 1; i < 7; ++i) QVERIFY(!model->item(i)->isEnabled());
+        auto* opacity = mode->parentWidget()->findChild<QToolButton*>(QStringLiteral("pressureOpacity"));
+        auto* size = mode->parentWidget()->findChild<QToolButton*>(QStringLiteral("artPressureSize"));
+        QVERIFY(opacity && size);
+        opacity->setChecked(true);
+        size->setChecked(true);
+        auto& b = w.tools().artHistoryBrush;
+        QVERIFY(b.pressureSize && b.pressureOpacity);
+        b.size = 40;
+        b.hardness = 1;
+        const auto pen = [&](double x, double pressure) {
+            const QPointF pos = canvas->fromDoc({x, 45.5});
+            for (const bool press : {true, false}) {
+                QTabletEvent event(press ? QEvent::TabletPress : QEvent::TabletRelease, QPointingDevice::primaryPointingDevice(),
+                                   pos, canvas->mapToGlobal(pos), pressure, 0, 0, 0, 0, 0, {}, Qt::LeftButton, press ? Qt::LeftButton : Qt::NoButton);
+                QApplication::sendEvent(canvas, &event);
+            }
+        };
+        pen(30.5, 0.5);
+        QVERIFY(std::abs(int(d.layer(0).pixelAt(30, 45).r) - 128) <= 1);
+        QCOMPARE(d.layer(0).pixelAt(30, 55).r, uint8_t(0));
+        pen(90.5, 1);
+        QCOMPARE(d.layer(0).pixelAt(90, 55).r, uint8_t(255));
+        b.hardness = 0.4f;
+        pen(145.5, 0.5);
+        QCOMPARE(d.layer(0).pixelAt(145, 45).r, uint8_t(255));
+        QCOMPARE(d.layer(0).pixelAt(145, 55).r, uint8_t(0));
+        const auto change = [&](img::ColorMode space) {
+            img::Document doc(180, 90);
+            doc.color.format = {space, img::SampleType::U8};
+            doc.addLayer("Dessin");
+            s->replaceColors(std::move(doc), QStringLiteral("Mode"));
+        };
+        change(img::ColorMode::Lab);
+        QTRY_VERIFY(model->item(3)->isEnabled());
+        QVERIFY(!model->item(1)->isEnabled() && !model->item(2)->isEnabled());
+        for (int i = 3; i < 7; ++i) QVERIFY(model->item(i)->isEnabled());
+        mode->setCurrentIndex(5);
+        QCOMPARE(b.mode, img::BlendMode::Color);
+        s->selectChannel(0, false);
+        QTRY_COMPARE(mode->currentIndex(), 0);
+        QVERIFY(!model->item(5)->isEnabled());
+        size->click();
+        QCOMPARE(b.mode, img::BlendMode::Color);
+        s->selectChannel(-1, false);
+        QTRY_COMPARE(mode->currentIndex(), 5);
+        change(img::ColorMode::Grayscale);
+        QTRY_COMPARE(mode->currentIndex(), 0);
+        QCOMPARE(b.mode, img::BlendMode::Color);
+        change(img::ColorMode::Cmyk);
+        QTRY_COMPARE(mode->currentIndex(), 5);
+        QVERIFY(model->item(6)->isEnabled());
+    }
+
     void artHistoryBrush()
     {
         MainWindow w;

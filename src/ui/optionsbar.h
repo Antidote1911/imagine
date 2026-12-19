@@ -65,7 +65,7 @@ private:
     void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
-    void setMixerTarget(Session* session);
+    void setBrushTarget(Session* session);
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
@@ -564,6 +564,8 @@ private:
     bool syncing_ = false;
     // Crayon en Derrière ou Effacer sur une cible sans transparence : la liste montre Normal, le réglage reste (PhotoCraft #20490)
     bool pencilTransparency_ = true;
+    bool artColorModes_ = false;
+    void showArtHistoryMode();
     bool pencilShowsNormal() const;
     void showPencilMode();
 };
