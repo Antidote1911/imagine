@@ -604,6 +604,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   avec compatibilité maximale. Imagine signale les rangées RLE trop longues et récupère les pixels du calque.
   Lors d'un réenregistrement au même format avec compatibilité maximale, Imagine conserve l'image fusionnée
   d'origine si elle est valide et que le contenu est resté inchangé, y compris après annulation d'une retouche.
+- Dans les fichiers PSD et PSB, Imagine et PhotoCraft retrouvent les cadres modifiables avec leur image,
+  leur tracé, leur masque de fusion et leur contour de couleur unie. Les autres lecteurs voient des groupes,
+  un masque vectoriel et un contour séparé. Le format natif des cadres de Photoshop reste à vérifier.
 - Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),
   positions, noms, opacité, visibilité, modes de fusion (noms SVG et Krita) et verrous ; les autres calques sont enregistrés
   comme leurs pixels, masques appliqués

@@ -18599,6 +18599,112 @@ void testAutoNest()
     CHECK(autoNest(d, {at("d")}) && d.layer(artboardOf(d, at("d"))).artboard->rect.x == 200);
 }
 
+static void testPsdFrames()
+{
+    using namespace img;
+    for (auto depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        for (bool big : {false, true}) {
+            Document d(120, 80);
+            d.color.format = {ColorMode::Rgb, depth};
+            const int child = d.addLayer("Rouge");
+            d.layer(child).pixels.fillRect({10, 10, 100, 60}, {255, 0, 0, 255});
+            ShapeStroke stroke;
+            stroke.width = 4;
+            stroke.align = StrokeAlign::Outside;
+            stroke.color = {0, 0, 1};
+            const int f = makeFrame(d, rectShape(30, 20, 60, 40), stroke, "Cadre", child);
+            CHECK(d.layer(child).smart);
+            d.layer(f).mask.emplace();
+            d.layer(f).mask->linked = false;
+            d.layer(f).mask->pixels.fillRect({40, 35, 7, 7}, {0, 0, 0, 255});
+            const int other = d.addLayer("Lié");
+            d.layer(child).link = d.layer(other).link = 5;
+            PsdWriteOptions options;
+            options.big = big;
+            std::string err;
+            std::vector<std::string> warnings;
+            const auto bytes = writePsd(d, err, &warnings, options);
+            CHECK(!bytes.empty());
+            if (bytes.empty()) continue;
+            const auto file = psd::parseFile(bytes);
+            CHECK(file.header.big == big);
+            CHECK(file.layers.size() == 7);
+            if (file.layers.size() != 7) continue;
+            const auto& records = file.layers;
+            CHECK(records[0].section() == 3 && records[1].section() == 3);
+            CHECK(records[3].block("pcFc") && records[3].block("vmsk") && records[3].mask);
+            CHECK(records[4].block("pcFs") && records[4].block("vstk") && records[4].block("vscg") && !records[4].rect.empty());
+            CHECK(records[5].block("pcFr") && !records[5].block("vmsk") && !records[5].mask);
+            Document back(1, 1);
+            warnings.clear();
+            CHECK(readPsd(bytes, back, err, &warnings));
+            CHECK(warnings.empty());
+            CHECK(back.validTree() && back.layerCount() == 3 && back.layer(1).frame);
+            if (back.layerCount() != 3 || !back.layer(1).frame) continue;
+            const auto& frame = back.layer(1);
+            CHECK(frame.group && !frame.expanded && frame.vmask && frame.vmask->path == d.layer(f).vmask->path);
+            CHECK(frame.mask && !frame.mask->linked && frame.mask->value(42, 37) == 0 && frame.mask->value(60, 37) == 255);
+            CHECK(frame.stroke == stroke && frameContent(back, 1) == 0 && back.layer(0).smart);
+            CHECK(!frame.link && back.layer(0).link && back.layer(0).link == back.layer(2).link);
+            CHECK(compositeAt(back, 28, 40).b == 255 && compositeAt(back, 28, 40).a == 255);
+            CHECK(compositeAt(back, 60, 37).r == 255 && compositeAt(back, 42, 37).a == 0);
+            CHECK(setFrameRect(back, 1, {25.5, 15.75, 85.5, 55.75}));
+            const auto saved = writePsd(back, err, nullptr, options);
+            Document again(1, 1);
+            CHECK(readPsd(saved, again, err) && again.layerCount() == 3 && again.layer(1).frame);
+            CHECK(again.layer(1).vmask && again.layer(1).vmask->path == back.layer(1).vmask->path);
+            // Une conversion en groupe ordinaire efface le marqueur du fichier d'origine.
+            again.layer(1).frame = false;
+            again.layer(1).stroke.reset();
+            const auto flattened = writePsd(again, err, nullptr, options);
+            const auto plain = psd::parseFile(flattened);
+            CHECK(std::none_of(plain.layers.begin(), plain.layers.end(), [](const auto& r) { return r.block("pcFr"); }));
+            if (depth != SampleType::U8 || big) continue;
+            // Une autre application a intercalé un calque, ou les métadonnées sont incomplètes.
+            // Le nom d'un groupe masqué ne suffit jamais à décider que c'est un cadre.
+            for (int kind = 0; kind < 4; ++kind) {
+                auto edited = psd::parseFile(bytes);
+                if (kind == 0) {
+                    auto extra = psd::parseFile(bytes);
+                    edited.layers.insert(edited.layers.begin() + 4, std::move(extra.layers[6]));
+                }
+                if (kind == 1) std::erase_if(edited.layers[4].blocks, [](const auto& b) { return b.key == "pcFs"; });
+                if (kind == 2) std::erase_if(edited.layers[5].blocks, [](const auto& b) { return b.key == "pcFr"; });
+                if (kind == 3)
+                    for (auto& b : edited.layers[5].blocks)
+                        if (b.key == "pcFr") b.data = std::make_shared<const psd::Bytes>(psd::Bytes{'{', '}', 0, 0});
+                Document ordinary(1, 1);
+                CHECK(readPsd(psd::writeFile(edited), ordinary, err));
+                CHECK(ordinary.validTree() && ordinary.layerCount() == (kind == 0 ? 6 : 5));
+                CHECK(std::none_of(ordinary.layers().begin(), ordinary.layers().end(), [](const auto& l) { return l.frame; }));
+            }
+        }
+    }
+
+    // Cadre vide, forme courbe, contour en tirets, aucun calque ajouté à la réouverture.
+    Document doc(100, 80);
+    doc.addGroup("Dossier");
+    ShapeStroke dash;
+    dash.width = 3.5f;
+    dash.opacity = 0.75f;
+    dash.color = {0.5f, 0.25f, 0.1f};
+    dash.dashes = {3, 1, 1, 1};
+    dash.dashOffset = 1.5f;
+    dash.join = LineJoin::Bevel;
+    dash.cap = LineCap::Round;
+    const int oval = makeFrame(doc, ellipseShape(12, 9, 73, 54), dash, "Ovale", -1);
+    makeFrame(doc, rectShape(30, 20, 60, 40), {}, "Sans contour", -1);
+    Document back(1, 1);
+    std::string err;
+    CHECK(readPsd(writePsd(doc, err), back, err));
+    CHECK(back.validTree() && back.layerCount() == 3);
+    if (back.layerCount() != 3) return;
+    CHECK(back.layer(oval).frame && back.layer(oval).stroke == dash && frameContent(back, oval) < 0);
+    CHECK(back.layer(oval + 1).frame && !back.layer(oval + 1).stroke && frameContent(back, oval + 1) < 0);
+    CHECK(back.layer(2).group && !back.layer(2).frame && back.parentOf(oval) == 2);
+    CHECK(compositeAt(doc, 48, 10) == compositeAt(back, 48, 10));
+}
+
 static void testAutoNestLockFiles()
 {
     Document d(24, 16);
@@ -22055,6 +22161,7 @@ int main()
     testCropFrame();
     testSoftObjectEdge();
     testFrames();
+    testPsdFrames();
     testSmartObjects();
     testSmartFilters();
     testConvertKeepsOpacity();

@@ -26288,6 +26288,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Smart Object saved as pixels</translation>
     </message>
     <message>
+        <source>géométrie du cadre non prise en charge, enregistrée comme groupe</source>
+        <translation>Unsupported frame geometry, saved as a group</translation>
+    </message>
+    <message>
         <source>le format PSD ne prend pas en charge les calques de filtre. Ce calque est omis.</source>
         <translation>PSD does not support filter layers. This layer was omitted.</translation>
     </message>

@@ -148,6 +148,7 @@ private:
     void layers();
     void divider();
     void record(const Layer& l);
+    void frameRecords(const Layer& l, Bytes data);
     std::vector<Block> content(const Layer& l);
     void pixels(LayerRecord& r, const Layer& l);
     void mask(LayerRecord& r, const Layer& l);
@@ -248,6 +249,8 @@ void Writing::mask(LayerRecord& r, const Layer& l)
 std::vector<Block> Writing::content(const Layer& l)
 {
     std::vector<Block> raw = l.psd ? l.psd->blocks : std::vector<Block>();
+    // Après conversion en groupe ordinaire, le bloc d'origine ne doit pas recréer le cadre.
+    dropBlocks(raw, [](std::string_view k) { return k == "pcFr"; });
     std::vector<Block> made;
     const Context& ctx = out_.ctx;
     const bool untouched = l.psd && l.psd->frozen && l.pixels.revision() == l.psd->revision && l.x == l.psd->x && l.y == l.psd->y;
@@ -494,6 +497,73 @@ void Writing::record(const Layer& l)
     out_.file.layers.push_back(std::move(r));
 }
 
+// Deux groupes éditables. Celui de l'image porte les masques, puis vient le contour
+// indépendant. Le groupe extérieur conserve les effets, les liens, l'opacité et le nom.
+void Writing::frameRecords(const Layer& l, Bytes data)
+{
+    Layer clip;
+    clip.group = true;
+    clip.name = "Frame Image";
+    clip.mask = l.mask;
+    clip.vmask = l.vmask;
+    clip.blend = BlendMode::Normal;
+    out_.ids.emplace(clip.uid, ++out_.nextId);
+    record(clip);
+    putBlock(out_.file.layers.back().blocks, "pcFc", {1, 0});
+    links_.u16(0);
+
+    if (l.stroke) {
+        Layer border;
+        border.name = "Frame Stroke";
+        border.shape = true;
+        border.vmask.emplace().path = l.vmask->path;
+        border.stroke = l.stroke;
+        // Pixels de secours du seul contour, dans la profondeur du document. Le rendu
+        // par bandes évite de construire une grande surface flottante autour du tracé.
+        const auto b = *l.vmask->path.controlBounds();
+        const double reach = strokeReach(*l.stroke);
+        const int x = static_cast<int>(std::floor(b[0] - reach)), y = static_cast<int>(std::floor(b[1] - reach));
+        const Rect area = Rect{x, y, static_cast<int>(std::ceil(b[2] + reach)) - x, static_cast<int>(std::ceil(b[3] + reach)) - y}.intersected(doc_.bounds());
+        if (!area.empty() && l.vmask->enabled) {
+            Document preview(area.w, area.h);
+            preview.color = doc_.color;
+            Layer outline;
+            outline.group = outline.frame = true;
+            outline.vmask = border.vmask;
+            translatePath(outline.vmask->path, -area.x, -area.y);
+            outline.stroke = l.stroke;
+            preview.restore({std::move(outline)}, 0);
+            border.pixels = mergedImage(preview).first;
+            border.x = area.x;
+            border.y = area.y;
+        }
+        border.visible = l.vmask->enabled;
+        out_.ids.emplace(border.uid, ++out_.nextId);
+        record(border);
+        LayerRecord& r = out_.file.layers.back();
+        r.flags |= layerflag::PixelsIrrelevant;
+        putBlock(r.blocks, "pcFs", {1, 0});
+        // Comme une forme sans fond : vscg décrit une couleur, vstk désactive le fond.
+        auto [key, desc] = fillToDesc(FillContent{}, out_.ctx);
+        Bytes fill(key.begin(), key.end());
+        const Bytes body = versionedBytes(desc);
+        fill.insert(fill.end(), body.begin(), body.end());
+        if (fill.size() % 2) fill.push_back(0);
+        putBlock(r.blocks, "vscg", std::move(fill));
+        Bytes stroke = writeStroke(&*l.stroke, false, out_.ctx.dpi);
+        if (stroke.size() % 2) stroke.push_back(0);
+        putBlock(r.blocks, "vstk", std::move(stroke));
+        links_.u16(0);
+    }
+    Layer outer = l;
+    outer.mask.reset();
+    outer.vmask.reset();
+    outer.stroke.reset();
+    record(outer);
+    if (data.size() % 2) data.push_back(0);
+    putBlock(out_.file.layers.back().blocks, "pcFr", std::move(data));
+}
+
 void Writing::layers()
 {
     // Numéros de lien sur 16 bits : ceux du document, renumérotés
@@ -501,8 +571,20 @@ void Writing::layers()
     for (const Layer& l : doc_.layers())
         if (l.link && links.size() < 65535) links.emplace(l.link, static_cast<uint16_t>(links.size() + 1));
     std::vector<int> opened(static_cast<size_t>(doc_.layerCount()) + 1, 0);
-    for (int i = 0; i < doc_.layerCount(); ++i)
-        if (doc_.isGroup(i)) ++opened[static_cast<size_t>(doc_.subtreeStart(i))];
+    std::unordered_map<int, Bytes> frames;
+    for (int i = 0; i < doc_.layerCount(); ++i) {
+        if (!doc_.isGroup(i)) continue;
+        int& count = opened[static_cast<size_t>(doc_.subtreeStart(i))];
+        ++count;
+        if (!doc_.layer(i).frame) continue;
+        Bytes data = writeFrame(doc_.layer(i));
+        if (data.empty()) {
+            note(doc_.layer(i), translate("core", "géométrie du cadre non prise en charge, enregistrée comme groupe").c_str());
+            continue;
+        }
+        ++count;
+        frames.emplace(i, std::move(data));
+    }
     std::vector<bool> filterBase(opened.size());
     for (int i = 0; i < doc_.layerCount(); ++i) {
         for (int k = opened[static_cast<size_t>(i)]; k > 0; --k) divider();
@@ -513,7 +595,8 @@ void Writing::layers()
             note(l, translate("core", "le format PSD ne prend pas en charge les calques de filtre. Ce calque est omis.").c_str());
             continue;
         }
-        record(l);
+        if (auto frame = frames.find(i); frame != frames.end()) frameRecords(l, std::move(frame->second));
+        else record(l);
         if (l.clipped && filterBase[depth]) {
             out_.file.layers.back().clipping = false;
             note(l, translate("core", "le filtre de base est omis. Ce calque est enregistré sans écrêtage.").c_str());
