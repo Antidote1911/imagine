@@ -389,6 +389,7 @@ add_library(imagine_ui STATIC
     src/ui/saveoptions.h src/ui/saveoptions.cpp
     src/ui/i18n.h src/ui/i18n.cpp
     src/ui/shortcutsdialog.h src/ui/shortcutsdialog.cpp
+    src/ui/kys.h src/ui/kys.cpp src/ui/toolcatalog.h
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layerpaneloptions.cpp src/ui/layercolors.h
     src/ui/newdocdialog.h src/ui/newdocdialog.cpp

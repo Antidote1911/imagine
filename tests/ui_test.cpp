@@ -79,6 +79,7 @@
 #include "modifierkeyspanel.h"
 #include "channelspanel.h"
 #include "shortcutsdialog.h"
+#include "kys.h"
 #include "stylepicker.h"
 #include "notespanel.h"
 #include "pathspanel.h"
@@ -12803,6 +12804,194 @@ private slots:
         edit->close();
         QVERIFY(!fade->isVisible());
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
+    }
+
+    void photoshopShortcutReader()
+    {
+        const auto read = [](const QByteArray& rows) {
+            return kys::read("<photoshop-keyboard-shortcuts>" + rows + "</photoshop-keyboard-shortcuts>");
+        };
+        QVERIFY(!kys::read("<wrong/>").error.isEmpty());
+        QVERIFY(!kys::read("<photoshop-keyboard-shortcuts>").error.isEmpty());
+        QVERIFY(!kys::read("<!DOCTYPE foo><photoshop-keyboard-shortcuts/>").error.isEmpty());
+        QVERIFY(!kys::read(QByteArray::fromHex("fffe")).error.isEmpty());
+        QVERIFY(!kys::read(QByteArray(kys::maxBytes + 1, ' ')).error.isEmpty());
+        QVERIFY(!read(QByteArray("<a>").repeated(512) + QByteArray("</a>").repeated(512)).error.isEmpty());
+        const auto set = read(R"(<tool name="Move Tool"> V </tool>
+<command name="Copy"><shortcut>Ctrl+C</shortcut><shortcut>F3</shortcut></command>
+<command name="Été &amp; neige" pc-id="image.test"><shortcut><![CDATA[Ctrl+é]]></shortcut><shortcut>Ctrl++</shortcut></command>
+<command name="Test"><shortcut>Control + Shift + Numpad 6</shortcut><shortcut>Ctrl+Left Arrow</shortcut><shortcut>Win+X</shortcut></command>
+<command name="Without keys"/><tool name="Brush Tool">Alt+B</tool>
+<unknown><command name="ignored"/></unknown><command id="123"/>)");
+        QVERIFY2(set.error.isEmpty(), qPrintable(set.error));
+        QCOMPARE(set.rows.size(), size_t(6));
+        QCOMPARE(set.rows[0].shortcuts.size(), size_t(2));
+        QCOMPARE(set.rows[0].shortcuts[0].keys, QStringLiteral("Ctrl+C"));
+        QCOMPARE(set.rows[1].name, QStringLiteral("Été & neige"));
+        QCOMPARE(set.rows[1].id, QStringLiteral("image.test"));
+        QCOMPARE(set.rows[1].line, 3);
+        QCOMPARE(set.rows[1].shortcuts.at(0).keys, QStringLiteral("Ctrl+2"));
+        QCOMPARE(set.rows[1].shortcuts.at(1).keys, QStringLiteral("Ctrl++"));
+        QCOMPARE(set.rows[2].shortcuts.at(0).keys, QStringLiteral("Ctrl+Shift+6"));
+        QCOMPARE(set.rows[2].shortcuts.at(1).keys, QStringLiteral("Ctrl+Left"));
+        QVERIFY(set.rows[2].shortcuts.at(2).keys.isEmpty());
+        QVERIFY(set.rows[3].shortcuts.empty());
+        QVERIFY(set.rows[4].tool && set.rows[4].shortcuts.at(0).keys == QStringLiteral("V"));
+        QVERIFY(set.rows[5].shortcuts.at(0).keys.isEmpty());
+        const auto mac = read(R"(<command name="Filter"><shortcut>Control+Opt+Cmd+G</shortcut><shortcut>⌥⇧⌘L</shortcut></command>)");
+        QCOMPARE(mac.rows.at(0).shortcuts.at(0).keys, QStringLiteral("Meta+Ctrl+Alt+G"));
+        QCOMPARE(mac.rows.at(0).shortcuts.at(1).keys, QStringLiteral("Ctrl+Alt+Shift+L"));
+        // Un homonyme est départagé par son raccourci d'origine. Une touche retirée à une
+        // commande et attribuée à une autre apparaît des deux côtés dans l'aperçu.
+        std::vector<ShortcutEntry> entries{
+            {"a", "A", "Levels…", "Ctrl+L", "F2"}, {"b", "B", "Levels", "", "F4"},
+            {"c", "C", "Gamma", "Ctrl+G", "Ctrl+L"}, {"d", "D", "Copy", "Ctrl+C", "Ctrl+C"}};
+        const auto plan = kys::plan(read(R"(<command name="Levels..."><shortcut>F3</shortcut><shortcut>Ctrl+L</shortcut></command>
+<command name="Gamma"/><command name="X" craft-id="b"><shortcut>Ctrl+C</shortcut></command>)"), entries);
+        QCOMPARE(plan.changes.size(), 4);
+        QCOMPARE(plan.changes.value("a"), QStringLiteral("Ctrl+L"));
+        QCOMPARE(plan.changes.value("b"), QStringLiteral("Ctrl+C"));
+        QVERIFY(plan.changes.value("c").isEmpty() && plan.changes.value("d").isEmpty());
+        QCOMPARE(plan.notices.size(), size_t(1));
+        const auto overlap = kys::plan(read(R"(<command name="Copy"><shortcut>F7</shortcut></command>
+<command name="Gamma"><shortcut>F7</shortcut></command>)"), entries);
+        QCOMPARE(overlap.changes.size(), 1);
+        QCOMPARE(overlap.changes.value("c"), QStringLiteral("F7"));
+        QCOMPARE(overlap.notices.size(), size_t(1));
+        const auto many = read("<command name='Copy'>" + QByteArray("<shortcut>F3</shortcut>").repeated(65) + "</command>");
+        const auto capped = kys::plan(many, entries);
+        QCOMPARE(capped.changes.value("d"), QStringLiteral("F3"));
+        QVERIFY(capped.notices.size() == 1 && capped.notices.front().line == 0);
+    }
+
+    void photoshopShortcuts()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings settings;
+        std::map<Tool, char> original;
+        for (const auto& group : toolGroups())
+            for (Tool t : group) original[t] = toolKey(t);
+        const auto saved = settings.allKeys();
+        QVariantMap before;
+        for (const auto& k : saved)
+            if (k.startsWith(QStringLiteral("shortcuts/"))) before[k] = settings.value(k);
+        const auto restore = qScopeGuard([&] {
+            setToolKeys(original);
+            settings.remove(QStringLiteral("shortcuts"));
+            for (auto it = before.cbegin(); it != before.cend(); ++it) settings.setValue(it.key(), it.value());
+        });
+        const auto path = dir.filePath(QStringLiteral("Studio.KYS"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray::fromHex("efbbbf"));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<photoshop-keyboard-shortcuts version="4" filename="$$$/FileName/Presets/KeyboardCustomization/Mon=jeu=Mon=jeu">
+  <command kind="static" name="Open..." id="183"><shortcut>Cmd+Alt+F8</shortcut></command>
+  <command kind="static" name="Dupliquer…"><shortcut>Cmd+Shift+F8</shortcut></command>
+  <command name="Missing command"><shortcut>Cmd+F3</shortcut></command>
+  <tool name="Move Tool">V</tool><tool name="Pencil Tool">N</tool>
+  <tool name="Tool with invalid keys" craft-id="tools.select.brush">Cmd+K</tool>
+</photoshop-keyboard-shortcuts>)");
+        file.close();
+        const auto psp = dir.filePath(QStringLiteral("Keyboard Shortcuts.psp"));
+        QVERIFY(QFile::copy(path, psp));
+        const auto set = kys::readFile(path);
+        QVERIFY2(set.error.isEmpty(), qPrintable(set.error));
+        QCOMPARE(set.name, QStringLiteral("Mon=jeu"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.newDocument(240, 180, false);
+        const auto open = w.command(QStringLiteral("file.open"));
+        const auto duplicate = w.command(QStringLiteral("image.duplicate"));
+        const auto initial = open->shortcut();
+        const auto pencil = toolKey(Tool::Pencil);
+        int reviews = 0;
+        const auto run = [&](bool apply, bool confirm, bool drop) {
+            QTimer::singleShot(0, &w, [&, apply, confirm] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(5000, dlg, &QDialog::reject);
+                QTimer::singleShot(0, dlg, [&, dlg, apply, confirm] {
+                    auto* preview = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(preview && preview != dlg);
+                    const auto close = qScopeGuard([&] {
+                        if (apply) preview->accept();
+                        else preview->reject();
+                        QTimer::singleShot(0, dlg, [dlg, confirm] {
+                            if (confirm) dlg->accept();
+                            else dlg->reject();
+                        });
+                    });
+                    ++reviews;
+                    const auto changes = preview->findChild<QTreeWidget*>(QStringLiteral("shortcutImportChanges"));
+                    const auto notes = preview->findChild<QTreeWidget*>(QStringLiteral("shortcutImportNotes"));
+                    QVERIFY(changes && notes);
+                    QCOMPARE(notes->topLevelItemCount(), 2);
+                    QSet<QString> ids;
+                    for (int i = 0; i < changes->topLevelItemCount(); ++i)
+                        ids.insert(changes->topLevelItem(i)->data(0, Qt::UserRole).toString());
+                    QVERIFY(ids.contains("file.open") && ids.contains("image.duplicate") && ids.contains("tools.togglePreviewMode"));
+                    QVERIFY(ids.contains(QStringLiteral("tools.select.%1").arg(int(Tool::Pencil))));
+                    QCOMPARE(open->shortcut(), initial);
+                    QCOMPARE(toolKey(Tool::Pencil), pencil);
+                    if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && reviews == 1)
+                        preview->grab().save(shots + QStringLiteral("/import-raccourcis.png"));
+                });
+            });
+            if (drop) dropFiles(w, view->mapTo(&w, view->rect().center()), {psp});
+            else QVERIFY(w.openFile(path));
+        };
+        run(false, true, false);
+        QCOMPARE(open->shortcut(), initial);
+        run(true, false, true);
+        QCOMPARE(open->shortcut(), initial);
+        QCOMPARE(toolKey(Tool::Pencil), pencil);
+        run(true, true, false);
+        QCOMPARE(reviews, 3);
+        QCOMPARE(open->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+F8")));
+        QCOMPARE(duplicate->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+F8")));
+        QCOMPARE(toolKey(Tool::Pencil), 'N');
+        QCOMPARE(toolKey(Tool::Move), 'V');
+        QCOMPARE(toolKey(Tool::Artboard), 'V');
+        QCOMPARE(w.documentArea()->count(), 1);
+        QVERIFY(!view->isTransforming());
+        MainWindow reopened;
+        QCOMPARE(reopened.command(QStringLiteral("file.open"))->shortcut(), open->shortcut());
+        QVERIFY(settings.contains(QStringLiteral("shortcuts/tools.togglePreviewMode")));
+        QVERIFY(settings.value(QStringLiteral("shortcuts/tools.togglePreviewMode")).toString().isEmpty());
+        // Le bouton Importer reprend les modifications en cours. Un second import identique
+        // ne propose plus aucun changement.
+        const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+        bool reviewed = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* load = dialog->findChild<QPushButton*>(QStringLiteral("shortcutImport"));
+            QVERIFY(load);
+            QTimer::singleShot(0, dialog, [&, dialog] {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(picker);
+                QTimer::singleShot(3000, picker, &QDialog::reject);
+                picker->selectFile(path);
+                QTimer::singleShot(0, dialog, [&] {
+                    auto* preview = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(preview);
+                    const auto done = qScopeGuard([&] { preview->reject(); });
+                    auto* changes = preview->findChild<QTreeWidget*>(QStringLiteral("shortcutImportChanges"));
+                    QVERIFY(changes && changes->topLevelItemCount() == 0);
+                    reviewed = true;
+                });
+                QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+            });
+            load->click();
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        QVERIFY(reviewed);
     }
 
     void togglePreviewShortcut()
