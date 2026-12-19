@@ -21347,6 +21347,38 @@ Do you want to continue?</translation>
         <source>Glissez la lumière autour du centre pour l’orienter. Rapprochez-la du centre pour l’élever.</source>
         <translation>Drag the light around the center to aim it. Move it closer to the center to raise it.</translation>
     </message>
+    <message>
+        <source>Anneau</source>
+        <translation>Ring</translation>
+    </message>
+    <message>
+        <source>Carré</source>
+        <translation>Square</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <translation>Triangle</translation>
+    </message>
+    <message>
+        <source>Hexagone</source>
+        <translation>Hexagon</translation>
+    </message>
+    <message>
+        <source>Étoile</source>
+        <translation>Star</translation>
+    </message>
+    <message>
+        <source>Cœur</source>
+        <translation>Heart</translation>
+    </message>
+    <message>
+        <source>Croix</source>
+        <translation>Cross</translation>
+    </message>
+    <message>
+        <source>Forme personnalisée</source>
+        <translation>Custom Shape</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

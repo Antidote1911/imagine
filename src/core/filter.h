@@ -279,8 +279,11 @@ int lensPreviewStep(int width, int height, double zoom);
 void lensBlur(FloatImage& px, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap = nullptr);
 // Sur les couches du document (FilterSamples::Together)
 void lensBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, int x0, int y0, const LensSpec& spec, const std::vector<float>* depthMap = nullptr);
-// Filtre › Flou › Flou de forme : moyenne sur une forme personnalisée posée dans un carré de côté 2 × rayon
-// (comme PhotoCraft, CustomShapeBlur : la forme pleine sert de noyau)
+// Filtre › Flou › Flou de forme. Masque analytique de côté 2 × plafond(rayon) + 1 ou couverture
+// du tracé personnalisé de la bibliothèque, avec la même orientation que la vignette.
+enum class BlurShape { Circle, Ring, Square, Diamond, Triangle, Hexagon, Star, Heart, Cross };
+std::vector<float> blurShapeMask(float radius, BlurShape shape);
+void shapeBlur(FloatImage& px, int w, int h, float radius, BlurShape shape);
 void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape);
 void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, float centerY, FlareLens lens, Rect canvas = {});
 

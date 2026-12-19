@@ -29721,6 +29721,93 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void shapeBlurPresets()
+    {
+        const auto clear = [] {
+            QSettings settings;
+            for (const auto* key : {"shapeBlurRadius", "shapeBlurPreset", "shapeBlurShape"})
+                settings.remove(QStringLiteral("filter/") + QLatin1String(key));
+        };
+        clear();
+        const auto restore = qScopeGuard(clear);
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, false);
+        auto* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 120, 80}, {0, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({58, 38, 4, 4}, {255, 255, 255, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Point"));
+        const auto plain = s->render();
+        const auto open = [&](std::function<void(QDialog*, QComboBox*, ShapePicker*)> edit) {
+            QTimer::singleShot(20, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* preset = dlg->findChild<QComboBox*>("shapeBlurPreset");
+                auto* picker = dlg->findChild<ShapePicker*>("shapeBlurShapes");
+                QVERIFY(preset && picker);
+                edit(dlg, preset, picker);
+            });
+            w.command(QStringLiteral("filter.blur.shapeBlur"))->trigger();
+        };
+        std::vector<std::string> values, details;
+        open([&](QDialog* dlg, QComboBox* preset, ShapePicker* picker) {
+            QCOMPARE(preset->count(), 10);
+            const auto compact = dlg->height();
+            QCOMPARE(preset->currentText(), QStringLiteral("Cercle"));
+            QVERIFY(!picker->isVisible());
+            for (int i = 0; i < 9; ++i) {
+                preset->setCurrentIndex(i);
+                QVERIFY(!preset->itemIcon(i).isNull());
+                QCOMPARE(dlg->findChild<QLineEdit*>("shapeBlurPath")->text(), QStringLiteral("[%1]").arg(i));
+            }
+            preset->setCurrentIndex(1);
+            QCOMPARE(preset->currentText(), QStringLiteral("Anneau"));
+            QCoreApplication::processEvents();
+            const auto ring = s->render();
+            QVERIFY(plain != ring);
+            QCOMPARE(ring.pixelColor(60, 40).red(), 0);
+            QVERIFY(ring.pixelColor(68, 40).red() > 0);
+            ActionsPanel::captureDialog(dlg, values, details);
+            preset->setCurrentIndex(9);
+            QVERIFY(picker->isVisible());
+            picker->choose(0, 0);
+            QCoreApplication::processEvents();
+            QVERIFY(s->render() != ring);
+            QVERIFY(dlg->height() > compact);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(preset->currentIndex(), 1);
+            QVERIFY(!picker->isVisible());
+            QCoreApplication::processEvents();
+            QCOMPARE(s->render(), ring);
+            QCOMPARE(dlg->height(), compact);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/flou-anneau.png"));
+            dlg->accept();
+        });
+        const auto filtered = s->render();
+        QVERIFY(plain != filtered);
+        s->undo();
+        open([](QDialog* dlg, QComboBox* preset, ShapePicker*) {
+            QCOMPARE(preset->currentIndex(), 1);
+            preset->setCurrentIndex(3);
+            dlg->reject();
+        });
+        QCOMPARE(s->render(), plain);
+        QCOMPARE(QSettings().value(QStringLiteral("filter/shapeBlurPreset")).toInt(), 1);
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        open([&](QDialog* dlg, QComboBox* preset, ShapePicker*) {
+            preset->setCurrentIndex(8);
+            ActionsPanel::applyDialog(dlg, values);
+            dlg->accept();
+        });
+        QCOMPARE(s->render(), filtered);
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+    }
+
     void smartFlareAndShape()
     {
         MainWindow w;
@@ -29805,6 +29892,8 @@ private slots:
             QCOMPARE(state->text(), recorded);
             state->setText(QStringLiteral("[\"Invalid\",\"?\"]"));
             QCOMPARE(state->text(), recorded);
+            QCoreApplication::processEvents();
+            QCOMPARE(dlg->findChild<QLabel*>("shapeBlurSample")->size(), QSize(32, 32));
             if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
                 dlg->grab().save(dir + QStringLiteral("/flou-forme.png"));
             dlg->accept();

@@ -599,8 +599,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
 - In Lens Flare, click the thumbnail to position the flare. On a Smart Object, the center follows the
-  bounds of the content when you move or resize it. Shape Blur saves a copy of the selected path in
-  Smart Filters and recorded actions. Renaming or deleting the shape in the library leaves the result intact.
+  bounds of the content when you move or resize it.
+- Shape Blur offers Circle, Ring, Square, Diamond, Triangle, Hexagon, Star, Heart and Cross.
+  Choose Custom Shape to browse the library. The blur preserves the drawing’s orientation, holes
+  and antialiased edges. Smart Filters and recorded actions keep a copy of the selected path.
+  Renaming or deleting the shape in the library leaves the result intact.
 - In Filter › Render › Lighting Effects, combine up to 16 lights. Click a numbered source to set
   its color and intensity. Drag a spotlight or its target, then drag the squares to adjust the cone.
   Drag the circle around a point light to set its radius. To aim an infinite light, drag it around

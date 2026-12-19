@@ -1091,11 +1091,23 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     return r;
 }
 
+static QIcon blurShapeIcon(img::BlurShape shape)
+{
+    // La même empreinte que pour le calcul, réduite avec anticrénelage.
+    const auto mask = img::blurShapeMask(30, shape);
+    QImage icon(71, 71, QImage::Format_RGB32);
+    icon.fill(qRgb(230, 230, 230));
+    for (int y = 0; y < 61; ++y)
+        for (int x = 0; x < 61; ++x)
+            if (mask[size_t(y * 61 + x)] > 0) icon.setPixel(x + 5, y + 5, qRgb(40, 40, 40));
+    return QIcon(QPixmap::fromImage(icon.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+}
+
 std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
 {
-    // La boîte de Photoshop : Rayon, puis la liste des formes personnalisées ; la forme choisie reste d'une
-    // ouverture à l'autre (par son nom) ; au départ, un cercle plein comme dans PhotoCraft
+    // Formes analytiques de PhotoCraft puis formes personnalisées de la bibliothèque.
     AdjustDialog dlg(parent, session, QObject::tr("Flou de forme"));
+    dlg.layout()->setSizeConstraint(QLayout::SetFixedSize);
     QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon :"), 5, 1000, remembered(QStringLiteral("shapeBlurRadius"), 10), 0);
     radius->setSuffix(QObject::tr(" pixels"));
     const QString savedName = QSettings().value(QStringLiteral("filter/shapeBlurShape")).toString();
@@ -1103,6 +1115,18 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     for (const img::ShapeGroup& g : ShapeLibrary::instance().groups())
         for (const img::ShapePreset& p : g.items)
             if (!savedName.isEmpty() && QString::fromStdString(p.name) == savedName) *shape = p;
+    auto* preset = new QComboBox;
+    preset->setObjectName(QStringLiteral("shapeBlurPreset"));
+    preset->setProperty("actionSkip", true);
+    preset->setIconSize({28, 28});
+    const QStringList names{QObject::tr("Cercle"), QObject::tr("Anneau"), QObject::tr("Carré"), QObject::tr("Losange"),
+                            QObject::tr("Triangle"), QObject::tr("Hexagone"), QObject::tr("Étoile"), QObject::tr("Cœur"), QObject::tr("Croix")};
+    const int custom = int(names.size());
+    for (int i = 0; i < custom; ++i) preset->addItem(blurShapeIcon(img::BlurShape(i)), names[i]);
+    preset->addItem(QObject::tr("Forme personnalisée"));
+    const int last = QSettings().value(QStringLiteral("filter/shapeBlurPreset"), savedName.isEmpty() ? 0 : custom).toInt();
+    preset->setCurrentIndex(std::clamp(last, 0, custom));
+    dlg.addRow(QObject::tr("Forme :"), preset);
     auto* picker = new ShapePicker;
     picker->setObjectName(QStringLiteral("shapeBlurShapes"));
     picker->setMinimumHeight(180);
@@ -1110,6 +1134,8 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     auto* fields = new QHBoxLayout(row);
     fields->setContentsMargins(0, 0, 0, 0);
     auto* sample = new QLabel;
+    sample->setFixedSize(32, 32);
+    sample->setObjectName(QStringLiteral("shapeBlurSample"));
     auto* current = new QLabel;
     current->setObjectName(QStringLiteral("shapeBlurName"));
     current->setTextFormat(Qt::PlainText);
@@ -1117,7 +1143,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     current->setMaximumWidth(270);
     fields->addWidget(sample);
     fields->addWidget(current, 1);
-    dlg.addRow(QObject::tr("Forme :"), row);
+    dlg.addRow(row);
     dlg.addRow(picker);
     // Garder le tracé avec l'action et le filtre, y compris si la forme est ensuite renommée ou supprimée.
     auto* state = new QLineEdit(&dlg);
@@ -1125,23 +1151,42 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     state->setMaxLength(16 * 1024 * 1024);
     state->hide();
     const auto sync = [=] {
+        const QSignalBlocker block(state);
+        const int index = preset->currentIndex();
+        row->setVisible(index == custom);
+        picker->setVisible(index == custom);
+        if (index != custom) {
+            state->setText(QString::fromUtf8(QJsonDocument(QJsonArray{index}).toJson(QJsonDocument::Compact)));
+            return;
+        }
         sample->setPixmap(shapeIcon(shape->path, {32, 32}).pixmap(32, 32));
         const auto name = QString::fromStdString(shape->name);
         current->setText(name);
         const auto bytes = img::encodePath(shape->path);
         const auto path = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())).toBase64();
-        const QSignalBlocker block(state);
         state->setText(QString::fromUtf8(QJsonDocument(QJsonArray{name, QString::fromLatin1(path)}).toJson(QJsonDocument::Compact)));
     };
     sync();
-    const auto choose = [&dlg, shape, sync](const img::ShapePreset& p) {
-        *shape = p;
+    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [&dlg, sync] {
         sync();
+        dlg.layout()->activate();
+        dlg.changed();
+    });
+    const auto choose = [&dlg, shape, sync, preset, custom](const img::ShapePreset& p) {
+        *shape = p;
+        const QSignalBlocker block(preset);
+        preset->setCurrentIndex(custom);
+        sync();
+        dlg.layout()->activate();
         dlg.changed();
     };
     QObject::connect(picker, &ShapePicker::chosen, &dlg, choose);
-    QObject::connect(state, &QLineEdit::textChanged, &dlg, [choose, sync](const QString& text) {
+    QObject::connect(state, &QLineEdit::textChanged, &dlg, [choose, sync, preset, custom](const QString& text) {
         const auto v = QJsonDocument::fromJson(text.toUtf8()).array();
+        if (v.size() == 1 && v[0].toInt(-1) >= 0 && v[0].toInt(-1) < custom) {
+            preset->setCurrentIndex(v[0].toInt());
+            return;
+        }
         if (v.size() == 2 && v[0].isString() && v[1].isString()) {
             const auto decoded = QByteArray::fromBase64(v[1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
             const auto path = img::decodePath({reinterpret_cast<const uint8_t*>(decoded.constData()), size_t(decoded.size())});
@@ -1152,14 +1197,20 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
         }
         sync();
     });
-    const auto r = runFilter(dlg, session, QObject::tr("Flou de forme"), [radius, shape] {
+    const auto r = runFilter(dlg, session, QObject::tr("Flou de forme"), [radius, shape, preset, custom] {
         const float rad = static_cast<float>(radius->value());
+        if (preset->currentIndex() != custom) {
+            const auto builtin = img::BlurShape(preset->currentIndex());
+            return Fn([rad, builtin](img::FloatImage& px, int w, int h, int, int) { img::shapeBlur(px, w, h, rad, builtin); }, kLayer, kChannels);
+        }
         const img::Path path = shape->path;
         return Fn([rad, path](img::FloatImage& px, int w, int h, int, int) { img::shapeBlur(px, w, h, rad, path); }, kLayer, kChannels);
     });
     if (r) {
         remember(QStringLiteral("shapeBlurRadius"), radius->value());
-        QSettings().setValue(QStringLiteral("filter/shapeBlurShape"), QString::fromStdString(shape->name));
+        remember(QStringLiteral("shapeBlurPreset"), preset->currentIndex());
+        if (preset->currentIndex() == custom)
+            QSettings().setValue(QStringLiteral("filter/shapeBlurShape"), QString::fromStdString(shape->name));
     }
     return r;
 }

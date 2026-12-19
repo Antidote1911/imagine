@@ -655,9 +655,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
 - Dans Halo, cliquez sur la vignette pour déplacer le centre du reflet. Sur un objet dynamique, il suit
-  les limites du contenu quand vous déplacez ou redimensionnez l’objet. Dans Flou de forme, le filtre
-  dynamique et les actions enregistrées gardent une copie du tracé choisi. Vous pouvez renommer ou
-  supprimer la forme dans la bibliothèque sans changer le résultat.
+  les limites du contenu quand vous déplacez ou redimensionnez l’objet.
+- Flou de forme propose Cercle, Anneau, Carré, Losange, Triangle, Hexagone, Étoile, Cœur et Croix.
+  Choisissez Forme personnalisée pour ouvrir la bibliothèque. Le flou respecte l’orientation du dessin,
+  ses trous et ses contours lissés. Le filtre dynamique et les actions enregistrées gardent une copie du
+  tracé choisi. Vous pouvez renommer ou supprimer la forme dans la bibliothèque sans changer le résultat.
 - Dans Filtre › Rendu › Eclairage, combinez jusqu’à 16 lumières. Cliquez sur une source numérotée
   pour choisir sa couleur et son intensité. Déplacez le spot ou sa cible, puis faites glisser les carrés
   du cône pour régler son ouverture. Le cercle d’une lumière ponctuelle délimite sa portée. Pour une
