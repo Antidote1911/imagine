@@ -616,6 +616,10 @@ Fait :
       par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
       signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
       illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [x] Dépôt de fichiers sur le canevas (#4833, #12806). Placement dans la vue visée, dans l'ordre reçu,
+      avec le cadre sous le pointeur comme cible même en vue tournée. Un dépôt distinct valide la
+      transformation précédente. Hors canevas, ouverture en documents séparés dans l'ordre naturel des noms.
+- [ ] Le dépôt d'un PDF multipage sur le canevas ne le sépare pas encore en calques par page (#13136).
 - [x] Importer et incorporer plusieurs fichiers (#14107). Lecture dans l'ordre choisi, un calque et une
       transformation par fichier. Échap passe au suivant sans état à rétablir. Le placement et sa
       transformation s'annulent ensemble. Un changement de document suspend la série. Elle laisse intact

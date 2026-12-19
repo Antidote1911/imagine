@@ -11442,7 +11442,34 @@ void MainWindow::dropEvent(QDropEvent* e)
     QStringList files;
     for (const QUrl& url : e->mimeData()->urls())
         if (url.isLocalFile()) files << url.toLocalFile();
-    for (const QString& file : inNameOrder(files)) openFile(file);
+    CanvasWidget* target = nullptr;
+    for (QWidget* w = childAt(e->position().toPoint()); w && !target; w = w->parentWidget())
+        target = qobject_cast<CanvasWidget*>(w);
+    if (target && area_->indexOf(target) >= 0) {
+        // Un dépôt sur une vue incorpore les images dans l'ordre reçu. Les bibliothèques de
+        // motifs gardent leur commande d'importation, quel que soit l'endroit du dépôt.
+        QStringList images;
+        for (const QString& file : files) {
+            if (QFileInfo(file).suffix().compare(QStringLiteral("pat"), Qt::CaseInsensitive) == 0) openFile(file);
+            else images << file;
+        }
+        if (!images.isEmpty()) {
+            const QPointF point = target->toDoc(target->unrotate(target->mapFrom(this, e->position())));
+            const auto& doc = target->session()->doc();
+            const int frame = img::frameAt(doc, point.x(), point.y());
+            const uint64_t uid = frame >= 0 ? doc.layer(frame).uid : 0;
+            tabs_->setCurrentIndex(area_->indexOf(target));
+            if (currentCanvas() != target || target->isStroking()) return;
+            target->commitTransform();
+            if (target->isTransforming()) return;
+            target->commitText();
+            target->setFocus(Qt::OtherFocusReason);
+            target->session()->queuePlaces(images, uid);
+            placeNextFile();
+        }
+    } else {
+        for (const QString& file : inNameOrder(files)) openFile(file);
+    }
     e->acceptProposedAction();
 }
 

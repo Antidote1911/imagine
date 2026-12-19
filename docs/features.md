@@ -307,6 +307,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - If a linked file changed while the document was closed, Imagine keeps the saved image and marks the link
   as modified. Choose Layer › Smart Objects › Update Modified Content to load the new version. Missing
   or unreadable files also leave the last image intact.
+- Drop images onto a canvas to embed them in that document in the order received. Dropping onto
+  a frame replaces its contents even if the frame is not selected. Outside the canvas, files open
+  in separate tabs in natural filename order.
 - In File › Place Embedded, select several files to place each image on its own layer. Confirm the
   transform to move on to the next image or press Esc to skip the current one. Undo removes one
   confirmed placement at a time. If you switch documents, placement resumes when you return.

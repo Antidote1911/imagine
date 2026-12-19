@@ -12964,6 +12964,10 @@ Do you want to continue?</translation>
         <source>Objets dynamiques liés mis à jour après modification du fichier : %1</source>
         <translation>Linked Smart Objects updated after a file changed on disk: %1</translation>
     </message>
+    <message>
+        <source>Le cadre de destination n&apos;est plus disponible.</source>
+        <translation>The destination frame is no longer available.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
