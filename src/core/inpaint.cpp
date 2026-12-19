@@ -412,6 +412,52 @@ void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>&
 
 } // namespace
 
+// Correcteur localisé, un seul tampon. Une répétition entière doit tenir de chaque côté
+// de la zone à corriger. Une ligne ou une colonne unie ne prouve pas qu’il y a un motif.
+std::vector<float> repeatingPatch(int w, int h, int ch, const std::vector<float>& pixels, const std::vector<uint8_t>& hole, Rect bounds)
+{
+    const int margin = std::min(bounds.w, bounds.h) / 2;
+    if (margin < 2 || std::max(bounds.w, bounds.h) + 2 * margin > kRefineExtent) return {};
+    const Rect area{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin};
+    if (area != area.intersected({0, 0, w, h}) || ch < 2 || hole.size() != static_cast<size_t>(w) * h || pixels.size() != hole.size() * ch) return {};
+
+    const auto index = [w](int x, int y) { return static_cast<size_t>(y) * w + x; };
+    const auto* corner = pixels.data() + index(area.x, area.y) * ch;
+    const auto period = [&](int length, int step) {
+        for (int p = 1; p <= margin; ++p) {
+            int i = p;
+            for (; i < length; ++i) {
+                const auto* current = corner + i * step;
+                if (!std::equal(current, current + ch, current - p * step)) break;
+            }
+            if (i == length) return p;
+        }
+        return 0;
+    };
+    const int dx = period(area.w, ch);
+    if (dx <= 1) return {};
+    const int dy = period(area.h, w * ch);
+    if (dy <= 1) return {};
+    const auto tile = [&](int x, int y) {
+        return corner + ((y - area.y) % dy * w + (x - area.x) % dx) * ch;
+    };
+    // Vérifier également les angles intacts du rectangle englobant, puis copier uniquement sous le tampon.
+    for (int y = area.y; y < area.bottom(); ++y)
+        for (int x = area.x; x < area.right(); ++x) {
+            const size_t i = index(x, y);
+            const auto* p = pixels.data() + i * ch;
+            if (p[ch - 1] != 1 || !std::all_of(p, p + ch, [](float v) { return std::isfinite(v); })) return {};
+            if (!hole[i] && !std::equal(p, p + ch, tile(x, y))) return {};
+        }
+    auto result = pixels;
+    for (int y = bounds.y; y < bounds.bottom(); ++y)
+        for (int x = bounds.x; x < bounds.right(); ++x) {
+            const size_t i = index(x, y);
+            if (hole[i]) std::copy_n(tile(x, y), ch, result.data() + i * ch);
+        }
+    return result;
+}
+
 std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed)
 {
     CompleteOptions options;

@@ -573,7 +573,7 @@ std::vector<float> synthesize(int w, int h, int ch, const std::vector<float>& im
 }
 
 Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& sample, SpotType type, float size,
-              BlendMode mode, bool replace, bool keepAlpha, Rect canvas)
+              BlendMode mode, bool replace, bool keepAlpha, Rect canvas, bool singlePoint)
 {
     const Rect bounds = tightBounds(coverage, canvas);
     if (bounds.empty()) return {};
@@ -607,7 +607,8 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const Pi
         return c.empty() ? membraneFill(w, h, channels, img, domain) : c;
     };
     if (type == SpotType::ContentAware) {
-        filled = contentAware();
+        if (singlePoint) filled = repeatingPatch(w, h, channels, img, hole, bounds.translated(-win.x, -win.y));
+        if (filled.empty()) filled = contentAware();
     } else if (type == SpotType::CreateTexture) {
         filled = synthesize(w, h, channels, img, domain, static_cast<int>(std::clamp(size / 4, 6.0f, 32.0f)), 0x5eed);
     } else {

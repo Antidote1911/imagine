@@ -952,6 +952,7 @@ private:
         std::optional<img::BrushStroke> coverage;
         bool spot = false;
         bool remove = false; // outil Retirer : le trait peint mask, montré en incrustation
+        bool singlePoint = true; // Correcteur localisé : un seul clic peut prolonger un carreau périodique
     };
     std::optional<Heal> heal_;
     // Outil Retirer, « Supprimer après chaque trait » décoché : les traits attendent Entrée, pour le calque où ils ont

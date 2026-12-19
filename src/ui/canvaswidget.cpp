@@ -2814,7 +2814,10 @@ void CanvasWidget::paintSegment(float x, float y, float p)
         if (!airTimer_.isActive()) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
-    if (heal_ && heal_->coverage) heal_->coverage->lineTo(x, y, p);
+    if (heal_ && heal_->coverage) {
+        heal_->singlePoint = false;
+        heal_->coverage->lineTo(x, y, p);
+    }
     if (heal_ && heal_->remove) update(); // l'incrustation grandit avec le trait
     strokeEnd_ = StrokePoint{QPointF(x, y), p};
     if (cloneOffset_) update();
@@ -3441,7 +3444,7 @@ void CanvasWidget::pointerRelease()
                 const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
                 session_->paintTarget()->pixels = heal_->before.pixels;
                 img::spotHeal(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
-                              session_->doc().bounds());
+                              session_->doc().bounds(), heal_->singlePoint);
                 session_->notifyPixels(toQRect(all));
             } else {
                 const HealSettings& h = tools_->heal;

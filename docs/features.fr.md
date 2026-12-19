@@ -288,7 +288,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
 - Correcteur localisé : le trait est rempli d'après son entourage (contenu pris en compte, création de texture
-  ou correspondance de l'approximation) et fondu dans l'image
+  ou correspondance de l'approximation) et fondu dans l'image.
+  En mode Contenu pris en compte, un clic sur une texture opaque régulière prolonge le motif quand il se répète
+  exactement autour de la zone à corriger.
 - Correcteur : Alt + clic pose la source (commune avec le Tampon de duplication) ; la texture dupliquée prend
   la couleur et l'éclairage autour du trait (fusion de Poisson, reprise de PhotoCraft) ; mode Remplacer,
   Aligné, Echantillon

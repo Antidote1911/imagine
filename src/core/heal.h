@@ -44,7 +44,7 @@ std::vector<float> synthesize(int w, int h, int ch, const std::vector<float>& im
 // trait, ou toute l'image avec « Échantillonner tous les calques »). Rend la zone modifiée.
 enum class SpotType { ContentAware, CreateTexture, ProximityMatch };
 Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& sample, SpotType type, float size,
-              BlendMode mode, bool replace, bool keepAlpha, Rect canvas);
+              BlendMode mode, bool replace, bool keepAlpha, Rect canvas, bool singlePoint = false);
 
 // Edition › Remplir › Contenu pris en compte : la sélection est remplie d'après son entourage (fenêtre
 // d'échantillonnage de Photoshop), puis posée selon sa couverture, mode et opacité. Rend la zone modifiée.
