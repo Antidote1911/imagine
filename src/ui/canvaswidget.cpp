@@ -859,6 +859,13 @@ static bool selectionBrushSubtracts(const ToolState& tools, const img::Document&
     return (tools.selectionBrush.subtract && doc.hasSelection()) != bool(mods & Qt::AltModifier);
 }
 
+void CanvasWidget::setColorRangePreview(const QImage& overlay)
+{
+    if (overlay.isNull() && colorRangePreview_.isNull()) return;
+    colorRangePreview_ = overlay;
+    update();
+}
+
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
 {
     paintArtboardPasteboard(p);
@@ -870,8 +877,16 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         paintContentMoveBox(p); // le contour suit la boîte de Transformer en cas de dépôt
         return;
     }
-    paintObjectFinder(p);
-    paintSelection(p, exposed);
+    if (colorRangePreview_.isNull()) {
+        paintObjectFinder(p);
+        paintSelection(p, exposed);
+    } else {
+        const auto& doc = session_->doc();
+        p.save();
+        p.setRenderHint(QPainter::SmoothPixmapTransform, colorRangePreview_.width() < doc.width() || zoom_ < 1.);
+        p.drawImage(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), colorRangePreview_);
+        p.restore();
+    }
     paintEditBox(p);
     if (tools_->tool == Tool::Gradient) paintLiveGradient(p);
     if (tools_->tool == Tool::Crop) paintCrop(p);

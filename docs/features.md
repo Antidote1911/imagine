@@ -392,6 +392,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   appears if you erased the entire original selection. Drag the row to Create New Channel to keep a copy
   of the mask as an alpha channel.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
+  Click the image or the thumbnail to sample a colour. Shift adds a sample and Alt subtracts one.
+  Preview the result on the canvas in Grayscale, Black Matte, White Matte or Quick Mask mode.
+  The eyedropper reads the original image in every mode. An existing selection limits the result.
+  Only OK records a history step.
 - Select › Sky: blue, overcast or sunset sky, also seen through branches (PhotoCraft's method)
 - Edit › Content-Aware Fill…: Photoshop's workspace on the active layer's selection, with the Sampling Brush (add or subtract), the fill-area Lasso (new, add, subtract, intersect, Expand and Contract), Hand and Zoom; Auto, Rectangular or Custom sampling area, tinted in the chosen colour and opacity, Sample All Layers; Color and Rotation Adaptation, Scale, Mirror; a Preview panel computed in the background; output to the current layer, a new layer or a duplicate layer; Apply, OK and its own undo (PhotoCraft's algorithms)
 - In this workspace, each Lasso stroke keeps its own Anti-alias and Feather settings. Edge pixels receive a

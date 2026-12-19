@@ -6,11 +6,10 @@
 #include "core/colorrange.h"
 
 #include <QColor>
-#include <QImage>
 #include <optional>
 
 class QWidget;
+class CanvasWidget;
 
-// composite : l'image fusionnée du document (RGBA prémultipliée) ; first : la couleur de départ des couleurs
-// échantillonnées (la couleur de premier plan, comme Photoshop)
-std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, const QImage& composite, const QColor& first);
+// Les pipettes lisent le composite original. La vue ne reçoit que le masque temporaire.
+std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidget* canvas, const QColor& first);

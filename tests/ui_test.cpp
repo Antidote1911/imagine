@@ -29731,6 +29731,100 @@ private slots:
     }
 
     // Pipettes de Niveaux et de Courbes : elles prélèvent sur l'image, même depuis une boîte modale
+    void colorRangePreview()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(1200, 400, false);
+        QTRY_VERIFY(canvas->width() > 200);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 600, 400}, {0, 0, 255, 255});
+        d.layer(0).pixels.fillRect({600, 0, 600, 400}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 1200, 400));
+        s->commit(QStringLiteral("Deux couleurs"));
+        canvas->fitToWindow();
+        const int before = s->history().count();
+        const auto at = [&](int x) { return canvas->fromDoc({double(x), 200.}).toPoint(); };
+        const auto shown = [&](int x) { return canvas->grab().toImage().pixelColor(at(x)); };
+        QCOMPARE(shown(300), QColor(Qt::blue));
+        QCOMPARE(shown(900), QColor(Qt::red));
+        QTimer::singleShot(50, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* select = dlg->findChild<QComboBox*>("rangeSelect");
+            auto* preview = dlg->findChild<QComboBox*>("rangePreviewMode");
+            auto* invert = dlg->findChild<QCheckBox*>("rangeInvert");
+            auto* pick = dlg->findChild<QWidget*>("canvasPick");
+            QVERIFY(select && preview && invert && pick);
+            QTRY_VERIFY(pick->isVisible());
+            select->setCurrentIndex(0);
+            invert->setChecked(false);
+            const auto sample = [&](int x, Qt::KeyboardModifiers mods = {}) {
+                QTest::mouseClick(pick, Qt::LeftButton, mods, pick->mapFromGlobal(canvas->mapToGlobal(at(x))));
+            };
+            sample(900); // pipette disponible dès l'ouverture
+            preview->setCurrentIndex(1);
+            QCOMPARE(shown(300), QColor(Qt::black));
+            QCOMPARE(shown(900), QColor(Qt::white));
+            preview->setCurrentIndex(2);
+            QCOMPARE(shown(300), QColor(Qt::black));
+            QCOMPARE(shown(900), QColor(Qt::red));
+            preview->setCurrentIndex(3);
+            QCOMPARE(shown(300), QColor(Qt::white));
+            QCOMPARE(shown(900), QColor(Qt::red));
+            preview->setCurrentIndex(4);
+            QCOMPARE(shown(300), QColor(128, 0, 127));
+            QCOMPARE(shown(900), QColor(Qt::red));
+            invert->setChecked(true);
+            QCOMPARE(shown(300), QColor(Qt::blue));
+            invert->setChecked(false);
+            preview->setCurrentIndex(1);
+            sample(300, Qt::ShiftModifier);
+            QCOMPARE(shown(300), QColor(Qt::white));
+            QCOMPARE(shown(900), QColor(Qt::white));
+            sample(300); // reprend le bleu du document sous l'aperçu blanc
+            QCOMPARE(shown(300), QColor(Qt::white));
+            QCOMPARE(shown(900), QColor(Qt::black));
+            preview->setCurrentIndex(0);
+            QCOMPARE(shown(300), QColor(Qt::blue));
+            preview->setCurrentIndex(2);
+            QVERIFY(!d.hasSelection());
+            QCOMPARE(s->history().count(), before);
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+                dlg->grab().save(dir + QStringLiteral("/plage-couleurs.png"));
+                canvas->grab().save(dir + QStringLiteral("/plage-cache-noir.png"));
+            }
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+        QCOMPARE(shown(300), QColor(Qt::blue));
+        QCOMPARE(shown(900), QColor(Qt::red));
+        QVERIFY(!d.hasSelection());
+        QCOMPARE(s->history().count(), before);
+
+        d.setSelection(img::Mask::rect(1200, 400, {100, 80, 340, 230}));
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* select = dlg->findChild<QComboBox*>("rangeSelect");
+            select->setCurrentIndex(select->findText(QStringLiteral("Bleus")));
+            dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+            auto* preview = dlg->findChild<QComboBox*>("rangePreviewMode");
+            preview->setCurrentIndex(1);
+            QCOMPARE(shown(300), QColor(Qt::white));
+            QCOMPARE(shown(500), QColor(Qt::black)); // bleu, hors de la sélection
+            preview->setCurrentIndex(0);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+        QCOMPARE(d.selection().bounds(), (img::Rect{100, 80, 340, 230}));
+        QCOMPARE(s->history().count(), before + 1);
+    }
+
     void pointPickers()
     {
         MainWindow w;
@@ -29817,9 +29911,10 @@ private slots:
             // La boîte garde le dernier choix : on revient aux couleurs échantillonnées
             auto* select = dlg->findChild<QComboBox*>(QStringLiteral("rangeSelect"));
             select->setCurrentIndex(select->findText(QStringLiteral("Couleurs échantillonnées")));
-            dlg->findChild<QToolButton*>(QStringLiteral("rangePick0"))->click();
-            QVERIFY(imagepick::active());
-            imagepick::clickAt(screenAt(30, 5));
+            auto* pick = dlg->findChild<QWidget*>(QStringLiteral("canvasPick"));
+            QVERIFY(pick);
+            QTRY_VERIFY(pick->isVisible());
+            QTest::mouseClick(pick, Qt::LeftButton, {}, pick->mapFromGlobal(screenAt(30, 5)));
             dlg->accept();
         });
         w.command(QStringLiteral("select.colorRange"))->trigger();

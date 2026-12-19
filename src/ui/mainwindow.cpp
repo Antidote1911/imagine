@@ -2276,7 +2276,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("select.colorRange"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             const std::optional<img::ColorRangeOptions> o = askColorRange(this, s->render(), tools_.foreground);
+             const std::optional<img::ColorRangeOptions> o = askColorRange(this, currentCanvas(), tools_.foreground);
              if (o && !s->colorRangeSelect(*o))
                  QMessageBox::warning(this, tr("Imagine"), tr("Aucun pixel n'est sélectionné."));
          }}},
@@ -7795,7 +7795,7 @@ void MainWindow::fillDialog()
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    imagepick::attachPick(&dlg, [this, s](QPoint p) {
+    imagepick::attachPick(&dlg, [this, s](QPoint p, Qt::KeyboardModifiers) {
         if (const auto color = s->sampleColor(p, imagepick::sampleSize())) {
             tools_.foreground = QColor(color->red(), color->green(), color->blue());
             colorsChanged();
