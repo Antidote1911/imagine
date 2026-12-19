@@ -976,6 +976,8 @@ public:
     bool beginPathTransform(int index);
     bool transformingPath() const { return floating_ && floating_->path >= 0; }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
+    bool hasFixedTransformMask() const { return floating_ && floating_->fixedMask; }
+    img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const;
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
     // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au
@@ -1096,6 +1098,7 @@ private:
     struct Floating {
         bool shape = false; // calque de forme : le tracé se transforme
         bool outline = false; // Transformer la sélection : seul le contour
+        bool fixedMask = false; // le masque reste aux coordonnées du document pendant le déplacement des pixels
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;

@@ -336,6 +336,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
   répétition et rotation paramétrée de l'image. Une réduction droite en 8 bits conserve l’opacité des pixels de
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
+  L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
+  fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
 - Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et

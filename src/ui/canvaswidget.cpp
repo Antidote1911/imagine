@@ -4,6 +4,7 @@
 #include "canvaswidget.h"
 
 #include "core/artboard.h"
+#include "core/smartobject.h"
 #include "core/frame.h"
 
 #include "core/gradientmask.h"
@@ -447,6 +448,8 @@ void CanvasWidget::update(const QRect& r)
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    clearTransformPreview();
+    warpPreviewOf_.reset();
     quickMaskBounds_.reset();
     // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
     const int m = session_->doc().styleMargin();
@@ -457,10 +460,42 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     update(view.toAlignedRect().adjusted(-2, -2, 2, 2));
 }
 
+// Recomposer seulement si la boîte, la grille ou le rééchantillonnage a changé. La pyramide
+// commune aux vues logicielle et OpenGL doit oublier la dernière position, y compris à l'annulation.
+void CanvasWidget::clearTransformPreview()
+{
+    if (!maskedPreview_.shown) return;
+    maskedPreview_.shown.reset();
+    pyramid_.invalidate(pyramid_.extent(0));
+}
+
+const img::Document& CanvasWidget::displayDocument()
+{
+    const TransformState& t = tools_->transform;
+    if (!session_->hasFixedTransformMask() || t.puppet || t.perspective || t.contentAware) {
+        clearTransformPreview();
+        return familyPreview_.shown ? *familyPreview_.shown : session_->doc();
+    }
+    const auto h = t.quad ? t.homography() : std::optional(img::homographyOf(t.matrix()));
+    if (!h) {
+        clearTransformPreview();
+        return session_->doc();
+    }
+    auto& p = maskedPreview_;
+    if (!p.shown || p.matrix.m != h->m || p.method != t.method || p.warp != t.warp) {
+        p.shown = std::make_unique<img::Document>(session_->maskedTransformPreview(*h, t.method, t.warp ? &*t.warp : nullptr));
+        p.matrix = *h;
+        p.method = t.method;
+        p.warp = t.warp;
+        pyramid_.invalidate(pyramid_.extent(0));
+    }
+    return *p.shown;
+}
+
 CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 {
     Frame f;
-    const img::Document& doc = familyPreview_.shown ? *familyPreview_.shown : session_->doc();
+    const img::Document& doc = displayDocument();
     f.document = QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_));
     // Avec la rotation de l'affichage, la partie visible est celle du rectangle exposé ramené d'avant la rotation
     const QRectF shown = !viewTransformed() ? QRectF(exposed) : viewRotation().inverted().mapRect(QRectF(exposed));
@@ -4965,7 +5000,7 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
     double k = std::min(1.0, zoom_);
     if (const double area = double(sr.width()) * sr.height() * k * k; area > 2e6) k *= std::sqrt(2e6 / area);
     k = std::max(k, 1e-3);
-    if (!warpPreviewOf_ || !(*warpPreviewOf_ == w) || warpPreviewScale_ != k) {
+    if (!maskedPreview_.shown && (!warpPreviewOf_ || !(*warpPreviewOf_ == w) || warpPreviewScale_ != k)) {
         warpPreviewOf_ = w;
         warpPreviewScale_ = k;
         warpPreview_ = QImage();
@@ -4993,7 +5028,7 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view)
         }
     }
     p.save();
-    if (layer.visible && !warpPreview_.isNull()) {
+    if (layer.visible && !maskedPreview_.shown && !warpPreview_.isNull()) {
         p.setTransform(view);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -5132,7 +5167,8 @@ void CanvasWidget::paintTransform(QPainter& p)
     const QTransform view = QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y());
     const img::Layer& layer = session_->floatingLayer();
     p.save();
-    if (layer.visible && t.contentAware) {
+    const bool overlay = layer.visible && !maskedPreview_.shown;
+    if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
         const QSize size = dst.toAlignedRect().size();
@@ -5147,7 +5183,7 @@ void CanvasWidget::paintTransform(QPainter& p)
         p.drawImage(dst, displayed(casPreview_));
         p.resetTransform();
         p.setOpacity(1);
-    } else if (layer.visible && (!session_->floatingClipBase().isNull() || !session_->floatingClipped().empty())) {
+    } else if (overlay && (!session_->floatingClipBase().isNull() || !session_->floatingClipped().empty())) {
         // Groupe d'écrêtage : le calque ne se montre qu'à travers sa base, qui reste ; une base emporte les calques
         // écrêtés sur elle, qui restent en place et se montrent à travers elle (PhotoCraft)
         const double dpr = p.device()->devicePixelRatioF();
@@ -5174,7 +5210,7 @@ void CanvasWidget::paintTransform(QPainter& p)
         p.resetTransform();
         p.drawImage(0, 0, displayed(group));
         p.setOpacity(1);
-    } else if (layer.visible) {
+    } else if (overlay) {
         p.setTransform(world * view);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, t.method != img::Resample::Nearest);
