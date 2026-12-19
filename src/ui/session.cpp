@@ -640,14 +640,16 @@ void Session::removeCount(int group, int index)
     commit(tr("Supprimer un objet de comptage"));
 }
 
-void Session::moveCount(int group, int index, QPointF to, bool commitNow)
+void Session::moveCount(int group, int index, QPointF to)
 {
     if (group < 0 || group >= static_cast<int>(doc_.countGroups.size())) return;
     auto& pts = doc_.countGroups[static_cast<size_t>(group)].points;
     if (index < 0 || index >= static_cast<int>(pts.size())) return;
-    pts[static_cast<size_t>(index)] = {static_cast<float>(to.x()), static_cast<float>(to.y())};
+    const img::PointF destination{static_cast<float>(to.x()), static_cast<float>(to.y())};
+    if (pts[static_cast<size_t>(index)] == destination) return;
+    pts[static_cast<size_t>(index)] = destination;
     emit countsChanged();
-    if (commitNow) commit(tr("Déplacer un objet de comptage"));
+    commit(tr("Déplacer un objet de comptage"));
 }
 
 void Session::clearCount()

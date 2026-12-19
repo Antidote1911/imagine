@@ -106,7 +106,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   CSV export, Place Scale Marker
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
-- Count tool (`I`): numbered markers in count groups, kept in the document and its history
+- Use the Count tool (`I`) to place numbered markers in groups. Markers snap to pixel centers. Drag a marker
+  to move it or Alt-click to remove it. Adding one turns on View › Show › Count and keeps hidden groups hidden.
+  Imagine saves the groups with the document and records changes in History.
 - Note tool (`I`) and Notes panel: notes with an author and a colour, kept in the document; File › Import › Notes brings
   in the notes of a PSD or Imagine document. The options bar button stays pressed while the panel is visible.
 - Rulers in seven units (pixels, inches, centimetres, millimetres, points, picas, percent)

@@ -536,7 +536,9 @@ Fait :
 - [x] Le panneau Dégradés s'ouvre en grille avec des vignettes en diagonale. La liste montre le nom et un
       aperçu horizontal. Taille de 20 à 96 px, 40 px par défaut. Les couleurs suivent celles de PhotoCraft.
       Comme PhotoCraft, l'import d'un `.grd` ignore les dégradés de bruit.
-- [ ] Comptage : les repères se dessinent par-dessus l'image, sans halo
+- [x] Comptage. La pastille garde la couleur du groupe et le numéro ressort sur une ombre. Le curseur et
+      le clic visent le repère le plus proche à huit points d'écran. Ajout et déplacement au centre du pixel,
+      même hors de l'image. Un ajout réactive Afficher › Comptage et respecte les groupes masqués.
 - [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
       les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
       bouton de pression de la tablette grisé
