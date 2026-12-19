@@ -2104,11 +2104,11 @@ private slots:
         w.resize(1200, 800);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        CanvasWidget* canvas = w.newDocument(440, 340, true);
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
         Session* s = canvas->session();
         img::Document& d = s->doc();
         const int at = d.addLayer("Traits");
-        for (int x = 0; x < 440; x += 10) d.layer(at).pixels.fillRect({x, 0, 2, 340}, {0, 0, 0, 255});
+        for (int x = 0; x < 300; x += 10) d.layer(at).pixels.fillRect({x, 0, 2, 200}, {0, 0, 0, 255});
         emit s->layersChanged();
         auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
         QVERIFY(list);
@@ -2121,11 +2121,85 @@ private slots:
         QTRY_VERIFY(find());
         QVERIFY(!item->data(Qt::DecorationRole).value<QPixmap>().isNull());
         const QImage thumb = item->data(Qt::DecorationRole).value<QPixmap>().toImage();
-        QCOMPARE(thumb.size(), QSize(44, 34));
+        QCOMPARE(thumb.size(), QSize(30, 20));
         // Sur le damier, chaque point prend un quart de noir : ni le damier pur, ni le noir
-        for (int x = 0; x < 44; x += 7) {
-            const QColor c = thumb.pixelColor(x, 17);
+        for (int x = 0; x < 30; x += 7) {
+            const QColor c = thumb.pixelColor(x, 10);
             QVERIFY2(c.lightness() < 196 && c.lightness() > 100, qPrintable(QString::number(c.lightness())));
+        }
+    }
+
+    void layerThumbnailOptions()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(800, 500, true)->session();
+        auto& d = s->doc();
+        const int base = d.addLayer("Base");
+        d.layer(base).pixels.fillRect({300, 100, 200, 300}, {0, 255, 0, 255});
+        const int top = d.addLayer("Carré");
+        d.layer(top).pixels.fillRect({50, 50, 200, 200}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Peinture"));
+        emit s->layersChanged();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 3);
+        using Size = LayersPanel::ThumbnailSize;
+        using Part = LayersPanel::MenuPart;
+        const auto initial = panel->thumbnailSize();
+        const bool clip = panel->clipThumbnails();
+        const auto restore = qScopeGuard([&] { panel->setThumbnails(initial, clip); });
+        QCOMPARE(initial, Size::Small);
+        QVERIFY(!clip);
+        const auto number = s->history().count();
+        const auto choose = [&](QString label, Part part = Part::Empty) {
+            w.contextChoice_ = label;
+            emit panel->contextMenuRequested(part == Part::Empty ? -1 : top, part, {});
+            QVERIFY(w.contextChoice_.isNull());
+            const auto items = w.layerContextItems(-1, int(Part::Empty));
+            const auto found = std::find_if(items.begin(), items.end(), [&](const auto& entry) { return entry.label == label; });
+            QVERIFY(found != items.end() && found->enabled && found->checked == 1);
+        };
+        const auto pix = [&](int row = 0) { return list->item(row)->data(Qt::DecorationRole).value<QPixmap>(); };
+        const auto rect = [&](int row = 0) { return list->visualItemRect(list->item(row)); };
+        for (const auto& [size, label, side, high] : {
+                 std::tuple{Size::Small, QStringLiteral("Petites vignettes"), 30, 19},
+                 std::tuple{Size::Medium, QStringLiteral("Vignettes moyennes"), 54, 34},
+                 std::tuple{Size::Large, QStringLiteral("Grandes vignettes"), 78, 49}}) {
+            choose(label, Part::Thumbnail);
+            QCOMPARE(panel->thumbnailSize(), size);
+            QCOMPARE(pix().size(), QSize(side, high));
+            QCOMPARE(rect().height(), high + 11);
+            choose(QStringLiteral("Découper les vignettes aux limites du calque"));
+            QCOMPARE(pix().size(), QSize(side, side));
+            QCOMPARE(pix().toImage().pixelColor(1, 1), QColor(Qt::red));
+            QCOMPARE(pix(1).size(), QSize(qRound(side * 2.0 / 3), side));
+            QCOMPARE(rect(1).height(), side + 11);
+            QCOMPARE(rect().height(), side + 11);
+            LayersPanel another;
+            QCOMPARE(another.thumbnailSize(), size);
+            QVERIFY(another.clipThumbnails());
+            choose(QStringLiteral("Découper les vignettes aux limites du document"), Part::Thumbnail);
+            QCOMPARE(pix().size(), QSize(side, high));
+        }
+        choose(QStringLiteral("Pas de vignettes"));
+        QCOMPARE(panel->thumbnailSize(), Size::None);
+        QCOMPARE(rect().height(), 26);
+        QCOMPARE(pix().size(), QSize(16, 16)); // symbole du pinceau
+        QCOMPARE(s->history().count(), number);
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        // Le masque reste ciblable même sans aperçu. En grande taille, le clic suit la vignette déplacée.
+        for (const auto& [size, maskX] : {std::pair{Size::None, 74}, std::pair{Size::Large, 168}}) {
+            panel->setThumbnails(size, false);
+            const auto click = [&](int x) { QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(x, rect().center().y())); };
+            QCOMPARE(d.activeOrNone(), top);
+            QTRY_VERIFY(!list->item(0)->data(Qt::UserRole + 2).value<QPixmap>().isNull());
+            click(45);
+            QTRY_VERIFY(!s->editingMask());
+            click(maskX);
+            QTRY_VERIFY(s->editingMask());
         }
     }
 

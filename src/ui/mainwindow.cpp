@@ -1251,7 +1251,8 @@ void MainWindow::createDocks()
         m.addSeparator();
         QAction* clip = m.addAction(tr("Découper les vignettes aux limites du calque"));
         clip->setCheckable(true);
-        clip->setEnabled(false); // réglage des vignettes pas encore fait
+        clip->setChecked(layersPanel_->clipThumbnails());
+        connect(clip, &QAction::triggered, this, [this](bool on) { layersPanel_->setThumbnails(layersPanel_->thumbnailSize(), on); });
     });
     // Les panneaux de la colonne d'icônes ont aussi leur panneau ADS, fermé tant qu'ils restent dans la colonne.
     // Tiré hors de la colonne (icône ou onglet du volet), le panneau devient un panneau ordinaire qu'on ancre où
@@ -11989,14 +11990,19 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         if (d.isSelected(i) && commands_.value(QStringLiteral("layer.convertToMockup"))->isEnabled()) cmd("layer.convertToMockup");
     };
     const auto thumbnails = [&] {
-        // Taille des vignettes : réglage du panneau pas encore fait
-        greyed(tr("Pas de vignettes"), 0);
-        greyed(tr("Petites vignettes"), 1);
-        greyed(tr("Vignettes moyennes"), 0);
-        greyed(tr("Grandes vignettes"), 0);
+        using Size = LayersPanel::ThumbnailSize;
+        const auto choice = [&](const QString& name, Size size) {
+            own(name, [this, size] { layersPanel_->setThumbnails(size, layersPanel_->clipThumbnails()); },
+                true, layersPanel_->thumbnailSize() == size);
+        };
+        choice(tr("Pas de vignettes"), Size::None);
+        choice(tr("Petites vignettes"), Size::Small);
+        choice(tr("Vignettes moyennes"), Size::Medium);
+        choice(tr("Grandes vignettes"), Size::Large);
         sep();
-        greyed(tr("Découper les vignettes aux limites du calque"), 0);
-        greyed(tr("Découper les vignettes aux limites du document"), 1);
+        const bool clip = layersPanel_->clipThumbnails();
+        own(tr("Découper les vignettes aux limites du calque"), [this] { layersPanel_->setThumbnails(layersPanel_->thumbnailSize(), true); }, true, clip);
+        own(tr("Découper les vignettes aux limites du document"), [this] { layersPanel_->setThumbnails(layersPanel_->thumbnailSize(), false); }, true, !clip);
     };
     if (part == P::Empty) {
         thumbnails();

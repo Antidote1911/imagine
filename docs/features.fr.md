@@ -118,6 +118,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
+- Faites un clic droit sur une vignette ou dans l’espace vide du panneau Calques pour choisir sa taille
+  ou remplacer les aperçus par des icônes. Le cadrage peut suivre le document, le plan de travail du calque
+  ou les pixels du calque. Les masques restent cliquables dans les quatre tailles.
 - Dans le panneau Calques, choisissez **Plan de travail** pour voir les plans qui contiennent les calques
   sélectionnés. Sans sélection ou avec un calque hors plan, toute la pile reste visible. **Groupe** montre les
   dossiers et leur contenu. Ces deux filtres gardent les dossiers ouverts ou fermés.
