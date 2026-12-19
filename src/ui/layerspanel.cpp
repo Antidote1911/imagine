@@ -2,6 +2,7 @@
 #include "layerspanel.h"
 
 #include "core/smartobject.h"
+#include "core/frame.h"
 #include "core/layermask.h"
 #include "adjusticon.h"
 
@@ -73,6 +74,8 @@ constexpr int kLinkedRole = Qt::UserRole + 16;    // lié à un calque sélectio
 constexpr int kFxRole = Qt::UserRole + 14;        // liste d'effets ou de filtres : 1 fermée, 2 ouverte ; 3 et 4 sans effets (filtres dynamiques seuls)
 constexpr int kTextRole = Qt::UserRole + 17;      // calque de texte
 constexpr int kArtboardRole = Qt::UserRole + 18;  // plan de travail
+constexpr int kFrameContentRole = Qt::UserRole + 20;
+constexpr int kFrameTargetRole = Qt::UserRole + 21;
 constexpr int kSmartRole = Qt::UserRole + 19;     // objet dynamique : 1 incorporé, 2 lié à jour, 3 lié modifié, 4 lié manquant
 constexpr int kFxWidth = 34;
 constexpr int kClipIndent = 16;
@@ -208,6 +211,32 @@ QPixmap vectorMaskThumbnail(const img::VectorMask& m, int docW, int docH)
     return QPixmap::fromImage(im);
 }
 
+// Un cadre garde une seule ligne. Sa forme et son contenu ont chacun une vignette,
+// avant l'éventuel masque de fusion du cadre.
+void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame)
+{
+    const img::Layer& layer = doc.layer(frame);
+    const int child = img::frameContent(doc, frame);
+    QPixmap shape = layer.vmask ? vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height()) : QPixmap();
+    if (shape.isNull()) {
+        shape = QPixmap(kThumbH, kThumbH);
+        shape.fill(Qt::gray);
+    }
+    item->setData(Qt::DecorationRole, shape);
+    QPixmap contents;
+    if (child >= 0 && !doc.layer(child).group) contents = thumbnail(doc.layer(child), doc.width(), doc.height());
+    else {
+        contents = QPixmap(shape.size());
+        contents.fill(Qt::white);
+        if (child >= 0) {
+            QPainter p(&contents);
+            const int size = std::min({18, contents.width(), contents.height()});
+            p.drawPixmap((contents.width() - size) / 2, (contents.height() - size) / 2, icons::pixmap(QStringLiteral("folder"), size, Qt::darkGray));
+        }
+    }
+    item->setData(kFrameContentRole, contents);
+}
+
 class LayerDelegate : public QStyledItemDelegate {
 public:
     using Clicked = std::function<void(int row, LayersPanel::Click)>;
@@ -215,14 +244,20 @@ public:
 
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
     static bool isGroup(const QModelIndex& index) { return index.data(kGroupRole).toInt() != 0; }
+    static bool isFrame(const QModelIndex& index) { return index.data(kGroupRole).toInt() == 3; }
     static int left(const QRect& row, const QModelIndex& index)
     {
         return row.left() + kEyeWidth + 6 + index.data(kDepthRole).toInt() * kIndent + (index.data(kClipRole).toInt() == 1 ? kClipIndent : 0);
     }
     // Triangle d'un groupe, devant son dossier
     static QRect arrowBox(const QRect& row, const QModelIndex& index) { return {left(row, index) - 2, row.top(), kArrowWidth, row.height()}; }
+    static QRect frameBox(const QRect& row, const QModelIndex& index, bool image)
+    {
+        return {left(row, index) + (image ? kThumbW + 7 : 0), row.center().y() - kThumbH / 2, kThumbW, kThumbH};
+    }
     static QRect layerBox(const QRect& row, const QModelIndex& index)
     {
+        if (isFrame(index)) return frameBox(row, index, false).united(frameBox(row, index, true));
         if (isGroup(index)) return {left(row, index) + kArrowWidth, row.center().y() - kThumbH / 2, kFolderW, kThumbH};
         return {left(row, index), row.center().y() - kThumbH / 2, kThumbW, kThumbH};
     }
@@ -358,14 +393,18 @@ public:
 
         const bool mask = hasMask(index);
         const int state = index.data(kMaskStateRole).toInt();
-        if (isGroup(index)) { // triangle et dossier
-            // Un cadre est une seule ligne, sans triangle, avec l'icône de l'outil Image (comme Photoshop)
-            const bool frame = index.data(kGroupRole).toInt() == 3;
+        if (isFrame(index)) {
+            const auto target = Session::FrameTarget(index.data(kFrameTargetRole).toInt());
+            drawThumb(p, frameBox(r, index, false), index.data(Qt::DecorationRole).value<QPixmap>(),
+                      target != Session::FrameTarget::Content && !(state & 4), selected);
+            drawThumb(p, frameBox(r, index, true), index.data(kFrameContentRole).value<QPixmap>(),
+                      target != Session::FrameTarget::Frame && !(state & 4), selected);
+        } else if (isGroup(index)) { // triangle et dossier
             const QRect a = arrowBox(r, index);
             const QString arrow = index.data(kGroupRole).toInt() == 2 ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right");
-            if (!frame) p->drawPixmap(a.center().x() - 6, a.center().y() - 6, icons::pixmap(arrow, 12, QColor(0xd2, 0xd2, 0xd6)));
+            p->drawPixmap(a.center().x() - 6, a.center().y() - 6, icons::pixmap(arrow, 12, QColor(0xd2, 0xd2, 0xd6)));
             const QRect f = layerBox(r, index);
-            p->drawPixmap(f.center().x() - 9, f.center().y() - 9, icons::pixmap(frame || index.data(kArtboardRole).toBool() ? QStringLiteral("frame") : QStringLiteral("folder"), 18, QColor(0xd2, 0xd2, 0xd6)));
+            p->drawPixmap(f.center().x() - 9, f.center().y() - 9, icons::pixmap(index.data(kArtboardRole).toBool() ? QStringLiteral("frame") : QStringLiteral("folder"), 18, QColor(0xd2, 0xd2, 0xd6)));
             if (mask && selected && !(state & 4)) { // le groupe est la cible (et non son masque)
                 p->setPen(Qt::white);
                 p->drawRect(f.adjusted(-1, 3, 0, -4));
@@ -534,7 +573,7 @@ public:
                 what = LayersPanel::Click::Unlock;
             } else if (background && e->type() == QEvent::MouseButtonDblClick && !layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::FromBackground; // au lieu de renommer
-            } else if (isGroup(index) && arrowBox(r, index).contains(pos)) {
+            } else if (isGroup(index) && !isFrame(index) && arrowBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::Expand;
             } else if (index.data(kTextRole).toBool() && dbl && layerBox(r, index).contains(pos)) {
                 what = LayersPanel::Click::EditText; // comme dans Photoshop : tout le texte sélectionné, en saisie
@@ -791,8 +830,22 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
                 return;
             }
             pressedSelection = plain && at.data(kSelectedRole).toBool() && at.data(kEffectRole).toInt() == -1 ? at : QModelIndex();
+            // Le nom cible les deux. La vignette choisie doit gagner sur currentRowChanged
+            // qui, en changeant de ligne, active d'abord le cadre.
+            std::optional<Session::FrameTarget> frame;
+            if (plain && !pressedSelection.isValid() && LayerDelegate::isFrame(at)) {
+                const QRect row = visualRect(at);
+                const auto point = event->position().toPoint();
+                if (LayerDelegate::frameBox(row, at, false).contains(point)) frame = Session::FrameTarget::Frame;
+                else if (LayerDelegate::frameBox(row, at, true).contains(point)) frame = Session::FrameTarget::Content;
+                else if (LayerDelegate::nameRect(row, at).contains(point)) frame = Session::FrameTarget::Both;
+            }
             layerThumb = -1;
             QListWidget::mousePressEvent(event);
+            if (frame && panel->session_) {
+                panel->session_->selectFrame(panel->layerIndexOfRow(at.row()), *frame);
+                return;
+            }
             // La sélection vient de changer. Terminer le clic avant un éventuel appui sur le masque.
             if (layerThumb >= 0) panel->clicked(layerThumb, Click::LayerThumb);
         }
@@ -1227,7 +1280,7 @@ std::vector<int> LayersPanel::visibleLayers(bool applyFilter) const
     }
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         out.push_back(i);
-        if (doc.isGroup(i) && !doc.layer(i).expanded) i = doc.subtreeStart(i);
+        if (doc.isGroup(i) && (!doc.layer(i).expanded || doc.layer(i).frame)) i = doc.subtreeStart(i);
     }
     return out;
 }
@@ -1242,7 +1295,7 @@ void LayersPanel::navigate(Step step, bool add)
     int from = doc.activeOrNone();
     // Un enfant caché part de la ligne du groupe fermé qui le contient.
     for (int i = from < 0 ? -1 : doc.parentOf(from); i >= 0; i = doc.parentOf(i))
-        if (!doc.layer(i).expanded) from = i;
+        if (!doc.layer(i).expanded || doc.layer(i).frame) from = i;
     const auto at = std::find(rows.begin(), rows.end(), from);
     int target = rows.front();
     switch (step) {
@@ -1628,8 +1681,13 @@ void LayersPanel::rebuild()
         if (l.link)
             for (int k : doc.selectedLayers()) linked = linked || doc.layer(k).link == l.link;
         item->setData(kLinkedRole, linked);
-        if (!l.group) item->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
-        if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
+        if (l.frame) {
+            frameThumbnails(item, doc, i);
+            item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
+        } else {
+            if (!l.group) item->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
+            if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
+        }
         if (l.mask) {
             item->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
             const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask();
@@ -1674,8 +1732,12 @@ void LayersPanel::rebuild()
         }
     }
     if (list_->count() > static_cast<int>(rows_.size())) trimRows(static_cast<int>(rows_.size()));
-    // Le calque actif peut être dans un groupe fermé : aucune ligne n'est alors courante
-    const auto at = std::find(rows_.begin(), rows_.end(), doc.activeOrNone());
+    // L'image d'un cadre partage sa ligne. Un autre enfant masqué par un groupe fermé n'a pas de ligne.
+    auto at = std::find(rows_.begin(), rows_.end(), doc.activeOrNone());
+    if (at == rows_.end()) {
+        const int frame = img::frameOf(doc, doc.activeOrNone());
+        if (frame >= 0) at = std::find(rows_.begin(), rows_.end(), frame);
+    }
     list_->setCurrentRow(at == rows_.end() ? -1 : static_cast<int>(at - rows_.begin()));
     fx_->setEnabled(doc.hasActive() && session_->canStyle(doc.active()));
     // Sans calque sélectionné, ni masque à ajouter ni calque à supprimer
@@ -1739,9 +1801,12 @@ void LayersPanel::updateThumbnails()
         }
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
-        if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
+        if (l.frame) frameThumbnails(list_->item(row), doc, layerIndexOfRow(row));
+        else {
+            if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
+            if (l.vmask && !l.shape) list_->item(row)->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
+        }
         if (l.mask) list_->item(row)->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
-        if (l.vmask && !l.shape) list_->item(row)->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
     }
 }
 

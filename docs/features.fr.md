@@ -264,6 +264,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Faites glisser l’intérieur pour déplacer l’image. Double-cliquez pour passer de **Image** à **Les deux**
   et inversement. Les poignées de l’image restent accessibles même hors du cadre. Relâchez pour valider
   ou appuyez sur **Échap** pour annuler le geste.
+- Dans Calques, cliquez sur la première vignette pour choisir la forme du cadre, sur la seconde pour
+  choisir l’image ou sur le nom pour choisir les deux. Le masque de fusion éventuel a sa propre vignette.
 - Dans Propriétés, choisissez **Cadre**, **Image** ou **Les deux** pour indiquer ce que déplacent les flèches
   (un pixel, dix avec **Maj**). Vous pouvez aussi remplir le cadre, l’adapter à l’image ou centrer l’image.
 - Avec l’outil Plan de travail, cliquez sur un **+** pour ajouter un plan vide de même taille et de même
