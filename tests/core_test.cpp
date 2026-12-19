@@ -12790,6 +12790,101 @@ static void testGradientStrokeDither()
             }
 }
 
+// Contours de courbes lissées (#23372). Un point de pinceau à centre fractionnaire, suréchantillonné
+// 16 × 16. L'écart maximal à un cercle idéal ne doit pas dépasser celui du point sans contour.
+static void testRoundStroke()
+{
+    constexpr int n = 140;
+    constexpr float cx = 70.3f, cy = 70.6f, radius = 30;
+    Document d(n, n);
+    d.addLayer("Blanc");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    d.addLayer("Point");
+    CHECK(convertDepth(d, SampleType::U16, false, "Fond", "Fusion"));
+    std::vector<float> px(n * n * 4);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            if (std::hypot(x + 0.5f - cx, y + 0.5f - cy) > radius + 1) continue;
+            int hits = 0;
+            for (int j = 0; j < 16; ++j)
+                for (int i = 0; i < 16; ++i)
+                    hits += std::hypot(x + (i + 0.5f) / 16 - cx, y + (j + 0.5f) / 16 - cy) <= radius;
+            const size_t k = static_cast<size_t>(y * n + x) * 4;
+            px[k] = 1;
+            px[k + 3] = hits / 256.f;
+        }
+    writeNative(d.layer(1).pixels, d.color, d.bounds(), px.data());
+    const auto error = [&](float size, StrokePosition position, bool inner) {
+        Effect stroke = defaultEffect(FxKind::Stroke);
+        stroke.size = size;
+        stroke.color = {0, 0, 0};
+        stroke.position = position;
+        d.layer(1).style = size > 0 ? std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}}) : nullptr;
+        d.compositeNative(d.bounds(), px.data());
+        const float width = position == StrokePosition::Center ? size / 2 : size;
+        float worst = 0;
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const float dr = std::hypot(x + 0.5f - cx, y + 0.5f - cy) - radius;
+                const float offset = (inner ? -dr : dr) - width;
+                if (std::abs(offset) >= 1.5f) continue;
+                // Noir sur rouge côté intérieur, noir ou rouge sur blanc côté extérieur.
+                const float ink = 1 - px[static_cast<size_t>(y * n + x) * 4 + (inner ? 0 : 1)];
+                worst = std::max(worst, std::abs(ink - std::clamp(0.5f - offset, 0.f, 1.f)));
+            }
+        return worst;
+    };
+    const float own = error(0, StrokePosition::Outside, false);
+    CHECK(own < 0.1f);
+    for (float size : {3.f, 10.f, 19.f, 25.f}) CHECK(error(size, StrokePosition::Outside, false) <= own);
+    for (float size : {3.f, 10.f}) {
+        CHECK(error(size, StrokePosition::Inside, true) <= own);
+        CHECK(error(2 * size, StrokePosition::Center, true) <= own);
+        CHECK(error(2 * size, StrokePosition::Center, false) <= own);
+    }
+
+    // Près des coins, les segments de bord ne doivent pas dépasser les côtés du carré.
+    Effect stroke = defaultEffect(FxKind::Stroke);
+    stroke.position = StrokePosition::Outside;
+    stroke.color = {0, 0, 0};
+    const auto render = [&](int width) {
+        stroke.size = static_cast<float>(width);
+        d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+        d.compositeNative(d.bounds(), px.data());
+    };
+    const auto ink = [&](int x, int y) { return 1 - px[static_cast<size_t>(y * n + x) * 4]; };
+    for (float edge : {40.5f, 40.75f, 40.9f}) {
+        const auto overlap = [&](int x) { return std::clamp(std::min(edge + 60, x + 1.f) - std::max(edge, float(x)), 0.f, 1.f); };
+        std::fill(px.begin(), px.end(), 0.f);
+        for (int y = 40; y <= 100; ++y)
+            for (int x = 40; x <= 100; ++x)
+                px[static_cast<size_t>(y * n + x) * 4 + 3] = overlap(x) * overlap(y);
+        writeNative(d.layer(1).pixels, d.color, d.bounds(), px.data());
+        for (int width : {3, 25}) {
+            render(width);
+            const int y = 40 - width;
+            for (int x = 41; x < 99; ++x) CHECK(std::abs(ink(x, y) - (41 - edge)) < 0.3f);
+            // Un rendu partiel doit reprendre exactement le même côté et son coin.
+            std::vector<float> piece(16 * 5 * 4);
+            d.compositeNative({35, y - 2, 16, 5}, piece.data());
+            for (int v = 0; v < 5; ++v)
+                for (int u = 0; u < 16; ++u)
+                    CHECK(std::abs(ink(35 + u, y + v - 2) - (1 - piece[static_cast<size_t>(v * 16 + u) * 4])) < 0.001f);
+        }
+    }
+    // L'opacité du carré reste distincte de la couverture, même près d'un deuxième bord lissé.
+    std::fill(px.begin(), px.end(), 0.f);
+    for (int y = 10; y < 30; ++y)
+        for (int x = 10; x < 30; ++x) px[static_cast<size_t>(y * n + x) * 4 + 3] = 0.25f;
+    writeNative(d.layer(1).pixels, d.color, d.bounds(), px.data());
+    render(1);
+    const float alone = ink(9, 10);
+    const float faint[] = {0, 0, 0, 0.125f, 0, 0, 0, 0.25f};
+    writeNative(d.layer(1).pixels, d.color, {10, 8, 2, 1}, faint);
+    render(1);
+    CHECK(alone < 0.5f && std::abs(ink(9, 10) - alone) < 0.0001f);
+}
+
 // Lueurs : bruit de la lueur interne, dégradé, variation, anticrénelage, technique Précise sur des pixels
 // transparents (mesures de PhotoCraft dans Photoshop)
 static void testGlowDetails()
@@ -21185,6 +21280,7 @@ int main()
     testOutsideStrokeEmboss();
     testGroupStrokeFrame();
     testGradientStrokeDither();
+    testRoundStroke();
     testGradientOverlayLayout();
     testReducedPatterns();
     testLayerStyleMeasures();
