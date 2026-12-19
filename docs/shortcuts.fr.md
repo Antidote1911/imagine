@@ -59,6 +59,8 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Maj, Alt, Maj + Alt à l'appui (sélection) | ajouter, soustraire, intersection |
 | Maj, Alt pendant le tracé (sélection) | carré ou cercle, à partir du centre |
 | Entrée, Échap, Retour arrière (lasso polygonal) | fermer, abandonner, retirer le dernier point |
+| Alt, Maj + clic (Pinceau de sélection) | Inverser le mode pour un trait, tracer une ligne droite depuis la fin du trait précédent |
+| Échap, Entrée (Pinceau de sélection) | Terminer le trait au point atteint, sélectionner le champ Opacité entre deux traits |
 | N maintenu (Sélection d'objet) | afficher tous les objets détectés. Touche modifiable dans Raccourcis clavier › Outils › Basculer le mode d'aperçu |
 | Ctrl+Alt+R | Sélectionner et masquer |
 | W, R, B, L, H, Z (Sélectionner et masquer) | Sélection rapide et Sélection d'objet, Pinceau Améliorer le contour, Pinceau, Lasso et Lasso polygonal, Main, Zoom |

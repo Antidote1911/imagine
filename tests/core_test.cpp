@@ -10092,6 +10092,24 @@ static void testSelectionBrush()
     CHECK(filled.at(400, 300) == 255 && filled.at(20, 20) == 0);
     const Mask ring = selectionBrushStroke(all, 800, 600, loop, 40, 1, 1, true);
     CHECK(ring.at(400, 300) == 255 && ring.at(400, 100) == 0);
+    // L'aperçu reste ouvert jusqu'au relâchement, sans écrire dans le masque de départ.
+    SelectionBrushStroke live(none, 800, 600, 40, 1, 1, false);
+    for (const auto p : loop) live.add(p);
+    CHECK(live.preview().at(400, 300) == 0 && live.preview().at(400, 100) == 255);
+    CHECK(live.finish() == filled);
+    SelectionBrushStroke remove(all, 800, 600, 200, 1, 0.5f, true);
+    remove.add({200, 300});
+    const auto* untouched = remove.preview().tile(2, 2);
+    remove.add({600, 300});
+    remove.add({300, 300});
+    CHECK(remove.preview().tile(2, 2) == untouched && all.at(400, 300) == 255);
+    CHECK(std::abs(remove.preview().at(400, 300) - 128) <= 1);
+    const auto snapshot = remove.preview();
+    CHECK(remove.finish() == snapshot);
+    // Un petit trait dans un grand document ne crée que les tuiles peintes.
+    SelectionBrushStroke large(none, 30000, 30000, 20, 1, 1, false);
+    large.add({120, 120});
+    CHECK(large.preview().at(120, 120) == 255 && !large.preview().tile(1, 1));
 }
 
 static void testPatternStampOptions()

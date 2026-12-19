@@ -854,6 +854,11 @@ void CanvasWidget::paintEditBox(QPainter& p)
     p.restore();
 }
 
+static bool selectionBrushSubtracts(const ToolState& tools, const img::Document& doc, Qt::KeyboardModifiers mods)
+{
+    return (tools.selectionBrush.subtract && doc.hasSelection()) != bool(mods & Qt::AltModifier);
+}
+
 void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
 {
     paintArtboardPasteboard(p);
@@ -872,16 +877,6 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     if (tools_->tool == Tool::Crop) paintCrop(p);
     if (tools_->tool == Tool::PerspectiveCrop) paintPerspective(p);
 
-    if (drag_ == Drag::SelectBrush && !path_.empty()) {
-        // Trait du Pinceau de sélection : rouge pour ajouter, gris pour soustraire, comme une superposition
-        p.setRenderHint(QPainter::Antialiasing);
-        QPainterPath trail;
-        trail.moveTo(fromDoc(path_.front()));
-        for (const QPointF& d : path_) trail.lineTo(fromDoc(d));
-        const QColor c = selectBrushSubtract_ ? QColor(128, 128, 128, 110) : QColor(255, 0, 0, 110);
-        p.setPen(QPen(c, std::max(2.0, tools_->selectionBrush.brush.size * zoom_), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPath(trail);
-    }
     if (drag_ == Drag::Quick && path_.size() > 0) {
         // Trace de la Sélection rapide : la forme promenée, en clair
         p.setRenderHint(QPainter::Antialiasing);
@@ -921,15 +916,18 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         p.drawEllipse(e.adjusted(-1, -1, 1, 1));
         p.setPen(QPen(QColor(255, 255, 255, 220), 1));
         p.drawEllipse(e);
-        if (tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
-            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier) {
-            // Le signe moins ne remplace pas l'anneau (PhotoCraft #12925).
+        const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
+                                (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
+        if (tools_->tool == Tool::SelectionBrush || quickMinus) {
+            // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
+            const bool plus = !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_);
             const double half = std::clamp(c.width() / 4, 1.0, 4.0);
-            const QLineF minus(c.center() - QPointF(half, 0), c.center() + QPointF(half, 0));
+            const QLineF lines[] = {{c.center() - QPointF(half, 0), c.center() + QPointF(half, 0)},
+                                    {c.center() - QPointF(0, half), c.center() + QPointF(0, half)}};
             p.setPen(QPen(QColor(0, 0, 0, 180), 3));
-            p.drawLine(minus);
+            p.drawLines(lines, plus ? 2 : 1);
             p.setPen(QPen(Qt::white, 1));
-            p.drawLine(minus);
+            p.drawLines(lines, plus ? 2 : 1);
         }
         p.restore();
     }
@@ -1041,9 +1039,52 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     }
 }
 
-// Contour de la sélection, puis forme en cours de tracé, dans les mêmes pointillés.
+void CanvasWidget::addSelectionDab(QPointF point, bool endpoint)
+{
+    path_.push_back(point);
+    const auto r = selectBrushStroke_->add({static_cast<float>(point.x()), static_cast<float>(point.y())}, endpoint);
+    if (!r.empty()) {
+        const QRectF area(fromDoc({double(r.x), double(r.y)}), QSizeF(r.w * zoom_, r.h * zoom_));
+        update(area.toAlignedRect().adjusted(-2, -2, 2, 2));
+    }
+}
+
+// Le Pinceau de sélection affiche le masque, y compris pendant le geste (PhotoCraft #16849 et #20340).
+void CanvasWidget::paintSelectionTint(QPainter& p, const QRect& exposed)
+{
+    const img::Mask& mask = selectBrushStroke_ ? selectBrushStroke_->preview() : session_->doc().selection();
+    if (mask.empty()) return;
+    const QRectF viewport(toDoc(exposed.topLeft()), QSizeF(exposed.size()) / zoom_);
+    const QRect visible = viewport.toAlignedRect().intersected(session_->docRect()).intersected(toQRect(mask.extent()));
+    if (visible.isEmpty()) return;
+    const auto& settings = tools_->selectionBrush;
+    const auto rgb = settings.colors[static_cast<size_t>(settings.overlayColor)];
+    std::array<QRgb, 256> tint;
+    for (int v = 0; v < 256; ++v)
+        tint[static_cast<size_t>(v)] = qPremultiply(qRgba(qRed(rgb), qGreen(rgb), qBlue(rgb), (v * 140 + 127) / 255));
+    p.save();
+    p.setClipRect(exposed, Qt::IntersectClip);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1);
+    QImage tile(img::kTile, img::kTile, QImage::Format_ARGB32_Premultiplied);
+    for (int ty = visible.top() / img::kTile; ty <= visible.bottom() / img::kTile; ++ty)
+        for (int tx = visible.left() / img::kTile; tx <= visible.right() / img::kTile; ++tx) {
+            const auto* src = mask.tile(tx, ty);
+            if (!src) continue;
+            for (int y = 0; y < img::kTile; ++y) {
+                auto* row = reinterpret_cast<QRgb*>(tile.scanLine(y));
+                for (int x = 0; x < img::kTile; ++x) row[x] = tint[src->v[static_cast<size_t>(y) * img::kTile + x]];
+            }
+            p.drawImage(QRectF(fromDoc({double(tx * img::kTile), double(ty * img::kTile)}), QSizeF(tile.size()) * zoom_), tile);
+        }
+    p.restore();
+}
+
 void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
 {
+    if (tools_->tool == Tool::SelectionBrush) {
+        if (extras_.selectionEdges) paintSelectionTint(p, exposed);
+        return;
+    }
     static const QBrush brush = antsBrush();
     const bool tracing = drag_ == Drag::Marquee || drag_ == Drag::Lasso || drag_ == Drag::Gradient || polygon_;
     if (ants_.empty() && !tracing) return;
@@ -1096,7 +1137,7 @@ void CanvasWidget::onSelectionChanged()
     const img::Mask& m = session_->doc().selection();
     ants_ = img::outline(m);
     antsBounds_ = toQRect(m.bounds());
-    if (ants_.empty()) antsTimer_.stop();
+    if (ants_.empty() || tools_->tool == Tool::SelectionBrush) antsTimer_.stop();
     else antsTimer_.start();
     updateSelectionArea();
 }
@@ -1318,7 +1359,14 @@ void CanvasWidget::updateCursorShape()
 
 void CanvasWidget::toolChanged()
 {
+    if (drag_ == Drag::SelectBrush && tools_->tool != Tool::SelectionBrush) {
+        selectBrushStroke_.reset();
+        path_.clear();
+        drag_ = Drag::None;
+    }
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
+    if (tools_->tool == Tool::SelectionBrush) antsTimer_.stop();
+    else if (!ants_.empty() && !antsTimer_.isActive()) antsTimer_.start();
     if (drag_ == Drag::FrameEdit) cancelFrameDrag();
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     session_->endNudges();
@@ -1616,6 +1664,7 @@ QString CanvasWidget::formatRefusal(Tool tool, img::PixelFormat f)
         break;
     case Tool::Healing: case Tool::SpotHealing: case Tool::Patch:
     case Tool::PatternStamp: why = indexed ? fromIndexed : QString(); break; // un motif ne garde pas de table des couleurs
+    case Tool::SelectionBrush:
     case Tool::ArtHistoryBrush: why = bitmap ? fromBitmap : QString(); break; // le reste dépend de l'état source (pointerPress)
     case Tool::PaintBucket: why = bitmap ? fromBitmap : QString(); break;
     case Tool::BackgroundEraser:
@@ -2081,14 +2130,20 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::SelectionBrush) {
-        // Alt à l'appui soustrait ; sans sélection, Soustraire n'a rien à retirer. Maj + clic : trait droit depuis la
-        // fin du trait précédent (règles de PhotoCraft)
-        selectBrushSubtract_ = (bool(mods & Qt::AltModifier) || tools_->selectionBrush.subtract) && session_->doc().hasSelection();
-        path_.clear();
-        if ((mods & Qt::ShiftModifier) && selectBrushEnd_) path_.push_back(*selectBrushEnd_);
-        path_.push_back(docPos);
+        if (const auto why = formatRefusal(tools_->tool, session_->doc().color.format); !why.isEmpty()) {
+            emit refused(why);
+            return;
+        }
+        const auto& doc = session_->doc();
+        const auto& b = tools_->selectionBrush.brush;
+        const bool sub = selectionBrushSubtracts(*tools_, doc, mods);
+        selectBrushStroke_ = std::make_unique<img::SelectionBrushStroke>(doc.selection(), doc.width(), doc.height(), b.size, b.hardness,
+                                                                         b.opacity, sub);
         drag_ = Drag::SelectBrush;
-        update();
+        path_.clear();
+        const bool connected = (mods & Qt::ShiftModifier) && selectBrushEnd_;
+        if (connected) addSelectionDab(*selectBrushEnd_);
+        addSelectionDab(docPos, connected);
         return;
     }
     if (tools_->tool == Tool::QuickSelection) {
@@ -3192,8 +3247,12 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         session_->moveCount(countDrag_.first, countDrag_.second, toDoc(pos), false);
         countMoved_ = true;
         break;
-    case Drag::Quick:
     case Drag::SelectBrush: {
+        const auto d = toDoc(pos);
+        if (path_.empty() || QLineF(path_.back(), d).length() >= 1.0) addSelectionDab(d);
+        break;
+    }
+    case Drag::Quick: {
         const QPointF d = toDoc(pos);
         if (path_.empty() || QLineF(path_.back(), d).length() >= 1.0) path_.push_back(d);
         update();
@@ -3591,14 +3650,11 @@ void CanvasWidget::pointerRelease()
         countDrag_ = {-1, -1};
         break;
     case Drag::SelectBrush: {
-        const std::vector<QPointF> points = path_;
+        if (!path_.empty()) selectBrushEnd_ = path_.back();
         path_.clear();
+        auto stroke = std::move(selectBrushStroke_);
+        if (stroke) session_->selectionBrush(stroke->finish());
         update();
-        const img::BrushSettings& b = tools_->selectionBrush.brush;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        session_->selectionBrush(points, b.size, b.hardness, b.opacity, selectBrushSubtract_);
-        QApplication::restoreOverrideCursor();
-        if (!points.empty()) selectBrushEnd_ = points.back();
         break;
     }
     case Drag::Quick: {
@@ -5614,6 +5670,10 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const QPointF to = toDoc(unrotate(e->position()));
         if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
     }
+    if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
+        const auto end = toDoc(unrotate(e->position()));
+        if (path_.empty() || path_.back() != end) addSelectionDab(end);
+    }
     if (drag_ == Drag::Quick && e->buttons() == Qt::NoButton) {
         const auto end = toDoc(unrotate(e->position()));
         if (path_.empty() || path_.back() != end) path_.push_back(end);
@@ -5672,11 +5732,26 @@ bool CanvasWidget::gradientPickerKey(const QKeyEvent* e) const
            !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
 }
 
+void CanvasWidget::selectionBrushModifier(int key, bool down)
+{
+    if (tools_->tool != Tool::QuickSelection && tools_->tool != Tool::SelectionBrush) return;
+    if (key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Control) return;
+    mods_.setFlag(key == Qt::Key_Alt ? Qt::AltModifier : key == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, down);
+    updateBrushOutline(lastPos_);
+}
+
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
-    if (tools_->tool == Tool::QuickSelection && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Shift || e->key() == Qt::Key_Control)) {
-        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, true);
-        updateBrushOutline(lastPos_);
+    selectionBrushModifier(e->key(), true);
+    if (tools_->tool == Tool::SelectionBrush && !isTransforming() && !(e->modifiers() & ~Qt::KeypadModifier)) {
+        if (drag_ == Drag::SelectBrush && e->key() == Qt::Key_Escape) {
+            pointerRelease(); // Le trait est conservé jusqu'à la touche. La suite du glisser est ignorée.
+            return;
+        }
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+            if (drag_ == Drag::None) emit selectionBrushOpacityRequested();
+            return;
+        }
     }
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, true);
@@ -5929,10 +6004,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
-    if (tools_->tool == Tool::QuickSelection && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Shift || e->key() == Qt::Key_Control)) {
-        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : e->key() == Qt::Key_Shift ? Qt::ShiftModifier : Qt::ControlModifier, false);
-        updateBrushOutline(lastPos_);
-    }
+    selectionBrushModifier(e->key(), false);
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

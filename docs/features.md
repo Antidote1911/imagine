@@ -340,7 +340,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select › Subject and the Select Subject buttons find the most salient object using PhotoCraft's GrabCut and saliency
   method. Both Subject and Object Selection refine the edges at full image resolution. Layer › Mask All Objects turns
   the detected objects into a layer mask.
-- Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
+- The Selection Brush (`L`) shows the selection as you paint. Choose one of 13 overlay colors from the gear
+  menu. In Add mode, draw a loop and release to select its interior. Alt switches between adding and subtracting
+  for one stroke. Shift-click draws a straight line from the end of the last stroke.
 - Paint a selection in Quick Mask mode (`Q`). Double-click its toolbar button to enter the mode and choose the overlay colour, opacity and whether to highlight masked or selected areas. These settings last for the session. Double-clicking the Quick Mask row in Channels opens the same options.
   To recover the selection, press `Q` or drag the Quick Mask row to the Channels panel trash. A warning
   appears if you erased the entire original selection. Drag the row to Create New Channel to keep a copy

@@ -679,6 +679,12 @@ struct ToolState {
     struct SelectionBrushSettings {
         img::BrushSettings brush = denseBrush(200, 1);
         bool subtract = false;
+        int overlayColor = 6;
+        // Les couleurs du Pinceau de sélection mesurées par PhotoCraft (#16849).
+        static constexpr std::array<QRgb, 13> colors{
+            qRgb(86, 142, 240), qRgb(56, 186, 144), qRgb(155, 237, 84), qRgb(250, 217, 0), qRgb(250, 164, 64),
+            qRgb(248, 109, 117), qRgb(237, 89, 169), qRgb(168, 115, 233), qRgb(129, 129, 246), qRgb(228, 102, 239),
+            qRgb(33, 208, 213), qRgb(244, 244, 244), qRgb(0, 0, 0)};
     } selectionBrush;
     // Lasso magnétique : Largeur (px), Contraste (%), Fréquence, valeurs par défaut de Photoshop
     struct MagneticLassoSettings {

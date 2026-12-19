@@ -181,6 +181,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("quickEnhanceEdge", t.quick.enhanceEdge);
     OPTION("selectionBrush", t.selectionBrush.brush);
     OPTION("selectionBrushSubtract", t.selectionBrush.subtract);
+    OPTION("selectionBrushOverlay", t.selectionBrush.overlayColor, 0, static_cast<int>(t.selectionBrush.colors.size()) - 1);
     OPTION("adjustmentBrush", t.adjustmentBrush.brush);
     OPTION("adjustmentBrushSubtract", t.adjustmentBrush.subtract);
     OPTION("adjustmentBrushOverlay", t.adjustmentBrush.overlay);

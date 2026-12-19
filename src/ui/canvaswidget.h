@@ -15,6 +15,7 @@
 #include "viewextras.h"
 #include "core/arthistory.h"
 #include "core/magnetic.h"
+#include "core/selectbrush.h"
 #include "core/mixer.h"
 
 #include <QImage>
@@ -389,6 +390,7 @@ signals:
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
     void gradientGestureChanged();
     void gradientPickerRequested(QPoint globalPos);
+    void selectionBrushOpacityRequested();
     void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
@@ -667,7 +669,9 @@ private:
     Qt::KeyboardModifiers shapeMods_;
     std::optional<img::PathOp> shapePressOp_; // Maj, Alt, Maj + Alt au début du glisser : Combiner, Soustraire, Intersection
     img::Path draggedShape(std::optional<img::LiveShape>* live = nullptr) const; // la forme du glisser en cours (Maj : carré, cercle, 45° ; Alt : depuis le centre)
-    bool selectBrushSubtract_ = false;
+    std::unique_ptr<img::SelectionBrushStroke> selectBrushStroke_;
+    void addSelectionDab(QPointF p, bool endpoint = false);
+    void paintSelectionTint(QPainter& p, const QRect& exposed);
     bool pickBackground_ = false;  // Pipette : la couleur prélevée va à l'arrière-plan
     bool gradientStarted_ = false; // Dégradé : le pointeur s'est éloigné de l'appui
     // Dégradé dynamique : le tracé en cours (gradientLive_), le calque qu'il redessine (gradientRedraw_) ou celui qu'il
@@ -769,6 +773,7 @@ private:
     bool scrollInside(QPointF step);
     void pointerMove(QPointF pos, double pressure, Qt::KeyboardModifiers mods);
     void pointerRelease();
+    void selectionBrushModifier(int key, bool down);
 
     // Sélection
     img::Mask feathered(const img::Mask& shape) const;

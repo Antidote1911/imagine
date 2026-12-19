@@ -542,9 +542,9 @@ Fait :
 - [ ] Forme d'historique artistique (règles de PhotoCraft) : mode Normal seulement (les autres modes grisés) ;
       styles « Serré bouclé long » et « Lâche bouclé long » grisés (PhotoCraft n'en a pas les réglages) ; pas de
       pression de la tablette pour l'opacité
-- [ ] Pinceau de sélection (règles de PhotoCraft) : pendant le trait, une trace rouge (ou grise pour soustraire)
-      remplace l'aperçu de la sélection ; options de superposition grisées ; Soustraire n'est pas grisé sans
-      sélection (il ne fait alors rien)
+- [x] Le Pinceau de sélection affiche le masque pendant le trait dans l'une des treize couleurs de PhotoCraft.
+      Soustraire est grisé sans sélection. Alt inverse le mode et le signe du curseur. Maj + clic prolonge le
+      trait en ligne droite. Échap termine le geste au point atteint. Hors du geste, Entrée sélectionne l'opacité.
 - [x] Contour des calques de forme : couleur (ou « Aucune couleur »), épaisseur, Options de contour (trait plein,
       tirets, points ; Intérieur, Centre, Extérieur ; extrémités et angles) ; peint par-dessus le fond, le Fond du
       panneau Calques ne dose que le fond (PhotoCraft) ; enregistré, pixellisé avec la forme

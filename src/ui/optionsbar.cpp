@@ -1036,15 +1036,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         divider->setFrameShape(QFrame::HLine);
         form->addRow(divider);
         form->addRow(new QLabel(tr("Options d'incrustation")));
-        objectOverlayColor_ = new QComboBox;
+        objectOverlayColor_ = overlayColors(ObjectSelectSettings::colors);
         objectOverlayColor_->setObjectName(QStringLiteral("objectOverlayColor"));
-        const QStringList names{tr("Bleu"), tr("Vert"), tr("Chartreuse"), tr("Jaune"), tr("Orange"), tr("Rouge"), tr("Magenta"),
-                                tr("Violet"), tr("Indigo"), tr("Fuchsia"), tr("Vert d'eau"), tr("Blanc"), tr("Noir")};
-        for (int i = 0; i < names.size(); ++i) {
-            QPixmap swatch(14, 14);
-            swatch.fill(QColor::fromRgb(ObjectSelectSettings::colors[static_cast<size_t>(i)]));
-            objectOverlayColor_->addItem(QIcon(swatch), names[i]);
-        }
         form->addRow(tr("Couleur :"), objectOverlayColor_);
         const auto field = [form](const QString& name, const QString& label, int limit, const QString& suffix) {
             auto* spin = new QSpinBox;
@@ -1969,6 +1962,13 @@ void OptionsBar::askResetTools()
 void OptionsBar::setHasSelection(bool has)
 {
     for (QWidget* w : patchNeedsSelection_) w->setEnabled(has);
+    if (!selBrushOps_[1]) return;
+    selBrushOps_[1]->setEnabled(has);
+    if (!has && tools_->selectionBrush.subtract) {
+        tools_->selectionBrush.subtract = false;
+        const QSignalBlocker add(selBrushOps_[0]), subtract(selBrushOps_[1]);
+        selBrushOps_[0]->setChecked(true);
+    }
 }
 
 void OptionsBar::resetTools(bool all)
@@ -4349,7 +4349,7 @@ QWidget* OptionsBar::adjustmentBrushPage()
 }
 
 // Pinceau de sélection, dans l'ordre de PhotoCraft : Ajouter, Soustraire, Opacité, forme (taille et dureté),
-// options de superposition (pas encore faites)
+// options de superposition
 QWidget* OptionsBar::selectionBrushPage()
 {
     auto* w = new QWidget;
@@ -4357,7 +4357,8 @@ QWidget* OptionsBar::selectionBrushPage()
     const char* icons[2] = {"square-plus", "square-minus"};
     const QString tips[2] = {tr("Ajouter"), tr("Soustraction")};
     for (int i = 0; i < 2; ++i) {
-        QToolButton* b = selBrushOps_[i] = iconButton(icons[i], tips[i], true);
+        QToolButton* b = selBrushOps_[i] = iconButton(icons[i], tips[i], i == 0);
+        b->setObjectName(i ? QStringLiteral("selectionBrushSubtract") : QStringLiteral("selectionBrushAdd"));
         b->setCheckable(true);
         b->setAutoExclusive(true);
         l->addWidget(b);
@@ -4387,7 +4388,26 @@ QWidget* OptionsBar::selectionBrushPage()
     };
     connect(selBrushSize_, &QSlider::valueChanged, this, apply);
     connect(selBrushHardness_, &QSlider::valueChanged, this, apply);
-    l->addWidget(iconButton("settings", tr("Options de superposition"), false));
+    auto* gear = iconButton("settings", tr("Options de superposition"), true);
+    gear->setObjectName(QStringLiteral("selectionBrushOverlay"));
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    auto* box = new QWidget;
+    auto* form = new QFormLayout(box);
+    form->setContentsMargins(10, 6, 10, 6);
+    selBrushColor_ = overlayColors(ToolState::SelectionBrushSettings::colors);
+    selBrushColor_->setObjectName(QStringLiteral("selectionBrushColor"));
+    form->addRow(tr("Couleur :"), selBrushColor_);
+    connect(selBrushColor_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (syncing_ || index < 0) return;
+        tools_->selectionBrush.overlayColor = index;
+        emit changed();
+    });
+    auto* action = new QWidgetAction(menu);
+    action->setDefaultWidget(box);
+    menu->addAction(action);
+    gear->setMenu(menu);
+    l->addWidget(gear);
     l->addStretch();
     return w;
 }
@@ -4435,7 +4455,6 @@ QWidget* OptionsBar::quickSelectPage()
     refine->setObjectName(QStringLiteral("selectAndMask"));
     connect(refine, &QPushButton::clicked, this, &OptionsBar::selectAndMaskRequested);
     l->addWidget(refine);
-    l->addStretch();
     const auto apply = [this] {
         if (syncing_) return;
         tools_->quick.brush.size = static_cast<float>(quickSize_->value());
@@ -4447,7 +4466,7 @@ QWidget* OptionsBar::quickSelectPage()
     connect(quickSize_, &QSlider::valueChanged, this, apply);
     connect(quickAllLayers_, &QCheckBox::toggled, this, apply);
     connect(quickEnhance_, &QCheckBox::toggled, this, apply);
-    return w;
+    return scrollableRow(w);
 }
 
 // Le menu ouvert au clavier rend Entrée au canevas à sa fermeture, sans activer la vignette survolée.
@@ -4474,6 +4493,12 @@ protected:
         return QMenu::eventFilter(obj, e);
     }
 };
+
+void OptionsBar::focusSelectionBrushOpacity()
+{
+    selBrushOpacity_->setFocus(Qt::ShortcutFocusReason);
+    selBrushOpacity_->selectAll();
+}
 
 void OptionsBar::popupGradientPreset(QPoint globalPos)
 {
@@ -4795,6 +4820,20 @@ void OptionsBar::showPencilMode()
     selectBlendMode(pencil_.mode, pencilShowsNormal() ? img::BlendMode::Normal : tools_->pencil.mode);
 }
 
+// Les deux outils partagent les noms et l'ordre des couleurs, mais leurs teintes diffèrent.
+QComboBox* OptionsBar::overlayColors(const std::array<QRgb, 13>& colors)
+{
+    auto* combo = new QComboBox;
+    const QStringList names{tr("Bleu"), tr("Vert"), tr("Chartreuse"), tr("Jaune"), tr("Orange"), tr("Rouge"), tr("Magenta"),
+                            tr("Violet"), tr("Indigo"), tr("Fuchsia"), tr("Vert d'eau"), tr("Blanc"), tr("Noir")};
+    for (int i = 0; i < names.size(); ++i) {
+        QPixmap swatch(14, 14);
+        swatch.fill(QColor::fromRgb(colors[static_cast<size_t>(i)]));
+        combo->addItem(QIcon(swatch), names[i]);
+    }
+    return combo;
+}
+
 void OptionsBar::setMixerTarget(Session* session)
 {
     mixerTarget_ = session;
@@ -5096,6 +5135,7 @@ void OptionsBar::refresh()
         const QSignalBlocker b1(selBrushSize_), b2(selBrushHardness_), b3(selBrushOpacity_);
         const img::BrushSettings& sb = tools_->selectionBrush.brush;
         selBrushOps_[tools_->selectionBrush.subtract ? 1 : 0]->setChecked(true);
+        selBrushColor_->setCurrentIndex(tools_->selectionBrush.overlayColor);
         selBrushSize_->setValue(static_cast<int>(std::lround(sb.size)));
         selBrushHardness_->setValue(static_cast<int>(std::lround(sb.hardness * 100)));
         selBrushOpacity_->setValue(static_cast<int>(std::lround(sb.opacity * 100)));
