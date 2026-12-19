@@ -117,6 +117,7 @@ public:
     // Aperçu dans la boîte, à gauche des réglages, au lieu de l'aperçu sur le document ; refresh est appelé à chaque
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
+    void setPreviewAvailable(bool available);
     // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
     enum class Readout { Standard, Signed, Integer, Hundredths };
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,

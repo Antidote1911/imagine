@@ -435,6 +435,11 @@ void AdjustDialog::refresh()
     if (build_ && preview_->isChecked()) session_->previewFilter(build_());
 }
 
+void AdjustDialog::setPreviewAvailable(bool available)
+{
+    preview_->setEnabled(available);
+}
+
 void AdjustDialog::setOwnPreview(QWidget* view, std::function<void(bool)> refresh)
 {
     ownPreview_ = std::move(refresh);

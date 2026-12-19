@@ -593,6 +593,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- In Displace, set the horizontal and vertical scales, map fit and edge handling first. Click OK to
+  choose a displacement map file, including PSD and PSB files up to 512 MB. Alternatively, select
+  an open document as the map to preview changes on the canvas. Last Filter keeps a copy of the map.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter

@@ -588,9 +588,8 @@ private:
     void filterDialog(const std::function<std::optional<LastFilter>(QWidget*, Session*)>& run);
 
 public:
-    // Filtre › Torsion › Dispersion avec la carte de ce fichier (la commande la demande d'abord) ; false si
-    // le fichier n'est pas une image lisible
-    bool displaceWith(const QString& mapPath);
+    // Dispersion. Sans carte fournie, choisir un document ouvert ou demander le fichier après OK.
+    bool displaceWith(const QString& mapPath = {});
     void purge(int what); // Edition › Purger : 0 Annuler, 1 Presse-papiers, 2 Historiques, 3 Tout, 4 Cache vidéo
     // Affichage › Mode d'affichage : 0 standard, 1 plein écran avec barre de menus, 2 plein écran ; F et Maj+F
     // passent au suivant et au précédent, comme Photoshop

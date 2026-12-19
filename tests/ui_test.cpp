@@ -29475,6 +29475,110 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void displaceSource()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([previous] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* map = w.newDocument(8, 8, false)->session();
+        map->doc().layer(0).pixels.fillRect({0, 0, 8, 8}, {255, 128, 128, 255});
+        map->pixelsChanged(map->docRect());
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("carte.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(path, map->doc(), error), qPrintable(error));
+        auto* s = w.newDocument(40, 30, false)->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 20, 30}, {0, 0, 0, 255});
+        d.layer(0).pixels.fillRect({20, 0, 20, 30}, {255, 255, 255, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Deux moitiés"));
+        const int before = s->history().index();
+        const auto value = [&] { return d.layer(0).pixels.pixel(19, 15).r; };
+        QSettings().setValue(QStringLiteral("filter/displaceX"), 10);
+        QSettings().setValue(QStringLiteral("filter/displaceY"), 0);
+        const auto run = [&] { w.command(QStringLiteral("filter.distort.displace"))->trigger(); };
+        // Les réglages précèdent le choix du fichier. Annuler à l'une ou l'autre étape ne touche à rien.
+        bool fileShown = false;
+        const auto choose = [&](bool confirm, bool useFile) {
+            QTimer::singleShot(30, &w, [&, confirm, useFile] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                QCOMPARE(dlg->windowTitle(), QStringLiteral("Dispersion"));
+                auto* source = dlg->findChild<QComboBox*>("displaceSource");
+                auto* preview = dlg->findChild<QCheckBox*>("preview");
+                QVERIFY(source && preview);
+                QCOMPARE(source->currentIndex(), 0);
+                QVERIFY(!preview->isEnabled());
+                if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                    dlg->grab().save(dir + QStringLiteral("/dispersion.png"));
+                if (!confirm) return;
+                dlg->accept();
+                QTimer::singleShot(30, &w, [&, useFile] {
+                    auto* file = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(file);
+                    QTimer::singleShot(3000, file, &QDialog::reject);
+                    fileShown = true;
+                    QCOMPARE(s->history().index(), before);
+                    if (!useFile) return file->reject();
+                    auto* field = file->findChild<QLineEdit*>("fileNameEdit");
+                    QVERIFY(field);
+                    field->setText(path);
+                    QMetaObject::invokeMethod(file, "accept", Qt::QueuedConnection);
+                });
+            });
+            run();
+        };
+        choose(false, false);
+        QVERIFY(!fileShown);
+        choose(true, false);
+        QVERIFY(fileShown);
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(value(), 0);
+        QVERIFY(!w.command(QStringLiteral("filter.lastFilter"))->isEnabled());
+        fileShown = false;
+        choose(true, true);
+        QVERIFY(fileShown);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(value(), 255);
+        s->undo();
+        // L'aperçu d'un document ouvert est réversible. Revenir au fichier efface le déplacement.
+        QTimer::singleShot(30, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* source = dlg->findChild<QComboBox*>("displaceSource");
+            auto* preview = dlg->findChild<QCheckBox*>("preview");
+            QVERIFY(source && preview);
+            const int index = source->findText(map->title());
+            QVERIFY(index > 0);
+            source->setCurrentIndex(index);
+            QTRY_VERIFY(preview->isEnabled());
+            QTRY_COMPARE(value(), 255);
+            preview->click();
+            QTRY_COMPARE(value(), 0);
+            preview->click();
+            QTRY_COMPARE(value(), 255);
+            source->setCurrentIndex(0);
+            QTRY_COMPARE(value(), 0);
+            QCOMPARE(s->history().index(), before);
+            source->setCurrentIndex(index);
+            dlg->accept(); // validation avant le rafraîchissement différé
+        });
+        run();
+        QCOMPARE(value(), 255);
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        map->doc().layer(0).pixels.fillRect({0, 0, 8, 8}, {128, 128, 128, 255});
+        w.command(QStringLiteral("filter.lastFilter"))->trigger();
+        QCOMPARE(value(), 255); // le dernier filtre a gardé sa carte
+    }
+
     void filters()
     {
         MainWindow w;

@@ -1044,8 +1044,9 @@ Fait :
       Lab 8 bits. Les autres gardent les valeurs du composite flottant. Calcul par tuiles dans la sélection.
 - [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft. Charger et
       Enregistrer restent grisés en l'absence de prise en charge du format de réglages.
-- [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
-      toute image lisible sert de carte, PSD compris
+- [x] Dispersion. La commande demande le fichier après OK. Une carte prise parmi les documents ouverts
+      permet l'aperçu direct. Le lecteur de documents accepte aussi les PSD et PSB et la carte garde sa
+      profondeur. Annuler l'une ou l'autre étape ne modifie ni l'image ni le dernier filtre.
 - [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance
       focale
 - [ ] Déformation de perspective (calculs de PhotoCraft : une homographie par plan, raccord aux arêtes partagées) :

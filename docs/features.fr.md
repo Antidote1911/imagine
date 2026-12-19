@@ -648,6 +648,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Dans Dispersion, réglez les échelles horizontale et verticale, l’ajustement de la carte et les bords.
+  Cliquez sur OK pour choisir un fichier de 512 Mo maximum, y compris au format PSD ou PSB. Pour voir
+  l’effet en direct, choisissez un document ouvert comme carte. Dernier filtre conserve une copie de la carte.
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique
