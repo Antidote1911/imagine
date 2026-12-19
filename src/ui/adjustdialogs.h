@@ -26,6 +26,9 @@ class QTimer;
 class QVBoxLayout;
 class Session;
 
+// Relie le bouton Annuler au rejet de la boîte, ou à Réinitialiser tant qu'Alt est enfoncée.
+void bindResetButton(QDialog* dialog, QPushButton* cancel, std::function<void()> reset);
+
 // État partagé par les fonctions d'une boîte de réglage : il vit autant que la boîte (les copies le partagent),
 // pour qu'une boîte montrée dans le panneau Propriétés survive à la fonction qui l'a construite
 template <class T>
@@ -173,11 +176,8 @@ public:
     QWidget* pointPickers(std::function<void(img::PointPicker, const std::array<float, 3>&)> picked);
 
 private:
-    bool eventFilter(QObject* object, QEvent* e) override;
     void refresh();
     QPushButton* cancel_ = nullptr;
-    bool altDown_ = false;
-    std::function<void()> reset_;
     int layerIndex() const; // le calque modifié, retrouvé par son identifiant
     int layer_ = -1;
     uint64_t uid_ = 0;

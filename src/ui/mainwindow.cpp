@@ -10007,13 +10007,30 @@ void MainWindow::fadeDialog()
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     const auto update = [&] {
         if (preview->isChecked()) s->fadePreview(opacity->value(), blendModeOf(mode));
         else s->fadePreview(100, img::BlendMode::Normal); // le résultat de l'opération, sans atténuation
     };
-    connect(opacity, &QSpinBox::valueChanged, &dlg, update);
-    connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
+    const int openingOpacity = opacity->value();
+    const auto openingMode = blendModeOf(mode);
+    bool restoreOpening = false;
+    const auto edited = [&] {
+        restoreOpening = opacity->value() != openingOpacity;
+        update();
+    };
+    connect(opacity, &QSpinBox::valueChanged, &dlg, edited);
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, edited);
+    auto* cancel = buttons->button(QDialogButtonBox::Cancel);
+    cancel->setText(tr("Annuler"));
+    bindResetButton(&dlg, cancel, [&] {
+        // L'opacité modifiée rappelle les valeurs d'ouverture, le seul mode modifié revient
+        // à 100 % Normal. La remise à zéro elle-même ne change pas cette règle (#13812, #15104).
+        const QSignalBlocker blockOpacity(opacity), blockMode(mode);
+        opacity->setValue(restoreOpening ? openingOpacity : 100);
+        slider->setValue(opacity->value());
+        selectBlendMode(mode, restoreOpening ? openingMode : img::BlendMode::Normal);
+        update();
+    });
     connect(preview, &QCheckBox::toggled, &dlg, update);
     if (lastOpacity != 100 || lastMode != img::BlendMode::Normal) update();
     if (dlg.exec() == QDialog::Accepted) {

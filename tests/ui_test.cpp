@@ -13309,6 +13309,77 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Remplir"));
     }
 
+    void fadeReset()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        const auto invert = [&] { w.command(QStringLiteral("image.adjustments.invert"))->trigger(); };
+        auto* fade = w.command(QStringLiteral("edit.fade"));
+        using Mode = img::BlendMode;
+        invert();
+        QTRY_VERIFY(fade->isEnabled());
+        QTimer::singleShot(40, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QSpinBox*>(QStringLiteral("fadeOpacity"))->setValue(20);
+            selectBlendMode(dlg->findChild<QComboBox*>(QStringLiteral("fadeMode")), Mode::Screen);
+            dlg->accept();
+        });
+        fade->trigger();
+        invert();
+        QTRY_VERIFY(fade->isEnabled());
+        const int steps = s->history().count();
+        const auto pixel = [&] { return s->doc().activeLayer()->pixelAt(5, 5); };
+        const auto original = pixel();
+        for (int pass = 0; pass < 2; ++pass) {
+            QTimer::singleShot(40, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* opacity = dlg->findChild<QSpinBox*>(QStringLiteral("fadeOpacity"));
+                auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("fadeMode"));
+                auto* cancel = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel);
+                QCOMPARE(opacity->value(), 20);
+                QCOMPARE(blendModeOf(mode), Mode::Screen);
+                const auto initial = pixel();
+                const auto reset = [&](int expected, Mode m) {
+                    const QSize size = dlg->size();
+                    QTest::keyPress(opacity, Qt::Key_Alt);
+                    QCOMPARE(cancel->text(), QStringLiteral("Réinitialiser"));
+                    QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+                    QTest::keyRelease(opacity, Qt::Key_Alt);
+                    QVERIFY(dlg->isVisible());
+                    QCOMPARE(dlg->size(), size);
+                    QCOMPARE(opacity->value(), expected);
+                    QCOMPARE(dlg->findChild<QSlider*>()->value(), expected);
+                    QCOMPARE(blendModeOf(mode), m);
+                    QCOMPARE(s->history().count(), steps);
+                };
+                selectBlendMode(mode, Mode::Multiply);
+                if (pass == 0) {
+                    opacity->setValue(60);
+                    reset(20, Mode::Screen);
+                    QCOMPARE(pixel(), initial);
+                    opacity->setValue(45);
+                    reset(20, Mode::Screen);
+                    selectBlendMode(mode, Mode::Normal);
+                    opacity->setValue(100); // saisi, même si les valeurs coïncident avec les valeurs par défaut
+                    reset(20, Mode::Screen);
+                    opacity->setValue(70);
+                    cancel->click();
+                } else {
+                    reset(100, Mode::Normal); // seul le mode a changé
+                    reset(100, Mode::Normal);
+                    QCOMPARE(pixel(), original);
+                    dlg->accept();
+                }
+            });
+            fade->trigger();
+            QCOMPARE(pixel(), original);
+            QCOMPARE(s->history().count(), steps + pass);
+        }
+    }
+
     void strokeDialog()
     {
         MainWindow w;
