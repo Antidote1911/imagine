@@ -12630,6 +12630,65 @@ static std::vector<Rgba8> renderAll(const Document& d)
     return px;
 }
 
+// L'estampage d'un contour extérieur part du bord de la forme (#24006), même quand le contour est transparent.
+static void testOutsideStrokeEmboss()
+{
+    const auto render = [](float width, float opacity, bool embossed, bool background,
+                           BlendMode blend = BlendMode::Normal, int count = 1, bool black = false) {
+        Document doc(120, 120);
+        const Rgba8 gray{128, 128, 128, 255};
+        if (background) {
+            doc.addLayer("Fond");
+            doc.layer(0).pixels.fillRect(doc.bounds(), gray);
+        }
+        auto& layer = doc.layer(doc.addLayer("Carré"));
+        layer.pixels.fillRect({40, 40, 40, 40}, black ? Rgba8{0, 0, 0, 255} : gray);
+        Effect stroke = defaultEffect(FxKind::Stroke);
+        stroke.position = StrokePosition::Outside;
+        stroke.color = black ? std::array<float, 3>{} : std::array<float, 3>{0.25f, 0.5f, 0.75f};
+        stroke.size = width;
+        stroke.opacity = opacity;
+        stroke.blend = blend;
+        LayerStyle style;
+        style.items.assign(count, stroke);
+        if (embossed) {
+            Effect e = defaultEffect(FxKind::BevelEmboss);
+            e.style = BevelStyle::StrokeEmboss;
+            e.globalLight = false;
+            e.angle = 90;
+            e.blend = e.shadowBlend = BlendMode::Normal;
+            e.opacity = e.shadowOpacity = 1;
+            style.items.push_back(e);
+        }
+        layer.style = std::make_shared<const LayerStyle>(std::move(style));
+        return renderAll(doc);
+    };
+    const auto at = [](const std::vector<Rgba8>& px, int y) { return px[static_cast<size_t>(y) * 120 + 60]; };
+    const auto full = render(10, 1, true, false);
+    CHECK(at(full, 38).g > at(full, 34).g + 12);
+    CHECK(at(full, 81).g + 12 < at(full, 85).g);
+    CHECK(at(full, 29).a == 0 && at(full, 45).g == 128);
+    for (BlendMode mode : {BlendMode::Normal, BlendMode::Dissolve})
+        for (float opacity : {0.f, 0.5f, 1.f}) {
+            const auto px = render(10, opacity, true, true, mode);
+            CHECK(at(px, 38).g > 140 && at(px, 81).g < 116);
+            CHECK(std::abs(at(px, 38).g - at(full, 38).g) < 13);
+            CHECK(at(px, 45).g == 128 && at(px, 29).g == 128);
+        }
+
+    // Sur un pixel couvert au quart, l'anticrénelage multiplie l'éclairage une seule fois.
+    const auto black = [&](float size, bool emboss) { return at(render(size, 1, emboss, false, BlendMode::Normal, 1, true), 38); };
+    const auto plain = black(1.25f, false), partial = black(1.25f, true), whole = black(10, true);
+    CHECK(std::abs(plain.a - 64) <= 1 && partial.a == plain.a);
+    CHECK(whole.g > 12 && std::abs(partial.g - whole.g * 0.25f) < 2);
+
+    // L'empilement renforce la couverture peinte, sans doubler une bande purement géométrique.
+    const auto edge = [&](float opacity, int count) { return at(render(1.25f, opacity, true, true, BlendMode::Normal, count), 38).g; };
+    CHECK(edge(0, 1) > 133 && edge(0, 1) == edge(0, 2));
+    CHECK(edge(1, 2) > edge(1, 1) + 2);
+    CHECK(render(10, 1, true, true, BlendMode::Normal, 0) == render(10, 1, false, true, BlendMode::Normal, 0));
+}
+
 // Lueurs : bruit de la lueur interne, dégradé, variation, anticrénelage, technique Précise sur des pixels
 // transparents (mesures de PhotoCraft dans Photoshop)
 static void testGlowDetails()
@@ -21022,6 +21081,7 @@ int main()
     testGuides();
     testLayerStyles();
     testGlowDetails();
+    testOutsideStrokeEmboss();
     testGradientOverlayLayout();
     testReducedPatterns();
     testLayerStyleMeasures();

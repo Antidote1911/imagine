@@ -147,6 +147,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
   without Alt to keep the gap between its halves. This works on every channel for This Layer and
   Underlying Layer. Confirming unchanged settings leaves history intact.
+- When all strokes are outside, Stroke Emboss starts at the shape’s edge and fades outward. The relief
+  remains visible even at 0% stroke opacity.
 - Precise inner and outer glows round the width of the solid area to the nearest pixel. Outer Glow noise
   stays within the selected amount and tapers off at the edge.
 - Layer styles: drop shadow, inner shadow, outer and inner glow, bevel and emboss, satin, color, gradient and pattern overlays, stroke; Layer Style dialog with live preview, global light, copy/paste/clear style, scale effects, hide all effects, rasterize style, create layers from the effects; `fx` and the effects list in the Layers panel; Styles panel (presets, New Style, new group, load and save .asl style libraries)
