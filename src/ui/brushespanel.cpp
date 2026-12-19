@@ -2,6 +2,7 @@
 
 #include "scaledslider.h"
 #include "icons.h"
+#include "presetnames.h"
 #include "toolstate.h"
 #include "toolsettings.h"
 #include "core/psd/abr.h"
@@ -475,20 +476,9 @@ void BrushLibrary::addConverted(std::vector<img::BrushPreset> presets, const QSt
         groups.insert(QString::fromStdString(e.preset.group).toCaseFolded());
         names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
     }
-    // Le numéro fait partie de la limite de 255 caractères. Ne pas couper un caractère en deux.
-    const auto unique = [](QSet<QString>& used, const QString& base) {
-        const auto chars = base.toUcs4();
-        for (int n = 1; ; ++n) {
-            const QString suffix = n == 1 ? QString() : QStringLiteral(" %1").arg(n);
-            const QString name = QString::fromUcs4(chars.constData(), std::min(chars.size(), 255 - suffix.size())) + suffix;
-            if (used.contains(name.toCaseFolded())) continue;
-            used.insert(name.toCaseFolded());
-            return name;
-        }
-    };
-    const auto folder = group.isEmpty() ? std::string{} : unique(groups, group).toStdString();
+    const auto folder = group.isEmpty() ? std::string{} : uniquePresetName(groups, group).toStdString();
     for (auto& p : presets) {
-        p.name = unique(names, QString::fromStdString(p.name)).toStdString();
+        p.name = uniquePresetName(names, QString::fromStdString(p.name)).toStdString();
         p.group = folder;
         all_.push_back({std::move(p), {}});
     }

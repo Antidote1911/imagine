@@ -23991,6 +23991,34 @@ Do you want to continue?</translation>
         <source>Outils prédéfinis convertis</source>
         <translation>Converted Tool Presets</translation>
     </message>
+    <message>
+        <source>La bibliothèque est limitée à 1 000 outils prédéfinis.</source>
+        <translation>The library can hold up to 1,000 tool presets.</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;enregistrer l&apos;outil prédéfini « %1 ».</source>
+        <translation>Could not save the tool preset “%1”.</translation>
+    </message>
+    <message>
+        <source>Un jeu d&apos;outils ne peut pas dépasser 16 Mio.</source>
+        <translation>Tool preset sets cannot exceed 16 MiB.</translation>
+    </message>
+    <message>
+        <source>Ce fichier n&apos;est pas un jeu d&apos;outils prédéfinis.</source>
+        <translation>This file is not a tool preset set.</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient aucun outil prédéfini.</source>
+        <translation>This file contains no tool presets.</translation>
+    </message>
+    <message>
+        <source>L&apos;outil prédéfini n° %1 est invalide ou inconnu.</source>
+        <translation>Tool preset %1 is invalid or unknown.</translation>
+    </message>
+    <message>
+        <source>Les réglages de l&apos;outil prédéfini « %1 » sont invalides.</source>
+        <translation>The settings for the tool preset “%1” are invalid.</translation>
+    </message>
 </context>
 <context>
     <name>ToolPresetList</name>
@@ -24031,8 +24059,64 @@ Do you want to continue?</translation>
         <translation>No tool preset can become a brush preset, so nothing was converted.</translation>
     </message>
     <message>
+        <source>Enregistrer les outils prédéfinis</source>
+        <translation>Save Tool Presets</translation>
+    </message>
+    <message>
+        <source>Jeux d&apos;outils prédéfinis (*.pcpresets)</source>
+        <translation>Tool Preset Sets (*.pcpresets)</translation>
+    </message>
+    <message>
+        <source>Outils prédéfinis</source>
+        <translation>Tool Presets</translation>
+    </message>
+    <message>
+        <source>Enregistrer les outils prédéfinis actuels avant de les remplacer ?</source>
+        <translation>Save the current tool presets before they are replaced?</translation>
+    </message>
+    <message>
+        <source>Remplacer les outils prédéfinis</source>
+        <translation>Replace Tool Presets</translation>
+    </message>
+    <message>
+        <source>Charger des outils prédéfinis</source>
+        <translation>Load Tool Presets</translation>
+    </message>
+    <message>
+        <source>Remplacer les outils prédéfinis actuels par ceux d&apos;origine ?</source>
+        <translation>Replace the current tool presets with the default tool presets?</translation>
+    </message>
+    <message>
+        <source>Remplacer les outils prédéfinis actuels par le jeu « %1 » ?</source>
+        <translation>Replace the current tool presets with the “%1” set?</translation>
+    </message>
+    <message>
+        <source>Ajouter place le jeu à la suite des outils prédéfinis actuels.</source>
+        <translation>Append adds the set after the current tool presets.</translation>
+    </message>
+    <message>
+        <source>Ajouter</source>
+        <translation>Append</translation>
+    </message>
+    <message>
         <source>Créer un outil prédéfini…</source>
         <translation>New Tool Preset…</translation>
+    </message>
+    <message>
+        <source>Réinitialiser les outils prédéfinis…</source>
+        <translation>Reset Tool Presets…</translation>
+    </message>
+    <message>
+        <source>Charger des outils prédéfinis…</source>
+        <translation>Load Tool Presets…</translation>
+    </message>
+    <message>
+        <source>Enregistrer les outils prédéfinis…</source>
+        <translation>Save Tool Presets…</translation>
+    </message>
+    <message>
+        <source>Remplacer les outils prédéfinis…</source>
+        <translation>Replace Tool Presets…</translation>
     </message>
     <message>
         <source>Convertir en forme prédéfinie</source>

@@ -731,7 +731,13 @@ Fait :
 - [x] Outils prédéfinis. Convertir en forme prédéfinie conserve les réglages présents et la couleur éventuelle.
       La conversion groupée traite les huit outils compatibles de PhotoCraft, numérote les doublons et peut
       retirer les seuls originaux convertis après confirmation. La case garde le dernier choix validé de la séance.
-- [ ] Outils prédéfinis. Il reste à charger, enregistrer et réinitialiser les jeux d'outils.
+- [x] Outils prédéfinis. Charger, enregistrer et remplacer des jeux PhotoCraft (`.pcpresets`), rétablir les
+      21 outils de départ ou les ajouter à la bibliothèque, retrouver les 100 derniers jeux enregistrés dans le
+      menu. La bibliothèque accepte 1 000 outils, la lecture est limitée à 16 Mio par fichier. Les réglages
+      importés qui ne sont pas modifiables dans Imagine sont conservés à la réécriture du jeu.
+- [ ] Outils prédéfinis. Ajouter les jeux fournis « Formats d'impression » et « Texte ». Les identifiants
+      d'outils inconnus d'Imagine entraînent le refus du fichier entier. Seuls les réglages pris en charge
+      dans la barre d'options sont appliqués.
 - [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
       les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec

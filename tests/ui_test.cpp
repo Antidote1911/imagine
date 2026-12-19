@@ -183,6 +183,9 @@
 #include <QWheelEvent>
 #include <QWidgetAction>
 #include <QFileDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFileInfo>
 #include <QTreeWidget>
 #include <QFile>
@@ -5810,6 +5813,197 @@ private slots:
             applyToolOptions(restored, p.tool, options);
             QCOMPARE(captureToolOptions(restored, p.tool), options);
         }
+    }
+
+    void toolPresetFiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        using Mode = ToolPresetLibrary::Mode;
+        auto& lib = ToolPresetLibrary::instance();
+        const auto initial = lib.presets();
+        const bool sorted = lib.sortByTool();
+        const auto key = QStringLiteral("toolPresets/sets");
+        const auto saved = QSettings().value(key);
+        const auto clear = [&] { while (!lib.presets().empty()) lib.remove(0); };
+        const auto restore = qScopeGuard([&] {
+            clear();
+            lib.setSortByTool(sorted);
+            for (const auto& p : initial) lib.add(p);
+            if (saved.isValid()) QSettings().setValue(key, saved);
+            else QSettings().remove(key);
+        });
+        lib.setSortByTool(false);
+        QSettings().remove(key);
+        QString error;
+        QVERIFY(lib.resetSet(Mode::Replace, error));
+        const auto base = dir.filePath(QStringLiteral("Origine.pcpresets"));
+        QVERIFY2(lib.saveSet(base, error), qPrintable(error));
+        const auto read = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+        };
+        const auto file = read(base);
+        QCOMPARE(file.value("format").toString(), QStringLiteral("photocraft-presets"));
+        QCOMPARE(file.value("version").toInt(), 1);
+        const auto rows = file.value("toolPresets").toArray();
+        QCOMPARE(rows.size(), 21);
+        QCOMPARE(rows[0].toObject().value("tool").toString(), QStringLiteral("healing"));
+        QCOMPARE(rows[1].toObject().value("options").toObject().value("toolOptions").toObject().value("marquee_style").toString(),
+                 QStringLiteral("fixedRatio"));
+        QVERIFY2(lib.loadSet(base, Mode::Append, error), qPrintable(error));
+        QCOMPARE(lib.presets().size(), size_t(42));
+        QCOMPARE(lib.presets()[21].name, lib.presets()[0].name + QStringLiteral(" 2"));
+        for (size_t i = 0; i < 21; ++i) {
+            QCOMPARE(lib.presets()[i].tool, lib.presets()[i + 21].tool);
+            QCOMPARE(lib.presets()[i].options, lib.presets()[i + 21].options);
+        }
+        clear();
+        ToolState t;
+        t.brush.tip = img::makeBrushTip({1, 0, 0.6f, 0.8f}, 2, 2);
+        t.brush.shapeDynamics.size.control = img::BrushControl::PenTilt;
+        t.brush.angle = -27;
+        t.brush.mode = img::BlendMode::Multiply;
+        t.shape.radii = {2, 6, 8, 10};
+        t.gradient.type = img::GradientType::Reflected;
+        t.bucket.mode = img::BlendMode::Behind;
+        t.bucket.allLayers = true;
+        t.selectionTools[Tool::RectMarquee].style.kind = RectStyle::FixedSize;
+        for (int i = 0; i <= static_cast<int>(Tool::OutlineFill); ++i) {
+            const auto tool = static_cast<Tool>(i);
+            lib.add({QStringLiteral("Essai %1").arg(i), tool, captureToolOptions(t, tool), QColor(75, 96, 123, 241)});
+        }
+        const auto all = dir.filePath(QStringLiteral("Atelier.pcpresets"));
+        QVERIFY2(lib.saveSet(all, error), qPrintable(error));
+        QVERIFY2(lib.saveSet(all, error), qPrintable(error));
+        QCOMPARE(lib.savedSets(), QStringList({all, base}));
+        const auto before = lib.presets();
+        QVERIFY2(lib.loadSet(all, Mode::Replace, error), qPrintable(error));
+        QCOMPARE(lib.presets().size(), before.size());
+        for (size_t i = 0; i < before.size(); ++i) {
+            const ToolPreset& p = lib.presets()[i];
+            QCOMPARE(p.tool, before[i].tool);
+            QCOMPARE(p.name, before[i].name);
+            QVERIFY(p.color == before[i].color);
+            ToolState restored;
+            applyToolOptions(restored, p.tool, p.options);
+            QCOMPARE(captureToolOptions(restored, p.tool), before[i].options);
+        }
+        const auto external = dir.filePath(QStringLiteral("Externe.pcpresets"));
+        const auto write = [&](const QByteArray& data) {
+            QFile f(external);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        const QByteArray first = R"({"name":"Encre","tool":"brush","options":{"brush":{"size":45,"tip":{"sampled":{"width":2,"height":1,"data":[0.0,1.0]}}},"foreground":[0.5,0.2,0.1],"extra":{"x":7}}})";
+        const QByteArray head = R"({"format":"photocraft-presets","version":1,"toolPresets":[)";
+        QVERIFY(write(head + first + "]}"));
+        QVERIFY2(lib.loadSet(external, Mode::Replace, error), qPrintable(error));
+        QCOMPARE(lib.presets().size(), size_t(1));
+        QCOMPARE(lib.presets()[0].color.value(), QColor(128, 51, 26));
+        ToolState imported;
+        applyToolOptions(imported, Tool::Brush, lib.presets()[0].options);
+        QVERIFY(imported.brush.tip && imported.brush.tip->data == std::vector<uint8_t>({0, 255}));
+        lib.rename(0, QStringLiteral("Encre bleue"));
+        QVERIFY2(lib.saveSet(all, error), qPrintable(error));
+        const auto exported = read(all).value("toolPresets").toArray().at(0).toObject();
+        QCOMPARE(exported.value("options"), QJsonDocument::fromJson(first).object().value("options"));
+        QCOMPARE(exported.value("name").toString(), QStringLiteral("Encre bleue"));
+        // Une seule entrée invalide, une pointe tronquée ou un fichier démesuré rejettent tout le jeu.
+        const QSignalSpy changed(&lib, &ToolPresetLibrary::changed);
+        const auto stored = QSettings().value(QStringLiteral("toolPresets/list"));
+        for (const auto& data : std::initializer_list<QByteArray>{
+                 "{}", head + "]}", head + first + R"(,{"name":"Sans outil","options":{}}]})",
+                 head + first + R"(,{"name":"Vide","tool":"brush","options":{"brush":{"tip":{"sampled":{"width":5000,"height":5000,"data":"AA=="}}}}}]})",
+                 head + first + R"(,{"name":"Inconnu","tool":"noSuchTool","options":{}}]})",
+                 head + (first + ",").repeated(1000) + first + "]}", QByteArray(16 * 1024 * 1024 + 1, ' ')}) {
+            QVERIFY(write(data));
+            QVERIFY(!lib.loadSet(external, Mode::Replace, error));
+            QVERIFY(!error.isEmpty());
+            QCOMPARE(lib.presets().size(), size_t(1));
+            QCOMPARE(QSettings().value(QStringLiteral("toolPresets/list")), stored);
+        }
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(!lib.saveSet(dir.path(), error));
+        QCOMPARE(lib.savedSets(), QStringList({all, base}));
+        lib.setSortByTool(true);
+        QVERIFY(lib.resetSet(Mode::Append, error));
+        QCOMPARE(lib.presets().size(), size_t(22));
+        QCOMPARE(lib.presets()[0].tool, Tool::Healing);
+        QVERIFY(lib.sortByTool());
+    }
+
+    void toolPresetSetMenu()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto& lib = ToolPresetLibrary::instance();
+        const auto initial = lib.presets();
+        const auto key = QStringLiteral("toolPresets/sets");
+        const auto saved = QSettings().value(key);
+        const auto clear = [&] { while (!lib.presets().empty()) lib.remove(0); };
+        const auto restore = qScopeGuard([&] {
+            clear();
+            for (const auto& p : initial) lib.add(p);
+            if (saved.isValid()) QSettings().setValue(key, saved);
+            else QSettings().remove(key);
+        });
+        QSettings().remove(key);
+        clear();
+        ToolState t;
+        t.tool = Tool::Brush;
+        lib.add({QStringLiteral("Encre"), Tool::Brush, {}, {}});
+        lib.add({QStringLiteral("Titre"), Tool::Type, {}, {}});
+        ToolPresetList panel(&t, false);
+        panel.currentOnly()->setChecked(true);
+        QCOMPARE(panel.list()->count(), 1);
+        QString error;
+        const auto path = dir.filePath(QStringLiteral("Plume & encre.pcpresets"));
+        QVERIFY2(lib.saveSet(path, error), qPrintable(error));
+        QMenu menu;
+        panel.fillMenu(menu);
+        auto* reset = menu.findChild<QAction*>(QStringLiteral("resetToolPresets"));
+        auto* entry = menu.actions().back();
+        QVERIFY(reset && entry && entry->data().toString() == path);
+        QCOMPARE(entry->text(), QStringLiteral("Plume && encre"));
+        // Première question : ajouter ou remplacer. En cas de remplacement, la deuxième propose d'enregistrer.
+        const auto run = [&](QAction* action, QMessageBox::StandardButton first, QMessageBox::StandardButton second = QMessageBox::NoButton) {
+            QTimer reply;
+            int count = 0;
+            connect(&reply, &QTimer::timeout, &panel, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                const auto choice = ++count == 1 ? first : second;
+                if (choice == QMessageBox::NoButton) {
+                    for (auto* b : box->buttons())
+                        if (b->text() == QStringLiteral("Ajouter")) { b->click(); return; }
+                } else if (auto* b = box->button(choice)) {
+                    b->click();
+                    return;
+                }
+                box->reject();
+                QFAIL("Réponse absente de la boîte de dialogue");
+            });
+            reply.start(5);
+            action->trigger();
+            reply.stop();
+            QCOMPARE(count, second == QMessageBox::NoButton ? 1 : 2);
+        };
+        run(reset, QMessageBox::Cancel);
+        run(reset, QMessageBox::Ok, QMessageBox::Cancel);
+        QCOMPARE(lib.presets().size(), size_t(2));
+        run(reset, QMessageBox::NoButton);
+        QCOMPARE(lib.presets().size(), size_t(23));
+        run(reset, QMessageBox::Ok, QMessageBox::No);
+        QCOMPARE(lib.presets().size(), size_t(21));
+        QCOMPARE(panel.list()->count(), 0);
+        run(entry, QMessageBox::NoButton);
+        QCOMPARE(lib.presets().size(), size_t(23));
+        QCOMPARE(panel.list()->count(), 1);
+        run(entry, QMessageBox::Ok, QMessageBox::No);
+        QCOMPARE(lib.presets().size(), size_t(2));
+        panel.currentOnly()->setChecked(false);
+        QCOMPARE(panel.list()->count(), 2);
+        QCOMPARE(panel.list()->item(1)->text(), QStringLiteral("Titre"));
     }
 
     void convertToolPresets()

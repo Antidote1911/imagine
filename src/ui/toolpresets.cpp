@@ -8,6 +8,8 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -15,6 +17,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QScreen>
 #include <QSettings>
 #include <QStyleOption>
@@ -41,7 +44,8 @@ void applyPresetBrush(const QVariantMap& options, img::BrushSettings& brush)
     // enregistre toujours la rondeur et l'absence de « tip » y désigne une pointe ronde.
     const auto tip = brush.tip;
     brushFromMap(patch, brush);
-    if (!patch.contains(QStringLiteral("tip")) && !patch.contains(QStringLiteral("roundness"))) brush.tip = tip;
+    if (!patch.contains(QStringLiteral("tip")) && !patch.contains(QStringLiteral("roundness")) &&
+        !patch.value(QStringLiteral("roundTip")).toBool()) brush.tip = tip;
 }
 
 // Outils dont la forme fait partie des options
@@ -425,6 +429,7 @@ std::vector<ToolPreset> readToolPresets(const QSettings& settings)
         const QString name = m.value(QStringLiteral("name")).toString().trimmed();
         if (tool < 0 || tool > static_cast<int>(Tool::OutlineFill) || name.isEmpty()) continue;
         ToolPreset p{name, static_cast<Tool>(tool), m.value(QStringLiteral("options")).toMap(), std::nullopt};
+        p.sourceOptions = m.value(QStringLiteral("sourceOptions")).toByteArray();
         if (const QColor c(m.value(QStringLiteral("color")).toString()); c.isValid()) p.color = c;
         presets.push_back(std::move(p));
     }
@@ -480,6 +485,7 @@ int ToolPresetLibrary::migrateFrom(QSettings& other)
     // Liste à plat : un outil prédéfini dont le nom manque (règle de PhotoCraft)
     int added = 0;
     for (ToolPreset& p : readToolPresets(other)) {
+        if (presets_.size() >= MaxPresets) break;
         if (std::any_of(presets_.begin(), presets_.end(), [&](const ToolPreset& e) { return e.name == p.name; })) continue;
         presets_.push_back(std::move(p));
         ++added;
@@ -498,6 +504,7 @@ void ToolPresetLibrary::save() const
     for (const ToolPreset& p : presets_) {
         QVariantMap m{{QStringLiteral("name"), p.name}, {QStringLiteral("tool"), static_cast<int>(p.tool)}, {QStringLiteral("options"), p.options}};
         if (p.color) m.insert(QStringLiteral("color"), p.color->name(QColor::HexArgb));
+        if (!p.sourceOptions.isEmpty()) m.insert(QStringLiteral("sourceOptions"), p.sourceOptions);
         out << m;
     }
     QSettings().setValue(QStringLiteral("toolPresets/list"), out);
@@ -506,6 +513,7 @@ void ToolPresetLibrary::save() const
 
 void ToolPresetLibrary::add(ToolPreset preset)
 {
+    if (presets_.size() >= MaxPresets) return;
     presets_.push_back(std::move(preset));
     sort();
     save();
@@ -716,6 +724,69 @@ void ToolPresetList::askConvertAll()
         QMessageBox::information(this, tr("Convertir les outils prédéfinis"), tr("Aucun outil prédéfini ne peut être converti en forme prédéfinie."));
 }
 
+bool ToolPresetList::askSaveSet()
+{
+    QFileDialog file(this, tr("Enregistrer les outils prédéfinis"), QSettings().value(QStringLiteral("toolPresets/lastDir")).toString(),
+                     tr("Jeux d'outils prédéfinis (*.pcpresets)"));
+    file.setAcceptMode(QFileDialog::AcceptSave);
+    file.setDefaultSuffix(QStringLiteral("pcpresets"));
+    if (file.exec() != QDialog::Accepted || file.selectedFiles().isEmpty()) return false;
+    const auto path = file.selectedFiles().first();
+    QString error;
+    if (!ToolPresetLibrary::instance().saveSet(path, error)) {
+        QMessageBox::warning(this, tr("Enregistrer les outils prédéfinis"), error);
+        return false;
+    }
+    QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
+    return true;
+}
+
+bool ToolPresetList::confirmReplacement()
+{
+    if (ToolPresetLibrary::instance().presets().empty()) return true;
+    const auto choice = QMessageBox::question(this, tr("Outils prédéfinis"),
+        tr("Enregistrer les outils prédéfinis actuels avant de les remplacer ?"),
+        QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+    return choice == QMessageBox::No || (choice == QMessageBox::Yes && askSaveSet());
+}
+
+void ToolPresetList::askLoadSet(bool replace)
+{
+    if (replace && !confirmReplacement()) return;
+    const auto title = replace ? tr("Remplacer les outils prédéfinis") : tr("Charger des outils prédéfinis");
+    const auto path = QFileDialog::getOpenFileName(this, title, QSettings().value(QStringLiteral("toolPresets/lastDir")).toString(),
+                                                   tr("Jeux d'outils prédéfinis (*.pcpresets)"));
+    if (path.isEmpty()) return;
+    using Mode = ToolPresetLibrary::Mode;
+    QString error;
+    if (!ToolPresetLibrary::instance().loadSet(path, replace ? Mode::Replace : Mode::Append, error))
+        QMessageBox::warning(this, title, error);
+    else QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
+}
+
+void ToolPresetList::askResetSet(const QString& path)
+{
+    const QString title = tr("Outils prédéfinis");
+    QMessageBox box(QMessageBox::Question, title, path.isEmpty()
+        ? tr("Remplacer les outils prédéfinis actuels par ceux d'origine ?")
+        : tr("Remplacer les outils prédéfinis actuels par le jeu « %1 » ?").arg(QFileInfo(path).completeBaseName()),
+        QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("Ajouter place le jeu à la suite des outils prédéfinis actuels."));
+    auto* append = box.addButton(tr("Ajouter"), QMessageBox::ActionRole);
+    box.exec();
+    using Mode = ToolPresetLibrary::Mode;
+    Mode mode = Mode::Append;
+    if (box.clickedButton() != append) {
+        if (box.clickedButton() != box.button(QMessageBox::Ok) || !confirmReplacement()) return;
+        mode = Mode::Replace;
+    }
+    auto& lib = ToolPresetLibrary::instance();
+    QString error;
+    const bool ok = path.isEmpty() ? lib.resetSet(mode, error) : lib.loadSet(path, mode, error);
+    if (!ok) QMessageBox::warning(this, title, error);
+}
+
 void ToolPresetList::fillMenu(QMenu& menu)
 {
     connect(menu.addAction(tr("Créer un outil prédéfini…")), &QAction::triggered, this, &ToolPresetList::createRequested);
@@ -723,6 +794,15 @@ void ToolPresetList::fillMenu(QMenu& menu)
     QAction* remove = menu.addAction(tr("Supprimer l'outil prédéfini"));
     remove->setEnabled(list_->currentItem());
     connect(remove, &QAction::triggered, delete_, &QToolButton::click);
+    menu.addSeparator();
+    auto* reset = menu.addAction(tr("Réinitialiser les outils prédéfinis…"));
+    reset->setObjectName(QStringLiteral("resetToolPresets"));
+    connect(reset, &QAction::triggered, this, [this] { askResetSet(); });
+    connect(menu.addAction(tr("Charger des outils prédéfinis…")), &QAction::triggered, this, [this] { askLoadSet(false); });
+    auto* save = menu.addAction(tr("Enregistrer les outils prédéfinis…"));
+    save->setEnabled(!ToolPresetLibrary::instance().presets().empty());
+    connect(save, &QAction::triggered, this, &ToolPresetList::askSaveSet);
+    connect(menu.addAction(tr("Remplacer les outils prédéfinis…")), &QAction::triggered, this, [this] { askLoadSet(true); });
     menu.addSeparator();
     const int index = list_->currentItem() ? list_->currentItem()->data(Qt::UserRole).toInt() : -1;
     auto* convert = menu.addAction(tr("Convertir en forme prédéfinie"));
@@ -748,6 +828,14 @@ void ToolPresetList::fillMenu(QMenu& menu)
     menu.addSeparator();
     connect(menu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { emit resetRequested(false); });
     connect(menu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { emit resetRequested(true); });
+    const auto paths = ToolPresetLibrary::savedSets();
+    if (!paths.isEmpty()) menu.addSeparator();
+    for (const QString& path : paths) {
+        auto* entry = menu.addAction(QFileInfo(path).completeBaseName().replace('&', QStringLiteral("&&")));
+        entry->setData(path);
+        entry->setToolTip(path);
+        connect(entry, &QAction::triggered, this, [this, path] { askResetSet(path); });
+    }
 }
 
 void ToolPresetList::refresh()
