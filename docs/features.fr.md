@@ -599,11 +599,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   comme cylindre dans les PSD. Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
   perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
   points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
-- Edition › Déformation de la marionnette : des épingles sur un maillage posé sur les pixels opaques du calque,
-  déformé le plus rigidement possible (Rigide, Normal, Distorsion), avec Densité, Extension, Afficher le maillage,
-  profondeur des épingles et rotation fixe (Alt + glisser) ; Alt + clic supprime une épingle, Ctrl+Z revient sur
-  les épingles, Entrée applique ; Affichage › Afficher › Filet montre ou masque le maillage, et Affichage › Afficher ›
-  Modifier les épingles masque les épingles de la Galerie d'effets de flou
+- Dans Édition › Déformation de la marionnette, poser les épingles sur le maillage qui couvre les pixels opaques
+  du calque. Choisir Rigide, Normal ou Distorsion et régler la densité, l'extension et la profondeur des épingles.
+  Maj + clic sélectionne plusieurs épingles à déplacer ensemble. La barre d'options indique l'angle local d'une
+  épingle en rotation automatique. Glisser à proximité avec Alt pour fixer un angle à partir de cette orientation.
+  Alt + clic supprime une épingle. H masque ou affiche les épingles et Affichage › Afficher › Filet règle
+  séparément le maillage. Ctrl+Z annule un geste et Entrée applique la déformation en une seule étape.
 - Dans Édition › Déformation de perspective, tracer les plans en mode Disposition. Glisser une poignée carrée
   pour déplacer un coin ou une poignée ronde pour déplacer une arête. Les coins proches s'aimantent et les
   arêtes communes entraînent les deux plans. En mode Déformation, glisser un coin pour déformer l'image,

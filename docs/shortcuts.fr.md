@@ -83,6 +83,12 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl+T, Ctrl+Maj+T | transformation manuelle, répéter la dernière transformation |
 | Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
 | Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
+| Inser, H (marionnette) | poser une épingle sous le pointeur ou au centre du maillage, masquer ou afficher les épingles |
+| Page précédente, Page suivante, Début, Fin (marionnette) | choisir l'épingle précédente, suivante, la première ou la dernière |
+| Flèches (marionnette) | déplacer la dernière épingle choisie de 1 px (10 avec Maj) dans le sens de la vue |
+| Maj + clic, Ctrl+A, Suppr (marionnette) | ajouter une épingle au choix ou l'en retirer, les choisir toutes, supprimer le choix |
+| Alt + clic, Alt + glisser (marionnette) | supprimer une épingle, tourner l'épingle choisie la plus proche |
+| Échap, Entrée (marionnette) | annuler le geste en cours ou quitter sans appliquer, valider la déformation |
 | Page précédente, Page suivante (déformation de perspective) | parcourir les coins des plans |
 | Flèches (déformation de perspective) | déplacer le coin choisi ou, en mode Disposition, l'arête ou le plan choisi de 1 px (10 avec Maj) |
 | Maj + clic, Échap (déformation de perspective) | redresser une arête en mode Déformation, annuler le geste en cours ou quitter sans appliquer |

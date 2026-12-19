@@ -450,6 +450,14 @@ QPointF CanvasWidget::unrotate(QPointF widgetPos) const
     return !viewTransformed() ? widgetPos : viewRotation().inverted().map(widgetPos);
 }
 
+// Les flèches suivent l'écran. La longueur reste de 1 ou 10 pixels du document à tout zoom.
+QPointF CanvasWidget::nudgeInView(QPoint delta) const
+{
+    const QPointF d = unrotate(QPointF(delta)) - unrotate(QPointF());
+    const double length = std::hypot(d.x(), d.y());
+    return length > 0 ? d * (delta.manhattanLength() / length) : QPointF();
+}
+
 void CanvasWidget::setViewAngle(double degrees)
 {
     // Entre -180 et 180, comme le champ de Photoshop
@@ -5369,8 +5377,11 @@ bool CanvasWidget::event(QEvent* e)
     if (e->type() == QEvent::ShortcutOverride && isTransforming()) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Left || key == Qt::Key_Right ||
-            key == Qt::Key_Up || key == Qt::Key_Down || (isPerspectiveWarping() && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) ||
-            ((isPuppetWarping() || isPerspectiveWarping()) && (key == Qt::Key_Delete || key == Qt::Key_Backspace))) {
+            key == Qt::Key_Up || key == Qt::Key_Down ||
+            ((isPuppetWarping() || isPerspectiveWarping()) && (key == Qt::Key_PageUp || key == Qt::Key_PageDown || key == Qt::Key_Delete || key == Qt::Key_Backspace)) ||
+            (isPuppetWarping() && (static_cast<QKeyEvent*>(e)->matches(QKeySequence::SelectAll) ||
+                                   (static_cast<QKeyEvent*>(e)->modifiers() == Qt::NoModifier &&
+                                    (key == Qt::Key_Home || key == Qt::Key_End || key == Qt::Key_Insert || key == Qt::Key_H))))) {
             e->accept();
             return true;
         }
@@ -5719,6 +5730,10 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         const QPointF to = toDoc(unrotate(e->position()));
         if (to != pressDoc_ || pquadPart_ == -2 || lastPos_ != fromDoc(pressDoc_)) dragPerspective(to, e->modifiers());
     }
+    if (drag_ == Drag::Puppet && e->buttons() == Qt::NoButton) {
+        const QPointF end = unrotate(e->position());
+        if (end != lastPos_) puppetMove(end, e->modifiers());
+    }
     if (magnetic_ && e->button() == Qt::LeftButton) magneticRelease(unrotate(e->position()), e->modifiers());
     if (drag_ == Drag::Count && e->buttons() == Qt::NoButton) lastPos_ = unrotate(e->position());
     if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
@@ -5801,7 +5816,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         magnetic_->altChanged(true);
         update();
     }
-    if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, true);
+    if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, true);
     if (tools_->tool == Tool::SelectionBrush && !isTransforming() && !(e->modifiers() & ~Qt::KeypadModifier)) {
         if (drag_ == Drag::SelectBrush && e->key() == Qt::Key_Escape) {
             pointerRelease(); // Le trait est conservé jusqu'à la touche. La suite du glisser est ignorée.
@@ -5836,6 +5851,14 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         return;
     }
     if (tools_->tool == Tool::Frame && !isTransforming() && frameKey(e, arrowDelta(e))) return;
+    if (isPuppetWarping() && drag_ == Drag::Puppet) {
+        if (e->key() == Qt::Key_Escape) puppetCancelDrag();
+        else if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
+            pointerRelease();
+            puppetRemoveSelected();
+        }
+        return;
+    }
     if (isPerspectiveWarping() && drag_ == Drag::PerspectiveWarp) {
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
         return;
@@ -5930,19 +5953,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         }
     }
     if (isPuppetWarping() && drag_ == Drag::None) {
-        const double step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
-        switch (e->key()) {
-        case Qt::Key_Return:
-        case Qt::Key_Enter: commitTransform(); return;
-        case Qt::Key_Escape: cancelTransform(); return;
-        case Qt::Key_Delete:
-        case Qt::Key_Backspace: puppetRemoveSelected(); return;
-        case Qt::Key_Left: puppetNudge({-step, 0}); return;
-        case Qt::Key_Right: puppetNudge({step, 0}); return;
-        case Qt::Key_Up: puppetNudge({0, -step}); return;
-        case Qt::Key_Down: puppetNudge({0, step}); return;
-        default: break;
-        }
+        puppetKey(e, componentArrow(e) ? arrowDelta(e) : QPoint());
+        return;
     }
     if (isTransforming() && drag_ == Drag::None) {
         const double step = (e->modifiers() & Qt::ShiftModifier) ? 10 : 1;
@@ -6069,7 +6081,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         magnetic_->altChanged(false);
         update();
     }
-    if (tools_->tool == Tool::Count && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
+    if ((tools_->tool == Tool::Count || isPuppetWarping()) && e->key() == Qt::Key_Alt) mods_.setFlag(Qt::AltModifier, false);
     if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
         mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
         syncObjectFinder();

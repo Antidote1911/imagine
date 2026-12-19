@@ -240,12 +240,8 @@ void CanvasWidget::perspectiveNudge(QPoint delta)
 {
     const auto& w = *tools_->transform.perspective;
     if (w.selected < 0 || (w.warping && perspectiveHandle_ < 0)) return;
-    // Les flèches suivent l'écran. La longueur reste de 1 ou 10 pixels du document à tout zoom.
-    const QPointF d = unrotate(QPointF(delta)) - unrotate(QPointF());
-    const double length = std::hypot(d.x(), d.y());
-    if (length == 0) return;
     auto planes = w.planes;
-    moveHandle(planes, w.selected, perspectiveHandle_, d * (delta.manhattanLength() / length), w.warping);
+    moveHandle(planes, w.selected, perspectiveHandle_, nudgeInView(delta), w.warping);
     perspectiveSetPlanes(std::move(planes), w.selected);
 }
 
