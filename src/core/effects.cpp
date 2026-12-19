@@ -730,7 +730,7 @@ Map satinMap(const Map& shape, const Effect& s)
 
 // ---------------------------------------------------------------- biseau (PhotoCraft bevel.rs)
 
-enum class BevelPaint { Inner, Outer, Both };
+enum class BevelPaint { Inner, Outer, Both, OutsideStroke };
 constexpr float kBevelHEps = 1e-5f;
 
 struct BevelGeom {
@@ -755,6 +755,7 @@ float bevelChiselH(BevelPaint paint, float size, float din, float dout, bool sof
 {
     const float ramp = size + 1;
     switch (paint) {
+    case BevelPaint::OutsideStroke:
     case BevelPaint::Outer:
         if (!soft) {
             const float top = (size + 2) / ramp;
@@ -1330,14 +1331,27 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
             tex.ax += e.phaseX;
             tex.ay += e.phaseY;
             if (e.style == BevelStyle::StrokeEmboss) {
-                // Estampage du contour : biseau interne de la forme avec ses contours, n'ombrant que les contours
-                std::optional<Map> band;
-                bool strokesIn = true, any = false;
+                // Si tous les contours sont extérieurs, l'éclairage part du bord de la forme.
+                // La peinture du contour limitera ce biseau à l'union des bandes (#24006).
+                bool insideStroke = false, outsideStroke = false;
                 for (const Effect* s : items)
                     if (s->kind == FxKind::Stroke) {
-                        any = true;
                         const auto [inW, outW] = strokeWidths(*s);
-                        if (outW > 0) strokesIn = false;
+                        insideStroke |= inW > 0;
+                        outsideStroke |= outW > 0;
+                    }
+                if (outsideStroke && !insideStroke) {
+                    Effect outer = e;
+                    outer.style = BevelStyle::OuterBevel;
+                    per[k] = bevelMaps(shape, outer, light, big, tex).first;
+                    bevelPaint[k] = BevelPaint::OutsideStroke;
+                    break;
+                }
+                // Contours intérieurs, centrés ou mixtes : biseau interne de la forme avec ses contours.
+                std::optional<Map> band;
+                for (const Effect* s : items)
+                    if (s->kind == FxKind::Stroke) {
+                        const auto [inW, outW] = strokeWidths(*s);
                         std::vector<float> din, dout;
                         if (inW > 0) din = strokeInsideDistance(shape, !color);
                         if (outW > 0) dout = distOutside(shape, strokeOutsideExact(outW) ? Metric::Euclidean : Metric::Chamfer);
@@ -1349,7 +1363,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                         else
                             for (size_t i = 0; i < b.v.size(); ++i) band->v[i] = std::max(band->v[i], b.v[i]);
                     }
-                bevelPaint[k] = any && strokesIn ? BevelPaint::Inner : BevelPaint::Both;
+                bevelPaint[k] = band && !outsideStroke ? BevelPaint::Inner : BevelPaint::Both;
                 if (!band) {
                     per[k] = {Map(w, h, 0), Map(w, h, 0)};
                     break;
@@ -1581,8 +1595,11 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     // Parties extérieures des contours, sous le calque : chaque contour prend la part laissée par ceux du dessus
     if (std::any_of(strokes.begin(), strokes.end(), [](const Effect* s) { return strokeWidths(*s).second > 0; })) {
         const Buf base = work;
-        std::vector<Px> acc(work.px.size(), Px{0, 0, 0, 0});
+        Buf combined(big);
+        auto& acc = combined.px;
         std::vector<float> cover(work.px.size(), 0);
+        const bool emboss = std::find(bevelPaint.begin(), bevelPaint.end(), BevelPaint::OutsideStroke) != bevelPaint.end();
+        std::vector<float> geometry(emboss ? cover.size() : 0, 0);
         for (const Effect* stp : strokes) {
             const Effect& st = *stp;
             const float outW = strokeWidths(st).second;
@@ -1591,7 +1608,9 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
             std::vector<float> share(work.px.size(), 0);
             for (size_t i = 0; i < share.size(); ++i) {
                 const float band = std::clamp(outW + 0.5f - d[i], 0.f, 1.f);
-                float k = (inside(shape.v[i]) ? band * outlineShare(shape.v[i], lay.px[i][3]) : band) * st.opacity;
+                const float extent = inside(shape.v[i]) ? band * outlineShare(shape.v[i], lay.px[i][3]) : band;
+                if (emboss) geometry[i] = std::max(geometry[i], extent);
+                float k = extent * st.opacity;
                 if (st.blend == BlendMode::Dissolve)
                     k = k > 0 && dissolveNoise(big.x + static_cast<int>(i % w), big.y + static_cast<int>(i / w)) < k ? 1.f : 0.f;
                 share[i] = k * (1 - cover[i]);
@@ -1612,6 +1631,30 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
                     for (int c = 0; c < 3; ++c) acc[i][c] += share[i] * blended.px[i][c] * blended.px[i][3];
                     acc[i][3] += share[i] * blended.px[i][3];
                 }
+        }
+        if (emboss) {
+            // Reconstituer la couleur de la bande à couverture pleine, avec la part de fond que la
+            // peinture laisse visible. Même transparent ou en Fondu, un contour garde son relief.
+            for (size_t i = 0; i < acc.size(); ++i) {
+                const float band = std::min(1.f, std::max(geometry[i], cover[i]));
+                if (band <= 0) continue;
+                const Px& bg = base.px[i];
+                const float rest = bg[3] * std::max(0.f, band - cover[i]);
+                Px& p = acc[i];
+                const float alpha = rest + p[3];
+                if (alpha > 0) {
+                    for (int c = 0; c < 3; ++c) p[c] = (bg[c] * rest + p[c]) / alpha;
+                    p[3] = std::min(1.f, alpha / band);
+                }
+                cover[i] = band;
+            }
+            paintBevel(combined, BevelPaint::OutsideStroke, false);
+            // Retour au prémultiplié. Le lissage du bord ne s'applique qu'une fois.
+            for (size_t i = 0; i < acc.size(); ++i) {
+                Px& p = acc[i];
+                p[3] *= cover[i];
+                for (int c = 0; c < 3; ++c) p[c] *= p[3];
+            }
         }
         for (size_t i = 0; i < work.px.size(); ++i) {
             if (cover[i] <= 0) continue;

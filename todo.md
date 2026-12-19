@@ -2401,8 +2401,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Fusion si (#23998). Les deux paires se croisent librement. Glisser préserve l’écart, Alt sépare
       les moitiés et Échap annule le geste. Quatre poignées accessibles au clavier, conservation des plages
       dans les fichiers Imagine et PSD. Un simple OK sans modification ne crée aucune étape d’historique.
+- [x] Estampage du contour extérieur (#24006). Relief dirigé vers l’extérieur à partir du bord de la forme.
+      La couverture du bord lissé intervient une seule fois, même avec plusieurs contours, en Fondu ou à 0 %.
 - [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
-      #23763, #15697) ; Estampage du contour extérieur (#24006) ; contour en dégradé
+      #23763, #15697) ; contour en dégradé
       d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
       autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
