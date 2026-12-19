@@ -21,6 +21,7 @@
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -514,7 +515,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     CanvasWidget* canvas = currentCanvas();
     if (path.isEmpty() || !canvas) return;
     canvas->commitTransform();
-    if (!canvas->isTransforming()) placeOne(canvas, path, true);
+    if (!canvas->isTransforming()) placeOne(canvas, {path}, true);
 }
 
 void MainWindow::placeFiles(const QStringList& paths)
@@ -525,7 +526,7 @@ void MainWindow::placeFiles(const QStringList& paths)
     if (canvas->isTransforming()) return;
     Session* s = canvas->session();
     if (paths.size() == 1 && !s->hasPendingPlaces()) {
-        placeOne(canvas, paths.front(), false);
+        placeOne(canvas, {paths.front()}, false);
         return;
     }
     // Une série n'écrase pas l'image du cadre actif. Chaque fichier forme son propre calque.
@@ -546,18 +547,45 @@ void MainWindow::placeNextFile()
             return;
         }
         const auto next = s->takeNextPlace();
+        if (next.splitPdf && queuePdfPages(s, next.path)) continue;
         QString error;
-        placeOne(canvas, next.path, false, next.frame, &error);
+        placeOne(canvas, next, false, &error);
         if (!error.isEmpty()) statusBar()->showMessage(error, 10000);
     }
 }
 
-void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked, std::optional<uint64_t> frame, QString* failure)
+// Le dépôt sur le canevas sépare les pages avant de passer au fichier suivant (#13136).
+// Dans un cadre, ou depuis la boîte Importer, le PDF reste une seule image.
+bool MainWindow::queuePdfPages(Session* s, const QString& path)
+{
+    if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.peek(5) != "%PDF-") return false;
+    const QByteArray bytes = file.readAll();
+    const int total = img::pdfPageCount(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+    const auto [first, count, requested] = img::pdfPageRange(total, prefs_.pdfFirstPage, prefs_.pdfLastPage);
+    if (total < 2 || !count) return false; // la lecture ordinaire signale aussi les plages hors du document
+    if (requested > count)
+        statusBar()->showMessage(tr("La plage contient %1 pages. Seules les pages %2 à %3 seront placées (limite de %4 pages).")
+                                     .arg(requested).arg(first).arg(first + count - 1).arg(count), 10000);
+    for (int i = count - 1; i >= 0; --i) s->prependPlace({path, 0, false, first + i, bytes});
+    return true;
+}
+
+void MainWindow::placeOne(CanvasWidget* canvas, const PendingPlace& source, bool linked, QString* failure)
 {
     const QPointer<Session> s = canvas->session();
+    const auto& path = source.path;
+    const auto frame = source.frame;
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
-    const auto c = readContents(path, &why);
+    std::shared_ptr<const img::Document> c;
+    if (source.page) {
+        img::Document page;
+        if (readPdfData(path, source.pdf, page, source.page, &why)) c = std::make_shared<const img::Document>(std::move(page));
+    } else {
+        c = readContents(path, &why);
+    }
     if (!c) {
         const auto message = tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why);
         if (failure) *failure = message;
@@ -568,8 +596,10 @@ void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked
     const img::Document& doc = s->doc();
     const int cw = c->width(), ch = c->height();
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
+    const QString fileName = source.page ? QFileInfo(path).completeBaseName() + QLatin1Char(' ') + tr("Page %1").arg(source.page) + QStringLiteral(".imagine")
+                                         : QFileInfo(path).fileName();
     const auto place = [&](const img::Affine& pose) {
-        return img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), img::homographyOf(pose),
+        return img::smartLayerFromDocument(*c, name, fileName.toStdString(), img::homographyOf(pose),
                                            linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
                                            linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &doc.color);
     };

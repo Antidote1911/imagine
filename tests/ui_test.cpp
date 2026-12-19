@@ -9,6 +9,7 @@
 #include "theme.h"
 #include "colordialogs.h"
 #include "core/pdfimport.h"
+#include "core/pdfwriter.h"
 #include "pdfsave.h"
 #include "krafile.h"
 #include "orafile.h"
@@ -217,6 +218,20 @@ static QImage canvasView(CanvasWidget* canvas)
 {
     if (auto* gl = canvas->findChild<QOpenGLWidget*>()) return gl->grabFramebuffer();
     return canvas->grab().toImage();
+}
+
+static void dropFiles(MainWindow& w, QPoint pos, const QStringList& paths)
+{
+    QList<QUrl> urls;
+    for (const auto& path : paths) urls << QUrl::fromLocalFile(path);
+    QMimeData mime;
+    mime.setUrls(urls);
+    QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
+    QApplication::sendEvent(&w, &enter);
+    QVERIFY(enter.isAccepted());
+    QDropEvent event(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
+    QApplication::sendEvent(&w, &event);
+    QVERIFY(event.isAccepted());
 }
 
 class UiTest : public QObject {
@@ -26658,18 +26673,6 @@ private slots:
         QVERIFY(source.save(second));
         auto* view = w.newDocument(240, 180, false);
         Session* s = view->session();
-        const auto drop = [&](QPoint pos, const QStringList& paths) {
-            QList<QUrl> urls;
-            for (const auto& path : paths) urls << QUrl::fromLocalFile(path);
-            QMimeData mime;
-            mime.setUrls(urls);
-            QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
-            QApplication::sendEvent(&w, &enter);
-            QVERIFY(enter.isAccepted());
-            QDropEvent event(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
-            QApplication::sendEvent(&w, &event);
-            QVERIFY(event.isAccepted());
-        };
         const auto at = [&](double x, double y) {
             return view->mapTo(&w, view->viewRotation().map(view->fromDoc({x, y})).toPoint());
         };
@@ -26678,7 +26681,7 @@ private slots:
         view->zoomTo(1, {});
         view->centerOn({120, 90});
         // Un dépôt hors du cadre sélectionné crée deux calques dans l'ordre reçu, sans tri par nom.
-        drop(at(175, 130), {first, second});
+        dropFiles(w, at(175, 130), {first, second});
         QCOMPARE(w.documentArea()->count(), 1);
         QVERIFY(view->isTransforming() && active().name == "page_10");
         QCOMPARE(w.tools().transform.box, QRectF(108, 82, 24, 16));
@@ -26690,7 +26693,7 @@ private slots:
         const int before = s->history().index();
         // La position du pointeur dans une vue tournée désigne le cadre, même s'il n'est pas actif.
         view->setViewAngle(42);
-        drop(at(50, 40), {second});
+        dropFiles(w, at(50, 40), {second});
         QVERIFY(!view->isTransforming() && active().name == "page_2" && active().smart);
         QCOMPARE(img::frameContent(s->doc(), frame + 1), frame);
         QCOMPARE(img::contentBounds(active()), (img::Rect{38, 32, 24, 16}));
@@ -26699,22 +26702,22 @@ private slots:
         QCOMPARE(img::frameContent(s->doc(), frame), -1);
         view->setViewAngle(0);
         s->doc().layer(frame).locks = img::LockPosition;
-        drop(at(50, 40), {first});
+        dropFiles(w, at(50, 40), {first});
         QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("cadre est verrouillé")));
         QCOMPARE(s->history().index(), before);
         QCOMPARE(img::frameContent(s->doc(), frame), -1);
         s->doc().layer(frame).locks = 0;
         // Un dépôt distinct valide la boîte précédente et ouvre immédiatement la suivante.
-        drop(at(140, 110), {first});
+        dropFiles(w, at(140, 110), {first});
         QVERIFY(view->isTransforming());
         w.tools().transform.x += 8;
-        drop(at(160, 120), {second});
+        dropFiles(w, at(160, 120), {second});
         QCOMPARE(s->history().index(), before + 1);
         QVERIFY(view->isTransforming() && active().name == "page_2");
         view->cancelTransform();
         QCOMPARE(img::contentBounds(active()).x, 116);
         // Hors de la vue, les fichiers s'ouvrent toujours dans l'ordre naturel de leurs noms.
-        drop(QPoint(50, 50), {first, second});
+        dropFiles(w, QPoint(50, 50), {first, second});
         QCOMPARE(w.documentArea()->count(), 3);
         QCOMPARE(w.canvasAt(1)->session()->path(), second);
         QCOMPARE(w.canvasAt(2)->session()->path(), first);
@@ -26723,10 +26726,122 @@ private slots:
         QVERIFY(other != s);
         w.documentArea()->arrange(DocumentArea::Layout::TileAllVertically);
         QTRY_VERIFY(view->isVisible());
-        drop(view->mapTo(&w, view->rect().center()), {second});
+        dropFiles(w, view->mapTo(&w, view->rect().center()), {second});
         QCOMPARE(w.currentSession(), s);
         QVERIFY(view->isTransforming() && active().name == "page_2" && !other->isTransforming());
         view->cancelTransform();
+    }
+
+    void dropPdfPages()
+    {
+        if (!img::pdfImportAvailable()) QSKIP("sans PDFium");
+        const auto saved = Preferences::load();
+        const auto restore = qScopeGuard([&] { saved.save(); });
+        auto prefs = saved;
+        prefs.pdfDpi = 72;
+        prefs.pdfFirstPage = prefs.pdfLastPage = 0;
+        prefs.alwaysCreateSmartObjectsWhenPlacing = true;
+        prefs.skipTransformWhenPlacing = false;
+        prefs.save();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto page = [](int width, int height, int channel) {
+            img::PdfImagePage p;
+            p.width = width;
+            p.height = height;
+            p.rgb.resize(size_t(width * height * 3));
+            for (size_t i = size_t(channel); i < p.rgb.size(); i += 3) p.rgb[i] = 255;
+            return p;
+        };
+        const auto bytes = img::documentPdf({page(100, 60, 0), page(80, 80, 1), page(60, 100, 2)}, "");
+        const auto pdf = dir.filePath(QStringLiteral("livre.PDF"));
+        const auto other = dir.filePath(QStringLiteral("après.png"));
+        QFile file(pdf);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        file.close();
+        QImage photo(20, 20, QImage::Format_RGB32);
+        photo.fill(Qt::cyan);
+        QVERIFY(photo.save(other));
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.newDocument(320, 240, false);
+        Session* s = view->session();
+        const auto& d = s->doc();
+        const int before = d.layerCount();
+        const auto at = view->mapTo(&w, view->rect().center());
+        const auto contents = [&]() { return d.activeLayer()->smart ? d.activeLayer()->smart->contents.get() : nullptr; };
+        dropFiles(w, at, {pdf, other});
+        QVERIFY(view->isTransforming() && contents());
+        QCOMPARE(contents()->width(), 100);
+        QCOMPARE(contents()->layerCount(), 2);
+        QCOMPARE(d.activeLayer()->smart->fileName, std::string("livre Page 1.imagine"));
+        const auto moved = dir.filePath(QStringLiteral("source.pdf"));
+        QVERIFY(QFile::rename(pdf, moved)); // les autres pages proviennent du même PDF
+        view->commitTransform();
+        QTRY_VERIFY(view->isTransforming() && contents() && contents()->width() == 80);
+        view->cancelTransform();
+        QTRY_VERIFY(view->isTransforming() && contents() && contents()->width() == 60);
+        QCOMPARE(contents()->layer(0).pixelAt(20, 20).b, 255);
+        view->commitTransform();
+        QTRY_VERIFY(view->isTransforming() && d.activeLayer()->name == "après");
+        view->cancelTransform();
+        QCOMPARE(d.layerCount(), before + 2);
+        const auto native = dir.filePath(QStringLiteral("pages.imagine"));
+        QString error;
+        QVERIFY2(s->writeNative(native, error), qPrintable(error));
+        img::Document back;
+        QVERIFY2(Session::readNative(native, back, error), qPrintable(error));
+        QVERIFY(back.activeLayer()->smart && back.activeLayer()->smart->contents);
+        QCOMPARE(back.activeLayer()->smart->fileName, std::string("livre Page 3.imagine"));
+        QCOMPARE(back.activeLayer()->smart->contents->height(), 100);
+        QCOMPARE(back.activeLayer()->smart->contents->width(), 60);
+        s->undo();
+        QCOMPARE(d.layerCount(), before + 1);
+        // Une série choisie dans Importer et incorporer et un cadre prennent le PDF entier.
+        w.placeFiles({moved, other});
+        QVERIFY(view->isTransforming() && contents());
+        QCOMPARE(contents()->layerCount(), 6);
+        view->cancelTransform();
+        QTRY_VERIFY(view->isTransforming() && d.activeLayer()->name == "après");
+        view->cancelTransform();
+        s->makeFrame(img::rectShape(20, 20, 80, 60), std::nullopt, QStringLiteral("Cadre"), -1);
+        dropFiles(w, view->mapTo(&w, view->fromDoc({60, 50}).toPoint()), {moved});
+        QVERIFY(!view->isTransforming() && contents());
+        QCOMPARE(contents()->layerCount(), 6);
+        // Un PDF trop long s'arrête à seize pages et laisse les autres fichiers dans la file.
+        const auto many = img::documentPdf(std::vector<img::PdfImagePage>(19, page(20, 20, 1)), "");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(many.data(), qint64(many.size())), qint64(many.size()));
+        file.close();
+        dropFiles(w, at, {pdf, other});
+        QVERIFY(view->isTransforming());
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("16 pages")));
+        for (int n = 1; n <= 16; ++n) {
+            QTRY_VERIFY(view->isTransforming() && contents());
+            QCOMPARE(d.activeLayer()->smart->fileName, "livre Page " + std::to_string(n) + ".imagine");
+            view->cancelTransform();
+        }
+        QTRY_VERIFY(view->isTransforming() && d.activeLayer()->name == "après");
+        view->cancelTransform();
+        // Une plage réduite à une seule page conserve son numéro et uniquement cette page.
+        prefs.pdfFirstPage = prefs.pdfLastPage = 2;
+        prefs.skipTransformWhenPlacing = true;
+        prefs.save();
+        MainWindow range;
+        range.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&range));
+        auto* v = range.newDocument(300, 240, false);
+        dropFiles(range, v->mapTo(&range, v->rect().center()), {moved});
+        const auto& obj = v->session()->doc().activeLayer()->smart;
+        QVERIFY(!v->isTransforming() && obj && obj->contents);
+        QCOMPARE(obj->fileName, std::string("source Page 2.imagine"));
+        QCOMPARE(obj->contents->layerCount(), 2);
+        QCOMPARE(obj->contents->width(), 80);
+        QCOMPARE(obj->contents->layer(0).pixelAt(20, 20).g, 255);
+        QVERIFY(!range.statusBar()->currentMessage().contains(QStringLiteral("pages lues")));
     }
 
     void droppedFilesInNameOrder()

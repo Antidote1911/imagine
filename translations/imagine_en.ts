@@ -12968,6 +12968,10 @@ Do you want to continue?</translation>
         <source>Le cadre de destination n&apos;est plus disponible.</source>
         <translation>The destination frame is no longer available.</translation>
     </message>
+    <message>
+        <source>La plage contient %1 pages. Seules les pages %2 à %3 seront placées (limite de %4 pages).</source>
+        <translation>The range contains %1 pages. Only pages %2 to %3 will be placed (limit of %4 pages).</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

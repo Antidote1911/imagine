@@ -21307,7 +21307,14 @@ void testPdf()
     CHECK(documentPdf({one}, "").empty());
 
     const auto* bytes = reinterpret_cast<const uint8_t*>(pdf.data());
+    CHECK(pdfPageRange(3, 0, 0).count == 3 && pdfPageRange(5, 4, 0).count == 2);
+    CHECK(pdfPageRange(5, 2, 4).count == 3 && pdfPageRange(3, 2, 9).count == 2);
+    CHECK(pdfPageRange(3, 3, 1).count == 1 && pdfPageRange(3, 5, 0).count == 0);
+    const auto range = pdfPageRange(40, 4, 24);
+    CHECK(range.first == 4 && range.count == 16 && range.requested == 21);
+    CHECK(pdfPageCount(reinterpret_cast<const uint8_t*>("%PDF-1.4 rien"), 13) == 0);
     if (!pdfImportAvailable()) return;
+    CHECK(pdfPageCount(bytes, pdf.size()) == 2);
     PdfImportOptions o;
     o.dpi = 144;
     const PdfImportResult r = importPdf(bytes, pdf.size(), o);
@@ -21325,6 +21332,9 @@ void testPdf()
     o.firstPage = 2;
     const PdfImportResult second = importPdf(bytes, pdf.size(), o);
     CHECK(second.doc.layerCount() == 2 && second.doc.width() == 40 && second.warnings.size() == 1);
+    o.singlePage = true;
+    CHECK(importPdf(bytes, pdf.size(), o).warnings.empty());
+    o.singlePage = false;
     o.firstPage = 3;
     CHECK(!importPdf(bytes, pdf.size(), o).error.empty());
     o.firstPage = 0;

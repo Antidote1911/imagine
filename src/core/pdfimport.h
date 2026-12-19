@@ -17,6 +17,7 @@ struct PdfImportOptions {
     double dpi = 300;
     int firstPage = 0, lastPage = 0; // à partir de 1 ; 0 : la première, la dernière
     std::string pageName = "Page %1"; // nom d'un plan de travail et de son calque
+    bool singlePage = false; // un dépôt page par page ne signale pas les autres pages comme omises
 };
 
 struct PdfImportResult {
@@ -28,6 +29,12 @@ struct PdfImportResult {
 
 // Cette version d'Imagine contient le lecteur de PDF
 bool pdfImportAvailable();
+// Nombre de pages sans les rendre, ou 0 si le PDF est illisible.
+int pdfPageCount(const uint8_t* data, size_t size);
+struct PdfPageRange {
+    int first, count, requested;
+};
+PdfPageRange pdfPageRange(int total, int first, int last);
 bool isPdf(const uint8_t* data, size_t size);
 // Résolution la plus haute, au plus requested, où chaque page (largeur et hauteur en points) tient dans 8192 px de côté
 // et 64 millions de pixels, et toutes les pages dans 200 millions
