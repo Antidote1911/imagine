@@ -10710,6 +10710,76 @@ private slots:
         QCOMPARE(s->doc().layer(layer).style->items.size(), size_t(3));
     }
 
+    void gradientStrokeOptions()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(120, 100, false)->session();
+        s->doc().layer(0).pixels.fillRect({20, 20, 80, 60}, {200, 80, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 120, 100));
+        s->commit(QStringLiteral("Remplir"));
+        const int before = s->history().index();
+        const auto open = [&](int pass) {
+            QTimer::singleShot(0, &w, [&, pass] {
+                auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* fill = dlg->findChild<QComboBox*>(QStringLiteral("strokeFill"));
+                auto* style = dlg->findChild<QComboBox*>(QStringLiteral("strokeGradientStyle"));
+                auto* dither = dlg->findChild<QCheckBox*>(QStringLiteral("strokeDither"));
+                auto* method = dlg->findChild<QComboBox*>(QStringLiteral("strokeGradientMethod"));
+                QVERIFY(fill && style && dither && method);
+                if (pass == 0) {
+                    QVERIFY(!method->isVisible() && !dither->isVisible());
+                    fill->setCurrentIndex(1);
+                    QVERIFY(!dither->isChecked());
+                    QCOMPARE(method->currentText(), QStringLiteral("Classique"));
+                    QCOMPARE(method->count(), 4);
+                    dither->click();
+                    method->setCurrentIndex(1);
+                    style->setCurrentIndex(5);
+                    fill->setCurrentIndex(2);
+                    QVERIFY(!method->isVisible() && !dither->isVisible());
+                    fill->setCurrentIndex(1);
+                }
+                QVERIFY(method->isVisible() && dither->isVisible());
+                QCOMPARE(style->currentText(), QStringLiteral("Forme éclatée"));
+                QCOMPARE(method->currentText(), QStringLiteral("Linéaire"));
+                QVERIFY(dither->isChecked());
+                if (pass == 0) dlg->accept();
+                else {
+                    method->setCurrentIndex(0);
+                    dither->click();
+                }
+            });
+            w.command(QStringLiteral("layer.layerStyle.stroke"))->trigger();
+        };
+        open(0);
+        open(1); // Annuler rend Simuler et Méthode.
+        QCOMPARE(s->history().index(), before + 1);
+        const auto check = [](const img::Document& doc) {
+            QVERIFY(doc.layer(0).style);
+            const auto& stroke = doc.layer(0).style->items.front();
+            QCOMPARE(stroke.kind, img::FxKind::Stroke);
+            QCOMPARE(stroke.fill, img::FxFill::Gradient);
+            QVERIFY(stroke.shapeBurst && stroke.gradient.dither);
+            QCOMPARE(stroke.gradient.method, img::GradientMethod::Linear);
+        };
+        check(s->doc());
+        QTemporaryDir dir;
+        QString error;
+        for (bool psd : {false, true}) {
+            const QString file = dir.filePath(psd ? QStringLiteral("trait.psd") : QStringLiteral("trait.imagine"));
+            img::Document back;
+            QVERIFY2(psd ? psdfiles::write(file, s->doc(), error, nullptr, true) : s->writeNative(file, error), qPrintable(error));
+            QVERIFY2(psd ? psdfiles::read(file, back, error) : Session::readNative(file, back, error), qPrintable(error));
+            QCOMPARE(back.layerCount(), 1);
+            check(back);
+        }
+    }
+
     void blendIfGestures()
     {
         img::BlendRange last;

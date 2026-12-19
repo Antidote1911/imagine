@@ -1003,6 +1003,19 @@ void LayerStyleDialog::buildPages()
             c->setCurrentIndex(i);
         });
     };
+    const auto gradientMethod = [&](QGridLayout* g, const char* name) {
+        // Méthode, dans l'ordre de la liste de Photoshop
+        static constexpr img::GradientMethod methods[] = {img::GradientMethod::Perceptual, img::GradientMethod::Linear, img::GradientMethod::Classic,
+                                                          img::GradientMethod::Smooth};
+        combo(
+            g, tr("Méthode :"), {tr("Perceptive"), tr("Linéaire"), tr("Classique"), tr("Lisse")},
+            [](const Effect& e) {
+                for (int k = 0; k < 4; ++k)
+                    if (methods[k] == e.gradient.method) return k;
+                return 2;
+            },
+            [](Effect& e, int i) { e.gradient.method = methods[std::clamp(i, 0, 3)]; }, name);
+    };
     const QStringList gradientStyles{tr("Linéaire"), tr("Radial"), tr("Incliné"), tr("Réfléchi"), tr("Losange")};
     const auto gradientType = [](img::GradientType t) {
         switch (t) {
@@ -1332,10 +1345,12 @@ void LayerStyleDialog::buildPages()
               [types](Effect& e, int i) {
                   e.shapeBurst = i == 5;
                   if (i < 5) e.gradient.style = types[i];
-              });
+              }, "strokeGradientStyle");
         gg->addWidget(check(tr("Aligner sur le calque"), [](Effect& e) -> bool& { return e.gradient.align; }), gg->rowCount() - 1, 2, 1, 2);
         slider(gg, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.gradient.angle; });
         slider(gg, tr("Échelle :"), 10, 150, QStringLiteral("%"), [](Effect& e) -> float& { return e.gradient.scale; }, 0.01);
+        gradientMethod(gg, "strokeGradientMethod");
+        gg->addWidget(check(tr("Simuler"), [](Effect& e) -> bool& { return e.gradient.dither; }, "strokeDither"), gg->rowCount() - 1, 2, 1, 2);
         fillStack->addWidget(gradPage);
         auto* patPage = new QWidget;
         auto* pg = new QGridLayout(patPage);
@@ -1454,17 +1469,7 @@ void LayerStyleDialog::buildPages()
         g->addWidget(check(tr("Aligner sur le calque"), [](Effect& e) -> bool& { return e.gradient.align; }), g->rowCount() - 1, 2, 1, 2);
         slider(g, tr("Angle :"), -180, 180, QStringLiteral("°"), [](Effect& e) -> float& { return e.gradient.angle; });
         slider(g, tr("Échelle :"), 10, 150, QStringLiteral("%"), [](Effect& e) -> float& { return e.gradient.scale; }, 0.01);
-        // Méthode, dans l'ordre de la liste de Photoshop
-        static constexpr img::GradientMethod methods[] = {img::GradientMethod::Perceptual, img::GradientMethod::Linear, img::GradientMethod::Classic,
-                                                          img::GradientMethod::Smooth};
-        combo(
-            g, tr("Méthode :"), {tr("Perceptive"), tr("Linéaire"), tr("Classique"), tr("Lisse")},
-            [](const Effect& e) {
-                for (int k = 0; k < 4; ++k)
-                    if (methods[k] == e.gradient.method) return k;
-                return 2;
-            },
-            [](Effect& e, int i) { e.gradient.method = methods[std::clamp(i, 0, 3)]; }, "effectGradientMethod");
+        gradientMethod(g, "effectGradientMethod");
         defaults(v);
     }
     {

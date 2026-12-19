@@ -941,6 +941,19 @@ void paintColor(Buf& dst, const Map& m, const Rgb& c, BlendMode blend, float opa
 }
 
 // Remplissage d'un effet (couleur, dégradé sur le cadre frame, motif)
+// Simuler : même grain pour une incrustation et les contours, y compris Forme éclatée.
+// Le repère du document assure la continuité d'une tuile à l'autre.
+Px ditherGradient(Px c, int x, int y)
+{
+    const float noise = fillDither(x, y);
+    const float q = exactPaint ? exactPaint->quantum : 255.f;
+    for (size_t k = 0; k < 3; ++k) {
+        const float v = exactPaint ? std::clamp(c[k] + noise / 255, 0.f, 1.f) : std::clamp(c[k] * 255 + noise, 0.f, 255.f);
+        c[k] = q > 0 ? std::floor((exactPaint ? v * q : v) + 0.5f) / q : v;
+    }
+    return c;
+}
+
 void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame, const PatternPlace& place, BlendMode blend, float opacity)
 {
     const int w = std::max(dst.rect.w, 1);
@@ -952,15 +965,8 @@ void paintFill(Buf& dst, const Map& m, const Effect& e, FxFill fill, Rect frame,
         paint(dst, m,
               [&](size_t i) {
                   const int x = dst.rect.x + static_cast<int>(i % w), y = dst.rect.y + static_cast<int>(i / w);
-                  Px c = ramp.at(fillGradientPosition(e.gradient, frame, x + 0.5f, y + 0.5f, overlay));
-                  if (overlay && e.gradient.dither) { // arrondi aux niveaux, comme un calque de remplissage
-                      const float q = exactPaint ? exactPaint->quantum : 255.f;
-                      for (size_t k = 0; k < 3; ++k) {
-                          const float v = exactPaint ? std::clamp(c[k] + fillDither(x, y) / 255, 0.f, 1.f) * q : std::clamp(c[k] * 255 + fillDither(x, y), 0.f, 255.f);
-                          c[k] = q > 0 ? std::floor(v + 0.5f) / q : std::clamp(c[k] + fillDither(x, y) / 255, 0.f, 1.f);
-                      }
-                  }
-                  return c;
+                  const auto c = ramp.at(fillGradientPosition(e.gradient, frame, x + 0.5f, y + 0.5f, overlay));
+                  return e.gradient.dither ? ditherGradient(c, x, y) : c;
               },
               blend, opacity);
         return;
@@ -1550,12 +1556,19 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     const auto paintStroke = [&](Buf& dst, const Map& m, const Effect& st, BlendMode blend, float op, const std::vector<float>* t) {
         if (t) {
             const EffectRamp ramp(st.gradient);
-            paint(dst, m, [&](size_t i) { return ramp.at(st.gradient.reverse ? 1 - (*t)[i] : (*t)[i]); }, blend, op);
+            paint(dst, m,
+                  [&](size_t i) {
+                      const auto c = ramp.at(st.gradient.reverse ? 1 - (*t)[i] : (*t)[i]);
+                      return st.gradient.dither ? ditherGradient(c, big.x + static_cast<int>(i % w), big.y + static_cast<int>(i / w)) : c;
+                  },
+                  blend, op);
             return;
         }
         PatternPlace p = place;
         p.scale = st.patternScale;
-        paintFill(dst, m, st, st.fill, st.gradient.align && !strokeOnCanvas ? strokeFrame(st) : canvas, p, blend, op);
+        // Sans alignement le dégradé suit le cadre des effets, sans l'épaisseur ajoutée par le contour.
+        const Rect gradientFrame = !st.gradient.align ? frame : strokeOnCanvas ? canvas : strokeFrame(st);
+        paintFill(dst, m, st, st.fill, gradientFrame, p, blend, op);
     };
     // Parties intérieures, par-dessus le calque (de la dernière à la première)
     for (size_t k = strokes.size(); k-- > 0;) {
