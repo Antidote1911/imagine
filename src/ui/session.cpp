@@ -3136,12 +3136,10 @@ static img::Path pathPart(const img::Path& p, const std::vector<int>& subs)
 bool Session::fillPath(int index, img::Rgba8 color, const img::FillOptions& options, double feather, bool antialias, const img::Pattern* pattern,
                        const std::vector<int>& subs)
 {
-    const img::Path* whole = pathAt(index);
-    const img::Path part = whole ? pathPart(*whole, subs) : img::Path{};
-    const img::Path* p = whole ? &part : nullptr;
+    const auto part = pathForPainting(index, subs);
     img::Plane* target = paintTarget();
-    if (!p || p->empty() || !target || targetLocked()) return false;
-    img::Mask area = img::pathMask(*p, doc_.width(), doc_.height(), antialias);
+    if (part.empty() || !target || targetLocked()) return false;
+    img::Mask area = img::pathMask(part, doc_.width(), doc_.height(), antialias);
     if (feather > 0) area = img::featherSelection(area, static_cast<float>(feather), false);
     // Avec une sélection, seule sa partie est remplie
     if (doc_.hasSelection()) area.combine(doc_.selection(), img::Mask::Op::Intersect);
@@ -3152,34 +3150,10 @@ bool Session::fillPath(int index, img::Rgba8 color, const img::FillOptions& opti
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), area, o), tr("Remplir le tracé"));
 }
 
-bool Session::strokePath(int index, const img::BrushSettings& brush, img::Rgba8 color, bool erase, bool simulatePressure, const std::vector<int>& subs)
+img::Path Session::pathForPainting(int index, const std::vector<int>& subs)
 {
-    const img::Path* whole = pathAt(index);
-    const img::Path part = whole ? pathPart(*whole, subs) : img::Path{};
-    const img::Path* p = whole ? &part : nullptr;
-    img::Plane* target = paintTarget();
-    if (!p || p->empty() || !target || targetLocked()) return false;
-    const bool mask = grayTarget();
-    const bool keepAlpha = !mask && doc_.activeLayer()->transparencyLocked();
-    if (mask && erase) color = targetColor({255, 255, 255, 255}); // sur un masque, la gomme peint le blanc
-    img::BrushSettings b = brush;
-    if (simulatePressure) b.pressureSize = true;
-    img::Rect changed{};
-    for (const img::Subpath& s : p->subpaths) {
-        std::vector<img::PathPoint> pts = img::flatten(s, 0.1);
-        if (pts.empty()) continue;
-        if (s.closed) pts.push_back(pts.front());
-        // Longueur, pour la pression simulée (0 aux deux bouts, 1 au milieu)
-        std::vector<double> at(pts.size(), 0.0);
-        for (size_t i = 1; i < pts.size(); ++i) at[i] = at[i - 1] + std::hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-        const double total = std::max(at.back(), 1e-9);
-        const auto pressure = [&](size_t i) { return simulatePressure ? static_cast<float>(std::sin(3.14159265358979323846 * at[i] / total)) : 1.0f; };
-        img::BrushStroke stroke(*target, b, mask ? targetColor(color) : color, erase && !mask && !keepAlpha, doc_.bounds(), doc_.selection());
-        stroke.setPreserveTransparency(keepAlpha);
-        changed = changed.united(stroke.begin(static_cast<float>(pts[0].x), static_cast<float>(pts[0].y), pressure(0)));
-        for (size_t i = 1; i < pts.size(); ++i) changed = changed.united(stroke.lineTo(static_cast<float>(pts[i].x), static_cast<float>(pts[i].y), pressure(i)));
-    }
-    return painted(changed, tr("Contour du tracé"));
+    const auto* path = pathAt(index);
+    return path ? pathPart(*path, subs) : img::Path{};
 }
 
 int Session::pasteComponents(const std::vector<img::Subpath>& subs)

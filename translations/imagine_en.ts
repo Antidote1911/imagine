@@ -2328,6 +2328,10 @@
         <source>Sélecteur de couleurs</source>
         <translation type="unfinished">Color Picker</translation>
     </message>
+    <message>
+        <source>Contour du tracé</source>
+        <translation>Stroke Path</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -19380,66 +19384,6 @@ Do you want to continue?</translation>
         <translation>Path Stroke</translation>
     </message>
     <message>
-        <source>Crayon</source>
-        <translation>Pencil</translation>
-    </message>
-    <message>
-        <source>Forme</source>
-        <translation>Shape</translation>
-    </message>
-    <message>
-        <source>Gomme</source>
-        <translation>Eraser</translation>
-    </message>
-    <message>
-        <source>Gomme d&apos;arrière-plan</source>
-        <translation>Background Eraser</translation>
-    </message>
-    <message>
-        <source>Tampon de duplication</source>
-        <translation>Clone Stamp</translation>
-    </message>
-    <message>
-        <source>Tampon de motif</source>
-        <translation>Pattern Stamp</translation>
-    </message>
-    <message>
-        <source>Forme d&apos;historique</source>
-        <translation>History Brush</translation>
-    </message>
-    <message>
-        <source>Forme d&apos;historique artistique</source>
-        <translation>Art History Brush</translation>
-    </message>
-    <message>
-        <source>Densité -</source>
-        <translation>Burn</translation>
-    </message>
-    <message>
-        <source>Densité +</source>
-        <translation>Dodge</translation>
-    </message>
-    <message>
-        <source>Éponge</source>
-        <translation>Sponge</translation>
-    </message>
-    <message>
-        <source>Netteté</source>
-        <translation>Sharpen</translation>
-    </message>
-    <message>
-        <source>Doigt</source>
-        <translation>Smudge</translation>
-    </message>
-    <message>
-        <source>Goutte d&apos;eau</source>
-        <translation>Blur</translation>
-    </message>
-    <message>
-        <source>Pinceau mélangeur</source>
-        <translation>Mixer Brush</translation>
-    </message>
-    <message>
         <source>Simuler la pression</source>
         <translation>Simulate Pressure</translation>
     </message>
@@ -21534,10 +21478,6 @@ Do you want to continue?</translation>
     <message>
         <source>Remplir le tracé</source>
         <translation>Fill Path</translation>
-    </message>
-    <message>
-        <source>Contour du tracé</source>
-        <translation>Stroke Path</translation>
     </message>
     <message>
         <source>Convertir en forme</source>

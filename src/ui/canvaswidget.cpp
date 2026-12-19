@@ -2149,6 +2149,12 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
         return;
     }
+    beginPaint(layer, docPos, pressure, mods, eraserTip);
+}
+
+// Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
+void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
+{
     strokeEnd_ = StrokePoint{docPos, pressure};
     if (tools_->retouching() && !eraserTip) {
         // Outils de retouche. Alt échange Densité − et +, Goutte d'eau et Netteté ; avec le Doigt, il donne la
@@ -2805,19 +2811,83 @@ QPointF CanvasWidget::constrainStroke(QPointF p, bool shift)
     return o + *strokeAxis_->dir * QPointF::dotProduct(d, *strokeAxis_->dir);
 }
 
+void CanvasWidget::finishPaint(bool commit)
+{
+    if (smoother_) {
+        // Rattrapage à la fin du trait, et dernier arc
+        std::vector<img::SmoothPoint> out;
+        smoother_->finish(out);
+        for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure);
+        smoother_.reset();
+        smoothTimer_.stop();
+        update();
+    }
+    airTimer_.stop();
+    if (mixer_) {
+        mixer_.reset();
+        mixerSample_.reset();
+        const img::Rgba8 shown = session_->docColor(toRgba8(tools_->foreground));
+        const QColor fg(shown.r, shown.g, shown.b);
+        tools_->mixerState.endStroke({static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1},
+                                     tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
+        emit toolOptionsChanged();
+    }
+    if (art_) {
+        session_->notifyPixels(toQRect(art_->finish()));
+        art_.reset();
+    }
+    if (stroke_) session_->notifyPixels(toQRect(stroke_->finish()));
+    stroke_.reset();
+    retouch_.reset();
+    if (heal_ && heal_->remove) {
+        removeFinish(mods_ & Qt::AltModifier);
+        return;
+    }
+    if (heal_) {
+        heal_->coverage.reset();
+        const img::Layer* layer = session_->doc().activeLayer();
+        const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
+        if (heal_->spot) {
+            const SpotHealSettings& sh = tools_->spotHeal;
+            const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
+            // L'aperçu du trait s'efface, valeurs exactes comprises
+            const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
+            session_->paintTarget()->pixels = heal_->before.pixels;
+            img::spotHeal(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
+                          session_->doc().bounds(), heal_->singlePoint);
+            session_->notifyPixels(toQRect(all));
+        } else {
+            const HealSettings& h = tools_->heal;
+            const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
+            session_->notifyPixels(toQRect(img::healStroke(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, mode, h.replace,
+                                                           keepAlpha, session_->doc().bounds())));
+        }
+        heal_.reset();
+    }
+    if (cloneOffset_) update();
+    cloneOffset_.reset();
+    if (commit) session_->commit(strokeLabel_);
+}
+
+img::Rect CanvasWidget::paintStep(float x, float y, float p)
+{
+    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y) : retouch_ ? retouch_->lineTo(x, y, p) : stroke_->lineTo(x, y, p);
+    if (heal_ && heal_->coverage) {
+        heal_->singlePoint = false;
+        heal_->coverage->lineTo(x, y, p);
+    }
+    return changed;
+}
+
 void CanvasWidget::paintSegment(float x, float y, float p)
 {
-    session_->notifyPixels(toQRect(mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y) : retouch_ ? retouch_->lineTo(x, y, p) : stroke_->lineTo(x, y, p)));
+    session_->notifyPixels(toQRect(paintStep(x, y, p)));
     const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
         session_->notifyPixels(toQRect(stroke_->advanceTime(ms)));
         if (!airTimer_.isActive()) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));
-    if (heal_ && heal_->coverage) {
-        heal_->singlePoint = false;
-        heal_->coverage->lineTo(x, y, p);
-    }
     if (heal_ && heal_->remove) update(); // l'incrustation grandit avec le trait
     strokeEnd_ = StrokePoint{QPointF(x, y), p};
     if (cloneOffset_) update();
@@ -3403,60 +3473,7 @@ void CanvasWidget::pointerRelease()
         storeRuler();
         break;
     case Drag::Paint:
-        if (smoother_) {
-            // Rattrapage à la fin du trait, et dernier arc
-            std::vector<img::SmoothPoint> out;
-            smoother_->finish(out);
-            for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure);
-            smoother_.reset();
-            smoothTimer_.stop();
-            update();
-        }
-        airTimer_.stop();
-        if (mixer_) {
-            mixer_.reset();
-            mixerSample_.reset();
-            const img::Rgba8 shown = session_->docColor(toRgba8(tools_->foreground));
-            const QColor fg(shown.r, shown.g, shown.b);
-            tools_->mixerState.endStroke({static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF()), 1},
-                                         tools_->mixer.cleanAfterStroke, tools_->mixer.loadAfterStroke);
-            emit toolOptionsChanged();
-        }
-        if (art_) {
-            session_->notifyPixels(toQRect(art_->finish()));
-            art_.reset();
-        }
-        if (stroke_) session_->notifyPixels(toQRect(stroke_->finish()));
-        stroke_.reset();
-        retouch_.reset();
-        if (heal_ && heal_->remove) {
-            removeFinish(mods_ & Qt::AltModifier);
-            break;
-        }
-        if (heal_) {
-            heal_->coverage.reset();
-            const img::Layer* layer = session_->doc().activeLayer();
-            const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
-            if (heal_->spot) {
-                const SpotHealSettings& sh = tools_->spotHeal;
-                const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-                // L'aperçu du trait s'efface, valeurs exactes comprises
-                const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
-                session_->paintTarget()->pixels = heal_->before.pixels;
-                img::spotHeal(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
-                              session_->doc().bounds(), heal_->singlePoint);
-                session_->notifyPixels(toQRect(all));
-            } else {
-                const HealSettings& h = tools_->heal;
-                const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-                session_->notifyPixels(toQRect(img::healStroke(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, mode, h.replace,
-                                                               keepAlpha, session_->doc().bounds())));
-            }
-            heal_.reset();
-        }
-        if (cloneOffset_) update();
-        cloneOffset_.reset();
-        session_->commit(strokeLabel_);
+        finishPaint(true);
         break;
     case Drag::Marquee:
         finishMarquee();

@@ -83,6 +83,7 @@ public:
     QPolygonF visibleDocArea() const;
     void centerOn(QPointF docPoint);
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
+    bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
     void zoomBy(double factor);
@@ -937,6 +938,9 @@ private:
     QPointF strokeLast_; // dernier point du pointeur, contraint
     QPointF constrainStroke(QPointF p, bool shift);
     void paintThrough(const img::SmoothPoint& p); // passe par le lissage
+    void beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
+    img::Rect paintStep(float x, float y, float p);
+    void finishPaint(bool commit);
     void paintSegment(float x, float y, float p); // prolonge le trait jusqu'à (x, y)
     std::optional<img::ArtHistoryStroke> art_; // Forme d'historique artistique
     std::optional<img::MixerStroke> mixer_;    // Pinceau mélangeur

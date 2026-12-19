@@ -258,35 +258,15 @@ std::optional<PathStrokeChoice> askPathStroke(QWidget* parent, const PathStrokeC
     auto* form = new QFormLayout(&dlg);
     auto* tool = new QComboBox;
     tool->setObjectName(QStringLiteral("pathStrokeTool"));
-    // Outils de Photoshop, dans son ordre ; ceux qui ne sont pas encore pris en charge sont grisés
-    const std::pair<QString, int> tools[] = {{QObject::tr("Crayon"), PathStrokeChoice::Pencil},
-                                             {QObject::tr("Forme"), PathStrokeChoice::Brush},
-                                             {QObject::tr("Gomme"), PathStrokeChoice::Eraser},
-                                             {QObject::tr("Gomme d'arrière-plan"), -1},
-                                             {QObject::tr("Tampon de duplication"), -1},
-                                             {QObject::tr("Tampon de motif"), -1},
-                                             {QObject::tr("Forme d'historique"), -1},
-                                             {QObject::tr("Forme d'historique artistique"), -1},
-                                             {QObject::tr("Densité -"), -1},
-                                             {QObject::tr("Densité +"), -1},
-                                             {QObject::tr("Éponge"), -1},
-                                             {QObject::tr("Netteté"), -1},
-                                             {QObject::tr("Doigt"), -1},
-                                             {QObject::tr("Goutte d'eau"), -1},
-                                             {QObject::tr("Pinceau mélangeur"), -1},
-                                             {QObject::tr("Remplacement de couleur"), -1}};
-    for (const auto& [name, id] : tools) tool->addItem(name, id);
-    if (auto* model = qobject_cast<QStandardItemModel*>(tool->model()))
-        for (int i = 0; i < tool->count(); ++i)
-            if (tool->itemData(i).toInt() < 0) model->item(i)->setEnabled(false);
-    tool->setCurrentIndex(std::max(0, tool->findData(last.tool)));
+    for (auto t : PathStrokeChoice::tools) tool->addItem(toolShortName(t), static_cast<int>(t));
+    tool->setCurrentIndex(std::max(0, tool->findData(static_cast<int>(last.tool))));
     auto* simulate = new QCheckBox(QObject::tr("Simuler la pression"));
     simulate->setChecked(last.simulatePressure);
     form->addRow(QObject::tr("Outil :"), tool);
     form->addRow(QString(), simulate);
     form->addRow(okCancel(dlg));
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return PathStrokeChoice{tool->currentData().toInt(), simulate->isChecked()};
+    return PathStrokeChoice{static_cast<Tool>(tool->currentData().toInt()), simulate->isChecked()};
 }
 
 std::optional<double> askWorkPathTolerance(QWidget* parent, double last)
