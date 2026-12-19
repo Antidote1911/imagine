@@ -354,9 +354,11 @@ Fait :
       un clic de l'outil Déplacement sur le plan de travail, et la sélection automatique pressée sur un calque qu'elle ne
       prend pas (rectangle qui, sans calque touché, n'en garde aucun). Les commandes sur les calques sont grisées d'après le
       relevé de PhotoCraft, les outils de peinture refusent dans la barre d'état, un nouveau calque va en haut de la pile
-- [ ] Sans calque actif : une couche alpha ciblée se peint (fait, comme PhotoCraft) ; Récupérer la sélection est grisé
-      sans couche alpha (sa boîte n'offre pas les couches de l'image composite, que PhotoCraft propose) ; Calque par Copier
-      et Faire apparaître la sélection restent grisés (PhotoCraft les laisse actifs pour refuser ensuite « no active layer » :
+- [x] Sans calque actif, la couche alpha ciblée reste peignable. Récupérer la sélection propose la composite et
+      les composantes du mode, avec inversion et opérations sur la sélection. Sur un arrière-plan seul, cette commande
+      attend une couche enregistrée ou le mode Masque (#13293).
+- [ ] Sans calque actif, Calque par Copier et Faire apparaître la sélection restent grisés
+      (PhotoCraft les laisse actifs pour refuser ensuite « no active layer » :
       une commande active qui ne peut que refuser est traitée comme un défaut)
 - [ ] Calque › Masquer tous les objets (règle de PhotoCraft) : un seul masque de fusion, sur le calque actif, avec
       tous les objets trouvés par la détection du sujet ; il remplace un masque existant

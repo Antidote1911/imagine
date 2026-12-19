@@ -2344,7 +2344,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("select.loadSelection"), {[this] {
              Session* s = idleSession();
              if (!s) return;
-             // Sources : couches alpha, puis la transparence et le masque du calque actif
+             // Garder en tête les sélections enregistrées, puis les sources du calque actif.
              QStringList sources;
              std::vector<std::pair<Session::SelectionSource, int>> kinds;
              for (size_t k = 0; k < s->doc().channels.size(); ++k) {
@@ -2353,13 +2353,24 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              }
              if (const img::Layer* l = s->doc().activeLayer()) {
                  const QString name = QString::fromStdString(l->name);
-                 if (l->hasPixels()) {
+                 if (l->hasPixels() && !l->background) {
                      sources << tr("%1 Transparence").arg(name);
                      kinds.push_back({Session::SelectionSource::Transparency, -1});
                  }
                  if (l->mask) {
                      sources << tr("%1 Masque").arg(name);
                      kinds.push_back({Session::SelectionSource::LayerMask, -1});
+                 }
+             }
+             // La composite et ses couleurs restent disponibles même sans calque ciblé.
+             const auto& doc = s->doc();
+             if (img::hasComposite(doc)) {
+                 sources << compositeChannelName(doc.color.format.mode);
+                 kinds.push_back({Session::SelectionSource::Color, -1});
+                 const auto colors = colorChannelNames(doc.color.format.mode);
+                 for (int c = 0; c < img::panelColors(doc); ++c) {
+                     sources << colors[c];
+                     kinds.push_back({Session::SelectionSource::Color, c});
                  }
              }
              if (sources.isEmpty()) return;
@@ -10550,8 +10561,11 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("edit.checkSpelling")]->setEnabled(s); // tout document, même sans calque de texte (PhotoCraft)
             commands_[QStringLiteral("edit.findAndReplaceText")]->setEnabled(s && (!anyText || editable));
         }
-        bool sources = s && !s->doc().channels.empty();
-        if (const img::Layer* a = s ? s->doc().activeLayer() : nullptr) sources = sources || a->hasPixels() || a->mask;
+        // Seul un arrière-plan sans sélection enregistrée attend une couche alpha ou le mode Masque (#13293).
+        const bool backgroundOnly = s && s->doc().layerCount() == 1 && s->doc().layer(0).background;
+        const auto* activeSource = s ? s->doc().activeLayer() : nullptr;
+        const bool layerSource = activeSource && ((!activeSource->background && activeSource->hasPixels()) || activeSource->mask);
+        const bool sources = s && (!s->doc().channels.empty() || (!backgroundOnly && (layerSource || img::hasComposite(s->doc()))));
         commands_[QStringLiteral("select.loadSelection")]->setEnabled(sources);
         commands_[QStringLiteral("layer.linkLayers")]->setEnabled(s && s->canLinkLayers());
         commands_[QStringLiteral("layer.linkLayers")]->setText(s && s->selectedLayersLinked() ? tr("Délier les calques") : tr("Lier les calques"));

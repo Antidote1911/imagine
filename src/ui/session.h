@@ -410,8 +410,8 @@ public:
     bool allColorsTargeted() const { return alphaTarget() < 0 && colorTarget() + 1 == 1 << img::alphaBase(doc_); }
     // Mémoriser la sélection : nouvelle couche (into −1), ou combinée à la couche into
     bool saveSelection(int into, const QString& name, img::Mask::Op op);
-    // Récupérer la sélection d'après une couche alpha, ou la transparence ou le masque du calque actif
-    enum class SelectionSource { Channel, Transparency, LayerMask };
+    // Sources de sélection : couche alpha, composite, composante de couleur, transparence ou masque du calque actif
+    enum class SelectionSource { Channel, Transparency, LayerMask, Color };
     bool loadSelection(SelectionSource source, int channel, bool invert, img::Mask::Op op);
     bool newChannel(const QString& name);         // couche noire (rien de sélectionné)
     bool newChannel(const img::AlphaChannel& options); // Nouvelle couche… : nom, La couleur indique, couleur, opacité

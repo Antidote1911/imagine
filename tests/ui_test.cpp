@@ -2370,6 +2370,102 @@ private slots:
         QTRY_COMPARE(list->count(), 4);
     }
 
+    void loadCompositeSelection()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(72, 48, true)->session();
+        auto& d = s->doc();
+        auto* load = w.command(QStringLiteral("select.loadSelection"));
+        QTRY_VERIFY(!load->isEnabled()); // arrière-plan seul, sans couche enregistrée
+        s->addLayer();
+        d.layer(1).pixels.fillRect({0, 0, 36, 48}, {255, 0, 0, 255});
+        d.layer(1).pixels.fillRect({36, 0, 36, 48}, {0, 255, 0, 255});
+        s->commit(QStringLiteral("Rouge et vert"));
+        s->deselectLayers();
+        QTRY_VERIFY(load->isEnabled());
+        const auto choose = [&](const QString& name, bool invert, int op) {
+            QStringList labels;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("loadChannel"));
+                QVERIFY(channel);
+                for (int i = 0; i < channel->count(); ++i) labels << channel->itemText(i);
+                QVERIFY(labels.contains(name));
+                channel->setCurrentText(name);
+                dlg->findChild<QCheckBox*>(QStringLiteral("invert"))->setChecked(invert);
+                auto* group = dlg->findChild<QButtonGroup*>();
+                QVERIFY(group && group->button(op) && group->button(op)->isEnabled());
+                group->button(op)->click();
+                dlg->accept();
+            });
+            load->trigger();
+            QCOMPARE(labels, (QStringList{QStringLiteral("RVB"), QStringLiteral("Rouge"), QStringLiteral("Vert"), QStringLiteral("Bleu")}));
+            QVERIFY(!d.hasActive());
+        };
+        const int steps = s->history().index();
+        choose(QStringLiteral("RVB"), false, 0);
+        QCOMPARE(d.selection().at(8, 8), 77);
+        QCOMPARE(d.selection().at(58, 8), 150);
+        choose(QStringLiteral("Rouge"), false, 0);
+        QCOMPARE(d.selection().at(8, 8), 255);
+        QCOMPARE(d.selection().at(58, 8), 0);
+        choose(QStringLiteral("Rouge"), true, 1);
+        QCOMPARE(d.selection().at(8, 8), 255);
+        QCOMPARE(d.selection().at(58, 8), 255);
+        choose(QStringLiteral("Vert"), false, 2);
+        QCOMPARE(d.selection().at(8, 8), 255);
+        QCOMPARE(d.selection().at(58, 8), 0);
+        QCOMPARE(s->history().index(), steps + 4);
+        s->undo();
+        QVERIFY(!d.hasActive());
+        QCOMPARE(d.selection().at(58, 8), 255);
+        s->redo();
+        QCOMPARE(d.selection().at(58, 8), 0);
+        choose(QStringLiteral("Bleu"), true, 0);
+        QCOMPARE(d.selection().at(8, 8), 255);
+        QCOMPARE(d.selection().at(58, 8), 255);
+    }
+
+    void loadCompositeByMode()
+    {
+        MainWindow w;
+        auto* s = w.newDocument(60, 40, false)->session();
+        const auto check = [&](img::ColorMode mode, const QStringList& expected) {
+            img::Document d(60, 40);
+            d.color.format = {mode, img::SampleType::U16};
+            d.addLayer("Dessin");
+            d.layer(0).pixels.fillRect(d.bounds(), {54, 94, 139, 255});
+            d.deselectLayers();
+            s->replaceColors(std::move(d), QStringLiteral("Mode"));
+            auto* action = w.command(QStringLiteral("select.loadSelection"));
+            QTRY_VERIFY(action->isEnabled());
+            QStringList labels;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("loadChannel"));
+                for (int i = 0; i < channel->count(); ++i) labels << channel->itemText(i);
+                channel->setCurrentIndex(channel->count() - 1);
+                dlg->accept();
+            });
+            action->trigger();
+            QCOMPARE(labels, expected);
+            const auto v = s->doc().selection().at(25, 16);
+            s->deselect();
+            QVERIFY(s->selectionFromColorChannel(int(expected.size()) - 2, img::Mask::Op::Replace));
+            QCOMPARE(v, s->doc().selection().at(25, 16));
+            QVERIFY(!s->doc().hasActive());
+        };
+        check(img::ColorMode::Cmyk, {QStringLiteral("CMJN"), QStringLiteral("Cyan"), QStringLiteral("Magenta"), QStringLiteral("Jaune"), QStringLiteral("Noir")});
+        check(img::ColorMode::Lab, {QStringLiteral("Lab"), QStringLiteral("Clarté"), QStringLiteral("a"), QStringLiteral("b")});
+        check(img::ColorMode::Grayscale, {QStringLiteral("Gris")});
+    }
+
     void savedLayerSelection()
     {
         QTemporaryDir dir;

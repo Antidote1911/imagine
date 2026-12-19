@@ -331,6 +331,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Spot channels (New Spot Channel, Merge Spot Channel), Split Channels and Merge Channels
 - When painting on selected colour channels with the composite visible, the live stroke preview preserves
   the other channels and transparency, just like the finished stroke.
+- **Select › Load Selection…** can use the composite image’s brightness or an individual colour channel
+  even with no layer selected. On a lone Background layer, save a channel or enter Quick Mask first.
 - Channels panel: the channels of the color mode and alpha channels (`Ctrl+2` to `Ctrl+9`), one channel shown alone or as a colored overlay, painting into a channel, Save Selection and Load Selection, Channel Options, New Channel… (Alt-click « Create new channel »), drag an alpha channel to reorder it or onto a footer button
 - Image › Apply Image and Calculations (new channel, new document or selection)
 
