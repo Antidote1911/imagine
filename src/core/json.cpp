@@ -1,5 +1,8 @@
 #include "json.h"
 
+#include "number.h"
+
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -79,9 +82,10 @@ void dumpValue(std::string& out, const Value& v)
         } else if (n == std::floor(n) && std::abs(n) < 1e15) {
             out += std::to_string(static_cast<long long>(n));
         } else {
+            // Comme %.17g, mais toujours avec un point : snprintf suit la langue du programme (virgule en français)
             char buf[32];
-            std::snprintf(buf, sizeof buf, "%.17g", n);
-            out += buf;
+            const auto end = std::to_chars(buf, buf + sizeof buf, n, std::chars_format::general, 17).ptr;
+            out.append(buf, end);
         }
         break;
     }
@@ -223,8 +227,9 @@ struct Parser {
             if (i >= s.size() || !(s[i] >= '0' && s[i] <= '9')) return fail("nombre invalide");
             while (i < s.size() && s[i] >= '0' && s[i] <= '9') ++i;
         }
-        const std::string text(s.substr(start, i - start));
-        out = Value(std::strtod(text.c_str(), nullptr));
+        double n = 0;
+        if (!parseDecimal(s.substr(start, i - start), n)) return fail("nombre invalide"); // sans la langue du programme
+        out = Value(n);
         return true;
     }
     bool value(Value& out, int depth)

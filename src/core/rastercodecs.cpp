@@ -2,6 +2,7 @@
 // Targa et QOI, codecs/pcx.rs, pnm.rs, iff.rs), la reconnaissance des formats (format.rs) et le passage aux images
 // à plat d'Imagine (PhotoCraft crates/io/src/flat.rs : apply_flat_format, prepare_flat, tga_image, dds_image).
 #include "rastercodecs.h"
+#include "number.h"
 
 #include "imagefile.h"
 
@@ -702,9 +703,10 @@ bool decodePnm(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
         uint32_t w = 0, h = 0;
         std::string scaleText;
         if (!r.uint(w) || !r.uint(h) || !r.token(scaleText)) return fail(error, badHeader);
-        char* end = nullptr;
-        const float scale = std::strtof(scaleText.c_str(), &end);
-        if (end != scaleText.c_str() + scaleText.size() || !std::isfinite(scale) || scale == 0) return fail(error, "Netpbm : échelle PFM invalide.");
+        double parsed = 0;
+        const bool read = parseDecimal(scaleText, parsed);
+        const auto scale = static_cast<float>(parsed);
+        if (!read || !std::isfinite(scale) || scale == 0) return fail(error, "Netpbm : échelle PFM invalide.");
         if (!r.singleSpace()) return fail(error, "Netpbm : il manque l'espace après l'en-tête.");
         const L layout = kind == 'F' ? L::Rgb : L::Gray;
         if (!rasterSizeOk(w, h, RasterImage::channels(layout) * 4, error)) return false;

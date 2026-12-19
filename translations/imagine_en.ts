@@ -17395,12 +17395,12 @@ Do you want to continue?</translation>
         <translation>Delete this adjustment layer</translation>
     </message>
     <message>
-        <source>Ce réglage n&apos;affecte que le calque du dessous (cliquer pour affecter tous les calques du dessous)</source>
-        <translation>This adjustment affects only the layer below (click to affect all layers below)</translation>
+        <source>Modifie seulement le calque du dessous. Cliquer pour modifier tous les calques du dessous.</source>
+        <translation>Changes only the layer below. Click to change all layers below.</translation>
     </message>
     <message>
-        <source>Ce réglage affecte tous les calques du dessous (cliquer pour écrêter au calque)</source>
-        <translation>This adjustment affects all layers below (click to clip to layer)</translation>
+        <source>Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous.</source>
+        <translation>Changes all layers below. Click to change only the layer below.</translation>
     </message>
     <message>
         <source>Modifier le remplissage...</source>

@@ -1,6 +1,6 @@
 <!-- @license lucide-static v1.89.0 - ISC -->
 <svg
-  class="lucide lucide-corner-left-down"
+  class="lucide lucide-corner-right-down"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -11,6 +11,6 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="m14 15-5 5-5-5" />
-  <path d="M20 4h-7a4 4 0 0 0-4 4v12" />
+  <path d="m10 15 5 5 5-5" />
+  <path d="M4 4h7a4 4 0 0 1 4 4v12" />
 </svg>

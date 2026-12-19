@@ -1,4 +1,5 @@
 #include "webexport.h"
+#include "number.h"
 
 #include <zlib.h>
 
@@ -625,9 +626,8 @@ std::optional<double> number(std::string_view s)
 {
     const std::string t = trimmed(s);
     if (t.empty()) return std::nullopt;
-    char* end = nullptr;
-    const double v = std::strtod(t.c_str(), &end);
-    if (end != t.c_str() + t.size() || !std::isfinite(v)) return std::nullopt;
+    double v = 0;
+    if (!parseDecimal(t, v) || !std::isfinite(v)) return std::nullopt;
     return v;
 }
 
