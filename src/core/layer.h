@@ -199,7 +199,7 @@ struct Layer : Plane {
     bool frame = false;
     std::optional<Artboard> artboard; // plan de travail : ce groupe en est un (core/artboard.h)
     int depth = 0;        // 0 : niveau supérieur ; un enfant a la profondeur de son groupe plus un
-    bool selected = false; // sélectionné avec le calque actif dans le panneau Calques (pas enregistré)
+    bool selected = false; // sélectionné avec le calque actif dans le panneau Calques
     // Calque « Arrière-plan » de Photoshop : toujours en bas de la pile, opaque, en mode Normal, sans masque
     bool background = false;
     // Calque de réglage : sans pixels, il applique son réglage à ce qui est dessous dans sa pile, dosé par son

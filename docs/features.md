@@ -106,6 +106,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer groups (pass through or isolated, with a mask), opened or closed in the Layers panel; layer locks; several selected layers dragged together in the Layers panel (Alt: their copies), or onto another document's view or tab to copy them there
   (transparent pixels, image pixels, position, all); several layers selected at once (Ctrl + click,
   Shift + click) to group, merge, delete or move them
+- Imagine files and layered PSD and PSB files remember the selected layers and the active layer.
+  Deselect all layers before saving to reopen the document with no layer targeted.
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
 - Right-click a thumbnail or the empty area of the Layers panel to change thumbnail size or switch to icons.

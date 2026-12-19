@@ -2129,6 +2129,44 @@ private slots:
         }
     }
 
+    void savedLayerSelection()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, true);
+        auto* s = canvas->session();
+        s->addLayer();
+        s->addLayer();
+        s->addLayer();
+        s->setLayerSelection({1, 3}, 1);
+        const auto path = dir.filePath(QStringLiteral("calques.imagine"));
+        QVERIFY(w.writeFile(canvas, path));
+        QVERIFY(w.openFile(path));
+        auto* loaded = w.currentSession();
+        QVERIFY(loaded != s);
+        auto& d = loaded->doc();
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 4);
+        QTRY_COMPARE(list->currentRow(), 2);
+        QCOMPARE(d.selectedLayers(), (std::vector<int>{1, 3}));
+        QCOMPARE(d.activeOrNone(), 1);
+        QVERIFY(loaded->duplicateLayer());
+        QCOMPARE(d.layerCount(), 6);
+        loaded->undo();
+        QCOMPARE(d.layerCount(), 4);
+        loaded->deselectLayers();
+        const auto empty = dir.filePath(QStringLiteral("aucun.imagine"));
+        QVERIFY(w.writeFile(w.currentCanvas(), empty));
+        QVERIFY(w.openFile(empty));
+        QTRY_COMPARE(list->currentRow(), -1);
+        QVERIFY(w.currentSession()->doc().selectedLayers().empty());
+        QVERIFY(!w.currentSession()->doc().hasActive());
+    }
+
     void layerPanelOptions()
     {
         QSettings settings;

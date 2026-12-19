@@ -586,6 +586,8 @@ void Writing::layers()
         frames.emplace(i, std::move(data));
     }
     std::vector<bool> filterBase(opened.size());
+    std::vector<uint32_t> selected;
+    int target = -1;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         for (int k = opened[static_cast<size_t>(i)]; k > 0; --k) divider();
         const Layer& l = doc_.layer(i);
@@ -597,6 +599,10 @@ void Writing::layers()
         }
         if (auto frame = frames.find(i); frame != frames.end()) frameRecords(l, std::move(frame->second));
         else record(l);
+        // 1024 compte les enregistrements (séparateurs et cadres compris) à partir du bas.
+        // 1069 ne contient que les identifiants des calques réellement exportés.
+        if (i == doc_.activeOrNone()) target = static_cast<int>(out_.file.layers.size()) - 1;
+        if (doc_.isSelected(i)) selected.push_back(out_.ids.at(l.uid));
         if (l.clipped && filterBase[depth]) {
             out_.file.layers.back().clipping = false;
             note(l, translate("core", "le filtre de base est omis. Ce calque est enregistré sans écrêtage.").c_str());
@@ -605,6 +611,17 @@ void Writing::layers()
         links_.u16(l.link && link != links.end() ? link->second : 0);
     }
     out_.file.hasLayers = !out_.file.layers.empty();
+    if (target >= 0 && target <= 65535) {
+        Writer w;
+        w.u16(static_cast<uint16_t>(target));
+        out_.file.resources.push_back({1024, {}, share(std::move(w.out))});
+    }
+    if (out_.file.hasLayers && (!doc_.hasActive() || !selected.empty()) && selected.size() <= 65535) {
+        Writer w;
+        w.u16(static_cast<uint16_t>(selected.size()));
+        for (const uint32_t id : selected) w.u32(id);
+        out_.file.resources.push_back({1069, {}, share(std::move(w.out))});
+    }
     merged_.links = std::move(links_.out);
 }
 

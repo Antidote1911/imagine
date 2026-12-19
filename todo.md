@@ -470,8 +470,9 @@ Fait :
 - [x] Verrou « Empêcher l’imbrication automatique dans les plans de travail » (#18156, #18158) dans le panneau
       Calques et la boîte Verrouiller les calques. Il s’applique aux calques, groupes et plans, y compris aux
       calques écrêtés et aux sélections multiples, et se conserve en Imagine, PSD et PSB.
-- [ ] Plusieurs calques sélectionnés : la sélection n'est pas enregistrée dans le fichier (mode, opacité, fond et
-      verrous du panneau changent tous les calques sélectionnés, comme Photoshop)
+- [x] Plusieurs calques sélectionnés. Les fichiers Imagine, PSD et PSB gardent la sélection et son calque actif,
+      même dans un groupe imbriqué, ou l’absence de cible. Les ressources PSD 1024 et 1069 sont recalculées
+      pour les calques exportés. Le mode, l’opacité, le fond et les verrous s’appliquent à toute la sélection.
 
 - [x] Sélecteur de couleurs de Photoshop (carré et bande des neuf composantes T, S, L, L, a, b, R, V, B ; aperçu
       nouveau et actuel ; champs TSL, Lab, RVB, CMJN, hexadécimal ; Couleurs Web uniquement), partout à la place

@@ -409,6 +409,35 @@ Layer Reading::group(const LayerRecord& r)
     return l;
 }
 
+// Les séparateurs de groupe et les calques auxiliaires des cadres n’ont pas de ligne dans
+// Imagine. Une ressource absente ou tronquée laisse la cible indiquée par 1024, sinon le sommet.
+static int layerSelection(const File& file, const std::vector<int>& rows, std::vector<Layer>& layers)
+{
+    int active = static_cast<int>(layers.size()) - 1;
+    if (const auto* state = file.resource(1024); state && state->data->size() == 2) {
+        const auto index = Reader(*state->data).u16();
+        if (index < rows.size() && rows[index] >= 0) active = rows[index];
+    }
+    const auto* selection = file.resource(1069);
+    if (!selection || selection->data->size() < 2) return active;
+    Reader r(*selection->data);
+    const auto count = r.u16();
+    if (r.remaining() != size_t(count) * 4) return active;
+    if (count == 0) return -1;
+    std::unordered_set<uint32_t> ids;
+    for (int i = 0; i < count; ++i) ids.insert(r.u32());
+    int last = -1;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        auto& l = layers[i];
+        if (!l.psd || !l.psd->id || !ids.erase(l.psd->id)) continue;
+        l.selected = true;
+        last = static_cast<int>(i);
+    }
+    if (last >= 0 && !layers[static_cast<size_t>(active)].selected) active = last;
+    layers[static_cast<size_t>(active)].selected = false; // déjà sélectionné comme calque actif
+    return active;
+}
+
 void Reading::layers()
 {
     const std::vector<LayerRecord>& records = in_.file.layers;
@@ -452,7 +481,7 @@ void Reading::layers()
     }
 
     std::vector<Layer> out;
-    std::vector<uint64_t> uids(records.size(), 0);
+    std::vector<int> rows(records.size(), -1);
     const Resource* links = in_.file.resource(1026);
     int depth = 0;
     for (size_t i = 0; i < records.size(); ++i) {
@@ -481,7 +510,7 @@ void Reading::layers()
         l.depth = depth;
         if (l.artboard && depth > 0) l.artboard.reset(); // toujours au premier niveau
         if (links && links->data->size() >= i * 2 + 2) l.link = static_cast<uint32_t>((*links->data)[i * 2] << 8 | (*links->data)[i * 2 + 1]);
-        uids[i] = l.uid;
+        rows[i] = static_cast<int>(out.size());
         out.push_back(std::move(l));
     }
     // L'arrière-plan : le calque du bas, sans couche de transparence.
@@ -490,7 +519,7 @@ void Reading::layers()
         Layer& l = out.front();
         const bool opaque = !r.channels.empty() && std::all_of(r.channels.begin(), r.channels.end(), [](const Channel& c) { return c.id >= 0; });
         const bool plain = !l.group && l.hasPixels() && !l.text && !l.smart && !l.clipped && !l.mask && !l.vmask && !l.style;
-        if (opaque && plain && l.depth == 0 && uids.front() == l.uid && r.rect == Rect{0, 0, h_.width, h_.height} && !l.pixels.tiles().empty()) {
+        if (opaque && plain && l.depth == 0 && rows.front() == 0 && r.rect == Rect{0, 0, h_.width, h_.height} && !l.pixels.tiles().empty()) {
             l.background = true;
             l.blend = BlendMode::Normal;
             l.opacity = l.fillOpacity = 255;
@@ -500,7 +529,7 @@ void Reading::layers()
         }
     }
     if (out.empty()) return;
-    const int active = static_cast<int>(out.size()) - 1;
+    const int active = layerSelection(in_.file, rows, out);
     in_.doc.restore(std::move(out), active);
     in_.doc.refreshGroupLocks();
     readLayerExtras(in_);
