@@ -489,10 +489,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::updateActions);
     createHome();
     currentChanged();
-    // De retour dans Imagine : les objets liés dont le fichier a changé sont mis à jour (comme Photoshop)
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state == Qt::ApplicationActive) updateModifiedLinks();
-    });
 }
 
 MainWindow::~MainWindow() = default;
@@ -5282,7 +5278,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     auto* canvas = new CanvasWidget(session, &tools_);
     canvas->addAction(commands_[QStringLiteral("type.togglePointParagraph")]); // raccourci admis pendant la saisie
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
-    if (!qobject_cast<CanvasWidget*>(session->parent())) session->setParent(canvas);
+    if (!qobject_cast<CanvasWidget*>(session->parent())) {
+        session->setParent(canvas);
+        watchLinks(session);
+    }
     connect(session, &Session::titleChanged, canvas, [this, canvas] {
         updateTabTitle(canvas);
         updateSaveAll();
@@ -5988,7 +5987,6 @@ bool MainWindow::openFile(const QString& path, const QString& format)
     img::Document doc;
     if (!readDocument(path, doc, format)) return false;
     if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
-    refreshLinkedIn(doc); // les objets dynamiques liés reprennent leur fichier
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     session->markSaved(path);
     layersPanel_->collapseEffects(session->doc());
@@ -11342,7 +11340,7 @@ QString MainWindow::statusInfoText() const
         int missing = 0, changed = 0;
         for (const img::Layer& l : d.layers())
             if (l.smart) {
-                const LinkState st = linkState(*l.smart);
+                const LinkState st = linkState(*l.smart, c->session());
                 missing += st == LinkState::Missing;
                 changed += st == LinkState::Modified;
             }
@@ -13051,7 +13049,7 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
         taken.insert(key, info.absoluteFilePath());
     }
     img::Document doc = s->doc();
-    std::map<std::string, std::pair<std::string, int64_t>> copied; // fichier d'origine → copie, date
+    std::map<std::string, std::pair<std::string, img::LinkedFileStamp>> copied; // fichier d'origine → copie, date
     std::vector<img::Layer> layers = doc.layers();
     bool relinked = false;
     for (img::Layer& l : layers) {

@@ -858,7 +858,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
 }
 
 Layer smartLayerFromDocument(Document contents, const std::string& name, const std::string& fileName, const Homography& placement,
-                             const std::string& linkedPath, int64_t linkedStamp, const DocumentColor* host)
+                             const std::string& linkedPath, LinkedFileStamp linkedStamp, const DocumentColor* host)
 {
     Layer out;
     out.name = name;
@@ -877,7 +877,7 @@ Layer smartLayerFromDocument(Document contents, const std::string& name, const s
     return out;
 }
 
-int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, int64_t stamp)
+int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<const Document> c, LinkedFileStamp stamp)
 {
     int changed = 0;
     std::vector<Layer> layers = doc.layers();

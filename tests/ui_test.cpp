@@ -28044,6 +28044,102 @@ private slots:
         }
     }
 
+    void linkedSmartObjects()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("source liée.png"));
+        const QString path = dir.filePath(QStringLiteral("projet.imagine"));
+        const QDateTime start = QDateTime::currentDateTime().addSecs(-60);
+        const auto paint = [&](Qt::GlobalColor color, int time) {
+            QImage image(8, 8, QImage::Format_RGB32);
+            image.fill(color);
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && image.save(&f, "PNG") && f.flush()
+                && f.setFileTime(start.addSecs(time), QFileDevice::FileModificationTime);
+        };
+        QVERIFY(paint(Qt::red, 0));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* view = w.newDocument(16, 16, true);
+        w.placeFile(true, file);
+        view->commitTransform();
+        w.placeFile(true, file);
+        view->commitTransform();
+        QVERIFY(w.writeFile(view, path));
+        const int last = view->session()->doc().active();
+        w.command(QStringLiteral("file.close"))->trigger();
+
+        // Un fichier changé pendant la fermeture est signalé, sans altérer la copie enregistrée.
+        QVERIFY(paint(Qt::blue, 5));
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentSession();
+        const auto pixel = [&](int i) { return s->doc().layer(i).pixelAt(8, 8); };
+        const auto state = [&] { return linkState(*s->doc().layer(last).smart); };
+        const auto red = img::Rgba8{255, 0, 0, 255}, blue = img::Rgba8{0, 0, 255, 255}, green = img::Rgba8{0, 255, 0, 255};
+        QVERIFY(last >= 1 && s->doc().layer(last).smart && s->doc().layer(last - 1).smart);
+        QCOMPARE(state(), LinkState::Modified);
+        QCOMPARE(pixel(last), red);
+        QVERIFY(!s->isModified());
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        QCOMPARE(w.currentSession(), s);
+        QTest::qWait(2200);
+        QCOMPARE(pixel(last), red);
+        QVERIFY(!s->isModified());
+        w.updateLinkedContent(false);
+        QCOMPARE(pixel(last), blue);
+        QCOMPARE(pixel(last - 1), blue);
+        QCOMPARE(state(), LinkState::UpToDate);
+
+        // Au premier plan, les deux calques et les deux vues n'ajoutent qu'un état pour ce fichier.
+        const int before = s->history().index();
+        QVERIFY(paint(Qt::green, 10));
+        QTRY_COMPARE_WITH_TIMEOUT(pixel(last), green, 6000);
+        QCOMPARE(pixel(last - 1), green);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(state(), LinkState::UpToDate);
+        s->undo();
+        QCOMPARE(pixel(last), blue);
+        QCOMPARE(pixel(last - 1), blue);
+        QCOMPARE(state(), LinkState::Modified);
+        QTest::qWait(2300);
+        QCOMPARE(pixel(last), blue);
+        QCOMPARE(s->history().index(), before);
+
+        // L'autre document a la main. Le passage au premier plan rattrape le changement.
+        w.newDocument(12, 12, true);
+        QVERIFY(paint(Qt::red, 15));
+        QTest::qWait(2200);
+        QCOMPARE(pixel(last), blue);
+        w.findChild<DocumentArea*>()->tabs()->setCurrentIndex(0);
+        QTRY_COMPARE_WITH_TIMEOUT(pixel(last), red, 6000);
+        QCOMPARE(s->history().index(), before + 1);
+        w.setStatusInfo(MainWindow::StatusInfo::SmartObjects);
+        const auto* status = w.findChild<QLabel*>(QStringLiteral("statusInfo"));
+        QVERIFY(status);
+        const QString saved = file + QStringLiteral(".bak");
+        QVERIFY(QFile::rename(file, saved));
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Objets dynamiques : 2 manquant(s), 0 modifié(s)"), 6000);
+        QCOMPARE(pixel(last), red);
+        QVERIFY(QFile::rename(saved, file));
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Objets dynamiques : 0 manquant(s), 0 modifié(s)"), 6000);
+        QCOMPARE(s->history().index(), before + 1);
+
+        // L'application qui remplace le fichier peut n'avoir écrit qu'un en-tête.
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("PNG"), 3);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Objets dynamiques : 0 manquant(s), 2 modifié(s)"), 6000);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(pixel(last), red);
+        QVERIFY(paint(Qt::green, 20));
+        QTRY_COMPARE_WITH_TIMEOUT(pixel(last), green, 6000);
+        QCOMPARE(s->history().index(), before + 2);
+    }
+
     void smartObjects()
     {
         MainWindow w;
@@ -28170,14 +28266,13 @@ private slots:
             QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
         }
         QCOMPARE(linkState(*active().smart), LinkState::Modified);
-        w.updateModifiedLinks();
-        QCOMPARE(linkState(*active().smart), LinkState::UpToDate);
+        QTRY_COMPARE_WITH_TIMEOUT(linkState(*active().smart), LinkState::UpToDate, 6000);
         QCOMPARE(active().pixelAt(13, 12), (img::Rgba8{255, 255, 255, 255}));
         QCOMPARE(label(s), QStringLiteral("Mettre à jour le contenu modifié"));
         QVERIFY(QFile::rename(linkPath, linkPath + QStringLiteral(".bak")));
         QCOMPARE(linkState(*active().smart), LinkState::Missing);
         w.setStatusInfo(MainWindow::StatusInfo::SmartObjects);
-        QCOMPARE(w.statusInfoText(), QStringLiteral("Objets dynamiques : 1 manquant(s), 0 modifié(s)"));
+        QTRY_COMPARE_WITH_TIMEOUT(w.statusInfoText(), QStringLiteral("Objets dynamiques : 1 manquant(s), 0 modifié(s)"), 6000);
         QVERIFY(QFile::rename(linkPath + QStringLiteral(".bak"), linkPath));
         cmd("layer.smartObjects.convertToEmbedded")->trigger();
         QVERIFY(active().smart->linkedPath.empty() && !cmd("layer.smartObjects.embedAllLinked")->isEnabled());

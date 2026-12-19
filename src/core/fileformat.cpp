@@ -644,7 +644,11 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                 w.u64(bytes.size());
                 w.bytes(bytes.data(), bytes.size());
             }
-            w.u64(static_cast<uint64_t>(sm.linkedStamp));
+            w.u64(static_cast<uint64_t>(sm.linkedStamp.milliseconds));
+            if (!sm.linkedPath.empty() && sm.linkedStamp.size >= 0) {
+                w.u64(static_cast<uint64_t>(sm.linkedStamp.size));
+                w.u32(sm.linkedStamp.nanosecondsWithinMs);
+            }
             w.endChunk(c);
             // Filtres dynamiques de l'objet qui précède, puis son masque filtrant
             if (!sm.filters.empty()) {
@@ -1385,7 +1389,12 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 sm.contents = std::move(contents);
                 smartContents[fileId] = {sm.contents, sm.contentsId};
             }
-            if (c.left() >= 8) sm.linkedStamp = static_cast<int64_t>(c.u64());
+            if (c.left() >= 8) sm.linkedStamp.milliseconds = static_cast<int64_t>(c.u64());
+            if (c.left() >= 12) {
+                sm.linkedStamp.size = static_cast<int64_t>(c.u64());
+                sm.linkedStamp.nanosecondsWithinMs = c.u32();
+                if (sm.linkedStamp.size < 0 || sm.linkedStamp.nanosecondsWithinMs >= 1000000) return bad();
+            }
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LSFD")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };

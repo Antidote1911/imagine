@@ -82,9 +82,9 @@ constexpr int kSmartRole = Qt::UserRole + 19;     // 0 ou 1 + LinkState
 
 // Le PSD peut ne fournir que le rendu d'un objet externe. Son descripteur permet le filtrage
 // sans jamais ouvrir le chemin ou l'adresse de bibliothèque qu'il contient.
-std::optional<LinkState> smartState(const img::Layer& l)
+std::optional<LinkState> smartState(const img::Layer& l, const Session* session)
 {
-    if (l.smart) return linkState(*l.smart);
+    if (l.smart) return linkState(*l.smart, session);
     using Source = img::psd::SmartSource;
     switch (img::psd::cachedSmartSource(l)) {
     case Source::Embedded: return LinkState::Embedded;
@@ -1387,7 +1387,7 @@ bool LayersPanel::passes(int i) const
     case Filter::Color: return l.color == colorFilter_->currentIndex();
     case Filter::Selected: return isolated_.contains(l.uid);
     case Filter::SmartObject: {
-        const auto state = smartState(l);
+        const auto state = smartState(l, session_);
         static constexpr int button[] = {3, 0, 1, 2, 4}; // incorporé, local, modifié, manquant, bibliothèque
         return state && smartButtons_[button[int(*state)]]->isChecked();
     }
@@ -1867,7 +1867,7 @@ void LayersPanel::rebuild()
         item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
-        const auto state = smartState(l);
+        const auto state = smartState(l, session_);
         item->setData(kSmartRole, state ? 1 + int(*state) : 0);
         item->setData(kDepthRole, l.depth); // le retrait réel reste visible quand un parent est filtré
         {
@@ -2007,7 +2007,7 @@ void LayersPanel::updateThumbnails()
         if (effects_[static_cast<size_t>(row)] != -1) continue;
         const img::Layer& l = doc.layer(layerIndexOfRow(row));
         if (l.psd && !l.smart) {
-            const auto state = smartState(l);
+            const auto state = smartState(l, session_);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
         }
         rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbnailSide(thumbnailSize_), clipThumbnails_);

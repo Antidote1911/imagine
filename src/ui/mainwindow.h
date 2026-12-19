@@ -148,9 +148,6 @@ public:
     void revealLinkedFile();
     // Les objets dynamiques liés à path, dans les documents ouverts (sauf except), reprennent le contenu du fichier
     void refreshLinked(const QString& path, Session* except = nullptr);
-    // Les objets liés d'un document qu'on ouvre reprennent leur fichier s'il a changé
-    void updateModifiedLinks(); // objets liés dont le fichier a changé, dans tous les documents ouverts
-    void refreshLinkedIn(img::Document& doc);
     std::shared_ptr<const img::Document> readContents(const QString& path, QString* why = nullptr);
     // Processeur d'images › Exécuter l'action : l'action choisie, jouée sur une image
     std::function<bool(img::Document&, QString&)> processorAction(const ImageProcessorSettings& settings);
@@ -311,6 +308,8 @@ private:
     img::ViewColor gamutLook(img::ViewColor v) const;
     void colorSettingsChanged();
     CanvasWidget* addCanvas(Session* session, const CanvasWidget* after = nullptr);
+    class LinkWatch;
+    void watchLinks(Session* session);
     void currentChanged();
     void updateActions();
     void updateTabTitle(CanvasWidget* canvas);

@@ -24,16 +24,24 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QPromise>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QTabWidget>
+#include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <map>
 
 namespace {
 
@@ -80,18 +88,33 @@ bool editInstances(img::Document& d, uint64_t contentsId, const std::function<vo
 
 } // namespace
 
-int64_t linkedFileStamp(const QString& path)
+img::LinkedFileStamp linkedFileStamp(const QString& path)
 {
-    const QFileInfo info(path);
-    return info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
+    using namespace std::chrono;
+    const auto file = QFileInfo(path).filesystemFilePath();
+    std::error_code error;
+    const auto size = std::filesystem::file_size(file, error);
+    if (error) return {};
+    const auto time = std::filesystem::last_write_time(file, error);
+    if (error) return {};
+    const auto modified = file_clock::to_sys(time);
+    const auto ms = floor<milliseconds>(modified);
+    return {ms.time_since_epoch().count(), static_cast<int64_t>(size), static_cast<uint32_t>(duration_cast<nanoseconds>(modified - ms).count())};
 }
 
-LinkState linkState(const img::SmartObject& sm)
+LinkState linkState(const img::SmartObject& sm, const Session* session)
 {
     if (sm.linkedPath.empty()) return LinkState::Embedded;
-    const int64_t now = linkedFileStamp(QString::fromStdString(sm.linkedPath));
-    if (now == 0) return LinkState::Missing;
-    return now == sm.linkedStamp ? LinkState::UpToDate : LinkState::Modified;
+    if (session) {
+        const auto& files = session->linkedFiles();
+        if (const auto it = files.find(sm.linkedPath); it != files.end()) {
+            if (it->second.missing) return LinkState::Missing;
+            return sm.linkedStamp.matches(it->second.last) ? LinkState::UpToDate : LinkState::Modified;
+        }
+    }
+    const auto now = linkedFileStamp(QString::fromStdString(sm.linkedPath));
+    if (now.size < 0) return LinkState::Missing;
+    return sm.linkedStamp.matches(now) ? LinkState::UpToDate : LinkState::Modified;
 }
 
 std::shared_ptr<const img::Document> MainWindow::readContents(const QString& path, QString* why)
@@ -312,7 +335,7 @@ void MainWindow::replaceSmartContents(const QString& given)
     const bool linked = !l->smart->linkedPath.empty();
     const std::string fileName = QFileInfo(path).fileName().toStdString(),
                       linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
-    const int64_t stamp = linked ? linkedFileStamp(path) : 0;
+    const auto stamp = linked ? linkedFileStamp(path) : img::LinkedFileStamp{};
     s->editLayers(
         [&](img::Document& d) {
             if (img::replaceSmartContents(d, id, c, false) == 0) return false;
@@ -427,7 +450,7 @@ void MainWindow::setSmartInterpolation(img::Resample method)
     if (!l || s->isTransforming() || !img::canSetSmartInterpolation(*l) || l->smart->method == method) return;
     const auto source = l->smart;
     std::shared_ptr<const img::Document> contents;
-    int64_t stamp = 0;
+    img::LinkedFileStamp stamp;
     if (!source->linkedPath.empty()) {
         const QString path = QString::fromStdString(source->linkedPath);
         QString why;
@@ -504,7 +527,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
     const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
                                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
-                                                          linked ? linkedFileStamp(path) : 0, &s->doc().color);
+                                                          linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &s->doc().color);
     // Dans le cadre choisi : l'image le remplit, sans transformation ; un cadre vide entièrement verrouillé la laisse à côté,
     // sauf si c'est un groupe qui le verrouille (PhotoCraft)
     if (int f = img::frameOf(s->doc(), s->doc().active()); f >= 0) {
@@ -565,7 +588,7 @@ void MainWindow::openAsSmartObject(const QString& given)
     // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
     using img::ColorMode;
     if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
-    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, 0, &doc.color)}, 0);
+    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     // Un document sans titre « nom-1 », le numéro suivant tant qu'un document ouvert porte ce nom (règle de PhotoCraft)
     const QString stem = QFileInfo(path).completeBaseName();
@@ -594,7 +617,7 @@ void MainWindow::updateLinkedContent(bool all)
         paths << QString::fromStdString(l->smart->linkedPath);
     }
     if (paths.isEmpty()) return;
-    std::vector<std::tuple<std::string, std::shared_ptr<const img::Document>, int64_t>> read;
+    std::vector<std::tuple<std::string, std::shared_ptr<const img::Document>, img::LinkedFileStamp>> read;
     for (const QString& p : paths) {
         QString why;
         if (!QFileInfo::exists(p)) {
@@ -721,52 +744,143 @@ void MainWindow::refreshLinked(const QString& path, Session* except)
         const bool uses = std::any_of(s->doc().layers().begin(), s->doc().layers().end(), [&](const img::Layer& l) { return l.smart && l.smart->linkedPath == abs; });
         if (!uses) continue;
         if (!c && !(c = readContents(path))) return;
-        const int64_t stamp = linkedFileStamp(path);
+        const auto stamp = linkedFileStamp(path);
         s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, abs, c, stamp) > 0; }, tr("Mettre à jour le contenu modifié"));
     }
 }
 
-void MainWindow::updateModifiedLinks()
-{
-    QSet<Session*> seen;
-    bool missing = false;
-    for (int i = 0; i < tabs_->count(); ++i) {
-        CanvasWidget* canvas = canvasAt(i);
-        if (!canvas || seen.contains(canvas->session())) continue;
-        Session* s = canvas->session();
-        seen.insert(s);
-        if (canvas->isTransforming()) continue;
-        std::vector<std::string> paths;
-        for (const img::Layer& l : s->doc().layers()) {
-            if (!l.smart) continue;
-            const LinkState st = linkState(*l.smart);
-            missing = missing || st == LinkState::Missing;
-            if (st == LinkState::Modified && std::find(paths.begin(), paths.end(), l.smart->linkedPath) == paths.end()) paths.push_back(l.smart->linkedPath);
-        }
-        for (const std::string& p : paths) {
-            const QString path = QString::fromStdString(p);
-            const auto c = readContents(path);
-            if (!c) continue;
-            const int64_t stamp = linkedFileStamp(path);
-            s->editLayers([&](img::Document& d) { return img::relinkSmartObjects(d, p, c, stamp) > 0; }, tr("Mettre à jour le contenu modifié"));
-        }
-    }
-    // Un fichier lié disparu : le badge du panneau Calques et la barre d'état le montrent
-    if (missing) {
-        layersPanel_->refresh();
-        updateStatus();
-    }
-}
+// Une veille par document, commune à toutes ses vues. Les dates observées restent en dehors de
+// l'historique pour qu'Annuler une mise à jour la laisse annulée jusqu'au prochain changement.
+class MainWindow::LinkWatch final : public QObject {
+    using Stamp = img::LinkedFileStamp;
+    using Links = std::map<std::string, std::vector<std::pair<uint64_t, Stamp>>>;
 
-void MainWindow::refreshLinkedIn(img::Document& doc)
-{
-    std::vector<std::string> paths;
-    for (const img::Layer& l : doc.layers())
-        if (l.smart && !l.smart->linkedPath.empty() && std::find(paths.begin(), paths.end(), l.smart->linkedPath) == paths.end())
-            paths.push_back(l.smart->linkedPath);
-    for (const std::string& p : paths) {
-        const QString path = QString::fromStdString(p);
-        if (!QFileInfo::exists(path)) continue; // fichier lié introuvable : l'objet garde son dernier contenu
-        if (const auto c = readContents(path)) img::relinkSmartObjects(doc, p, c, linkedFileStamp(path));
+    MainWindow* window;
+    Session* session;
+    QTimer timer;
+    Links links;
+    Session::LinkedFiles& files;
+    uint64_t revision = 0;
+    bool running = false;
+
+    void collect()
+    {
+        Links current;
+        for (const img::Layer& l : session->doc().layers())
+            if (l.smart && !l.smart->linkedPath.empty()) current[l.smart->linkedPath].emplace_back(l.uid, l.smart->linkedStamp);
+        if (links == current) return;
+        ++revision;
+        std::erase_if(files, [&](const auto& f) { return !current.contains(f.first); });
+        for (const auto& [path, layers] : current) {
+            // À l'ouverture, un fichier déjà modifié est seulement signalé. Une lecture manuelle
+            // ou un enregistrement dans Imagine compte également comme une observation du fichier.
+            const auto old = links.find(path);
+            if (old == links.end()) {
+                const Stamp disk = linkedFileStamp(QString::fromStdString(path));
+                files[path] = {disk, disk.size < 0};
+            } else if (old->second.front().second != layers.front().second && files.at(path).last != layers.front().second) {
+                const Stamp disk = linkedFileStamp(QString::fromStdString(path));
+                if (disk == layers.front().second) files[path] = {disk, false};
+            }
+        }
+        links = std::move(current);
+        if (links.empty()) timer.stop();
+        else if (!timer.isActive() && window->currentSession() == session) timer.start();
     }
+
+    bool ready() const
+    {
+        CanvasWidget* view = window->currentCanvas();
+        return view && view->session() == session && !session->previewing() && !session->isTransforming() && !view->isStroking()
+            && !view->isEditingText() && !view->isPuppetWarping() && !view->isPerspectiveWarping() && !view->contentMoveBoxUp()
+            && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !QApplication::mouseButtons();
+    }
+
+    using Stamps = std::map<std::string, Stamp>;
+    void apply(const Stamps& scanned)
+    {
+        bool refresh = false;
+        int updated = 0;
+        for (const auto& [path, disk] : scanned) {
+            auto& file = files.at(path);
+            const bool missing = disk.size < 0;
+            refresh |= missing != file.missing;
+            file.missing = missing;
+            if (missing) continue; // une sauvegarde par renommage peut laisser le fichier absent un instant
+            const auto before = file.last;
+            if (before.size < 0 || before == disk) {
+                file.last = disk;
+                continue;
+            }
+
+            // Une écriture inachevée ne doit ni ouvrir de boîte ni être retentée toutes les deux secondes.
+            QString error;
+            // L'importation d'un PDF peut traiter des événements pendant le rendu de ses pages.
+            const auto at = revision;
+            const QPointer<LinkWatch> alive(this);
+            const auto contents = window->readContents(QString::fromStdString(path), &error);
+            if (!alive || at != revision || !ready()) return;
+            file.last = disk;
+            if (!contents) {
+                refresh = true;
+                continue;
+            }
+            session->editLayers([&](img::Document& doc) {
+                const int n = img::relinkSmartObjects(doc, path, contents, disk);
+                updated += n;
+                return n > 0;
+            }, MainWindow::tr("Mettre à jour le contenu modifié"));
+        }
+        if (refresh) {
+            window->layersPanel_->refresh();
+            window->updateStatus();
+        }
+        if (updated) window->statusBar()->showMessage(MainWindow::tr("Objets dynamiques liés mis à jour après modification du fichier : %1").arg(updated), 5000);
+    }
+
+    void scan()
+    {
+        if (running || links.empty() || !ready()) return;
+        running = true;
+        auto stamps = std::make_shared<Stamps>();
+        for (const auto& [path, layers] : links) stamps->try_emplace(path);
+        auto* watcher = new QFutureWatcher<void>(this);
+        connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, stamps, at = revision] {
+            watcher->deleteLater();
+            const QPointer<LinkWatch> alive(this);
+            if (at == revision && ready()) apply(*stamps);
+            if (alive) running = false;
+        });
+        auto job = std::make_shared<QPromise<void>>();
+        job->start();
+        watcher->setFuture(job->future());
+        QThreadPool::globalInstance()->start([job, stamps] {
+            for (auto& [path, stamp] : *stamps) stamp = linkedFileStamp(QString::fromStdString(path));
+            job->finish();
+        });
+    }
+
+public:
+    LinkWatch(MainWindow* w, Session* s) : QObject(s), window(w), session(s), files(s->linkedFiles())
+    {
+        timer.setInterval(2000);
+        connect(&timer, &QTimer::timeout, this, &LinkWatch::scan);
+        connect(s, &Session::layersChanged, this, &LinkWatch::collect);
+        connect(w->tabs_, &QTabWidget::currentChanged, this, [this] {
+            if (links.empty() || window->currentSession() != session) timer.stop();
+            else {
+                timer.start();
+                scan();
+            }
+        });
+        connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) scan();
+        });
+        collect();
+    }
+};
+
+void MainWindow::watchLinks(Session* session)
+{
+    new LinkWatch(this, session);
 }

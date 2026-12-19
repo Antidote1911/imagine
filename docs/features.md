@@ -299,9 +299,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Smart Objects, embedded or linked: Layer › Smart Objects (convert, New Smart Object via Copy, Edit Contents in its
   own tab, Replace and Export Contents, Relink, Update Modified Content, Embed, Convert to Linked, Convert to Layers,
   Reset Transform, Stack Mode), File › Open as Smart Object, Place Embedded and Place Linked; transforms are lossless
-  (always resampled from the contents), copies share their contents, a linked file that changed is updated when you
-  come back to Imagine; Layers panel badge and Smart Object filter; Statistics, Load Files into Stack, frames and
-  Package use them
+  (always resampled from the contents). Copies share their contents. The Layers panel shows a badge and
+  lets you filter by link status. Statistics, Load Files into Stack, frames and Package use Smart Objects.
+- Imagine checks linked files in the active document every two seconds and when you return to the document
+  or the application. When a file changes, all its copies update together. Undo reverts that file's update
+  until you update it manually or the file changes again.
+- If a linked file changed while the document was closed, Imagine keeps the saved image and marks the link
+  as modified. Choose Layer › Smart Objects › Update Modified Content to load the new version. Missing
+  or unreadable files also leave the last image intact.
 - Place Embedded and Place Linked preserve the exact image center in the transform, including half-pixel
   offsets at 100% and when scaled down. The initial display snaps to the pixel grid to keep details sharp.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.
