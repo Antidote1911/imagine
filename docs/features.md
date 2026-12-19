@@ -102,6 +102,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   letters in its own named sets. Cancel the dialog after exporting to keep your current shortcuts.
 - History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
   merged layers or the current layer, rename, delete) and History Options
+- After **Clear History** in the History panel, **Undo** restores the list of states and the History
+  Brush source without changing the image. A new edit or a purge permanently discards those states.
 - In the History panel, New Document opens an independent copy at the state you choose. You can also
   right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)

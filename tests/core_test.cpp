@@ -1602,6 +1602,46 @@ static void testRasterCodecs()
 
 // Panneau Historique : instantanés et source de la Forme d'historique (PhotoCraft history_cmds.rs,
 // history_source_cmds.rs, history_brush_default_source_tests.rs, history_brush_future_source_tests.rs)
+static void testClearHistory()
+{
+    Document d(32, 24);
+    d.addLayer("Fond");
+    History h;
+    h.reset(d, "Ouverture");
+    CHECK(!h.purgeAll(true) && !h.isCleared());
+    d.addLayer("Un");
+    h.push(d, "Un");
+    d.addLayer("Deux");
+    h.push(d, "Deux");
+    CHECK(h.undo(d) && h.setSourceState(2));
+    const auto current = h.stateId(1), source = h.stateId(2);
+    CHECK(h.purgeAll(true) && h.isCleared() && h.canUndo() && !h.canRedo());
+    CHECK(h.count() == 1 && h.stateId(0) == current && !h.purgeAll(true));
+    CHECK(h.setSourceState(0));
+    // L'annulation restaure la liste sans recharger le document courant.
+    d.setActive(0);
+    CHECK(h.undo(d) && !h.isCleared() && h.count() == 3 && h.index() == 1);
+    CHECK(d.activeOrNone() == 0 && h.stateId(h.index()) == current);
+    CHECK(h.canRedo() && h.sourceStateIndex() == 2 && h.stateId(2) == source);
+    CHECK(h.redo(d) && d.layerCount() == 3 && h.undo(d));
+    // #12844. Un état retenu uniquement comme source revient après la liste, toujours inaccessible à Rétablir.
+    d.addLayer("Trois");
+    h.push(d, "Trois");
+    CHECK(h.isKeptSource(3) && h.purgeAll(true));
+    CHECK(h.setSourceSnapshot(0) && h.undo(d));
+    CHECK(h.sourceStateIndex() == 3 && h.isKeptSource(3) && h.stateId(3) == source && !h.canRedo());
+    CHECK(h.purgeAll(true));
+    h.push(d, "Suite");
+    CHECK(!h.isCleared() && h.count() == 2 && h.undo(d) && !h.canUndo());
+    CHECK(h.purgeAll(true) && h.purgeUndo() && !h.canUndo() && h.count() == 1);
+    h.push(d, "État");
+    CHECK(h.purgeAll(true) && h.purgeAll() && !h.canUndo() && !h.isCleared());
+    h.push(d, "État");
+    CHECK(h.purgeAll(true));
+    h.reset(d, "Ouverture");
+    CHECK(!h.isCleared() && !h.canUndo() && h.count() == 1);
+}
+
 static void testHistorySnapshots()
 {
     const auto paintRed = [](Document& d, int layer) { d.layer(layer).pixels.fillRect({0, 0, 8, 8}, {255, 0, 0, 255}); };
@@ -23397,6 +23437,7 @@ int main()
     testSaveOptions();
     testPathExtras();
     testContentMoveTransform();
+    testClearHistory();
     testHistorySnapshots();
     testLutFiles();
     testXcf();

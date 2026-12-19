@@ -293,6 +293,7 @@ const std::vector<Layer>* History::layersAt(int index) const
 
 void History::record(const Document& doc, std::string label, uint64_t id, Change change)
 {
+    cleared_.reset();
     // Les états rétablissables partent, sauf celui qui est la source (#12844) : il reste après le nouvel état
     std::optional<State> kept;
     if (sourceState_)
@@ -354,6 +355,10 @@ void History::setLimit(int n)
 
 bool History::purgeUndo()
 {
+    if (cleared_) {
+        cleared_.reset();
+        return true;
+    }
     if (index_ <= 0) return false;
     states_.erase(states_.begin() + index_ + 1, states_.end());
     states_.erase(states_.begin() + index_ - 1);
@@ -371,10 +376,14 @@ bool History::dropFrom(int index, Document& doc)
     return true;
 }
 
-bool History::purgeAll(bool keepStateSource)
+bool History::purgeAll(bool panel)
 {
-    if (count() <= 1) return false;
+    if (count() <= 1 && (panel || !cleared_)) return false;
     State keep = std::move(states_[static_cast<size_t>(index_)]);
+    // La place vide de l'état courant recevra le même état lors de l'annulation.
+    // Aucun calque n'est recopié, et la vue des groupes peut encore évoluer entre-temps.
+    if (panel) cleared_ = Cleared{std::move(states_), index_, sourceState_, sourceSnapshot_, keptSource_};
+    else cleared_.reset();
     states_.clear();
     states_.push_back(std::move(keep));
     index_ = 0;
@@ -382,9 +391,23 @@ bool History::purgeAll(bool keepStateSource)
     // Panneau › Effacer l'historique : un état source devient l'état qui reste ; Edition › Purger › Historiques : la
     // source par défaut (les instantanés restent, et un instantané source aussi)
     if (sourceState_) {
-        if (keepStateSource) sourceState_ = states_.front().id;
+        if (panel) sourceState_ = states_.front().id;
         else sourceState_.reset();
     }
+    return true;
+}
+
+bool History::undo(Document& doc)
+{
+    if (!cleared_) return jumpTo(index_ - 1, doc);
+    index_ = cleared_->index;
+    cleared_->states[static_cast<size_t>(index_)] = std::move(states_.front());
+    states_ = std::move(cleared_->states);
+    sourceState_ = cleared_->sourceState;
+    sourceSnapshot_ = cleared_->sourceSnapshot;
+    keptSource_ = cleared_->keptSource;
+    cleared_.reset();
+    trim();
     return true;
 }
 

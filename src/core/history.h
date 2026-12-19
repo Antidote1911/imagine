@@ -29,18 +29,19 @@ public:
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
 
-    bool canUndo() const { return index_ > 0; }
+    bool canUndo() const { return index_ > 0 || isCleared(); }
+    bool isCleared() const { return cleared_.has_value(); }
     // L'état gardé comme source (#12844) est listé après les autres mais n'est pas un état où avancer
     bool canRedo() const { return index_ + 1 < count() - (keptSource_ ? 1 : 0); }
-    bool undo(Document& doc) { return jumpTo(index_ - 1, doc); }
+    bool undo(Document& doc);
     bool redo(Document& doc) { return canRedo() && jumpTo(index_ + 1, doc); }
     bool jumpTo(int index, Document& doc);
     // Edition › Purger (règles de PhotoCraft) : purgeUndo() oublie l'état d'avant le courant et les états
     // rétablissables (la dernière action ne s'annule plus) ; purgeAll() ne garde que l'état courant.
-    // Les instantanés restent. Après purgeAll(), un état source revient à la source par défaut ; keepStateSource (panneau
-    // Historique › Effacer l'historique) : il devient l'état qui reste, comme dans PhotoCraft.
+    // Les instantanés restent. Une purge est définitive. Effacer l'historique depuis le panneau
+    // garde la liste et sa source jusqu'à la prochaine modification pour pouvoir les restituer.
     bool purgeUndo();
-    bool purgeAll(bool keepStateSource = false);
+    bool purgeAll(bool panel = false);
     // Panneau Historique › Supprimer (historique linéaire de Photoshop) : l'état index et tous ceux qui le suivent
     // disparaissent ; le document revient à l'état d'avant s'il était sur l'un d'eux
     bool dropFrom(int index, Document& doc);
@@ -144,6 +145,11 @@ private:
         std::string name;
         State state;
     };
+    struct Cleared {
+        std::vector<State> states;
+        int index;
+        std::optional<uint64_t> sourceState, sourceSnapshot, keptSource;
+    };
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
     void record(const Document& doc, std::string label, uint64_t id, Change change = Change::Other);
@@ -161,6 +167,7 @@ private:
     std::optional<uint64_t> sourceState_;    // état choisi dans la colonne source (par son identifiant)
     std::optional<uint64_t> sourceSnapshot_; // instantané choisi
     std::optional<uint64_t> keptSource_;     // état rétablissable gardé parce qu'il est la source (#12844)
+    std::optional<Cleared> cleared_;
 };
 
 } // namespace img

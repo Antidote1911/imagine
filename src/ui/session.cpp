@@ -520,6 +520,10 @@ std::pair<qint64, qint64> Session::documentSizes() const
 
 void Session::toggleLastState()
 {
+    if (history_.isCleared()) {
+        undo();
+        return;
+    }
     if (canToggleBack()) {
         const int to = toggledFrom_;
         toggledFrom_ = -1;
@@ -920,6 +924,12 @@ void Session::afterRestore(QSize before)
 void Session::undo()
 {
     toggledFrom_ = -1;
+    if (history_.isCleared()) {
+        // Le document n'a pas changé, uniquement les lignes et la source du panneau.
+        history_.undo(doc_);
+        emit historyChanged();
+        return;
+    }
     const QSize before = docRect().size();
     if (history_.undo(doc_)) afterRestore(before);
 }

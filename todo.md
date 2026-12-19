@@ -819,7 +819,10 @@ Fait :
       par défaut)
 - [ ] Panneau Historique : pas de vignette sur les instantanés ; Options d'historique › « Autoriser l'historique non
       linéaire » grisé (pas encore fait) et « Rendre les modifications de visibilité des calques annulables » coché et
-      grisé (elles le sont toujours) ; « Effacer l'historique » ne s'annule pas (PhotoCraft l'annule)
+      grisé (elles le sont toujours)
+- [x] Annuler « Effacer l’historique » rend les états précédents et suivants et la source de la Forme
+      d’historique, y compris un état gardé uniquement comme source (#12844). Une modification ou une
+      purge abandonne les états mis de côté.
 - [x] Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement : saisie du texte
 - [x] Barres de défilement de la fenêtre du document (grisées quand l'image tient dans la vue)
 - [x] Nouveau calque : boîte de dialogue de Photoshop (Calque › Nouveau › Calque…, Alt + clic sur « Créer un

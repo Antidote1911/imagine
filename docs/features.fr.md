@@ -115,6 +115,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   toutes. Vous pouvez annuler la boîte après l'export pour garder vos raccourcis actuels.
 - Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
   document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
+- Après **Effacer l’historique** dans le panneau Historique, **Annuler** restaure la liste des états
+  et la source de la Forme d’historique sans modifier l’image. Une nouvelle modification ou une
+  purge supprime définitivement les états effacés.
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic
   droit permet aussi de copier un instantané. Le document d'origine garde toutes ses étapes d'historique.
 - Edition › Purger (Annuler, Presse-papiers, Historiques, Tout)
