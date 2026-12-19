@@ -17,6 +17,8 @@
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
+#include <cmath>
+
 namespace {
 
 // Un clic dans la glissière prend la valeur sous le pointeur et commence le même geste qu'un glisser.
@@ -172,16 +174,15 @@ QRectF GradientTaskBar::anchor()
         heldLayer_ = l->uid;
         heldLine_ = img::gradientHandles(*l->fill, img::fillFrame(*l, canvas_->session()->doc().bounds()));
         heldStyle_ = l->fill->style;
+        heldRatio_ = l->fill->aspectRatio;
     }
     const auto point = [this](img::GradientPoint p) { return canvas_->viewRotation().map(canvas_->fromDoc({p[0], p[1]})); };
     const QPointF a = point(heldLine_.start), b = point(heldLine_.end), d = b - a;
     QRectF bounds(a, b);
-    if (heldStyle_ == img::GradientType::Radial || heldStyle_ == img::GradientType::Angle) {
-        const double r = QLineF(a, b).length();
-        bounds = QRectF(a - QPointF(r, r), a + QPointF(r, r));
-    } else if (heldStyle_ == img::GradientType::Diamond) {
-        const QPointF t(-d.y(), d.x());
-        bounds = QPolygonF{a + d, a - d, a + t, a - t}.boundingRect();
+    if (img::hasGradientRatio(heldStyle_) || heldStyle_ == img::GradientType::Angle) {
+        const auto minor = point(img::gradientRatioHandle(heldLine_, img::hasGradientRatio(heldStyle_) ? heldRatio_ : 1.f)) - a;
+        const QPointF r(std::hypot(d.x(), minor.x()), std::hypot(d.y(), minor.y()));
+        bounds = QRectF(a - r, a + r);
     } else if (heldStyle_ == img::GradientType::Reflected) {
         bounds = QRectF(a - d, b);
     }

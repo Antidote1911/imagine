@@ -21,6 +21,10 @@ struct PixelClip;
 
 enum class GradientType : uint8_t { Linear, Radial, Angle, Reflected, Diamond };
 
+constexpr bool hasGradientRatio(GradientType style) { return style == GradientType::Radial || style == GradientType::Diamond; }
+constexpr float kMaxGradientRatio = 20;
+constexpr float validGradientRatio(double ratio) { return ratio >= 1 && ratio <= kMaxGradientRatio ? static_cast<float>(ratio) : 1.f; }
+
 struct FillContent {
     enum class Kind : uint8_t { Solid, Gradient, Pattern };
     Kind kind = Kind::Solid;
@@ -36,6 +40,7 @@ struct FillContent {
     GradientType style = GradientType::Linear;
     float angle = 90; // degrés, sens inverse des aiguilles d'une montre (Photoshop : 90°)
     float scale = 1;  // Échelle (1 = 100 %)
+    float aspectRatio = 1; // rapport des rayons du dégradé radial ou en losange (1 à 20)
     float offsetX = 0, offsetY = 0; // dégradé : son centre, écarté de celui du cadre (fraction de la largeur, de la hauteur)
     bool reverse = false;
     bool dither = false;

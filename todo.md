@@ -2237,7 +2237,9 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [x] Avec l’outil Dégradé, Entrée ouvre et referme le sélecteur au pointeur dans les deux modes (#17545).
       Les options restent accessibles dans une fenêtre étroite. Le cadran d’angle des Propriétés gère le glisser,
       Maj, les flèches, la molette, Page précédente et Page suivante.
-- [ ] Dégradé dynamique : rapport du dégradé elliptique (#18676).
+- [x] Dégradé dynamique (#18676) : poignée du rapport elliptique des styles Radial et Losange, de 1 à 20.
+      Les deux axes sont indépendants. Le rapport et les arrêts opaques intermédiaires sont conservés dans
+      les fichiers Imagine, PSD et PSB.
 - [x] Remplissage de motif : glisser le motif sur l'image pendant que sa boîte est ouverte (lié au calque, pas sur un
       calque verrouillé ; la molette passe à la vue)
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès

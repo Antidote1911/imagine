@@ -216,6 +216,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Propriétés, tournez le cadran **Angle** pour orienter le dégradé. Maintenez **Maj** pour avancer
   par pas de 45°. **Échap** annule le geste. Les flèches et la molette règlent l’angle par pas de 1°,
   de 10° avec **Maj** ou de 0,1° avec **Alt**.
+- Dans les styles **Radial** et **Losange**, tirez la poignée perpendiculaire à la ligne vers le centre
+  pour aplatir le dégradé. Le centre et le grand rayon restent en place. Le rapport des rayons varie de
+  1 à 20. Les fichiers Imagine, PSD et PSB conservent ce réglage.
 - En RVB et en niveaux de gris 32 bits, le Dégradé classique peint les dégradés opaques noir et blanc en
   lumière linéaire. Permuter les deux couleurs revient à cocher Inverser. La méthode Bandes garde la
   première couleur jusqu’au deuxième arrêt.

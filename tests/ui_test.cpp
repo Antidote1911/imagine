@@ -8186,6 +8186,87 @@ private slots:
         QCOMPARE(c->session()->history().count(), steps + 1);
     }
 
+    // #18676 : changer le petit rayon conserve le grand rayon, le centre et les deux rangées d’arrêts.
+    void gradientRatioHandle()
+    {
+        MainWindow w;
+        w.resize(1540, 960);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(800, 600, true);
+        auto* s = c->session();
+        w.setTool(Tool::Gradient);
+        const auto drag = [c](QPoint from, QPoint to) {
+            QTest::mousePress(c, Qt::LeftButton, {}, from);
+            QTest::mouseMove(c, (from + to) / 2);
+            QTest::mouseMove(c, to);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, to);
+        };
+        const auto at = [c](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto label = [s] { return QString::fromStdString(s->history().label(s->history().index())); };
+        for (auto style : {img::GradientType::Radial, img::GradientType::Diamond}) {
+            img::FillContent f;
+            img::setFillGradient(f, w.tools().gradient.preset, {0, 0, 0}, {1, 1, 1});
+            f.style = style;
+            f.opacity = {{0, 1}, {1, 0.5f}};
+            img::placeGradient(f, s->doc().bounds(), img::GradientPoint{400, 300}, img::GradientPoint{600, 300});
+            const int layer = s->newFillLayer(f, QStringLiteral("Dégradé"), QStringLiteral("Dégradé"));
+            const auto fill = [s, layer] { return s->doc().layer(layer).fill; };
+            const auto handle = [c] { return c->liveGradientPoint(4).toPoint(); };
+            const auto start = c->liveGradientPoint(0), end = c->liveGradientPoint(1);
+            QVERIFY(QLineF(handle(), at(400, 100)).length() <= 1);
+            QTest::mouseClick(c, Qt::LeftButton, {}, end.toPoint());
+            QCOMPARE(c->liveGradientSelection().index, 1);
+            const int before = s->history().count();
+            drag(handle(), at(400, 149));
+            QVERIFY(std::abs(fill()->aspectRatio - 200.f / 151.f) < 0.006f);
+            QVERIFY(QLineF(handle(), at(400, 149)).length() <= 1);
+            QCOMPARE(label(), QStringLiteral("Modifier le rapport elliptique"));
+            QCOMPARE(c->liveGradientSelection().index, -1);
+            QCOMPARE(s->history().count(), before + 1);
+            QCOMPARE(c->liveGradientPoint(0), start);
+            QCOMPARE(c->liveGradientPoint(1), end);
+            QCOMPARE(fill()->stops, f.stops);
+            QCOMPARE(fill()->opacity, f.opacity);
+            s->undo();
+            QCOMPARE(fill()->aspectRatio, 1.f);
+            s->redo();
+            drag(handle(), at(400, 295));
+            QCOMPARE(fill()->aspectRatio, 20.f);
+            QVERIFY(QLineF(handle(), at(400, 290)).length() <= 1);
+            drag(handle(), at(480, 200)); // seul l’écart à l’axe compte
+            QVERIFY(std::abs(fill()->aspectRatio - 2) < 0.015f);
+            QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+            QVERIFY(std::abs(fill()->aspectRatio - 3) < 0.015f);
+            QCOMPARE(c->liveGradientPoint(1), end);
+            drag(handle(), at(400, 40));
+            QCOMPARE(fill()->aspectRatio, 1.f);
+            const int count = s->history().count();
+            drag(handle(), at(400, 40));
+            QCOMPARE(fill()->aspectRatio, 1.f);
+            QCOMPARE(s->history().count(), count + 1);
+            QTest::mousePress(c, Qt::LeftButton, {}, handle());
+            QTest::mouseMove(c, at(400, 200));
+            QVERIFY(fill()->aspectRatio > 1.99f);
+            QTest::keyClick(c, Qt::Key_Escape);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, at(400, 200));
+            QCOMPARE(fill()->aspectRatio, 1.f);
+            QCOMPARE(s->history().count(), count + 1);
+            drag(handle(), at(400, 200));
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                c->grab().save(dir + QStringLiteral("/degrade-ellipse-%1.png").arg(int(style)));
+            for (auto other : {img::GradientType::Linear, img::GradientType::Angle, img::GradientType::Reflected}) {
+                auto copy = *fill();
+                copy.style = other;
+                s->setLayerFill(layer, copy);
+                QVERIFY(c->liveGradientPoint(4).isNull());
+                copy.style = style;
+                s->setLayerFill(layer, copy);
+                QVERIFY(QLineF(handle(), at(400, 200)).length() <= 1);
+            }
+        }
+    }
+
     void gradientAngleDial()
     {
         MainWindow w;

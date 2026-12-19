@@ -90,23 +90,28 @@ float fillGradientPosition(const FillContent& f, Rect frame, float x, float y, b
     overlay = overlay && std::max(1, frame.w) % 2 == 0 && std::max(1, frame.h) % 2 == 0;
     const Layout L = layout(f, frame, overlay);
     const float w = static_cast<float>(std::max(1, frame.w)), h = static_cast<float>(std::max(1, frame.h));
-    const float cx = frame.x + w / 2 + L.ox * w, cy = frame.y + h / 2 + L.oy * h;
+    // Retirer l’origine avant de calculer le centre fractionnaire d’un petit masque éloigné.
+    const float cx = w / 2 + L.ox * w, cy = h / 2 + L.oy * h;
     const float a = L.angle * kPi / 180, s = std::sin(a), c = std::cos(a);
     // Radial, angle et losange d'une incrustation lisent eux aussi le coin haut gauche du pixel
     const bool atCorner = overlay && f.style != GradientType::Linear && f.style != GradientType::Reflected;
-    const float dx = x - cx - (atCorner ? 0.5f : 0), dy = y - cy - (atCorner ? 0.5f : 0);
+    const float dx = (x - frame.x) - cx - (atCorner ? 0.5f : 0), dy = (y - frame.y) - cy - (atCorner ? 0.5f : 0);
     const float along = dx * c - dy * s, across = dx * s + dy * c;
     auto [chord, len] = gradientUnits(L.angle, w, h);
     chord *= std::max(1e-3f, L.scale);
     len *= std::max(1e-3f, L.scale);
     // Linéaire et réfléchi lisent le coin haut gauche du pixel, un demi-pixel avant son centre
     const float corner = 0.5f * (c - s);
+    const float ratio = validGradientRatio(f.aspectRatio);
+    const float minor = across * ratio;
     float t = 0;
     switch (f.style) {
     case GradientType::Linear: t = (along - corner) / chord + 0.5f; break;
     case GradientType::Reflected: t = std::abs((along - corner) / (chord / 2)); break;
-    case GradientType::Radial: t = std::sqrt(dx * dx + dy * dy) / (len / 2); break;
-    case GradientType::Diamond: t = (std::abs(along) + std::abs(across)) / (overlay ? std::max(len / 2 - 1, 0.5f) : len / 2); break;
+    case GradientType::Radial:
+        t = std::sqrt(ratio == 1 ? dx * dx + dy * dy : along * along + minor * minor) / (len / 2);
+        break;
+    case GradientType::Diamond: t = (std::abs(along) + std::abs(minor)) / (overlay ? std::max(len / 2 - 1, 0.5f) : len / 2); break;
     case GradientType::Angle: {
         // balayage dans le sens des aiguilles d'une montre depuis l'angle du dégradé
         float u = (a - std::atan2(-dy, dx)) / (2 * kPi);
@@ -252,7 +257,8 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
     for (float m : f.midpoints) f32(o, m);
     // Puis les arrêts de transparence et leurs milieux
     const bool pattern = f.kind == FillContent::Kind::Pattern;
-    const bool moved = f.kind == FillContent::Kind::Gradient && (f.offsetX != 0 || f.offsetY != 0);
+    const float ratio = validGradientRatio(f.aspectRatio);
+    const bool moved = f.kind == FillContent::Kind::Gradient && (f.offsetX != 0 || f.offsetY != 0 || ratio != 1);
     if (!f.opacity.empty() || pattern || moved) {
         u32(o, static_cast<uint32_t>(f.opacity.size()));
         for (const auto& [t, a] : f.opacity) {
@@ -272,8 +278,10 @@ std::vector<uint8_t> encodeFill(const FillContent& f)
         o.insert(o.end(), exact.begin(), exact.end());
     }
     // ou le centre du dégradé
-    if (moved)
+    if (moved) {
         for (float v : {f.offsetX, f.offsetY}) f32(o, v);
+        if (ratio != 1) f32(o, ratio);
+    }
     return o;
 }
 
@@ -372,6 +380,7 @@ std::optional<FillContent> decodeFill(const uint8_t* p, size_t size)
                 if (ok && c.kind == FillContent::Kind::Gradient && end - p >= 8) {
                     const float x = f(), y = f();
                     if (ok) c.offsetX = std::clamp(x, -100.0f, 100.0f), c.offsetY = std::clamp(y, -100.0f, 100.0f);
+                    if (ok && end - p >= 4) c.aspectRatio = validGradientRatio(f());
                 }
                 if (ok && pattern && end - p >= 12) {
                     const float angle = f(), x = f(), y = f();

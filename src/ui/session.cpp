@@ -3552,6 +3552,7 @@ int Session::dropGradient(const img::GradientPreset& preset, QPoint p, std::arra
         if (keep && keep->kind == img::FillContent::Kind::Gradient) {
             f.angle = keep->angle;
             f.scale = keep->scale;
+            f.aspectRatio = keep->aspectRatio;
             f.style = keep->style;
             f.reverse = keep->reverse;
         }

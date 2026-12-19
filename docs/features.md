@@ -202,6 +202,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Properties, turn the **Angle** dial to rotate the gradient. Hold **Shift** to snap to 45° increments.
   **Esc** cancels the drag. The arrow keys and mouse wheel adjust the angle by 1°, by 10° with **Shift**
   or by 0.1° with **Alt**.
+- For **Radial** and **Diamond** gradients, drag the handle perpendicular to the line toward the center
+  to flatten the gradient. The center and the long radius stay in place. The ratio of the radii ranges
+  from 1 to 20. Imagine, PSD and PSB files preserve this setting.
 - In 32-bit RGB and Grayscale documents, Classic Gradient paints opaque black and white gradients in
   linear light. Swapping the two colors gives the same result as selecting Reverse. The Stripes method
   holds the first color until the second stop.

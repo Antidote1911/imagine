@@ -33,6 +33,7 @@ private:
 
     uint64_t heldLayer_ = 0;
     img::GradientLine heldLine_;
+    float heldRatio_ = 1;
     img::GradientType heldStyle_ = img::GradientType::Linear;
     CanvasWidget* canvas_;
     ToolState* tools_;

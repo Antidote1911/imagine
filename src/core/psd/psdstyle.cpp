@@ -139,7 +139,9 @@ FillContent gradientFrom(const Descriptor& d, const CmykSpace* cmyk, bool* burst
     }
     sortStops(f.stops, f.midpoints);
     sortStops(f.opacity, f.opacityMidpoints);
-    if (std::all_of(f.opacity.begin(), f.opacity.end(), [](const auto& o) { return o.second >= 1 - 1e-4f; })) {
+    // Une rangée entièrement opaque peut contenir des poignées éditables, même si les pixels restent identiques.
+    if (f.opacity.size() == 2 && f.opacity.front().first == 0 && f.opacity.back().first == 1 &&
+        f.opacity.front().second == 1 && f.opacity.back().second == 1 && f.opacityMidpoints.empty()) {
         f.opacity.clear();
         f.opacityMidpoints.clear();
     }
@@ -413,7 +415,13 @@ std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& 
         f.color = *rgb;
         return f;
     }
-    if (key == "GdFl") return gradientFrom(d, c.cmyk.get());
+    if (key == "GdFl") {
+        auto f = gradientFrom(d, c.cmyk.get());
+        // Photoshop stocke un double sans unité, même dans un PSB.
+        if (const auto* v = d.get("gradientAspectRatio"); v && v->type == Value::Type::Double)
+            f.aspectRatio = validGradientRatio(v->number);
+        return f;
+    }
     if (key == "PtFl") {
         FillContent f;
         f.kind = FillContent::Kind::Pattern;
@@ -448,6 +456,7 @@ std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c)
     case FillContent::Kind::Solid: d.with("Clr ", Value::obj(colorToDesc(f.color))); return {"SoCo", d};
     case FillContent::Kind::Gradient:
         d.with("Angl", ang(f.angle)).with("Type", Value::enumeration("GrdT", gradientStyle(f.style))).with("Scl ", prc(f.scale * 100)).with("Grad", Value::obj(gradientDesc(f)));
+        if (const float ratio = validGradientRatio(f.aspectRatio); ratio != 1) d.with("gradientAspectRatio", Value::dbl(ratio));
         if (needsMethod(f)) d.with("gradientsInterpolationMethod", Value::enumeration("gradientInterpolationMethodType", methodCode(f.method)));
         if (f.reverse) d.with("Rvrs", Value::boolean(true));
         if (f.dither) d.with("Dthr", Value::boolean(true));

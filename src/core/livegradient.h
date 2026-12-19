@@ -23,6 +23,10 @@ struct GradientLine {
     bool operator==(const GradientLine&) const = default;
 };
 
+// La poignée est à 90° du rayon principal dans le sens inverse des aiguilles d’une montre.
+GradientPoint gradientRatioHandle(GradientLine line, float ratio);
+float gradientRatioAt(GradientLine line, GradientPoint pointer);
+
 // Échelle d'un calque de remplissage Dégradé (fraction) : 1 à 1000 %, comme Photoshop
 inline constexpr float kLiveGradientScaleMin = 0.01f, kLiveGradientScaleMax = 10.0f;
 
