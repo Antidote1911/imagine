@@ -303,7 +303,7 @@ public:
     bool setLayerStyle(int i, std::optional<img::LayerStyle> style, const QString& label);
     // Le style, le mode et les opacités ensemble (boîte Style de calque, Options de fusion)
     void setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
-                       std::optional<img::AdvancedBlending> advanced = std::nullopt);
+                       std::optional<img::AdvancedBlending> advanced = std::nullopt, const img::Layer* original = nullptr);
     // Même style sur plusieurs calques (Coller le style de calque, Effacer le style de calque), un état
     bool setLayerStyles(const std::vector<int>& layers, std::optional<img::LayerStyle> style, const QString& label);
     bool setGlobalLight(img::GlobalLight light, const QString& label);

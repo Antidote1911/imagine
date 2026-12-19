@@ -1068,6 +1068,25 @@
     </message>
 </context>
 <context>
+    <name>BlendIfSlider</name>
+    <message>
+        <source>Noir bas, %1</source>
+        <translation>Black low, %1</translation>
+    </message>
+    <message>
+        <source>Noir haut, %1</source>
+        <translation>Black high, %1</translation>
+    </message>
+    <message>
+        <source>Blanc bas, %1</source>
+        <translation>White low, %1</translation>
+    </message>
+    <message>
+        <source>Blanc haut, %1</source>
+        <translation>White high, %1</translation>
+    </message>
+</context>
+<context>
     <name>BlendModes</name>
     <message>
         <source>Normal</source>

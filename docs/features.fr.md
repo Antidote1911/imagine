@@ -156,6 +156,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
 - Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
+- Dans Fusion si, le curseur noir peut passer à droite du blanc. Alt sépare les moitiés d’un curseur.
+  Glisser sans Alt conserve leur écart. Cela fonctionne pour Ce calque et Calque sous-jacent, sur chaque
+  couche. Valider sans changement laisse l’historique intact.
 - Les lueurs interne et externe en mode Précise arrondissent la largeur de la partie pleine au pixel
   le plus proche. Le bruit de la lueur externe varie dans les limites du curseur et s’atténue au bord.
 - Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseautage et estampage, satin, incrustations couleur, en dégradé et de motif, contour ; boîte Style de calque avec aperçu en direct, éclairage global, copier/coller/effacer le style, mise à l'échelle des effets, masquer tous les effets, pixelliser le style, créer des calques d'après les effets ; « fx » et liste des effets dans le panneau Calques ; panneau Styles (styles prédéfinis, Nouveau style, nouveau groupe, chargement et enregistrement des bibliothèques de styles .asl)

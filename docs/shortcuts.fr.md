@@ -89,6 +89,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl+Alt+I, Ctrl+Alt+C | taille de l'image, taille de la zone de travail |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Maj+B | niveaux, courbes, teinte/saturation, balance des couleurs, noir et blanc |
 | Ctrl+I, Ctrl+Maj+U | négatif, désaturation |
+| Alt + Annuler | réinitialiser les réglages sans fermer la boîte |
 
 ## Calques
 
@@ -101,6 +102,9 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | `Alt+.` et `Alt+,` | sélectionner le calque tout en haut ou tout en bas de la pile |
 | Ctrl+G, Ctrl+Maj+G, Ctrl+E | associer les calques, dissocier, fusionner (avec le calque inférieur, le groupe ou les calques sélectionnés) |
 | Ctrl+/ | verrouiller les calques |
+| Tab, flèches ou molette dans Fusion si | choisir une moitié, déplacer la paire d’un niveau (Maj pour dix, Alt pour la moitié seule) |
+| Début, Fin, Page précédente, Page suivante dans Fusion si | aller à la borne basse ou haute, avancer ou reculer de dix niveaux |
+| Échap pendant un glissement dans Fusion si | annuler uniquement le glissement |
 
 ## Documents et préférences
 
