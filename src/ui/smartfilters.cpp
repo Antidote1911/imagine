@@ -112,6 +112,16 @@ std::optional<std::string> extra(const std::vector<std::string>& values, const c
     return std::nullopt;
 }
 
+std::optional<uint32_t> storedSeed(const std::vector<std::string>& values)
+{
+    const auto text = extra(values, kSeed);
+    if (!text) return {};
+    bool ok = false;
+    const auto value = fromStd(*text).toUInt(&ok);
+    if (!ok) return {};
+    return value;
+}
+
 QString cacheKey(const img::SmartFilter& f)
 {
     QString key = fromStd(f.command);
@@ -221,7 +231,8 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     const QColor fg = tools_.foreground, bg = tools_.background;
     if (const auto c = extra(values, kForeground)) tools_.foreground = QColor(fromStd(*c));
     if (const auto c = extra(values, kBackground)) tools_.background = QColor(fromStd(*c));
-    if (const auto seed = extra(values, kSeed)) setFilterSeedOverride(static_cast<uint32_t>(std::stoul(*seed)));
+    if (const auto seed = storedSeed(values)) setFilterSeedOverride(seed);
+    const int before = s->history().index();
     clearFilterSeed();
     s->beginSmartFilter(id, replace, filterLabel(id));
     s->setSmartFilterValues(smartFilterExtras());
@@ -242,15 +253,17 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     }
     s->endSmartFilter();
     setFilterSeedOverride(std::nullopt);
-    tools_.foreground = fg;
-    tools_.background = bg;
-    if (replace < 0 && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
+    // Une annulation laisse Dernier filtre intact. Après modification, reprendre le motif validé
+    // et ses couleurs avant de rendre à l’utilisateur les couleurs courantes de ses outils.
+    if (s->history().index() != before && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
         lastFilterName_ = lastFilter_->name;
         lastFilterCommand_ = id;
         lastFilterValues_ = fields;
         const auto more = smartFilterExtras();
         lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
     }
+    tools_.foreground = fg;
+    tools_.background = bg;
     updateActions();
 }
 
@@ -277,7 +290,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     const QColor fg = tools_.foreground, bg = tools_.background;
     if (const auto c = extra(f.values, kForeground)) tools_.foreground = QColor(fromStd(*c));
     if (const auto c = extra(f.values, kBackground)) tools_.background = QColor(fromStd(*c));
-    if (const auto seed = extra(f.values, kSeed)) setFilterSeedOverride(static_cast<uint32_t>(std::stoul(*seed)));
+    if (const auto seed = storedSeed(f.values)) setFilterSeedOverride(seed);
     Session* forced = forcedSession_;
     forcedSession_ = s;
     const int active = s->doc().active();

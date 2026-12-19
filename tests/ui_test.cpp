@@ -27276,6 +27276,132 @@ private slots:
         QCOMPARE(s->doc().layer(layer).pixelAt(5, 5).r, 255);
     }
 
+    void smartTextures()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 90, true);
+        auto* s = canvas->session();
+        const img::Rect box{26, 18, 60, 39};
+        s->editLayers([&](img::Document& d) {
+            const int layer = d.addLayer("Texture");
+            d.layer(layer).pixels.fillRect(box, {40, 50, 90, 255});
+            return true;
+        }, QStringLiteral("Texture"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+        QVERIFY(active().smart);
+        const auto checkPattern = [&] {
+            QVERIFY(img::contentBounds(active()) == box);
+            img::Layer copy = active();
+            QVERIFY(img::transformSmartObject(copy, img::homographyOf(img::Affine::translation(-32, 13))));
+            QVERIFY(img::contentBounds(copy) == box.translated(-32, 13));
+            for (int y = box.y; y < box.bottom(); ++y)
+                for (int x = box.x; x < box.right(); ++x)
+                    QVERIFY(copy.pixelAt(x - 32, y + 13) == active().pixelAt(x, y));
+        };
+        w.tools().foreground = QColor(18, 100, 133);
+        w.tools().background = QColor(249, 235, 32);
+        const QImage original = s->render();
+        for (const char* id : {"filter.render.clouds", "filter.render.differenceClouds"}) {
+            cmd(id)->trigger();
+            QVERIFY(s->render() != original);
+            checkPattern();
+            s->undo();
+            QCOMPARE(s->render(), original);
+        }
+        // Chaque clic sur Randomiser remplace la graine, même à la réouverture de la boîte.
+        const auto modal = [&](uint32_t expected, bool ok, uint32_t& result) {
+            QTimer::singleShot(0, &w, [expected, ok, &result] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                QCOMPARE(lastFilterSeed(), std::optional<uint32_t>(expected));
+                QPushButton* button = nullptr;
+                for (auto* b : dlg->findChildren<QPushButton*>())
+                    if (b->text() == QObject::tr("Randomiser")) button = b;
+                QVERIFY(button);
+                button->click();
+                QVERIFY(lastFilterSeed() && *lastFilterSeed() != expected);
+                result = *lastFilterSeed();
+                if (ok) dlg->accept();
+            });
+        };
+        const auto seedOf = [](const img::SmartFilter& f) {
+            for (const auto& v : f.values)
+                if (v.starts_with("x:seed=")) return QString::fromStdString(v.substr(7)).toUInt();
+            return 0u;
+        };
+        const auto override = qScopeGuard([] { setFilterSeedOverride(std::nullopt); });
+        uint32_t first = 0, second = 0, cancelled = 0;
+        setFilterSeedOverride(0xfedcba98u);
+        modal(0xfedcba98u, true, first);
+        cmd("filter.render.fibers")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QCOMPARE(seedOf(active().smart->filters[0]), first);
+        checkPattern();
+        const QImage firstImage = s->render();
+        w.tools().foreground = QColor(Qt::blue);
+        w.tools().background = QColor(Qt::red);
+        modal(first, true, second);
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QCOMPARE(seedOf(active().smart->filters[0]), second);
+        QCOMPARE(w.tools().foreground, QColor(Qt::blue));
+        QCOMPARE(w.tools().background, QColor(Qt::red));
+        const QImage edited = s->render();
+        QVERIFY(edited != firstImage);
+        const auto values = active().smart->filters[0].values;
+        const int history = s->history().index();
+        modal(second, false, cancelled);
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(s->history().index(), history);
+        QCOMPARE(s->render(), edited);
+        QVERIFY(active().smart->filters[0].values == values);
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        QVERIFY(active().smart->filters.back().values == values);
+        QCOMPARE(s->render(), edited);
+        s->undo();
+        s->undo();
+        QCOMPARE(s->render(), firstImage);
+        s->redo();
+        QCOMPARE(s->render(), edited);
+        QTemporaryDir dir;
+        const auto saved = dir.filePath(QStringLiteral("fibres.imagine"));
+        QVERIFY(w.writeFile(canvas, saved));
+        QVERIFY(w.openFile(saved));
+        s = w.currentSession();
+        s->setActiveLayer(layer);
+        QVERIFY(active().smart && active().smart->filters[0].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), original);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(s->render(), edited);
+        checkPattern();
+        // Une graine invalide dans un ancien fichier ne fait pas échouer la reconstruction.
+        auto sm = std::make_shared<img::SmartObject>(*active().smart);
+        sm->filters[0].fn = {};
+        for (auto& v : sm->filters[0].values)
+            if (v.starts_with("x:seed=")) v = "x:seed=oops";
+        s->doc().layer(layer).smart = sm;
+        w.resolveSmartFilters(s);
+        QVERIFY(active().smart->filters[0].fn);
+        // Le même bouton renouvelle aussi le motif des ondes enregistrées.
+        setFilterSeedOverride(42);
+        modal(42, true, first);
+        cmd("filter.distort.wave")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(2));
+        QCOMPARE(seedOf(active().smart->filters[1]), first);
+        modal(first, true, second);
+        w.editSmartFilter(layer, 1);
+        QCOMPARE(seedOf(active().smart->filters[1]), second);
+    }
+
     void smartFilters()
     {
         MainWindow w;

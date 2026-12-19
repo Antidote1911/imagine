@@ -620,12 +620,15 @@ Fait :
       (préférence « Redimensionner l'image lors du positionnement » non réglable) ; « Ouvrir en tant qu'objet
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
+- [x] Nuages, Nuages par différence et Fibres suivent le cadre du contenu placé sur un objet dynamique.
+      Le motif se déplace avec lui, même hors de la page. Fibres et Onde conservent le motif choisi avec
+      « Randomiser » à la réouverture et dans Dernier filtre. Annuler préserve le dernier filtre validé.
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
       Dispersion, Correction de l'objectif, rendus
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
-      un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
-      « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
+      un fichier est reconstruit en rejouant sa boîte, cachée ; le masque filtrant peint n'est appliqué qu'à la
+      fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
       du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
       réglages d'Image › Réglages gardés en filtres dynamiques sont Niveaux, Courbes (points ou crayon), Teinte/
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et

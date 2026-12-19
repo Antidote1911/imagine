@@ -136,6 +136,16 @@ QDoubleSpinBox* field(AdjustDialog& dlg, const QString& label, double min, doubl
 
 namespace {
 std::optional<uint32_t> seedOverride, seedLast;
+
+// Randomiser remplace le motif même quand la boîte s’est ouverte sur une graine enregistrée.
+uint32_t randomizeSeed(uint32_t previous)
+{
+    do {
+        seedLast = QRandomGenerator::global()->generate();
+    } while (*seedLast == previous);
+    return *seedLast;
+}
+
 }
 
 uint32_t filterSeed()
@@ -717,7 +727,7 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
     auto seed = std::make_shared<uint32_t>(filterSeed());
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
-        *seed = filterSeed();
+        *seed = randomizeSeed(*seed);
         dlg.changed();
     });
     dlg.buttons()->insertWidget(2, randomize);
@@ -1792,7 +1802,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     auto seed = std::make_shared<uint32_t>(filterSeed());
     auto* randomize = new QPushButton(QObject::tr("Randomiser"));
     QObject::connect(randomize, &QPushButton::clicked, &dlg, [&dlg, seed] {
-        *seed = filterSeed();
+        *seed = randomizeSeed(*seed);
         dlg.changed();
     });
     dlg.addRow(randomize);

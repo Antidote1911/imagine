@@ -336,6 +336,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
+- Nuages, Nuages par différence et Fibres suivent les limites du contenu de l’objet dynamique.
+  Le motif se déplace avec l’objet. Dans Fibres et Onde, « Randomiser » crée un nouveau motif.
+  Une fois validé, ce motif est conservé dans le fichier Imagine et par Filtre › Dernier filtre.
 - La liste des filtres dynamiques d'un calque se replie dans le panneau Calques
 - Convertir en maquette (clic droit sur les lignes sélectionnées du panneau Calques) : une illustration posée sur une
   photographie (tissu, papier…) en prend les plis, la lumière et la trame ; on sélectionne l'image de fond, une carte de
