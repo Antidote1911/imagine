@@ -4289,6 +4289,8 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     for (int i = index; i >= 0; i = doc.parentOf(i)) {
         const auto& l = doc.layer(i);
         if (l.mask && l.mask->enabled && !l.mask->linked) return true;
+        // La forme du cadre reste fixe quand son contenu seul est transformé.
+        if (i != index && l.frame) return true;
         if (l.vmask && l.vmask->enabled && !l.vmask->linked && !l.shape) return true;
     }
     return false;
@@ -5814,6 +5816,33 @@ void Session::fitArtboards(const QString& label)
     const QSize before = docRect().size();
     img::fitCanvasToArtboards(doc_);
     geometryChanged(before, label);
+}
+
+Session::FrameTarget Session::frameTarget(int frame) const
+{
+    const int child = img::frameContent(doc_, frame);
+    if (child >= 0) {
+        if (doc_.activeOrNone() == child) return FrameTarget::Content;
+        if (doc_.activeOrNone() == frame && frameBoth_ == doc_.layer(frame).uid) return FrameTarget::Both;
+    }
+    return FrameTarget::Frame;
+}
+
+void Session::selectFrame(int frame, FrameTarget target)
+{
+    if (isTransforming() || frame < 0 || frame >= doc_.layerCount() || !doc_.layer(frame).frame) return;
+    const int child = img::frameContent(doc_, frame);
+    if (child < 0) target = FrameTarget::Frame;
+    const int i = target == FrameTarget::Content ? child : frame;
+    const bool changed = frameTarget(frame) != target || doc_.selectedLayers().size() > 1;
+    frameBoth_.reset();
+    if (target == FrameTarget::Both) frameBoth_ = doc_.layer(frame).uid;
+    if (doc_.activeOrNone() != i) setActiveLayer(i, false);
+    else if (changed) {
+        doc_.setActive(i);
+        emit layersChanged();
+    }
+    setEditingMask(false);
 }
 
 QString Session::fitFrame(int frame, img::FrameFit how)

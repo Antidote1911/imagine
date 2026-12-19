@@ -18682,6 +18682,19 @@ void testFrames()
     d.composite({2, 2, 1, 1}, px.data(), 4);
     CHECK(px[0] == 255 && px[1] == 255); // hors du cadre : le fond
     CHECK(frameAt(d, 12, 8) == f && frameAt(d, 2, 2) == -1);
+    bool border = false;
+    CHECK(frameAt(d, 9.5, 10, 1, &border) == f && border);
+    CHECK(frameAt(d, 10.5, 10, 1, &border) == f && border);
+    CHECK(frameAt(d, 15, 10, 1, &border) == f && !border);
+    CHECK(frameAt(d, 9.5, 10, 0.25, &border) == -1 && !border);
+    CHECK(frameAt(d, 21, 10, 1, &border) == f && border);
+    CHECK(frameAt(d, 21, 4, 1, &border) == -1 && !border);
+    Document ellipse(100, 100);
+    const int oval = makeFrame(ellipse, ellipseShape(20, 20, 60, 60), {}, "Ellipse", -1);
+    CHECK(frameAt(ellipse, 20, 20, 3, &border) == -1 && !border);
+    CHECK(frameAt(ellipse, 29, 29, 2, &border) == oval && border);
+    CHECK(frameAt(ellipse, 50, 50, 2, &border) == oval && !border);
+    CHECK(frameAt(d, 1.e20, 10, 1, &border) == -1 && !border);
     // Un nouveau calque, l'image active, va au-dessus du cadre et non dedans
     d.setActive(red);
     const int above = d.addLayer("Calque 2");

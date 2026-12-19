@@ -200,6 +200,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    const auto resetFrame = [this] {
+        frameContentBox_.reset();
+        if (drag_ == Drag::FrameEdit) cancelFrameDrag();
+    };
+    connect(session_, &Session::layersChanged, this, resetFrame);
+    connect(session_, &Session::pixelsChanged, this, resetFrame);
     connect(session_, &Session::gradientSelectionChanged, this, [this] {
         const auto sel = liveGradientSelection();
         liveFocus_ = sel.index < 0 ? LiveHit{} : LiveHit{sel.midpoint ? LivePart::Midpoint : LivePart::Stop, sel.index};
@@ -477,6 +483,7 @@ void CanvasWidget::clearTransformPreview()
 
 const img::Document& CanvasWidget::displayDocument()
 {
+    if (frameDrag_.shown) return *frameDrag_.shown;
     const TransformState& t = tools_->transform;
     if (!session_->hasFixedTransformMask() || t.puppet || t.perspective || t.contentAware) {
         clearTransformPreview();
@@ -1189,6 +1196,7 @@ void CanvasWidget::updateCursorShape()
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (tools_->tool == Tool::Move || (drag_ == Drag::None && moveStandIn(held)) || drag_ == Drag::MoveLayer || drag_ == Drag::MoveSelected) setCursor(QCursor(icons::pixmap(QStringLiteral("move"), 22, Qt::white), 11, 11));
     else if (tools_->tool == Tool::Artboard) artboardCursor(lastPos_);
+    else if (tools_->tool == Tool::Frame) frameCursor(lastPos_);
     else if (tools_->tool == Tool::PerspectiveCrop && drag_ == Drag::None) perspectiveCursor(lastPos_);
     else if (tools_->tool == Tool::Crop && drag_ == Drag::None) {
         // Flèche selon la poignée survolée, main dans le cadre, croix en dehors
@@ -1227,6 +1235,7 @@ void CanvasWidget::updateCursorShape()
 
 void CanvasWidget::toolChanged()
 {
+    if (drag_ == Drag::FrameEdit) cancelFrameDrag();
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     session_->endNudges();
     if (text_) commitText(); // changer d'outil valide le texte en cours, comme dans Photoshop
@@ -1908,35 +1917,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     if (tools_->tool == Tool::Frame) {
-        // Outil Image : dans un cadre, le choisir ; le glisser déplace son image (ou le cadre vide). Ailleurs, tracer
-        // un nouveau cadre (règles de PhotoCraft)
-        const int f = img::frameAt(session_->doc(), docPos.x(), docPos.y());
-        if (f >= 0) {
-            frameMove_ = img::shapeAboveFrame(session_->doc(), f, docPos.x(), docPos.y());
-            if (frameMove_ < 0) {
-                session_->setActiveLayer(f);
-                frameMove_ = img::frameContent(session_->doc(), f);
-                if (frameMove_ < 0) frameMove_ = f;
-            }
-            if (img::frameLocked(session_->doc(), frameMove_)) {
-                emit message(tr("Le cadre est verrouillé."));
-                return;
-            }
-            frameMoved_ = {};
-            pressDoc_ = docPos;
-            // Un cadre vide s'aimante par ses bords, jamais à lui-même ; l'image d'un cadre, non (PhotoCraft)
-            moveBounds_ = {};
-            snapSkipLayer_ = frameMove_;
-            if (frameMove_ == f)
-                if (const auto cb = session_->doc().layer(f).vmask->path.controlBounds())
-                    moveBounds_ = {static_cast<int>(std::lround((*cb)[0])), static_cast<int>(std::lround((*cb)[1])), static_cast<int>(std::lround((*cb)[2] - (*cb)[0])),
-                                   static_cast<int>(std::lround((*cb)[3] - (*cb)[1]))};
-            drag_ = Drag::FrameMove;
-            return;
-        }
-        shapeStart_ = shapeEnd_ = snapPoint(docPos);
-        shapeMods_ = mods;
-        drag_ = Drag::Shape;
+        framePress(pos, mods);
         return;
     }
     if (ToolState::shapeTool(tools_->tool)) {
@@ -2578,41 +2559,6 @@ void CanvasWidget::commitFrame(const img::Path& outline)
     session_->makeFrame(outline, ToolState::shapeStroke(tools_->frame.s), name, content);
 }
 
-void CanvasWidget::paintFramePlaceholders(QPainter& p)
-{
-    paintArtboards(p);
-    // Un cadre vide se voit par son rectangle et ses diagonales, avec tous les outils (PhotoCraft) ; le cadre choisi
-    // de l'outil Image, par sa forme
-    const img::Document& d = session_->doc();
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing, true);
-    for (int i = 0; i < d.layerCount(); ++i) {
-        const img::Layer& l = d.layer(i);
-        if (!l.frame || !l.vmask || !d.shown(i)) continue;
-        const bool chosen = tools_->tool == Tool::Frame && (i == d.activeOrNone() || img::frameOf(d, d.activeOrNone()) == i);
-        if (img::frameContent(d, i) < 0) {
-            if (const auto cb = l.vmask->path.controlBounds()) {
-                const QRectF r(fromDoc(QPointF((*cb)[0], (*cb)[1])), fromDoc(QPointF((*cb)[2], (*cb)[3])));
-                p.setPen(QPen(QColor(128, 128, 128), 1));
-                p.setBrush(Qt::NoBrush);
-                p.drawRect(r);
-                p.drawLine(r.topLeft(), r.bottomRight());
-                p.drawLine(r.topRight(), r.bottomLeft());
-            }
-        }
-        if (chosen) {
-            p.setPen(QPen(QColor(0, 120, 215), 1));
-            p.setBrush(Qt::NoBrush);
-            for (const img::Subpath& s : l.vmask->path.subpaths) {
-                QPolygonF poly;
-                for (const img::PathPoint& q : img::flatten(s, 0.25 / std::max(zoom_, 0.01))) poly << fromDoc(QPointF(q.x, q.y));
-                p.drawPolygon(poly);
-            }
-        }
-    }
-    p.restore();
-}
-
 namespace {
 // « base n » : le premier numéro libre parmi les calques (« Niveaux 1 », « Niveaux 2 »…), comme Photoshop
 QString numberedLayerName(const img::Document& doc, const QString& base)
@@ -3083,17 +3029,18 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         pathDrag(toDoc(pos), mods);
         break;
     case Drag::Artboard: artboardDrag(pos, mods); break;
-    case Drag::FrameMove: {
+    case Drag::FrameEdit: frameDrag(pos, mods); break;
+    case Drag::BoardMove: {
         // Pas entiers ; le calque déplacé devient actif le temps du glisser
         QPointF d = toDoc(pos) - pressDoc_;
-        if (!moveBounds_.empty() && (!frameMoved_.isNull() || QLineF(fromDoc(pressDoc_), pos).length() >= 2)) d = snapMove(d);
+        if (!moveBounds_.empty() && (!boardMoved_.isNull() || QLineF(fromDoc(pressDoc_), pos).length() >= 2)) d = snapMove(d);
         QPoint to(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         if (mods & Qt::ShiftModifier) (std::abs(to.x()) >= std::abs(to.y()) ? to.ry() : to.rx()) = 0; // Maj : un seul axe
-        if (to != frameMoved_) {
-            if (session_->doc().activeOrNone() != frameMove_) session_->setActiveLayer(frameMove_);
-            session_->moveActiveLayerBy(to.x() - frameMoved_.x(), to.y() - frameMoved_.y());
-            frameMoved_ = to;
-            if (tools_->tool == Tool::Artboard) updateSmartGuides(to);
+        if (to != boardMoved_) {
+            if (session_->doc().activeOrNone() != boardMove_) session_->setActiveLayer(boardMove_);
+            session_->moveActiveLayerBy(to.x() - boardMoved_.x(), to.y() - boardMoved_.y());
+            boardMoved_ = to;
+            updateSmartGuides(to);
         }
         break;
     }
@@ -3187,6 +3134,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         break;
     }
     case Drag::None:
+        if (tools_->tool == Tool::Frame && !isTransforming() && !spaceDown_) frameCursor(pos);
         if (tools_->tool == Tool::Artboard && !isTransforming() && !spaceDown_) {
             artboardCursor(pos);
             if (artboardPartAt(pos) >= 8 || artboardPartAt(lastPos_) >= 8) update();
@@ -3290,6 +3238,10 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::Transform) {
         drag_ = Drag::None;
+        if (frameTransform_) {
+            commitTransform();
+            return;
+        }
         releaseWarp();
         emit transformChanged(); // Propriétés attend la fin du glissement
         return;
@@ -3406,14 +3358,13 @@ void CanvasWidget::pointerRelease()
         artboardRelease();
         return;
     }
-    if (was == Drag::FrameMove) {
-        // Un glisser : état « Déplacement », l'image déplacée reste active ; un clic garde le cadre choisi
-        if (!frameMoved_.isNull()) {
-            // Un plan de travail déplacé agrandit le canevas s'il en sort
-            if (tools_->tool == Tool::Artboard) session_->fitArtboards(tr("Déplacement"));
-            else session_->commit(tr("Déplacement"));
-        }
-        frameMove_ = -1;
+    if (was == Drag::FrameEdit) {
+        frameRelease();
+        return;
+    }
+    if (was == Drag::BoardMove) {
+        if (!boardMoved_.isNull()) session_->fitArtboards(tr("Déplacement"));
+        boardMove_ = -1;
         update();
         return;
     }
@@ -4320,12 +4271,8 @@ void CanvasWidget::onSizeChanged()
 
 // ---------------------------------------------------------------- transformation manuelle
 
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-
-// Poignées de la boîte : coins et milieux des côtés, du coin haut gauche dans le sens horaire.
-QPointF boxHandle(const QRectF& b, int i)
+// Poignées de la boîte : coins et milieux des côtés, depuis le coin supérieur gauche.
+QPointF CanvasWidget::boxHandle(const QRectF& b, int i)
 {
     switch (i) {
     case 0: return b.topLeft();
@@ -4338,6 +4285,10 @@ QPointF boxHandle(const QRectF& b, int i)
     default: return {b.left(), b.center().y()};
     }
 }
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
 
 // Inverse d'une matrice 2 × 2 rangée ligne par ligne, appliquée à v.
 QPointF solve(const double m[4], QPointF v)
@@ -4441,6 +4392,7 @@ bool CanvasWidget::beginTransform(TransformMode mode, bool outline, bool path, s
 
 void CanvasWidget::commitTransform()
 {
+    frameTransform_ = false;
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform) drag_ = Drag::None;
     TransformState& t = tools_->transform;
@@ -4497,6 +4449,7 @@ void CanvasWidget::commitTransform()
 
 void CanvasWidget::cancelTransform()
 {
+    frameTransform_ = false;
     if (!isTransforming()) return;
     if (drag_ == Drag::Transform || drag_ == Drag::Puppet || drag_ == Drag::PerspectiveWarp) drag_ = Drag::None;
     tools_->transform.active = false;
@@ -5487,6 +5440,7 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
         selectTextWord(unrotate(e->position())); // double-clic : le mot
         return;
     }
+    if (e->button() == Qt::LeftButton && tools_->tool == Tool::Frame && !isTransforming() && frameDoubleClick(unrotate(e->position()))) return;
     if (e->button() == Qt::LeftButton && sliceDoubleClick(unrotate(e->position()))) return;
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::Gradient && e->modifiers() == Qt::NoModifier && liveDoubleClick(unrotate(e->position()))) return;
     // Outil Déplacement : un double-clic sur un texte le reprend en saisie, comme dans Photoshop
@@ -5529,6 +5483,11 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (e->buttons() == Qt::NoButton && (drag_ == Drag::FrameEdit || frameTransform_)) {
+        const QPointF pos = unrotate(e->position());
+        if (drag_ == Drag::FrameEdit) frameDrag(pos, e->modifiers());
+        else dragTransform(toDoc(pos), e->modifiers());
+    }
     if (drag_ == Drag::Artboard && e->buttons() == Qt::NoButton) {
         lastPos_ = unrotate(e->position());
         artboardDrag(lastPos_, e->modifiers());
@@ -5608,6 +5567,11 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (text_ && textKey(e)) return;
     if (sliceKey(e)) return;
     if (tools_->tool == Tool::Artboard && !isTransforming() && artboardKey(e, arrowDelta(e))) return;
+    if (frameTransform_ && e->key() == Qt::Key_Escape) {
+        cancelTransform();
+        return;
+    }
+    if (tools_->tool == Tool::Frame && !isTransforming() && frameKey(e, arrowDelta(e))) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
         gradientDrawCancel(true);
         emit gradientGestureChanged();

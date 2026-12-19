@@ -259,7 +259,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   tracé sur un calque, il en fait son image découpée par la forme ; glisser dans un cadre déplace son image ;
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
-- Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer).
+- Avec l’outil Image, saisissez le bord du cadre pour le déplacer et tirez une de ses huit poignées pour
+  le redimensionner. **Maj** sur un coin garde les proportions et **Alt** fixe le centre. L’image reste en place.
+- Faites glisser l’intérieur pour déplacer l’image. Double-cliquez pour passer de **Image** à **Les deux**
+  et inversement. Les poignées de l’image restent accessibles même hors du cadre. Relâchez pour valider
+  ou appuyez sur **Échap** pour annuler le geste.
+- Dans Propriétés, choisissez **Cadre**, **Image** ou **Les deux** pour indiquer ce que déplacent les flèches
+  (un pixel, dix avec **Maj**). Vous pouvez aussi remplir le cadre, l’adapter à l’image ou centrer l’image.
 - Avec l’outil Plan de travail, cliquez sur un **+** pour ajouter un plan vide de même taille et de même
   fond de ce côté. **Alt + clic** duplique aussi les calques du plan. **Insér** ajoute un plan à droite.
 - Tirez une poignée pour redimensionner le plan sans déplacer son contenu. **Maj** sur un coin garde les

@@ -576,8 +576,8 @@ Fait :
 - [ ] Outil Image (règles de PhotoCraft) : l'image d'un cadre devient un objet dynamique, sauf un calque vide qui
       reste tel quel ; « Convertir en cadre » donne à un texte un cadre rectangulaire
       (pas la forme de ses lettres) ;
-      pas de choix entre le cadre et son image (cible Cadre / Contenu / Les deux) ; le
-      nom d'un cadre autour d'un calque (« Cadre Rouge ») n'est pas relevé sur un Photoshop français
+      le choix Cadre / Image / Les deux se fait dans Propriétés et dans la vue. Il reste à afficher les deux
+      vignettes dans Calques. Le nom d'un cadre autour d'un calque (« Cadre Rouge ») n'est pas relevé sur un Photoshop français
 - [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
       (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
       Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous) ; « Choisir un
@@ -2301,7 +2301,9 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
       Transformation libre du tracé prend tout le tracé (pas « Transformation manuelle des points » sur les points
       choisis, #13209) ; Transformation › Répéter ne la reprend pas. Un segment cliqué montre ses deux points choisis
       (pleins) là où Photoshop les montre creux
-- [ ] Poignées des cadres (Déformation Cylindre : faite)
+- [x] Poignées des cadres et de leur contenu. Huit poignées, aperçu découpé par le cadre, Maj et Alt,
+      validation au relâchement, annulation par Échap, déplacement aux flèches et cible dans Propriétés.
+      Déformation Cylindre également faite.
 - [x] Cadre du Mode masque montré par les commandes de transformation de l'outil Déplacement (8d6ded454f) ; propriétés vives du Trait (c07312973d, 9857e645c0, d66fda1f0b : L et H
       en longueur et épaisseur, angle en lecture seule, symétries) ; lignes angle et longueur du panneau Informations
       pendant la Règle (A, D ou D1/D2 du rapporteur, X/Y et L/H tirés de la mesure)

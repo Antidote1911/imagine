@@ -21346,6 +21346,180 @@ private slots:
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Adapter le cadre au contenu"));
     }
 
+    void frameHandles()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        const int child = d.addLayer("Rouge");
+        d.layer(child).pixels.fillRect({40, 30, 200, 160}, {255, 0, 0, 255});
+        const int f = s->makeFrame(img::rectShape(80, 60, 120, 80), {}, QStringLiteral("Cadre"), child);
+        QVERIFY(d.layer(child).smart);
+        w.setTool(Tool::Frame);
+        c->zoomTo(1, c->rect().center());
+        const auto at = [&](int x, int y) { return c->fromDoc(QPointF(x, y)).toPoint(); };
+        const auto box = [&] {
+            const auto b = *d.layer(f).vmask->path.controlBounds();
+            return QRectF(QPointF(b[0], b[1]), QPointF(b[2], b[3]));
+        };
+        const auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers mods = {}, bool cancel = false) {
+            QTest::mousePress(c, Qt::LeftButton, mods, a);
+            QMouseEvent move(QEvent::MouseMove, QPointF(b), c->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(c, &move);
+            if (cancel) QTest::keyClick(c, Qt::Key_Escape);
+            QTest::mouseRelease(c, Qt::LeftButton, mods, b);
+        };
+        using Target = Session::FrameTarget;
+        const int before = s->history().index();
+        const auto image = img::contentBounds(d.layer(child));
+        const auto frame = box();
+        QCOMPARE(s->frameTarget(f), Target::Frame);
+        // L'aperçu révèle l'image au-delà de l'ancien bord, sans encore changer le document.
+        const auto colorAt = [&](int x, int y) {
+            QApplication::processEvents();
+            const auto view = canvasView(c);
+            return view.pixelColor((c->fromDoc(QPointF(x, y)) * view.devicePixelRatio()).toPoint());
+        };
+        QCOMPARE(colorAt(210, 80), QColor(Qt::white));
+        QTest::mousePress(c, Qt::LeftButton, {}, at(200, 100));
+        QTest::mouseMove(c, at(225, 100));
+        QCOMPARE(colorAt(210, 80), QColor(Qt::red));
+        QCOMPARE(box(), frame);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(225, 100));
+        QCOMPARE(colorAt(210, 80), QColor(Qt::white));
+        QCOMPARE(s->history().index(), before);
+        // Les quatre coins et les milieux des côtés appartiennent au cadre seul.
+        for (const QPoint dir : {QPoint(-1, -1), QPoint(0, -1), QPoint(1, -1), QPoint(1, 0),
+                                 QPoint(1, 1), QPoint(0, 1), QPoint(-1, 1), QPoint(-1, 0)}) {
+            const QPoint handle = at(140 + 60 * dir.x(), 100 + 40 * dir.y());
+            drag(handle, handle + dir * 12);
+            QCOMPARE(box(), frame.adjusted(std::min(0, dir.x()) * 12, std::min(0, dir.y()) * 12,
+                                           std::max(0, dir.x()) * 12, std::max(0, dir.y()) * 12));
+            QCOMPARE(img::contentBounds(d.layer(child)), image);
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+            QCOMPARE(box(), frame);
+        }
+        drag(at(200, 140), at(230, 150), Qt::ShiftModifier);
+        QCOMPARE(box(), QRectF(80, 60, 150, 100));
+        s->undo();
+        drag(at(200, 100), at(220, 100), Qt::AltModifier);
+        QCOMPARE(box(), QRectF(60, 60, 160, 80));
+        s->undo();
+        drag(at(200, 100), at(220, 100), {}, true);
+        QCOMPARE(box(), frame);
+        QCOMPARE(s->history().index(), before);
+        // Un bord se saisit même de l'extérieur. La forme se déplace sans les pixels.
+        drag(at(78, 80), at(98, 91));
+        QCOMPARE(box(), frame.translated(20, 11));
+        QCOMPARE(img::contentBounds(d.layer(child)), image);
+        s->undo();
+        // L'intérieur choisit les deux. Double-clic : l'image seule, puis les deux.
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(135, 95));
+        QCOMPARE(s->frameTarget(f), Target::Both);
+        QTest::mouseDClick(c, Qt::LeftButton, {}, at(135, 95));
+        QCOMPARE(s->frameTarget(f), Target::Content);
+        QCOMPARE(d.active(), child);
+        QVERIFY(!d.layer(f).expanded);
+        QTest::mouseDClick(c, Qt::LeftButton, {}, at(135, 95));
+        QCOMPARE(s->frameTarget(f), Target::Both);
+        QCOMPARE(s->history().index(), before);
+        drag(at(140, 100), at(160, 110), {}, true);
+        QCOMPARE(s->frameTarget(f), Target::Both);
+        QCOMPARE(img::contentBounds(d.layer(child)), image);
+        QCOMPARE(s->history().index(), before);
+        drag(at(140, 100), at(160, 110));
+        QCOMPARE(s->frameTarget(f), Target::Content);
+        QCOMPARE(box(), frame);
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));
+        QCOMPARE(s->history().index(), before + 1);
+        // Poignée droite de l'image hors du cadre, y compris au-delà de son contour.
+        drag(at(260, 120), at(280, 120), {}, true);
+        QVERIFY(!c->isTransforming());
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));
+        QCOMPARE(s->history().index(), before + 1);
+        drag(at(260, 120), at(280, 120));
+        QVERIFY(!c->isTransforming());
+        QCOMPARE(d.layerCount(), 3);
+        QCOMPARE(box(), frame);
+        QCOMPARE(img::contentBounds(d.layer(child)), (img::Rect{60, 40, 220, 160}));
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(20, 10));
+        s->undo();
+        s->selectFrame(f, Target::Frame);
+        s->setLayerLocks(f, img::LockPosition);
+        const int locked = s->history().index();
+        drag(at(80, 80), at(60, 80));
+        drag(at(140, 100), at(160, 110));
+        QCOMPARE(box(), frame);
+        QCOMPARE(img::contentBounds(d.layer(child)), image);
+        QCOMPARE(s->history().index(), locked);
+    }
+
+    void frameTargets()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        const int child = d.addLayer("Rouge");
+        d.layer(child).pixels.fillRect({40, 30, 200, 160}, {255, 0, 0, 255});
+        const int f = s->makeFrame(img::rectShape(80, 60, 120, 80), {}, QStringLiteral("Cadre"), child);
+        w.setTool(Tool::Frame);
+        w.tools().bundleNudges = true;
+        auto* props = w.findChild<PropertiesPanel*>();
+        QVERIFY(props);
+        using Target = Session::FrameTarget;
+        const auto choose = [&](Target t) {
+            props->refresh();
+            auto* target = props->findChild<QComboBox*>(QStringLiteral("frameTarget"));
+            QVERIFY(target && target->isEnabled());
+            QCOMPARE(target->currentIndex(), int(s->frameTarget(f)));
+            QCOMPARE(target->count(), 3);
+            target->setCurrentIndex(int(t));
+            emit target->activated(int(t));
+            QCOMPARE(s->frameTarget(f), t);
+        };
+        const auto x = [&] { return (*d.layer(f).vmask->path.controlBounds())[0]; };
+        const auto image = img::contentBounds(d.layer(child));
+        const int before = s->history().index();
+        choose(Target::Frame);
+        QTest::keyClick(c, Qt::Key_Right);
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(x(), 91.0);
+        QCOMPARE(img::contentBounds(d.layer(child)), image);
+        choose(Target::Content);
+        QTest::keyClick(c, Qt::Key_Left);
+        QCOMPARE(x(), 91.0);
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(-1, 0));
+        QCOMPARE(s->history().index(), before + 2);
+        choose(Target::Both);
+        QTest::keyClick(c, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(9, 0));
+        QCOMPARE(x(), 101.0);
+        QCOMPARE(s->history().index(), before + 3);
+        s->undo();
+        QCOMPARE(x(), 91.0);
+        QCOMPARE(img::contentBounds(d.layer(child)), image.translated(-1, 0));
+        const int empty = s->makeFrame(img::ellipseShape(220, 80, 50, 50), {}, QStringLiteral("Vide"), -1);
+        s->selectFrame(empty, Target::Content);
+        QCOMPARE(s->frameTarget(empty), Target::Frame);
+        props->refresh();
+        auto* target = props->findChild<QComboBox*>(QStringLiteral("frameTarget"));
+        QVERIFY(target && !target->isEnabled());
+        QCOMPARE(target->count(), 1);
+    }
+
     void frameTool()
     {
         MainWindow w;
@@ -21435,9 +21609,12 @@ private slots:
         QCOMPARE(d.layer(px).x, x0 + 10);
         QCOMPARE(d.active(), px);
         QVERIFY(img::frameAt(d, 120, 40) == f);
-        // Un clic dans le cadre le choisit
+        // L'image sélectionnée le reste au clic. Le double-clic revient aux deux cibles.
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(110, 30));
+        QCOMPARE(d.active(), px);
+        QTest::mouseDClick(canvas, Qt::LeftButton, {}, at(110, 30));
         QCOMPARE(d.active(), f);
+        QCOMPARE(s->frameTarget(f), Session::FrameTarget::Both);
         // Le contour de la barre d'options va aux nouveaux cadres
         w.tools().frame.s.stroke = Qt::blue;
         w.tools().frame.s.strokeWidth = 4;

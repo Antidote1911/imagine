@@ -27,8 +27,9 @@ int frameFromLayers(Document& doc, std::string name, double w, double h);
 int convertToFrame(Document& doc, int i, std::string name, double w, double h);
 // L'image du cadre frame (rang de son enfant), ou -1 s'il est vide
 int frameContent(const Document& doc, int frame);
-// Le cadre visible le plus haut dont la forme contient le point (x, y) du document, ou -1
-int frameAt(const Document& doc, double x, double y);
+// Le cadre visible le plus haut sous le point, ou -1. Une portée positive inclut le voisinage
+// du contour, des deux côtés du tracé. Toutes les distances sont en pixels du document.
+int frameAt(const Document& doc, double x, double y, double reach = 0, bool* border = nullptr);
 // Le calque de forme visible et déplaçable dont le fond couvre (x, y) au-dessus du cadre vide frame, ou -1 : l'outil
 // Image le déplace alors, pas le cadre (PhotoCraft)
 int shapeAboveFrame(const Document& doc, int frame, double x, double y);
