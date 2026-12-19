@@ -370,6 +370,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Art History Brush (`Y`): oriented dabs paint the source history state in eight styles
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer
+- The Patterns panel imports `.pat` files and exports the selected patterns. You can also open a file, drop it
+  into Imagine or load it from Preset Manager. Press F2 in the panel to rename a pattern or Delete to remove
+  selected patterns after confirmation. The library is saved between sessions.
 - Gradients panel and gradient picker: gradient presets in groups, with colour and opacity stops; a gradient dragged onto the image goes to the layer under the pointer (a clipped Gradient fill layer above pixels, the fill of a shape or gradient fill layer, a Gradient Overlay on type); .grd import (folders become subgroups) and export of the selected gradient; New in the Gradient Editor adds the edited gradient to the library
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
 - Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding

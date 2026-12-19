@@ -607,8 +607,10 @@ Fait :
       sujet » grisés
 - [x] Panneau Motifs : les motifs intégrés de PhotoCraft (Géométriques, Textures) et « Mes motifs » ; un clic
       choisit le motif des outils et de Remplir
-- [ ] Motifs : présentation en liste ; pas de renommage, de suppression ni d'import `.pat` ; les motifs définis
-      ne sont pas gardés d'une session à l'autre ; motifs intégrés de PhotoCraft, pas ceux de Photoshop
+- [x] Le panneau Motifs renomme (F2), supprime (Suppr, avec confirmation), importe et exporte une sélection
+      de motifs Photoshop `.pat`. Une nouvelle importation actualise le même identifiant, même après renommage.
+      La bibliothèque retrouve les motifs, leur précision et leur palette entre les sessions.
+- [ ] Motifs : présentation en liste. Les motifs intégrés sont ceux de PhotoCraft.
 - [x] Panneau Couches : Nouvelle couche… et Alt + clic sur « Créer une couche » ouvrent la boîte Nouvelle couche (nom, La
       couleur indique, couleur, opacité ; PhotoCraft #11451) ; une couche alpha se glisse pour changer l'ordre (« Ordre des
       couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)
@@ -1284,9 +1286,9 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 **Paramètres prédéfinis**
 
 - [x] Gestionnaire des paramètres prédéfinis… (PhotoCraft : Formes, Formes personnalisées, Motifs ; renommer, supprimer ;
-      nom de forme déjà pris refusé, l'outil suit la forme renommée ; liste gardée. Charger… importe les formes `.abr`.)
+      nom de forme déjà pris refusé, l'outil suit la forme renommée ; liste gardée. Charger… importe les formes `.abr` ou les motifs `.pat`.)
 - [x] Migrer les paramètres prédéfinis (PhotoCraft : groupes de dégradés, de styles et de formes et outils prédéfinis d'un
-      autre fichier de réglages d'Imagine, ajoutés quand leur nom manque ; les motifs ne sont pas gardés dans les réglages)
+      autre fichier de réglages d'Imagine, ajoutés quand leur nom manque ; les motifs ont leur propre bibliothèque)
 
 **Préférences**
 
@@ -2111,7 +2113,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
 | AVIF, JPEG XL, JPEG 2000, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. Restent `.atn` actions et `.pat` motifs |
+| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)

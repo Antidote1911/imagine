@@ -9492,6 +9492,10 @@ or drop a file in the window.</translation>
         <translation>Reading &quot;%1&quot;…</translation>
     </message>
     <message>
+        <source>Importer des motifs</source>
+        <translation>Import Patterns</translation>
+    </message>
+    <message>
         <source>La boîte est trop déformée pour conserver la grille. Déplacez un coin.</source>
         <translation>The transform box is too distorted to preserve the grid. Move a corner.</translation>
     </message>
@@ -15528,12 +15532,88 @@ Do you want to continue?</translation>
         <source>Mes motifs</source>
         <translation>My Patterns</translation>
     </message>
+    <message>
+        <source>Les modifications des motifs ne seront pas conservées au prochain démarrage.</source>
+        <translation>Pattern changes will not be saved for the next session.</translation>
+    </message>
+    <message>
+        <source>La bibliothèque de motifs est trop volumineuse.</source>
+        <translation>The pattern library is too large.</translation>
+    </message>
+    <message>
+        <source>Ce fichier ne contient aucun motif.</source>
+        <translation>This file contains no patterns.</translation>
+    </message>
+    <message>
+        <source>Motif %1</source>
+        <translation>Pattern %1</translation>
+    </message>
+    <message>
+        <source>Le motif sélectionné n&apos;existe plus.</source>
+        <translation>The selected pattern no longer exists.</translation>
+    </message>
+    <message>
+        <source>Sélectionnez au moins un motif.</source>
+        <translation>Select at least one pattern.</translation>
+    </message>
+    <message>
+        <source>Importer des motifs</source>
+        <translation>Import Patterns</translation>
+    </message>
+    <message>
+        <source>Bibliothèque de motifs (*.pat *.PAT)</source>
+        <translation>Pattern Library (*.pat *.PAT)</translation>
+    </message>
+    <message>
+        <source>Exporter les motifs sélectionnés</source>
+        <translation>Export Selected Patterns</translation>
+    </message>
+    <message>
+        <source>Bibliothèque de motifs (*.pat)</source>
+        <translation>Pattern Library (*.pat)</translation>
+    </message>
 </context>
 <context>
     <name>PatternPicker</name>
     <message>
         <source>%1 (%2 × %3 pixels)</source>
         <translation>%1 (%2 × %3 pixels)</translation>
+    </message>
+    <message>
+        <source>Importer des motifs…</source>
+        <translation>Import Patterns…</translation>
+    </message>
+    <message>
+        <source>Exporter les motifs sélectionnés…</source>
+        <translation>Export Selected Patterns…</translation>
+    </message>
+    <message>
+        <source>Renommer le motif…</source>
+        <translation>Rename Pattern…</translation>
+    </message>
+    <message>
+        <source>Supprimer les motifs sélectionnés…</source>
+        <translation>Delete Selected Patterns…</translation>
+    </message>
+    <message>
+        <source>Renommer le motif</source>
+        <translation>Rename Pattern</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Supprimer le motif « %1 » ?</source>
+        <translation>Delete the pattern “%1”?</translation>
+    </message>
+    <message>
+        <source>Supprimer les %1 motifs sélectionnés ?</source>
+        <translation>Delete the %1 selected patterns?</translation>
+    </message>
+    <message>
+        <source>Motifs</source>
+        <translation>Patterns</translation>
     </message>
 </context>
 <context>
@@ -16438,6 +16518,10 @@ Do you want to continue?</translation>
     <message>
         <source>Importer des formes (.abr)</source>
         <translation>Import Brushes (.abr)</translation>
+    </message>
+    <message>
+        <source>Importer des motifs (.pat)</source>
+        <translation>Import patterns (.pat)</translation>
     </message>
     <message>
         <source>Terminé</source>
@@ -26382,6 +26466,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>motif incomplet</source>
         <translation>incomplete pattern</translation>
+    </message>
+    <message>
+        <source>format de bibliothèque de motifs inconnu</source>
+        <translation>unknown pattern library format</translation>
+    </message>
+    <message>
+        <source>trop de motifs</source>
+        <translation>too many patterns</translation>
     </message>
     <message>
         <source>trop grand pour un fichier PSD ; ses pixels ne sont pas enregistrés</source>

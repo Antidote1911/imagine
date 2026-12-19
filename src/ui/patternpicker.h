@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QTreeWidget>
 
+class QMenu;
+
 // Bibliothèque commune à toutes les fenêtres ; les motifs ajoutés vont dans le dernier groupe, « Mes motifs »
 class PatternLibrary : public QObject {
     Q_OBJECT
@@ -21,13 +23,21 @@ public:
     QStringList names() const;
     void rename(int index, const QString& name);
     void remove(int index);
-    void reset(); // pour les tests : les motifs intégrés seuls
+    void removeSelected(const QList<int>& indices);
+    void reset();
+    void reload(); // relire la bibliothèque sur disque
+    bool importFile(const QString& path, QString& error);
+    bool exportFile(const QString& path, const QList<int>& indices, QString& error) const;
+    bool askImport(QWidget* parent);
+    void askExport(QWidget* parent, const QList<int>& indices) const;
 
 signals:
     void changed();
+    void storageError(const QString& message);
 
 private:
     PatternLibrary();
+    bool save() const;
     std::vector<img::PatternGroup> groups_;
 };
 
@@ -38,10 +48,17 @@ class PatternPicker : public QTreeWidget {
 public:
     explicit PatternPicker(QWidget* parent = nullptr);
     void choose(int group, int index); // pour les tests
+    void enableLibraryActions(); // panneau Motifs
+    void fillMenu(QMenu& menu);
 
 signals:
     void chosen(const img::Pattern& pattern);
 
 private:
+    bool event(QEvent* e) override;
+    bool libraryActions_ = false;
     void rebuild();
+    QList<int> selectedPatterns() const;
+    void renameSelected();
+    void deleteSelected();
 };

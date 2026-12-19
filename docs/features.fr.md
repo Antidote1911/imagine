@@ -395,6 +395,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif
+- Le panneau Motifs importe les fichiers `.pat` et exporte les motifs sélectionnés. Ouvrez ou déposez un fichier
+  dans Imagine pour ajouter ses motifs. Le gestionnaire des paramètres prédéfinis peut aussi les charger.
+  F2 renomme le motif dans le panneau. Suppr demande confirmation. La bibliothèque est conservée au redémarrage.
 - Panneau Dégradés et sélecteur de dégradé : dégradés prédéfinis en groupes, arrêts de couleur et d'opacité ; un dégradé glissé sur l'image va au calque sous le pointeur (calque Dégradé écrêté au-dessus des pixels, fond d'une forme ou d'un calque Dégradé, Incrustation en dégradé d'un texte) ; import des .grd (leurs dossiers deviennent des sous-groupes) et export du dégradé choisi ; Nouveau, dans l'éditeur de dégradé, ajoute le dégradé à la bibliothèque
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
 - Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de

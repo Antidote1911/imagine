@@ -1109,6 +1109,9 @@ void MainWindow::createDocks()
     // Panneau Motifs : un clic choisit le motif des outils et de la boîte Remplir
     auto* patterns = new PatternPicker;
     patterns->setObjectName(QStringLiteral("patternsPanel"));
+    patterns->enableLibraryActions();
+    panelRows_.insert(QStringLiteral("patterns"), [patterns](QMenu& menu) { patterns->fillMenu(menu); });
+    connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
         tools_.pattern = pattern;
         if (tools_.tool == Tool::PatternStamp) tools_.patternStampPattern = pattern;
@@ -5925,6 +5928,18 @@ void MainWindow::closeOthers()
 
 bool MainWindow::openFile(const QString& path, const QString& format)
 {
+    if (format.isEmpty() && QFileInfo(path).suffix().compare(QStringLiteral("pat"), Qt::CaseInsensitive) == 0) {
+        QString error;
+        if (!PatternLibrary::instance().importFile(path, error)) {
+            QMessageBox::warning(this, tr("Importer des motifs"), error);
+            return false;
+        }
+        auto* panel = docks_[QStringLiteral("patterns")];
+        panel->toggleView(true);
+        panel->setAsCurrentTab();
+        panel->raise();
+        return true;
+    }
     img::Document doc;
     if (!readDocument(path, doc, format)) return false;
     if (!colorui::askOpenProfile(this, QFileInfo(path).fileName(), doc)) return false;
@@ -5975,6 +5990,7 @@ void MainWindow::openDialog()
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNativeSuffix)};
     patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
+    patterns << QStringLiteral("*.pat") << QStringLiteral("*.PAT");
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,

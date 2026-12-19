@@ -1,5 +1,7 @@
 #include "psdstyle.h"
 
+#include "pat.h"
+
 #include "psdpixels.h"
 
 #include "../pixelsource.h"
@@ -232,10 +234,8 @@ Pattern findPattern(const Descriptor& d, const Context& c)
 }
 
 // Identifiant du motif dans le fichier écrit : le sien s'il y est déjà, sinon un nouveau, tiré de ses pixels.
-std::string patternId(const Pattern& p, Context& c)
+std::string patternUuid(const Pattern& p)
 {
-    for (const NamedPattern& n : c.patterns)
-        if (n.pattern.name == p.name && n.pattern.width == p.width && n.pattern.height == p.height && n.pattern.rgba == p.rgba && sameClip(n.pattern.exact, p.exact)) return n.id;
     uint64_t h[2] = {0xcbf29ce484222325ull, 0x84222325cbf29ce4ull};
     const auto mix = [&](uint8_t b) {
         h[0] = (h[0] ^ b) * 0x100000001b3ull;
@@ -250,6 +250,14 @@ std::string patternId(const Pattern& p, Context& c)
     std::snprintf(id, sizeof id, "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(h[0] >> 32), static_cast<unsigned>(h[0] >> 16 & 0xffff),
                   static_cast<unsigned>(0x4000 | (h[0] & 0x0fff)), static_cast<unsigned>(0x8000 | (h[1] >> 48 & 0x3fff)),
                   static_cast<unsigned long long>(h[1] & 0xffffffffffffull));
+    return id;
+}
+
+std::string patternId(const Pattern& p, Context& c)
+{
+    for (const NamedPattern& n : c.patterns)
+        if (n.pattern.name == p.name && n.pattern.width == p.width && n.pattern.height == p.height && n.pattern.rgba == p.rgba && sameClip(n.pattern.exact, p.exact)) return n.id;
+    const auto id = patternUuid(p);
     if (p.valid()) c.patterns.push_back({id, p});
     return id;
 }
@@ -474,9 +482,8 @@ std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c)
 
 namespace {
 
-NamedPattern parsePattern(View data, const Context& c, uint64_t& budget)
+NamedPattern parsePattern(Reader& r, const Context& c, uint64_t& budget)
 {
-    Reader r(data);
     if (r.u32() != 1) throw PsdError(translate("core", "version de motif inconnue"));
     const uint32_t mode = r.u32();
     r.skip(4);
@@ -581,13 +588,87 @@ std::vector<NamedPattern> parsePatterns(View data, const Context& c)
         while (r.remaining() >= 4) {
             const uint32_t len = r.u32();
             if (!len) break;
-            out.push_back(parsePattern(r.bytes(len), c, budget));
+            Reader pattern(r.bytes(len));
+            out.push_back(parsePattern(pattern, c, budget));
             r.skip(std::min<size_t>((4 - len % 4) % 4, r.remaining()));
         }
     } catch (const PsdError&) {
     }
     return out;
 }
+
+namespace {
+
+void writePattern(Writer& w, const Pattern& p, std::string_view id)
+{
+    w.u32(1);
+    // Dans son mode et sa profondeur ; un autre mode que gris, RVB, CMJN ou Lab s'écrit en RVB (PhotoCraft)
+    PixelClip rgb;
+    const PixelClip* exact = p.exact.get();
+    std::shared_ptr<const DocumentColor> color = exact ? exact->plane.pixels.color() : nullptr;
+    if (color && color->format.mode != ColorMode::Grayscale && color->format.mode != ColorMode::Rgb && color->format.mode != ColorMode::Cmyk && color->format.mode != ColorMode::Lab) {
+        DocumentColor to;
+        to.format = {ColorMode::Rgb, color->format.sample};
+        color = to.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(std::move(to));
+        if (color) {
+            rgb.plane.pixels.setColor(color);
+            rgb.size = exact->size;
+            pastePixels(rgb.plane, *color, *exact);
+        }
+        exact = color ? &rgb : nullptr;
+    }
+    const ColorMode mode = color ? color->format.mode : ColorMode::Rgb;
+    const int depth = color ? sampleDepth(color->format.sample) : 8;
+    w.u32(mode == ColorMode::Grayscale ? 1 : mode == ColorMode::Cmyk ? 4 : mode == ColorMode::Lab ? 9 : 3);
+    w.u16(static_cast<uint16_t>(p.height));
+    w.u16(static_cast<uint16_t>(p.width));
+    writeUnicode(w, p.name, true);
+    w.u8(static_cast<uint8_t>(std::min<size_t>(id.size(), 255)));
+    w.tag(id.substr(0, 255));
+    w.u32(3);
+    const size_t body = w.begin();
+    const auto rect = [&] {
+        w.i32(0);
+        w.i32(0);
+        w.i32(p.height);
+        w.i32(p.width);
+    };
+    rect();
+    constexpr int kSlots = 24;
+    w.u32(kSlots);
+    std::vector<Bytes> planes;
+    if (exact) {
+        planes = takePlanes(exact->plane.pixels, *color, exact->size);
+    } else {
+        const size_t count = p.rgba.size() / 4;
+        planes.assign(4, Bytes(count));
+        for (size_t i = 0; i < count; ++i) {
+            const unsigned a = p.rgba[i * 4 + 3];
+            for (size_t c = 0; c < 3; ++c) planes[c][i] = static_cast<uint8_t>(a ? std::min(255u, (p.rgba[i * 4 + c] * 255u + a / 2) / a) : 0);
+            planes[3][i] = static_cast<uint8_t>(a);
+        }
+    }
+    const auto plane = [&](const Bytes& v) {
+        // Compressé en 8 bits seulement (PhotoCraft)
+        const bool rle = depth == 8;
+        const Bytes packed = encodePlanes(rle ? Compression::Rle : Compression::Raw, v, p.width, p.height, 1, depth, false);
+        w.u32(1);
+        w.u32(static_cast<uint32_t>(packed.size() + 23));
+        w.u32(static_cast<uint32_t>(depth));
+        rect();
+        w.u16(static_cast<uint16_t>(depth));
+        w.u8(rle ? 1 : 0);
+        w.bytes(packed);
+    };
+    const size_t colors = planes.size() - 1;
+    for (size_t c = 0; c < colors; ++c) plane(planes[c]);
+    for (size_t i = colors; i < static_cast<size_t>(kSlots); ++i) w.u32(0);
+    w.u32(0); // pas de masque d'utilisateur
+    plane(planes[colors]);
+    w.end(body);
+}
+
+} // namespace
 
 Bytes writePatterns(std::span<const NamedPattern> patterns)
 {
@@ -596,75 +677,59 @@ Bytes writePatterns(std::span<const NamedPattern> patterns)
         const Pattern& p = n.pattern;
         if (!p.valid() || p.width > 32767 || p.height > 32767) continue;
         const size_t start = w.begin();
-        w.u32(1);
-        // Dans son mode et sa profondeur ; un autre mode que gris, RVB, CMJN ou Lab s'écrit en RVB (PhotoCraft)
-        PixelClip rgb;
-        const PixelClip* exact = p.exact.get();
-        std::shared_ptr<const DocumentColor> color = exact ? exact->plane.pixels.color() : nullptr;
-        if (color && color->format.mode != ColorMode::Grayscale && color->format.mode != ColorMode::Rgb && color->format.mode != ColorMode::Cmyk && color->format.mode != ColorMode::Lab) {
-            DocumentColor to;
-            to.format = {ColorMode::Rgb, color->format.sample};
-            color = to.format.plainRgb8() ? nullptr : std::make_shared<const DocumentColor>(std::move(to));
-            if (color) {
-                rgb.plane.pixels.setColor(color);
-                rgb.size = exact->size;
-                pastePixels(rgb.plane, *color, *exact);
-            }
-            exact = color ? &rgb : nullptr;
-        }
-        const ColorMode mode = color ? color->format.mode : ColorMode::Rgb;
-        const int depth = color ? sampleDepth(color->format.sample) : 8;
-        w.u32(mode == ColorMode::Grayscale ? 1 : mode == ColorMode::Cmyk ? 4 : mode == ColorMode::Lab ? 9 : 3);
-        w.u16(static_cast<uint16_t>(p.height));
-        w.u16(static_cast<uint16_t>(p.width));
-        writeUnicode(w, p.name, true);
-        w.u8(static_cast<uint8_t>(std::min<size_t>(n.id.size(), 255)));
-        w.tag(std::string_view(n.id).substr(0, 255));
-        w.u32(3);
-        const size_t body = w.begin();
-        const auto rect = [&] {
-            w.i32(0);
-            w.i32(0);
-            w.i32(p.height);
-            w.i32(p.width);
-        };
-        rect();
-        constexpr int kSlots = 24;
-        w.u32(kSlots);
-        std::vector<Bytes> planes;
-        if (exact) {
-            planes = takePlanes(exact->plane.pixels, *color, exact->size);
-        } else {
-            const size_t count = p.rgba.size() / 4;
-            planes.assign(4, Bytes(count));
-            for (size_t i = 0; i < count; ++i) {
-                const unsigned a = p.rgba[i * 4 + 3];
-                for (size_t c = 0; c < 3; ++c) planes[c][i] = static_cast<uint8_t>(a ? std::min(255u, (p.rgba[i * 4 + c] * 255u + a / 2) / a) : 0);
-                planes[3][i] = static_cast<uint8_t>(a);
-            }
-        }
-        const auto plane = [&](const Bytes& v) {
-            // Compressé en 8 bits seulement (PhotoCraft)
-            const bool rle = depth == 8;
-            const Bytes packed = encodePlanes(rle ? Compression::Rle : Compression::Raw, v, p.width, p.height, 1, depth, false);
-            w.u32(1);
-            w.u32(static_cast<uint32_t>(packed.size() + 23));
-            w.u32(static_cast<uint32_t>(depth));
-            rect();
-            w.u16(static_cast<uint16_t>(depth));
-            w.u8(rle ? 1 : 0);
-            w.bytes(packed);
-        };
-        const size_t colors = planes.size() - 1;
-        for (size_t c = 0; c < colors; ++c) plane(planes[c]);
-        for (size_t i = colors; i < static_cast<size_t>(kSlots); ++i) w.u32(0);
-        w.u32(0); // pas de masque d'utilisateur
-        plane(planes[colors]);
-        w.end(body);
+        writePattern(w, p, n.id);
         w.end(start);
         w.pad(4, start);
     }
     return std::move(w.out);
+}
+
+PatRead readPat(View data)
+{
+    try {
+        Reader r(data);
+        if (r.tag() != "8BPT" || r.u16() != 1) throw PsdError(translate("core", "format de bibliothèque de motifs inconnu"));
+        const uint32_t count = r.u32();
+        if (count > kMaxPatPatterns) throw PsdError(translate("core", "trop de motifs"));
+        uint64_t budget = uint64_t(1) << 30;
+        const Context context;
+        PatRead out;
+        for (uint32_t i = 0; i < count; ++i) {
+            NamedPattern n = parsePattern(r, context, budget);
+            n.pattern.id = n.id.empty() ? patternUuid(n.pattern) : std::move(n.id);
+            out.patterns.push_back(std::move(n.pattern));
+        }
+        return out;
+    } catch (const std::exception& e) {
+        return {{}, e.what()};
+    }
+}
+
+PatWrite writePat(std::span<const Pattern* const> patterns)
+{
+    try {
+        if (patterns.size() > kMaxPatPatterns) throw PsdError(translate("core", "trop de motifs"));
+        Writer w;
+        w.tag("8BPT");
+        w.u16(1);
+        w.u32(static_cast<uint32_t>(patterns.size()));
+        uint64_t budget = uint64_t(1) << 30;
+        for (const Pattern* p : patterns) {
+            if (!p || !p->valid() || p->id.size() > 255) throw PsdError(translate("core", "motif illisible"));
+            if (p->width > 30000 || p->height > 30000) throw PsdError(translate("core", "motif de taille refusée"));
+            if (p->exact && (p->exact->size != Rect{0, 0, p->width, p->height} || !p->exact->plane.pixels.color()))
+                throw PsdError(translate("core", "motif incomplet"));
+            const uint64_t planes = p->exact ? p->exact->plane.pixels.color()->format.channels() : 4;
+            const uint64_t size = p->rgba.size() * planes;
+            if (size > budget) throw PsdError(translate("core", "motifs trop grands"));
+            budget -= size;
+            if (p->id.empty()) writePattern(w, *p, patternUuid(*p));
+            else writePattern(w, *p, p->id);
+        }
+        return {std::move(w.out), {}};
+    } catch (const std::exception& e) {
+        return {{}, e.what()};
+    }
 }
 
 // ---------------------------------------------------------------- styles de calque

@@ -24,6 +24,7 @@ struct Pattern {
     std::vector<uint8_t> rgba; // prémultiplié, width × height
     std::shared_ptr<const PixelClip> exact{};  // ses valeurs, pris dans un document d'un autre format que le RVB 8 bits
     std::shared_ptr<const ColorTable> table{}; // palette du document en couleurs indexées d'où il vient
+    std::string id{}; // identifiant du préréglage, conservé par les fichiers .pat même après renommage
     Rgba8 at(int x, int y) const; // répété à l'infini
     bool valid() const { return width > 0 && height > 0 && rgba.size() == static_cast<size_t>(width) * height * 4; }
 };
