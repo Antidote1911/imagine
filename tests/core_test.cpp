@@ -12733,6 +12733,63 @@ static void testGroupStrokeFrame()
         }
 }
 
+// Simuler affecte aussi les contours, même en mode Forme éclatée, sans toucher à l'alpha.
+static void testGradientStrokeDither()
+{
+    // Sans alignement, les couleurs des arrêts couvrent le rectangle du calque sans le contour.
+    {
+        Document d(40, 40);
+        d.addLayer("Carré");
+        d.layer(0).pixels.fillRect({10, 10, 20, 20}, {255, 0, 0, 255});
+        Effect stroke = defaultEffect(FxKind::Stroke);
+        stroke.fill = FxFill::Gradient;
+        stroke.position = StrokePosition::Outside;
+        stroke.size = 4;
+        stroke.gradient.angle = 90;
+        stroke.gradient.align = false;
+        d.layer(0).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+        CHECK(compositeAt(d, 20, 9).r == 255 && compositeAt(d, 20, 31).r == 0);
+        stroke.gradient.align = true;
+        d.layer(0).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+        CHECK(compositeAt(d, 20, 9).r < 250 && compositeAt(d, 20, 31).r > 5);
+    }
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (bool burst : {false, true})
+            for (auto position : {StrokePosition::Inside, StrokePosition::Outside, StrokePosition::Center}) {
+                Document d(96, 48);
+                d.addLayer("Rectangle");
+                d.layer(0).pixels.fillRect({16, 12, 64, 24}, {255, 255, 255, 255});
+                if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+                Effect stroke = defaultEffect(FxKind::Stroke);
+                stroke.fill = FxFill::Gradient;
+                stroke.size = 8;
+                stroke.position = position;
+                stroke.shapeBurst = burst;
+                stroke.gradient.stops = {{0, {0.5f, 0.5f, 0.5f}}, {1, {0.5f, 0.5f, 0.5f}}};
+                const int y = position == StrokePosition::Outside ? 10 : 13;
+                const auto row = [&](bool dither, int x, int w) {
+                    stroke.gradient.dither = dither;
+                    d.layer(0).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+                    std::vector<float> out(static_cast<size_t>(w) * 4);
+                    if (depth == SampleType::U8) {
+                        std::vector<uint8_t> px(out.size());
+                        d.composite({x, y, w, 1}, px.data(), w * 4);
+                        std::transform(px.begin(), px.end(), out.begin(), [](uint8_t v) { return v / 255.f; });
+                    } else d.compositeNative({x, y, w, 1}, out.data());
+                    return out;
+                };
+                const auto plain = row(false, 20, 56), noisy = row(true, 20, 56), part = row(true, 39, 20);
+                CHECK(std::equal(part.begin(), part.end(), noisy.begin() + 19 * 4));
+                int changed = 0;
+                for (size_t i = 0; i < plain.size(); i += 4) {
+                    const float delta = std::abs(plain[i] - noisy[i]);
+                    CHECK(delta <= 1.01f / 255 && plain[i + 3] == noisy[i + 3]);
+                    changed += delta > 0;
+                }
+                CHECK(changed > 0);
+            }
+}
+
 // Lueurs : bruit de la lueur interne, dégradé, variation, anticrénelage, technique Précise sur des pixels
 // transparents (mesures de PhotoCraft dans Photoshop)
 static void testGlowDetails()
@@ -21127,6 +21184,7 @@ int main()
     testGlowDetails();
     testOutsideStrokeEmboss();
     testGroupStrokeFrame();
+    testGradientStrokeDither();
     testGradientOverlayLayout();
     testReducedPatterns();
     testLayerStyleMeasures();

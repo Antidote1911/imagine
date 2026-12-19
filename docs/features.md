@@ -147,8 +147,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
   without Alt to keep the gap between its halves. This works on every channel for This Layer and
   Underlying Layer. Confirming unchanged settings leaves history intact.
-- A group’s gradient stroke spans the document canvas. With Align with Layer enabled, a pixel layer,
-  an artboard or a group inside an artboard uses its own content bounds.
+- Gradient strokes support Dither and the Perceptual, Linear, Classic and Smooth methods, including
+  Shape Burst. Imagine and PSD files preserve these settings. With **Align with Layer** enabled, the gradient
+  spans the document canvas for a plain group and the stroke itself for a pixel layer, an artboard or a
+  group inside an artboard. Turn alignment off to use the layer bounds.
 - When all strokes are outside, Stroke Emboss starts at the shape’s edge and fades outward. The relief
   remains visible even at 0% stroke opacity.
 - Precise inner and outer glows round the width of the solid area to the nearest pixel. Outer Glow noise

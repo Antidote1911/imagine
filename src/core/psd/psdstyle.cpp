@@ -954,14 +954,16 @@ Descriptor writeEffect(const Effect& e, Context& c)
             .with("Sz  ", pxl(e.size))
             .with("overprint", Value::boolean(false))
             .with("PntT", Value::enumeration("FrFl", e.fill == FxFill::Gradient ? "GrFl" : e.fill == FxFill::Pattern ? "Ptrn" : "SClr"));
-        if (e.fill == FxFill::Gradient) gradient();
-        else if (e.fill == FxFill::Pattern) d.with("Ptrn", Value::obj(patternDesc(e.pattern, c))).with("Scl ", prc(e.patternScale * 100));
+        if (e.fill == FxFill::Gradient) {
+            gradient();
+            d.with("Dthr", Value::boolean(e.gradient.dither));
+        } else if (e.fill == FxFill::Pattern) d.with("Ptrn", Value::obj(patternDesc(e.pattern, c))).with("Scl ", prc(e.patternScale * 100));
         else d.with("Clr ", Value::obj(colorToDesc(e.color)));
         break;
     case FxKind::ColorOverlay: d.with("Clr ", Value::obj(colorToDesc(e.color))); break;
     case FxKind::GradientOverlay:
         gradient();
-        d.with("Dthr", Value::boolean(e.dither));
+        d.with("Dthr", Value::boolean(e.gradient.dither));
         break;
     case FxKind::PatternOverlay:
         d.with("Ptrn", Value::obj(patternDesc(e.pattern, c))).with("Scl ", prc(e.patternScale * 100));

@@ -2405,9 +2405,12 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       La couverture du bord lissé intervient une seule fois, même avec plusieurs contours, en Fondu ou à 0 %.
 - [x] Contour en dégradé d’un groupe (#24131). Dégradé sur la zone de travail hors des plans de travail.
       Dans un plan de travail, le cadre suit les pixels des enfants, sans inclure le fond. Vérifié en 8, 16 et 32 bits.
+- [x] Contour en dégradé (#16766). Simuler et Méthode, y compris Forme éclatée. Tramage continu entre
+      tuiles en 8, 16 et 32 bits. Sans alignement, cadre du calque sans l’épaisseur du contour. Lecture et
+      écriture du tramage Dthr et de la méthode dans les PSD.
 - [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
-      #23763, #15697) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
-      autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;
+      #23763, #15697) ; Contour rond autour des courbes lissées (#23372) ; Remplissage d'après le contenu,
+      contour progressif et lissage du Lasso (#23792) ;
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
