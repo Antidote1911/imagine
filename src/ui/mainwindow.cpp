@@ -5073,7 +5073,9 @@ void MainWindow::syncTextOptions()
     // Barre d'options des outils Texte : les réglages du calque de texte actif, sinon la couleur de premier plan
     CanvasWidget* c = currentCanvas();
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
-    tools_.textDpi = c ? c->session()->doc().resolution : 72;
+    const TypeFields::Units units{prefs_.typeUnit, c ? c->session()->doc().resolution : 72.};
+    const bool unitsChanged = tools_.textUnits != units;
+    tools_.textUnits = units;
     const img::TextContent before = tools_.textShown;
     const uint32_t mixed = tools_.textMixed.fields;
     if (c) {
@@ -5083,7 +5085,7 @@ void MainWindow::syncTextOptions()
         tools_.showTextDefaults(tools_.textDefault.size);
     }
     // À chaque frappe et à chaque mouvement du point d'insertion : rien à redessiner si rien ne change
-    if (c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields) return;
+    if (!unitsChanged && c && c->isEditingText() && before == tools_.textShown && mixed == tools_.textMixed.fields) return;
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();
@@ -13088,6 +13090,10 @@ void MainWindow::openPreferences(int page)
     prefs_ = p;
     prefs_.save();
     applyPreferences();
+    if (tools_.textUnits.kind != prefs_.typeUnit) {
+        syncTextOptions();
+        updateTaskBar();
+    }
     applyExtras();
     updateActions(); // libellé de l'exportation rapide
 }

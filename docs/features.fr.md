@@ -669,6 +669,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
 - Survolez une famille de polices dans la barre des tâches contextuelle, la barre d’options ou le panneau Caractère pour l’essayer sur les caractères sélectionnés. Hors saisie, l’aperçu porte sur le calque de texte actif. Quittez la liste pour retrouver la police initiale ou cliquez pour valider.
 - Le panneau Caractère laisse vides les valeurs qui diffèrent entre les calques sélectionnés. Les valeurs numériques de crénage sont disponibles pendant la saisie. Échap dans la liste des familles rétablit la police choisie et rend le clavier à la vue.
+- Dans **Préférences › Unités et règles › Texte**, choisissez les points, pixels ou millimètres.
+  L'unité s'applique au corps, à l'interlignage, au décalage de la ligne de base, aux retraits et aux espaces
+  de paragraphe. Une saisie sans suffixe utilise cette unité. Par exemple, à 144 ppp, un corps de 12 pt
+  s'affiche à 24 px. Changer d'unité conserve les mesures du texte.
 - Le corps accepte les points, pixels, pouces, centimètres, millimètres et picas. La barre d'options et le panneau Caractère signalent une saisie invalide ou une taille hors de l'intervalle de 0,01 à 1 296 pt.
 - Les boutons OpenType du panneau Caractère et son menu reprennent les réglages du menu Texte. La métrique proportionnelle reste active. Kana et Italiques romains deviennent disponibles pour le texte japonais si la police les prend en charge.
 - Dans Édition › Raccourcis clavier › Texte, attribuez une touche à « Basculer entre texte de point et texte de paragraphe ». Le raccourci valide la saisie et demande confirmation avant de supprimer du texte qui déborde du cadre.

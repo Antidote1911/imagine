@@ -54,15 +54,13 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     size_->setToolTip(tr("Définir le corps de la police"));
     size_->setRange(0, 1296); // 0,01 à 1 296 dans Photoshop ; 0 : des corps différents, le champ est vide
     size_->setSpecialValueText(QStringLiteral(" "));
-    size_->setDecimals(1);
-    size_->setSuffix(tr(" pt"));
     size_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     size_->setKeyboardTracking(false);
     size_->setFixedWidth(78);
     l->addWidget(size_);
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_ || v <= 0) return; // 0 : champ vide
-        tools_->setTextSize(v);
+        tools_->setTextSize(v / tools_->textUnits.scale());
         emit changed();
     });
     l->addWidget(divider());
@@ -120,8 +118,16 @@ void TypeTaskBar::refresh()
         if (family_->currentFont().family() != family) family_->setCurrentFont(QFont(family));
         if (const QString shown = tools_->mixedText(img::CharPatch::Family) ? QString() : family; family_->currentText() != shown) family_->setEditText(shown);
     }
-    const double size = tools_->mixedText(img::CharPatch::Size) ? 0 : t.size;
-    if (!size_->hasFocus() && std::abs(size_->value() - size) > 1e-3) size_->setValue(size);
+    const auto& units = tools_->textUnits;
+    const bool changedUnit = size_->suffix() != units.suffix();
+    if (changedUnit) {
+        size_->setDecimals(units.kind == 0 ? 2 : 4);
+        size_->setSuffix(units.suffix());
+        size_->setFixedWidth(units.kind == 0 ? 78 : 102);
+    }
+    size_->setMaximum(1296 * units.scale());
+    const double size = tools_->mixedText(img::CharPatch::Size) ? 0 : t.size * units.scale();
+    if ((changedUnit || !size_->hasFocus()) && std::abs(size_->value() - size) > 1e-5) size_->setValue(size);
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
     const QString sheet = QStringLiteral("QToolButton { background: %1; border: 1px solid #222; border-radius: 2px; }").arg(c.name());
     if (color_->styleSheet() != sheet) color_->setStyleSheet(sheet);

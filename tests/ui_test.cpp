@@ -22974,6 +22974,108 @@ private slots:
         QTRY_COMPARE(family->currentText(), QStringLiteral("DejaVu Sans")); // plusieurs styles dans un même calque
     }
 
+    void typeUnitPreferences()
+    {
+        const auto initial = Preferences::load();
+        const auto restore = qScopeGuard([&] { initial.save(); });
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        auto* canvas = w.newDocument(630, 400, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        s->doc().resolution = 144;
+        w.setTool(Tool::Type);
+        img::TextContent t;
+        t.text = "A";
+        t.box = true;
+        t.boxW = 400;
+        t.boxH = 180;
+        t.m = {1, 0, 0, 1, 20, 90};
+        t.size = 36;
+        t.leading = 45;
+        t.baselineShift = 2.25f;
+        t.indentLeft = 18;
+        t.indentRight = 5.246f;
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("A"));
+        auto* panel = w.characterPanel();
+        auto* para = w.paragraphPanel();
+        auto* size = panel->sizeBox();
+        auto* leading = panel->leadingBox();
+        auto* shift = panel->baselineShift();
+        QComboBox* bar = nullptr;
+        for (auto* box : w.findChildren<QComboBox*>("textSize"))
+            if (box->isVisible()) bar = box;
+        QVERIFY(bar && para);
+        const auto setUnit = [&](int value) {
+            QTimer::singleShot(40, &w, [value] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                auto* unit = d->findChild<QComboBox*>("typeUnit");
+                QVERIFY(unit && unit->isVisible());
+                QCOMPARE(unit->count(), 3);
+                unit->setCurrentIndex(value);
+                d->accept();
+            });
+            w.command(QStringLiteral("edit.preferences.unitsAndRulers"))->trigger();
+        };
+        const auto enter = [](QComboBox* box, const QString& value) {
+            box->setEditText(value);
+            emit box->lineEdit()->editingFinished();
+        };
+        const auto text = [&]() -> const img::TextContent& { return *s->doc().activeLayer()->text; };
+        const int before = s->history().count();
+        setUnit(1);
+        QCOMPARE(Preferences::load().typeUnit, 1);
+        QCOMPARE(s->history().count(), before);
+        QCOMPARE(size->currentText(), QStringLiteral("72 px"));
+        QCOMPARE(bar->currentText(), size->currentText());
+        QCOMPARE(leading->currentText(), QStringLiteral("90 px"));
+        QCOMPARE(shift->value(), 4.5);
+        QCOMPARE(para->field(0)->value(), 36.);
+        QCOMPARE(para->field(0)->suffix(), QStringLiteral(" px"));
+        enter(bar, "48");
+        QCOMPARE(text().size, 24.f);
+        enter(size, "16 pt");
+        QCOMPARE(text().size, 16.f);
+        QCOMPARE(bar->currentText(), QStringLiteral("32 px"));
+        enter(leading, "40");
+        QCOMPARE(text().leading, 20.f);
+        shift->setValue(-10);
+        QCOMPARE(text().baselineShift, -5.f);
+        para->field(0)->setValue(12);
+        QCOMPARE(text().indentLeft, 6.f);
+        QCOMPARE(text().indentRight, t.indentRight);
+        s->doc().resolution = 216;
+        emit s->layersChanged();
+        QCOMPARE(bar->currentText(), QStringLiteral("48 px"));
+        QCOMPARE(shift->value(), -15.);
+        QCOMPARE(para->field(0)->value(), 18.);
+        const auto snapshot = text();
+        setUnit(2);
+        QCOMPARE(text(), snapshot);
+        QCOMPARE(shift->suffix(), QStringLiteral(" mm"));
+        QCOMPARE(para->field(0)->suffix(), QStringLiteral(" mm"));
+        enter(size, QLocale().toString(25.4, 'f', 1));
+        QCOMPARE(text().size, 72.f);
+        const int row = bar->findData(12);
+        QVERIFY(row >= 0);
+        bar->setCurrentIndex(row);
+        emit bar->activated(row);
+        QCOMPARE(text().size, 12.f); // les choix arrondis en mm gardent le corps exact en points
+        QCOMPARE(text().indentRight, t.indentRight);
+        TypeTaskBar task(&w.tools(), &w);
+        task.refresh();
+        auto* taskSize = task.findChild<QDoubleSpinBox*>("typeTaskBarSize");
+        QVERIFY(taskSize && taskSize->suffix() == QStringLiteral(" mm"));
+        taskSize->setValue(12.7);
+        QCOMPARE(w.tools().text.size, 36.f);
+        setUnit(0);
+        QCOMPARE(size->currentText(), QStringLiteral("12 pt"));
+    }
+
     void typeSizeEntry()
     {
         MainWindow w;

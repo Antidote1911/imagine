@@ -21,6 +21,7 @@
 #include "core/pattern.h"
 #include "core/retouch.h"
 #include "core/adjust.h"
+#include "typefields.h"
 
 #include <QColor>
 #include <QPointer>
@@ -615,7 +616,7 @@ struct ToolState {
     // de texte ou de l'outil. Une commande change text ; ce qui diffère alors de textShown est ce que l'utilisateur a choisi
     img::TextContent text = startText();
     img::TextContent textShown = text;
-    double textDpi = 72; // conversion des tailles saisies en pixels
+    TypeFields::Units textUnits;
     img::CharPatch textMixed;  // réglages différents d'un caractère montré à l'autre : leur champ reste vide
     bool resetText = false;    // Réinitialiser les caractères : tous les réglages, même ceux que text montrait déjà
     uint32_t textChosen = 0;   // champs de textMixed choisis depuis, même à la valeur du premier caractère

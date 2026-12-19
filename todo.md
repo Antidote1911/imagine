@@ -2679,6 +2679,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       Le texte en excès déclenche la même demande de confirmation que dans le menu.
 - [x] Caractère (#17900, #17961). Famille vide si les styles diffèrent entre calques, tailles comparées à leur échelle,
       Autre grisé en tête des tailles, valeurs de crénage groupées et disponibles en saisie. L'approche reste disponible.
+- [x] Préférences › Unités et règles › Texte. Points, pixels et millimètres pour le corps dans les deux barres,
+      l'interlignage et le décalage vertical dans Caractère, les retraits et les espaces dans Paragraphe.
+      Les pixels suivent la résolution du document. Changer d'unité ne modifie ni le texte ni son historique.
 - [x] Corps dans Caractère et dans la barre d'options (#17865, #12053). Une saisie incorrecte rétablit la valeur précédente
       sans modifier l'historique. Hors de 0,01 à 1 296 pt, la borne la plus proche est retenue. Une seule alerte par saisie.
 - [x] Échap dans la famille de polices (#19861) ferme la liste, restaure le choix validé et libère les raccourcis.
