@@ -3,6 +3,7 @@
 
 #include "core/smartobject.h"
 #include "core/frame.h"
+#include "core/geometry.h"
 #include "core/layermask.h"
 #include "adjusticon.h"
 
@@ -36,7 +37,6 @@
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QStandardItemModel>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -648,11 +648,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     filterKind_ = new QComboBox;
     filterKind_->setObjectName(QStringLiteral("layerFilterKind"));
     for (const QString& k : {tr("Type"), tr("Nom"), tr("Effet"), tr("Mode"), tr("Attribut"), tr("Couleur"), tr("Objet dynamique"), tr("Sélectionné"),
-                             tr("Plan de travail")})
+                             tr("Plan de travail"), tr("Groupe")})
         filterKind_->addItem(k);
     filterKind_->setItemIcon(0, icons::get(QStringLiteral("search")));
-    // Le filtre Plan de travail reste grisé
-    if (auto* m = qobject_cast<QStandardItemModel*>(filterKind_->model())) m->item(int(Filter::Artboard))->setEnabled(false);
     filter->addWidget(filterKind_);
     filterPages_ = new QStackedWidget;
     filterPages_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -696,8 +694,15 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     connect(modeFilter_, &QComboBox::currentIndexChanged, this, [this] { rebuild(); });
     connect(modeFilter_, &QComboBox::activated, this, [this] { deselectHidden(); });
     filterPages_->addWidget(modeFilter_);
-    attributeFilter_ = valueCombo({tr("Visible"), tr("Invisible"), tr("Verrouillé"), tr("Déverrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"),
-                                   tr("Masque de fusion"), tr("Masque vectoriel"), tr("Effets de calque")});
+    // Les neuf attributs puis, dans le même ordre, leurs contraires (PhotoCraft #10881).
+    attributeFilter_ = valueCombo({tr("Visible"), tr("Verrouillé"), tr("Vide"), tr("Lié"), tr("Écrêté"), tr("Masque de fusion"),
+                                   tr("Masque vectoriel"), tr("Effets de calque"), tr("Options de fusion avancées"),
+                                   tr("Invisible"), tr("Déverrouillé"), tr("Non vide"), tr("Non lié"), tr("Non écrêté"), tr("Sans masque de fusion"),
+                                   tr("Sans masque vectoriel"), tr("Sans effets de calque"), tr("Sans options de fusion avancées")});
+    // L'intitulé le plus long doit tenir dans le menu, sans élargir toute la colonne des panneaux.
+    attributeFilter_->view()->setMinimumWidth(attributeFilter_->sizeHint().width());
+    attributeFilter_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    connect(attributeFilter_, &QComboBox::currentTextChanged, attributeFilter_, &QWidget::setToolTip);
     QStringList colors;
     for (int i = 0; i < static_cast<int>(layerColors().size()); ++i) colors << layerColorName(i);
     colorFilter_ = valueCombo(colors);
@@ -728,9 +733,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     filterPages_->addWidget(new QWidget); // Sélectionné : rien à régler
     filter->addWidget(filterPages_, 1);
     connect(filterKind_, &QComboBox::currentIndexChanged, this, [this](int k) {
-        // Page du filtre : Type, Nom, Effet, Mode, Attribut, Couleur, Objet dynamique, puis une page vide
-        static constexpr int page[] = {0, 1, 2, 3, 4, 5, 6, 7, 7};
-        filterPages_->setCurrentIndex(page[k]);
+        // Les filtres Sélectionné, Plan de travail et Groupe partagent la page vide.
+        filterPages_->setCurrentIndex(std::min(k, int(Filter::Selected)));
         captureIsolation();
         rebuild();
     });
@@ -1163,11 +1167,51 @@ bool LayersPanel::filtering() const
     if (!filterOn_) return false;
     switch (filter()) {
     case Filter::Kind: return std::any_of(std::begin(kindButtons_), std::end(kindButtons_), [](QToolButton* b) { return b && b->isChecked(); });
-    case Filter::Name: return !nameFilter_->text().isEmpty();
+    case Filter::Name: return !nameFilter_->text().trimmed().isEmpty();
     case Filter::SmartObject: return std::any_of(std::begin(smartButtons_), std::end(smartButtons_), [](QToolButton* b) { return b && b->isChecked(); });
-    case Filter::Artboard: return false;
     default: return true;
     }
+}
+
+bool LayersPanel::listsClosedContents() const
+{
+    return filtering() && filter() != Filter::Artboard && filter() != Filter::Group;
+}
+
+std::vector<bool> LayersPanel::filterMatches() const
+{
+    const img::Document& doc = session_->doc();
+    std::vector<bool> matches(static_cast<size_t>(doc.layerCount()));
+    const bool boards = filter() == Filter::Artboard;
+    if (!boards && filter() != Filter::Group) {
+        for (int i = 0; i < doc.layerCount(); ++i) matches[static_cast<size_t>(i)] = passes(i);
+        return matches;
+    }
+
+    // Chaque sous-arbre occupe un intervalle contigu. En le traitant d'un bloc, on retient
+    // son groupe ou plan le plus extérieur, sans remonter les parents pour chaque ligne.
+    bool found = false;
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const auto& l = doc.layer(i);
+        const bool holder = boards ? l.artboard.has_value() : l.group && !l.artboard && !l.frame;
+        if (!holder) {
+            if (boards && doc.isSelected(i)) { // un calque sélectionné hors de tout plan montre toute la pile
+                found = false;
+                break;
+            }
+            continue;
+        }
+        const int first = doc.subtreeStart(i);
+        bool show = !boards;
+        for (int k = first; !show && k <= i; ++k) show = doc.isSelected(k);
+        if (show) {
+            found = true;
+            std::fill(matches.begin() + first, matches.begin() + i + 1, true);
+        }
+        i = first;
+    }
+    if (boards && !found) std::fill(matches.begin(), matches.end(), true);
+    return matches;
 }
 
 bool LayersPanel::passes(int i) const
@@ -1177,33 +1221,37 @@ bool LayersPanel::passes(int i) const
     switch (filter()) {
     case Filter::Kind: {
         // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
-        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.fill != nullptr || l.filterLayer != nullptr, l.text != nullptr, l.shape,
+        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.filterLayer != nullptr, l.text != nullptr, l.shape,
                               l.smart != nullptr};
         for (int k = 0; k < 5; ++k)
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
         return false;
     }
-    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text(), Qt::CaseInsensitive);
+    case Filter::Name: return QString::fromStdString(l.name).contains(nameFilter_->text().trimmed(), Qt::CaseInsensitive);
     case Filter::Effect: {
         if (!l.style) return false;
         const auto kind = static_cast<img::FxKind>(effectFilter_->currentIndex());
         return std::any_of(l.style->items.begin(), l.style->items.end(), [&](const img::Effect& e) { return e.kind == kind; });
     }
     case Filter::Mode: return int(l.blend) == modeFilter_->currentData().toInt();
-    case Filter::Attribute:
-        switch (attributeFilter_->currentIndex()) {
-        case 0: return l.visible;
-        case 1: return !l.visible;
-        case 2: return l.locks != 0 || l.background;
-        case 3: return l.locks == 0 && !l.background;
-        case 4: return l.hasPixels() && !l.text && !l.shape && l.pixels.bounds().empty();
-        case 5: return l.link != 0;
-        case 6: return l.clipped;
-        case 7: return l.mask.has_value();
-        case 8: return l.vmask.has_value() && !l.shape;
-        case 9: return l.style && !l.style->items.empty();
-        default: return true;
-        }
+    case Filter::Attribute: {
+        const int choice = attributeFilter_->currentIndex();
+        const auto has = [&] {
+            switch (choice % 9) {
+            case 0: return l.visible;
+            case 1: return l.locks != 0 || l.background;
+            case 2: return l.hasPixels() && !l.text && !l.shape && !l.smart && img::contentBounds(l).empty();
+            case 3: return l.link != 0;
+            case 4: return l.clipped;
+            case 5: return l.mask.has_value();
+            case 6: return l.shape || (l.vmask && !l.frame);
+            case 7: return l.style && !l.style->items.empty();
+            case 8: return !l.advanced.isDefault();
+            default: return false;
+            }
+        };
+        return has() == (choice < 9);
+    }
     case Filter::Color: return l.color == colorFilter_->currentIndex();
     case Filter::Selected: return isolated_.contains(l.uid);
     case Filter::SmartObject: {
@@ -1223,9 +1271,14 @@ void LayersPanel::deselectHidden()
     if (!session_ || !filtering()) return;
     const img::Document& doc = session_->doc();
     const std::vector<int> selected = doc.selectedLayers();
+    if (selected.empty() || filter() == Filter::Artboard) return; // tout plan de la sélection est déjà retenu
+    const auto matches = filter() == Filter::Group ? filterMatches() : std::vector<bool>{};
     std::vector<int> listed;
-    for (const int i : selected)
-        if (passes(i)) listed.push_back(i);
+    for (const int i : selected) {
+        const int frame = img::frameOf(doc, i);
+        const int row = frame >= 0 ? frame : i;
+        if (matches.empty() ? passes(row) : matches[static_cast<size_t>(row)]) listed.push_back(i);
+    }
     const int active = doc.activeOrNone();
     const bool activeListed = active < 0 || std::find(listed.begin(), listed.end(), active) != listed.end();
     if (listed.size() == selected.size() && activeListed) return;
@@ -1257,7 +1310,10 @@ void LayersPanel::captureIsolation()
     isolated_.clear();
     if (isolating()) {
         const auto& doc = session_->doc();
-        for (int i : doc.selectedLayers()) isolated_.insert(doc.layer(i).uid);
+        for (int i : doc.selectedLayers()) {
+            const int frame = img::frameOf(doc, i);
+            isolated_.insert(doc.layer(frame >= 0 ? frame : i).uid);
+        }
     }
     emit isolationChanged(isolating());
 }
@@ -1272,15 +1328,12 @@ std::vector<int> LayersPanel::visibleLayers(bool applyFilter) const
     std::vector<int> out;
     if (!session_) return out;
     const img::Document& doc = session_->doc();
-    if (applyFilter && filtering()) {
-        // Filtré : les calques qui passent, sans tenir compte des groupes fermés, comme dans Photoshop
-        for (int i = doc.layerCount() - 1; i >= 0; --i)
-            if (passes(i)) out.push_back(i);
-        return out;
-    }
+    const auto matches = applyFilter && filtering() ? filterMatches() : std::vector<bool>{};
+    const bool openAll = applyFilter && listsClosedContents();
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
-        out.push_back(i);
-        if (doc.isGroup(i) && (!doc.layer(i).expanded || doc.layer(i).frame)) i = doc.subtreeStart(i);
+        if (matches.empty() || matches[static_cast<size_t>(i)]) out.push_back(i);
+        const auto& l = doc.layer(i);
+        if (l.group && (l.frame || (!openAll && !l.expanded))) i = doc.subtreeStart(i);
     }
     return out;
 }
@@ -1443,27 +1496,27 @@ LayersPanel::DropTarget LayersPanel::dropTarget(QPoint pos) const
     const auto& layer = doc.layer(i);
     const QRect r = rect(row);
     const int depth = doc.depth(i);
-    const bool flat = filtering();
+    const bool openAll = listsClosedContents();
     if (effects_[static_cast<size_t>(row)] == -1) {
         const int edge = r.height() / (layer.group ? 4 : 2);
         if (layer.group && r.adjusted(0, edge, 0, -edge).contains(pos)) return {i, true, depth + 1, r};
         if (pos.y() < r.top() + edge || layer.background)
-            return {i, false, depth, line(r.top(), flat ? 0 : depth)};
+            return {i, false, depth, line(r.top(), depth)};
     }
     // Une ligne d’effet accompagne son calque. Un groupe fermé garde tout son contenu avec lui.
     int end = row;
     while (end < last && layerIndexOfRow(end + 1) == i) ++end;
     const int y = rect(end).bottom();
     const int below = layerIndexOfRow(end + 1);
-    if (!flat && layer.group && layer.expanded && below >= 0 && doc.depth(below) > depth)
+    if (!openAll && layer.group && layer.expanded && below >= doc.subtreeStart(i) && below < i)
         return {i, true, depth + 1, line(y, depth + 1)};
     const int at = doc.subtreeStart(i);
     // Sous le dernier enfant, le retrait du pointeur choisit entre le groupe et ses ancêtres.
     // Le haut de la ligne suivante, lui, vise toujours le niveau de cette ligne.
     const int next = at > 0 ? doc.depth(at - 1) : 0;
     const int indent = (pos.x() - r.left() - kEyeWidth - 6) / kIndent;
-    const int landed = flat ? depth : std::clamp(indent, std::min(next, depth), depth);
-    return {at - 1, false, landed, line(y, flat ? 0 : landed)};
+    const int landed = openAll ? depth : std::clamp(indent, std::min(next, depth), depth);
+    return {at - 1, false, landed, line(y, landed)};
 }
 
 bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
@@ -1641,7 +1694,9 @@ void LayersPanel::rebuild()
         item->setData(kEffectRole, effect);
         return item;
     };
-    for (int i : layers) {
+    const bool openAll = listsClosedContents();
+    for (size_t pos = 0; pos < layers.size(); ++pos) {
+        const int i = layers[pos];
         const img::Layer& l = doc.layer(i);
         auto* item = rowItem(i, -1, QString::fromStdString(l.name));
         const bool styled = l.style && !l.style->items.empty();
@@ -1666,14 +1721,16 @@ void LayersPanel::rebuild()
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
         item->setData(kSmartRole, l.smart ? 1 + int(linkState(*l.smart)) : 0);
-        item->setData(kDepthRole, filtering() ? 0 : l.depth); // liste filtrée : à plat
+        item->setData(kDepthRole, l.depth); // le retrait réel reste visible quand un parent est filtré
         {
             const auto siblings = doc.childrenOf(doc.parentOf(i));
             const auto at = std::find(siblings.begin(), siblings.end(), i);
             const bool base = !l.clipped && at != siblings.end() && at + 1 != siblings.end() && doc.layer(*(at + 1)).clipped;
             item->setData(kClipRole, l.clipped && at != siblings.begin() ? 1 : base ? 2 : 0);
         }
-        item->setData(kGroupRole, l.frame ? 3 : l.group ? (l.expanded ? 2 : 1) : 0);
+        // Les recherches ouvrent les groupes pour la liste seulement.
+        const bool opened = openAll ? l.group && pos + 1 < layers.size() && layers[pos + 1] >= doc.subtreeStart(i) : l.expanded;
+        item->setData(kGroupRole, l.frame ? 3 : l.group ? (opened ? 2 : 1) : 0);
         item->setData(kSelectedRole, i != doc.activeOrNone() && doc.isSelected(i));
         item->setData(kShownRole, doc.parentOf(i) < 0 || doc.shown(doc.parentOf(i)));
         item->setData(kColorRole, int(l.color));
@@ -1936,7 +1993,7 @@ void LayersPanel::clicked(int row, Click what)
         return;
     }
     if (what == Click::Expand) {
-        if (session_->doc().layer(i).frame) return; // un cadre ne s'ouvre pas
+        if (session_->doc().layer(i).frame || listsClosedContents()) return; // l'ouverture est imposée dans cette vue
         session_->setGroupExpanded(i, !session_->doc().layers()[static_cast<size_t>(i)].expanded);
         return;
     }

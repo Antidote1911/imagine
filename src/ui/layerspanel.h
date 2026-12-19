@@ -74,8 +74,8 @@ public:
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
-    // Sélectionné, Plan de travail ; l'interrupteur à droite active ou désactive le filtrage
-    enum class Filter { Kind, Name, Effect, Mode, Attribute, Color, SmartObject, Selected, Artboard };
+    // Sélectionné, Plan de travail, Groupe ; l'interrupteur à droite active ou désactive le filtrage
+    enum class Filter { Kind, Name, Effect, Mode, Attribute, Color, SmartObject, Selected, Artboard, Group };
     void setFilter(Filter f);
     Filter filter() const;
     void setFilterOn(bool on);
@@ -169,7 +169,9 @@ private:
     QHash<const QObject*, SessionFilter> filterStates_;
     std::vector<uint32_t> fxClosed_; // calques dont la liste des effets est fermée (uid)
     QToolButton* fx_ = nullptr;
-    bool passes(int layer) const; // le calque passe le filtre
+    bool listsClosedContents() const;
+    std::vector<bool> filterMatches() const; // indépendamment de l'ouverture des groupes
+    bool passes(int layer) const; // critères individuels
     QComboBox* filterKind_ = nullptr;
     class QStackedWidget* filterPages_ = nullptr;
     QToolButton* kindButtons_[5] = {};

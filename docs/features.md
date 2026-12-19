@@ -108,7 +108,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shift + click) to group, merge, delete or move them
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
-- Layers panel filter (kind, name, effect, mode, attribute, colour, selected); Select › Find Layers, Isolate Layers.
+- In the Layers panel, choose **Artboard** to show the artboards containing the selected layers. If nothing
+  is selected or any selected layer is outside an artboard, all layers remain visible. **Group** lists
+  folders and their contents. Both filters keep folders expanded or collapsed as you left them.
+- Filter by name, kind, effect, mode, attribute, colour or Smart Object to find layers even in collapsed
+  folders. Indentation shows the original depth. **Attribute** offers nine criteria and their opposites,
+  including Advanced Blending (excluded channels, Blend If and other blending options).
+- Select › Find Layers, Isolate Layers.
   The Selected filter keeps the layers selected when you turned it on, even if the selection changes. Each
   document keeps its own list. Switch the filter off and on to capture the current selection.
 - Drag a layer by its name or thumbnail, even if it is not already selected. Release over the centre of the group
