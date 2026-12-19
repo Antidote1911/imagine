@@ -719,9 +719,25 @@ Fait :
 - [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),
       calque (Transformer L/H liés, X, Y ; Aligner et répartir ; Actions rapides), masque (Affiner, boutons du masque),
       Aspect d'un calque de forme (fond, contour, épaisseur, type, alignement, extrémités, angles)
-- [ ] Panneau Propriétés : les commandes des calques de réglage restent dans leur boîte (un bouton l'ouvre) ; pas
-      de sections Caractère et Paragraphe pour un calque de texte ; pas de liste Unités
-      dans Règles et grilles ; X et Y de la zone de travail et remplissage grisés
+- [x] Propriétés conserve ses champs et le défilement pendant le glissement d’une valeur. Les dimensions
+      du texte se mettent à jour en direct. La barre d’options et la barre contextuelle affichent le corps
+      en entier, décimales et unité comprises. Le contour d’une forme reste réglable jusqu’au relâchement
+      ou à Échap. Les icônes de répartition restent en place et les actions rapides passent sur une colonne
+      quand la largeur manque.
+- [x] Propriétés affiche le nom et le type de la cible. Les sections se replient séparément et gardent
+      leur état en changeant de calque. Les commandes des 16 calques de réglage tiennent dans le panneau
+      à 315 px de large, y compris Courbes, Balance des couleurs et Correspondance de couleurs.
+- [x] Un calque de texte propose Caractère, Paragraphe et Options de texte (lissage et orientation).
+      Les champs suivent le point d’insertion, la sélection de caractères ou les calques de texte choisis.
+      Pendant la saisie d’un masque de texte, Propriétés garde le calque actif pour cible (#12078).
+- [x] Document propose les dimensions liées et les unités des règles. Comme dans PhotoCraft, X et Y de la
+      zone de travail restent fixes et le remplissage est grisé en présence d’un arrière-plan.
+- [x] Transformer affiche les limites communes de plusieurs calques (#17862) ou les composants choisis
+      avec Sélection de tracé (#13296). L et H se lient, X et Y déplacent la cible. La barre d’état signale
+      les dimensions nulles qu’une mise à l’échelle ne peut pas modifier. Combiner les formes
+      et Aligner et répartir restent accessibles en sélection multiple, y compris sur l’arrière-plan.
+- [x] Propriétés regroupe les rayons du rectangle, les pointes de flèche du trait et le contour du cadre
+      avec leurs formes respectives. Les commandes des dégradés et des masques tiennent en largeur réduite.
 - [x] Panneau Informations : couleur sous le pointeur dans le mode du document (CMJN et Lab par les profils), X et Y, L et H de la sélection, « Doc »,
       échantillons de couleur
 - [ ] Informations : pas de ligne
@@ -1028,6 +1044,8 @@ Fait :
 - [x] Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseau et estampage, satin,
       incrustations couleur, dégradé et motif, contour (formules de PhotoCraft, mesurées sur Photoshop) ; éclairage
       global ; boîte Style de calque ; « fx » et liste des effets dans le panneau Calques ; enregistrés dans le fichier
+- [x] Style de calque. Déplacer Grossi ou Taille dans Ombre portée et Lueur externe conserve
+      les champs et le défilement du panneau Propriétés pendant l’aperçu.
 - [x] Objets dynamiques incorporés et liés : contenu partagé par les copies, transformations sans perte (suite
       d'homographies et de déformations reprise depuis le contenu), mode d'empilement, enregistrés dans le fichier
       (contenu écrit une fois pour toutes ses copies)
@@ -2435,7 +2453,8 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Automatisation : `.atn` (scripts Parcourir et événements, droplets, variables et ensembles de données : faits)
 - [ ] Ligne de commande et serveur de pilotage de PhotoCraft
 - [ ] Texte : sur un tracé, axes de polices variables, césure, options du Moyen-Orient
-- [ ] Les douze autres langues de PhotoCraft
+      Les styles de caractères ne conservent pas encore les coordonnées de variation des polices.
+      Les curseurs correspondants manquent donc dans Caractère et dans Propriétés.
 
 **Filtres, réglages et effets**
 
@@ -2630,8 +2649,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       justification (#18313) reste grisée et décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
 - [ ] Interface : formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
-      ne leur connaît pas d'origine vogk), pointes de flèche du Trait modifiables seulement par la barre d'options d'un nouveau trait ; Processeur d'images : TIFF à calques
-      (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle, de l'Ellipse, du Triangle, du Polygone, de l'Étoile et du Trait (section Forme du panneau Propriétés : taille, rayons, côtés, rapport de l'étoile, épaisseur ; libellés d'historique de PhotoCraft ; origine vogk des PSD lue et écrite ; suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
+      ne leur connaît pas d'origine vogk) ; Processeur d'images : TIFF à calques
+      (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle, de l'Ellipse, du Triangle, du Polygone, de l'Étoile et du Trait (section Forme du panneau Propriétés : taille, rayons, côtés, rapport de l'étoile, épaisseur et pointes de flèche ; libellés d'historique de PhotoCraft ; origine vogk des PSD lue et écrite ; suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
       tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes
       système, mode silencieux), info-bulles enrichies de la barre d'outils, cartes avec le nom, la lettre et ce que fait
       l'outil (#17388, #17389, #17390) ; ensembles de menus et de raccourcis clavier

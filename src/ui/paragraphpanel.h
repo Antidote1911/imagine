@@ -14,7 +14,8 @@ class QToolButton;
 class ParagraphPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit ParagraphPanel(ToolState* tools, QWidget* parent = nullptr);
+    explicit ParagraphPanel(ToolState* tools, QWidget* parent = nullptr, bool properties = false);
+    void setTarget(bool point, bool vertical);
     void refresh();
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après

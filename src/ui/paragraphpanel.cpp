@@ -12,12 +12,13 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
+ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
-    setObjectName(QStringLiteral("paragraphPanel"));
+    setObjectName(properties ? QStringLiteral("propertiesParagraph") : QStringLiteral("paragraphPanel"));
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(8, 8, 8, 8);
-    root->setSpacing(8);
+    const int margin = properties ? 0 : 8;
+    root->setContentsMargins(margin, margin, margin, margin);
+    root->setSpacing(properties ? 2 : 8);
     // Alignements, dans l'ordre de Photoshop
     auto* row = new QHBoxLayout;
     row->setSpacing(2);
@@ -30,6 +31,7 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         auto* b = new QToolButton;
         b->setIcon(icons::get(QLatin1String(icon[k])));
         b->setIconSize({16, 16});
+        if (properties) b->setFixedSize(24, 21);
         b->setToolTip(tips[k]);
         b->setCheckable(true);
         b->setAutoRaise(true);
@@ -45,7 +47,9 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     // Retraits et espaces
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(8);
-    grid->setVerticalSpacing(6);
+    grid->setVerticalSpacing(properties ? 2 : 6);
+    grid->setColumnStretch(0, 1);
+    grid->setColumnStretch(1, 1);
     const QString labels[5] = {QStringLiteral("→|"), QStringLiteral("|←"), QStringLiteral("→¶"), QStringLiteral("↑¶"), QStringLiteral("↓¶")};
     const QString fieldTips[5] = {tr("Retrait marge gauche"), tr("Retrait marge droite"), tr("Retrait de première ligne"), tr("Ajouter un espace avant le paragraphe"),
                                   tr("Ajouter un espace après le paragraphe")};
@@ -53,11 +57,13 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     for (int k = 0; k < 5; ++k) {
         auto* s = new QDoubleSpinBox;
         s->setToolTip(fieldTips[k]);
+        if (properties) s->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         s->setKeyboardTracking(false);
         fields_[k] = s;
         auto* cell = new QHBoxLayout;
         auto* l = new QLabel(labels[k]);
         l->setToolTip(fieldTips[k]);
+        l->setBuddy(s);
         l->setStyleSheet(QStringLiteral("color: #b4b4b4;"));
         l->setFixedWidth(22);
         cell->addWidget(l);
@@ -69,8 +75,22 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     hyphenate_ = new QCheckBox(tr("Césure"));
     hyphenate_->setEnabled(false); // pas encore faite : les lignes reviennent aux espaces
     root->addWidget(hyphenate_);
-    root->addStretch();
+    if (properties) hyphenate_->hide();
+    else root->addStretch();
     refresh();
+}
+
+void ParagraphPanel::setTarget(bool point, bool vertical)
+{
+    // Seul un cadre de paragraphe donne une largeur de justification.
+    for (int k = 3; k < 7; ++k) align_[k]->setEnabled(!point);
+    const char* names[] = {"text-align-start", "text-align-center", "text-align-end"};
+    for (int k = 0; k < 3; ++k) {
+        const auto icon = icons::get(QLatin1String(names[k]));
+        align_[k]->setIcon(vertical ? QIcon(icon.pixmap(16, 16).transformed(QTransform().rotate(90))) : icon);
+    }
+    align_[0]->setToolTip(vertical ? tr("Aligner le texte en haut") : tr("Aligner le texte à gauche"));
+    align_[2]->setToolTip(vertical ? tr("Aligner le texte en bas") : tr("Aligner le texte à droite"));
 }
 
 void ParagraphPanel::refresh()

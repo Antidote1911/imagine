@@ -16029,6 +16029,14 @@ Do you want to continue?</translation>
         <source>Césure</source>
         <translation>Hyphenate</translation>
     </message>
+    <message>
+        <source>Aligner le texte en haut</source>
+        <translation>Align text to top</translation>
+    </message>
+    <message>
+        <source>Aligner le texte en bas</source>
+        <translation>Align text to bottom</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>
@@ -17432,6 +17440,10 @@ Do you want to continue?</translation>
 <context>
     <name>PropertiesPanel</name>
     <message>
+        <source>Impossible de redimensionner les composants sélectionnés sur un axe de taille nulle.</source>
+        <translation>The selected components have no width or height to resize.</translation>
+    </message>
+    <message>
         <source>Aucune propriété</source>
         <translation>No Properties</translation>
     </message>
@@ -18051,6 +18063,66 @@ Do you want to continue?</translation>
         <source>Charger la sélection à partir du masque</source>
         <translation>Load Selection from Mask</translation>
     </message>
+    <message>
+        <source>Caractère</source>
+        <translation>Character</translation>
+    </message>
+    <message>
+        <source>Paragraphe</source>
+        <translation>Paragraph</translation>
+    </message>
+    <message>
+        <source>Options de texte</source>
+        <translation>Type Options</translation>
+    </message>
+    <message>
+        <source>Combiner les formes</source>
+        <translation>Combine Shapes</translation>
+    </message>
+    <message>
+        <source>Fusionner les composants de forme</source>
+        <translation>Merge Shape Components</translation>
+    </message>
+    <message>
+        <source>Unités</source>
+        <translation>Units</translation>
+    </message>
+    <message>
+        <source>Contour</source>
+        <translation>Stroke</translation>
+    </message>
+    <message>
+        <source>Couleur du contour</source>
+        <translation>Stroke Color</translation>
+    </message>
+    <message>
+        <source>Définir l&apos;épaisseur du contour du cadre</source>
+        <translation>Set the frame stroke width</translation>
+    </message>
+    <message>
+        <source>Pointes</source>
+        <translation>Arrowheads</translation>
+    </message>
+    <message>
+        <source>Début</source>
+        <translation>Start</translation>
+    </message>
+    <message>
+        <source>Fin</source>
+        <translation>End</translation>
+    </message>
+    <message>
+        <source>Longueur</source>
+        <translation>Length</translation>
+    </message>
+    <message>
+        <source>Concavité</source>
+        <translation>Concavity</translation>
+    </message>
+    <message>
+        <source>Par défaut pour l’outil Trait</source>
+        <translation>Use as Line Tool defaults</translation>
+    </message>
 </context>
 <context>
     <name>QObject</name>
@@ -18453,6 +18525,10 @@ Do you want to continue?</translation>
     <message>
         <source>Courbe de transfert de dégradé</source>
         <translation>Gradient Transfer Curve</translation>
+    </message>
+    <message>
+        <source>Dégradé</source>
+        <translation>Gradient</translation>
     </message>
     <message>
         <source>Dégradé utilisé pour le mappage des niveaux de gris</source>

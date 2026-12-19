@@ -298,8 +298,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   opacity and blend mode; edited live in the Properties panel (clip to layer, hold for previous state, reset, visibility,
   delete); saved in `.imagine`
 - Adjustments panel: one click adds an adjustment layer
-- Properties panel: document (canvas size and orientation, rulers, grids, guides), layer (Transform W/H/X/Y, Align and
-  Distribute, Quick Actions), layer mask and vector mask (Density, Feather, Refine, mask buttons)
+- The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
+  you use in view.
+  - **Type** — Character includes font, style, size, leading, kerning, tracking, scaling, color and OpenType controls.
+    Paragraph groups alignment, justification, indents and spacing. Type Options sets anti-aliasing and orientation.
+    The fields follow the selected characters or type layers.
+  - **Document** — Set the canvas size and orientation, link width and height, choose ruler units and show grids
+    or guides.
+  - **Layers and paths** — Transform shows the position and size of the selected layers as a group. With the
+    Path Selection tool, the fields affect only the selected components. You can also align and distribute layers,
+    combine shapes and run the available Quick Actions.
+  - **Shapes, frames and masks** — Edit fills and strokes, rectangle corner radii, line arrowheads, frame strokes
+    and the density and feathering of a layer or vector mask.
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" highlights the object under the pointer and applies the adjustment on click,
   Overlay shows the painted areas

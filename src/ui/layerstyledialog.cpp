@@ -731,7 +731,10 @@ void LayerStyleDialog::buildPages()
         f->setRange(min, std::max(max, typedMax)); // la saisie peut dépasser la piste
         f->setDecimals(0);
         f->setMaximumWidth(70);
-        if (name) f->setObjectName(QLatin1String(name));
+        if (name) {
+            f->setObjectName(QLatin1String(name));
+            s->setObjectName(QLatin1String(name) + QStringLiteral("Slider"));
+        }
         g->addWidget(new QLabel(label), row, 0);
         g->addWidget(s, row, 1);
         g->addWidget(f, row, 2);
@@ -1334,7 +1337,7 @@ void LayerStyleDialog::buildPages()
         angleRow(g, true, true);
         // Piste de 0 à 300 px (PhotoCraft) ; au clavier, la distance va jusqu'à 30 000 px, comme dans les fichiers PSD
         slider(g, tr("Distance :"), 0, 300, tr("px"), [](Effect& e) -> float& { return e.distance; }, 1, drop ? "shadowDistance" : nullptr, 30000);
-        slider(g, drop ? tr("Grossi :") : tr("Maigri :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01);
+        slider(g, drop ? tr("Grossi :") : tr("Maigri :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01, drop ? "shadowSpread" : nullptr);
         slider(g, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, drop ? "shadowSize" : nullptr);
         QGridLayout* q = group(v, tr("Qualité"));
         contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });
@@ -1387,7 +1390,7 @@ void LayerStyleDialog::buildPages()
                 if (Effect* e = current()) (e->center ? center : edge)->setChecked(true);
             });
         }
-        slider(el, inner ? tr("Maigri :") : tr("Grossi :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01);
+        slider(el, inner ? tr("Maigri :") : tr("Grossi :"), 0, 100, QStringLiteral("%"), [](Effect& e) -> float& { return e.spread; }, 0.01, inner ? nullptr : "glowSpread");
         slider(el, tr("Taille :"), 0, 250, tr("px"), [](Effect& e) -> float& { return e.size; }, 1, inner ? nullptr : "glowSize");
         QGridLayout* q = group(v, tr("Qualité"));
         contourRow(q, tr("Contour :"), [](Effect& e) -> img::FxContour& { return e.contour; }, [](Effect& e) -> bool& { return e.antiAlias; });

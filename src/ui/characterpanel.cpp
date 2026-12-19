@@ -7,6 +7,7 @@
 #include "toolstate.h"
 #include "textrender.h"
 
+#include <QAbstractItemView>
 #include <QCollator>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -70,12 +71,13 @@ QDoubleSpinBox* spin(const QString& tip, double lo, double hi, const QString& su
 
 } // namespace
 
-CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
+CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
-    setObjectName(QStringLiteral("characterPanel"));
+    setObjectName(properties ? QStringLiteral("propertiesCharacter") : QStringLiteral("characterPanel"));
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(8, 8, 8, 8);
-    root->setSpacing(6);
+    const int margin = properties ? 0 : 8;
+    root->setContentsMargins(margin, margin, margin, margin);
+    root->setSpacing(properties ? 2 : 6);
 
     // Police et style
     auto* fontRow = new QHBoxLayout;
@@ -90,8 +92,9 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
 
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(8);
-    grid->setVerticalSpacing(6);
+    grid->setVerticalSpacing(properties ? 2 : 6);
     size_ = editable(tr("Définir le corps de la police"), {tr("Autre")}, "type");
+    size_->setObjectName(QStringLiteral("characterSize"));
     size_->insertSeparator(1);
     static_cast<QStandardItemModel*>(size_->model())->item(0)->setEnabled(false);
     leading_ = editable(tr("Définir l'interlignage"), {tr("(Auto)")}, nullptr);
@@ -124,10 +127,26 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         l->setStyleSheet(QStringLiteral("color: #b4b4b4;"));
         return l;
     };
-    grid->addWidget(size_, 0, 0);
-    grid->addWidget(leading_, 0, 1);
-    grid->addWidget(kerning_, 1, 0);
-    grid->addWidget(tracking_, 1, 1);
+    const auto measure = [&](QComboBox* box, int row, int col, const QString& glyph) {
+        if (!properties || glyph.isEmpty()) {
+            grid->addWidget(box, row, col);
+            return;
+        }
+        auto* l = label(glyph);
+        l->setBuddy(box);
+        l->setToolTip(box->toolTip());
+        auto* cell = new QHBoxLayout;
+        cell->setSpacing(3);
+        cell->addWidget(l);
+        cell->addWidget(box, 1);
+        grid->addLayout(cell, row, col);
+    };
+    measure(size_, 0, 0, {});
+    measure(leading_, 0, 1, QStringLiteral("A↕"));
+    measure(kerning_, 1, 0, QStringLiteral("AV"));
+    measure(tracking_, 1, 1, QStringLiteral("A↔"));
+    grid->setColumnStretch(0, 1);
+    grid->setColumnStretch(1, 1);
     auto* vRow = new QHBoxLayout;
     vRow->addWidget(label(QStringLiteral("IT")));
     vRow->addWidget(vscale_, 1);
@@ -159,7 +178,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
         b->setToolTip(tips[k]);
         b->setCheckable(true);
         b->setAutoRaise(true);
-        b->setFixedSize(26, 24);
+        b->setFixedSize(properties ? QSize(24, 21) : QSize(26, 24));
         QFont f = b->font();
         f.setBold(k == 0);
         f.setItalic(k == 1);
@@ -201,7 +220,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
             b->setFont(f);
         }
         b->setAutoRaise(true);
-        b->setFixedSize(23, 24);
+        b->setFixedSize(properties ? QSize(21, 21) : QSize(23, 24));
         b->setCheckable(true);
         openType_[k] = b;
         openType->addWidget(b);
@@ -214,7 +233,7 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     root->addLayout(openType);
     // Chiffres : ceux avec lesquels 0 à 9 sont dessinés (PhotoCraft #10996, #6685), dans l'ordre de PhotoCraft
     auto* digitRow = new QHBoxLayout;
-    digitRow->addWidget(new QLabel(tr("Chiffres :")));
+    if (!properties) digitRow->addWidget(new QLabel(tr("Chiffres :")));
     digits_ = new QComboBox;
     digits_->setObjectName(QStringLiteral("characterDigits"));
     digits_->addItems({tr("Tels que tapés"), tr("Occidentaux"), tr("Contextuels"), tr("Dévanagari"), tr("Bengali"), tr("Gourmoukhi"), tr("Goudjarati"),
@@ -223,7 +242,6 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     digitRow->addWidget(digits_, 1);
     root->addLayout(digitRow);
     // Langue (les 59 de PhotoCraft, par ordre alphabétique) et lissage
-    auto* bottom = new QHBoxLayout;
     language_ = new QComboBox;
     language_->setObjectName(QStringLiteral("characterLanguage"));
     {
@@ -238,10 +256,25 @@ CharacterPanel::CharacterPanel(ToolState* tools, QWidget* parent) : QWidget(pare
     antialias_ = new QComboBox;
     antialias_->addItems({tr("Sans"), tr("Net"), tr("Précis"), tr("Fort"), tr("Léger"), tr("Windows LCD"), tr("Windows")});
     antialias_->setToolTip(tr("Définir la méthode de lissage"));
-    bottom->addWidget(language_, 1);
-    bottom->addWidget(antialias_, 1);
-    root->addLayout(bottom);
-    root->addStretch();
+    if (properties) {
+        // Dans Propriétés le lissage rejoint l'orientation dans Options de texte.
+        antialias_->setParent(this);
+        antialias_->setObjectName(QStringLiteral("propertiesAntialias"));
+        digitRow->addWidget(language_, 1);
+        for (auto* box : findChildren<QComboBox*>()) {
+            box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            box->setAccessibleName(box->toolTip());
+        }
+        for (auto* spin : {vscale_, hscale_, shift_}) spin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        family_->view()->setMinimumWidth(280);
+        language_->view()->setMinimumWidth(language_->view()->sizeHintForColumn(0) + 32);
+    } else {
+        auto* bottom = new QHBoxLayout;
+        bottom->addWidget(language_, 1);
+        bottom->addWidget(antialias_, 1);
+        root->addLayout(bottom);
+        root->addStretch();
+    }
 
     // La frappe filtre les familles. Seul un choix validé change le texte.
     connect(family_, &QFontComboBox::activated, this, [this](int index) {

@@ -1,18 +1,16 @@
-// Panneau Propriétés, comme dans Photoshop (règles de PhotoCraft, panels/properties.rs) : sous un en-tête (icône et
-// genre de la cible), les sections de ce qui est choisi.
-//   Document (aucun calque, ou l'arrière-plan) : Zone de travail (L, H, X, Y, orientation, résolution, mode,
-//     profondeur, remplissage), Règles et grilles, Repères.
-//   Calque : Transformer (L, H liés, X, Y ; la référence est le coin haut gauche du contenu), Aspect d'un calque
-//     de forme (fond, contour : couleur, épaisseur, type, alignement, extrémités, angles), Aligner et répartir,
-//     Actions rapides du genre de calque.
-//   Calque de réglage ou de remplissage : son réglage (le bouton ouvre ses commandes).
-//   Masque de fusion choisi : Densité, Contour progressif, Affiner, puis les boutons du masque.
+// Propriétés suit la cible du document (PhotoCraft, panels/properties.rs). Les sections repliables
+// partagent les commandes des menus, les éditeurs de réglages et les panneaux Caractère et Paragraphe.
+// Le cadre de transformation couvre la sélection. Les options de texte, de forme et de masque
+// concernent le calque actif. Le document propose la zone de travail, les unités et les repères.
 #pragma once
 
 #include <QPointer>
 #include <QWidget>
+#include <QSet>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include "core/adjust.h"
 #include "core/geometry.h"
@@ -21,16 +19,22 @@ class QAction;
 class QDoubleSpinBox;
 class AdjustDialog;
 class QLabel;
+class QScrollArea;
 class QToolButton;
 class QVBoxLayout;
 class Session;
+class CharacterPanel;
+class ParagraphPanel;
+struct ToolState;
 
 class PropertiesPanel : public QWidget {
     Q_OBJECT
 public:
     using CommandLookup = std::function<QAction*(const QString&)>;
-    explicit PropertiesPanel(CommandLookup commands, QWidget* parent = nullptr);
-    void setSession(Session* s); // et rafraîchit
+    explicit PropertiesPanel(CommandLookup commands, ToolState* tools, QWidget* parent = nullptr);
+    void refreshText(bool editing);
+    void setRulerUnit(int unit);
+    void setSession(Session* s, std::vector<int> components = {}); // et rafraîchit
     void refresh();
     void transformStateChanged(); // champs lus seulement pendant une transformation
     void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
@@ -44,12 +48,18 @@ public:
     QDoubleSpinBox* field(const QString& name) const; // « width », « height », « x », « y », « canvasWidth »…
 
 signals:
+    void textChanged();
+    void familyHovered(const QString& family);
+    void orientationRequested();
+    void rulerUnitRequested(int unit);
+    void mergeShapesRequested();
     void editAdjustmentRequested(int layer);
     void smartInterpolationRequested(img::Resample method);
     void canvasSizeRequested(const QRect& r); // nouvelle zone de travail dans l'ancienne (centrée, comme PhotoCraft)
 
 private:
     void rebuild();
+    void updateTransformFields(const QRectF& box);
 public:
     // Densité (%) et Contour progressif (px) d'un masque, curseur et champ (aussi dans la barre des tâches du masque) ;
     // set(densité, contour, valider), commit : le curseur lâché fait l'état d'historique
@@ -59,7 +69,13 @@ private:
     void documentBody(QVBoxLayout* v);
     void artboardBody(QVBoxLayout* v);
     void layerBody(QVBoxLayout* v);
+    void transformSection(QVBoxLayout* v, const QRectF& box);
+    void transformComponents(int field, double value);
+    void textSections(QVBoxLayout* v);
+    void alignmentSection(QVBoxLayout* v);
+    void updateHeader();
     void maskBody(QVBoxLayout* v);
+    void refineRow(QVBoxLayout* sec, bool vector);
     void vectorMaskSection(QVBoxLayout* v);
     void frameSection(QVBoxLayout* v, int frame);    // Cadre : taille, position, image, ajustements
     void shapeAppearance(QVBoxLayout* v, int index); // Aspect d'un calque de forme : fond, contour
@@ -72,13 +88,37 @@ private:
     void updateAdjustmentRow();
 
     CommandLookup commands_;
+    ToolState* tools_;
+    CharacterPanel* character_ = nullptr;
+    ParagraphPanel* paragraph_ = nullptr;
+    bool textEditing_ = false;
+    std::shared_ptr<ToolState> layerText_; // réglages du calque pendant la saisie d’un masque de texte
+    int unit_ = 0;
+    std::optional<uint64_t> arrowDefaults_; // trait dont les pointes servent de modèle à l’outil
+    QSet<QString> collapsed_;
     QPointer<Session> session_;
+    std::vector<int> components_;
+    struct Target {
+        QPointer<Session> session;
+        std::optional<uint64_t> layer;
+        bool mask;
+        bool multiple;
+        int path;
+        std::vector<int> components;
+        bool operator==(const Target&) const = default;
+    };
+    Target target_{};
+    QMetaObject::Connection afterScrub_;
+    QScrollArea* scroll_ = nullptr;
     QWidget* body_ = nullptr;
+    QLabel* name_ = nullptr;
     QLabel* kind_ = nullptr;
     QLabel* icon_ = nullptr;
+    bool canvasLinked_ = false;
     bool linked_ = true; // L et H liés
     bool rebuilding_ = false;
     bool transformBox_ = false;
+    std::function<bool()> refreshLayer_;
     AdjustmentEditor adjustmentEditor_;
     QPointer<AdjustDialog> editor_;      // commandes du calque de réglage montré
     QPointer<Session> editorSession_;

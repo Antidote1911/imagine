@@ -9657,6 +9657,35 @@ private slots:
         // Un contour noir de 1 px (Couleur… ouvre le sélecteur ; ici, directement)
         s->setShapeStroke(i, img::ShapeStroke{});
         QTRY_VERIFY((width = qobject_cast<QDoubleSpinBox*>(find("shapeStrokeWidth"))) && width->isEnabled());
+        // Le champ de contour doit recevoir tout le glissement, y compris le retour à la valeur de départ avec Échap.
+        for (bool cancel : {true, false}) {
+            canvas->setFocus();
+            QCoreApplication::processEvents();
+            const auto* stroke = qobject_cast<QDoubleSpinBox*>(find("shapeStrokeWidth"));
+            QVERIFY(stroke);
+            QPointer<QLineEdit> field = stroke->findChild<QLineEdit*>();
+            QVERIFY(field);
+            const QPoint from(8, field->height() / 2);
+            QTest::mousePress(field, Qt::LeftButton, {}, from);
+            const auto release = qScopeGuard([&] {
+                if (field) QTest::mouseRelease(field, Qt::LeftButton, {}, from + QPoint(12, 0));
+            });
+            for (int dx : {6, 12}) {
+                const QPoint to = from + QPoint(dx, 0);
+                QMouseEvent move(QEvent::MouseMove, to, field->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(field, &move);
+                QCoreApplication::processEvents();
+                QVERIFY(field && find("shapeStrokeWidth") == stroke);
+                QCOMPARE(s->doc().layer(i).stroke->width, float(1 + dx));
+            }
+            if (cancel) {
+                QTest::keyClick(field, Qt::Key_Escape);
+                QCOMPARE(s->doc().layer(i).stroke->width, 1.0f);
+            }
+        }
+        QCOMPARE(s->doc().layer(i).stroke->width, 13.0f);
+        width = qobject_cast<QDoubleSpinBox*>(find("shapeStrokeWidth"));
+        QVERIFY(width && width->value() == 13);
         width->setValue(3);
         QCOMPARE(s->doc().layer(i).stroke->width, 3.0f);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Modifier le calque de forme"));
@@ -9684,6 +9713,181 @@ private slots:
             QTest::qWait(50);
             p->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/proprietes-forme.png"));
         }
+    }
+
+    void propertiesCompactLayouts()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(900, 600, true)->session();
+        auto* panel = w.propertiesPanel();
+        panel->setFixedSize(315, 390);
+        auto* scroll = panel->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        const auto check = [&](const QString& name) {
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+            QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                scroll->widget()->grab().save(dir + QStringLiteral("/proprietes-") + name + QStringLiteral(".png"));
+        };
+        check(QStringLiteral("document"));
+        s->addLayer();
+        s->doc().activeLayer()->pixels.fillRect({20, 10, 40, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Rouge"));
+        check(QStringLiteral("pixels"));
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        check(QStringLiteral("masque"));
+        s->setEditingMask(false);
+        img::LiveShape live;
+        live.rect = {52, 20, 104, 121};
+        s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), img::ShapeStroke{}, {}, true, live);
+        check(QStringLiteral("rectangle"));
+        live.kind = img::LiveShape::Kind::Line;
+        live.from = {30, 42};
+        live.to = {95, 161};
+        live.weight = 5;
+        s->newShapeLayer(img::livePath(live), {0, 0, 200, 255}, QStringLiteral("Trait"), {}, {}, true, live);
+        check(QStringLiteral("trait"));
+        img::FillContent fill;
+        fill.kind = img::FillContent::Kind::Gradient;
+        s->newFillLayer(fill, QStringLiteral("Dégradé"), QStringLiteral("Dégradé"));
+        check(QStringLiteral("degrade"));
+        using K = img::Adjustment::Kind;
+        for (auto kind : {K::BrightnessContrast, K::Exposure, K::HueSaturation, K::Levels, K::Curves, K::Vibrance,
+                          K::ColorBalance, K::BlackWhite, K::PhotoFilter, K::ChannelMixer, K::GradientMap,
+                          K::SelectiveColor, K::ColorLookup, K::Invert, K::Posterize, K::Threshold}) {
+            s->newAdjustmentLayer(img::Adjustment{.kind = kind}, QStringLiteral("Réglage"), QStringLiteral("Réglage"));
+            check(QStringLiteral("reglage-%1").arg(int(kind)));
+        }
+        const int child = s->doc().addLayer("Rouge");
+        s->doc().layer(child).pixels.fillRect({40, 30, 200, 160}, {255, 0, 0, 255});
+        const int f = s->makeFrame(img::rectShape(80, 60, 120, 80), {}, QStringLiteral("Cadre"), child);
+        s->setFrameStroke(f, img::ShapeStroke{});
+        s->selectFrame(f, Session::FrameTarget::Frame);
+        check(QStringLiteral("cadre"));
+        img::Layer board;
+        board.group = true;
+        board.artboard = img::Artboard{{50, 60, 120, 80}, img::Artboard::Background::White};
+        s->doc().restore({board}, 0, {});
+        s->commit(QStringLiteral("Plan"));
+        check(QStringLiteral("plan"));
+    }
+
+    void propertiesRulersAndSelection()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(400, 200, true)->session();
+        const int saved = Preferences::load().rulerUnit;
+        const auto restore = qScopeGuard([&] { w.setRulerUnit(saved); });
+        s->doc().resolution = 100;
+        auto* p = w.propertiesPanel();
+        p->setFixedSize(315, 390);
+        auto* scroll = p->findChild<QScrollArea*>();
+        auto* units = p->findChild<QComboBox*>(QStringLiteral("propertiesRulerUnit"));
+        QVERIFY(scroll && units);
+        QCOMPARE(units->count(), 7);
+        const int state = s->history().index();
+        units->setCurrentIndex(1);
+        emit units->activated(1);
+        QCOMPARE(Preferences::load().rulerUnit, 1);
+        QCOMPARE(p->field(QStringLiteral("canvasWidth"))->value(), 4.);
+        QCOMPARE(p->field(QStringLiteral("canvasHeight"))->value(), 2.);
+        QCOMPARE(s->history().index(), state);
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        auto* link = p->findChild<QToolButton*>(QStringLiteral("canvasLink"));
+        QVERIFY(link);
+        link->setChecked(true);
+        p->field(QStringLiteral("canvasWidth"))->setValue(5);
+        emit p->field(QStringLiteral("canvasWidth"))->editingFinished();
+        QCOMPARE(s->doc().width(), 500);
+        QCOMPARE(s->doc().height(), 250);
+        w.setRulerUnit(6);
+        QCOMPARE(p->field(QStringLiteral("canvasWidth"))->value(), 100.);
+        s->addLayer();
+        const int first = s->doc().active();
+        s->doc().activeLayer()->pixels.fillRect({20, 10, 40, 20}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Rouge"));
+        s->addLayer();
+        const int second = s->doc().active();
+        s->doc().activeLayer()->pixels.fillRect({80, 30, 40, 30}, {0, 255, 0, 255});
+        s->commit(QStringLiteral("Vert"));
+        s->setLayerSelection({first, second}, first);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 20.);
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 20.);
+        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
+        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.mergeShapeComponents")));
+        p->field(QStringLiteral("x"))->setValue(10.);
+        emit p->field(QStringLiteral("x"))->editingFinished();
+        QCOMPARE(img::contentBounds(s->doc().layer(first)).x, 50);
+        QCOMPARE(img::contentBounds(s->doc().layer(second)).x, 110);
+        w.setRulerUnit(0);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 100.);
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 50.);
+        s->setLayerSelection({0, second}, 0);
+        QCOMPARE(p->kind(), QStringLiteral("Document"));
+        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.align.leftEdges")));
+        s->setActiveLayer(first);
+        QVERIFY(!p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
+    }
+
+    void propertiesPathComponents()
+    {
+        MainWindow w;
+        w.show();
+        auto* c = w.newDocument(400, 300, true);
+        auto* s = c->session();
+        auto* p = w.propertiesPanel();
+        const int index = s->newPath(QStringLiteral("Composants"));
+        const auto first = img::rectShape(20, 40, 100, 50).subpaths.front();
+        const auto second = img::rectShape(170, 80, 60, 30).subpaths.front();
+        s->pathAt(index)->subpaths = {first, second};
+        s->pathEdited(QStringLiteral("Deux rectangles"));
+        w.setTool(Tool::PathSelection);
+        c->selectComponents(0, 1);
+        QCOMPARE(p->kind(), QStringLiteral("Document"));
+        QVERIFY(p->field(QStringLiteral("canvasWidth")));
+        QVERIFY(p->field(QStringLiteral("width")));
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 100.);
+        const auto history = s->history().index();
+        p->field(QStringLiteral("width"))->setValue(120);
+        emit p->field(QStringLiteral("width"))->editingFinished();
+        QCOMPARE(s->history().index(), history + 1);
+        QCOMPARE(p->field(QStringLiteral("height"))->value(), 60.);
+        QCOMPARE(c->selectedComponents(), std::vector<int>{0});
+        QVERIFY(s->pathAt(index)->subpaths[1] == second);
+        auto* oldX = p->field(QStringLiteral("x"));
+        oldX->setValue(99);
+        c->selectComponents(1, 1);
+        emit oldX->editingFinished(); // la saisie de l'ancien composant ne doit pas suivre la sélection
+        QCOMPARE(p->field(QStringLiteral("x"))->value(), 170.);
+        QCOMPARE(s->history().index(), history + 1);
+        p->field(QStringLiteral("x"))->setValue(210);
+        emit p->field(QStringLiteral("x"))->editingFinished();
+        QCOMPARE(s->history().index(), history + 2);
+        QCOMPARE(img::subpathBounds(s->pathAt(index)->subpaths[1])[0], 210.);
+        QCOMPARE(img::subpathBounds(s->pathAt(index)->subpaths[0])[0], 20.);
+        s->undo();
+        QVERIFY(s->pathAt(index)->subpaths[1] == second);
+        // Un trait vertical ne peut pas être élargi par une mise à l'échelle.
+        s->pathAt(index)->subpaths.push_back({false, {img::Knot::corner(40, 10), img::Knot::corner(40, 80)}});
+        s->pathEdited(QStringLiteral("Trait"));
+        c->selectComponents(2, 1);
+        const int before = s->history().index();
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 0.);
+        p->field(QStringLiteral("width"))->setValue(12);
+        emit p->field(QStringLiteral("width"))->editingFinished();
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(p->field(QStringLiteral("width"))->value(), 0.);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("taille nulle")));
+        w.setTool(Tool::Move);
+        QVERIFY(!p->field(QStringLiteral("width")));
     }
 
     void propertiesPanel()
@@ -9724,11 +9928,14 @@ private slots:
         QCOMPARE(b, (img::Rect{20, 30, 80, 40}));
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Transformation"));
         QCOMPARE(p->field(QStringLiteral("height"))->value(), double(b.h));
-        // X : le calque se déplace
+        // X : le calque se déplace sans remplacer les champs du même calque.
+        const QPointer<QDoubleSpinBox> x = p->field(QStringLiteral("x"));
         p->field(QStringLiteral("x"))->setValue(100);
         emit p->field(QStringLiteral("x"))->editingFinished();
         b = img::contentBounds(*s->doc().activeLayer());
         QCOMPARE(b.x, 100);
+        QVERIFY(x && p->field(QStringLiteral("x")) == x);
+        QCOMPARE(x->value(), 100.0);
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacer"));
         // Transformation en cours : les champs se lisent sans se modifier (PhotoCraft #17887)
         const int state = s->history().index();
@@ -9791,6 +9998,9 @@ private slots:
             QApplication::processEvents();
             auto* vd = p->findChild<QDoubleSpinBox*>(QStringLiteral("vectorMaskDensityField"));
             QVERIFY(vd && vd->isEnabled());
+            auto* refine = p->findChild<QWidget*>(QStringLiteral("vectorMaskRefine"));
+            QVERIFY(refine && !refine->isEnabled());
+            QCOMPARE(refine->findChildren<QPushButton*>().size(), 3);
             vd->setValue(30);
             QCOMPARE(s->doc().activeLayer()->vmask->density, 0.3f);
             QApplication::processEvents();
@@ -15442,6 +15652,67 @@ private slots:
             QVERIFY(jitter && jitter->isEnabled());
         }
         QCOMPARE(QApplication::allWidgets().size(), before);
+    }
+
+    void layerStylePreviewKeepsProperties()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(120, 80, true)->session();
+        auto* panel = w.propertiesPanel();
+        auto* scroll = panel->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        scroll->setFixedHeight(120); // le panneau doit défiler, même sur un grand écran
+        for (const bool shadow : {true, false}) {
+            if (shadow) {
+                s->addLayer();
+                s->doc().activeLayer()->pixels.fillRect({20, 10, 40, 30}, {180, 90, 30, 255});
+                s->commit(QStringLiteral("Peinture"));
+            } else s->setActiveLayer(0); // l'aperçu déverrouille temporairement l'arrière-plan
+            const int before = s->history().count();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                const auto prefix = shadow ? QStringLiteral("shadow") : QStringLiteral("glow");
+                auto* spreadTrack = dlg->findChild<QSlider*>(prefix + QStringLiteral("SpreadSlider"));
+                auto* sizeTrack = dlg->findChild<QSlider*>(prefix + QStringLiteral("SizeSlider"));
+                QVERIFY(spreadTrack && sizeTrack);
+                spreadTrack->setValue(47);
+                sizeTrack->setValue(40);
+                QCoreApplication::processEvents();
+                const QPointer<QDoubleSpinBox> width = panel->field(QStringLiteral("width"));
+                QVERIFY(width);
+                auto* bar = scroll->verticalScrollBar();
+                QTRY_VERIFY(bar->maximum() > 0);
+                bar->setValue(bar->maximum());
+                const int position = bar->value();
+                QSignalSpy pixels(s, &Session::pixelsChanged);
+                QSignalSpy layers(s, &Session::layersChanged);
+                for (auto* track : {spreadTrack, sizeTrack}) {
+                    const int y = track->height() / 2;
+                    QTest::mousePress(track, Qt::LeftButton, {}, QPoint(track->width() / 4, y));
+                    for (int step : {4, 5, 6}) {
+                        QTest::mouseMove(track, QPoint(track->width() * step / 10, y));
+                        QCoreApplication::processEvents();
+                        QVERIFY(width && panel->field(QStringLiteral("width")) == width);
+                        QCOMPARE(bar->value(), position);
+                    }
+                    QTest::mouseRelease(track, Qt::LeftButton, {}, QPoint(track->width() * 6 / 10, y));
+                }
+                QVERIFY(pixels.count() >= 4);
+                QCOMPARE(layers.count(), 0);
+                const auto& effect = s->doc().activeLayer()->style->items.front();
+                QVERIFY(effect.spread > 0.5f && effect.size > 120);
+                QCOMPARE(s->history().count(), before);
+            });
+            w.command(shadow ? QStringLiteral("layer.layerStyle.dropShadow") : QStringLiteral("layer.layerStyle.outerGlow"))->trigger();
+            QCOMPARE(s->doc().activeLayer()->background, !shadow);
+            QVERIFY(!s->doc().activeLayer()->style);
+            QCOMPARE(s->history().count(), before);
+        }
     }
 
     void layerStyles()
@@ -23593,6 +23864,168 @@ private slots:
         QToolTip::hideText();
     }
 
+    void propertiesTypeControls()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(900, 600, true);
+        auto* s = canvas->session();
+        auto* p = w.propertiesPanel();
+        p->setFixedSize(315, 390);
+        auto* scroll = p->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        img::TextContent t;
+        t.text = "Imagine";
+        t.size = 32;
+        t.m = {1, 0, 0, 1, 160, 260};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        QCoreApplication::processEvents();
+        auto* character = p->findChild<CharacterPanel*>();
+        auto* paragraph = p->findChild<ParagraphPanel*>();
+        QVERIFY(character && paragraph);
+        QCOMPARE(character->sizeBox()->currentText(), QStringLiteral("32 pt"));
+        QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(!paragraph->alignButton(3)->isEnabled());
+        auto* toggle = [&]() -> QToolButton* {
+            for (auto* b : p->findChildren<QToolButton*>(QStringLiteral("propertiesSection")))
+                if (b->text() == QStringLiteral("Caractère")) return b;
+            return nullptr;
+        }();
+        QVERIFY(toggle);
+        const int expanded = scroll->verticalScrollBar()->maximum();
+        toggle->click();
+        QTRY_VERIFY(!character->isVisibleTo(p) && scroll->verticalScrollBar()->maximum() < expanded);
+        toggle->click();
+        QTRY_VERIFY(character->isVisibleTo(p));
+        character->sizeBox()->setEditText(QStringLiteral("48 pt"));
+        emit character->sizeBox()->lineEdit()->editingFinished();
+        QCOMPARE(s->doc().activeLayer()->text->size, 48.f);
+        QCOMPARE(w.characterPanel()->sizeBox()->currentText(), QStringLiteral("48 pt"));
+        character->styleButton(0)->click();
+        QVERIFY(s->doc().activeLayer()->text->styles & img::CharStyle::FauxBold);
+        paragraph->alignButton(1)->click();
+        QCOMPARE(s->doc().activeLayer()->text->align, img::TextContent::Align::Center);
+        paragraph->field(3)->setValue(12);
+        QCOMPARE(s->doc().activeLayer()->text->spaceBefore, 12.f);
+        character->antialiasBox()->setCurrentIndex(0);
+        emit character->antialiasBox()->activated(0);
+        QCOMPARE(int(s->doc().activeLayer()->text->antialias), 0);
+        auto* vertical = p->findChild<QToolButton*>(QStringLiteral("type.orientation.vertical"));
+        QVERIFY(vertical && vertical->isEnabled());
+        vertical->click();
+        QVERIFY(s->doc().activeLayer()->text->vertical);
+        s->undo();
+        QVERIFY(!s->doc().activeLayer()->text->vertical);
+        w.command(QStringLiteral("type.convertToParagraphText"))->trigger();
+        QVERIFY(s->doc().activeLayer()->text->box);
+        QTRY_VERIFY(p->findChild<ParagraphPanel*>()->alignButton(3)->isEnabled());
+        // La barre d'options suit le brouillon du masque, Propriétés le calque de texte resté actif.
+        w.setTool(Tool::HorizontalTypeMask);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({60, 75}).toPoint());
+        QVERIFY(canvas->isEditingText());
+        QTest::keyClicks(canvas, QStringLiteral("Masque"));
+        const float draftSize = w.tools().text.size;
+        auto* layerCharacter = p->findChild<CharacterPanel*>();
+        QVERIFY(layerCharacter);
+        QCOMPARE(layerCharacter->sizeBox()->currentText(), QStringLiteral("48 pt"));
+        layerCharacter->sizeBox()->setEditText(QStringLiteral("36 pt"));
+        emit layerCharacter->sizeBox()->lineEdit()->editingFinished();
+        QCOMPARE(s->doc().activeLayer()->text->size, 36.f);
+        QCOMPARE(w.tools().text.size, draftSize);
+        canvas->cancelText();
+        w.setTool(Tool::Move);
+        QCOMPARE(p->findChild<CharacterPanel*>()->sizeBox()->currentText(), QStringLiteral("36 pt"));
+        s->addLayer();
+        QVERIFY(!p->findChild<CharacterPanel*>() && !p->findChild<ParagraphPanel*>());
+    }
+
+    void textSizeKeepsProperties()
+    {
+        QSettings().remove(QStringLiteral("taskBar"));
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(1800, 900, true);
+        auto* s = canvas->session();
+        w.setTool(Tool::Type);
+        w.tools().text.size = 32;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({180, 420}).toPoint());
+        QTest::keyClicks(canvas, QStringLiteral("Lorem Ipsum"));
+        QTest::keyClick(canvas, Qt::Key_A, Qt::ControlModifier);
+        QTRY_VERIFY(w.typeTaskBar() && w.typeTaskBar()->isVisible());
+        auto* task = w.typeTaskBar()->findChild<QDoubleSpinBox*>(QStringLiteral("typeTaskBarSize"));
+        QComboBox* top = nullptr;
+        for (auto* box : w.findChildren<QComboBox*>(QStringLiteral("textSize")))
+            if (box->isVisible()) top = box;
+        QVERIFY(task && top);
+        auto* panel = w.propertiesPanel();
+        auto* scroll = panel->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        // Les actions rapides se répartissent sur une ou deux colonnes selon la place disponible.
+        auto* convert = panel->findChild<QPushButton*>(QStringLiteral("type.convertToShape"));
+        auto* paragraph = panel->findChild<QPushButton*>(QStringLiteral("type.convertToParagraphText"));
+        QVERIFY(convert && paragraph);
+        panel->setFixedWidth(720);
+        QTRY_VERIFY(convert->x() < paragraph->x());
+        panel->setFixedWidth(315);
+        QTRY_VERIFY(convert->y() < paragraph->y());
+        QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        scroll->setFixedHeight(120);
+        QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
+        const auto drag = [&](QLineEdit* field, int dx) {
+            QVERIFY(field);
+            canvas->setFocus();
+            QCoreApplication::processEvents();
+            const QPointer<QDoubleSpinBox> width = panel->field(QStringLiteral("width"));
+            QVERIFY(width);
+            const double initial = width->value();
+            auto* distribute = panel->findChild<QToolButton*>(QStringLiteral("layer.distribute.topEdges"));
+            QVERIFY(distribute && !distribute->icon().isNull());
+            const int horizontal = scroll->horizontalScrollBar()->maximum();
+            auto* bar = scroll->verticalScrollBar();
+            bar->setValue(bar->maximum());
+            const int position = bar->value();
+            const QPoint from(8, field->height() / 2);
+            const QPoint global = field->mapToGlobal(from);
+            QTest::mousePress(field, Qt::LeftButton, {}, from);
+            const auto release = qScopeGuard([&] { QTest::mouseRelease(field, Qt::LeftButton, {}, from + QPoint(dx, 0)); });
+            for (int step = 1; step <= 3; ++step) {
+                const QPoint to = global + QPoint(step * dx / 3, 0);
+                QMouseEvent move(QEvent::MouseMove, field->mapFromGlobal(to), to, Qt::NoButton, Qt::LeftButton, {});
+                QApplication::sendEvent(field, &move);
+                QCoreApplication::processEvents();
+                QVERIFY(width && panel->field(QStringLiteral("width")) == width);
+                QCOMPARE(bar->value(), position);
+                QCOMPARE(scroll->horizontalScrollBar()->maximum(), horizontal);
+                QVERIFY(!distribute->icon().isNull());
+                QCOMPARE(top->currentText(), w.tools().textUnits.format(task->value()));
+                QCOMPARE(width->value(), double(img::contentBounds(*s->doc().activeLayer()).w));
+                QVERIFY(width->value() != initial);
+                QVERIFY(canvas->isEditingText());
+            }
+        };
+        drag(top->lineEdit(), 30);
+        task->setValue(203.82);
+        QCOMPARE(top->currentText(), w.tools().textUnits.format(203.82));
+        QVERIFY(top->lineEdit()->width() >= top->fontMetrics().horizontalAdvance(top->currentText()) + 4);
+        QVERIFY(task->width() >= task->sizeHint().width());
+        drag(task->findChild<QLineEdit*>(), -30);
+        auto* character = panel->findChild<CharacterPanel*>();
+        QVERIFY(character && character->sizeBox()->currentText() == top->currentText());
+        drag(character->sizeBox()->lineEdit(), 10);
+        QCOMPARE(character->sizeBox()->currentText(), top->currentText());
+        QTest::keyClick(canvas, Qt::Key_Home);
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        character->styleButton(0)->click();
+        QVERIFY(s->doc().activeLayer()->text->styleAt(0).styles & img::CharStyle::FauxBold);
+        QVERIFY(!(s->doc().activeLayer()->text->styleAt(1).styles & img::CharStyle::FauxBold));
+        canvas->cancelText();
+    }
+
     void typeTaskBar()
     {
         QSettings().remove(QStringLiteral("taskBar"));
@@ -24101,6 +24534,22 @@ private slots:
         lv = img::liveShape(*s->doc().layer(lineIndex).vmask);
         QVERIFY(lv && std::abs(img::lineFrameSize(*lv)->first - 100) < 1e-6 && std::abs(img::lineAngle(*lv) - angle) < 1e-6);
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Mettre à l'échelle les tracés"));
+        // Les pointes et les réglages par défaut de l'outil sont indépendants tant que la case reste décochée.
+        auto* tip = props->findChild<QCheckBox*>(QStringLiteral("liveShapeArrowEnd"));
+        QVERIFY(tip && !tip->isChecked());
+        tip->click();
+        QVERIFY(img::liveShape(*s->doc().layer(lineIndex).vmask)->arrowEnd);
+        QVERIFY(!w.tools().shape.arrowEnd);
+        props->findChild<QCheckBox*>(QStringLiteral("liveShapeArrowDefault"))->click();
+        QVERIFY(w.tools().shape.arrowEnd);
+        props->field(QStringLiteral("liveShapeArrowWidth"))->setValue(12);
+        props->field(QStringLiteral("liveShapeArrowLength"))->setValue(16);
+        props->field(QStringLiteral("liveShapeArrowConcavity"))->setValue(-25);
+        lv = img::liveShape(*s->doc().layer(lineIndex).vmask);
+        QVERIFY(lv && lv->arrowWidth == 12 && lv->arrowLength == 16 && lv->arrowConcavity == -25);
+        QCOMPARE(w.tools().shape.arrowConcavity, -25.);
+        s->undo();
+        QVERIFY(img::liveShape(*s->doc().layer(lineIndex).vmask)->arrowConcavity != -25);
         // Symétrie axe horizontal : le trait reste dynamique
         w.command(QStringLiteral("edit.transform.flipHorizontal"))->trigger();
         QVERIFY(img::liveShape(*s->doc().layer(lineIndex).vmask));
@@ -27422,6 +27871,21 @@ private slots:
         w.tools().bundleNudges = true;
         auto* props = w.findChild<PropertiesPanel*>();
         QVERIFY(props);
+        auto* stroke = props->findChild<QCheckBox*>(QStringLiteral("frameStrokeEnabled"));
+        QVERIFY(stroke && !stroke->isChecked());
+        stroke->click();
+        QVERIFY(d.layer(f).stroke);
+        auto* strokeWidth = props->field(QStringLiteral("frameStrokeWidth"));
+        QVERIFY(strokeWidth);
+        strokeWidth->setValue(3.5);
+        QCOMPARE(d.layer(f).stroke->width, 3.5f);
+        auto* align = props->findChild<QComboBox*>(QStringLiteral("frameStrokeAlign"));
+        QVERIFY(align);
+        align->setCurrentIndex(2);
+        emit align->activated(2);
+        QCOMPARE(d.layer(f).stroke->align, img::StrokeAlign::Outside);
+        props->findChild<QCheckBox*>(QStringLiteral("frameStrokeEnabled"))->click();
+        QVERIFY(!d.layer(f).stroke);
         using Target = Session::FrameTarget;
         const auto choose = [&](Target t) {
             props->refresh();

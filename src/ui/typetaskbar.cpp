@@ -56,7 +56,7 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     size_->setSpecialValueText(QStringLiteral(" "));
     size_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     size_->setKeyboardTracking(false);
-    size_->setFixedWidth(78);
+    size_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     l->addWidget(size_);
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_ || v <= 0) return; // 0 : champ vide
@@ -123,7 +123,7 @@ void TypeTaskBar::refresh()
     if (changedUnit) {
         size_->setDecimals(units.kind == 0 ? 2 : 4);
         size_->setSuffix(units.suffix());
-        size_->setFixedWidth(units.kind == 0 ? 78 : 102);
+        size_->setMinimumWidth(units.kind == 0 ? 78 : 102);
     }
     size_->setMaximum(1296 * units.scale());
     const double size = tools_->mixedText(img::CharPatch::Size) ? 0 : t.size * units.scale();
