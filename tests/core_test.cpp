@@ -18265,6 +18265,70 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Photocraft, smart_map/tests.rs. Le filtre Photoshop mesure son centre dans l’objet placé.
+    for (int i = 0; i < 4; ++i) {
+        SmartFilter halo;
+        halo.command = "filter.render.lensFlare";
+        halo.values = {"-", "s:159", "r:159", "b:0", "b:0", "b:0", "b:0", "l:[0.762499988079071,0.6888889074325562]"};
+        halo.values[3 + i] = "b:1";
+        const auto fx = psd::filterToItem(halo);
+        CHECK(fx && fx->obj("Fltr"));
+        if (!fx || !fx->obj("Fltr")) return;
+        auto params = *fx->obj("Fltr");
+        const char* codes[] = {"Zm  ", "Nkn ", "Nkn1", "PnVs"};
+        CHECK(params.name == "Lens Flare" && params.classId == "LnsF" && params.number("Brgh") == 159);
+        CHECK(params.enumValue("Lns ") == codes[i] && params.obj("FlrC")->number("Hrzn") == 0.762499988079071);
+        psd::Writer output;
+        psd::writeDescriptor(output, *fx);
+        psd::Reader input(output.out);
+        const auto back = psd::filterFromItem(psd::readDescriptor(input));
+        CHECK(back.command == halo.command && back.values == halo.values);
+        const auto unsupported = [&](const psd::Descriptor& d) {
+            psd::Descriptor x("filterFX");
+            x.with("Fltr", psd::Value::obj(d));
+            return psd::filterFromItem(x).command == "psd.unsupportedFilter";
+        };
+        auto invalid = params;
+        invalid.set("Lns ", psd::Value::enumeration("Lns ", "Fish"));
+        CHECK(unsupported(invalid));
+        invalid.set("Lns ", psd::Value::enumeration("Type", codes[i]));
+        CHECK(unsupported(invalid));
+        invalid = params;
+        invalid.set("Brgh", psd::Value::dbl(159));
+        CHECK(unsupported(invalid));
+        invalid = params;
+        invalid.with("Brgh", psd::Value::integer(159));
+        CHECK(unsupported(invalid));
+        auto point = *params.obj("FlrC");
+        point.set("Hrzn", psd::Value::integer(1));
+        params.set("FlrC", psd::Value::obj(point));
+        CHECK(unsupported(params));
+        halo.values[7] = "l:[1]";
+        CHECK(!psd::filterToItem(halo));
+    }
+    for (const char* command : {"filter.render.clouds", "filter.render.differenceClouds", "filter.render.fibers"}) {
+        SmartFilter texture;
+        texture.command = command;
+        if (texture.command == "filter.render.fibers") texture.values = {"-", "s:16", "r:16", "s:4", "r:4"};
+        texture.values.insert(texture.values.end(), {"x:seed=4294967295", "x:fg=#ffffffff", "x:bg=#ff000000"});
+        const auto fx = psd::filterToItem(texture);
+        CHECK(fx && fx->obj("Fltr"));
+        if (!fx || !fx->obj("Fltr")) return;
+        CHECK(psd::filterFromItem(*fx).values == texture.values);
+        auto params = *fx->obj("Fltr");
+        const char* seed = params.classId == "Fbrs" ? "RndS" : "FlRs";
+        CHECK(!params.name.empty() && params.number(seed) == -1);
+        auto invalid = *fx;
+        params.set(seed, psd::Value::dbl(0.5));
+        invalid.set("Fltr", psd::Value::obj(params));
+        CHECK(psd::filterFromItem(invalid).command == "psd.unsupportedFilter");
+        invalid = *fx;
+        auto rgb = *fx->obj("FrgC");
+        rgb.set("Bl  ", psd::Value::dbl(256));
+        invalid.set("FrgC", psd::Value::obj(rgb));
+        CHECK(psd::filterFromItem(invalid).command == "psd.unsupportedFilter");
+    }
+
     // DspD est le seul champ petit-boutiste. Deux pixels de large, une ligne, plan rouge puis vert.
     psd::Descriptor displace("Dspl");
     const psd::Bytes raw{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 148, 108, 128, 128};

@@ -603,6 +603,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
 - In Lens Flare, click the thumbnail to position the flare. On a Smart Object, the center follows the
   bounds of the content when you move or resize it.
+  In PSD and PSB files, the center, brightness and lens type remain editable.
 - Shape Blur offers Circle, Ring, Square, Diamond, Triangle, Hexagon, Star, Heart and Cross.
   Choose Custom Shape to browse the library. The blur preserves the drawing’s orientation, holes
   and antialiased edges. Smart Filters and recorded actions keep a copy of the selected path.
