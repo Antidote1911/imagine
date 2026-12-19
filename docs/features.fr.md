@@ -332,6 +332,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Si le fichier lié a changé pendant que le document était fermé, Imagine conserve l'image enregistrée et
   signale le lien modifié. Choisissez Calque › Objets dynamiques › Mettre à jour le contenu modifié pour
   charger la nouvelle version. L'image reste aussi intacte si le fichier est introuvable ou illisible.
+- Déposez des images sur le canevas pour les incorporer au document visé dans l'ordre reçu.
+  Un dépôt sur un cadre remplace son contenu, même si le cadre n'est pas sélectionné.
+  Hors du canevas, les fichiers s'ouvrent dans des onglets distincts, dans l'ordre naturel de leurs noms.
 - Dans Fichier › Importer et incorporer, sélectionnez plusieurs fichiers pour placer chaque image
   sur son propre calque. Validez la transformation pour passer à la suivante ou appuyez sur Échap pour
   ignorer l'image en cours. Chaque placement validé s'annule en une étape. La série attend votre retour

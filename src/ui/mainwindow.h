@@ -235,7 +235,8 @@ public:
     bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr, const imageio::WriteOptions* options = nullptr);
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
-    void placeOne(CanvasWidget* canvas, const QString& path, bool linked, bool useFrame, QString* failure = nullptr);
+    // Un fichier choisi seul suit la sélection. Une série ou un dépôt cible le cadre donné ou la page (0).
+    void placeOne(CanvasWidget* canvas, const QString& path, bool linked, std::optional<uint64_t> frame = {}, QString* failure = nullptr);
     void placeNextFile();
     bool placingFile_ = false;
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée

@@ -26639,6 +26639,96 @@ private slots:
     }
 
     // Fichiers déposés : ouverts dans l'ordre naturel des noms
+    void dropOnCanvas()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage source(24, 16, QImage::Format_RGB32);
+        source.setDotsPerMeterX(2500);
+        source.setDotsPerMeterY(2500);
+        const auto first = dir.filePath(QStringLiteral("page_10.png"));
+        const auto second = dir.filePath(QStringLiteral("page_2.png"));
+        source.fill(Qt::red);
+        QVERIFY(source.save(first));
+        source.fill(Qt::green);
+        QVERIFY(source.save(second));
+        auto* view = w.newDocument(240, 180, false);
+        Session* s = view->session();
+        const auto drop = [&](QPoint pos, const QStringList& paths) {
+            QList<QUrl> urls;
+            for (const auto& path : paths) urls << QUrl::fromLocalFile(path);
+            QMimeData mime;
+            mime.setUrls(urls);
+            QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(&w, &enter);
+            QVERIFY(enter.isAccepted());
+            QDropEvent event(pos, Qt::CopyAction, &mime, Qt::LeftButton, {});
+            QApplication::sendEvent(&w, &event);
+            QVERIFY(event.isAccepted());
+        };
+        const auto at = [&](double x, double y) {
+            return view->mapTo(&w, view->viewRotation().map(view->fromDoc({x, y})).toPoint());
+        };
+        const auto active = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const int frame = s->makeFrame(img::rectShape(20, 20, 60, 40), std::nullopt, QStringLiteral("Cadre"), -1);
+        view->zoomTo(1, {});
+        view->centerOn({120, 90});
+        // Un dépôt hors du cadre sélectionné crée deux calques dans l'ordre reçu, sans tri par nom.
+        drop(at(175, 130), {first, second});
+        QCOMPARE(w.documentArea()->count(), 1);
+        QVERIFY(view->isTransforming() && active().name == "page_10");
+        QCOMPARE(w.tools().transform.box, QRectF(108, 82, 24, 16));
+        QCOMPARE(img::frameContent(s->doc(), frame), -1);
+        view->commitTransform();
+        QTRY_VERIFY(view->isTransforming() && active().name == "page_2");
+        view->cancelTransform();
+        QCOMPARE(active().name, std::string("page_10"));
+        const int before = s->history().index();
+        // La position du pointeur dans une vue tournée désigne le cadre, même s'il n'est pas actif.
+        view->setViewAngle(42);
+        drop(at(50, 40), {second});
+        QVERIFY(!view->isTransforming() && active().name == "page_2" && active().smart);
+        QCOMPARE(img::frameContent(s->doc(), frame + 1), frame);
+        QCOMPARE(img::contentBounds(active()), (img::Rect{38, 32, 24, 16}));
+        QCOMPARE(s->history().index(), before + 1);
+        s->undo();
+        QCOMPARE(img::frameContent(s->doc(), frame), -1);
+        view->setViewAngle(0);
+        s->doc().layer(frame).locks = img::LockPosition;
+        drop(at(50, 40), {first});
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("cadre est verrouillé")));
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(img::frameContent(s->doc(), frame), -1);
+        s->doc().layer(frame).locks = 0;
+        // Un dépôt distinct valide la boîte précédente et ouvre immédiatement la suivante.
+        drop(at(140, 110), {first});
+        QVERIFY(view->isTransforming());
+        w.tools().transform.x += 8;
+        drop(at(160, 120), {second});
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(view->isTransforming() && active().name == "page_2");
+        view->cancelTransform();
+        QCOMPARE(img::contentBounds(active()).x, 116);
+        // Hors de la vue, les fichiers s'ouvrent toujours dans l'ordre naturel de leurs noms.
+        drop(QPoint(50, 50), {first, second});
+        QCOMPARE(w.documentArea()->count(), 3);
+        QCOMPARE(w.canvasAt(1)->session()->path(), second);
+        QCOMPARE(w.canvasAt(2)->session()->path(), first);
+        // En mosaïque, le document visé reçoit le fichier, même si un autre était actif.
+        auto* other = w.currentSession();
+        QVERIFY(other != s);
+        w.documentArea()->arrange(DocumentArea::Layout::TileAllVertically);
+        QTRY_VERIFY(view->isVisible());
+        drop(view->mapTo(&w, view->rect().center()), {second});
+        QCOMPARE(w.currentSession(), s);
+        QVERIFY(view->isTransforming() && active().name == "page_2" && !other->isTransforming());
+        view->cancelTransform();
+    }
+
     void droppedFilesInNameOrder()
     {
         QCOMPARE(MainWindow::inNameOrder({QStringLiteral("/z/page_10.png"), QStringLiteral("/b/Page_2.png"), QStringLiteral("/a/page_1.png")}),

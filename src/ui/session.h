@@ -466,9 +466,16 @@ public:
     void setArtboardBackground(const img::Artboard& board, int only = -1); // toute la sélection, ou le plan indiqué
     // Le placement et sa transformation manuelle forment un seul état. Échap abandonne
     // le calque provisoire sans perdre les états rétablissables du document.
-    void queuePlaces(const QStringList& paths) { pendingPlaces_.append(paths); }
+    struct PendingPlace {
+        QString path;
+        uint64_t frame = 0; // cadre sous le pointeur au dépôt, ou 0 pour un calque indépendant
+    };
+    void queuePlaces(const QStringList& paths, uint64_t frame = 0)
+    {
+        for (const QString& path : paths) pendingPlaces_.append(PendingPlace{path, frame});
+    }
     bool hasPendingPlaces() const { return !pendingPlaces_.isEmpty(); }
-    QString takeNextPlace() { return pendingPlaces_.takeFirst(); }
+    PendingPlace takeNextPlace() { return pendingPlaces_.takeFirst(); }
     void stagePlacement(img::Layer layer, bool deselect, const QString& label);
     void finishPlacement(bool keep);
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
@@ -1147,7 +1154,7 @@ private:
         bool editingMask;
     };
     std::optional<Placement> placement_;
-    QStringList pendingPlaces_; // les chemins attendent leur tour dans le document destinataire
+    QList<PendingPlace> pendingPlaces_; // les chemins attendent leur tour dans le document destinataire
     LinkedFiles linkedFiles_;
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;

@@ -514,7 +514,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     CanvasWidget* canvas = currentCanvas();
     if (path.isEmpty() || !canvas) return;
     canvas->commitTransform();
-    if (!canvas->isTransforming()) placeOne(canvas, path, true, true);
+    if (!canvas->isTransforming()) placeOne(canvas, path, true);
 }
 
 void MainWindow::placeFiles(const QStringList& paths)
@@ -525,7 +525,7 @@ void MainWindow::placeFiles(const QStringList& paths)
     if (canvas->isTransforming()) return;
     Session* s = canvas->session();
     if (paths.size() == 1 && !s->hasPendingPlaces()) {
-        placeOne(canvas, paths.front(), false, true);
+        placeOne(canvas, paths.front(), false);
         return;
     }
     // Une série n'écrase pas l'image du cadre actif. Chaque fichier forme son propre calque.
@@ -545,14 +545,14 @@ void MainWindow::placeNextFile()
             connect(dialog, &QDialog::finished, this, [this] { QTimer::singleShot(0, this, &MainWindow::placeNextFile); }, Qt::SingleShotConnection);
             return;
         }
-        const QString path = s->takeNextPlace();
+        const auto next = s->takeNextPlace();
         QString error;
-        placeOne(canvas, path, false, false, &error);
+        placeOne(canvas, next.path, false, next.frame, &error);
         if (!error.isEmpty()) statusBar()->showMessage(error, 10000);
     }
 }
 
-void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked, bool useFrame, QString* failure)
+void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked, std::optional<uint64_t> frame, QString* failure)
 {
     const QPointer<Session> s = canvas->session();
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
@@ -575,11 +575,24 @@ void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked
     };
     // Le contenu d'un cadre est toujours un objet dynamique. Un cadre vide entièrement verrouillé
     // laisse l'image incorporée à côté, sauf si c'est un groupe qui le verrouille (PhotoCraft).
-    if (int f = useFrame ? img::frameOf(doc, doc.active()) : -1; f >= 0) {
+    int f = frame ? -1 : img::frameOf(doc, doc.active());
+    if (frame && *frame) {
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).uid == *frame && doc.layer(i).frame) {
+                f = i;
+                break;
+            }
+        if (f < 0) {
+            if (failure) *failure = tr("Le cadre de destination n'est plus disponible.");
+            return;
+        }
+    }
+    if (f >= 0) {
         const bool beside = !linked && (doc.layer(f).locks & img::LockAll) && img::frameContent(doc, f) < 0 && !(doc.parentOf(f) >= 0 && img::frameLocked(doc, doc.parentOf(f)));
         if (!beside) {
             if (img::frameLocked(doc, f)) {
-                QMessageBox::warning(this, tr("Imagine"), tr("Le cadre est verrouillé."));
+                if (failure) *failure = tr("Le cadre est verrouillé.");
+                else QMessageBox::warning(this, tr("Imagine"), tr("Le cadre est verrouillé."));
                 return;
             }
             const bool filled = img::frameContent(doc, f) >= 0;
@@ -605,12 +618,12 @@ void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked
     const double k = prefs_.resizeImageDuringPlace ? std::min({base, double(dw) / cw, double(dh) / ch}) : base;
     // Un rectangle net prime pour l'incorporation (#14102). Sinon, les deux commandes visent
     // la partie visible si la vue coupe la page sur les deux axes et n'est pas tournée (#14103).
-    const bool onSelection = !linked && doc.selection().sharpRect();
+    const bool onSelection = !frame && !linked && doc.selection().sharpRect();
     const QRectF page(0, 0, dw, dh);
     QPointF center = page.center();
     if (onSelection) {
         center = QRectF(toQRect(doc.selection().bounds())).center();
-    } else if (std::abs(canvas->viewAngle()) <= 1e-6) {
+    } else if (!frame && std::abs(canvas->viewAngle()) <= 1e-6) {
         const auto visible = canvas->visibleDocArea().boundingRect().intersected(page);
         if (!visible.isEmpty() && visible.width() < dw && visible.height() < dh) center = visible.center();
     }
