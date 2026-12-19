@@ -174,6 +174,7 @@ public:
     // Taille du document aplati (RVB 8 bits) et avec ses calques, en octets, comme « Doc » dans le panneau Infos
     std::pair<qint64, qint64> documentSizes() const;
     // Edition › Basculer vers le dernier état : entre l'état actuel et le précédent
+    void setLegacyUndo(bool on) { legacyUndo_ = on; }
     void toggleLastState();
     bool canToggleBack() const { return toggledFrom_ == history_.index() + 1 && toggledFrom_ < history_.count(); }
     // Le document entier est remplacé (Version précédente), en un état d'historique
@@ -1132,6 +1133,7 @@ private:
     bool smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement = {});
     bool endSmartPreview(bool keep, const QString& label);
     void afterRestore(QSize before);
+    bool legacyUndo_ = false;
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
     bool purged_ = false;  // Purger : l'état d'avant n'est plus celui de la dernière action (pas d'Atténuer)
     void geometryChanged(QSize before, const QString& label);

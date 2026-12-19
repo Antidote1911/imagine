@@ -745,6 +745,7 @@ private:
     QList<QAction*> pixelAspectActions_; // formats des pixels enregistrés
     QObject* tooltipFilter_ = nullptr;    // retire les info-bulles (préférence)
     Preferences prefs_;
+    bool legacyUndo_ = false; // réglage au lancement, inchangé pendant la session
     QList<QAction*> documentActions_; // actives seulement quand un document est ouvert
     int untitledCounter_ = 0;
     int panoramaCounter_ = 0;

@@ -93,6 +93,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans la catégorie **Outils**, ajoutez d’autres lettres de A à Z. Maj + lettre passe à l’outil
   suivant parmi ceux qui partagent cette lettre. Vous pouvez aussi définir plusieurs touches
   pour maintenir l’aperçu de Sélection d’objet.
+- Cochez **Utiliser les anciens raccourcis d’annulation** dans Édition › Raccourcis clavier pour
+  que Ctrl+Z alterne entre annuler et rétablir la dernière modification. Imagine enregistre ce choix
+  immédiatement, même si vous annulez la boîte de dialogue. Relancez Imagine pour l’appliquer.
+  Parcourez l’historique avec Ctrl+Alt+Z et Ctrl+Maj+Z, puis tapez Ctrl+Z pour revenir à l’état de départ.
 - **Annuler la modification** et **Rétablir la modification** agissent sur les raccourcis de l’ensemble
   en cours. Un import ou une réaffectation compte pour une seule modification. **Tout réinitialiser…**
   rétablit les raccourcis d’origine après confirmation. Validez avec **OK** pour les appliquer.

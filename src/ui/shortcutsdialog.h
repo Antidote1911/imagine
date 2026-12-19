@@ -47,7 +47,8 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
 // tab : 0 « Raccourcis clavier », 1 « Menus »
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming = nullptr);
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming = nullptr,
+                                                        bool legacyUndoActive = false);
 
 // Ensembles nommés (PhotoCraft #14450 pour les menus, #14326 pour les raccourcis clavier) : une copie nommée des
 // réglages, gardée dans un fichier du dossier des réglages (menu-sets/*.mnu, shortcut-sets/*.kys) dont le nom est

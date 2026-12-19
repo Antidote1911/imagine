@@ -74,6 +74,11 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 
 ## Editing, transforming and cropping
 
+With **Use Legacy Undo Shortcuts** enabled in Edit › Keyboard Shortcuts, restart Imagine to change
+the first two rows below. Ctrl+Z alternates between Undo and Redo. Ctrl+Alt+Z steps back and
+Ctrl+Shift+Z steps forward. After one or more steps, Ctrl+Z switches between the starting state
+and the state you reached.
+
 | Key | Action |
 |---|---|
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |

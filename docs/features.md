@@ -82,6 +82,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine flags shortcuts reserved by your operating system when you enter or import them.
 - In the **Tools** category, add more letters from A to Z. Shift + letter cycles through the tools
   sharing that letter. You can also set several keys to hold down for the Object Selection preview.
+- Turn on **Use Legacy Undo Shortcuts** in Edit › Keyboard Shortcuts to make Ctrl+Z alternate
+  between undoing and redoing the last change. Imagine saves this option immediately, even if you
+  cancel the dialog. Restart Imagine for it to take effect. You can step through the history with
+  Ctrl+Alt+Z and Ctrl+Shift+Z, then press Ctrl+Z to return to the state where you started.
 - **Undo Edit** and **Redo Edit** apply to the current shortcut set. An import or a reassignment
   counts as a single edit. **Reset All…** restores the original shortcuts after confirmation.
   Click **OK** to apply your changes.

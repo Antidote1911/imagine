@@ -1602,6 +1602,70 @@ static void testRasterCodecs()
 
 // Panneau Historique : instantanés et source de la Forme d'historique (PhotoCraft history_cmds.rs,
 // history_source_cmds.rs, history_brush_default_source_tests.rs, history_brush_future_source_tests.rs)
+static void testLegacyToggle()
+{
+    using Action = History::LegacyToggle;
+    Document d(32, 24);
+    History h;
+    d.addLayer("Fond");
+    h.reset(d, "Ouverture");
+    CHECK(h.legacyToggle() == Action::Nothing && !h.toggleLegacy(d));
+    for (int i = 1; i < 8; ++i) {
+        d.addLayer("Calque");
+        h.push(d, std::to_string(i));
+    }
+    const auto last = h.stateId(7);
+    CHECK(h.legacyToggle() == Action::Hold);
+    // Séquence mesurée de PhotoCraft dans legacy_undo_state_change_tests.rs.
+    const auto at = [&](int index, Action action) {
+        CHECK(h.index() == index && d.layerCount() == index + 1);
+        CHECK(h.legacyToggle() == action);
+    };
+    CHECK(h.toggleLegacy(d));
+    at(6, Action::Restore);
+    CHECK(h.count() == 7 && !h.canRedo() && h.heldLabel() == "7");
+    CHECK(!h.stepLegacy(d, false) && h.toggleLegacy(d));
+    at(7, Action::Hold);
+    CHECK(h.count() == 8 && h.stateId(7) == last);
+    CHECK(h.stepLegacy(d, true));
+    at(6, Action::Revert);
+    CHECK(h.stepLegacy(d, true));
+    at(5, Action::Revert);
+    CHECK(h.toggleLegacy(d));
+    at(7, Action::Resume);
+    CHECK(h.toggleLegacy(d));
+    at(5, Action::Revert);
+    CHECK(h.stepLegacy(d, false));
+    at(6, Action::Revert);
+    CHECK(h.toggleLegacy(d));
+    at(7, Action::Resume);
+    CHECK(h.toggleLegacy(d));
+    at(6, Action::Revert);
+    CHECK(h.jumpTo(3, d));
+    at(3, Action::Redo);
+    CHECK(h.toggleLegacy(d));
+    at(4, Action::Redo);
+    // Un pas réussi après un retrait fait perdre l'état mis de côté.
+    CHECK(h.jumpTo(7, d) && h.toggleLegacy(d) && h.stepLegacy(d, true) && h.stepLegacy(d, false));
+    at(6, Action::Hold);
+    CHECK(!h.canRedo() && h.count() == 7);
+    CHECK(h.purgeAll(true) && h.legacyToggle() == Action::UndoClear && h.toggleLegacy(d));
+    CHECK(h.count() == 7 && h.index() == 6);
+    CHECK(h.toggleLegacy(d));
+    h.push(d, "Autre");
+    CHECK(h.heldLabel().empty() && h.legacyToggle() == Action::Hold);
+    // Un état retenu uniquement comme source ne doit jamais devenir rétablissable.
+    CHECK(h.setSourceState(6) && h.stepLegacy(d, true));
+    h.push(d, "Suite");
+    CHECK(h.isKeptSource(7) && !h.canRedo() && h.toggleLegacy(d));
+    CHECK(h.isKeptSource(6) && !h.canRedo() && h.toggleLegacy(d));
+    CHECK(h.isKeptSource(7) && !h.canRedo() && h.sourceStateIndex() == 7);
+    CHECK(h.purgeAll() && h.legacyToggle() == Action::Nothing);
+    h.push(d, "Dernier");
+    CHECK(h.toggleLegacy(d) && h.count() == 1 && h.hasStoredStates());
+    CHECK(h.purgeAll() && !h.hasStoredStates() && !h.toggleLegacy(d));
+}
+
 static void testClearHistory()
 {
     Document d(32, 24);
@@ -23437,6 +23501,7 @@ int main()
     testSaveOptions();
     testPathExtras();
     testContentMoveTransform();
+    testLegacyToggle();
     testClearHistory();
     testHistorySnapshots();
     testLutFiles();

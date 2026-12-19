@@ -208,6 +208,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStatusBar>
+#include <span>
 #include <QTabWidget>
 
 namespace {
@@ -286,6 +287,29 @@ const MenuEntry kMenus[] = {
 #include "menucatalog.inc"
 };
 
+// Sous les anciens raccourcis, le bloc d'annulation d'Édition change de commandes au
+// démarrage. Annuler et Rétablir restent accessibles par leurs éventuelles touches personnelles.
+std::span<const MenuEntry> menusForRun(bool legacyUndo)
+{
+    if (!legacyUndo) return kMenus;
+    static const auto legacy = [] {
+        std::vector<MenuEntry> rows;
+        for (auto e : kMenus) {
+            if (!std::strcmp(e.id, "edit.undo") || !std::strcmp(e.id, "edit.redo")) {
+                e.pathFr = "-Edition";
+                e.pathEn = "-Edit";
+            }
+            if (!std::strcmp(e.id, "edit.toggleLastState")) {
+                rows.push_back({"Edition", "Annuler/Rétablir", "Ctrl+Z", e.id, "Edit", "Undo/Redo"});
+                rows.push_back({"Edition", "Avancer d'un pas", "Ctrl+Shift+Z", "history.stepForward", "Edit", "Step Forward"});
+                rows.push_back({"Edition", "Reculer d'un pas", "Ctrl+Alt+Z", "history.stepBackward", "Edit", "Step Backward"});
+            } else rows.push_back(e);
+        }
+        return rows;
+    }();
+    return legacy;
+}
+
 // Les styles de texte par défaut (Texte › Enregistrer les styles de texte par défaut)
 std::optional<img::TextStyles> defaultTextStyles()
 {
@@ -310,7 +334,7 @@ bool actionRecordable(const QString& id)
 {
     for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
         if (id.startsWith(QLatin1String(prefix))) return false;
-    for (const char* other : {"edit.undo", "edit.redo", "edit.stepForward", "edit.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
+    for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
                               "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
@@ -396,6 +420,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
 
     prefs_ = Preferences::load();
+    legacyUndo_ = QSettings().value(QStringLiteral("prefs/useLegacyUndoShortcuts")).toBool();
     if (keepToolSettings) loadToolSettings(QSettings(), tools_); // réglages des outils du lancement précédent
     createBars();
     createDocks();
@@ -2204,6 +2229,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.saveACopy"), {[this] { saveACopy(currentCanvas()); }}},
         {QStringLiteral("file.revert"), {[this] { revert(); }}},
         {QStringLiteral("edit.toggleLastState"), {onSession(&Session::toggleLastState)}},
+        {QStringLiteral("history.stepForward"), {onSession(&Session::redo)}},
+        {QStringLiteral("history.stepBackward"), {onSession(&Session::undo)}},
         {QStringLiteral("file.save"), {[this] { save(currentCanvas()); }}},
         {QStringLiteral("file.saveAll"), {[this] { saveAll(); }}},
         {QStringLiteral("file.saveAs"), {[this] { saveAs(currentCanvas()); }}},
@@ -3744,8 +3771,8 @@ void MainWindow::createMenus()
 {
     const QHash<QString, Handler> known = handlers();
     // Le catalogue ne donne pas de raccourci à ces commandes ; ce sont ceux de Photoshop.
-    const QHash<QString, QString> extraKeys{{QStringLiteral("edit.undo"), QStringLiteral("Ctrl+Z")},
-                                            {QStringLiteral("edit.redo"), QStringLiteral("Ctrl+Shift+Z")},
+    const QHash<QString, QString> extraKeys{{QStringLiteral("edit.undo"), legacyUndo_ ? QString() : QStringLiteral("Ctrl+Z")},
+                                            {QStringLiteral("edit.redo"), legacyUndo_ ? QString() : QStringLiteral("Ctrl+Shift+Z")},
                                             {QStringLiteral("edit.cut"), QStringLiteral("Ctrl+X")},
                                             {QStringLiteral("edit.copy"), QStringLiteral("Ctrl+C")},
                                             {QStringLiteral("edit.paste"), QStringLiteral("Ctrl+V")},
@@ -4017,6 +4044,12 @@ void MainWindow::createMenus()
     QHash<QString, QVariant> saved;
     for (const QString& id : settings.childKeys()) saved.insert(id, settings.value(id));
     settings.endGroup();
+    QSet<QString> assigned;
+    for (const auto& shortcut : std::as_const(saved)) assigned.insert(shortcut.toString());
+    settings.beginGroup(QStringLiteral("alternateShortcuts"));
+    for (const auto& id : settings.childKeys())
+        for (const auto& key : settings.value(id).toStringList()) assigned.insert(key);
+    settings.endGroup();
     setObjectPreviewKeys(QStringList{saved.value(kPreviewMode, kPreviewKey).toString()} +
                          settings.value(QStringLiteral("alternateShortcuts/") + kPreviewMode).toStringList());
 
@@ -4038,7 +4071,7 @@ void MainWindow::createMenus()
         return menu;
     };
 
-    for (const MenuEntry& e : kMenus) {
+    for (const MenuEntry& e : menusForRun(legacyUndo_)) {
         QMenu* menu = e.hidden() ? nullptr : menuFor(e.path());
         if (qstrcmp(e.label(), "---") == 0) {
             menu->addSeparator();
@@ -4056,10 +4089,13 @@ void MainWindow::createMenus()
             continue;
         }
         const QString defaults = extraKeys.value(id, QLatin1String(e.shortcut));
+        QString keys = saved.value(id, defaults).toString();
+        // Une combinaison déjà affectée par l'utilisateur garde sa commande après le changement de mode.
+        if (!saved.contains(id) && assigned.contains(defaults) &&
+            (id == "edit.undo" || id == "edit.redo" || id == "edit.toggleLastState" || id == "history.stepForward" || id == "history.stepBackward"))
+            keys.clear();
         defaultKeys_.insert(id, defaults);
         labels_.insert(id, label);
-        // Raccourci changé dans Edition › Raccourcis clavier…
-        const QString keys = saved.contains(id) ? saved.value(id).toString() : defaults;
         const QString path = QStringLiteral("alternateShortcuts/") + id;
         QStringList alternates = settings.value(path, defaultAlternateKeys(id)).toStringList();
         if (!settings.contains(path)) {
@@ -4103,7 +4139,10 @@ void MainWindow::createMenus()
                                    id.startsWith(QLatin1String("type.openType.")) ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
         const bool recordable = actionRecordable(id);
-        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo = id == QLatin1String("edit.undo")] {
+        const bool undo = id == QLatin1String("edit.undo") || id == QLatin1String("history.stepBackward") ||
+                          (legacyUndo_ && id == QLatin1String("edit.toggleLastState"));
+        const bool redo = id == QLatin1String("edit.redo") || id == QLatin1String("history.stepForward");
+        connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo, redo] {
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             const bool announced = recordable && actionsPanel_;
@@ -4118,7 +4157,7 @@ void MainWindow::createMenus()
             CanvasWidget* c = currentCanvas();
             if (c && c->isEditingText() && !id_keeps_text) {
                 // Comme dans Photoshop, une commande valide le texte en cours ; Annuler et Rétablir en reprennent les pas
-                if (undo || id == QLatin1String("edit.redo")) {
+                if (undo || redo) {
                     if (undo) c->textUndo();
                     else c->textRedo();
                     return;
@@ -4139,14 +4178,14 @@ void MainWindow::createMenus()
                 if (undo) return;
             }
             // Recadrage en attente : Annuler et Rétablir reprennent les pas du cadre (PhotoCraft)
-            if (c && (undo || id == QLatin1String("edit.redo")) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;
-            if (c && c->isPuppetWarping() && (undo || id == QLatin1String("edit.redo"))) {
+            if (c && (undo || redo) && (c->stepCrop(undo ? -1 : 1) || c->stepWarp(undo ? -1 : 1))) return;
+            if (c && c->isPuppetWarping() && (undo || redo)) {
                 // Déformation de la marionnette : Annuler et Rétablir reprennent les épingles (Photoshop)
                 if (undo) c->puppetUndo();
                 else c->puppetRedo();
                 return;
             }
-            if (c && c->isPerspectiveWarping() && (undo || id == QLatin1String("edit.redo"))) {
+            if (c && c->isPerspectiveWarping() && (undo || redo)) {
                 // Déformation de perspective : de même pour les plans
                 if (undo) c->perspectiveUndo();
                 else c->perspectiveRedo();
@@ -5276,6 +5315,7 @@ void MainWindow::maskDisplayOptions()
 
 CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
 {
+    session->setLegacyUndo(legacyUndo_);
     setHomeVisible(false);
     // Options d'affichage du masque de fusion : un document sans les siennes prend les dernières choisies (PhotoCraft)
     if (session->doc().maskOverlayColor == std::array<uint8_t, 3>{255, 0, 0} && session->doc().maskOverlayOpacity == 50) {
@@ -10731,7 +10771,26 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.undo")]->setEnabled(!tools_.transform.perspective->undo.empty());
         commands_[QStringLiteral("edit.redo")]->setEnabled(!tools_.transform.perspective->redo.empty());
     }
-    commands_[QStringLiteral("edit.toggleLastState")]->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
+    auto* toggle = commands_[QStringLiteral("edit.toggleLastState")];
+    if (legacyUndo_) {
+        using Toggle = img::History::LegacyToggle;
+        const auto action = s ? s->history().legacyToggle() : Toggle::Nothing;
+        const bool undo = commands_[QStringLiteral("edit.undo")]->isEnabled();
+        commands_[QStringLiteral("history.stepBackward")]->setEnabled(undo);
+        commands_[QStringLiteral("history.stepForward")]->setEnabled(commands_[QStringLiteral("edit.redo")]->isEnabled());
+        toggle->setEnabled(undo || action != Toggle::Nothing);
+        QString label;
+        switch (action) {
+        case Toggle::Nothing: label = labels_.value(QStringLiteral("edit.undo")); break;
+        case Toggle::UndoClear: label = tr("Annuler l’effacement de l’historique"); break;
+        case Toggle::Revert: label = tr("Annuler le changement d’état"); break;
+        case Toggle::Resume: label = tr("Rétablir le changement d’état"); break;
+        case Toggle::Hold: label = tr("Annuler %1").arg(QString::fromStdString(s->history().label(s->history().index()))); break;
+        case Toggle::Restore: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().heldLabel())); break;
+        case Toggle::Redo: label = tr("Rétablir %1").arg(QString::fromStdString(s->history().label(s->history().index() + 1))); break;
+        }
+        toggle->setText(label.replace(u'&', QStringLiteral("&&")));
+    } else toggle->setEnabled(s && (s->history().canUndo() || s->canToggleBack()));
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
@@ -10848,7 +10907,7 @@ void MainWindow::updateActions()
         {
             bool histories = false;
             for (int i = 0; i < tabs_->count(); ++i)
-                if (auto* c = canvasAt(i); c && (c->session()->history().count() > 1 || c->session()->history().isCleared())) histories = true;
+                if (auto* c = canvasAt(i); c && c->session()->history().hasStoredStates()) histories = true;
             commands_[QStringLiteral("edit.purge.undo")]->setEnabled(s && s->history().canUndo());
             commands_[QStringLiteral("edit.purge.clipboard")]->setEnabled(canPurgeClipboard());
             commands_[QStringLiteral("edit.purge.histories")]->setEnabled(histories);
@@ -13225,7 +13284,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     updateActions();
     std::vector<SearchEntry> out;
     QSet<QString> seen;
-    for (const MenuEntry& m : kMenus) {
+    for (const MenuEntry& m : menusForRun(legacyUndo_)) {
         const QString id = QLatin1String(m.id);
         if (id == QLatin1String("---") || id == QLatin1String("edit.search") || m.hidden() || seen.contains(id)) continue;
         QAction* a = commands_.value(id);
@@ -13419,7 +13478,7 @@ void MainWindow::applyMenuCustomization()
 std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
 {
     std::vector<ShortcutEntry> entries;
-    for (const MenuEntry& e : kMenus) {
+    for (const MenuEntry& e : menusForRun(legacyUndo_)) {
         if (qstrcmp(e.label(), "---") == 0) continue;
         const QString id = QLatin1String(e.id);
         QAction* a = commands_.value(id);
@@ -13429,6 +13488,7 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
+        if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
         entries.back().alternates = alternateKeys_.value(id);
     }
@@ -13516,7 +13576,7 @@ void MainWindow::offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& fi
 
 void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
 {
-    const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming);
+    const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming, legacyUndo_);
     if (!result) return;
     QSettings settings;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
