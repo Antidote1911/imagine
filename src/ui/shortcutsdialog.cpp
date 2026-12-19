@@ -22,6 +22,7 @@
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <algorithm>
+#include <deque>
 #include <functional>
 #include <QCoreApplication>
 #include <QDialog>
@@ -241,6 +242,77 @@ private:
     QString active_;
     QSet<QString> toWrite_;
     QHash<QString, QString> files_, toDelete_; // nom → fichier
+};
+
+// Une édition porte sur toutes les commandes qui changent ensemble (réaffectation,
+// import ou réinitialisation). Comme craft-keymap, on ne garde que les écarts aux valeurs par défaut.
+class ShortcutHistory {
+public:
+    explicit ShortcutHistory(const std::vector<ShortcutEntry>& entries) : current_(snapshot(entries)) {}
+
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
+
+    void record(const std::vector<ShortcutEntry>& entries)
+    {
+        auto after = snapshot(entries);
+        if (after.keys == current_.keys) return;
+        pushUndo(std::move(current_));
+        redo_.clear();
+        current_ = std::move(after);
+    }
+
+    void step(std::vector<ShortcutEntry>& entries, bool back)
+    {
+        if (back) {
+            if (!canUndo()) return;
+            redo_.push_back(std::move(current_));
+            current_ = std::move(undo_.back());
+            undo_.pop_back();
+            bytes_ -= current_.bytes;
+        } else {
+            if (!canRedo()) return;
+            pushUndo(std::move(current_));
+            current_ = std::move(redo_.back());
+            redo_.pop_back();
+        }
+        for (auto& e : entries) e.setBindings(current_.keys.value(e.id, e.defaultBindings()));
+    }
+
+private:
+    struct Snapshot {
+        QHash<QString, QStringList> keys;
+        qsizetype bytes = 0;
+    };
+
+    static Snapshot snapshot(const std::vector<ShortcutEntry>& entries)
+    {
+        Snapshot state;
+        for (const auto& e : entries) {
+            if (state.keys.contains(e.id)) continue;
+            const auto keys = e.bindings();
+            if (keys == e.defaultBindings()) continue;
+            state.keys.insert(e.id, keys);
+            state.bytes += 64 + sizeof(QStringList) + e.id.size() * sizeof(QChar);
+            for (const auto& k : keys) state.bytes += 16 + sizeof(QString) + k.size() * sizeof(QChar);
+        }
+        return state;
+    }
+
+    void pushUndo(Snapshot state)
+    {
+        bytes_ += state.bytes;
+        undo_.push_back(std::move(state));
+        while (undo_.size() > 1 && (undo_.size() > 500 || bytes_ > (64 << 20))) {
+            bytes_ -= undo_.front().bytes;
+            undo_.pop_front();
+        }
+    }
+
+    Snapshot current_;
+    std::deque<Snapshot> undo_;
+    std::vector<Snapshot> redo_;
+    qsizetype bytes_ = 0;
 };
 
 QString shown(const QString& keys)
@@ -688,12 +760,43 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     warning->setWordWrap(true);
     const auto where = [&](const ShortcutEntry& e) { return QString(e.path).replace(QLatin1Char('/'), QStringLiteral(" > ")) + QStringLiteral(" > ") + e.label; };
 
+    ShortcutHistory history(entries);
+    auto* undo = new QPushButton(icons::get(QStringLiteral("rotate-ccw")), QObject::tr("Annuler la modification"));
+    auto* redo = new QPushButton(icons::get(QStringLiteral("rotate-cw")), QObject::tr("Rétablir la modification"));
+    auto* resetAll = new QPushButton(QObject::tr("Tout réinitialiser…"));
+    undo->setObjectName(QStringLiteral("shortcutUndo"));
+    redo->setObjectName(QStringLiteral("shortcutRedo"));
+    resetAll->setObjectName(QStringLiteral("shortcutResetAll"));
+    undo->setEnabled(false);
+    redo->setEnabled(false);
     const auto refreshKeys = [&] {
+        undo->setEnabled(history.canUndo());
+        redo->setEnabled(history.canRedo());
         const QSignalBlocker block(tree);
         for (const auto& e : entries)
             if (auto* item = items.value(e.id)) showKeys(item, e);
         keySets.refresh();
     };
+
+    const auto step = [&](bool back) {
+        history.step(entries, back);
+        warning->clear();
+        refreshKeys();
+    };
+    QObject::connect(undo, &QPushButton::clicked, &dlg, [&] { step(true); });
+    QObject::connect(redo, &QPushButton::clicked, &dlg, [&] { step(false); });
+    QObject::connect(resetAll, &QPushButton::clicked, &dlg, [&] {
+        QMessageBox box(QMessageBox::Question, QObject::tr("Raccourcis clavier"),
+                        QObject::tr("Rétablir tous les raccourcis par défaut dans cet ensemble ?"),
+                        QMessageBox::Ok | QMessageBox::Cancel, &dlg);
+        box.setObjectName(QStringLiteral("shortcutResetConfirm"));
+        box.button(QMessageBox::Ok)->setText(QObject::tr("Tout réinitialiser"));
+        if (box.exec() != QMessageBox::Ok) return;
+        for (auto& e : entries) e.setBindings(e.defaultBindings());
+        history.record(entries);
+        warning->clear();
+        refreshKeys();
+    });
 
     // Retirer seulement la combinaison réattribuée. La première touche restante prend la
     // place de la touche principale, comme dans le menu et au prochain démarrage.
@@ -712,6 +815,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » était déjà utilisé par %2 : il lui a été retiré.").arg(shown(key), where(other)));
             }
         }
+        history.record(entries);
         refreshKeys();
     };
     keyDelegate->change = [&](QTreeWidgetItem* item, int slot, QString keys) {
@@ -786,6 +890,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             }
             e.setBindings(list);
         }
+        history = ShortcutHistory(entries);
         refreshKeys();
     };
 
@@ -815,6 +920,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             return;
         }
         if (!reviewShortcuts(&dlg, set, entries)) return;
+        history.record(entries);
         warning->clear();
         refreshKeys();
     };
@@ -846,6 +952,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     });
     for (QPushButton* b : {useDefault, add, remove, importButton, exportButton, summarize}) side->addWidget(b);
     side->addStretch();
+    for (QPushButton* b : {undo, redo, resetAll}) side->addWidget(b);
     const auto selectedEntry = [&]() -> QTreeWidgetItem* {
         QTreeWidgetItem* item = tree->currentItem();
         return item && item->data(0, kEntryRole).toInt() >= 0 ? item : nullptr;

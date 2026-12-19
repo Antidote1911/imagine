@@ -12812,6 +12812,90 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void shortcutEditHistory()
+    {
+        const auto incoming = kys::read(R"(<photoshop-keyboard-shortcuts>
+            <command name="Destination"><shortcut>F3</shortcut></command>
+            <command name="Autre"><shortcut>Ctrl+F10</shortcut></command>
+        </photoshop-keyboard-shortcuts>)");
+        std::vector<ShortcutEntry> entries{
+            {"edit.copy", "Edition", "Source", "Ctrl+C", "Ctrl+C"},
+            {"take", "Edition", "Destination", "F6", "F6"},
+            {"other", "Edition", "Autre", "F7", "F7"}};
+        entries.front().alternates = {"F3"};
+        entries.front().color = 4;
+        entries.back().hidden = true;
+        int category = 0;
+        bool checked = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            QTimer::singleShot(5000, dlg, &QDialog::reject);
+            QTimer::singleShot(0, dlg, [&, dlg] {
+                auto* review = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(review && review != dlg);
+                review->accept();
+                QTimer::singleShot(0, dlg, [&, dlg] {
+                    const auto close = qScopeGuard([dlg] { dlg->accept(); });
+                    auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+                    auto* undo = dlg->findChild<QPushButton*>(QStringLiteral("shortcutUndo"));
+                    auto* redo = dlg->findChild<QPushButton*>(QStringLiteral("shortcutRedo"));
+                    auto* reset = dlg->findChild<QPushButton*>(QStringLiteral("shortcutResetAll"));
+                    QVERIFY(tree && undo && redo && reset);
+                    const auto row = [&](const char* name) {
+                        return tree->findItems(QString::fromLatin1(name), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+                    };
+                    auto* src = row("Source");
+                    auto* dst = row("Destination");
+                    auto* other = row("Autre");
+                    QVERIFY(src && dst && other);
+                    const auto native = [](const char* key) { return QKeySequence(QString::fromLatin1(key)).toString(QKeySequence::NativeText); };
+                    QVERIFY(undo->isEnabled() && !redo->isEnabled());
+                    QCOMPARE(src->toolTip(1), native("Ctrl+C"));
+                    QCOMPARE(dst->text(1), native("F3"));
+                    QCOMPARE(other->text(1), native("Ctrl+F10"));
+                    undo->click();
+                    QVERIFY(!undo->isEnabled() && redo->isEnabled());
+                    QVERIFY(src->toolTip(1).contains(native("F3")));
+                    QCOMPARE(dst->text(1), native("F6"));
+                    QCOMPARE(other->text(1), native("F7"));
+                    redo->click();
+                    QCOMPARE(dst->text(1), native("F3"));
+                    const auto resetAll = [&](QMessageBox::StandardButton answer) {
+                        QTimer::singleShot(0, dlg, [answer] {
+                            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                            QVERIFY(box);
+                            box->button(answer)->click();
+                        });
+                        reset->click();
+                    };
+                    resetAll(QMessageBox::Cancel);
+                    QCOMPARE(other->text(1), native("Ctrl+F10"));
+                    resetAll(QMessageBox::Ok);
+                    QCOMPARE(other->text(1), native("F7"));
+                    QVERIFY(src->toolTip(1).contains(native("F3")));
+                    undo->click();
+                    QCOMPARE(dst->text(1), native("F3"));
+                    QVERIFY(redo->isEnabled());
+                    other->setText(1, native("F3"));
+                    QVERIFY(!redo->isEnabled());
+                    QVERIFY(dst->text(1).isEmpty());
+                    undo->click();
+                    QCOMPARE(dst->text(1), native("F3"));
+                    QCOMPARE(other->text(1), native("Ctrl+F10"));
+                    undo->click();
+                    QVERIFY(!undo->isEnabled());
+                    checked = true;
+                });
+            });
+        });
+        const auto result = askShortcuts(nullptr, entries, 0, category, &incoming);
+        QVERIFY(checked && result);
+        for (size_t i = 0; i < entries.size(); ++i) QCOMPARE(result->at(i).bindings(), entries[i].bindings());
+        QCOMPARE(result->front().color, 4);
+        QVERIFY(result->back().hidden);
+    }
+
     void alternateToolKeys()
     {
         std::map<Tool, QStringList> original;

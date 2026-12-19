@@ -82,6 +82,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine flags shortcuts reserved by your operating system when you enter or import them.
 - In the **Tools** category, add more letters from A to Z. Shift + letter cycles through the tools
   sharing that letter. You can also set several keys to hold down for the Object Selection preview.
+- **Undo Edit** and **Redo Edit** apply to the current shortcut set. An import or a reassignment
+  counts as a single edit. **Reset All…** restores the original shortcuts after confirmation.
+  Click **OK** to apply your changes.
 - In Edit › Keyboard Shortcuts, click **Import…** to read a Photoshop set (`.kys` or
   `Keyboard Shortcuts.psp`). You can also open the file or drop it into Imagine. Review assigned
   and removed keys and any skipped rows, then click **Import** and **OK** to apply the changes.

@@ -93,6 +93,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans la catégorie **Outils**, ajoutez d’autres lettres de A à Z. Maj + lettre passe à l’outil
   suivant parmi ceux qui partagent cette lettre. Vous pouvez aussi définir plusieurs touches
   pour maintenir l’aperçu de Sélection d’objet.
+- **Annuler la modification** et **Rétablir la modification** agissent sur les raccourcis de l’ensemble
+  en cours. Un import ou une réaffectation compte pour une seule modification. **Tout réinitialiser…**
+  rétablit les raccourcis d’origine après confirmation. Validez avec **OK** pour les appliquer.
 - Dans Édition › Raccourcis clavier, cliquez sur **Importer…** pour lire un ensemble Photoshop
   (`.kys` ou `Keyboard Shortcuts.psp`). Vous pouvez aussi l’ouvrir ou le déposer dans Imagine.
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.

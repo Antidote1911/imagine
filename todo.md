@@ -505,6 +505,8 @@ Fait :
 - [x] Plusieurs raccourcis par outil et pour « Basculer le mode d'aperçu ». Maj + lettre enregistre
       la lettre seule (#14308) et parcourt les outils qui la partagent. Les ensembles d’Imagine
       gardent toutes les lettres, le format Photoshop ne garde que la première pour chaque outil.
+- [x] Annuler, rétablir et tout réinitialiser dans Raccourcis clavier. Un import ou une réaffectation
+      forme un seul pas. Historique propre à chaque ensemble, limité à 500 pas et 64 Mio comme dans PhotoCraft.
 - [ ] Raccourcis clavier. Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
       les propositions de correspondances et l'offre d'import au premier démarrage.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
