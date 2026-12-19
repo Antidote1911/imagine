@@ -724,7 +724,8 @@ bool sameFilters(const SmartObject& a, const SmartObject& b)
 {
     return a.filtersEnabled == b.filtersEnabled && sameMask(a.filterMask, b.filterMask) &&
            std::equal(a.filters.begin(), a.filters.end(), b.filters.begin(), b.filters.end(), [](const SmartFilter& x, const SmartFilter& y) {
-               return x.command == y.command && x.values == y.values && x.blend == y.blend && x.opacity == y.opacity && x.visible == y.visible;
+               return x.command == y.command && x.values == y.values && x.displacement == y.displacement &&
+                      x.blend == y.blend && x.opacity == y.opacity && x.visible == y.visible;
            });
 }
 

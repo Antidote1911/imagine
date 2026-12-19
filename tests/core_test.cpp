@@ -18265,6 +18265,64 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // DspD est le seul champ petit-boutiste. Deux pixels de large, une ligne, plan rouge puis vert.
+    psd::Descriptor displace("Dspl");
+    const psd::Bytes raw{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 148, 108, 128, 128};
+    displace.with("HrzS", psd::Value::integer(10)).with("VrtS", psd::Value::integer(-20));
+    displace.with("DspM", psd::Value::enumeration("DspM", "Tile")).with("UndA", psd::Value::enumeration("UndA", "WrpA"));
+    displace.with("EmbF", psd::Value::boolean(true)).with("DspD", psd::Value::rawData(raw));
+    const auto read = [](const psd::Descriptor& desc) {
+        psd::Descriptor fx("filterFX");
+        fx.with("Fltr", psd::Value::obj(desc)).with("enab", psd::Value::boolean(true));
+        return psd::filterFromItem(fx);
+    };
+    const auto placed = read(displace);
+    CHECK(placed.command == "filter.distort.displace" && placed.displacement);
+    if (!placed.displacement) return;
+    const auto& disp = *placed.displacement;
+    CHECK(disp.map && disp.map->w == 2 && disp.map->h == 1 && disp.map->planes[0] == (psd::Bytes{148, 108}));
+    CHECK(disp.horizontal == 10 && disp.vertical == -20 && !disp.stretch && disp.wrap);
+    const auto written = psd::filterToItem(placed);
+    CHECK(written && written->obj("Fltr") && written->obj("Fltr")->get("DspD")->raw == raw);
+    for (const size_t index : {3u, 4u, 8u}) {
+        auto wrong = raw;
+        wrong[index] ^= 0x7f;
+        displace.set("DspD", psd::Value::rawData(wrong));
+        const auto opaque = read(displace);
+        CHECK(!opaque.displacement && opaque.command == "psd.unsupportedFilter");
+        const auto kept = psd::filterToItem(opaque);
+        CHECK(kept && kept->obj("Fltr")->get("DspD")->raw == wrong);
+    }
+    displace.erase("DspD");
+    CHECK(!read(displace).displacement);
+
+    Document doc(40, 30);
+    doc.addLayer("Fond");
+    doc.addLayer("Rouge");
+    doc.layer(1).pixels.fillRect({10, 8, 10, 6}, {200, 0, 0, 255});
+    CHECK(convertToSmartObject(doc));
+    CHECK(editSmartFilters(doc.layer(1), doc.bounds(), [&](SmartObject& sm) { sm.filters = {placed}; }));
+    Document loaded;
+    std::string err;
+    CHECK(readPsd(writePsd(doc, err), loaded, err));
+    if (loaded.layerCount() != 2 || !loaded.layer(1).smart || loaded.layer(1).smart->filters.size() != 1) {
+        CHECK(false);
+        return;
+    }
+    CHECK(loaded.layer(1).smart->filters.front().displacement == placed.displacement);
+    CHECK(editSmartFilters(loaded.layer(1), doc.bounds(), [](SmartObject& sm) {
+        auto& f = sm.filters.front();
+        if (!f.displacement) return;
+        auto map = std::make_shared<DisplaceMap>(*f.displacement->map);
+        map->planes[0] = {128, 128};
+        f.displacement->map = std::move(map);
+    }));
+    CHECK(loaded.layer(1).pixelAt(10, 8).r == 200);
+    Document edited;
+    CHECK(readPsd(writePsd(loaded, err), edited, err));
+    const auto& after = edited.layer(1).smart->filters.front();
+    CHECK(after.displacement == loaded.layer(1).smart->filters.front().displacement && after.displacement != placed.displacement);
+
     // Un filtre inconnu garde son élément entier
     psd::Descriptor unknown("filterFX");
     unknown.with("Nm  ", psd::Value::str("Filtre d'ailleurs...")).with("filterID", psd::Value::integer(123456)).with("enab", psd::Value::boolean(true));

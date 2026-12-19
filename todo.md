@@ -2236,8 +2236,12 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
       rétablissent le cadre éditable. Le format de cadre propre à Photoshop reste inconnu.
 - [ ] Lus et gardés dans le PSD, mais sans effet : niveaux, courbes et mélangeur par encre CMJN ou Lab,
       ancienne luminosité étendue, température et teinte de Vibrance
+- [x] Dispersion dans les PSD et PSB. Les deux couches incorporées du bloc DspD sont lues, éditables
+      et réécrites. Les cartes déjà incorporées sont acceptées jusqu’à 67 108 864 pixels comme dans PhotoCraft.
+- [ ] Les cartes de Dispersion liées par un chemin externe et les cartes au format inconnu sont conservées
+      comme filtres non modifiables dans les PSD.
 - [ ] Filtres dynamiques gardés mais pas recalculés : Négatif, Niveaux, Courbes, Teinte/Saturation, Tons foncés/Tons clairs,
-      Halo, Dispersion, Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
+      Halo, Camera Raw, Galerie de filtres, Déformation de la marionnette, Déformation de perspective
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
       la réunion de sous-tracés est approchée
 - [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et

@@ -1401,7 +1401,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             auto map = std::make_shared<DisplaceMap>();
             map->w = c.i32();
             map->h = c.i32();
-            if (!c.ok() || !DisplaceMap::fits(map->w, map->h) || d.horizontal < -999 || d.horizontal > 999 ||
+            if (!c.ok() || !DisplaceMap::fits(map->w, map->h, DisplaceMap::maxReadPixels) || d.horizontal < -999 || d.horizontal > 999 ||
                 d.vertical < -999 || d.vertical > 999 || stretch > 1 || wrap > 1) return bad();
             for (auto& plane : map->planes) {
                 plane.resize(size_t(map->w) * map->h);
