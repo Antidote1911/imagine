@@ -2403,9 +2403,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       dans les fichiers Imagine et PSD. Un simple OK sans modification ne crée aucune étape d’historique.
 - [x] Estampage du contour extérieur (#24006). Relief dirigé vers l’extérieur à partir du bord de la forme.
       La couverture du bord lissé intervient une seule fois, même avec plusieurs contours, en Fondu ou à 0 %.
+- [x] Contour en dégradé d’un groupe (#24131). Dégradé sur la zone de travail hors des plans de travail.
+      Dans un plan de travail, le cadre suit les pixels des enfants, sans inclure le fond. Vérifié en 8, 16 et 32 bits.
 - [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
-      #23763, #15697) ; contour en dégradé
-      d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
+      #23763, #15697) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
       autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;
       dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.

@@ -159,6 +159,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Fusion si, le curseur noir peut passer à droite du blanc. Alt sépare les moitiés d’un curseur.
   Glisser sans Alt conserve leur écart. Cela fonctionne pour Ce calque et Calque sous-jacent, sur chaque
   couche. Valider sans changement laisse l’historique intact.
+- Le dégradé du contour d’un groupe s’étend sur toute la zone de travail. Sur un calque seul, un plan de
+  travail ou un groupe dans un plan de travail, il suit les limites du contenu quand l’alignement est activé.
 - Quand tous les contours sont extérieurs, l’estampage du contour part du bord de la forme et s’atténue
   vers l’extérieur. Le relief reste visible même à 0 % d’opacité du contour.
 - Les lueurs interne et externe en mode Précise arrondissent la largeur de la partie pleine au pixel

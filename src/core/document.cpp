@@ -1,5 +1,7 @@
 #include "document.h"
 
+#include "artboard.h"
+
 #include "pixelkinds.h"
 #include "blendnative.h"
 
@@ -1355,7 +1357,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             i,
             [&](Rect area, uint8_t* buf) {
                 const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(area.w) * 4;
-                drawLayer(i, area, buf, at, 255, BlendMode::Normal, false, use);
+                drawLayer(i, area, buf, at, 255, BlendMode::Normal, false, use, false);
                 clipAtop(buf, at, area);
             },
             clipRun, l.blend, l.opacity, out, stride, r);
@@ -1745,6 +1747,11 @@ struct StyleMapsEntry {
 
 } // namespace
 
+bool Document::strokeOnCanvas(int i) const
+{
+    return layer(i).group && artboardOf(*this, i) < 0;
+}
+
 std::optional<Rect> Document::styleGradientBox(int i) const
 {
     // Une Incrustation en dégradé alignée sur un calque de pixels s'étend sur ses pixels d'au moins 50 % d'opacité
@@ -1821,6 +1828,20 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     // Règles de PhotoCraft : sans « Les calques transparents définissent la forme », les effets couvrent tout le
     // calque (ses masques) ; un masque qui masque les effets s'applique au calque et à ses effets finis
     const Layer& l = layers_[static_cast<size_t>(i)];
+    if (l.artboard) {
+        // Le fond est sous la pile du plan de travail. L'inclure dans la forme étendrait
+        // le contour au rectangle du plan, même loin des pixels des enfants.
+        const Rect in = r.intersected(l.artboard->rect);
+        if (in.empty()) return;
+        out += (in.y - r.y) * stride + static_cast<std::ptrdiff_t>(in.x - r.x) * 4;
+        r = in;
+        const Rgba8 bg = l.artboard->fill();
+        if (bg.a) {
+            const std::vector<Rgba8> row(static_cast<size_t>(r.w), bg);
+            for (int y = 0; y < r.h; ++y)
+                blendRow(out + y * stride, reinterpret_cast<const uint8_t*>(row.data()), r.w, 255, BlendMode::Normal, r.x, r.y + y);
+        }
+    }
     const int hidden = hiddenMasks(l);
     const bool overrideShape = !l.advanced.transparencyShapes;
     const auto shapeOn = [&](Rect area) {
@@ -1868,7 +1889,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
             }
         }
         paintEffects(*tile, *l.style, mode, opacity, l.fillOpacity, local.data(), frame, bounds(), out, stride, r, overrideShape, l.advanced.blendInterior, styleGradientBox(i),
-                     vstroke.empty() ? nullptr : vstroke.data());
+                     vstroke.empty() ? nullptr : vstroke.data(), strokeOnCanvas(i));
     }
     if (!hidden) return;
     MaskRows hide(l, r, bounds(), hidden);
@@ -1882,7 +1903,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     }
 }
 
-void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle, int maskUse) const
+void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle, int maskUse, bool boardBackground) const
 {
     if (withStyle) {
         const Layer& sl = layers_[static_cast<size_t>(i)];
@@ -1891,7 +1912,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             // rectangle agrandi, puis ses effets
             const int use = 3 & ~hiddenMasks(sl);
             compositeStyled(
-                i, [&](Rect area, uint8_t* buf) { drawLayer(i, area, buf, static_cast<std::ptrdiff_t>(area.w) * 4, 255, BlendMode::Normal, false, use); }, {},
+                i, [&](Rect area, uint8_t* buf) { drawLayer(i, area, buf, static_cast<std::ptrdiff_t>(area.w) * 4, 255, BlendMode::Normal, false, use, false); }, {},
                 blend, opacity, out, stride, r);
             return;
         }
@@ -1952,7 +1973,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         if (in.empty()) return;
         const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(in.w) * 4;
         std::vector<uint8_t> tmp(static_cast<size_t>(in.w) * in.h * 4, 0);
-        const Rgba8 bg = l.artboard->fill();
+        const Rgba8 bg = boardBackground ? l.artboard->fill() : Rgba8{0, 0, 0, 0};
         if (bg.a)
             for (size_t k = 0; k < tmp.size(); k += 4) tmp[k] = bg.r, tmp[k + 1] = bg.g, tmp[k + 2] = bg.b, tmp[k + 3] = bg.a;
         {

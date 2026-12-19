@@ -12689,6 +12689,50 @@ static void testOutsideStrokeEmboss()
     CHECK(render(10, 1, true, true, BlendMode::Normal, 0) == render(10, 1, false, true, BlendMode::Normal, 0));
 }
 
+// Contour en dégradé d'un groupe (#24131) : la référence est la zone de travail hors des plans de travail.
+static void testGroupStrokeFrame()
+{
+    enum class Holder { Pixels, Group, Board, OnBoard };
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (Holder holder : {Holder::Pixels, Holder::Group, Holder::Board, Holder::OnBoard}) {
+            Document d(40, 200);
+            const int child = d.addLayer("Blanc");
+            d.layer(child).pixels.fillRect({5, 170, 30, 20}, {255, 255, 255, 255});
+            const int index = holder == Holder::Pixels ? child : d.groupLayers(child, child, "Groupe");
+            if (holder == Holder::Board || holder == Holder::OnBoard) {
+                const int board = holder == Holder::Board ? index : d.groupLayers(child, index, "Plan de travail");
+                d.layer(board).artboard = Artboard{{0, 100, 40, 100}};
+            }
+            Effect stroke = defaultEffect(FxKind::Stroke);
+            stroke.fill = FxFill::Gradient;
+            stroke.position = StrokePosition::Inside;
+            stroke.size = 5;
+            stroke.gradient.style = GradientType::Linear;
+            stroke.gradient.align = true;
+            stroke.gradient.angle = 90;
+            stroke.gradient.stops = {{0, {0, 0, 0}}, {1, {151.f / 255, 36.f / 255, 34.f / 255}}};
+            d.layer(index).style = std::make_shared<const LayerStyle>(LayerStyle{true, {stroke}});
+            if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+            const auto red = [&](int y) { return compositeAt(d, 20, y).r; };
+            const int top = red(170), bottom = red(189);
+            // L'interpolation 32 bits se fait en lumière linéaire avant l'affichage en sRVB.
+            const auto expected = [depth](int row, int height) {
+                const float t = 1.f - static_cast<float>(row) / height;
+                return depth == SampleType::F32 ? 255 * linearToSrgb(t * srgbToLinear(151.f / 255)) : 151 * t;
+            };
+            if (holder == Holder::Group) {
+                CHECK(std::abs(top - expected(170, 200)) <= 2 && std::abs(bottom - expected(189, 200)) <= 2);
+                // Même contenu, autre hauteur : le cache suit le cadre du document.
+                d.setSize(40, 400);
+                CHECK(std::abs(red(170) - expected(170, 400)) <= 2 && std::abs(red(189) - expected(189, 400)) <= 2);
+            } else {
+                CHECK(std::abs(top - expected(0, 20)) <= 2 && std::abs(bottom - expected(19, 20)) <= 2);
+                d.setSize(40, 400);
+                CHECK(red(170) == top && red(189) == bottom);
+            }
+        }
+}
+
 // Lueurs : bruit de la lueur interne, dégradé, variation, anticrénelage, technique Précise sur des pixels
 // transparents (mesures de PhotoCraft dans Photoshop)
 static void testGlowDetails()
@@ -21082,6 +21126,7 @@ int main()
     testLayerStyles();
     testGlowDetails();
     testOutsideStrokeEmboss();
+    testGroupStrokeFrame();
     testGradientOverlayLayout();
     testReducedPatterns();
     testLayerStyleMeasures();

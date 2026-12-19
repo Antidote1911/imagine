@@ -194,7 +194,7 @@ public:
 
     // Le contenu d'un calque, dosé par ses masques (use : 1 de fusion, 2 vectoriel), sans son mode ni son opacité ; rien
     // pour un calque de réglage
-    std::optional<Buf> content(int i, Rect r, int use = 3)
+    std::optional<Buf> content(int i, Rect r, int use = 3, bool boardBackground = true)
     {
         const Layer& l = layer(i);
         if (l.adjustment) return std::nullopt;
@@ -205,7 +205,7 @@ public:
                 const Rect in = r.intersected(l.artboard->rect);
                 if (!in.empty()) {
                     Buf board(in);
-                    background(*l.artboard, board);
+                    if (boardBackground) background(*l.artboard, board);
                     stack(doc_.childrenOf(i), board, {false, true});
                     for (int y = 0; y < in.h; ++y) std::copy_n(board.row(y), in.w, b.row(in.y - r.y + y) + (in.x - r.x));
                 }
@@ -670,7 +670,7 @@ private:
         const Rect r = b.rect;
         const int hidden = doc_.hiddenMasks(l), use = 3 & ~hidden;
         const auto render = [&](Rect area) {
-            std::optional<Buf> own = content(i, area, use);
+            std::optional<Buf> own = content(i, area, use, false);
             clip(clipped, *own);
             return std::move(*own);
         };
@@ -687,7 +687,7 @@ private:
                     if (const std::vector<float> m = masks(l, band, use); !m.empty()) std::copy(m.begin(), m.end(), o);
                     continue;
                 }
-                const std::optional<Buf> own = content(i, band, use); // les calques écrêtés ne changent pas la forme
+                const std::optional<Buf> own = content(i, band, use, false); // les calques écrêtés ne changent pas la forme
                 for (size_t p = 0; p < own->px.size(); ++p) o[p] = own->px[p][3];
             }
             return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart,
@@ -713,7 +713,7 @@ private:
                 }
             }
             paintEffects(*cropEffectMaps(*maps, r), *l.style, l.blend, opacity(l), fill(l), own.px.data(), frame, doc_.bounds(), b.px.data(), r, whole, l.advanced.blendInterior,
-                         doc_.styleGradientBox(i), exact, vstroke.empty() ? nullptr : vstroke.data());
+                         doc_.styleGradientBox(i), exact, vstroke.empty() ? nullptr : vstroke.data(), doc_.strokeOnCanvas(i));
         }
         if (!hidden) return;
         const std::vector<float> m = masks(l, r, hidden);

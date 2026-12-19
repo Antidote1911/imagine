@@ -300,6 +300,7 @@ private:
     // kind : 0 en RVB 8 bits, sinon ce dont dépendent les couleurs ; make(zone, cadre) les calcule
     std::shared_ptr<const EffectMaps> styleMaps(int i, const std::vector<int>& clipRun, Rect frame, Rect r, uint64_t kind,
                                                 const std::function<std::shared_ptr<const EffectMaps>(Rect, Rect)>& make) const;
+    bool strokeOnCanvas(int i) const; // le dégradé du contour d'un groupe ordinaire couvre le document
     std::optional<Rect> styleGradientBox(int i) const; // cadre d'une Incrustation en dégradé alignée sur un calque de pixels
     void clearSelected();
     // Groupe d'écrêtage d'un calque avant un déplacement ou une suppression : la base puis ses calques écrêtés (uid)
@@ -318,7 +319,8 @@ private:
     std::vector<uint8_t> knockoutTarget(Rect r) const;
     void knockout(int i, Rect r, const uint8_t* target, uint8_t* out, std::ptrdiff_t stride, const std::function<void()>& draw) const;
     // maskUse : masques appliqués (1 : de fusion, 2 : vectoriel)
-    void drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle = true, int maskUse = 3) const;
+    void drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle = true,
+                   int maskUse = 3, bool boardBackground = true) const;
     // Le calque i (contenu déjà dessiné sur big, sans les masques qui masquent les effets) et ses effets dans out
     // Calque i avec son style dans out sur r ; render(zone, tampon) donne son contenu (masques compris, sauf ceux
     // qui masquent les effets ; clipRun, ses calques écrêtés, compris pour une base d'écrêtage) sur une zone

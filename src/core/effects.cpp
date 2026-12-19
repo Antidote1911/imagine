@@ -1425,7 +1425,7 @@ namespace {
 // Le calque (contentBuf, sur la zone des cartes) et ses effets sur before (le dessous, sur r) : rend le résultat sur la zone
 // des cartes, avant l'opacité du calque
 Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float fillOpacity, const Buf& contentBuf, const Buf& before, Rect frame, Rect canvas, bool shapeOverride,
-            bool blendInterior, std::optional<Rect> gradientBox, const float* vectorStroke)
+            bool blendInterior, std::optional<Rect> gradientBox, const float* vectorStroke, bool strokeOnCanvas)
 {
     const Rect big = M.area, r = before.rect;
     const int w = big.w, h = big.h;
@@ -1555,7 +1555,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         }
         PatternPlace p = place;
         p.scale = st.patternScale;
-        paintFill(dst, m, st, st.fill, st.gradient.align ? strokeFrame(st) : canvas, p, blend, op);
+        paintFill(dst, m, st, st.fill, st.gradient.align && !strokeOnCanvas ? strokeFrame(st) : canvas, p, blend, op);
     };
     // Parties intérieures, par-dessus le calque (de la dernière à la première)
     for (size_t k = strokes.size(); k-- > 0;) {
@@ -1693,7 +1693,7 @@ template <class F> void mixOpacity(const Buf& before, const Buf& work, BlendMode
 
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity8, uint8_t fill8, const uint8_t* content, Rect frame,
                   Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox,
-                  const float* vectorStroke)
+                  const float* vectorStroke, bool strokeOnCanvas)
 {
     const Maps& M = static_cast<const Maps&>(maps);
     if (M.area.w <= 0 || M.area.h <= 0 || r.empty()) return;
@@ -1702,13 +1702,13 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     for (size_t i = 0; i < contentBuf.px.size(); ++i) contentBuf.px[i] = toStraight(content + i * 4);
     for (int y = 0; y < r.h; ++y)
         for (int x = 0; x < r.w; ++x) before.px[static_cast<size_t>(y) * r.w + x] = toStraight(out + y * stride + x * 4);
-    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke);
+    const Buf work = paintOn(M, style, layerBlend, fill8 / 255.f, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas);
     mixOpacity(before, work, layerBlend, opacity8 / 255.f, [&](int x, int y, const Px& o) { toPremul(o, out + y * stride + x * 4); });
 }
 
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
                   PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
-                  const float* vectorStroke)
+                  const float* vectorStroke, bool strokeOnCanvas)
 {
     const Maps& M = static_cast<const Maps&>(maps);
     if (M.area.w <= 0 || M.area.h <= 0 || r.empty()) return;
@@ -1716,7 +1716,7 @@ void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode lay
     Buf contentBuf(M.area), before(r);
     std::copy_n(content, contentBuf.px.size(), contentBuf.px.begin());
     std::copy_n(out, before.px.size(), before.px.begin());
-    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke);
+    const Buf work = paintOn(M, style, layerBlend, fill, contentBuf, before, frame, canvas, shapeOverride, blendInterior, gradientBox, vectorStroke, strokeOnCanvas);
     mixOpacity(before, work, layerBlend, opacity, [&](int x, int y, const Px& o) { out[static_cast<size_t>(y) * r.w + x] = o; });
 }
 
