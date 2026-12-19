@@ -1365,6 +1365,82 @@ private slots:
         w.close();
     }
 
+    void adjustmentReadouts()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, false)->session();
+        const auto field = [](QWidget* dlg, const QString& name) -> QDoubleSpinBox* {
+            for (auto* f : dlg->findChildren<QDoubleSpinBox*>())
+                if (f->accessibleName() == name) return f;
+            return nullptr;
+        };
+        // L'affichage tronqué ne doit changer ni les valeurs du filtre ni les saisies explicites.
+        const int before = s->history().index();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            auto* radius = field(dlg, QStringLiteral("Rayon :"));
+            auto* strength = field(dlg, QStringLiteral("Intensité :"));
+            QVERIFY(radius && strength);
+            QCOMPARE(radius->text(), QStringLiteral("7 px"));
+            QCOMPARE(strength->text(), strength->locale().toString(0.52, 'f', 2));
+            radius->setFocus();
+            radius->interpretText();
+            strength->setFocus();
+            strength->interpretText();
+            radius->setFocus();
+            QCOMPARE(radius->value(), 7.68);
+            QCOMPARE(strength->value(), 0.5296);
+            radius->selectAll();
+            QTest::keyClicks(radius, "7");
+            radius->interpretText();
+            QCOMPARE(radius->value(), 7.0);
+            strength->setValue(1.1599);
+            QCOMPARE(strength->text(), strength->locale().toString(1.15, 'f', 2));
+            strength->setValue(1.15);
+            QCOMPARE(strength->text(), strength->locale().toString(1.15, 'f', 2));
+        });
+        QVERIFY(!runHdrToning(&w, s));
+        QCOMPARE(s->history().index(), before);
+
+        img::Adjustment a{.kind = img::Adjustment::Kind::Vibrance};
+        a.vibrance = 21;
+        a.vibranceSaturation = -13;
+        s->newAdjustmentLayer(a, QStringLiteral("Vibrance 1"), QStringLiteral("Vibrance"));
+        AdjustDialog* props = w.propertiesPanel()->adjustmentEditor();
+        QVERIFY(props && props->embedded());
+        auto* vibrance = field(props, QStringLiteral("Vibrance :"));
+        auto* saturation = field(props, QStringLiteral("Saturation :"));
+        QVERIFY(vibrance && saturation);
+        QCOMPARE(vibrance->text(), QStringLiteral("+21"));
+        QCOMPARE(saturation->text(), QStringLiteral("-13"));
+        const QString range = QStringLiteral("Minimum : -100, Maximum : 100");
+        for (auto* f : {vibrance, saturation}) {
+            QCOMPARE(f->toolTip(), range);
+            QCOMPARE(f->accessibleDescription(), range);
+            QSlider* slider = nullptr;
+            for (auto* track : props->findChildren<QSlider*>())
+                if (track->accessibleName() == f->accessibleName()) slider = track;
+            QVERIFY(slider);
+            QCOMPARE(slider->toolTip(), range);
+            QCOMPARE(slider->accessibleDescription(), range);
+            QCOMPARE(slider->value(), static_cast<int>(f->value()));
+            slider->setValue(f == vibrance ? 0 : 7);
+        }
+        QCOMPARE(vibrance->text(), QStringLiteral("0"));
+        QCOMPARE(saturation->text(), QStringLiteral("+7"));
+        QCOMPARE(props->adjustment()->vibrance, 0.f);
+        QCOMPARE(props->adjustment()->vibranceSaturation, 7.f);
+        saturation->selectAll();
+        QTest::keyClicks(saturation, "-14");
+        saturation->interpretText();
+        QCOMPARE(props->adjustment()->vibranceSaturation, -14.f);
+    }
+
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK
     // garde un état d'historique).
     // Calques de réglage : menu Calque (boîte « Nouveau calque », puis celle du réglage), bouton du panneau,
