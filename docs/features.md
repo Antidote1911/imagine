@@ -369,7 +369,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   intersect; feather; select all, deselect, reselect, inverse; Select › Modify (border, smooth, expand,
   contract, feather), grow, similar; the brush and the eraser respect the selection
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
-- Select › Transform Selection
+- Select › Transform Selection. The animated outline follows the handles, including during perspective changes and warps. The image stays visible without a color overlay. To hide the outline, turn off View › Show › Selection Edges.
 - The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
   to add one. Hold Alt and drag to draw freehand. Alt-click to add a straight segment. Enable tablet pressure
   in the options bar to narrow the edge search as you press harder.

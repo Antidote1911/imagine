@@ -78,14 +78,6 @@ std::optional<std::pair<QPoint, ContentMoveTransform>> placementOf(QPoint offset
     return std::pair{QPoint(static_cast<int>(ox), static_cast<int>(oy)), c};
 }
 
-QBrush ants()
-{
-    QImage im(8, 8, QImage::Format_RGB32);
-    for (int y = 0; y < 8; ++y)
-        for (int x = 0; x < 8; ++x) im.setPixel(x, y, ((x + y) & 7) < 4 ? 0xff000000u : 0xffffffffu);
-    return QBrush(im);
-}
-
 } // namespace
 
 bool CanvasWidget::beginContentMoveBox(QPoint offset)
@@ -292,14 +284,9 @@ QCursor CanvasWidget::contentMoveCursor(QPointF pos) const
 void CanvasWidget::paintContentMoveBox(QPainter& p)
 {
     if (!camBox_) return;
-    static const QBrush brush = ants();
     const TransformState& t = camBox_->t;
-    const QPointF off(camBox_->offset);
+    paintTransformSelection(p);
     p.save();
-    p.setRenderHint(QPainter::Antialiasing, false);
-    p.setPen(QPen(brush, 1));
-    p.setBrushOrigin(antsPhase_, 0);
-    for (const img::Edge& e : ants_) p.drawLine(fromDoc(t.map(QPointF(e.x0, e.y0) + off)), fromDoc(t.map(QPointF(e.x1, e.y1) + off)));
     QPolygonF quad;
     for (int i = 0; i < 8; i += 2) quad << fromDoc(t.map(handle(t.box, i)));
     p.setRenderHint(QPainter::Antialiasing, true);
