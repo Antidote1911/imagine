@@ -13,6 +13,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
   les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
   automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
+- Aide › À propos d'Imagine montre la version avec le papillon animé. Ses onglets donnent une présentation avec le
+  rendu graphique et la carte graphique, les informations système, les crédits et les textes des licences. Copier les
+  informations place ces détails dans le presse-papiers pour signaler un problème.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau

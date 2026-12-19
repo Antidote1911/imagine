@@ -63,6 +63,8 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
       fichiers récents en grille ou en liste avec vignettes, tri, dossier et retrait de la liste. Retour par la
       maison de la barre d'options ou Fenêtre › Accueil, Échap pour retrouver l'éditeur. Affichage automatique
       et fichiers récents réglables dans Préférences › Général et Interface.
+- [x] Aide › À propos d'Imagine : papillon animé, version, onglets Présentation (environnement technique, carte
+      graphique, liens), Informations système, Crédits et Licences (NOTICE et textes livrés), Copier les informations.
 - [x] Quatre correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
       sur un bord sans plantage, destruction du gestionnaire et retrait des fenêtres supprimées par la
       disposition enregistrée avant de quitter l'accueil (plantage au clic sur une vignette).

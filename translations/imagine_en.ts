@@ -2,6 +2,241 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="fr_FR">
 <context>
+    <name>AboutDialog</name>
+    <message>
+        <source>QPainter (processeur)</source>
+        <translation>QPainter (CPU)</translation>
+    </message>
+    <message>
+        <source>Inconnue</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>Système</source>
+        <translation>Operating system</translation>
+    </message>
+    <message>
+        <source>Noyau</source>
+        <translation>Kernel</translation>
+    </message>
+    <message>
+        <source>Architecture</source>
+        <translation>Architecture</translation>
+    </message>
+    <message>
+        <source>Processeurs logiques</source>
+        <translation>Logical processors</translation>
+    </message>
+    <message>
+        <source>Qt</source>
+        <translation>Qt</translation>
+    </message>
+    <message>
+        <source>%1 (compilé avec %2)</source>
+        <translation>%1 (built with %2)</translation>
+    </message>
+    <message>
+        <source>Compilateur</source>
+        <translation>Compiler</translation>
+    </message>
+    <message>
+        <source>Plateforme graphique</source>
+        <translation>Display platform</translation>
+    </message>
+    <message>
+        <source>Écran principal</source>
+        <translation>Primary screen</translation>
+    </message>
+    <message>
+        <source>%1 × %2, échelle %3</source>
+        <translation>%1 × %2, scale %3</translation>
+    </message>
+    <message>
+        <source>Langue</source>
+        <translation>Language</translation>
+    </message>
+    <message>
+        <source>Réglages</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>À propos d&apos;Imagine</source>
+        <translation>About Imagine</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Éditeur d&apos;images libre et open source</source>
+        <translation>Free and open-source image editor</translation>
+    </message>
+    <message>
+        <source>Retouche photo et création d&apos;images, calque par calque.</source>
+        <translation>Photo editing and image creation, layer by layer.</translation>
+    </message>
+    <message>
+        <source>Disponible sur Linux et Windows.</source>
+        <translation>Available on Linux and Windows.</translation>
+    </message>
+    <message>
+        <source>Environnement technique</source>
+        <translation>Technical environment</translation>
+    </message>
+    <message>
+        <source>Moteur</source>
+        <translation>Engine</translation>
+    </message>
+    <message>
+        <source>Rendu graphique</source>
+        <translation>Graphics rendering</translation>
+    </message>
+    <message>
+        <source>Accélération de l&apos;affichage</source>
+        <translation>Display acceleration</translation>
+    </message>
+    <message>
+        <source>Activée</source>
+        <translation>Enabled</translation>
+    </message>
+    <message>
+        <source>Désactivée</source>
+        <translation>Disabled</translation>
+    </message>
+    <message>
+        <source>Carte graphique</source>
+        <translation>Graphics card</translation>
+    </message>
+    <message>
+        <source>Site officiel</source>
+        <translation>Official website</translation>
+    </message>
+    <message>
+        <source>Code source GitHub</source>
+        <translation>GitHub source code</translation>
+    </message>
+    <message>
+        <source>Sous licence MIT ou Apache 2.0</source>
+        <translation>Licensed under MIT or Apache 2.0</translation>
+    </message>
+    <message>
+        <source>Présentation</source>
+        <translation>Overview</translation>
+    </message>
+    <message>
+        <source>Informations système</source>
+        <translation>System information</translation>
+    </message>
+    <message>
+        <source>Auteur</source>
+        <translation>Author</translation>
+    </message>
+    <message>
+        <source>et les contributeurs d&apos;Imagine</source>
+        <translation>and the Imagine contributors</translation>
+    </message>
+    <message>
+        <source>PhotoCraft</source>
+        <translation>PhotoCraft</translation>
+    </message>
+    <message>
+        <source>Imagine reprend de &lt;a href=&quot;%1&quot;&gt;PhotoCraft&lt;/a&gt; (ArtCraft Team et ses contributeurs) ses outils, ses menus, ses réglages et de nombreux calculs.</source>
+        <translation>Imagine takes its tools, menus, settings and many of its calculations from &lt;a href=&quot;%1&quot;&gt;PhotoCraft&lt;/a&gt; (ArtCraft Team and its contributors).</translation>
+    </message>
+    <message>
+        <source>Bibliothèques et ressources</source>
+        <translation>Libraries and resources</translation>
+    </message>
+    <message>
+        <source>interface</source>
+        <translation>user interface</translation>
+    </message>
+    <message>
+        <source>panneaux ancrables</source>
+        <translation>dockable panels</translation>
+    </message>
+    <message>
+        <source>fonctions OpenType des polices</source>
+        <translation>OpenType font features</translation>
+    </message>
+    <message>
+        <source>gestion des couleurs</source>
+        <translation>color management</translation>
+    </message>
+    <message>
+        <source>modules externes</source>
+        <translation>plug-ins</translation>
+    </message>
+    <message>
+        <source>lecture des PDF</source>
+        <translation>PDF import</translation>
+    </message>
+    <message>
+        <source>compression</source>
+        <translation>compression</translation>
+    </message>
+    <message>
+        <source>icônes</source>
+        <translation>icons</translation>
+    </message>
+    <message>
+        <source>dictionnaire anglais</source>
+        <translation>English dictionary</translation>
+    </message>
+    <message>
+        <source>dictionnaire allemand</source>
+        <translation>German dictionary</translation>
+    </message>
+    <message>
+        <source>tables de Filter Factory</source>
+        <translation>Filter Factory tables</translation>
+    </message>
+    <message>
+        <source>Crédits</source>
+        <translation>Credits</translation>
+    </message>
+    <message>
+        <source>Licences</source>
+        <translation>Licenses</translation>
+    </message>
+    <message>
+        <source>Copier les informations</source>
+        <translation>Copy information</translation>
+    </message>
+    <message>
+        <source>Fermer</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Moteur : %1</source>
+        <translation>Engine: %1</translation>
+    </message>
+    <message>
+        <source>Rendu graphique : %1</source>
+        <translation>Graphics rendering: %1</translation>
+    </message>
+    <message>
+        <source>Accélération de l&apos;affichage : %1</source>
+        <translation>Display acceleration: %1</translation>
+    </message>
+    <message>
+        <source>activée</source>
+        <translation>enabled</translation>
+    </message>
+    <message>
+        <source>désactivée</source>
+        <translation>disabled</translation>
+    </message>
+    <message>
+        <source>Carte graphique : %1</source>
+        <translation>Graphics card: %1</translation>
+    </message>
+    <message>
+        <source>%1 : %2</source>
+        <translation>%1: %2</translation>
+    </message>
+</context>
+<context>
     <name>ActionsPanel</name>
     <message>
         <source>Aucune</source>
@@ -9515,6 +9750,10 @@ or drop a file in the window.</translation>
         </translation>
     </message>
     <message>
+        <source>À propos d&apos;Imagine…</source>
+        <translation>About Imagine…</translation>
+    </message>
+    <message>
         <source>Recadrer l&apos;image ?</source>
         <translation>Crop the image?</translation>
     </message>
@@ -10569,18 +10808,6 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Help</translation>
     </message>
     <message>
-        <source>A propos d&apos;Imagine…</source>
-        <translation>About Imagine…</translation>
-    </message>
-    <message>
-        <source>A propos d&apos;Imagine</source>
-        <translation>About Imagine</translation>
-    </message>
-    <message>
-        <source>activée (%1)</source>
-        <translation>on (%1)</translation>
-    </message>
-    <message>
         <source>Rechercher les mises à jour…</source>
         <translation>Check for Updates…</translation>
     </message>
@@ -11354,14 +11581,6 @@ Do you want to continue?</translation>
     <message>
         <source>Cadre</source>
         <translation>Frame</translation>
-    </message>
-    <message>
-        <source>&lt;p&gt;&lt;b&gt;Imagine %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Retouche photo et création d&apos;images, calque par calque.&lt;/p&gt;&lt;p&gt;Accélération vidéo : %2&lt;/p&gt;&lt;p&gt;© 2026 Antidote1911&lt;br&gt;&lt;a href=&quot;https://github.com/Antidote1911/imagine&quot;&gt;github.com/Antidote1911/imagine&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Merci à PhotoCraft, dont Imagine reprend de nombreuses règles :&lt;br&gt;&lt;a href=&quot;https://github.com/storytold/photocraft&quot;&gt;github.com/storytold/photocraft&lt;/a&gt;&lt;/p&gt;</source>
-        <translation>&lt;p&gt;&lt;b&gt;Imagine %1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Photo editing and image creation, layer by layer.&lt;/p&gt;&lt;p&gt;Video acceleration: %2&lt;/p&gt;&lt;p&gt;© 2026 Antidote1911&lt;br&gt;&lt;a href=&quot;https://github.com/Antidote1911/imagine&quot;&gt;github.com/Antidote1911/imagine&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Thanks to PhotoCraft, whose rules Imagine follows in many places:&lt;br&gt;&lt;a href=&quot;https://github.com/storytold/photocraft&quot;&gt;github.com/storytold/photocraft&lt;/a&gt;&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <source>désactivée</source>
-        <translation>off</translation>
     </message>
     <message>
         <source>Cet objet dynamique doit être pixellisé avant de poursuivre. La commande Modifier le contenu ne sera plus disponible. Pixelliser l&apos;objet dynamique ?</source>

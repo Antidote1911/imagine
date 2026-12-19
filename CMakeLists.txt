@@ -351,6 +351,7 @@ add_library(imagine_ui STATIC
     src/ui/colormenu.h src/ui/colormenu.cpp
     src/ui/documentarea.h src/ui/documentarea.cpp
     src/ui/homescreen.h   src/ui/homescreen.cpp
+    src/ui/aboutdialog.h  src/ui/aboutdialog.cpp
     src/ui/characterpanel.h src/ui/characterpanel.cpp
     src/ui/typefields.h src/ui/typefields.cpp
     src/ui/opentype.h src/ui/opentype.cpp
@@ -441,6 +442,9 @@ qt_add_resources(imagine_ui "appicon" PREFIX "/app" BASE resources/app FILES ${I
 # Morphy (CC BY-SA 4.0, licenses/LICENSE-de-morphy.txt), gardés compressés par gzip
 qt_add_resources(imagine_ui "dict" PREFIX "/dict" BASE resources/dict OPTIONS -no-compress FILES
     resources/dict/en_US-scowl-50.txt.gz resources/dict/de_DE-morphy-1.2.4.txt.gz)
+# Textes de licence montrés dans Aide › À propos d'Imagine › Licences
+file(GLOB IMAGINE_LICENSES CONFIGURE_DEPENDS licenses/*.txt)
+qt_add_resources(imagine_ui "legal" PREFIX "/legal" BASE . FILES NOTICE LICENSE-MIT LICENSE-APACHE ${IMAGINE_LICENSES})
 # Flèches et croix des listes, champs et onglets, en couleur fixe pour les feuilles de style (icônes Lucide)
 qt_add_resources(imagine_ui "theme" PREFIX "/theme" BASE resources/theme FILES
     resources/theme/chevron-down.svg resources/theme/chevron-up.svg resources/theme/x.svg resources/theme/x-hover.svg)

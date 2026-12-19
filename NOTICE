@@ -12,7 +12,8 @@ resources/imagine.ico) et l'image resources/splash.png sont faites pour Imagine 
 projet.
 
 Icônes Lucide (resources/icons/*.svg, sauf squares-intersect.svg, squares-exclude.svg et justify-*.svg, dessinées pour Imagine) — ISC ; les icônes
-dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt. Les icônes compass, chart-line,
+dérivées de Feather sont aussi sous MIT. Voir licenses/LICENSE-lucide.txt. Les icônes clipboard et github (cette dernière reprise d'une version de Lucide qui avait encore les logos de marques)
+viennent aussi de Lucide. Les icônes compass, chart-line,
 info, play, copy, mountain, chart-column, aperture, camera, target, chevron-left, arrow-left-right, align-start-vertical, rectangle-vertical, rectangle-horizontal, download, columns-2, rows-2, user, toggle-left, toggle-right, check-check, x, layout-grid, grid-3x3, undo-2, rotate-ccw, corner-left-down et les fichiers de resources/theme (flèches et croix recolorées) sont écrits d'après Lucide.
 
 Dictionnaires d'Édition › Orthographe (resources/dict), repris de PhotoCraft : anglais des États-Unis tiré de SCOWL
