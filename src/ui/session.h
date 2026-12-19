@@ -464,6 +464,9 @@ public:
     void setArtboardRect(int i, const QRect& r, bool moveContents = false);
     void fitArtboards(const QString& label);
     // Ajuste un cadre et son image (how), ou donne au cadre le rectangle r ; le refus, ou vide
+    enum class FrameTarget { Frame, Content, Both };
+    FrameTarget frameTarget(int frame) const;
+    void selectFrame(int frame, FrameTarget target);
     QString fitFrame(int frame, img::FrameFit how);
     void setFrameStroke(int frame, std::optional<img::ShapeStroke> stroke); // un état « Définir le contour du cadre »
     QString setFrameRect(int frame, std::array<double, 4> r);
@@ -1104,6 +1107,7 @@ private:
     bool modified_ = false;
     int layerCounter_ = 0;
     int groupCounter_ = 0;
+    std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)

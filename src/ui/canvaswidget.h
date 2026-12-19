@@ -416,7 +416,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameEdit, BoardMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -448,8 +448,27 @@ private:
     void artboardRelease();
     void addArtboardBeside(int board, int side, bool copy);
     bool artboardKey(QKeyEvent* e, QPoint delta);
-    int frameMove_ = -1;  // calque que le glisser de l'outil Image déplace
-    QPoint frameMoved_;   // déplacement déjà fait (pixels)
+    int boardMove_ = -1;
+    QPoint boardMoved_;
+    struct FrameDrag {
+        enum Kind { Outline, Image, Transform } kind = Outline;
+        int layer = -1, part = -1;
+        QRectF from, preview;
+        QPoint delta;
+        std::unique_ptr<img::Document> shown;
+    } frameDrag_;
+    mutable std::optional<QRectF> frameContentBox_;
+    static QPointF boxHandle(const QRectF& box, int i);
+    QRectF frameBox(int frame) const;
+    int framePartAt(QPointF pos) const;
+    void frameCursor(QPointF pos);
+    void framePress(QPointF pos, Qt::KeyboardModifiers mods);
+    void frameDrag(QPointF pos, Qt::KeyboardModifiers mods);
+    void frameRelease();
+    void cancelFrameDrag();
+    bool frameDoubleClick(QPointF pos);
+    bool frameKey(QKeyEvent* e, QPoint delta);
+    bool frameTransform_ = false; // la transformation de l'image se valide au relâchement
     void finishAdjustObject();
     QString adjustmentLabel_; // état d'historique du trait : « Nouveau calque de réglage » ou « Pinceau de réglage »
     int rulerAt(QPointF pos) const; // 0 : aucune, 1 : en haut, 2 : à gauche, 3 : le coin

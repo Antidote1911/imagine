@@ -807,6 +807,17 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
     if (!cb) return;
     const bool locked = img::frameLocked(d, frame), filled = img::frameContent(d, frame) >= 0;
     QVBoxLayout* sec = section(v, tr("Cadre"));
+    auto* target = new QComboBox;
+    target->setObjectName(QStringLiteral("frameTarget"));
+    target->setAccessibleName(tr("Cible du cadre"));
+    target->addItem(tr("Cadre"));
+    if (filled) target->addItems({tr("Image"), tr("Les deux")});
+    target->setCurrentIndex(int(session_->frameTarget(frame)));
+    target->setEnabled(filled && !locked);
+    connect(target, &QComboBox::activated, this, [this, frame](int n) {
+        session_->selectFrame(frame, Session::FrameTarget(n));
+    });
+    sec->addWidget(target);
     auto* grid = new QGridLayout;
     QDoubleSpinBox* f[4] = {lengthField(QStringLiteral("frameWidth"), (*cb)[2] - (*cb)[0], !locked), lengthField(QStringLiteral("frameHeight"), (*cb)[3] - (*cb)[1], !locked),
                             lengthField(QStringLiteral("frameX"), (*cb)[0], !locked), lengthField(QStringLiteral("frameY"), (*cb)[1], !locked)};

@@ -204,7 +204,7 @@ void CanvasWidget::paintArtboards(QPainter& p)
         p.setPen(i == chosen ? QColor(230, 230, 230) : QColor(170, 170, 170));
         p.drawText(r.topLeft() - QPointF(0, 5), QString::fromStdString(l.name));
     }
-    if (tool && chosen >= 0 && drag_ != Drag::FrameMove && drag_ != Drag::Shape) {
+    if (tool && chosen >= 0 && drag_ != Drag::BoardMove && drag_ != Drag::Shape) {
         p.setRenderHint(QPainter::Antialiasing);
         if (!d.layer(chosen).positionLocked()) {
             p.setBrush(Qt::white);
@@ -233,7 +233,7 @@ void CanvasWidget::artboardCursor(QPointF pos)
     const int part = drag_ == Drag::Artboard ? boardDrag_.part : artboardPartAt(pos);
     if (part >= firstPlus) setCursor(Qt::PointingHandCursor);
     else if (part >= 0) setCursor(cursors[part % 4]);
-    else if (drag_ == Drag::FrameMove || artboardLabelAt(pos) >= 0 ||
+    else if (drag_ == Drag::BoardMove || artboardLabelAt(pos) >= 0 ||
              (!tools_->artboard.adding && img::artboardAt(session_->doc(), toDoc(pos).x(), toDoc(pos).y()) >= 0)) setCursor(Qt::SizeAllCursor);
     else setCursor(Qt::CrossCursor);
 }
@@ -262,11 +262,11 @@ void CanvasWidget::artboardPress(QPointF pos, double pressure, Qt::KeyboardModif
         }
         session_->setActiveLayer(b);
         if (d.layer(b).positionLocked()) return;
-        frameMove_ = b;
-        frameMoved_ = {};
+        boardMove_ = b;
+        boardMoved_ = {};
         moveBounds_ = d.layer(b).artboard->rect;
         pressDoc_ = point;
-        drag_ = Drag::FrameMove;
+        drag_ = Drag::BoardMove;
         emit toolOptionsChanged();
         return;
     }
@@ -321,10 +321,10 @@ void CanvasWidget::addArtboardBeside(int board, int side, bool copy)
 
 bool CanvasWidget::artboardKey(QKeyEvent* e, QPoint delta)
 {
-    if (e->key() == Qt::Key_Escape && (drag_ == Drag::Artboard || drag_ == Drag::Shape || drag_ == Drag::FrameMove)) {
-        if (drag_ == Drag::FrameMove && !frameMoved_.isNull() && frameMove_ == activeArtboard())
-            session_->moveActiveLayerBy(-frameMoved_.x(), -frameMoved_.y());
-        frameMove_ = -1;
+    if (e->key() == Qt::Key_Escape && (drag_ == Drag::Artboard || drag_ == Drag::Shape || drag_ == Drag::BoardMove)) {
+        if (drag_ == Drag::BoardMove && !boardMoved_.isNull() && boardMove_ == activeArtboard())
+            session_->moveActiveLayerBy(-boardMoved_.x(), -boardMoved_.y());
+        boardMove_ = -1;
         drag_ = Drag::None;
         smartGuides_.clear();
         updateCursorShape();

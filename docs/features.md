@@ -242,7 +242,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
   New › Frame from Layers… and Convert to Frame
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
-- Frames: the image fits its frame (fill the frame, fit the frame to its content, center).
+- With the Frame tool, drag the border to move the frame or one of its eight handles to resize it.
+  Hold **Shift** on a corner to keep the aspect ratio or **Alt** to keep the center fixed. The image stays in place.
+- Drag inside the frame to move its image. Double-click to switch between **Image** and **Both**.
+  Image handles work even outside the frame. Release to apply a change or press **Esc** to cancel.
+- In Properties, choose **Frame**, **Image** or **Both** to set what the arrow keys move (one pixel,
+  ten with **Shift**). You can also fill the frame, fit it to the image or center the image.
 - With the Artboard tool, click a **+** to add an empty artboard on that side with the same size and
   background. **Alt-click** to copy its layers as well. **Insert** adds an artboard on the right.
 - Drag a handle to resize the artboard without moving its contents. **Shift** on a corner keeps the aspect

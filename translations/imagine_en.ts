@@ -2243,6 +2243,10 @@
         <translation>The frame is locked.</translation>
     </message>
     <message>
+        <source>Modifier le cadre</source>
+        <translation>Edit Frame</translation>
+    </message>
+    <message>
         <source>Impossible d&apos;utiliser l&apos;outil Yeux rouges : la cible n&apos;est pas un calque de pixels.</source>
         <translation>Could not use the Red Eye Tool because the target is not a pixel layer.</translation>
     </message>
@@ -16948,6 +16952,18 @@ Do you want to continue?</translation>
     <message>
         <source>Actions rapides</source>
         <translation>Quick Actions</translation>
+    </message>
+    <message>
+        <source>Cible du cadre</source>
+        <translation>Frame Target</translation>
+    </message>
+    <message>
+        <source>Image</source>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Les deux</source>
+        <translation>Both</translation>
     </message>
     <message>
         <source>Remplacer l&apos;image…</source>

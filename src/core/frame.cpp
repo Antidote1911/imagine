@@ -172,13 +172,43 @@ int frameOf(const Document& doc, int i)
     return -1;
 }
 
-int frameAt(const Document& doc, double x, double y)
+// Portée de cinq pixels dans la vue. Une précision d'un dixième de cette portée suffit
+// pour le survol, sans recherche itérative du paramètre de chaque courbe.
+static bool onFrameBorder(const Path& path, double x, double y, double reach)
 {
+    for (const Subpath& sub : path.subpaths) {
+        const auto points = flatten(sub, reach / 10);
+        if (points.size() < 2) continue;
+        PathPoint a = points.back();
+        for (const PathPoint b : points) {
+            const double dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+            const double t = length2 > 0 ? std::clamp(((x - a.x) * dx + (y - a.y) * dy) / length2, 0.0, 1.0) : 0;
+            const double u = x - a.x - t * dx, v = y - a.y - t * dy;
+            if (u * u + v * v <= reach * reach) return true;
+            a = b;
+        }
+    }
+    return false;
+}
+
+int frameAt(const Document& doc, double x, double y, double reach, bool* border)
+{
+    if (border) *border = false;
+    if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > 600000 || std::abs(y) > 600000) return -1;
     const Rect px{static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)), 1, 1};
     for (int i = doc.layerCount() - 1; i >= 0; --i) {
         const Layer& l = doc.layer(i);
         if (!l.frame || !l.vmask || !doc.shown(i)) continue;
-        const std::vector<float> cov = pathCoverage(l.vmask->path, px, false);
+        const Path& path = l.vmask->path;
+        const auto bounds = path.controlBounds();
+        const double margin = std::max(reach, 1.0);
+        if (!bounds || x < (*bounds)[0] - margin || x > (*bounds)[2] + margin ||
+            y < (*bounds)[1] - margin || y > (*bounds)[3] + margin) continue;
+        if (reach > 0 && onFrameBorder(path, x, y, reach)) {
+            if (border) *border = true;
+            return i;
+        }
+        const std::vector<float> cov = pathCoverage(path, px);
         if (!cov.empty() && cov[0] > 0) return i;
     }
     return -1;
