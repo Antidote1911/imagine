@@ -1,5 +1,8 @@
 #include "selectmodify.h"
 
+#include "parallel.h"
+#include "selectioncoverage.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -144,28 +147,58 @@ Mask morphology(const Mask& m, int r, Morph kind, bool atCanvasBounds)
 }
 
 // Flou séparable d'un rectangle par un noyau symétrique (k[0] au centre) ; hors du rectangle : 0.
-void convolve(Window& w, const std::vector<float>& k)
+float selectionSigma(float radius)
 {
-    const int r = static_cast<int>(k.size()) - 1;
-    std::vector<float> tmp(w.v.size(), 0.0f);
-    for (int y = 0; y < w.r.h; ++y)
-        for (int x = 0; x < w.r.w; ++x) {
-            float s = 0;
-            for (int i = -r; i <= r; ++i) {
-                const int xx = x + i;
-                if (xx >= 0 && xx < w.r.w) s += w.at(xx, y) * k[static_cast<size_t>(std::abs(i))];
+    const float sigma = std::min(std::max(0.f, radius), 1000.f);
+    if (sigma < 0.1f) return 0;
+    return sigma < 1.f ? std::pow(sigma, 0.57f) : sigma; // réponse mesurée des petits rayons
+}
+
+void convolve(Window& w, float radius, bool trim = false)
+{
+    const float sigma = selectionSigma(radius);
+    if (sigma == 0 || w.r.empty()) return;
+    const int r = featherSelectionReach(radius);
+    std::vector<float> k(static_cast<size_t>(2 * r + 1));
+    float sum = 0;
+    for (int i = 0; i <= r; ++i) {
+        const float v = std::exp(-static_cast<float>(i * i) / (2 * sigma * sigma));
+        k[r + i] = k[r - i] = v;
+        sum += i == 0 ? v : 2 * v;
+    }
+    for (float& v : k) v /= sum;
+    // Deux passes bornées à la fenêtre. La passe verticale cumule par lignes contiguës.
+    const int width = w.r.w, height = w.r.h;
+    std::vector<float> tmp(w.v.size());
+    const size_t band = std::max<size_t>(1, 8192 / width);
+    const size_t bands = (height + band - 1) / band;
+    parallelFor(bands, [&](size_t b) {
+        for (size_t y = b * band; y < std::min((b + 1) * band, static_cast<size_t>(height)); ++y) {
+            const float* src = w.v.data() + y * width;
+            float* dst = tmp.data() + y * width;
+            for (int x = 0; x < width; ++x) {
+                if (src[x] == 0) continue;
+                const int end = std::min(width, x + r + 1);
+                for (int j = std::max(0, x - r); j < end; ++j) dst[j] += src[x] * k[r + j - x];
             }
-            tmp[static_cast<size_t>(y) * w.r.w + x] = s;
         }
-    for (int y = 0; y < w.r.h; ++y)
-        for (int x = 0; x < w.r.w; ++x) {
-            float s = 0;
-            for (int i = -r; i <= r; ++i) {
-                const int yy = y + i;
-                if (yy >= 0 && yy < w.r.h) s += tmp[static_cast<size_t>(yy) * w.r.w + x] * k[static_cast<size_t>(std::abs(i))];
+    });
+    parallelFor(bands, [&](size_t b) {
+        std::vector<float> row(static_cast<size_t>(width));
+        const int end = std::min(static_cast<int>((b + 1) * band), height);
+        for (int y = static_cast<int>(b * band); y < end; ++y) {
+            std::fill(row.begin(), row.end(), 0.f);
+            for (int j = std::max(0, y - r); j <= std::min(height - 1, y + r); ++j) {
+                const float* src = tmp.data() + static_cast<size_t>(j) * width;
+                const float weight = k[r + j - y];
+                for (int x = 0; x < width; ++x) row[x] += src[x] * weight;
             }
-            w.at(x, y) = s;
+            // Le Lasso élimine la frange nouvellement créée sous un niveau, sans écraser un
+            // pixel déjà faiblement couvert (PhotoCraft, gaussian_feather).
+            for (int x = 0; x < width; ++x)
+                w.at(x, y) = trim && w.at(x, y) == 0 && row[x] < 0.96f / 255 ? 0.f : row[x];
         }
+    });
 }
 
 } // namespace
@@ -202,24 +235,24 @@ Mask smoothSelection(const Mask& m, int radius, bool atCanvasBounds)
     return writeWindow(w, m.width(), m.height());
 }
 
+int featherSelectionReach(float radius) { return static_cast<int>(std::ceil(3 * selectionSigma(radius))); }
+
+void featherCoverage(std::vector<float>& coverage, Rect window, float radius)
+{
+    if (window.empty() || coverage.size() != static_cast<size_t>(window.w) * window.h) return;
+    Window w{window, std::move(coverage)};
+    convolve(w, radius, radius <= 20);
+    coverage = std::move(w.v);
+}
+
 Mask featherSelection(const Mask& m, float radius, bool atCanvasBounds)
 {
-    float sigma = std::max(0.0f, radius);
-    if (sigma < 0.1f || m.empty()) return m;
-    if (sigma < 1.0f) sigma = std::pow(sigma, 0.57f); // réponse mesurée des petits rayons (PhotoCraft)
-    sigma = std::min(sigma, 1000.0f);
-    const int reach = static_cast<int>(std::ceil(sigma * 3.0f));
-    std::vector<float> k(static_cast<size_t>(reach) + 1);
-    float sum = 0;
-    for (int i = 0; i <= reach; ++i) {
-        k[static_cast<size_t>(i)] = std::exp(-static_cast<float>(i * i) / (2 * sigma * sigma));
-        sum += i == 0 ? k[0] : 2 * k[static_cast<size_t>(i)];
-    }
-    for (float& v : k) v /= sum;
+    const int reach = featherSelectionReach(radius);
+    if (reach == 0 || m.empty()) return m;
     // Sans « limites de la zone de travail », la sélection est prolongée au-delà du document sur toute la
     // portée du flou ; le rectangle dépasse d'autant pour que ses propres bords (des zéros) n'interviennent pas
     Window w = readWindow(m, 2 * reach + 1, atCanvasBounds);
-    convolve(w, k);
+    convolve(w, radius);
     return writeWindow(w, m.width(), m.height());
 }
 

@@ -4,6 +4,7 @@
 
 #include "inpaint.h"
 #include "perspective.h"
+#include "selectioncoverage.h"
 
 #include <algorithm>
 #include <array>
@@ -1198,6 +1199,76 @@ const char* const kCafNothingToSample = "Rien à échantillonner : la zone d'éc
 
 bool CafPlan::hasSource() const { return std::any_of(source.begin(), source.end(), [](uint8_t v) { return v != 0; }); }
 
+namespace {
+
+bool softLasso(const CafFillEdit& e)
+{
+    using Op = CafFillEdit::Op;
+    return e.op != Op::Expand && e.op != Op::Contract && (e.antialias || e.feather > 0);
+}
+
+// Borner au document avant d'élargir pour le flou. Un tracé entièrement hors du document
+// n'étend pas la fenêtre et n'envoie aucune couverture dans l'image.
+Rect lassoExtent(const CafFillEdit& edit, Rect canvas)
+{
+    Rect bounds;
+    for (const auto& p : edit.points) {
+        const auto coord = [](double x, int lo, int hi) {
+            return static_cast<int>(std::clamp(std::floor(x), static_cast<double>(lo) - 1, static_cast<double>(hi)));
+        };
+        bounds = bounds.united({coord(p[0], canvas.x, canvas.right()), coord(p[1], canvas.y, canvas.bottom()), 1, 1});
+    }
+    const Rect b = bounds.intersected(canvas);
+    if (b.empty()) return {};
+    const int r = featherSelectionReach(edit.feather);
+    return Rect{b.x - r, b.y - r, b.w + 2 * r, b.h + 2 * r}.intersected(canvas);
+}
+
+// Une seule quantification, après le flou. Addition, soustraction et intersection se font
+// ensuite sur la grille d'octets de la sélection, y compris les tracés francs d'une série mixte.
+std::vector<uint8_t> lassoHits(Rect window, const CafFillEdit& edit)
+{
+    if (!softLasso(edit)) {
+        auto hits = polygonMask(window, edit.points);
+        for (auto& hit : hits) hit = hit ? 255 : 0;
+        return hits;
+    }
+    std::vector<PointF> points;
+    points.reserve(edit.points.size());
+    for (const auto& p : edit.points) points.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
+    auto incoming = polygonCoverage(window, points, edit.antialias);
+    if (edit.feather > 0) featherCoverage(incoming, window, edit.feather);
+    std::vector<uint8_t> hits(incoming.size());
+    for (size_t i = 0; i < hits.size(); ++i) hits[i] = static_cast<uint8_t>(std::clamp(incoming[i] * 255 + 0.5f, 0.f, 255.f));
+    return hits;
+}
+
+void applyFillEdit(Rect window, const CafFillEdit& edit, bool soft, std::vector<uint8_t>& hole, std::vector<uint8_t>& cover)
+{
+    using Op = CafFillEdit::Op;
+    if (edit.op == Op::Expand || edit.op == Op::Contract) {
+        hole = growMask(hole, window.w, window.h, edit.op == Op::Expand ? edit.by : -edit.by);
+        if (soft)
+            for (size_t i = 0; i < hole.size(); ++i) cover[i] = hole[i] ? (cover[i] ? cover[i] : 255) : 0;
+        return;
+    }
+    const auto incoming = lassoHits(window, edit);
+    for (size_t i = 0; i < hole.size(); ++i) {
+        uint8_t v = soft ? cover[i] : hole[i] ? 255 : 0;
+        switch (edit.op) {
+        case Op::New: v = incoming[i]; break;
+        case Op::Add: v = std::max(v, incoming[i]); break;
+        case Op::Subtract: v = static_cast<uint8_t>(std::max(0, v - incoming[i])); break;
+        case Op::Intersect: v = std::min(v, incoming[i]); break;
+        default: break;
+        }
+        hole[i] = v > 0;
+        if (soft) cover[i] = v;
+    }
+}
+
+} // namespace
+
 std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& sample, const Mask& selection, Rect canvas, const CafRequest& rq,
                                         std::string* error, const std::atomic<bool>* cancel, bool withStrokes)
 {
@@ -1217,37 +1288,22 @@ std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& s
     Rect reach = sb;
     for (const CafFillEdit& e : rq.edits) {
         if (e.op == CafFillEdit::Op::Expand) grow += std::max(e.by, 0);
-        for (const auto& q : e.points) {
-            const int x = static_cast<int>(std::floor(q[0])), y = static_cast<int>(std::floor(q[1]));
-            reach = reach.united({x, y, 1, 1});
-        }
+        else if (!e.points.empty()) reach = reach.united(lassoExtent(e, canvas));
     }
+    const bool soft = std::any_of(rq.edits.begin(), rq.edits.end(), softLasso);
     const Rect er = Rect{reach.x - grow - 1, reach.y - grow - 1, reach.w + 2 * (grow + 1), reach.h + 2 * (grow + 1)}.intersected(canvas);
     const int ew = er.w, eh = er.h;
-    std::vector<float> ecover(static_cast<size_t>(ew) * eh);
+    std::vector<uint8_t> ecover(static_cast<size_t>(ew) * eh);
     std::vector<uint8_t> ehole(ecover.size());
     for (int y = 0; y < eh; ++y)
         for (int x = 0; x < ew; ++x) {
             const size_t i = static_cast<size_t>(y) * ew + x;
-            ecover[i] = selection.at(er.x + x, er.y + y) / 255.0f;
+            ecover[i] = selection.at(er.x + x, er.y + y);
             ehole[i] = ecover[i] > 0;
         }
     for (const CafFillEdit& e : rq.edits) {
         if (stopped()) return std::nullopt;
-        using Op = CafFillEdit::Op;
-        if (e.op == Op::Expand || e.op == Op::Contract) {
-            ehole = growMask(ehole, ew, eh, e.op == Op::Expand ? e.by : -e.by);
-            continue;
-        }
-        const std::vector<uint8_t> m = polygonMask(er, e.points);
-        for (size_t i = 0; i < ehole.size(); ++i) {
-            switch (e.op) {
-            case Op::New: ehole[i] = m[i]; break;
-            case Op::Add: ehole[i] = ehole[i] || m[i]; break;
-            case Op::Subtract: ehole[i] = ehole[i] && !m[i]; break;
-            default: ehole[i] = ehole[i] && m[i]; break;
-            }
-        }
+        applyFillEdit(er, e, soft, ehole, ecover);
     }
     Rect hb;
     for (int y = 0; y < eh; ++y)
@@ -1283,8 +1339,8 @@ std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& s
             if (!er.contains(dx, dy)) continue;
             const size_t j = static_cast<size_t>(dy - er.y) * ew + (dx - er.x), i = static_cast<size_t>(y) * w + x;
             plan.hole[i] = ehole[j];
-            // Un pixel ajouté au Lasso est rempli entièrement ; un pixel sélectionné, selon sa couverture
-            plan.cover[i] = ehole[j] ? (ecover[j] > 0 ? ecover[j] : 1.0f) : 0.0f;
+            // Sans retouche douce, les ajouts sont pleins et la sélection conserve sa couverture.
+            if (ehole[j]) plan.cover[i] = ecover[j] ? ecover[j] / 255.f : 1.f;
         }
     // La zone de l'option
     plan.base.assign(n, 0);

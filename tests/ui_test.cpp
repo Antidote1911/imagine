@@ -15549,6 +15549,68 @@ private slots:
         QSettings().remove(QStringLiteral("type/favoriteFonts"));
     }
 
+    void contentAwareLassoEdges()
+    {
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+        MainWindow w;
+        Session* s = w.newDocument(72, 60, true)->session();
+        s->selectMask(img::Mask::rect(72, 60, {8, 17, 8, 8}), QStringLiteral("Sélection"));
+        const int before = s->history().index();
+        {
+            ContentAwareFillDialog d(&w, s);
+            d.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&d));
+            d.setSampling(img::CafSampling::Rectangular);
+            d.setOutput(ContentAwareFillDialog::Output::NewLayer);
+            d.setTool(ContentAwareFillDialog::Tool::Lasso);
+            d.setLassoMode(ContentAwareFillDialog::LassoMode::Add);
+            auto* aa = d.findChild<QCheckBox*>(QStringLiteral("cafAntialias"));
+            auto* feather = d.findChild<QSpinBox*>(QStringLiteral("cafFeather"));
+            QVERIFY(aa && aa->isChecked() && feather && !feather->value());
+            const auto draw = [&] {
+                d.press({28.75, 20}, {});
+                d.move({42.75, 20});
+                d.move({42.75, 38});
+                d.release({28.75, 38});
+            };
+            const auto hit = [&](int x) { return d.fillArea()[28 * 72 + x] != 0; };
+            aa->setChecked(false);
+            draw();
+            QVERIFY(!hit(28) && hit(29));
+            d.undo();
+            aa->setChecked(true);
+            draw();
+            QVERIFY(!hit(27) && hit(28));
+            d.undo();
+            feather->setValue(3);
+            draw();
+            QVERIFY(hit(27) && !d.samplingArea()[28 * 72 + 27]);
+            QCOMPARE(d.state().edits.size(), size_t(1));
+            QVERIFY(d.state().edits.front().antialias && d.state().edits.front().feather == 3);
+            // Changer les options ne retouche pas le geste déjà enregistré.
+            aa->setChecked(false);
+            feather->setValue(0);
+            d.undo();
+            QVERIFY(!hit(35));
+            d.redo();
+            QVERIFY(hit(27));
+            d.waitPreview();
+            QVERIFY(d.previewReady());
+            QCOMPARE(s->history().index(), before);
+            QVERIFY(d.apply());
+            QCOMPARE(s->history().index(), before + 1);
+            const auto& filled = *s->doc().activeLayer();
+            const auto alpha = filled.pixelAt(27, 28).a;
+            QVERIFY(alpha > 0 && alpha < 128);
+            QCOMPARE(filled.pixelAt(10, 20).a, uint8_t(255));
+            QCOMPARE(filled.pixelAt(60, 28).a, uint8_t(0));
+            d.reject();
+        }
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), 1);
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+    }
+
     void contentAwareFillWorkspace()
     {
         QSettings().remove(QStringLiteral("contentAwareFill"));

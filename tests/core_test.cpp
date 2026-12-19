@@ -14242,6 +14242,68 @@ static void testMatchFont()
     }
 }
 
+// Lasso du remplissage d'après le contenu (#23792) : un bord partiellement rempli ne se
+// rééchantillonne pas. Les retouches douces et franches se combinent dans l'ordre des gestes.
+static void testCafLasso()
+{
+    using Op = CafFillEdit::Op;
+    Plane layer;
+    const Rect canvas{0, 0, 72, 60};
+    layer.pixels.fillRect(canvas, {255, 255, 255, 255});
+    const Mask sel = Mask::rect(72, 60, {8, 17, 8, 8});
+    const auto plan = [&](std::vector<CafFillEdit> edits) {
+        CafRequest rq;
+        rq.sampling = CafSampling::Rectangular;
+        rq.edits = std::move(edits);
+        return contentAwarePlan(layer, {}, sel, canvas, rq);
+    };
+    const auto at = [](const CafPlan& p, int x, int y) { return static_cast<size_t>(y - p.rect.y) * p.rect.w + (x - p.rect.x); };
+    const auto sample = [&](const CafPlan& p, int x, int y) {
+        const size_t i = at(p, x, y);
+        const float c = p.cover[i];
+        CHECK(bool(p.hole[i]) == (c > 0) && bool(p.source[i]) == (c == 0));
+        return static_cast<int>(std::lround(255 * c));
+    };
+    CafFillEdit hard{Op::Add, {{28.75, 20}, {42.75, 20}, {42.75, 38}, {28.75, 38}}};
+    auto aa = hard;
+    aa.antialias = true;
+    auto soft = aa;
+    soft.feather = 3;
+    const auto h = plan({hard}), a = plan({aa}), s = plan({soft});
+    CHECK(h && a && s);
+    if (!h || !a || !s) return;
+    CHECK(sample(*h, 28, 28) == 0 && sample(*h, 29, 28) == 255);
+    CHECK(sample(*a, 28, 28) == 64 && sample(*a, 42, 28) == 191);
+    CHECK(sample(*a, 10, 20) == 255 && sample(*a, 35, 28) == 255);
+    CHECK(sample(*a, 27, 28) == 0 && sample(*s, 27, 28) > 0 && sample(*s, 27, 28) < 128);
+    CHECK(sample(*s, 46, 28) > 0 && sample(*s, 46, 28) < 128);
+    Plane output;
+    CHECK(!writeContentAwareFill(output, *a, a->img).empty());
+    CHECK(output.pixelAt(28, 28).a == 64 && output.pixelAt(35, 28).a == 255 && output.pixelAt(27, 28).a == 0);
+    auto cut = soft;
+    cut.op = Op::Subtract;
+    const auto paired = plan({soft, cut}), original = plan({});
+    CHECK(paired && original && paired->rect == original->rect && paired->cover == original->cover && paired->hole == original->hole);
+    auto both = aa;
+    both.op = Op::Intersect;
+    const auto intersection = plan({hard, both});
+    CHECK(intersection && sample(*intersection, 10, 20) == 0 && sample(*intersection, 42, 28) == 191);
+    auto hardCut = hard;
+    hardCut.op = Op::Subtract;
+    const auto mixed = plan({aa, hardCut});
+    CHECK(mixed && sample(*mixed, 28, 28) == 64 && sample(*mixed, 29, 28) == 0);
+    auto replace = aa;
+    replace.op = Op::New;
+    const auto grown = plan({replace, {Op::Expand, {}, 2}});
+    CHECK(grown && sample(*grown, 10, 20) == 0 && sample(*grown, 28, 28) == 64 && sample(*grown, 27, 28) == 255);
+    // Hors document, même un grand rayon ne ramène pas de pixels dans le plan.
+    CafFillEdit outside{Op::Add, {{-5, 0}, {-2, 0}, {-2, 60}, {-5, 60}}, 0, 1000, true};
+    const auto miss = plan({outside});
+    CHECK(miss && original && miss->cover == original->cover);
+    outside.op = Op::Intersect;
+    CHECK(!plan({outside}));
+}
+
 static void testContentAwareFillWorkspace()
 {
     using namespace img;
@@ -21307,6 +21369,7 @@ int main()
     testFilterReach();
     testExactFilters();
     testTrap();
+    testCafLasso();
     testContentAwareFillWorkspace();
     testMatchFont();
     testVariables();

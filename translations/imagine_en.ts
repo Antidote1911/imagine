@@ -3709,8 +3709,8 @@ D: default colors — X: swap</translation>
         <translation>Feather:</translation>
     </message>
     <message>
-        <source>Comme dans PhotoCraft, le remplissage prend la zone tracée au Lasso sans contour progressif</source>
-        <translation>As in PhotoCraft, the fill takes the area drawn with the Lasso without feathering</translation>
+        <source>Adoucit le bord du prochain tracé au Lasso</source>
+        <translation>Softens the edge of the next Lasso selection</translation>
     </message>
     <message>
         <source>Lissage</source>
