@@ -5355,6 +5355,10 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
         if (channel < 0 || channel >= static_cast<int>(doc_.channels.size())) return false;
         m = img::selectionFromChannel(doc_.channels[static_cast<size_t>(channel)], doc_.width(), doc_.height());
         break;
+    case SelectionSource::Color:
+        if (channel < -1 || channel >= std::max(1, img::panelColors(doc_)) || !img::hasComposite(doc_)) return false;
+        m = img::selectionFromColorChannel(doc_, channel);
+        break;
     case SelectionSource::Transparency:
         if (!l || !l->hasPixels()) return false;
         m = img::selectionFromLayer(*l, doc_.width(), doc_.height());
@@ -5371,9 +5375,7 @@ bool Session::loadSelection(SelectionSource source, int channel, bool invert, im
 
 bool Session::selectionFromColorChannel(int c, img::Mask::Op op)
 {
-    if (c < -1 || c >= std::max(1, img::panelColors(doc_))) return false;
-    combineSelection(img::selectionFromColorChannel(doc_, c), op, tr("Récupérer la sélection"));
-    return true;
+    return loadSelection(SelectionSource::Color, c, false, op);
 }
 
 bool Session::newChannel(const QString& name)

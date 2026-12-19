@@ -352,6 +352,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Couches de ton direct (Nouvelle couche de ton direct, Fusionner la couche de ton direct), Diviser et Fusionner les couches
 - Si vous peignez sur une ou plusieurs couches de couleur avec le composite visible, l’aperçu pendant le trait
   conserve les autres composantes et la transparence, comme le résultat après relâchement.
+- **Sélection › Récupérer la sélection…** peut utiliser la luminosité de l’image composite ou une composante
+  de couleur, même si aucun calque n’est sélectionné. Avec un arrière-plan seul, la commande attend une couche
+  enregistrée ou le mode Masque.
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
 
