@@ -361,6 +361,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Réglages
 
+- Dans les quinze boîtes de réglage qui ont un équivalent en calque de réglage, maintenez **Alt** pour
+  transformer **Annuler** en **Réinitialiser**. Vous pouvez reprendre les réglages sans fermer la boîte.
+  Balance des couleurs remet les trois plages à zéro et sélectionne les tons moyens en conservant votre
+  choix pour la luminosité. La Courbe de transfert de dégradé reprend les couleurs de premier plan et
+  d’arrière-plan, la méthode Classique et le lissage à 100 %.
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.

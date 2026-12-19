@@ -511,6 +511,10 @@
         <translation>Preview</translation>
     </message>
     <message>
+        <source>Réinitialiser</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
         <source>Minimum : %1, Maximum : %2</source>
         <translation>Minimum: %1, Maximum: %2</translation>
     </message>
@@ -17286,6 +17290,10 @@ Do you want to continue?</translation>
     <message>
         <source>Conserver la luminosité</source>
         <translation>Preserve Luminosity</translation>
+    </message>
+    <message>
+        <source>Balance des couleurs réinitialisée. Tons moyens sélectionnés.</source>
+        <translation>Color Balance reset. Midtones selected.</translation>
     </message>
     <message>
         <source>Noir et blanc</source>

@@ -11,6 +11,7 @@
 #include "imagepick.h"
 #include "preferences.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -216,11 +217,17 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     buttons_ = new QBoxLayout(embedded_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     auto* ok = new QPushButton(tr("OK"));
     ok->setDefault(true);
-    auto* cancel = new QPushButton(tr("Annuler"));
+    cancel_ = new QPushButton(tr("Annuler"));
+    cancel_->setObjectName(QStringLiteral("adjustCancel"));
     connect(ok, &QPushButton::clicked, this, &QDialog::accept);
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(cancel_, &QPushButton::clicked, this, [this] {
+        if (reset_ && altDown_) {
+            reset_();
+            changed();
+        } else reject();
+    });
     buttons_->addWidget(ok);
-    buttons_->addWidget(cancel);
+    buttons_->addWidget(cancel_);
     preview_ = new QCheckBox(tr("Aperçu"));
     preview_->setObjectName(QStringLiteral("preview"));
     preview_->setChecked(true);
@@ -234,10 +241,41 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     if (embedded_) {
         ok->setDefault(false);
         ok->hide();
-        cancel->hide();
+        cancel_->hide();
         preview_->hide();
         show();
     }
+}
+
+void AdjustDialog::setReset(std::function<void()> reset)
+{
+    if (embedded_) return;
+    reset_ = std::move(reset);
+    // Garder le bouton et la boîte à leur place quand le texte change sous la souris.
+    cancel_->setText(tr("Réinitialiser"));
+    cancel_->setMinimumWidth(cancel_->sizeHint().width());
+    cancel_->setText(tr("Annuler"));
+    qApp->installEventFilter(this);
+}
+
+bool AdjustDialog::eventFilter(QObject* object, QEvent* e)
+{
+    if (reset_) {
+        bool alt = altDown_;
+        if (object == this && e->type() == QEvent::WindowDeactivate) alt = false;
+        else if (object == this && e->type() == QEvent::WindowActivate) alt = QApplication::keyboardModifiers().testFlag(Qt::AltModifier);
+        else if ((e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) && QApplication::activeModalWidget() == this) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            if (key->key() == Qt::Key_Alt && !key->isAutoRepeat()) alt = e->type() == QEvent::KeyPress;
+        } else if (object == cancel_ && e->type() == QEvent::MouseButtonPress) {
+            alt = static_cast<QMouseEvent*>(e)->modifiers().testFlag(Qt::AltModifier);
+        }
+        if (altDown_ != alt) {
+            altDown_ = alt;
+            cancel_->setText(alt ? tr("Réinitialiser") : tr("Annuler"));
+        }
+    }
+    return QDialog::eventFilter(object, e);
 }
 
 void AdjustDialog::done(int r)
@@ -692,6 +730,11 @@ bool runBrightnessContrast(QWidget* parent, Session* session)
         ranges();
         dlg.changed();
     });
+    dlg.setReset([=] {
+        legacy->setChecked(false);
+        brightness->setValue(0);
+        contrast->setValue(0);
+    });
     dlg.setAdjustment([=] {
         return Adjustment{.kind = Adjustment::Kind::BrightnessContrast, .brightness = static_cast<float>(brightness->value()),
                           .contrast = static_cast<float>(contrast->value()), .legacy = legacy->isChecked()};
@@ -712,6 +755,9 @@ bool runPosterize(QWidget* parent, Session* session)
     levels->setAccessibleName(QObject::tr("Niveaux :"));
     dlg.addRow(QObject::tr("Niveaux :"), levels);
     QObject::connect(levels, &QDoubleSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
+    dlg.setReset([=] {
+        levels->setValue(Adjustment{}.levels);
+    });
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Posterize, .levels = static_cast<int>(levels->value())}; });
     const bool ok = dlg.run(QObject::tr("Isohélie"));
     if (ok && !dlg.fromState()) remember(QStringLiteral("posterize"), static_cast<int>(levels->value()));
@@ -729,6 +775,9 @@ bool runThreshold(QWidget* parent, Session* session)
                                                              : remembered(QStringLiteral("threshold"), 128).toInt());
     histogram->setMarker(static_cast<int>(level->value()));
     QObject::connect(level, &QDoubleSpinBox::valueChanged, histogram, [histogram](double v) { histogram->setMarker(static_cast<int>(v)); });
+    dlg.setReset([=] {
+        level->setValue(Adjustment{}.threshold);
+    });
     dlg.setAdjustment([=] { return Adjustment{.kind = Adjustment::Kind::Threshold, .threshold = static_cast<int>(level->value())}; });
     const bool ok = dlg.run(QObject::tr("Seuil"));
     if (ok && !dlg.fromState()) remember(QStringLiteral("threshold"), static_cast<int>(level->value()));
@@ -770,6 +819,12 @@ bool runExposure(QWidget* parent, Session* session)
             preset->setCurrentIndex(i);
         });
     exposure->valueChanged(exposure->value()); // le paramètre prédéfini qui correspond aux valeurs de départ
+    dlg.setReset([=] {
+        exposure->setValue(0);
+        offset->setValue(0);
+        gamma->setValue(1);
+        preset->setCurrentIndex(0);
+    });
     dlg.setAdjustment([=] {
         return Adjustment{.kind = Adjustment::Kind::Exposure, .exposure = static_cast<float>(exposure->value()),
                           .offset = static_cast<float>(offset->value()), .gamma = static_cast<float>(gamma->value())};
@@ -842,6 +897,13 @@ bool runHueSaturation(QWidget* parent, Session* session)
         load();
         bars->update();
         dlg.changed();
+    });
+    dlg.setReset([=] {
+        colorize->setChecked(false);
+        *state = Adjustment{.kind = Adjustment::Kind::HueSaturation};
+        range->setCurrentIndex(0);
+        load();
+        bars->update();
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Teinte/Saturation"));
@@ -1169,6 +1231,11 @@ bool runLevels(QWidget* parent, Session* session)
         dlg.changed();
     }));
     channel->currentIndexChanged(0); // champs et curseurs d'après les réglages de départ
+    dlg.setReset([=] {
+        *state = Adjustment{.kind = Adjustment::Kind::Levels};
+        if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
+        else channel->setCurrentIndex(0);
+    });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Niveaux"));
 }
@@ -1327,6 +1394,12 @@ bool runCurves(QWidget* parent, Session* session)
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
         dlg.changed();
     }));
+    dlg.setReset([=] {
+        showPoints();
+        *state = Adjustment{.kind = Adjustment::Kind::Curves};
+        if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
+        else channel->setCurrentIndex(0);
+    });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Courbes"));
 }
@@ -1344,6 +1417,10 @@ bool runVibrance(QWidget* parent, Session* session)
     const auto format = dlg.embedded() ? Readout::Signed : Readout::Standard;
     QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance, 0, format);
     QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation, 0, format);
+    dlg.setReset([=] {
+        vibrance->setValue(0);
+        saturation->setValue(0);
+    });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::Vibrance};
         a.vibrance = static_cast<float>(vibrance->value());
@@ -1395,19 +1472,24 @@ bool runColorBalance(QWidget* parent, Session* session)
     dlg.addRow(balance);
     // Groupe « Balance des tons »
     auto* tones = new QGroupBox(QObject::tr("Balance des tons"));
+    tones->setObjectName(QStringLiteral("balanceTones"));
     auto* tl = new QVBoxLayout(tones);
     auto* radios = new QHBoxLayout;
     const QString names[3] = {QObject::tr("Tons foncés"), QObject::tr("Tons moyens"), QObject::tr("Tons clairs")};
+    QRadioButton* midtones = nullptr;
+    const auto showTone = [=](int t) {
+        tone = t;
+        loading = true;
+        for (int i = 0; i < 3; ++i) fields[i]->setValue(static_cast<int>(state->balance[t][i]));
+        loading = false;
+    };
     for (int t = 0; t < 3; ++t) {
         auto* r = new QRadioButton(names[t]);
+        if (t == 1) midtones = r;
         r->setChecked(t == 1);
         radios->addWidget(r);
         QObject::connect(r, &QRadioButton::toggled, &dlg, [=](bool on) {
-            if (!on) return;
-            tone = t;
-            loading = true;
-            for (int i = 0; i < 3; ++i) fields[i]->setValue(static_cast<int>(state->balance[t][i]));
-            loading = false;
+            if (on) showTone(t);
         });
     }
     radios->addStretch(1);
@@ -1415,9 +1497,17 @@ bool runColorBalance(QWidget* parent, Session* session)
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
     preserve->setChecked(state->preserveLuminosity);
     tl->addWidget(preserve);
-    loading = true;
-    for (int i = 0; i < 3; ++i) fields[i]->setValue(static_cast<int>(state->balance[1][i]));
-    loading = false;
+    showTone(1);
+    dlg.setReset([=] {
+        // La luminosité conserve le choix courant, même après plusieurs réinitialisations.
+        state->balance = {};
+        if (midtones->isChecked()) showTone(1);
+        else midtones->setChecked(true);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && QT_CONFIG(accessibility)
+        QAccessibleAnnouncementEvent message(tones, QObject::tr("Balance des couleurs réinitialisée. Tons moyens sélectionnés."));
+        QAccessible::updateAccessibility(&message);
+#endif
+    });
     QObject::connect(preserve, &QCheckBox::toggled, &dlg, [=, &dlg](bool on) {
         state->preserveLuminosity = on;
         dlg.changed();
@@ -1516,6 +1606,12 @@ bool runBlackWhite(QWidget* parent, Session* session)
         }
         dlg.changed();
     });
+    dlg.setReset([=] {
+        const Adjustment neutral;
+        for (int i = 0; i < 6; ++i) weights[i]->setValue(neutral.bwWeights[i]);
+        tint->setChecked(false);
+        swatch->setColor(QColor::fromRgbF(neutral.tintColor[0], neutral.tintColor[1], neutral.tintColor[2]));
+    });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::BlackWhite};
         for (int i = 0; i < 6; ++i) a.bwWeights[i] = static_cast<float>(weights[i]->value());
@@ -1579,6 +1675,14 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     QObject::connect(filter, &QComboBox::currentIndexChanged, &dlg, [=, &dlg] {
         byFilter->setChecked(true);
         dlg.changed();
+    });
+    dlg.setReset([=] {
+        const Adjustment neutral;
+        filter->setCurrentIndex(0);
+        byFilter->setChecked(true);
+        swatch->setColorQuietly(QColor::fromRgbF(neutral.filterColor[0], neutral.filterColor[1], neutral.filterColor[2]));
+        density->setValue(std::lround(neutral.density * 100));
+        preserve->setChecked(neutral.preserveLuminosity);
     });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::PhotoFilter};
@@ -1658,6 +1762,12 @@ bool runChannelMixer(QWidget* parent, Session* session)
         output->addItem(QObject::tr("Gris"));
     }
     load();
+    dlg.setReset([=] {
+        *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer};
+        mono->setChecked(false);
+        output->setCurrentIndex(0);
+        load();
+    });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Mélangeur de couches"));
 }
@@ -1724,7 +1834,13 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
     // Le dégradé par défaut va de la couleur de premier plan à celle d'arrière-plan, comme dans Photoshop
     const Adjustment init = dlg.start(Adjustment::Kind::GradientMap);
     auto state = std::make_shared<Adjustment>(init);
-    if (!dlg.fromState() || init.gradientStops.empty()) state->gradientStops = {{0, toFloats(from)}, {1, toFloats(to)}};
+    const auto swatches = [=] {
+        state->gradientStops = {{0, toFloats(from)}, {1, toFloats(to)}};
+        state->gradientMidpoints = {0.5f};
+        state->gradientSmoothness = 1;
+        state->gradientMethod = img::GradientMethod::Classic;
+    };
+    if (!dlg.fromState() || init.gradientStops.empty()) swatches();
     auto* used = new QGroupBox(QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris"));
     auto* ul = new QVBoxLayout(used);
     const Shared<GradientStrip*> strip(nullptr);
@@ -1788,6 +1904,15 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
         showStrip();
         dlg.changed();
     });
+    dlg.setReset([=] {
+        *state = Adjustment{.kind = Adjustment::Kind::GradientMap};
+        swatches();
+        dither->setChecked(false);
+        reverse->setChecked(false);
+        for (int k = 0; k < method->count(); ++k)
+            if (kMethods[k] == state->gradientMethod) method->setCurrentIndex(k);
+        showStrip();
+    });
     dlg.setAdjustment([=] {
         Adjustment a = *state;
         a.kind = Adjustment::Kind::GradientMap;
@@ -1840,6 +1965,12 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     QObject::connect(relative, &QRadioButton::toggled, &dlg, [=, &dlg](bool on) {
         state->relative = on;
         dlg.changed();
+    });
+    dlg.setReset([=] {
+        *state = Adjustment{.kind = Adjustment::Kind::SelectiveColor};
+        relative->setChecked(true);
+        if (colors->currentIndex() == 0) colors->currentIndexChanged(0);
+        else colors->setCurrentIndex(0);
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Correction sélective"));
@@ -2098,6 +2229,12 @@ bool runColorLookup(QWidget* parent, Session* session)
             refresh();
             dlg.changed();
         }
+    });
+    dlg.setReset([=] {
+        *state = Adjustment{.kind = Adjustment::Kind::ColorLookup};
+        state->tetrahedral = false;
+        dither->setChecked(false);
+        refresh();
     });
     dlg.setAdjustment([state] { return *state; });
     const bool direct = !dlg.fromState();

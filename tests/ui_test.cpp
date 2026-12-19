@@ -1365,6 +1365,157 @@ private slots:
         w.close();
     }
 
+    // Alt remplace Annuler par Réinitialiser dans la boîte, même depuis un champ numérique.
+    void resetColorBalance()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, false)->session();
+        const img::Rgba8 original{126, 87, 43, 255};
+        s->fill(original, {}, QStringLiteral("Remplir"));
+        const int before = s->history().index();
+        const auto pixel = [&] { return s->doc().layer(0).pixels.pixel(12, 12); };
+        const auto visit = [&](bool ok) {
+            QTimer::singleShot(0, &w, [&, ok] {
+                auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* cancel = dlg->findChild<QPushButton*>(QStringLiteral("adjustCancel"));
+                QVERIFY(cancel);
+                auto* preserve = dlg->findChild<QGroupBox*>(QStringLiteral("balanceTones"));
+                QVERIFY(preserve);
+                auto* luminosity = preserve->findChild<QCheckBox*>();
+                const auto tones = preserve->findChildren<QRadioButton*>();
+                QVERIFY(luminosity);
+                QVERIFY(luminosity->isChecked());
+                luminosity->setChecked(ok);
+                QCOMPARE(tones.size(), 3);
+                QVERIFY(tones[1]->isChecked());
+                const auto fields = dlg->findChildren<QSpinBox*>();
+                const auto tracks = dlg->findChildren<QSlider*>();
+                QCOMPARE(fields.size(), 3);
+                QCOMPARE(tracks.size(), 3);
+                for (int t = 0; t < 3; ++t) {
+                    tones[t]->click();
+                    for (int i = 0; i < 3; ++i) fields[i]->setValue(60 - 25 * i + t);
+                }
+                QTRY_VERIFY(pixel() != original);
+                fields[0]->setFocus();
+                const QSize size = dlg->size();
+                QTest::keyPress(fields[0], Qt::Key_Alt);
+                QCOMPARE(cancel->text(), QStringLiteral("Réinitialiser"));
+                QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+                QTest::keyRelease(fields[0], Qt::Key_Alt);
+                QCOMPARE(cancel->text(), QStringLiteral("Annuler"));
+                QVERIFY(dlg->isVisible());
+                QCOMPARE(dlg->size(), size);
+                QVERIFY(tones[1]->isChecked());
+                QCOMPARE(luminosity->isChecked(), ok);
+                QCOMPARE(dlg->adjustment()->preserveLuminosity, ok);
+                QVERIFY(dlg->adjustment()->balance == img::Adjustment{}.balance);
+                QTRY_VERIFY(pixel() == original);
+                QCOMPARE(s->history().index(), before);
+                for (int t : {2, 0, 1}) {
+                    tones[t]->click();
+                    QVERIFY(tones[t]->isChecked());
+                    for (int i = 0; i < 3; ++i) {
+                        QCOMPARE(fields[i]->value(), 0);
+                        QCOMPARE(tracks[i]->value(), 0);
+                    }
+                }
+                fields[0]->setValue(48);
+                QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+                QVERIFY(dlg->isVisible());
+                QCOMPARE(fields[0]->value(), 0);
+                tracks[0]->setValue(35);
+                QCOMPARE(dlg->adjustment()->balance[1][0], 35.f);
+                if (ok) dlg->accept();
+                else QTest::mouseClick(cancel, Qt::LeftButton);
+                QVERIFY(!dlg->isVisible());
+            });
+            QCOMPARE(runColorBalance(&w, s), ok);
+        };
+        visit(false);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(pixel() == original);
+        visit(true);
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(pixel() != original);
+        s->undo();
+        QVERIFY(pixel() == original);
+    }
+
+    // Réinitialiser repart des réglages par défaut même si la boîte rouvre un filtre déjà modifié.
+    void resetAdjustments()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, true)->session();
+        const int before = s->history().index();
+        using K = img::Adjustment::Kind;
+        const QColor from(0, 160, 0), to(216, 32, 96);
+        struct Entry {
+            K kind;
+            bool (*open)(QWidget*, Session*);
+        };
+        for (const Entry entry : {Entry{K::BrightnessContrast, runBrightnessContrast}, Entry{K::Posterize, runPosterize},
+                                  Entry{K::Threshold, runThreshold}, Entry{K::Exposure, runExposure}, Entry{K::Vibrance, runVibrance},
+                                  Entry{K::HueSaturation, runHueSaturation}, Entry{K::Levels, runLevels}, Entry{K::Curves, runCurves},
+                                  Entry{K::BlackWhite, runBlackWhite}, Entry{K::PhotoFilter, runPhotoFilter}, Entry{K::ChannelMixer, runChannelMixer},
+                                  Entry{K::SelectiveColor, runSelectiveColor}, Entry{K::ColorLookup, runColorLookup}, Entry{K::GradientMap, nullptr}}) {
+            img::Adjustment current = img::adjustmentBrushStart(entry.kind);
+            img::Adjustment expected{.kind = entry.kind};
+            switch (entry.kind) {
+            case K::BrightnessContrast: current.legacy = true; current.brightness = 55; break;
+            case K::Posterize: current.levels = 12; break;
+            case K::Threshold: current.threshold = 199; break;
+            case K::HueSaturation: current.ranges[3].hue = 21; img::setColorize(current, true); break;
+            case K::Levels: current.levelsChannels[2].gamma = 1.4f; break;
+            case K::Curves: img::setCurvesPencil(current, true); break;
+            case K::BlackWhite: current.bwTint = true; current.bwWeights[0] = 90; current.tintColor = {1, 0, 0}; break;
+            case K::PhotoFilter: current.filterColor = {0, 0, 1}; current.density = 0.6f; current.preserveLuminosity = false; break;
+            case K::ChannelMixer: current.monochrome = true; break;
+            case K::SelectiveColor: current.relative = false; current.selective[8][0] = 56; break;
+            case K::ColorLookup:
+                current.dither = true;
+                expected.tetrahedral = false;
+                break;
+            case K::GradientMap:
+                current.gradientMethod = img::GradientMethod::Linear;
+                current.reverse = current.dither = true;
+                expected.gradientStops = {{0, {0, from.greenF(), 0}}, {1, {to.redF(), to.greenF(), to.blueF()}}};
+                expected.gradientMidpoints = {0.5f};
+                expected.gradientSmoothness = 1;
+                break;
+            default: break;
+            }
+            const AdjustDialog::SmartEdit edit(current);
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<AdjustDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                auto* cancel = dlg->findChild<QPushButton*>(QStringLiteral("adjustCancel"));
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+                QVERIFY(cancel && preview);
+                preview->setChecked(false);
+                const QByteArray title = dlg->windowTitle().toUtf8();
+                QVERIFY2(img::encodeAdjustment(*dlg->adjustment()) != img::encodeAdjustment(expected), title.constData());
+                QTest::keyPress(dlg, Qt::Key_Alt);
+                QCOMPARE(cancel->text(), QStringLiteral("Réinitialiser"));
+                cancel->click();
+                QTest::keyRelease(dlg, Qt::Key_Alt);
+                QVERIFY(dlg->isVisible());
+                QVERIFY(!preview->isChecked());
+                QVERIFY2(img::encodeAdjustment(*dlg->adjustment()) == img::encodeAdjustment(expected), title.constData());
+                QCOMPARE(s->history().index(), before);
+            });
+            QVERIFY(!(entry.open ? entry.open(&w, s) : runGradientMap(&w, s, from, to)));
+            QCOMPARE(s->history().index(), before);
+        }
+    }
+
     void adjustmentReadouts()
     {
         MainWindow w;
@@ -24667,14 +24818,15 @@ private slots:
             s->undo();
         }
         QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{200, 100, 0, 255}));
-        // Courbe de transfert de dégradé : du premier plan (noir) à l'arrière-plan (blanc), soit la luminosité
+        // Noir vers blanc, Classique à 100 % : la spline de tangentes 0,5 donne 117 pour une luminosité
+        // de 119 (0,5 t + 1,5 t² − t³, t = 119/255).
         inDialog([&](QDialog* dlg) {
             shoot(dlg, QStringLiteral("degrade"));
             dlg->accept();
         });
         w.command(QStringLiteral("image.adjustments.gradientMap"))->trigger();
         QCOMPARE(label(), QStringLiteral("Courbe de transfert de dégradé"));
-        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{119, 119, 119, 255}));
+        QCOMPARE(d.layer(0).pixels.pixel(5, 5), (img::Rgba8{117, 117, 117, 255}));
         s->undo();
         // Correction sélective : Rouges, Cyan +100 en absolu retire du rouge
         inDialog([&](QDialog* dlg) {
