@@ -543,9 +543,11 @@ Fait :
       Maj + crochets règle la largeur aux limites. La pression du stylet peut réduire la recherche jusqu'à
       1 px. Alt + glisser trace à main levée, Alt + clic pose un segment droit et Alt + Entrée ferme en ligne droite.
       Retour arrière retire une ancre et recalcule le segment jusqu'au pointeur.
-- [ ] Forme d'historique artistique (règles de PhotoCraft) : mode Normal seulement (les autres modes grisés) ;
-      styles « Serré bouclé long » et « Lâche bouclé long » grisés (PhotoCraft n'en a pas les réglages) ; pas de
-      pression de la tablette pour l'opacité
+- [x] Forme d'historique artistique. En RVB 8 bits, la pression du stylet règle la taille ou, à dureté
+      maximale, l'opacité. En Lab et CMJN 8 bits, les modes Teinte, Saturation, Couleur et Luminosité
+      s'appliquent aux couches de couleur quand plusieurs sont sélectionnées.
+- [ ] Forme d'historique artistique. Les modes Obscurcir et Éclaircir et les styles « Serré bouclé long »
+      et « Lâche bouclé long » restent grisés. Le moteur de PhotoCraft ne les implémente pas.
 - [x] Le Pinceau de sélection affiche le masque pendant le trait dans l'une des treize couleurs de PhotoCraft.
       Soustraire est grisé sans sélection. Alt inverse le mode et le signe du curseur. Maj + clic prolonge le
       trait en ligne droite. Échap termine le geste au point atteint. Hors du geste, Entrée sélectionne l'opacité.

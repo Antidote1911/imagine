@@ -2616,18 +2616,21 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
         const img::Plane snap = *src;
         if (art) {
-            // Touches orientées qui lisent l'état source (règles de PhotoCraft) ; mode Normal seulement
+            // PhotoCraft mesure la pression sur les pixels RVB 8 bits et les modes de couleur en Lab et CMJN.
             img::ArtHistorySettings a;
             const img::BrushSettings& b = tools_->artHistoryBrush;
             a.size = b.size;
             a.hardness = b.hardness;
             a.opacity = b.opacity;
+            a.pressureSize = pixels && now.plainRgb8() && b.pressureSize;
+            a.pressureOpacity = pixels && now.plainRgb8() && b.pressureOpacity;
+            a.mode = session_->artHistoryColorModes() ? b.mode : img::BlendMode::Normal;
             a.area = static_cast<float>(tools_->artArea);
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = img::artStyleDone(tools_->artStyle) ? tools_->artStyle : img::ArtStyle::TightShort;
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
             art_.emplace(*session_->paintTarget(), snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
-            art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()));
+            art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
             drag_ = Drag::Paint;
             return;
         }
@@ -3034,7 +3037,7 @@ void CanvasWidget::finishPaint(bool commit)
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p)
 {
-    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y) : retouch_ ? retouch_->lineTo(x, y, p) : stroke_->lineTo(x, y, p);
+    const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p) : stroke_->lineTo(x, y, p);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
         heal_->coverage->lineTo(x, y, p);

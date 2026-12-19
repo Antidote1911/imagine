@@ -10082,6 +10082,27 @@ static void testArtHistory()
         CHECK(!stroke.finish().empty());
         CHECK(t2.pixelAt(30, 30).a == 255);
     }
+    // La première pression reste celle de l'appui même si l'orientation attend le mouvement.
+    {
+        ArtHistorySettings options;
+        options.hardness = 1;
+        options.pressureOpacity = options.pressureSize = true;
+        Plane t2;
+        ArtHistoryStroke stroke(t2, source, options, {0, 0, 100, 100}, none, false);
+        stroke.begin(20.5f, 50.5f, 0.25f);
+        CHECK(!stroke.add(90.5f, 50.5f, 1).empty());
+        CHECK(t2.pixelAt(20, 50).a == 64 && t2.pixelAt(20, 54).a == 0);
+        CHECK(t2.pixelAt(55, 54).a == 255);
+        Plane t3;
+        ArtHistoryStroke tap(t3, source, options, {0, 0, 100, 100}, none, false);
+        tap.begin(40, 40, 0);
+        CHECK(tap.finish().empty());
+        options.hardness = 0.5f;
+        ArtHistoryStroke soft(t3, source, options, {0, 0, 100, 100}, none, false);
+        soft.begin(40.5f, 40.5f, 0.5f);
+        CHECK(!soft.finish().empty());
+        CHECK(t3.pixelAt(40, 40).a == 255 && t3.pixelAt(40, 45).a == 0);
+    }
     // Tolérance : là où le calque est déjà comme la source, rien ne change
     {
         Plane same;
@@ -14512,6 +14533,44 @@ static std::array<float, 5> exactAt(const Plane& l, const DocumentColor& c, int 
     return px;
 }
 
+
+static void testArtHistoryColorModes()
+{
+    const Mask none;
+    const auto paint = [&](ColorMode space, BlendMode mode, const std::vector<float>& base, const std::vector<float>& source) {
+        auto doc = exactDocument({space, SampleType::U8}, {base, source});
+        ArtHistorySettings s;
+        s.size = 10;
+        s.hardness = 1;
+        s.mode = mode;
+        ArtHistoryStroke stroke(doc.layer(0), doc.layer(1), s, doc.bounds(), none, false);
+        stroke.begin(4.5f, 4.5f);
+        CHECK(!stroke.finish().empty());
+        return exactAt(doc.layer(0), doc.color, 4, 4);
+    };
+    const auto lab = [&](BlendMode mode, float alpha = 1.0f) {
+        return paint(ColorMode::Lab, mode, {0.3f, 158 / 255.f, 118 / 255.f, alpha}, {0.7f, 118 / 255.f, 188 / 255.f, 1});
+    };
+    const auto checkLab = [&](BlendMode mode, float l, int a, int b, float alpha = 1.0f) {
+        const auto p = lab(mode, alpha);
+        CHECK(std::abs(p[0] - l) < 0.005f && std::abs(p[1] * 255 - a) < 1.1f && std::abs(p[2] * 255 - b) < 1.1f && p[3] == 1);
+    };
+    checkLab(BlendMode::Hue, 0.3f, 123, 158);
+    checkLab(BlendMode::Saturation, 0.3f, 188, 108);
+    checkLab(BlendMode::Color, 0.3f, 118, 188);
+    checkLab(BlendMode::Luminosity, 0.7f, 158, 118);
+    checkLab(BlendMode::Color, 0.5f, 118, 188, 0.5f);
+    checkLab(BlendMode::Luminosity, 0.7f, 118, 188, 0);
+    // Le noir est celui de la base sauf pour Luminosité.
+    for (const auto mode : {BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity}) {
+        const auto p = paint(ColorMode::Cmyk, mode, {0.2f, 0.2f, 0.2f, 0.4f, 1}, {0.7f, 0.7f, 0.7f, 0.9f, 1});
+        const float ink = mode == BlendMode::Luminosity ? 0.7f : 0.2f;
+        for (size_t i = 0; i < 3; ++i) CHECK(std::abs(p[i] - ink) < 0.005f);
+        CHECK(std::abs(p[3] - (mode == BlendMode::Luminosity ? 0.9f : 0.4f)) < 0.005f && p[4] == 1);
+    }
+    const auto cmyk = paint(ColorMode::Cmyk, BlendMode::Color, {0.4f, 0.4f, 0.4f, 0.25f, 1}, {0, 1, 1, 0, 1});
+    CHECK(cmyk[0] < 0.01f && cmyk[1] > 0.55f && std::abs(cmyk[2] - cmyk[1]) < 0.005f);
+}
 
 // Image › Recouvrement : cyan à gauche, magenta à droite ; au bord, chaque encre passe sous l'autre de width pixels,
 // le papier et l'alpha ne bougent pas (le test de PhotoCraft)
@@ -22686,6 +22745,7 @@ int main()
     testMixer();
     testSelectionBrush();
     testArtHistory();
+    testArtHistoryColorModes();
     testMagnetic();
     testTiles();
     testBlend();

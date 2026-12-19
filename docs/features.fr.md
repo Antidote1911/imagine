@@ -432,7 +432,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
   ou de la charger avec la couleur de premier plan.
-- Forme d'historique artistique (`Y`) : des touches orientées peignent l'état d'historique source, en huit styles
+- La Forme d'historique artistique (`Y`) peint l'état d'historique source en huit styles de touches orientées.
+  En RVB 8 bits, la pression du stylet peut régler la taille et, avec une dureté de 100 %, l'opacité.
+  En Lab et CMJN 8 bits, sélectionnez plusieurs couches de couleur pour utiliser les modes Teinte, Saturation,
+  Couleur ou Luminosité. Si vous passez à une seule couche, le mode Normal s'applique jusqu'à ce que vous
+  sélectionniez à nouveau plusieurs couches de couleur.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options du Tampon de motif manque de place, utilisez les flèches pour voir les autres réglages.

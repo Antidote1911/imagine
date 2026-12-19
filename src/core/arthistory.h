@@ -29,6 +29,8 @@ struct ArtHistorySettings {
     float tolerance = 0;  // 0..1
     ArtStyle style = ArtStyle::TightShort;
     uint32_t seed = 0xA7B157E0u;
+    bool pressureSize = false, pressureOpacity = false;
+    BlendMode mode = BlendMode::Normal;
 };
 
 // Touches d'un trait, posées le long des points (dans l'ordre)
@@ -39,15 +41,15 @@ class ArtHistoryStroke {
 public:
     ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency);
     // La première touche prend le sens du trait : elle est posée au premier mouvement, ou par finish() pour un clic
-    void begin(float x, float y);
-    Rect add(float x, float y);
+    void begin(float x, float y, float pressure = 1);
+    Rect add(float x, float y, float pressure = 1);
     Rect finish();
     Rect dirty() const { return dirty_; }
 
 private:
     Rect stamp(const ArtDab& d);
     Rect stampExact(const ArtDab& d, Rect area, const DocumentColor& c); // sur les couches exactes du document
-    Rect placeDab(float x, float y, float tx, float ty);
+    Rect placeDab(float x, float y, float tx, float ty, float pressure);
 
     Plane& target_;
     Plane source_;
@@ -57,7 +59,7 @@ private:
     bool lock_;
     PixelSource read_; // la source, dans les valeurs du document peint
     float spacing_ = 1, radius_ = 1;
-    float lastX_ = 0, lastY_ = 0, carry_ = 0;
+    float lastX_ = 0, lastY_ = 0, carry_ = 0, initialPressure_ = 1;
     uint32_t index_ = 0;
     bool started_ = false;
     Rect dirty_{};

@@ -558,8 +558,9 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.eraserMode->addItems({tr("Pinceau"), tr("Crayon"), tr("Carré")});
         l->addWidget(page.eraserMode);
     } else if (art) {
-        // Modes de Photoshop pour cet outil ; seul Normal est fait (règle de PhotoCraft)
+        // Les modes de couleur disponibles dépendent des couches de la cible.
         page.mode = new QComboBox;
+        page.mode->setObjectName(QStringLiteral("artHistoryMode"));
         const std::pair<QString, img::BlendMode> modes[] = {{tr("Normal"), img::BlendMode::Normal},   {tr("Obscurcir"), img::BlendMode::Darken},
                                                             {tr("Éclaircir"), img::BlendMode::Lighten}, {tr("Teinte"), img::BlendMode::Hue},
                                                             {tr("Saturation"), img::BlendMode::Saturation}, {tr("Couleur"), img::BlendMode::Color},
@@ -645,6 +646,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     if (pencil) l->addWidget(page.autoErase = new QCheckBox(tr("Effacement automatique")));
     page.pressureSize = iconButton("pen", tr("Toujours utiliser la pression pour la taille"), true);
     page.pressureSize->setCheckable(true);
+    if (art) page.pressureSize->setObjectName(QStringLiteral("artPressureSize"));
     l->addWidget(page.pressureSize);
     if (tool == Tool::Brush || pencil || eraser) l->addWidget(symmetryButton());
     l->addStretch();
@@ -657,7 +659,8 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.settings->flow = page.flow->value() / 100.0f;
         page.settings->pressureSize = page.pressureSize->isChecked();
         // Normal montré à la place de Derrière ou Effacer n'est pas un choix : le réglage reste
-        if (page.mode && !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
+        if (page.mode && !(&page == &artHistory_ && !artColorModes_) &&
+            !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
             tools_->eraserMode = static_cast<EraserMode>(page.eraserMode->currentIndex());
@@ -4790,6 +4793,7 @@ void OptionsBar::syncBrush(BrushPage& page)
     page.preset->setText(QString::number(page.size->value()));
     if (page.mode) selectBlendMode(page.mode, b.mode);
     if (&page == &pencil_) showPencilMode();
+    if (&page == &artHistory_) showArtHistoryMode();
     if (page.eraserMode) {
         page.eraserMode->setCurrentIndex(static_cast<int>(tools_->eraserMode));
         const bool block = tools_->eraserMode == EraserMode::Block;
@@ -4838,8 +4842,22 @@ QComboBox* OptionsBar::overlayColors(const std::array<QRgb, 13>& colors)
     return combo;
 }
 
-void OptionsBar::setMixerTarget(Session* session)
+void OptionsBar::showArtHistoryMode()
 {
+    auto* box = artHistory_.mode;
+    const QSignalBlocker block(box);
+    auto* model = qobject_cast<QStandardItemModel*>(box->model());
+    if (model) {
+        for (int i = 3; i < model->rowCount(); ++i) model->item(i)->setEnabled(artColorModes_);
+    }
+    const int row = box->findData(static_cast<int>(tools_->artHistoryBrush.mode));
+    box->setCurrentIndex(artColorModes_ && row >= 3 ? row : 0);
+}
+
+void OptionsBar::setBrushTarget(Session* session)
+{
+    artColorModes_ = session && session->artHistoryColorModes();
+    showArtHistoryMode();
     mixerTarget_ = session;
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }

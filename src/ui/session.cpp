@@ -33,6 +33,7 @@
 #include <QColor>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "core/fileformat.h"
@@ -5177,6 +5178,13 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     emit layersChanged();
     commit(tr("Quitter le mode Masque"));
     if (lostSelection) emit quickMaskEmptied();
+}
+
+bool Session::artHistoryColorModes() const
+{
+    const auto f = doc_.color.format;
+    return f.sample == img::SampleType::U8 && (f.mode == img::ColorMode::Lab || f.mode == img::ColorMode::Cmyk) &&
+           !grayTarget() && std::popcount(colorTarget()) > 1;
 }
 
 uint8_t Session::colorTarget() const

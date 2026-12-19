@@ -1,5 +1,6 @@
 #include "arthistory.h"
 
+#include "blendnative.h"
 #include "paintnative.h"
 
 #include <algorithm>
@@ -95,7 +96,7 @@ ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettin
     read_ = PixelSource::of(source_);
 }
 
-Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty)
+Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty, float pressure)
 {
     if (index_ >= kMaxDabs) return {};
     const StyleParams p = params(s_.style);
@@ -104,12 +105,17 @@ Rect ArtHistoryStroke::placeDab(float x, float y, float tx, float ty)
     d.x = x + p.scatter * s_.size * signed01(s_.seed, i, 1);
     d.y = y + p.scatter * s_.size * signed01(s_.seed, i, 2);
     d.theta = std::atan2(ty, tx) + static_cast<float>(i) * p.curlDeg * std::numbers::pi_v<float> / 180.0f + p.scatter * signed01(s_.seed, i, 3);
-    d.radius = radius_;
+    // La pression de l'événement vaut pour toutes ses touches, sans changer l'espacement.
+    pressure = std::isfinite(pressure) ? std::clamp(pressure, 0.0f, 1.0f) : 1.0f;
+    d.radius = s_.pressureSize ? pressure * radius_ : radius_;
+    d.pressure = s_.pressureOpacity && s_.hardness == 1 ? pressure : 1.0f;
+    if (d.radius <= 0 || d.pressure <= 0) return {};
     return stamp(d);
 }
 
-void ArtHistoryStroke::begin(float x, float y)
+void ArtHistoryStroke::begin(float x, float y, float pressure)
 {
+    initialPressure_ = pressure;
     started_ = true;
     lastX_ = x;
     lastY_ = y;
@@ -121,28 +127,28 @@ Rect ArtHistoryStroke::finish()
 {
     if (!started_ || index_ > 0) return {};
     // Un clic sans mouvement : une touche horizontale, comme PhotoCraft sans second point
-    const Rect r = placeDab(lastX_, lastY_, 1, 0);
+    const Rect r = placeDab(lastX_, lastY_, 1, 0, initialPressure_);
     dirty_ = dirty_.united(r);
     return r;
 }
 
-Rect ArtHistoryStroke::add(float x, float y)
+Rect ArtHistoryStroke::add(float x, float y, float pressure)
 {
     if (!started_) {
-        begin(x, y);
+        begin(x, y, pressure);
         return {};
     }
     const float dx = x - lastX_, dy = y - lastY_;
     const float len = std::hypot(dx, dy);
     if (len < 1e-6f) return {};
     Rect changed{};
-    if (index_ == 0) changed = placeDab(lastX_, lastY_, dx, dy); // première touche, dans le sens du trait
+    if (index_ == 0) changed = placeDab(lastX_, lastY_, dx, dy, initialPressure_); // première touche, dans le sens du trait
     float consumed = 0;
     while (carry_ + (len - consumed) >= spacing_) {
         consumed += spacing_ - carry_;
         if (consumed > len) break;
         const float t = consumed / len;
-        changed = changed.united(placeDab(lastX_ + dx * t, lastY_ + dy * t, dx, dy));
+        changed = changed.united(placeDab(lastX_ + dx * t, lastY_ + dy * t, dx, dy, pressure));
         carry_ = 0;
     }
     carry_ += len - consumed;
@@ -164,7 +170,7 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
     // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche
     if (s_.tolerance > 0) {
         double sum = 0;
-        int count = 0, transparent = 0;
+        int count = 0;
         bool colourCounts = false;
         for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
             for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
@@ -172,10 +178,7 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
                 if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
                 float sp[4];
                 sample(source_, cx, cy, sp);
-                if (sp[3] <= 0) {
-                    ++transparent;
-                    continue;
-                }
+                if (sp[3] <= 0) continue;
                 const Rgba8 dp = target_.pixelAt(x, y);
                 const float da = dp.a / 255.0f;
                 float colour = 0;
@@ -236,6 +239,39 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
     return area;
 }
 
+// Les quatre modes de couleur de la Forme d'historique artistique travaillent directement sur les
+// couches Lab ou CMJN (#18330). Un fond transparent laisse la couleur de la source intacte.
+static void blendArtSample(BlendMode mode, ColorMode space, const float* base, float* sample)
+{
+    if (mode != BlendMode::Hue && mode != BlendMode::Saturation && mode != BlendMode::Color && mode != BlendMode::Luminosity) return;
+    if (space != ColorMode::Lab && space != ColorMode::Cmyk) return;
+    const bool lab = space == ColorMode::Lab;
+    const float alpha = std::clamp(base[lab ? 3 : 4], 0.0f, 1.0f);
+    if (alpha <= 0) return;
+    if (lab) {
+        // La teinte fixe la direction dans le plan a*b*, la saturation sa plus grande composante.
+        const auto strength = [](const float* p) {
+            return std::max(std::abs(p[1] * 255 - 128), std::abs(p[2] * 255 - 128));
+        };
+        const bool sourceDirection = mode == BlendMode::Hue || mode == BlendMode::Color;
+        const float* direction = sourceDirection ? sample : base;
+        const float from = strength(direction);
+        const float to = strength(mode == BlendMode::Saturation || mode == BlendMode::Color ? sample : base);
+        const float scale = from > 0 ? to / from : 0;
+        if (mode != BlendMode::Luminosity) sample[0] = std::lerp(sample[0], base[0], alpha);
+        for (int i : {1, 2}) {
+            const float blended = ((direction[i] * 255 - 128) * scale + 128) / 255;
+            sample[i] = std::lerp(sample[i], blended, alpha);
+        }
+    } else {
+        // Le noir vient du fond, sauf pour Luminosité. Les trois encres s'inversent avant et après le calcul RVB.
+        const auto inverse = [](const float* p) { return std::array<float, 3>{1 - p[0], 1 - p[1], 1 - p[2]}; };
+        const auto color = blendExact(mode, inverse(base), inverse(sample), {});
+        for (size_t i = 0; i < 3; ++i) sample[i] = std::lerp(sample[i], 1 - color[i], alpha);
+        if (mode != BlendMode::Luminosity) sample[3] = std::lerp(sample[3], base[3], alpha);
+    }
+}
+
 Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColor& c)
 {
     const auto n = static_cast<size_t>(c.format.channels()), a = n - 1;
@@ -261,17 +297,14 @@ Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColo
     // Tolérance : la différence moyenne entre la source et le calque autour du départ de la touche, en RVB
     if (s_.tolerance > 0) {
         double sum = 0;
-        int count = 0, transparent = 0;
+        int count = 0;
         bool colourCounts = false;
         for (int y = static_cast<int>(std::floor(d.y - kStartRadius)); y <= static_cast<int>(std::floor(d.y + kStartRadius)); ++y)
             for (int x = static_cast<int>(std::floor(d.x - kStartRadius)); x <= static_cast<int>(std::floor(d.x + kStartRadius)); ++x) {
                 const float cx = static_cast<float>(x) + 0.5f, cy = static_cast<float>(y) + 0.5f;
                 if (std::hypot(cx - d.x, cy - d.y) > kStartRadius) continue;
                 const std::array<float, 5> sp = sampleAt(cx, cy);
-                if (sp[a] <= 0) {
-                    ++transparent;
-                    continue;
-                }
+                if (sp[a] <= 0) continue;
                 float dp[5];
                 readNative(target_.pixels, c, {x - target_.x, y - target_.y, 1, 1}, dp);
                 const std::array<float, 4> sv = pixelToRgba(c.format, sp.data(), c.cmyk.get());
@@ -308,10 +341,11 @@ Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColo
                     if (k <= 0) continue;
                     // Lecture tournée : garde la distance au centre de la touche
                     const float dx = static_cast<float>(x) + 0.5f - d.x, dy = static_cast<float>(y) + 0.5f - d.y;
-                    const std::array<float, 5> sp = sampleAt(d.x + cs * dx + sn * dy, d.y - sn * dx + cs * dy);
+                    auto sp = sampleAt(d.x + cs * dx + sn * dy, d.y - sn * dx + cs * dy);
                     if (sp[a] <= 0) continue; // une source transparente laisse le pixel tel quel
                     float* p = &px[(static_cast<size_t>(ly - part.y) * static_cast<size_t>(part.w) + static_cast<size_t>(lx - part.x)) * n];
                     if (lock_ && p[a] <= 0) continue;
+                    if (s_.mode != BlendMode::Normal) blendArtSample(s_.mode, c.format.mode, p, sp.data());
                     const float sa = sp[a] * k, under = p[a] * (1 - sa), oa = sa + under;
                     for (size_t q = 0; q < a; ++q) p[q] = (sp[q] * sa + p[q] * under) / oa;
                     if (!lock_) p[a] = oa;
