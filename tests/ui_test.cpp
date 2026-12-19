@@ -14721,7 +14721,7 @@ private slots:
         };
         const auto colourAt = [&](QPointF doc) {
             QApplication::processEvents();
-            const QImage img = canvas->grab().toImage();
+            const QImage img = canvasView(canvas);
             const QPoint p = toView(doc);
             return QRect(QPoint(0, 0), img.size()).contains(p) ? img.pixelColor(p) : QColor();
         };
