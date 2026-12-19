@@ -5,6 +5,13 @@
 #include "adjustdialogs.h"
 #include "canvaswidget.h"
 #include "imagepick.h"
+#include "core/geometry.h"
+#include "core/smartobject.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -76,17 +83,93 @@ struct Gallery {
                 spin.push_back({float(p.pos.x()), float(p.pos.y()), float(p.rx), float(p.ry), float(p.angle), float(p.amount)});
         const auto tilt = effects[Tilt].enabled ? std::optional{effects[Tilt].pins.front()} : std::nullopt;
         const auto line = effects[Path].enabled ? std::optional{path} : std::nullopt;
-        return FilterFn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
-            const img::Rect area = bounds.translated(-x0, -y0);
+        auto render = [=](img::Rect area, img::FloatImage& px, int w, int h, int x0, int y0) {
+            area = area.translated(-x0, -y0);
             if (!field.empty()) img::fieldBlur(px, w, h, field, area);
             if (!iris.empty()) img::irisBlur(px, w, h, iris, area);
             if (tilt) img::tiltShift(px, w, h, float(tilt->amount), float(tilt->pos.x()), float(tilt->pos.y()), float(tilt->angle),
                                      float(tilt->focus), float(tilt->transition), area);
             if (line) img::pathBlur(px, w, h, {*line}, area);
             if (!spin.empty()) img::spinBlur(px, w, h, spin, area);
-        }, img::FilterReach::Layer, {img::FilterSamples::Channels, {}, {}});
+        };
+        auto at = [render = std::move(render)](img::Rect r) { return std::bind_front(render, r); };
+        FilterFn fn(at(bounds), img::FilterReach::Layer, {img::FilterSamples::Channels, {}, {}});
+        fn.atBounds = std::move(at);
+        return fn;
     }
 };
+
+// Même état pour les actions et les filtres dynamiques. Les positions et les rayons sont relatifs
+// au contenu, indépendants du zoom, de la taille du document et de la boîte de dialogue.
+constexpr int maxState = 131072;
+
+QJsonArray pinValues(const Pin& p)
+{
+    return {p.pos.x(), p.pos.y(), p.amount, p.rx, p.ry, p.angle, p.roundness, p.feather, p.focus, p.transition};
+}
+
+bool within(const QJsonValue& value, double low, double high)
+{
+    return value.isDouble() && value.toDouble() >= low && value.toDouble() <= high;
+}
+
+bool readPin(const QJsonArray& v, int kind, Pin& p)
+{
+    if (v.size() != 10 || !within(v[0], 0, 1) || !within(v[1], 0, 1) || !within(v[2], 0, kind == Spin ? 360 : 500)
+        || !within(v[3], 0.01, 1) || !within(v[4], 0.01, 1) || !within(v[5], -180, 180)
+        || !within(v[6], 0, 100) || !within(v[7], 0, 0.99) || !within(v[8], 0, 1) || !within(v[9], 0.01, 1)) return false;
+    p = {{v[0].toDouble(), v[1].toDouble()}, v[2].toDouble(), v[3].toDouble(), v[4].toDouble(), v[5].toDouble(),
+         v[6].toDouble(), v[7].toDouble(), v[8].toDouble(), v[9].toDouble()};
+    return true;
+}
+
+QString encode(const Gallery& gallery, int kind)
+{
+    QJsonArray effects, points;
+    for (const auto& e : gallery.effects) {
+        QJsonArray pins;
+        for (const auto& pin : e.pins) pins.append(pinValues(pin));
+        effects.append(QJsonObject{{"enabled", e.enabled}, {"selected", int(e.selected)}, {"pins", pins}});
+    }
+    for (const auto& p : gallery.path.points) points.append(QJsonArray{p[0], p[1]});
+    const QJsonObject state{{"version", 1}, {"current", kind}, {"effects", effects},
+                            {"points", points}, {"speed", gallery.path.speed}, {"taper", gallery.path.taper}};
+    return QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
+}
+
+std::optional<Gallery> decode(const QString& text, int& kind)
+{
+    if (text.size() > maxState) return {};
+    const auto state = QJsonDocument::fromJson(text.toUtf8()).object();
+    const int current = state["current"].toInt(-1);
+    const auto effects = state["effects"].toArray(), points = state["points"].toArray();
+    if (state["version"].toInt() != 1 || current < 0 || current >= Count || effects.size() != Count
+        || points.size() < 2 || points.size() > 16 || !within(state["speed"], 0, 500) || !within(state["taper"], 0, 100)) return {};
+    Gallery gallery(current);
+    for (int i = 0; i < Count; ++i) {
+        const auto src = effects[i].toObject();
+        const auto pins = src["pins"].toArray();
+        const int selected = src["selected"].toInt(-1);
+        if (!src["enabled"].isBool() || pins.size() > (i == Tilt || i == Path ? 1 : maxPins)
+            || selected < 0 || selected >= pins.size()) return {};
+        auto& e = gallery.effects[size_t(i)];
+        e.enabled = src["enabled"].toBool();
+        e.selected = size_t(selected);
+        e.pins.resize(size_t(pins.size()));
+        for (qsizetype j = 0; j < pins.size(); ++j)
+            if (!readPin(pins[j].toArray(), i, e.pins[size_t(j)])) return {};
+    }
+    gallery.path.points.clear();
+    for (const auto& point : points) {
+        const auto v = point.toArray();
+        if (v.size() != 2 || !within(v[0], 0, 1) || !within(v[1], 0, 1)) return {};
+        gallery.path.points.push_back({float(v[0].toDouble()), float(v[1].toDouble())});
+    }
+    gallery.path.speed = float(state["speed"].toDouble());
+    gallery.path.taper = float(state["taper"].toDouble());
+    kind = current;
+    return gallery;
+}
 
 enum Part { None, Center, Ring, Axis, Feather, Round, Turn, Focus, Transition, PathPoint };
 struct Handle {
@@ -105,6 +188,18 @@ class GalleryEditor : public QObject {
 public:
     GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bounds, int first);
     FilterFn filter() const { return gallery_.filter(bounds_); }
+    void remember() const
+    {
+        // Une nouvelle galerie reprend la forme et l'intensité de l'épingle choisie pour chaque effet.
+        QSettings settings;
+        for (int i : {Field, Iris, Tilt, Spin}) {
+            const auto& e = gallery_.effects[size_t(i)];
+            if (!e.enabled) continue;
+            Pin start = e.pins[e.selected];
+            if (i != Tilt) start.pos = {0.5, 0.5};
+            settings.setValue(QStringLiteral("filter/blurGallery/%1").arg(i), QJsonDocument(pinValues(start)).toJson(QJsonDocument::Compact));
+        }
+    }
 
 private:
     AdjustDialog& dlg_;
@@ -114,6 +209,7 @@ private:
     Gallery gallery_;
     bool pinsVisible_ = QSettings().value(QStringLiteral("view/editPins"), true).toBool();
     bool syncing_ = false;
+    QLineEdit* state_ = nullptr;
     QWidget* overlay_ = nullptr;
     QListWidget* list_ = nullptr;
     QWidget* pinRow_ = nullptr;
@@ -221,6 +317,11 @@ GalleryEditor::Control GalleryEditor::control(const QString& name)
 GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bounds, int first)
     : QObject(&dlg), dlg_(dlg), view_(view), bounds_(bounds), kind_(first), gallery_(first)
 {
+    QSettings settings;
+    for (int i : {Field, Iris, Tilt, Spin}) {
+        const auto saved = settings.value(QStringLiteral("filter/blurGallery/%1").arg(i)).toByteArray();
+        if (!saved.isEmpty()) readPin(QJsonDocument::fromJson(saved).array(), i, gallery_.effects[size_t(i)].current());
+    }
     // La sélection indique l'effet à régler. Les cases conservent la pile de flous.
     list_ = new QListWidget;
     list_->setObjectName(QStringLiteral("galleryEffects"));
@@ -281,6 +382,17 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     }
     effects->setEnabled(false);
     dlg.addRow(effects);
+    options_->setProperty("actionSkip", true);
+    effects->setProperty("actionSkip", true);
+    state_ = new QLineEdit(&dlg);
+    state_->setObjectName(QStringLiteral("blurGalleryState"));
+    state_->setMaxLength(maxState);
+    state_->hide();
+    connect(state_, &QLineEdit::textChanged, this, [this](const QString& text) {
+        auto saved = decode(text, kind_);
+        if (saved) gallery_ = std::move(*saved);
+        sync(saved.has_value());
+    });
     connect(list_, &QListWidget::currentRowChanged, this, [this](int i) {
         if (i < 0 || syncing_) return;
         kind_ = i;
@@ -341,6 +453,8 @@ void GalleryEditor::removePin()
 void GalleryEditor::sync(bool changed)
 {
     syncing_ = true;
+    const QSignalBlocker block(state_);
+    state_->setText(encode(gallery_, kind_));
     const auto& e = effect();
     list_->setCurrentRow(kind_);
     for (int i = 0; i < Count; ++i) list_->item(i)->setCheckState(gallery_.effects[size_t(i)].enabled ? Qt::Checked : Qt::Unchecked);
@@ -596,14 +710,36 @@ void GalleryEditor::paint(QPainter& painter)
 
 } // namespace
 
+std::optional<FilterFn> recordedBlurGallery(const std::vector<std::string>& values)
+{
+    for (const auto& v : values)
+        if (v.starts_with("l:") && v.size() <= maxState + 2) {
+            int current = 0;
+            if (const auto gallery = decode(QString::fromStdString(v.substr(2)), current)) return gallery->filter({});
+        }
+    return {};
+}
+
 std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, CanvasWidget* view, int first)
 {
     const QString name = QObject::tr("Galerie d'effets de flou");
     AdjustDialog dlg(parent, session, name);
     const auto& doc = session->doc();
-    const img::Rect bounds = doc.hasSelection() ? doc.selection().bounds() : doc.bounds();
+    img::Rect bounds = doc.hasSelection() ? doc.selection().bounds() : doc.bounds();
+    if (session->smartFilterTarget()) {
+        // La sélection devient le masque filtrant. Les filtres déjà appliqués peuvent avoir élargi le calque.
+        auto placed = *doc.activeLayer();
+        if (placed.smart->filtersEnabled && !placed.smart->filters.empty()) {
+            auto smart = std::make_shared<img::SmartObject>(*placed.smart);
+            smart->filtersEnabled = false;
+            placed.smart = std::move(smart);
+            img::renderSmartObject(placed);
+        }
+        bounds = img::contentBounds(placed);
+    }
     auto* editor = new GalleryEditor(dlg, view, bounds.empty() ? doc.bounds() : bounds, std::clamp(first, 0, int(Count) - 1));
     dlg.setFilter([session, editor] { return makeFilter(session, editor->filter()); });
     if (!dlg.run(name)) return std::nullopt;
+    editor->remember();
     return LastFilter{name, editor->filter()};
 }

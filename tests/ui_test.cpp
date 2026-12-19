@@ -29332,7 +29332,7 @@ private slots:
             std::vector<float> tones;
             for (int i = 0; i < 700 * 520; ++i) tones.insert(tones.end(), tone.begin(), tone.begin() + f.channels());
             img::writeNative(layer.pixels, c, {0, 0, 700, 520}, tones.data());
-            QVERIFY(!makePluginFilter(s, skin, error, true, retouch->manifest().overlap)(layer, {0, 0, 700, 520}, {}).empty());
+            QVERIFY(!makePluginFilter(s, skin, error, true, retouch->manifest().overlap)(layer, img::Rect{0, 0, 700, 520}, {}).empty());
             QVERIFY(!error->has_value());
             const img::Rgba8 p = layer.pixels.pixel(350, 260); // de la peau : blanc
             QVERIFY(p.r > 250 && p.g > 250 && p.b > 250);
@@ -29721,8 +29721,135 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void blurGallerySmartFilter()
+    {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
+        QSettings().remove(QStringLiteral("view/editPins"));
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(320, 220, true);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Rayures");
+            for (int x = 56; x < 216; x += 2) {
+                const uint8_t v = x % 4 ? 255 : 0;
+                d.layer(layer).pixels.fillRect({x, 50, 2, 100}, {v, v, v, 255});
+            }
+            return true;
+        }, QStringLiteral("Rayures"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+        QVERIFY(active().smart);
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(40, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        std::vector<std::string> values, details;
+        modal([&](QDialog* dlg) {
+            auto* pins = dlg->findChild<QComboBox*>("galleryPin");
+            auto* amount = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            QVERIFY(pins && amount && effects);
+            amount->setValue(0);
+            imagepick::dragAt(dlg, at({136, 100}), at({80, 100}));
+            QCOMPARE(pins->count(), 1);
+            imagepick::dragAt(dlg, at({188, 100}), at({192, 100}));
+            QCOMPARE(pins->count(), 2);
+            amount->setValue(14);
+            effects->item(1)->setCheckState(Qt::Checked);
+            amount->setValue(3);
+            imagepick::dragAt(dlg, at({88, 70}), at({88, 70}));
+            QCOMPARE(pins->count(), 2);
+            effects->setCurrentRow(0);
+            ActionsPanel::captureDialog(dlg, values, details);
+            QVERIFY(recordedBlurGallery(values));
+            pins->setCurrentIndex(0);
+            amount->setValue(18);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(pins->currentIndex(), 1);
+            QCOMPARE(amount->value(), 14.);
+            auto* state = dlg->findChild<QLineEdit*>("blurGalleryState");
+            QVERIFY(state);
+            const auto before = state->text();
+            QString invalid = before;
+            invalid.replace(QStringLiteral("\"selected\":1"), QStringLiteral("\"selected\":64"));
+            QVERIFY(invalid != before);
+            state->setText(invalid);
+            QCOMPARE(state->text(), before);
+            QVERIFY(!recordedBlurGallery({"l:" + invalid.toStdString()}));
+            QVERIFY(!recordedBlurGallery({"l:{}", "l:[", "l:" + std::string(150000, '0')}));
+            dlg->accept();
+        });
+        QVERIFY(cmd("filter.blurGallery.fieldBlur")->isEnabled());
+        cmd("filter.blurGallery.fieldBlur")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        const auto first = active().smart->filters.front().values;
+        QVERIFY(recordedBlurGallery(first));
+        QVERIFY(active().pixelAt(216, 100).a > 0);
+        const QImage blurred = s->render();
+        modal([](QDialog* dlg) {
+            auto* pins = dlg->findChild<QComboBox*>("galleryPin");
+            auto* amount = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+            auto* effects = dlg->findChild<QListWidget*>("galleryEffects");
+            QVERIFY(pins && amount && effects);
+            QCOMPARE(pins->count(), 2);
+            QCOMPARE(pins->currentIndex(), 1);
+            QCOMPARE(amount->value(), 14.);
+            pins->setCurrentIndex(0);
+            QCOMPARE(amount->value(), 0.);
+            QCOMPARE(effects->item(1)->checkState(), Qt::Checked);
+            effects->setCurrentRow(1);
+            QCOMPARE(pins->count(), 2);
+            QCOMPARE(amount->value(), 3.);
+            amount->setValue(8);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        QVERIFY(active().smart->filters.front().values != first);
+        QVERIFY(s->render() != blurred);
+        s->undo();
+        QCOMPARE(s->render(), blurred);
+        TransformState t;
+        t.box = QRectF(56, 50, 160, 100);
+        t.x = t.box.center().x() + 40;
+        t.y = t.box.center().y() + 20;
+        t.scaleX = t.scaleY = 1;
+        QVERIFY(canvas->repeatTransform(t));
+        const auto moved = s->render();
+        QCOMPARE(moved.copy(90, 64, 172, 112), blurred.copy(50, 44, 172, 112));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath(QStringLiteral("epingles.imagine"));
+        QVERIFY(w.writeFile(canvas, file));
+        QVERIFY(w.openFile(file));
+        auto* reopened = w.currentSession();
+        QVERIFY(reopened != s);
+        reopened->setActiveLayer(layer);
+        const auto smart = reopened->doc().layer(layer).smart;
+        QVERIFY(smart && smart->filters.size() == 1 && smart->filters.front().fn);
+        QCOMPARE(smart->filters.front().values, first);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QVERIFY(reopened->render() != moved);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), moved);
+    }
+
     void blurGalleryPins()
     {
+        QSettings().remove(QStringLiteral("filter/blurGallery"));
+        const auto clear = qScopeGuard([] { QSettings().remove(QStringLiteral("filter/blurGallery")); });
         QSettings().remove(QStringLiteral("view/editPins"));
         MainWindow w;
         w.resize(1500, 900);
@@ -29815,6 +29942,15 @@ private slots:
         QCOMPARE(s->render(), result);
         s->undo();
         canvas->setViewAngle(0);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            show("filter.blurGallery.fieldBlur", [](QDialog* dlg, QWidget*) {
+                auto* amount = dlg->findChild<QDoubleSpinBox*>("galleryAmount");
+                QCOMPARE(dlg->findChild<QComboBox*>("galleryPin")->count(), 1);
+                QCOMPARE(amount->value(), 30.);
+                amount->setValue(8);
+                dlg->reject();
+            });
+        }
         show("filter.blurGallery.irisBlur", [&](QDialog* dlg, QWidget* overlay) {
             auto* pins = dlg->findChild<QComboBox*>("galleryPin");
             auto* effects = dlg->findChild<QListWidget*>("galleryEffects");

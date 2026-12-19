@@ -25,6 +25,14 @@ namespace img {
 
 uint64_t newContentsId();
 
+// Le filtre lit les pixels dans toute la zone de travail. Les épingles se rapportent au contenu
+// de l’objet placé avant le premier filtre, même quand les filtres précédents en étendent les bords.
+struct FilterArea : Rect {
+    Rect content;
+    FilterArea(Rect extent, Rect placed = {}) : Rect(extent), content(placed) {}
+};
+using PlaneFilter = std::function<Rect(Plane&, const FilterArea&, const Mask&)>;
+
 // Filtre dynamique : un filtre du menu Filtre posé sur un objet dynamique, refait à chaque rendu (Photoshop). Les
 // réglages sont ceux de sa boîte de dialogue, relevés dans l'ordre des champs : l'interface reconstruit le calcul
 // (fn) d'après la commande et ces réglages. Options de fusion : le résultat du filtre fondu sur ce qu'il a reçu.
@@ -37,7 +45,7 @@ struct SmartFilter {
     bool visible = true;
     // Le calcul, comme une commande du menu Filtre sur un calque : pixels, zone de travail, sélection (vide : tout) ;
     // vide : filtre ignoré au rendu
-    std::function<Rect(Plane&, const Rect&, const Mask&)> fn;
+    PlaneFilter fn;
     // Calque › Convertir en maquette : la Dispersion de la maquette et son ombrage (core/mockup.h), calculés ici sans fn
     std::shared_ptr<const Mockup> mockup;
     bool sameSettings(const SmartFilter& o) const
@@ -106,7 +114,7 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
 // Les filtres dynamiques de l'objet appliqués aux pixels placés (placed), dosés par le masque filtrant
 void applySmartFilters(Layer& placed, const SmartObject& sm);
 // Calcul d'un filtre dynamique lu dans un fichier (sans fn), donné par l'interface d'après sa commande et ses réglages
-void setSmartFilterResolver(std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> resolver);
+void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resolver);
 
 // Calque › Objets dynamiques › Convertir en objet dynamique : les blocs sélectionnés (ou le calque actif) deviennent
 // un objet dynamique, à la place du plus haut. Un calque seul garde dans le contenu son masque, son style et son

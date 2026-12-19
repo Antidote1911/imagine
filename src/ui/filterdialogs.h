@@ -31,6 +31,8 @@ void clearFilterSeed();
 // calque hors du document
 struct FilterFn {
     std::function<void(img::FloatImage&, int, int, int, int)> fn;
+    // Effets dont les poignées dépendent des limites de la cible au moment du rendu.
+    std::function<decltype(fn)(img::Rect)> atBounds;
     img::FilterReach reach = img::FilterReach::Canvas;
     img::FilterExact exact; // ce qu'il reçoit d'un document qui n'est pas en RVB 8 bits
     FilterFn() = default;
@@ -43,7 +45,8 @@ struct FilterFn {
 };
 
 // Filtre prêt à appliquer à la cible de la session (alpha gardé selon Session::filterKeepsAlpha)
-Session::Filter makeFilter(Session* session, FilterFn fn);
+Session::Filter makeFilter(bool keepAlpha, FilterFn fn);
+inline Session::Filter makeFilter(Session* session, FilterFn fn) { return makeFilter(session->filterKeepsAlpha(), std::move(fn)); }
 
 // Dernier filtre appliqué (Filtre › Dernier filtre) : son nom et son calcul
 struct LastFilter {
@@ -102,6 +105,7 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session);
 std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session);
 // Galerie d'effets de flou ; first : le flou coché à l'ouverture (0 profondeur de champ, 1 diaphragme,
 // 2 inclinaison-décalage, 3 tracé, 4 rotation)
+std::optional<FilterFn> recordedBlurGallery(const std::vector<std::string>& values);
 std::optional<LastFilter> runBlurGallery(QWidget* parent, Session* session, CanvasWidget* view, int first);
 std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasWidget* view);
 // Source sans document : demander le fichier après OK. Une carte déjà ouverte permet l'aperçu.

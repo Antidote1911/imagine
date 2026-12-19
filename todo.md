@@ -622,7 +622,7 @@ Fait :
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Galerie de flous, Flou de forme, Effets d'éclairage, Halo, Dispersion, Correction de l'objectif, rendus
+      Flou de forme, Effets d'éclairage, Halo, Dispersion, Correction de l'objectif, rendus
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
       « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
@@ -1082,10 +1082,12 @@ Fait :
       zoom, de la rotation et de la sélection. Jusqu'à 64 épingles par flou de profondeur de champ,
       de diaphragme ou de rotation, chacune avec sa propre intensité. Anneaux, axes, arrondi, contour
       progressif, largeur et transition de la bande, orientation et points du tracé sont déplaçables.
-      Les cinq effets cochés se cumulent et Dernier filtre conserve leurs épingles.
+      Les cinq effets cochés se cumulent. Dernier filtre et les actions enregistrées conservent les
+      épingles. Sur un objet dynamique, elles suivent les limites du contenu avant filtrage et se
+      modifient à nouveau après réouverture du fichier Imagine.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
       n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
-      mouvement et le bruit restent à faire, ainsi que l'édition sur un objet dynamique.
+      mouvement et le bruit restent à faire.
 - [ ] Eclairage : une boîte avec une vignette au lieu de l'espace de travail de Photoshop (poignées sur l'image) ;
       une seule lumière (les boutons d'ajout et les paramètres prédéfinis sont grisés), pas de couleur de
       colorisation de l'ambiance ; le cône du spot garde 45°

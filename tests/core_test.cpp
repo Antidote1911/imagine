@@ -20284,6 +20284,27 @@ void testSmartFilters()
     CHECK(convertToSmartObject(d));
     Layer& l = d.layer(1);
     const Rgba8 plain = l.pixelAt(12, 10);
+    // Les épingles suivent l'objet placé, indépendamment de la zone de calcul et des filtres précédents.
+    {
+        Layer copy = l;
+        Rect seen, work;
+        editSmartFilters(copy, d.bounds(), [&](SmartObject& sm) {
+            SmartFilter edge, pins;
+            edge.fn = [](Plane& p, const Rect& area, const Mask&) {
+                p.pixels.fillRect(area.translated(-p.x, -p.y), {32, 32, 32, 255});
+                return area;
+            };
+            pins.fn = [&](Plane&, const FilterArea& area, const Mask&) {
+                seen = area.content;
+                work = area;
+                return Rect{};
+            };
+            sm.filters = {edge, pins};
+        });
+        CHECK(work == d.bounds() && seen == (Rect{10, 8, 10, 6}));
+        CHECK(transformSmartObject(copy, homographyOf(Affine::translation(-14, 4))));
+        CHECK(work == (Rect{-4, 0, 44, 30}) && seen == (Rect{-4, 12, 10, 6}));
+    }
     // Négatif : 255 − v sur toute la zone de travail
     const auto invert = [](Plane& p, const Rect& area, const Mask& sel) {
         return applyFilter(p, area, sel, false, [](FloatImage& px, int w, int h, int, int) {
@@ -20352,9 +20373,9 @@ void testSmartFilters()
     CHECK(back.smart->filterMask && back.smart->filterMask->x == 3 && back.smart->filterMask->value(5, 5) == 0);
     CHECK(back.pixelAt(20, 10) == rendered); // les pixels enregistrés sont le rendu
     int asked = 0;
-    setSmartFilterResolver([&](const SmartFilter& g) -> std::function<Rect(Plane&, const Rect&, const Mask&)> {
+    setSmartFilterResolver([&](const SmartFilter& g) -> PlaneFilter {
         ++asked;
-        return g.command == "filter.test.invert" ? std::function<Rect(Plane&, const Rect&, const Mask&)>(invert) : nullptr;
+        return g.command == "filter.test.invert" ? PlaneFilter(invert) : nullptr;
     });
     Layer again = back;
     editSmartFilters(again, r.bounds(), [](SmartObject&) {});
