@@ -21569,6 +21569,30 @@ Do you want to continue?</translation>
         <source>Le système réserve le raccourci « %1 ».</source>
         <translation>The shortcut “%1” is reserved by the system.</translation>
     </message>
+    <message>
+        <source>Annuler la modification</source>
+        <translation>Undo Edit</translation>
+    </message>
+    <message>
+        <source>Rétablir la modification</source>
+        <translation>Redo Edit</translation>
+    </message>
+    <message>
+        <source>Tout réinitialiser…</source>
+        <translation>Reset All…</translation>
+    </message>
+    <message>
+        <source>Raccourcis clavier</source>
+        <translation>Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Rétablir tous les raccourcis par défaut dans cet ensemble ?</source>
+        <translation>Restore every default shortcut in this set?</translation>
+    </message>
+    <message>
+        <source>Tout réinitialiser</source>
+        <translation>Reset All</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
