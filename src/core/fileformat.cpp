@@ -1122,7 +1122,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 l.pixels.setTile(tx, ty, std::move(t));
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (pixels d'un calque illisibles)."));
-            if (c.left() > 0) l.locks = c.u8() & (LockTransparency | LockPixels | LockPosition | LockAll);
+            if (c.left() > 0) l.locks = c.u8() & (LockTransparency | LockPixels | LockPosition | LockAutoNest | LockAll);
             if (c.left() >= 5) {
                 const uint8_t flags = c.u8();
                 l.group = flags & 1;

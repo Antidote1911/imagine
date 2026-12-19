@@ -93,7 +93,8 @@ enum Lock : uint8_t {
     LockTransparency = 1, // « Verrouiller les pixels transparents » : la peinture garde l'alpha
     LockPixels = 2,       // « Verrouiller les pixels de l'image » : pas de peinture
     LockPosition = 4,     // « Verrouiller la position » : pas de déplacement ni de transformation
-    LockAll = 8,          // « Tout verrouiller » : les trois, plus le mode de fusion et l'opacité
+    LockAll = 8,          // « Tout verrouiller » : tous les verrous, plus le mode de fusion et l'opacité
+    LockAutoNest = 16,    // le déplacement ne change pas le plan de travail du calque
 };
 
 // Identifiant de calque, unique dans la session : la Forme d'historique retrouve le même calque dans un état passé

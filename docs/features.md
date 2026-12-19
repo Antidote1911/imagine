@@ -240,7 +240,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   layer, it takes that layer as its image, clipped to the shape; dragging inside a frame moves its image; Layer ›
   New › Frame from Layers… and Convert to Frame
 - Slices (`C`): Slice and Slice Select tools (draw, select, move, resize, stacking order, promote, divide, align and distribute, Slice Options), layer-based slices, View › Lock Slices and Clear Slices; slices are saved in `.imagine` files
-- Frames: the image fits its frame (fill the frame, fit the frame to its content, center); a layer dragged over an artboard joins it
+- Frames: the image fits its frame (fill the frame, fit the frame to its content, center).
+- When you move a layer over an artboard, it joins that artboard automatically. In the Layers panel, enable
+  **Prevent auto-nesting into and out of artboards** to keep the layer in its current group or artboard.
+  On an artboard, this lock also keeps it from picking up layers as you move it over them. You can still
+  move pixels and rearrange layers manually in the panel.
+- **Layer › Lock Layers** applies to the whole selection. Leaving a checkbox in its mixed state preserves
+  the setting for each layer.
 
 ## Selections
 

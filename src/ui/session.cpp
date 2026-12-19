@@ -6825,13 +6825,13 @@ void Session::setSelectedFillOpacity(int percent)
     if (changed) emit pixelsChanged(docRect());
 }
 
-void Session::setSelectedLock(uint8_t bit, bool on)
+void Session::setSelectedLocks(uint8_t mask, uint8_t values)
 {
     bool changed = false;
     for (int i : doc_.selectedLayers()) {
         img::Layer& l = doc_.layer(i);
         if (l.background) continue;
-        const uint8_t locks = on ? l.locks | bit : l.locks & ~bit;
+        const uint8_t locks = (l.locks & ~mask) | (values & mask);
         if (locks == l.locks) continue;
         l.locks = locks;
         changed = true;

@@ -449,7 +449,7 @@ void Writing::record(const Layer& l)
     r.blocks.push_back({"8BIM", "luni", share(std::move(name.out))});
     r.blocks.push_back({"8BIM", "lyid", share(word(out_.ids.at(l.uid)))});
     const uint32_t locks = (l.locks & LockTransparency || l.background ? 1u : 0) | (l.locks & LockPixels ? 2u : 0) | (l.locks & LockPosition || l.background ? 4u : 0) |
-                           (l.locks & LockAll ? 0x80000000u : 0);
+                           (l.locks & LockAutoNest ? 8u : 0) | (l.locks & LockAll ? 0x80000000u : 0);
     if (locks) r.blocks.push_back({"8BIM", "lspf", share(word(locks))});
     if (l.color) {
         constexpr uint8_t kColors[] = {0, 1, 2, 3, 4, 8, 5, 9, 10, 11, 6, 7};

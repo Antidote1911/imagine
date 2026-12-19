@@ -973,6 +973,7 @@ void MainWindow::createDocks()
     connect(layersPanel_, &LayersPanel::layerHovered, this, [this](int layer) {
         if (CanvasWidget* c = currentCanvas()) c->setPanelHover(layer);
     });
+    connect(layersPanel_, &LayersPanel::artboardLockClicked, this, [this] { setTool(Tool::Artboard); });
     connect(layersPanel_, &LayersPanel::editAdjustment, this, &MainWindow::editAdjustmentLayer);
     connect(layersPanel_, &LayersPanel::editContentsRequested, this, [this](int) { editSmartContents(); });
     connect(layersPanel_, &LayersPanel::editSmartFilterRequested, this, [this](int layer, int k) {
@@ -2270,7 +2271,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.lockLayers"), {[this] {
              Session* s = idleSession();
              if (!s || !s->doc().activeLayer()) return;
-             if (const auto locks = askLocks(this, s->doc().activeLayer()->locks)) s->setLayerLocks(s->doc().active(), *locks);
+             if (const auto locks = askLocks(this, s->doc())) s->setSelectedLocks(locks->mask, locks->values);
          }}},
         {QStringLiteral("layer.layerMask.revealAll"), {[this] { addMask(int(Session::MaskKind::RevealAll)); }}},
         {QStringLiteral("layer.layerMask.hideAll"), {[this] { addMask(int(Session::MaskKind::HideAll)); }}},

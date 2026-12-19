@@ -106,6 +106,7 @@ protected:
 signals:
     void isolationChanged(bool on);
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
+    void artboardLockClicked();
     void editAdjustment(int layer); // Propriétés du calque de réglage
     void duplicateDialogRequested(); // Alt + dépôt d'un calque sur « Créer un calque »
     void newLayerDialog();          // Alt + clic sur « Créer un calque »
@@ -150,7 +151,7 @@ private:
     QWidget *header_, *footer_, *filterRow_;
     QTimer* opacityCommit_;
     QTimer* fillCommit_ = nullptr; // valide le réglage d'opacité une fois qu'il ne bouge plus
-    QToolButton* locks_[4] = {}; // pixels transparents, pixels de l'image, position, tout
+    QToolButton* locks_[5] = {}; // transparence, image, position, imbrication automatique, tout
     QToolButton* addMask_ = nullptr;
     QToolButton* addAdjustment_ = nullptr;
     std::vector<int> rows_;      // index du calque de chaque ligne

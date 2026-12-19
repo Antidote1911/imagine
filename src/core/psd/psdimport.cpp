@@ -207,10 +207,11 @@ void Reading::vectorMask(Layer& l, const LayerRecord& r)
     l.vmask = std::move(m);
 }
 
-// Verrous : ceux du panneau Calques, et « Empêcher l'imbrication automatique » (bits 8 et 16) qu'imagine n'a pas
+// Le verrou d’imbrication vaut 0x08 dans Photoshop et 0x10 dans d’anciens fichiers de PhotoCraft.
 uint8_t locksFrom(uint32_t v)
 {
-    return static_cast<uint8_t>((v & 1 ? LockTransparency : 0) | (v & 2 ? LockPixels : 0) | (v & 4 ? LockPosition : 0) | (v & 0x80000000u ? LockAll : 0));
+    return static_cast<uint8_t>((v & 1 ? LockTransparency : 0) | (v & 2 ? LockPixels : 0) | (v & 4 ? LockPosition : 0) |
+                                (v & 0x18 ? LockAutoNest : 0) | (v & 0x80000000u ? LockAll : 0));
 }
 
 uint32_t wordOf(const Block* b, uint32_t fallback = 0)

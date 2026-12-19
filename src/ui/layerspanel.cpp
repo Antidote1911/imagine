@@ -52,6 +52,7 @@ constexpr int kVisibleRole = Qt::UserRole + 1;
 constexpr int kMaskRole = Qt::UserRole + 2;      // vignette du masque (QPixmap), absente sans masque
 constexpr int kMaskStateRole = Qt::UserRole + 3; // bits : 1 activé, 2 lié, 4 cible
 constexpr int kLinkWidth = 12;
+constexpr uint8_t kLockBits[] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAutoNest, img::LockAll};
 constexpr int kLockRole = Qt::UserRole + 4; // bits de img::Lock
 constexpr int kLockWidth = 22;
 constexpr int kDepthRole = Qt::UserRole + 5;    // profondeur dans les groupes
@@ -726,19 +727,19 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     blendRow->addWidget(opacity_);
     head->addLayout(blendRow);
 
-    // Ligne 3 : verrous et fond (pas encore faits)
+    // Ligne 3 : verrous et fond
     auto* lockRow = new QHBoxLayout;
     lockRow->addWidget(new QLabel(tr("Verrou :")));
     locks_[0] = smallButton("grid-2x2", tr("Verrouiller les pixels transparents"), true);
     locks_[1] = smallButton("brush", tr("Verrouiller les pixels de l'image"), true);
     locks_[2] = smallButton("move", tr("Verrouiller la position"), true);
-    locks_[3] = smallButton("lock", tr("Tout verrouiller"), true);
-    for (QToolButton* b : locks_) b->setCheckable(true);
-    lockRow->addWidget(locks_[0]);
-    lockRow->addWidget(locks_[1]);
-    lockRow->addWidget(locks_[2]);
-    lockRow->addWidget(smallButton("frame", tr("Empêcher l'imbrication automatique dans les plans de travail"), false));
-    lockRow->addWidget(locks_[3]);
+    locks_[3] = smallButton("frame", tr("Empêcher l'imbrication automatique dans les plans de travail"), true);
+    locks_[3]->setObjectName(QStringLiteral("lockAutoNest"));
+    locks_[4] = smallButton("lock", tr("Tout verrouiller"), true);
+    for (QToolButton* b : locks_) {
+        b->setCheckable(true);
+        lockRow->addWidget(b);
+    }
     lockRow->addStretch();
     lockRow->addWidget(new QLabel(tr("Fond :")));
     fill_ = new QSpinBox;
@@ -966,10 +967,12 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         session_->addMask(selected ? (alt ? K::HideSelection : K::RevealSelection) : (alt ? K::HideAll : K::RevealAll));
     });
     // Chaque bouton de verrou change un bit de tous les calques sélectionnés, comme Photoshop
-    static constexpr uint8_t kBits[4] = {img::LockTransparency, img::LockPixels, img::LockPosition, img::LockAll};
-    for (int k = 0; k < 4; ++k)
+    for (size_t k = 0; k < std::size(locks_); ++k)
         connect(locks_[k], &QToolButton::clicked, this, [this, k](bool on) {
-            if (session_ && session_->doc().activeLayer()) session_->setSelectedLock(kBits[k], on);
+            if (!session_ || !session_->doc().activeLayer()) return;
+            const bool board = session_->doc().activeLayer()->artboard.has_value();
+            session_->setSelectedLock(kLockBits[k], on);
+            if (board) emit artboardLockClicked(); // #18158, seulement depuis les boutons du panneau
         });
     connect(link_, &QToolButton::clicked, this, [this] {
         if (session_) session_->toggleLinkLayers();
@@ -1694,15 +1697,13 @@ void LayersPanel::rebuild()
         // « Tout verrouiller » coche les autres verrous et les grise, ainsi que le mode et l'opacité. L'arrière-plan
         // a ses pixels transparents et sa position verrouillés, et tous les verrous grisés, comme dans Photoshop.
         const bool all = a->locks & img::LockAll, background = a->background;
-        static constexpr uint8_t kBits[3] = {img::LockTransparency, img::LockPixels, img::LockPosition};
-        for (int k = 0; k < 3; ++k) {
+        for (size_t k = 0; k < std::size(locks_); ++k) {
             const QSignalBlocker b(locks_[k]);
-            locks_[k]->setChecked(all || (a->locks & kBits[k]) || (background && k != 1));
-            locks_[k]->setEnabled(!all && !background);
+            const auto bit = kLockBits[k];
+            const bool fixed = background && (bit == img::LockTransparency || bit == img::LockPosition);
+            locks_[k]->setChecked(all || (a->locks & bit) || fixed);
+            locks_[k]->setEnabled(!background && (!all || bit == img::LockAll));
         }
-        const QSignalBlocker b(locks_[3]);
-        locks_[3]->setChecked(all);
-        locks_[3]->setEnabled(!background);
         // Sur l'arrière-plan, changer le mode ou l'opacité le change en « Calque 0 » (comme PhotoCraft)
         blend_->setEnabled(!all);
         opacity_->setEnabled(!all);

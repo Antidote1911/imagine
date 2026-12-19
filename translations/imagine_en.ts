@@ -6585,8 +6585,8 @@ or drop a file in the window.</translation>
         <translation>Position</translation>
     </message>
     <message>
-        <source>Imbrication automatique</source>
-        <translation>Artboard Auto-Nest</translation>
+        <source>Empêcher l&apos;imbrication automatique dans les plans de travail</source>
+        <translation>Prevent auto-nesting into and out of artboards</translation>
     </message>
     <message>
         <source>Tout</source>
