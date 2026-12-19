@@ -134,6 +134,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Layer masks: reveal or hide all or the selection, from transparency, apply, delete, enable, link; paint them
   with the brush, eraser, fill, paint bucket and gradient
+- Unlink a mask, click its thumbnail and press Ctrl+T. The preview shows what the mask reveals as you
+  move it. The layer, shape path or group contents stay in place. Make a selection before pressing Ctrl+T
+  to move just part of the mask. To move the image under a fixed mask, click the layer thumbnail first.
 - In the Layers panel, click the mask thumbnail, then click the trash button or press Delete with the list
   focused and no pixels selected. Only the mask is removed. The layer or group keeps its contents.
   Drag the mask thumbnail to the trash to choose Delete or Apply. Apply is available for pixel layers only.

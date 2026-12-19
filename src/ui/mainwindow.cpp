@@ -10932,6 +10932,10 @@ void MainWindow::updateActions()
                 a->setEnabled(sid != "edit.fill" && sid != "edit.contentAwareScale");
                 continue;
             }
+            if (s && s->maskTransformTarget()) {
+                a->setEnabled(sid != "edit.contentAwareScale");
+                continue;
+            }
             a->setEnabled(s && !(group && !s->editingMask()) &&
                           !(layer && (((layer->adjustment || layer->filterLayer) && !(layer->mask && std::string_view(id) != "edit.contentAwareScale")) || (layer->fill && !layer->shape)) &&
                             std::string_view(id) != "edit.fill") &&

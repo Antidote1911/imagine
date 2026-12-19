@@ -379,9 +379,10 @@ Fait :
 - [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
       bas de la zone du document
 
-- [ ] Masques de fusion : pendant la transformation d'un masque délié seul, l'aperçu montre la partie qui bouge en
-      gris (pas l'image à travers le masque) ; pendant celle des pixels, un masque délié n'est pas appliqué à l'aperçu.
-      Le masque est gardé en quatre couches (trois fois plus de mémoire que nécessaire)
+- [x] Masques de fusion déliés : Ctrl+T montre l'image à travers le masque pendant la transformation du masque
+      ou des pixels. Sur une forme ou un groupe, cibler le masque transforme le masque seul. Une sélection limite
+      la partie déplacée et Alt + clic sur la vignette garde la vue en gris pendant la transformation
+- [ ] Stockage des masques de fusion : le masque est gardé en quatre couches (trois fois plus de mémoire que nécessaire)
 
 - [ ] Recadrage : voir « Pas encore porté de PhotoCraft » (section 7)
 - [x] Taille de l'image : résolution (pixels/pouce ou /centimètre), unités de Photoshop (pourcentage, pixels,

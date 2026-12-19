@@ -146,6 +146,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 - Masques de fusion : tout faire apparaître ou masquer, d'après la sélection ou la transparence, appliquer,
   supprimer, activer, lier ; ils se peignent au pinceau, à la gomme, au pot de peinture, au dégradé et par Remplir
+- Déliez le masque, cliquez sur sa vignette puis appuyez sur Ctrl+T. L’aperçu montre ce que le masque
+  révèle pendant le déplacement. Le calque, le tracé de la forme ou le contenu du groupe reste en place.
+  Pour déplacer une partie du masque, sélectionnez-la avant Ctrl+T. Pour déplacer l’image sous un masque
+  fixe, cliquez sur la vignette du calque avant Ctrl+T.
 - Dans le panneau Calques, cliquez sur la vignette du masque puis sur la corbeille ou appuyez sur Suppr
   dans la liste sans sélection de pixels. Seul le masque disparaît, le calque ou le groupe garde son contenu.
   Glissez la vignette du masque sur la corbeille pour choisir entre Supprimer et Appliquer. Appliquer est
