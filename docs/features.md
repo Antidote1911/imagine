@@ -177,6 +177,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   it) and a drag elsewhere redraws it; its start and end, color stops and midpoints are edited on the image (add, move,
   tear off, Alt to sample, arrow keys to turn it), the options bar and the Properties panel edit it live; Classic
   Gradient paints pixels; on a layer mask each method stores Photoshop's gray levels (working gray conversion)
+- In 32-bit RGB and Grayscale documents, Classic Gradient paints opaque black and white gradients in
+  linear light. Swapping the two colors gives the same result as selecting Reverse. The Stripes method
+  holds the first color until the second stop.
 
 ## Smart Objects and Smart Filters
 

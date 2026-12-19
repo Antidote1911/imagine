@@ -2410,10 +2410,12 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       écriture du tramage Dthr et de la méthode dans les PSD.
 - [x] Contour rond autour des courbes lissées (#23372). Position et direction du bord selon sa couverture,
       côté intérieur comme extérieur. Disque lissé, coins, formes translucides et rendu partiel vérifiés.
+- [x] Dégradé 32 bits noir et blanc (#25531, #17541). En RVB et en gris, permuter les arrêts équivaut
+      à cocher Inverser, sauf pour Bandes. Courbes en lumière linéaire vérifiées sur les pixels natifs.
 - [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
       #23763, #15697) ; Remplissage d'après le contenu,
       contour progressif et lissage du Lasso (#23792) ;
-      dégradé 32 bits blanc vers noir (#25531, avec #17541) ; calques de filtre (#11408)
+      calques de filtre (#11408)
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [x] Remplissage de contour (#22322). Main levée, segments avec Alt, rectangle et ellipse. Fond, trait ou les
