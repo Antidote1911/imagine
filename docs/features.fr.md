@@ -44,6 +44,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Remplir tous les pixels similaires » décoche Pixels contigus et garde la tolérance en cours.
   Une mise à jour conserve votre liste, même si vous avez supprimé tous les outils prédéfinis.
   Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
+- Dans le menu du panneau Outils prédéfinis, choisissez **Convertir en forme prédéfinie** pour retrouver
+  l'outil sélectionné dans le panneau Formes avec un aperçu du trait. La forme reprend la couleur si vous
+  l'aviez incluse. L'original reste dans la liste. **Tout convertir en formes prédéfinies…** crée un groupe
+  et propose de supprimer les seuls outils convertis. La conversion accepte le Pinceau, le Crayon, la Gomme,
+  le Pinceau mélangeur, le Tampon de duplication, le Pinceau d'historique, Flou et Éclaircir.
+  Les 21 préréglages de départ concernent d'autres outils. Créez par exemple un préréglage du Pinceau
+  pour essayer la conversion.
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
 - Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,
   zoomer sur le point cliqué, longueur de la liste des fichiers récents,

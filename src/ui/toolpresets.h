@@ -45,6 +45,9 @@ public:
     void add(ToolPreset preset);
     void remove(int index);
     void rename(int index, const QString& name);
+    bool canConvert(int index) const;
+    // Sans numéro, convertir tous les outils compatibles en un groupe de formes.
+    int convertToBrushes(const img::BrushSettings& base, std::optional<int> index, bool remove = false);
     // « Trier par outil » : la liste suit l'ordre des outils de Photoshop, puis les noms ; un ajout ou un nouveau nom y prend
     // sa place. Décochée, l'ordre actuel reste (PhotoCraft 12f7c21dbc)
     bool sortByTool() const { return sorted_; }
@@ -84,6 +87,7 @@ signals:
     void createRequested();    // « Créer un outil prédéfini »
 
 private:
+    void askConvertAll();
     ToolState* tools_;
     QListWidget* list_ = nullptr;
     QCheckBox* currentOnly_ = nullptr;

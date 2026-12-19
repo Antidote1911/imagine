@@ -728,8 +728,10 @@ Fait :
       gardés d'une séance à l'autre ; même modèle que PhotoCraft (presets/tools.rs : outil, options, couleur)
 - [x] Outils prédéfinis. Une nouvelle bibliothèque reprend les 21 préréglages de PhotoCraft dans leur ordre
       d'origine. Chacun ne modifie que les options qu'il contient. Une liste enregistrée, même vide, est conservée.
-- [ ] Outils prédéfinis. Il reste à convertir les outils en formes prédéfinies et à charger, enregistrer et
-      réinitialiser les jeux d'outils.
+- [x] Outils prédéfinis. Convertir en forme prédéfinie conserve les réglages présents et la couleur éventuelle.
+      La conversion groupée traite les huit outils compatibles de PhotoCraft, numérote les doublons et peut
+      retirer les seuls originaux convertis après confirmation. La case garde le dernier choix validé de la séance.
+- [ ] Outils prédéfinis. Il reste à charger, enregistrer et réinitialiser les jeux d'outils.
 - [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
       les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec

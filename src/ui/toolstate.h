@@ -779,6 +779,7 @@ struct ToolState {
         img::BrushSettings& b = activeBrush();
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
+        if (const auto& c = preset.foreground) foreground = QColor(c->r, c->g, c->b, c->a);
         if (tool == Tool::Remove) {
             b.shapeDynamics.size.control = img::BrushControl::Off;
             b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil
