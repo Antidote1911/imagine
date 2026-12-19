@@ -29721,6 +29721,207 @@ private slots:
         QCOMPARE(img::plugin::registry::list().size(), size_t(3));
     }
 
+    void lightingEffects()
+    {
+        MainWindow w;
+        w.resize(1410, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        auto* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 240, 160}, {90, 90, 90, 255});
+        s->doc().layer(0).pixels.fillRect({70, 32, 60, 85}, {140, 80, 110, 255});
+        s->pixelsChanged(s->docRect());
+        s->commit(QStringLiteral("Gris"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto at = [&](QPointF p) { return canvas->mapToGlobal(canvas->viewRotation().map(canvas->fromDoc(p)).toPoint()); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(40, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        const auto open = [&](std::function<void(QDialog*)> edit) {
+            auto* action = cmd("filter.render.lightingEffects");
+            QVERIFY(action->isEnabled());
+            modal(edit);
+            action->trigger();
+        };
+        canvas->zoomTo(2, QPointF(canvas->rect().center()));
+        canvas->setViewAngle(90);
+        const auto plain = s->render();
+        const int history = s->history().index();
+        std::vector<std::string> values, details;
+        open([&](QDialog* dlg) {
+            const auto field = [&](const char* id) { return dlg->findChild<QDoubleSpinBox*>(QLatin1String(id)); };
+            auto* overlay = dlg->findChild<QWidget*>("canvasDrag");
+            auto* lights = dlg->findChild<QComboBox*>("lightChoice");
+            auto* kind = dlg->findChild<QComboBox*>("lightKind");
+            auto* color = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>("lightColor"));
+            auto* texture = dlg->findChild<QComboBox*>("lightTexture");
+            auto* white = dlg->findChild<QCheckBox*>("lightWhiteHigh");
+            auto* remove = dlg->findChild<QPushButton*>("removeLight");
+            auto* show = dlg->findChild<QCheckBox*>("lightShowControls");
+            auto* state = dlg->findChild<QLineEdit*>("lightingState");
+            QVERIFY(overlay && lights && kind && color && texture && white && remove && state && show);
+            QTRY_VERIFY(overlay->isVisible());
+            QCOMPARE(lights->count(), 1);
+            QVERIFY(!remove->isEnabled());
+            QCOMPARE(kind->currentIndex(), 1);
+            QCOMPARE(field("lightCone")->value(), 45.);
+            QVERIFY(!field("lightRadius")->isVisible());
+            QVERIFY(!field("textureHeight")->isEnabled() && !white->isEnabled());
+            const QString start = state->text();
+            const auto initial = overlay->grab().toImage();
+            const auto pos = overlay->mapFromGlobal(at({46, 40}));
+            QTest::mousePress(overlay, Qt::LeftButton, {}, pos);
+            QVERIFY(state->text() != start);
+            QTest::keyClick(dlg, Qt::Key_Escape);
+            QTest::mouseRelease(overlay, Qt::LeftButton, {}, pos);
+            QCOMPARE(state->text(), start);
+            imagepick::dragAt(dlg, at({60, 32}), at({70, 80}));
+            imagepick::dragAt(dlg, at({120, 88}), at({130, 80}));
+            field("lightZ")->setValue(0.3);
+            field("lightCone")->setValue(30);
+            imagepick::dragAt(dlg, at({130, 124.5}), at({130, 144}));
+            QCOMPARE(field("lightCone")->value(), 40.);
+            color->setColor(QColor(220, 100, 50));
+            field("lightIntensity")->setValue(62);
+            dlg->findChild<QPushButton*>("addPointLight")->click();
+            QCOMPARE(lights->count(), 2);
+            QCOMPARE(lights->currentIndex(), 1);
+            QCOMPARE(kind->currentIndex(), 0);
+            QVERIFY(!field("lightCone")->isVisible() && field("lightRadius")->isVisible());
+            color->setColor(QColor(32, 115, 255));
+            field("lightRadius")->setValue(0.2);
+            imagepick::dragAt(dlg, at({180, 90}), at({180, 80}));
+            imagepick::dragAt(dlg, at({212, 80}), at({228, 80}));
+            QCOMPARE(field("lightRadius")->value(), 0.3);
+            dlg->findChild<QPushButton*>("addInfiniteLight")->click();
+            QCOMPARE(lights->count(), 3);
+            QCOMPARE(kind->currentIndex(), 2);
+            QVERIFY(!field("lightZ")->isVisible() && field("lightAngle")->isVisible());
+            field("lightIntensity")->setValue(10);
+            imagepick::dragAt(dlg, at({120, 50}), at({120, 40}));
+            QCOMPARE(field("lightElevation")->value(), 45.);
+            QCOMPARE(field("lightAngle")->value(), 90.);
+            texture->setCurrentIndex(1);
+            QVERIFY(white->isEnabled() && white->isChecked() && field("textureHeight")->isEnabled());
+            white->click();
+            QTest::keyClick(dlg, Qt::Key_PageDown);
+            QCOMPARE(lights->currentIndex(), 0);
+            QCOMPARE(color->color(), QColor(220, 100, 50));
+            QCOMPARE(field("lightIntensity")->value(), 62.);
+            QCoreApplication::processEvents();
+            QVERIFY(s->render() != plain);
+            const auto shot = overlay->grab().toImage();
+            QVERIFY(shot != initial);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+                dlg->grab().save(dir + QStringLiteral("/eclairage-reglages.png"));
+                QPixmap pix = canvas->grab();
+                QPainter painter(&pix);
+                painter.drawImage(0, 0, shot);
+                painter.end();
+                pix.save(dir + QStringLiteral("/eclairage.png"));
+            }
+            show->click();
+            QVERIFY(overlay->grab().toImage() != shot);
+            const auto saved = state->text();
+            imagepick::dragAt(dlg, at({5, 5}), at({80, 55}));
+            QCOMPARE(state->text(), saved);
+            ActionsPanel::captureDialog(dlg, values, details);
+            QVERIFY(recordedLighting(values, s->doc().bounds()));
+            QVERIFY(!recordedLighting({"l:{}"}, s->doc().bounds()));
+            QString invalid = saved;
+            invalid.replace(QStringLiteral("\"selected\":0"), QStringLiteral("\"selected\":7"));
+            QVERIFY(invalid != saved);
+            state->setText(invalid);
+            QCOMPARE(state->text(), saved);
+            QVERIFY(!recordedLighting({"l:" + invalid.toStdString()}, s->doc().bounds()));
+            remove->click();
+            QCOMPARE(lights->count(), 2);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(lights->count(), 3);
+            QCOMPARE(state->text(), saved);
+            dlg->accept();
+        });
+        QCOMPARE(s->history().index(), history + 1);
+        const auto lit = s->render();
+        QVERIFY(lit != plain);
+        s->undo();
+        cmd("filter.lastFilter")->trigger();
+        QCOMPARE(s->render(), lit);
+        s->undo();
+        // La même action et Dernier filtre doivent replacer les lumières sur la nouvelle page.
+        auto* other = w.newDocument(120, 80, false)->session();
+        other->doc().layer(0).pixels.fillRect({0, 0, 120, 80}, {110, 110, 110, 255});
+        other->pixelsChanged(other->docRect());
+        other->commit(QStringLiteral("Gris"));
+        cmd("filter.lastFilter")->trigger();
+        const auto repeated = other->render();
+        other->undo();
+        QVERIFY(other->render() != repeated);
+        open([&](QDialog* dlg) {
+            ActionsPanel::applyDialog(dlg, values);
+            dlg->accept();
+        });
+        QCOMPARE(other->render(), repeated);
+        other->markSaved(QString());
+        cmd("file.close")->trigger();
+        QCOMPARE(w.currentSession(), s);
+        open([](QDialog* dlg) {
+            auto* add = dlg->findChild<QPushButton*>("addSpotLight");
+            auto* choice = dlg->findChild<QComboBox*>("lightChoice");
+            for (int i = 0; i < 16; ++i) add->click();
+            QCOMPARE(choice->count(), 16);
+            QVERIFY(!add->isEnabled());
+            dlg->findChild<QPushButton*>("removeLight")->click();
+            QVERIFY(add->isEnabled());
+            QCOMPARE(choice->count(), 15);
+            dlg->reject();
+        });
+        QCOMPARE(s->render(), plain);
+        QCOMPARE(s->history().index(), history);
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        open([&](QDialog* dlg) {
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(dlg->findChild<QComboBox*>("lightChoice")->count(), 3);
+            dlg->accept();
+        });
+        QCOMPARE(s->render(), lit);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath(QStringLiteral("lumieres.imagine"));
+        QVERIFY(w.writeFile(canvas, file));
+        QVERIFY(w.openFile(file));
+        auto* reopened = w.currentSession();
+        QVERIFY(reopened != s);
+        reopened->setActiveLayer(layer);
+        const auto smart = reopened->doc().layer(layer).smart;
+        QVERIFY(smart && smart->filters.size() == 1 && smart->filters[0].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), plain);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), lit);
+        modal([](QDialog* dlg) {
+            auto* lights = dlg->findChild<QComboBox*>("lightChoice");
+            QCOMPARE(lights->count(), 3);
+            lights->setCurrentIndex(1);
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>("lightRadius")->value(), 0.3);
+            QCOMPARE(static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>("lightColor"))->color(), QColor(32, 115, 255));
+            QVERIFY(!dlg->findChild<QCheckBox*>("lightWhiteHigh")->isChecked());
+            dlg->findChild<QPushButton*>("removeLight")->click();
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        QVERIFY(reopened->render() != lit);
+        reopened->undo();
+        QCOMPARE(reopened->render(), lit);
+    }
+
     void blurGallerySmartFilter()
     {
         QSettings().remove(QStringLiteral("filter/blurGallery"));

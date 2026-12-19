@@ -654,6 +654,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Dans Filtre › Rendu › Eclairage, combinez jusqu’à 16 lumières. Cliquez sur une source numérotée
+  pour choisir sa couleur et son intensité. Déplacez le spot ou sa cible, puis faites glisser les carrés
+  du cône pour régler son ouverture. Le cercle d’une lumière ponctuelle délimite sa portée. Pour une
+  lumière infinie, glissez autour du centre pour l’orienter et vers le centre pour l’élever. Les réglages
+  de surface et de texture sont communs. Décochez Blanc en haut pour inverser le relief de la texture.
+  Sur un objet dynamique, double-cliquez sur le filtre pour reprendre toutes les lumières.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
   Déplacez une épingle ou tournez son anneau pour régler le flou. Sur un diaphragme, les points intérieurs

@@ -29,7 +29,8 @@ uint64_t newContentsId();
 // de l’objet placé avant le premier filtre, même quand les filtres précédents en étendent les bords.
 struct FilterArea : Rect {
     Rect content;
-    FilterArea(Rect extent, Rect placed = {}) : Rect(extent), content(placed) {}
+    Rect canvas; // les lumières restent relatives au document, même si le calque en dépasse
+    FilterArea(Rect extent, Rect placed = {}, Rect page = {}) : Rect(extent), content(placed), canvas(page.empty() ? extent : page) {}
 };
 using PlaneFilter = std::function<Rect(Plane&, const FilterArea&, const Mask&)>;
 

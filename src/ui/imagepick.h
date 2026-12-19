@@ -44,6 +44,7 @@ struct Drag {
     std::function<Qt::CursorShape(QPointF)> cursor = {};
 };
 QWidget* attachDrag(QWidget* dialog, Drag d);
+void placeBeside(QWidget* dialog, QWidget* view);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
 using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
 QWidget* attachPick(QWidget* dialog, Pick picked); // la fenêtre dont la boîte peut régler le curseur

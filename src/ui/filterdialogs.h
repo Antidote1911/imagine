@@ -32,7 +32,7 @@ void clearFilterSeed();
 struct FilterFn {
     std::function<void(img::FloatImage&, int, int, int, int)> fn;
     // Effets dont les poignées dépendent des limites de la cible au moment du rendu.
-    std::function<decltype(fn)(img::Rect)> atBounds;
+    std::function<decltype(fn)(const img::FilterArea&, const img::Mask&)> atBounds;
     img::FilterReach reach = img::FilterReach::Canvas;
     img::FilterExact exact; // ce qu'il reçoit d'un document qui n'est pas en RVB 8 bits
     FilterFn() = default;
@@ -102,7 +102,8 @@ std::optional<LastFilter> runExtrude(QWidget* parent, Session* session);
 std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session);
 std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session);
 std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session);
-std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session);
+std::optional<FilterFn> recordedLighting(const std::vector<std::string>& values, img::Rect canvas);
+std::optional<LastFilter> runLightingEffects(QWidget* parent, Session* session, CanvasWidget* view);
 // Galerie d'effets de flou ; first : le flou coché à l'ouverture (0 profondeur de champ, 1 diaphragme,
 // 2 inclinaison-décalage, 3 tracé, 4 rotation)
 std::optional<FilterFn> recordedBlurGallery(const std::vector<std::string>& values);

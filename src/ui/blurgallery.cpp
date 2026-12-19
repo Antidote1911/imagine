@@ -24,7 +24,6 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QPushButton>
-#include <QScreen>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -94,7 +93,10 @@ struct Gallery {
         };
         auto at = [render = std::move(render)](img::Rect r) { return std::bind_front(render, r); };
         FilterFn fn(at(bounds), img::FilterReach::Layer, {img::FilterSamples::Channels, {}, {}});
-        fn.atBounds = std::move(at);
+        fn.atBounds = [at = std::move(at)](const img::FilterArea& area, const img::Mask& sel) {
+            if (!area.content.empty()) return at(area.content);
+            return at(sel.empty() ? area.canvas : sel.bounds());
+        };
         return fn;
     }
 };
@@ -431,14 +433,7 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
     }
     dlg.installEventFilter(this);
     sync(false);
-    // Garder le centre de l'image accessible, même à la première ouverture.
-    dlg.adjustSize();
-    if (view_ && view_->screen()) {
-        const QRect screen = view_->screen()->availableGeometry();
-        const int right = view_->window()->frameGeometry().right();
-        dlg.move(std::max(screen.left(), std::min(right, screen.right()) - dlg.width() - 12),
-                 std::clamp(view_->mapToGlobal(QPoint()).y(), screen.top(), std::max(screen.top(), screen.bottom() - dlg.height() - 36)));
-    }
+    imagepick::placeBeside(&dlg, view_);
 }
 
 void GalleryEditor::removePin()
