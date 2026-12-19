@@ -335,7 +335,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   menu to choose automatic or manual refresh and set the overlay color, outline, opacity and visibility. In manual
   mode, click Refresh after editing the image.
 - Select › Subject and the Select Subject buttons find the most salient object using PhotoCraft's GrabCut and saliency
-  method. Layer › Mask All Objects turns the detected objects into a layer mask.
+  method. Both Subject and Object Selection refine the edges at full image resolution. Layer › Mask All Objects turns
+  the detected objects into a layer mask.
 - Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
 - Paint a selection in Quick Mask mode (`Q`). Double-click its toolbar button to enter the mode and choose the overlay colour, opacity and whether to highlight masked or selected areas. These settings last for the session. Double-clicking the Quick Mask row in Channels opens the same options.
   To recover the selection, press `Q` or drag the Quick Mask row to the Channels panel trash. A warning

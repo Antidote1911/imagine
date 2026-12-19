@@ -12248,6 +12248,30 @@ static void testObjectSelection()
     };
     const auto band = objectAt(large, 1400, 900, 700, 740);
     CHECK(band && objectCovers(*band, 700, 710) && objectCovers(*band, 700, 790) && largest <= 1024 * 1024);
+    // PhotoCraft (segment::refine_band et antialias_u8). Les tuiles d'affinage se rejoignent sans
+    // couture, avec les mêmes couvertures sur les segments droits et dans les coins à chaque échelle.
+    for (int side : {120, 420, 1024}) {
+        int tiles = 0;
+        const int lo = side / 4, hi = side - lo;
+        const QuickSampler square = [&](Rect box, std::vector<std::array<float, 4>>& out) {
+            if (box.w <= 216 && box.h <= 216 && box.w * box.h > 64) ++tiles;
+            out.clear();
+            for (int y = box.y; y < box.bottom(); ++y)
+                for (int x = box.x; x < box.right(); ++x) {
+                    const bool red = x >= lo && x < hi && y >= lo && y < hi;
+                    out.push_back({1, red ? 0.f : 1.f, red ? 0.f : 1.f, 1});
+                }
+        };
+        const auto squareRegion = objectAt(square, side, side, side / 2.f, side / 2.f);
+        CHECK(squareRegion && squareRegion->bounds == (Rect{lo - 1, lo - 1, hi - lo + 2, hi - lo + 2}));
+        CHECK(side == 120 ? tiles == 1 : tiles >= 4);
+        if (!squareRegion) continue;
+        CHECK(at(*squareRegion, lo, lo) == 184 && at(*squareRegion, hi, hi) == 14);
+        for (int y = lo + 1; y < hi - 1; ++y) {
+            CHECK(at(*squareRegion, lo - 1, y) == 43 && at(*squareRegion, lo, y) == 213);
+            CHECK(at(*squareRegion, hi - 2, y) == 255 && at(*squareRegion, hi, y) == 43);
+        }
+    }
     // Modèle de couleurs : un rouge est plus probable pour le mélange du rouge
     std::vector<std::array<float, 3>> reds(200, {0.85f, 0.1f, 0.1f}), greys(200, {0.45f, 0.47f, 0.5f});
     for (size_t i = 0; i < 200; ++i) reds[i][0] += static_cast<float>(i % 7) / 255.f, greys[i][1] += static_cast<float>(i % 5) / 255.f;
