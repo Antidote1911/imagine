@@ -2440,7 +2440,9 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Transformation manuelle lissée dans les limites des coins d’origine après rotation, inclinaison,
       torsion ou perspective (#25147). La réduction droite 8 bits arrondit les quatre côtés, conserve l’opacité
       du bord et garde les positions exactes à l’intérieur (#25183).
-- [ ] Aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
+- [x] Pendant la transformation, l’aperçu compose les pixels déplacés sous le masque délié du calque ou du
+      groupe, avec l’opacité, les effets et l’écrêtage du document (#4560).
+- [ ] Boîte choisie pendant la Déformation (#12493) ;
       poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
       droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du

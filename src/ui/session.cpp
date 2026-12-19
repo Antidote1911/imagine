@@ -10,6 +10,7 @@
 #include "core/nativepixels.h"
 
 #include "core/smartobject.h"
+#include "core/projection.h"
 
 #include "core/parallel.h"
 
@@ -4264,6 +4265,16 @@ void Session::endPathTransform(const Floating& f, const std::function<void(img::
     if (map && !(path == f.pathBefore)) commit(label.isEmpty() ? tr("Transformer le tracé") : label);
 }
 
+static bool fixedTransformMask(const img::Document& doc, int index)
+{
+    for (int i = index; i >= 0; i = doc.parentOf(i)) {
+        const auto& l = doc.layer(i);
+        if (l.mask && l.mask->enabled && !l.mask->linked) return true;
+        if (l.vmask && l.vmask->enabled && !l.vmask->linked && !l.shape) return true;
+    }
+    return false;
+}
+
 bool Session::beginTransform(bool outline, bool whole)
 {
     if (outline) {
@@ -4339,7 +4350,8 @@ bool Session::beginTransform(bool outline, bool whole)
             }
         }
         f.shape = true;
-        renderClipGroup(f);
+        f.fixedMask = fixedTransformMask(doc_, f.layer);
+        if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
         floating_ = std::move(f);
         emit pixelsChanged(docRect());
@@ -4403,7 +4415,8 @@ bool Session::beginTransform(bool outline, bool whole)
                 for (int k = 0; k < 4; ++k) line[x * 4 + k] = img::mul255(line[x * 4 + k], v[static_cast<size_t>(x)]);
         }
     }
-    if (f.selection.empty()) renderClipGroup(f);
+    f.fixedMask = fixedTransformMask(doc_, f.layer);
+    if (!f.fixedMask && f.selection.empty()) renderClipGroup(f);
     const QRect changed = toQRect(layer->bounds());
     *layer = std::move(rest);
     floating_ = std::move(f);
@@ -4445,7 +4458,10 @@ bool Session::beginTransformMany(const std::vector<int>& members)
     f.layer = doc_.active();
     f.original = doc_.layer(f.layer);
     f.members = members;
-    for (int i : members) f.originals.push_back(doc_.layer(i));
+    for (int i : members) {
+        f.originals.push_back(doc_.layer(i));
+        f.fixedMask = f.fixedMask || fixedTransformMask(doc_, i);
+    }
     // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
     img::Document only = doc_;
     for (int i = 0; i < only.layerCount(); ++i) {
@@ -4496,6 +4512,59 @@ void mapMaskPart(img::LayerMask& m, const img::Mask& selection, const std::funct
     img::setMaskFromLayer(m, diff);
 }
 } // namespace
+
+// Pendant la transformation, une copie partage les tuiles des calques restés en place. Le moteur
+// de fusion applique alors les masques fixes dans le document, avant les styles et l'écrêtage.
+img::Document Session::maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const
+{
+    const Floating& f = *floating_;
+    img::Document preview = doc_;
+    const int margin = doc_.styleMargin();
+    img::ProjectionOptions options;
+    options.clip = img::Rect{-margin, -margin, doc_.width() + 2 * margin, doc_.height() + 2 * margin};
+    // Une translation en pixels entiers déplace l'origine des tuiles, même pour une grande image.
+    const double dx = h.m[2], dy = h.m[5];
+    const bool shift = !warp && std::abs(dx) <= (1 << 20) && std::abs(dy) <= (1 << 20) && dx == std::round(dx) && dy == std::round(dy)
+                       && h.m == img::homographyOf(img::Affine::translation(dx, dy)).m;
+    const auto project = [&](const img::Layer& source) {
+        if (shift) {
+            img::Layer moved = source;
+            moved.x += static_cast<int>(dx);
+            moved.y += static_cast<int>(dy);
+            return moved;
+        }
+        if (warp) return img::warpedLayerMesh(source, *warp, method);
+        return img::projectPixels(source, h, img::freeTransformMethod(source.pixels, method), options);
+    };
+    const auto map = [&](double x, double y) { return warp ? warp->map(x, y) : h.apply(x, y); };
+    const bool identity = warp ? warp->isIdentity() : h.m == img::Homography{}.m;
+    const auto move = [&](int i, const img::Layer& original, const img::Layer& source) {
+        img::Layer& layer = preview.layer(i);
+        layer = original;
+        if (identity) return;
+        const bool shape = layer.shape && layer.vmask && layer.fill;
+        if (!shape && !layer.adjustment && !(layer.fill && !layer.hasPixels())) {
+            img::Layer moved = project(source);
+            if (f.selection.empty()) {
+                static_cast<img::Plane&>(layer) = std::move(static_cast<img::Plane&>(moved));
+            } else {
+                layer = doc_.layer(i); // la partie non sélectionnée
+                img::compositeOver(layer, moved);
+            }
+        }
+        if (layer.mask && layer.mask->linked && !shape) mapMaskPart(*layer.mask, f.selection, project);
+        if (layer.vmask && f.selection.empty() && (shape || layer.vmask->linked)) {
+            if (warp) img::bendPath(layer.vmask->path, map);
+            else img::mapVectorMask(*layer.vmask, map);
+        }
+    };
+    if (f.members.empty()) {
+        move(f.layer, f.original, f.source);
+    } else {
+        for (size_t k = 0; k < f.members.size(); ++k) move(f.members[k], f.originals[k], f.originals[k]);
+    }
+    return preview;
+}
 
 void Session::endTransform(const img::Affine* m, img::Resample method, const QString& label)
 {

@@ -4919,6 +4919,105 @@ private slots:
     }
 
     // Transformation libre : un calque écrêté le reste pendant la transformation (PhotoCraft 0de5b6f5b9)
+    // #4560 : le masque délié découpe les pixels qui passent dessous, pendant le geste aussi.
+    void transformThroughMask()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(240, 160, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        auto& doc = s->doc();
+        w.setTool(Tool::Move);
+        s->addLayer();
+        const int red = doc.active();
+        doc.activeLayer()->pixels.fillRect({20, 20, 100, 100}, {255, 0, 0, 255});
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        doc.activeLayer()->mask->pixels.fillRect({80, 0, 30, 160}, {0, 0, 0, 255});
+        s->setMaskLinked(false);
+        s->setEditingMask(false);
+        s->commit(QStringLiteral("Masque fixe"));
+        const auto seen = [&](int x) {
+            const QImage view = canvasView(canvas);
+            return view.pixelColor((canvas->fromDoc({double(x), 55}) * view.devicePixelRatio()).toPoint());
+        };
+        const auto move = [&](int dx) {
+            w.tools().transform.x += dx;
+            canvas->update();
+        };
+        const auto begin = [&] { return canvas->beginTransform(CanvasWidget::TransformMode::Free); };
+        const int base = s->history().index();
+        QVERIFY(begin());
+        QCOMPARE(seen(90), QColor(Qt::white));
+        move(40);
+        QCOMPARE(seen(90), QColor(Qt::white));
+        QCOMPARE(seen(130), QColor(Qt::red)); // la bande autrefois cachée se révèle
+        QCOMPARE(seen(45), QColor(Qt::white));
+        QCOMPARE(s->history().index(), base);
+        move(10);
+        QCOMPARE(seen(100), QColor(Qt::white));
+        QCOMPARE(seen(140), QColor(Qt::red));
+        canvas->cancelTransform();
+        QCOMPARE(seen(45), QColor(Qt::red));
+        QCOMPARE(seen(140), QColor(Qt::white));
+        QCOMPARE(s->history().index(), base);
+        // Les pixels sélectionnés passent sous le masque, les autres restent à leur place.
+        s->combineSelection(img::Mask::rect(240, 160, {40, 20, 40, 100}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(begin());
+        move(60);
+        QCOMPARE(seen(30), QColor(Qt::red));
+        QCOMPARE(seen(55), QColor(Qt::white));
+        QCOMPARE(seen(105), QColor(Qt::white));
+        QCOMPARE(seen(125), QColor(Qt::red));
+        canvas->cancelTransform();
+        s->deselect();
+        // Une torsion doit conserver le même masque aux coordonnées du document.
+        QVERIFY(begin());
+        move(40);
+        w.tools().transform.makeQuad();
+        (*w.tools().transform.quad)[1] += QPointF(10, -5);
+        canvas->update();
+        QCOMPARE(seen(90), QColor(Qt::white));
+        QCOMPARE(seen(130), QColor(Qt::red));
+        canvas->commitTransform();
+        QCOMPARE(s->render().pixelColor(90, 55), QColor(Qt::white));
+        QCOMPARE(s->render().pixelColor(130, 55), QColor(Qt::red));
+        s->undo();
+        // L'opacité du calque ne s'applique qu'une fois, même dans un groupe.
+        doc.layer(red).opacity = 128;
+        s->groupSelected(QStringLiteral("Dossier"));
+        const int group = doc.active();
+        QVERIFY(doc.layer(group).group);
+        QVERIFY(begin());
+        move(40);
+        const QColor pink = seen(130);
+        QCOMPARE(seen(90), QColor(Qt::white));
+        QCOMPARE(pink, QColor(255, 127, 127));
+        canvas->commitTransform();
+        QCOMPARE(s->render().pixelColor(130, 55), pink);
+        QCOMPARE(s->render().pixelColor(90, 55), QColor(Qt::white));
+        s->undo();
+        // Le masque propre du groupe découpe tous ses enfants, sans les entraîner.
+        doc.layer(red).opacity = 255;
+        doc.layer(red).mask->enabled = false;
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        doc.layer(group).mask->pixels.fillRect({80, 0, 30, 160}, {0, 0, 0, 255});
+        s->setMaskLinked(false);
+        s->setEditingMask(false);
+        QVERIFY(begin());
+        move(40);
+        QCOMPARE(seen(90), QColor(Qt::white));
+        QCOMPARE(seen(130), QColor(Qt::red));
+        canvas->cancelTransform();
+        doc.layer(group).mask->enabled = false;
+        QVERIFY(begin());
+        move(40);
+        QCOMPARE(seen(90), QColor(Qt::red));
+        canvas->cancelTransform();
+    }
+
     void transformClippedPreview()
     {
         MainWindow w;
@@ -4936,7 +5035,7 @@ private slots:
         const int base = square({40, 40, 60, 60}, {255, 0, 0, 255});
         const int top = square({80, 40, 60, 60}, {0, 0, 255, 255});
         s->doc().layer(top).clipped = true;
-        const auto seen = [&](double x, double y) { return canvas->grab().toImage().pixelColor(canvas->fromDoc({x, y}).toPoint() * canvas->devicePixelRatioF()); };
+        const auto seen = [&](double x, double y) { return canvasView(canvas).pixelColor(canvas->fromDoc({x, y}).toPoint() * canvas->devicePixelRatioF()); };
         w.setTool(Tool::Move);
         // Le calque écrêté ne se montre qu'à travers sa base
         QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
@@ -4952,6 +5051,30 @@ private slots:
         canvas->update();
         QCOMPARE(seen(120, 90), QColor(Qt::blue));
         QCOMPARE(seen(50, 90), QColor(Qt::white));
+        canvas->cancelTransform();
+        // Le masque fixe de la base cache également ce qui est écrêté dessus.
+        auto& d = s->doc();
+        d.layer(base).mask.emplace();
+        d.layer(base).mask->linked = false;
+        d.layer(base).mask->pixels.fillRect({85, 40, 15, 60}, {0, 0, 0, 255});
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.x += 30;
+        canvas->update();
+        QCOMPARE(seen(90, 85), QColor(Qt::white));
+        QCOMPARE(seen(120, 85), QColor(Qt::blue));
+        canvas->cancelTransform();
+        // Sur le calque écrêté, c'est la base qui se révèle dans l'ouverture.
+        d.layer(base).mask.reset();
+        d.layer(top).mask.emplace();
+        d.layer(top).mask->linked = false;
+        d.layer(top).mask->pixels.fillRect({66, 40, 10, 60}, {0, 0, 0, 255});
+        s->setActiveLayer(top);
+        QVERIFY(canvas->beginTransform());
+        w.tools().transform.x -= 30;
+        canvas->update();
+        QCOMPARE(seen(70, 85), QColor(Qt::red));
+        QCOMPARE(seen(90, 85), QColor(Qt::blue));
+        QCOMPARE(seen(105, 85), QColor(Qt::white));
         canvas->cancelTransform();
     }
 

@@ -771,6 +771,14 @@ private:
     int transformPartAt(QPointF pos) const;
     void dragTransform(QPointF docPos, Qt::KeyboardModifiers mods);
     void paintTransform(QPainter& p);
+    struct {
+        std::unique_ptr<img::Document> shown;
+        img::Homography matrix;
+        img::Resample method = img::Resample::Bicubic;
+        std::optional<img::Warp> warp;
+    } maskedPreview_;
+    void clearTransformPreview();
+    const img::Document& displayDocument();
     int warpPartAt(QPointF pos) const;
     void dragWarp(QPointF mouse);
     void paintWarp(QPainter& p, const QTransform& view);
