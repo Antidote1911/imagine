@@ -515,8 +515,10 @@ Fait :
 - [x] Anciens raccourcis d’annulation (#14319, #18435). Au démarrage, Ctrl + Z alterne entre
       annuler et rétablir. Après un ou plusieurs pas dans l’historique, il revient à l’état de
       départ ou reprend le parcours. Le menu Édition indique l’action suivante.
-- [ ] Raccourcis clavier. Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine.
-      Restent les raccourcis hérités pour les couches.
+- [x] Anciens raccourcis des couches (#14325, #18436). Ciblage et récupération de la sélection selon
+      le mode, la profondeur et le masque de fusion actif. Numéros dans le panneau, priorité des touches
+      personnelles, avertissement après une sélection dont aucun pixel ne dépasse 50 %.
+- [x] Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
 - [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
       de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque

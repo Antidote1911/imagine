@@ -13050,6 +13050,10 @@ Do you want to continue?</translation>
         <source>Rétablir %1</source>
         <translation>Redo %1</translation>
     </message>
+    <message>
+        <source>Récupérer la sélection</source>
+        <translation>Load Selection</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -21684,6 +21688,10 @@ Do you want to continue?</translation>
     <message>
         <source>Cette modification prendra effet au prochain lancement d’Imagine.</source>
         <translation>This change will take effect the next time you start Imagine.</translation>
+    </message>
+    <message>
+        <source>Utiliser les anciens raccourcis des couches</source>
+        <translation>Use Legacy Channel Shortcuts</translation>
     </message>
 </context>
 <context>

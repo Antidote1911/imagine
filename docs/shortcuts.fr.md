@@ -72,6 +72,25 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | B, L, H, Z (Remplissage d'après le contenu) | Brosse d'échantillonnage, Lasso, Main, Zoom |
 | E, [ et ], Ctrl+H (Remplissage d'après le contenu) | mode de l'outil suivant, taille de la brosse, masquer la teinte de la zone d'échantillonnage |
 
+## Couches
+
+| Touche | Action |
+|---|---|
+| Ctrl+2 | Cibler la couche composite |
+| Ctrl+3 à Ctrl+9 | Cibler les couches de couleur puis les couches alpha dans l’ordre du panneau |
+| Ctrl+Alt+2 | Récupérer la luminosité de l’image composite comme sélection |
+| Ctrl+\ | Cibler le masque de fusion du calque actif |
+
+Dans **Édition › Raccourcis clavier**, cochez **Utiliser les anciens raccourcis des couches**
+et validez avec **OK**. Ctrl et la touche d’accent grave ciblent la composite. Ctrl+1 à Ctrl+9
+ciblent les couches à partir de la première couleur. En niveaux de gris, Ctrl+1 cible aussi
+la couche Gris et Ctrl+2 cible la première couche alpha. Ajoutez Alt pour récupérer une couche
+comme sélection. Ctrl+Alt+0 conserve le zoom à 100 %.
+
+Ces touches fonctionnent en RVB à toutes les profondeurs. En CMJN, Lab et niveaux de gris,
+elles s’appliquent en 8 bits lorsque le masque de fusion n’est pas ciblé. Les autres modes
+conservent leurs touches habituelles.
+
 ## Édition, transformation et recadrage
 
 Pour changer les deux premières lignes du tableau, cochez **Utiliser les anciens raccourcis

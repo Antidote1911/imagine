@@ -57,7 +57,7 @@ struct ModifyChoice {
 };
 // Avertissement de Photoshop quand un contour progressif ne laisse aucun pixel sélectionné à plus de 50 % (la
 // sélection est gardée, mais son contour n'est pas visible).
-void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection);
+void warnIfOutlineHidden(QWidget* parent, const img::Mask& selection, bool includeEmpty = false);
 std::optional<ModifyChoice> askSelectionModify(QWidget* parent, const QString& title, const QString& label, double min, double max, int decimals,
                                                ModifyChoice current, bool boundsOption);
 

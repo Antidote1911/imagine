@@ -283,6 +283,12 @@ struct MenuEntry {
     QString path() const { return QString::fromUtf8((i18n::english() ? pathEn : pathFr) + (hidden() ? 1 : 0)); }
     const char* label() const { return i18n::english() ? labelEn : labelFr; }
 };
+QString channelCommand(int slot, bool load)
+{
+    if (slot == 2) return load ? QStringLiteral("select.loadLuminosity") : QStringLiteral("channel.target.composite");
+    return (load ? QStringLiteral("channel.load.slot%1") : QStringLiteral("channel.target.slot%1")).arg(slot);
+}
+
 const MenuEntry kMenus[] = {
 #include "menucatalog.inc"
 };
@@ -420,6 +426,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
 
     prefs_ = Preferences::load();
+    legacyChannels_ = QSettings().value(QStringLiteral("prefs/useLegacyChannelShortcuts")).toBool();
     legacyUndo_ = QSettings().value(QStringLiteral("prefs/useLegacyUndoShortcuts")).toBool();
     if (keepToolSettings) loadToolSettings(QSettings(), tools_); // réglages des outils du lancement précédent
     createBars();
@@ -1275,18 +1282,6 @@ void MainWindow::createDocks()
     connect(channelsPanel_, &ChannelsPanel::splitRequested, this, &MainWindow::splitChannels);
     connect(channelsPanel_, &ChannelsPanel::mergeRequested, this, &MainWindow::mergeChannels);
     dm_->addDockWidgetTabToArea(dock("channels", tr("Couches"), channelsPanel_), bottom);
-    // Ctrl+2 : la composite ; Ctrl+3 et suivants : les couches de couleur du mode, puis les couches alpha (Photoshop)
-    for (int n = 2; n <= 9; ++n) {
-        auto* sc = new QShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n)), this);
-        connect(sc, &QShortcut::activated, this, [this, n] {
-            Session* s = idleSession();
-            if (!s) return;
-            const int colors = img::panelColors(s->doc()), k = n - 3 - colors;
-            if (n == 2) s->selectChannel(-1, false);
-            else if (n - 3 < colors) s->selectChannel(n - 3, false);
-            else if (k < static_cast<int>(s->doc().channels.size())) s->selectChannel(img::alphaBase(s->doc()) + k, false);
-        });
-    }
     pathsPanel_ = new PathsPanel;
     pathsPanel_->setSymmetry(&tools_.symmetry);
     connect(pathsPanel_, &PathsPanel::actionRequested, this, [this](PathsPanel::Action a, bool dialog) { pathAction(a, dialog); });
@@ -3480,6 +3475,35 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                      runFilterLayer(this, s, kind, nextLayerName(s->doc(), base));
                  }});
     }
+    // Les numéros suivent la liste du panneau sans compter le masque de fusion.
+    h.insert(QStringLiteral("channel.target.layerMask"), {[this] {
+                 if (auto* s = idleSession(); s && s->hasMask()) {
+                     if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
+                     s->setEditingMask(true);
+                 }
+             }});
+    for (int slot = 2; slot <= 11; ++slot)
+        for (const bool load : {false, true})
+            h.insert(channelCommand(slot, load), {[this, slot, load] {
+                         auto* s = idleSession();
+                         if (!s) return;
+                         const auto& d = s->doc();
+                         const auto c = img::channelAtSlot(d, slot);
+                         if (!c) return;
+                         const int k = *c - img::alphaBase(d);
+                         if (!load) {
+                             s->selectChannel(*c, false);
+                             if (k < 0) s->setEditingMask(false);
+                             return;
+                         }
+                         const bool empty = !d.hasSelection();
+                         if (!s->loadSelection(k < 0 ? Session::SelectionSource::Color : Session::SelectionSource::Channel,
+                                               k < 0 ? *c : k, false, img::Mask::Op::Replace))
+                             return;
+                         // Même une couche noire laisse une étape avant l'avertissement (#18436).
+                         if (empty && !d.hasSelection()) s->commit(tr("Récupérer la sélection"));
+                         warnIfOutlineHidden(this, d.selection(), true);
+                     }});
     addColorHandlers(h);
     return h;
 }
@@ -10745,6 +10769,13 @@ void MainWindow::updateActions()
     else optionsBar_->setGradientTarget(false, false);
     optionsBar_->setEraseHistoryAvailable(!s || s->historyHasActiveLayer());
     for (QAction* a : std::as_const(documentActions_)) a->setEnabled(s != nullptr);
+    updateChannelShortcuts(s);
+    commands_[QStringLiteral("channel.target.layerMask")]->setEnabled(s && s->hasMask());
+    for (int slot = 2; slot <= 11; ++slot) {
+        const bool present = s && img::channelAtSlot(s->doc(), slot).has_value();
+        commands_[channelCommand(slot, false)]->setEnabled(present);
+        commands_[channelCommand(slot, true)]->setEnabled(present);
+    }
     updateShowAllNone();
     commands_[QStringLiteral("edit.undo")]->setEnabled(s && s->history().canUndo());
     if (CanvasWidget* c = currentCanvas(); c && c->removeWaiting() > 0) commands_[QStringLiteral("edit.undo")]->setEnabled(true);
@@ -13396,12 +13427,68 @@ void MainWindow::applyPreferences()
     fillRecentMenu();
 }
 
+// Les anciens raccourcis des couches ne changent que les touches actives. La boîte et les
+// ensembles enregistrés gardent les affectations normales (#14325, #18436).
+void MainWindow::updateChannelShortcuts(Session* s)
+{
+    const auto layout = s ? img::channelKeys(s->doc().color.format, s->editingMask() && s->hasMask(), legacyChannels_)
+                          : img::ChannelKeys::Standard;
+    if (channelLayout_ == layout) return;
+    channelLayout_ = layout;
+    channelsPanel_->setShortcutLayout(layout);
+    QSettings settings;
+    QHash<QString, QStringList> user;
+    QSet<QKeySequence> taken;
+    for (const auto& group : {QStringLiteral("shortcuts"), QStringLiteral("alternateShortcuts")}) {
+        settings.beginGroup(group);
+        for (const auto& id : settings.childKeys())
+            for (const auto& key : settings.value(id).toStringList()) {
+                user[id] << key;
+                if (!key.isEmpty()) taken.insert(QKeySequence(key));
+            }
+        settings.endGroup();
+    }
+    QHash<QString, QList<QKeySequence>> legacy;
+    QSet<QKeySequence> digits;
+    if (layout != img::ChannelKeys::Standard) {
+        for (int digit = 0; digit <= 9; ++digit)
+            for (const bool load : {false, true}) {
+                const auto key = digit == 0 ? Qt::Key_QuoteLeft : static_cast<Qt::Key>(Qt::Key_0 + digit);
+                const QKeySequence seq(load ? Qt::CTRL | Qt::ALT | key : Qt::CTRL | key);
+                digits.insert(seq);
+                if (!taken.contains(seq)) legacy[channelCommand(img::channelSlot(layout, digit), load)] << seq;
+            }
+    }
+    const auto apply = [&](const QString& id) {
+        auto* action = commands_.value(id);
+        const auto primary = primaryKeys_.value(id);
+        QList<QKeySequence> keys;
+        for (const auto& text : QStringList{primary} + alternateKeys_.value(id)) {
+            const QKeySequence seq(text);
+            if (!seq.isEmpty() && (user.value(id).contains(text) || (!digits.contains(seq) && !taken.contains(seq)))) keys << seq;
+        }
+        // Une touche supprimée reste supprimée, même après un changement de mode du document.
+        if (!primary.isEmpty() || !settings.contains(QStringLiteral("shortcuts/") + id)) keys += legacy.value(id);
+        action->setShortcuts(keys);
+        if (id == "view.actualPixels") {
+            QString caption = labels_.value(id);
+            if (!primary.isEmpty() && action->shortcut() != QKeySequence(primary))
+                caption += QLatin1Char('\t') + QKeySequence(primary).toString(QKeySequence::NativeText);
+            action->setText(caption);
+        }
+    };
+    apply(QStringLiteral("view.actualPixels"));
+    for (int slot = 2; slot <= 11; ++slot)
+        for (const bool load : {false, true}) apply(channelCommand(slot, load));
+}
+
 void MainWindow::setCommandKeys(const QString& id, const QString& keys, const QStringList& alternates)
 {
     QAction* a = commands_.value(id);
     if (!a) return;
     QList<QKeySequence> shortcuts;
     if (!keys.isEmpty()) shortcuts << QKeySequence(keys);
+    primaryKeys_[id] = keys;
     auto& other = alternateKeys_[id];
     other.clear();
     for (const auto& text : alternates) {
@@ -13483,8 +13570,7 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         const QString id = QLatin1String(e.id);
         QAction* a = commands_.value(id);
         if (!a) continue;
-        const QString keys = done_.contains(id) ? a->shortcut().toString(QKeySequence::PortableText)
-                                                : QKeySequence(a->text().section(QLatin1Char('\t'), 1), QKeySequence::NativeText).toString(QKeySequence::PortableText);
+        const QString keys = primaryKeys_.value(id);
         entries.push_back({id, e.path(), labels_.value(id), defaultKeys_.value(id), keys, a->property(ColorMenu::kHidden).toBool(),
                            a->property(ColorMenu::kColor).toInt()});
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
@@ -13612,6 +13698,9 @@ void MainWindow::applyShortcutKeys(const std::vector<ShortcutEntry>& entries)
         if (e.keys == QKeySequence(e.defaults).toString(QKeySequence::PortableText)) settings.remove(QStringLiteral("shortcuts/") + e.id);
         else settings.setValue(QStringLiteral("shortcuts/") + e.id, e.keys);
     }
+    legacyChannels_ = settings.value(QStringLiteral("prefs/useLegacyChannelShortcuts")).toBool();
+    channelLayout_.reset();
+    updateActions();
     updateZoomVariants();
     setToolbarLayout(toolBox_->toolbarLayout()); // les lettres des outils, leurs menus et leurs info-bulles
 }

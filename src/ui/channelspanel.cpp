@@ -6,6 +6,7 @@
 #include "session.h"
 
 #include "core/channels.h"
+#include "core/channelshortcuts.h"
 
 #include <QApplication>
 #include <QBoxLayout>
@@ -331,6 +332,13 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
     if (alphaOf(c) < 0) session_->setEditingMask(false); // le composite ou une couleur : la cible redevient les pixels
 }
 
+void ChannelsPanel::setShortcutLayout(img::ChannelKeys layout)
+{
+    if (layout_ == layout) return;
+    layout_ = layout;
+    scheduleRebuild();
+}
+
 void ChannelsPanel::rebuild()
 {
     building_ = true;
@@ -345,6 +353,12 @@ void ChannelsPanel::rebuild()
     const img::Document& doc = session_->doc();
     const uint8_t targets = session_->colorTarget();
     const int colors = img::panelColors(doc);
+    const auto shortcut = [&](int slot) {
+        // En gris, Ctrl+1 et Ctrl+~ mènent tous les deux à la composite. La ligne montre Ctrl+1.
+        for (int digit = 1; digit <= 9; ++digit)
+            if (img::channelSlot(layout_, digit) == slot) return QStringLiteral("Ctrl+%1").arg(digit);
+        return img::channelSlot(layout_, 0) == slot ? QStringLiteral("Ctrl+~") : QString();
+    };
     rows_.clear();
     const img::Layer* active = doc.activeLayer();
     maskRow_ = active && active->mask;
@@ -358,7 +372,7 @@ void ChannelsPanel::rebuild()
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
         it->setData(kVisibleRole, !gray && (c < 0 ? img::allColorsShown(doc) : doc.colorShown[static_cast<size_t>(c)]));
         it->setData(kTargetRole, !maskTarget && (c < 0 ? session_->allColorsTargeted() : bool(targets & (1 << c))));
-        it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(c + 3));
+        it->setData(kShortcutRole, shortcut(c + 3));
         if (!samples.rgb.empty()) it->setData(Qt::DecorationRole, imageThumbnail(samples, c, doc.color));
     }
     if (maskRow_) {
@@ -377,7 +391,8 @@ void ChannelsPanel::rebuild()
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setData(kVisibleRole, a.visible);
         it->setData(kTargetRole, session_->alphaTarget() == static_cast<int>(k));
-        if (const int key = colors + 3 + static_cast<int>(k); key <= 9) it->setData(kShortcutRole, QStringLiteral("Ctrl+%1").arg(key));
+        if (!a.quickMask || (layout_ == img::ChannelKeys::Standard && ((colors == 3 && doc.color.format.mode == img::ColorMode::Rgb && k == 0) || !img::hasComposite(doc))))
+            it->setData(kShortcutRole, shortcut(colors + 3 + static_cast<int>(k)));
         it->setData(Qt::DecorationRole, maskThumbnail(doc, a.plane, a.spot));
     }
     load_->setEnabled(session_->alphaTarget() >= 0 || maskTarget);

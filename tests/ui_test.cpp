@@ -15760,6 +15760,164 @@ private slots:
         }
     }
 
+    void channelShortcuts()
+    {
+        QSettings settings;
+        settings.clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        settings.setValue(QStringLiteral("shortcuts/channel.load.slot6"), QStringLiteral("F21"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(60, 40, true);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        w.activateWindow();
+        canvas->setFocus();
+        QTRY_VERIFY(w.isActiveWindow());
+        auto* load = w.command(QStringLiteral("channel.load.slot6"));
+        auto* mask = w.command(QStringLiteral("channel.target.layerMask"));
+        QVERIFY(load && mask);
+        QTRY_VERIFY(!load->isEnabled() && !mask->isEnabled());
+        QVERIFY(w.command(QStringLiteral("channel.load.slot3"))->shortcuts().isEmpty());
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        s->setEditingMask(false);
+        QTRY_VERIFY(mask->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Backslash, Qt::ControlModifier);
+        QTRY_VERIFY(s->editingMask());
+        QTest::keyClick(canvas, Qt::Key_5, Qt::ControlModifier);
+        QTRY_VERIFY(!s->editingMask() && s->colorTarget() == 4);
+        QTest::keyClick(canvas, Qt::Key_2, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(int(d.selection().at(5, 5)), 255);
+        QCOMPARE(int(s->colorTarget()), 4);
+        s->deselect();
+        QVERIFY(s->newChannel(QStringLiteral("Noir")));
+        QTRY_VERIFY(load->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_2, Qt::ControlModifier);
+        QTRY_VERIFY(s->allColorsTargeted());
+        const int before = s->history().count();
+        bool warned = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* msg = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(msg);
+            warned = msg->text().contains(QStringLiteral("50 %")) && s->history().count() == before + 1;
+            msg->accept();
+        });
+        QTest::keyClick(canvas, Qt::Key_F21);
+        QVERIFY(warned && !d.hasSelection());
+        w.activateWindow();
+        canvas->setFocus();
+        QTRY_VERIFY(w.isActiveWindow());
+        QCOMPARE(s->alphaTarget(), -1);
+        QTest::keyClick(canvas, Qt::Key_6, Qt::ControlModifier);
+        QTRY_COMPARE(s->alphaTarget(), 0);
+        QTest::keyClick(canvas, Qt::Key_Backslash, Qt::ControlModifier);
+        QTRY_VERIFY(s->editingMask() && s->alphaTarget() == -1);
+    }
+
+    void legacyChannelShortcuts()
+    {
+        QSettings settings;
+        settings.clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        const auto pref = QStringLiteral("prefs/useLegacyChannelShortcuts");
+        const auto change = [&](MainWindow& w, bool accept) {
+            const bool before = settings.value(pref).toBool();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("legacyChannelShortcuts"));
+                QVERIFY(box && box->isChecked() == before);
+                box->click();
+                QCOMPARE(settings.value(pref).toBool(), before);
+                if (accept) dlg->accept();
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+            QCOMPARE(settings.value(pref).toBool(), before != accept);
+        };
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* canvas = w.newDocument(60, 40, true);
+            auto* s = canvas->session();
+            auto& doc = s->doc();
+            auto* zoom = w.command(QStringLiteral("view.actualPixels"));
+            auto* red = w.command(QStringLiteral("channel.target.slot3"));
+            QVERIFY(zoom && red);
+            ChannelsPanel* panel = nullptr;
+            for (QWidget* x : QApplication::allWidgets())
+                if (x->objectName() == QStringLiteral("channelsPanel")) panel = qobject_cast<ChannelsPanel*>(x);
+            QVERIFY(panel);
+            auto* list = panel->findChild<QListWidget*>(QStringLiteral("channelList"));
+            QVERIFY(list);
+            const auto shortcut = [&](int row) { return list->item(row)->data(Qt::UserRole + 2).toString(); };
+            QTRY_COMPARE(list->count(), 4);
+            change(w, false);
+            QCOMPARE(shortcut(0), QStringLiteral("Ctrl+2"));
+            change(w, true);
+            QTRY_COMPARE(shortcut(0), QStringLiteral("Ctrl+~"));
+            QCOMPARE(shortcut(1), QStringLiteral("Ctrl+1"));
+            QCOMPARE(zoom->shortcuts(), QList<QKeySequence>{QKeySequence(QStringLiteral("Ctrl+Alt+0"))});
+            QVERIFY(zoom->text().contains(QStringLiteral("Ctrl+1")));
+            w.activateWindow();
+            canvas->setFocus();
+            QTRY_VERIFY(w.isActiveWindow());
+            QTest::keyClick(canvas, Qt::Key_1, Qt::ControlModifier);
+            QTRY_COMPARE(int(s->colorTarget()), 1);
+            QTest::keyClick(canvas, Qt::Key_3, Qt::ControlModifier | Qt::AltModifier);
+            QTRY_COMPARE(int(doc.selection().at(10, 10)), 255);
+            QCOMPARE(int(s->colorTarget()), 1);
+            QTest::keyClick(canvas, Qt::Key_QuoteLeft, Qt::ControlModifier);
+            QTRY_VERIFY(s->allColorsTargeted());
+            doc.channels.resize(6);
+            s->layersChanged();
+            QTRY_COMPARE(list->count(), 10);
+            QCOMPARE(shortcut(9), QStringLiteral("Ctrl+9"));
+            QTest::keyClick(canvas, Qt::Key_9, Qt::ControlModifier);
+            QTRY_COMPARE(s->alphaTarget(), 5);
+            QTest::keyClick(canvas, Qt::Key_QuoteLeft, Qt::ControlModifier);
+            QTRY_COMPARE(s->alphaTarget(), -1);
+            // Les touches dépendent du document, de la profondeur et de la cible (#18436).
+            doc.color.format.mode = img::ColorMode::Grayscale;
+            s->layersChanged();
+            QTRY_COMPARE(list->count(), 7);
+            QTRY_COMPARE(shortcut(0), QStringLiteral("Ctrl+1"));
+            QCOMPARE(shortcut(1), QStringLiteral("Ctrl+2"));
+            QTest::keyClick(canvas, Qt::Key_2, Qt::ControlModifier);
+            QTRY_COMPARE(s->alphaTarget(), 0);
+            QTest::keyClick(canvas, Qt::Key_1, Qt::ControlModifier);
+            QTRY_COMPARE(s->alphaTarget(), -1);
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            s->setEditingMask(true);
+            QTRY_COMPARE(shortcut(0), QStringLiteral("Ctrl+2"));
+            QCOMPARE(zoom->shortcut(), QKeySequence(QStringLiteral("Ctrl+1")));
+            s->setEditingMask(false);
+            QTRY_COMPARE(shortcut(0), QStringLiteral("Ctrl+1"));
+            doc.color.format.sample = img::SampleType::U16;
+            s->layersChanged();
+            QTRY_COMPARE(red->shortcut(), QKeySequence(QStringLiteral("Ctrl+3")));
+            w.newDocument(20, 20, true);
+            QTRY_COMPARE(red->shortcut(), QKeySequence(QStringLiteral("Ctrl+1")));
+            change(w, true);
+            QTRY_COMPARE(red->shortcut(), QKeySequence(QStringLiteral("Ctrl+3")));
+            QCOMPARE(zoom->shortcut(), QKeySequence(QStringLiteral("Ctrl+1")));
+            QVERIFY(!settings.contains(QStringLiteral("shortcuts/channel.target.slot3")));
+        }
+        // Une touche attribuée ailleurs, même secondaire, et une touche supprimée restent prioritaires.
+        settings.setValue(pref, true);
+        settings.setValue(QStringLiteral("alternateShortcuts/view.rulers"), QStringList{QStringLiteral("Ctrl+1")});
+        settings.setValue(QStringLiteral("shortcuts/channel.target.slot4"), QString());
+        settings.setValue(QStringLiteral("shortcuts/channel.target.slot5"), QStringLiteral("F20"));
+        MainWindow w;
+        w.newDocument(20, 20, true);
+        QTRY_VERIFY(w.command(QStringLiteral("channel.target.slot3"))->shortcuts().isEmpty());
+        QVERIFY(w.command(QStringLiteral("channel.target.slot4"))->shortcuts().isEmpty());
+        QCOMPARE(w.command(QStringLiteral("channel.target.slot5"))->shortcuts(),
+                 (QList<QKeySequence>{QKeySequence(QStringLiteral("F20")), QKeySequence(QStringLiteral("Ctrl+3"))}));
+    }
+
     void channels()
     {
         MainWindow w;
