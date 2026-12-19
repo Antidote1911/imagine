@@ -65,7 +65,7 @@ private:
     void refreshShapeAppearance(const ShapePage& p); // leurs valeurs d'après les réglages
 public:
     // La cible des outils (calque, arrière-plan, masque) : grise les modes de peinture qu'elle ne peut pas prendre.
-    void setBrushTarget(Session* session);
+    void setDocumentTarget(Session* session);
     void setPaintTarget(bool transparency, bool colour, const std::vector<img::BlendMode>& greyedGradient = {}, bool indexed = false);
     // Dégradé : forced, un calque Dégradé choisi, retouché en mode Dégradé quel que soit le choix (case Mode grisée) ;
     // maskControls, un masque de fusion ciblé (Mode et Opacité restent montrés en mode Dégradé, PhotoCraft bar.rs)
@@ -240,6 +240,10 @@ private:
     QToolButton* moveAlign_[12] = {};
     QToolButton* moveAutoAlign_ = nullptr;
     std::vector<std::function<void()>> styleSyncs_;
+    std::function<void()> syncMarquee_;
+    bool updateDocumentUnits();
+    QSize documentSize_{1, 1};
+    double documentDpi_ = 72;
     SelectPage object_;
     QWidget* movePage();
     QWidget* cropPage();
@@ -511,7 +515,7 @@ private:
     QSlider *adjBrushSize_ = nullptr, *adjBrushHardness_ = nullptr;
     QCheckBox* adjBrushOverlay_ = nullptr;
     QSpinBox *adjBrushOpacity_ = nullptr, *adjBrushFlow_ = nullptr;
-    QPointer<Session> mixerTarget_;
+    QPointer<Session> documentTarget_;
     std::array<float, 4> mixerForeground() const;
     void refreshMixerLoad();
     QToolButton *mixerPreset_ = nullptr, *mixerLoad_ = nullptr, *mixerLoadAfter_ = nullptr, *mixerCleanAfter_ = nullptr;

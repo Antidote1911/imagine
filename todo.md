@@ -735,9 +735,11 @@ Fait :
       21 outils de départ ou les ajouter à la bibliothèque, retrouver les 100 derniers jeux enregistrés dans le
       menu. La bibliothèque accepte 1 000 outils, la lecture est limitée à 16 Mio par fichier. Les réglages
       importés qui ne sont pas modifiables dans Imagine sont conservés à la réécriture du jeu.
-- [ ] Outils prédéfinis. Ajouter les jeux fournis « Formats d'impression » et « Texte ». Les identifiants
-      d'outils inconnus d'Imagine entraînent le refus du fichier entier. Seuls les réglages pris en charge
-      dans la barre d'options sont appliqués.
+- [x] Outils prédéfinis. Jeux « Formats d'impression » (cinq sélections à 300 ppp, cinq recadrages
+      à la résolution du document) et « Tailles de texte » (16 combinaisons). En taille fixe, le clic droit
+      sur la largeur ou la hauteur de la sélection change son unité indépendamment de l'autre axe.
+- [ ] Jeux PhotoCraft. Les identifiants d'outils inconnus d'Imagine entraînent le refus du fichier entier.
+      Seuls les réglages pris en charge dans la barre d'options sont appliqués.
 - [x] Panneau Touches de modification (Fenêtre) : Maj, Ctrl et Alt restent enfoncés tant que leur bouton est coché, pour
       les clics, traits et la molette sur l'image (comme PhotoCraft : touches verrouillées)
 - [ ] Menus des panneaux (bouton en haut à droite de chaque panneau) : bouton « Menu du panneau » sur chaque zone, avec

@@ -50,6 +50,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   actuelle. Pour retrouver les 21 outils de départ, choisissez **Réinitialiser les outils prédéfinis…**, puis
   **Ajouter** pour garder les vôtres ou **OK** pour les remplacer. Le menu donne aussi accès aux 100 derniers
   jeux enregistrés. La bibliothèque accepte 1 000 outils et chaque fichier peut peser jusqu'à 16 Mio.
+- Le jeu **Formats d'impression** propose les formats 4 × 6, 5 × 7 et 8 × 10 pouces, A3 et A4. Le Rectangle
+  de sélection garde le nombre de pixels calculé à 300 ppp. Par exemple, à 150 ppp, la sélection 4 × 6
+  mesure 8 × 12 pouces. Le recadrage 4 × 6 garde ses dimensions en pouces à la résolution de l'image.
+  En mode **Taille fixe**, faites un clic droit sur la largeur ou la hauteur pour choisir son unité
+  parmi pixels, pouces, centimètres, millimètres, points, picas et pourcentage de l'image.
+- **Tailles de texte** propose 9, 12, 24 et 48 points pour Inter Regular, Medium et SemiBold et pour
+  JetBrains Mono Regular. Si la police est absente, le système utilise une police de remplacement.
 - Dans le menu du panneau Outils prédéfinis, choisissez **Convertir en forme prédéfinie** pour retrouver
   l'outil sélectionné dans le panneau Formes avec un aperçu du trait. La forme reprend la couleur si vous
   l'aviez incluse. L'original reste dans la liste. **Tout convertir en formes prédéfinies…** crée un groupe

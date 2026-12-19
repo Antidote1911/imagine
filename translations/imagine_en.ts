@@ -24019,6 +24019,26 @@ Do you want to continue?</translation>
         <source>Les réglages de l&apos;outil prédéfini « %1 » sont invalides.</source>
         <translation>The settings for the tool preset “%1” are invalid.</translation>
     </message>
+    <message>
+        <source>Formats d&apos;impression</source>
+        <translation>Print Size Presets</translation>
+    </message>
+    <message>
+        <source>Tailles de texte</source>
+        <translation>Type Size Presets</translation>
+    </message>
+    <message>
+        <source>Sélection %1</source>
+        <translation>Selection %1</translation>
+    </message>
+    <message>
+        <source>Recadrage %1</source>
+        <translation>Crop %1</translation>
+    </message>
+    <message>
+        <source>Texte %1 %2 %3 pt</source>
+        <translation>Type %1 %2 %3 pt</translation>
+    </message>
 </context>
 <context>
     <name>ToolPresetList</name>

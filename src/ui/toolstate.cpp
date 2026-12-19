@@ -853,9 +853,14 @@ CropLength CropSettings::parseLength(const QString& text, int unit)
     return {std::max(v, 0.01), unit};
 }
 
+QString CropSettings::unitSuffix(int unit)
+{
+    return QLatin1Char(' ') + QLatin1String(kLengthUnits[std::clamp(unit, 0, 5)]);
+}
+
 QString CropSettings::lengthText(const CropLength& l)
 {
-    return l.value > 0 ? trimmed(l.value, 3) + QLatin1Char(' ') + QLatin1String(kLengthUnits[std::clamp(l.unit, 0, 5)]) : QString();
+    return l.value > 0 ? trimmed(l.value, 3) + unitSuffix(l.unit) : QString();
 }
 
 QString CropSettings::presetName() const

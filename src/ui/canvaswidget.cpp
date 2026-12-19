@@ -3852,8 +3852,9 @@ QRect CanvasWidget::styledRect(QPointF start, QPointF cur, bool square, bool cen
     const QPoint c(static_cast<int>(std::lround(cur.x())), static_cast<int>(std::lround(cur.y())));
     if (style.kind == RectStyle::FixedSize) {
         // Taille fixe : le rectangle suit le pointeur par son coin haut gauche (Alt : par son centre)
-        const QPoint at = center ? c - QPoint(style.sizeW / 2, style.sizeH / 2) : c;
-        return QRect(at, QSize(std::max(1, style.sizeW), std::max(1, style.sizeH)));
+        const QSize size(std::max(1, qRound(style.sizeW)), std::max(1, qRound(style.sizeH)));
+        const QPoint at = center ? c - QPoint(size.width() / 2, size.height() / 2) : c;
+        return QRect(at, size);
     }
     QPoint d = c - a;
     if (style.kind == RectStyle::FixedRatio && style.ratioW > 0 && style.ratioH > 0) {

@@ -68,8 +68,10 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("Style"), r.kind, 0, 2);
         f(p + QLatin1String("RatioW"), r.ratioW, 0.001, 1000.0);
         f(p + QLatin1String("RatioH"), r.ratioH, 0.001, 1000.0);
-        f(p + QLatin1String("SizeW"), r.sizeW, 1, 300000);
-        f(p + QLatin1String("SizeH"), r.sizeH, 1, 300000);
+        f(p + QLatin1String("SizeW"), r.sizeW, 1., 300000.);
+        f(p + QLatin1String("SizeH"), r.sizeH, 1., 300000.);
+        f(p + QLatin1String("UnitW"), r.unitW, 0, 6);
+        f(p + QLatin1String("UnitH"), r.unitH, 0, 6);
     };
 #define OPTION(key, ...) f(QStringLiteral(key), __VA_ARGS__)
     const auto mode = [&](const QString& key, img::BlendMode& m) { f(key, m, img::BlendMode::Normal, img::BlendMode::Clear); };

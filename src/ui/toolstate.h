@@ -264,7 +264,8 @@ struct RectStyle {
     enum Kind { Normal, FixedRatio, FixedSize };
     int kind = Normal;
     double ratioW = 1, ratioH = 1;
-    int sizeW = 64, sizeH = 64;
+    double sizeW = 64, sizeH = 64; // pixels, arrondis seulement au moment de tracer
+    int unitW = 0, unitH = 0;      // unités affichées, dans l'ordre de Preferences::unitPixels
 };
 struct SelectionToolSettings {
     int feather = 0; // px
@@ -334,6 +335,7 @@ struct CropSettings {
     void frontImage(QSize document, double dpi);
     QString presetName() const; // « 4 x 5 in 300 ppp », « 2 : 3 » ; vide s'il n'y a rien à garder
     static CropLength parseLength(const QString& text, int unit);
+    static QString unitSuffix(int unit);
     static QString lengthText(const CropLength& length);
     QStringList save() const; // réglage prédéfini : proportions et champs
     void load(const QStringList& fields);

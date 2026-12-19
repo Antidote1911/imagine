@@ -1,6 +1,7 @@
 // Jeux d'outils de PhotoCraft (.pcpresets, presets/tools.rs et edit_menu_cmds/presets.rs).
 #include "toolpresets.h"
 #include "presetnames.h"
+#include "preferences.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -48,6 +49,14 @@ struct Fields {
     QJsonObject& file;
     bool reading;
     bool valid = true;
+
+    void text(const QString& key, const QString& name)
+    {
+        if (reading && file.contains(name)) {
+            if (!file.value(name).isString()) valid = false;
+            else local.insert(key, file.value(name).toString());
+        } else if (!reading && local.contains(key)) file.insert(name, local.value(key).toString());
+    }
 
     void field(const QString& key, const QString& name = {}, const QStringList& choices = {})
     {
@@ -199,6 +208,41 @@ bool transferBrush(Fields& b)
     return b.valid && transferTip(b);
 }
 
+// Forme textuelle des dimensions de PhotoCraft, utilisée par le jeu Formats d'impression.
+void transferCrop(Fields& o)
+{
+    o.group("crop", [](Fields& c) { c.field("cropDelete", "deletePixels"); });
+    CropSettings crop;
+    if (o.reading) {
+        if (!o.file.contains("crop_ratio")) return;
+        const QString ratio = o.file.value("crop_ratio").toString();
+        if (ratio == "whr") {
+            crop.ratio = CropSettings::Size;
+            crop.width = CropSettings::parseLength(o.file.value("crop_width").toString(), 0);
+            crop.height = CropSettings::parseLength(o.file.value("crop_height").toString(), 0);
+            crop.resolution = o.file.value("crop_resolution").toString().replace(',', '.').toDouble();
+            if (!std::isfinite(crop.resolution) || crop.resolution < 0 || crop.resolution > 10000) o.valid = false;
+            crop.perCentimeter = o.file.value("crop_resolution_unit").toString() == "px/cm";
+        } else if (ratio == "original") crop.ratio = CropSettings::Original;
+        else if (ratio.contains(':')) {
+            crop.setSide(0, ratio.section(':', 0, 0).toDouble());
+            crop.setSide(1, ratio.section(':', 1, 1).toDouble());
+        }
+        o.local.insert("cropFields", crop.save());
+    } else if (o.local.contains("cropFields")) {
+        crop.load(o.local.value("cropFields").toStringList());
+        if (crop.ratio == CropSettings::Size) {
+            o.file.insert("crop_ratio", "whr");
+            o.file.insert("crop_width", CropSettings::lengthText(crop.width));
+            o.file.insert("crop_height", CropSettings::lengthText(crop.height));
+            if (crop.resolution > 0) o.file.insert("crop_resolution", QString::number(crop.resolution, 'g', 12));
+            o.file.insert("crop_resolution_unit", crop.perCentimeter ? "px/cm" : "px/in");
+        } else if (crop.ratio == CropSettings::Sides) {
+            o.file.insert("crop_ratio", QStringLiteral("%1:%2").arg(crop.sideWidth, 0, 'g', 12).arg(crop.sideHeight, 0, 'g', 12));
+        } else o.file.insert("crop_ratio", crop.ratio == CropSettings::Original ? "original" : "");
+    }
+}
+
 void transferOptions(Fields& o, Tool tool)
 {
     switch (tool) {
@@ -236,7 +280,7 @@ void transferOptions(Fields& o, Tool tool)
         o.field("allLayers", "outline_fill_all_layers");
         o.mode("outline_fill_blend_mode", "outline_fill_behind", "outline_fill_clear");
         break;
-    case Tool::Crop: o.group("crop", [](Fields& c) { c.field("cropDelete", "deletePixels"); }); break;
+    case Tool::Crop: transferCrop(o); break;
     case Tool::RectMarquee:
     case Tool::EllipseMarquee:
         o.field("style", "marquee_style", {"normal", "fixedRatio", "fixedSize"});
@@ -246,6 +290,11 @@ void transferOptions(Fields& o, Tool tool)
         } else if (o.local.value("style").toInt() == RectStyle::FixedSize) {
             o.field("sizeW", "marquee_width");
             o.field("sizeH", "marquee_height");
+            const QStringList units{"pixels", "inches", "cm", "mm", "points", "picas", "percent"};
+            o.field("unitW", "marquee_unit", units);
+            if (o.reading && !o.file.value("marquee_height_unit").isString())
+                o.local.insert("unitH", o.local.value("unitW", 0));
+            else o.field("unitH", "marquee_height_unit", units);
         }
         [[fallthrough]];
     case Tool::MagneticLasso: o.field("feather"); break;
@@ -254,7 +303,11 @@ void transferOptions(Fields& o, Tool tool)
         if (!o.reading && o.local.contains("penShape")) o.file.insert("vector_mode", o.local.value("penShape").toBool() ? "shape" : "path");
         break;
     case Tool::Type:
-    case Tool::VerticalType: o.field("textSize", "type_size"); break;
+    case Tool::VerticalType:
+        o.field("textSize", "type_size");
+        o.text("textFamily", "type_font");
+        o.text("textStyle", "type_style");
+        break;
     case Tool::Rectangle:
     case Tool::EllipseShape:
     case Tool::Polygon:
@@ -410,9 +463,47 @@ bool ToolPresetLibrary::loadSet(const QString& path, Mode mode, QString& error)
     return installSet(std::move(next), mode, error);
 }
 
-bool ToolPresetLibrary::resetSet(Mode mode, QString& error)
+QString ToolPresetLibrary::setName(Set set)
 {
-    return installSet(defaults(), mode, error);
+    if (set == Set::PrintSize) return tr("Formats d'impression");
+    if (set == Set::TypeSize) return tr("Tailles de texte");
+    return {};
+}
+
+bool ToolPresetLibrary::resetSet(Mode mode, QString& error, Set set)
+{
+    if (set == Set::Defaults) return installSet(defaults(), mode, error);
+    std::vector<ToolPreset> next;
+    if (set == Set::PrintSize) {
+        // Le rectangle mémorise les pixels à 300 ppp. Le recadrage garde les dimensions physiques
+        // sans résolution imposée, donc suit celle du document (PhotoCraft #19810).
+        static constexpr struct {
+            const char* name;
+            double w, h;
+            int unit;
+        } sizes[] = {{"4 x 6 in", 4, 6, 1}, {"5 x 7 in", 5, 7, 1}, {"8 x 10 in", 8, 10, 1},
+                     {"A3 297 x 420 mm", 297, 420, 3}, {"A4 210 x 297 mm", 210, 297, 3}};
+        for (const auto& [name, w, h, unit] : sizes) {
+            const double scale = Preferences::unitPixels(unit, 0, 300);
+            next.push_back({tr("Sélection %1").arg(QLatin1String(name)), Tool::RectMarquee,
+                            {{"style", int(RectStyle::FixedSize)}, {"sizeW", w * scale}, {"sizeH", h * scale},
+                             {"unitW", unit}, {"unitH", unit}}, {}});
+        }
+        for (const auto& [name, w, h, unit] : sizes) {
+            CropSettings crop;
+            crop.ratio = CropSettings::Size;
+            crop.width = {w, unit};
+            crop.height = {h, unit};
+            next.push_back({tr("Recadrage %1").arg(QLatin1String(name)), Tool::Crop, {{"cropFields", crop.save()}}, {}});
+        }
+    } else {
+        for (const auto& [family, style] : {std::pair{"Inter", "Regular"}, std::pair{"Inter", "Medium"},
+                                           std::pair{"Inter", "SemiBold"}, std::pair{"JetBrains Mono", "Regular"}})
+            for (int size : {9, 12, 24, 48})
+                next.push_back({tr("Texte %1 %2 %3 pt").arg(QLatin1String(family), QLatin1String(style)).arg(size), Tool::Type,
+                                {{"textFamily", QString::fromLatin1(family)}, {"textStyle", QString::fromLatin1(style)}, {"textSize", size}}, {}});
+    }
+    return installSet(std::move(next), mode, error);
 }
 
 bool ToolPresetLibrary::installSet(std::vector<ToolPreset> next, Mode mode, QString& error)

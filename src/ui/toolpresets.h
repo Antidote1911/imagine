@@ -50,9 +50,11 @@ public:
     // Sans numéro, convertir tous les outils compatibles en un groupe de formes.
     int convertToBrushes(const img::BrushSettings& base, std::optional<int> index, bool remove = false);
     enum class Mode { Append, Replace };
+    enum class Set { Defaults, PrintSize, TypeSize };
     bool saveSet(const QString& path, QString& error) const;
     bool loadSet(const QString& path, Mode mode, QString& error);
-    bool resetSet(Mode mode, QString& error);
+    bool resetSet(Mode mode, QString& error, Set set = Set::Defaults);
+    static QString setName(Set set);
     static QStringList savedSets();
     static constexpr int MaxPresets = 1000;
     // « Trier par outil » : la liste suit l'ordre des outils de Photoshop, puis les noms ; un ajout ou un nouveau nom y prend
@@ -98,7 +100,7 @@ private:
     void askConvertAll();
     bool askSaveSet();
     void askLoadSet(bool replace);
-    void askResetSet(const QString& path = {});
+    void askResetSet(ToolPresetLibrary::Set set, const QString& path = {});
     bool confirmReplacement();
     ToolState* tools_;
     QListWidget* list_ = nullptr;

@@ -47,6 +47,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   choose **Reset Tool Presets…**, then **Append** to keep your own presets or **OK** to replace them.
   The menu also lists the last 100 sets you saved. The library holds up to 1,000 presets and each file
   can be up to 16 MiB.
+- **Print Size Presets** includes 4 × 6, 5 × 7 and 8 × 10 inches, A3 and A4. The Rectangular Marquee keeps
+  the pixel dimensions calculated at 300 ppi. For example, at 150 ppi the 4 × 6 selection measures 8 × 12
+  inches. The 4 × 6 crop keeps its physical size at the image resolution. In **Fixed Size** mode, right-click
+  the width or height to choose pixels, inches, centimeters, millimeters, points, picas or a percentage of
+  the corresponding image dimension.
+- **Type Size Presets** offers 9, 12, 24 and 48 points for Inter Regular, Medium and SemiBold and for
+  JetBrains Mono Regular. The system substitutes a font if the requested one is missing.
 - Choose **Convert to Brush Preset** in the Tool Presets panel menu to add the selected preset to the Brushes
   panel with a stroke preview. The brush keeps any included foreground color. The original stays in the list.
   **Convert All to Brush Presets…** creates a group and offers to remove only the converted tool presets.
