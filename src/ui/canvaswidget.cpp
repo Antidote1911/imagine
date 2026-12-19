@@ -5,6 +5,7 @@
 
 #include "core/artboard.h"
 #include "core/frame.h"
+#include "core/nativepixels.h"
 
 #include "core/gradientmask.h"
 #include "core/heal.h"
@@ -538,6 +539,17 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     }
     if (f.document.intersected(shown).isEmpty()) return f;
 
+    // Le pinceau calcule le trait entier. Pour montrer le composite pendant le geste, rétablir
+    // les composantes non ciblées et l'alpha comme à la validation, sans toucher au trait en cours.
+    std::optional<img::Document> channels;
+    if (drag_ == Drag::Paint && !session_->grayTarget() && !session_->allColorsTargeted() && doc.activeLayer()) {
+        if (const auto* before = session_->history().currentLayer(doc.activeLayer()->uid)) {
+            auto& layer = *channels.emplace(doc).activeLayer();
+            if (!doc.color.format.plainRgb8()) img::settle(layer.pixels, &before->pixels, doc.color);
+            img::keepChannels(layer, *before, session_->colorTarget(), doc.color);
+        }
+    }
+
     // Niveau de la pyramide le plus proche du zoom : il reste à l'agrandir de 0,5 à 1 fois (ou plus au niveau 0)
     refreshDisplay();
     const int level = pyramid_.levelFor(zoom_);
@@ -550,7 +562,7 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
         const QRectF inLevel((visible.topLeft() - origin) / scale, visible.size() / scale);
         const img::Rect wanted = toRect(inLevel.toAlignedRect()).intersected(extent);
         if (wanted.empty()) continue;
-        pyramid_.prepare(doc, level, wanted);
+        pyramid_.prepare(channels ? *channels : doc, level, wanted);
 
         for (int ty = wanted.y / img::kTile; ty <= (wanted.bottom() - 1) / img::kTile; ++ty) {
             for (int tx = wanted.x / img::kTile; tx <= (wanted.right() - 1) / img::kTile; ++tx) {
