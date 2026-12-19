@@ -4410,15 +4410,23 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
     const img::Rect frame = s->doc().styleFrame(i);
     start.frameX = static_cast<float>(frame.x), start.frameY = static_cast<float>(frame.y);
     start.mode = s->doc().color.format.mode;
-    const LayerStyleDialog::State before = start;
-    const auto apply = [s, i](const LayerStyleDialog::State& st) { s->setStyleState(i, st.style, st.blend, st.opacity, st.fill, st.light, st.advanced); };
+    const img::Layer original = l;
+    bool previewed = false;
+    const auto apply = [s, i, &original, &previewed](const LayerStyleDialog::State& st) {
+        previewed = true;
+        s->setStyleState(i, st.style, st.blend, st.opacity, st.fill, st.light, st.advanced, &original);
+    };
     LayerStyleDialog dlg(this, start, page, apply, l.group);
     if (page) dlg.showEffect(*page, true);
-    if (dlg.exec() == QDialog::Accepted) {
-        apply(dlg.state());
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    const auto& end = dlg.state();
+    if (accepted && (end.blend != start.blend || end.opacity != start.opacity || end.fill != start.fill ||
+                     end.light.angle != start.light.angle || end.light.altitude != start.light.altitude ||
+                     end.advanced != start.advanced || img::encodeStyle(end.style) != img::encodeStyle(start.style))) {
+        apply(end);
         s->commit(tr("Style de calque"));
-    } else {
-        apply(before);
+    } else if (previewed) {
+        apply(start);
     }
     updateActions(); // Qt a basculé la coche de l'effet choisi dans le menu
 }

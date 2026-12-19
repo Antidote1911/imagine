@@ -3,9 +3,7 @@
 // droite. Chaque changement est montré tout de suite sur le calque.
 #pragma once
 #include <QWidget>
-#include <QPainter>
-#include <QMouseEvent>
-#include <QLinearGradient>
+#include <QColor>
 
 #include "core/color.h"
 #include "core/blend.h"
@@ -20,6 +18,7 @@
 
 class QCheckBox;
 class QLabel;
+class QSlider;
 class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -33,115 +32,34 @@ std::optional<double> askScaleEffects(QWidget* parent, const std::function<void(
 // pour le point blanc ; Alt + glisser sépare un triangle en deux moitiés (comme dans Photoshop). Les valeurs sont
 // écrites au-dessus (« 0 », « 20/60 »…).
 class BlendIfSlider : public QWidget {
+    Q_OBJECT
 public:
-    BlendIfSlider(std::function<void(const img::BlendRange&)> changed) : changed_(std::move(changed))
-    {
-        setMinimumSize(220, 40);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    }
-    void setRange(const img::BlendRange& r)
-    {
-        range_ = r;
-        update();
-    }
+    BlendIfSlider(const QString& label, std::function<void(const img::BlendRange&)> changed);
+    void setRange(const img::BlendRange& range);
     const img::BlendRange& range() const { return range_; }
-    void setColor(const QColor& c)
-    {
-        color_ = c;
-        update();
-    }
-    // Pour les tests : glisse une moitié (0, 1 : point noir ; 2, 3 : point blanc) à une valeur
-    void dragHalf(int half, int value, bool split)
-    {
-        grab_ = half;
-        split_ = split;
-        moveTo(value);
-        grab_ = -1;
-    }
+    void setColor(const QColor& color) { color_ = color; update(); }
+    void dragHalf(int half, int value, bool split);
 
 protected:
-    QRect bar() const { return QRect(6, 16, width() - 12, 10); }
-    int xOf(int v) const { return bar().left() + v * (bar().width() - 1) / 255; }
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRect b = bar();
-        QLinearGradient g(b.topLeft(), b.topRight());
-        g.setColorAt(0, Qt::black);
-        g.setColorAt(1, color_);
-        p.fillRect(b, g);
-        p.setPen(palette().color(QPalette::Mid));
-        p.drawRect(b.adjusted(0, 0, -1, -1));
-        const auto text = [](uint8_t a, uint8_t c) { return a == c ? QString::number(a) : QStringLiteral("%1/%2").arg(a).arg(c); };
-        p.setPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::PlaceholderText));
-        p.drawText(QRect(0, 0, width() / 2, 14), Qt::AlignLeft | Qt::AlignVCenter, text(range_.black[0], range_.black[1]));
-        p.drawText(QRect(width() / 2, 0, width() / 2, 14), Qt::AlignRight | Qt::AlignVCenter, text(range_.white[0], range_.white[1]));
-        const auto tri = [&](int v, bool dark, int half) {
-            const int x = xOf(v), y = b.bottom() + 2;
-            QPolygon t;
-            if (half < 0) t << QPoint(x, y) << QPoint(x - 5, y + 8) << QPoint(x + 5, y + 8);
-            else if (half == 0) t << QPoint(x, y) << QPoint(x - 5, y + 8) << QPoint(x, y + 8);
-            else t << QPoint(x, y) << QPoint(x, y + 8) << QPoint(x + 5, y + 8);
-            p.setPen(QColor(150, 150, 150));
-            p.setBrush(dark ? Qt::black : Qt::white);
-            p.drawPolygon(t);
-        };
-        if (range_.black[0] == range_.black[1]) tri(range_.black[0], true, -1);
-        else {
-            tri(range_.black[0], true, 0);
-            tri(range_.black[1], true, 1);
-        }
-        if (range_.white[0] == range_.white[1]) tri(range_.white[0], false, -1);
-        else {
-            tri(range_.white[0], false, 0);
-            tri(range_.white[1], false, 1);
-        }
-    }
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        const int x = static_cast<int>(e->position().x());
-        const int v[4] = {range_.black[0], range_.black[1], range_.white[0], range_.white[1]};
-        int best = 0;
-        for (int k = 1; k < 4; ++k)
-            if (std::abs(xOf(v[k]) - x) < std::abs(xOf(v[best]) - x) ||
-                (std::abs(xOf(v[k]) - x) == std::abs(xOf(v[best]) - x) && (k >= 2) == (x > xOf(v[best])))) best = k;
-        // Un triangle entier : la moitié du côté où l'on tire (les deux bougent ensemble sans Alt)
-        if (v[best] == v[best ^ 1] && (best ^ 1) != best) best = (best & 2) | (x > xOf(v[best]) ? 1 : 0);
-        grab_ = best;
-        split_ = e->modifiers() & Qt::AltModifier;
-    }
-    void mouseMoveEvent(QMouseEvent* e) override
-    {
-        if (grab_ < 0) return;
-        const int v = ((static_cast<int>(e->position().x()) - bar().left()) * 255 + (bar().width() - 1) / 2) / std::max(1, bar().width() - 1);
-        moveTo(v);
-    }
-    void mouseReleaseEvent(QMouseEvent*) override { grab_ = -1; }
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void resizeEvent(QResizeEvent*) override { syncHandles(); }
+    void wheelEvent(QWheelEvent* e) override;
+    bool eventFilter(QObject* object, QEvent* e) override;
 
 private:
-    void moveTo(int v)
-    {
-        uint8_t* pt = grab_ < 2 ? range_.black : range_.white;
-        const int half = grab_ & 1;
-        const bool joined = pt[0] == pt[1];
-        // Bornes : point noir ≤ point blanc
-        const int lo = grab_ < 2 ? 0 : range_.black[1];
-        const int hi = grab_ < 2 ? range_.white[0] : 255;
-        v = std::clamp(v, lo, hi);
-        if (joined && !split_) pt[0] = pt[1] = static_cast<uint8_t>(v);
-        else {
-            pt[half] = static_cast<uint8_t>(v);
-            if (pt[0] > pt[1]) pt[half ^ 1] = pt[half];
-        }
-        update();
-        if (changed_) changed_(range_);
-    }
-    img::BlendRange range_;
+    QRect bar() const { return QRect(6, 16, width() - 12, 10); }
+    int xOf(int v) const { return bar().left() + (v * (bar().width() - 1) + 127) / 255; }
+    int value(int half) const { return half < 2 ? range_.black[half] : range_.white[half - 2]; }
+    void syncHandles();
+    int nearest(int x) const;
+    img::BlendRange range_, before_;
     QColor color_ = Qt::white;
     std::function<void(const img::BlendRange&)> changed_;
+    std::array<QSlider*, 4> handles_{};
     int grab_ = -1;
-    bool split_ = false;
 };
 
 class LayerStyleDialog : public QDialog {

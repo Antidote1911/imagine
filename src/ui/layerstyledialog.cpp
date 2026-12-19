@@ -20,7 +20,10 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QSignalBlocker>
+#include <QWheelEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -37,6 +40,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 using img::Effect;
 using img::FxKind;
@@ -191,6 +195,197 @@ void LayerStyleDialog::setLink(Effect& e, bool on)
         e.phaseY += on ? -state_.frameY : state_.frameY;
     }
     e.link = on;
+}
+
+namespace {
+// Chaque moitié garde son propre arrêt de tabulation et sa valeur accessible. La barre
+// commune dessine les triangles pour pouvoir réunir deux moitiés qui se superposent.
+class BlendHandle final : public QSlider {
+public:
+    explicit BlendHandle(QWidget* parent) : QSlider(Qt::Horizontal, parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setRange(0, 255);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {}
+};
+} // namespace
+
+BlendIfSlider::BlendIfSlider(const QString& label, std::function<void(const img::BlendRange&)> changed) : changed_(std::move(changed))
+{
+    setMinimumSize(220, 40);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    const QString names[] = {tr("Noir bas, %1"), tr("Noir haut, %1"), tr("Blanc bas, %1"), tr("Blanc haut, %1")};
+    for (int k = 0; k < 4; ++k) {
+        auto* handle = new BlendHandle(this);
+        handles_[k] = handle;
+        handle->setAccessibleName(names[k].arg(label));
+        handle->installEventFilter(this);
+        connect(handle, &QSlider::valueChanged, this, [this, k](int v) { dragHalf(k, v, false); });
+    }
+    syncHandles();
+}
+
+void BlendIfSlider::setRange(const img::BlendRange& range)
+{
+    range_ = range;
+    syncHandles();
+    update();
+}
+
+void BlendIfSlider::syncHandles()
+{
+    for (int k = 0; k < 4; ++k) {
+        const QSignalBlocker block(handles_[k]);
+        handles_[k]->setValue(value(k));
+        handles_[k]->setGeometry(xOf(value(k)) - 5, bar().bottom() + 1, 11, 11);
+    }
+}
+
+void BlendIfSlider::dragHalf(int half, int v, bool split)
+{
+    if (half < 0 || half >= 4) return;
+    img::BlendRange next = range_;
+    auto* pair = half < 2 ? next.black : next.white;
+    const int side = half % 2;
+    // Les points noir et blanc se croisent. Seules les deux moitiés d'un même point restent ordonnées.
+    if (split) {
+        pair[side] = static_cast<uint8_t>(std::clamp(v, 0, 255));
+        if (pair[0] > pair[1]) pair[side ^ 1] = pair[side];
+    } else {
+        const int delta = std::clamp(v - pair[side], -pair[0], 255 - pair[1]);
+        for (int i = 0; i < 2; ++i) pair[i] = static_cast<uint8_t>(pair[i] + delta);
+    }
+    if (next == range_) {
+        syncHandles();
+        return;
+    }
+    setRange(next);
+    if (changed_) changed_(range_);
+}
+
+int BlendIfSlider::nearest(int x) const
+{
+    // À distance égale, viser le côté du triangle sous la souris. Si les deux triangles
+    // entiers coïncident, la moitié gauche donne le noir et la moitié droite le blanc.
+    int best = 0;
+    const auto rank = [&](int k) {
+        const int dx = x - xOf(value(k));
+        return std::tuple{std::abs(dx), (k % 2 == 1) != (dx > 0), (k >= 2) != (dx > 0)};
+    };
+    for (int k = 1; k < 4; ++k)
+        if (rank(k) < rank(best)) best = k;
+    return best;
+}
+
+void BlendIfSlider::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() != Qt::LeftButton) return;
+    grab_ = nearest(qRound(e->position().x()));
+    before_ = range_;
+    handles_[grab_]->setFocus(Qt::MouseFocusReason);
+}
+
+void BlendIfSlider::mouseMoveEvent(QMouseEvent* e)
+{
+    if (grab_ < 0) return;
+    const double t = (e->position().x() - bar().left()) / std::max(1, bar().width() - 1);
+    dragHalf(grab_, qRound(255 * t), e->modifiers().testFlag(Qt::AltModifier));
+}
+
+void BlendIfSlider::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton) grab_ = -1;
+}
+
+void BlendIfSlider::wheelEvent(QWheelEvent* e)
+{
+    const int delta = e->angleDelta().y();
+    for (int k = 0; k < 4; ++k)
+        if (delta && handles_[k]->hasFocus()) {
+            const int step = e->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
+            dragHalf(k, value(k) + (delta > 0 ? step : -step), e->modifiers().testFlag(Qt::AltModifier));
+            e->accept();
+            return;
+        }
+    e->ignore();
+}
+
+bool BlendIfSlider::eventFilter(QObject* object, QEvent* e)
+{
+    if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut) update();
+    if (e->type() != QEvent::KeyPress) return false;
+    const auto* key = static_cast<QKeyEvent*>(e);
+    if (key->key() == Qt::Key_Escape && grab_ >= 0) {
+        grab_ = -1;
+        if (range_ != before_) {
+            setRange(before_);
+            if (changed_) changed_(range_);
+        }
+        return true;
+    }
+    const int k = static_cast<int>(std::find(handles_.begin(), handles_.end(), object) - handles_.begin());
+    if (k >= 4) return false;
+    const int step = key->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
+    int v = value(k);
+    switch (key->key()) {
+    case Qt::Key_Left:
+    case Qt::Key_Down: v -= step; break;
+    case Qt::Key_Right:
+    case Qt::Key_Up: v += step; break;
+    case Qt::Key_PageDown: v -= 10; break;
+    case Qt::Key_PageUp: v += 10; break;
+    case Qt::Key_Home: v = 0; break;
+    case Qt::Key_End: v = 255; break;
+    default: return false;
+    }
+    dragHalf(k, v, key->modifiers().testFlag(Qt::AltModifier));
+    return true;
+}
+
+void BlendIfSlider::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRect b = bar();
+    QLinearGradient g(b.topLeft(), b.topRight());
+    g.setColorAt(0, Qt::black);
+    g.setColorAt(1, color_);
+    p.fillRect(b, g);
+    p.setPen(palette().color(QPalette::Mid));
+    p.drawRect(b.adjusted(0, 0, -1, -1));
+    const auto text = [](uint8_t a, uint8_t c) { return a == c ? QString::number(a) : QStringLiteral("%1/%2").arg(a).arg(c); };
+    p.setPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::PlaceholderText));
+    p.drawText(QRect(0, 0, width() / 2, 14), Qt::AlignLeft | Qt::AlignVCenter, text(range_.black[0], range_.black[1]));
+    p.drawText(QRect(width() / 2, 0, width() / 2, 14), Qt::AlignRight | Qt::AlignVCenter, text(range_.white[0], range_.white[1]));
+    const auto tri = [&](int v, bool dark, int half) {
+        const int x = xOf(v), y = b.bottom() + 2;
+        QPolygon t;
+        if (half < 0) t << QPoint(x, y) << QPoint(x - 5, y + 8) << QPoint(x + 5, y + 8);
+        else if (half == 0) t << QPoint(x, y) << QPoint(x - 5, y + 8) << QPoint(x, y + 8);
+        else t << QPoint(x, y) << QPoint(x, y + 8) << QPoint(x + 5, y + 8);
+        p.setPen(QColor(150, 150, 150));
+        p.setBrush(dark ? Qt::black : Qt::white);
+        p.drawPolygon(t);
+    };
+    for (int k : {0, 2}) {
+        if (value(k) == value(k + 1)) {
+            const bool shared = value(k) == value(2 - k) && value(2 - k) == value(3 - k);
+            tri(value(k), k == 0, shared ? k / 2 : -1);
+        } else {
+            tri(value(k), k == 0, 0);
+            tri(value(k + 1), k == 0, 1);
+        }
+    }
+    for (int k = 0; k < 4; ++k)
+        if (handles_[k]->hasFocus()) {
+            p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+            const int x = xOf(value(k));
+            p.drawLine(x - (k % 2 ? 0 : 5), b.bottom() + 12, x + (k % 2 ? 5 : 0), b.bottom() + 12);
+        }
 }
 
 LayerStyleDialog::LayerStyleDialog(QWidget* parent, State start, std::optional<FxKind> page, std::function<void(const State&)> preview, bool group)
@@ -1012,7 +1207,8 @@ void LayerStyleDialog::buildPages()
         cond->addWidget(gray, 0, 1);
         BlendIfSlider* sliders[2] = {};
         for (int side = 0; side < 2; ++side) {
-            auto* sl = new BlendIfSlider([this, gray, side](const img::BlendRange& range) {
+            const QString label = side == 0 ? tr("Ce calque :") : tr("Calque sous-jacent :");
+            auto* sl = new BlendIfSlider(label, [this, gray, side](const img::BlendRange& range) {
                 if (loading_) return;
                 state_.advanced.blendIf[static_cast<size_t>(std::max(0, gray->currentIndex()))][static_cast<size_t>(side)] = range;
                 changed();
@@ -1022,7 +1218,7 @@ void LayerStyleDialog::buildPages()
             sl->setEnabled(limits);
             if (!limits) sl->setToolTip(noEffect);
             const int row = cond->rowCount();
-            cond->addWidget(new QLabel(side == 0 ? tr("Ce calque :") : tr("Calque sous-jacent :")), row, 0, Qt::AlignTop);
+            cond->addWidget(new QLabel(label), row, 0, Qt::AlignTop);
             cond->addWidget(sl, row, 1, 1, 3);
         }
         const auto showChannel = [this, gray, sliders] {

@@ -1635,10 +1635,19 @@ bool Session::canStyle(int i) const
 }
 
 void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::BlendMode blend, int opacity, int fill, img::GlobalLight light,
-                            std::optional<img::AdvancedBlending> advanced)
+                            std::optional<img::AdvancedBlending> advanced, const img::Layer* original)
 {
     if (!canStyle(i)) return;
     img::Layer& l = doc_.layer(i);
+    // Chaque aperçu repart de l'arrière-plan d'origine, y compris si un aperçu précédent l'a déverrouillé.
+    if (original && original->background) {
+        l.background = true;
+        l.name = original->name;
+        l.blend = original->blend;
+        l.opacity = original->opacity;
+        l.fillOpacity = original->fillOpacity;
+        l.advanced = original->advanced;
+    }
     const bool styled = style && !style->items.empty();
     if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault()))) {
         unlockBackground(l); // l'arrière-plan devient « Calque 0 » (Photoshop)
@@ -1647,8 +1656,13 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
     l.style = styled ? std::make_shared<const img::LayerStyle>(std::move(*style)) : nullptr;
     if (!l.background) {
         l.blend = blend;
-        l.opacity = static_cast<uint8_t>(qBound(0, opacity, 100) * 255 / 100);
-        if (!l.group) l.fillOpacity = static_cast<uint8_t>(qBound(0, fill, 100) * 255 / 100);
+        // Les pourcentages des champs ne permettent pas de reconstituer les 256 valeurs du fichier.
+        const auto level = [](int percent, int old) {
+            if (old >= 0 && (old * 100 + 127) / 255 == percent) return static_cast<uint8_t>(old);
+            return static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
+        };
+        l.opacity = level(opacity, original ? original->opacity : -1);
+        if (!l.group) l.fillOpacity = level(fill, original ? original->fillOpacity : -1);
         if (advanced) l.advanced = *advanced;
     }
     doc_.light = light;

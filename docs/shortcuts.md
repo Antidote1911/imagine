@@ -89,6 +89,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Ctrl+Alt+I, Ctrl+Alt+C | image size, canvas size |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Shift+B | levels, curves, hue/saturation, color balance, black & white |
 | Ctrl+I, Ctrl+Shift+U | invert, desaturate |
+| Alt + Cancel | reset the adjustment and keep the dialog open |
 
 ## Layers
 
@@ -101,6 +102,9 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | `Alt+.` and `Alt+,` | select the top or bottom layer |
 | Ctrl+G, Ctrl+Shift+G, Ctrl+E | group layers, ungroup, merge (layer down, group, or selected layers) |
 | Ctrl+/ | lock layers |
+| Tab, arrows or wheel in Blend If | focus a half, move the pair one level (Shift for ten, Alt for that half alone) |
+| Home, End, Page Up, Page Down in Blend If | move to the lower or upper limit, increase or decrease by ten levels |
+| Esc while dragging in Blend If | cancel the drag and keep the dialog open |
 
 ## Documents and settings
 

@@ -10710,6 +10710,163 @@ private slots:
         QCOMPARE(s->doc().layer(layer).style->items.size(), size_t(3));
     }
 
+    void blendIfGestures()
+    {
+        img::BlendRange last;
+        BlendIfSlider bar(QStringLiteral("Ce calque"), [&](const img::BlendRange& r) { last = r; });
+        bar.resize(523, 40); // deux pixels par niveau
+        bar.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&bar));
+        bar.activateWindow();
+        const auto handles = bar.findChildren<QSlider*>();
+        QCOMPARE(handles.size(), 4);
+        for (auto* handle : handles) {
+            QVERIFY(handle->accessibleName().contains(QStringLiteral("Ce calque")));
+            QCOMPARE(handle->minimum(), 0);
+            QCOMPARE(handle->maximum(), 255);
+        }
+        const auto point = [](int v, int side = 0) { return QPoint(6 + 2 * v + side, 31); };
+        const auto drag = [&](int v, int side, int to, Qt::KeyboardModifiers mods = {}, bool cancel = false) {
+            QTest::mousePress(&bar, Qt::LeftButton, mods, point(v, side));
+            const QPoint end = point(to);
+            QMouseEvent move(QEvent::MouseMove, end, bar.mapToGlobal(end), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(&bar, &move);
+            if (cancel && bar.focusWidget()) QTest::keyClick(bar.focusWidget(), Qt::Key_Escape);
+            QTest::mouseRelease(&bar, Qt::LeftButton, mods, end);
+        };
+        drag(0, 1, 150);
+        drag(255, -1, 150);
+        QVERIFY(last == (img::BlendRange{{150, 150}, {150, 150}}));
+        drag(150, 2, 60); // à droite, le blanc passe sous le noir
+        QVERIFY(last == (img::BlendRange{{150, 150}, {60, 60}}));
+        drag(150, 2, 180, Qt::AltModifier);
+        drag(60, -2, 20, Qt::AltModifier);
+        QVERIFY(last == (img::BlendRange{{150, 180}, {20, 60}}));
+        drag(150, 0, 250);
+        QVERIFY(last == (img::BlendRange{{225, 255}, {20, 60}}));
+        drag(60, 0, 130, {}, true);
+        QVERIFY(last == (img::BlendRange{{225, 255}, {20, 60}}));
+        handles[0]->setFocus();
+        QTRY_VERIFY(handles[0]->hasFocus());
+        QTest::keyClick(handles[0], Qt::Key_Home);
+        QVERIFY(last == (img::BlendRange{{0, 30}, {20, 60}}));
+        QTest::keyClick(handles[0], Qt::Key_Tab);
+        QTRY_VERIFY(handles[1]->hasFocus());
+        QTest::keyClick(handles[1], Qt::Key_Right, Qt::AltModifier | Qt::ShiftModifier);
+        QVERIFY(last == (img::BlendRange{{0, 40}, {20, 60}}));
+        QTest::keyClick(handles[1], Qt::Key_PageUp);
+        QVERIFY(last == (img::BlendRange{{10, 50}, {20, 60}}));
+        QWheelEvent wheel(point(50), bar.mapToGlobal(point(50)), {}, {0, 120}, Qt::NoButton, Qt::AltModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&bar, &wheel);
+        QVERIFY(last == (img::BlendRange{{10, 51}, {20, 60}}));
+        handles[2]->setValue(235); // modification accessible, écart préservé en butée
+        QVERIFY(last == (img::BlendRange{{10, 51}, {215, 255}}));
+        QCOMPARE(handles[2]->value(), 215);
+    }
+
+    void blendIfPairs()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(50, 25, true)->session();
+        s->addLayer();
+        const int i = s->doc().active();
+        auto& layer = s->doc().layer(i);
+        layer.opacity = 143;
+        layer.fillOpacity = 174;
+        layer.pixels.fillRect(s->doc().bounds(), {128, 128, 128, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const int before = s->history().index();
+        const img::BlendRange crossing{{180, 218}, {32, 90}};
+        const img::BlendRange under{{114, 198}, {72, 152}};
+        const auto open = [&](int pass) {
+            QTimer::singleShot(0, &w, [&, pass] {
+                auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* self = dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfThis"));
+                auto* below = dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfUnder"));
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("styleBlendIfChannel"));
+                QVERIFY(self && below && channel);
+                if (pass == 0) {
+                    self->dragHalf(2, 90, false);
+                    self->dragHalf(2, 32, true);
+                    self->dragHalf(0, 180, false);
+                    self->dragHalf(1, 218, true);
+                    below->dragHalf(0, 114, false);
+                    below->dragHalf(1, 198, true);
+                    below->dragHalf(3, 152, false);
+                    below->dragHalf(2, 72, true);
+                }
+                QVERIFY(self->range() == crossing);
+                QVERIFY(below->range() == under);
+                channel->setCurrentIndex(1);
+                QVERIFY(self->range().full() && below->range().full());
+                channel->setCurrentIndex(0);
+                QVERIFY(self->range() == crossing && below->range() == under);
+                if (pass == 2) {
+                    below->dragHalf(2, 230, true);
+                    QVERIFY(below->range() == (img::BlendRange{{114, 198}, {230, 230}}));
+                    dlg->reject();
+                } else dlg->accept();
+            });
+            w.command(QStringLiteral("layer.layerStyle.blendingOptions"))->trigger();
+        };
+        for (int pass = 0; pass <= 2; ++pass) {
+            open(pass);
+            QCOMPARE(s->history().index(), before + 1);
+            const auto& l = s->doc().layer(i);
+            QVERIFY(l.advanced.blendIf[0][0] == crossing);
+            QVERIFY(l.advanced.blendIf[0][1] == under);
+            QCOMPARE(l.opacity, 143);
+            QCOMPARE(l.fillOpacity, 174);
+        }
+        s->undo();
+        QVERIFY(s->doc().layer(i).advanced.isDefault());
+        s->redo();
+        QVERIFY(s->doc().layer(i).advanced.blendIf[0][1] == under);
+
+        QTemporaryDir dir;
+        QString error;
+        for (bool psd : {false, true}) {
+            const QString file = dir.filePath(psd ? QStringLiteral("croise.psd") : QStringLiteral("croise.imagine"));
+            img::Document back;
+            QVERIFY2(psd ? psdfiles::write(file, s->doc(), error, nullptr, true) : s->writeNative(file, error), qPrintable(error));
+            QVERIFY2(psd ? psdfiles::read(file, back, error) : Session::readNative(file, back, error), qPrintable(error));
+            QCOMPARE(back.layerCount(), 2);
+            QVERIFY(back.layer(i).advanced.blendIf[0][0] == crossing);
+            QVERIFY(back.layer(i).advanced.blendIf[0][1] == under);
+        }
+
+        // L'aperçu déverrouille le fond. Annuler ou ramener le curseur à son départ le rétablit.
+        s->setActiveLayer(0);
+        const auto name = s->doc().layer(0).name;
+        const int history = s->history().index();
+        for (bool revert : {false, true}) {
+            QTimer::singleShot(0, &w, [&, revert] {
+                auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* self = dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfThis"));
+                QVERIFY(self);
+                self->dragHalf(0, 40, false);
+                QVERIFY(!s->doc().layer(0).background);
+                if (revert) {
+                    self->dragHalf(0, 0, false);
+                    QVERIFY(s->doc().layer(0).background);
+                    dlg->accept();
+                }
+            });
+            w.command(QStringLiteral("layer.layerStyle.blendingOptions"))->trigger();
+            QVERIFY(s->doc().layer(0).background);
+            QCOMPARE(s->doc().layer(0).name, name);
+            QVERIFY(s->doc().layer(0).advanced.isDefault());
+            QCOMPARE(s->history().index(), history);
+        }
+    }
+
     void advancedBlending()
     {
         // Style de calque › Options de fusion : couches, Fusion si (curseur du calque sous-jacent), calques écrêtés
@@ -10741,7 +10898,7 @@ private slots:
             auto* clipped = dlg->findChild<QCheckBox*>(QStringLiteral("styleAdvanced1"));
             QVERIFY(clipped && clipped->isEnabled() && clipped->isChecked());
             for (int k = 0; k < 5; ++k) QVERIFY(dlg->findChild<QCheckBox*>(QStringLiteral("styleAdvanced%1").arg(k))->isEnabled());
-            auto* under = dynamic_cast<BlendIfSlider*>(dlg->findChild<QWidget*>(QStringLiteral("styleBlendIfUnder")));
+            auto* under = dlg->findChild<BlendIfSlider*>(QStringLiteral("styleBlendIfUnder"));
             QVERIFY(under);
             under->dragHalf(0, 150, false); // point noir à 150 : caché sur le gris 100
             QCOMPARE(int(under->range().black[0]), 150);
