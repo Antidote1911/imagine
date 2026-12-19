@@ -2395,8 +2395,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       et l’état de l’aperçu. Balance des couleurs (#25535) remet les neuf décalages à zéro, revient aux tons
       moyens et garde le choix de luminosité. La Courbe de transfert reprend les couleurs actives, la méthode
       Classique et le lissage à 100 %.
-- [ ] Filtres, réglages et effets : Lueur Précise, partie pleine arrondie (#24009) ; bruit de la
-      Lueur externe en grain borné (#24914) ; Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
+- [x] Lueurs interne et externe, technique Précise (#24009). Largeur pleine arrondie au pixel avant de
+      calculer la décroissance. Grain de la lueur externe borné par le curseur Bruit (#24914), atténué aux
+      bords et stable entre un rendu complet et un rendu partiel.
+- [ ] Filtres, réglages et effets : Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
       #23763, #15697) ; Estampage du contour extérieur (#24006) ; Fusion si, paires indépendantes (#23998) ; contour en dégradé
       d'un groupe sur la zone de travail (#24131) ; Contour en dégradé : Simuler et Méthode, Dthr du PSD (#16766) ; Contour rond
       autour des courbes lissées (#23372) ; Remplissage d'après le contenu, contour progressif et lissage du Lasso (#23792) ;

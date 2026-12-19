@@ -563,17 +563,27 @@ Lut glowPaintLut(const Effect& g, bool inner)
     return out;
 }
 
-// Bruit des effets (curseur Bruit) : moucheture de la couverture (PhotoCraft, mesuré sur Photoshop) ; innerGlow : la
-// lueur interne depuis le bord, dont les pixels gardés s'éclaircissent aussi
-void addNoise(Map& m, float amount, int x0, int y0, bool innerGlow = false)
+enum class NoiseKind { Standard, InnerEdge, OuterGlow };
+
+void addNoise(Map& m, float amount, int x0, int y0, NoiseKind kind = NoiseKind::Standard)
 {
-    if (innerGlow && amount > 0) amount = std::sqrt(amount);
     if (!std::isfinite(amount) || amount <= 0) return;
+    const bool innerGlow = kind == NoiseKind::InnerEdge;
+    if (innerGlow) amount = std::sqrt(amount);
+    if (kind == NoiseKind::OuterGlow) amount = std::min(amount, 1.f);
     for (int y = 0; y < m.h; ++y)
         for (int x = 0; x < m.w; ++x) {
             float& v = m.v[static_cast<size_t>(y) * m.w + x];
             if (v <= 0) continue;
             const float n = dissolveNoise(x0 + x, y0 + y);
+            if (kind == NoiseKind::OuterGlow) {
+                // Grain additif borné par le curseur. Vers l'extérieur, le pic à 100 % vaut
+                // environ v / 0,24 (PhotoCraft #24914) pour laisser s'éteindre la lueur.
+                const float delta = amount * (2 * n - 1);
+                const float gain = delta > 0 ? std::min(v * (1.f / 0.24f - 1), 1.f) : 1.f;
+                v = std::clamp(v + gain * delta, 0.f, 1.f);
+                continue;
+            }
             if (v >= 0.95f) {
                 v = std::clamp(v * (1 + (n - 0.5f) * 2 * amount), 0.f, 1.f);
                 continue;
@@ -671,7 +681,9 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
         sizeOneBlur(m);
     } else if (g.precise) {
         const std::vector<float> d = inner ? distInside(shape) : distOutside(src, Metric::Euclidean);
-        const float solid = g.size * g.spread, soft = std::max(g.size + 1 - solid, 1e-3f), alphaScale = preciseAlphaScale(g, inner);
+        // La partie pleine est comptée en pixels entiers, comme dans spreadSplit.
+        const float solid = std::round(g.size * g.spread);
+        const float soft = std::max(g.size + 1 - solid, 1e-3f), alphaScale = preciseAlphaScale(g, inner);
         m = Map(shape.w, shape.h, 0);
         for (size_t i = 0; i < d.size(); ++i) {
             float di = d[i] + 0.5f;
@@ -687,7 +699,8 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
     }
     m = applyLut(std::move(m), glowPaintLut(g, inner));
     if (inner && g.center) m = m.mapped([](float v) { return 1 - v; });
-    addNoise(m, g.noise, ox, oy, inner && !g.precise && !g.center);
+    const auto noise = !inner ? NoiseKind::OuterGlow : !g.precise && !g.center ? NoiseKind::InnerEdge : NoiseKind::Standard;
+    addNoise(m, g.noise, ox, oy, noise);
     if (inner)
         for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= shape.v[i];
     return m;
