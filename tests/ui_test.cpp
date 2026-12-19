@@ -2129,6 +2129,159 @@ private slots:
         }
     }
 
+    void layerPanelOptions()
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("layers"));
+        const auto initial = settings.allKeys();
+        QMap<QString, QVariant> before;
+        for (const QString& name : initial) before.insert(name, settings.value(name));
+        const auto restore = qScopeGuard([&] {
+            settings.remove(QString());
+            for (const auto& name : initial) settings.setValue(name, before[name]);
+        });
+        settings.remove(QString());
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(120, 120, true)->session();
+        auto& d = s->doc();
+        const int base = d.addLayer("Source");
+        d.layer(base).mask.emplace(255);
+        d.layer(base).vmask.emplace();
+        s->commit(QStringLiteral("Masques"));
+        emit s->layersChanged();
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 2);
+        auto* dock = w.findChild<ads::CDockWidget*>(QStringLiteral("layers"));
+        QVERIFY(dock);
+        auto* menu = dock->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu();
+        emit menu->aboutToShow();
+        QAction* action = nullptr;
+        for (auto* a : menu->actions())
+            if (a->text() == QStringLiteral("Options de panneau…")) action = a;
+        QVERIFY(action && action->isEnabled());
+        using Size = LayersPanel::ThumbnailSize;
+        const int steps = s->history().index();
+        for (bool accept : {false, true}) {
+            QTimer::singleShot(0, &w, [accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* small = dlg->findChild<QRadioButton*>(QStringLiteral("thumbnailSize1"));
+                auto* medium = dlg->findChild<QRadioButton*>(QStringLiteral("thumbnailSize2"));
+                auto* clip = dlg->findChild<QRadioButton*>(QStringLiteral("clipThumbnails"));
+                QVERIFY(small && small->isChecked() && medium && clip && !clip->isChecked());
+                QCOMPARE(medium->iconSize(), QSize(54, 54));
+                if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                    dlg->grab().save(shots + QStringLiteral("/options-calques.png"));
+                medium->click();
+                clip->click();
+                const auto boxes = dlg->findChildren<QCheckBox*>();
+                QCOMPARE(boxes.size(), 5);
+                for (auto* box : boxes) {
+                    QCOMPARE(box->isChecked(), box->objectName() != QStringLiteral("showMaskBadges"));
+                    box->click();
+                }
+                if (accept) dlg->accept();
+                else QTest::keyClick(dlg, Qt::Key_Escape);
+            });
+            action->trigger();
+            QCOMPARE(panel->thumbnailSize(), accept ? Size::Medium : Size::Small);
+            QCOMPARE(panel->clipThumbnails(), accept);
+            QCOMPARE(Session::copySuffix().empty(), accept);
+            QCOMPARE(s->history().index(), steps);
+        }
+        LayersPanel reopened;
+        QCOMPARE(reopened.thumbnailSize(), Size::Medium);
+        QVERIFY(reopened.clipThumbnails());
+        const auto row = [&](int i) { return list->visualItemRect(list->item(i)); };
+        QVERIFY(!panel->previewDrop(0, row(1).bottomLeft() + QPoint(100, -2), false).isEmpty());
+        QVERIFY(!s->layerDropPreview());
+        // La même taille sans les insignes. Seuls les deux masques doivent changer d’aspect.
+        const auto picture = [&] { return list->viewport()->grab(row(0)).toImage(); };
+        const auto badges = picture();
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QCheckBox*>(QStringLiteral("showMaskBadges"))->click();
+            dlg->findChild<QCheckBox*>(QStringLiteral("previewReorder"))->click();
+            dlg->accept();
+        });
+        panel->editOptions();
+        const auto plain = picture();
+        const auto part = [](const QImage& image, int x) {
+            const auto scale = image.devicePixelRatio();
+            return image.copy(qRound(x * scale), 0, qRound(54 * scale), image.height());
+        };
+        QCOMPARE(part(plain, 36), part(badges, 36));
+        QVERIFY(part(plain, 103) != part(badges, 103));
+        QVERIFY(part(plain, 171) != part(badges, 171));
+        const QPoint pos = row(0).topLeft() + QPoint(100, 2);
+        panel->previewDrop(0, pos, true);
+        QVERIFY(s->layerDropPreview());
+        QCOMPARE(s->layerDropPreview()->activeLayer()->name, std::string("Source"));
+        QVERIFY(panel->dropLayers(0, pos, true));
+        QCOMPARE(d.activeLayer()->name, std::string("Source"));
+        s->undo();
+        const int group = d.addGroup("Dossier");
+        QVERIFY(s->duplicateLayer());
+        QCOMPARE(d.activeLayer()->name, d.layer(group).name);
+        const int fill = s->newFillLayer(img::FillContent{}, QStringLiteral("Couleur"), QStringLiteral("Couleur"));
+        QVERIFY(fill >= 0 && !d.layer(fill).mask);
+        s->combineSelection(img::Mask::rect(120, 120, {0, 0, 32, 32}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        const int masked = s->newFillLayer(img::FillContent{}, QStringLiteral("Couleur"), QStringLiteral("Couleur"));
+        QVERIFY(d.layer(masked).mask && !d.hasSelection());
+        QCOMPARE(d.layer(masked).mask->value(10, 10), 255);
+        QCOMPARE(d.layer(masked).mask->value(52, 52), 0);
+        const int adj = s->newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        QVERIFY(d.layer(adj).mask);
+        s->addLayer();
+        const int empty = d.active();
+        img::FillContent gradient;
+        gradient.kind = img::FillContent::Kind::Gradient;
+        QCOMPARE(s->liveGradientLayer(gradient, QStringLiteral("Dégradé")), empty);
+        QVERIFY(!d.layer(empty).mask);
+    }
+
+    void expandNewEffects()
+    {
+        const auto name = QStringLiteral("layers/expandNewEffects");
+        const auto restore = qScopeGuard([&] { QSettings().remove(name); });
+        img::Document doc(64, 64);
+        doc.addLayer("A");
+        Session s(std::move(doc), QStringLiteral("Nouveau"));
+        LayersPanel panel;
+        panel.setSession(&s);
+        panel.resize(420, 480);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>();
+        QSettings().setValue(name, false);
+        img::LayerStyle style;
+        style.items.emplace_back();
+        QVERIFY(s.setLayerStyle(0, style, QStringLiteral("Ombre portée")));
+        QApplication::processEvents();
+        QCOMPARE(list->count(), 1);
+        const auto expand = [&] {
+            const auto box = list->visualItemRect(list->item(0));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(box.right() - 34, box.center().y()));
+        };
+        expand();
+        QTRY_COMPARE(list->count(), 3);
+        style.items.emplace_back().kind = img::FxKind::Stroke;
+        QVERIFY(s.setLayerStyle(0, style, QStringLiteral("Contour")));
+        QTRY_COMPARE(list->count(), 4); // le choix manuel reste prioritaire pour les effets suivants
+        expand();
+        QTRY_COMPARE(list->count(), 1);
+        QVERIFY(s.setLayerStyle(0, std::nullopt, QStringLiteral("Effacer")));
+        QSettings().setValue(name, true);
+        QVERIFY(s.setLayerStyle(0, style, QStringLiteral("Style")));
+        QTRY_COMPARE(list->count(), 4);
+    }
+
     void layerThumbnailOptions()
     {
         MainWindow w;

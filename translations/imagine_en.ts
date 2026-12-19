@@ -2011,10 +2011,6 @@
         <translation>The artboard would exceed the maximum document size.</translation>
     </message>
     <message>
-        <source>copie</source>
-        <translation>copy</translation>
-    </message>
-    <message>
         <source>Dupliquer le plan de travail</source>
         <translation>Duplicate Artboard</translation>
     </message>
@@ -8092,6 +8088,62 @@ or drop a file in the window.</translation>
     <message>
         <source>Effacer les filtres dynamiques</source>
         <translation>Clear Smart Filters</translation>
+    </message>
+    <message>
+        <source>Options du panneau Calques</source>
+        <translation>Layers Panel Options</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Petite</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Grande</source>
+        <translation>Large</translation>
+    </message>
+    <message>
+        <source>Contenu des vignettes</source>
+        <translation>Thumbnail Contents</translation>
+    </message>
+    <message>
+        <source>Limites du calque</source>
+        <translation>Layer Bounds</translation>
+    </message>
+    <message>
+        <source>Document entier</source>
+        <translation>Entire Document</translation>
+    </message>
+    <message>
+        <source>Ajouter un masque par défaut aux calques de remplissage</source>
+        <translation>Use Default Masks on Fill Layers</translation>
+    </message>
+    <message>
+        <source>Développer les nouveaux effets</source>
+        <translation>Expand New Effects</translation>
+    </message>
+    <message>
+        <source>Ajouter « copie » au nom des calques et groupes dupliqués</source>
+        <translation>Add “copy” to Copied Layers and Groups</translation>
+    </message>
+    <message>
+        <source>Afficher un aperçu sur la toile lors du déplacement des calques</source>
+        <translation>Preview on Canvas When Reordering Layers</translation>
+    </message>
+    <message>
+        <source>Afficher les icônes de type de masque</source>
+        <translation>Show Layer Mask Badges</translation>
     </message>
 </context>
 <context>

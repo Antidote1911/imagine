@@ -98,22 +98,9 @@ constexpr int kFxWidth = 34;
 constexpr int kThumbSideRole = Qt::UserRole + 22;
 constexpr int kThumbHeightRole = Qt::UserRole + 23;
 constexpr int kThumbClipRole = Qt::UserRole + 24;
+constexpr int kMaskBadgeRole = Qt::UserRole + 25;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
 constexpr int kEyeWidth = 30;
-
-// Le cadre de 1 px s'ajoute à la photo. La hauteur suit celle de l'image sauf avec
-// « Limites du calque », où toutes les lignes gardent la hauteur du carré (#20343, #20344).
-int thumbSide(LayersPanel::ThumbnailSize size)
-{
-    using enum LayersPanel::ThumbnailSize;
-    switch (size) {
-    case None: return 0;
-    case Small: return 30;
-    case Medium: return 54;
-    case Large: return 78;
-    }
-    return 30;
-}
 
 QSize thumbFit(int docW, int docH, int side)
 {
@@ -410,6 +397,24 @@ public:
         if (target && selected) p->drawRect(r.adjusted(-3, -3, 2, 2));
     }
 
+    static void maskBadge(QPainter* p, const QRect& box, const QModelIndex& index, bool vector)
+    {
+        if (!index.data(kMaskBadgeRole).toBool()) return;
+        const QSize size = index.data(vector ? kVMaskRole : kMaskRole).value<QPixmap>().size();
+        const int side = std::clamp(std::min(size.width(), size.height()) / 3, 8, 15);
+        const QRect badge(box.center().x() + (size.width() + 1) / 2 - side, box.center().y() + (size.height() + 1) / 2 - side, side, side);
+        p->save();
+        p->fillRect(badge, QColor(36, 36, 36));
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(Qt::white, side / 7.0));
+        p->setBrush(Qt::NoBrush);
+        const int inset = side / 4;
+        const QRect icon = badge.adjusted(inset, inset, -inset, -inset);
+        if (vector) p->drawLine(icon.bottomLeft(), icon.topRight());
+        else p->drawEllipse(icon);
+        p->restore();
+    }
+
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
     {
         return {120, !isEffect(index) ? std::max(26, index.data(kThumbHeightRole).toInt()) : index.data(kEffectRole).toInt() == -3 ? 30 : 22};
@@ -581,11 +586,13 @@ public:
                 p->drawLine(box.topLeft() + QPoint(4, 4), box.bottomRight() - QPoint(4, 4));
                 p->drawLine(box.topRight() + QPoint(-4, 4), box.bottomLeft() + QPoint(4, -4));
             }
+            maskBadge(p, box, index, false);
         }
 
         if (hasVectorMask(index)) {
             const QRect box = vectorMaskBox(r, index);
             drawThumb(p, box, index.data(kVMaskRole).value<QPixmap>(), false, selected);
+            maskBadge(p, box, index, true);
             p->drawPixmap(box.left() - kLinkWidth + 1, r.center().y() - 5, icons::pixmap(QStringLiteral("link"), 10, QColor(0xd2, 0xd2, 0xd6)));
         }
 
@@ -728,6 +735,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     thumbnailSize_ = static_cast<ThumbnailSize>(std::clamp(settings.value(QStringLiteral("layers/thumbnailSize"), 1).toInt(), 0, 3));
     clipThumbnails_ = settings.value(QStringLiteral("layers/clipThumbnails"), false).toBool();
     previewReorder_ = settings.value(QStringLiteral("layers/previewReorder"), true).toBool();
+    maskBadges_ = settings.value(QStringLiteral("layers/showMaskBadges"), false).toBool();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 4, 0, 0);
     root->setSpacing(4);
@@ -1758,6 +1766,10 @@ void LayersPanel::setSession(Session* session)
         // list_ : ce lien survit au changement de document
         if (!filterStates_.contains(session_)) connect(session_, &QObject::destroyed, list_, [this](QObject* o) { filterStates_.remove(o); });
         // Liste reconstruite après coup : jamais pendant qu'elle émet un de ses propres signaux.
+        connect(session_, &Session::firstLayerEffect, this, [this](uint64_t uid) {
+            if (QSettings().value(QStringLiteral("layers/expandNewEffects"), true).toBool()) fxClosed_.remove(uid);
+            else fxClosed_.insert(uid);
+        });
         connect(session_, &Session::layersChanged, this, &LayersPanel::rebuild, Qt::QueuedConnection);
         connect(session_, &Session::historyChanged, this, &LayersPanel::updateThumbnails, Qt::QueuedConnection);
     }
@@ -1816,7 +1828,7 @@ void LayersPanel::rebuild()
         auto* item = rowItem(i, -1, QString::fromStdString(l.name));
         const bool styled = l.style && !l.style->items.empty();
         const bool filtered = l.smart && !l.smart->filters.empty();
-        const bool listOpen = std::find(fxClosed_.begin(), fxClosed_.end(), l.uid) == fxClosed_.end(); // effets et filtres
+        const bool listOpen = !fxClosed_.contains(l.uid); // effets et filtres
         const bool fxOpen = styled && listOpen;
         item->setData(kFxRole, !styled && !filtered ? 0 : (styled ? 0 : 2) + (listOpen ? 2 : 1));
         item->setFlags((item->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
@@ -1854,7 +1866,8 @@ void LayersPanel::rebuild()
         if (l.link)
             for (int k : doc.selectedLayers()) linked = linked || doc.layer(k).link == l.link;
         item->setData(kLinkedRole, linked);
-        rowThumbnails(item, doc, i, thumbSide(thumbnailSize_), clipThumbnails_);
+        item->setData(kMaskBadgeRole, maskBadges_ && thumbnailSize_ != ThumbnailSize::None);
+        rowThumbnails(item, doc, i, thumbnailSide(thumbnailSize_), clipThumbnails_);
         if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
         if (l.mask) {
             const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask();
@@ -1977,7 +1990,7 @@ void LayersPanel::updateThumbnails()
             const auto state = smartState(l);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
         }
-        rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbSide(thumbnailSize_), clipThumbnails_);
+        rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbnailSide(thumbnailSize_), clipThumbnails_);
     }
 }
 
@@ -2020,7 +2033,7 @@ void LayersPanel::collapseAllGroups()
 void LayersPanel::collapseEffects(const img::Document& doc)
 {
     for (const img::Layer& l : doc.layers())
-        if ((l.style && !l.style->items.empty()) || (l.smart && !l.smart->filters.empty())) fxClosed_.push_back(l.uid);
+        if ((l.style && !l.style->items.empty()) || (l.smart && !l.smart->filters.empty())) fxClosed_.insert(l.uid);
 }
 
 void LayersPanel::clicked(int row, Click what)
@@ -2099,10 +2112,8 @@ void LayersPanel::clicked(int row, Click what)
         return;
     }
     if (what == Click::FxExpand) {
-        const uint32_t uid = session_->doc().layer(i).uid;
-        const auto it = std::find(fxClosed_.begin(), fxClosed_.end(), uid);
-        if (it == fxClosed_.end()) fxClosed_.push_back(uid);
-        else fxClosed_.erase(it);
+        const uint64_t uid = session_->doc().layer(i).uid;
+        if (!fxClosed_.remove(uid)) fxClosed_.insert(uid);
         rebuild();
         return;
     }

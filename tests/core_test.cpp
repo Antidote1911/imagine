@@ -10538,6 +10538,7 @@ static void testDuplicateAndGroup()
         return s;
     };
     d.restore({add("a"), add("b"), add("c")}, 1);
+    CHECK(d.copyName("a", "") == "a" && d.copyName("a copie 7", "") == "a copie 7");
     CHECK(d.copyName("a", "copie") == "a copie" && d.copyName("a copie 7", "copie") == "a copie" && d.copyName("a copie x", "copie") == "a copie x copie");
     CHECK(d.duplicateSelected("copie") && names(d) == "a b b copie c " && d.active() == 2);
     CHECK(d.duplicateSelected("copie") && d.layer(3).name == "b copie 2");

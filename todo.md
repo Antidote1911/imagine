@@ -684,8 +684,8 @@ Fait :
       chargements en sélection), Dégradés (Exporter les dégradés sélectionnés…), Styles (vues, Nouveau groupe…,
       Charger…, Enregistrer… : le style choisi, sinon tous). Styles de caractères et de paragraphes : Effacer le
       remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
-      tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques, Options de panneau… reste
-      grisé et le cas du calque d'index transparent reste à distinguer. Écart : Réduire est grisé (ADS ne réduit pas
+      tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Dans le menu Calques,
+      le cas du calque d'index transparent reste à distinguer. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
       masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image
@@ -2561,6 +2561,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Sortie d’un groupe par glisser, même si seul le retrait change. Le trait de dépôt suit le niveau visé
       sous le dernier enfant, y compris dans les groupes imbriqués. Le vide en bas vise la racine en respectant
       l’Arrière-plan. Vérifié sur X11 et Wayland, avec un et plusieurs calques.
+- [x] Calques › Options de panneau… reprend les sept réglages de PhotoCraft. Taille et cadrage des vignettes,
+      masque par défaut des remplissages, développement des nouveaux effets, ajout de « copie », aperçu du
+      déplacement et icônes de masque. Les réglages sont conservés après validation. Une sélection produit
+      toujours un masque de remplissage et un changement de style conserve le choix manuel d’ouverture.
 - [x] Aperçu sur la toile pendant le déplacement des calques. Le survol suit la cible, le retrait et Alt,
       y compris dans un groupe masqué. Sortir de la liste ou annuler rétablit l’image sans toucher à l’historique.
       Alt au-dessus de la ligne d’origine duplique sur place.

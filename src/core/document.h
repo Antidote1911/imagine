@@ -237,7 +237,7 @@ public:
     // (Groupe d'après des calques) : un calque qui quitte un groupe verrouillé en garde les verrous (PhotoCraft)
     int groupSelected(std::string name, bool keepLocks = false);
     void refreshGroupLocks();
-    // « Calque 1 copie », puis « Calque 1 copie 2 » : le premier nom libre ; copy : le mot « copie »
+    // « Calque 1 copie », puis « Calque 1 copie 2 » : le premier nom libre ; copy : le mot « copie », ou vide pour garder le nom
     std::string copyName(const std::string& name, const std::string& copy) const;
     // Copie les calques sélectionnés en un bloc au-dessus du plus haut ; les copies deviennent la sélection
     bool duplicateSelected(const std::string& copy);

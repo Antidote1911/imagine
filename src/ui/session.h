@@ -240,6 +240,7 @@ public:
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu
     bool hasHiddenLayers() const;
     void removeHiddenLayers();
+    static std::string copySuffix();
     bool duplicateLayer(const QString& name = QString()); // les calques sélectionnés ; name : celui d'une copie seule
     // Copie dans ce document les calques sélectionnés d'un autre
     bool receiveLayers(const img::Document& from, const QString& name);
@@ -1024,6 +1025,7 @@ public:
 signals:
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
+    void firstLayerEffect(uint64_t uid);
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
