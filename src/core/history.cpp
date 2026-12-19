@@ -283,7 +283,7 @@ const std::vector<Layer>* History::layersAt(int index) const
     return index < 0 || index >= count() ? nullptr : &states_[static_cast<size_t>(index)].layers;
 }
 
-void History::record(const Document& doc, std::string label, uint64_t id)
+void History::record(const Document& doc, std::string label, uint64_t id, Change change)
 {
     // Les états rétablissables partent, sauf celui qui est la source (#12844) : il reste après le nouvel état
     std::optional<State> kept;
@@ -294,6 +294,7 @@ void History::record(const Document& doc, std::string label, uint64_t id)
     states_.push_back(capture(doc));
     states_.back().label = std::move(label);
     states_.back().id = id;
+    states_.back().change = change;
     index_ = count() - 1;
     keptSource_.reset();
     if (kept) {
@@ -303,9 +304,9 @@ void History::record(const Document& doc, std::string label, uint64_t id)
     trim();
 }
 
-void History::push(const Document& doc, std::string label)
+void History::push(const Document& doc, std::string label, Change change)
 {
-    record(doc, std::move(label), nextId_++);
+    record(doc, std::move(label), nextId_++, change);
 }
 
 void History::amend(const Document& doc)
@@ -315,9 +316,10 @@ void History::amend(const Document& doc)
     State& current = states_[static_cast<size_t>(index_)];
     std::string label = std::move(current.label);
     const uint64_t id = current.id;
+    const Change change = current.change;
     states_.erase(states_.begin() + index_);
     --index_;
-    record(doc, std::move(label), id);
+    record(doc, std::move(label), id, change);
 }
 
 void History::setLimit(int n)

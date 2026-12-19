@@ -48,6 +48,10 @@ Rect fillFromPlane(Plane& layer, Rect area, const Plane& source, const Mask& sel
 // Écrit dans out (position de before) ; rend la zone modifiée.
 Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode, const Mask& selection = {});
 
+// Même opération sur un masque de fusion ou une couche, à la profondeur du document.
+Rect fadeCoverage(Plane& out, const Plane& before, const Plane& after, Rect canvas, SampleType depth, float opacity,
+                  BlendMode mode, const Mask& selection = {});
+
 // Efface les pixels du calque dans la sélection (« Effacer »).
 // coverage : chaque pixel perd la valeur de la sélection, jusqu'à tout son alpha (Effacer, Couper, Déplacer et
 // Transformation manuelle de PhotoCraft : une sélection faite des pixels les prend entiers).

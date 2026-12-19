@@ -198,7 +198,7 @@ public:
 
     // Les outils modifient les pixels eux-mêmes, signalent la zone, puis valident l'action.
     void notifyPixels(const QRect& r) { emit pixelsChanged(r); }
-    void commit(const QString& label);
+    void commit(const QString& label, img::History::Change change = img::History::Change::Other);
     // Flèches successives sur le même objet. Un clic, un changement de cible, une sauvegarde ou
     // un autre état d'historique mettent fin à la série, même si on revient à l'objet précédent.
     void nudge(const QString& target, int pauseMs, const std::function<void()>& move);
@@ -703,11 +703,10 @@ public:
     bool canTrap() const;
     bool trap(int width);
     bool stroke(int width, int location, img::Rgba8 color, const img::FillOptions& options);
-    // Edition › Atténuer : possible quand le dernier état n'a changé que les pixels du calque actif (filtre,
-    // réglage, peinture, remplissage) ; rend son libellé. fadePreview() montre le résultat, endFade() le valide
+    // Edition › Atténuer : filtre, réglage, peinture ou remplissage des pixels, du masque ou d'une couche.
+    // Rend le libellé de l'opération. fadePreview() montre le résultat, endFade() le valide
     // (« Atténuer … ») ou rend les pixels de l'état courant.
     std::optional<QString> fadeable() const;
-    int fadeStep() const; // l'état que « Atténuer » dose
     // Edition › Purger › Annuler et Historiques ; panel : panneau Historique › Effacer l'historique (un état source
     // devient l'état qui reste, au lieu de revenir à la source par défaut)
     bool purgeUndo();
@@ -1091,7 +1090,12 @@ private:
     void geometryChanged(QSize before, const QString& label);
     void setModified(bool m);
     void setSelection(img::Mask mask, const QString& label);
-    bool painted(const img::Rect& changed, const QString& label);
+    bool painted(const img::Rect& changed, const QString& label, img::History::Change change = img::History::Change::PixelEdit);
+    struct FadeSource {
+        int step;
+        const img::Plane *before, *after; // dans l'historique, pour la durée de l'aperçu
+    };
+    std::optional<FadeSource> fadeSource() const;
 
     img::Document doc_;
     struct {

@@ -2838,7 +2838,7 @@ void CanvasWidget::finishPaint(bool commit)
     }
     if (cloneOffset_) update();
     cloneOffset_.reset();
-    if (commit) session_->commit(strokeLabel_);
+    if (commit) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
 }
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p)

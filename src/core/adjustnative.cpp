@@ -882,6 +882,30 @@ Rect applyNativeAdjustment(Plane& layer, const Rect& docBounds, const Adjustment
 {
     const std::shared_ptr<const DocumentColor> c = layer.pixels.color();
     const NativeAdjustment made(adj, *c, NativeAdjustment::Use::Command);
+    if (c->format.coverage && adj.kind == Adjustment::Kind::Invert) {
+        // Les tuiles absentes d'un masque valent son fond. Sans sélection, inverser le fond
+        // et les tuiles stockées suffit, même pour un masque blanc couvrant un grand document.
+        if (selection.empty()) {
+            mapNativeRows(layer.pixels, *c, layer.pixels.bounds(), [](float* px, int n, int, int) {
+                for (int i = 0; i < n; ++i) px[2 * i] = 1.f - clamp01(px[2 * i]);
+                return true;
+            });
+            const auto v = static_cast<uint8_t>(255 - layer.pixels.fillValue().r);
+            layer.pixels.setFillValue({v, v, v, 255});
+            return docBounds;
+        }
+        // Une sélection ne change pas le fond. Matérialiser les seules tuiles qu'elle touche,
+        // en tenant compte du décalage d'un masque non lié.
+        for (int y = 0; y < selection.tilesY(); ++y)
+            for (int x = 0; x < selection.tilesX(); ++x) {
+                if (!selection.tile(x, y)) continue;
+                const Rect part = docBounds.intersected({x * kTile, y * kTile, kTile, kTile}).translated(-layer.x, -layer.y);
+                if (part.empty()) continue;
+                for (int ty = floorDiv(part.y, kTile); ty <= floorDiv(part.bottom() - 1, kTile); ++ty)
+                    for (int tx = floorDiv(part.x, kTile); tx <= floorDiv(part.right() - 1, kTile); ++tx)
+                        if (!layer.pixels.tile(tx, ty)) layer.pixels.writable(tx, ty);
+            }
+    }
     if (!made.onChannels()) return mapRgbaRows(layer, docBounds, selection, [&made](float* px, int n, int x, int y) { made.rgba(px, n, x, y); });
     Rect area = layer.pixels.bounds();
     if (!selection.empty()) area = area.intersected(selection.bounds().translated(-layer.x, -layer.y));

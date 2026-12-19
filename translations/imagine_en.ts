@@ -21509,10 +21509,6 @@ Do you want to continue?</translation>
         <translation>Stroke</translation>
     </message>
     <message>
-        <source>Atténuer</source>
-        <translation>Fade</translation>
-    </message>
-    <message>
         <source>Atténuer %1</source>
         <translation>Fade %1</translation>
     </message>

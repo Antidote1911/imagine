@@ -13113,6 +13113,147 @@ private slots:
         QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("quickMask"))->isChecked());
     }
 
+    void fadeMasksAndChannels()
+    {
+        for (const auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            Session* s = w.newDocument(60, 40, false)->session();
+            auto& d = s->doc();
+            if (depth != img::SampleType::U8)
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QCOMPARE(d.color.format.sample, depth);
+            const float eps = depth == img::SampleType::U8 ? 0.51f / 255 : depth == img::SampleType::U16 ? 2.f / 65535 : 1e-6f;
+            s->newGroup(QStringLiteral("Dossier"));
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            s->setEditingMask(true);
+            const auto value = [&]() {
+                const auto& mask = s->alphaTarget() < 0 ? *d.activeLayer()->mask : d.channels[static_cast<size_t>(s->alphaTarget())].plane;
+                float v;
+                img::readMaskRow(mask, 5, 6, 1, &v);
+                return v;
+            };
+            for (int target = 0; target < 3; ++target) {
+                if (target == 1) QVERIFY(s->newChannel(QStringLiteral("Alpha")));
+                if (target == 2) s->toggleQuickMask();
+                const float before = value();
+                auto* invert = w.command(QStringLiteral("image.adjustments.invert"));
+                QTRY_VERIFY(invert->isEnabled());
+                invert->trigger();
+                QCOMPARE(value(), 1.f - before);
+                QVERIFY(s->fadeable());
+                s->fadePreview(25, img::BlendMode::Normal);
+                s->endFade(true);
+                QVERIFY(std::abs(value() - (.5f * before + .25f)) <= eps);
+                s->undo();
+                s->undo();
+                QCOMPARE(value(), before);
+                const uint8_t gray = before == 0 ? 255 : 0;
+                QVERIFY(s->fill({gray, gray, gray, 255}, {}, QStringLiteral("Remplir")));
+                const float after = value();
+                QVERIFY(std::abs(after - before) > .99f);
+                QCOMPARE(s->fadeable(), std::optional<QString>(QStringLiteral("Remplir")));
+                const int step = s->history().index();
+                s->fadePreview(25, img::BlendMode::Normal);
+                QVERIFY(std::abs(value() - (.75f * before + .25f * after)) <= eps);
+                s->endFade(false);
+                QCOMPARE(value(), after);
+                QCOMPARE(s->history().index(), step);
+                s->fadePreview(40, img::BlendMode::Normal);
+                s->endFade(true);
+                QVERIFY(std::abs(value() - (.6f * before + .4f * after)) <= eps);
+                QCOMPARE(s->history().index(), step + 1);
+                s->fadePreview(70, img::BlendMode::Normal);
+                s->endFade(true);
+                QVERIFY(std::abs(value() - (.3f * before + .7f * after)) <= eps);
+                QCOMPARE(s->history().index(), step + 1);
+                QCOMPARE(s->history().label(step + 1), QStringLiteral("Atténuer Remplir"));
+                s->undo();
+                QCOMPARE(value(), after);
+                QVERIFY(s->fadeable());
+                s->redo();
+                QVERIFY(std::abs(value() - (.3f * before + .7f * after)) <= eps);
+                QVERIFY(d.activeLayer()->group && d.activeLayer()->mask);
+                QCOMPARE(d.channels.size(), static_cast<size_t>(target));
+            }
+        }
+    }
+
+    void fadeInvertMask()
+    {
+        for (const auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            Session* s = w.newDocument(60, 40, false)->session();
+            if (depth != img::SampleType::U8)
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            s->setEditingMask(true);
+            const auto coverage = [&] {
+                float v;
+                img::readMaskRow(*s->doc().activeLayer()->mask, 5, 6, 1, &v);
+                return v;
+            };
+            auto* invert = w.command(QStringLiteral("image.adjustments.invert"));
+            auto* fade = w.command(QStringLiteral("edit.fade"));
+            QTRY_VERIFY(invert->isEnabled());
+            invert->trigger();
+            QCOMPARE(coverage(), 0.f);
+            QTRY_VERIFY(fade->isEnabled());
+            QCOMPARE(fade->text(), QStringLiteral("Atténuer Négatif…"));
+            const int step = s->history().index();
+            const float eps = depth == img::SampleType::U8 ? .51f / 255 : depth == img::SampleType::U16 ? 2.f / 65535 : 1e-6f;
+            for (bool accept : {true, false}) {
+                QTimer::singleShot(40, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    QTimer::singleShot(1000, dlg, &QDialog::reject);
+                    auto* opacity = dlg->findChild<QSpinBox*>(QStringLiteral("fadeOpacity"));
+                    auto* preview = dlg->findChild<QCheckBox*>();
+                    QVERIFY(opacity && preview);
+                    opacity->setValue(accept ? 50 : 25);
+                    const float expected = accept ? .5f : .75f;
+                    QVERIFY(std::abs(coverage() - expected) <= eps);
+                    preview->setChecked(false);
+                    QCOMPARE(coverage(), 0.f);
+                    preview->setChecked(true);
+                    QVERIFY(std::abs(coverage() - expected) <= eps);
+                    if (accept) dlg->accept();
+                    else dlg->reject();
+                });
+                fade->trigger();
+                QCOMPARE(s->history().index(), step + 1);
+                QVERIFY(std::abs(coverage() - .5f) <= eps);
+            }
+            s->setEditingMask(false);
+            QTRY_VERIFY(!fade->isEnabled());
+        }
+    }
+
+    void fadeEligibility()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(60, 40, true)->session();
+        s->addLayer();
+        QVERIFY(s->fill({255, 0, 0, 255}, {}, QStringLiteral("Remplir")));
+        QVERIFY(s->fadeable());
+        s->setLayerVisible(0, false);
+        QVERIFY(s->fadeable());
+        s->setLayerVisible(1, false);
+        QVERIFY(!s->fadeable());
+        s->setLayerVisible(1, true);
+        QVERIFY(!s->fadeable());
+        auto& d = s->doc();
+        d.activeLayer()->x += 2;
+        s->commit(QStringLiteral("Déplacement"));
+        QVERIFY(!s->fadeable());
+        d.activeLayer()->pixels.fillRect({1, 1, 3, 5}, {0, 60, 0, 255});
+        s->commit(QStringLiteral("Remplir")); // le libellé seul ne détermine pas le type de l'opération
+        QVERIFY(!s->fadeable());
+        w.command(QStringLiteral("image.adjustments.invert"))->trigger();
+        QVERIFY(s->fadeable());
+        s->setActiveLayer(0);
+        QVERIFY(!s->fadeable());
+    }
+
     void fade()
     {
         MainWindow w;
