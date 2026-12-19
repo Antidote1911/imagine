@@ -188,6 +188,22 @@ bool readPath(Reader& c, Path& p)
 
 } // namespace
 
+std::vector<uint8_t> encodePath(const Path& path)
+{
+    Writer w;
+    writePath(w, path);
+    return std::move(w.out);
+}
+
+std::optional<Path> decodePath(std::span<const uint8_t> bytes)
+{
+    if (bytes.empty()) return {};
+    Reader c(bytes.data(), bytes.size());
+    Path path;
+    if (!readPath(c, path) || c.left() != 0) return {};
+    return path;
+}
+
 namespace {
 
 // Corps d'un masque (masque de fusion, masque filtrant) : valeur hors des tuiles, activé, lié, position, tuiles

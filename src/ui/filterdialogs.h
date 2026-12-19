@@ -100,6 +100,8 @@ std::optional<LastFilter> runWind(QWidget* parent, Session* session);
 std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session);
 std::optional<LastFilter> runExtrude(QWidget* parent, Session* session);
 std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session);
+// Source placée, sans les effets qui pourraient avoir élargi ses bords.
+img::Layer beforeSmartFilters(const img::Layer& layer);
 std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session);
 std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session);
 std::optional<FilterFn> recordedLighting(const std::vector<std::string>& values, img::Rect canvas);

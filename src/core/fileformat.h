@@ -39,12 +39,17 @@
 
 #include <cstdint>
 #include <span>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace img {
 
 constexpr int kMaxDocumentSide = 300000; // comme le format PSB
+
+// Même tracé que dans le fichier Imagine, par exemple pour une forme de flou enregistrée dans une action.
+std::vector<uint8_t> encodePath(const Path& path);
+std::optional<Path> decodePath(std::span<const uint8_t> bytes);
 
 std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t> thumbnailPng = {});
 // Renvoie false et remplit error (texte pour l'utilisateur) si les données ne sont pas un document valide.

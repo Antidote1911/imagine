@@ -2618,7 +2618,7 @@ bool flareProfile(const FlareRadial& e, float d, float out[3])
 
 struct FlareGeometry {
     float cx, cy, ax, ay, nx, ny, unit;
-    int w, h;
+    int w, h, x0, y0;
     void point(float t, float perp, float& x, float& y) const
     {
         x = cx + t * ax + perp * unit * nx;
@@ -2636,13 +2636,15 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
         const float reach = kFlareKnots[e.knot + e.knots - 1].d * g.unit;
         float px, py;
         g.point(e.t, e.perp, px, py);
-        const int x0 = std::clamp(static_cast<int>(std::floor(px - reach)), 0, w), x1 = std::clamp(static_cast<int>(std::ceil(px + reach)), 0, w);
-        const int y0 = std::clamp(static_cast<int>(std::floor(py - reach)), 0, h), y1 = std::clamp(static_cast<int>(std::ceil(py + reach)), 0, h);
+        const int x0 = int(std::clamp(double(g.x0) + std::floor(px - reach), 0., double(w)));
+        const int x1 = int(std::clamp(double(g.x0) + std::ceil(px + reach), 0., double(w)));
+        const int y0 = int(std::clamp(double(g.y0) + std::floor(py - reach), 0., double(h)));
+        const int y1 = int(std::clamp(double(g.y0) + std::ceil(py + reach), 0., double(h)));
         parallelFor(static_cast<size_t>(std::max(y1 - y0, 0)), [&](size_t yy) {
             const int y = y0 + static_cast<int>(yy);
-            const float fy = static_cast<float>(y) + 0.5f - py;
+            const float fy = static_cast<float>(y - g.y0) + 0.5f - py;
             for (int x = x0; x < x1; ++x) {
-                const float fx = static_cast<float>(x) + 0.5f - px;
+                const float fx = static_cast<float>(x - g.x0) + 0.5f - px;
                 float v[3];
                 if (!flareProfile(e, std::hypot(fx, fy) / g.unit, v)) continue;
                 float* l = &light[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 3];
@@ -2657,9 +2659,9 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
         const float a = s.angle * 3.14159265f / 180, sn = std::sin(a), cs = std::cos(a);
         const float half = std::max(s.half, 1e-3f), taper = std::clamp(s.taper, 0.01f, 1.0f), width = std::max(s.width, 1e-3f);
         parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-            const float fy = static_cast<float>(yy) + 0.5f - py;
+            const float fy = static_cast<float>(int(yy) - g.y0) + 0.5f - py;
             for (int x = 0; x < w; ++x) {
-                const float fx = static_cast<float>(x) + 0.5f - px;
+                const float fx = static_cast<float>(x - g.x0) + 0.5f - px;
                 const float across = (-fx * sn + fy * cs) / g.unit / width;
                 if (std::isnan(across) || std::abs(across) > 4) continue;
                 const float along = std::abs((fx * cs + fy * sn) / g.unit);
@@ -2677,7 +2679,7 @@ void addFlareLevel(const FlareLevel& level, float weight, const FlareGeometry& g
         float lastX = NAN, lastY = NAN;
         for (int i = 0; i < steps; ++i) {
             const float rad = r0 + static_cast<float>(i) * 0.35f;
-            const float px = std::floor(g.cx + rad * cs), py = std::floor(g.cy + rad * sn);
+            const float px = g.x0 + std::floor(g.cx + rad * cs), py = g.y0 + std::floor(g.cy + rad * sn);
             if (px == lastX && py == lastY) continue;
             lastX = px;
             lastY = py;
@@ -2697,10 +2699,12 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
     if (w <= 0 || h <= 0) return;
     if (canvas.empty()) canvas = {0, 0, w, h};
     const float bw = static_cast<float>(canvas.w), bh = static_cast<float>(canvas.h);
-    const float cx = canvas.x + centerX * bw, cy = canvas.y + centerY * bh;
-    const float ax = canvas.x + bw / 2 - cx, ay = canvas.y + bh / 2 - cy, len = std::hypot(ax, ay);
+    // Résoudre les reflets dans le repère du contenu. Ajouter l'origine entière au dernier
+    // moment évite de changer les arrondis d'un halo quand on translate l'objet dynamique.
+    const float cx = centerX * bw, cy = centerY * bh;
+    const float ax = bw / 2 - cx, ay = bh / 2 - cy, len = std::hypot(ax, ay);
     if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(len)) return;
-    FlareGeometry g{cx, cy, ax, ay, len > 1e-6f ? -ay / len : 0.0f, len > 1e-6f ? ax / len : 1.0f, std::max(bw / 800, 1e-6f), w, h};
+    FlareGeometry g{cx, cy, ax, ay, len > 1e-6f ? -ay / len : 0.0f, len > 1e-6f ? ax / len : 1.0f, std::max(bw / 800, 1e-6f), w, h, canvas.x, canvas.y};
     std::vector<float> light(static_cast<size_t>(w) * static_cast<size_t>(h) * 3, 0.0f);
     // Les deux niveaux mesurés qui encadrent la luminosité, mélangés
     const int first = kFlareLens[static_cast<int>(lens)][0], count = kFlareLens[static_cast<int>(lens)][1];

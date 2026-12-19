@@ -8,6 +8,9 @@
 #include "shapepicker.h"
 
 #include "core/channels.h"
+#include "core/fileformat.h"
+#include "core/geometry.h"
+#include "core/smartobject.h"
 #include "core/layermask.h"
 #include "core/nativepixels.h"
 
@@ -22,6 +25,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
@@ -945,6 +951,18 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
     return r;
 }
 
+img::Layer beforeSmartFilters(const img::Layer& layer)
+{
+    auto placed = layer;
+    if (layer.smart && layer.smart->filtersEnabled && !layer.smart->filters.empty()) {
+        auto smart = std::make_shared<img::SmartObject>(*layer.smart);
+        smart->filtersEnabled = false;
+        placed.smart = std::move(smart);
+        img::renderSmartObject(placed);
+    }
+    return placed;
+}
+
 namespace {
 
 // Vignette de l'image où un clic ou un glisser place le centre du halo (croix)
@@ -958,9 +976,22 @@ public:
         setCursor(Qt::CrossCursor);
     }
     QPointF center() const { return center_; }
+    void record(QDialog& dlg)
+    {
+        state_ = new QLineEdit(&dlg);
+        state_->setObjectName(QStringLiteral("flarePosition"));
+        state_->hide();
+        store();
+        connect(state_, &QLineEdit::textChanged, this, [this](const QString& text) {
+            const auto v = QJsonDocument::fromJson(text.toUtf8()).array();
+            if (v.size() == 2 && v[0].isDouble() && v[1].isDouble()) setCenter({v[0].toDouble(), v[1].toDouble()});
+            else store();
+        });
+    }
     void setCenter(QPointF c)
     {
         center_ = QPointF(std::clamp(c.x(), 0.0, 1.0), std::clamp(c.y(), 0.0, 1.0));
+        store();
         update();
         moved_();
     }
@@ -972,9 +1003,11 @@ protected:
         p.fillRect(rect(), Qt::black);
         p.drawImage(0, 0, image_);
         const QPointF c(center_.x() * width(), center_.y() * height());
-        p.setPen(QPen(Qt::white, 1));
-        p.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
-        p.drawLine(c - QPointF(0, 6), c + QPointF(0, 6));
+        for (const auto& pen : {QPen(Qt::black, 3), QPen(Qt::white, 1)}) {
+            p.setPen(pen);
+            p.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
+            p.drawLine(c - QPointF(0, 6), c + QPointF(0, 6));
+        }
     }
     void mousePressEvent(QMouseEvent* e) override { place(e->position()); }
     void mouseMoveEvent(QMouseEvent* e) override
@@ -983,6 +1016,12 @@ protected:
     }
 
 private:
+    void store()
+    {
+        const QSignalBlocker block(state_);
+        state_->setText(QString::fromUtf8(QJsonDocument(QJsonArray{center_.x(), center_.y()}).toJson(QJsonDocument::Compact)));
+    }
+    QLineEdit* state_ = nullptr;
     void place(QPointF p) { setCenter(QPointF(p.x() / width(), p.y() / height())); }
     QImage image_;
     QPointF center_;
@@ -997,7 +1036,23 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
     AdjustDialog dlg(parent, session, QObject::tr("Halo"));
     QDoubleSpinBox* brightness = dlg.addSlider(QObject::tr("Luminosité :"), 10, 300, remembered(QStringLiteral("flareBrightness"), 100), 0);
     brightness->setSuffix(QStringLiteral(" %"));
-    auto* center = new FlareCenter(session->render(), QPointF(0.5, 0.5), [&dlg] { dlg.changed(); });
+    // Sur un objet dynamique, le halo se place dans le contenu avant filtrage. Ne pas inclure
+    // les autres calques ni les bords transparents du document dans la vignette.
+    QImage preview;
+    if (session->smartFilterTarget()) {
+        const auto placed = beforeSmartFilters(*session->doc().activeLayer());
+        const auto r = img::contentBounds(placed);
+        if (!r.empty()) {
+            const QSize size = QSize(r.w, r.h).scaled(300, 200, Qt::KeepAspectRatio).expandedTo({1, 1});
+            preview = QImage(size, QImage::Format_RGBA8888);
+            for (int y = 0; y < size.height(); ++y)
+                for (int x = 0; x < size.width(); ++x) {
+                    const auto p = placed.pixelAt(r.x + int((x + 0.5) * r.w / size.width()), r.y + int((y + 0.5) * r.h / size.height()));
+                    preview.setPixelColor(x, y, QColor(p.r, p.g, p.b, p.a));
+                }
+        }
+    } else preview = session->render();
+    auto* center = new FlareCenter(preview, QPointF(0.5, 0.5), [&dlg] { dlg.changed(); });
     dlg.addRow(QObject::tr("Centre du halo :"), center);
     auto* lensBox = new QGroupBox(QObject::tr("Type d'objectif"));
     auto* lensLayout = new QVBoxLayout(lensBox);
@@ -1012,6 +1067,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         lensLayout->addWidget(b);
     }
     dlg.addRow(lensBox);
+    center->record(dlg);
     QObject::connect(lenses, &QButtonGroup::idToggled, &dlg, [&dlg](int, bool on) {
         if (on) dlg.changed();
     });
@@ -1019,9 +1075,14 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         const float b = static_cast<float>(brightness->value());
         const QPointF c = center->center();
         const auto lens = static_cast<img::FlareLens>(std::max(lenses->checkedId(), 0));
-        return Fn([b, c, lens, canvas = session->doc().bounds()](img::FloatImage& px, int w, int h, int x0, int y0) {
-            img::lensFlare(px, w, h, b, static_cast<float>(c.x()), static_cast<float>(c.y()), lens, canvas.translated(-x0, -y0));
-        }, kLayer, kRgb);
+        const auto render = [b, c, lens](img::Rect bounds, img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::lensFlare(px, w, h, b, float(c.x()), float(c.y()), lens, bounds.translated(-x0, -y0));
+        };
+        Fn fn(std::bind_front(render, session->doc().bounds()), kLayer, kRgb);
+        fn.atBounds = [render](const img::FilterArea& area, const img::Mask&) {
+            return std::bind_front(render, area.content.empty() ? area.canvas : area.content);
+        };
+        return fn;
     });
     if (r) {
         remember(QStringLiteral("flareBrightness"), brightness->value());
@@ -1045,14 +1106,51 @@ std::optional<LastFilter> runShapeBlur(QWidget* parent, Session* session)
     auto* picker = new ShapePicker;
     picker->setObjectName(QStringLiteral("shapeBlurShapes"));
     picker->setMinimumHeight(180);
-    auto* current = new QLabel(QString::fromStdString(shape->name));
+    auto* row = new QWidget;
+    auto* fields = new QHBoxLayout(row);
+    fields->setContentsMargins(0, 0, 0, 0);
+    auto* sample = new QLabel;
+    auto* current = new QLabel;
     current->setObjectName(QStringLiteral("shapeBlurName"));
-    dlg.addRow(QObject::tr("Forme :"), current);
+    current->setTextFormat(Qt::PlainText);
+    current->setWordWrap(true);
+    current->setMaximumWidth(270);
+    fields->addWidget(sample);
+    fields->addWidget(current, 1);
+    dlg.addRow(QObject::tr("Forme :"), row);
     dlg.addRow(picker);
-    QObject::connect(picker, &ShapePicker::chosen, &dlg, [&dlg, shape, current](const img::ShapePreset& p) {
+    // Garder le tracé avec l'action et le filtre, y compris si la forme est ensuite renommée ou supprimée.
+    auto* state = new QLineEdit(&dlg);
+    state->setObjectName(QStringLiteral("shapeBlurPath"));
+    state->setMaxLength(16 * 1024 * 1024);
+    state->hide();
+    const auto sync = [=] {
+        sample->setPixmap(shapeIcon(shape->path, {32, 32}).pixmap(32, 32));
+        const auto name = QString::fromStdString(shape->name);
+        current->setText(name);
+        const auto bytes = img::encodePath(shape->path);
+        const auto path = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())).toBase64();
+        const QSignalBlocker block(state);
+        state->setText(QString::fromUtf8(QJsonDocument(QJsonArray{name, QString::fromLatin1(path)}).toJson(QJsonDocument::Compact)));
+    };
+    sync();
+    const auto choose = [&dlg, shape, sync](const img::ShapePreset& p) {
         *shape = p;
-        current->setText(QString::fromStdString(p.name));
+        sync();
         dlg.changed();
+    };
+    QObject::connect(picker, &ShapePicker::chosen, &dlg, choose);
+    QObject::connect(state, &QLineEdit::textChanged, &dlg, [choose, sync](const QString& text) {
+        const auto v = QJsonDocument::fromJson(text.toUtf8()).array();
+        if (v.size() == 2 && v[0].isString() && v[1].isString()) {
+            const auto decoded = QByteArray::fromBase64(v[1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+            const auto path = img::decodePath({reinterpret_cast<const uint8_t*>(decoded.constData()), size_t(decoded.size())});
+            if (path && !path->empty()) {
+                choose({v[0].toString().toStdString(), *path});
+                return;
+            }
+        }
+        sync();
     });
     const auto r = runFilter(dlg, session, QObject::tr("Flou de forme"), [radius, shape] {
         const float rad = static_cast<float>(radius->value());

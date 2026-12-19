@@ -622,7 +622,7 @@ Fait :
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Flou de forme, Halo, Dispersion, Correction de l'objectif, rendus
+      Dispersion, Correction de l'objectif, rendus
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
       « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
@@ -1093,6 +1093,9 @@ Fait :
       Texture avec relief inversable. Réglages conservés dans les actions et les filtres dynamiques.
 - [ ] Eclairage garde une boîte de réglages à côté de l’image. Les paramètres prédéfinis restent grisés
       et la couleur de l’ambiance n’est pas réglable.
+- [x] Halo et Flou de forme dans les actions et sur un objet dynamique. Le centre du halo suit les limites
+      du contenu avant filtrage. Le tracé de la forme est conservé dans le fichier Imagine même si
+      la bibliothèque change. Sa vignette reste affichée pendant l’édition du filtre.
 - [ ] Flou de forme : la liste montre les formes d'Imagine, pas celles de Photoshop
 - [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
       grisés
