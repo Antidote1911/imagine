@@ -192,6 +192,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   it) and a drag elsewhere redraws it; its start and end, color stops and midpoints are edited on the image (add, move,
   tear off, Alt to sample, arrow keys to turn it), the options bar and the Properties panel edit it live; Classic
   Gradient paints pixels; on a layer mask each method stores Photoshop's gray levels (working gray conversion)
+- On a Gradient fill layer, use the Contextual Task Bar to choose or save a preset, change the style or reverse
+  the gradient. Click **Edit Opacity Stops**, then select a stop on the line. Click the circle in the bar to
+  open the opacity slider. The canvas and Properties panel share the selected stop. One **Undo** restores the
+  value from before the drag.
 - In 32-bit RGB and Grayscale documents, Classic Gradient paints opaque black and white gradients in
   linear light. Swapping the two colors gives the same result as selecting Reverse. The Stripes method
   holds the first color until the second stop.

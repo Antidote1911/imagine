@@ -84,6 +84,7 @@ public:
     void centerOn(QPointF docPoint);
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
+    bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
     void zoomBy(double factor);
@@ -325,12 +326,9 @@ public:
     int liveGradientLayer() const;   // le calque Dégradé dont la ligne est montrée, ou -1
     // Le style, Inverser ou Simuler de la barre d'options modifient le calque Dégradé choisi, un état chacun
     void liveGradientOptionsEdited(bool style, bool reverse, bool dither);
-    // Arrêt choisi sur la ligne (partagé avec le panneau Propriétés) : couleur ou milieu, son rang ; -1 : aucun
-    struct LiveGradientStop {
-        bool midpoint = false;
-        int index = -1;
-        bool operator==(const LiveGradientStop&) const = default;
-    };
+    using LiveGradientStop = Session::GradientStop;
+    bool gradientOpacityStops() const { return tools_->gradientOpacityStops; }
+    void setGradientOpacityStops(bool on);
     LiveGradientStop liveGradientSelection() const;
     void setLiveGradientSelection(LiveGradientStop stop);
     // Points d'écran (widget, sans rotation de la vue) des parties de la ligne, pour les tests : début, fin (pour
@@ -386,6 +384,7 @@ signals:
     void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)
+    void gradientGestureChanged();
     void cropMoved(); // le cadre de recadrage bouge pendant un glisser
     void rulerChanged();
     void removeWaitingChanged(int strokes);
@@ -657,12 +656,6 @@ private:
     };
     LiveDrag liveDrag_;
     LiveHit liveFocus_;   // la dernière partie appuyée : les touches agissent sur elle
-    struct LiveSelection {
-        uint64_t layer = 0;
-        size_t stops = 0;
-        LiveGradientStop stop;
-    };
-    LiveSelection liveSel_;
     LiveHit liveHit(QPointF pos) const;
     bool livePress(QPointF pos, Qt::KeyboardModifiers mods);
     void liveMove(QPointF pos, Qt::KeyboardModifiers mods);

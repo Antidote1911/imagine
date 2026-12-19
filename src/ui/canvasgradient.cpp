@@ -60,6 +60,7 @@ struct Screen {
     QPointF s, e, end;
     bool angle = false, reverse = false;
     img::GradientType style = img::GradientType::Linear;
+    bool opacity = false;
     std::vector<img::LiveStop> stops;
 };
 
@@ -84,7 +85,7 @@ QPolygonF midpointShape(const Screen& v, QPointF at)
 
 std::optional<float> midpointOf(const Screen& v, int i)
 {
-    if (i < 0 || i + 1 >= static_cast<int>(v.stops.size())) return std::nullopt;
+    if (v.opacity || i < 0 || i + 1 >= static_cast<int>(v.stops.size())) return std::nullopt;
     const img::LiveStop &a = v.stops[static_cast<size_t>(i)], &b = v.stops[static_cast<size_t>(i + 1)];
     if (b.location - a.location <= 0.001f) return std::nullopt;
     return a.location + a.midpoint * (b.location - a.location);
@@ -117,25 +118,17 @@ bool CanvasWidget::liveGradientForced() const
 {
     const img::Document& d = session_->doc();
     const int i = d.activeOrNone();
-    if (i < 0 || session_->alphaTarget() >= 0 || session_->inQuickMask()) return false;
+    if (i < 0 || session_->alphaTarget() >= 0 || session_->inQuickMask() || session_->editingMask()) return false;
     const img::Layer& l = d.layer(i);
     return l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape && d.shown(i) && l.allLocks() == 0;
 }
 
-bool CanvasWidget::gradientMaskControls() const
-{
-    const img::Layer* l = session_->doc().activeLayer();
-    return session_->editingMask() && !(l && l->fill && l->fill->kind == img::FillContent::Kind::Gradient && !l->shape);
-}
+bool CanvasWidget::gradientMaskControls() const { return session_->editingMask(); }
 
 bool CanvasWidget::liveGradientMode() const
 {
     if (tools_->tool != Tool::Gradient || (tools_->gradient.classic && !liveGradientForced())) return false;
-    if (session_->alphaTarget() >= 0 || session_->inQuickMask()) return false; // couche alpha, masque rapide : pixels
-    if (!session_->editingMask()) return true;
-    // Un masque de fusion ciblé reste peint, sauf celui d'un calque Dégradé (qui le cible dès sa création)
-    const img::Layer* l = session_->doc().activeLayer();
-    return l && l->fill && l->fill->kind == img::FillContent::Kind::Gradient && !l->shape && l->visible;
+    return session_->alphaTarget() < 0 && !session_->inQuickMask() && !session_->editingMask();
 }
 
 int CanvasWidget::liveGradientLayer() const
@@ -145,24 +138,46 @@ int CanvasWidget::liveGradientLayer() const
     const int i = d.activeOrNone();
     if (i < 0) return -1;
     const img::Layer& l = d.layer(i);
-    return l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape && l.visible ? i : -1;
+    return l.fill && l.fill->kind == img::FillContent::Kind::Gradient && !l.shape && d.shown(i) ? i : -1;
 }
 
 CanvasWidget::LiveGradientStop CanvasWidget::liveGradientSelection() const
 {
-    const int i = liveGradientLayer();
-    if (i < 0) return {};
-    const img::Layer& l = session_->doc().layer(i);
-    if (liveSel_.layer != l.uid || liveSel_.stops != l.fill->stops.size()) return {};
-    return liveSel_.stop;
+    if (liveGradientLayer() < 0) return {};
+    const auto sel = session_->gradientSelection();
+    return sel.opacity == gradientOpacityStops() && !(sel.opacity && sel.midpoint) ? sel : LiveGradientStop{};
 }
 
 void CanvasWidget::setLiveGradientSelection(LiveGradientStop stop)
 {
-    const int i = session_->doc().activeOrNone();
-    if (i < 0 || !session_->doc().layer(i).fill) return;
-    const img::Layer& l = session_->doc().layer(i);
-    liveSel_ = {l.uid, l.fill->stops.size(), stop};
+    stop.opacity = gradientOpacityStops();
+    session_->selectGradientStop(stop);
+}
+
+void CanvasWidget::setGradientOpacityStops(bool on)
+{
+    if (on == gradientOpacityStops()) return;
+    tools_->gradientOpacityStops = on;
+    const int layer = session_->doc().activeOrNone();
+    if (layer >= 0 && session_->doc().layer(layer).fill) {
+        const auto sel = session_->gradientSelection();
+        if (sel.opacity != on || sel.midpoint) {
+            // Le changement de rangée garde l'arrêt à la même position, s'il existe.
+            const auto& fill = *session_->doc().layer(layer).fill;
+            int index = -1;
+            if (sel.index >= 0 && !sel.midpoint) {
+                const float t = img::liveStops(fill, sel.opacity)[static_cast<size_t>(sel.index)].location;
+                const auto row = img::liveStops(fill, on);
+                for (size_t i = 0; i < row.size(); ++i)
+                    if (std::abs(t - row[i].location) < 1.e-4f) {
+                        index = static_cast<int>(i);
+                        break;
+                    }
+            }
+            setLiveGradientSelection({false, index});
+            liveFocus_ = index < 0 ? LiveHit{} : LiveHit{LivePart::Stop, index};
+        }
+    }
     update();
 }
 
@@ -184,7 +199,8 @@ Screen screenOf(const CanvasWidget& c, const img::FillContent& f, img::Rect fram
         const double len = length(ray);
         v.end = v.s + (len > 0 ? ray / len : QPointF(1, 0)) * (len + kAngleEndOffset);
     }
-    v.stops = img::liveStops(f);
+    v.opacity = c.gradientOpacityStops();
+    v.stops = img::liveStops(f, v.opacity);
     return v;
 }
 } // namespace
@@ -303,7 +319,7 @@ bool CanvasWidget::livePress(QPointF pos, Qt::KeyboardModifiers mods)
     if (mods & Qt::AltModifier) {
         // Alt avec un arrêt de couleur choisi : la couleur de l'image sous le relâchement va à l'arrêt (#17501) ; sinon
         // Alt reste la Pipette du premier plan
-        if (layer < 0 || mods != Qt::AltModifier || liveGradientSelection().midpoint || liveGradientSelection().index < 0) return false;
+        if (layer < 0 || gradientOpacityStops() || mods != Qt::AltModifier || liveGradientSelection().midpoint || liveGradientSelection().index < 0) return false;
         start({LivePart::Sample, liveGradientSelection().index});
         return true;
     }
@@ -329,7 +345,6 @@ bool CanvasWidget::livePress(QPointF pos, Qt::KeyboardModifiers mods)
                 return true;
             }
             start(hit);
-            if (hit.part != LivePart::Add && hit.part != LivePart::Radius) liveFocus_ = hit;
             // Une fin choisit l'arrêt de couleur qui s'y tient ; un arrêt ou un milieu, lui-même
             const Screen v = screenOf(*this, liveDrag_.base, liveDrag_.frame);
             const int last = static_cast<int>(v.stops.size()) - 1;
@@ -337,6 +352,7 @@ bool CanvasWidget::livePress(QPointF pos, Qt::KeyboardModifiers mods)
             else if (hit.part == LivePart::Midpoint) setLiveGradientSelection({true, hit.index});
             else if (hit.part == LivePart::Start) setLiveGradientSelection({false, v.reverse ? last : 0});
             else if (hit.part == LivePart::End) setLiveGradientSelection({false, v.reverse ? 0 : last});
+            if (hit.part != LivePart::Add && hit.part != LivePart::Radius) liveFocus_ = hit;
             update();
             return true;
         }
@@ -446,7 +462,7 @@ void CanvasWidget::gradientDrawRelease()
     gradientMade_ = -1;
     if (now < 0) return;
     session_->commit(tr("Nouveau calque %1").arg(tr("Dégradé")));
-    liveSel_ = {};
+    session_->selectGradientStop({});
     liveFocus_ = {};
     emit session_->layersChanged();
 }
@@ -601,7 +617,7 @@ void CanvasWidget::liveMove(QPointF pos, Qt::KeyboardModifiers mods)
             setLiveGradientSelection({});
             break;
         }
-        const int j = img::moveLiveStop(f, g.hit.index, img::roundStopLocation(t));
+        const int j = img::moveLiveStop(f, g.hit.index, img::roundStopLocation(t), v.opacity);
         setLiveGradientSelection({false, j});
         liveFocus_ = {LivePart::Stop, j};
         break;
@@ -651,9 +667,10 @@ void CanvasWidget::liveRelease()
         const float t = img::roundStopLocation(located(v, g.origin).first);
         img::FillContent f = g.base;
         const QColor fg = tools_->foreground;
-        const int i = img::addLiveStop(f, t, {static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF())});
+        const int i = v.opacity ? img::addLiveOpacityStop(f, t)
+                                : img::addLiveStop(f, t, {static_cast<float>(fg.redF()), static_cast<float>(fg.greenF()), static_cast<float>(fg.blueF())});
         if (i < 0) return;
-        liveGradientCommit(g.layer, f, label("Nouvel arrêt de couleur"), true);
+        liveGradientCommit(g.layer, f, v.opacity ? label("Modifier le remplissage en dégradé") : label("Nouvel arrêt de couleur"), true);
         setLiveGradientSelection({false, i});
         liveFocus_ = {LivePart::Stop, i};
         return;
@@ -667,7 +684,7 @@ void CanvasWidget::liveRelease()
         // Arrachée à 100 points (#17498) ; un arrêt tiré puis reposé laisse un état lui aussi
         if (g.torn) {
             f = g.base;
-            img::removeLiveStop(f, g.hit.index);
+            img::removeLiveStop(f, g.hit.index, gradientOpacityStops());
             setLiveGradientSelection({});
             liveFocus_ = {};
         }
@@ -690,13 +707,14 @@ void CanvasWidget::liveRelease()
         break;
     }
     }
-    liveGradientCommit(g.layer, f, name, always);
+    liveGradientCommit(g.layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : name, always);
 }
 
 // Double-clic sur un arrêt ou une fin : le Sélecteur de couleurs de cet arrêt (#17505), un état « Modifier la couleur de
 // l'arrêt de couleur » (#17495)
 bool CanvasWidget::liveDoubleClick(QPointF pos)
 {
+    if (gradientOpacityStops()) return false;
     const int layer = liveGradientLayer();
     if (layer < 0) return false;
     const LiveHit hit = liveHit(pos);
@@ -747,19 +765,20 @@ bool CanvasWidget::liveKey(QKeyEvent* e)
         return true;
     }
     if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
-        const int last = static_cast<int>(f.stops.size()) - 1;
+        const int last = static_cast<int>(img::liveStops(f, gradientOpacityStops()).size()) - 1;
         if ((liveFocus_.part == LivePart::Start || liveFocus_.part == LivePart::End) && !sel.midpoint) {
             const int end = (liveFocus_.part == LivePart::Start) != f.reverse ? 0 : last;
             if (sel.index != end) return false;
-            liveSel_ = {};
+            if (gradientOpacityStops()) return true;
+            session_->selectGradientStop({});
             liveFocus_ = {};
             session_->removeLayer(); // un état « Supprimer le calque »
             return true;
         }
         if (liveFocus_.part == LivePart::Stop && !sel.midpoint && sel.index >= 0) {
-            if (!img::removeLiveStop(f, sel.index)) return true; // deux arrêts au moins
-            liveGradientCommit(layer, f, label("Supprimer l'arrêt de couleur"), true);
-            liveSel_ = {};
+            if (!img::removeLiveStop(f, sel.index, gradientOpacityStops())) return true; // deux arrêts au moins
+            liveGradientCommit(layer, f, gradientOpacityStops() ? label("Modifier le remplissage en dégradé") : label("Supprimer l'arrêt de couleur"), true);
+            session_->selectGradientStop({});
             liveFocus_ = {};
             return true;
         }

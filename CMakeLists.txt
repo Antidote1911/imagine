@@ -399,6 +399,7 @@ add_library(imagine_ui STATIC
     src/ui/notespanel.h src/ui/notespanel.cpp
     src/ui/navigatorpanel.h src/ui/navigatorpanel.cpp
     src/ui/histogrampanel.h src/ui/histogrampanel.cpp
+    src/ui/gradienttaskbar.h src/ui/gradienttaskbar.cpp
     src/ui/gradientpicker.h src/ui/gradientpicker.cpp src/ui/gradienteditor.h src/ui/gradienteditor.cpp
     src/ui/patternpicker.h src/ui/patternpicker.cpp
     src/ui/shapepicker.h src/ui/shapepicker.cpp

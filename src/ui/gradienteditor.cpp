@@ -136,6 +136,7 @@ void GradientBar::select(Selection s)
 
 float GradientBar::location() const
 {
+    if (selection_.index < 0) return 0;
     if (selection_.midpoint) {
         const auto& m = selection_.row == Row::Color ? gradient_.colorMidpoints : gradient_.opacityMidpoints;
         return static_cast<size_t>(selection_.index) < m.size() ? m[static_cast<size_t>(selection_.index)] : 0.5f;
@@ -145,6 +146,7 @@ float GradientBar::location() const
 
 void GradientBar::setLocation(float v)
 {
+    if (selection_.index < 0) return;
     if (selection_.midpoint) {
         auto& m = mids(selection_.row);
         if (static_cast<size_t>(selection_.index) < m.size()) m[static_cast<size_t>(selection_.index)] = std::clamp(v, 0.05f, 0.95f);
@@ -160,13 +162,13 @@ void GradientBar::setLocation(float v)
 
 float GradientBar::opacity() const
 {
-    if (selection_.row != Row::Opacity || selection_.midpoint) return 1;
+    if (selection_.index < 0 || selection_.row != Row::Opacity || selection_.midpoint) return 1;
     return gradient_.opacity[static_cast<size_t>(selection_.index)].second;
 }
 
 void GradientBar::setOpacity(float v)
 {
-    if (selection_.row != Row::Opacity || selection_.midpoint) return;
+    if (selection_.index < 0 || selection_.row != Row::Opacity || selection_.midpoint) return;
     gradient_.opacity[static_cast<size_t>(selection_.index)].second = std::clamp(v, 0.0f, 1.0f);
     update();
     emit changed();
@@ -174,13 +176,13 @@ void GradientBar::setOpacity(float v)
 
 img::GradientPreset::ColorStop GradientBar::color() const
 {
-    if (selection_.row != Row::Color || selection_.midpoint) return {};
+    if (selection_.index < 0 || selection_.row != Row::Color || selection_.midpoint) return {};
     return gradient_.colors[static_cast<size_t>(selection_.index)];
 }
 
 void GradientBar::setColor(const img::GradientPreset::ColorStop& c)
 {
-    if (selection_.row != Row::Color || selection_.midpoint) return;
+    if (selection_.index < 0 || selection_.row != Row::Color || selection_.midpoint) return;
     auto& stop = gradient_.colors[static_cast<size_t>(selection_.index)];
     stop.source = c.source;
     stop.rgb = c.rgb;
@@ -188,7 +190,7 @@ void GradientBar::setColor(const img::GradientPreset::ColorStop& c)
     emit changed();
 }
 
-bool GradientBar::canDelete() const { return !selection_.midpoint && stopCount(selection_.row) > 2; }
+bool GradientBar::canDelete() const { return selection_.index >= 0 && !selection_.midpoint && stopCount(selection_.row) > 2; }
 
 void GradientBar::deleteSelected()
 {
@@ -341,8 +343,10 @@ void GradientBar::mouseMoveEvent(QMouseEvent* e)
 
 void GradientBar::mouseReleaseEvent(QMouseEvent*)
 {
+    if (!dragging_) return;
     if (removing_) deleteSelected();
     dragging_ = removing_ = false;
+    emit dragFinished();
 }
 
 void importGradientsFile(QWidget* parent)

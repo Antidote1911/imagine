@@ -1,5 +1,4 @@
 #include "propertiespanel.h"
-#include <QGuiApplication>
 #include <QCheckBox>
 #include "core/livegradient.h"
 #include "core/filllayer.h"
@@ -888,42 +887,49 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     };
     auto* bar = new GradientBar(img::fillGradientPreset(fill), Qt::black, Qt::white);
     bar->setObjectName(QStringLiteral("propertiesGradientBar"));
+    const auto showSelection = [bar, s = session_, uid = session_->doc().layer(index).uid] {
+        if (!s || !s->doc().activeLayer() || s->doc().activeLayer()->uid != uid) return;
+        const auto sel = s->gradientSelection();
+        const QSignalBlocker block(bar);
+        bar->select({sel.opacity ? GradientBar::Row::Opacity : GradientBar::Row::Color, sel.index, sel.midpoint});
+    };
+    showSelection();
+    connect(session_, &Session::gradientSelectionChanged, bar, showSelection);
+    const auto shareSelection = [bar, s = session_, uid = session_->doc().layer(index).uid] {
+        if (!s || !s->doc().activeLayer() || s->doc().activeLayer()->uid != uid) return;
+        // L'ajout ou le retrait sélectionne avant de publier le nouveau dégradé. Attendre alors changed.
+        const auto& fill = s->doc().activeLayer()->fill;
+        if (!fill || bar->gradient().colors.size() != fill->stops.size() ||
+            bar->gradient().opacity.size() != (fill->opacity.empty() ? 2 : fill->opacity.size())) return;
+        const auto sel = bar->selection();
+        s->selectGradientStop({sel.midpoint, sel.index, sel.row == GradientBar::Row::Opacity});
+    };
+    connect(bar, &GradientBar::selectionChanged, bar, shareSelection);
     bar->setMethod(fill.method);
     sec->addWidget(bar);
-    // Un glisser dans la barre : aperçu sur l'image, puis un état au relâchement (après celui de la barre, qui retire
-    // l'arrêt arraché)
-    auto pending = std::make_shared<std::optional<img::FillContent>>();
-    const auto commitBar = [this, index, pending, current] {
-        if (!*pending || !session_) return;
-        const img::FillContent n = **pending;
-        pending->reset();
-        const img::FillContent* cur = current();
-        if (!cur) return;
-        session_->setLayerFill(index, n);
+    // Inscrire le geste dès le relâchement, après le retrait éventuel d’un arrêt. Un aperçu différé
+    // risquerait de rétablir les anciennes valeurs après une commande de la barre contextuelle.
+    auto before = std::make_shared<std::optional<img::FillContent>>();
+    const auto commitBar = [this, before, current] {
+        if (!*before) return;
+        const auto* cur = current();
+        const bool changed = cur && img::encodeFill(*cur) != img::encodeFill(**before);
+        before->reset();
+        if (!changed) return;
         session_->commit(tr("Modifier le remplissage en dégradé"));
         emit session_->layersChanged();
     };
-    connect(bar, &GradientBar::changed, this, [this, bar, index, pending, current, commitBar] {
+    connect(bar, &GradientBar::changed, this, [this, bar, index, before, current, commitBar, shareSelection] {
         const img::FillContent* cur = current();
         if (!cur) return;
+        if (!*before) *before = *cur;
         img::FillContent n = *cur;
         img::setFillGradient(n, bar->gradient(), {0, 0, 0}, {1, 1, 1});
-        *pending = n;
-        session_->setLayerFill(index, n); // aperçu
-        if (QGuiApplication::mouseButtons() == Qt::NoButton) commitBar();
+        session_->setLayerFill(index, n);
+        shareSelection();
+        if (!bar->dragging()) commitBar();
     });
-    struct ReleaseFilter : QObject {
-        std::function<void()> released;
-        bool eventFilter(QObject* o, QEvent* e) override
-        {
-            if (e->type() == QEvent::MouseButtonRelease) QTimer::singleShot(0, this, released);
-            return QObject::eventFilter(o, e);
-        }
-    };
-    auto* filter = new ReleaseFilter;
-    filter->setParent(bar);
-    filter->released = commitBar;
-    bar->installEventFilter(filter);
+    connect(bar, &GradientBar::dragFinished, this, commitBar);
 
     sec->addWidget(new QLabel(tr("Options")));
     // Style : les cinq boutons de la barre d'options

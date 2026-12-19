@@ -190,7 +190,10 @@ void setFillGradient(FillContent& f, const GradientPreset& preset, std::array<fl
                                          : c.source == GradientPreset::Source::Background ? background
                                                                                           : c.rgb);
     f.midpoints = preset.colorMidpoints;
-    const bool opaque = std::all_of(preset.opacity.begin(), preset.opacity.end(), [](const auto& o) { return o.second >= 1; });
+    // Seule la rangée par défaut est implicite. Des arrêts opaques peuvent avoir été ajoutés ou déplacés.
+    const bool opaque = preset.opacity.size() == 2 && preset.opacity.front().first == 0 && preset.opacity.back().first == 1 &&
+                        preset.opacity.front().second == 1 && preset.opacity.back().second == 1 &&
+                        (preset.opacityMidpoints.empty() || preset.opacityMidpoints.front() == 0.5f);
     f.opacity = opaque ? std::vector<std::pair<float, float>>{} : preset.opacity;
     f.opacityMidpoints = opaque ? std::vector<float>{} : preset.opacityMidpoints;
     f.smoothness = preset.smoothness;
