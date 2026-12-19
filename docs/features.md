@@ -307,6 +307,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - If a linked file changed while the document was closed, Imagine keeps the saved image and marks the link
   as modified. Choose Layer › Smart Objects › Update Modified Content to load the new version. Missing
   or unreadable files also leave the last image intact.
+- Under Preferences › General, turn off Resize Image During Place to let oversized images extend
+  beyond the canvas. Turn off Always Create Smart Objects when Placing to embed images as pixel
+  layers. Select Skip Transform when Placing to accept the placement immediately.
+- Linked files and frame contents remain Smart Objects. A frame centers a smaller embedded image
+  at 100% if it fits on both axes. Larger or linked images fill the frame by default. You can undo
+  a replacement in one step.
 - Place Embedded and Place Linked preserve the exact image center in the transform, including half-pixel
   offsets at 100% and when scaled down. The initial display snaps to the pixel grid to keep details sharp.
 - In Properties › Smart Object, choose Nearest Neighbor, Bilinear or Bicubic under Interpolation.

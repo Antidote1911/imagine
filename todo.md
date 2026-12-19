@@ -485,7 +485,7 @@ Fait :
 - [ ] Préférences : seuls les réglages des info-bulles, du zoom (molette, zoom animé, le zoom redimensionne les
       fenêtres, zoomer sur le point cliqué), du dossier de modules externes supplémentaires, de la liste des fichiers récents,
       de la réduction automatique des panneaux d'icônes (Espace de travail), de l'exportation rapide (format SVG et ancienne fonction « Exporter sous » grisés), des états d'historique, du
-      processeur graphique, des résolutions d'impression et d'écran et la réinitialisation sont faits. Les autres sont
+      processeur graphique, des résolutions d'impression et d'écran, du placement et la réinitialisation sont faits. Les autres sont
       présents et grisés, et plusieurs pages (Intégrations IA, Journal de l'historique,
       Disques de travail, Repères, Modules externes, Texte, Commandes améliorées) n'ont qu'une
       note. « Paramètres RAW par défaut… » reste grisé
@@ -616,11 +616,14 @@ Fait :
       par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
       signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
       illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [x] Préférences › Général, placement (#8492). Redimensionner et Toujours créer des objets dynamiques
+      sont actifs par défaut. Ignorer la transformation est décoché. Les liens et les images de cadres
+      restent des objets dynamiques. Une petite image incorporée tient à 100 % dans le cadre. Une image
+      liée ou trop grande le couvre, sauf si le redimensionnement est désactivé.
 - [ ] Objets dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues). Le cadre
       de Transformation manuelle reste aligné sur la page, pas sur
       l'objet tourné, et L et H ne sont pas relatifs à la taille d'origine du contenu ; un objet déformé ne se
-      convertit pas en calques (il faut le pixelliser) ; l'importation réduit toujours un fichier trop grand
-      (préférence « Redimensionner l'image lors du positionnement » non réglable) ; « Ouvrir en tant qu'objet
+      convertit pas en calques (il faut le pixelliser) ; « Ouvrir en tant qu'objet
       dynamique » nomme le document « nom-1 » (PhotoCraft) ; les objets des bibliothèques Creative Cloud et les
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [x] Nuages, Nuages par différence et Fibres suivent le cadre du contenu placé sur un objet dynamique.

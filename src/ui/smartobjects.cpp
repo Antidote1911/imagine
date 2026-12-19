@@ -518,20 +518,17 @@ void MainWindow::placeFile(bool linked, const QString& given)
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return;
     }
-    // Centré dans le document, réduit pour y tenir s'il est plus grand (Préférences › Général › Redimensionner l'image
-    // lors du positionnement, activé par défaut dans Photoshop)
-    const int dw = s->doc().width(), dh = s->doc().height(), cw = c->width(), ch = c->height();
-    const double k = std::min({1.0, static_cast<double>(dw) / cw, static_cast<double>(dh) / ch});
-    const double tx = (dw - cw * k) / 2, ty = (dh - ch * k) / 2;
-    const img::Homography placement = img::homographyOf(img::Affine{k, 0, 0, k, tx, ty});
+    const img::Document& doc = s->doc();
+    const int cw = c->width(), ch = c->height();
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
-    const img::Layer placed = img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), placement,
-                                                          linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
-                                                          linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &s->doc().color);
-    // Dans le cadre choisi : l'image le remplit, sans transformation ; un cadre vide entièrement verrouillé la laisse à côté,
-    // sauf si c'est un groupe qui le verrouille (PhotoCraft)
-    if (int f = img::frameOf(s->doc(), s->doc().active()); f >= 0) {
-        const img::Document& doc = s->doc();
+    const auto place = [&](const img::Affine& pose) {
+        return img::smartLayerFromDocument(*c, name, QFileInfo(path).fileName().toStdString(), img::homographyOf(pose),
+                                           linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string(),
+                                           linked ? linkedFileStamp(path) : img::LinkedFileStamp{}, &doc.color);
+    };
+    // Le contenu d'un cadre est toujours un objet dynamique. Un cadre vide entièrement verrouillé
+    // laisse l'image incorporée à côté, sauf si c'est un groupe qui le verrouille (PhotoCraft).
+    if (int f = img::frameOf(doc, doc.active()); f >= 0) {
         const bool beside = !linked && (doc.layer(f).locks & img::LockAll) && img::frameContent(doc, f) < 0 && !(doc.parentOf(f) >= 0 && img::frameLocked(doc, doc.parentOf(f)));
         if (!beside) {
             if (img::frameLocked(doc, f)) {
@@ -539,9 +536,10 @@ void MainWindow::placeFile(bool linked, const QString& given)
                 return;
             }
             const bool filled = img::frameContent(doc, f) >= 0;
+            const auto pose = img::frameImagePlacement(doc, f, cw, ch, linked, prefs_.resizeImageDuringPlace);
             s->editLayers(
                 [&](img::Document& d) {
-                    const int at = img::putInFrame(d, f, placed);
+                    const int at = img::putInFrame(d, f, place(pose));
                     if (!linked) {
                         d.layer(at + 1).name = tr("Cadre %1").arg(QString::fromStdString(name)).toStdString();
                         d.setActive(at);
@@ -552,6 +550,13 @@ void MainWindow::placeFile(bool linked, const QString& given)
             return;
         }
     }
+    const int dw = doc.width(), dh = doc.height();
+    const bool smart = linked || prefs_.alwaysCreateSmartObjectsWhenPlacing;
+    const double k = prefs_.resizeImageDuringPlace ? std::min({1.0, double(dw) / cw, double(dh) / ch}) : 1.0;
+    const auto offset = [smart](double v) { return smart && v >= 0 ? v : std::round(v); };
+    const double tx = offset((dw - cw * k) / 2), ty = offset((dh - ch * k) / 2);
+    img::Layer placed = place({k, 0, 0, k, tx, ty});
+    if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
     const int before = s->history().index();
     s->editLayers(
         [&](img::Document& d) {
@@ -563,7 +568,8 @@ void MainWindow::placeFile(bool linked, const QString& given)
             return true;
         },
         linked ? tr("Importer et lier") : tr("Importer et incorporer"));
-    // Comme Photoshop : la transformation manuelle s'ouvre ; Echap retire l'objet importé
+    if (prefs_.skipTransformWhenPlacing) return;
+    // Échap pendant la transformation manuelle retire le calque importé.
     placing_ = canvas;
     placingState_ = s->history().index();
     // Le cadre de placement garde les demi-pixels, même si les pixels affichés sont alignés sur la grille.

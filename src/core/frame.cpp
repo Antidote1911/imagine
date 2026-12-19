@@ -312,6 +312,19 @@ bool fitFrame(Document& doc, int frame, FrameFit how)
     return true;
 }
 
+Affine frameImagePlacement(const Document& doc, int frame, int width, int height, bool linked, bool resize)
+{
+    const auto& mask = doc.layer(frame).vmask;
+    const auto box = mask ? mask->path.controlBounds() : std::nullopt;
+    if (!box || width <= 0 || height <= 0) return {};
+    const auto [x0, y0, x1, y1] = *box;
+    const double w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return {};
+    const bool cover = resize && (linked || width > w || height > h);
+    const double k = cover ? std::max(w / width, h / height) : 1.0;
+    return {k, 0, 0, k, x0 + std::round((w - width * k) / 2), y0 + std::round((h - height * k) / 2)};
+}
+
 int putInFrame(Document& doc, int frame, Layer content)
 {
     std::vector<Layer> layers = doc.layers();
@@ -321,7 +334,6 @@ int putInFrame(Document& doc, int frame, Layer content)
     layers.insert(layers.begin() + from, std::move(content));
     for (Layer& l : layers) l.selected = false;
     doc.restore(std::move(layers), from + 1, doc.selection());
-    fitFrame(doc, from + 1, FrameFit::Fill);
     return from;
 }
 

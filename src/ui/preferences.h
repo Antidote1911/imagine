@@ -17,6 +17,9 @@ struct Preferences {
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
+    bool resizeImageDuringPlace = true;
+    bool alwaysCreateSmartObjectsWhenPlacing = true;
+    bool skipTransformWhenPlacing = false;
     // Espace de travail : « Réduire automatiquement les panneaux d'icônes » (désactivé, comme Photoshop et PhotoCraft)
     bool autoCollapseIconPanels = false;
     bool openAsTabs = true; // « Ouvrir les documents sous forme d'onglets » ; sinon chacun s'ouvre dans sa fenêtre flottante
