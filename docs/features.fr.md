@@ -424,6 +424,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustrait un. Sur l’image, choisissez entre Niveaux de gris, Cache noir, Cache blanc et Masque pour
   prévisualiser le résultat. La pipette lit toujours l’image d’origine. Une sélection existante limite
   le résultat. Seul le bouton OK inscrit une étape dans l’historique.
+  Réglez la limite basse des tons clairs, la limite haute des tons foncés ou les deux limites des tons
+  moyens. Les niveaux vont de 0 à 255 et partagent une tolérance distincte de 0 à 100 %.
+  Couleurs non imprimables sélectionne les couleurs que le profil d’épreuve actif ne peut pas reproduire,
+  même si l’avertissement est masqué.
 - Sélection › Ciel : le ciel bleu, couvert ou de coucher de soleil, aussi vu entre les branches (méthode de PhotoCraft)
 - Edition › Remplissage d'après le contenu… : l'espace de travail de Photoshop sur la sélection du calque actif, avec la Brosse d'échantillonnage (ajouter ou soustraire), le Lasso de la zone de remplissage (nouvelle, ajouter, soustraire, intersection, Dilater et Contracter), la Main et le Zoom ; zone d'échantillonnage Automatique, Rectangulaire ou Personnalisée, teintée dans la couleur et l'opacité choisies, Échantillonner tous les calques ; Adaptation des couleurs et de la rotation, Mise à l'échelle, Miroir ; panneau Aperçu calculé à part ; sortie vers le calque actif, un nouveau calque ou une copie du calque ; Appliquer, OK et son propre historique (calculs de PhotoCraft)
 - Dans cet espace de travail, chaque tracé du Lasso conserve ses réglages de Lissage et de Contour progressif.

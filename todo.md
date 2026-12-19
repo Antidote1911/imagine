@@ -1032,8 +1032,11 @@ Fait :
 - [x] Plage de couleurs. La pipette agit dès l'ouverture sur l'image ou la vignette avec Maj pour ajouter
       et Alt pour soustraire. Niveaux de gris, Cache noir, Cache blanc et Masque montrent la sélection sur
       l'image sans modifier les couleurs prélevées. Les deux aperçus respectent la sélection existante.
-- [ ] Plage de couleurs. « Détecter les visages », « Couleurs non imprimables », Charger et Enregistrer
-      restent grisés.
+- [x] Plage de couleurs. Une limite pour les tons clairs ou foncés, deux pour les tons moyens, de 0 à 255.
+      La tolérance des tons, de 0 à 100 %, est indépendante de la tolérance des couleurs prélevées et des
+      tons chair. Couleurs non imprimables utilise le profil du document et le format d'épreuve de la vue.
+- [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft. Charger et
+      Enregistrer restent grisés en l'absence de prise en charge du format de réglages.
 - [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
       toute image lisible sert de carte, PSD compris
 - [ ] Flou de l'objectif : l'aperçu « Plus précis » est grisé ; pas de clic dans l'aperçu pour choisir la distance

@@ -2,9 +2,9 @@
 
 #include "canvaswidget.h"
 #include "core/adjust.h"
-#include "session.h"
 #include "icons.h"
 #include "imagepick.h"
+#include "session.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -19,7 +19,6 @@
 #include <QRadioButton>
 #include <QSlider>
 #include <QSpinBox>
-#include <QStandardItemModel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -46,7 +45,8 @@ std::array<float, 3> labOf(const QColor& c)
 
 // Derniers réglages : Photoshop les garde d'une ouverture à l'autre
 struct Last {
-    int select = 0;
+    img::RangeSelect select = img::RangeSelect::Sampled;
+    img::ToneLevels tones;
     int fuzziness = 40;
     bool localized = false;
     int rangePercent = 100;
@@ -72,32 +72,28 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     left->addLayout(form);
     auto* select = new QComboBox;
     select->setObjectName(QStringLiteral("rangeSelect"));
-    select->addItem(icons::get(QStringLiteral("pipette")), QObject::tr("Couleurs échantillonnées"));
-    select->insertSeparator(select->count());
-    for (const QString& n : {QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"), QObject::tr("Bleus"), QObject::tr("Magentas")})
-        select->addItem(n);
-    select->insertSeparator(select->count());
-    for (const QString& n : {QObject::tr("Tons clairs"), QObject::tr("Tons moyens"), QObject::tr("Tons foncés")}) select->addItem(n);
-    select->insertSeparator(select->count());
-    select->addItem(QObject::tr("Tons chair"));
-    select->insertSeparator(select->count());
-    select->addItem(QObject::tr("Couleurs non imprimables"));
-    if (auto* model = qobject_cast<QStandardItemModel*>(select->model())) model->item(select->count() - 1)->setEnabled(false); // pas de gestion des couleurs
-    // Index du menu → RangeSelect (les séparateurs sont des entrées de la liste)
-    const auto kindAt = [select](int index) {
-        const QString t = select->itemText(index);
-        const QStringList names{QObject::tr("Couleurs échantillonnées"), QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"),
-                                QObject::tr("Bleus"), QObject::tr("Magentas"), QObject::tr("Tons clairs"), QObject::tr("Tons moyens"), QObject::tr("Tons foncés"),
-                                QObject::tr("Tons chair")};
-        return static_cast<img::RangeSelect>(std::max(0, static_cast<int>(names.indexOf(t))));
+    using Kind = img::RangeSelect;
+    const auto add = [&](Kind k, const QString& text, const QIcon& icon = {}) {
+        select->addItem(icon, text, static_cast<int>(k));
     };
-    const auto indexOf = [select](img::RangeSelect k) {
-        const QStringList names{QObject::tr("Couleurs échantillonnées"), QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"),
-                                QObject::tr("Bleus"), QObject::tr("Magentas"), QObject::tr("Tons clairs"), QObject::tr("Tons moyens"), QObject::tr("Tons foncés"),
-                                QObject::tr("Tons chair")};
-        return select->findText(names[static_cast<int>(k)]);
-    };
-    select->setCurrentIndex(indexOf(static_cast<img::RangeSelect>(last.select)));
+    add(Kind::Sampled, QObject::tr("Couleurs échantillonnées"), icons::get(QStringLiteral("pipette")));
+    select->insertSeparator(select->count());
+    add(Kind::Reds, QObject::tr("Rouges"));
+    add(Kind::Yellows, QObject::tr("Jaunes"));
+    add(Kind::Greens, QObject::tr("Verts"));
+    add(Kind::Cyans, QObject::tr("Cyans"));
+    add(Kind::Blues, QObject::tr("Bleus"));
+    add(Kind::Magentas, QObject::tr("Magentas"));
+    select->insertSeparator(select->count());
+    add(Kind::Highlights, QObject::tr("Tons clairs"));
+    add(Kind::Midtones, QObject::tr("Tons moyens"));
+    add(Kind::Shadows, QObject::tr("Tons foncés"));
+    select->insertSeparator(select->count());
+    add(Kind::SkinTones, QObject::tr("Tons chair"));
+    select->insertSeparator(select->count());
+    add(Kind::OutOfGamut, QObject::tr("Couleurs non imprimables"));
+    select->setCurrentIndex(select->findData(static_cast<int>(last.select)));
+    const auto kind = [select] { return static_cast<Kind>(select->currentData().toInt()); };
     form->addRow(QObject::tr("Sélection :"), select);
     auto* faces = new QCheckBox(QObject::tr("Détecter les visages"));
     faces->setEnabled(false); // pas encore fait
@@ -106,25 +102,40 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     localized->setChecked(last.localized);
     form->addRow(QString(), faces);
     form->addRow(QString(), localized);
-    const auto sliderRow = [&](const QString& name, int lo, int hi, int value, const QString& suffix) {
+    struct Control {
+        QHBoxLayout* row;
+        QSpinBox* box;
+        QSlider* slider;
+        int value() const { return box->value(); }
+        void setEnabled(bool on) const { box->setEnabled(on); slider->setEnabled(on); }
+    };
+    const auto sliderRow = [&](const QString& name, const QString& id, int hi, int value, bool percent = false) {
         auto* row = new QHBoxLayout;
         auto* slider = new QSlider(Qt::Horizontal);
-        slider->setRange(lo, hi);
+        slider->setRange(0, hi);
         slider->setValue(value);
         auto* box = new QSpinBox;
-        box->setRange(lo, hi);
+        box->setObjectName(id);
+        box->setRange(0, hi);
         box->setValue(value);
-        box->setSuffix(suffix);
+        if (percent) box->setSuffix(QStringLiteral(" %"));
         QObject::connect(slider, &QSlider::valueChanged, box, &QSpinBox::setValue);
         QObject::connect(box, &QSpinBox::valueChanged, slider, &QSlider::setValue);
         row->addWidget(slider, 1);
         row->addWidget(box);
         form->addRow(name, row);
-        return std::pair{box, slider};
+        return Control{row, box, slider};
     };
-    const auto [fuzziness, fuzzSlider] = sliderRow(QObject::tr("Tolérance :"), 0, 200, last.fuzziness, QString());
-    fuzziness->setObjectName(QStringLiteral("rangeFuzziness"));
-    const auto [range, rangeSlider] = sliderRow(QObject::tr("Plage :"), 0, 100, last.rangePercent, QStringLiteral(" %"));
+    const auto fuzziness = sliderRow(QObject::tr("Tolérance :"), QStringLiteral("rangeFuzziness"), 200, last.fuzziness);
+    const auto range = sliderRow(QObject::tr("Plage :"), QStringLiteral("rangeRadius"), 100, last.rangePercent, true);
+    const auto toneFuzz = sliderRow(QObject::tr("Tolérance :"), QStringLiteral("rangeToneFuzz"), 100, last.tones.fuzziness, true);
+    const auto shadows = sliderRow(QObject::tr("Tons foncés jusqu’à :"), QStringLiteral("rangeShadows"), 255, last.tones.shadows);
+    const auto highlights = sliderRow(QObject::tr("Tons clairs à partir de :"), QStringLiteral("rangeHighlights"), 255, last.tones.highlights);
+    const auto midLow = sliderRow(QObject::tr("Tons moyens de :"), QStringLiteral("rangeMidLow"), 255, last.tones.midLow);
+    const auto midHigh = sliderRow(QObject::tr("à :"), QStringLiteral("rangeMidHigh"), 255, last.tones.midHigh);
+    const auto levels = [&] { return img::ToneLevels{toneFuzz.value(), shadows.value(), highlights.value(), midLow.value(), midHigh.value()}; };
+    auto* gamutError = new QLabel(QObject::tr("Le profil d’épreuve est indisponible."));
+    left->addWidget(gamutError);
     // L'aperçu, Sélection ou Image
     auto* preview = new RangePreview;
     preview->setObjectName(QStringLiteral("rangePreview"));
@@ -188,11 +199,12 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     o.range = img::LabRange::point(labOf(first));
     const auto options = [&] {
         img::ColorRangeOptions r = o;
-        r.select = kindAt(select->currentIndex());
-        r.fuzziness = static_cast<float>(fuzziness->value());
+        r.select = kind();
+        r.tones = levels();
+        r.fuzziness = static_cast<float>(fuzziness.value());
         r.invert = invert->isChecked();
         if (localized->isChecked() && r.select == img::RangeSelect::Sampled && !r.at.empty())
-            r.localized = static_cast<float>(range->value()) / 100.0f * std::max(composite.width(), composite.height());
+            r.localized = static_cast<float>(range.value()) / 100.0f * std::max(composite.width(), composite.height());
         return r;
     };
     // Comme dans PhotoCraft, deux tailles d'aperçu. La vignette reste petite, l'image peut
@@ -256,20 +268,31 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         preview->setPixmap(QPixmap::fromImage(gray));
     };
     const auto refresh = [&] {
-        const bool sampled = kindAt(select->currentIndex()) == img::RangeSelect::Sampled;
+        const Kind k = kind();
+        const bool sampled = k == Kind::Sampled;
+        const bool tonal = k == Kind::Highlights || k == Kind::Midtones || k == Kind::Shadows;
         localized->setEnabled(sampled);
-        range->setEnabled(sampled && localized->isChecked());
-        rangeSlider->setEnabled(range->isEnabled());
+        form->setRowVisible(range.row, sampled && localized->isChecked());
+        form->setRowVisible(fuzziness.row, !tonal);
+        form->setRowVisible(toneFuzz.row, tonal);
+        form->setRowVisible(shadows.row, k == Kind::Shadows);
+        form->setRowVisible(highlights.row, k == Kind::Highlights);
+        form->setRowVisible(midLow.row, k == Kind::Midtones);
+        form->setRowVisible(midHigh.row, k == Kind::Midtones);
         for (QToolButton* t : tools) t->setEnabled(sampled);
-        fuzziness->setEnabled(sampled || select->currentIndex() >= indexOf(img::RangeSelect::Highlights));
-        fuzzSlider->setEnabled(fuzziness->isEnabled());
+        fuzziness.setEnabled(sampled || k == Kind::SkinTones);
+        if (k == Kind::OutOfGamut && !o.gamutDelta)
+            o.gamutDelta = img::gamutDelta(canvas->session()->doc().color, canvas->viewColor().setup);
+        const bool unavailable = k == Kind::OutOfGamut && !o.gamutDelta;
+        gamutError->setVisible(unavailable);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!unavailable);
         mask.clear();
         updateThumbnail();
         updateCanvas();
     };
     // Un prélèvement au pixel (dx, dy) du document, avec l'outil choisi ou les touches
     const auto pickDoc = [&](int dx, int dy, Qt::KeyboardModifiers mods) {
-        if (kindAt(select->currentIndex()) != img::RangeSelect::Sampled || composite.isNull()) return;
+        if (kind() != img::RangeSelect::Sampled || composite.isNull()) return;
         if (dx < 0 || dy < 0 || dx >= composite.width() || dy >= composite.height()) return;
         const QColor c = composite.pixelColor(dx, dy).toRgb();
         const auto lab = labOf(c);
@@ -284,7 +307,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
             o.range = o.range.grow(lab);
             o.at.push_back({static_cast<float>(dx), static_cast<float>(dy)});
         } else {
-            o.range = o.range.subtract(lab, static_cast<float>(fuzziness->value()));
+            o.range = o.range.subtract(lab, static_cast<float>(fuzziness.value()));
         }
         refresh();
     };
@@ -298,8 +321,8 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     };
     imagepick::attachPick(&dlg, [&](QPoint at, Qt::KeyboardModifiers mods) { pickDoc(at.x(), at.y(), mods); });
     QObject::connect(select, &QComboBox::currentIndexChanged, &dlg, refresh);
-    QObject::connect(fuzziness, &QSpinBox::valueChanged, &dlg, refresh);
-    QObject::connect(range, &QSpinBox::valueChanged, &dlg, refresh);
+    for (const Control& c : {fuzziness, range, toneFuzz, shadows, highlights, midLow, midHigh})
+        QObject::connect(c.box, &QSpinBox::valueChanged, &dlg, refresh);
     for (QCheckBox* c : {localized, invert}) QObject::connect(c, &QCheckBox::toggled, &dlg, refresh);
     QObject::connect(showImage, &QRadioButton::toggled, &dlg, updateThumbnail);
     QObject::connect(previewMode, &QComboBox::currentIndexChanged, &dlg, updateCanvas);
@@ -307,10 +330,11 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     const bool accepted = dlg.exec() == QDialog::Accepted;
     canvas->setColorRangePreview({});
     if (!accepted) return std::nullopt;
-    last.select = static_cast<int>(kindAt(select->currentIndex()));
-    last.fuzziness = fuzziness->value();
+    last.select = kind();
+    last.tones = levels();
+    last.fuzziness = fuzziness.value();
     last.localized = localized->isChecked();
-    last.rangePercent = range->value();
+    last.rangePercent = range.value();
     last.invert = invert->isChecked();
     last.showImage = showImage->isChecked();
     last.previewMode = previewMode->currentIndex();
