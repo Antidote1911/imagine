@@ -1,4 +1,5 @@
 #include "measure.h"
+#include "number.h"
 
 #include "colormanage.h"
 #include "colormode.h"
@@ -553,9 +554,8 @@ std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
             const auto starts = [&](const char* p) { return t.rfind(p, 0) == 0; };
             bool formula = !t.empty() && (t[0] == '=' || t[0] == '@' || t[0] == '\t' || t[0] == '\r' || t[0] == '\n' || starts("\xEF\xBC\x9D") || starts("\xEF\xBC\xA0"));
             if (!formula && !t.empty() && (t[0] == '+' || t[0] == '-' || starts("\xEF\xBC\x8B") || starts("\xEF\xBC\x8D"))) {
-                char* end = nullptr;
-                std::strtod(t.c_str(), &end);
-                formula = !end || *end != 0;
+                double ignored = 0;
+                formula = !parseDecimal(t, ignored);
             }
             if (formula) s = "'" + s;
         }

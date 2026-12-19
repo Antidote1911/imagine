@@ -29,6 +29,7 @@
 #include "core/translate.h"
 #include "core/plugin.h"
 #include "core/json.h"
+#include "core/number.h"
 #include "wasmbuilder.h"
 #include "ffbuilder.h"
 #include "core/filterfactory.h"
@@ -18828,6 +18829,48 @@ void testAutoNest()
     CHECK(autoNest(d, {at("d")}) && d.layer(artboardOf(d, at("d"))).artboard->rect.x == 200);
 }
 
+// Nombres décimaux sous une langue à virgule (Qt règle la langue du programme d'après le système) : le JSON
+// des cadres PSD, des modules externes et les en-têtes lus gardent le point
+static void testDecimalLocale()
+{
+    const std::string saved = std::setlocale(LC_NUMERIC, nullptr);
+    const bool french = std::setlocale(LC_NUMERIC, "fr_FR.UTF-8") || std::setlocale(LC_NUMERIC, "fr_FR.utf8");
+    char probe[16];
+    std::snprintf(probe, sizeof probe, "%.1f", 3.5);
+    if (french) CHECK(std::string(probe) == "3,5"); // la langue à virgule est bien active
+    img::json::Value o = img::json::Value::object();
+    o.set("width", 3.5);
+    o.set("tiny", -1.25e-7);
+    const std::string text = o.dump();
+    CHECK(text == R"({"width":3.5,"tiny":-1.2499999999999999e-07})");
+    const auto back = img::json::parse(text);
+    CHECK(back && back->find("width") && back->find("width")->toNumber() == 3.5 && back->find("tiny")->toNumber() == -1.25e-7);
+    CHECK(!img::json::parse("3,5"));
+    double v = 0;
+    CHECK(img::parseDecimal("2.75", v) && v == 2.75);
+    CHECK(img::parseDecimal("+0.5", v) && v == 0.5);
+    CHECK(img::parseDecimal("-1E3", v) && v == -1000);
+    CHECK(img::parseDecimal("1e999", v) && std::isinf(v) && v > 0);
+    CHECK(img::parseDecimal("1e-999", v) && v == 0);
+    CHECK(!img::parseDecimal("3,5", v) && !img::parseDecimal("", v) && !img::parseDecimal("1.5x", v) && !img::parseDecimal("+-1", v));
+    // Un cadre PSD avec un contour de 3,5 px garde son contour et reste un cadre
+    {
+        img::Document d(120, 80);
+        const int child = d.addLayer("Image");
+        d.layer(child).pixels.fillRect({10, 10, 100, 60}, {255, 0, 0, 255});
+        img::ShapeStroke stroke;
+        stroke.width = 3.5f;
+        stroke.color = {0, 0, 1};
+        img::makeFrame(d, img::rectShape(30, 20, 60, 40), stroke, "Cadre", child);
+        std::string err;
+        const auto bytes = img::writePsd(d, err);
+        img::Document read(1, 1);
+        CHECK(!bytes.empty() && img::readPsd(bytes, read, err));
+        CHECK(read.layerCount() == 2 && read.layer(1).frame && read.layer(1).stroke && read.layer(1).stroke->width == 3.5f);
+    }
+    std::setlocale(LC_NUMERIC, saved.c_str());
+}
+
 static void testPsdFrames()
 {
     using namespace img;
@@ -22392,6 +22435,7 @@ int main()
     testCropFrame();
     testSoftObjectEdge();
     testFrames();
+    testDecimalLocale();
     testPsdFrames();
     testSmartObjects();
     testSmartFilters();

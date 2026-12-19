@@ -1878,9 +1878,23 @@ private slots:
         QCOMPARE(d.layer(1).adjustment->levels, 2);
         auto* clip = props->findChild<QToolButton*>(QStringLiteral("adjustClip"));
         QVERIFY(clip && !clip->isChecked());
+        // Textes de PhotoCraft ; flèche coudée orientée comme celle du panneau Calques (de gauche, vers le bas)
+        QCOMPARE(clip->toolTip(), QStringLiteral("Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous."));
+        {
+            const QImage arrow = clip->icon().pixmap(24).toImage();
+            QVERIFY(!arrow.isNull());
+            // Encre de la moitié gauche et de la moitié droite, en haut puis en bas de l'icône
+            int top[2] = {0, 0}, bottom[2] = {0, 0};
+            for (int y = 0; y < arrow.height(); ++y)
+                for (int x = 0; x < arrow.width(); ++x)
+                    if (arrow.pixelColor(x, y).alpha() > 0) ++(y < arrow.height() / 3 ? top : bottom)[x >= arrow.width() / 2];
+            QVERIFY(top[0] > 0 && bottom[1] > 2 * bottom[0]); // le trait du haut part de la gauche, la descente est à droite
+        }
         clip->click();
         QVERIFY(d.layer(1).clipped);
         QTRY_VERIFY(props->findChild<QToolButton*>(QStringLiteral("adjustClip"))->isChecked());
+        QCOMPARE(props->findChild<QToolButton*>(QStringLiteral("adjustClip"))->toolTip(),
+                 QStringLiteral("Modifie seulement le calque du dessous. Cliquer pour modifier tous les calques du dessous."));
         s->undo();
         QVERIFY(!d.layer(1).clipped);
         props->findChild<QToolButton*>(QStringLiteral("adjustVisible"))->click();

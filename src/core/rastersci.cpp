@@ -1,5 +1,6 @@
 // FITS et DICOM, les formats scientifiques et médicaux (craft image-codecs : codecs/fits.rs et codecs/dicom.rs)
 #include "rastercodecs.h"
+#include "number.h"
 
 #include <algorithm>
 #include <cmath>
@@ -101,9 +102,7 @@ bool parseFloat(std::string r, double& v)
         if (c == 'D' || c == 'd') c = 'E';
         if (!(std::isdigit(static_cast<unsigned char>(c)) || c == '+' || c == '-' || c == '.' || c == 'E' || c == 'e')) return false;
     }
-    char* end = nullptr;
-    v = std::strtod(r.c_str(), &end);
-    return end == r.c_str() + r.size() && std::isfinite(v);
+    return parseDecimal(r, v) && std::isfinite(v);
 }
 
 struct FitsHeader {

@@ -530,7 +530,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         row->addWidget(b);
         return b;
     };
-    clipButton_ = button("adjustClip", "corner-left-down", QString());
+    clipButton_ = button("adjustClip", "corner-right-down", QString()); // flèche coudée du panneau Calques
     clipButton_->setCheckable(true);
     connect(clipButton_, &QToolButton::clicked, this, [this] {
         if (session_) session_->toggleClipping();
@@ -583,8 +583,9 @@ void PropertiesPanel::updateAdjustmentRow()
     const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
     if (!l || !clipButton_) return;
     clipButton_->setChecked(l->clipped);
-    clipButton_->setToolTip(l->clipped ? tr("Ce réglage n'affecte que le calque du dessous (cliquer pour affecter tous les calques du dessous)")
-                                       : tr("Ce réglage affecte tous les calques du dessous (cliquer pour écrêter au calque)"));
+    // Textes de PhotoCraft (panels/adjustment_bottom_row.rs)
+    clipButton_->setToolTip(l->clipped ? tr("Modifie seulement le calque du dessous. Cliquer pour modifier tous les calques du dessous.")
+                                       : tr("Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous."));
     const bool changed = start_ && l->adjustment && start_->first == l->uid && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(start_->second);
     if (!previousButton_->isDown()) previousButton_->setEnabled(changed);
     resetButton_->setEnabled(l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(img::Adjustment{.kind = l->adjustment->kind}));
