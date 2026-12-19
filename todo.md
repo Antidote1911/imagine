@@ -463,9 +463,12 @@ Fait :
       raccourci par commande ; les ensembles enregistrés (fichiers .kys du dossier shortcut-sets) nomment les commandes
       par leur identifiant d'Imagine : un fichier .kys de Photoshop n'est pas lu (PhotoCraft le lit par la table de
       correspondance de craft-keymap, absente ici)
-- [ ] Groupes : avec une sélection active, la transformation emporte les calques entiers (pas les seuls pixels
-      sélectionnés) ; Remplir et l'échelle basée sur le contenu restent grisés sur un groupe, et un calque de texte
-      parmi eux grise torsion, perspective et déformation.
+- [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
+      de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque
+      de groupe fixe donne le même résultat en aperçu et après validation. Les masques de fusion liés des
+      formes suivent le tracé.
+- [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
+      de texte grise torsion, perspective et déformation.
 - [x] Triangle de groupe. Alt ouvre ou ferme tous les dossiers. Clic droit pour agir sur le dossier ou sur
       les autres, sans étape d’historique (#17358). Dans une sélection mixte, refermer un groupe remplace
       ses enfants sélectionnés par le dossier. Réduire tous les groupes crée une étape seulement si nécessaire.

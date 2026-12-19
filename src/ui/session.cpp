@@ -3894,7 +3894,7 @@ void Session::turnLayer(img::Turn turn)
         if (frame.empty()) return;
         for (int i : many) {
             img::Layer& l = doc_.layer(i);
-            if (img::layerFrame(l).empty()) continue;
+            if (img::layerFrame(l).empty() && !l.mask && !l.vmask) continue;
             unlockBackground(l);
             img::turnLayer(l, turn, &frame);
         }
@@ -4401,8 +4401,9 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     for (int i = index; i >= 0; i = doc.parentOf(i)) {
         const auto& l = doc.layer(i);
         if (l.mask && l.mask->enabled && !l.mask->linked) return true;
-        // La forme du cadre reste fixe quand son contenu seul est transformé.
-        if (i != index && l.frame) return true;
+        // Un masque de dossier reste fixe quand seul l’enfant est transformé. Si le
+        // dossier est emporté aussi, l’aperçu applique la matrice à ses masques liés.
+        if (i != index && (l.frame || (l.mask && l.mask->enabled) || (l.vmask && l.vmask->enabled))) return true;
         if (l.vmask && l.vmask->enabled && !l.vmask->linked && !l.shape) return true;
     }
     return false;
@@ -4503,7 +4504,8 @@ bool Session::beginTransform(bool outline, bool whole)
             }
         }
         f.shape = true;
-        f.fixedMask = fixedTransformMask(doc_, f.layer);
+        f.selection = {}; // la sélection de pixels reste en place, même sur une forme masquée
+        f.fixedMask = (layer->mask && layer->mask->enabled) || fixedTransformMask(doc_, f.layer);
         if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
         floating_ = std::move(f);
@@ -4548,7 +4550,7 @@ bool Session::beginTransform(bool outline, bool whole)
 
 std::vector<int> Session::transformMembers() const
 {
-    if (editingMask()) return {};
+    if (editingMask() && (!activeIsGroup() || maskTransformTarget())) return {};
     const std::vector<int> blocks = doc_.selectedBlocks();
     const bool group = doc_.activeLayer() && doc_.activeLayer()->group;
     if (blocks.size() < 2 && !group) return {};
@@ -4558,8 +4560,12 @@ std::vector<int> Session::transformMembers() const
             out.push_back(b);
             continue;
         }
-        for (int i = doc_.subtreeStart(b); i < b; ++i)
-            if (!doc_.layer(i).group) out.push_back(i);
+        // Le groupe ne fournit pas de pixels au cadre commun, mais ses propres
+        // masques suivent le contenu, y compris à chaque niveau d’un groupe imbriqué.
+        for (int i = doc_.subtreeStart(b); i <= b; ++i) {
+            const auto& l = doc_.layer(i);
+            if (!l.group || l.mask || l.vmask) out.push_back(i);
+        }
     }
     return out;
 }
@@ -4680,7 +4686,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
         layer = original;
         if (identity) return;
         const bool shape = layer.shape && layer.vmask && layer.fill;
-        if (!shape && !layer.adjustment && !layer.filterLayer && !(layer.fill && !layer.hasPixels())) {
+        if (layer.hasPixels()) {
             img::Layer moved = project(source);
             if (f.selection.empty()) {
                 static_cast<img::Plane&>(layer) = std::move(static_cast<img::Plane&>(moved));
@@ -4689,7 +4695,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
                 img::compositeOver(layer, moved);
             }
         }
-        if (layer.mask && layer.mask->linked && !shape) mapMaskPart(*layer.mask, f.selection, project);
+        if (layer.mask && layer.mask->linked) mapMaskPart(*layer.mask, f.selection, project);
         if (layer.vmask && f.selection.empty() && (shape || layer.vmask->linked)) {
             if (warp) img::bendPath(layer.vmask->path, map);
             else img::mapVectorMask(*layer.vmask, map);
@@ -4732,11 +4738,12 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
+                    if (l.mask && l.mask->linked) img::transformMask(*l.mask, *m, method);
                     img::transformVectorMask(l, *m);
                     return;
                 }
-                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
-                    if (l.mask) img::transformMask(*l.mask, *m, method);
+                if (l.group || l.adjustment || l.filterLayer || l.fill) {
+                    if (l.mask && (!l.group || l.mask->linked)) img::transformMask(*l.mask, *m, method);
                     img::transformVectorMask(l, *m);
                     return;
                 }
@@ -4774,6 +4781,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
     }
     unlockBackground(layer); // validée seulement : une transformation annulée laisse l'arrière-plan tel quel
     if (f.shape) {
+        if (layer.mask && layer.mask->linked) img::transformMask(*layer.mask, *m, method);
         img::transformVectorMask(layer, *m); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
@@ -4830,11 +4838,12 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
+                    if (l.mask && l.mask->linked) img::projectMask(*l.mask, h, method);
                     img::mapVectorMask(*l.vmask, map);
                     return;
                 }
-                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
-                    if (l.mask) img::projectMask(*l.mask, h, method);
+                if (l.group || l.adjustment || l.filterLayer || l.fill) {
+                    if (l.mask && (!l.group || l.mask->linked)) img::projectMask(*l.mask, h, method);
                     if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
                     return;
                 }
@@ -4867,6 +4876,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
     unlockBackground(layer);
     const auto apply = [&h](double x, double y) { return h.apply(x, y); };
     if (f.shape) {
+        if (layer.mask && layer.mask->linked) img::projectMask(*layer.mask, h, method);
         if (layer.vmask) img::mapVectorMask(*layer.vmask, apply); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();
@@ -4920,11 +4930,12 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
             f,
             [&](img::Layer& l) {
                 if (l.shape && l.vmask && l.fill) {
+                    if (l.mask && l.mask->linked) img::warpLayerMask(*l.mask, w, method);
                     img::bendPath(l.vmask->path, map);
                     return;
                 }
-                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
-                    if (l.mask) img::warpLayerMask(*l.mask, w, method);
+                if (l.group || l.adjustment || l.filterLayer || l.fill) {
+                    if (l.mask && (!l.group || l.mask->linked)) img::warpLayerMask(*l.mask, w, method);
                     if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, map);
                     return;
                 }
@@ -4957,6 +4968,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
     unlockBackground(layer);
     const auto apply = [&w](double x, double y) { return w.map(x, y); };
     if (f.shape) {
+        if (layer.mask && layer.mask->linked) img::warpLayerMask(*layer.mask, w, method);
         if (layer.vmask) img::bendPath(layer.vmask->path, apply); // la forme suit, le fond reste un fond
         emit pixelsChanged(docRect());
         emit pathsChanged();

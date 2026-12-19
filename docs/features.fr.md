@@ -463,6 +463,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
   L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
+- Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans
+  les sous-groupes. Si vous déplacez seulement un enfant, le masque du dossier reste en place. La sélection
+  de pixels reste au même endroit quand vous transformez un groupe ou une forme.
 - Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et
