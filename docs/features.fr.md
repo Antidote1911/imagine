@@ -90,6 +90,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.
   Cliquez sur **Importer**, puis sur **OK** pour appliquer les changements. Les commandes absentes
   du fichier gardent leur raccourci sauf si une autre commande le reprend.
+- **Exporter au format .kys…** enregistre les raccourcis affichés dans la boîte, y compris les touches
+  par défaut et les modifications en cours. Les combinaisons incompatibles sont signalées. Vous pouvez
+  annuler la boîte après l'export pour garder vos raccourcis actuels.
 - Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
   document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic

@@ -9,6 +9,8 @@
 #include <QKeySequence>
 #include <QObject>
 #include <QXmlStreamReader>
+#include <QXmlStreamWriter>
+#include <QSet>
 
 #include <algorithm>
 
@@ -323,6 +325,80 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
     }
     if (cut) plan.notices.push_back({0, {}, QObject::tr("Limite de lecture atteinte. Éléments abrégés ou omis (%1)").arg(cut)});
     return plan;
+}
+
+namespace {
+
+// Les .kys de PhotoCraft emploient l'orthographe macOS, y compris sous Windows.
+QString photoshopKey(const QString& keys, bool tool)
+{
+    const auto sequence = QKeySequence::fromString(keys, QKeySequence::PortableText);
+    if (sequence.count() != 1) return {};
+    const auto shortcut = sequence[0];
+    const auto mods = shortcut.keyboardModifiers();
+    QStringList parts;
+    if (mods.testFlag(Qt::MetaModifier)) parts << QStringLiteral("Control");
+    if (mods.testFlag(Qt::AltModifier)) parts << QStringLiteral("Opt");
+    if (mods.testFlag(Qt::ShiftModifier)) parts << QStringLiteral("Shift");
+    if (mods.testFlag(Qt::ControlModifier)) parts << QStringLiteral("Cmd");
+    switch (shortcut.key()) {
+    case Qt::Key_Return: parts << QStringLiteral("Enter"); break;
+    case Qt::Key_PageUp: parts << QStringLiteral("PageUp"); break;
+    case Qt::Key_PageDown: parts << QStringLiteral("PageDown"); break;
+    case Qt::Key_Escape: parts << QStringLiteral("Escape"); break;
+    case Qt::Key_Delete: parts << QStringLiteral("Delete"); break;
+    case Qt::Key_Insert: parts << QStringLiteral("Insert"); break;
+    case Qt::Key_Less: parts << QStringLiteral("IntlBackslash"); break;
+    default: parts << QKeySequence(shortcut.key()).toString(QKeySequence::PortableText); break;
+    }
+    const auto text = parts.join(u'+');
+    // Ne jamais exporter une combinaison qui serait relue comme une autre touche.
+    return portable(text, true, tool) == sequence.toString(QKeySequence::PortableText) ? text : QString();
+}
+
+} // namespace
+
+Export write(const QString& name, const std::vector<ShortcutEntry>& entries)
+{
+    Export result;
+    QXmlStreamWriter xml(&result.data);
+    xml.setAutoFormatting(true);
+    xml.setAutoFormattingIndent(-1);
+    xml.writeStartDocument();
+    xml.writeStartElement(QStringLiteral("photoshop-keyboard-shortcuts"));
+    xml.writeAttribute(QStringLiteral("version"), QStringLiteral("4"));
+    xml.writeAttribute(QStringLiteral("filename"), QStringLiteral("$$$/FileName/Presets/KeyboardCustomization/%1=%1").arg(name.trimmed()));
+    QSet<QString> seen;
+    for (const bool tools : {false, true}) {
+        for (const auto& entry : entries) {
+            if ((entry.tool >= 0) != tools || entry.keys.isEmpty() || seen.contains(entry.id)) continue;
+            seen.insert(entry.id);
+            const auto shortcut = photoshopKey(entry.keys, tools);
+            if (shortcut.isEmpty()) {
+                result.skipped << entry.label;
+                continue;
+            }
+            QString id = entry.id;
+            QString label = entry.importNames.value(0, entry.label);
+            if (tools && size_t(entry.tool) < std::size(catalogTools)) {
+                const auto& tool = catalogTools[entry.tool];
+                id = QStringLiteral("tools.select.") + QLatin1String(tool.id);
+                label = QString::fromUtf8(tool.label);
+            }
+            xml.writeStartElement(tools ? QStringLiteral("tool") : QStringLiteral("command"));
+            if (!tools) xml.writeAttribute(QStringLiteral("kind"), QStringLiteral("static"));
+            xml.writeAttribute(QStringLiteral("name"), label.replace(u'…', QStringLiteral("...")));
+            xml.writeAttribute(QStringLiteral("craft-id"), id);
+            if (tools) xml.writeCharacters(shortcut);
+            else xml.writeTextElement(QStringLiteral("shortcut"), shortcut);
+            xml.writeEndElement();
+        }
+    }
+    xml.writeEndElement();
+    xml.writeEndDocument();
+    if (xml.hasError()) result.data.clear();
+    else result.data.prepend("\xef\xbb\xbf");
+    return result;
 }
 
 } // namespace kys

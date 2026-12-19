@@ -45,4 +45,11 @@ struct Plan {
 
 Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries);
 
+// Exporter les touches du brouillon, y compris les raccourcis par défaut toujours en usage.
+struct Export {
+    QByteArray data;
+    QStringList skipped;
+};
+Export write(const QString& name, const std::vector<ShortcutEntry>& entries);
+
 } // namespace kys

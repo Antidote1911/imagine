@@ -21541,6 +21541,30 @@ Do you want to continue?</translation>
         <source>Raccourcis Photoshop (*.kys *.KYS *.psp *.PSP)</source>
         <translation>Photoshop Shortcuts (*.kys *.KYS *.psp *.PSP)</translation>
     </message>
+    <message>
+        <source>Exporter au format .kys…</source>
+        <translation>Export as .kys…</translation>
+    </message>
+    <message>
+        <source>Exporter les raccourcis clavier</source>
+        <translation>Export Keyboard Shortcuts</translation>
+    </message>
+    <message>
+        <source>Raccourcis Photoshop (*.kys)</source>
+        <translation>Photoshop Shortcuts (*.kys)</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire « %1 ».</source>
+        <translation>Could not write “%1”.</translation>
+    </message>
+    <message>
+        <source>Ensemble exporté dans « %1 ».</source>
+        <translation>Shortcut set exported to “%1”.</translation>
+    </message>
+    <message>
+        <source>Touches non exportées pour %1.</source>
+        <translation>Shortcuts not exported for %1.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

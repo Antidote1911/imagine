@@ -495,9 +495,11 @@ Fait :
       clavier, Fichier › Ouvrir et glisser-déposer. Commandes en français ou en anglais, identifiants
       PhotoCraft, outils, touches Windows, Mac et AZERTY. Vérification des modifications et conflits avant
       validation. Une entrée sans touche conserve le réglage actuel, sauf réaffectation.
+- [x] Exporter au format Photoshop `.kys` l'ensemble affiché dans la boîte, commandes puis outils.
+      Libellés anglais, identifiants PhotoCraft, touches Mac et indication des combinaisons non représentables.
 - [ ] Raccourcis clavier. Un seul raccourci par commande, les suivants sont signalés dans l'aperçu.
       Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine. Restent
-      l'export Photoshop, les propositions de correspondances et l'offre d'import au premier démarrage.
+      les propositions de correspondances et l'offre d'import au premier démarrage.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
 - [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
       de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque
