@@ -616,6 +616,10 @@ Fait :
       par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
       signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
       illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [x] Importer et incorporer plusieurs fichiers (#14107). Lecture dans l'ordre choisi, un calque et une
+      transformation par fichier. Échap passe au suivant sans état à rétablir. Le placement et sa
+      transformation s'annulent ensemble. Un changement de document suspend la série. Elle laisse intact
+      un cadre actif et se poursuit après une erreur de lecture. Importer et lier reste limité à un fichier.
 - [x] Préférences › Général, placement (#8492). Redimensionner et Toujours créer des objets dynamiques
       sont actifs par défaut. Ignorer la transformation est décoché. Les liens et les images de cadres
       restent des objets dynamiques. Une petite image incorporée tient à 100 % dans le cadre. Une image

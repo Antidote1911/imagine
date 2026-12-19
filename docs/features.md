@@ -307,6 +307,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - If a linked file changed while the document was closed, Imagine keeps the saved image and marks the link
   as modified. Choose Layer › Smart Objects › Update Modified Content to load the new version. Missing
   or unreadable files also leave the last image intact.
+- In File › Place Embedded, select several files to place each image on its own layer. Confirm the
+  transform to move on to the next image or press Esc to skip the current one. Undo removes one
+  confirmed placement at a time. If you switch documents, placement resumes when you return.
+  Placing several files leaves the contents of a selected frame intact.
 - Under Preferences › General, turn off Resize Image During Place to let oversized images extend
   beyond the canvas. Turn off Always Create Smart Objects when Placing to embed images as pixel
   layers. Select Skip Transform when Placing to accept the placement immediately.

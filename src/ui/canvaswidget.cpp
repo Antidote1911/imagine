@@ -4665,6 +4665,7 @@ void CanvasWidget::commitTransform()
         session_->endTransform(&m, t.method);
         if (!m.isIdentity()) tools_->lastTransform = t;
     }
+    session_->finishPlacement(true);
     updateCursorShape();
     update();
     emit transformChanged();
@@ -4682,6 +4683,7 @@ void CanvasWidget::cancelTransform()
     puppetSolver_.reset();
     puppetPreview_ = QImage();
     session_->endTransform(nullptr, tools_->transform.method);
+    session_->finishPlacement(false);
     updateCursorShape();
     update();
     emit transformCancelled();

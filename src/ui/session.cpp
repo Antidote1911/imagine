@@ -870,10 +870,13 @@ void Session::commit(const QString& label, img::History::Change change)
     // Les maquettes suivent leur fond, la zone de travail et leur place (PhotoCraft refresh_changed_calibration)
     if (const img::Rect r = img::refreshMockups(doc_); !r.empty()) emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
     img::updateLayerSlices(doc_); // les tranches d'après un calque suivent son contenu
-    if (nudge_ == Nudge::Join && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == label.toStdString())
+    // Si la transformation a déplacé l'image, sa validation est aussi celle du placement.
+    const std::string name = (placement_ ? placement_->label : label).toStdString();
+    placement_.reset();
+    if (nudge_ == Nudge::Join && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == name)
         history_.amend(doc_);
     else
-        history_.push(doc_, label.toStdString(), change);
+        history_.push(doc_, name, change);
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     setModified(true);
     emit historyChanged();
@@ -5860,6 +5863,35 @@ bool Session::autoBlend(const img::AutoBlendOptions& options, bool fill, QString
     setSelection(std::move(empty), tr("Récupérer la sélection"));
     contentAwareFill(img::BlendMode::Normal, 1.0f, false, tr("Remplir"));
     return true;
+}
+
+void Session::stagePlacement(img::Layer layer, bool deselect, const QString& label)
+{
+    placement_.emplace(Placement{doc_, label, editingMask_});
+    const int i = doc_.addLayer(layer.name);
+    layer.depth = doc_.layer(i).depth;
+    doc_.layer(i) = std::move(layer);
+    doc_.setActive(i);
+    if (deselect) doc_.clearSelection();
+    editingMask_ = false;
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    emit selectionChanged();
+}
+
+void Session::finishPlacement(bool keep)
+{
+    if (!placement_) return; // une transformation non identique a déjà validé le placement
+    if (keep) {
+        commit(placement_->label);
+        return;
+    }
+    doc_ = std::move(placement_->before);
+    editingMask_ = placement_->editingMask;
+    placement_.reset();
+    emit layersChanged();
+    emit pixelsChanged(docRect());
+    emit selectionChanged();
 }
 
 bool Session::editLayers(const std::function<bool(img::Document&)>& edit, const QString& label)
