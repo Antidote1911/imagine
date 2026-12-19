@@ -21,6 +21,7 @@
 #include "core/colormode.h"
 #include "core/imagefile.h"
 #include "core/cropframe.h"
+#include "core/smartadjustment.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "core/psd/enginedata.h"
@@ -18627,6 +18628,54 @@ static void testPsdAdjustmentSmartFilters()
     CHECK(psd::filterToItem(shadows) && !psd::filterToItem(shadows)->get("Fltr") && psd::filterToItem(shadows)->number("filterID") == 781);
     shadows.values[1] = "s:50"; // unwritable_filters_are_reported_not_fatal
     CHECK(!psd::filterToItem(shadows));
+    // Le moteur peut recalculer les réglages relus sans fenêtre, même si les pixels de l'objet
+    // ont changé depuis l'enregistrement. Le résultat doit être celui de la commande directe.
+    const auto rerender = [](const SmartFilter& filter, const Adjustment* direct) {
+        Document contents(14, 12);
+        contents.addLayer("Couleurs");
+        contents.layer(0).pixels.fillRect({0, 0, 14, 12}, {53, 78, 42, 255});
+        contents.layer(0).pixels.fillRect({7, 0, 7, 12}, {220, 147, 165, 255});
+        Layer placed = smartLayerFromDocument(contents, "Filtré", "c.imagine");
+        Layer expected = placed;
+        if (direct) applyAdjustment(expected, contents.bounds(), *direct, {});
+        else shadowsHighlights(expected, contents.bounds(), {}, {});
+        CHECK(expected.pixelAt(2, 4) != placed.pixelAt(2, 4));
+        CHECK(editSmartFilters(placed, contents.bounds(), [&](SmartObject& sm) { sm.filters.push_back(filter); }));
+        bool same = true;
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 14; ++x) same &= placed.pixelAt(x, y) == expected.pixelAt(x, y);
+        CHECK(same);
+        CHECK(canSetSmartInterpolation(placed));
+    };
+    const Adjustment negative{.kind = Adjustment::Kind::Invert};
+    rerender(inv, &negative);
+    if (sh) rerender(*sh, nullptr);
+    for (const auto& [command, a] : kept)
+        if (const auto f = viaPsd(smart(command, a))) rerender(*f, &a);
+    {
+        SmartFilter f;
+        f.command = "image.adjustments.desaturate";
+        const Adjustment desaturate{.kind = Adjustment::Kind::Desaturate};
+        rerender(f, &desaturate);
+        f.command = "image.adjustments.equalize";
+        const auto fn = recordedAdjustmentFilter(f);
+        CHECK(fn);
+        if (fn) {
+            Layer output;
+            output.pixels.fillRect({0, 0, 3, 5}, {32, 42, 65, 255});
+            output.pixels.fillRect({3, 0, 3, 5}, {128, 74, 105, 255});
+            Layer expected = output;
+            equalize(expected, {0, 0, 6, 5}, {}, true);
+            fn(output, FilterArea({0, 0, 6, 5}), {});
+            CHECK(output.pixelAt(1, 3) == expected.pixelAt(1, 3) && output.pixelAt(4, 3) == expected.pixelAt(4, 3));
+        }
+    }
+    for (const char* invalid : {"s:nan", "s:35x", "s:101", "s:-1", "s:"}) {
+        SmartFilter bad = shadows;
+        bad.values[1] = invalid;
+        CHECK(!recordedAdjustmentFilter(bad) && !psd::filterToItem(bad));
+    }
+    CHECK(!storedSmartAdjustment({"x:adj=??"}));
     Descriptor adapt = *psd::filterToItem(*sh);
     adapt.set("Fltr", Value::obj(Descriptor("adaptCorrect").with("sAmt", Value::integer(50))));
     CHECK(psd::filterFromItem(adapt).command == "psd.unsupportedFilter");

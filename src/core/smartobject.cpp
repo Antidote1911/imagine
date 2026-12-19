@@ -8,6 +8,7 @@
 #include "parallel.h"
 #include "pixelsource.h"
 #include "projection.h"
+#include "smartadjustment.h"
 #include "transform.h"
 
 #include <algorithm>
@@ -352,6 +353,14 @@ void renderSmartObject(Layer& l) { renderSmart(l, false); }
 
 namespace {
 std::function<PlaneFilter(const SmartFilter&)> smartFilterResolver;
+
+// Un objet imbriqué ou rechargé en dehors de la fenêtre n'est pas forcément passé par le cache.
+PlaneFilter resolveFilter(const SmartFilter& f)
+{
+    if (smartFilterResolver)
+        if (auto fn = smartFilterResolver(f)) return fn;
+    return recordedAdjustmentFilter(f);
+}
 }
 
 void setSmartFilterResolver(std::function<PlaneFilter(const SmartFilter&)> resolver)
@@ -364,7 +373,7 @@ bool canSetSmartInterpolation(const Layer& l)
     if (!l.smart || !l.smart->contents || (l.allLocks() & LockAll)) return false;
     if (!l.smart->filtersEnabled) return true;
     for (const SmartFilter& f : l.smart->filters)
-        if (f.visible && !f.mockup && !f.displacement && !f.fn && (!smartFilterResolver || !smartFilterResolver(f))) return false;
+        if (f.visible && !f.mockup && !f.displacement && !f.fn && !resolveFilter(f)) return false;
     return true;
 }
 
@@ -393,7 +402,7 @@ void applySmartFilters(Layer& placed, const SmartObject& sm)
             }, false, FilterReach::Source, {FilterSamples::Channels, {}, {}});
         };
         if (f.fn) return f.fn;
-        return smartFilterResolver ? smartFilterResolver(f) : nullptr;
+        return resolveFilter(f);
     };
     if (std::none_of(sm.filters.begin(), sm.filters.end(), [](const SmartFilter& f) { return f.visible; })) return;
     const Rect content = contentBounds(placed);

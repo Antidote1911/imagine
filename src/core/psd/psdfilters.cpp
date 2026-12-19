@@ -5,7 +5,7 @@
 #include "psdmap.h"
 
 #include "../adjust.h"
-#include "../base64.h"
+#include "../smartadjustment.h"
 #include "../json.h"
 #include "../filtergallery.h"
 
@@ -342,7 +342,6 @@ std::optional<Descriptor> customDesc(const SmartFilter& f)
 // Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ). Tons foncés/Tons clairs n'est lu et
 // écrit qu'à ses valeurs par défaut (sans Fltr), comme PhotoCraft ; réglé autrement, il reste tel quel.
 
-constexpr const char* kAdj = "x:adj=";
 constexpr const char* kLevels = "image.adjustments.levels";
 constexpr const char* kCurves = "image.adjustments.curves";
 constexpr const char* kHueSat = "image.adjustments.hueSaturation";
@@ -578,13 +577,6 @@ std::optional<std::pair<const char*, Adjustment>> adjustmentOf(const Descriptor&
     return std::pair{command, std::move(*a)};
 }
 
-std::optional<Adjustment> storedAdjustment(const SmartFilter& f)
-{
-    const auto text = extra(f, kAdj);
-    const auto bytes = text ? base64Decode(*text) : std::nullopt;
-    return bytes ? decodeAdjustment(bytes->data(), bytes->size()) : std::nullopt;
-}
-
 int level(float v) { return static_cast<int>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); }
 
 Descriptor levelsDesc(const Adjustment& a)
@@ -668,21 +660,6 @@ Descriptor hueSatDesc(const Adjustment& a)
     d.name = "Hue/Saturation";
     d.with("presetKind", Value::enumeration("presetKindType", "presetKindCustom")).with("Clrz", Value::boolean(a.colorize)).with("Adjs", Value::listOf(std::move(adjs)));
     return d;
-}
-
-// Tons foncés/Tons clairs : les champs de sa boîte (Aperçu, puis les dix nombres, chacun suivi de son curseur) ;
-// vrai s'ils sont tous aux valeurs par défaut
-bool defaultShadows(const SmartFilter& f)
-{
-    const ShadowsHighlights p;
-    const std::array<float, 10> usual = {p.shadowAmount, p.shadowTone, p.shadowRadius, p.highlightAmount, p.highlightTone, p.highlightRadius, p.color, p.midtone, p.blackClip, p.whiteClip};
-    size_t n = 0;
-    for (const std::string& v : f.values) {
-        if (!v.starts_with("s:")) continue;
-        double x = 0;
-        if (n >= usual.size() || std::from_chars(v.data() + 2, v.data() + v.size(), x).ec != std::errc() || std::abs(x - usual[n++]) > 1e-4) return false;
-    }
-    return n == 0 || n == usual.size();
 }
 
 void readBlendOptions(const Descriptor& item, SmartFilter& f)
@@ -961,7 +938,7 @@ SmartFilter filterFromItem(const Descriptor& item)
     if (d)
         if (auto adj = adjustmentOf(*d)) {
             f.command = adj->first;
-            f.values = {"-", kAdj + base64Encode(encodeAdjustment(adj->second))};
+            f.values = {"-", smartAdjustmentValue(adj->second)};
             return f;
         }
     if (!item.get("Fltr") && id == kShadowsId) {
@@ -1033,13 +1010,13 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
         }
     }
     if (f.command == kLevels || f.command == kCurves || f.command == kHueSat) {
-        const auto a = storedAdjustment(f);
+        const auto a = storedSmartAdjustment(f.values);
         if (f.command == kLevels && a && a->kind == Adjustment::Kind::Levels) return itemFor(f, "Levels...", levelsDesc(*a), codeOf("Lvls"));
         if (f.command == kCurves && a && a->kind == Adjustment::Kind::Curves) return itemFor(f, "Curves...", curvesDesc(*a), codeOf("Crvs"));
         if (f.command == kHueSat && a && a->kind == Adjustment::Kind::HueSaturation) return itemFor(f, "Hue/Saturation...", hueSatDesc(*a), codeOf("HStr"));
         return std::nullopt;
     }
-    if (f.command == kShadows) return defaultShadows(f) ? std::optional(itemFor(f, "Shado&ws/Highlights...", std::nullopt, kShadowsId)) : std::nullopt;
+    if (f.command == kShadows) return defaultSmartShadows(f) ? std::optional(itemFor(f, "Shado&ws/Highlights...", std::nullopt, kShadowsId)) : std::nullopt;
     const auto& all = table();
     const auto at = std::find_if(all.begin(), all.end(), [&](const Known& k) { return f.command == k.command; });
     const Known* k = at != all.end() ? &*at : f.command == kCustom.command ? &kCustom : nullptr;

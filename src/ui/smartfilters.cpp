@@ -15,6 +15,7 @@
 
 #include "core/adjust.h"
 #include "core/geometry.h"
+#include "core/smartadjustment.h"
 #include "core/smartobject.h"
 
 #include <QApplication>
@@ -42,18 +43,6 @@ QString fromStd(const std::string& s) { return QString::fromStdString(s); }
 
 // Surveille la première boîte de dialogue ouverte par une commande : ses réglages relevés à la validation, ou posés
 // à l'ouverture (values), puis la boîte validée seule (headless, cachée : reconstruction d'un filtre)
-constexpr const char* kAdjustment = "x:adj=";
-
-std::optional<img::Adjustment> storedAdjustment(const std::vector<std::string>& values)
-{
-    for (const std::string& v : values)
-        if (v.starts_with(kAdjustment)) {
-            const QByteArray bytes = QByteArray::fromBase64(QByteArray::fromStdString(v.substr(std::char_traits<char>::length(kAdjustment))));
-            return img::decodeAdjustment(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
-        }
-    return std::nullopt;
-}
-
 class FilterDialogWatcher : public QObject {
 public:
     FilterDialogWatcher(std::vector<std::string> values, bool headless, std::function<void(const std::vector<std::string>&)> accepted)
@@ -76,10 +65,7 @@ protected:
             ActionsPanel::captureDialog(d, values, details);
             // Un réglage d'Image › Réglages : le réglage entier, encodé (courbes, dégradé, table… hors des champs)
             if (auto* adjust = qobject_cast<AdjustDialog*>(d))
-                if (const auto a = adjust->adjustment()) {
-                    const std::vector<uint8_t> bytes = img::encodeAdjustment(*a);
-                    values.push_back(kAdjustment + QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())).toBase64().toStdString());
-                }
+                if (const auto a = adjust->adjustment()) values.push_back(img::smartAdjustmentValue(*a));
             if (accepted_) accepted_(values);
         });
         // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
@@ -247,7 +233,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
             s->setSmartFilterValues(all);
         });
         // Un réglage modifié : sa boîte part du réglage gardé, comme pour un calque de réglage
-        const auto stored = storedAdjustment(values);
+        const auto stored = img::storedSmartAdjustment(values);
         std::optional<AdjustDialog::SmartEdit> edit;
         if (stored) edit.emplace(*stored);
         run();
@@ -284,8 +270,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
         return {};
     }
     // Un réglage gardé entier se refait sans sa boîte
-    if (const auto adj = storedAdjustment(f.values))
-        return [a = *adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };
+    if (auto fn = img::recordedAdjustmentFilter(f)) return fn;
     const auto run = commandRuns_.value(id);
     if (!run) return {};
     // Les réglages retenus des boîtes et le dernier filtre ne changent pas
