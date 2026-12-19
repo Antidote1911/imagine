@@ -602,8 +602,8 @@ Fait :
       couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)
 - [x] Forme d'historique sur la couche alpha de même rang, le mode Masque et les masques de fusion.
       En RVB 8 bits, curseur interdit si la source ne contient pas la couche correspondante (#19628).
-- [ ] Panneau Couches : pendant le trait sur une seule couche de couleur, l'aperçu montre la couleur
-      entière. La règle des couches ciblées est appliquée à la validation.
+- [x] Panneau Couches, aperçu pendant la peinture sur une ou plusieurs couches de couleur.
+      Le composite respecte les couches ciblées et conserve la transparence, en 8, 16 et 32 bits.
 - [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),
       calque (Transformer L/H liés, X, Y ; Aligner et répartir ; Actions rapides), masque (Affiner, boutons du masque),
       Aspect d'un calque de forme (fond, contour, épaisseur, type, alignement, extrémités, angles)

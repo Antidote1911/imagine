@@ -5006,6 +5006,56 @@ private slots:
         QCOMPARE(d.layer(1).pixels.pixel(50, 50).a, uint8_t(0));
     }
 
+    void paintColorChannelPreview()
+    {
+        for (auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* canvas = w.newDocument(100, 60, true);
+            QTRY_VERIFY(canvas->width() > 50);
+            auto* s = canvas->session();
+            if (depth != img::SampleType::U8)
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            w.setTool(Tool::Brush);
+            w.tools().foreground = Qt::black;
+            w.tools().brush.size = 18;
+            w.tools().brush.hardness = 1;
+            w.tools().brush.smoothing.amount = 0;
+            const auto at = [&](int x, int y) { return canvas->fromDoc(QPointF(x, y)).toPoint(); };
+            const auto seen = [&](int x) { return canvasView(canvas).pixelColor(at(x, 32) * canvas->devicePixelRatioF()); };
+            for (bool two : {false, true}) {
+                s->selectChannel(0, false);
+                if (two) s->selectChannel(2, true);
+                s->setChannelVisible(-1, true); // afficher le composite sans modifier les cibles
+                QCOMPARE(s->colorTarget(), two ? 5 : 1);
+                const int before = s->history().index();
+                QCOMPARE(seen(40), QColor(Qt::white));
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at(40, 30));
+                const auto pressed = seen(40);
+                // Le pinceau interpole l'arc entre deux positions une fois la suivante connue.
+                for (int x : {60, 80}) {
+                    const QPointF end = at(x, 30);
+                    QMouseEvent move(QEvent::MouseMove, end, canvas->mapToGlobal(end), Qt::NoButton, Qt::LeftButton, {});
+                    QApplication::sendEvent(canvas, &move);
+                }
+                const auto moved = seen(55);
+                const int during = s->history().index();
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(80, 30));
+                const auto expected = two ? QColor(Qt::green) : QColor(Qt::cyan);
+                QCOMPARE(seen(40), expected);
+                QCOMPARE(seen(55), expected);
+                QCOMPARE(pressed, expected);
+                QCOMPARE(moved, expected);
+                QCOMPARE(during, before);
+                QCOMPARE(s->history().index(), before + 1);
+                s->undo();
+                QCOMPARE(seen(40), QColor(Qt::white));
+            }
+        }
+    }
+
     void historyBrushMaskSource()
     {
         MainWindow w;
