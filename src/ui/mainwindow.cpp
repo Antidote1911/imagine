@@ -5171,6 +5171,11 @@ void MainWindow::resizeBrush(bool larger)
 
 void MainWindow::hardenBrush(bool harder)
 {
+    if (tools_.tool == Tool::MagneticLasso) {
+        tools_.magnetic.width = harder ? 256 : 1;
+        optionsBar_->refresh();
+        return;
+    }
     if (!tools_.painting() && tools_.tool != Tool::SelectionBrush) return;
     if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) return;
     if (tools_.activeBrush().tip) return; // une pointe échantillonnée n'a pas de dureté (PhotoCraft #17635)

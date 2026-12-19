@@ -1176,13 +1176,17 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         magneticWidth_ = field(tr("Largeur :"), 1, 256, tr(" px"), "magneticWidth");
         magneticContrast_ = field(tr("Contraste :"), 1, 100, QStringLiteral(" %"), "magneticContrast");
         magneticFrequency_ = field(tr("Fréquence :"), 0, 100, QString(), "magneticFrequency");
-        l->addWidget(iconButton("pen-tool", tr("Utiliser la pression de la tablette pour modifier la largeur de la forme"), false));
+        magneticPressure_ = iconButton("pen-tool", tr("Utiliser la pression de la tablette pour modifier la largeur de la forme"), true);
+        magneticPressure_->setCheckable(true);
+        magneticPressure_->setObjectName(QStringLiteral("magneticPressureWidth"));
+        l->addWidget(magneticPressure_);
         const auto apply = [this] {
             if (syncing_) return;
-            tools_->magnetic = {magneticWidth_->value(), magneticContrast_->value(), magneticFrequency_->value()};
+            tools_->magnetic = {magneticWidth_->value(), magneticContrast_->value(), magneticFrequency_->value(), magneticPressure_->isChecked()};
             emit changed();
         };
         for (QSpinBox* spin : {magneticWidth_, magneticContrast_, magneticFrequency_}) connect(spin, &QSpinBox::valueChanged, this, apply);
+        connect(magneticPressure_, &QToolButton::toggled, this, apply);
     }
     if (kind == SelectKind::Marquee) {
         l->addWidget(separator());
@@ -5188,6 +5192,7 @@ void OptionsBar::refresh()
     magneticWidth_->setValue(tools_->magnetic.width);
     magneticContrast_->setValue(tools_->magnetic.contrast);
     magneticFrequency_->setValue(tools_->magnetic.frequency);
+    magneticPressure_->setChecked(tools_->magnetic.pressureWidth);
     const WandSettings& w = tools_->wand;
     wandSample_->setCurrentIndex(std::max(0, wandSample_->findData(w.sampleSize)));
     for (QComboBox* c : {eyedropperSize_, samplerSize_}) c->setCurrentIndex(std::max(0, c->findData(w.sampleSize)));

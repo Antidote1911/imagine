@@ -539,9 +539,10 @@ Fait :
 - [x] Comptage. La pastille garde la couleur du groupe et le numéro ressort sur une ombre. Le curseur et
       le clic visent le repère le plus proche à huit points d'écran. Ajout et déplacement au centre du pixel,
       même hors de l'image. Un ajout réactive Afficher › Comptage et respecte les groupes masqués.
-- [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
-      les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
-      bouton de pression de la tablette grisé
+- [x] Lasso magnétique. Les ancres s'espacent de 8 + (100 − fréquence) × 0,9 points d'écran selon PhotoCraft.
+      Maj + crochets règle la largeur aux limites. La pression du stylet peut réduire la recherche jusqu'à
+      1 px. Alt + glisser trace à main levée, Alt + clic pose un segment droit et Alt + Entrée ferme en ligne droite.
+      Retour arrière retire une ancre et recalcule le segment jusqu'au pointeur.
 - [ ] Forme d'historique artistique (règles de PhotoCraft) : mode Normal seulement (les autres modes grisés) ;
       styles « Serré bouclé long » et « Lâche bouclé long » grisés (PhotoCraft n'en a pas les réglages) ; pas de
       pression de la tablette pour l'opacité

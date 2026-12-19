@@ -309,6 +309,7 @@ private:
     class ToolPresetList* toolPresets_ = nullptr;
     BrushPage brush_, pencil_, eraser_, history_, patternStamp_, artHistory_;
     SelectPage marquee_, lasso_, magnetic_, wand_, patch_, contentMove_;
+    QToolButton* magneticPressure_ = nullptr;
     QSpinBox *magneticWidth_ = nullptr, *magneticContrast_ = nullptr, *magneticFrequency_ = nullptr;
     QComboBox* contentMoveMode_ = nullptr;
     QCheckBox* moveOnDrop_ = nullptr;

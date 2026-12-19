@@ -689,6 +689,7 @@ struct ToolState {
     // Lasso magnétique : Largeur (px), Contraste (%), Fréquence, valeurs par défaut de Photoshop
     struct MagneticLassoSettings {
         int width = 10, contrast = 10, frequency = 57;
+        bool pressureWidth = false;
     } magnetic;
     // Outil Annotation : auteur et couleur des nouvelles notes (jaune pâle)
     QString noteAuthor;

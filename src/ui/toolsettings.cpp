@@ -198,6 +198,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("magneticWidth", t.magnetic.width, 1, 256);
     OPTION("magneticContrast", t.magnetic.contrast, 1, 100);
     OPTION("magneticFrequency", t.magnetic.frequency, 0, 100);
+    OPTION("magneticPressureWidth", t.magnetic.pressureWidth);
     for (const auto& [tool, name] : {std::pair{Tool::RectMarquee, "rectMarquee"}, std::pair{Tool::EllipseMarquee, "ellipseMarquee"}, std::pair{Tool::Lasso, "lasso"},
                                      std::pair{Tool::PolygonLasso, "polygonLasso"}, std::pair{Tool::MagneticLasso, "magneticLasso"}}) {
         const QString p = QLatin1String(name);

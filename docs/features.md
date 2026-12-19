@@ -330,7 +330,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   contract, feather), grow, similar; the brush and the eraser respect the selection
 - Selection tools: drag inside the selection or use the arrow keys to move its outline; Space while drawing moves the shape; Alt when releasing the Lasso switches to straight segments
 - Select › Transform Selection
-- Magnetic Lasso (`L`): the border snaps to the image's edges as the pointer moves
+- The Magnetic Lasso (`L`) follows image edges. Increase Frequency to place more fastening points, or click
+  to add one. Hold Alt and drag to draw freehand. Alt-click to add a straight segment. Enable tablet pressure
+  in the options bar to narrow the edge search as you press harder.
 - With Quick Selection (`W`), brush over an area to extend the selection to nearby edges. Enable Enhance Edge to
   fit the boundary to image details and soften it slightly on the inside. In New Selection mode, click inside the
   selection to deselect or drag within it to move the outline. Clicking the pasteboard also deselects unless

@@ -422,4 +422,177 @@ double polylineLength(const std::vector<Point2>& p)
     return l;
 }
 
+
+// La pression n'agit que sur la largeur de recherche, jamais sur celle affichée dans la barre.
+MagneticSettings MagneticSettings::withPressure(double pressure) const
+{
+    auto s = clamped();
+    if (std::isfinite(pressure)) s.width = 1.0 + (s.width - 1.0) * (1.0 - std::clamp(pressure, 0.0, 1.0));
+    return s;
+}
+
+MagneticOutline::MagneticOutline(EdgeTracer tracer, Point2 start, MagneticSettings search)
+    : tracer_(std::move(tracer)), start_(start), pointer_(start), fixed_{tracer_.snap(start, search)}, trail_{start}
+{
+}
+
+double MagneticOutline::spacing(int frequency, double zoom)
+{
+    return (8.0 + (100 - std::clamp(frequency, 0, 100)) * 0.9) / std::max(zoom, 0.01);
+}
+
+void MagneticOutline::addPoint(Point2 p)
+{
+    if (dist(fixed_.back(), p) > 1e-9) {
+        fixed_.push_back(p);
+        anchors_.push_back(fixed_.size() - 1);
+    }
+    trail_ = {p};
+}
+
+void MagneticOutline::fasten()
+{
+    const size_t before = fixed_.size();
+    for (size_t i = 1; i < live_.size(); ++i)
+        if (dist(fixed_.back(), live_[i]) > 1e-9) fixed_.push_back(live_[i]);
+    if (fixed_.size() > before) anchors_.push_back(fixed_.size() - 1);
+    live_.clear();
+    trail_ = {fixed_.back()};
+}
+
+void MagneticOutline::endFreehand()
+{
+    if (freehand_ && anchors_.back() + 1 < fixed_.size()) anchors_.push_back(fixed_.size() - 1);
+    freehand_ = false;
+}
+
+void MagneticOutline::press(Point2 p, bool alt, MagneticSettings search)
+{
+    down_ = true;
+    pointer_ = p;
+    altPress_ = alt;
+    if (alt) {
+        addPoint(p);
+        live_.clear();
+        freehand_ = true;
+        straight_ = false;
+    } else {
+        if (straight_) live_ = {fixed_.back(), p};
+        else follow(p, search, 0);
+        straight_ = false;
+        fasten();
+    }
+}
+
+void MagneticOutline::altChanged(bool alt)
+{
+    if (!down_) return;
+    if (alt) {
+        fasten();
+        addPoint(pointer_);
+        freehand_ = true;
+    } else {
+        endFreehand();
+        live_.clear();
+        trail_ = {fixed_.back()};
+    }
+}
+
+void MagneticOutline::release(bool alt, Point2 p)
+{
+    if (!down_) return;
+    down_ = false;
+    const bool straight = freehand_ && altPress_ && alt;
+    endFreehand();
+    if (straight) {
+        straight_ = true;
+        pointer_ = p;
+        live_ = {fixed_.back(), p};
+        trail_ = {p};
+    }
+}
+
+// Fixer le segment exactement à la distance voulue, y compris au milieu d'un pas de pixel.
+// Le dernier pixel reste mobile pour que le pointeur puisse repartir dans l'autre sens.
+void MagneticOutline::follow(Point2 p, MagneticSettings search, double interval)
+{
+    const double gap = std::clamp(search.width / 4.0, 1.0, 8.0);
+    if (trail_.size() >= 2 && dist(trail_[trail_.size() - 2], p) < gap) trail_.back() = p;
+    else trail_.push_back(p);
+    const auto target = tracer_.snap(p, search);
+    for (int pass = 0; pass < 64; ++pass) {
+        live_ = tracer_.trace(fixed_.back(), target, trail_, search);
+        if (live_.empty()) live_ = {fixed_.back(), target};
+        if (interval <= 0 || polylineLength(live_) < interval + 1) return;
+        double left = interval;
+        size_t k = 1;
+        for (; k < live_.size(); ++k) {
+            const double step = dist(live_[k - 1], live_[k]);
+            if (step >= left && step > 0) {
+                const auto [ax, ay] = live_[k - 1];
+                const auto [bx, by] = live_[k];
+                const Point2 cut{std::lerp(ax, bx, left / step), std::lerp(ay, by, left / step)};
+                fixed_.insert(fixed_.end(), live_.begin() + 1, live_.begin() + static_cast<ptrdiff_t>(k));
+                fixed_.push_back(cut);
+                anchors_.push_back(fixed_.size() - 1);
+                const auto nearest = std::ranges::min_element(trail_, {}, [cut](Point2 q) { return dist(q, cut); });
+                trail_.erase(trail_.begin(), nearest);
+                trail_.front() = cut;
+                break;
+            }
+            left -= step;
+        }
+        if (k == live_.size()) return;
+    }
+    live_.clear();
+}
+
+void MagneticOutline::move(Point2 p, MagneticSettings search, double interval)
+{
+    const bool advance = pointer_ != p;
+    pointer_ = p;
+    if (freehand_ || straight_) {
+        if (freehand_) {
+            if (dist(fixed_.back(), p) >= 0.5) fixed_.push_back(p);
+        } else live_ = {fixed_.back(), p};
+        trail_ = {p};
+        return;
+    }
+    // Une souris rapide peut franchir plusieurs ancres entre deux événements.
+    const auto from = trail_.back();
+    const double step = std::max(interval / 2, 1.0);
+    const int steps = static_cast<int>(std::clamp(std::ceil(dist(from, p) / step), 1.0, 256.0));
+    for (int i = 1; i <= steps; ++i) {
+        const double t = double(i) / steps;
+        follow({std::lerp(from.first, p.first, t), std::lerp(from.second, p.second, t)}, search, advance ? interval : 0);
+    }
+}
+
+bool MagneticOutline::retract(MagneticSettings search)
+{
+    endFreehand();
+    if (anchors_.size() <= 1) return false;
+    anchors_.pop_back();
+    fixed_.resize(anchors_.back() + 1);
+    live_.clear();
+    const auto p = trail_.back();
+    if (straight_) live_ = {fixed_.back(), p};
+    else {
+        trail_ = {fixed_.back()};
+        follow(p, search, 0);
+    }
+    return true;
+}
+
+std::vector<Point2> MagneticOutline::close(bool straight, MagneticSettings search)
+{
+    endFreehand();
+    fasten();
+    if (!straight) {
+        const auto back = tracer_.trace(fixed_.back(), fixed_.front(), {}, search);
+        if (back.size() > 2) fixed_.insert(fixed_.end(), back.begin() + 1, back.end() - 1);
+    }
+    return std::move(fixed_);
+}
+
 } // namespace img

@@ -21,6 +21,7 @@ struct MagneticSettings {
     double width = 10;    // largeur de détection (1 à 256 px)
     float contrast = 0.1f; // contraste (0,01 à 1)
     MagneticSettings clamped() const;
+    MagneticSettings withPressure(double pressure) const;
 };
 
 using Point2 = std::pair<double, double>;
@@ -50,6 +51,38 @@ private:
     Rect bounds_;
     Fetch fetch_;
     std::map<std::pair<int, int>, std::vector<Rgba8>> blocks_;
+};
+
+// Le contour en cours du Lasso magnétique. Les segments fixés vont d'une ancre à la suivante.
+// Le dernier segment reste mobile tant qu'il n'a pas atteint l'espacement demandé.
+class MagneticOutline {
+public:
+    MagneticOutline(EdgeTracer tracer, Point2 start, MagneticSettings search);
+    static double spacing(int frequency, double zoom);
+    void press(Point2 p, bool alt, MagneticSettings search);
+    void move(Point2 p, MagneticSettings search, double interval);
+    void altChanged(bool alt);
+    void release(bool alt, Point2 p);
+    bool retract(MagneticSettings search);
+    std::vector<Point2> close(bool straight, MagneticSettings search);
+    const std::vector<Point2>& fixed() const { return fixed_; }
+    const std::vector<Point2>& live() const { return live_; }
+    const std::vector<size_t>& anchors() const { return anchors_; }
+    Point2 start() const { return start_; }
+    bool freehand() const { return freehand_; }
+    bool straight() const { return straight_; }
+    bool down() const { return down_; }
+
+private:
+    void follow(Point2 p, MagneticSettings search, double interval);
+    void fasten();
+    void endFreehand();
+    void addPoint(Point2 p);
+    EdgeTracer tracer_;
+    Point2 start_, pointer_;
+    std::vector<Point2> fixed_, live_, trail_;
+    std::vector<size_t> anchors_{0};
+    bool down_ = true, altPress_ = false, freehand_ = false, straight_ = false;
 };
 
 // Ramer–Douglas–Peucker : retire les points à moins de tol de la droite de leurs voisins gardés

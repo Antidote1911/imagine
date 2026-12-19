@@ -58,7 +58,9 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl+A, Ctrl+D, Ctrl+Maj+D, Ctrl+Maj+I, Maj+F6 | tout sélectionner, désélectionner, resélectionner, intervertir, contour progressif |
 | Maj, Alt, Maj + Alt à l'appui (sélection) | ajouter, soustraire, intersection |
 | Maj, Alt pendant le tracé (sélection) | carré ou cercle, à partir du centre |
-| Entrée, Échap, Retour arrière (lasso polygonal) | fermer, abandonner, retirer le dernier point |
+| Entrée, Échap, Retour arrière (Lasso polygonal ou magnétique) | Fermer, abandonner, retirer le dernier point |
+| Alt + clic, Alt + glisser, Alt + Entrée (Lasso magnétique) | Poser un segment droit, tracer à main levée, fermer en ligne droite |
+| [ ou ], Maj + [ ou Maj + ] (Lasso magnétique) | Modifier la largeur d'un pixel, passer à 1 ou 256 pixels |
 | Alt, Maj + clic (Pinceau de sélection) | Inverser le mode pour un trait, tracer une ligne droite depuis la fin du trait précédent |
 | Échap, Entrée (Pinceau de sélection) | Terminer le trait au point atteint, sélectionner le champ Opacité entre deux traits |
 | N maintenu (Sélection d'objet) | afficher tous les objets détectés. Touche modifiable dans Raccourcis clavier › Outils › Basculer le mode d'aperçu |
