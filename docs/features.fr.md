@@ -101,6 +101,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L’aperçu indique les touches attribuées et retirées, ainsi que les lignes ignorées.
   Cliquez sur **Importer**, puis sur **OK** pour appliquer les changements. Les commandes absentes
   du fichier gardent leur raccourci sauf si une autre commande le reprend.
+- Dans l’onglet **Correspondances** de l’aperçu, décochez les lignes à exclure. Sélectionnez une
+  ligne pour modifier la commande cible dans **Associer à**. Si le nom est inconnu ou ambigu,
+  choisissez une suggestion ou recherchez la commande. L’onglet **Modifications** se met à jour
+  après chaque choix. Aucune suggestion ne s’applique automatiquement.
 - Sous Windows et macOS, Imagine peut proposer au démarrage l’ensemble actif de la version la plus
   récente de Photoshop. Cette offre apparaît une seule fois si elle change des touches et que vous
   n’avez pas déjà personnalisé les vôtres. Cliquez sur **Importer** ou **Ne pas importer**. Fermer

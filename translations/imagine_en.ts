@@ -21625,6 +21625,38 @@ Do you want to continue?</translation>
         <source>Tout réinitialiser</source>
         <translation>Reset All</translation>
     </message>
+    <message>
+        <source>Rechercher une commande ou une touche</source>
+        <translation>Search for a command or key</translation>
+    </message>
+    <message>
+        <source>Raccourcis</source>
+        <translation>Shortcuts</translation>
+    </message>
+    <message>
+        <source>Commande dans Imagine</source>
+        <translation>Imagine command</translation>
+    </message>
+    <message>
+        <source>Associer à</source>
+        <translation>Map to</translation>
+    </message>
+    <message>
+        <source>Correspondances</source>
+        <translation>Matches</translation>
+    </message>
+    <message>
+        <source>Choisir une commande…</source>
+        <translation>Choose a command…</translation>
+    </message>
+    <message>
+        <source>Suggestion · %1</source>
+        <translation>Suggestion · %1</translation>
+    </message>
+    <message>
+        <source>Correspondances et suggestions (%1)</source>
+        <translation>Matches and suggestions (%1)</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

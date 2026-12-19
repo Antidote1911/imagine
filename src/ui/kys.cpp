@@ -310,7 +310,7 @@ void Plan::apply(std::vector<ShortcutEntry>& entries) const
         if (const auto found = changes.constFind(e.id); found != changes.cend()) e.setBindings(*found);
 }
 
-Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
+Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries, const Targets& targets)
 {
     Plan plan;
     if (!set.error.isEmpty()) return plan;
@@ -320,7 +320,6 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
         const Row* row;
     };
     QHash<QString, QList<Choice>> choices;
-    QHash<QString, const ShortcutEntry*> owners;
     // Bornes du rapport de craft-keymap. Un ensemble peut contenir des milliers de lignes.
     int cut = 0;
     const auto bounded = [&](const QString& text) {
@@ -331,16 +330,19 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
         return QString::fromUcs4(chars.data(), 1024);
     };
     for (size_t i = 0; i < set.rows.size(); ++i) {
-        if (i == 20000) {
+        if (i == maxRows) {
             cut += int(set.rows.size() - i);
             break;
         }
         const auto& row = set.rows[i];
-        const auto* entry = catalog.match(row);
-        if (!entry) {
+        const auto pick = targets.constFind(i);
+        if (row.shortcuts.empty() || (pick != targets.cend() && pick->isEmpty())) continue;
+        const auto* entry = pick == targets.cend() ? catalog.match(row) : catalog.ids.value(*pick);
+        if (!entry || (entry->tool >= 0) != row.tool) {
             plan.notices.push_back({row.line, bounded(row.name), QObject::tr("Commande inconnue ou ambiguë")});
             continue;
         }
+        plan.matched.insert(i, entry->id);
         const auto defaults = QKeySequence(entry->defaults).toString(QKeySequence::PortableText);
         for (size_t j = 0; j < row.shortcuts.size(); ++j) {
             if (j == 64) {
@@ -365,12 +367,23 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
                     continue;
                 }
                 const auto skipped = chosen.takeLast();
-                if (owners.value(skipped.keys) == entry) owners.remove(skipped.keys);
                 plan.notices.push_back({skipped.row->line, bounded(skipped.row->name), QObject::tr("Raccourci supplémentaire ignoré (%1)").arg(skipped.keys)});
             }
             if (main) chosen.prepend({key.keys, &row});
             else chosen.append({key.keys, &row});
-            owners.insert(key.keys, entry);
+        }
+    }
+    // Une touche écartée pour faire place à la touche principale ne doit pas annuler
+    // sa précédente attribution. Ne départager que les choix finalement retenus.
+    struct Owner {
+        const Row* row = nullptr;
+        const ShortcutEntry* entry = nullptr;
+    };
+    QHash<QString, Owner> owners;
+    for (auto it = choices.cbegin(); it != choices.cend(); ++it) {
+        for (const auto& choice : it.value()) {
+            auto& owner = owners[choice.keys];
+            if (!owner.row || choice.row > owner.row) owner = {choice.row, catalog.ids.value(it.key())};
         }
     }
     // La dernière attribution l'emporte. Résoudre toutes les lignes avant de modifier les
@@ -378,7 +391,7 @@ Plan plan(const Set& set, const std::vector<ShortcutEntry>& entries)
     for (const auto& entry : entries) {
         if (catalog.ids.value(entry.id) != &entry) continue;
         const auto taken = [&](const QString& key) {
-            const auto* owner = owners.value(key);
+            const auto* owner = owners.value(key).entry;
             return owner && owner->id != entry.id && !(entry.tool >= 0 && owner->tool >= 0 &&
                        sameToolGroup(static_cast<Tool>(entry.tool), static_cast<Tool>(owner->tool)));
         };

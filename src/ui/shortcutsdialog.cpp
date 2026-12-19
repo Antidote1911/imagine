@@ -568,76 +568,6 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
     return out + QStringLiteral("</body></html>\n");
 }
 
-// Examiner d'abord le résultat de l'import. OK dans la boîte principale reste le seul
-// geste qui modifie les raccourcis de l'application.
-static bool reviewShortcuts(QWidget* parent, const kys::Set& set, std::vector<ShortcutEntry>& entries)
-{
-    const auto plan = kys::plan(set, entries);
-    QDialog review(parent);
-    review.setObjectName(QStringLiteral("shortcutImportReview"));
-    review.setWindowTitle(QObject::tr("Importer des raccourcis clavier"));
-    review.resize(700, 420);
-    auto* layout = new QVBoxLayout(&review);
-    auto* summary = new QLabel(QObject::tr("Ensemble « %1 »").arg(set.name));
-    summary->setTextFormat(Qt::PlainText);
-    summary->setWordWrap(true);
-    layout->addWidget(summary);
-    auto* tabs = new QTabWidget;
-    layout->addWidget(tabs, 1);
-    auto* changes = new QTreeWidget;
-    changes->setObjectName(QStringLiteral("shortcutImportChanges"));
-    changes->setHeaderLabels({QObject::tr("Commande"), QObject::tr("Actuel"), QObject::tr("Après importation")});
-    changes->setRootIsDecorated(false);
-    changes->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    changes->header()->setStretchLastSection(false);
-    changes->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    changes->header()->resizeSection(1, 142);
-    changes->header()->resizeSection(2, 158);
-    QSet<QString> seen;
-    const auto key = [](const QStringList& k) { return k.isEmpty() ? QStringLiteral("—") : shownList(k); };
-    for (const auto& e : entries) {
-        const auto found = plan.changes.constFind(e.id);
-        if (found == plan.changes.cend() || seen.contains(e.id)) continue;
-        seen.insert(e.id);
-        const auto label = QString(e.path).replace(u'/', QStringLiteral(" › ")) + QStringLiteral(" › ") + e.label;
-        auto* item = new QTreeWidgetItem(changes, {label, key(e.bindings()), key(*found)});
-        item->setToolTip(0, label);
-        item->setToolTip(1, item->text(1));
-        item->setToolTip(2, item->text(2));
-        item->setData(0, Qt::UserRole, e.id);
-    }
-    tabs->addTab(changes, QObject::tr("Modifications (%1)").arg(seen.size()));
-    if (!plan.notices.empty()) {
-        auto* notes = new QTreeWidget;
-        notes->setObjectName(QStringLiteral("shortcutImportNotes"));
-        notes->setRootIsDecorated(false);
-        notes->setHeaderLabels({QObject::tr("Ligne"), QObject::tr("Nom dans le fichier"), QObject::tr("Raison")});
-        notes->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-        notes->header()->resizeSection(1, 220);
-        for (const auto& n : plan.notices) {
-            auto* item = new QTreeWidgetItem(notes, {n.line ? QString::number(n.line) : QString(), n.name, n.message});
-            item->setToolTip(1, n.name);
-            item->setToolTip(2, n.message);
-        }
-        tabs->addTab(notes, QObject::tr("Ignorés (%1)").arg(plan.notices.size()));
-        if (seen.isEmpty()) tabs->setCurrentIndex(1);
-    }
-    auto* info = new QLabel(seen.isEmpty() ? QObject::tr("Aucun raccourci à modifier.")
-                                            : QObject::tr("Les changements prendront effet après validation de la boîte Raccourcis clavier et menus."));
-    info->setWordWrap(true);
-    layout->addWidget(info);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    auto* apply = buttons->addButton(QObject::tr("Importer"), QDialogButtonBox::AcceptRole);
-    apply->setEnabled(!seen.isEmpty());
-    apply->setDefault(true);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &review, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &review, &QDialog::reject);
-    layout->addWidget(buttons);
-    if (review.exec() != QDialog::Accepted) return false;
-    plan.apply(entries);
-    return true;
-}
-
 std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming)
 {
     QDialog dlg(parent);
@@ -918,7 +848,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             QMessageBox::warning(&dlg, QObject::tr("Importer des raccourcis clavier"), set.error);
             return;
         }
-        if (!reviewShortcuts(&dlg, set, entries)) return;
+        if (!kys::reviewShortcuts(&dlg, set, entries)) return;
         history.record(entries);
         warning->clear();
         refreshKeys();
