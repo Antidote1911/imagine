@@ -29,6 +29,7 @@ public:
     void setGradient(const img::GradientPreset& g);
     void setMethod(img::GradientMethod m);
     Selection selection() const { return selection_; }
+    bool dragging() const { return dragging_; }
     void select(Selection s);
     // Pour les champs du groupe Arrêts : la position (0 à 1) de l'arrêt ou du milieu choisi
     float location() const;
@@ -46,6 +47,7 @@ public:
 signals:
     void changed();
     void selectionChanged();
+    void dragFinished();
 
 protected:
     void paintEvent(QPaintEvent*) override;

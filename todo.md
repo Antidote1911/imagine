@@ -2231,10 +2231,11 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
       droit pendant le tracé, Suppr (arrêt, ou calque si un bout est choisi), double-clic : couleur de l'arrêt ; barre
       d'options (style, Inverser, Tramage) appliquée au calque choisi ; section Dégradé du panneau Propriétés (barre des
       arrêts, Style, Angle, Échelle 10 à 150 %, Inverser, Tramage, Aligner sur le calque, Réinitialiser l'alignement)
-- [ ] Dégradé dynamique, ce qui reste : rapport du dégradé elliptique (le calque Dégradé d'Imagine n'a pas de rapport
-      d'aspect : la poignée de PhotoCraft n'a rien à régler) ; ligne des arrêts d'opacité et barre de tâches contextuelle
-      (#19546) ; sélecteur de dégradés prédéfinis ouvert par Entrée (#17545) ; arrêt choisi partagé entre l'image et la
-      barre des arrêts de Propriétés (chacune garde le sien) ; cadran d'angle de Propriétés (un champ seul)
+- [x] Dégradé dynamique (#19546) : barre des tâches sous la ligne, préréglages, style, inversion, sélection
+      commune à l’image et aux Propriétés. Ligne des arrêts d’opacité, ajout, déplacement, retrait et réglage par
+      le curseur de la barre. Un glissement donne un seul état d’historique.
+- [ ] Dégradé dynamique : rapport du dégradé elliptique (#18676), sélecteur de dégradés prédéfinis ouvert par
+      Entrée (#17545) et cadran d’angle de Propriétés.
 - [x] Remplissage de motif : glisser le motif sur l'image pendant que sa boîte est ouverte (lié au calque, pas sur un
       calque verrouillé ; la molette passe à la vue)
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès
@@ -2390,8 +2391,7 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       japonaises (#18310, #18312) faits : actifs sur du texte japonais dont la police a la fonction ; Variantes de
       justification (#18313) reste grisée et décochée comme dans PhotoCraft ; le voile du masque mêle la transparence sur du blanc
       (PhotoCraft prend l'image affichée, damier compris)
-- [ ] Interface : barre des tâches des calques de remplissage dégradé (elle pend de la ligne du
-      dégradé dynamique, faite, mais sa ligne des arrêts d'opacité ne l'est pas, #19546) ; formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
+- [ ] Interface : formes dynamiques : triangle et polygone ne s'écrivent pas dans les PSD (PhotoCraft
       ne leur connaît pas d'origine vogk), pointes de flèche du Trait modifiables seulement par la barre d'options d'un nouveau trait ; Processeur d'images : TIFF à calques
       (Imagine n'écrit pas de TIFF à calques). Fait : formes dynamiques du Rectangle, de l'Ellipse, du Triangle, du Polygone, de l'Étoile et du Trait (section Forme du panneau Propriétés : taille, rayons, côtés, rapport de l'étoile, épaisseur ; libellés d'historique de PhotoCraft ; origine vogk des PSD lue et écrite ; suivies par déplacements et mises à l'échelle, enregistrées dans le format natif, question avant d'en faire un tracé normal) et barre des tâches du rectangle dynamique ; vérification des mises à jour toutes les heures ; bouton « Menu du panneau » de chaque zone, Groupe d'onglets en
       tête (#19814) ; Planche contact II en cm, pixels/cm, quatre modes et 16 bits ; page Notifications des Préférences (info-bulles, alertes

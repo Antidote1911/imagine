@@ -5846,6 +5846,89 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>GradientTaskBar</name>
+    <message>
+        <source>Dégradé prédéfini</source>
+        <translation>Gradient Preset</translation>
+    </message>
+    <message>
+        <source>Créer un dégradé prédéfini</source>
+        <translation>Create Gradient Preset</translation>
+    </message>
+    <message>
+        <source>Modifier le dégradé prédéfini</source>
+        <translation>Change Gradient Preset</translation>
+    </message>
+    <message>
+        <source>Style de dégradé</source>
+        <translation>Gradient Style</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>Radial</source>
+        <translation>Radial</translation>
+    </message>
+    <message>
+        <source>Angulaire</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Réfléchi</source>
+        <translation>Reflected</translation>
+    </message>
+    <message>
+        <source>Losange</source>
+        <translation>Diamond</translation>
+    </message>
+    <message>
+        <source>Modifier le style de dégradé</source>
+        <translation>Edit Gradient Style</translation>
+    </message>
+    <message>
+        <source>Couleur de l&apos;arrêt</source>
+        <translation>Stop Color</translation>
+    </message>
+    <message>
+        <source>Opacité de l&apos;arrêt</source>
+        <translation>Stop Opacity</translation>
+    </message>
+    <message>
+        <source>Inverser</source>
+        <translation>Reverse</translation>
+    </message>
+    <message>
+        <source>Inversion du dégradé activée</source>
+        <translation>Gradient Reverse On</translation>
+    </message>
+    <message>
+        <source>Inversion du dégradé désactivée</source>
+        <translation>Gradient Reverse Off</translation>
+    </message>
+    <message>
+        <source>Modifier les arrêts d&apos;opacité</source>
+        <translation>Edit Opacity Stops</translation>
+    </message>
+    <message>
+        <source>Propriétés</source>
+        <translation>Properties</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs</source>
+        <translation>Color Picker</translation>
+    </message>
+    <message>
+        <source>Modifier la couleur de l&apos;arrêt de couleur</source>
+        <translation>Change Color Stop Color</translation>
+    </message>
+    <message>
+        <source>Modifier l&apos;opacité de l&apos;arrêt d&apos;opacité</source>
+        <translation>Change Opacity Stop Opacity</translation>
+    </message>
+</context>
+<context>
     <name>Guides</name>
     <message>
         <source>Bleu clair</source>

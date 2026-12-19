@@ -206,6 +206,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   retouchent sur l'image (ajout, déplacement, arrachage, Alt prélève, flèches pour le tourner), la barre d'options et le
   panneau Propriétés le modifient en direct ; le Dégradé classique peint les pixels ; sur un masque de fusion, chaque méthode
   pose les niveaux de gris de Photoshop (conversion dans le gris de travail)
+- Sur un calque Dégradé, la barre des tâches contextuelle permet de choisir ou de créer un dégradé prédéfini,
+  de changer de style et d’inverser le dégradé. Cliquez sur **Modifier les arrêts d’opacité**, puis sur un arrêt
+  de la ligne. Le cercle de la barre ouvre le curseur d’opacité. Le panneau Propriétés et l’image indiquent le
+  même arrêt. Un seul **Annuler** rétablit la valeur d’avant le glissement.
 - En RVB et en niveaux de gris 32 bits, le Dégradé classique peint les dégradés opaques noir et blanc en
   lumière linéaire. Permuter les deux couleurs revient à cocher Inverser. La méthode Bandes garde la
   première couleur jusqu’au deuxième arrêt.

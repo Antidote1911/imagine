@@ -200,6 +200,11 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::gradientSelectionChanged, this, [this] {
+        const auto sel = liveGradientSelection();
+        liveFocus_ = sel.index < 0 ? LiveHit{} : LiveHit{sel.midpoint ? LivePart::Midpoint : LivePart::Stop, sel.index};
+        update();
+    });
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::onPixelsChanged);
     connect(session_, &Session::selectionChanged, this, &CanvasWidget::onSelectionChanged);
@@ -1753,7 +1758,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         zoomPressAt(pos, mods, tools_->zoomOut != bool(mods & Qt::AltModifier));
         return;
     }
-    if (tools_->tool == Tool::Gradient && livePress(pos, mods)) return; // mode Dégradé (canvasgradient.cpp)
+    if (tools_->tool == Tool::Gradient && livePress(pos, mods)) {
+        if (gradientGesture()) emit gradientGestureChanged();
+        return;
+    }
     if (tools_->tool == Tool::Eyedropper || altPicks(tools_->tool, mods)) {
         pickBackground_ = tools_->tool == Tool::Eyedropper && (mods & Qt::AltModifier); // Alt + Pipette : l'arrière-plan
         drag_ = Drag::Pick;
@@ -3417,11 +3425,13 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::LiveGradient) {
         drag_ = Drag::None;
         liveRelease();
+        emit gradientGestureChanged();
         return;
     }
     if (drag_ == Drag::Gradient && gradientLive_) {
         drag_ = Drag::None;
         gradientDrawRelease();
+        emit gradientGestureChanged();
         return;
     }
     const Drag was = drag_;
@@ -5620,6 +5630,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (sliceKey(e)) return;
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522
         gradientDrawCancel(true);
+        emit gradientGestureChanged();
         return;
     }
     if (e->key() == Qt::Key_Escape && outlineGesture_) {
@@ -5633,6 +5644,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         drag_ = Drag::None;
         liveDrag_ = {};
         update();
+        emit gradientGestureChanged();
         return;
     }
     if (tools_->tool == Tool::Gradient && liveKey(e)) return;

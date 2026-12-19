@@ -49,17 +49,22 @@ struct LiveStop {
     float location = 0;
     std::array<float, 3> color{};
     float midpoint = 0.5f;
+    float opacity = 1.f; // valeur exacte, avant conversion en gris pour la poignée
 };
-std::vector<LiveStop> liveStops(const FillContent& f);
-void setLiveStops(FillContent& f, std::vector<LiveStop> stops);
+// En mode opacité, les poignées sont grises. Un dégradé sans arrêts explicites en a deux à 100 %.
+std::vector<LiveStop> liveStops(const FillContent& f, bool opacity = false);
+void setLiveStops(FillContent& f, std::vector<LiveStop> stops, bool opacity = false);
 // Position d'un arrêt arrondie au millième, entre 0 et 1
 float roundStopLocation(float t);
 // Ajoute un arrêt en t (le segment coupé reprend son milieu à 50 %) ; son rang, ou -1 (1024 arrêts au plus)
 int addLiveStop(FillContent& f, float t, std::array<float, 3> color);
 // Déplace l'arrêt i en t ; son nouveau rang (il garde le milieu du segment qui le suit)
-int moveLiveStop(FillContent& f, int i, float t);
+int moveLiveStop(FillContent& f, int i, float t, bool opacity = false);
 // Retire l'arrêt i ; faux s'il ne reste que deux arrêts
-bool removeLiveStop(FillContent& f, int i);
+bool removeLiveStop(FillContent& f, int i, bool opacity = false);
+// Un arrêt ajouté reprend l'opacité du dégradé à cet endroit, avant l'inversion.
+int addLiveOpacityStop(FillContent& f, float t);
+bool setLiveStopOpacity(FillContent& f, int i, float value);
 // Milieu du segment i (0,05 à 0,95 du segment)
 bool setLiveMidpoint(FillContent& f, int i, float m);
 // Position du milieu du segment i sur le dégradé ; aucune si ses deux arrêts sont confondus

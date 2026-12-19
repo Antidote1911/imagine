@@ -423,11 +423,11 @@ public:
     // Nouvelle couche de ton direct : l'encre de options là où c'est sélectionné ; la cible ne change pas
     bool newSpotChannel(const img::AlphaChannel& options);
     bool mergeSpotChannel(int k); // aplatit l'image avec l'encre de la couche
-    // Calque de réglage ou de remplissage : pas de pixels, seulement un masque
+    // Le masque est la seule cible, sauf sur un Dégradé dont on peut éditer la ligne directement.
     bool activeIsAdjustment() const
     {
         const img::Layer* l = doc_.activeLayer();
-        return l && (l->adjustment || l->filterLayer || l->fill);
+        return l && (l->adjustment || l->filterLayer || (l->fill && (l->shape || l->fill->kind != img::FillContent::Kind::Gradient)));
     }
     // Calques de réglage : création au-dessus du calque actif (masque d'après la sélection, qui est retirée, ou
     // blanc), un seul état d'historique ; réglage changé en direct (sans état) pendant sa boîte
@@ -472,6 +472,15 @@ public:
     int newFillLayer(const img::FillContent& fill, const QString& name, const QString& kindName, img::BlendMode mode = img::BlendMode::Normal,
                      int opacityPercent = 100, bool commitNow = true);
     void setLayerFill(int i, const img::FillContent& fill);
+    // La ligne, les Propriétés et la barre contextuelle partagent le même arrêt, hors historique.
+    struct GradientStop {
+        bool midpoint = false;
+        int index = -1;
+        bool opacity = false;
+        bool operator==(const GradientStop&) const = default;
+    };
+    GradientStop gradientSelection() const;
+    void selectGradientStop(GradientStop stop);
     // Dégradé dynamique (outil Dégradé, mode Dégradé) : le calque Dégradé d'un tracé, sans état d'historique (commit ou
     // revert ensuite). Le calque de pixels vide actif le devient, à sa place et sous son nom (img::liveGradientConvertTarget) ;
     // sinon un nouveau calque « base N » va au-dessus du calque actif, ou du plus haut des calques choisis (#17516). Son
@@ -1017,6 +1026,7 @@ signals:
     void slicesChanged();
     void guidesChanged();
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
+    void gradientSelectionChanged();
     void selectionChanged();
     void historyChanged();
     void titleChanged();
@@ -1076,6 +1086,11 @@ private:
     bool painted(const img::Rect& changed, const QString& label);
 
     img::Document doc_;
+    struct {
+        uint64_t layer = 0;
+        size_t count = 0;
+        GradientStop stop;
+    } gradientSelection_;
     img::History history_;
     QString path_, untitled_;
     bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document

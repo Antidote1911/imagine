@@ -7293,6 +7293,20 @@ static void testLiveGradient()
     CHECK(moveLiveStop(st, 1, 1.0f) == 1 && st.stops[1].second == (std::array<float, 3>{1, 0, 0}));
     CHECK(removeLiveStop(st, 0) && st.stops.size() == 2 && !removeLiveStop(st, 0));
     CHECK(roundStopLocation(0.12345f) == 0.123f && roundStopLocation(-1) == 0 && roundStopLocation(2) == 1);
+    // La ligne d'opacité a ses propres arrêts et garde ceux de couleur intacts, même après un changement d'ordre.
+    FillContent alpha = st;
+    CHECK(alpha.opacity.empty() && liveStops(alpha, true).size() == 2 && liveStops(alpha, true)[0].opacity == 1);
+    CHECK(!removeLiveStop(alpha, 0, true) && !setLiveStopOpacity(alpha, -1, 0));
+    CHECK(setLiveStopOpacity(alpha, 0, -1) && liveStops(alpha, true)[0].color[0] == 1);
+    CHECK(addLiveOpacityStop(alpha, 0.5f) == 1 && alpha.opacity.size() == 3 && std::abs(alpha.opacity[1].second - 0.5f) < 0.01f);
+    CHECK(setLiveStopOpacity(alpha, 1, 0.1234f) && addLiveOpacityStop(alpha, 0.6f) == 2);
+    alpha.opacityMidpoints = {0.5f, 0.3f, 0.5f};
+    CHECK(moveLiveStop(alpha, 1, 0.8f, true) == 2 && alpha.opacity[2].second == 0.1234f && alpha.opacityMidpoints[2] == 0.3f);
+    const auto encoded = encodeFill(alpha);
+    const auto decoded = decodeFill(encoded.data(), encoded.size());
+    CHECK(decoded && decoded->opacity == alpha.opacity && decoded->opacityMidpoints == alpha.opacityMidpoints);
+    CHECK(removeLiveStop(alpha, 1, true) && removeLiveStop(alpha, 1, true) && !removeLiveStop(alpha, 1, true));
+    CHECK(alpha.stops == st.stops && alpha.midpoints == st.midpoints && alpha.opacity.front().second == 0 && alpha.opacity.back().second == 1);
     // Calque converti : le calque de pixels vide actif seul ; pas un calque peint, masqué ou verrouillé
     img::Document d(20, 20);
     d.addLayer("Arrière-plan");

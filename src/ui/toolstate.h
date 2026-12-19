@@ -686,6 +686,7 @@ struct ToolState {
     };
     std::optional<ShownNote> noteShown;
     GradientSettings gradient;
+    bool gradientOpacityStops = false; // la ligne édite les opacités, même après un changement d'outil
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
 

@@ -8114,6 +8114,164 @@ private slots:
         QCOMPARE(fresh->doc().layer(0).name, std::string("Encre"));
     }
 
+    // Barre Dégradé (#19546) : les poignées, le panneau Propriétés et la barre partagent le même arrêt.
+    void gradientTaskBar()
+    {
+        MainWindow w;
+        w.resize(1350, 890);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(400, 300, true);
+        Session* s = c->session();
+        s->addLayer();
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
+        w.tools().foreground = Qt::black;
+        w.tools().background = Qt::white;
+        w.tools().gradient.classic = false;
+        w.setTool(Tool::Gradient);
+        const auto at = [c](double x) { return c->fromDoc({x, 150}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(50));
+        QTest::mouseMove(c, at(350));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(350));
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("gradient"));
+        QTRY_VERIFY(w.taskBar()->isVisible());
+        const auto fill = [s] { return s->doc().layer(1).fill; };
+        const auto button = [&](const char* name) { return w.taskBar()->findChild<QToolButton*>(QLatin1String(name)); };
+        const auto line = [c] { return QLineF(c->liveGradientPoint(0), c->liveGradientPoint(1)); };
+        const auto colors = fill()->stops;
+        QVERIFY(w.taskBar()->geometry().top() > line().p1().y());
+        auto* props = w.findChild<PropertiesPanel*>();
+        auto panel = [props] { return props->findChild<GradientBar*>(QStringLiteral("propertiesGradientBar")); };
+        button("gradientTaskProperties")->click();
+        QTRY_VERIFY(panel() && panel()->isVisible());
+        const int before = s->history().count();
+        QTest::mouseClick(c, Qt::LeftButton, {}, line().p2().toPoint());
+        QCOMPARE(panel()->selection().index, 1);
+        QCOMPARE(panel()->selection().row, GradientBar::Row::Color);
+        QVERIFY(button("gradientTaskStop")->isVisible());
+        panel()->select({GradientBar::Row::Color, 0, false});
+        QCOMPARE(c->liveGradientSelection().index, 0);
+        button("gradientTaskOpacity")->click();
+        QVERIFY(c->gradientOpacityStops());
+        QCOMPARE(c->liveGradientSelection(), (CanvasWidget::LiveGradientStop{false, 0, true}));
+        QCOMPARE(panel()->selection().row, GradientBar::Row::Opacity);
+        QCOMPARE(s->history().count(), before);
+        // Suppr sur un bout d'opacité n'enlève jamais le calque.
+        QTest::mouseClick(c, Qt::LeftButton, {}, line().p1().toPoint());
+        QTest::keyClick(c, Qt::Key_Delete);
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().count(), before);
+        QTest::mouseClick(c, Qt::LeftButton, {}, at(150) - QPoint(0, 15));
+        QCOMPARE(fill()->opacity.size(), size_t{3});
+        QCOMPARE(fill()->stops, colors);
+        QCOMPARE(s->history().count(), before + 1);
+        QCOMPARE(c->liveGradientSelection(), (CanvasWidget::LiveGradientStop{false, 1, true}));
+        QTRY_VERIFY(panel() && panel()->gradient().opacity.size() == 3 && panel()->selection().index == 1);
+        QVERIFY(button("gradientTaskStop")->isVisible());
+        button("gradientTaskStop")->click();
+        auto* slider = w.taskBar()->findChild<QSlider*>(QStringLiteral("gradientTaskOpacitySlider"));
+        auto* popup = w.taskBar()->findChild<QMenu*>(QStringLiteral("gradientTaskOpacityPopup"));
+        QTRY_VERIFY(slider && slider->isVisible());
+        QCOMPARE(slider->value(), 255);
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) c->grab().save(dir + QStringLiteral("/degrade-opacite.png"));
+        const QPoint center = slider->rect().center();
+        QTest::mousePress(slider, Qt::LeftButton, {}, QPoint(center.x(), 2));
+        QTest::mouseMove(slider, center);
+        QVERIFY(fill()->opacity[1].second > 0.45f && fill()->opacity[1].second < 0.55f);
+        QCOMPARE(s->history().count(), before + 1);
+        QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(center.x(), slider->height() - 2));
+        popup->close();
+        QCOMPARE(fill()->opacity[1].second, 0.f);
+        QCOMPARE(fill()->stops, colors);
+        QCOMPARE(s->history().count(), before + 2);
+        s->undo();
+        QCOMPARE(fill()->opacity[1].second, 1.f);
+        s->redo();
+        QCOMPARE(fill()->opacity[1].second, 0.f);
+        QTRY_VERIFY(panel() && panel()->gradient().opacity[1].second == 0.f);
+        button("gradientTaskOpacity")->click();
+        QCOMPARE(c->liveGradientSelection().index, -1); // pas d'arrêt en face
+        QVERIFY(button("gradientTaskStop")->isHidden());
+        panel()->select({GradientBar::Row::Opacity, 1, false});
+        QCOMPARE(c->liveGradientSelection().index, -1);
+        button("gradientTaskOpacity")->click();
+        QCOMPARE(c->liveGradientSelection().index, 1);
+        const QPoint handle = c->liveGradientPoint(2, 1).toPoint();
+        QTest::mousePress(c, Qt::LeftButton, {}, handle);
+        QTest::mouseMove(c, at(250));
+        QVERIFY(!w.taskBar()->isVisible());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(250));
+        QVERIFY(w.taskBar()->isVisible());
+        QVERIFY(std::abs(fill()->opacity[1].first - 2.f / 3) < 0.01f);
+        QTest::keyClick(c, Qt::Key_Delete);
+        QCOMPARE(fill()->opacity.size(), size_t{2});
+        QCOMPARE(fill()->stops, colors);
+        QTRY_VERIFY(panel() && panel()->gradient().opacity.size() == 2);
+        const int beforePanel = s->history().count();
+        QTest::mouseClick(panel(), Qt::LeftButton, {}, QPoint(panel()->width() / 2, 4));
+        QCOMPARE(s->history().count(), beforePanel + 1);
+        QTRY_VERIFY(fill()->opacity.size() == 3 && c->liveGradientSelection().index == 1);
+        QVERIFY(c->liveGradientSelection().opacity);
+        const auto start = line();
+        auto* style = w.taskBar()->findChild<QComboBox*>(QStringLiteral("gradientTaskStyle"));
+        QVERIFY(style && style->count() == 5);
+        emit style->activated(1);
+        QCOMPARE(fill()->style, img::GradientType::Radial);
+        QVERIFY(QLineF(start.p1(), line().p1()).length() < 1 && QLineF(start.p2(), line().p2()).length() < 1);
+        button("gradientTaskReverse")->click();
+        QVERIFY(fill()->reverse);
+        auto* picker = w.taskBar()->findChild<GradientPicker*>(QStringLiteral("gradientTaskPicker"));
+        QVERIFY(picker);
+        const auto oldCount = s->history().count();
+        auto& store = GradientStore::instance();
+        const auto library = store.groups();
+        auto* menu = button("gradientTaskPreset")->menu();
+        menu->popup(w.mapToGlobal(QPoint(50, 50)));
+        QTRY_VERIFY(picker->isVisible());
+        button("gradientTaskNew")->click();
+        QCOMPARE(store.groups().front().items.size(), library.front().items.size() + 1);
+        QCOMPARE(store.groups().front().items.back().opacity, fill()->opacity);
+        QCOMPARE(s->history().count(), oldCount);
+        picker->choose(0, 1);
+        QVERIFY(menu->isVisible());
+        menu->close();
+        store.setGroups(library);
+        QCOMPARE(s->history().count(), oldCount + 1);
+        QVERIFY(fill()->reverse && fill()->style == img::GradientType::Radial);
+        QCOMPARE(s->gradientSelection().index, -1);
+        button("gradientTaskOpacity")->click();
+        QTest::mouseClick(c, Qt::LeftButton, {}, line().p1().toPoint());
+        QVERIFY(button("gradientTaskStop")->isVisible());
+        QTimer::singleShot(0, &w, [] {
+            if (auto* dlg = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget())) {
+                dlg->setColor(Qt::magenta);
+                dlg->accept();
+            }
+        });
+        button("gradientTaskStop")->click();
+        QCOMPARE(s->history().count(), oldCount + 2);
+        QCOMPARE(fill()->stops.back().second, (std::array<float, 3>{1.f, 0.f, 1.f})); // dégradé inversé
+        button("gradientTaskOpacity")->click();
+        QTest::mousePress(c, Qt::LeftButton, {}, line().p2().toPoint());
+        QTest::mouseMove(c, at(275));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(275));
+        QVERIFY(w.taskBar()->isVisible());
+        QCOMPARE(s->history().count(), oldCount + 2);
+        w.setTool(Tool::Move);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("gradient"));
+        s->setEditingMask(true);
+        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("gradient"));
+        s->setEditingMask(false);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("gradient"));
+        QVERIFY(button("gradientTaskOpacity")->isChecked());
+        s->setActiveLayer(0);
+        QTRY_VERIFY(w.taskBarKind() != QStringLiteral("gradient"));
+        s->setActiveLayer(1);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("gradient"));
+        QVERIFY(button("gradientTaskOpacity")->isChecked());
+    }
+
     // Dégradé dynamique (mode Dégradé par défaut, PhotoCraft #12015) : un tracé pose un calque Dégradé (le calque vide actif
     // le devient), un tracé ailleurs le redessine, sa ligne se retouche sur l'image ; un état d'historique par geste
     void liveGradientCreatesAndRedraws()

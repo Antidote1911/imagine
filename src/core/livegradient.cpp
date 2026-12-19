@@ -130,29 +130,38 @@ int liveGradientConvertTarget(const Document& d)
     return contentBounds(l).empty() ? i : -1;
 }
 
-std::vector<LiveStop> liveStops(const FillContent& f)
+std::vector<LiveStop> liveStops(const FillContent& f, bool opacity)
 {
     std::vector<LiveStop> v;
-    v.reserve(f.stops.size());
-    for (size_t i = 0; i < f.stops.size(); ++i) v.push_back({f.stops[i].first, f.stops[i].second, i < f.midpoints.size() ? f.midpoints[i] : 0.5f});
+    if (opacity) {
+        if (f.opacity.empty()) return {{0, {0, 0, 0}}, {1, {0, 0, 0}}};
+        v.reserve(f.opacity.size());
+        for (size_t i = 0; i < f.opacity.size(); ++i) {
+            const auto [t, alpha] = f.opacity[i];
+            const float g = 1 - alpha;
+            v.push_back({t, {g, g, g}, i < f.opacityMidpoints.size() ? f.opacityMidpoints[i] : 0.5f, alpha});
+        }
+    } else {
+        v.reserve(f.stops.size());
+        for (size_t i = 0; i < f.stops.size(); ++i) v.push_back({f.stops[i].first, f.stops[i].second, i < f.midpoints.size() ? f.midpoints[i] : 0.5f});
+    }
     std::stable_sort(v.begin(), v.end(), [](const LiveStop& a, const LiveStop& b) { return a.location < b.location; });
     return v;
 }
 
-void setLiveStops(FillContent& f, std::vector<LiveStop> stops)
+void setLiveStops(FillContent& f, std::vector<LiveStop> stops, bool opacity)
 {
     std::stable_sort(stops.begin(), stops.end(), [](const LiveStop& a, const LiveStop& b) { return a.location < b.location; });
-    f.stops.clear();
-    f.midpoints.clear();
-    bool plain = true;
+    if (opacity) f.opacity.clear();
+    else f.stops.clear();
+    auto& mids = opacity ? f.opacityMidpoints : f.midpoints;
+    mids.clear();
     for (size_t i = 0; i < stops.size(); ++i) {
-        f.stops.emplace_back(stops[i].location, stops[i].color);
-        if (i + 1 < stops.size()) {
-            f.midpoints.push_back(stops[i].midpoint);
-            plain = plain && std::abs(stops[i].midpoint - 0.5f) < 1e-6f;
-        }
+        if (opacity) f.opacity.emplace_back(stops[i].location, stops[i].opacity);
+        else f.stops.emplace_back(stops[i].location, stops[i].color);
+        if (i + 1 < stops.size()) mids.push_back(stops[i].midpoint);
     }
-    if (plain) f.midpoints.clear(); // tous à 50 % : rien à garder (PhotoCraft, unpair)
+    if (std::all_of(mids.begin(), mids.end(), [](float v) { return std::abs(v - 0.5f) < 1e-6f; })) mids.clear();
 }
 
 float roundStopLocation(float t)
@@ -161,23 +170,46 @@ float roundStopLocation(float t)
     return std::round(std::clamp(t, 0.0f, 1.0f) * 1000) / 1000;
 }
 
-int addLiveStop(FillContent& f, float t, std::array<float, 3> color)
+namespace {
+int insertStop(FillContent& f, LiveStop stop, bool opacity)
 {
-    std::vector<LiveStop> v = liveStops(f);
+    std::vector<LiveStop> v = liveStops(f, opacity);
     if (v.size() >= 1024) return -1;
-    t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0;
-    // Après les arrêts de même position ; le segment coupé reprend son milieu à 50 % (craft, stops::insert)
-    const auto at = std::partition_point(v.begin(), v.end(), [t](const LiveStop& s) { return s.location <= t; });
+    const auto at = std::partition_point(v.begin(), v.end(), [&](const LiveStop& s) { return s.location <= stop.location; });
     const int i = static_cast<int>(at - v.begin());
-    v.insert(at, LiveStop{t, color, 0.5f});
+    v.insert(at, stop);
     if (i > 0) v[static_cast<size_t>(i - 1)].midpoint = 0.5f;
-    setLiveStops(f, v);
+    setLiveStops(f, std::move(v), opacity);
     return i;
 }
+} // namespace
 
-int moveLiveStop(FillContent& f, int i, float t)
+int addLiveStop(FillContent& f, float t, std::array<float, 3> color)
 {
-    std::vector<LiveStop> v = liveStops(f);
+    return insertStop(f, {std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 0.f, color}, false);
+}
+
+int addLiveOpacityStop(FillContent& f, float t)
+{
+    t = std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 0.f;
+    const float alpha = f.opacity.empty() ? 1.f : sampleGradient(resolveGradient(fillGradientPreset(f), {}, {}, f.method), t)[3];
+    return insertStop(f, {t, {}, 0.5f, alpha}, true);
+}
+
+bool setLiveStopOpacity(FillContent& f, int i, float value)
+{
+    auto stops = liveStops(f, true);
+    if (!std::isfinite(value) || i < 0 || i >= static_cast<int>(stops.size())) return false;
+    value = std::clamp(value, 0.f, 1.f);
+    if (stops[static_cast<size_t>(i)].opacity == value) return true;
+    stops[static_cast<size_t>(i)].opacity = value;
+    setLiveStops(f, std::move(stops), true);
+    return true;
+}
+
+int moveLiveStop(FillContent& f, int i, float t, bool opacity)
+{
+    std::vector<LiveStop> v = liveStops(f, opacity);
     if (i < 0 || i >= static_cast<int>(v.size())) return i;
     t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0;
     LiveStop s = v[static_cast<size_t>(i)];
@@ -189,27 +221,16 @@ int moveLiveStop(FillContent& f, int i, float t)
     if (t > from) at = static_cast<int>(std::partition_point(v.begin(), v.end(), [t](const LiveStop& x) { return x.location < t; }) - v.begin());
     else if (t < from) at = static_cast<int>(std::partition_point(v.begin(), v.end(), [t](const LiveStop& x) { return x.location <= t; }) - v.begin());
     v.insert(v.begin() + at, s);
-    // Sans tri : l'ordre choisi ci-dessus départage les arrêts de même position
-    f.stops.clear();
-    f.midpoints.clear();
-    bool plain = true;
-    for (size_t k = 0; k < v.size(); ++k) {
-        f.stops.emplace_back(v[k].location, v[k].color);
-        if (k + 1 < v.size()) {
-            f.midpoints.push_back(v[k].midpoint);
-            plain = plain && std::abs(v[k].midpoint - 0.5f) < 1e-6f;
-        }
-    }
-    if (plain) f.midpoints.clear();
+    setLiveStops(f, std::move(v), opacity); // le tri stable conserve les égalités ci-dessus
     return at;
 }
 
-bool removeLiveStop(FillContent& f, int i)
+bool removeLiveStop(FillContent& f, int i, bool opacity)
 {
-    std::vector<LiveStop> v = liveStops(f);
+    std::vector<LiveStop> v = liveStops(f, opacity);
     if (i < 0 || i >= static_cast<int>(v.size()) || v.size() <= 2) return false;
     v.erase(v.begin() + i);
-    setLiveStops(f, v);
+    setLiveStops(f, std::move(v), opacity);
     return true;
 }
 

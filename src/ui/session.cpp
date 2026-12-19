@@ -6042,10 +6042,36 @@ int Session::liveGradientLayer(const img::FillContent& fill, const QString& base
     } else {
         l.mask = img::LayerMask(255);
     }
-    editingMask_ = true;
+    editingMask_ = false;
     emit layersChanged();
     emit pixelsChanged(docRect());
     return convert;
+}
+
+namespace {
+size_t stopCount(const img::FillContent& f, bool opacity)
+{
+    return opacity ? (f.opacity.empty() ? 2 : f.opacity.size()) : f.stops.size();
+}
+} // namespace
+
+Session::GradientStop Session::gradientSelection() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    const auto& sel = gradientSelection_;
+    if (!l || l->uid != sel.layer || !l->fill || l->fill->kind != img::FillContent::Kind::Gradient || stopCount(*l->fill, sel.stop.opacity) != sel.count) return {};
+    return sel.stop;
+}
+
+void Session::selectGradientStop(GradientStop stop)
+{
+    const img::Layer* l = doc_.activeLayer();
+    if (!l || !l->fill || l->fill->kind != img::FillContent::Kind::Gradient) return;
+    const size_t count = stopCount(*l->fill, stop.opacity);
+    if (stop.index < 0 || static_cast<size_t>(stop.index) + stop.midpoint >= count) stop = {};
+    if (gradientSelection_.layer == l->uid && gradientSelection_.count == count && gradientSelection_.stop == stop) return;
+    gradientSelection_ = {l->uid, count, stop};
+    emit gradientSelectionChanged();
 }
 
 void Session::setLayerFill(int i, const img::FillContent& fill)
@@ -6074,7 +6100,7 @@ int Session::newContentLayer(const std::function<void(img::Layer&)>& content, co
     } else {
         l.mask = img::LayerMask(255);
     }
-    editingMask_ = true;
+    editingMask_ = activeIsAdjustment();
     emit layersChanged();
     emit pixelsChanged(docRect());
     if (commitNow) commit(tr("Nouveau calque %1").arg(kindName));

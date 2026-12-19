@@ -75,6 +75,7 @@
 #include "modifierkeyspanel.h"
 #include "gradienteditor.h"
 #include "gradientpicker.h"
+#include "gradienttaskbar.h"
 #include "patternpicker.h"
 #include "presetmanager.h"
 #include "savewebdialog.h"
@@ -5296,7 +5297,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         updateActions();
         updateTaskBar();
     });
-    for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged, &CanvasWidget::transformChanged, &CanvasWidget::cropMoved})
+    connect(canvas->session(), &Session::gradientSelectionChanged, canvas, [this, canvas] {
+        if (canvas == currentCanvas()) updateTaskBar();
+    });
+    for (auto signal : {&CanvasWidget::textLayoutChanged, &CanvasWidget::viewChanged, &CanvasWidget::transformChanged, &CanvasWidget::cropMoved,
+                        &CanvasWidget::gradientGestureChanged})
         connect(canvas, signal, this, [this, canvas] {
             if (canvas == currentCanvas()) updateTaskBar();
         });
@@ -8587,6 +8592,10 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             emit optionsBar_->textOptionsChanged();
         });
         bar = t;
+    } else if (kind == QLatin1String("gradient")) {
+        auto* b = new GradientTaskBar(c, &tools_);
+        connect(b, &GradientTaskBar::propertiesRequested, this, &MainWindow::showProperties);
+        bar = b;
     } else if (kind == QLatin1String("transform")) {
         // Transformation manuelle (PhotoCraft #16756) : les quatre transformations toutes faites, Annuler et Terminé ;
         // pas de menu ⋯ (Fenêtre › Barre des tâches contextuelle la masque)
@@ -9023,7 +9032,7 @@ void MainWindow::updateTaskBar()
     ContextTaskBar::Align align = ContextTaskBar::Align::Center;
     // La barre se montre quand Fenêtre › Barre des tâches contextuelle est cochée, sans boîte de dialogue, sans les
     // panneaux masqués par Tab ; une seule à la fois, dans l'ordre de PhotoCraft
-    if (c && toggle && toggle->isChecked() && !panelsHidden_ && !QApplication::activeModalWidget()) {
+    if (c && toggle && toggle->isChecked() && !c->gradientGesture() && !panelsHidden_ && !QApplication::activeModalWidget()) {
         Session* s = c->session();
         const img::Document& d = s->doc();
         const QTransform view = QTransform(c->zoom(), 0, 0, c->zoom(), c->fromDoc({0, 0}).x(), c->fromDoc({0, 0}).y()) * c->viewRotation();
@@ -9086,6 +9095,10 @@ void MainWindow::updateTaskBar()
             // Refaite quand l'image ou le contour change (sans changer de contexte)
             build = context + QStringLiteral(" %1").arg(img::frameContent(d, d.active()) >= 0);
             if (fl->stroke) build += QStringLiteral(" %1 %2 %3 %4 %5").arg(fl->stroke->color[0]).arg(fl->stroke->color[1]).arg(fl->stroke->color[2]).arg(fl->stroke->width).arg(int(fl->stroke->align));
+        } else if (GradientTaskBar::available(*c)) {
+            const img::Layer& l = *d.activeLayer();
+            kind = QStringLiteral("gradient");
+            context = QStringLiteral("gradient %1 %2").arg(quintptr(s)).arg(l.uid);
         } else if (tools_.tool != Tool::Crop && d.hasSelection()) {
             // Sélection : sous son bord bas, alignée sur son bord gauche ; sous l'image et centrée quand elle la couvre
             const img::Rect b = d.selection().bounds().intersected(d.bounds());
@@ -9126,6 +9139,10 @@ void MainWindow::updateTaskBar()
         taskBar_->setProperty("build", build);
     }
     if (TypeTaskBar* t = typeTaskBar()) t->refresh();
+    if (auto* g = qobject_cast<GradientTaskBar*>(taskBar_.data())) {
+        g->refresh();
+        anchor = g->anchor();
+    }
     for (const char* name : {"cropTaskBarCancel", "cropTaskBarDone"})
         if (auto* b = taskBar_->findChild<QToolButton*>(QLatin1String(name))) b->setVisible(c->cropPending());
     if (auto* toggle = taskBar_->findChild<QToolButton*>(QStringLiteral("maskTaskBarToggle"))) {
