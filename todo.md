@@ -614,6 +614,9 @@ Fait :
       couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)
 - [x] Forme d'historique sur la couche alpha de même rang, le mode Masque et les masques de fusion.
       En RVB 8 bits, curseur interdit si la source ne contient pas la couche correspondante (#19628).
+- [x] Gomme magique, Gomme d'arrière-plan et Remplacement de couleur sur les masques, la couche alpha
+      ou le mode Masque (#19627, #20162, #17784, #18097). Le curseur suit la cible et la profondeur.
+      Par précaution, la Gomme magique laisse également intacts les pixels du calque sous la couche ciblée.
 - [x] Panneau Couches, aperçu pendant la peinture sur une ou plusieurs couches de couleur.
       Le composite respecte les couches ciblées et conserve la transparence, en 8, 16 et 32 bits.
 - [x] Panneau Propriétés (règles de PhotoCraft) : Document (Zone de travail, orientation, Règles et grilles, Repères),

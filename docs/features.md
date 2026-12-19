@@ -403,7 +403,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Edit › Fill, click the image to sample the foreground colour. The Info panel shows a reminder.
   Lock Transparent Pixels forces Preserve Transparency on. Behind and Clear disable the checkbox
   without losing the choice made in Normal mode.
-- Magic Eraser (tolerance, contiguous, all layers, opacity; the Background becomes Layer 0)
+- Magic Eraser lets you set tolerance and opacity, limit the area to contiguous pixels and sample all layers.
+  The Background becomes Layer 0.
+- Magic Eraser, Background Eraser and Color Replacement leave masks and alpha channels intact.
+  In 8-bit RGB, the cursor shows when these targets are unavailable on pixel, adjustment and fill layers.
+  Select all color channels to use Color Replacement.
 - Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
   (its default type) and the Patch tool
 - Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend).

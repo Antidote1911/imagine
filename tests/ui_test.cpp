@@ -5658,6 +5658,114 @@ private slots:
         }
     }
 
+    void eraserMaskSafety()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto* s = canvas->session();
+        const auto check = [&](bool magic, bool background, bool replace) {
+            for (auto tool : {Tool::MagicEraser, Tool::BackgroundEraser, Tool::ColorReplacement}) {
+                w.setTool(tool);
+                const int before = s->history().index();
+                const auto gray = [&] {
+                    if (s->alphaTarget() >= 0) return s->doc().channels.at(static_cast<size_t>(s->alphaTarget())).plane.value(50, 30);
+                    return s->doc().activeLayer()->mask->value(50, 30);
+                };
+                const auto image = s->doc().layer(1).pixelAt(50, 30);
+                const bool blocked = tool == Tool::MagicEraser ? magic : tool == Tool::BackgroundEraser ? background : replace;
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, blocked);
+                const auto pixel = gray();
+                w.tools().background = pixel > 127 ? Qt::black : Qt::white;
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({50, 30}).toPoint());
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+                QCOMPARE(gray(), pixel);
+                QCOMPARE(s->history().index(), before);
+                QCOMPARE(s->doc().layer(1).pixelAt(50, 30), image);
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, blocked);
+            }
+            w.setTool(Tool::Brush);
+            QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
+        };
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect(s->doc().bounds(), {42, 168, 71, 255});
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        QVERIFY(!s->magicEraser({50, 30}, 32, true, true, false, 100, {0, 0, 0, 255}));
+        check(true, true, true);
+        s->setMaskEnabled(false);
+        check(true, true, false);
+        s->setMaskEnabled(true);
+        s->setEditingMask(false);
+        w.setTool(Tool::MagicEraser);
+        QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
+        s->setEditingMask(true);
+        QCOMPARE(canvas->cursor().shape(), Qt::ForbiddenCursor);
+        s->setEditingMask(false);
+        QVERIFY(canvas->cursor().shape() != Qt::ForbiddenCursor);
+        QVERIFY(s->newChannel(QStringLiteral("Alpha")));
+        check(true, true, true);
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        check(true, true, true);
+        s->toggleQuickMask();
+        s->newGroup(QStringLiteral("Dossier"));
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        check(false, true, false);
+        s->newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+        QVERIFY(s->editingMask());
+        check(true, true, true);
+        s->newFillLayer(img::FillContent{}, QStringLiteral("Couleur"), QStringLiteral("Couleur"));
+        s->setEditingMask(true);
+        QVERIFY(s->editingMask());
+        check(true, true, true);
+    }
+
+    void eraserChannelCursors()
+    {
+        for (auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            MainWindow w;
+            w.resize(1200, 800);
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* canvas = w.newDocument(100, 60, true);
+            auto* s = canvas->session();
+            if (depth != img::SampleType::U8)
+                w.command(depth == img::SampleType::U16 ? QStringLiteral("image.mode.bits16") : QStringLiteral("image.mode.bits32"))->trigger();
+            const auto check = [&](bool magic, bool background, bool replace) {
+                w.setTool(Tool::MagicEraser);
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, magic);
+                w.setTool(Tool::BackgroundEraser);
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, background);
+                w.setTool(Tool::ColorReplacement);
+                QCOMPARE(canvas->cursor().shape() == Qt::ForbiddenCursor, replace);
+            };
+            const bool rgb8 = depth == img::SampleType::U8;
+            check(false, depth == img::SampleType::F32, false);
+            s->selectChannel(0, false);
+            check(false, false, true);
+            s->selectChannel(2, true);
+            check(false, false, false);
+            s->selectChannel(-1, false);
+            QVERIFY(s->newChannel(QStringLiteral("Alpha")));
+            check(rgb8, rgb8, true);
+            s->selectChannel(-1, false);
+            s->toggleQuickMask();
+            check(rgb8, rgb8, true);
+            s->toggleQuickMask();
+            s->addLayer();
+            QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+            check(rgb8, true, true);
+            s->newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+            check(rgb8, rgb8, true);
+            s->newFillLayer(img::FillContent{}, QStringLiteral("Couleur"), QStringLiteral("Couleur"));
+            s->setEditingMask(true);
+            check(rgb8, true, rgb8);
+        }
+    }
+
     void historyBrushMaskSource()
     {
         MainWindow w;
