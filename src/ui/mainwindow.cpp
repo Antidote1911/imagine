@@ -5976,20 +5976,67 @@ void MainWindow::closeOthers()
         if (tabs_->widget(i) != kept && !closeTab(i)) return;
 }
 
+// Fichier › Ouvrir et le dépôt, y compris sur une vue, reconnaissent les mêmes bibliothèques.
+static const QMap<QString, QString> presetPanels{
+    {QStringLiteral("abr"), QStringLiteral("brushes")},
+    {QStringLiteral("grd"), QStringLiteral("gradients")},
+    {QStringLiteral("asl"), QStringLiteral("styles")},
+    {QStringLiteral("pat"), QStringLiteral("patterns")},
+    {QStringLiteral("aco"), QStringLiteral("swatches")},
+    {QStringLiteral("act"), QStringLiteral("swatches")},
+    {QStringLiteral("ase"), QStringLiteral("swatches")},
+};
+
+bool MainWindow::openPresetFile(const QString& path, const QString& panel)
+{
+    QString error;
+    QStringList notes;
+    QString firstBrush;
+    if (panel == QLatin1String("brushes")) {
+        auto& lib = BrushLibrary::instance();
+        QString message;
+        const int n = lib.importAbr(path, message);
+        if (!n) error = message;
+        else {
+            firstBrush = QString::fromStdString(lib.at(lib.count() - n)->name);
+            if (!message.isEmpty()) notes << message;
+        }
+    } else if (panel == QLatin1String("gradients")) {
+        error = GradientStore::instance().importFile(path, &notes);
+    } else if (panel == QLatin1String("styles")) {
+        error = StyleLibrary::instance().importFile(path, &notes);
+    } else if (panel == QLatin1String("patterns")) {
+        PatternLibrary::instance().importFile(path, error);
+    } else {
+        error = SwatchStore::instance().importFile(path, false, &notes);
+    }
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Importation impossible"), tr("Impossible d'importer « %1 ».\n%2").arg(QFileInfo(path).fileName(), error));
+        return false;
+    }
+    QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
+    setHomeVisible(false);
+    if (!firstBrush.isEmpty()) brushesPanel_->choose(firstBrush);
+    if (panel == QLatin1String("brushes") && !panelIcons_->isDetached(panel)) {
+        panelIcons_->reveal(panel);
+        iconsDock_->toggleView(true);
+        fitIconColumn();
+        panelIcons_->open(panel);
+    } else if (auto* dock = docks_.value(panel)) {
+        dock->toggleView(true);
+        dock->setAsCurrentTab();
+        dock->raise();
+    }
+    notes.prepend(tr("Bibliothèque « %1 » importée.").arg(QFileInfo(path).fileName()));
+    statusBar()->showMessage(notes.join(QStringLiteral(" · ")), 10000);
+    return true;
+}
+
 bool MainWindow::openFile(const QString& path, const QString& format)
 {
-    if (format.isEmpty() && QFileInfo(path).suffix().compare(QStringLiteral("pat"), Qt::CaseInsensitive) == 0) {
-        QString error;
-        if (!PatternLibrary::instance().importFile(path, error)) {
-            QMessageBox::warning(this, tr("Importer des motifs"), error);
-            return false;
-        }
-        auto* panel = docks_[QStringLiteral("patterns")];
-        setHomeVisible(false);
-        panel->toggleView(true);
-        panel->setAsCurrentTab();
-        panel->raise();
-        return true;
+    if (format.isEmpty()) {
+        const QString panel = presetPanels.value(QFileInfo(path).suffix().toLower());
+        if (!panel.isEmpty()) return openPresetFile(path, panel);
     }
     img::Document doc;
     if (!readDocument(path, doc, format)) return false;
@@ -6069,11 +6116,12 @@ void MainWindow::openDialog()
     QStringList patterns{QStringLiteral("*.") + QLatin1String(kNativeSuffix)};
     patterns << psdfiles::patterns() << QStringLiteral("*.ora") << QStringLiteral("*.kra") << QStringLiteral("*.krz") << QStringLiteral("*.xcf") << QStringLiteral("*.xcf.gz") << QStringLiteral("*.xcfgz") << QStringLiteral("*.pdn");
     for (const QString& f : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + f;
-    patterns << QStringLiteral("*.pat") << QStringLiteral("*.PAT");
+    for (const QString& ext : presetPanels.keys())
+        patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toUpper();
     if (img::pdfImportAvailable()) patterns << QStringLiteral("*.pdf") << QStringLiteral("*.ai");
     const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Ouvrir"), dir,
-                                                            tr("Images (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
+                                                            tr("Images et paramètres prédéfinis (%1);;Tous les fichiers (*)").arg(patterns.join(QLatin1Char(' '))));
     for (const QString& p : paths) openFile(p);
 }
 
@@ -11457,18 +11505,17 @@ void MainWindow::dropEvent(QDropEvent* e)
     for (QWidget* w = childAt(e->position().toPoint()); w && !target; w = w->parentWidget())
         target = qobject_cast<CanvasWidget*>(w);
     if (target && area_->indexOf(target) >= 0) {
-        // Un dépôt sur une vue incorpore les images dans l'ordre reçu. Les bibliothèques de
-        // motifs gardent leur commande d'importation, quel que soit l'endroit du dépôt.
+        // Relever le cadre avant que l'ouverture d'une bibliothèque ne déplace la vue.
+        const QPointF point = target->toDoc(target->unrotate(target->mapFrom(this, e->position())));
+        const auto& doc = target->session()->doc();
+        const int frame = img::frameAt(doc, point.x(), point.y());
+        const uint64_t uid = frame >= 0 ? doc.layer(frame).uid : 0;
         QStringList images;
         for (const QString& file : files) {
-            if (QFileInfo(file).suffix().compare(QStringLiteral("pat"), Qt::CaseInsensitive) == 0) openFile(file);
+            if (presetPanels.contains(QFileInfo(file).suffix().toLower())) openFile(file);
             else images << file;
         }
         if (!images.isEmpty()) {
-            const QPointF point = target->toDoc(target->unrotate(target->mapFrom(this, e->position())));
-            const auto& doc = target->session()->doc();
-            const int frame = img::frameAt(doc, point.x(), point.y());
-            const uint64_t uid = frame >= 0 ? doc.layer(frame).uid : 0;
             tabs_->setCurrentIndex(area_->indexOf(target));
             if (currentCanvas() != target || target->isStroking()) return;
             target->commitTransform();

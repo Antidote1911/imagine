@@ -373,6 +373,7 @@ private:
 
     void newDialog();
     void openDialog();
+    bool openPresetFile(const QString& path, const QString& panel);
     bool save(CanvasWidget* canvas, QString* failure = nullptr);
     bool saveAs(CanvasWidget* canvas, QString* failure = nullptr);
     void saveAll();

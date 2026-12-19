@@ -616,6 +616,9 @@ Fait :
       par fichier pour toutes ses copies, commun aux vues. Un fichier modifié pendant la fermeture est
       signalé à la réouverture et garde les pixels enregistrés jusqu'à la mise à jour. Un fichier absent ou
       illisible conserve la dernière image et l'annulation tient jusqu'à la prochaine modification.
+- [x] Fichier › Ouvrir et glisser-déposer des bibliothèques Photoshop dans le panneau correspondant.
+      Formes (`.abr`) avec sélection de la première, dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) et
+      nuances (`.aco`, `.act`, `.ase`). Un dépôt mixte garde le cadre visé pour l'image.
 - [x] Dépôt de fichiers sur le canevas (#4833, #12806). Placement dans la vue visée, dans l'ordre reçu,
       avec le cadre sous le pointeur comme cible même en vue tournée. Un dépôt distinct valide la
       transformation précédente. Hors canevas, ouverture en documents séparés dans l'ordre naturel des noms.
