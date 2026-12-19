@@ -12806,6 +12806,84 @@ private slots:
         QCOMPARE(QSettings().value(key).toStringList(), hidden);
     }
 
+    void photoshopShortcutExport()
+    {
+        std::vector<ShortcutEntry> entries{
+            {"a", "Filter", "Flou gaussien…", "", "Meta+Ctrl+Alt+G"},
+            {"b", "File", "A & B…", "", "Ctrl++"},
+            {"a", "Filter", "Alias", "", "F2"},
+            {"c", "File", "None", "", ""},
+            {"d", "File", "Unsupported", "", "Ctrl+F1, Ctrl+G"},
+            {"tools.select.0", "Outils", "Outil Déplacement", "V", "V"}};
+        entries.front().importNames << QStringLiteral("Gaussian Blur…");
+        entries.back().tool = int(Tool::Move);
+        const auto output = kys::write(QStringLiteral("L’été & moi"), entries);
+        QVERIFY(output.data.startsWith(QByteArray::fromHex("efbbbf") + "<?xml"));
+        QVERIFY(output.data.contains("version=\"4\"") && output.data.contains("Gaussian Blur...") && output.data.contains("A &amp; B..."));
+        QVERIFY(output.data.contains("Control+Opt+Cmd+G") && output.data.contains("Cmd++"));
+        QCOMPARE(output.skipped, QStringList{QStringLiteral("Unsupported")});
+        const auto back = kys::read(output.data);
+        QVERIFY2(back.error.isEmpty(), qPrintable(back.error));
+        QCOMPARE(back.name, QStringLiteral("L’été & moi"));
+        QCOMPARE(back.rows.size(), size_t(3));
+        QCOMPARE(back.rows[0].shortcuts.at(0).keys, entries.front().keys);
+        QVERIFY(back.rows[2].tool && back.rows[2].name == QStringLiteral("Move Tool"));
+        QCOMPARE(back.rows[2].id, QStringLiteral("tools.select.move"));
+        QCOMPARE(back.rows[2].shortcuts.at(0).keys, QStringLiteral("V"));
+
+        // Exporter le brouillon de la boîte ne modifie pas les touches de la fenêtre.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Clavier"));
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto duplicate = w.command(QStringLiteral("image.duplicate"));
+        const auto initial = duplicate->shortcut();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+            auto* button = dlg->findChild<QPushButton*>(QStringLiteral("shortcutExport"));
+            auto* category = dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"));
+            QVERIFY(tree && button && category);
+            category->setCurrentIndex(0);
+            const auto items = tree->findItems(QStringLiteral("Dupliquer…"), Qt::MatchExactly | Qt::MatchRecursive);
+            QVERIFY(!items.isEmpty());
+            items.first()->setText(1, QKeySequence(QStringLiteral("Ctrl+Alt+F7")).toString(QKeySequence::NativeText));
+            if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                dlg->grab().save(shots + QStringLiteral("/export-raccourcis.png"));
+            QTimer::singleShot(0, dlg, [&] {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(picker);
+                QTimer::singleShot(3000, picker, &QDialog::reject);
+                auto* edit = picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+                QVERIFY(edit);
+                edit->setText(path);
+                QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
+            });
+            button->click();
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        QCOMPARE(duplicate->shortcut(), initial);
+        const auto set = kys::readFile(path + QStringLiteral(".kys"));
+        QVERIFY2(set.error.isEmpty(), qPrintable(set.error));
+        QCOMPARE(set.name, QStringLiteral("Clavier"));
+        QVERIFY(set.rows.size() > 90);
+        const auto exported = [&](const QString& id) {
+            for (const auto& row : set.rows)
+                if (row.id == id && !row.shortcuts.empty()) return row.shortcuts.front().keys;
+            return QString();
+        };
+        QCOMPARE(exported(QStringLiteral("image.duplicate")), QStringLiteral("Ctrl+Alt+F7"));
+        QCOMPARE(exported(QStringLiteral("file.open")), w.command(QStringLiteral("file.open"))->shortcut().toString(QKeySequence::PortableText));
+        QCOMPARE(exported(QStringLiteral("tools.select.move")), QString(QLatin1Char(toolKey(Tool::Move))));
+    }
+
     void photoshopShortcutReader()
     {
         const auto read = [](const QByteArray& rows) {

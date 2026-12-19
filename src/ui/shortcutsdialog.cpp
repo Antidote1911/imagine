@@ -81,6 +81,7 @@ QString tr(const char* text)
 // pose la question Oui / Non / Annuler. Les fichiers ne s'écrivent et ne partent à la corbeille qu'avec OK (commit).
 class SetRow {
 public:
+    QString activeName() const { return active_.isEmpty() ? menuSetsDefaultsName() : active_; }
     std::function<SetRows()> current;          // les réglages de la boîte, en ensemble
     std::function<void(const SetRows&)> apply; // charge un ensemble dans la boîte
     QWidget* row = new QWidget;
@@ -617,7 +618,25 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
         if (!path.isEmpty()) review(kys::readFile(path));
     });
     if (incoming) QTimer::singleShot(0, &dlg, [&] { review(*incoming); });
-    for (QPushButton* b : {useDefault, add, remove, importButton, summarize}) side->addWidget(b);
+    auto* exportButton = new QPushButton(QObject::tr("Exporter au format .kys…"));
+    exportButton->setObjectName(QStringLiteral("shortcutExport"));
+    QObject::connect(exportButton, &QPushButton::clicked, &dlg, [&] {
+        QFileDialog picker(&dlg, QObject::tr("Exporter les raccourcis clavier"), keySets.activeName() + QStringLiteral(".kys"),
+                           QObject::tr("Raccourcis Photoshop (*.kys)"));
+        picker.setAcceptMode(QFileDialog::AcceptSave);
+        picker.setDefaultSuffix(QStringLiteral("kys"));
+        if (picker.exec() != QDialog::Accepted || picker.selectedFiles().isEmpty()) return;
+        const QString path = picker.selectedFiles().first();
+        const auto result = kys::write(QFileInfo(path).completeBaseName(), entries);
+        QSaveFile file(path);
+        if (result.data.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(result.data) != result.data.size() || !file.commit()) {
+            QMessageBox::warning(&dlg, QObject::tr("Exporter les raccourcis clavier"), QObject::tr("Impossible d'écrire « %1 ».").arg(path));
+            return;
+        }
+        warning->setText(result.skipped.isEmpty() ? QObject::tr("Ensemble exporté dans « %1 ».").arg(path)
+                                                  : QObject::tr("Touches non exportées pour %1.").arg(result.skipped.join(QStringLiteral(", "))));
+    });
+    for (QPushButton* b : {useDefault, add, remove, importButton, exportButton, summarize}) side->addWidget(b);
     side->addStretch();
     const auto selectedEntry = [&]() -> QTreeWidgetItem* {
         QTreeWidgetItem* item = tree->currentItem();
