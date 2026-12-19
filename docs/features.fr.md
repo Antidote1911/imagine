@@ -325,8 +325,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   avec masque, opacité et mode de fusion ; réglés en direct dans le panneau Propriétés (écrêter au calque, état
   précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
 - Panneau Réglages : un clic ajoute un calque de réglage
-- Panneau Propriétés : document (taille et orientation de la zone de travail, règles, grilles, repères), calque
-  (Transformer L/H/X/Y, Aligner et répartir, Actions rapides), masque de fusion et masque vectoriel (Densité, Contour progressif, Affiner, boutons du masque)
+- Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
+  pas besoin pour garder les réglages utiles à portée de main.
+  - **Texte** — Caractère donne accès à la police, au style, au corps, à l’interlignage, au crénage, à l’approche,
+    aux échelles, à la couleur et aux options OpenType. Paragraphe regroupe l’alignement, la justification,
+    les retraits et les espacements. Options de texte permet de régler le lissage et l’orientation.
+    Les champs suivent la sélection de caractères et les calques de texte sélectionnés.
+  - **Document** — Réglez la taille et l’orientation de la zone de travail, liez ses dimensions, choisissez
+    l’unité des règles et affichez les grilles ou les repères.
+  - **Calques et tracés** — Transformer affiche la position et la taille de l’ensemble des calques sélectionnés.
+    Avec l’outil Sélection de tracé, ces champs agissent sur les seuls composants choisis. Le panneau permet aussi
+    d’aligner et de répartir les calques, de combiner les formes et de lancer les actions rapides disponibles.
+  - **Formes, cadres et masques** — Réglez le fond et le contour, les rayons d’un rectangle, les pointes de flèche
+    d’un trait, le contour d’un cadre ou encore la densité et le contour progressif d’un masque.
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
   le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » surligne l'objet au survol et lui applique le réglage au clic,
   Incrustation montre les zones peintes

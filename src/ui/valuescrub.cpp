@@ -126,6 +126,12 @@ void ValueScrub::install()
     qApp->installEventFilter(new ValueScrub(qApp));
 }
 
+ValueScrub* ValueScrub::current()
+{
+    auto* scrub = qApp->findChild<ValueScrub*>(QString(), Qt::FindDirectChildrenOnly);
+    return scrub && scrub->active_ ? scrub : nullptr;
+}
+
 QWidget* ValueScrub::fieldOf(const QLabel* label)
 {
     if (!label || !label->parentWidget() || label->wordWrap() || label->openExternalLinks()) return nullptr;
@@ -193,7 +199,8 @@ void ValueScrub::move(QPointF global, Qt::KeyboardModifiers mods)
 
 void ValueScrub::finish(bool cancel)
 {
-    if (active_) {
+    const bool scrubbed = active_;
+    if (scrubbed) {
         active_ = false;
         QApplication::restoreOverrideCursor();
         if (QPointer<QWidget> f = field_) {
@@ -208,6 +215,7 @@ void ValueScrub::finish(bool cancel)
     }
     field_ = nullptr;
     source_ = nullptr;
+    if (scrubbed) emit finished();
 }
 
 bool ValueScrub::eventFilter(QObject* object, QEvent* event)

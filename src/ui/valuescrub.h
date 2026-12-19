@@ -16,12 +16,16 @@ class QWidget;
 class ValueScrub : public QObject {
     Q_OBJECT
 public:
+    static ValueScrub* current(); // nul en dehors d’un glissement
     static void install(); // une fois pour l'application (sans effet ensuite)
     // Le champ que règle un libellé ou une unité (nul : aucun)
     static QWidget* fieldOf(const QLabel* label);
     static void makeScrubbable(QComboBox* combo, double min, double max);
     static double stepOf(const QWidget* field);
     bool eventFilter(QObject* object, QEvent* event) override;
+
+signals:
+    void finished(); // après le relâchement ou Échap
 
 private:
     explicit ValueScrub(QObject* parent) : QObject(parent) {}

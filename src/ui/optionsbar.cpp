@@ -1573,7 +1573,9 @@ QWidget* OptionsBar::typePage(Tool tool)
     page.size->setEditable(true);
     page.size->setInsertPolicy(QComboBox::NoInsert);
     tools_->textUnits.choices(page.size, 0, 1296);
-    page.size->setFixedWidth(80);
+    // Réserver la place des décimales et de l'unité, indépendamment de la valeur en cours de glissement.
+    page.size->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    page.size->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     l->addWidget(page.size);
     auto* aa = new QLabel(QStringLiteral("<i>a</i>a"));
     l->addWidget(aa);
@@ -5080,7 +5082,7 @@ void OptionsBar::refresh()
         {
             const QSignalBlocker b(p.size);
             tools_->textUnits.choices(p.size, 0, 1296);
-            p.size->setFixedWidth(tools_->textUnits.kind == 0 ? 80 : 102);
+            p.size->setMinimumContentsLength(tools_->textUnits.kind == 0 ? 6 : 8);
             p.size->setEditText(textSizeText());
         }
         {

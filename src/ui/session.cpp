@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <tuple>
 
 #include "core/fileformat.h"
 #include "core/layermask.h"
@@ -1728,6 +1729,14 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
 {
     if (!canStyle(i)) return;
     img::Layer& l = doc_.layer(i);
+    // Pendant l'aperçu, déplacer un curseur d'effet ne change que le rendu. Ne pas
+    // reconstruire les panneaux Calques et Propriétés si leurs lignes restent identiques.
+    const auto properties = [&l] { return std::tuple{l.background, l.blend, l.opacity, l.fillOpacity, l.advanced}; };
+    const auto before = properties();
+    const bool sameEffects = original && l.style && style && l.style->enabled == style->enabled &&
+        std::ranges::equal(l.style->items, style->items, [](const img::Effect& a, const img::Effect& b) {
+            return a.kind == b.kind && a.enabled == b.enabled;
+        });
     // Chaque aperçu repart de l'arrière-plan d'origine, y compris si un aperçu précédent l'a déverrouillé.
     if (original && original->background) {
         l.background = true;
@@ -1739,10 +1748,8 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
     }
     const bool styled = style && !style->items.empty();
     if (styled && (!l.style || l.style->items.empty())) emit firstLayerEffect(l.uid);
-    if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault()))) {
+    if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault())))
         unlockBackground(l); // l'arrière-plan devient « Calque 0 » (Photoshop)
-        emit layersChanged();
-    }
     l.style = styled ? std::make_shared<const img::LayerStyle>(std::move(*style)) : nullptr;
     if (!l.background) {
         l.blend = blend;
@@ -1756,8 +1763,9 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
         if (advanced) l.advanced = *advanced;
     }
     doc_.light = light;
+    const bool refreshLayers = !sameEffects || properties() != before;
     emit pixelsChanged(docRect());
-    emit layersChanged();
+    if (refreshLayers) emit layersChanged();
 }
 
 bool Session::setLayerStyle(int i, std::optional<img::LayerStyle> style, const QString& label)

@@ -11,6 +11,7 @@
 #include "imagepick.h"
 #include "preferences.h"
 
+#include <QAbstractItemView>
 #include <QAccessible>
 #include <QApplication>
 #include <QButtonGroup>
@@ -215,6 +216,11 @@ AdjustDialog::AdjustDialog(QWidget* parent, Session* session, const QString& tit
     form_->setColumnStretch(1, 1);
     outer->addLayout(form_, embedded_ ? 0 : 1);
     buttons_ = new QBoxLayout(embedded_ ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    if (embedded_) {
+        form_->setHorizontalSpacing(3);
+        form_->setVerticalSpacing(3);
+        buttons_->setSpacing(1);
+    }
     auto* ok = new QPushButton(tr("OK"));
     ok->setDefault(true);
     cancel_ = new QPushButton(tr("Annuler"));
@@ -378,6 +384,8 @@ QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double
 void AdjustDialog::addRow(const QString& label, QWidget* field)
 {
     form_->addWidget(new QLabel(label), rows_, 0);
+    // Un nom de préréglage long ne doit pas élargir le panneau.
+    if (embedded_ && qobject_cast<QComboBox*>(field)) field->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     form_->addWidget(field, rows_++, 1, 1, 2);
 }
 
@@ -1491,7 +1499,7 @@ bool runColorBalance(QWidget* parent, Session* session)
     for (int i = 0; i < 3; ++i) {
         sliders[i] = new QSlider(Qt::Horizontal);
         sliders[i]->setRange(-100, 100);
-        sliders[i]->setMinimumWidth(200);
+        sliders[i]->setMinimumWidth(dlg.embedded() ? 64 : 200);
         grid->addWidget(new QLabel(ends[i][0]), i + 1, 0, Qt::AlignRight);
         grid->addWidget(sliders[i], i + 1, 1, 1, 2);
         grid->addWidget(new QLabel(ends[i][1]), i + 1, 3);
@@ -1509,7 +1517,8 @@ bool runColorBalance(QWidget* parent, Session* session)
     auto* tones = new QGroupBox(QObject::tr("Balance des tons"));
     tones->setObjectName(QStringLiteral("balanceTones"));
     auto* tl = new QVBoxLayout(tones);
-    auto* radios = new QHBoxLayout;
+    auto* radios = new QGridLayout;
+    const int columns = dlg.embedded() ? 2 : 3;
     const QString names[3] = {QObject::tr("Tons foncés"), QObject::tr("Tons moyens"), QObject::tr("Tons clairs")};
     QRadioButton* midtones = nullptr;
     const auto showTone = [=](int t) {
@@ -1522,12 +1531,12 @@ bool runColorBalance(QWidget* parent, Session* session)
         auto* r = new QRadioButton(names[t]);
         if (t == 1) midtones = r;
         r->setChecked(t == 1);
-        radios->addWidget(r);
+        radios->addWidget(r, t / columns, t % columns);
         QObject::connect(r, &QRadioButton::toggled, &dlg, [=](bool on) {
             if (on) showTone(t);
         });
     }
-    radios->addStretch(1);
+    radios->setColumnStretch(columns, 1);
     tl->addLayout(radios);
     auto* preserve = new QCheckBox(QObject::tr("Conserver la luminosité"));
     preserve->setChecked(state->preserveLuminosity);
@@ -1686,6 +1695,11 @@ bool runPhotoFilter(QWidget* parent, Session* session)
     auto* byColor = new QRadioButton(QObject::tr("Couleur :"));
     auto* filter = new QComboBox;
     filter->setObjectName(QStringLiteral("filter"));
+    if (dlg.embedded()) {
+        filter->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        g->setColumnStretch(1, 1);
+        g->setContentsMargins(5, 5, 5, 5);
+    }
     for (const NamedFilter& f : kPhotoFilters) filter->addItem(QCoreApplication::translate("Filtre", f.name));
     const Adjustment init = dlg.start(Adjustment::Kind::PhotoFilter);
     const QColor startColor = QColor::fromRgbF(init.filterColor[0], init.filterColor[1], init.filterColor[2]);
@@ -1876,7 +1890,9 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
         state->gradientMethod = img::GradientMethod::Classic;
     };
     if (!dlg.fromState() || init.gradientStops.empty()) swatches();
-    auto* used = new QGroupBox(QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris"));
+    const QString title = QObject::tr("Dégradé utilisé pour le mappage des niveaux de gris");
+    auto* used = new QGroupBox(dlg.embedded() ? QObject::tr("Dégradé") : title);
+    if (dlg.embedded()) used->setToolTip(title);
     auto* ul = new QVBoxLayout(used);
     const Shared<GradientStrip*> strip(nullptr);
     const Shared<QComboBox*> method(nullptr);
@@ -1910,7 +1926,7 @@ bool runGradientMap(QWidget* parent, Session* session, const QColor& from, const
         }
     });
     strip->setObjectName(QStringLiteral("gradientStrip"));
-    strip->setMinimumWidth(300);
+    strip->setMinimumWidth(dlg.embedded() ? 130 : 300);
     strip->setToolTip(QObject::tr("Cliquez pour modifier le dégradé"));
     ul->addWidget(strip);
     dlg.addRow(used);
@@ -2159,7 +2175,11 @@ bool runColorLookup(QWidget* parent, Session* session)
     // (Préférences › Gestion des fichiers), puis ceux déjà chargés, et la table du calque si elle n'y est pas
     auto* files = new QComboBox;
     files->setObjectName(QStringLiteral("luts"));
-    files->setMinimumWidth(240);
+    files->setMinimumWidth(dlg.embedded() ? 90 : 240);
+    if (dlg.embedded()) {
+        files->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        files->view()->setMinimumWidth(240);
+    }
     const QString folder = Preferences::load().lutFolder;
     const auto refresh = [files, state, folder] {
         const QSignalBlocker block(files);
@@ -2198,6 +2218,10 @@ bool runColorLookup(QWidget* parent, Session* session)
     // La boîte ne montre que la table 3D (PhotoCraft) ; les trois lignes sont celles du calque de réglage
     auto* group = new QGroupBox;
     auto* g = new QGridLayout(group);
+    if (dlg.embedded()) {
+        g->setColumnStretch(1, 1);
+        g->setContentsMargins(4, 4, 4, 4);
+    }
     if (dlg.editingLayer()) {
         auto* file = new QRadioButton(QObject::tr("Fichier 3DLUT"));
         file->setChecked(true);

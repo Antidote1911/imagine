@@ -1123,7 +1123,12 @@ void MainWindow::createDocks()
         if (!snapshot) index = historyPanel_->chooseState(index);
         if (index >= 0 && s == idleSession()) newHistoryDocument(index, snapshot);
     });
-    propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); });
+    propertiesPanel_ = new PropertiesPanel([this](const QString& id) { return commands_.value(id); }, &tools_);
+    connect(propertiesPanel_, &PropertiesPanel::textChanged, this, [this] { applyTextOptions(); });
+    connect(propertiesPanel_, &PropertiesPanel::familyHovered, this, &MainWindow::previewTextFamily);
+    connect(propertiesPanel_, &PropertiesPanel::orientationRequested, optionsBar_, &OptionsBar::textOrientationRequested);
+    connect(propertiesPanel_, &PropertiesPanel::rulerUnitRequested, this, &MainWindow::setRulerUnit);
+    connect(propertiesPanel_, &PropertiesPanel::mergeShapesRequested, this, [this] { combineShapes(-1); });
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
     propertiesPanel_->setAdjustmentEditor([this](QWidget* host, int index) { buildAdjustmentEditor(host, index); });
@@ -4507,11 +4512,13 @@ void MainWindow::setTool(Tool tool)
     }
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
+    const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
     if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+    if (pathToolChanged) updateProperties();
     updateDefineShape();
     rulerChanged();
     syncTextOptions();
@@ -4637,6 +4644,7 @@ void MainWindow::updateShowAllNone()
 void MainWindow::applyExtras()
 {
     updateShowAllNone();
+    if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
     ViewExtras e = viewExtras_;
     e.prefs = prefs_;
     // Extras (Ctrl+H) cache les repères, la grille, les tranches, les annotations, le comptage et le tracé cible
@@ -5155,6 +5163,7 @@ void MainWindow::syncTextOptions()
     if (ToolState::typeTool(tools_.tool)) optionsBar_->refresh();
     if (characterPanel_) characterPanel_->refresh();
     if (paragraphPanel_) paragraphPanel_->refresh();
+    if (propertiesPanel_) propertiesPanel_->refreshText(c && c->isEditingText());
     if (characterStylesPanel_ && c && c->isEditingText()) characterStylesPanel_->refresh();
     if (glyphsPanel_ && l && l->text) glyphsPanel_->setFontFamily(QString::fromStdString(l->text->family), QString::fromStdString(l->text->style));
 }
@@ -5369,7 +5378,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(session, &Session::selectionChanged, this, &MainWindow::updateActions);
     connect(session, &Session::pathsChanged, this, &MainWindow::updateActions); // Créer une forme personnalisée, Tracé sélectionné
     connect(session, &Session::pathsChanged, canvas, [this, canvas] {
-        if (canvas == currentCanvas()) syncShapeOptions(); // L et H suivent le tracé
+        if (canvas != currentCanvas()) return;
+        syncShapeOptions(); // L et H suivent le tracé
+        if (tools_.tool == Tool::PathSelection) updateProperties();
     });
     connect(session, &Session::layersChanged, canvas, [this, canvas] {
         updateTabTitle(canvas);
@@ -5426,6 +5437,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (canvas != currentCanvas()) return;
         syncTextOptions();
         optionsBar_->setTextEditing(canvas->isEditingText());
+        propertiesPanel_->refreshText(canvas->isEditingText());
         updateActions();
         updateTaskBar();
     });
@@ -5542,7 +5554,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::sliceOptionsRequested, this, &MainWindow::editSliceOptions);
     connect(canvas, &CanvasWidget::pathSelectionChanged, this, [this, canvas] {
-        if (canvas == currentCanvas()) updateActions();
+        if (canvas != currentCanvas()) return;
+        updateActions();
+        if (tools_.tool == Tool::PathSelection) updateProperties();
     });
     connect(canvas, &CanvasWidget::convertBackgroundRequested, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
@@ -10111,17 +10125,19 @@ const AdjustmentLayerKind* adjustmentLayerKind(img::Adjustment::Kind kind)
 void MainWindow::updateProperties()
 {
     if (!propertiesPanel_) return;
-    propertiesPanel_->setSession(currentSession());
+    const CanvasWidget* c = currentCanvas();
+    propertiesPanel_->setSession(currentSession(), c && tools_.tool == Tool::PathSelection ? c->selectedComponents() : std::vector<int>());
     updatePropertiesTransform();
 }
 
-// Transformation manuelle d'un calque de texte seul : Propriétés montre le cadre modifié, champs grisés (PhotoCraft)
+// Transformation d'un texte seul ou de plusieurs calques : montrer le cadre modifié, champs grisés.
 void MainWindow::updatePropertiesTransform()
 {
     const CanvasWidget* c = currentCanvas();
     const TransformState& t = tools_.transform;
     std::optional<QRectF> box;
-    if (c && c->isTransforming() && c->session()->loneTextFrame() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity()) {
+    if (c && c->isTransforming() && !t.warp && !t.puppet && !t.perspective && !t.contentAware && !t.isIdentity() &&
+        (c->session()->loneTextFrame() || (c->session()->doc().selectedLayers().size() > 1 && !c->session()->doc().hasSelection()))) {
         if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
         box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
     }
@@ -13382,6 +13398,7 @@ public:
 
 void MainWindow::applyPreferences()
 {
+    if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
     img::History::defaultLimit = prefs_.historyStates;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);

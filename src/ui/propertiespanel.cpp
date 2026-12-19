@@ -1,4 +1,9 @@
 #include "propertiespanel.h"
+#include "characterpanel.h"
+#include "paragraphpanel.h"
+#include "preferences.h"
+#include "toolstate.h"
+#include "textlayeroptions.h"
 #include "angledial.h"
 #include <QCheckBox>
 #include "core/livegradient.h"
@@ -7,6 +12,7 @@
 #include "gradienteditor.h"
 
 #include "scaledslider.h"
+#include "valuescrub.h"
 #include "core/smartobject.h"
 #include "adjustdialogs.h"
 #include "adjusticon.h"
@@ -33,8 +39,10 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QStandardItemModel>
+#include <QStatusTipEvent>
 #include <QToolButton>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -45,7 +53,7 @@ namespace {
 
 // Le cadre de la section Transformer : les pixels du calque, ou pour un calque de forme le cadre de son tracé
 // (PhotoCraft : bounds of the path), arrondi aux pixels qui le contiennent
-img::Rect transformBox(const img::Layer& l)
+img::Rect layerBox(const img::Layer& l)
 {
     if (l.shape && l.vmask)
         if (const auto cb = l.vmask->path.controlBounds()) {
@@ -55,6 +63,94 @@ img::Rect transformBox(const img::Layer& l)
         }
     return img::contentBounds(l);
 }
+
+img::Rect transformBox(const Session& s)
+{
+    const auto& d = s.doc();
+    const auto members = s.transformMembers();
+    if (members.empty()) return layerBox(*d.activeLayer());
+    img::Rect box;
+    for (int i : members) box = box.united(layerBox(d.layer(i)));
+    return box;
+}
+
+// Le cadre inclut les poignées des courbes, comme celui du tracé entier.
+std::optional<QRectF> componentBounds(const img::Path* path, const std::vector<int>& ids)
+{
+    if (!path) return std::nullopt;
+    img::Path selected;
+    for (int id : ids) {
+        if (id < 0 || id >= int(path->subpaths.size())) return std::nullopt;
+        selected.subpaths.push_back(path->subpaths[id]);
+    }
+    const auto b = selected.controlBounds();
+    if (!b) return std::nullopt;
+    return QRectF((*b)[0], (*b)[1], (*b)[2] - (*b)[0], (*b)[3] - (*b)[1]);
+}
+
+// Ces calques partagent les mêmes commandes. Seuls le cadre et la liste des actions disponibles varient.
+enum class LayerPage { Other, Pixels, Text, Group };
+
+LayerPage layerPage(const Session& s)
+{
+    const img::Document& d = s.doc();
+    const img::Layer* l = d.activeLayer();
+    if (!l || l->background || l->artboard || l->adjustment || l->shape || l->fill || l->smart || l->frame || l->vmask || img::frameOf(d, d.active()) >= 0)
+        return LayerPage::Other;
+    return l->text ? LayerPage::Text : l->group ? LayerPage::Group : LayerPage::Pixels;
+}
+
+// PhotoCraft passe à deux colonnes à 360 points. Laisser aussi la place aux libellés traduits.
+class QuickActions : public QWidget {
+public:
+    QuickActions()
+    {
+        grid_->setContentsMargins(0, 0, 0, 0);
+        grid_->setColumnStretch(0, 1);
+    }
+
+    void add(QAction* action, const char* id, const QString& label)
+    {
+        auto* button = new QPushButton(label, this);
+        button->setObjectName(QLatin1String(id));
+        button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+        button->setToolTip(label);
+        connect(button, &QPushButton::clicked, action, &QAction::trigger);
+        buttons_.push_back(button);
+        grid_->addWidget(button, grid_->count(), 0);
+    }
+
+private:
+    void resizeEvent(QResizeEvent*) override
+    {
+        const int columns = width() >= 360 ? 2 : 1;
+        const int cell = (width() - (columns - 1) * grid_->horizontalSpacing()) / columns;
+        for (auto* b : buttons_) {
+            QString title = b->toolTip();
+            const auto metrics = b->fontMetrics();
+            if (metrics.horizontalAdvance(title) > cell - 16) {
+                // Dans les deux colonnes, couper les longues traductions entre deux mots.
+                const int mid = title.size() / 2;
+                int cut = -1;
+                for (int i = 0; i < title.size(); ++i)
+                    if (title[i].isSpace() && (cut < 0 || std::abs(i - mid) < std::abs(cut - mid))) cut = i;
+                if (cut > 0) title[cut] = QLatin1Char('\n');
+            }
+            if (title != b->text()) b->setText(title);
+        }
+        if (columns == columns_) return;
+        columns_ = columns;
+        grid_->setColumnStretch(1, columns - 1);
+        for (int i = 0; i < buttons_.size(); ++i) {
+            grid_->removeWidget(buttons_[i]);
+            grid_->addWidget(buttons_[i], i / columns, i % columns);
+        }
+    }
+
+    QGridLayout* grid_ = new QGridLayout(this);
+    QList<QPushButton*> buttons_;
+    int columns_ = 1;
+};
 
 QDoubleSpinBox* lengthField(const QString& name, double value, bool enabled = true)
 {
@@ -67,8 +163,43 @@ QDoubleSpinBox* lengthField(const QString& name, double value, bool enabled = tr
     f->setValue(value);
     f->setEnabled(enabled);
     f->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    f->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    f->setMinimumWidth(68);
     return f;
 }
+
+// Les champs affichent l'unité des règles. Conserver la valeur en pixels tant que le nombre
+// affiché n'a pas changé, y compris si sa représentation en pouces ou en cm a été arrondie.
+class RulerField final : public QDoubleSpinBox {
+public:
+    RulerField(const QString& name, int unit, double extent, double resolution, double value, double minimum, double maximum)
+        : factor_(Preferences::unitPixels(unit, extent, resolution))
+    {
+        setObjectName(name);
+        setDecimals(Preferences::unitDecimals(unit));
+        setSuffix(unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit));
+        setRange(minimum / factor_, maximum / factor_);
+        setSingleStep(std::pow(10., -decimals()));
+        setKeyboardTracking(false);
+        setButtonSymbols(QAbstractSpinBox::NoButtons);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setMinimumWidth(68);
+        showPixels(value);
+    }
+
+    void showPixels(double px)
+    {
+        const QSignalBlocker block(this);
+        pixels_ = px;
+        setValue(px / factor_);
+        shown_ = value();
+    }
+
+    double pixels() const { return value() == shown_ ? pixels_ : value() * factor_; }
+
+private:
+    double factor_, pixels_, shown_;
+};
 
 QComboBox* combo(const QStringList& items, int current, std::initializer_list<int> enabled)
 {
@@ -83,35 +214,43 @@ QComboBox* combo(const QStringList& items, int current, std::initializer_list<in
 
 } // namespace
 
-PropertiesPanel::PropertiesPanel(CommandLookup commands, QWidget* parent) : QWidget(parent), commands_(std::move(commands))
+PropertiesPanel::PropertiesPanel(CommandLookup commands, ToolState* tools, QWidget* parent) : QWidget(parent), commands_(std::move(commands)), tools_(tools)
 {
     setObjectName(QStringLiteral("propertiesPanel"));
+    setStyleSheet(QStringLiteral("QComboBox { padding: 0px 2px 0px 4px; min-height: 18px; }"
+                                 "QComboBox::drop-down { width: 16px; }"
+                                 "QAbstractSpinBox { padding: 0px 14px 0px 4px; min-height: 18px; }"
+                                 "QPushButton { padding: 1px 5px; }"));
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* head = new QHBoxLayout;
-    head->setContentsMargins(8, 6, 8, 6);
-    head->setSpacing(6);
+    head->setContentsMargins(7, 3, 7, 3);
+    head->setSpacing(5);
     head->addWidget(icon_ = new QLabel);
-    head->addWidget(kind_ = new QLabel, 1);
-    kind_->setObjectName(QStringLiteral("propertiesKind"));
-    QFont bold = kind_->font();
+    head->addWidget(name_ = new QLabel, 1);
+    name_->setObjectName(QStringLiteral("propertiesName"));
+    name_->setTextFormat(Qt::PlainText);
+    name_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    QFont bold = name_->font();
     bold.setBold(true);
-    kind_->setFont(bold);
+    name_->setFont(bold);
+    head->addWidget(kind_ = new QLabel);
+    kind_->setObjectName(QStringLiteral("propertiesKind"));
+    kind_->setTextFormat(Qt::PlainText);
+    kind_->setStyleSheet(QStringLiteral("color: #b4b4b4;"));
     v->addLayout(head);
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    body_ = new QWidget;
-    scroll->setWidget(body_);
-    v->addWidget(scroll, 1);
-    new QVBoxLayout(body_);
+    scroll_ = new QScrollArea;
+    scroll_->setWidgetResizable(true);
+    scroll_->setFrameShape(QFrame::NoFrame);
+    v->addWidget(scroll_, 1);
     rebuild();
 }
 
-void PropertiesPanel::setSession(Session* s)
+void PropertiesPanel::setSession(Session* s, std::vector<int> components)
 {
     session_ = s;
+    components_ = std::move(components);
     rebuild();
 }
 
@@ -120,10 +259,17 @@ void PropertiesPanel::refresh() { rebuild(); }
 // Une transformation en cours (PhotoCraft) : L, H, X et Y se lisent sans se modifier
 void PropertiesPanel::transformStateChanged()
 {
-    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!session_) return;
+    const img::Layer* l = session_->doc().activeLayer();
+    if (!target_.components.empty()) {
+        const bool locked = (target_.path == Session::kLayerPath && l && l->positionLocked()) || session_->isTransforming();
+        for (const char* name : {"width", "height", "x", "y"})
+            if (auto* f = field(QLatin1String(name))) f->setEnabled(!locked);
+        return;
+    }
     if (!l) return;
     for (const char* name : {"width", "height", "x", "y"})
-        if (QDoubleSpinBox* f = field(QLatin1String(name))) f->setEnabled(!session_->isTransforming() && !l->positionLocked());
+        if (QDoubleSpinBox* f = field(QLatin1String(name))) f->setEnabled(!transformBox_ && !session_->isTransforming() && !l->positionLocked());
     if (auto* box = body_->findChild<QComboBox*>(QStringLiteral("propertiesSmartInterpolation")))
         box->parentWidget()->setEnabled(!session_->isTransforming() && img::canSetSmartInterpolation(*l));
 }
@@ -135,12 +281,15 @@ void PropertiesPanel::setTransformBox(const std::optional<QRectF>& box)
         if (was) rebuild();
         return;
     }
-    const std::pair<const char*, double> values[] = {{"width", box->width()}, {"height", box->height()}, {"x", box->x()}, {"y", box->y()}};
+    if (target_.components.empty()) updateTransformFields(*box);
+    transformStateChanged();
+}
+
+void PropertiesPanel::updateTransformFields(const QRectF& box)
+{
+    const std::pair<const char*, double> values[] = {{"width", box.width()}, {"height", box.height()}, {"x", box.x()}, {"y", box.y()}};
     for (const auto& [name, value] : values)
-        if (QDoubleSpinBox* f = field(QLatin1String(name))) {
-            f->setValue(value);
-            f->setEnabled(false);
-        }
+        if (auto* f = dynamic_cast<RulerField*>(field(QLatin1String(name))); f && f->pixels() != value) f->showPixels(value);
 }
 
 AdjustDialog* PropertiesPanel::adjustmentEditor() const { return editor_; }
@@ -151,19 +300,30 @@ QDoubleSpinBox* PropertiesPanel::field(const QString& name) const { return body_
 
 QVBoxLayout* PropertiesPanel::section(QVBoxLayout* v, const QString& title)
 {
-    auto* t = new QLabel(title);
-    QFont f = t->font();
-    f.setBold(true);
-    t->setFont(f);
-    v->addWidget(t);
-    auto* inner = new QVBoxLayout;
-    inner->setContentsMargins(4, 0, 0, 8);
-    v->addLayout(inner);
-    auto* line = new QFrame;
-    line->setFrameShape(QFrame::HLine);
-    line->setFrameShadow(QFrame::Plain);
-    line->setStyleSheet(QStringLiteral("color: palette(mid);"));
-    v->addWidget(line);
+    auto* toggle = new QToolButton;
+    toggle->setObjectName(QStringLiteral("propertiesSection"));
+    toggle->setText(title);
+    toggle->setAccessibleName(title);
+    toggle->setAutoRaise(true);
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    toggle->setStyleSheet(QStringLiteral("QToolButton { border: none; border-top: 1px solid palette(mid); padding: 1px 0; text-align: left; font-weight: bold; }"
+                                         "QToolButton:hover { background: palette(alternate-base); }"));
+    auto* content = new QWidget;
+    auto* inner = new QVBoxLayout(content);
+    inner->setContentsMargins(4, 1, 4, 4);
+    inner->setSpacing(2);
+    v->addWidget(toggle);
+    v->addWidget(content);
+    const auto expand = [toggle, content](bool open) {
+        toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        content->setVisible(open);
+    };
+    expand(!collapsed_.contains(title));
+    connect(toggle, &QToolButton::clicked, content, [this, expand, title] {
+        if (!collapsed_.remove(title)) collapsed_.insert(title);
+        expand(!collapsed_.contains(title));
+    });
     return inner;
 }
 
@@ -175,7 +335,13 @@ void PropertiesPanel::commandButton(QLayout* l, const char* id, const char* icon
     if (icon) {
         auto* b = new QToolButton;
         b->setDefaultAction(a);
-        b->setIcon(icons::get(QLatin1String(icon)));
+        b->setIconSize({16, 16});
+        b->setFixedSize(21, 21);
+        // Qt recopie aussi l'icône (parfois vide) de la commande à chaque changement d'état.
+        // Garder celle du panneau pour que le libellé du menu ne vienne pas élargir la rangée.
+        const QIcon panelIcon = icons::get(QLatin1String(icon));
+        b->setIcon(panelIcon);
+        connect(a, &QAction::changed, b, [b, panelIcon] { b->setIcon(panelIcon); });
         b->setAutoRaise(true);
         b->setToolButtonStyle(Qt::ToolButtonIconOnly);
         b->setObjectName(QLatin1String(id));
@@ -192,56 +358,91 @@ void PropertiesPanel::commandButton(QLayout* l, const char* id, const char* icon
 void PropertiesPanel::rebuild()
 {
     if (rebuilding_) return;
+    Session* s = session_;
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    // Comme l'inspecteur de PhotoCraft, rattacher l'état du panneau au document, au calque et au masque ciblés.
+    const bool mask = l && s->hasMask() && s->editingMask() && !l->adjustment &&
+                      !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient);
+    const bool multiple = s && s->doc().selectedLayers().size() > 1;
+    // Une forme dynamique conserve ses champs propres. Les tracés de travail et enregistrés
+    // se règlent même quand l'arrière-plan est le seul calque (PhotoCraft #13296).
+    const int path = s && !components_.empty() ? s->activePath() : -1;
+    const bool live = path == Session::kLayerPath && l && l->shape && l->vmask && img::liveShape(*l->vmask);
+    const auto bounds = path != -1 && !live ? componentBounds(s->pathAt(path), components_) : std::nullopt;
+    const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, multiple,
+                        bounds ? path : -1, bounds ? components_ : std::vector<int>()};
+    const bool same = s && target == target_;
     // Les commandes d'un calque de réglage restent tant que le calque a le réglage qu'elles y ont mis (leurs
     // propres états d'historique) ; sinon (Annuler, autre calque) elles sont refaites
-    if (editor_ && session_ && session_ == editorSession_) {
-        const img::Layer* l = session_->doc().activeLayer();
+    if (same && !bounds && editor_ && s == editorSession_) {
         if (l && l->adjustment && l->uid == editorUid_ && img::encodeAdjustment(*l->adjustment) == editor_->applied()) {
             kind_->setText(QString::fromStdString(l->name));
+            updateHeader();
             updateAdjustmentRow();
             return;
         }
     }
-    rebuilding_ = true;
-    if (editor_) editor_->flush(); // un changement pas encore inscrit dans l'historique
-    editor_ = nullptr;
-    // Les champs sont refaits : le panneau suit le calque choisi et ses bornes
-    // Les anciens champs partent plus tard (l'un d'eux peut être en train d'émettre) : ils quittent la scène tout de suite
-    for (QWidget* c : body_->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-        c->setObjectName(QString());
-        for (QObject* o : c->findChildren<QObject*>()) o->setObjectName(QString());
-        c->hide();
+    if (same && refreshLayer_ && refreshLayer_()) {
+        if (layerText_) refreshText(textEditing_);
+        updateHeader();
+        return;
     }
-    QLayout* old = body_->layout();
-    while (QLayoutItem* it = old->takeAt(0)) {
-        if (it->widget()) it->widget()->deleteLater();
-        if (QLayout* l = it->layout()) {
-            std::function<void(QLayout*)> clear = [&clear](QLayout* lay) {
-                while (QLayoutItem* sub = lay->takeAt(0)) {
-                    if (sub->widget()) sub->widget()->deleteLater();
-                    if (sub->layout()) clear(sub->layout());
-                    delete sub;
-                }
-            };
-            clear(l);
+    if (same) {
+        // Les sections spécialisées peuvent contenir le champ en cours de glissement. Le remplacer lui
+        // ferait perdre les mouvements suivants et le relâchement. Une seule mise à jour suffit à la fin.
+        if (auto* scrub = ValueScrub::current()) {
+            if (!afterScrub_) afterScrub_ = connect(scrub, &ValueScrub::finished, this, &PropertiesPanel::refresh, Qt::SingleShotConnection);
+            return;
         }
-        delete it;
     }
-    auto* v = static_cast<QVBoxLayout*>(old);
-    v->setContentsMargins(8, 4, 8, 8);
-    Session* s = session_;
-    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    disconnect(afterScrub_);
+    refreshLayer_ = {};
+    rebuilding_ = true;
+    if (editor_) {
+        editor_->flush();
+        l = s ? s->doc().activeLayer() : nullptr;
+    }
+    editor_ = nullptr;
+    target_ = target;
+    character_ = nullptr;
+    paragraph_ = nullptr;
+    layerText_.reset();
+    // Préparer le contenu hors de la zone visible pour ne jamais y montrer une liste de sections vide.
+    const QPoint offset = same ? QPoint(scroll_->horizontalScrollBar()->value(), scroll_->verticalScrollBar()->value()) : QPoint();
+    body_ = new QWidget;
+    auto* v = new QVBoxLayout(body_);
+    v->setContentsMargins(5, 0, 5, 4);
+    v->setSpacing(0);
     QString kindText, iconName;
+    if (multiple && !mask) {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(2);
+        commandButton(row, "layer.combineShapes.unite", "square-plus");
+        commandButton(row, "layer.combineShapes.subtractFrontShape", "square-minus");
+        commandButton(row, "layer.combineShapes.intersectShapeAreas", "squares-intersect");
+        commandButton(row, "layer.combineShapes.excludeOverlappingShapes", "squares-exclude");
+        auto* merge = new QToolButton;
+        merge->setObjectName(QStringLiteral("layer.combineShapes.mergeShapeComponents"));
+        merge->setAutoRaise(true);
+        merge->setIcon(icons::get(QStringLiteral("layers")));
+        merge->setToolTip(tr("Fusionner les composants de forme"));
+        merge->setEnabled(!s->isTransforming() && s->canCombineShapes(true));
+        connect(merge, &QToolButton::clicked, this, &PropertiesPanel::mergeShapesRequested);
+        row->addWidget(merge);
+        row->addStretch();
+        section(v, tr("Combiner les formes"))->addLayout(row);
+    }
+    if (bounds) transformSection(v, *bounds);
     if (!s) {
         kindText = tr("Aucune propriété");
-    } else if (l && s->hasMask() && s->editingMask() && !l->adjustment &&
-               !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient)) { // un calque Dégradé : sa section (PhotoCraft)
+    } else if (mask) {
         kindText = tr("Masques");
         iconName = QStringLiteral("square-dashed");
         maskBody(v);
     } else if (!l || l->background) {
         kindText = tr("Document");
         iconName = QStringLiteral("image");
+        if (multiple) alignmentSection(v);
         documentBody(v);
     } else if (l->artboard) {
         kindText = tr("Plan de travail");
@@ -259,9 +460,32 @@ void PropertiesPanel::rebuild()
         layerBody(v);
     }
     kind_->setText(kindText);
+    updateHeader();
     icon_->setPixmap(iconName.isEmpty() ? QPixmap() : icons::get(iconName).pixmap(16, 16));
     v->addStretch(1);
+    if (auto* old = scroll_->takeWidget()) old->deleteLater(); // un de ses champs peut encore être en train d'émettre
+    scroll_->setWidget(body_);
+    scroll_->horizontalScrollBar()->setValue(offset.x());
+    scroll_->verticalScrollBar()->setValue(offset.y());
     rebuilding_ = false;
+}
+
+void PropertiesPanel::updateHeader()
+{
+    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    const QString name = l && !l->background && !l->adjustment ? QString::fromStdString(l->name) : QString();
+    name_->setText(name);
+    name_->setToolTip(name);
+    name_->setVisible(!name.isEmpty());
+    kind_->setSizePolicy(name.isEmpty() ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Preferred);
+}
+
+void PropertiesPanel::setRulerUnit(int unit)
+{
+    if (unit_ == unit) return;
+    unit_ = unit;
+    refreshLayer_ = {};
+    rebuild();
 }
 
 void PropertiesPanel::artboardBody(QVBoxLayout* v)
@@ -279,6 +503,7 @@ void PropertiesPanel::artboardBody(QVBoxLayout* v)
     auto* sizes = new QComboBox;
     sizes->setObjectName(QStringLiteral("propertiesArtboardPreset"));
     sizes->setAccessibleName(tr("Taille"));
+    sizes->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     sizes->addItem(tr("Personnalisé"));
     for (const auto& preset : img::artboardPresets()) {
         sizes->addItem(QString::fromUtf8(preset.name), QSize(preset.width, preset.height));
@@ -368,19 +593,32 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
     {
         QVBoxLayout* sec = section(v, tr("Zone de travail"));
         auto* grid = new QGridLayout;
-        auto* w = lengthField(QStringLiteral("canvasWidth"), d.width());
-        auto* h = lengthField(QStringLiteral("canvasHeight"), d.height());
-        w->setRange(1, 300000);
-        h->setRange(1, 300000);
-        grid->addWidget(new QLabel(tr("L")), 0, 0);
-        grid->addWidget(w, 0, 1);
-        grid->addWidget(new QLabel(tr("H")), 1, 0);
-        grid->addWidget(h, 1, 1);
-        // X et Y : grisés sans plan de travail, comme dans Photoshop
-        grid->addWidget(new QLabel(tr("X")), 0, 2);
-        grid->addWidget(lengthField(QStringLiteral("canvasX"), 0, false), 0, 3);
-        grid->addWidget(new QLabel(tr("Y")), 1, 2);
-        grid->addWidget(lengthField(QStringLiteral("canvasY"), 0, false), 1, 3);
+        auto* w = new RulerField(QStringLiteral("canvasWidth"), unit_, d.width(), d.resolution, d.width(), 1, 300000);
+        auto* h = new RulerField(QStringLiteral("canvasHeight"), unit_, d.height(), d.resolution, d.height(), 1, 300000);
+        auto* link = new QToolButton;
+        link->setObjectName(QStringLiteral("canvasLink"));
+        link->setIcon(icons::get(QStringLiteral("link")));
+        link->setToolTip(tr("Conserver les proportions"));
+        link->setCheckable(true);
+        link->setChecked(canvasLinked_);
+        link->setAutoRaise(true);
+        connect(link, &QToolButton::toggled, this, [this](bool on) { canvasLinked_ = on; });
+        grid->addWidget(link, 0, 0, 2, 1);
+        grid->addWidget(new QLabel(tr("L")), 0, 1);
+        grid->addWidget(w, 0, 2);
+        grid->addWidget(new QLabel(tr("H")), 1, 1);
+        grid->addWidget(h, 1, 2);
+        // Sans plan de travail l'origine est fixe.
+        auto* x = new RulerField(QStringLiteral("canvasX"), unit_, d.width(), d.resolution, 0, -1e6, 1e6);
+        auto* y = new RulerField(QStringLiteral("canvasY"), unit_, d.height(), d.resolution, 0, -1e6, 1e6);
+        x->setEnabled(false);
+        y->setEnabled(false);
+        grid->addWidget(new QLabel(tr("X")), 0, 3);
+        grid->addWidget(x, 0, 4);
+        grid->addWidget(new QLabel(tr("Y")), 1, 3);
+        grid->addWidget(y, 1, 4);
+        grid->setColumnStretch(2, 1);
+        grid->setColumnStretch(4, 1);
         sec->addLayout(grid);
         const auto resize = [this](int nw, int nh) {
             if (!session_) return;
@@ -389,8 +627,18 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
             // Ancrée au centre (règle de PhotoCraft)
             emit canvasSizeRequested(QRect(-(nw - doc.width()) / 2, -(nh - doc.height()) / 2, nw, nh));
         };
-        connect(w, &QDoubleSpinBox::editingFinished, this, [resize, w, h] { resize(static_cast<int>(w->value()), static_cast<int>(h->value())); });
-        connect(h, &QDoubleSpinBox::editingFinished, this, [resize, w, h] { resize(static_cast<int>(w->value()), static_cast<int>(h->value())); });
+        const auto change = [this, w, h, resize, ratio = double(d.width()) / d.height()](bool width) {
+            if (rebuilding_) return;
+            double nw = w->pixels(), nh = h->pixels();
+            if (canvasLinked_) {
+                if (width) nh = nw / ratio;
+                else nw = nh * ratio;
+            }
+            const auto side = [](double px) { return int(std::lround(std::clamp(px, 1., 300000.))); };
+            resize(side(nw), side(nh));
+        };
+        connect(w, &QDoubleSpinBox::editingFinished, this, [change] { change(true); });
+        connect(h, &QDoubleSpinBox::editingFinished, this, [change] { change(false); });
         // Orientation : Portrait et Paysage échangent la largeur et la hauteur
         auto* row = new QHBoxLayout;
         const bool portrait = d.height() > d.width(), square = d.width() == d.height();
@@ -409,9 +657,9 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
             });
             row->addWidget(b);
         }
+        row->addWidget(new QLabel(tr("Résolution : %1 pixels/pouce").arg(QLocale().toString(d.resolution, 'g', 6))));
         row->addStretch(1);
         sec->addLayout(row);
-        sec->addWidget(new QLabel(tr("Résolution : %1 pixels/pouce").arg(QLocale().toString(d.resolution, 'g', 6))));
         auto* form = new QGridLayout;
         form->addWidget(new QLabel(tr("Mode")), 0, 0);
         // Les deux listes lancent les commandes d'Image › Mode, grisées comme elles
@@ -442,8 +690,11 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         form->addWidget(depth, 1, 1);
         form->addWidget(new QLabel(tr("Remplissage")), 2, 0);
         QComboBox* fill = combo({tr("Couleur d'arrière-plan")}, 0, {0});
-        fill->setEnabled(false);
+        fill->setObjectName(QStringLiteral("canvasFill"));
+        fill->setEnabled(!d.hasBackground());
+        for (auto* c : {mode, depth, fill}) c->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         form->addWidget(fill, 2, 1);
+        form->setColumnStretch(1, 1);
         sec->addLayout(form);
     }
     {
@@ -452,7 +703,13 @@ void PropertiesPanel::documentBody(QVBoxLayout* v)
         commandButton(row, "view.rulers", "ruler");
         commandButton(row, "view.show.grid", "grid-2x2");
         commandButton(row, "view.show.pixelGrid", "grid-3x3");
-        row->addStretch(1);
+        auto* units = new QComboBox;
+        units->setObjectName(QStringLiteral("propertiesRulerUnit"));
+        units->setToolTip(tr("Unités"));
+        units->addItems(Preferences::unitNames());
+        units->setCurrentIndex(unit_);
+        connect(units, &QComboBox::activated, this, &PropertiesPanel::rulerUnitRequested);
+        row->addWidget(units, 1);
         sec->addLayout(row);
     }
     {
@@ -473,7 +730,7 @@ void PropertiesPanel::applyTransform(double nw, double nh, bool widthTyped)
     if (!s || s->isTransforming()) return;
     const img::Layer* l = s->doc().activeLayer();
     if (!l) return;
-    const img::Rect b = transformBox(*l);
+    const img::Rect b = transformBox(*s);
     if (b.empty()) return;
     nw = std::max(1.0, nw);
     nh = std::max(1.0, nh);
@@ -639,126 +896,18 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
             emit smartInterpolationRequested(static_cast<img::Resample>(method->itemData(i).toInt()));
         });
     }
-    if (const int frame = img::frameOf(d, index); frame >= 0) frameSection(v, frame);
-    // Transformer : L et H (liés), X et Y, en pixels
-    const img::Rect b = transformBox(l);
-    if (!l.adjustment && !b.empty()) {
-        QVBoxLayout* sec = section(v, tr("Transformer"));
-        auto* grid = new QGridLayout;
-        auto* w = lengthField(QStringLiteral("width"), b.w);
-        auto* h = lengthField(QStringLiteral("height"), b.h);
-        auto* x = lengthField(QStringLiteral("x"), b.x);
-        auto* y = lengthField(QStringLiteral("y"), b.y);
-        w->setRange(1, 1e6);
-        h->setRange(1, 1e6);
-        auto* link = new QToolButton;
-        link->setObjectName(QStringLiteral("transformLink"));
-        link->setIcon(icons::get(QStringLiteral("link")));
-        link->setToolTip(tr("Conserver les proportions"));
-        link->setCheckable(true);
-        link->setChecked(linked_);
-        link->setAutoRaise(true);
-        connect(link, &QToolButton::toggled, this, [this](bool on) { linked_ = on; });
-        grid->addWidget(new QLabel(tr("L")), 0, 0);
-        grid->addWidget(w, 0, 1);
-        grid->addWidget(link, 0, 2, 2, 1);
-        grid->addWidget(new QLabel(tr("H")), 1, 0);
-        grid->addWidget(h, 1, 1);
-        grid->addWidget(new QLabel(tr("X")), 0, 3);
-        grid->addWidget(x, 0, 4);
-        grid->addWidget(new QLabel(tr("Y")), 1, 3);
-        grid->addWidget(y, 1, 4);
-        sec->addLayout(grid);
-        const bool locked = l.positionLocked() || session_->isTransforming();
-        for (QDoubleSpinBox* f : {w, h, x, y}) f->setEnabled(!locked);
-        const img::LiveShape* live = l.shape && l.vmask ? img::liveShape(*l.vmask) : nullptr;
-        if (const auto line = live ? img::lineFrameSize(*live) : std::nullopt) {
-            // Trait dynamique (PhotoCraft #13265) : L sa longueur, H son épaisseur, à deux décimales et sans lien ;
-            // l'angle, en lecture seule, puis Symétrie axe horizontal et axe vertical
-            for (QDoubleSpinBox* f : {w, h}) {
-                f->setDecimals(2);
-                f->setRange(0.01, 1e6);
-            }
-            {
-                const QSignalBlocker bw(w), bh(h);
-                w->setValue(line->first);
-                h->setValue(line->second);
-            }
-            link->setChecked(false);
-            link->setEnabled(false);
-            auto* angle = new QDoubleSpinBox;
-            angle->setObjectName(QStringLiteral("transformAngle"));
-            angle->setRange(-180, 180);
-            angle->setDecimals(2);
-            angle->setSuffix(QStringLiteral(" °"));
-            angle->setReadOnly(true);
-            angle->setButtonSymbols(QAbstractSpinBox::NoButtons);
-            angle->setValue(img::lineAngle(*live));
-            angle->setToolTip(tr("Angle"));
-            grid->addWidget(new QLabel(tr("Angle")), 2, 0);
-            grid->addWidget(angle, 2, 1);
-            auto* flips = new QHBoxLayout;
-            // Les actions du menu Édition retournent toute la sélection. Ces boutons désignent le trait affiché.
-            const bool canFlip = s->canFlipLine();
-            const auto addFlip = [&](img::Turn turn, const QString& id, const QString& icon, const QString& label) {
-                auto* button = new QToolButton;
-                button->setObjectName(id);
-                button->setAutoRaise(true);
-                button->setIcon(icons::get(icon));
-                button->setToolTip(label);
-                button->setAccessibleName(label);
-                button->setEnabled(canFlip);
-                connect(button, &QToolButton::clicked, this, [this, uid = l.uid, turn] {
-                    if (session_ && session_->doc().activeLayer() && session_->doc().activeLayer()->uid == uid) session_->flipLine(turn);
-                });
-                flips->addWidget(button);
-            };
-            addFlip(img::Turn::FlipHorizontal, QStringLiteral("edit.transform.flipHorizontal"), QStringLiteral("flip-horizontal-2"), tr("Symétrie axe horizontal"));
-            addFlip(img::Turn::FlipVertical, QStringLiteral("edit.transform.flipVertical"), QStringLiteral("flip-vertical-2"), tr("Symétrie axe vertical"));
-            flips->addStretch(1);
-            grid->addLayout(flips, 2, 3, 1, 2);
-            const int index = d.active();
-            const auto resize = [this, w, h, index] {
-                if (Session* ss = session_; ss && index < ss->doc().layerCount()) ss->resizeLine(index, w->value(), h->value());
-            };
-            connect(w, &QDoubleSpinBox::editingFinished, this, resize);
-            connect(h, &QDoubleSpinBox::editingFinished, this, resize);
-        } else {
-            connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), true); });
-            connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->value(), h->value(), false); });
-        }
-        const auto move = [this, x, y] {
-            Session* ss = session_;
-            if (!ss || ss->isTransforming() || !ss->doc().activeLayer()) return;
-            const img::Rect now = transformBox(*ss->doc().activeLayer());
-            const int dx = static_cast<int>(std::lround(x->value())) - now.x, dy = static_cast<int>(std::lround(y->value())) - now.y;
-            if (dx == 0 && dy == 0) return;
-            ss->moveActiveLayerBy(dx, dy);
-            ss->commit(tr("Déplacer"));
-        };
-        connect(x, &QDoubleSpinBox::editingFinished, this, move);
-        connect(y, &QDoubleSpinBox::editingFinished, this, move);
+    if (const int frame = img::frameOf(d, index); frame >= 0) {
+        frameSection(v, frame);
+        if (l.frame) return; // le cadre a déjà ses propres dimensions et son contour
     }
+    const img::Rect b = transformBox(*s);
+    if (target_.components.empty() && !b.empty()) transformSection(v, QRectF(b.x, b.y, b.w, b.h));
+    const bool gradient = l.fill && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient;
+    if (!gradient) alignmentSection(v);
+    if (l.text) textSections(v);
     if (l.shape && l.fill) shapeAppearance(v, index);
     if (l.shape && l.vmask && img::liveShape(*l.vmask)) liveShapeSection(v, index);
     vectorMaskSection(v);
-    // Aligner et répartir
-    {
-        QVBoxLayout* sec = section(v, tr("Aligner et répartir"));
-        const char* keys[6] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
-        const char* alignIcons[6] = {"align-start-horizontal", "align-center-horizontal", "align-end-horizontal",
-                                     "align-start-vertical",   "align-center-vertical",   "align-end-vertical"};
-        const char* distIcons[6] = {"align-vertical-distribute-start",   "align-vertical-distribute-center",   "align-vertical-distribute-end",
-                                    "align-horizontal-distribute-start", "align-horizontal-distribute-center", "align-horizontal-distribute-end"};
-        auto* row = new QHBoxLayout;
-        for (int i = 0; i < 6; ++i) commandButton(row, (QByteArray("layer.align.") + keys[i]).constData(), alignIcons[i]);
-        row->addStretch(1);
-        sec->addLayout(row);
-        auto* row2 = new QHBoxLayout;
-        for (int i = 0; i < 6; ++i) commandButton(row2, (QByteArray("layer.distribute.") + keys[i]).constData(), distIcons[i]);
-        row2->addStretch(1);
-        sec->addLayout(row2);
-    }
     // Actions rapides du genre de calque (seulement celles qui sont actives, comme PhotoCraft), libellés de Photoshop
     struct Quick {
         const char* id;
@@ -784,21 +933,274 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
                    {"layer.smartObjects.convertToSmartObject", QT_TR_NOOP("Convertir en objet dynamique")}};
     else if (l.fill) actions = {{"layer.rasterize.fillContent", QT_TR_NOOP("Pixelliser le contenu de remplissage")}};
     else actions = {{"layer.removeBackground", QT_TR_NOOP("Supprimer l'arrière-plan")}, {"select.subject", QT_TR_NOOP("Sélectionner le sujet")}};
-    std::vector<Quick> live;
+    QuickActions* quick = nullptr;
+    std::vector<std::pair<QPointer<QAction>, bool>> availability;
     for (const Quick& q : actions)
-        if (QAction* a = commands_ ? commands_(QLatin1String(q.id)) : nullptr; a && a->isEnabled()) live.push_back(q);
-    if (!live.empty()) {
-        QVBoxLayout* sec = section(v, tr("Actions rapides"));
-        auto* grid = new QGridLayout;
-        int n = 0;
-        for (const Quick& q : live) {
-            auto* holder = new QHBoxLayout;
-            commandButton(holder, q.id, nullptr, tr(q.label));
-            grid->addLayout(holder, n / 2, n % 2);
-            ++n;
+        if (QAction* a = commands_ ? commands_(QLatin1String(q.id)) : nullptr) {
+            availability.emplace_back(a, a->isEnabled());
+            if (!a->isEnabled()) continue;
+            if (!quick) {
+                quick = new QuickActions;
+                section(v, tr("Actions rapides"))->addWidget(quick);
+            }
+            quick->add(a, q.id, tr(q.label));
         }
-        sec->addLayout(grid);
+    // Pendant un glissement, conserver les widgets, le focus et le défilement tant que les sections restent identiques.
+    if (const auto page = layerPage(*s); page != LayerPage::Other && target_.components.empty()) {
+        refreshLayer_ = [this, page, empty = b.empty(), extent = d.bounds(), dpi = d.resolution, availability = std::move(availability)] {
+            if (layerPage(*session_) != page) return false;
+            if (unit_ != 0 && (session_->doc().bounds() != extent || session_->doc().resolution != dpi)) return false;
+            for (const auto& [action, enabled] : availability)
+                if (!action || action->isEnabled() != enabled) return false;
+            const img::Rect box = transformBox(*session_);
+            if (box.empty() != empty) return false;
+            if (!empty && !transformBox_) updateTransformFields(QRectF(box.x, box.y, box.w, box.h));
+            transformStateChanged();
+            return true;
+        };
     }
+}
+
+void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
+{
+    Session* s = session_;
+    const auto& d = s->doc();
+    const auto* l = d.activeLayer();
+    const bool components = !target_.components.empty();
+    QVBoxLayout* sec = section(v, tr("Transformer"));
+    auto* grid = new QGridLayout;
+    const img::LiveShape* live = !components && l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
+    const auto lineFrame = live ? img::lineFrameSize(*live) : std::nullopt;
+    auto* w = new RulerField(QStringLiteral("width"), unit_, d.width(), d.resolution, b.width(), components ? 0 : 1, 1e6);
+    auto* h = new RulerField(QStringLiteral("height"), unit_, d.height(), d.resolution, b.height(), components ? 0 : 1, 1e6);
+    auto* x = new RulerField(QStringLiteral("x"), unit_, d.width(), d.resolution, b.x(), -1e6, 1e6);
+    auto* y = new RulerField(QStringLiteral("y"), unit_, d.height(), d.resolution, b.y(), -1e6, 1e6);
+    auto* link = new QToolButton;
+    link->setObjectName(QStringLiteral("transformLink"));
+    link->setIcon(icons::get(QStringLiteral("link")));
+    link->setToolTip(tr("Conserver les proportions"));
+    link->setCheckable(true);
+    link->setChecked(linked_);
+    link->setAutoRaise(true);
+    connect(link, &QToolButton::toggled, this, [this](bool on) { linked_ = on; });
+    grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(4, 1);
+    grid->addWidget(new QLabel(tr("L")), 0, 0);
+    grid->addWidget(w, 0, 1);
+    grid->addWidget(link, 0, 2, 2, 1);
+    grid->addWidget(new QLabel(tr("H")), 1, 0);
+    grid->addWidget(h, 1, 1);
+    grid->addWidget(new QLabel(tr("X")), 0, 3);
+    grid->addWidget(x, 0, 4);
+    grid->addWidget(new QLabel(tr("Y")), 1, 3);
+    grid->addWidget(y, 1, 4);
+    sec->addLayout(grid);
+    if (components) {
+        int i = 0;
+        for (RulerField* field : {w, h, x, y}) {
+            connect(field, &QDoubleSpinBox::editingFinished, this, [this, page = body_, field, which = i++] {
+                if (!rebuilding_ && page == body_ && field->isEnabled()) transformComponents(which, field->pixels());
+            });
+        }
+        transformStateChanged();
+        return;
+    }
+    const bool locked = l->positionLocked() || s->isTransforming();
+    for (QDoubleSpinBox* f : {w, h, x, y}) f->setEnabled(!locked);
+    if (lineFrame && !target_.multiple) {
+        // Trait dynamique (PhotoCraft #13265) : L sa longueur, H son épaisseur, à deux décimales et sans lien ;
+        // l'angle, en lecture seule, puis Symétrie axe horizontal et axe vertical
+        for (QDoubleSpinBox* f : {w, h}) {
+            f->setDecimals(std::max(2, f->decimals()));
+            f->setMinimum(0.01);
+        }
+        {
+            const QSignalBlocker bw(w), bh(h);
+            w->showPixels(lineFrame->first);
+            h->showPixels(lineFrame->second);
+        }
+        const QSignalBlocker blockLink(link);
+        link->setChecked(false);
+        link->setEnabled(false);
+    }
+    // Les dimensions couvrent la sélection, mais l'angle et les symétries concernent le trait actif.
+    if (lineFrame) {
+        auto* angle = new QDoubleSpinBox;
+        angle->setObjectName(QStringLiteral("transformAngle"));
+        angle->setRange(-180, 180);
+        angle->setDecimals(2);
+        angle->setSuffix(QStringLiteral(" °"));
+        angle->setReadOnly(true);
+        angle->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        angle->setValue(img::lineAngle(*live));
+        angle->setToolTip(tr("Angle"));
+        grid->addWidget(new QLabel(tr("Angle")), 2, 0);
+        grid->addWidget(angle, 2, 1);
+        auto* flips = new QHBoxLayout;
+        // Les actions du menu Édition retournent toute la sélection. Ces boutons désignent le trait affiché.
+        const bool canFlip = s->canFlipLine();
+        const auto addFlip = [&](img::Turn turn, const QString& id, const QString& icon, const QString& label) {
+            auto* button = new QToolButton;
+            button->setObjectName(id);
+            button->setAutoRaise(true);
+            button->setIcon(icons::get(icon));
+            button->setToolTip(label);
+            button->setAccessibleName(label);
+            button->setEnabled(canFlip);
+            connect(button, &QToolButton::clicked, this, [this, uid = l->uid, turn] {
+                if (session_ && session_->doc().activeLayer() && session_->doc().activeLayer()->uid == uid) session_->flipLine(turn);
+            });
+            flips->addWidget(button);
+        };
+        addFlip(img::Turn::FlipHorizontal, QStringLiteral("edit.transform.flipHorizontal"), QStringLiteral("flip-horizontal-2"), tr("Symétrie axe horizontal"));
+        addFlip(img::Turn::FlipVertical, QStringLiteral("edit.transform.flipVertical"), QStringLiteral("flip-vertical-2"), tr("Symétrie axe vertical"));
+        flips->addStretch(1);
+        grid->addLayout(flips, 2, 3, 1, 2);
+    }
+    if (lineFrame && !target_.multiple) {
+        const int index = d.active();
+        const auto resize = [this, w, h, index] {
+            if (Session* ss = session_; ss && index < ss->doc().layerCount()) ss->resizeLine(index, w->pixels(), h->pixels());
+        };
+        connect(w, &QDoubleSpinBox::editingFinished, this, resize);
+        connect(h, &QDoubleSpinBox::editingFinished, this, resize);
+    } else {
+        connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->pixels(), h->pixels(), true); });
+        connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->pixels(), h->pixels(), false); });
+    }
+    const auto move = [this, x, y] {
+        Session* ss = session_;
+        if (!ss || ss->isTransforming() || !ss->doc().activeLayer()) return;
+        const img::Rect now = transformBox(*ss);
+        const int dx = static_cast<int>(std::lround(x->pixels())) - now.x, dy = static_cast<int>(std::lround(y->pixels())) - now.y;
+        if (dx == 0 && dy == 0) return;
+        ss->moveActiveLayerBy(dx, dy);
+        ss->commit(tr("Déplacer"));
+    };
+    connect(x, &QDoubleSpinBox::editingFinished, this, move);
+    connect(y, &QDoubleSpinBox::editingFinished, this, move);
+}
+
+void PropertiesPanel::transformComponents(int field, double value)
+{
+    Session* s = session_;
+    if (!s || s->isTransforming() || s->activePath() != target_.path) return;
+    auto* path = s->pathAt(target_.path);
+    const auto box = componentBounds(path, target_.components);
+    if (!box) return;
+    const double x = box->x(), y = box->y(), w = box->width(), h = box->height();
+    if ((field == 0 && w == 0) || (field == 1 && h == 0)) {
+        if (value != 0) {
+            QStatusTipEvent message(tr("Impossible de redimensionner les composants sélectionnés sur un axe de taille nulle."));
+            QApplication::sendEvent(this, &message);
+            updateTransformFields(*box);
+        }
+        return;
+    }
+    double sx = 1, sy = 1, dx = 0, dy = 0;
+    if (field == 0) {
+        sx = std::max(1., value) / w;
+        if (linked_) sy = sx;
+    } else if (field == 1) {
+        sy = std::max(1., value) / h;
+        if (linked_) sx = sy;
+    } else if (field == 2) dx = value - x;
+    else if (field == 3) dy = value - y;
+    if (sx == 1 && sy == 1 && dx == 0 && dy == 0) {
+        updateTransformFields(*box);
+        return;
+    }
+    for (int id : target_.components)
+        for (auto& k : path->subpaths[id].knots)
+            for (auto* p : {&k.anchor, &k.in, &k.out}) {
+                p->x = x + (p->x - x) * sx + dx;
+                p->y = y + (p->y - y) * sy + dy;
+            }
+    s->pathEdited(tr("Transformation"));
+}
+
+void PropertiesPanel::alignmentSection(QVBoxLayout* v)
+{
+    const char* keys[] = {"topEdges", "verticalCenters", "bottomEdges", "leftEdges", "horizontalCenters", "rightEdges"};
+    const char* alignIcons[] = {"align-start-horizontal", "align-center-horizontal", "align-end-horizontal",
+                                "align-start-vertical", "align-center-vertical", "align-end-vertical"};
+    const char* distIcons[] = {"align-vertical-distribute-start", "align-vertical-distribute-center", "align-vertical-distribute-end",
+                               "align-horizontal-distribute-start", "align-horizontal-distribute-center", "align-horizontal-distribute-end"};
+    auto* row = new QHBoxLayout;
+    row->setSpacing(0);
+    for (int i = 0; i < 6; ++i) commandButton(row, (QByteArray("layer.align.") + keys[i]).constData(), alignIcons[i]);
+    auto* line = new QFrame;
+    line->setFrameShape(QFrame::VLine);
+    row->addSpacing(3);
+    row->addWidget(line);
+    row->addSpacing(3);
+    for (int i = 0; i < 6; ++i) commandButton(row, (QByteArray("layer.distribute.") + keys[i]).constData(), distIcons[i]);
+    row->addStretch();
+    section(v, tr("Aligner et répartir"))->addLayout(row);
+}
+
+void PropertiesPanel::textSections(QVBoxLayout* v)
+{
+    // Les mêmes commandes et la même sélection que les panneaux indépendants de PhotoCraft.
+    // Le brouillon du Masque de texte reste propre à l'outil. Les propriétés portent toujours sur
+    // le calque qui est resté actif (PhotoCraft #12078), même pendant la saisie de ce masque.
+    if (ToolState::typeMaskTool(tools_->tool)) layerText_ = std::make_shared<ToolState>();
+    auto* state = layerText_ ? layerText_.get() : tools_;
+    const auto change = [this, page = body_, layer = layerText_] {
+        if (page != body_ || rebuilding_) return;
+        if (!layer) {
+            emit textChanged();
+            return;
+        }
+        if (!session_ || session_->isTransforming()) return;
+        applyLayerTextOptions(*layer, *session_, {});
+        refreshText(textEditing_);
+    };
+    character_ = new CharacterPanel(state, nullptr, true);
+    section(v, tr("Caractère"))->addWidget(character_);
+    connect(character_, &CharacterPanel::changed, this, change);
+    connect(character_, &CharacterPanel::familyHovered, this, &PropertiesPanel::familyHovered);
+    connect(character_, &CharacterPanel::orientationRequested, this, &PropertiesPanel::orientationRequested);
+    character_->bindJapaneseFeatures(commands_(QStringLiteral("type.openType.proportionalMetrics")), commands_(QStringLiteral("type.openType.kana")),
+                                     commands_(QStringLiteral("type.openType.romanItalics")));
+    paragraph_ = new ParagraphPanel(state, nullptr, true);
+    section(v, tr("Paragraphe"))->addWidget(paragraph_);
+    connect(paragraph_, &ParagraphPanel::changed, this, change);
+
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(QStringLiteral("<i>a</i>a")));
+    row->addWidget(character_->antialiasBox(), 1);
+    for (const auto& id : {QStringLiteral("type.orientation.horizontal"), QStringLiteral("type.orientation.vertical")}) {
+        auto* b = new QToolButton;
+        b->setObjectName(id);
+        b->setDefaultAction(commands_(id));
+        b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        b->setAutoRaise(true);
+        row->addWidget(b);
+    }
+    section(v, tr("Options de texte"))->addLayout(row);
+    refreshText(textEditing_);
+}
+
+void PropertiesPanel::refreshText(bool editing)
+{
+    textEditing_ = editing;
+    const auto* l = session_ ? session_->doc().activeLayer() : nullptr;
+    if (!character_ || !l || !l->text) return;
+    if (bool(layerText_) != ToolState::typeMaskTool(tools_->tool)) {
+        refreshLayer_ = {};
+        rebuild();
+        return;
+    }
+    if (layerText_) {
+        layerText_->textUnits = tools_->textUnits;
+        layerText_->textDefault = tools_->textDefault;
+        showLayerTextOptions(*layerText_, session_->doc());
+    }
+    character_->setTarget(true, editing && !layerText_, l->text->vertical);
+    character_->refresh();
+    paragraph_->setTarget(!l->text->box, l->text->vertical);
+    paragraph_->refresh();
 }
 
 void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
@@ -818,7 +1220,6 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
     connect(target, &QComboBox::activated, this, [this, frame](int n) {
         session_->selectFrame(frame, Session::FrameTarget(n));
     });
-    sec->addWidget(target);
     auto* grid = new QGridLayout;
     QDoubleSpinBox* f[4] = {lengthField(QStringLiteral("frameWidth"), (*cb)[2] - (*cb)[0], !locked), lengthField(QStringLiteral("frameHeight"), (*cb)[3] - (*cb)[1], !locked),
                             lengthField(QStringLiteral("frameX"), (*cb)[0], !locked), lengthField(QStringLiteral("frameY"), (*cb)[1], !locked)};
@@ -842,6 +1243,60 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
         });
     }
     sec->addLayout(grid);
+    const auto& stroke = d.layer(frame).stroke;
+    auto* row = new QHBoxLayout;
+    auto* on = new QCheckBox(tr("Contour"));
+    on->setObjectName(QStringLiteral("frameStrokeEnabled"));
+    on->setChecked(stroke.has_value());
+    on->setEnabled(!locked);
+    row->addWidget(on);
+    const auto set = [this, frame, uid = d.layer(frame).uid](std::optional<img::ShapeStroke> st) {
+        if (!session_ || frame >= session_->doc().layerCount() || session_->doc().layer(frame).uid != uid || img::frameLocked(session_->doc(), frame)) return;
+        session_->setFrameStroke(frame, std::move(st));
+    };
+    connect(on, &QCheckBox::clicked, this, [set](bool checked) { set(checked ? std::optional(img::ShapeStroke{}) : std::nullopt); });
+    if (stroke) {
+        const QColor c = QColor::fromRgbF(stroke->color[0], stroke->color[1], stroke->color[2]);
+        auto* color = new QToolButton;
+        color->setObjectName(QStringLiteral("frameStrokeColor"));
+        color->setToolTip(tr("Couleur du contour"));
+        color->setFixedSize(24, 18);
+        color->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(c.name()));
+        color->setEnabled(!locked);
+        connect(color, &QToolButton::clicked, this, [this, set, c, st = *stroke]() mutable {
+            const auto picked = ColorPickerDialog::getColor(c, this, tr("Sélecteur de couleurs (couleur du contour)"));
+            if (!picked.isValid()) return;
+            st.color = {float(picked.redF()), float(picked.greenF()), float(picked.blueF())};
+            set(st);
+        });
+        row->addWidget(color);
+        auto* width = new QDoubleSpinBox;
+        width->setObjectName(QStringLiteral("frameStrokeWidth"));
+        width->setToolTip(tr("Définir l'épaisseur du contour du cadre"));
+        width->setRange(0, 288);
+        width->setSuffix(tr(" px"));
+        width->setKeyboardTracking(false);
+        width->setValue(stroke->width);
+        width->setEnabled(!locked);
+        width->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        connect(width, &QDoubleSpinBox::valueChanged, this, [set, st = *stroke](double value) mutable {
+            st.width = float(value);
+            set(st);
+        });
+        row->addWidget(width, 1);
+        auto* align = new QComboBox;
+        align->setObjectName(QStringLiteral("frameStrokeAlign"));
+        align->addItems({tr("Intérieur"), tr("Centre"), tr("Extérieur")});
+        align->setCurrentIndex(int(stroke->align));
+        align->setEnabled(!locked);
+        connect(align, &QComboBox::activated, this, [set, st = *stroke](int i) mutable {
+            st.align = static_cast<img::StrokeAlign>(i);
+            set(st);
+        });
+        row->addWidget(align);
+    }
+    sec->addLayout(row);
+    sec->addWidget(target);
     commandButton(sec, "file.placeEmbedded", nullptr, filled ? tr("Remplacer l'image…") : tr("Importer une image…"));
     if (!filled) return;
     const std::pair<img::FrameFit, QString> fits[] = {{img::FrameFit::Fill, tr("Remplir le cadre proportionnellement")},
@@ -863,6 +1318,7 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
     Session* s = session_;
     const img::Layer& l = s->doc().layer(index);
     QVBoxLayout* sec = section(v, tr("Aspect"));
+    sec->parentWidget()->setEnabled(!l.pixelsLocked() && !s->isTransforming());
     const auto swatch = [](QToolButton* b, std::optional<QColor> c) {
         b->setFixedSize(28, 20);
         if (c) {
@@ -947,6 +1403,7 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
                            std::function<void(img::ShapeStroke&, int)> apply) {
         auto* box = new QComboBox;
         box->setObjectName(QLatin1String(name));
+        box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         box->addItems(items);
         box->setCurrentIndex(value);
         box->setToolTip(tip);
@@ -975,8 +1432,6 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
     sec->addLayout(grid);
 }
 
-// Forme d'un calque de forme dynamique (section « Shape » de PhotoCraft) : L et H, puis pour un rectangle le rayon de
-// tous les angles et celui de chaque angle (haut gauche, haut droit, bas gauche, bas droit). Un état par saisie
 // Section Dégradé d'un calque Dégradé (PhotoCraft, gradient_ui/properties_panel.rs) : la barre des arrêts, puis les
 // options du remplissage (Style, Angle, Échelle, Inverser, Tramage, Aligner sur le calque, Réinitialiser l'alignement).
 // Chaque modification est un état d'historique ; un glisser dans la barre s'y montre en direct et s'inscrit au relâchement
@@ -1003,6 +1458,7 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     };
     auto* bar = new GradientBar(img::fillGradientPreset(fill), Qt::black, Qt::white);
     bar->setObjectName(QStringLiteral("propertiesGradientBar"));
+    bar->setMinimumWidth(140); // la même barre est plus large dans la boîte de dialogue
     const auto showSelection = [bar, s = session_, uid = session_->doc().layer(index).uid] {
         if (!s || !s->doc().activeLayer() || s->doc().activeLayer()->uid != uid) return;
         const auto sel = s->gradientSelection();
@@ -1171,17 +1627,29 @@ void PropertiesPanel::gradientSection(QVBoxLayout* v, int index)
     sec->addWidget(reset);
 }
 
+// Forme d'un calque de forme dynamique (section « Shape » de PhotoCraft) : L et H, puis pour un rectangle le rayon de
+// tous les angles et celui de chaque angle (haut gauche, haut droit, bas gauche, bas droit). Un état par saisie
 void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
 {
     const img::LiveShape live = *img::liveShape(*session_->doc().layer(index).vmask);
     QVBoxLayout* sec = section(v, tr("Forme"));
-    const auto edit = [this, index](const std::function<void(img::LiveShape&)>& change) {
+    sec->parentWidget()->setEnabled(!session_->doc().layer(index).positionLocked() && !session_->isTransforming());
+    const auto remember = [this](const img::LiveShape& n) {
+        auto& defaults = tools_->shape;
+        defaults.arrowStart = n.arrowStart;
+        defaults.arrowEnd = n.arrowEnd;
+        defaults.arrowWidth = n.arrowWidth;
+        defaults.arrowLength = n.arrowLength;
+        defaults.arrowConcavity = n.arrowConcavity;
+    };
+    const auto edit = [this, index, remember](const std::function<void(img::LiveShape&)>& change) {
         Session* ss = session_;
         if (!ss || index >= ss->doc().layerCount() || !ss->doc().layer(index).vmask) return;
         const img::LiveShape* cur = img::liveShape(*ss->doc().layer(index).vmask);
         if (!cur) return;
         img::LiveShape n = *cur;
         change(n);
+        if (n.kind == img::LiveShape::Kind::Line && arrowDefaults_ == ss->doc().layer(index).uid) remember(n);
         ss->editLiveShape(index, n);
     };
     const auto field = [this](const char* name, double value, double lo, double hi, int decimals, const QString& tip) {
@@ -1194,17 +1662,61 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
         b->setValue(value);
         b->setToolTip(tip);
         b->setAccessibleName(tip);
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        b->setMinimumWidth(82);
         return b;
     };
     if (live.kind == img::LiveShape::Kind::Line) {
-        // Trait : son épaisseur seule (les pointes de flèche restent dans la barre d'options)
+        // Les pointes, leurs dimensions et la concavité appartiennent au trait sélectionné.
         auto* row = new QHBoxLayout;
         auto* weight = field("liveShapeWeight", live.weight, 0, 1000, 2, tr("Épaisseur"));
         connect(weight, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.weight = x; }); });
         row->addWidget(new QLabel(tr("Épaisseur")));
-        row->addWidget(weight);
-        row->addStretch(1);
+        row->addWidget(weight, 1);
         sec->addLayout(row);
+        auto* flags = new QHBoxLayout;
+        flags->addWidget(new QLabel(tr("Pointes")));
+        const auto tip = [&](const char* name, const QString& label, bool img::LiveShape::*member) {
+            auto* check = new QCheckBox(label);
+            check->setObjectName(QLatin1String(name));
+            check->setChecked(live.*member);
+            connect(check, &QCheckBox::clicked, this, [edit, member](bool on) {
+                edit([on, member](img::LiveShape& n) {
+                    n.*member = on;
+                    if (on && n.arrowWidth <= 0) n.arrowWidth = 5;
+                    if (on && n.arrowLength <= 0) n.arrowLength = 10;
+                });
+            });
+            flags->addWidget(check);
+        };
+        tip("liveShapeArrowStart", tr("Début"), &img::LiveShape::arrowStart);
+        tip("liveShapeArrowEnd", tr("Fin"), &img::LiveShape::arrowEnd);
+        sec->addLayout(flags);
+        auto* grid = new QGridLayout;
+        grid->setColumnStretch(1, 1);
+        const auto measure = [&](int row, const char* name, const QString& label, double img::LiveShape::*member, double fallback) {
+            const bool percent = member == &img::LiveShape::arrowConcavity;
+            auto* spin = field(name, live.*member == 0 ? fallback : live.*member, percent ? -50 : 1, percent ? 50 : 5000, 2, label);
+            if (percent) spin->setSuffix(QStringLiteral(" %"));
+            grid->addWidget(new QLabel(label), row, 0);
+            grid->addWidget(spin, row, 1);
+            connect(spin, &QDoubleSpinBox::valueChanged, this, [edit, member](double x) {
+                edit([x, member](img::LiveShape& n) { n.*member = x; });
+            });
+        };
+        measure(0, "liveShapeArrowWidth", tr("Largeur"), &img::LiveShape::arrowWidth, 5);
+        measure(1, "liveShapeArrowLength", tr("Longueur"), &img::LiveShape::arrowLength, 10);
+        measure(2, "liveShapeArrowConcavity", tr("Concavité"), &img::LiveShape::arrowConcavity, 0);
+        sec->addLayout(grid);
+        auto* defaults = new QCheckBox(tr("Par défaut pour l’outil Trait"));
+        defaults->setObjectName(QStringLiteral("liveShapeArrowDefault"));
+        const uint64_t uid = session_->doc().layer(index).uid;
+        defaults->setChecked(arrowDefaults_ == uid);
+        connect(defaults, &QCheckBox::clicked, this, [this, uid, live, remember](bool on) {
+            arrowDefaults_ = on ? std::optional(uid) : std::nullopt;
+            if (on) remember(live);
+        });
+        sec->addWidget(defaults);
         return;
     }
     auto* size = new QHBoxLayout;
@@ -1213,9 +1725,9 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
     connect(w, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[2] = std::round(x); }); });
     connect(h, &QDoubleSpinBox::valueChanged, this, [edit](double x) { edit([x](img::LiveShape& n) { n.rect[3] = std::round(x); }); });
     size->addWidget(new QLabel(tr("L :")));
-    size->addWidget(w);
+    size->addWidget(w, 1);
     size->addWidget(new QLabel(tr("H :")));
-    size->addWidget(h);
+    size->addWidget(h, 1);
     size->addStretch(1);
     sec->addLayout(size);
     if (live.kind == img::LiveShape::Kind::Triangle || live.kind == img::LiveShape::Kind::Polygon) {
@@ -1255,8 +1767,10 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
     // Le champ commun montre le rayon haut gauche, comme PhotoCraft
     auto* all = field("liveShapeRadius", live.radii[0], 0, 150000, 2, tr("Rayon des angles"));
     connect(all, &QDoubleSpinBox::valueChanged, this, [edit](double r) { edit([r](img::LiveShape& n) { n.radii = {r, r, r, r}; }); });
-    grid->addWidget(new QLabel(tr("Rayon des angles")), 0, 0);
-    grid->addWidget(all, 0, 1);
+    grid->addWidget(new QLabel(tr("Rayon des angles")), 0, 0, 1, 3);
+    grid->addWidget(all, 0, 3);
+    grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(3, 1);
     // Ordre de PhotoCraft ; les rayons sont rangés haut gauche, haut droit, bas droit, bas gauche
     const struct { const char* name; QString label; int corner; } corners[] = {
         {"liveShapeRadiusTopLeft", tr("Haut gauche"), 0},
@@ -1264,13 +1778,18 @@ void PropertiesPanel::liveShapeSection(QVBoxLayout* v, int index)
         {"liveShapeRadiusBottomLeft", tr("Bas gauche"), 3},
         {"liveShapeRadiusBottomRight", tr("Bas droit"), 2},
     };
-    int row = 1;
+    int cell = 0;
+    const QString glyphs[] = {QStringLiteral("╭"), QStringLiteral("╮"), QStringLiteral("╰"), QStringLiteral("╯")};
     for (const auto& c : corners) {
         auto* b = field(c.name, live.radii[c.corner], 0, 150000, 2, c.label);
         const int corner = c.corner;
         connect(b, &QDoubleSpinBox::valueChanged, this, [edit, corner](double r) { edit([r, corner](img::LiveShape& n) { n.radii[corner] = r; }); });
-        grid->addWidget(new QLabel(c.label), row, 0);
-        grid->addWidget(b, row++, 1);
+        auto* mark = new QLabel(glyphs[cell]);
+        mark->setToolTip(c.label);
+        mark->setBuddy(b);
+        grid->addWidget(mark, 1 + cell / 2, (cell % 2) * 2);
+        grid->addWidget(b, 1 + cell / 2, (cell % 2) * 2 + 1);
+        ++cell;
     }
     sec->addLayout(grid);
 }
@@ -1352,6 +1871,27 @@ void PropertiesPanel::vectorMaskSection(QVBoxLayout* v)
     }, [this] {
         if (session_) session_->commitMaskEdit();
     });
+    refineRow(sec, true);
+}
+
+void PropertiesPanel::refineRow(QVBoxLayout* sec, bool vector)
+{
+    // Les trois commandes Affiner agissent sur les pixels. PhotoCraft les montre grisées sur un masque vectoriel.
+    auto* refine = new QWidget;
+    refine->setObjectName(vector ? QStringLiteral("vectorMaskRefine") : QStringLiteral("maskRefine"));
+    auto* fields = new QVBoxLayout(refine);
+    fields->setContentsMargins(0, 0, 0, 0);
+    fields->setSpacing(2);
+    auto* first = new QHBoxLayout;
+    first->addWidget(new QLabel(tr("Affiner :")));
+    commandButton(first, "select.selectAndMask");
+    fields->addLayout(first);
+    auto* last = new QHBoxLayout;
+    commandButton(last, "select.colorRange");
+    commandButton(last, "image.adjustments.invert");
+    fields->addLayout(last);
+    refine->setEnabled(!vector);
+    sec->addWidget(refine);
 }
 
 void PropertiesPanel::maskBody(QVBoxLayout* v)
@@ -1364,12 +1904,7 @@ void PropertiesPanel::maskBody(QVBoxLayout* v)
                 }, [this] {
                     if (session_) session_->commitMaskEdit();
                 });
-    auto* refine = new QHBoxLayout;
-    refine->addWidget(new QLabel(tr("Affiner :")));
-    commandButton(refine, "select.selectAndMask");
-    commandButton(refine, "select.colorRange");
-    commandButton(refine, "image.adjustments.invert");
-    sec->addLayout(refine);
+    refineRow(sec, false);
     // Charger la sélection, Appliquer, Activer/Désactiver, Supprimer
     auto* row = new QHBoxLayout;
     auto* load = new QToolButton;

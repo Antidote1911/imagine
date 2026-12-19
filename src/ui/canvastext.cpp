@@ -7,6 +7,7 @@
 #include "glyphalternates.h"
 #include "spellingdialog.h"
 #include "textrender.h"
+#include "textlayeroptions.h"
 
 #include <QAction>
 #include <QApplication>
@@ -834,6 +835,15 @@ float CanvasWidget::newTextSize() const
     return static_cast<float>(std::clamp(std::round(50 / (zoom_ * devicePixelRatioF())), 1.0, 1296.0));
 }
 
+void showLayerTextOptions(ToolState& tools, const img::Document& doc)
+{
+    const img::TextContent& t = *doc.activeLayer()->text;
+    std::vector<const img::TextContent*> others;
+    for (int i : doc.selectedLayers())
+        if (i != doc.active() && doc.layer(i).text) others.push_back(doc.layer(i).text.get());
+    tools.showText(t, 0, t.text.size(), others);
+}
+
 void CanvasWidget::showTextOptions()
 {
     if (text_) {
@@ -846,12 +856,7 @@ void CanvasWidget::showTextOptions()
             tools_->textShown = tools_->text;
         }
     } else if (textTarget()) {
-        const img::Document& doc = session_->doc();
-        const img::TextContent& t = *doc.activeLayer()->text;
-        std::vector<const img::TextContent*> others;
-        for (int i : doc.selectedLayers())
-            if (i != doc.active() && doc.layer(i).text) others.push_back(doc.layer(i).text.get());
-        tools_->showText(t, 0, t.text.size(), others);
+        showLayerTextOptions(*tools_, session_->doc());
     } else {
         // Un réglage choisi sans calque de texte est celui de l'outil
         if (tools_->textIsDefault) {
@@ -974,19 +979,24 @@ void CanvasWidget::applyTextOptions(const QString& label)
         return;
     }
     // Sans saisie en cours : aux calques de texte choisis, comme dans Photoshop
-    const img::Document& doc = session_->doc();
+    applyLayerTextOptions(*tools_, *session_, label);
+    showTextOptions();
+}
+
+void applyLayerTextOptions(const ToolState& tools, Session& session, const QString& label)
+{
+    const img::Document& doc = session.doc();
     std::vector<std::pair<int, img::TextContent>> changed;
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (!doc.layer(i).text || (i != doc.activeOrNone() && !doc.isSelected(i))) continue;
         img::TextContent t = *doc.layer(i).text;
-        tools_->applyTextChange(t, 0, t.text.size());
-        if (tools_->resetText && (t.size < 0.1f || t.size > 1296)) return showTextOptions(); // refusé, comme dans PhotoCraft
+        tools.applyTextChange(t, 0, t.text.size());
+        if (tools.resetText && (t.size < 0.1f || t.size > 1296)) return; // refusé, comme dans PhotoCraft
         if (t != *doc.layer(i).text) changed.emplace_back(i, std::move(t));
     }
-    if (changed.empty()) return showTextOptions();
-    for (const auto& [i, t] : changed) session_->setLayerText(i, t);
-    session_->commitText(label.isEmpty() ? tr("Modifier le calque de texte") : label);
-    showTextOptions();
+    if (changed.empty()) return;
+    for (const auto& [i, t] : changed) session.setLayerText(i, t);
+    session.commitText(label.isEmpty() ? CanvasWidget::tr("Modifier le calque de texte") : label);
 }
 
 void CanvasWidget::editText(const std::function<void(img::TextContent&, size_t, size_t)>& change)

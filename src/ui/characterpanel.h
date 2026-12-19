@@ -24,7 +24,8 @@ struct TextContent;
 class CharacterPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr);
+    explicit CharacterPanel(ToolState* tools, QWidget* parent = nullptr, bool properties = false);
+    QComboBox* antialiasBox() const { return antialias_; }
     void refresh(); // les réglages de l'outil Texte dans les champs
     // Calque de texte ou saisie en cours : le menu du panneau en dépend
     void setTarget(bool text, bool editing, bool vertical = false);
