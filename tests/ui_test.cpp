@@ -5736,11 +5736,14 @@ private slots:
         t.heal.brush.size = 10;
         t.heal.brush.hardness = 0.25f;
         t.heal.brush.opacity = 0.4f;
+        const auto tip = img::makeBrushTip({1, 0, 0, 1}, 2, 2);
+        t.heal.brush.tip = tip;
         w.chooseToolPreset(0);
         QCOMPARE(t.tool, Tool::Healing);
         QCOMPARE(t.heal.brush.size, 30.0f);
         QCOMPARE(t.heal.brush.hardness, 1.0f);
         QCOMPARE(t.heal.brush.opacity, 0.4f);
+        QVERIFY(tip && t.heal.brush.tip == tip);
         w.chooseToolPreset(1);
         QCOMPARE(t.tool, Tool::RectMarquee);
         const auto& style = t.selectionSettings().style;
@@ -5807,6 +5810,122 @@ private slots:
             applyToolOptions(restored, p.tool, options);
             QCOMPARE(captureToolOptions(restored, p.tool), options);
         }
+    }
+
+    void convertToolPresets()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 180, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        auto& t = w.tools();
+        auto& tools = ToolPresetLibrary::instance();
+        auto& brushes = BrushLibrary::instance();
+        const int before = brushes.count();
+        const auto initial = tools.presets();
+        const auto restore = qScopeGuard([&] {
+            while (brushes.count() > before) brushes.remove(brushes.count() - 1);
+            while (!tools.presets().empty()) tools.remove(0);
+            for (const auto& p : initial) tools.add(p);
+        });
+        while (!tools.presets().empty()) tools.remove(0);
+        w.setTool(Tool::Brush);
+        t.foreground = Qt::blue;
+        t.brush.size = 35;
+        t.brush.hardness = 0.4f;
+        t.brush.opacity = 0.73f;
+        t.brush.tip = img::makeBrushTip({1, 0, 0, 1}, 2, 2);
+        const QColor color(18, 30, 200, 125);
+        const QString name = QStringLiteral("Croquis");
+        tools.add({name, Tool::Brush, captureToolOptions(t, Tool::Brush), color});
+        tools.add({QStringLiteral("Soin"), Tool::Healing, {}, {}});
+        tools.add({QStringLiteral("Gomme de fond"), Tool::BackgroundEraser, {}, {}});
+        tools.add({QStringLiteral("Doux"), Tool::Pencil, {{"brush", QVariantMap{{"hardness", 0.2}}}}, {}});
+        t.brush.size = 51;
+        t.brush.opacity = 0.8f;
+        ToolPresetList panel(&t, false);
+        panel.currentOnly()->setChecked(false);
+        panel.list()->setCurrentRow(1);
+        QMenu unsupported;
+        panel.fillMenu(unsupported);
+        auto* unavailable = unsupported.findChild<QAction*>(QStringLiteral("convertToolPreset"));
+        QVERIFY(unavailable && !unavailable->isEnabled());
+        QCOMPARE(tools.convertToBrushes(t.brush, 2), 0);
+        QCOMPARE(brushes.count(), before);
+        panel.list()->setCurrentRow(0);
+        QMenu menu;
+        panel.fillMenu(menu);
+        auto* one = menu.findChild<QAction*>(QStringLiteral("convertToolPreset"));
+        auto* all = menu.findChild<QAction*>(QStringLiteral("convertAllToolPresets"));
+        QVERIFY(one && one->isEnabled() && all && all->isEnabled());
+        one->trigger();
+        QCOMPARE(brushes.count(), before + 1);
+        QCOMPARE(tools.presets().size(), size_t(4));
+        QCOMPARE(t.foreground, QColor(Qt::blue));
+        QCOMPARE(t.brush.size, 51.0f);
+        brushes.reload();
+        const auto* single = brushes.at(before);
+        QVERIFY(single && single->group.empty() && single->name == name.toStdString());
+        QVERIFY(single->capturesSize && single->capturesToolSettings && single->foreground == toRgba8(color));
+        QVERIFY(single->brush.tip && single->brush.tip->data == t.brush.tip->data);
+        auto* brushPanel = w.findChild<BrushesPanel*>();
+        QVERIFY(brushPanel && brushPanel->choose(name));
+        QCOMPARE(t.foreground, color);
+        QCOMPARE(t.brush.size, 35.0f);
+        QCOMPARE(t.brush.opacity, 0.73f);
+        // Annuler ne convertit rien et ne change pas la case de la prochaine question.
+        const auto answer = [&](bool checked, bool remove, bool ok) {
+            bool shown = false;
+            QTimer::singleShot(0, &panel, [&] {
+                auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                const auto close = qScopeGuard([&] { if (box->isVisible()) box->reject(); });
+                QCOMPARE(box->objectName(), QStringLiteral("convertToolPresets"));
+                auto* option = box->findChild<QCheckBox*>();
+                QVERIFY(option && option->isChecked() == checked);
+                option->setChecked(remove);
+                shown = true;
+                if (ok) box->accept();
+            });
+            all->trigger();
+            QVERIFY(shown);
+        };
+        answer(false, true, false);
+        QCOMPARE(brushes.count(), before + 1);
+        const QSignalSpy changed(&brushes, &BrushLibrary::changed);
+        answer(false, false, true);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(brushes.count(), before + 3);
+        QCOMPARE(brushes.at(before + 1)->name, std::string("Croquis 2"));
+        QCOMPARE(brushes.at(before + 1)->group, std::string("Outils prédéfinis convertis"));
+        const auto* partial = brushes.at(before + 2);
+        QVERIFY(!partial->capturesSize && !partial->capturesToolSettings && !partial->foreground);
+        QCOMPARE(partial->brush.hardness, 0.2f);
+        QVERIFY(partial->brush.tip && partial->brush.tip->data == t.brush.tip->data);
+        t.brush.size = 22;
+        t.brush.opacity = 0.6f;
+        t.foreground = Qt::green;
+        emit w.findChild<OptionsBar*>()->brushPresetChosen(before + 2);
+        QCOMPARE(t.brush.size, 22.0f);
+        QCOMPARE(t.brush.opacity, 0.6f);
+        QCOMPARE(t.foreground, QColor(Qt::green));
+        QCOMPARE(t.brush.hardness, 0.2f);
+        answer(false, true, true);
+        QCOMPARE(brushes.count(), before + 5);
+        QCOMPARE(brushes.at(before + 3)->group, std::string("Outils prédéfinis convertis 2"));
+        QCOMPARE(tools.presets().size(), size_t(2));
+        QCOMPARE(tools.presets()[0].tool, Tool::Healing);
+        QCOMPARE(tools.presets()[1].tool, Tool::BackgroundEraser);
+        QCOMPARE(tools.convertToBrushes(t.brush, std::nullopt, true), 0);
+        for (Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::MixerBrush, Tool::CloneStamp, Tool::HistoryBrush, Tool::Blur, Tool::Dodge})
+            tools.add({toolName(tool), tool, {}, {}});
+        answer(true, false, true);
+        QCOMPARE(brushes.count(), before + 13);
+        QCOMPARE(tools.presets().size(), size_t(10));
+        brushes.reload();
+        QCOMPARE(brushes.at(before + 3)->group, std::string("Outils prédéfinis convertis 2"));
     }
 
     void brushPresetIncludeColor()
@@ -5927,11 +6046,19 @@ private slots:
         {
             QMenu menu;
             panel->fillMenu(menu);
-            QCOMPARE(menu.actions().size(), 10);
-            QVERIFY(menu.actions().at(4)->isChecked());
-            menu.actions().at(6)->trigger(); // ceux de l'outil actif
+            const auto action = [&menu](const QString& name) -> QAction* {
+                for (auto* a : menu.actions())
+                    if (a->text() == name) return a;
+                return nullptr;
+            };
+            const auto* sort = action(QStringLiteral("Trier par outil"));
+            auto* active = action(QStringLiteral("Afficher les outils prédéfinis de l'outil actif"));
+            auto* all = action(QStringLiteral("Afficher tous les outils prédéfinis"));
+            QVERIFY(sort && sort->isChecked() && active && all);
+            active->trigger();
             QVERIFY(panel->currentOnly()->isChecked());
-            menu.actions().at(5)->trigger();
+            all->trigger();
+            QVERIFY(!panel->currentOnly()->isChecked());
         }
         lib.setSortByTool(false);
         lib.remove(1);

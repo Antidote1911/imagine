@@ -23987,6 +23987,10 @@ Do you want to continue?</translation>
         <source>Gomme d&apos;arrière-plan, une fois, 40 px</source>
         <translation>Background Eraser Once 40 px</translation>
     </message>
+    <message>
+        <source>Outils prédéfinis convertis</source>
+        <translation>Converted Tool Presets</translation>
+    </message>
 </context>
 <context>
     <name>ToolPresetList</name>
@@ -24003,8 +24007,40 @@ Do you want to continue?</translation>
         <translation>Delete Tool</translation>
     </message>
     <message>
+        <source>Convertir les outils prédéfinis</source>
+        <translation>Convert Tool Presets</translation>
+    </message>
+    <message>
+        <source>Créer des formes prédéfinies à partir de tous les outils prédéfinis compatibles ?</source>
+        <translation>Make brush presets from all compatible tool presets?</translation>
+    </message>
+    <message>
+        <source>Les formes sont réunies dans un nouveau groupe du panneau Formes, avec un aperçu du trait.</source>
+        <translation>The brushes will appear in a new group in the Brushes panel, each with a stroke preview.</translation>
+    </message>
+    <message>
+        <source>Documentation d&apos;Imagine</source>
+        <translation>Imagine documentation</translation>
+    </message>
+    <message>
+        <source>Supprimer les outils prédéfinis après conversion</source>
+        <translation>Remove Tool Presets After Conversion</translation>
+    </message>
+    <message>
+        <source>Aucun outil prédéfini ne peut être converti en forme prédéfinie.</source>
+        <translation>No tool preset can become a brush preset, so nothing was converted.</translation>
+    </message>
+    <message>
         <source>Créer un outil prédéfini…</source>
         <translation>New Tool Preset…</translation>
+    </message>
+    <message>
+        <source>Convertir en forme prédéfinie</source>
+        <translation>Convert to Brush Preset</translation>
+    </message>
+    <message>
+        <source>Tout convertir en formes prédéfinies…</source>
+        <translation>Convert All to Brush Presets…</translation>
     </message>
     <message>
         <source>Trier par outil</source>

@@ -5,6 +5,7 @@
 
 #include "brush.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct BrushPreset {
     bool capturesSize = true;          // « Inclure la taille de la forme » ; sinon la taille de l'outil reste
     bool capturesToolSettings = false; // mode, opacité, flux et pression de la barre d'options
     std::vector<std::string> folder{};  // sous-dossiers de la bibliothèque, du parent vers l’enfant
+    std::optional<Rgba8> foreground{};  // couleur droite d'un outil prédéfini converti avec sa couleur
 };
 
 const std::vector<BrushPreset>& builtinBrushPresets();

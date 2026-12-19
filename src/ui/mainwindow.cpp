@@ -1144,7 +1144,8 @@ void MainWindow::createDocks()
         const img::BrushPreset* preset = BrushLibrary::instance().at(index);
         if (!preset) return;
         tools_.pickBrushPreset(*preset);
-        optionsBar_->refresh();
+        if (preset->foreground) colorsChanged();
+        else optionsBar_->refresh();
         brushChanged();
     });
     connect(optionsBar_, &OptionsBar::symmetryRequested, this, [this](int mode) { chooseSymmetry(mode); });
@@ -1158,6 +1159,7 @@ void MainWindow::createDocks()
     connect(brushSettingsPanel_, &BrushSettingsPanel::brushesRequested, this, [this] { panelIcons_->open(QStringLiteral("brushes")); });
     brushesPanel_ = new BrushesPanel(&tools_);
     connect(brushesPanel_, &BrushesPanel::brushToolNeeded, this, [this] { setTool(Tool::Brush); });
+    connect(brushesPanel_, &BrushesPanel::foregroundChanged, this, &MainWindow::colorsChanged);
     connect(brushesPanel_, &BrushesPanel::changed, this, [this] {
         optionsBar_->refresh();
         brushSettingsPanel_->refresh();
@@ -5147,7 +5149,8 @@ void MainWindow::stepBrushPreset(bool end, bool forward)
     const int to = end ? (forward ? lib.count() - 1 : 0) : std::clamp(at + (forward ? 1 : -1), 0, lib.count() - 1);
     if (!end && to == at) return;
     tools_.pickBrushPreset(*lib.at(to));
-    optionsBar_->refresh();
+    if (lib.at(to)->foreground) colorsChanged();
+    else optionsBar_->refresh();
     brushChanged();
 }
 

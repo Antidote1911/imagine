@@ -22,6 +22,8 @@ class BrushLibrary : public QObject {
 public:
     static BrushLibrary& instance();
     void add(img::BrushPreset preset);
+    // Une conversion multiple ajoute un groupe entier et ne recharge les listes qu'une fois.
+    void addConverted(std::vector<img::BrushPreset> presets, const QString& group);
     int importAbr(const QString& path, QString& message);
     bool exportAbr(const QString& path, const QList<int>& indices, QString& message) const;
     bool askImport(QWidget* parent);
@@ -78,6 +80,7 @@ public:
 
 signals:
     void changed();              // la forme de l'outil a changé
+    void foregroundChanged();    // la forme contient aussi une couleur
     void brushToolNeeded();      // forme choisie avec un outil qui n'en a pas : le Pinceau devient actif
     void brushSettingsRequested(); // bouton du panneau Paramètres de forme
 

@@ -1,12 +1,18 @@
 #include "toolpresets.h"
 
+#include "brushespanel.h"
+#include "i18n.h"
 #include "icons.h"
 #include "toolsettings.h"
 
 #include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
@@ -20,6 +26,23 @@
 #include <tuple>
 
 namespace {
+
+// Seuls ces huit outils se convertissent en formes dans PhotoCraft (#19841).
+bool convertible(Tool t)
+{
+    return t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::MixerBrush ||
+           t == Tool::CloneStamp || t == Tool::HistoryBrush || t == Tool::Blur || t == Tool::Dodge;
+}
+
+void applyPresetBrush(const QVariantMap& options, img::BrushSettings& brush)
+{
+    const auto patch = options.value(QStringLiteral("brush")).toMap();
+    // Un préréglage partiel peut ne changer que la taille et la dureté. Une forme complète d'Imagine
+    // enregistre toujours la rondeur et l'absence de « tip » y désigne une pointe ronde.
+    const auto tip = brush.tip;
+    brushFromMap(patch, brush);
+    if (!patch.contains(QStringLiteral("tip")) && !patch.contains(QStringLiteral("roundness"))) brush.tip = tip;
+}
 
 // Outils dont la forme fait partie des options
 bool hasBrush(Tool t)
@@ -134,7 +157,7 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
 {
     if (hasBrush(tool) && m.contains(QStringLiteral("brush"))) {
         auto& brush = brushOf(tools, tool);
-        brushFromMap(m.value(QStringLiteral("brush")).toMap(), brush);
+        applyPresetBrush(m, brush);
         if (tool == Tool::Remove) brush.shapeDynamics.size.control = img::BrushControl::Off;
     }
     const auto flag = [&](const char* key, bool& v) {
@@ -506,6 +529,39 @@ void ToolPresetLibrary::rename(int index, const QString& name)
     emit changed();
 }
 
+bool ToolPresetLibrary::canConvert(int index) const
+{
+    return index >= 0 && index < static_cast<int>(presets_.size()) && convertible(presets_[static_cast<size_t>(index)].tool);
+}
+
+int ToolPresetLibrary::convertToBrushes(const img::BrushSettings& base, std::optional<int> index, bool remove)
+{
+    if (index && !canConvert(*index)) return 0;
+    std::vector<img::BrushPreset> made;
+    for (size_t i = 0; i < presets_.size(); ++i) {
+        const auto& p = presets_[i];
+        if ((index && *index != static_cast<int>(i)) || !convertible(p.tool)) continue;
+        auto& next = made.emplace_back();
+        next.name = p.name.toStdString();
+        next.brush = base;
+        applyPresetBrush(p.options, next.brush);
+        const auto brush = p.options.value(QStringLiteral("brush")).toMap();
+        next.capturesSize = brush.contains(QStringLiteral("size"));
+        for (const char* key : {"mode", "opacity", "flow", "pressureSize", "pressureOpacity"})
+            if (brush.contains(QLatin1String(key))) next.capturesToolSettings = true;
+        if (p.color) next.foreground = toRgba8(*p.color);
+    }
+    const int count = static_cast<int>(made.size());
+    if (!count) return 0;
+    BrushLibrary::instance().addConverted(std::move(made), index ? QString() : tr("Outils prédéfinis convertis"));
+    if (!index && remove) {
+        std::erase_if(presets_, [](const ToolPreset& p) { return convertible(p.tool); });
+        save();
+        emit changed();
+    }
+    return count;
+}
+
 QString ToolPresetLibrary::nextName(Tool tool) const
 {
     const QString base = toolName(tool);
@@ -629,6 +685,37 @@ ToolPresetList::ToolPresetList(ToolState* tools, bool compact, QWidget* parent) 
     refresh();
 }
 
+void ToolPresetList::askConvertAll()
+{
+    // PhotoCraft garde pour la séance la dernière réponse validée, commune au panneau et au sélecteur.
+    static bool removeAfter = false;
+    QDialog box(this);
+    box.setObjectName(QStringLiteral("convertToolPresets"));
+    box.setWindowTitle(tr("Convertir les outils prédéfinis"));
+    auto* layout = new QVBoxLayout(&box);
+    auto* question = new QLabel(tr("Créer des formes prédéfinies à partir de tous les outils prédéfinis compatibles ?"));
+    question->setWordWrap(true);
+    layout->addWidget(question);
+    auto* detail = new QLabel(tr("Les formes sont réunies dans un nouveau groupe du panneau Formes, avec un aperçu du trait."));
+    detail->setWordWrap(true);
+    layout->addWidget(detail);
+    const QString site = QStringLiteral("https://antidote1911.github.io/imagine/") + (i18n::english() ? QString() : QStringLiteral("fr/"));
+    auto* help = new QLabel(QStringLiteral("<a href=\"%1features.html\">%2</a>").arg(site, tr("Documentation d'Imagine").toHtmlEscaped()));
+    help->setOpenExternalLinks(true);
+    layout->addWidget(help);
+    auto* remove = new QCheckBox(tr("Supprimer les outils prédéfinis après conversion"));
+    remove->setChecked(removeAfter);
+    layout->addWidget(remove);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(buttons, &QDialogButtonBox::accepted, &box, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &box, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (box.exec() != QDialog::Accepted) return;
+    removeAfter = remove->isChecked();
+    if (!ToolPresetLibrary::instance().convertToBrushes(tools_->activeBrush(), std::nullopt, removeAfter))
+        QMessageBox::information(this, tr("Convertir les outils prédéfinis"), tr("Aucun outil prédéfini ne peut être converti en forme prédéfinie."));
+}
+
 void ToolPresetList::fillMenu(QMenu& menu)
 {
     connect(menu.addAction(tr("Créer un outil prédéfini…")), &QAction::triggered, this, &ToolPresetList::createRequested);
@@ -636,6 +723,17 @@ void ToolPresetList::fillMenu(QMenu& menu)
     QAction* remove = menu.addAction(tr("Supprimer l'outil prédéfini"));
     remove->setEnabled(list_->currentItem());
     connect(remove, &QAction::triggered, delete_, &QToolButton::click);
+    menu.addSeparator();
+    const int index = list_->currentItem() ? list_->currentItem()->data(Qt::UserRole).toInt() : -1;
+    auto* convert = menu.addAction(tr("Convertir en forme prédéfinie"));
+    convert->setObjectName(QStringLiteral("convertToolPreset"));
+    convert->setEnabled(ToolPresetLibrary::instance().canConvert(index));
+    connect(convert, &QAction::triggered, this, [this, index] {
+        ToolPresetLibrary::instance().convertToBrushes(tools_->activeBrush(), index);
+    });
+    auto* convertAll = menu.addAction(tr("Tout convertir en formes prédéfinies…"));
+    convertAll->setObjectName(QStringLiteral("convertAllToolPresets"));
+    connect(convertAll, &QAction::triggered, this, &ToolPresetList::askConvertAll);
     menu.addSeparator();
     QAction* sort = menu.addAction(tr("Trier par outil"));
     sort->setCheckable(true);

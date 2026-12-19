@@ -41,6 +41,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
   and keeps your current tolerance. Updates preserve your saved list, even if you removed every preset.
   The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
+- Choose **Convert to Brush Preset** in the Tool Presets panel menu to add the selected preset to the Brushes
+  panel with a stroke preview. The brush keeps any included foreground color. The original stays in the list.
+  **Convert All to Brush Presets…** creates a group and offers to remove only the converted tool presets.
+  Conversion supports Brush, Pencil, Eraser, Mixer Brush, Clone Stamp, History Brush, Blur and Dodge.
+  The 21 starting presets use other tools. To try conversion, create a tool preset with the Brush tool.
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
   keyboard shortcuts and menus, saved as named sets (Edit > Keyboard Shortcuts…, Edit > Menus…); rich tool tooltips and

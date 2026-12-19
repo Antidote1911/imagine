@@ -180,6 +180,7 @@ void BrushesPanel::apply(const img::BrushPreset& preset)
 {
     if (!tools_->hasBrush()) emit brushToolNeeded();
     tools_->pickBrushPreset(preset);
+    if (preset.foreground) emit foregroundChanged();
     refresh();
     emit changed();
 }
@@ -268,6 +269,8 @@ void BrushLibrary::readSettings()
                 for (const QString& name : m.value(QStringLiteral("folder")).toStringList()) p.folder.push_back(name.toStdString());
                 p.capturesSize = m.value(QStringLiteral("capturesSize"), true).toBool();
                 p.capturesToolSettings = m.value(QStringLiteral("capturesTool")).toBool();
+                const QColor foreground(m.value(QStringLiteral("foreground")).toString());
+                if (foreground.isValid()) p.foreground = toRgba8(foreground);
                 const auto brush = m.value(QStringLiteral("brush")).toMap();
                 brushFromMap(brush, p.brush);
                 p.brush.aliased = m.value(QStringLiteral("aliased")).toBool();
@@ -314,6 +317,8 @@ void BrushLibrary::save() const
         m.insert(QStringLiteral("folder"), folder);
         m.insert(QStringLiteral("capturesSize"), p.capturesSize);
         m.insert(QStringLiteral("capturesTool"), p.capturesToolSettings);
+        if (const auto& c = p.foreground)
+            m.insert(QStringLiteral("foreground"), QColor(c->r, c->g, c->b, c->a).name(QColor::HexArgb));
         m.insert(QStringLiteral("aliased"), p.brush.aliased);
         img::BrushSettings brush = p.brush;
         if (const auto* tip = brush.tip.get()) {
@@ -458,6 +463,35 @@ void BrushLibrary::add(img::BrushPreset preset)
 {
     preset.group.clear();
     all_.push_back({std::move(preset), {}});
+    save();
+    emit changed();
+}
+
+void BrushLibrary::addConverted(std::vector<img::BrushPreset> presets, const QString& group)
+{
+    if (presets.empty()) return;
+    QSet<QString> groups, names;
+    for (const Entry& e : all_) {
+        groups.insert(QString::fromStdString(e.preset.group).toCaseFolded());
+        names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
+    }
+    // Le numéro fait partie de la limite de 255 caractères. Ne pas couper un caractère en deux.
+    const auto unique = [](QSet<QString>& used, const QString& base) {
+        const auto chars = base.toUcs4();
+        for (int n = 1; ; ++n) {
+            const QString suffix = n == 1 ? QString() : QStringLiteral(" %1").arg(n);
+            const QString name = QString::fromUcs4(chars.constData(), std::min(chars.size(), 255 - suffix.size())) + suffix;
+            if (used.contains(name.toCaseFolded())) continue;
+            used.insert(name.toCaseFolded());
+            return name;
+        }
+    };
+    const auto folder = group.isEmpty() ? std::string{} : unique(groups, group).toStdString();
+    for (auto& p : presets) {
+        p.name = unique(names, QString::fromStdString(p.name)).toStdString();
+        p.group = folder;
+        all_.push_back({std::move(p), {}});
+    }
     save();
     emit changed();
 }
