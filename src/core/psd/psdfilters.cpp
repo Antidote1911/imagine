@@ -6,6 +6,7 @@
 
 #include "../adjust.h"
 #include "../base64.h"
+#include "../json.h"
 
 #include <algorithm>
 #include <array>
@@ -159,10 +160,17 @@ std::optional<std::string> extra(const SmartFilter& f, std::string_view key)
 }
 
 // « #aarrggbb » ↔ RGBC
-std::optional<std::string> colorText(const Descriptor& item, const char* key)
+std::optional<std::string> colorText(const Descriptor& item, const char* key, bool strict)
 {
     const Descriptor* d = item.obj(key);
     if (!d) return std::nullopt;
+    if (strict) {
+        if (d->classId != "RGBC" || d->items.size() != 3) return {};
+        for (const char* channel : {"Rd  ", "Grn ", "Bl  "}) {
+            const auto* v = d->get(channel);
+            if (!v || v->type != Value::Type::Double || !(v->number >= 0 && v->number <= 255)) return {};
+        }
+    }
     const auto c = colorFromDesc(*d, nullptr);
     if (!c) return std::nullopt;
     char b[16];
@@ -183,6 +191,12 @@ Value colorValue(const std::optional<std::string>& text, float usual)
 // Les réglages du filtre k comme champs de sa boîte ; rien s'il y manque ou s'y ajoute quelque chose
 std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descriptor& d)
 {
+    if (k.colors && k.seed) {
+        // Les textures PSD ne sont éditables que si tous les réglages sont reconnus et entiers.
+        if (d.items.size() != k.fields.size() + 1) return {};
+        for (const auto& entry : d.items)
+            if (entry.second.type != Value::Type::Integer) return {};
+    }
     if (k.strict)
         for (const auto& [key, v] : d.items) {
             const auto is = [&key](const char* x) { return x && key == x; };
@@ -213,6 +227,7 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
     if (k.seed) {
         const auto seed = d.number(k.seed);
         if (!seed && k.colors) return std::nullopt;
+        if (seed && (!std::isfinite(*seed) || *seed < -2147483648. || *seed > 4294967295.)) return {};
         out.push_back("x:seed=" + std::to_string(static_cast<uint32_t>(static_cast<int64_t>(seed.value_or(0)))));
     }
     return out;
@@ -671,7 +686,10 @@ bool defaultShadows(const SmartFilter& f)
 
 Value blendOptions(const SmartFilter& f)
 {
-    return Value::obj(Descriptor("blendOptions").with("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255)).with("Md  ", blendValue(f.blend, true)));
+    Descriptor d("blendOptions");
+    d.nul = false;
+    d.with("Opct", Value::unit("#Prc", f.opacity * 100.0 / 255)).with("Md  ", blendValue(f.blend, true));
+    return Value::obj(std::move(d));
 }
 
 const Known kCustom{"Cstm", 0, "Custom...", "filter.other.custom"};
@@ -684,6 +702,62 @@ Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descrip
     if (fltr) item.with("Fltr", Value::obj(std::move(*fltr)));
     item.with("filterID", Value::integer(id));
     return item;
+}
+
+// Halo (PhotoCraft, smart_map/import.rs et export.rs). FlrC est une fraction de la
+// largeur et de la hauteur du contenu placé. Les quatre codes sont ceux des anciens objectifs.
+constexpr const char* kFlare = "filter.render.lensFlare";
+constexpr std::array<std::string_view, 4> kLenses{"Zm  ", "Nkn ", "Nkn1", "PnVs"};
+
+std::optional<std::vector<std::string>> flareFields(const Descriptor& d)
+{
+    const auto* brightness = d.get("Brgh");
+    const auto* lens = d.get("Lns ");
+    const auto* pos = d.obj("FlrC");
+    if (d.items.size() != 3 || !brightness || brightness->type != Value::Type::Integer || !lens ||
+        lens->type != Value::Type::Enum || lens->text != "Lns " || !pos || pos->classId != "Pnt " || pos->items.size() != 2) return {};
+    const auto* x = pos->get("Hrzn");
+    const auto* y = pos->get("Vrtc");
+    if (!x || x->type != Value::Type::Double || !std::isfinite(x->number) ||
+        !y || y->type != Value::Type::Double || !std::isfinite(y->number)) return {};
+    if (std::find(kLenses.begin(), kLenses.end(), lens->id) == kLenses.end()) return {};
+    const std::string light = numberText(brightness->number);
+    std::vector<std::string> values{"-", "s:" + light, "r:" + light};
+    for (const auto code : kLenses) values.push_back(lens->id == code ? "b:1" : "b:0");
+    values.push_back("l:[" + numberText(x->number) + "," + numberText(y->number) + "]");
+    return values;
+}
+
+std::optional<Descriptor> flareItem(const SmartFilter& f)
+{
+    Cursor c(f.values);
+    c.skip(); // Aperçu
+    const auto light = c.number('s');
+    if (!light || *light < 10 || *light > 300) return {};
+    c.skip(); // le curseur répète la luminosité
+    std::string_view lens;
+    for (const auto code : kLenses) {
+        const auto on = c.number('b');
+        if (!on || (*on != 0 && *on != 1) || (*on && !lens.empty())) return {};
+        if (*on) lens = code;
+    }
+    if (lens.empty()) return {};
+    double x = 0.5, y = 0.5; // les premiers fichiers Imagine ne gardaient pas la position
+    if (!c.ended()) {
+        const std::string_view field = f.values[7];
+        if (!field.starts_with("l:")) return {};
+        const auto point = json::parse(field.substr(2));
+        if (!point || !point->isArray() || point->items().size() != 2 || !point->items()[0].isNumber() || !point->items()[1].isNumber()) return {};
+        x = point->items()[0].toNumber();
+        y = point->items()[1].toNumber();
+    }
+    Descriptor center("Pnt ");
+    center.with("Hrzn", Value::dbl(x)).with("Vrtc", Value::dbl(y));
+    Descriptor d("LnsF");
+    d.name = "Lens Flare";
+    d.with("Brgh", Value::integer(int(std::lround(*light)))).with("FlrC", Value::obj(std::move(center)));
+    d.with("Lns ", Value::enumeration("Lns ", lens));
+    return itemFor(f, "Lens Flare...", std::move(d), codeOf("LnsF"));
 }
 
 // DspD est en petit-boutiste dans le descripteur PSD. Les deux couches de 8 bits
@@ -747,6 +821,13 @@ SmartFilter filterFromItem(const Descriptor& item)
     }
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
+    if (d && d->classId == "LnsF") {
+        if (auto fields = flareFields(*d)) {
+            f.command = kFlare;
+            f.values = std::move(*fields);
+            return f;
+        }
+    }
     if (d && d->classId == "Dspl") {
         if (const auto displacement = displacementOf(*d)) {
             f.command = "filter.distort.displace";
@@ -777,7 +858,7 @@ SmartFilter filterFromItem(const Descriptor& item)
             if (!values) break;
             if (k.fields.empty()) values->erase(values->begin()); // sans boîte de dialogue
             if (k.colors) {
-                const auto fg = colorText(item, "FrgC"), bg = colorText(item, "BckC");
+                const auto fg = colorText(item, "FrgC", k.seed != nullptr), bg = colorText(item, "BckC", k.seed != nullptr);
                 if (k.seed && (!fg || !bg)) break; // Nuages et Fibres : rien à supposer
                 if (fg) values->push_back("x:fg=" + *fg);
                 if (bg) values->push_back("x:bg=" + *bg);
@@ -805,6 +886,7 @@ SmartFilter filterFromItem(const Descriptor& item)
 
 std::optional<Descriptor> filterToItem(const SmartFilter& f)
 {
+    if (f.command == kFlare) return flareItem(f);
     if (f.command == "filter.distort.displace") return displaceItem(f);
     if (f.command == kUnsupported) {
         const auto text = extra(f, kRaw);
@@ -834,6 +916,10 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
     if (!k) return std::nullopt;
     auto d = k == &kCustom ? customDesc(f) : descOf(*k, f);
     if (!d) return std::nullopt;
+    if (k->colors && k->seed) {
+        d->name = k->name;
+        if (d->name.ends_with("...")) d->name.resize(d->name.size() - 3);
+    }
     const bool options = !d->items.empty();
     Descriptor item("filterFX");
     item.with("Nm  ", Value::str(k->name)).with("blendOptions", blendOptions(f)).with("enab", Value::boolean(f.visible)).with("hasoptions", Value::boolean(options));

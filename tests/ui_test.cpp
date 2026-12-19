@@ -30098,6 +30098,34 @@ private slots:
         });
         w.editSmartFilter(layer, 0);
         QCOMPARE(s->render(), flare);
+        // Le PSD restitue le même halo, recalculé après extinction puis rallumage des filtres.
+        {
+            QTemporaryDir directory;
+            const auto psd = directory.filePath(QStringLiteral("halo.psd"));
+            QString error;
+            QVERIFY2(psdfiles::write(psd, s->doc(), error, nullptr, true), qPrintable(error));
+            QVERIFY(w.openFile(psd));
+            auto* reopened = w.currentSession();
+            reopened->setActiveLayer(layer);
+            const auto& object = reopened->doc().layer(layer);
+            QVERIFY(object.smart && object.smart->filters.size() == 1 && object.smart->filters[0].fn);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QVERIFY(reopened->render() != flare);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(reopened->render(), flare);
+            modal([](QDialog* dlg) {
+                QCOMPARE(dlg->findChild<QDoubleSpinBox*>()->value(), 120.);
+                QVERIFY(dlg->findChild<QRadioButton*>("flareLens1")->isChecked());
+                const auto v = QJsonDocument::fromJson(dlg->findChild<QLineEdit*>("flarePosition")->text().toUtf8()).array();
+                QCOMPARE(v[0].toDouble(), 0.25);
+                QCOMPARE(v[1].toDouble(), 140. / 187);
+                dlg->reject();
+            });
+            w.editSmartFilter(layer, 0);
+            reopened->markSaved(psd);
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+        }
         TransformState t;
         t.box = QRectF(60, 45, 160, 100);
         t.x = t.box.center().x() + 30;

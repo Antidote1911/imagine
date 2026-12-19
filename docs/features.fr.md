@@ -659,6 +659,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   NTSC ; Dernier filtre (Ctrl+Alt+F)
 - Dans Halo, cliquez sur la vignette pour déplacer le centre du reflet. Sur un objet dynamique, il suit
   les limites du contenu quand vous déplacez ou redimensionnez l’objet.
+  Dans les fichiers PSD et PSB, le centre, la luminosité et le type d’objectif restent modifiables.
 - Flou de forme propose Cercle, Anneau, Carré, Losange, Triangle, Hexagone, Étoile, Cœur et Croix.
   Choisissez Forme personnalisée pour ouvrir la bibliothèque. Le flou respecte l’orientation du dessin,
   ses trous et ses contours lissés. Le filtre dynamique et les actions enregistrées gardent une copie du
