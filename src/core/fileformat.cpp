@@ -419,6 +419,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
     w.u32(kTile);
     w.u32(8);
     w.u32(static_cast<uint32_t>(std::lround(doc.resolution * 1000))); // ajoutée en fin : ignorée par les anciennes versions
+    if (!doc.hasActive() && doc.layerCount()) w.u8(1); // aucune cible, garder l’indice comme repère
     w.endChunk(c);
     if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
         c = w.beginChunk("COLR");
@@ -451,7 +452,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
             w.compressed(t->px.data(), t->px.size());
         }
         w.u8(l.locks); // ajoutés en fin de bloc : une version plus ancienne les ignore
-        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0) | (l.frame ? 16 : 0)));
+        w.u8(static_cast<uint8_t>((l.group ? 1 : 0) | (l.expanded ? 2 : 0) | (l.background ? 4 : 0) | (l.clipped ? 8 : 0) | (l.frame ? 16 : 0) | (l.selected ? 32 : 0)));
         w.u32(static_cast<uint32_t>(l.depth));
         w.u8(l.fillOpacity);
         w.u8(l.color);
@@ -1010,6 +1011,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     if (version > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
 
     int width = 0, height = 0, active = 0;
+    bool noActiveLayer = false;
     uint32_t expectedLayers = 0;
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
@@ -1059,6 +1061,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 const uint32_t r = c.u32();
                 if (r >= 1000 && r <= 10000000) resolution = r / 1000.0; // de 1 à 10 000 pixels par pouce
             }
+            noActiveLayer = c.left() && (c.u8() & 1);
             haveHead = true;
         } else if (is("COLR")) {
             if (!readColor(c, color)) return fail(img::translate("core", "Le fichier est endommagé (mode de couleur illisible)."));
@@ -1130,6 +1133,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 l.background = flags & 4;
                 l.clipped = flags & 8;
                 l.frame = l.group && (flags & 16);
+                l.selected = flags & 32;
                 const uint32_t depth = c.u32();
                 if (depth > 1000) return fail(img::translate("core", "Le fichier est endommagé (imbrication des groupes invalide)."));
                 l.depth = static_cast<int>(depth);
@@ -1732,6 +1736,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     }
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
+    if (noActiveLayer) doc.deselectLayers();
     doc.info = std::move(info);
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

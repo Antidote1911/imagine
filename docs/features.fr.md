@@ -116,6 +116,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   verrous (pixels transparents, pixels de l'image, position, tout) ; plusieurs calques sélectionnés à la fois
   (Ctrl + clic, Maj + clic) pour les associer, les fusionner, les supprimer ou les déplacer, et glissés ensemble dans
   le panneau Calques (Alt : leurs copies), ou sur la vue ou l'onglet d'un autre document pour les y copier
+- Les fichiers Imagine, PSD et PSB avec calques conservent les calques sélectionnés et le calque actif.
+  Si vous avez désélectionné tous les calques, la liste se rouvre sans cible.
 - Boîte Nouveau calque (masque d'écrêtage, couleur, mode, opacité, remplissage neutre) ; couleurs des calques (clic droit sur l'œil)
 - Calque › Masquer les calques, Lier les calques (les calques liés se déplacent ensemble), Sélectionner les calques liés
 - Faites un clic droit sur une vignette ou dans l’espace vide du panneau Calques pour choisir sa taille

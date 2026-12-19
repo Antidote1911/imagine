@@ -17218,6 +17218,71 @@ static void testPsdModes()
     sameDocument("converti en 16 bits", rgb, openPsd(savePsd(rgb)), 2);
 }
 
+static void testSavedLayerSelection()
+{
+    Document d(24, 16);
+    d.addLayer("Fond");
+    d.addGroup("Grand");
+    d.addGroup("Petit");
+    d.addLayer("Enfant");
+    d.deselectLayers();
+    d.addLayer("Sommet");
+    CHECK(d.layerCount() == 5 && d.parentOf(1) == 2 && d.parentOf(2) == 3);
+    d.setActive(2);
+    d.setLayerSelected(0, true);
+    d.setLayerSelected(4, true);
+    d.setSelection(Mask::rect(24, 16, {3, 5, 6, 8}));
+    const auto native = [](const Document& doc) {
+        const auto bytes = encodeDocument(doc);
+        Document back;
+        std::string error;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+        CHECK(back.active() == doc.active());
+        CHECK(back.selection().bounds() == doc.selection().bounds());
+        CHECK(encodeDocument(back) == bytes);
+        return back;
+    };
+    const auto same = [&](const Document& back) {
+        CHECK(d.activeOrNone() == back.activeOrNone());
+        CHECK(d.selectedLayers() == back.selectedLayers());
+        CHECK(back.layerCount() == d.layerCount() && back.parentOf(1) == 2);
+    };
+    same(native(d));
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto bytes = savePsd(d, options);
+        const auto imported = openPsd(bytes);
+        same(imported);
+        auto file = psd::parseFile(bytes);
+        const auto* state = file.resource(1024);
+        const auto* selection = file.resource(1069);
+        CHECK(state && *state->data == (psd::Bytes{0, 4})); // deux séparateurs avant le groupe
+        CHECK(selection && selection->data->size() == 14 && (*selection->data)[1] == 3);
+        // Une sélection différente à la réouverture ne doit pas reprendre les anciennes ressources.
+        auto changed = imported;
+        changed.setActive(1);
+        changed.setLayerSelected(2, true);
+        const auto again = openPsd(savePsd(changed, options));
+        CHECK(again.activeOrNone() == 1 && again.selectedLayers() == (std::vector<int>{1, 2}));
+        for (auto& r : file.resources)
+            if (r.id == 1069) r.data = psd::share({0, 2, 0, 0, 0, 1}); // compte tronqué
+        CHECK(openPsd(psd::writeFile(file)).selectedLayers() == (std::vector<int>{2}));
+        std::erase_if(file.resources, [](const auto& r) { return r.id == 1024 || r.id == 1069; });
+        CHECK(openPsd(psd::writeFile(file)).selectedLayers() == (std::vector<int>{4}));
+        options.layers = false;
+        const auto flat = savePsd(d, options);
+        const auto merged = psd::parseFile(flat);
+        CHECK(!merged.resource(1024) && !merged.resource(1069));
+    }
+    d.setActive(1);
+    same(native(d));
+    same(openPsd(savePsd(d)));
+    d.deselectLayers();
+    same(native(d));
+    same(openPsd(savePsd(d)));
+}
+
 static void testPsdLayers()
 {
     using namespace img;
@@ -22288,6 +22353,7 @@ int main()
     testPsdFixtures();
     testPsdLibraryLinks();
     testPsdModes();
+    testSavedLayerSelection();
     testPsdLayers();
     testPsdUnknownBlocks();
     testPsdPathNames();

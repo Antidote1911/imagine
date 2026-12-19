@@ -17,7 +17,7 @@ namespace {
 constexpr Rgba8 kGuideColor{0x4a, 0xff, 0xff, 255}; // couleur d'un repère sans couleur propre, dans la ressource 1092
 
 // Faites d'après le document, ou sans objet une fois le fichier ouvert : pas gardées.
-constexpr uint16_t kRebuilt[] = {1005, 1006, 1007, 1022, 1024, 1025, 1026, 1032, 1033, 1036, 1037, 1039, 1045, 1046, 1047, 1049, 1053, 1057, 1060, 1067, 1077};
+constexpr uint16_t kRebuilt[] = {1005, 1006, 1007, 1022, 1024, 1025, 1026, 1032, 1033, 1036, 1037, 1039, 1045, 1046, 1047, 1049, 1053, 1057, 1060, 1067, 1069, 1077};
 constexpr uint16_t kScale = 1074, kCount = 1080, kComps = 1065, kSlices = 1050, kGuides = 1092, kGuideIds = 1097, kClipping = 2999;
 
 uint8_t byteOf(float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); }
