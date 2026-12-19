@@ -512,8 +512,11 @@ Fait :
 - [x] Propositions à l’import des raccourcis Photoshop. Comparaison des mots et des paires de
       caractères de craft-keymap, jusqu’à cinq choix sur les 200 premiers noms non reconnus.
       Recherche et attribution manuelle, exclusion par ligne et recalcul des conflits avant validation.
+- [x] Anciens raccourcis d’annulation (#14319, #18435). Au démarrage, Ctrl + Z alterne entre
+      annuler et rétablir. Après un ou plusieurs pas dans l’historique, il revient à l’état de
+      départ ou reprend le parcours. Le menu Édition indique l’action suivante.
 - [ ] Raccourcis clavier. Les ensembles internes du dossier shortcut-sets utilisent les identifiants d'Imagine.
-      Restent les raccourcis hérités pour les annulations et les couches.
+      Restent les raccourcis hérités pour les couches.
       Les catégories Menus des panneaux et Espaces de travail restent vides comme dans PhotoCraft.
 - [x] Transformer un groupe emporte les calques entiers et les masques liés de chaque dossier. La sélection
       de pixels reste en place sur les groupes et les formes (#21860). Déplacer un enfant seul sous un masque

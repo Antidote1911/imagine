@@ -22204,6 +22204,100 @@ private slots:
         Preferences().save();
     }
 
+    void legacyUndoShortcuts()
+    {
+        QSettings settings;
+        settings.clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        const auto key = QStringLiteral("prefs/useLegacyUndoShortcuts");
+        const auto change = [&](MainWindow& w, bool on) {
+            bool warned = false;
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { dlg->reject(); });
+                auto* box = dlg->findChild<QCheckBox*>(QStringLiteral("legacyUndoShortcuts"));
+                QVERIFY(box && box->isChecked() != on);
+                QTimer::singleShot(0, dlg, [&] {
+                    auto* msg = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    QVERIFY(msg);
+                    warned = msg->text().contains(QStringLiteral("prochain lancement"));
+                    msg->accept();
+                });
+                box->click();
+            });
+            w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+            QVERIFY(warned);
+            QCOMPARE(settings.value(key).toBool(), on);
+        };
+        {
+            MainWindow w;
+            change(w, true);
+            QCOMPARE(w.command(QStringLiteral("edit.undo"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Z")));
+            QCOMPARE(w.command(QStringLiteral("edit.toggleLastState"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Alt+Z")));
+        }
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            auto* canvas = w.newDocument(60, 40, true);
+            auto* s = canvas->session();
+            w.activateWindow();
+            canvas->setFocus();
+            QTRY_VERIFY(w.isActiveWindow());
+            auto* toggle = w.command(QStringLiteral("edit.toggleLastState"));
+            auto* back = w.command(QStringLiteral("history.stepBackward"));
+            auto* forward = w.command(QStringLiteral("history.stepForward"));
+            QVERIFY(toggle && back && forward);
+            QVERIFY(w.command(QStringLiteral("edit.undo"))->shortcut().isEmpty());
+            QVERIFY(w.command(QStringLiteral("edit.redo"))->shortcut().isEmpty());
+            QMenu* menu = nullptr;
+            for (auto* object : toggle->associatedObjects())
+                if (auto* m = qobject_cast<QMenu*>(object)) menu = m;
+            QVERIFY(menu);
+            QCOMPARE(menu->actions().mid(0, 3), QList<QAction*>({toggle, forward, back}));
+            QTRY_VERIFY(!toggle->isEnabled());
+            for (int i = 1; i <= 3; ++i) {
+                s->doc().addLayer("Calque");
+                s->layersChanged();
+                s->commit(QStringLiteral("Calque %1").arg(i));
+            }
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Annuler Calque 3"));
+            QTest::keyClick(canvas, Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(s->history().count(), 3);
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Rétablir Calque 3"));
+            QVERIFY(!forward->isEnabled());
+            QTest::keyClick(canvas, Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(s->history().count(), 4);
+            QTest::keyClick(canvas, Qt::Key_Z, Qt::ControlModifier | Qt::AltModifier);
+            QTRY_COMPARE(s->history().index(), 2);
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Annuler le changement d’état"));
+            back->trigger();
+            QTRY_COMPARE(s->history().index(), 1);
+            toggle->trigger();
+            QTRY_COMPARE(s->history().index(), 3);
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Rétablir le changement d’état"));
+            toggle->trigger();
+            QTRY_COMPARE(s->history().index(), 1);
+            QTRY_VERIFY(forward->isEnabled());
+            QTest::keyClick(canvas, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_COMPARE(s->history().index(), 2);
+            s->jumpTo(0);
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Rétablir Calque 1"));
+            toggle->trigger();
+            QTRY_COMPARE(s->history().index(), 1);
+            QVERIFY(s->purgeHistory(true));
+            QTRY_COMPARE(toggle->text(), QStringLiteral("Annuler l’effacement de l’historique"));
+            toggle->trigger();
+            QTRY_COMPARE(s->history().count(), 4);
+            change(w, false);
+            QCOMPARE(toggle->shortcut(), QKeySequence(QStringLiteral("Ctrl+Z")));
+        }
+        MainWindow normal;
+        QCOMPARE(normal.command(QStringLiteral("edit.undo"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Z")));
+        QCOMPARE(normal.command(QStringLiteral("edit.redo"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+Z")));
+    }
+
     void undoClearHistory()
     {
         MainWindow w;

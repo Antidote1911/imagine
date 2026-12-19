@@ -74,6 +74,11 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 
 ## Édition, transformation et recadrage
 
+Pour changer les deux premières lignes du tableau, cochez **Utiliser les anciens raccourcis
+d’annulation** dans Édition › Raccourcis clavier et relancez Imagine. Ctrl+Z alterne entre Annuler
+et Rétablir. Ctrl+Alt+Z recule d’un pas et Ctrl+Maj+Z avance d’un pas. Après un ou plusieurs pas,
+Ctrl+Z alterne entre l’état de départ et l’état atteint.
+
 | Touche | Action |
 |---|---|
 | Ctrl+Z, Ctrl+Maj+Z | annuler, rétablir |

@@ -13030,6 +13030,26 @@ Do you want to continue?</translation>
         <source> Touches ou commandes ignorées (%1).</source>
         <translation> Skipped keys or commands (%1).</translation>
     </message>
+    <message>
+        <source>Annuler l’effacement de l’historique</source>
+        <translation>Undo Clear History</translation>
+    </message>
+    <message>
+        <source>Annuler le changement d’état</source>
+        <translation>Undo State Change</translation>
+    </message>
+    <message>
+        <source>Rétablir le changement d’état</source>
+        <translation>Redo State Change</translation>
+    </message>
+    <message>
+        <source>Annuler %1</source>
+        <translation>Undo %1</translation>
+    </message>
+    <message>
+        <source>Rétablir %1</source>
+        <translation>Redo %1</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -21656,6 +21676,14 @@ Do you want to continue?</translation>
     <message>
         <source>Correspondances et suggestions (%1)</source>
         <translation>Matches and suggestions (%1)</translation>
+    </message>
+    <message>
+        <source>Utiliser les anciens raccourcis d’annulation</source>
+        <translation>Use Legacy Undo Shortcuts</translation>
+    </message>
+    <message>
+        <source>Cette modification prendra effet au prochain lancement d’Imagine.</source>
+        <translation>This change will take effect the next time you start Imagine.</translation>
     </message>
 </context>
 <context>

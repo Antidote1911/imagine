@@ -524,6 +524,11 @@ void Session::toggleLastState()
         undo();
         return;
     }
+    if (legacyUndo_) {
+        const QSize before = docRect().size();
+        if (history_.toggleLegacy(doc_)) afterRestore(before);
+        return;
+    }
     if (canToggleBack()) {
         const int to = toggledFrom_;
         toggledFrom_ = -1;
@@ -931,14 +936,14 @@ void Session::undo()
         return;
     }
     const QSize before = docRect().size();
-    if (history_.undo(doc_)) afterRestore(before);
+    if (legacyUndo_ ? history_.stepLegacy(doc_, true) : history_.undo(doc_)) afterRestore(before);
 }
 
 void Session::redo()
 {
     toggledFrom_ = -1;
     const QSize before = docRect().size();
-    if (history_.redo(doc_)) afterRestore(before);
+    if (legacyUndo_ ? history_.stepLegacy(doc_, false) : history_.redo(doc_)) afterRestore(before);
 }
 
 void Session::jumpTo(int index)

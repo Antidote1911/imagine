@@ -293,6 +293,7 @@ const std::vector<Layer>* History::layersAt(int index) const
 
 void History::record(const Document& doc, std::string label, uint64_t id, Change change)
 {
+    endLegacy();
     cleared_.reset();
     // Les états rétablissables partent, sauf celui qui est la source (#12844) : il reste après le nouvel état
     std::optional<State> kept;
@@ -355,6 +356,7 @@ void History::setLimit(int n)
 
 bool History::purgeUndo()
 {
+    endLegacy();
     if (cleared_) {
         cleared_.reset();
         return true;
@@ -371,6 +373,7 @@ bool History::dropFrom(int index, Document& doc)
 {
     if (index <= 0 || index >= count()) return false;
     if (index_ >= index && !jumpTo(index - 1, doc)) return false;
+    endLegacy();
     states_.erase(states_.begin() + index, states_.end()); // l'état gardé comme source, toujours le dernier, aussi
     keptSource_.reset();
     return true;
@@ -378,7 +381,8 @@ bool History::dropFrom(int index, Document& doc)
 
 bool History::purgeAll(bool panel)
 {
-    if (count() <= 1 && (panel || !cleared_)) return false;
+    if (count() <= 1 && (panel || !hasStoredStates())) return false;
+    endLegacy();
     State keep = std::move(states_[static_cast<size_t>(index_)]);
     // La place vide de l'état courant recevra le même état lors de l'annulation.
     // Aucun calque n'est recopié, et la vue des groupes peut encore évoluer entre-temps.
@@ -411,6 +415,84 @@ bool History::undo(Document& doc)
     return true;
 }
 
+void History::endLegacy()
+{
+    held_.reset();
+    stepAnchor_.reset();
+    stepReturn_.reset();
+}
+
+int History::rowOf(std::optional<uint64_t> id) const
+{
+    if (id)
+        for (int i = 0; i < count(); ++i)
+            if (stateId(i) == *id) return i;
+    return -1;
+}
+
+History::LegacyToggle History::legacyToggle() const
+{
+    if (cleared_) return LegacyToggle::UndoClear;
+    if (held_) return LegacyToggle::Restore;
+    const int anchor = rowOf(stepAnchor_);
+    if (anchor >= 0 && (!stepReturn_ || rowOf(stepReturn_) >= 0)) {
+        if (anchor != index_) return LegacyToggle::Revert;
+        if (stepReturn_ && stepReturn_ != stepAnchor_) return LegacyToggle::Resume;
+    }
+    if (canRedo()) return LegacyToggle::Redo;
+    return canUndo() ? LegacyToggle::Hold : LegacyToggle::Nothing;
+}
+
+bool History::stepLegacy(Document& doc, bool back)
+{
+    if (isCleared()) return back && undo(doc);
+    if (index_ < 0 || !(back ? canUndo() : canRedo())) return false;
+    // L'identifiant survit au décalage des rangs quand la limite d'historique change.
+    const auto anchor = rowOf(stepAnchor_) >= 0 ? *stepAnchor_ : stateId(index_);
+    if (!(back ? undo(doc) : redo(doc))) return false;
+    stepAnchor_ = anchor;
+    return true;
+}
+
+bool History::toggleLegacy(Document& doc)
+{
+    // PhotoCraft, ops::History::legacy_toggle et session/history.rs.
+    const auto action = legacyToggle();
+    switch (action) {
+    case LegacyToggle::UndoClear: return undo(doc);
+    case LegacyToggle::Redo: return redo(doc);
+    case LegacyToggle::Hold:
+        // L'état retiré n'est pas une ligne grisée. Un éventuel état gardé uniquement
+        // comme source reste le dernier de la liste.
+        held_ = std::move(states_[static_cast<size_t>(index_)]);
+        states_.erase(states_.begin() + index_);
+        --index_;
+        stepAnchor_.reset();
+        stepReturn_.reset();
+        apply(states_[static_cast<size_t>(index_)], doc);
+        return true;
+    case LegacyToggle::Restore:
+        states_.insert(states_.begin() + index_ + 1, std::move(*held_));
+        ++index_;
+        endLegacy();
+        trim();
+        apply(states_[static_cast<size_t>(index_)], doc);
+        return true;
+    case LegacyToggle::Revert:
+    case LegacyToggle::Resume: {
+        const auto anchor = stepAnchor_;
+        const auto current = stateId(index_);
+        const bool revert = action == LegacyToggle::Revert;
+        if (!jumpTo(rowOf(revert ? anchor : stepReturn_), doc)) return false;
+        stepAnchor_ = anchor;
+        if (revert) stepReturn_ = current;
+        return true;
+    }
+    case LegacyToggle::Nothing: return false;
+    }
+    return false;
+}
+
 void History::trim()
 {
     // Les plus anciens partent d'abord ; l'état courant reste toujours, et l'état source aussi (comme dans Photoshop :
@@ -433,6 +515,7 @@ void History::revert(Document& doc) const
 bool History::jumpTo(int index, Document& doc)
 {
     if (index < 0 || index >= count() || index == index_) return false;
+    endLegacy();
     // Aller sur l'état gardé comme source en fait l'état courant : il cesse d'être gardé
     if (keptSource_ && states_[static_cast<size_t>(index)].id == *keptSource_) keptSource_.reset();
     index_ = index;

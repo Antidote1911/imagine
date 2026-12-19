@@ -36,6 +36,14 @@ public:
     bool undo(Document& doc);
     bool redo(Document& doc) { return canRedo() && jumpTo(index_ + 1, doc); }
     bool jumpTo(int index, Document& doc);
+    // Anciens raccourcis d'annulation. Un pas déplace le curseur, Ctrl+Z bascule
+    // entre les extrémités d'une série de pas ou retire/rétablit la dernière action.
+    enum class LegacyToggle { Nothing, UndoClear, Hold, Restore, Revert, Resume, Redo };
+    LegacyToggle legacyToggle() const;
+    bool toggleLegacy(Document& doc);
+    bool stepLegacy(Document& doc, bool back);
+    std::string heldLabel() const { return held_ ? held_->label : std::string{}; }
+    bool hasStoredStates() const { return count() > 1 || cleared_ || held_; }
     // Edition › Purger (règles de PhotoCraft) : purgeUndo() oublie l'état d'avant le courant et les états
     // rétablissables (la dernière action ne s'annule plus) ; purgeAll() ne garde que l'état courant.
     // Les instantanés restent. Une purge est définitive. Effacer l'historique depuis le panneau
@@ -154,6 +162,8 @@ private:
     static void apply(const State& s, Document& doc);
     void record(const Document& doc, std::string label, uint64_t id, Change change = Change::Other);
     void trim();
+    void endLegacy();
+    int rowOf(std::optional<uint64_t> id) const;
     void dropKeptSource(); // l'état gardé seulement comme source quitte la liste
     const State* source() const;
 
@@ -168,6 +178,8 @@ private:
     std::optional<uint64_t> sourceSnapshot_; // instantané choisi
     std::optional<uint64_t> keptSource_;     // état rétablissable gardé parce qu'il est la source (#12844)
     std::optional<Cleared> cleared_;
+    std::optional<State> held_; // état retiré de la liste par Ctrl+Z
+    std::optional<uint64_t> stepAnchor_, stepReturn_; // identifiants des extrémités de la série de pas
 };
 
 } // namespace img

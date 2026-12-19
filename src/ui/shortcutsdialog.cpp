@@ -568,7 +568,8 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
     return out + QStringLiteral("</body></html>\n");
 }
 
-std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming)
+std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming,
+                                                        bool legacyUndoActive)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ShortcutsDialog", "Raccourcis clavier et menus"));
@@ -913,6 +914,17 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
 
     auto* keysLayout = new QVBoxLayout(keysTab);
     keysLayout->addLayout(top);
+    // Ce choix est indépendant du brouillon et ne modifie les touches qu'au lancement suivant (#18435).
+    auto* legacyUndo = new QCheckBox(QObject::tr("Utiliser les anciens raccourcis d’annulation"));
+    legacyUndo->setObjectName(QStringLiteral("legacyUndoShortcuts"));
+    const auto legacyKey = QStringLiteral("prefs/useLegacyUndoShortcuts");
+    legacyUndo->setChecked(QSettings().value(legacyKey).toBool());
+    QObject::connect(legacyUndo, &QCheckBox::toggled, &dlg, [&, legacyKey, legacyUndoActive](bool on) {
+        QSettings().setValue(legacyKey, on);
+        if (on || legacyUndoActive)
+            QMessageBox::information(&dlg, QObject::tr("Raccourcis clavier"), QObject::tr("Cette modification prendra effet au prochain lancement d’Imagine."));
+    });
+    keysLayout->addWidget(legacyUndo);
     auto* keySearchRow = new QHBoxLayout;
     keySearchRow->addWidget(keySearch, 1);
     keySearchRow->addWidget(keyCase);
