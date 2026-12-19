@@ -6371,6 +6371,62 @@ static void testWandRegion()
     CHECK((wandRegion(img.data(), 40, 10, 40 * 4, 7, 2, 32, false, false, nullptr, &within).bounds() == Rect{0, 0, 10, 10})); // non contigu
 }
 
+// Nombre de pixels du contour mesuré pour le Crayon et la gomme en mode Crayon (PhotoCraft #17698, #17699).
+static void testPencilRim()
+{
+    const auto count = [](int size, float hardness, SampleType depth = SampleType::U8, bool erase = false,
+                          float pressure = 1.f, ColorMode mode = ColorMode::Rgb, float angle = 0.f) {
+        Plane plane;
+        if (depth != SampleType::U8 || mode != ColorMode::Rgb) {
+            auto color = std::make_shared<DocumentColor>();
+            color->format = {mode, depth, false};
+            plane.pixels.setColor(color);
+        }
+        const int n = size + 8;
+        const Rect clip{0, 0, n, n};
+        if (erase) plane.pixels.fillRect(clip, {10, 10, 10, 255});
+        BrushSettings b;
+        b.size = static_cast<float>(size);
+        b.hardness = hardness;
+        b.angle = angle;
+        b.aliased = true;
+        b.pressureSize = pressure < 1;
+        BrushStroke stroke(plane, b, {10, 10, 10, 255}, erase, clip);
+        const float center = static_cast<float>(n / 2) + 0.3f;
+        stroke.begin(center, center, pressure);
+        int pixels = 0, fourth = 0;
+        for (int y = 0; y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                const auto a = plane.pixels.pixel(x, y).a;
+                CHECK(a == 0 || a == 255);
+                if (a == (erase ? 0 : 255)) {
+                    ++pixels;
+                    if (y == 7) ++fourth;
+                }
+            }
+        }
+        if (size == 100 && hardness == 1 && mode == ColorMode::Rgb && angle == 0) CHECK(fourth == 38);
+        return pixels;
+    };
+    for (const auto& [size, pixels] : {std::pair{17, 225}, {30, 716}, {35, 973}, {40, 1264}, {45, 1597}, {50, 1976}, {75, 4421},
+                                      {100, 7868}, {150, 17708}, {200, 31452}, {300, 70784}, {500, 196620}}) {
+        CHECK(count(size, 1) == pixels);
+        CHECK(count(size, 1, SampleType::U8, true) == pixels);
+    }
+    CHECK(count(17, 0.75f) == 221 && count(30, 0.5f) == 708);
+    CHECK(count(35, 0.5f) == 965 && count(35, 0.25f) == 957 && count(35, 0) == 949);
+    CHECK(count(40, 0) == 1256 && count(45, 0) == 1581 && count(50, 0) == 1960);
+    CHECK(count(75, 0) == 4389 && count(100, 0.5f) == 7836 && count(100, 0) == 7804);
+    for (float hardness : {0.f, 1.f}) {
+        CHECK(count(75, hardness, SampleType::U16) == 4429);
+        CHECK(count(100, hardness, SampleType::U16) == 7868);
+    }
+    // Une taille réduite par la pression ou une pose non mesurée garde le disque ordinaire.
+    CHECK(count(200, 1, SampleType::U8, false, 0.5f) == 7860);
+    CHECK(count(100, 1, SampleType::U8, false, 1, ColorMode::Grayscale) == 7860);
+    CHECK(count(100, 1, SampleType::F32, false, 1, ColorMode::Rgb, 90) == 7860);
+}
+
 static void testPencilAndBlock()
 {
     // Crayon de 3 px : un carré de 3 × 3 centré sur le pixel, sans demi-teinte
@@ -20746,6 +20802,7 @@ int main()
     testFadeSelection();
     testSelectModify();
     testWandRegion();
+    testPencilRim();
     testPencilAndBlock();
     testAdjustments();
     testShadowsHighlights();

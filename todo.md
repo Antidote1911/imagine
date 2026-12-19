@@ -2398,8 +2398,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [ ] Peinture et retouche : Correcteur localisé, carreau périodique recopié (#12583) ; Contour du tracé avec les 17 outils (#16182, Imagine en a 3) ;
-      Crayon, bord mesuré (#17698) et Transfert actif avec la pression d'opacité (#23682) ;
       outil Remplissage de contour (#22322)
+- [x] Crayon et gomme en mode Crayon. Contours des pointes rondes mesurés en RVB 8 et 16 bits, y compris
+      les variations de dureté en 8 bits (#17698, #17699). La pression d’opacité du Crayon active le Transfert
+      pour le trait, l’aperçu et le panneau, sans changer l’état mémorisé (#23682).
 - [x] Outil Retirer. Après les boutons Ajouter et Soustraire, le champ Taille accepte 1 à 5 000 px, avec un
       curseur et une alerte en cas de dépassement. Seul le bouton de pression pilote la taille, même avec des
       réglages enregistrés par une ancienne version (#21916, #12547).

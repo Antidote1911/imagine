@@ -25990,6 +25990,65 @@ private slots:
         QCOMPARE(filled(false, true), (std::pair{0, 0}));
     }
 
+    // La pression d'opacité du Crayon active le Transfert pour le trait, sans modifier la case mémorisée (#23682).
+    void pencilTransfer()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 100, true);
+        auto* s = canvas->session();
+        s->addLayer();
+        QTRY_VERIFY(canvas->width() > 50);
+        auto& tools = w.tools();
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        auto* section = panel->findChild<QListWidget*>(QStringLiteral("brushSettingsSections"))->item(6);
+        for (bool initial : {false, true}) {
+            tools.pencil.transfer.enabled = initial;
+            tools.pencil.pressureOpacity = true;
+            w.setTool(Tool::Pencil);
+            QCOMPARE(section->checkState(), Qt::Checked);
+            section->setCheckState(Qt::Unchecked);
+            QCOMPARE(section->checkState(), Qt::Checked);
+            QCOMPARE(tools.pencil.transfer.enabled, initial);
+            tools.pencil.pressureOpacity = false;
+            panel->refresh();
+            QCOMPARE(section->checkState(), initial ? Qt::Checked : Qt::Unchecked);
+        }
+        const auto click = [&](int row) {
+            int lowest = 255, highest = 0;
+            for (int i = 0; i < 24; ++i) {
+                const int x = 10 + 9 * i;
+                QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({x + 0.5, row + 0.5}).toPoint());
+                const int a = s->doc().layer(1).pixels.pixel(x, row).a;
+                lowest = std::min(lowest, a);
+                highest = std::max(highest, a);
+            }
+            return highest - lowest;
+        };
+        auto& pencil = tools.pencil;
+        pencil.size = 5;
+        pencil.pressureOpacity = true;
+        pencil.transfer.enabled = false;
+        pencil.transfer.opacity.jitter = 1;
+        panel->refresh();
+        QVERIFY(click(20) > 25);
+        QVERIFY(!pencil.transfer.enabled);
+        // Une forme à bord net ne suffit pas à activer le Transfert du Pinceau ou de la Gomme.
+        tools.brush = pencil;
+        w.setTool(Tool::Brush);
+        QCOMPARE(section->checkState(), Qt::Unchecked);
+        QCOMPARE(click(45), 0);
+        QCOMPARE(s->doc().layer(1).pixels.pixel(10, 45).a, 255);
+        tools.eraser = pencil;
+        tools.eraserMode = EraserMode::Pencil;
+        w.setTool(Tool::Eraser);
+        QCOMPARE(section->checkState(), Qt::Unchecked);
+        QCOMPARE(click(45), 0);
+        QCOMPARE(s->doc().layer(1).pixels.pixel(10, 45).a, 0);
+    }
+
     void pencilAndEraserModes()
     {
         MainWindow w;
