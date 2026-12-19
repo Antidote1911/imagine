@@ -27,6 +27,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   under the image
 - Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
 - New Document dialog laid out like Photoshop (categories and presets, recent sizes and clipboard, units, orientation, resolution, background contents)
+- In **File › New**, the button next to the name saves a preset without creating a document. The **Saved** tab
+  holds up to 256 presets. Select a row to restore its settings, press `F2` to rename it or `Delete` to remove it.
+  Double-click a row to create the document. The image keeps the name you typed.
+- **Recent** keeps the settings of the last 20 documents you created. Both recent and saved presets restore
+  dimensions, units, resolution, color mode, bit depth, profile and background.
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.

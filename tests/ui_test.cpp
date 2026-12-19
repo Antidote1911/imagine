@@ -15247,6 +15247,120 @@ private slots:
         QCOMPARE(int(d.layer(d.active()).color), 4);
     }
 
+    void savedDocumentPresets()
+    {
+        QSettings settings;
+        settings.remove(QStringLiteral("new"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("new")); });
+        settings.setValue(QStringLiteral("new/recents"), QStringList{"640 360 72", "illisible"});
+        const auto run = [](const std::function<void(QDialog*, QTabBar*, QListWidget*)>& check) {
+            QTimer::singleShot(50, [check] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                auto* tabs = d->findChild<QTabBar*>("newDocCategories");
+                auto* list = d->findChild<QListWidget*>("newDocPresets");
+                QVERIFY(tabs && list);
+                check(d, tabs, list);
+            });
+            return askNewDocument(nullptr, QStringLiteral("Mon image"), Qt::green, std::nullopt);
+        };
+        auto result = run([](QDialog* d, QTabBar* tabs, QListWidget* list) {
+            QCOMPARE(tabs->currentIndex(), 0);
+            QVERIFY(list->item(0)->text().startsWith("640 x 360"));
+            auto* create = d->findChild<QPushButton*>("newDocCreate");
+            tabs->setCurrentIndex(1);
+            QVERIFY(!create->isEnabled());
+            QTest::keyClick(d, Qt::Key_Return);
+            QVERIFY(d->isVisible());
+            tabs->setCurrentIndex(2);
+            QVERIFY(create->isEnabled());
+            tabs->setCurrentIndex(1);
+            d->findChild<QDoubleSpinBox*>("newDocWidth")->setValue(1200);
+            d->findChild<QDoubleSpinBox*>("newDocHeight")->setValue(850);
+            d->findChild<QDoubleSpinBox*>("newDocResolution")->setValue(254);
+            d->findChild<QComboBox*>("newDocUnit")->setCurrentIndex(3);
+            d->findChild<QComboBox*>("newDocResolutionUnit")->setCurrentIndex(1);
+            d->findChild<QComboBox*>("newDocMode")->setCurrentIndex(1);
+            d->findChild<QComboBox*>("newDocDepth")->setCurrentIndex(1);
+            d->findChild<QComboBox*>("newDocProfile")->setCurrentIndex(1);
+            d->findChild<QComboBox*>("newDocBackground")->setCurrentIndex(3);
+            auto* save = d->findChild<QToolButton*>("newDocSave");
+            auto* field = d->findChild<QLineEdit*>("newDocPresetName");
+            auto* ok = d->findChild<QPushButton*>("newDocSavePreset");
+            save->click();
+            QCOMPARE(field->selectedText(), QStringLiteral("Enregistré 1"));
+            field->setText(QStringLiteral("   "));
+            ok->click();
+            QVERIFY(!d->findChild<QLabel*>("newDocPresetError")->text().isEmpty());
+            field->setText(QStringLiteral("  Gravure  "));
+            QTest::keyClick(field, Qt::Key_Return);
+            QVERIFY(d->isVisible() && create->isEnabled());
+            QCOMPARE(list->count(), 1);
+            QCOMPARE(list->currentRow(), 0);
+            QVERIFY(list->item(0)->text().startsWith("Gravure\n"));
+            save->click();
+            field->setText(QStringLiteral("GRAVURE"));
+            ok->click();
+            QVERIFY(field->isVisible());
+            QCOMPARE(list->count(), 1);
+            QTest::keyClick(field, Qt::Key_Escape);
+            QVERIFY(d->isVisible() && save->isVisible());
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_F2);
+            QVERIFY(field->isVisible());
+            field->setText(QStringLiteral("Estampe"));
+            ok->click();
+            QVERIFY(list->item(0)->text().startsWith("Estampe\n"));
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                d->grab().save(dir + QStringLiteral("/nouveau-enregistres.png"));
+        });
+        QVERIFY(!result);
+        QVERIFY(!settings.contains(QStringLiteral("new/width")));
+        QCOMPARE(settings.value(QStringLiteral("new/presets")).toList().size(), 1);
+        result = run([](QDialog* d, QTabBar* tabs, QListWidget* list) {
+            tabs->setCurrentIndex(1);
+            QCOMPARE(list->count(), 1);
+            list->setCurrentRow(0);
+            QCOMPARE(d->findChild<QDoubleSpinBox*>("newDocResolution")->value(), 100.);
+            QCOMPARE(d->findChild<QDoubleSpinBox*>("newDocWidth")->value(), 120.);
+            QCOMPARE(d->findChild<QDoubleSpinBox*>("newDocHeight")->value(), 85.);
+            QCOMPARE(d->findChild<QComboBox*>("newDocProfile")->currentIndex(), 1);
+            d->findChild<QPushButton*>("newDocCreate")->click();
+        });
+        QVERIFY(result);
+        QCOMPARE(result->name, QStringLiteral("Mon image"));
+        QCOMPARE(result->width, 1200);
+        QCOMPARE(result->height, 850);
+        QCOMPARE(result->resolution, 254.);
+        QCOMPARE(result->mode, img::ColorMode::Grayscale);
+        QCOMPARE(result->depth, img::SampleType::U16);
+        QVERIFY(!result->background && result->profile.isEmpty());
+        result = run([](QDialog* d, QTabBar* tabs, QListWidget* list) {
+            QCOMPARE(tabs->currentIndex(), 0);
+            QVERIFY(list->item(1)->text().startsWith("640 x 360"));
+            d->findChild<QComboBox*>("newDocMode")->setCurrentIndex(2);
+            d->findChild<QComboBox*>("newDocBackground")->setCurrentIndex(0);
+            list->setCurrentRow(0);
+            QCOMPARE(d->findChild<QComboBox*>("newDocMode")->currentIndex(), 1);
+            QCOMPARE(d->findChild<QComboBox*>("newDocBackground")->currentIndex(), 3);
+            tabs->setCurrentIndex(1);
+            d->findChild<QToolButton*>("newDocSave")->click();
+            d->findChild<QPushButton*>("newDocSavePreset")->click();
+            QCOMPARE(list->count(), 2);
+            list->itemWidget(list->item(0))->findChild<QToolButton*>("newDocDeletePreset")->click();
+            QCOMPARE(list->count(), 1);
+            QVERIFY(list->item(0)->text().startsWith(QStringLiteral("Enregistré 1")));
+            list->setCurrentRow(0);
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_Delete);
+            QCOMPARE(list->count(), 0);
+            QVERIFY(!d->findChild<QPushButton*>("newDocCreate")->isEnabled());
+        });
+        QVERIFY(!result);
+        QVERIFY(settings.value(QStringLiteral("new/presets")).toList().isEmpty());
+    }
+
     void newDocumentDialog()
     {
         // Conversions des unités : A4 à 300 ppp, 2480 px = 209,97 mm ; 8,5 pouces à 300 ppp = 2550 px
@@ -15265,7 +15379,7 @@ private slots:
             QVERIFY(dlg && dlg->windowTitle() == QStringLiteral("Nouveau document"));
             auto* tabs = dlg->findChild<QTabBar*>(QStringLiteral("newDocCategories"));
             QCOMPARE(tabs->tabText(7), QStringLiteral("Film et vidéo"));
-            QVERIFY(!tabs->isTabEnabled(1)); // Enregistrés : grisé
+            QVERIFY(tabs->isTabEnabled(1));
             tabs->setCurrentIndex(7);
             auto* list = dlg->findChild<QListWidget*>(QStringLiteral("newDocPresets"));
             list->setCurrentRow(2);

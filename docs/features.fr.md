@@ -29,6 +29,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   champs plats, ombre portée sous l'image
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
 - Boîte Nouveau document disposée comme celle de Photoshop (catégories et préréglages, tailles récentes et presse-papiers, unités, orientation, résolution, contenu de l'arrière-plan)
+- Dans **Fichier › Nouveau**, le bouton à droite du nom enregistre un préréglage sans créer de document.
+  L'onglet **Enregistrés** peut en contenir 256. Sélectionnez une ligne pour reprendre ses réglages,
+  appuyez sur `F2` pour la renommer ou sur `Suppr` pour la supprimer. Un double-clic crée le document.
+  Le nom de l'image reste celui que vous avez saisi.
+- **Récents** conserve les réglages des 20 dernières créations. Comme les préréglages enregistrés, il reprend
+  les dimensions, les unités, la résolution, le mode colorimétrique, la profondeur, le profil et l'arrière-plan.
 - Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
