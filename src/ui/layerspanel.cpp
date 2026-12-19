@@ -727,6 +727,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
     const QSettings settings;
     thumbnailSize_ = static_cast<ThumbnailSize>(std::clamp(settings.value(QStringLiteral("layers/thumbnailSize"), 1).toInt(), 0, 3));
     clipThumbnails_ = settings.value(QStringLiteral("layers/clipThumbnails"), false).toBool();
+    previewReorder_ = settings.value(QStringLiteral("layers/previewReorder"), true).toBool();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 4, 0, 0);
     root->setSpacing(4);
@@ -978,6 +979,9 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             pressedSelection = QModelIndex();
             QListWidget::startDrag(actions);
+            panel->clearDropPreview();
+            mark_ = {};
+            viewport()->update();
         }
         void paintEvent(QPaintEvent* event) override
         {
@@ -1001,13 +1005,14 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         {
             QListWidget::dragMoveEvent(event); // notamment le défilement automatique
             const bool layers = event->source() == this && event->mimeData()->hasFormat(QLatin1String(LayersPanel::kLayersMime));
-            mark_ = layers ? panel->dropTarget(event->position().toPoint()).mark : QRect();
+            mark_ = layers ? panel->previewDrop(currentRow(), event->position().toPoint(), event->modifiers() & Qt::AltModifier) : QRect();
             if (!mark_.isEmpty()) event->accept();
             viewport()->update();
         }
         void dragLeaveEvent(QDragLeaveEvent* event) override
         {
             mark_ = {};
+            panel->clearDropPreview();
             QListWidget::dragLeaveEvent(event);
             viewport()->update();
         }
@@ -1618,20 +1623,30 @@ LayersPanel::DropTarget LayersPanel::dropTarget(QPoint pos) const
     return {at - 1, false, landed, line(y, landed)};
 }
 
-bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
+QRect LayersPanel::previewDrop(int row, QPoint pos, bool copy)
 {
     const DropTarget target = dropTarget(pos);
     const int layer = layerIndexOfRow(row);
-    if (target.mark.isEmpty() || layer < 0 || layer >= session_->doc().layerCount() || effects_[static_cast<size_t>(row)] != -1) return false;
-    const img::Document& doc = session_->doc();
-    if (!doc.isSelected(layer)) session_->setActiveLayer(layer);
-    // Le bord d’un enfant peut lui aussi viser l’intérieur du groupe déplacé.
-    const int at = target.ref + (target.into ? 0 : 1);
-    for (int top : doc.selectedBlocks()) {
-        if (!doc.isGroup(top)) continue;
-        const int first = doc.subtreeStart(top);
-        if (at <= top && (at > first || (at == first && target.depth > doc.depth(top)))) return false;
+    if (target.mark.isEmpty() || layer < 0 || effects_[static_cast<size_t>(row)] != -1) {
+        clearDropPreview();
+        return {};
     }
+    if (previewReorder_) session_->previewLayerDrop(layer, target.ref, target.into, target.depth, copy);
+    return target.mark;
+}
+
+void LayersPanel::clearDropPreview()
+{
+    if (session_) session_->clearLayerDrop();
+}
+
+bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
+{
+    clearDropPreview();
+    const DropTarget target = dropTarget(pos);
+    const int layer = layerIndexOfRow(row);
+    if (target.mark.isEmpty() || layer < 0 || layer >= session_->doc().layerCount() || effects_[static_cast<size_t>(row)] != -1) return false;
+    if (!session_->doc().isSelected(layer)) session_->setActiveLayer(layer);
     return session_->moveSelectedBlocks(target.ref, target.into, target.depth, copy);
 }
 
@@ -1728,6 +1743,7 @@ void LayersPanel::setSession(Session* session)
 {
     if (session_ == session) return;
     if (session_) {
+        clearDropPreview();
         filterStates_[session_] = {filterState(), isolated_};
         disconnect(session_, nullptr, this, nullptr);
     }

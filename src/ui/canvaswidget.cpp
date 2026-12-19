@@ -222,6 +222,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     });
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::pixelsChanged, this, &CanvasWidget::onPixelsChanged);
+    connect(session_, &Session::layerDropChanged, this, [this] { onPixelsChanged(session_->docRect()); });
     connect(session_, &Session::selectionChanged, this, &CanvasWidget::onSelectionChanged);
     connect(session_, &Session::countsChanged, this, qOverload<>(&QWidget::update));
     connect(session_, &Session::notesChanged, this, qOverload<>(&QWidget::update));
@@ -492,6 +493,7 @@ void CanvasWidget::clearTransformPreview()
 
 const img::Document& CanvasWidget::displayDocument()
 {
+    if (const auto* preview = session_->layerDropPreview()) return *preview;
     if (frameDrag_.shown) return *frameDrag_.shown;
     const TransformState& t = tools_->transform;
     if (!session_->needsMaskedTransformPreview() || t.puppet || t.perspective || t.contentAware) {

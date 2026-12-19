@@ -102,6 +102,8 @@ public:
     // Suite du dépôt d'un calque sur « Créer un calque », « Créer un groupe » ou « Supprimer le calque »
     void droppedOnButton(int row, const QString& button, bool alt);
     void droppedMaskOnTrash(bool alt);
+    QRect previewDrop(int row, QPoint pos, bool copy);
+    void clearDropPreview();
     bool dropLayers(int row, QPoint pos, bool copy); // dans la liste, y compris à la même place avec un autre retrait
 
 protected:
@@ -183,6 +185,7 @@ private:
     class QLineEdit* nameFilter_ = nullptr;
     QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
     QToolButton* filterSwitch_ = nullptr;
+    bool previewReorder_ = true;
     ThumbnailSize thumbnailSize_ = ThumbnailSize::Small;
     bool clipThumbnails_ = false;
     bool filterOn_ = true;

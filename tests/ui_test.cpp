@@ -9569,6 +9569,83 @@ private slots:
         }
     }
 
+    void layerDropPreview()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, true);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        const int blue = d.addLayer("Bleu");
+        d.layer(blue).pixels.fillRect({0, 0, 120, 80}, {0, 0, 255, 255});
+        const int red = d.addLayer("Rouge");
+        d.layer(red).pixels.fillRect({0, 0, 120, 80}, {255, 0, 0, 255});
+        const auto uid = d.layer(red).uid;
+        const int group = d.addGroup("Masqué");
+        d.layer(group).mask = img::LayerMask(0);
+        d.layer(group).expanded = false;
+        s->commit(QStringLiteral("Peinture"));
+        emit s->layersChanged();
+        emit s->pixelsChanged(s->docRect());
+        auto* panel = w.findChild<LayersPanel*>();
+        auto* list = panel->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 4);
+        const auto pixel = [&] { return canvasView(canvas).pixelColor(canvas->fromDoc({50, 40}).toPoint() * canvas->devicePixelRatioF()); };
+        QCOMPARE(pixel(), QColor(Qt::red));
+        const auto rect = [&](int row) { return list->visualItemRect(list->item(row)); };
+        const auto inside = rect(0).center();
+        const auto under = rect(2).bottomLeft() + QPoint(100, -3);
+        const int steps = s->history().index();
+        QSignalSpy changes(s, &Session::layerDropChanged);
+        QVERIFY(!panel->previewDrop(1, inside, false).isEmpty());
+        QVERIFY(s->layerDropPreview());
+        QCOMPARE(s->layerDropPreview()->parentOf(red), group);
+        QCOMPARE(pixel(), QColor(Qt::blue));
+        panel->previewDrop(1, inside + QPoint(4, 0), false);
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(d.parentOf(red), -1);
+        QCOMPARE(d.activeOrNone(), group);
+        QCOMPARE(s->history().index(), steps);
+        panel->previewDrop(1, inside, true);
+        QVERIFY(s->layerDropPreview());
+        QCOMPARE(s->layerDropPreview()->layerCount(), 5);
+        QCOMPARE(d.layerCount(), 4);
+        QCOMPARE(pixel(), QColor(Qt::red)); // l’original reste hors du masque du groupe
+        panel->previewDrop(1, under, false);
+        QCOMPARE(pixel(), QColor(Qt::blue));
+        QVERIFY(panel->previewDrop(1, {-4, -4}, false).isEmpty());
+        QVERIFY(!s->layerDropPreview());
+        QCOMPARE(pixel(), QColor(Qt::red));
+        panel->previewDrop(1, inside, false);
+        panel->setSession(nullptr);
+        QVERIFY(!s->layerDropPreview());
+        QCOMPARE(pixel(), QColor(Qt::red));
+        panel->setSession(s);
+        panel->previewDrop(1, inside, false);
+        QVERIFY(panel->dropLayers(1, inside, false));
+        QVERIFY(!s->layerDropPreview());
+        QCOMPARE(pixel(), QColor(Qt::blue));
+        QCOMPARE(d.parentOf(red), group);
+        QCOMPARE(s->history().index(), steps + 1);
+        s->undo();
+        QCOMPARE(pixel(), QColor(Qt::red));
+        QCOMPARE(d.layer(red).uid, uid);
+        QCOMPARE(d.parentOf(red), -1);
+        QTRY_COMPARE(list->count(), 4);
+        // Alt sur le bord supérieur de la ligne d’origine duplique sur place.
+        const auto above = rect(1).topLeft() + QPoint(100, 2);
+        panel->previewDrop(1, above, true);
+        QVERIFY(s->layerDropPreview());
+        QCOMPARE(s->layerDropPreview()->layerCount(), 5);
+        QVERIFY(panel->dropLayers(1, above, true));
+        QCOMPARE(d.layerCount(), 5);
+        QCOMPARE(d.layer(red).uid, uid);
+        QVERIFY(d.layer(red + 1).uid != uid);
+        QCOMPARE(d.parentOf(red + 1), -1);
+    }
+
     void dragInactiveLayerIntoGroup()
     {
         img::Document doc(120, 80);

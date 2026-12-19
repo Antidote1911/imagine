@@ -267,6 +267,9 @@ public:
     // Document::moveBlocks, donnée par le calque de référence ref : sous lui (dans son groupe ouvert, into) ou au-dessus ;
     // ref < 0 : en bas de la pile
     bool moveSelectedBlocks(int ref, bool into, int depth, bool copy);
+    void previewLayerDrop(int layer, int ref, bool into, int depth, bool copy);
+    void clearLayerDrop();
+    const img::Document* layerDropPreview() const { return dropPreview_.get(); }
     void mergeDown(); // avec le calque du dessous ; un groupe, ou plusieurs calques sélectionnés, en un calque
 
     // Groupes
@@ -1021,6 +1024,7 @@ public:
 signals:
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
+    void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)
     void notesChanged(); // annotations ou note choisie
@@ -1051,6 +1055,13 @@ private:
     std::optional<QRect> selectedAuto_;
     uint64_t backgroundUid_ = 0; // identifiant de l'ancien arrière-plan, pour Arrière-plan d'après un calque
     bool slicesLocked_ = false;
+    struct LayerDrop {
+        int layer, ref, depth;
+        bool into, copy;
+        bool operator==(const LayerDrop&) const = default;
+    };
+    std::optional<LayerDrop> dropTarget_;
+    std::unique_ptr<img::Document> dropPreview_;
     struct Preview {
         img::TileBuffer pixels; // le calque (ou le masque) avant l'aperçu
         img::Rect shown;        // zone modifiée par le dernier aperçu
