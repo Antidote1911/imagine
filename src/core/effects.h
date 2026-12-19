@@ -142,7 +142,7 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
 // paint_vector_stroke, #21901)
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, uint8_t opacity, uint8_t fill, const uint8_t* content, Rect frame,
                   Rect canvas, uint8_t* out, std::ptrdiff_t stride, Rect r, bool shapeOverride = false, bool blendInterior = false,
-                  std::optional<Rect> gradientBox = std::nullopt, const float* vectorStroke = nullptr);
+                  std::optional<Rect> gradientBox = std::nullopt, const float* vectorStroke = nullptr, bool strokeOnCanvas = false);
 // Les mêmes en virgule flottante, couleurs droites (documents 16 et 32 bits, CMJN, Lab, gris). shape : la forme sur area ;
 // color : une couleur sRVB des effets vers les tampons ; quantum : niveaux d'un dégradé tramé (0 : aucun arrondi) ;
 // raster : calque de pixels (le contour prend aussi son intérieur translucide) ; content : le calque sur r, out : ce qui est dessous sur r, puis le résultat.
@@ -157,7 +157,7 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                                                     std::optional<Rect> strokesEnd = std::nullopt);
 void paintEffects(const EffectMaps& maps, const LayerStyle& style, BlendMode layerBlend, float opacity, float fill, const PxF* content, Rect frame, Rect canvas,
                   PxF* out, Rect r, bool shapeOverride, bool blendInterior, std::optional<Rect> gradientBox, const EffectPaint& exact,
-                  const float* vectorStroke = nullptr);
+                  const float* vectorStroke = nullptr, bool strokeOnCanvas = false);
 
 // Enregistrement dans le fichier natif
 std::vector<uint8_t> encodeStyle(const LayerStyle& s, const GlobalLight* light = nullptr);
