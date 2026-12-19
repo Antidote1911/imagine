@@ -83,6 +83,9 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl+T, Ctrl+Maj+T | transformation manuelle, répéter la dernière transformation |
 | Maj, Alt, Ctrl (transformation) | inverser les proportions ou pas de 15°, depuis le centre, inclinaison sur un côté |
 | Entrée ou double-clic, Échap, flèches (transformation) | valider, annuler, déplacer de 1 px (10 avec Maj) |
+| Page précédente, Page suivante (déformation de perspective) | parcourir les coins des plans |
+| Flèches (déformation de perspective) | déplacer le coin choisi ou, en mode Disposition, l'arête ou le plan choisi de 1 px (10 avec Maj) |
+| Maj + clic, Échap (déformation de perspective) | redresser une arête en mode Déformation, annuler le geste en cours ou quitter sans appliquer |
 | C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
 | Page suivante / précédente, flèches (recadrage en perspective) | choisir le cadre, un coin ou un côté, puis le déplacer de 1 pixel ou de 10 avec Maj |
 | O, Maj+O, X, H (cadre de recadrage) | superposition suivante, son orientation ; permuter largeur et hauteur ; montrer ou cacher la zone recadrée |

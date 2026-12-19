@@ -25325,6 +25325,73 @@ private slots:
         cmd("edit.undo")->trigger();
         QCOMPARE(planes().size(), size_t(2));
 
+        // Page suivante parcourt les coins dans l'ordre des plans. Le coin commun entraîne son voisin.
+        auto& pw = *w.tools().transform.perspective;
+        const auto initial = planes();
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QCOMPARE(pw.selected, 0);
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(planes()[0].src[1], (std::array<double, 2>{101, 0}));
+        QCOMPARE(planes()[1].src[0], planes()[0].src[1]);
+        QCOMPARE(planes()[1].dst[0], planes()[0].src[1]);
+        QTest::keyClick(canvas, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(planes()[1].src[0], (std::array<double, 2>{101, 10}));
+        QVERIFY(canvas->perspectiveUndo());
+        QVERIFY(canvas->perspectiveUndo());
+        QCOMPARE(planes(), initial);
+        canvas->setViewFlipped(true);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(planes()[0].src[1], (std::array<double, 2>{99, 0})); // sens de l'écran
+        QVERIFY(canvas->perspectiveUndo());
+        canvas->setViewFlipped(false);
+        QTest::keyClick(canvas, Qt::Key_PageUp);
+        QTest::keyClick(canvas, Qt::Key_PageUp);
+        QCOMPARE(pw.selected, 1); // retour au dernier coin du dernier plan
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QCOMPARE(pw.selected, 0);
+
+        // La poignée du milieu déplace les deux extrémités, y compris celles du plan voisin.
+        drag({100, 50}, {115, 55});
+        QCOMPARE(planes()[0].src[1], (std::array<double, 2>{115, 5}));
+        QCOMPARE(planes()[0].src[2], (std::array<double, 2>{115, 105}));
+        QCOMPARE(planes()[1].src[0], planes()[0].src[1]);
+        QCOMPARE(planes()[1].src[3], planes()[0].src[2]);
+        QCOMPARE(planes()[1].src[2], initial[1].src[2]);
+        QTest::keyClick(canvas, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(planes()[1].src[3], (std::array<double, 2>{115, 95}));
+        QVERIFY(canvas->perspectiveUndo());
+        QVERIFY(canvas->perspectiveUndo());
+        QCOMPARE(planes(), initial);
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            canvas->grab().save(dir + QStringLiteral("/perspective-aretes.png"));
+
+        // Échap annule le geste seul, sans créer d'état ni oublier le choix précédent.
+        const auto undoCount = pw.undo.size();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(0, 0));
+        const QPoint to = at(27, 16);
+        QMouseEvent motion(QEvent::MouseMove, QPointF(to), canvas->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &motion);
+        QVERIFY(planes() != initial);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        QVERIFY(canvas->isPerspectiveWarping());
+        QCOMPARE(planes(), initial);
+        QCOMPARE(pw.undo.size(), undoCount);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(250, 150));
+        QApplication::sendEvent(canvas, &motion);
+        QCOMPARE(planes().size(), size_t(3));
+        cmd("edit.undo")->trigger();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        QCOMPARE(planes(), initial);
+        QCOMPARE(pw.undo.size(), undoCount);
+        QTest::keyClick(canvas, Qt::Key_Left);
+        QCOMPARE(planes()[0].src[1], (std::array<double, 2>{99, 0}));
+        QCOMPARE(planes()[0].src[2], (std::array<double, 2>{99, 100}));
+        QVERIFY(canvas->perspectiveUndo());
+        QCOMPARE(planes(), initial);
+        QCOMPARE(label(), QStringLiteral("Test"));
+
         // Déformation : le coin commun descend, les deux plans le suivent ; l'aperçu suit
         warp->click();
         QVERIFY(w.tools().transform.perspective->warping && warp->isChecked() && straightV->isVisible());
@@ -25334,6 +25401,20 @@ private slots:
         QCOMPARE(planes()[1].dst[3], (std::array<double, 2>{120, 140}));
         QCOMPARE(planes()[0].src[2], (std::array<double, 2>{100, 100})); // la disposition ne bouge pas
         QVERIFY(reset->isEnabled());
+        QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(planes()[0].dst[2], (std::array<double, 2>{130, 140}));
+        QCOMPARE(planes()[1].dst[3], planes()[0].dst[2]);
+        QCOMPARE(planes()[0].src[2], (std::array<double, 2>{100, 100}));
+        QVERIFY(canvas->perspectiveUndo());
+        // Modifier la disposition conserve la déformation appliquée aux deux coins liés.
+        layout->click();
+        drag({100, 50}, {115, 55});
+        QCOMPARE(planes()[0].dst[2], (std::array<double, 2>{135, 145}));
+        QCOMPARE(planes()[1].dst[3], planes()[0].dst[2]);
+        QVERIFY(canvas->perspectiveUndo());
+        warp->click();
+        QTest::keyClick(canvas, Qt::Key_Left); // une poignée d'arête ne reste pas active ici
+        QCOMPARE(planes()[0].dst[2], (std::array<double, 2>{120, 140}));
         // Redresser les verticales : l'arête commune redevient verticale
         straightV->click();
         QCOMPARE(planes()[0].dst[1][0], planes()[0].dst[2][0]);
