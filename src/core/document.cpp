@@ -1289,6 +1289,21 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
     // Les calques écrêtés qui suivent la base
     size_t end = k + 1;
     while (end < children.size() && layers_[static_cast<size_t>(children[end])].clipped) ++end;
+    if (l.artboard) {
+        // Le fond est sous le groupe, et ne fait pas partie de la forme de ses effets.
+        // Limiter la fusion au plan conserve le fond déjà peint en passe-transmission
+        // et laisse les pixels extérieurs intacts, y compris avec un masque ou un réglage.
+        const Rect in = r.intersected(l.artboard->rect);
+        if (!l.visible || l.opacity == 0 || in.empty()) return end - 1;
+        out += (in.y - r.y) * stride + static_cast<std::ptrdiff_t>(in.x - r.x) * 4;
+        r = in;
+        const Rgba8 bg = l.artboard->fill();
+        if (bg.a) {
+            const std::vector<Rgba8> row(static_cast<size_t>(r.w), bg);
+            for (int y = 0; y < r.h; ++y)
+                blendRow(out + y * stride, reinterpret_cast<const uint8_t*>(row.data()), r.w, 255, BlendMode::Normal, r.x, r.y + y);
+        }
+    }
     if (end == k + 1) {
         if (l.visible && l.opacity > 0) drawLayer(i, r, out, stride, l.opacity, l.blend);
         return k;
@@ -1390,7 +1405,7 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
             i,
             [&](Rect area, uint8_t* buf) {
                 const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(area.w) * 4;
-                drawLayer(i, area, buf, at, 255, BlendMode::Normal, false, use, false);
+                drawLayer(i, area, buf, at, 255, BlendMode::Normal, false, use);
                 clipAtop(buf, at, area);
             },
             clipRun, l.blend, l.opacity, out, stride, r);
@@ -1873,20 +1888,6 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     // Règles de PhotoCraft : sans « Les calques transparents définissent la forme », les effets couvrent tout le
     // calque (ses masques) ; un masque qui masque les effets s'applique au calque et à ses effets finis
     const Layer& l = layers_[static_cast<size_t>(i)];
-    if (l.artboard) {
-        // Le fond est sous la pile du plan de travail. L'inclure dans la forme étendrait
-        // le contour au rectangle du plan, même loin des pixels des enfants.
-        const Rect in = r.intersected(l.artboard->rect);
-        if (in.empty()) return;
-        out += (in.y - r.y) * stride + static_cast<std::ptrdiff_t>(in.x - r.x) * 4;
-        r = in;
-        const Rgba8 bg = l.artboard->fill();
-        if (bg.a) {
-            const std::vector<Rgba8> row(static_cast<size_t>(r.w), bg);
-            for (int y = 0; y < r.h; ++y)
-                blendRow(out + y * stride, reinterpret_cast<const uint8_t*>(row.data()), r.w, 255, BlendMode::Normal, r.x, r.y + y);
-        }
-    }
     const int hidden = hiddenMasks(l);
     const bool overrideShape = !l.advanced.transparencyShapes;
     const auto shapeOn = [&](Rect area) {
@@ -1948,7 +1949,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
     }
 }
 
-void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle, int maskUse, bool boardBackground) const
+void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle, int maskUse) const
 {
     if (withStyle) {
         const Layer& sl = layers_[static_cast<size_t>(i)];
@@ -1957,7 +1958,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             // rectangle agrandi, puis ses effets
             const int use = 3 & ~hiddenMasks(sl);
             compositeStyled(
-                i, [&](Rect area, uint8_t* buf) { drawLayer(i, area, buf, static_cast<std::ptrdiff_t>(area.w) * 4, 255, BlendMode::Normal, false, use, false); }, {},
+                i, [&](Rect area, uint8_t* buf) { drawLayer(i, area, buf, static_cast<std::ptrdiff_t>(area.w) * 4, 255, BlendMode::Normal, false, use); }, {},
                 blend, opacity, out, stride, r);
             return;
         }
@@ -2013,28 +2014,13 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         return;
     }
 
-    if (l.group && l.artboard) {
-        // Plan de travail : son fond, puis ses calques, le tout découpé à son rectangle
-        const Rect in = r.intersected(l.artboard->rect);
-        if (in.empty()) return;
-        const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(in.w) * 4;
-        std::vector<uint8_t> tmp(static_cast<size_t>(in.w) * in.h * 4, 0);
-        const Rgba8 bg = boardBackground ? l.artboard->fill() : Rgba8{0, 0, 0, 0};
-        if (bg.a)
-            for (size_t k = 0; k < tmp.size(); k += 4) tmp[k] = bg.r, tmp[k + 1] = bg.g, tmp[k + 2] = bg.b, tmp[k + 3] = bg.a;
-        {
-            const IsolatedScope scope(true);
-            compositeInto(i, in, tmp.data(), ts);
-        }
-        for (int y = 0; y < in.h; ++y) {
-            uint8_t* t = tmp.data() + y * ts;
-            blendRow(out + (in.y - r.y + y) * stride + (in.x - r.x) * 4, t, in.w, opacity, blend == BlendMode::PassThrough ? BlendMode::Normal : blend, in.x,
-                     in.y + y);
-        }
-        return;
-    }
     if (l.group) {
         const std::ptrdiff_t ts = static_cast<std::ptrdiff_t>(r.w) * 4;
+        // Une opacité de fond réduite ou Fusion si isolent le groupe du plan, comme en profondeur native.
+        if (l.artboard && withStyle) {
+            if (blend == BlendMode::PassThrough && (l.fillOpacity < 255 || l.advanced.blendIfActive())) blend = BlendMode::Normal;
+            opacity = mul255(opacity, l.fillOpacity);
+        }
         if (blend == BlendMode::PassThrough && opacity == 255 && !rows.any()) {
             compositeInto(i, r, out, stride);
             return;

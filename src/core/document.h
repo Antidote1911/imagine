@@ -322,7 +322,7 @@ private:
     void knockout(int i, Rect r, const uint8_t* target, uint8_t* out, std::ptrdiff_t stride, const std::function<void()>& draw) const;
     // maskUse : masques appliqués (1 : de fusion, 2 : vectoriel)
     void drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uint8_t opacity, BlendMode blend, bool withStyle = true,
-                   int maskUse = 3, bool boardBackground = true) const;
+                   int maskUse = 3) const;
     // Le calque i (contenu déjà dessiné sur big, sans les masques qui masquent les effets) et ses effets dans out
     // Calque i avec son style dans out sur r ; render(zone, tampon) donne son contenu (masques compris, sauf ceux
     // qui masquent les effets ; clipRun, ses calques écrêtés, compris pour une base d'écrêtage) sur une zone

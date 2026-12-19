@@ -19601,6 +19601,59 @@ void testArtboards()
     CHECK(back.layer(c).artboard && back.layer(c).artboard->background == Artboard::Background::Black && back.layer(b).artboard->rect.x == 40);
 }
 
+static void testArtboardPassThrough()
+{
+    using Bg = Artboard::Background;
+    const Rect rect{5, 3, 10, 7};
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        for (auto bg : {Bg::Transparent, Bg::White, Bg::Custom})
+            for (auto mode : {BlendMode::PassThrough, BlendMode::Normal}) {
+                Layer under, invert, board;
+                under.pixels.fillRect({0, 0, 20, 15}, {255, 0, 0, 255});
+                invert.adjustment = std::make_shared<const Adjustment>(Adjustment{.kind = Adjustment::Kind::Invert});
+                invert.depth = 1;
+                board.group = true;
+                board.blend = mode;
+                board.artboard = Artboard{rect, bg, {0, 0, 255, 128}};
+                board.mask.emplace(255);
+                board.mask->pixels.fillRect({9, 3, 2, 7}, {0, 0, 0, 255});
+                // Même pile de référence, avec un fond de plan séparé du groupe.
+                const auto stack = [&](bool separate, int opacity) {
+                    Document doc(20, 15);
+                    Layer group = board;
+                    group.opacity = static_cast<uint8_t>(opacity);
+                    if (separate) {
+                        Layer background;
+                        if (bg != Bg::Transparent) background.pixels.fillRect(rect, board.artboard->fill());
+                        group.artboard.reset();
+                        doc.restore({under, background, invert, group}, 3, {});
+                    } else doc.restore({under, invert, group}, 2, {});
+                    if (depth != SampleType::U8) CHECK(convertDepth(doc, depth, false, "Fond", "Fusion"));
+                    return doc;
+                };
+                for (int opacity : {255, 117}) {
+                    Document doc = stack(false, opacity), ref = stack(true, opacity);
+                    const Rgba8 normal{255, 0, 0, 255};
+                    const auto close = [](Rgba8 a, Rgba8 b) {
+                        return std::abs(a.r - b.r) <= 2 && std::abs(a.g - b.g) <= 2 && std::abs(a.b - b.b) <= 2 && a.a == b.a;
+                    };
+                    CHECK(compositeAt(doc, 4, 6) == normal && compositeAt(doc, 15, 6) == normal);
+                    const auto actual = compositeAt(doc, 7, 6), expected = compositeAt(ref, 7, 6);
+                    const auto masked = compositeAt(doc, 10, 6), wanted = compositeAt(ref, 10, 6);
+                    CHECK(close(actual, expected) && close(masked, wanted));
+                    // Rendu d'un morceau chevauchant deux bords du plan, sur un tampon plus large.
+                    std::array<uint8_t, 4 * 19 * 10> area{};
+                    doc.composite({2, 1, 16, 10}, area.data(), 19 * 4);
+                    const auto at = [&](int x, int y) {
+                        const auto* p = &area[static_cast<size_t>(((y - 1) * 19 + x - 2) * 4)];
+                        return Rgba8{p[0], p[1], p[2], p[3]};
+                    };
+                    CHECK(at(7, 6) == actual && at(10, 6) == masked && at(4, 6) == normal && at(7, 10) == normal);
+                }
+            }
+    }
+}
+
 static void testArtboardBeside()
 {
     using Side = ArtboardSide;
@@ -21998,6 +22051,7 @@ int main()
     testPuppetThinShapes();
     testPerspectiveWarp();
     testArtboards();
+    testArtboardPassThrough();
     testArtboardBeside();
     testArtboardAndFrameCommands();
     testArtboardExport();
