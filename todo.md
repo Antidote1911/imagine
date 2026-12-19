@@ -622,7 +622,7 @@ Fait :
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Flou de forme, Effets d'éclairage, Halo, Dispersion, Correction de l'objectif, rendus
+      Flou de forme, Halo, Dispersion, Correction de l'objectif, rendus
       Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; Fibres garde sa graine de départ, pas celle de
       « Randomiser » ; le masque filtrant peint n'est appliqué qu'à la fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
@@ -1088,9 +1088,11 @@ Fait :
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
       n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
       mouvement et le bruit restent à faire.
-- [ ] Eclairage : une boîte avec une vignette au lieu de l'espace de travail de Photoshop (poignées sur l'image) ;
-      une seule lumière (les boutons d'ajout et les paramètres prédéfinis sont grisés), pas de couleur de
-      colorisation de l'ambiance ; le cône du spot garde 45°
+- [x] Eclairage. Jusqu’à 16 lumières indépendantes sur l’image, avec couleur et intensité. Le spot a
+      une cible et un cône réglables, le point une portée et la lumière infinie un angle et une élévation.
+      Texture avec relief inversable. Réglages conservés dans les actions et les filtres dynamiques.
+- [ ] Eclairage garde une boîte de réglages à côté de l’image. Les paramètres prédéfinis restent grisés
+      et la couleur de l’ambiance n’est pas réglable.
 - [ ] Flou de forme : la liste montre les formes d'Imagine, pas celles de Photoshop
 - [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
       grisés

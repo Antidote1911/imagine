@@ -598,6 +598,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- In Filter › Render › Lighting Effects, combine up to 16 lights. Click a numbered source to set
+  its color and intensity. Drag a spotlight or its target, then drag the squares to adjust the cone.
+  Drag the circle around a point light to set its radius. To aim an infinite light, drag it around
+  the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
+  Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
+  the lights again.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
   change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.

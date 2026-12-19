@@ -21291,6 +21291,62 @@ Do you want to continue?</translation>
         <source>Glissez pour tracer le flou. Maj + clic ajoute un point au tracé.</source>
         <translation>Drag to draw a blur path. Shift-click to add a point.</translation>
     </message>
+    <message>
+        <source>Lumières</source>
+        <translation>Lights</translation>
+    </message>
+    <message>
+        <source>+ Spot</source>
+        <translation>+ Spot</translation>
+    </message>
+    <message>
+        <source>+ Point</source>
+        <translation>+ Point</translation>
+    </message>
+    <message>
+        <source>+ Infini</source>
+        <translation>+ Infinite</translation>
+    </message>
+    <message>
+        <source>Cône :</source>
+        <translation>Cone:</translation>
+    </message>
+    <message>
+        <source>Portée :</source>
+        <translation>Radius:</translation>
+    </message>
+    <message>
+        <source>Élévation :</source>
+        <translation>Elevation:</translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation>Surface</translation>
+    </message>
+    <message>
+        <source>Blanc en haut</source>
+        <translation>White Is High</translation>
+    </message>
+    <message>
+        <source>Afficher les commandes sur l’image</source>
+        <translation>Show controls on the image</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>Glissez la lumière pour la placer et le cercle pour régler sa portée.</source>
+        <translation>Drag the light to position it and the circle to set its radius.</translation>
+    </message>
+    <message>
+        <source>Glissez le spot ou sa cible. Maj + glisser déplace la cible. Les carrés règlent le cône.</source>
+        <translation>Drag the spotlight or its target. Shift-drag to move the target. Drag the squares to adjust the cone.</translation>
+    </message>
+    <message>
+        <source>Glissez la lumière autour du centre pour l’orienter. Rapprochez-la du centre pour l’élever.</source>
+        <translation>Drag the light around the center to aim it. Move it closer to the center to raise it.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>

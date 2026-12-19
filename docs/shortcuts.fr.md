@@ -114,6 +114,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Ctrl+Alt+I, Ctrl+Alt+C | taille de l'image, taille de la zone de travail |
 | Ctrl+L, Ctrl+M, Ctrl+U, Ctrl+B, Ctrl+Alt+Maj+B | niveaux, courbes, teinte/saturation, balance des couleurs, noir et blanc |
 | Ctrl+I, Ctrl+Maj+U | négatif, désaturation |
+| Maj + glisser, Page précédente, Page suivante, Échap (Eclairage) | déplacer la cible du spot, choisir la lumière précédente ou suivante, annuler le glisser en cours |
 | Page précédente, Page suivante, Suppr (Galerie d’effets de flou) | choisir l’épingle précédente ou suivante, supprimer l’épingle choisie en gardant au moins une épingle |
 | Maj + clic (Flou de tracé), Échap pendant un glisser | ajouter un point au tracé, annuler le geste en cours |
 | Alt + Annuler | réinitialiser les réglages sans fermer la boîte |

@@ -8,11 +8,14 @@
 #include <QPainter>
 #include <QPointer>
 #include <QRegion>
+#include <QScreen>
 #include <QShowEvent>
 #include <QTimer>
 #include <QWheelEvent>
 #include <QApplication>
 #include <QWidget>
+
+#include <algorithm>
 
 namespace imagepick {
 namespace {
@@ -216,6 +219,18 @@ QWidget* attach(QWidget* dialog, Drag d, Pick picked)
 }
 
 } // namespace
+
+void placeBeside(QWidget* dialog, QWidget* view)
+{
+    // Garder le centre de l'image accessible, même à la première ouverture.
+    dialog->adjustSize();
+    if (view && view->screen()) {
+        const QRect screen = view->screen()->availableGeometry();
+        const int right = view->window()->frameGeometry().right();
+        dialog->move(std::max(screen.left(), std::min(right, screen.right()) - dialog->width() - 12),
+                     std::clamp(view->mapToGlobal(QPoint()).y(), screen.top(), std::max(screen.top(), screen.bottom() - dialog->height() - 36)));
+    }
+}
 
 QWidget* attachDrag(QWidget* dialog, Drag d) { return attach(dialog, std::move(d), {}); }
 

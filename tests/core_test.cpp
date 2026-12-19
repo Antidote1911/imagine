@@ -14435,6 +14435,32 @@ static void testLightingEffects()
     inf.lights[0].intensity = 50;
     img::lightingEffects(q, w, h, inf);
     CHECK(std::abs(q[static_cast<size_t>(10 * w + 10) * 4] - (0.5f * 1.04f + 0.35f * 0.75f)) < 0.01f); // reflet 0,35 (brillance 0), à moitié métallique
+    // Deux plafonniers colorés, sans reflet ni ambiance. La somme s'applique par composante et conserve l'alpha.
+    inf.ambience = 0;
+    inf.gloss = -100;
+    inf.lights[0].color[1] = inf.lights[0].color[2] = 0;
+    auto blue = inf.lights[0];
+    blue.color[0] = 0;
+    blue.color[2] = 1;
+    blue.intensity = 25;
+    inf.lights.push_back(blue);
+    img::FloatImage pair{0.6f, 0.8f, 0.4f, 0.37f};
+    img::lightingEffects(pair, 1, 1, inf);
+    CHECK(pair == (img::FloatImage{0.6f, 0.f, 0.2f, 0.37f}));
+    // Inverser les reliefs échange les deux pentes de la texture sous une lumière rasante.
+    inf.lights.resize(1);
+    inf.lights[0].angle = 0;
+    inf.lights[0].elevation = 10;
+    inf.texture = img::LightingSpec::Texture::Green;
+    inf.height = 100;
+    img::FloatImage stripe(static_cast<size_t>(w * h * 4), 1);
+    for (int y = 0; y < h; ++y)
+        for (int x = 70; x < 130; ++x) stripe[static_cast<size_t>((y * w + x) * 4) + 1] = 0;
+    auto inverse = stripe;
+    img::lightingEffects(stripe, w, h, inf);
+    inf.whiteIsHigh = false;
+    img::lightingEffects(inverse, w, h, inf);
+    CHECK(stripe[70 * 4] > stripe[129 * 4] && stripe[70 * 4] == inverse[129 * 4] && stripe[129 * 4] == inverse[70 * 4]);
 }
 
 static void testBlurGallery()
@@ -20295,6 +20321,7 @@ void testSmartFilters()
                 return area;
             };
             pins.fn = [&](Plane&, const FilterArea& area, const Mask&) {
+                CHECK(area.canvas == d.bounds());
                 seen = area.content;
                 work = area;
                 return Rect{};
