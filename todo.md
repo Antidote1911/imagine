@@ -11,7 +11,7 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (72), tables de formats, `docs/gaps.md`.
-- Avancement : menus 691/714, outils 72/72.
+- Avancement : menus 692/715, outils 72/72.
 
 ## 0. La base
 
@@ -59,8 +59,13 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
       simuler, mode, opacité ; Maj contraint à 45° ; case Mode « Dégradé » (calque Dégradé posé et retouché sur l'image,
       par défaut) ou « Dégradé classique » (pixels peints), Mode et Opacité montrés pour le classique ou un masque (#12015)
 - [x] Documents en onglets, panneaux ancrables et détachables, disposition mémorisée
-- [x] Deux correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
-      sur un bord sans plantage (trouvé par ASan)
+- [x] Écran d'accueil au lancement et à la fermeture du dernier document. Nouveau, Ouvrir, glisser-déposer,
+      fichiers récents en grille ou en liste avec vignettes, tri, dossier et retrait de la liste. Retour par la
+      maison de la barre d'options ou Fenêtre › Accueil, Échap pour retrouver l'éditeur. Affichage automatique
+      et fichiers récents réglables dans Préférences › Général et Interface.
+- [x] Quatre correctifs d'ADS dans `cmake/patch-qtads.cmake` : fenêtres flottantes sans parent, panneau replié
+      sur un bord sans plantage, destruction du gestionnaire et retrait des fenêtres supprimées par la
+      disposition enregistrée avant de quitter l'accueil (plantage au clic sur une vignette).
 - [x] Panneaux flottants rattachés à la fenêtre principale (fenêtre parente : `xdg_toplevel.set_parent` sous
       Wayland, `WM_TRANSIENT_FOR` sous X11) : ils restent devant elle comme dans Photoshop, même après un clic
       dans la fenêtre ou un lâcher sur elle (sous Wayland, ADS ne les gardait pas devant)
@@ -111,6 +116,9 @@ Fait :
       masqué, puis ouvre son volet
 
 Écarts qui restent :
+
+- [ ] Accueil : icône générique pour les PSD et PSB sans aperçu JPEG intégré et les documents trop
+      lourds à décoder ou à fusionner en arrière-plan. Le fichier reste accessible par la même vignette.
 
 - [ ] Maquettes (Convertir en maquette, règles de PhotoCraft) : en PSD, le filtre « Paramètres de la maquette » ne s'écrit
       pas (Imagine n'a pas de Dispersion en filtre dynamique ; PhotoCraft y écrit la Dispersion et sa carte, sans l'ombrage) :
@@ -780,8 +788,6 @@ Fait :
       calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes ; pas de dégradé
       modifiable après coup sur le document
 - [ ] Pot de peinture : la région est cherchée sur tout le document en mémoire
-- [ ] Avertissement d'UBSan dans Qt Advanced Docking System à la fermeture (`DockContainerWidget.cpp:1529`,
-      gestionnaire en cours de destruction) : sans effet visible, à corriger dans `cmake/patch-qtads.cmake`
 - [x] Afficher › Extras (Ctrl+H) pour masquer le contour de la sélection
 - [ ] Icône « Sélectionner l'intersection » dessinée pour Imagine (pas dans le jeu Lucide installé)
 
@@ -1119,7 +1125,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (714 commandes)
+## 3. Menus (715 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -2023,7 +2029,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [ ] Parcourir les modules externes… (boutique d'Adobe : pas d'équivalent)
 - [x] Gérer les modules externes… (liste, activer ou désactiver, installer, désinstaller, afficher le dossier)
 
-### Menu Fenêtre — 63 commandes
+### Menu Fenêtre — 64 commandes
 
 
 **Disposition**
@@ -2094,6 +2100,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 - [x] Options
 - [x] Outils
 - [x] Barre des tâches contextuelle
+- [x] Accueil
 
 ## 4. Formats de fichiers
 

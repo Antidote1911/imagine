@@ -51,6 +51,7 @@ class CDockAreaWidget;
 class CanvasWidget;
 class ColorPanel;
 class HistoryPanel;
+class HomeScreen;
 class InfoPanel;
 class NavigatorPanel;
 class HistogramPanel;
@@ -290,6 +291,9 @@ private:
     };
     void createDocks();
     void createBars();
+    void createHome();
+    void setHomeVisible(bool visible);
+    void refreshHome();
     void createMenus();
     QHash<QString, Handler> handlers();
     // Commandes de la couleur (colorcommands.cpp) ; ask : les questions de PhotoCraft avant de passer en gris
@@ -472,6 +476,9 @@ private:
     bool canPaint(Session* s);
     // Fichiers récents (Fichier › Ouvrir les fichiers récents)
     void addRecent(const QString& path);
+    void storeRecent(const QStringList& paths, const QString& opened = {});
+    void removeRecent(const QString& path);
+    void openRecent(const QString& path);
     void fillRecentMenu();
     void fillPixelAspectMenu(); // formats des pixels enregistrés
     // Préférences et raccourcis clavier
@@ -491,6 +498,9 @@ private:
     ToolState tools_;
     QColor textForeground_ = tools_.foreground; // au dernier colorsChanged
     ads::CDockManager* dm_ = nullptr;
+    QStackedWidget* pages_ = nullptr; // espace de travail et écran d'accueil
+    HomeScreen* home_ = nullptr;
+    bool restoreOptions_ = true, restoreTools_ = true;
     QHash<QString, ads::CDockWidget*> docks_;
     // Lignes propres à un panneau dans son menu (bouton « Menu du panneau »), par identifiant du panneau
     QHash<QString, std::function<void(QMenu&)>> panelRows_;

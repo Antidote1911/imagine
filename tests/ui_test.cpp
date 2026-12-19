@@ -52,6 +52,7 @@
 #include "spellingdialog.h"
 #include "searchdialog.h"
 #include "historypanel.h"
+#include "homescreen.h"
 #include "imageprocessor.h"
 #include "core/imagefile.h"
 #include "core/artboard.h"
@@ -35171,6 +35172,227 @@ private slots:
         w.close();
     }
 
+
+    void homeScreen()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        MainWindow w;
+        w.resize(1200, 780);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* home = w.findChild<HomeScreen*>();
+        auto* options = w.findChild<OptionsBar*>();
+        auto* area = w.findChild<DocumentArea*>();
+        auto* button = options->findChild<QToolButton*>(QStringLiteral("homeButton"));
+        auto* goHome = w.command(QStringLiteral("window.home"));
+        QVERIFY(home && home->isVisible() && button && goHome && goHome->isEnabled());
+        QVERIFY(!options->isVisible() && !w.toolBox()->isVisible() && !w.statusBar()->isVisible() && !area->isVisible());
+        QVERIFY(w.menuBar()->isVisible());
+        QVERIFY(home->findChild<QToolButton*>(QStringLiteral("homeDrop"))->isVisible());
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) w.grab().save(dir + QStringLiteral("/accueil.png"));
+
+        QTest::keyClick(&w, Qt::Key_Escape);
+        QVERIFY(!home->isVisible() && area->isVisible() && button->isVisible());
+        QVERIFY(Preferences::load().autoShowHome);
+        button->click();
+        QVERIFY(home->isVisible());
+        // L'annulation laisse l'accueil en place. Les deux actions passent par les vraies boîtes.
+        for (const QString& name : {QStringLiteral("homeNew"), QStringLiteral("homeOpen"), QStringLiteral("homeDrop")}) {
+            bool correct = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                correct = name == QLatin1String("homeNew") ? dlg->windowTitle() == QStringLiteral("Nouveau document") : qobject_cast<QFileDialog*>(dlg) != nullptr;
+                dlg->reject();
+            });
+            home->findChild<QToolButton*>(name)->click();
+            QVERIFY(correct && home->isVisible() && !w.currentCanvas());
+        }
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+
+        auto* canvas = w.newDocument(60, 40, true);
+        QVERIFY(canvas && canvas->isVisible() && !home->isVisible());
+        QVERIFY(options->isVisible() && w.toolBox()->isVisible() && w.statusBar()->isVisible());
+        canvas->session()->addLayer();
+        button->click();
+        QVERIFY(home->isVisible() && !canvas->isVisible());
+        home->findChild<QToolButton*>(QStringLiteral("homeLink"))->click();
+        QCOMPARE(w.currentCanvas(), canvas);
+        QVERIFY(canvas->isVisible() && canvas->session()->isModified());
+        goHome->trigger();
+        QVERIFY(home->isVisible());
+        QTest::keyClick(home, Qt::Key_Escape);
+        QVERIFY(canvas->isVisible());
+        QTRY_VERIFY(canvas->hasFocus());
+        w.toolBox()->hide();
+        goHome->trigger();
+        home->findChild<QToolButton*>(QStringLiteral("homeBack"))->click();
+        QVERIFY(options->isVisible() && !w.toolBox()->isVisible());
+        w.toolBox()->show();
+
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("affiche.imagine"));
+        QVERIFY(w.writeFile(canvas, path));
+        auto* other = w.newDocument(20, 20, true);
+        QVERIFY(other);
+        goHome->trigger();
+        auto* grid = home->findChild<QListView*>(QStringLiteral("homeGrid"));
+        QVERIFY(grid->isVisible());
+        QCOMPARE(grid->model()->rowCount(), 1);
+        const auto idx = grid->model()->index(0, 0);
+        QVERIFY(!idx.data(Qt::DecorationRole).value<QPixmap>().isNull());
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualRect(idx).center());
+        QCOMPARE(w.currentCanvas(), canvas); // revient au document ouvert sans le dupliquer
+        QCOMPARE(area->count(), 2);
+        QVERIFY(!home->isVisible());
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        QVERIFY(home->isVisible());
+        QCOMPARE(area->count(), 0);
+        QTRY_VERIFY(!grid->model()->index(0, 0).data(Qt::DecorationRole).value<QPixmap>().isNull());
+        grid->setCurrentIndex(grid->model()->index(0, 0));
+        QTest::keyClick(grid, Qt::Key_Return);
+        QVERIFY(!home->isVisible() && w.currentSession());
+        QCOMPARE(w.currentSession()->path(), path);
+        w.close();
+    }
+
+    // Au redémarrage, la disposition enregistrée remplace une fenêtre flottante par un panneau
+    // ancré. ADS la détruit pendant que l'accueil est visible, avant le premier clic sur une vignette.
+    void homeRestoredLayout()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("vignette.png"));
+        QImage image(80, 60, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(path));
+        int floatingCount = 0;
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QVERIFY(w.openFile(path));
+            auto* dm = w.findChild<ads::CDockManager*>();
+            auto* styles = dm->findDockWidget(QStringLiteral("styles"));
+            QVERIFY(styles && styles->dockContainer()->isFloating());
+            floatingCount = dm->floatingWidgets().size();
+            dm->addDockWidget(ads::RightDockWidgetArea, styles);
+            styles->toggleView(true);
+            QTRY_COMPARE(dm->floatingWidgets().size(), floatingCount - 1);
+            QVERIFY(w.close());
+        }
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* dm = w.findChild<ads::CDockManager*>();
+        auto* grid = w.findChild<QListView*>(QStringLiteral("homeGrid"));
+        QVERIFY(grid && grid->isVisible());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(dm->floatingWidgets().size(), floatingCount - 1);
+        const auto idx = grid->model()->index(0, 0);
+        QTRY_VERIFY(!idx.data(Qt::DecorationRole).value<QPixmap>().isNull());
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualRect(idx).center());
+        QVERIFY(w.currentCanvas() && w.currentCanvas()->isVisible());
+        QCOMPARE(w.currentSession()->path(), path);
+        auto* styles = dm->findDockWidget(QStringLiteral("styles"));
+        QVERIFY(styles && styles->isVisible() && !styles->dockContainer()->isFloating());
+        QVERIFY(w.close());
+    }
+
+    void homeRecentFiles()
+    {
+        QSettings().clear();
+        const auto clean = qScopeGuard([] { QSettings().clear(); });
+        QTemporaryDir dir;
+        const auto file = [&](const QString& name, const QColor& color) {
+            QImage image(80, 60, QImage::Format_RGB32);
+            image.fill(color);
+            const QString path = dir.filePath(name);
+            return image.save(path) ? path : QString();
+        };
+        const QString a = file(QStringLiteral("photo 2.png"), Qt::blue), b = file(QStringLiteral("photo 10.png"), Qt::red);
+        const QString psd = dir.filePath(QStringLiteral("image.psd"));
+        QString error;
+        QVERIFY(psdfiles::write(psd, Session::documentFromImage(QImage(a)), error));
+        MainWindow w;
+        w.resize(1150, 740);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* home = w.findChild<HomeScreen*>();
+        QVERIFY(home && home->isVisible());
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(b), QUrl::fromLocalFile(a)});
+        const QPoint pos = home->mapTo(&w, home->rect().center());
+        QDragEnterEvent enter(pos, Qt::CopyAction, &data, Qt::LeftButton, {});
+        QApplication::sendEvent(&w, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(QPointF(pos), Qt::CopyAction, &data, Qt::LeftButton, {});
+        QApplication::sendEvent(&w, &drop);
+        QVERIFY(drop.isAccepted() && !home->isVisible());
+        QCOMPARE(w.findChild<DocumentArea*>()->count(), 2);
+        QVERIFY(w.openFile(psd));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        auto* grid = home->findChild<QListView*>(QStringLiteral("homeGrid"));
+        auto* list = home->findChild<QTreeView*>(QStringLiteral("homeList"));
+        auto* sort = home->findChild<QComboBox*>(QStringLiteral("homeSort"));
+        QVERIFY(grid && list && sort && grid->isVisible() && !list->isVisible());
+        auto* model = grid->model();
+        QCOMPARE(model->rowCount(), 3);
+        QCOMPARE(model->index(0, 1).data().toString(), QStringLiteral("PSD"));
+        QCOMPARE(model->index(1, 0).data().toString(), QStringLiteral("photo 10"));
+        QCOMPARE(model->index(2, 0).data().toString(), QStringLiteral("photo 2"));
+        sort->setCurrentIndex(1);
+        QCOMPARE(model->index(1, 0).data().toString(), QStringLiteral("photo 2"));
+        for (int i = 0; i < 3; ++i) {
+            QTRY_VERIFY(!model->index(i, 0).data(Qt::DecorationRole).value<QPixmap>().isNull());
+            QVERIFY(model->index(i, 2).data().toString() != QStringLiteral("—"));
+            QVERIFY(model->index(i, 3).data().toString() != QStringLiteral("—"));
+        }
+        QCOMPARE(model->index(1, 0).data(Qt::DecorationRole).value<QPixmap>().toImage().pixelColor(0, 0), QColor(Qt::blue));
+        home->findChild<QToolButton*>(QStringLiteral("homeListButton"))->click();
+        QVERIFY(!grid->isVisible() && list->isVisible());
+        QCOMPARE(list->model(), model);
+        list->setCurrentIndex(model->index(1, 0));
+        QTest::keyClick(list, Qt::Key_Delete);
+        QVERIFY(QFileInfo::exists(a));
+        QCOMPARE(model->rowCount(), 2);
+        QCOMPARE(QSettings().value(QStringLiteral("files/recent")).toStringList(), (QStringList{psd, b}));
+        QCOMPARE(QSettings().value(QStringLiteral("files/recentOpened")).toMap().size(), 2);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(model->index(1, 0)).center());
+        QVERIFY(w.currentSession());
+        QCOMPARE(w.currentSession()->path(), b);
+        w.command(QStringLiteral("file.close"))->trigger();
+        QVERIFY(list->isVisible());
+        // Masquer les récents laisse le menu intact. La préférence générale s'applique à la prochaine fermeture.
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QCheckBox*>(QStringLiteral("prefsShowHomeRecentFiles"))->setChecked(false);
+            dlg->findChild<QCheckBox*>(QStringLiteral("prefsAutoShowHome"))->setChecked(false);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.preferences.interface"))->trigger();
+        QVERIFY(home->isVisible() && !list->isVisible() && !grid->isVisible());
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(!Preferences::load().autoShowHome && !Preferences::load().showHomeRecentFiles);
+        QCOMPARE(QSettings().value(QStringLiteral("files/recent")).toStringList(), (QStringList{b, psd}));
+        QVERIFY(w.openFile(a));
+        w.command(QStringLiteral("file.close"))->trigger();
+        QVERIFY(!home->isVisible());
+        w.command(QStringLiteral("window.home"))->trigger();
+        QVERIFY(home->isVisible());
+        w.command(QStringLiteral("file.openRecent.clear"))->trigger();
+        QVERIFY(!QSettings().contains(QStringLiteral("files/recent")) && !QSettings().contains(QStringLiteral("files/recentOpened")));
+        w.close();
+        MainWindow again;
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        QVERIFY(!again.findChild<HomeScreen*>()->isVisible());
+        QVERIFY(again.findChild<OptionsBar*>()->isVisible());
+    }
 
     void recentPreferencesShortcuts()
     {

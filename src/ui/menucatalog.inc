@@ -861,6 +861,8 @@
 {"Fenêtre", "Options", "", "window.panel.options", "Window", "Options"},
 {"Fenêtre", "Outils", "", "window.panel.tools", "Window", "Tools"},
 {"Fenêtre", "Barre des tâches contextuelle", "", "window.panel.contextualTaskBar", "Window", "Contextual Task Bar"},
+{"Fenêtre", "---", "", "---", "Window", "---"},
+{"Fenêtre", "Accueil", "", "window.home", "Window", "Home"},
 {"-Affichage/Afficher", "Grille de pixels", "", "view.show.pixelGrid", "-View/Show", "Pixel Grid"},
 {"-Affichage/Afficher", "Aperçu de la forme", "", "view.show.brushPreview", "-View/Show", "Brush Preview"},
 {"-Texte", "Convertir en texte de paragraphe", "", "type.convertToParagraphText", "-Type", "Convert to Paragraph Text"},

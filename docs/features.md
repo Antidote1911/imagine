@@ -7,6 +7,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Interface and workspaces
 
+- From the Home screen, create a document, drop an image or reopen a recent file. Switch between grid and list
+  views and sort by last opened, name or date created. Right-click a file to open its folder or remove it from
+  the list without deleting it from disk.
+- Use the house button in the options bar or Window › Home to return to Home without closing your documents.
+  Press Esc to return to the editor. In Edit › Preferences, General controls whether Home appears automatically
+  and Interface lets you hide recent files on Home.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow

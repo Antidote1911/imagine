@@ -84,6 +84,7 @@ public:
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
 signals:
+    void homeRequested();
     void familyHovered(const QString& family);
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente

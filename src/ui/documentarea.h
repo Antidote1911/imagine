@@ -45,7 +45,7 @@ public:
 
 signals:
     void closeRequested(int index);
-    void emptinessChanged();
+    void openRequested();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

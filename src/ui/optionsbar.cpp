@@ -258,6 +258,13 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     setMovable(false);
     setFixedHeight(36);
 
+    auto* home = iconButton("house", tr("Accueil"), true);
+    home->setObjectName(QStringLiteral("homeButton"));
+    home->setAccessibleName(home->toolTip());
+    addWidget(home);
+    addWidget(separator());
+    connect(home, &QToolButton::clicked, this, &OptionsBar::homeRequested);
+
     toolIcon_ = iconButton("brush", tr("Sélecteur d'outils prédéfinis"), true);
     toolIcon_->setObjectName(QStringLiteral("toolPresetPicker"));
     toolIcon_->setPopupMode(QToolButton::InstantPopup);
