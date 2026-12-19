@@ -154,12 +154,12 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
         p.drawImage(0, 0, im);
         return pm;
     }
-    if (layer.adjustment) {
+    if (layer.adjustment || layer.filterLayer) {
         // Calque de réglage : l'icône du réglage à la place des pixels, comme dans Photoshop
         QPixmap pm(kThumbH, kThumbH);
         pm.fill(QColor(70, 70, 70));
         QPainter p(&pm);
-        icons::get(adjustmentIcon(layer.adjustment->kind)).paint(&p, QRect(4, 4, kThumbH - 8, kThumbH - 8));
+        icons::get(layer.filterLayer ? QStringLiteral("sliders-horizontal") : adjustmentIcon(layer.adjustment->kind)).paint(&p, QRect(4, 4, kThumbH - 8, kThumbH - 8));
         return pm;
     }
     const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
@@ -1121,7 +1121,7 @@ bool LayersPanel::passes(int i) const
     switch (filter()) {
     case Filter::Kind: {
         // Un calque passe s'il est d'un des types cochés ; un groupe ne passe jamais
-        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.fill != nullptr, l.text != nullptr, l.shape,
+        const bool kind[5] = {l.hasPixels() && !l.text && !l.shape && !l.smart, l.adjustment != nullptr || l.fill != nullptr || l.filterLayer != nullptr, l.text != nullptr, l.shape,
                               l.smart != nullptr};
         for (int k = 0; k < 5; ++k)
             if (kindButtons_[k]->isChecked() && kind[k] && !l.group) return true;
@@ -1606,7 +1606,7 @@ void LayersPanel::rebuild()
             item->setData(Qt::AccessibleDescriptionRole, why);
         }
         item->setData(kBackgroundRole, l.background);
-        item->setData(kAdjustmentRole, l.adjustment != nullptr || l.fill != nullptr);
+        item->setData(kAdjustmentRole, l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable()));
         item->setData(kTextRole, l.text != nullptr);
         item->setData(kArtboardRole, l.artboard.has_value());
         item->setData(kSmartRole, l.smart ? 1 + int(linkState(*l.smart)) : 0);

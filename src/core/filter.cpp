@@ -84,14 +84,16 @@ void boxLine(float* line, int n, std::ptrdiff_t stride, const std::vector<int>& 
     int cur = len;
     for (int wdt : widths) {
         const int r = wdt / 2, out = cur - 2 * r;
-        const float norm = 1.0f / static_cast<float>(wdt);
-        float acc[4] = {};
+        // Une fenêtre peut commencer en plein milieu d'une ligne (calque de filtre).
+        // Accumuler en double pour que l'arrondi ne dépende pas du début de la tuile.
+        const double norm = 1.0 / wdt;
+        double acc[4] = {};
         for (int i = 0; i < wdt; ++i)
             for (int c = 0; c < 4; ++c) acc[c] += a[static_cast<size_t>(i) * 4 + c];
         for (int i = 0; i < out; ++i) {
-            for (int c = 0; c < 4; ++c) b[static_cast<size_t>(i) * 4 + c] = acc[c] * norm;
+            for (int c = 0; c < 4; ++c) b[static_cast<size_t>(i) * 4 + c] = static_cast<float>(acc[c] * norm);
             if (i + wdt < cur)
-                for (int c = 0; c < 4; ++c) acc[c] += a[static_cast<size_t>(i + wdt) * 4 + c] - a[static_cast<size_t>(i) * 4 + c];
+                for (int c = 0; c < 4; ++c) acc[c] += static_cast<double>(a[static_cast<size_t>(i + wdt) * 4 + c]) - a[static_cast<size_t>(i) * 4 + c];
         }
         std::swap(a, b);
         cur = out;

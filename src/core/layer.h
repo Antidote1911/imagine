@@ -3,6 +3,7 @@
 #include "adjust.h"
 #include "blend.h"
 #include "filllayer.h"
+#include "filterlayer.h"
 #include "liveshape.h"
 #include "path.h"
 #include "stroke.h"
@@ -203,6 +204,7 @@ struct Layer : Plane {
     // Calque de réglage : sans pixels, il applique son réglage à ce qui est dessous dans sa pile, dosé par son
     // masque et son opacité (partagé entre les états de l'historique : on le remplace, on ne le modifie pas)
     std::shared_ptr<const Adjustment> adjustment;
+    std::shared_ptr<const FilterLayer> filterLayer;
     bool isAdjustment() const { return adjustment != nullptr; }
     // Calque de remplissage : sans pixels, son contenu (couleur unie, dégradé) est calculé à la fusion
     std::shared_ptr<const FillContent> fill;
@@ -218,7 +220,7 @@ struct Layer : Plane {
     // Style de calque (Calque › Style de calque) : partagé entre les états de l'historique, on le remplace
     std::shared_ptr<const LayerStyle> style;
     AdvancedBlending advanced; // Options de fusion › Fusion avancée et Fusion conditionnelle
-    bool hasPixels() const { return !group && !adjustment && !fill; }
+    bool hasPixels() const { return !group && !adjustment && !filterLayer && !fill; }
     std::shared_ptr<const psd::LayerData> psd; // calque lu dans un PSD : ses blocs d'origine, pour les réécrire
 
     // Le calque « Arrière-plan » a toujours ses pixels transparents et sa position verrouillés

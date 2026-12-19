@@ -389,6 +389,10 @@ struct Writer {
                 x.writeEndElement();
                 continue;
             }
+            if (l.filterLayer) {
+                warnings.layer(name, tr("OpenRaster ignore ce calque de filtre. L'image fusionnée garde son effet."));
+                continue;
+            }
             if (l.isAdjustment()) {
                 warnings.layer(name, tr("les calques de réglage ne s'enregistrent pas en OpenRaster et ont été laissés de côté (l'image fusionnée garde leur effet)"));
                 continue;

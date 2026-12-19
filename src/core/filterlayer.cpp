@@ -1,0 +1,104 @@
+#include "filterlayer.h"
+
+#include "filter.h"
+
+#include <cmath>
+
+namespace img {
+
+bool FilterLayer::configurable() const
+{
+    using enum Kind;
+    return kind != Blur && kind != BlurMore && kind != Sharpen && kind != SharpenMore && kind != SharpenEdges && kind != Despeckle && kind != FindEdges && kind != Solarize;
+}
+
+bool FilterLayer::valid() const
+{
+    using enum Kind;
+    const auto [a, b, c] = params;
+    const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
+    if (kind > Maximum || (kind != AddNoise && seed)) return false;
+    switch (kind) {
+    case GaussianBlur:
+    case HighPass: return a >= 0.1f && a <= 1000 && b == 0 && c == 0;
+    case BoxBlur: return integer(a, 1, 2000) && b == 0 && c == 0;
+    case MotionBlur: return integer(a, -360, 360) && integer(b, 1, 2000) && c == 0;
+    case SurfaceBlur: return integer(a, 1, 100) && integer(b, 2, 255) && c == 0;
+    case UnsharpMask: return integer(a, 1, 500) && b >= 0.1f && b <= 1000 && integer(c, 0, 255);
+    case SmartSharpen: return integer(a, 1, 500) && b >= 0.1f && b <= 64 && integer(c, 0, 100);
+    case AddNoise: return a >= 0.1f && a <= 400 && integer(b, 0, 1) && integer(c, 0, 1);
+    case Median: return integer(a, 1, 500) && b == 0 && c == 0;
+    case DustAndScratches: return integer(a, 1, 500) && integer(b, 0, 255) && c == 0;
+    case Mosaic: return integer(a, 2, 200) && b == 0 && c == 0;
+    case Emboss: return integer(a, -180, 180) && integer(b, 1, 100) && integer(c, 1, 500);
+    case Minimum:
+    case Maximum: return a >= 0.2f && a <= 500 && integer(b, 0, 1) && c == 0;
+    default: return a == 0 && b == 0 && c == 0;
+    }
+}
+
+int FilterLayer::reach() const
+{
+    if (!valid()) return 0;
+    using enum Kind;
+    const auto [a, b, c] = params;
+    switch (kind) {
+    case AddNoise:
+    case Solarize: return 0;
+    case BlurMore:
+    case FindEdges: return 1;
+    case Despeckle:
+    case Sharpen:
+    case SharpenMore: return 2;
+    case SharpenEdges:
+    case Blur: return 3;
+    case GaussianBlur:
+    case HighPass: {
+        if (kind == GaussianBlur && a < 1) return 3;
+        if (kind == GaussianBlur ? a <= 4 : a < 64) return static_cast<int>(std::ceil(3 * a));
+        int sum = 0;
+        for (const int width : boxesForGauss(a, 3)) sum += width / 2;
+        return sum;
+    }
+    case MotionBlur: return static_cast<int>(std::ceil(b / 2)) + 1;
+    case Emboss: return static_cast<int>(b);
+    case UnsharpMask:
+    case SmartSharpen: return static_cast<int>(std::ceil(3 * b));
+    case Mosaic: return static_cast<int>(a) - 1;
+    default: return static_cast<int>(std::ceil(a));
+    }
+}
+
+void FilterLayer::apply(std::vector<float>& px, Rect area) const
+{
+    if (area.empty() || !valid() || px.size() != static_cast<size_t>(area.w) * static_cast<size_t>(area.h) * 4) return;
+    using enum Kind;
+    const int w = area.w, h = area.h;
+    const auto [a, b, c] = params;
+    switch (kind) {
+    case Blur: gaussianBlur(px, w, h, 0.6f); break;
+    case BlurMore: blurMore(px, w, h); break;
+    case GaussianBlur: gaussianBlur(px, w, h, a); break;
+    case BoxBlur: boxBlur(px, w, h, static_cast<int>(a)); break;
+    case MotionBlur: motionBlur(px, w, h, a, b); break;
+    case SurfaceBlur: surfaceBlur(px, w, h, static_cast<int>(a), b, true); break;
+    case Sharpen: unsharpMask(px, w, h, 60, 0.5f, 0, true); break;
+    case SharpenMore: unsharpMask(px, w, h, 150, 0.6f, 0, true); break;
+    case SharpenEdges: unsharpMask(px, w, h, 100, 0.8f, 6, true); break;
+    case UnsharpMask: unsharpMask(px, w, h, a, b, c, true); break;
+    case SmartSharpen: smartSharpen(px, w, h, a, b, c); break;
+    case AddNoise: addNoise(px, w, h, area.x, area.y, a, b != 0, c != 0, seed); break;
+    case Despeckle: surfaceBlur(px, w, h, 2, 12, true); break;
+    case Median: median(px, w, h, static_cast<int>(a), -1, true); break;
+    case DustAndScratches: median(px, w, h, static_cast<int>(a), b, true); break;
+    case Mosaic: mosaic(px, w, h, area.x, area.y, static_cast<int>(a)); break;
+    case Emboss: emboss(px, w, h, a, b, c); break;
+    case FindEdges: findEdges(px, w, h); break;
+    case Solarize: solarize(px, w, h); break;
+    case HighPass: highPass(px, w, h, a); break;
+    case Minimum:
+    case Maximum: minMax(px, w, h, a, kind == Maximum, b != 0); break;
+    }
+}
+
+} // namespace img

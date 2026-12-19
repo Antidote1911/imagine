@@ -427,13 +427,14 @@ public:
     bool activeIsAdjustment() const
     {
         const img::Layer* l = doc_.activeLayer();
-        return l && (l->adjustment || l->fill);
+        return l && (l->adjustment || l->filterLayer || l->fill);
     }
     // Calques de réglage : création au-dessus du calque actif (masque d'après la sélection, qui est retirée, ou
     // blanc), un seul état d'historique ; réglage changé en direct (sans état) pendant sa boîte
     int newAdjustmentLayer(const img::Adjustment& adj, const QString& name, const QString& kindName,
                            img::BlendMode mode = img::BlendMode::Normal, int opacityPercent = 100, bool commitNow = true);
     void setLayerAdjustment(int i, const img::Adjustment& adj);
+    void commitFilterLayer(img::Document edited, bool created, const QString& label);
     // Outil Pinceau de réglage (règles de PhotoCraft) : le calque de réglage qu'un trait crée au-dessus du calque actif,
     // son masque d'après la sélection (retirée) ou noir, masque ciblé ; sans état d'historique (le trait le garde)
     int newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& name, const QString& kindName);

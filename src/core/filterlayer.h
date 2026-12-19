@@ -1,0 +1,30 @@
+// Calque de filtre : le filtre lit le composite des calques précédents de la même pile.
+#pragma once
+
+#include "types.h"
+
+#include <array>
+#include <vector>
+
+namespace img {
+
+struct FilterLayer {
+    // Identifiants persistants du bloc LFTR, dans l'ordre des familles du menu.
+    enum class Kind : uint8_t {
+        Blur, BlurMore, GaussianBlur, BoxBlur, MotionBlur, SurfaceBlur,
+        Sharpen, SharpenMore, SharpenEdges, UnsharpMask, SmartSharpen,
+        AddNoise, Despeckle, Median, DustAndScratches, Mosaic,
+        Emboss, FindEdges, Solarize, HighPass, Minimum, Maximum
+    };
+    Kind kind = Kind::Blur;
+    std::array<float, 3> params{}; // champs du dialogue dans l'ordre, dont les options (0 ou 1)
+    uint32_t seed = 0;            // un bruit stable, même après réouverture
+
+    bool operator==(const FilterLayer&) const = default;
+    bool configurable() const;
+    bool valid() const;
+    int reach() const;
+    void apply(std::vector<float>& rgba, Rect area) const;
+};
+
+} // namespace img

@@ -239,7 +239,7 @@ std::vector<std::vector<PointD>> cropGuideLines(CropGuide guide, int orientation
 // ---------------------------------------------------------------- recadrage
 
 namespace {
-bool pixelLayer(const Layer& l) { return !l.group && !l.text && !l.shape && !l.smart && !l.adjustment && !l.fill; }
+bool pixelLayer(const Layer& l) { return !l.group && !l.text && !l.shape && !l.smart && !l.adjustment && !l.filterLayer && !l.fill; }
 
 // Calques que le remplissage d'après le contenu complète : l'arrière-plan et, si les pixels rognés partent, le calque de
 // pixels actif visible et sans verrou ; sans arrière-plan, le calque actif.

@@ -8996,6 +8996,14 @@ or drop a file in the window.</translation>
         <translation>CSS copied.</translation>
     </message>
     <message>
+        <source>Le calque de filtre « %1 » a été omis du SVG.</source>
+        <translation>Filter layer “%1” was omitted from the SVG.</translation>
+    </message>
+    <message>
+        <source>Copier le SVG</source>
+        <translation>Copy SVG</translation>
+    </message>
+    <message>
         <source>SVG copié.</source>
         <translation>SVG copied.</translation>
     </message>
@@ -11854,6 +11862,10 @@ Do you want to continue?</translation>
     <message>
         <source>Symétrie axe vertical</source>
         <translation>Flip Vertical</translation>
+    </message>
+    <message>
+        <source>Modifier le filtre…</source>
+        <translation>Edit Filter…</translation>
     </message>
     <message>
         <source>Sélectionner et masquer…</source>
@@ -18751,6 +18763,14 @@ Do you want to continue?</translation>
         <translation>None</translation>
     </message>
     <message>
+        <source>Nouveau calque de filtre « %1 »</source>
+        <translation>New Filter Layer “%1”</translation>
+    </message>
+    <message>
+        <source>Modifier le calque de filtre « %1 »</source>
+        <translation>Edit Filter Layer “%1”</translation>
+    </message>
+    <message>
         <source>Transparence</source>
         <translation>Opacity</translation>
     </message>
@@ -24620,6 +24640,10 @@ Do you want to continue?</translation>
         <translation>The file is damaged (unreadable smart filters).</translation>
     </message>
     <message>
+        <source>Le fichier est endommagé (calque de filtre illisible).</source>
+        <translation>The file is damaged (unreadable filter layer).</translation>
+    </message>
+    <message>
         <source>Le fichier est endommagé (réglage sans calque).</source>
         <translation>The file is damaged (adjustment without layer).</translation>
     </message>
@@ -26064,6 +26088,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>objet dynamique enregistré comme des pixels</source>
         <translation>Smart Object saved as pixels</translation>
+    </message>
+    <message>
+        <source>le format PSD ne prend pas en charge les calques de filtre. Ce calque est omis.</source>
+        <translation>PSD does not support filter layers. This layer was omitted.</translation>
+    </message>
+    <message>
+        <source>le filtre de base est omis. Ce calque est enregistré sans écrêtage.</source>
+        <translation>The filter used as the base was omitted. This layer was saved unclipped.</translation>
     </message>
     <message>
         <source>Un PSD ne tient que %1 couches alpha : les suivantes ne sont pas enregistrées.</source>
@@ -27575,6 +27607,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>les masques des groupes ne sont pas enregistrés en OpenRaster</source>
         <translation>group masks are not saved in OpenRaster</translation>
+    </message>
+    <message>
+        <source>OpenRaster ignore ce calque de filtre. L&apos;image fusionnée garde son effet.</source>
+        <translation>OpenRaster omits this filter layer. The merged image retains its effect.</translation>
     </message>
     <message>
         <source>les calques de réglage ne s&apos;enregistrent pas en OpenRaster et ont été laissés de côté (l&apos;image fusionnée garde leur effet)</source>

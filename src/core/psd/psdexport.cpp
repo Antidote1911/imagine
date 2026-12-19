@@ -503,10 +503,21 @@ void Writing::layers()
     std::vector<int> opened(static_cast<size_t>(doc_.layerCount()) + 1, 0);
     for (int i = 0; i < doc_.layerCount(); ++i)
         if (doc_.isGroup(i)) ++opened[static_cast<size_t>(doc_.subtreeStart(i))];
+    std::vector<bool> filterBase(opened.size());
     for (int i = 0; i < doc_.layerCount(); ++i) {
         for (int k = opened[static_cast<size_t>(i)]; k > 0; --k) divider();
         const Layer& l = doc_.layer(i);
+        const auto depth = static_cast<size_t>(l.depth);
+        if (!l.clipped) filterBase[depth] = l.filterLayer != nullptr;
+        if (l.filterLayer) {
+            note(l, translate("core", "le format PSD ne prend pas en charge les calques de filtre. Ce calque est omis.").c_str());
+            continue;
+        }
         record(l);
+        if (l.clipped && filterBase[depth]) {
+            out_.file.layers.back().clipping = false;
+            note(l, translate("core", "le filtre de base est omis. Ce calque est enregistré sans écrêtage.").c_str());
+        }
         const auto link = links.find(l.link);
         links_.u16(l.link && link != links.end() ? link->second : 0);
     }
@@ -546,7 +557,7 @@ bool sameLayer(const Layer& a, const Layer& b)
 {
     const auto settings = [](const Layer& l) {
         return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.stroke, l.text, l.smart, l.group, l.frame,
-                        l.artboard, l.depth, l.background, l.adjustment, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
+                        l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
     };
     return settings(a) == settings(b) && samePlane(a, b) && a.mask.has_value() == b.mask.has_value() && (!a.mask || sameMask(*a.mask, *b.mask));
 }

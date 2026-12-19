@@ -66,18 +66,27 @@ std::string escaped(const std::string& s, bool text)
 }
 
 // Ce que montre le calque i à pleine opacité, seul, sur la zone de travail (masques, contour et effets compris)
-Rect shownBounds(const Document& doc, int i)
+Rect shownBounds(const Document& doc, int i, std::vector<std::string>* omitted = nullptr)
 {
     const int start = doc.subtreeStart(i), base = doc.depth(i);
     std::vector<Layer> block(doc.layers().begin() + start, doc.layers().begin() + i + 1);
-    for (Layer& l : block) l.depth -= base;
+    std::vector<bool> filterBase(block.size());
+    for (Layer& l : block) {
+        l.depth -= base;
+        const auto depth = static_cast<size_t>(l.depth);
+        if (!l.clipped) filterBase[depth] = l.filterLayer != nullptr;
+        else if (filterBase[depth]) l.clipped = false;
+        if (l.filterLayer && omitted) omitted->push_back(l.name);
+    }
+    std::erase_if(block, [](const Layer& l) { return l.filterLayer != nullptr; });
     block.back().visible = true;
     block.back().opacity = 255;
     block.back().clipped = false;
     Document solo(doc.width(), doc.height());
     solo.light = doc.light;
     solo.resolution = doc.resolution;
-    solo.restore(std::move(block), i - start);
+    const int top = static_cast<int>(block.size()) - 1;
+    solo.restore(std::move(block), top);
     constexpr int kRows = 64;
     std::vector<uint8_t> row(static_cast<size_t>(doc.width()) * 4 * kRows);
     int x0 = doc.width(), y0 = doc.height(), x1 = -1, y1 = -1;
@@ -203,7 +212,7 @@ struct Writer {
         std::string element;
         if (l.group)
             for (int c : doc.childrenOf(i)) element += layer(c, true);
-        else if (l.adjustment) return {};
+        else if (l.adjustment || l.filterLayer) return {};
         else if (l.fill) element = l.vmask ? path(l) : std::string();
         else if (l.text) element = text(i);
         else element = image(i);
@@ -238,11 +247,11 @@ std::string svgNumber(double v)
 
 std::string svgOpacity(double v) { return svgNumber(std::round(std::clamp(v, 0.0, 1.0) * 255 + 1e-3) / 255); }
 
-std::string layerSvg(const Document& doc, const std::string& defaultFamily, const SvgTextLayout& layout)
+std::string layerSvg(const Document& doc, const std::string& defaultFamily, const SvgTextLayout& layout, std::vector<std::string>* omitted)
 {
     if (!canCopyCss(doc)) return {};
     const int i = doc.selectedLayers()[0];
-    const Rect b = shownBounds(doc, i);
+    const Rect b = shownBounds(doc, i, omitted);
     Writer w{doc, defaultFamily, layout, double(b.x), double(b.y)};
     return "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"" + std::to_string(b.w) + "px\" height=\"" +
            std::to_string(b.h) + "px\">\n" + w.layer(i, false) + "</svg>";

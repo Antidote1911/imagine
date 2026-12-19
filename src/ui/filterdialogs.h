@@ -16,6 +16,9 @@
 
 class QWidget;
 
+// Calque de filtre autonome : création (index négatif) ou édition de ses paramètres.
+void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index = -1);
+
 // Graine des filtres aléatoires (Ajout de bruit, Nuages…) : une nouvelle à chaque appel, sauf quand un filtre
 // dynamique est reconstruit (setFilterSeedOverride) ; lastFilterSeed rend la dernière donnée, gardée avec le filtre
 uint32_t filterSeed();

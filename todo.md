@@ -11,7 +11,7 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
 - `[x]` fait dans Imagine, `[ ]` à faire.
 - Inventaire tiré du dépôt `storytold/photocraft` : catalogue des menus (670 commandes), liste des outils
   (72), tables de formats, `docs/gaps.md`.
-- Avancement : menus 669/692, outils 72/72.
+- Avancement : menus 691/714, outils 72/72.
 
 ## 0. La base
 
@@ -1076,7 +1076,7 @@ Reste aussi, pour chaque outil : sa barre d'options, son menu contextuel, ses to
 Pour le pinceau : formes prédéfinies, forme importée d'une image (`.abr`), texture, forme double, pose du
 pinceau (dynamique de forme, diffusion, dynamique de la couleur, transfert, lissage et symétrie sont faits).
 
-## 3. Menus (692 commandes)
+## 3. Menus (714 commandes)
 
 Toutes les commandes sont dans les menus d'Imagine, dans l'ordre de Photoshop ; celles qui ne sont pas
 faites sont grisées. Les libellés viennent de `tools/menus_fr.tsv` (vocabulaire de la version française
@@ -1362,7 +1362,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Outil Compteur
 - [x] Placer le marqueur d'échelle…
 
-### Menu Calque — 169 commandes
+### Menu Calque — 191 commandes
 
 
 **Nouveau**
@@ -1460,7 +1460,35 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Isohélie…
 - [x] Seuil…
 - [x] Courbe de transfert de dégradé…
-- [x] Fondre dans la scène (IA) (menu Calque, après les calques de réglage ; règle d'activation de PhotoCraft relevée sur
+
+**Nouveau calque de filtre**
+
+- [x] Flou › Calque Flou
+- [x] Flou › Calque Plus flou
+- [x] Flou › Calque Flou gaussien…
+- [x] Flou › Calque Flou par moyenne…
+- [x] Flou › Calque Flou directionnel…
+- [x] Flou › Calque Flou de surface…
+- [x] Renforcement › Calque Renforcement
+- [x] Renforcement › Calque Plus net
+- [x] Renforcement › Calque Contours plus nets
+- [x] Renforcement › Calque Accentuation…
+- [x] Renforcement › Calque Netteté optimisée…
+- [x] Bruit › Calque Ajout de bruit…
+- [x] Bruit › Calque Flou intérieur
+- [x] Bruit › Calque Médiane…
+- [x] Bruit › Calque Antipoussière…
+- [x] Pixellisation › Calque Mosaïque…
+- [x] Esthétiques › Calque Estampage…
+- [x] Esthétiques › Calque Tracé des contours
+- [x] Esthétiques › Calque Solarisation
+- [x] Divers › Calque Passe-haut…
+- [x] Divers › Calque Minimum…
+- [x] Divers › Calque Maximum…
+
+**Calque**
+
+- [x] Fondre dans la scène (IA) (menu Calque, après les calques de filtre, règle d'activation de PhotoCraft relevée sur
       Photoshop ; comme PhotoCraft, sans service d'IA configuré, la commande le dit et ne change rien)
 
 **Masque de fusion**
@@ -2416,7 +2444,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       tracé, retouches franches et douces combinées sur 8 bits, frange exclue de la zone d’échantillonnage.
 - [x] Opacité de fond et huit modes spéciaux (#23394, #23763, #15697). Le Fond reste dans la formule
       du mode avec les effets, les contours vectoriels et l’écrêtage. Vérifié en RVB 8, 16 et 32 bits.
-- [ ] Calques de filtre (#11408)
+- [x] Calques de filtre (#11408). Les 22 filtres portent sur les calques visibles en dessous dans la même pile.
+      La sélection devient un masque. Aperçu, réouverture des 14 dialogues, historique, écrêtage, opacité, modes de
+      fusion, couches et Fusion si. Rendu par tuiles en 8, 16 et 32 bits. Les fichiers `.imagine` qui en contiennent
+      demandent la version 2 du format. Les formats PSD, PSB, OpenRaster et la copie SVG signalent les omissions.
 - [x] Remplir (#16707). Conserver les zones transparentes tient compte du verrou et de l’arrière-plan.
       Derrière et Effacer grisent et ignorent la case sans modifier la préférence.
 - [x] Remplissage de contour (#22322). Main levée, segments avec Alt, rectangle et ellipse. Fond, trait ou les

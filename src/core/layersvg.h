@@ -22,7 +22,7 @@ struct SvgTextLine {
 using SvgTextLayout = std::function<std::vector<SvgTextLine>(const TextContent&)>;
 
 // Le SVG du calque choisi, vide si la commande n'est pas possible. defaultFamily : la police d'un texte sans famille.
-std::string layerSvg(const Document& doc, const std::string& defaultFamily, const SvgTextLayout& layout = {});
+std::string layerSvg(const Document& doc, const std::string& defaultFamily, const SvgTextLayout& layout = {}, std::vector<std::string>* omitted = nullptr);
 
 // Formats de Photoshop, exposés pour les tests
 std::string svgNumber(double v);      // toujours trois décimales, jamais « -0.000 »

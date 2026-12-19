@@ -73,6 +73,22 @@ std::string Document::copyName(const std::string& name, const std::string& copy)
     return out;
 }
 
+namespace {
+// Un filtre ne doit ni couper une chaîne d'écrêtage, ni en prendre la base.
+// Les enfants d'un groupe écrêté précèdent ce groupe dans le tableau.
+int aboveClipping(const std::vector<Layer>& layers, int at, int depth)
+{
+    const int n = static_cast<int>(layers.size());
+    while (at < n) {
+        int i = at;
+        while (i < n && layers[static_cast<size_t>(i)].depth > depth) ++i;
+        if (i == n || layers[static_cast<size_t>(i)].depth != depth || !layers[static_cast<size_t>(i)].clipped) break;
+        at = i + 1;
+    }
+    return at;
+}
+} // namespace
+
 bool Document::insertLayers(std::vector<Layer> copies)
 {
     if (copies.empty()) return false;
@@ -97,8 +113,10 @@ bool Document::insertLayers(std::vector<Layer> copies)
         l.depth += base;
     }
     const int n = static_cast<int>(copies.size());
-    layers_.insert(layers_.begin() + top + 1, std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
-    active_ = top + n;
+    const bool filter = std::any_of(copies.begin(), copies.end(), [base](const Layer& l) { return l.depth == base && l.filterLayer; });
+    const int at = filter ? aboveClipping(layers_, top + 1, base) : top + 1;
+    layers_.insert(layers_.begin() + at, std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
+    active_ = at + n - 1;
     if (!validTree()) {
         layers_ = before;
         active_ = beforeActive;
@@ -218,13 +236,16 @@ std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active)
     if (a.group && a.expanded && !a.frame) return {active, a.depth + 1};
     return {active + 1, a.depth};
 }
+
 } // namespace
 
-int Document::addLayer(std::string name)
+int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filter)
 {
     Layer l;
     l.name = std::move(name);
-    const auto [at, depth] = hasActive() ? insertionPoint(layers_, active_) : std::pair<int, int>{layerCount(), 0};
+    auto [at, depth] = hasActive() ? insertionPoint(layers_, active_) : std::pair<int, int>{layerCount(), 0};
+    l.filterLayer = std::move(filter);
+    if (l.filterLayer) at = aboveClipping(layers_, at, depth);
     l.depth = depth;
     clearSelected();
     layers_.insert(layers_.begin() + at, std::move(l));
@@ -268,7 +289,7 @@ void Document::settleClipped(int i, const ClipGroup& before)
         const int above = siblingAbove(i), below = siblingBelow(i);
         const bool joins = above >= 0 && layers_[static_cast<size_t>(above)].clipped;
         const bool stays = before.wasClipped && below >= 0 && (layers_[static_cast<size_t>(below)].clipped || in(below));
-        l.clipped = !l.background && (joins || stays);
+        l.clipped = !l.background && !l.filterLayer && (joins || stays);
     }
     // La base est partie : ceux qui lui étaient écrêtés sont libérés
     if (!before.members.empty() && !before.wasClipped)
@@ -373,7 +394,7 @@ int Document::createStyleLayers(int i)
 
 bool Document::canClip(int i) const
 {
-    if (i < 0 || i >= layerCount() || layers_[static_cast<size_t>(i)].background) return false;
+    if (i < 0 || i >= layerCount() || layer(i).background || layer(i).filterLayer) return false;
     const auto siblings = childrenOf(parentOf(i));
     return !siblings.empty() && siblings.front() != i;
 }
@@ -429,8 +450,9 @@ int Document::duplicateLayer(int i)
         l.background = false; // la copie de l'arrière-plan est un calque ordinaire
         l.uid = newLayerUid();
     }
-    layers_.insert(layers_.begin() + i + 1, copy.begin(), copy.end());
-    active_ = i + 1 + (i - s);
+    const int at = copy.back().filterLayer ? aboveClipping(layers_, i + 1, depth(i)) : i + 1;
+    layers_.insert(layers_.begin() + at, copy.begin(), copy.end());
+    active_ = at + (i - s);
     return active_;
 }
 
@@ -471,6 +493,8 @@ bool Document::moveBlocks(std::vector<int> tops, int at, int newDepth)
         }
     }
     const int count = static_cast<int>(block.size());
+    if (std::any_of(tops.begin(), tops.end(), [&](int i) { return layer(i).filterLayer != nullptr; }))
+        restAt = aboveClipping(rest, restAt, newDepth);
     rest.insert(rest.begin() + restAt, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
     bool same = true;
     for (int k = 0; k < n && same; ++k)
@@ -519,6 +543,13 @@ int Document::moveBlock(int i, int at, int newDepth)
     std::vector<Layer> before = layers_;
     std::vector<Layer> block(std::make_move_iterator(layers_.begin() + s), std::make_move_iterator(layers_.begin() + i + 1));
     layers_.erase(layers_.begin() + s, layers_.begin() + i + 1);
+    if (block.back().filterLayer) {
+        at = aboveClipping(layers_, at, newDepth);
+        if (at == s && newDepth == block.back().depth) {
+            layers_ = std::move(before);
+            return -1;
+        }
+    }
     const int shift = newDepth - block.back().depth;
     for (Layer& l : block) l.depth += shift;
     layers_.insert(layers_.begin() + at, std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
@@ -738,7 +769,8 @@ Rect paintedBounds(const std::vector<Layer>& layers, Rect canvas)
                 const int x = static_cast<int>(std::floor((*b)[0] - m)), y = static_cast<int>(std::floor((*b)[1] - m));
                 area = area.united({x, y, static_cast<int>(std::ceil((*b)[2] + m)) - x, static_cast<int>(std::ceil((*b)[3] + m)) - y});
             }
-        if (!l.group && !l.adjustment) area = area.united(l.fill ? canvas : l.bounds());
+        if (l.filterLayer) area = area.united(canvas);
+        else if (!l.group && !l.adjustment) area = area.united(l.fill ? canvas : l.bounds());
     }
     return area.empty() ? area : Rect{area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin};
 }
@@ -789,7 +821,7 @@ bool Document::mergeDownNative(int i)
 bool Document::mergeDown(int i)
 {
     if (!canMergeDown(i)) return false;
-    if (!color.format.plainRgb8()) return mergeDownNative(i);
+    if (!color.format.plainRgb8() || filterMargin() >= 0) return mergeDownNative(i);
     if (isGroup(i)) {
         // Le groupe devient un calque : son contenu fusionné (comme un groupe isolé), avec son masque
         const int s = subtreeStart(i);
@@ -1065,6 +1097,7 @@ bool Document::hasContent(Rect r) const
     for (int i = 0; i < layerCount(); ++i) {
         const Layer& l = layers_[static_cast<size_t>(i)];
         if (!l.visible || l.opacity == 0) continue;
+        if (l.filterLayer) return true; // le filtre peut étendre la couverture des pixels voisins
         // Un style de calque peut peindre autour du calque (ou du groupe)
         if (l.style && l.style->active()) {
             const int m = effectsMargin(*l.style);
@@ -1094,7 +1127,7 @@ void Document::composite(Rect r, uint8_t* out, std::ptrdiff_t stride) const
     const Rect full = r;
     r = r.intersected(bounds());
     if (r.empty()) return;
-    if (!color.format.plainRgb8() && color.format.mode != ColorMode::Multichannel) {
+    if ((!color.format.plainRgb8() || filterMargin() >= 0) && color.format.mode != ColorMode::Multichannel) {
         compositeProxy(r, out + (r.y - full.y) * stride + static_cast<std::ptrdiff_t>(r.x - full.x) * 4, stride);
         return;
     }
@@ -1242,7 +1275,7 @@ bool Document::clippedGroupPassesThrough(int i) const
         const std::vector<int> inside = childrenOf(g);
         return std::any_of(inside.begin(), inside.end(), [&](int c) {
             const Layer& cl = layers_[static_cast<size_t>(c)];
-            return cl.visible && (cl.adjustment || (cl.group && cl.blend == BlendMode::PassThrough && holdsAdjustment(c)));
+            return cl.visible && (cl.adjustment || cl.filterLayer || (cl.group && cl.blend == BlendMode::PassThrough && holdsAdjustment(c)));
         });
     };
     return holdsAdjustment(i);
@@ -1591,7 +1624,17 @@ std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas
     return out;
 }
 
-// Un calque (pixels, remplissage, réglage ou groupe) fusionné dans out avec cette opacité et ce mode
+int Document::filterMargin() const
+{
+    int margin = -1;
+    for (int i = 0; i < layerCount(); ++i) {
+        const Layer& l = layer(i);
+        if (l.filterLayer && l.opacity && shown(i))
+            margin = std::min(std::max(w_, h_), std::max(margin, 0) + l.filterLayer->reach());
+    }
+    return margin;
+}
+
 int Document::styleMargin() const
 {
     int m = 0;
@@ -1687,6 +1730,7 @@ struct LayerSig {
     std::optional<ShapeStroke> stroke;
     std::shared_ptr<const TextContent> text;
     std::shared_ptr<const Adjustment> adjustment;
+    std::shared_ptr<const FilterLayer> filterLayer;
     std::shared_ptr<const FillContent> fill;
     std::shared_ptr<const LayerStyle> style;
     AdvancedBlending advanced;
@@ -1727,6 +1771,7 @@ LayerSig layerSig(const Layer& l)
     g.stroke = l.stroke;
     g.text = l.text;
     g.adjustment = l.adjustment;
+    g.filterLayer = l.filterLayer;
     g.fill = l.fill;
     g.style = l.style;
     g.advanced = l.advanced;

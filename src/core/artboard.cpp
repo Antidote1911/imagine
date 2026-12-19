@@ -135,7 +135,7 @@ Rect shownBounds(const Document& doc, int i)
             if (doc.layer(c).visible) r = r.united(shownBounds(doc, c));
         return r;
     }
-    if (l.adjustment) return {};
+    if (l.adjustment || l.filterLayer) return {};
     if (l.vmask)
         if (const auto cb = l.vmask->path.controlBounds()) {
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));

@@ -39,7 +39,7 @@ bool isShape(const Layer& l) { return l.fill && l.vmask; }
 
 bool hasCss(const Layer& l)
 {
-    if (l.adjustment) return false;
+    if (l.adjustment || l.filterLayer) return false;
     if (l.fill) return l.vmask.has_value();
     return true;
 }

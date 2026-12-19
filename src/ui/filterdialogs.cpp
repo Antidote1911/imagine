@@ -62,9 +62,56 @@ using DocColor = img::DocumentColor;
 
 std::array<float, 3> rgbOf(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
 
+// Les mêmes champs servent à appliquer le filtre aux pixels ou à enregistrer ses
+// paramètres. L'aperçu d'un calque porte toujours sur la pile à sa vraie résolution.
+struct FilterLayerEdit {
+    Session* session;
+    const img::Document& before;
+    img::Document& trial;
+    int index;
+    img::FilterLayer filter;
+    bool creating;
+    bool accepted = false;
+
+    void run(AdjustDialog& dlg, std::initializer_list<QWidget*> controls)
+    {
+        if (!creating) {
+            size_t i = 0;
+            for (QWidget* w : controls) {
+                const float v = filter.params.at(i++);
+                if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) field->setValue(v);
+                else if (auto* combo = qobject_cast<QComboBox*>(w)) combo->setCurrentIndex(static_cast<int>(v));
+                else if (auto* button = qobject_cast<QAbstractButton*>(w)) button->setChecked(v != 0);
+            }
+        }
+        const auto read = [&] {
+            size_t i = 0;
+            for (QWidget* w : controls) {
+                float& v = filter.params.at(i++);
+                if (auto* field = qobject_cast<QDoubleSpinBox*>(w)) v = static_cast<float>(field->value());
+                else if (auto* combo = qobject_cast<QComboBox*>(w)) v = static_cast<float>(combo->currentIndex());
+                else if (auto* button = qobject_cast<QAbstractButton*>(w)) v = button->isChecked() ? 1.f : 0.f;
+            }
+            trial.layer(index).filterLayer = std::make_shared<const img::FilterLayer>(filter);
+        };
+        dlg.setOwnPreview(nullptr, [&](bool shown) {
+            if (shown) read();
+            session->previewDocument(shown ? trial : before);
+        });
+        accepted = dlg.run(QString());
+        if (accepted) read(); // même si l'aperçu est décoché ou si le dernier changement est en attente
+        session->previewDocument(before);
+    }
+};
+
 // Ouvre la boîte (aperçu par fn()) ; à OK, rend le filtre appliqué
-std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const QString& name, const std::function<Fn()>& fn)
+std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const QString& name, const std::function<Fn()>& fn,
+                                    FilterLayerEdit* layer = nullptr, std::initializer_list<QWidget*> controls = {})
 {
+    if (layer) {
+        layer->run(dlg, controls);
+        return std::nullopt;
+    }
     dlg.setFilter([session, fn] { return makeFilter(session, fn()); });
     if (!dlg.run(name)) return std::nullopt;
     return LastFilter{name, fn()};
@@ -102,31 +149,41 @@ Session::Filter makeFilter(Session* session, FilterFn fn)
     };
 }
 
-std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureGaussianBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou gaussien"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("gaussianRadius"), 1), 1, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou gaussien"), [radius] {
         const float v = static_cast<float>(radius->value());
         return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::gaussianBlur(px, w, h, v); }, kLayer, kChannels);
-    });
+    }, layer, {radius});
     if (r) remember(QStringLiteral("gaussianRadius"), radius->value());
     return r;
 }
 
-std::optional<LastFilter> runBoxBlur(QWidget* parent, Session* session)
+std::optional<LastFilter> runGaussianBlur(QWidget* parent, Session* session)
+{
+    return configureGaussianBlur(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureBoxBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou par moyenne"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 2000, remembered(QStringLiteral("boxRadius"), 1), 0, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Flou par moyenne"), [radius] {
         const int v = static_cast<int>(radius->value());
         return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::boxBlur(px, w, h, v); }, kLayer, kChannels);
-    });
+    }, layer, {radius});
     if (r) remember(QStringLiteral("boxRadius"), radius->value());
     return r;
 }
 
-std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
+std::optional<LastFilter> runBoxBlur(QWidget* parent, Session* session)
+{
+    return configureBoxBlur(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureSurfaceBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou de surface"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 100, remembered(QStringLiteral("surfaceRadius"), 5), 0, QObject::tr("pixels"));
@@ -139,7 +196,7 @@ std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
                        for (img::FloatImage* p : {&px, &black})
                            if (!p->empty()) img::surfaceBlur(*p, w, h, rv, t, c.format.sample != img::SampleType::U8);
                    }});
-    });
+    }, layer, {radius, threshold});
     if (r) {
         remember(QStringLiteral("surfaceRadius"), radius->value());
         remember(QStringLiteral("surfaceThreshold"), threshold->value());
@@ -147,7 +204,12 @@ std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session)
+std::optional<LastFilter> runSurfaceBlur(QWidget* parent, Session* session)
+{
+    return configureSurfaceBlur(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureUnsharpMask(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Accentuation"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("unsharpAmount"), 50), 0, QStringLiteral("%"));
@@ -156,7 +218,7 @@ std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Accentuation"), [amount, radius, threshold] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), t = static_cast<float>(threshold->value());
         return Fn([a, rv, t](img::FloatImage& px, int w, int h, int, int) { img::unsharpMask(px, w, h, a, rv, t, true); }, kLayer, kChannels);
-    });
+    }, layer, {amount, radius, threshold});
     if (r) {
         remember(QStringLiteral("unsharpAmount"), amount->value());
         remember(QStringLiteral("unsharpRadius"), radius->value());
@@ -165,7 +227,12 @@ std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
+std::optional<LastFilter> runUnsharpMask(QWidget* parent, Session* session)
+{
+    return configureUnsharpMask(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureAddNoise(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Ajout de bruit"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Quantité :"), 0.1, 400, remembered(QStringLiteral("noiseAmount"), 12.5), 2, QStringLiteral("%"));
@@ -175,7 +242,8 @@ std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
     auto* box = new QVBoxLayout(group);
     box->addWidget(uniform);
     box->addWidget(gaussian);
-    (remembered(QStringLiteral("noiseGaussian"), 0) != 0 ? gaussian : uniform)->setChecked(true);
+    const bool normal = layer && !layer->creating ? layer->filter.params[1] != 0 : remembered(QStringLiteral("noiseGaussian"), 0) != 0;
+    (normal ? gaussian : uniform)->setChecked(true);
     dlg.addRow(group);
     auto* mono = new QCheckBox(QObject::tr("Monochromatique"));
     mono->setChecked(remembered(QStringLiteral("noiseMono"), 0) != 0);
@@ -183,19 +251,24 @@ std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
     QObject::connect(gaussian, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
     QObject::connect(mono, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
     // Un nouveau bruit à chaque application, stable pendant l'aperçu
-    const uint32_t seed = filterSeed();
+    const uint32_t seed = layer ? layer->filter.seed : filterSeed();
     const auto r = runFilter(dlg, session, QObject::tr("Ajout de bruit"), [=] {
         const float a = static_cast<float>(amount->value());
         const bool g = gaussian->isChecked(), m = mono->isChecked();
         return Fn([a, g, m, seed](img::FloatImage& px, int w, int h, int x0, int y0) { img::addNoise(px, w, h, x0, y0, a, g, m, seed); }, kLayer,
                   img::perChannel([a, g, m, seed](Px& px, int w, int h, int x0, int y0, int first) { img::addNoise(px, w, h, x0, y0, a, g, m, seed, first); }, false));
-    });
+    }, layer, {amount, gaussian, mono});
     if (r) {
         remember(QStringLiteral("noiseAmount"), amount->value());
         remember(QStringLiteral("noiseGaussian"), gaussian->isChecked() ? 1 : 0);
         remember(QStringLiteral("noiseMono"), mono->isChecked() ? 1 : 0);
     }
     return r;
+}
+
+std::optional<LastFilter> runAddNoise(QWidget* parent, Session* session)
+{
+    return configureAddNoise(parent, session, nullptr);
 }
 
 namespace {
@@ -209,19 +282,24 @@ img::FilterExact exactMedian(int radius, float threshold)
 }
 } // namespace
 
-std::optional<LastFilter> runMedian(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureMedian(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Médiane"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("medianRadius"), 1), 0, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Médiane"), [radius] {
         const int v = static_cast<int>(radius->value());
         return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, v); }, kLayer, exactMedian(v, -1));
-    });
+    }, layer, {radius});
     if (r) remember(QStringLiteral("medianRadius"), radius->value());
     return r;
 }
 
-std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
+std::optional<LastFilter> runMedian(QWidget* parent, Session* session)
+{
+    return configureMedian(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureDustAndScratches(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Antipoussière"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 1, 500, remembered(QStringLiteral("dustRadius"), 1), 0, QObject::tr("pixels"));
@@ -230,7 +308,7 @@ std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
         const int rv = static_cast<int>(radius->value());
         const float t = static_cast<float>(threshold->value());
         return Fn([rv, t](img::FloatImage& px, int w, int h, int, int) { img::median(px, w, h, rv, t); }, kLayer, exactMedian(rv, t));
-    });
+    }, layer, {radius, threshold});
     if (r) {
         remember(QStringLiteral("dustRadius"), radius->value());
         remember(QStringLiteral("dustThreshold"), threshold->value());
@@ -238,21 +316,31 @@ std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
     return r;
 }
 
-std::optional<LastFilter> runHighPass(QWidget* parent, Session* session)
+std::optional<LastFilter> runDustAndScratches(QWidget* parent, Session* session)
+{
+    return configureDustAndScratches(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureHighPass(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Passe-haut"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 1000, remembered(QStringLiteral("highPassRadius"), 10), 1, QObject::tr("pixels"));
     const auto r = runFilter(dlg, session, QObject::tr("Passe-haut"), [radius] {
         const float v = static_cast<float>(radius->value());
         return Fn([v](img::FloatImage& px, int w, int h, int, int) { img::highPass(px, w, h, v); }, kLayer, kChannels);
-    });
+    }, layer, {radius});
     if (r) remember(QStringLiteral("highPassRadius"), radius->value());
     return r;
 }
 
+std::optional<LastFilter> runHighPass(QWidget* parent, Session* session)
+{
+    return configureHighPass(parent, session, nullptr);
+}
+
 namespace {
 
-std::optional<LastFilter> runMinMax(QWidget* parent, Session* session, bool maximum)
+std::optional<LastFilter> configureMinMax(QWidget* parent, Session* session, bool maximum, FilterLayerEdit* layer)
 {
     const QString name = maximum ? QObject::tr("Maximum") : QObject::tr("Minimum");
     const QString key = maximum ? QStringLiteral("maximum") : QStringLiteral("minimum");
@@ -268,7 +356,7 @@ std::optional<LastFilter> runMinMax(QWidget* parent, Session* session, bool maxi
         const bool round = preserve->currentIndex() == 1;
         return Fn([v, round, maximum](img::FloatImage& px, int w, int h, int, int) { img::minMax(px, w, h, v, maximum, round); }, kLayer,
                   img::perChannel([v, round, maximum](Px& px, int w, int h, int, int, int) { img::minMax(px, w, h, v, maximum, round); }, true));
-    });
+    }, layer, {radius, preserve});
     if (r) {
         remember(key + QStringLiteral("Radius"), radius->value());
         remember(key + QStringLiteral("Round"), preserve->currentIndex());
@@ -280,12 +368,12 @@ std::optional<LastFilter> runMinMax(QWidget* parent, Session* session, bool maxi
 
 std::optional<LastFilter> runMinimum(QWidget* parent, Session* session)
 {
-    return runMinMax(parent, session, false);
+    return configureMinMax(parent, session, false, nullptr);
 }
 
 std::optional<LastFilter> runMaximum(QWidget* parent, Session* session)
 {
-    return runMinMax(parent, session, true);
+    return configureMinMax(parent, session, true, nullptr);
 }
 
 std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QColor& background)
@@ -341,19 +429,24 @@ std::optional<LastFilter> runOffset(QWidget* parent, Session* session, const QCo
     return r;
 }
 
-std::optional<LastFilter> runMosaic(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureMosaic(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Mosaïque"));
     QDoubleSpinBox* cell = field(dlg, QObject::tr("Taille de la cellule :"), 2, 200, remembered(QStringLiteral("mosaicCell"), 10), 0, QObject::tr("carré(s)"));
     const auto r = runFilter(dlg, session, QObject::tr("Mosaïque"), [cell] {
         const int v = static_cast<int>(cell->value());
         return Fn([v](img::FloatImage& px, int w, int h, int x0, int y0) { img::mosaic(px, w, h, x0, y0, v); }, kLayer, kChannels);
-    });
+    }, layer, {cell});
     if (r) remember(QStringLiteral("mosaicCell"), cell->value());
     return r;
 }
 
-std::optional<LastFilter> runEmboss(QWidget* parent, Session* session)
+std::optional<LastFilter> runMosaic(QWidget* parent, Session* session)
+{
+    return configureMosaic(parent, session, nullptr);
+}
+
+static std::optional<LastFilter> configureEmboss(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Estampage"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -180, 180, remembered(QStringLiteral("embossAngle"), 135), 0, QStringLiteral("°"));
@@ -362,13 +455,18 @@ std::optional<LastFilter> runEmboss(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Estampage"), [angle, height, amount] {
         const float a = static_cast<float>(angle->value()), hv = static_cast<float>(height->value()), k = static_cast<float>(amount->value());
         return Fn([a, hv, k](img::FloatImage& px, int w, int h, int, int) { img::emboss(px, w, h, a, hv, k); }, kLayer, kRgb);
-    });
+    }, layer, {angle, height, amount});
     if (r) {
         remember(QStringLiteral("embossAngle"), angle->value());
         remember(QStringLiteral("embossHeight"), height->value());
         remember(QStringLiteral("embossAmount"), amount->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runEmboss(QWidget* parent, Session* session)
+{
+    return configureEmboss(parent, session, nullptr);
 }
 
 namespace {
@@ -441,7 +539,7 @@ private:
 
 } // namespace
 
-std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureMotionBlur(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou directionnel"));
     QDoubleSpinBox* angle = field(dlg, QObject::tr("Angle :"), -360, 360, remembered(QStringLiteral("motionAngle"), 0), 0, QStringLiteral("°"));
@@ -449,12 +547,17 @@ std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Flou directionnel"), [angle, distance] {
         const float a = static_cast<float>(angle->value()), d = static_cast<float>(distance->value());
         return Fn([a, d](img::FloatImage& px, int w, int h, int, int) { img::motionBlur(px, w, h, a, d); }, kLayer, kChannels);
-    });
+    }, layer, {angle, distance});
     if (r) {
         remember(QStringLiteral("motionAngle"), angle->value());
         remember(QStringLiteral("motionDistance"), distance->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runMotionBlur(QWidget* parent, Session* session)
+{
+    return configureMotionBlur(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session)
@@ -1891,7 +1994,7 @@ std::optional<LastFilter> runFibers(QWidget* parent, Session* session, const QCo
     return r;
 }
 
-std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session)
+static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session* session, FilterLayerEdit* layer)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Netteté optimisée"));
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("smartSharpenAmount"), 100), 0, QStringLiteral("%"));
@@ -1905,13 +2008,18 @@ std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session)
     const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), n = static_cast<float>(noise->value());
         return Fn([a, rv, n](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n); }, kLayer, kChannels);
-    });
+    }, layer, {amount, radius, noise});
     if (r) {
         remember(QStringLiteral("smartSharpenAmount"), amount->value());
         remember(QStringLiteral("smartSharpenRadius"), radius->value());
         remember(QStringLiteral("smartSharpenNoise"), noise->value());
     }
     return r;
+}
+
+std::optional<LastFilter> runSmartSharpen(QWidget* parent, Session* session)
+{
+    return configureSmartSharpen(parent, session, nullptr);
 }
 
 std::optional<LastFilter> runTiles(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
@@ -2169,4 +2277,41 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     session->applyFilterNow(makePluginFilter(session, done.fn, error, m.layerCopy, m.overlap), name, m.layerCopy);
     QApplication::restoreOverrideCursor();
     return done;
+}
+
+void runFilterLayer(QWidget* parent, Session* session, img::FilterLayer::Kind kind, const QString& name, int index)
+{
+    using enum img::FilterLayer::Kind;
+    const img::Document before = session->doc();
+    const bool creating = index < 0;
+    if (!creating && (index >= before.layerCount() || !before.layer(index).filterLayer)) return;
+    img::FilterLayer filter = creating ? img::FilterLayer{kind} : *before.layer(index).filterLayer;
+    if (creating && kind == AddNoise) filter.seed = QRandomGenerator::global()->generate();
+    img::Document trial = before;
+    if (creating) {
+        index = trial.addLayer(name.toStdString(), std::make_shared<const img::FilterLayer>(filter));
+        trial.layer(index).mask = trial.hasSelection() ? img::maskFromSelection(trial.selection(), true) : img::LayerMask(255);
+        trial.clearSelection();
+    }
+    FilterLayerEdit edit{session, before, trial, index, filter, creating};
+    switch (filter.kind) {
+    case GaussianBlur: configureGaussianBlur(parent, session, &edit); break;
+    case BoxBlur: configureBoxBlur(parent, session, &edit); break;
+    case SurfaceBlur: configureSurfaceBlur(parent, session, &edit); break;
+    case UnsharpMask: configureUnsharpMask(parent, session, &edit); break;
+    case AddNoise: configureAddNoise(parent, session, &edit); break;
+    case Median: configureMedian(parent, session, &edit); break;
+    case DustAndScratches: configureDustAndScratches(parent, session, &edit); break;
+    case HighPass: configureHighPass(parent, session, &edit); break;
+    case Minimum:
+    case Maximum: configureMinMax(parent, session, filter.kind == Maximum, &edit); break;
+    case Mosaic: configureMosaic(parent, session, &edit); break;
+    case Emboss: configureEmboss(parent, session, &edit); break;
+    case MotionBlur: configureMotionBlur(parent, session, &edit); break;
+    case SmartSharpen: configureSmartSharpen(parent, session, &edit); break;
+    default: edit.accepted = creating; break;
+    }
+    if (!edit.accepted || !edit.filter.valid() || (!creating && filter == edit.filter)) return;
+    const QString label = creating ? QObject::tr("Nouveau calque de filtre « %1 »") : QObject::tr("Modifier le calque de filtre « %1 »");
+    session->commitFilterLayer(std::move(trial), creating, label.arg(name));
 }
