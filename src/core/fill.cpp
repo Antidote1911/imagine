@@ -187,6 +187,47 @@ Rect fillColor(Plane& layer, Rect area, Rgba8 c, const Mask& selection, const Fi
     });
 }
 
+// Les masques et les couches représentent une valeur de couverture, même là où aucune
+// tuile n'est stockée. Une inversion peut changer la valeur de fond sans créer de tuile.
+Rect fadeCoverage(Plane& out, const Plane& before, const Plane& after, Rect canvas, SampleType depth, float opacity,
+                  BlendMode mode, const Mask& selection)
+{
+    const Rect r = before.pixels.fillValue() == after.pixels.fillValue() ? before.bounds().united(after.bounds()) : canvas;
+    const float k = std::clamp(opacity, 0.f, 1.f);
+    if (k == 1.f && (mode == BlendMode::Normal || mode == BlendMode::Dissolve)) {
+        out = after;
+        return r;
+    }
+    out = before;
+    if (k == 0.f || r.empty()) return r;
+    // Bandes bornées, y compris pour un grand PSB.
+    const int width = std::min(r.w, 2048);
+    std::vector<float> result(static_cast<size_t>(width) * kTile), next(static_cast<size_t>(width));
+    std::vector<uint8_t> selected(static_cast<size_t>(width), 255);
+    for (int y = r.y; y < r.bottom(); y += kTile)
+        for (int x = r.x; x < r.right(); x += width) {
+            const Rect band{x, y, std::min(width, r.right() - x), std::min(kTile, r.bottom() - y)};
+            for (int row = 0; row < band.h; ++row) {
+                float* old = result.data() + static_cast<size_t>(row) * static_cast<size_t>(band.w);
+                readCoverage(before.pixels, x - before.x, y + row - before.y, band.w, old);
+                readCoverage(after.pixels, x - after.x, y + row - after.y, band.w, next.data());
+                if (mode != BlendMode::Normal && mode != BlendMode::Dissolve && !selection.empty())
+                    selection.readRow(y + row, x, band.w, selected.data());
+                for (int i = 0; i < band.w; ++i) {
+                    const float a = old[i], b = next[static_cast<size_t>(i)];
+                    if (mode == BlendMode::Normal) old[i] = std::lerp(a, b, k);
+                    else if (mode == BlendMode::Dissolve) old[i] = dissolveNoise(x + i, y + row) < k ? b : a;
+                    else {
+                        const float weight = selected[static_cast<size_t>(i)] / 255.f;
+                        if (weight > 0) old[i] = std::lerp(a, blendColors(mode, {a, a, a}, {b, b, b})[0], k * weight);
+                    }
+                }
+            }
+            writeCoverage(out.pixels, depth, band.translated(-out.x, -out.y), result.data());
+        }
+    return r;
+}
+
 Rect fadePixels(Plane& out, const Plane& before, const Plane& after, uint8_t opacity, BlendMode mode, const Mask& selection)
 {
     out.x = before.x;

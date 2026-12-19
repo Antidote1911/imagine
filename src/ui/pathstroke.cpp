@@ -92,6 +92,6 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
         finishPaint(false);
     }
     if (background == layer->background && before.sameTiles(session_->paintTarget()->pixels)) return false;
-    session_->commit(tr("Contour du tracé"));
+    session_->commit(tr("Contour du tracé"), img::History::Change::PixelEdit);
     return true;
 }

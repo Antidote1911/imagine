@@ -870,7 +870,7 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
     }
 }
 
-void Session::commit(const QString& label)
+void Session::commit(const QString& label, img::History::Change change)
 {
     syncFilterMask();
     toggledFrom_ = -1;
@@ -898,7 +898,7 @@ void Session::commit(const QString& label)
     if (nudge_ == Nudge::Join && history_.index() > 0 && !history_.canRedo() && history_.label(history_.index()) == label.toStdString())
         history_.amend(doc_);
     else
-        history_.push(doc_, label.toStdString());
+        history_.push(doc_, label.toStdString(), change);
     if (nudge_ != Nudge::None) nudge_ = Nudge::Recorded;
     setModified(true);
     emit historyChanged();
@@ -1061,7 +1061,7 @@ void Session::toggleSelectedLayersVisible()
     if (!changed) return;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(show ? tr("Afficher les calques") : tr("Masquer les calques"));
+    commit(show ? tr("Afficher les calques") : tr("Masquer les calques"), img::History::Change::Visibility);
 }
 
 void Session::reverseLayers()
@@ -1297,13 +1297,13 @@ bool Session::removeMatte(bool white)
 {
     if (!canMatte()) return false;
     return painted(img::removeMatte(*doc_.activeLayer(), white ? img::Matte::White : img::Matte::Black, doc_.selection()),
-                   white ? tr("Retirer le cache blanc") : tr("Retirer le cache noir"));
+                   white ? tr("Retirer le cache blanc") : tr("Retirer le cache noir"), img::History::Change::Other);
 }
 
 bool Session::defringe(int width)
 {
     if (!canMatte()) return false;
-    return painted(img::defringe(*doc_.activeLayer(), width, doc_.selection()), tr("Supprimer la frange"));
+    return painted(img::defringe(*doc_.activeLayer(), width, doc_.selection()), tr("Supprimer la frange"), img::History::Change::Other);
 }
 
 bool Session::canTrap() const
@@ -1318,7 +1318,7 @@ bool Session::trap(int width)
     if (!canTrap() || width < 1) return false;
     const img::Rect changed = img::trap(*doc_.activeLayer(), doc_.bounds(), width);
     if (changed.empty()) return false;
-    return painted(changed, tr("Recouvrement"));
+    return painted(changed, tr("Recouvrement"), img::History::Change::Other);
 }
 
 bool Session::canStroke() const
@@ -1339,82 +1339,83 @@ bool Session::stroke(int width, int location, img::Rgba8 color, const img::FillO
     return painted(img::fillColor(*target, doc_.bounds(), targetColor(color), band, o), tr("Contour"));
 }
 
-int Session::fadeStep() const
+// L'historique identifie la nature de l'opération. Son nom, traduit ou choisi par l'utilisateur,
+// ne suffit pas à reconnaître une peinture, une atténuation ou un changement de visibilité.
+std::optional<Session::FadeSource> Session::fadeSource() const
 {
-    int idx = history_.index();
-    // Sautés : une atténuation déjà faite (atténuer de nouveau la remplace) et les états qui n'ont changé que la
-    // visibilité des calques
-    const auto onlyVisibility = [this](int k) {
-        const std::vector<img::Layer>*a = history_.layersAt(k - 1), *b = history_.layersAt(k);
-        if (!a || !b || a->size() != b->size() || history_.widthAt(k - 1) != history_.widthAt(k) || history_.heightAt(k - 1) != history_.heightAt(k))
-            return false;
-        bool changed = false;
-        for (size_t n = 0; n < a->size(); ++n) {
-            const img::Layer &x = (*a)[n], &y = (*b)[n];
-            if (x.uid != y.uid || !x.pixels.sameTiles(y.pixels) || x.x != y.x || x.y != y.y) return false;
-            changed = changed || x.visible != y.visible;
-        }
-        return changed;
+    using Change = img::History::Change;
+    if (isTransforming() || purged_ || editingFilterMask()) return std::nullopt;
+    int i = history_.index();
+    const int channel = alphaTarget();
+    const img::Layer* active = doc_.activeLayer();
+    if (history_.change(i) == Change::Fade) --i;
+    while (history_.change(i) == Change::Visibility) {
+        // L'œil d'un autre calque ne coupe pas Atténuer (#13805).
+        if (channel >= 0 || !active) return std::nullopt;
+        const auto* old = history_.layerAt(i - 1, active->uid);
+        if (!old || old->visible != active->visible) return std::nullopt;
+        --i;
+    }
+    if (i < 1 || history_.change(i) != Change::PixelEdit || history_.widthAt(i - 1) != history_.widthAt(i) ||
+        history_.heightAt(i - 1) != history_.heightAt(i)) return std::nullopt;
+    const auto changed = [](const img::Plane& a, const img::Plane& b) {
+        return a.x != b.x || a.y != b.y || a.pixels.fillValue() != b.pixels.fillValue() || !a.pixels.sameTiles(b.pixels);
     };
-    while (idx >= 1 && (QString::fromStdString(history_.label(idx)).startsWith(tr("Atténuer")) || onlyVisibility(idx))) --idx;
-    return idx;
+    if (channel >= 0) {
+        const auto *was = history_.channelsAt(i - 1), *now = history_.channelsAt(i);
+        const auto k = static_cast<size_t>(channel);
+        if (!was || !now || was->size() != now->size() || k >= now->size()) return std::nullopt;
+        const auto &a = (*was)[k], &b = (*now)[k];
+        if (a.quickMask != b.quickMask || !changed(a.plane, b.plane)) return std::nullopt;
+        return FadeSource{i, &a.plane, &b.plane};
+    }
+    if (!active) return std::nullopt;
+    const auto *was = history_.layersAt(i - 1), *now = history_.layersAt(i);
+    if (!was || !now || was->size() != now->size()) return std::nullopt;
+    std::optional<FadeSource> source;
+    for (size_t k = 0; k < now->size(); ++k) {
+        const auto &a = (*was)[k], &b = (*now)[k];
+        if (a.uid != b.uid || a.mask.has_value() != b.mask.has_value()) return std::nullopt;
+        const bool pixels = changed(a, b), mask = a.mask && changed(*a.mask, *b.mask);
+        if (!pixels && !mask) continue;
+        if (b.uid != active->uid || (pixels && mask) || mask != editingMask()) return std::nullopt;
+        if (mask) source = FadeSource{i, &*a.mask, &*b.mask};
+        else if (active->hasPixels() && !active->smart && !active->text) source = FadeSource{i, &a, &b};
+    }
+    return source;
 }
 
 std::optional<QString> Session::fadeable() const
 {
-    const int idx = fadeStep();
-    if (idx < 1 || isTransforming() || purged_) return std::nullopt;
-    const QString label = QString::fromStdString(history_.label(idx));
-    const std::vector<img::Layer>* before = history_.layersAt(idx - 1);
-    const std::vector<img::Layer>* now = history_.layersAt(idx);
-    const img::Layer* active = doc_.activeLayer();
-    if (!before || !now || !active || !active->hasPixels() || before->size() != now->size() || history_.widthAt(idx - 1) != history_.widthAt(idx) ||
-        history_.heightAt(idx - 1) != history_.heightAt(idx))
-        return std::nullopt;
-    bool changed = false;
-    for (size_t k = 0; k < now->size(); ++k) {
-        const img::Layer &a = (*before)[k], &b = (*now)[k];
-        if (a.uid != b.uid) return std::nullopt;
-        const bool same = a.pixels.sameTiles(b.pixels) && a.x == b.x && a.y == b.y;
-        if (b.uid == active->uid) changed = !same;
-        else if (!same) return std::nullopt;
-    }
-    if (!changed) return std::nullopt;
-    return label;
+    if (auto source = fadeSource()) return QString::fromStdString(history_.label(source->step));
+    return std::nullopt;
 }
 
 void Session::fadePreview(int opacityPercent, img::BlendMode mode)
 {
-    img::Layer* layer = doc_.activeLayer();
-    if (!layer || !fadeable()) return;
-    const int step = fadeStep();
-    const img::Layer* before = history_.layerAt(step - 1, layer->uid);
-    const img::Layer* after = history_.layerAt(step, layer->uid);
-    if (!before || !after) return;
-    const img::Rect r = img::fadePixels(*layer, *before, *after, static_cast<uint8_t>(std::lround(std::clamp(opacityPercent, 0, 100) * 2.55)), mode, doc_.selection());
-    emit pixelsChanged(QRect(r.x, r.y, r.w, r.h));
+    const auto source = fadeSource();
+    if (!source) return;
+    auto* out = paintTarget();
+    if (!out) return;
+    const float k = static_cast<float>(std::clamp(opacityPercent, 0, 100)) / 100.f;
+    const auto r = grayTarget() ? img::fadeCoverage(*out, *source->before, *source->after, doc_.bounds(), doc_.color.format.sample,
+                                                    k, mode, doc_.selection())
+                                : img::fadePixels(*out, *source->before, *source->after, static_cast<uint8_t>(std::lround(255 * k)), mode, doc_.selection());
+    emit pixelsChanged(grayTarget() ? docRect() : toQRect(r));
 }
 
 void Session::endFade(bool keep)
 {
-    const std::optional<QString> label = fadeable();
+    const auto label = fadeable();
     if (!label) return;
     if (!keep) {
-        revert(); // les pixels de l'état courant
+        revert();
         return;
     }
-    const int idx = history_.index();
-    if (idx > 1 && QString::fromStdString(history_.label(idx)).startsWith(tr("Atténuer"))) {
-        // La nouvelle atténuation prend la place de l'ancienne dans l'historique
-        const uint64_t uid = doc_.activeLayer()->uid;
-        const img::Plane faded = *doc_.activeLayer();
-        history_.jumpTo(idx - 1, doc_);
-        for (int i = 0; i < doc_.layerCount(); ++i)
-            if (doc_.layer(i).uid == uid) static_cast<img::Plane&>(doc_.layer(i)) = faded;
-        emit layersChanged();
-        emit pixelsChanged(docRect());
-    }
-    commit(tr("Atténuer %1").arg(*label));
+    // Une deuxième atténuation remplace la première, pour toute cible (#13804).
+    if (history_.change(history_.index()) == img::History::Change::Fade) amendLast();
+    else commit(tr("Atténuer %1").arg(*label), img::History::Change::Fade);
+    emit layersChanged();
 }
 
 bool Session::duplicateForMove()
@@ -1580,7 +1581,7 @@ void Session::setLayerVisible(int i, bool visible)
     doc_.layer(i).visible = visible;
     emit layersChanged();
     emit pixelsChanged(docRect());
-    commit(visible ? tr("Afficher le calque") : tr("Masquer le calque"));
+    commit(visible ? tr("Afficher le calque") : tr("Masquer le calque"), img::History::Change::Visibility);
 }
 
 void Session::setLayerBlend(int i, img::BlendMode mode)
@@ -2877,12 +2878,12 @@ img::PixelClip Session::copyExact(bool merged) const
     return img::copyPixels(doc_.tagged(layer), r, doc_.selection());
 }
 
-bool Session::painted(const img::Rect& changed, const QString& label)
+bool Session::painted(const img::Rect& changed, const QString& label, img::History::Change change)
 {
     if (changed.empty()) return false;
     emit pixelsChanged(toQRect(changed));
     emit layersChanged(); // vignette du calque
-    commit(label);
+    commit(label, change);
     return true;
 }
 
@@ -2890,13 +2891,13 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
-    if (grayTarget()) return painted(img::fillColor(*paintTarget(), doc_.bounds(), targetGray(background), doc_.selection(), {}), label);
+    if (grayTarget()) return painted(img::fillColor(*paintTarget(), doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
     if (layer->transparencyLocked()) { // pixels transparents verrouillés : la sélection prend l'arrière-plan
         img::FillOptions keep;
         keep.preserveTransparency = true;
-        return painted(img::fillColor(*layer, doc_.bounds(), background, doc_.selection(), keep), label);
+        return painted(img::fillColor(*layer, doc_.bounds(), background, doc_.selection(), keep), label, img::History::Change::Other);
     }
-    return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true), label);
+    return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true), label, img::History::Change::Other);
 }
 
 void Session::pasteImage(const QImage& image, QPoint topLeft, int into, const img::PixelClip* exact)
@@ -5651,7 +5652,7 @@ bool Session::canAdjust(bool layerCopy) const
     if (layer && layer->smart && !grayTarget()) return capturing_ || (smartFilterPending() && smartFilterTarget());
     // Un calque de texte non plus : le menu Filtre propose de le pixelliser, les réglages sont grisés
     if (layer && layer->text && !grayTarget()) return false;
-    return layer && !layer->group && (layer->hasPixels() || grayTarget()) && !targetLocked();
+    return layer && (grayTarget() || (!layer->group && layer->hasPixels())) && !targetLocked();
 }
 
 bool Session::canAdjustHidden(bool onMask) const

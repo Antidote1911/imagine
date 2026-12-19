@@ -299,6 +299,57 @@ static void testFadeSelection()
     }
 }
 
+static void testFadeCoverage()
+{
+    const Rect canvas{0, 0, 2059, 3};
+    for (auto depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const float eps = depth == SampleType::U8 ? .51f / 255 : depth == SampleType::U16 ? 2.f / 65535 : 1.e-6f;
+        const auto value = [](const LayerMask& mask, int x, int y = 1) {
+            float v;
+            readMaskRow(mask, x, y, 1, &v);
+            return v;
+        };
+        LayerMask before(255), after(255), out;
+        after.pixels.setColor(coverageColor(depth));
+        CHECK(applyAdjustment(after, canvas, Adjustment{}, {}) == canvas);
+        CHECK(after.pixels.tiles().empty() && after.outside() == 0);
+        // Aucun pixel stocké : toute la différence est dans la couleur de fond.
+        for (const float k : {0.f, .25f, .5f, .7f, 1.f}) {
+            CHECK(fadeCoverage(out, before, after, canvas, depth, k, BlendMode::Normal) == canvas);
+            CHECK(std::abs(value(out, 5) - (1 - k)) <= eps);
+            CHECK(std::abs(value(out, 2058, 2) - (1 - k)) <= eps);
+            CHECK(std::abs(value(out, 2047, 0) - (1 - k)) <= eps);
+        }
+        // La sélection limite le mode, tandis que le fondu normal est déjà pondéré par le trait.
+        before = LayerMask(0);
+        before.x = 2;
+        after.x = 3;
+        const float base[] = {.20011f, .40017f, .60011f}, result[] = {.80013f, .50019f, .20011f};
+        writeCoverage(before.pixels, depth, {3, 1, 3, 1}, base);
+        writeCoverage(after.pixels, depth, {2, 1, 3, 1}, result);
+        const uint8_t bytes[] = {0, 0, 0, 0, 0, 0, 128, 255};
+        uint8_t rows[8 * 3]{};
+        std::copy_n(bytes, 8, rows + 8);
+        const auto sel = Mask::fromBytes(8, 3, rows, 8);
+        // Négatif sur une sélection qui déborde d'une tuile, dans un masque décalé.
+        LayerMask partial(255);
+        partial.x = 7;
+        partial.pixels.setColor(coverageColor(depth));
+        CHECK(!applyAdjustment(partial, canvas, Adjustment{}, sel).empty());
+        CHECK(value(partial, 5) == 1 && std::abs(value(partial, 6) - 127.f / 255) <= eps && value(partial, 7) == 0);
+        CHECK(value(partial, 8) == 1 && value(partial, 2058) == 1 && partial.outside() == 255);
+        CHECK(!applyAdjustment(partial, canvas, Adjustment{}, {}).empty());
+        CHECK(std::abs(value(partial, 6) - 128.f / 255) <= eps && value(partial, 7) == 1 && partial.outside() == 0);
+        fadeCoverage(out, before, after, canvas, depth, .4f, BlendMode::Multiply, sel);
+        for (int i = 5; i <= 7; ++i) {
+            const float a = value(before, i), b = value(after, i);
+            CHECK(std::abs(value(out, i) - std::lerp(a, a * b, .4f * bytes[i] / 255.f)) <= eps);
+        }
+        fadeCoverage(out, before, after, canvas, depth, .5f, BlendMode::Dissolve);
+        for (int i = 5; i <= 7; ++i) CHECK(value(out, i) == value(before, i) || value(out, i) == value(after, i));
+    }
+}
+
 static void testBlendModes()
 {
     // Modes séparables (gris : les trois couches identiques), valeurs calculées à la main
@@ -22113,6 +22164,7 @@ int main()
     testDarkerLighterLevels();
     testColorCompareTies();
     testFadeSelection();
+    testFadeCoverage();
     testSelectModify();
     testWandRegion();
     testPencilRim();

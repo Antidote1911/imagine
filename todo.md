@@ -897,9 +897,10 @@ Fait :
 - [x] Couches alpha et panneau Couches (RVB, Rouge, Vert, Bleu, couches alpha ; Ctrl+2 à Ctrl+9) ; affichage
       d'une couche seule ou en surimpression ; peinture dans une couche ; enregistrées dans le fichier
 - [x] Couches de ton direct (Nouvelle couche de ton direct…, Fusionner la couche de ton direct), Diviser et Fusionner les couches
-- [ ] Atténuer : seulement les pixels du calque actif (pas un masque ni une couche alpha) ; possible après
-      toute opération qui n'a changé que ces pixels, alors que Photoshop la limite aux filtres, réglages,
-      remplissages et outils de peinture
+- [x] Atténuer après un filtre, un réglage, un remplissage ou un trait, y compris sur un masque de fusion,
+      une couche alpha ou en mode Masque (#7382, #13803). Une deuxième atténuation remplace la première (#13804).
+      Changer la visibilité d'un autre calque garde la commande disponible (#13805). Négatif sur un masque
+      uniforme, décalé ou partiellement sélectionné aux trois profondeurs.
 - [ ] Calques vers fichiers : types BMP, JPEG, PDF, PSD, TIFF et PNG-24 (Targa et PNG-8 grisés) ; qualité JPEG de 0 à
       12 (case Qualité, comme PhotoCraft) et compression TIFF (Sans, LZW, ZIP ; JPEG grisé)
 - [ ] Traitement par lots : sources Importer et Bridge grisées (pas de modules d'acquisition ni d'Adobe Bridge) ;

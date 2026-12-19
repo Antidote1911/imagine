@@ -21,7 +21,9 @@ public:
     // snapshotName : nom de l'instantané d'ouverture (le libellé de l'état s'il est vide), pris si autoFirstSnapshot
     void reset(const Document& doc, std::string label, std::string snapshotName = {});
     // Enregistre l'état actuel après une modification ; les états rétablissables sont abandonnés.
-    void push(const Document& doc, std::string label);
+    enum class Change { Other, PixelEdit, Visibility, Fade };
+    void push(const Document& doc, std::string label, Change change = Change::Other);
+    Change change(int i) const { return i >= 0 && i < count() ? states_[static_cast<size_t>(i)].change : Change::Other; }
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
 
@@ -132,6 +134,7 @@ private:
         TextStyles textStyles;
         DocumentColor color;
         Variables variables;
+        Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
     };
     struct Snapshot {
         uint64_t id = 0;
@@ -140,7 +143,7 @@ private:
     };
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
-    void record(const Document& doc, std::string label, uint64_t id);
+    void record(const Document& doc, std::string label, uint64_t id, Change change = Change::Other);
     void trim();
     void dropKeptSource(); // l'état gardé seulement comme source quitte la liste
     const State* source() const;
