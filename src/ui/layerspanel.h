@@ -71,6 +71,10 @@ public:
     // Options de filtrage › Afficher les filtres : la ligne du filtre des calques, gardée d'une session à l'autre
     void setFiltersShown(bool on);
     bool filtersShown() const;
+    enum class ThumbnailSize { None, Small, Medium, Large };
+    ThumbnailSize thumbnailSize() const { return thumbnailSize_; }
+    bool clipThumbnails() const { return clipThumbnails_; }
+    void setThumbnails(ThumbnailSize size, bool clip);
     void collapseEffects(const img::Document& doc); // un fichier s'ouvre avec ses listes d'effets et de filtres fermées
 
     // Filtre de la liste, comme Photoshop : Type (boutons), Nom, Effet, Mode, Attribut, Couleur, Objet dynamique,
@@ -179,6 +183,8 @@ private:
     class QLineEdit* nameFilter_ = nullptr;
     QComboBox *effectFilter_ = nullptr, *modeFilter_ = nullptr, *attributeFilter_ = nullptr, *colorFilter_ = nullptr;
     QToolButton* filterSwitch_ = nullptr;
+    ThumbnailSize thumbnailSize_ = ThumbnailSize::Small;
+    bool clipThumbnails_ = false;
     bool filterOn_ = true;
     void captureIsolation();
     QSet<uint64_t> isolated_; // identifiants des calques choisis à l'activation du filtre

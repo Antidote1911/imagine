@@ -4,6 +4,7 @@
 #include "core/smartobject.h"
 #include "core/psd/psddata.h"
 #include "core/frame.h"
+#include "core/artboard.h"
 #include "core/geometry.h"
 #include "core/layermask.h"
 #include "adjusticon.h"
@@ -94,16 +95,38 @@ std::optional<LinkState> smartState(const img::Layer& l)
     return std::nullopt;
 }
 constexpr int kFxWidth = 34;
-constexpr int kClipIndent = 16;
+constexpr int kThumbSideRole = Qt::UserRole + 22;
+constexpr int kThumbHeightRole = Qt::UserRole + 23;
+constexpr int kThumbClipRole = Qt::UserRole + 24;
 constexpr int kIndent = 16, kArrowWidth = 16, kFolderW = 24;
-constexpr int kEyeWidth = 30, kThumbW = 44, kThumbH = 34, kRowHeight = 42;
+constexpr int kEyeWidth = 30;
+
+// Le cadre de 1 px s'ajoute à la photo. La hauteur suit celle de l'image sauf avec
+// « Limites du calque », où toutes les lignes gardent la hauteur du carré (#20343, #20344).
+int thumbSide(LayersPanel::ThumbnailSize size)
+{
+    using enum LayersPanel::ThumbnailSize;
+    switch (size) {
+    case None: return 0;
+    case Small: return 30;
+    case Medium: return 54;
+    case Large: return 78;
+    }
+    return 30;
+}
+
+QSize thumbFit(int docW, int docH, int side)
+{
+    const double scale = double(side) / std::max({1, docW, docH});
+    return {std::max(1, qRound(docW * scale)), std::max(1, qRound(docH * scale))};
+}
 
 // Vignette d'un calque sur damier, échantillonnée dans les tuiles (peu coûteux même sur une grande image).
 // Couverture d'un tracé réduit à la taille d'une vignette (w × h pour un document de docW de large)
-std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h)
+std::vector<float> pathThumb(const img::Path& path, double scale, int w, int h, int ox = 0, int oy = 0)
 {
     img::Path small = path;
-    img::mapPath(small, [scale](double x, double y) { return std::pair{x * scale, y * scale}; });
+    img::mapPath(small, [=](double x, double y) { return std::pair{(x - ox) * scale, (y - oy) * scale}; });
     return img::pathCoverage(small, {0, 0, w, h});
 }
 
@@ -126,11 +149,13 @@ template <class Read, class Write> void reduce(int docW, int docH, int w, int h,
         }
 }
 
-QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
+QPixmap thumbnail(const img::Layer& layer, img::Rect area, int side)
 {
+    const int docW = area.w, docH = area.h;
+    const auto [w, h] = thumbFit(docW, docH, side);
     if (layer.text) {
         // Calque de texte : un « T » sur fond clair, comme dans Photoshop
-        QPixmap pm(kThumbH, kThumbH);
+        QPixmap pm(side, side);
         pm.fill(QColor(0xe8, 0xe8, 0xe8));
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
@@ -138,14 +163,13 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
         QImage im = icons::get(QStringLiteral("type")).pixmap(48, 48).toImage().convertToFormat(QImage::Format_ARGB32);
         for (int y = 0; y < im.height(); ++y)
             for (int x = 0; x < im.width(); ++x) im.setPixel(x, y, qRgba(40, 40, 40, qAlpha(im.pixel(x, y))));
-        p.drawImage(QRect(5, 5, kThumbH - 10, kThumbH - 10), im);
+        p.drawImage(QRect(5, 5, side - 10, side - 10), im);
         return pm;
     }
     if (layer.shape && layer.fill && layer.vmask) {
         // Calque de forme : sa forme dans sa couleur, sur damier
-        const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
-        const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
-        const std::vector<float> cov = layer.vmask->path.empty() ? std::vector<float>(size_t(w) * size_t(h), 1.f) : pathThumb(layer.vmask->path, scale, w, h);
+        const double scale = double(side) / std::max(docW, docH);
+        const std::vector<float> cov = layer.vmask->path.empty() ? std::vector<float>(size_t(w) * size_t(h), 1.f) : pathThumb(layer.vmask->path, scale, w, h, area.x, area.y);
         const auto& c = layer.fill->color;
         const QColor color = QColor::fromRgbF(c[0], c[1], c[2]);
         QPixmap pm(w, h);
@@ -164,11 +188,11 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
     }
     if (layer.fill) {
         // Calque de remplissage : sa couleur ou son dégradé, sur toute la vignette, comme dans Photoshop
-        QImage im(kThumbH, kThumbH, QImage::Format_RGBA8888_Premultiplied);
+        QImage im(side, side, QImage::Format_RGBA8888_Premultiplied);
         img::FillContent f = *layer.fill;
         f.dither = false;
-        for (int y = 0; y < kThumbH; ++y) img::renderFillRow(f, {0, 0, kThumbH, kThumbH}, 0, y, kThumbH, im.scanLine(y));
-        QPixmap pm(kThumbH, kThumbH);
+        for (int y = 0; y < side; ++y) img::renderFillRow(f, {0, 0, side, side}, 0, y, side, im.scanLine(y));
+        QPixmap pm(side, side);
         QPainter p(&pm);
         Checkerboard::current.paint(p, pm.rect());
         p.drawImage(0, 0, im);
@@ -176,16 +200,14 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
     }
     if (layer.adjustment || layer.filterLayer) {
         // Calque de réglage : l'icône du réglage à la place des pixels, comme dans Photoshop
-        QPixmap pm(kThumbH, kThumbH);
+        QPixmap pm(side, side);
         pm.fill(QColor(70, 70, 70));
         QPainter p(&pm);
-        icons::get(layer.filterLayer ? QStringLiteral("sliders-horizontal") : adjustmentIcon(layer.adjustment->kind)).paint(&p, QRect(4, 4, kThumbH - 8, kThumbH - 8));
+        icons::get(layer.filterLayer ? QStringLiteral("sliders-horizontal") : adjustmentIcon(layer.adjustment->kind)).paint(&p, QRect(4, 4, side - 8, side - 8));
         return pm;
     }
-    const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
-    const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
     QImage im(w, h, QImage::Format_RGBA8888_Premultiplied);
-    reduce(docW, docH, w, h, [&](int x, int y) { return layer.pixelAt(x, y); }, [&](int x, int y, std::array<int, 4> c) {
+    reduce(docW, docH, w, h, [&](int x, int y) { return layer.pixelAt(area.x + x, area.y + y); }, [&](int x, int y, std::array<int, 4> c) {
         uchar* px = im.scanLine(y) + x * 4;
         for (int k = 0; k < 4; ++k) px[k] = static_cast<uchar>(c[static_cast<size_t>(k)]);
     });
@@ -197,10 +219,9 @@ QPixmap thumbnail(const img::Layer& layer, int docW, int docH)
 }
 
 // Vignette d'un masque de fusion : ses gris.
-QPixmap maskThumbnail(const img::LayerMask& mask, int docW, int docH)
+QPixmap maskThumbnail(const img::LayerMask& mask, int docW, int docH, int side = 24)
 {
-    const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
-    const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
+    const auto [w, h] = thumbFit(docW, docH, side);
     QImage im(w, h, QImage::Format_Grayscale8);
     reduce(docW, docH, w, h, [&](int x, int y) {
         const uint8_t v = mask.value(x, y);
@@ -210,10 +231,10 @@ QPixmap maskThumbnail(const img::LayerMask& mask, int docW, int docH)
 }
 
 // Vignette d'un masque vectoriel : la forme en blanc sur gris, comme dans Photoshop
-QPixmap vectorMaskThumbnail(const img::VectorMask& m, int docW, int docH)
+QPixmap vectorMaskThumbnail(const img::VectorMask& m, int docW, int docH, int side)
 {
-    const double scale = std::min(kThumbW / double(docW), kThumbH / double(docH));
-    const int w = std::max(1, int(docW * scale)), h = std::max(1, int(docH * scale));
+    const double scale = double(side) / std::max(docW, docH);
+    const auto [w, h] = thumbFit(docW, docH, side);
     const std::vector<float> cov = m.path.empty() ? std::vector<float>(size_t(w) * size_t(h), 0.f) : pathThumb(m.path, scale, w, h);
     QImage im(w, h, QImage::Format_Grayscale8);
     for (int y = 0; y < h; ++y) {
@@ -229,18 +250,18 @@ QPixmap vectorMaskThumbnail(const img::VectorMask& m, int docW, int docH)
 
 // Un cadre garde une seule ligne. Sa forme et son contenu ont chacun une vignette,
 // avant l'éventuel masque de fusion du cadre.
-void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame)
+void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame, int side)
 {
     const img::Layer& layer = doc.layer(frame);
     const int child = img::frameContent(doc, frame);
-    QPixmap shape = layer.vmask ? vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height()) : QPixmap();
+    QPixmap shape = layer.vmask ? vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height(), side) : QPixmap();
     if (shape.isNull()) {
-        shape = QPixmap(kThumbH, kThumbH);
+        shape = QPixmap(side, side);
         shape.fill(Qt::gray);
     }
     item->setData(Qt::DecorationRole, shape);
     QPixmap contents;
-    if (child >= 0 && !doc.layer(child).group) contents = thumbnail(doc.layer(child), doc.width(), doc.height());
+    if (child >= 0 && !doc.layer(child).group) contents = thumbnail(doc.layer(child), doc.bounds(), side);
     else {
         contents = QPixmap(shape.size());
         contents.fill(Qt::white);
@@ -253,6 +274,48 @@ void frameThumbnails(QListWidgetItem* item, const img::Document& doc, int frame)
     item->setData(kFrameContentRole, contents);
 }
 
+// En mode compact les symboles restent cliquables, y compris les cibles de masque et de cadre.
+void rowThumbnails(QListWidgetItem* item, const img::Document& doc, int index, int side, bool clip)
+{
+    const auto& layer = doc.layer(index);
+    item->setData(kThumbSideRole, side);
+    item->setData(kThumbClipRole, clip);
+    if (!side) {
+        const auto glyph = [](const char* name) { return icons::pixmap(QLatin1String(name), 16, QColor(210, 210, 214)); };
+        if (layer.frame) {
+            item->setData(Qt::DecorationRole, glyph("frame"));
+            item->setData(kFrameContentRole, glyph("image"));
+        } else if (!layer.group) {
+            const char* kind = layer.text ? "type" : layer.shape ? "shapes" : layer.fill ? "paint-bucket" :
+                               layer.adjustment ? "contrast" : layer.filterLayer ? "sliders-horizontal" : layer.smart ? "file" : "brush";
+            item->setData(Qt::DecorationRole, glyph(kind));
+        }
+        if (layer.mask) item->setData(kMaskRole, glyph("circle-dot"));
+        if (layer.vmask && !layer.shape && !layer.frame) item->setData(kVMaskRole, glyph("pen"));
+        item->setData(kThumbHeightRole, 26);
+        return;
+    }
+    if (layer.frame) frameThumbnails(item, doc, index, side);
+    else {
+        if (!layer.group) {
+            img::Rect area = doc.bounds();
+            const int board = img::artboardOf(doc, index);
+            if (board >= 0 && !doc.layer(board).artboard->rect.empty()) area = doc.layer(board).artboard->rect;
+            if (clip && layer.hasPixels()) {
+                const auto bounds = img::contentBounds(layer).intersected(area);
+                if (!bounds.empty()) area = bounds;
+            }
+            item->setData(Qt::DecorationRole, thumbnail(layer, area, side));
+        }
+        if (layer.vmask && !layer.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*layer.vmask, doc.width(), doc.height(), side));
+    }
+    if (layer.mask) item->setData(kMaskRole, maskThumbnail(*layer.mask, doc.width(), doc.height(), side));
+    int high = clip ? side : 0;
+    for (const int role : {int(Qt::DecorationRole), kMaskRole, kVMaskRole, kFrameContentRole})
+        high = std::max(high, item->data(role).value<QPixmap>().height());
+    item->setData(kThumbHeightRole, std::max(26, high + 11));
+}
+
 class LayerDelegate : public QStyledItemDelegate {
 public:
     using Clicked = std::function<void(int row, LayersPanel::Click)>;
@@ -261,32 +324,44 @@ public:
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
     static bool isGroup(const QModelIndex& index) { return index.data(kGroupRole).toInt() != 0; }
     static bool isFrame(const QModelIndex& index) { return index.data(kGroupRole).toInt() == 3; }
+    static int clipIndent(const QModelIndex& index)
+    {
+        return std::max(10, (index.data(kThumbSideRole).toInt() + 2) / 2);
+    }
+    static int cellWidth(const QModelIndex& index, int role)
+    {
+        const int side = index.data(kThumbSideRole).toInt();
+        // La petite vignette garde sa zone de clic habituelle, même pour un document en portrait.
+        if (side == 30 && !index.data(kThumbClipRole).toBool()) return 44;
+        return std::max(18, index.data(role).value<QPixmap>().width() + 2);
+    }
     static int left(const QRect& row, const QModelIndex& index)
     {
-        return row.left() + kEyeWidth + 6 + index.data(kDepthRole).toInt() * kIndent + (index.data(kClipRole).toInt() == 1 ? kClipIndent : 0);
+        return row.left() + kEyeWidth + 6 + index.data(kDepthRole).toInt() * kIndent + (index.data(kClipRole).toInt() == 1 ? clipIndent(index) : 0);
     }
     // Triangle d'un groupe, devant son dossier
     static QRect arrowBox(const QRect& row, const QModelIndex& index) { return {left(row, index) - 2, row.top(), kArrowWidth, row.height()}; }
     static QRect frameBox(const QRect& row, const QModelIndex& index, bool image)
     {
-        return {left(row, index) + (image ? kThumbW + 7 : 0), row.center().y() - kThumbH / 2, kThumbW, kThumbH};
+        const int x = left(row, index) + (image ? cellWidth(index, Qt::DecorationRole) + 7 : 0);
+        return {x, row.top() + 3, cellWidth(index, image ? kFrameContentRole : int(Qt::DecorationRole)), row.height() - 6};
     }
     static QRect layerBox(const QRect& row, const QModelIndex& index)
     {
         if (isFrame(index)) return frameBox(row, index, false).united(frameBox(row, index, true));
-        if (isGroup(index)) return {left(row, index) + kArrowWidth, row.center().y() - kThumbH / 2, kFolderW, kThumbH};
-        return {left(row, index), row.center().y() - kThumbH / 2, kThumbW, kThumbH};
+        if (isGroup(index)) return {left(row, index) + kArrowWidth, row.center().y() - 11, kFolderW, 22};
+        return {left(row, index), row.top() + 3, cellWidth(index, Qt::DecorationRole), row.height() - 6};
     }
     static QRect maskBox(const QRect& row, const QModelIndex& index)
     {
         const QRect b = layerBox(row, index);
-        return {b.right() + 1 + kLinkWidth, b.top(), kThumbW, kThumbH};
+        return {b.right() + 1 + kLinkWidth, row.top() + 3, cellWidth(index, kMaskRole), row.height() - 6};
     }
     static bool hasVectorMask(const QModelIndex& index) { return !index.data(kVMaskRole).isNull(); }
     static QRect vectorMaskBox(const QRect& row, const QModelIndex& index)
     {
         const QRect b = hasMask(index) ? maskBox(row, index) : layerBox(row, index);
-        return {b.right() + 1 + kLinkWidth, b.top(), kThumbW, kThumbH};
+        return {b.right() + 1 + kLinkWidth, row.top() + 3, cellWidth(index, kVMaskRole), row.height() - 6};
     }
     static QRect lockBox(const QRect& row) { return {row.right() - kLockWidth, row.top(), kLockWidth, row.height()}; }
     // « fx » et son triangle, devant le cadenas
@@ -337,7 +412,7 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
     {
-        return {120, !isEffect(index) ? kRowHeight : index.data(kEffectRole).toInt() == -3 ? 30 : 22};
+        return {120, !isEffect(index) ? std::max(26, index.data(kThumbHeightRole).toInt()) : index.data(kEffectRole).toInt() == -3 ? 30 : 22};
     }
 
     // Ligne d'effet sous un calque (« Effets », puis un effet par ligne), comme dans Photoshop
@@ -489,7 +564,7 @@ public:
         }
         if (index.data(kClipRole).toInt() == 1) {
             // Calque écrêté : flèche coudée vers la base, comme dans Photoshop
-            const int x = layerBox(r, index).left() - kClipIndent / 2 - 1, y = r.center().y();
+            const int x = layerBox(r, index).left() - clipIndent(index) / 2 - 1, y = r.center().y();
             p->setPen(QPen(QColor(0xd2, 0xd2, 0xd6), 1.5));
             p->drawLine(x - 4, y - 5, x, y - 5);
             p->drawLine(x, y - 5, x, y + 5);
@@ -649,6 +724,9 @@ QToolButton* smallButton(const char* icon, const QString& tip, bool enabled)
 
 LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
 {
+    const QSettings settings;
+    thumbnailSize_ = static_cast<ThumbnailSize>(std::clamp(settings.value(QStringLiteral("layers/thumbnailSize"), 1).toInt(), 0, 3));
+    clipThumbnails_ = settings.value(QStringLiteral("layers/clipThumbnails"), false).toBool();
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 4, 0, 0);
     root->setSpacing(4);
@@ -1760,15 +1838,9 @@ void LayersPanel::rebuild()
         if (l.link)
             for (int k : doc.selectedLayers()) linked = linked || doc.layer(k).link == l.link;
         item->setData(kLinkedRole, linked);
-        if (l.frame) {
-            frameThumbnails(item, doc, i);
-            item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
-        } else {
-            if (!l.group) item->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
-            if (l.vmask && !l.shape) item->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
-        }
+        rowThumbnails(item, doc, i, thumbSide(thumbnailSize_), clipThumbnails_);
+        if (l.frame) item->setData(kFrameTargetRole, int(session_->frameTarget(i)));
         if (l.mask) {
-            item->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
             const bool target = i == doc.activeOrNone() && session_->editingMask() && !session_->editingFilterMask();
             item->setData(kMaskStateRole, (l.mask->enabled ? 1 : 0) | (l.mask->linked ? 2 : 0) | (target ? 4 : 0));
         }
@@ -1889,12 +1961,7 @@ void LayersPanel::updateThumbnails()
             const auto state = smartState(l);
             list_->item(row)->setData(kSmartRole, state ? 1 + int(*state) : 0);
         }
-        if (l.frame) frameThumbnails(list_->item(row), doc, layerIndexOfRow(row));
-        else {
-            if (!l.group) list_->item(row)->setData(Qt::DecorationRole, thumbnail(l, doc.width(), doc.height()));
-            if (l.vmask && !l.shape) list_->item(row)->setData(kVMaskRole, vectorMaskThumbnail(*l.vmask, doc.width(), doc.height()));
-        }
-        if (l.mask) list_->item(row)->setData(kMaskRole, maskThumbnail(*l.mask, doc.width(), doc.height()));
+        rowThumbnails(list_->item(row), doc, layerIndexOfRow(row), thumbSide(thumbnailSize_), clipThumbnails_);
     }
 }
 
@@ -2129,6 +2196,18 @@ void LayersPanel::setRollover(int layer)
 bool LayersPanel::rolloverTinted(int row) const
 {
     return row >= 0 && row < list_->count() && list_->item(row)->data(kRolloverRole).toBool();
+}
+
+void LayersPanel::setThumbnails(ThumbnailSize size, bool clip)
+{
+    if (thumbnailSize_ == size && clipThumbnails_ == clip) return;
+    thumbnailSize_ = size;
+    clipThumbnails_ = clip;
+    QSettings settings;
+    settings.setValue(QStringLiteral("layers/thumbnailSize"), int(size));
+    settings.setValue(QStringLiteral("layers/clipThumbnails"), clip);
+    rebuild();
+    list_->doItemsLayout();
 }
 
 void LayersPanel::setFiltersShown(bool on)

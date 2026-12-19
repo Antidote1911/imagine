@@ -108,6 +108,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Shift + click) to group, merge, delete or move them
 - New Layer dialog (clipping mask, color, mode, opacity, fill with neutral color); layer colors (right-click the eye)
 - Layer › Hide Layers, Link Layers (linked layers move together), Select Linked Layers
+- Right-click a thumbnail or the empty area of the Layers panel to change thumbnail size or switch to icons.
+  Previews can show the document, the layer’s artboard or just the layer’s pixels.
+  Masks remain clickable at all four sizes.
 - In the Layers panel, choose **Artboard** to show the artboards containing the selected layers. If nothing
   is selected or any selected layer is outside an artboard, all layers remain visible. **Group** lists
   folders and their contents. Both filters keep folders expanded or collapsed as you left them.

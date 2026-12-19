@@ -190,8 +190,11 @@ Fait :
       maillage (.msh) est propre à Imagine : les maillages de Photoshop ne se lisent pas. Les pas du maillage Petit et
       Grand viennent de PhotoCraft (64 et 24 px), Moyen (40 px) est une valeur intermédiaire
 
-- [ ] Menus du clic droit : la taille des vignettes et « Nettoyage du calque » (Améliorer le contour) restent grisés
-      ; les barres de défilement recouvrent le bord de la vue au lieu d'être à côté
+- [x] Vignettes du panneau Calques, tailles petite, moyenne et grande ou icônes (#20343, #20345).
+      Le clic droit choisit la taille et le cadrage d'après le document, le plan de travail ou les pixels
+      du calque (#20344). Les deux choix sont enregistrés.
+- [ ] Menus du clic droit, « Nettoyage du calque » (Améliorer le contour) reste grisé.
+      Les barres de défilement recouvrent le bord de la vue au lieu d'être à côté.
 
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
@@ -681,8 +684,8 @@ Fait :
       chargements en sélection), Dégradés (Exporter les dégradés sélectionnés…), Styles (vues, Nouveau groupe…,
       Charger…, Enregistrer… : le style choisi, sinon tous). Styles de caractères et de paragraphes : Effacer le
       remplacement, Redéfinir, Nouveau, Dupliquer (copie juste après sa source), Supprimer, Options ; « Sélectionner
-      tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques : Options de panneau… et Découper les vignettes aux
-      limites du calque grisés (réglages des vignettes pas encore faits) ; cas du calque d'index transparent non distingué. Écart : Réduire est grisé (ADS ne réduit pas
+      tous les styles inutilisés » grisé (PhotoCraft le montre sans rien faire). Écarts du menu Calques, Options de panneau… reste
+      grisé et le cas du calque d'index transparent reste à distinguer. Écart : Réduire est grisé (ADS ne réduit pas
       une zone à sa barre d'onglets)
 - [x] Menus du clic droit : panneau Calques (ligne d'un calque, d'un groupe, de plusieurs calques, vignette,
       masque, masque vectoriel, effets, zone vide ; ordre relevé par PhotoCraft, couleurs du calque en bas), image
