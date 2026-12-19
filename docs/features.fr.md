@@ -334,7 +334,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Correction de perspective par recadrage (`C`) : un cadre tracé ou quatre coins cliqués, chaque coin se déplace, Entrée redresse le quadrilatère
 - Taille de l'image avec résolution, unités physiques et case Rééchantillonnage
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
-  répétition ; rotation paramétrée de l'image
+  répétition et rotation paramétrée de l'image. Une réduction droite en 8 bits conserve l’opacité des pixels de
+  bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
 - Edition › Transformation › Torsion et Perspective (Ctrl sur un coin pour le tirer librement)
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et

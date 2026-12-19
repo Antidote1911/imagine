@@ -5911,6 +5911,83 @@ static void testProjection()
     CHECK(drawn > 1000 && behind == 0);
 }
 
+// Grille et mesures de PhotoCraft, transform_bounds_tests.rs (#25147, #25183).
+static void testProjectionBounds()
+{
+    const Rect area{100, 75, 200, 150};
+    Layer grid;
+    grid.pixels.fillRect(area, {128, 128, 128, 255});
+    for (int x = area.x; x < area.right(); x += 10) grid.pixels.fillRect({x, area.y, 1, area.h}, {0, 0, 0, 255});
+    for (int y = area.y; y < area.bottom(); y += 10) grid.pixels.fillRect({area.x, y, area.w, 1}, {0, 0, 0, 255});
+    const auto centred = [](double sx, double sy, double degrees, double dx = 0, double dy = 0) {
+        const double a = degrees * std::numbers::pi / 180, c = std::cos(a), s = std::sin(a);
+        return Affine::translation(200 + dx, 150 + dy) * Affine{sx * c, sx * s, -sy * s, sy * c} * Affine::translation(-200, -150);
+    };
+    const Affine shrink = centred(0.913, 0.871, 0, 0.37, 0.21);
+    for (Resample method : {Resample::Nearest, Resample::Bilinear, Resample::Bicubic}) {
+        const Layer small = transformedLayer(grid, shrink, method);
+        CHECK((contentBounds(small) == Rect{109, 85, 183, 131}));
+        for (int x = 109; x < 292; ++x) {
+            CHECK(small.pixelAt(x, 84).a == 0 && small.pixelAt(x, 216).a == 0);
+            CHECK(small.pixelAt(x, 85).a == 255 && small.pixelAt(x, 215).a == 255);
+        }
+        for (int y = 85; y < 216; ++y) CHECK(small.pixelAt(109, y).a == 255 && small.pixelAt(291, y).a == 255);
+        ProjectionOptions clip;
+        clip.clip = Rect{280, 82, 15, 138};
+        const Layer cut = projectPixels(grid, homographyOf(shrink), method, clip);
+        for (int y = 82; y < 220; ++y)
+            for (int x = 280; x < 295; ++x) CHECK(cut.pixelAt(x, y) == small.pixelAt(x, y));
+        // L'arrondi ne décale ni les lignes de la grille ni l'échantillonnage à l'intérieur.
+        const Layer canvas = transformedLayer(grid, shrink, method, area);
+        for (int y = 88; y < 213; ++y)
+            for (int x = 112; x < 289; ++x) CHECK(std::abs(small.pixelAt(x, y).r - canvas.pixelAt(x, y).r) <= 1);
+        if (method == Resample::Nearest) continue;
+        CHECK(canvas.pixelAt(200, 84).a > 0 && canvas.pixelAt(200, 84).a < 255);
+        const Layer bigger = transformedLayer(grid, centred(1.73, 1.73, 0, 0.25), method);
+        CHECK(contentBounds(bigger).right() == 374 && bigger.pixelAt(373, 150).a == 64);
+        struct Turn { int angle, left, top, right, bottom; };
+        for (const Turn t : {Turn{1, 99, 73, 301, 227}, {5, 94, 66, 306, 234}, {10, 88, 58, 312, 242}, {15, 84, 51, 316, 249},
+                             {30, 76, 34, 324, 266}, {-30, 76, 34, 324, 266}, {45, 76, 25, 324, 274}, {60, 85, 25, 315, 275}, {90, 125, 50, 275, 250}}) {
+            const Affine m = centred(1, 1, t.angle);
+            const Layer turned = transformedLayer(grid, m, method);
+            const Rect b = contentBounds(turned);
+            CHECK(b.x == t.left && b.right() == t.right);
+            const int tolerance = t.angle == 1 || t.angle == 90 ? 0 : 1;
+            CHECK(std::abs(b.y - t.top) <= tolerance && std::abs(b.bottom() - t.bottom) <= tolerance);
+            if (t.angle == 30) {
+                ProjectionOptions open;
+                open.canvas = Rect{-1000, -1000, 2400, 2300};
+                const Layer full = projectPixels(grid, homographyOf(m), method, open);
+                for (int y = b.y; y < b.bottom(); ++y)
+                    for (int x = b.x; x < b.right(); ++x) CHECK(turned.pixelAt(x, y) == full.pixelAt(x, y));
+            }
+        }
+        const auto quad = [&](Quad q) { return contentBounds(projectPixels(grid, *Homography::rectToQuad({100, 75, 300, 225}, q), method)); };
+        CHECK((quad({{{80, 75}, {320, 75}, {300, 225}, {100, 225}}}) == Rect{80, 75, 240, 150}));
+        CHECK((quad({{{90, 60}, {320, 80}, {290, 240}, {110, 220}}}) == Rect{90, 60, 230, 180}));
+    }
+    // La pré-réduction bicubique ne déplace pas les limites choisies dans la boîte de transformation.
+    const Rect turn = contentBounds(transformedLayer(grid, centred(0.503, 0.503, 20), Resample::Bicubic));
+    CHECK(turn.x >= 140 && turn.x <= 141 && turn.right() >= 259 && turn.right() <= 260);
+    // En 16 et 32 bits, ou en translation pure, la couverture reste fractionnaire.
+    for (SampleType depth : {SampleType::U16, SampleType::F32}) {
+        Layer deep;
+        auto color = std::make_shared<DocumentColor>();
+        color->format = {ColorMode::Rgb, depth};
+        deep.pixels.setColor(color);
+        deep.pixels.fillRect(area, {128, 128, 128, 255});
+        const Layer small = transformedLayer(deep, shrink, Resample::Bilinear);
+        CHECK(small.pixelAt(200, 84).a > 0 && small.pixelAt(200, 84).a < 255);
+    }
+    const Layer shifted = transformedLayer(grid, Affine::translation(-0.25, 0), Resample::Bilinear);
+    CHECK(shifted.pixelAt(99, 150).a == 64);
+    // Répéter le bord n'enlève jamais la transparence des pixels eux-mêmes.
+    Layer faint;
+    faint.pixels.fillRect(area, {96, 0, 0, 128});
+    const Layer reduced = transformedLayer(faint, shrink, Resample::Bicubic);
+    CHECK(reduced.pixelAt(291, 215).a == 128 && reduced.pixelAt(109, 85).r == 96);
+}
+
 static void testTransform()
 {
     const Rgba8 red{255, 0, 0, 255}, blue{0, 0, 255, 255};
@@ -21019,6 +21096,7 @@ int main()
     testPyramid();
     testGeometry();
     testProjection();
+    testProjectionBounds();
     testTransform();
     testLayerMasks();
     testMaskDensityFeather();

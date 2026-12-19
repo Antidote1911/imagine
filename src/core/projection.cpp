@@ -149,9 +149,31 @@ double localScale(const Homography& h, double x, double y)
 
 double extent(double e) { return std::isfinite(e) && e > 1e-12 ? e : 1.0; }
 
-} // namespace
+enum class Frame { Filter, Turn, Shrink };
 
-namespace {
+// Le filtre déborde d'un pixel. La transformation manuelle garde seulement les colonnes entre
+// les coins arrondis et les lignes touchées. Une réduction droite 8 bits arrondit les quatre côtés.
+std::optional<Rect> projectedBounds(const Homography& h, const std::array<double, 4>& span, Frame frame, double reach = 1 << 20)
+{
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    for (const auto& [cx, cy] : {std::pair{span[0], span[1]}, {span[2], span[1]}, {span[2], span[3]}, {span[0], span[3]}}) {
+        const auto [px, py] = h.apply(cx, cy);
+        if (!std::isfinite(px) || !std::isfinite(py)) return std::nullopt;
+        x0 = std::min(x0, px), y0 = std::min(y0, py), x1 = std::max(x1, px), y1 = std::max(y1, py);
+    }
+    const auto limit = [reach](double v) { return static_cast<int>(std::clamp(v, -reach, reach)); };
+    // Éviter qu'un quart de tour n'ajoute une ligne par simple erreur d'arrondi.
+    const auto lo = [&](double v) { return limit(std::floor(v + 1e-6)); };
+    const auto hi = [&](double v) { return limit(std::ceil(v - 1e-6)); };
+    if (frame == Frame::Filter) return Rect{lo(x0) - 1, lo(y0) - 1, hi(x1) - lo(x0) + 2, hi(y1) - lo(y0) + 2};
+    int left = limit(std::round(x0)), right = limit(std::round(x1));
+    if (frame == Frame::Shrink) {
+        const int top = limit(std::round(y0));
+        return Rect{left, top, right - left, limit(std::round(y1)) - top};
+    }
+    if (left == right) left = lo(x0), right = hi(x1); // trait plus fin qu'une colonne
+    return Rect{left, lo(y0), right - left, hi(y1) - lo(y0)};
+}
 
 template <class K> Layer projected(const Layer& source, const Homography& forward, Resample method, const ProjectionOptions& options, K kind)
 {
@@ -169,13 +191,20 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
     // Étendue exacte de la source : réduite, elle finit entre deux pixels (PhotoCraft l'arrondit et déborde d'un pixel)
     std::array<double, 4> span{double(edge.x), double(edge.y), double(edge.right()), double(edge.bottom())};
     Homography h = forward;
-    const bool keys = options.keys != ProjectionOptions::Keys::None && method == Resample::Bicubic && h.m[1] == 0 && h.m[3] == 0 && h.m[6] == 0 && h.m[7] == 0;
+    const bool aligned = h.m[1] == 0 && h.m[3] == 0 && h.m[6] == 0 && h.m[7] == 0;
+    const bool keys = options.keys != ProjectionOptions::Keys::None && method == Resample::Bicubic && aligned;
+    const bool smooth = !options.crop && !options.canvas && !options.source && options.keys == ProjectionOptions::Keys::None && method != Resample::Nearest;
+    const bool eight = !source.pixels.color() || source.pixels.color()->format.sample == SampleType::U8;
+    const double sx = std::abs(h.m[0]), sy = std::abs(h.m[4]), unit = std::abs(h.m[8]);
+    const bool hard = smooth && aligned && eight && std::isfinite(unit) && sx > 0 && sy > 0 && sx <= unit && sy <= unit && (sx < unit || sy < unit);
+    // Les coins d'origine déterminent les limites du contenu, même après une pré-réduction bicubique.
+    const auto given = span;
     if (method == Resample::Bicubic && !keys) {
         const auto [cx, cy] = options.clip ? inverse->apply(options.clip->x + options.clip->w / 2.0, options.clip->y + options.clip->h / 2.0)
                                            : std::pair{edge.x + edge.w / 2.0, edge.y + edge.h / 2.0};
         if (const double scale = localScale(h, cx, cy); scale > 0 && scale < 0.999) {
             const double f = std::max(scale, 1.0 / 64);
-            s = reduced(s, f, options.canvas);
+            s = reduced(s, f, hard ? std::optional(edge) : options.canvas);
             h = h * Homography{{1 / f, 0, 0, 0, 1 / f, 0, 0, 0, 1}};
             edge = scaledRect(edge, f);
             if (options.canvas) for (double& v : span) v *= f;
@@ -198,24 +227,17 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
         const int ahead = (w(h, edge.x, edge.y) > 0) + (w(h, edge.right(), edge.y) > 0) + (w(h, edge.right(), edge.bottom()) > 0) + (w(h, edge.x, edge.bottom()) > 0);
         front = ahead != 2 ? ahead - 2 : w(h, edge.x + edge.w / 2.0, edge.y + edge.h / 2.0) >= 0 ? 1 : -1;
     }
-    // Zone d'arrivée : le cadre des quatre coins et un pixel pour le bord adouci
-    constexpr double kReach = 1 << 20;
+    // Garder les tuiles entières du filtre pour estimer la surface d'un pixel. Seule la réduction
+    // droite borne d'emblée le rendu, y compris si l'on n'en demande qu'une partie.
+    const auto keep = oneSide && smooth && !aligned ? projectedBounds(forward, given, Frame::Turn) : std::nullopt;
     Rect dst;
     if (options.clip && !oneSide) {
         dst = *options.clip;
     } else {
-        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-        for (const auto& [cx, cy] : {std::pair{span[0], span[1]}, {span[2], span[1]}, {span[2], span[3]}, {span[0], span[3]}}) {
-            const auto [px, py] = h.apply(cx, cy);
-            if (!std::isfinite(px) || !std::isfinite(py)) return out;
-            x0 = std::min(x0, px), y0 = std::min(y0, py), x1 = std::max(x1, px), y1 = std::max(y1, py);
-        }
-        // À cheval sur l'horizon, l'image est sans fin : la zone reste bornée
-        const double reach = oneSide ? kReach : 1 << 15;
-        const auto lo = [reach](double v) { return static_cast<int>(std::floor(std::clamp(v, -reach, reach) + 1e-6)) - 1; };
-        const auto hi = [reach](double v) { return static_cast<int>(std::ceil(std::clamp(v, -reach, reach) - 1e-6)) + 1; };
-        dst = {lo(x0), lo(y0), hi(x1) - lo(x0), hi(y1) - lo(y0)};
-        if (options.clip) dst = dst.intersected(*options.clip);
+        const auto bounds = hard ? projectedBounds(forward, given, Frame::Shrink)
+                                 : projectedBounds(h, span, Frame::Filter, oneSide ? 1 << 20 : 1 << 15);
+        if (!bounds) return out;
+        dst = options.clip ? bounds->intersected(*options.clip) : *bounds;
     }
     if (dst.empty()) return out;
 
@@ -285,6 +307,7 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
                 const double cy = y0 + static_cast<int>(j) + 0.5;
                 for (int i = 0; i < dst.w; ++i, o += channels) {
                     const double cx = dst.x + i + 0.5;
+                    if (keep && !keep->contains(dst.x + i, y0 + static_cast<int>(j))) continue;
                     if (front != 0 && front * w(inv, cx, cy) <= 0) continue;
                     const auto [uc, vc] = inv.apply(cx, cy);
                     const double u = uc - 0.5, v = vc - 0.5;
@@ -294,8 +317,8 @@ template <class K> Layer projected(const Layer& source, const Homography& forwar
                         continue;
                     }
                     const auto& [footU, footV] = foot[static_cast<size_t>(floorTile(dst.x + i) - t0)];
-                    const double cu = std::clamp(std::min(uc - span[0], span[2] - uc) / footU + 0.5, 0.0, 1.0);
-                    const double cv = std::clamp(std::min(vc - span[1], span[3] - vc) / footV + 0.5, 0.0, 1.0);
+                    const double cu = hard ? 1.0 : std::clamp(std::min(uc - span[0], span[2] - uc) / footU + 0.5, 0.0, 1.0);
+                    const double cv = hard ? 1.0 : std::clamp(std::min(vc - span[1], span[3] - vc) / footV + 0.5, 0.0, 1.0);
                     if (cu * cv <= 0) continue;
                     const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
                     const double tx = u - ix, ty = v - iy;

@@ -307,7 +307,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
 - Perspective Crop tool (`C`): drag a box or click four corners, move each corner, Enter straightens the quad
 - Image Size with resolution, physical units and the Resample option
-- Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat; arbitrary image rotation
+- Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
+  Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
+  transforms keep the image within the bounds of its transformed corners.
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder

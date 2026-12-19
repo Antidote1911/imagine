@@ -2437,8 +2437,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Sélection de tracé (#16046). Les flèches déplacent les composants choisis de 1 px, de 10 avec Maj, sans perdre
       la sélection ni la forme dynamique. Préférences › Outils regroupe les déplacements successifs des mêmes
       composants, calques, pixels ou contours de sélection dans un état d’historique, avec un délai réglable (#18141).
-- [ ] Sélections, recadrage, tracés et transformations : bornes d'une transformation lisse (#25147) et réduction
-      droite 8 bits (#25183) ; aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
+- [x] Transformation manuelle lissée dans les limites des coins d’origine après rotation, inclinaison,
+      torsion ou perspective (#25147). La réduction droite 8 bits arrondit les quatre côtés, conserve l’opacité
+      du bord et garde les positions exactes à l’intérieur (#25183).
+- [ ] Aperçu à travers un masque délié (#4560) ; boîte choisie pendant la Déformation (#12493) ;
       poignées de côté du Recadrage de la perspective (#11801) ; symétries d'un trait dynamique (#24703)
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
       droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du

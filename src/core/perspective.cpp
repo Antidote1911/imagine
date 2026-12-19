@@ -137,6 +137,7 @@ bool perspectiveCrop(Document& doc, const Quad& q, int width, int height, std::o
     // Bicubique automatique (la préférence d'origine de Photoshop) : plus lisse quand l'image grandit, plus nette
     // sinon ; le document entier à sa taille reste tel quel
     ProjectionOptions options;
+    options.crop = true;
     options.clip = Rect{0, 0, width, height};
     const Rect canvas = doc.bounds();
     const double cw = canvas.w, ch = canvas.h;
