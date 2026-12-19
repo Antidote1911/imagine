@@ -341,15 +341,16 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         if (!icc.isEmpty())
             if (const img::IccProfilePtr p = img::IccProfile::parse(bytesOf(icc)); p && p->space() == img::IccSpace::Rgb) doc.color.setProfile(p);
         if (dpi > 0) doc.resolution = dpi;
-        return true;
+    } else {
+        if (!flatOf(image, mode, flat)) {
+            error = tr("Image trop grande.");
+            return false;
+        }
+        flat.icc = bytesOf(icc);
+        flat.dpi = dpi;
+        doc = img::documentFromFlat(flat, background, layer);
     }
-    if (!flatOf(image, mode, flat)) {
-        error = tr("Image trop grande.");
-        return false;
-    }
-    flat.icc = bytesOf(icc);
-    flat.dpi = dpi;
-    doc = img::documentFromFlat(flat, background, layer);
+    if (jpeg) doc.sourceJpegQuality = img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
     return true;
 }
 

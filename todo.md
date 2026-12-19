@@ -42,6 +42,9 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
       de la ligne de base, Ligne de base optimisée et Progressif (départ : la qualité du JPEG ouvert, sinon la dernière
       réponse) ; compression Sans, LZW ou ZIP, pyramide d'images, transparence ; 24 ou 32 bits/pixel ; compression BC1 à
       BC3 et mipmaps. Le traitement par lots et les scripts écrivent sans elles ; une action les relève et les rejoue
+- [x] Qualité du JPEG estimée à l'ouverture et conservée dans le document (bloc facultatif `JPGQ` du format
+      `.imagine`). Si le cran proposé reste inchangé ou que le traitement par lots ne précise pas de qualité,
+      le codeur reprend la valeur estimée sur 100, même si le fichier a été déplacé ou remplacé.
 - [x] Format natif à calques `.imagine` : calques, positions, modes, sélection ; tuiles compressées (zlib),
       blocs nommés (un bloc inconnu est ignoré à la lecture), écriture par fichier temporaire
 - [x] Calques avec leur propre position, sans limites : ce qui sort du document est gardé ; outil Déplacement
@@ -69,6 +72,9 @@ de Qt est gardée. Le [guide de contribution](CONTRIBUTING.md) précise les règ
       un aperçu PNG de 256 px au plus (bloc facultatif `THMB` après `HEAD`). L'accueil lit les aperçus intégrés
       même dans les fichiers de plus de 64 Mio et garde la fusion des anciens fichiers Imagine de petite taille.
 - [x] Aide › À propos d'Imagine. Boîte compacte avec papillon animé et version sur la même rangée que le titre.
+      Les ailes se replient en perspective autour de l'axe du corps, avec un léger retard des pointes et un
+      éclairage qui suit leur inclinaison. Le corps et les antennes restent fixes. Deux battements d'amplitudes
+      différentes précèdent une pause ailes ouvertes.
       Présentation réunit l'environnement technique, la carte graphique et les liens Site officiel et Code source
       GitHub sur une ligne. Informations système, Crédits et Licences défilent dans la boîte. Le bouton Copier les
       informations reste disponible dans les quatre onglets.
@@ -131,13 +137,11 @@ Fait :
       Imagine omet le PNG au-delà de 64 Mipixels ou de 512 Mipixels cumulés sur les calques. Comme pour le JPEG
       des PSD, « Jamais » désactive l'écriture et « Demander » suit « Toujours » sans poser la question.
 
-- [ ] Maquettes (Convertir en maquette, règles de PhotoCraft) : en PSD, le filtre « Paramètres de la maquette » ne s'écrit
-      pas (Imagine n'a pas de Dispersion en filtre dynamique ; PhotoCraft y écrit la Dispersion et sa carte, sans l'ombrage) :
-      seuls les pixels rendus sont gardés, avec un avertissement. Libellés français de la boîte déduits de l'anglais.
+- [ ] Maquettes. Les libellés français de la boîte « Paramètres de la maquette » restent à vérifier.
+      Ils sont déduits de l'anglais.
 - [ ] Boîtes d'options d'enregistrement : Options JPEG sans Cache ni nombre de Balayages (grisés : le codeur JPEG de Qt
       pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
-      non plus) ; la qualité de départ d'un JPEG est lue dans le fichier du document au moment d'enregistrer (PhotoCraft
-      la garde depuis l'ouverture) ; Ligne de base optimisée passe par l'écriture optimisée de Qt (tables de Huffman
+      non plus) ; Ligne de base optimisée passe par l'écriture optimisée de Qt (tables de Huffman
       ajustées, aussi en 4:2:0, où PhotoCraft garde les tables standard à cause de son décodeur) ; Options TIFF sans
       compression JPEG, ordre des pixels par couche ni ordre des octets Macintosh (grisés : l'encodeur TIFF ne les écrit
       pas) et, faute de TIFF à calques, Compression des calques grisée sur « Supprimer les calques » (sans la note
@@ -2686,7 +2690,10 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
       l'illustration et suivent le fond quand on le déplace (0faa6b41f8). Taille de l'image ajuste les échelles de
       dispersion. Convertir le fond en objet dynamique conserve la maquette. Enregistrer sous propose le format
       `.imagine` pour garder la maquette modifiable. Les autres formats écrivent une copie sans écraser le fichier
-      du document (mockup_export_loses_editability).
+      du document, y compris en traitement par lots (mockup_export_loses_editability).
+- [x] Lors de l'écriture d'un PSD ou d'un PSB, le calque de maquette garde ses plis et son ombrage sous forme de
+      pixels. Un avertissement le signale. Les autres objets dynamiques restent indépendants, comme dans
+      `psd_export` de PhotoCraft pour `__mockupSurface`.
 - [x] Effets de calque anciens (`lrFX`) gardés à côté des nouveaux quand le style n'a pas changé (056fce6633) : déjà le cas
       (un style inchangé réécrit tous ses blocs d'origine)
 

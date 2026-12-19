@@ -6,6 +6,7 @@
 #include "document.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -114,7 +115,7 @@ int jpegQualityStep(int percent);
 int jpegQualityPreset(int quality); // la qualité du préréglage où tombe quality : 3, 5, 8 ou 10
 // La qualité (1 à 100, échelle de l'IJG) à laquelle un JPEG a le plus probablement été enregistré, d'après ses tables
 // de quantification (craft jpeg_quality) ; 0 sans table de luminance utilisable ou hors JPEG
-int jpegFileQuality(const std::vector<uint8_t>& file);
+int jpegFileQuality(std::span<const uint8_t> file);
 // Options Targa : la résolution proposée d'abord, 32 bits avec une couche alpha (hors tons directs), sinon 24
 // (PhotoCraft tga_default_bits)
 int tgaDefaultBits(const Document& doc);

@@ -2018,7 +2018,8 @@ static void testSaveOptions()
             return f;
         };
         CHECK(jpegFileQuality(file(75)) == 75 && jpegFileQuality(file(92)) == 92 && jpegFileQuality(file(30)) == 30);
-        CHECK(jpegFileQuality({0x89, 'P', 'N', 'G'}) == 0 && jpegFileQuality({0xFF, 0xD8, 0xFF, 0xD9}) == 0);
+        CHECK(jpegFileQuality(std::array<uint8_t, 4>{0x89, 'P', 'N', 'G'}) == 0);
+        CHECK(jpegFileQuality(std::array<uint8_t, 4>{0xFF, 0xD8, 0xFF, 0xD9}) == 0);
     }
     // Options Targa : 32 bits d'abord avec une couche alpha, pas avec un ton direct
     {
@@ -5553,7 +5554,14 @@ static void testFileFormat()
     CHECK(withPreview.size() == file.size() + 16);
     CHECK(decodeDocument(withPreview.data(), withPreview.size(), back, error));
     CHECK(encodeDocument(back) == file);
+    // La qualité JPEG reste attachée au document, indépendamment de l'aperçu. Une ancienne version l'ignore.
+    d.sourceJpegQuality = 95;
+    const auto withQuality = encodeDocument(d);
+    CHECK(decodeDocument(withQuality.data(), withQuality.size(), back, error));
+    CHECK(back.sourceJpegQuality == 95 && encodeDocument(back) == withQuality);
+    d.sourceJpegQuality = 0;
     CHECK(decodeDocument(file.data(), file.size(), back, error));
+    CHECK(back.sourceJpegQuality == 0);
     CHECK(back.width() == 600 && back.height() == 300 && back.layerCount() == 2 && back.active() == 0);
     if (back.layerCount() == 2) {
         const Layer& l = back.layers()[1];
@@ -19655,6 +19663,18 @@ void testMockup()
         c.setActive(0);
         CHECK(convertToSmartObject(c));
         CHECK(c.layer(1).smart->filters[0].mockup->base == c.layer(0).uid && c.layer(0).smart);
+        // En PSD et PSB, seule la maquette devient un calque de pixels. Le fond reste dynamique.
+        for (bool big : {false, true}) {
+            PsdWriteOptions options;
+            options.big = big;
+            std::vector<std::string> warnings;
+            const auto bytes = savePsd(c, options, &warnings);
+            CHECK(std::ranges::any_of(warnings, [](const auto& w) { return w.find("Logo") != std::string::npos && w.find("maquette") != std::string::npos; }));
+            const Document copy = openPsd(bytes);
+            CHECK(copy.layerCount() == 2 && copy.layer(0).smart && !copy.layer(1).smart);
+            CHECK(worstGap(flatPixels(c), flatPixels(copy)) <= 1);
+            CHECK(hasMockup(c.layer(1)));
+        }
     }
     // Avec une carte de profondeur masquée entre le fond et l'illustration
     Document dd = make(true);

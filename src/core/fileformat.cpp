@@ -426,6 +426,11 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         w.bytes(thumbnailPng.data(), thumbnailPng.size());
         w.endChunk(c);
     }
+    if (doc.sourceJpegQuality >= 1 && doc.sourceJpegQuality <= 100) {
+        c = w.beginChunk("JPGQ");
+        w.u8(static_cast<uint8_t>(doc.sourceJpegQuality));
+        w.endChunk(c);
+    }
     if (!(doc.color == DocumentColor{})) { // une ancienne version ignore le bloc : elle lit l'image 8 bits
         c = w.beginChunk("COLR");
         writeColor(w, doc.color);
@@ -1040,6 +1045,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
     uint8_t overlayOpacity = 50;
     Document::FileInfo info;
+    int sourceJpegQuality = 0;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
     int64_t clipRead = -1; // tracé de détourage
@@ -1068,6 +1074,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             noActiveLayer = c.left() && (c.u8() & 1);
             haveHead = true;
+        } else if (is("JPGQ") && c.left()) {
+            const int quality = c.u8();
+            if (quality >= 1 && quality <= 100) sourceJpegQuality = quality;
         } else if (is("COLR")) {
             if (!readColor(c, color)) return fail(img::translate("core", "Le fichier est endommagé (mode de couleur illisible)."));
         } else if (is("LNAT")) {
@@ -1743,6 +1752,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
     doc.info = std::move(info);
+    doc.sourceJpegQuality = sourceJpegQuality;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);
     doc.slices = std::move(slices);

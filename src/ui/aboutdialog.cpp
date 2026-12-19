@@ -17,6 +17,8 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPolygon>
+#include <QRegion>
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
@@ -27,44 +29,127 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <array>
 #include <cmath>
-#include <vector>
 
 namespace {
 
-constexpr int kButterfly = 88; // côté du papillon, en pixels logiques
+// Le thorax, l'abdomen et les antennes restent fixes. Chaque aile se replie autour de l'axe du corps.
+class Butterfly : public QLabel {
+public:
+    explicit Butterfly(QWidget* parent) : QLabel(parent)
+    {
+        setObjectName(QStringLiteral("aboutButterfly"));
+        setFixedSize(kButterfly, kButterfly);
+        wings_ = QImage(QStringLiteral(":/app/imagine-512.png")).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        body_ = QImage(wings_.size(), wings_.format());
+        frames_[0] = scaledFrame(wings_, devicePixelRatioF());
+        frames_[kFirst] = frames_[0];
+        setPixmap(frames_[0]);
 
-// Le papillon bat des ailes : chaque moitié de l'image se replie vers le corps (deux battements, puis une pause)
-std::vector<QPixmap> wingFrames(const QPixmap& butterfly)
-{
-    std::vector<QPixmap> frames;
-    constexpr int kFlap = 14, kRest = 40; // images d'un battement, puis de la pause (à 30 images par seconde)
-    frames.reserve(2 * kFlap + kRest);
-    const qreal dpr = butterfly.devicePixelRatio();
-    const QImage src = butterfly.toImage();
-    const int w = src.width(), h = src.height(), half = w / 2;
-    for (int k = 0; k < 2 * kFlap + kRest; ++k) {
-        // Les deux battements et la pause partagent les mêmes images.
-        if (k >= kFlap) {
-            frames.push_back(frames[k < 2 * kFlap ? k - kFlap : 0]);
-            continue;
-        }
-        const qreal t = static_cast<qreal>(k) / kFlap;
-        const qreal open = 0.25 + 0.75 * (0.5 + 0.5 * std::cos(2 * M_PI * t)); // 1 : ailes ouvertes
-        QImage frame(w, h, QImage::Format_ARGB32_Premultiplied);
-        frame.fill(Qt::transparent);
-        QPainter p(&frame);
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        const int wing = std::max(1, static_cast<int>(std::lround(half * open)));
-        p.drawImage(QRect(half - wing, 0, wing, h), src, QRect(0, 0, half, h));
-        p.drawImage(QRect(half, 0, wing, h), src, QRect(half, 0, w - half, h));
+        // Détourage sur l'icône 512 px. Retirer aussi les bords semi-transparents des antennes.
+        const QRegion fixed(QPolygon{{154, 44}, {292, 44}, {286, 145}, {275, 187}, {284, 195}, {289, 204}, {293, 220},
+                                     {301, 236}, {318, 261}, {328, 289}, {321, 305}, {295, 289}, {282, 240}, {277, 232},
+                                     {266, 222}, {259, 215}, {255, 202}, {248, 192}, {218, 164}, {154, 135}});
+        body_.fill(Qt::transparent);
+        QPainter p(&body_);
+        p.setClipRegion(fixed);
+        p.drawImage(0, 0, wings_);
         p.end();
-        QPixmap px = QPixmap::fromImage(frame);
-        px.setDevicePixelRatio(dpr);
-        frames.push_back(px);
+        QPainter cut(&wings_);
+        cut.setClipRegion(fixed);
+        cut.setCompositionMode(QPainter::CompositionMode_Clear);
+        cut.fillRect(wings_.rect(), Qt::transparent);
+
+        // Un grand battement, un second plus court, puis une pause ailes ouvertes.
+        // Calculer les images au fil du premier cycle pour ne pas retarder l'ouverture de la boîte.
+        auto* timer = new QTimer(this);
+        timer->setObjectName(QStringLiteral("aboutWings"));
+        timer->setTimerType(Qt::PreciseTimer);
+        connect(timer, &QTimer::timeout, this, [this, timer, k = 0]() mutable {
+            k = (k + 1) % (kFirst + kSecond);
+            QPixmap& frame = frames_[k];
+            if (frame.isNull()) {
+                const bool first = k < kFirst;
+                const double phase = first ? double(k) / kFirst : double(k - kFirst) / kSecond;
+                frame = pose(phase, first ? 1.18 : 0.87, devicePixelRatioF());
+            }
+            setPixmap(frame);
+            if (k == 0) timer->setInterval(1450);
+            if (k == 1) timer->setInterval(kInterval);
+        });
+        timer->start(kInterval);
     }
-    return frames;
-}
+
+private:
+    static constexpr int kButterfly = 88, kFirst = 28, kSecond = 22, kInterval = 16;
+    QImage body_, wings_;
+    std::array<QPixmap, kFirst + kSecond> frames_;
+
+    static QPixmap scaledFrame(const QImage& image, qreal dpr)
+    {
+        auto pixmap = QPixmap::fromImage(image.scaledToWidth(qRound(kButterfly * dpr), Qt::SmoothTransformation));
+        pixmap.setDevicePixelRatio(dpr);
+        return pixmap;
+    }
+
+    QPixmap pose(double phase, double amplitude, qreal dpr) const
+    {
+        // Intégrer le profil en partant du corps. Le bord extérieur suit la base avec un léger retard.
+        // Pour chaque distance projetée, retenir la position sur l'aile, sa hauteur et la lumière qu'elle reçoit.
+        constexpr int span = 300, precision = 4;
+        constexpr double distance = 2100;
+        struct Slice {
+            float radius = 0, height = 0;
+            int light = 0;
+        };
+        std::array<Slice, 2 * span * precision> profile{};
+        const double beat = std::sin(M_PI * phase);
+        for (int side : {-1, 1}) {
+            double radius = 0, height = 0;
+            int next = 0;
+            for (int i = 0; i < span * precision; ++i) {
+                const double r = double(i) / precision;
+                const double t = phase + (0.09 - 0.18 * r / span + side * 0.012) * beat;
+                const double angle = amplitude * std::sin(M_PI * t);
+                const double width = std::cos(angle);
+                const double projected = (radius - side * 0.14 * height) / (1 - height / distance);
+                const int light = int(256 * (1 - (0.30 - side * 0.12) * (1 - width)));
+                while (next <= projected * precision && next < span * precision) {
+                    profile[span * precision + (side < 0 ? -1 - next : next)] = {float(side * r), float(height), light};
+                    ++next;
+                }
+                radius += width / precision;
+                height += std::sin(angle) / precision;
+            }
+        }
+
+        // L'aile avance en montant et revient par un arc différent à la descente.
+        const double sweep = 0.075 + 0.095 * std::cos(M_PI * phase);
+        constexpr double pivotX = 273, pivotY = 206;
+        const double ax = std::sin(29 * M_PI / 180), ay = std::cos(29 * M_PI / 180);
+        QImage frame(body_.size(), body_.format());
+        frame.fill(Qt::transparent);
+        for (int y = 0; y < frame.height(); ++y) {
+            QRgb* line = reinterpret_cast<QRgb*>(frame.scanLine(y));
+            for (int x = 0; x < frame.width(); ++x) {
+                const double dx = x + 0.5 - pivotX, dy = y + 0.5 - pivotY;
+                const int index = int((span + ay * dx - ax * dy) * precision);
+                if (index < 0 || index >= int(profile.size())) continue;
+                const auto& s = profile[index];
+                if (!s.light) continue;
+                const double u = (ax * dx + ay * dy) * (1 - s.height / distance) + s.height * sweep;
+                const int sx = int(pivotX + ax * u + ay * s.radius);
+                const int sy = int(pivotY + ay * u - ax * s.radius);
+                if (!wings_.valid(sx, sy)) continue;
+                const QRgb c = reinterpret_cast<const QRgb*>(wings_.constScanLine(sy))[sx];
+                line[x] = qRgba(qRed(c) * s.light >> 8, qGreen(c) * s.light >> 8, qBlue(c) * s.light >> 8, qAlpha(c));
+            }
+        }
+        QPainter(&frame).drawImage(0, 0, body_);
+        return scaledFrame(frame, dpr);
+    }
+};
 
 // Pastille verte (accélération active) ou grise
 QPixmap dot(bool on, qreal dpr)
@@ -223,22 +308,9 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     auto* header = new QHBoxLayout;
     header->setContentsMargins(18, 0, 18, 8);
     header->setSpacing(16);
-    auto* butterfly = new QLabel;
-    butterfly->setObjectName(QStringLiteral("aboutButterfly"));
     const qreal dpr = devicePixelRatioF();
-    const QPixmap still = QIcon(QStringLiteral(":/app/imagine-256.png")).pixmap(QSize(kButterfly, kButterfly), dpr);
-    butterfly->setPixmap(still);
-    butterfly->setFixedSize(kButterfly, kButterfly);
-    auto* wings = new QTimer(this);
-    wings->setObjectName(QStringLiteral("aboutWings"));
-    wings->setInterval(33);
-    connect(wings, &QTimer::timeout, butterfly, [butterfly, frames = wingFrames(still), k = size_t(0)]() mutable {
-        k = (k + 1) % frames.size();
-        butterfly->setPixmap(frames[k]);
-    });
-    wings->start();
     header->addStretch();
-    header->addWidget(butterfly);
+    header->addWidget(new Butterfly(this));
     auto* names = new QVBoxLayout;
     names->setSpacing(2);
     auto* title = new QLabel(QStringLiteral("Imagine"));

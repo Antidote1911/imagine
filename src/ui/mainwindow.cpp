@@ -6015,9 +6015,31 @@ void MainWindow::openDialog()
     for (const QString& p : paths) openFile(p);
 }
 
+// Une maquette ne garde sa modification que dans le format d'Imagine (PhotoCraft mockup_export_loses_editability) : ailleurs
+// le document est écrit en copie, et jamais par-dessus son propre fichier, qui garderait sinon une maquette aplatie
+static bool mockupLosesEditability(const Session* s, const QString& path)
+{
+    return QFileInfo(path).suffix().toLower() != QLatin1String(kNativeSuffix) && img::hasMockups(s->doc());
+}
+
+bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QString* failure)
+{
+    if (s->path().isEmpty() || !mockupLosesEditability(s, path)) return false;
+    const QFileInfo target(path), original(s->path());
+    if (target.absoluteFilePath() != original.absoluteFilePath() && target != original) return false;
+    const QString reason = tr("Exportez la maquette dans un autre fichier pour garder l'original modifiable.");
+    if (failure) *failure = reason;
+    else QMessageBox::warning(this, tr("Imagine"), reason);
+    return true;
+}
+
 bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
     // Les appels directs doivent enregistrer le même résultat que les commandes du menu Fichier.
+    if (mockupLosesEditability(canvas->session(), path)) {
+        if (refuseMockupExport(canvas->session(), path, failure)) return false;
+        copy = true;
+    }
     if (canvas->isTransforming()) {
         canvas->commitTransform();
         if (canvas->isTransforming()) {
@@ -6050,7 +6072,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
 
 bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options)
 {
-    if (saveoptions::ask(this, s->doc(), QFileInfo(path).suffix(), s->path(), prefs_.quickQuality, options)) return true;
+    if (saveoptions::ask(this, s->doc(), QFileInfo(path).suffix(), prefs_.quickQuality, options)) return true;
     statusBar()->showMessage(tr("Enregistrement annulé."), 6000);
     return false;
 }
@@ -6099,7 +6121,10 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     // Le mode, la profondeur et le profil du document, autant que le format les garde (src/ui/imageio.h)
     QString error;
     QStringList notes;
-    QByteArray bytes = imageio::write(s->doc(), suffix, options ? *options : imageio::WriteOptions(), error, &notes);
+    imageio::WriteOptions defaults;
+    if (!options && s->doc().sourceJpegQuality && saveoptions::kindFor(s->doc(), suffix) == saveoptions::Kind::Jpeg)
+        defaults.quality = s->doc().sourceJpegQuality;
+    QByteArray bytes = imageio::write(s->doc(), suffix, options ? *options : defaults, error, &notes);
     if (bytes.isEmpty()) return refuse(error);
     if (suffix == QLatin1String("png")) bytes = pngWithXmp(bytes, s->doc().info); // Fichier › Informations, dans un bloc iTXt
     QSaveFile out(path);
@@ -6183,22 +6208,6 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     }
     statusBar()->showMessage(tr("Exporté."), 6000);
     fireScriptEvent(QStringLiteral("export"));
-    return true;
-}
-
-// Une maquette ne garde sa modification que dans le format d'Imagine (PhotoCraft mockup_export_loses_editability) : ailleurs
-// le document est écrit en copie, et jamais par-dessus son propre fichier, qui garderait sinon une maquette aplatie
-static bool mockupLosesEditability(const Session* s, const QString& path)
-{
-    return QFileInfo(path).suffix().toLower() != QLatin1String(kNativeSuffix) && img::hasMockups(s->doc());
-}
-
-bool MainWindow::refuseMockupExport(const Session* s, const QString& path, QString* failure)
-{
-    if (!mockupLosesEditability(s, path) || s->path().isEmpty() || QFileInfo(path).absoluteFilePath() != QFileInfo(s->path()).absoluteFilePath()) return false;
-    const QString reason = tr("Exportez la maquette dans un autre fichier pour garder l'original modifiable.");
-    if (failure) *failure = reason;
-    else QMessageBox::warning(this, tr("Imagine"), reason);
     return true;
 }
 

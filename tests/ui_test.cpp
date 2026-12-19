@@ -325,6 +325,48 @@ private slots:
         QVERIFY(shown);
     }
 
+    void butterflyMotion()
+    {
+        AboutDialog box;
+        auto* butterfly = box.findChild<QLabel*>(QStringLiteral("aboutButterfly"));
+        auto* timer = box.findChild<QTimer*>(QStringLiteral("aboutWings"));
+        QVERIFY(butterfly && timer);
+        timer->stop(); // avancer image par image, indépendamment de la vitesse de la machine
+        const QImage open = butterfly->pixmap().toImage();
+        const auto area = [](const QImage& image) {
+            qint64 sum = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) sum += qAlpha(image.pixel(x, y));
+            return sum;
+        };
+        const qint64 full = area(open);
+        qint64 minimum = full;
+        QList<qint64> beats;
+        for (int i = 0; i < 100; ++i) {
+            QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+            const QImage frame = butterfly->pixmap().toImage();
+            QCOMPARE(frame.size(), open.size());
+            // Antenne, tête, thorax et abdomen, repérés sur l'icône de 512 px.
+            for (QPoint point : {QPoint(211, 113), QPoint(257, 178), QPoint(270, 201), QPoint(304, 262)}) {
+                const QPoint at = point * (open.width() / 512.0);
+                const QRgb a = open.pixel(at), b = frame.pixel(at);
+                QVERIFY(qAlpha(a) > 0);
+                // L'aile passe sous les pixels partiellement transparents du corps.
+                QVERIFY(std::abs(qAlpha(a) - qAlpha(b)) <= 2 && std::abs(qRed(a) - qRed(b)) <= 2 &&
+                        std::abs(qGreen(a) - qGreen(b)) <= 2 && std::abs(qBlue(a) - qBlue(b)) <= 2);
+            }
+            minimum = std::min(minimum, area(frame));
+            if (frame == open) {
+                beats << minimum;
+                minimum = full;
+            }
+            if (timer->interval() > 500) break;
+        }
+        QCOMPARE(butterfly->pixmap().toImage(), open);
+        QCOMPARE(beats.size(), 2);
+        QVERIFY(beats[0] < full * 0.6 && beats[0] < beats[1] && beats[1] < full * 0.9);
+    }
+
     void paintUndoLayers()
     {
         MainWindow w;
@@ -16839,6 +16881,14 @@ private slots:
         QVERIFY(w.openFile(jpg));
         Session* s = w.currentSession();
         QCOMPARE(saveoptions::kindFor(s->doc(), QStringLiteral("JPG")), saveoptions::Kind::Jpeg);
+        QCOMPARE(s->doc().sourceJpegQuality, 95);
+        // Le fichier a été déplacé depuis l'ouverture. Les tables du JPEG ne sont pas relues à l'enregistrement.
+        const QString moved = dir.filePath(QStringLiteral("source.bin"));
+        QVERIFY(QFile::rename(jpg, moved));
+        img::Document reread;
+        QString error;
+        QVERIFY(imageio::read(moved, "jpeg", reread, error));
+        QCOMPARE(reread.sourceJpegQuality, 95);
         CanvasWidget* canvas = w.currentCanvas();
         w.command(QStringLiteral("image.adjustments.invert"))->trigger();
         int startQuality = -1, startPreset = -1;
@@ -16879,7 +16929,7 @@ private slots:
         QVERIFY(marker(file, 0xC2) && !marker(file, 0xC0));
         QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegQuality")).toInt(), 3);
         QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegFormat")).toString(), QStringLiteral("progressive"));
-        // La boîte suivante part de la qualité du fichier (26 : le cran 3) et du dernier format ; Annuler n'écrit rien
+        // Le JPEG sur disque est maintenant au cran 3. La boîte garde la qualité d'ouverture et le dernier format.
         int again = -1;
         bool progressive = false;
         answer(
@@ -16890,7 +16940,8 @@ private slots:
             false);
         w.command(QStringLiteral("image.adjustments.invert"))->trigger();
         save();
-        QVERIFY(again == 3 && progressive && s->isModified());
+        QVERIFY(again == 11 && progressive && s->isModified());
+        QCOMPARE(saveoptions::jpegStart(img::Document{}, 92).quality, 3); // un document neuf reprend la dernière réponse
         QCOMPARE(bytes(jpg), file);
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Enregistrement annulé."));
         // Ligne de base optimisée : les mêmes pixels, des tables de Huffman ajustées, un fichier plus petit
@@ -16900,14 +16951,25 @@ private slots:
         });
         save();
         const size_t baseline = bytes(jpg).size();
-        answer([](QDialog* d) { d->findChild<QRadioButton*>(QStringLiteral("jpegOptimized"))->setChecked(true); });
+        answer([](QDialog* d) {
+            d->findChild<QSpinBox*>(QStringLiteral("jpegQuality"))->setValue(8);
+            d->findChild<QRadioButton*>(QStringLiteral("jpegOptimized"))->setChecked(true);
+        });
         save();
         file = bytes(jpg);
         QVERIFY(file.size() < baseline && marker(file, 0xC0) && img::jpegFileQuality(file) == img::jpegQualityPercent(8));
         // Écrire sans options (traitement par lots, scripts) ne demande rien
         seen.clear();
         QVERIFY(w.writeFile(canvas, dir.filePath(QStringLiteral("lot.jpg")), true));
-        QVERIFY(seen.isEmpty() && QFileInfo::exists(dir.filePath(QStringLiteral("lot.jpg"))));
+        QVERIFY(seen.isEmpty());
+        QCOMPARE(img::jpegFileQuality(bytes(dir.filePath(QStringLiteral("lot.jpg")))), 95);
+        // Enregistrer une copie au format natif, puis la rouvrir, garde aussi la valeur exacte.
+        const QString native = dir.filePath(QStringLiteral("photo.imagine"));
+        QVERIFY(w.writeFile(canvas, native, true));
+        QVERIFY(Session::readNative(native, reread, error));
+        QCOMPARE(saveoptions::jpegStart(reread, 80).ownPercent, 95);
+        QVERIFY(imageio::read(jpg, {}, reread, error));
+        QCOMPARE(reread.sourceJpegQuality, img::jpegQualityPercent(8));
 
         // TIFF : sans arrière-plan, Enregistrer la transparence est cochée ; LZW, pyramide, transparence posée sur du blanc
         CanvasWidget* layered = w.newDocument(200, 100, false);
@@ -25108,6 +25170,8 @@ private slots:
     // le filtre « Paramètres de la maquette » se règle dans sa boîte
     void mockup()
     {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
         MainWindow w;
         CanvasWidget* canvas = w.newDocument(120, 90, true);
         Session* s = canvas->session();
@@ -25124,6 +25188,11 @@ private slots:
             },
             QStringLiteral("Test"));
         QVERIFY(!cmd("layer.convertToMockup")->isEnabled()); // l'illustration seule
+        QFile original(dir.filePath(QStringLiteral("source.psd")));
+        QVERIFY(w.writeFile(canvas, original.fileName()));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        const QByteArray before = original.readAll();
+        original.close();
         s->doc().setLayerSelected(1, true);
         emit s->layersChanged();
         QVERIFY(cmd("layer.convertToMockup")->isEnabled());
@@ -25134,6 +25203,25 @@ private slots:
         QVERIFY(m.smart && m.smart->filters.size() == 1 && m.smart->filters[0].mockup);
         QCOMPARE(QString::fromStdString(m.smart->filters[0].name), QStringLiteral("Paramètres de la maquette"));
         const QImage converted = s->render();
+        // Enregistrement direct ou par lot : la projection reste modifiable dans le document ouvert.
+        QString why;
+        QVERIFY(!w.writeFile(canvas, original.fileName(), false, &why));
+        QVERIFY(why.contains(QStringLiteral("maquette")));
+        const QString alias = dir.filePath(QStringLiteral("lien.psd"));
+        if (QFile::link(original.fileName(), alias) && QFileInfo(alias).isSymLink()) {
+            QVERIFY(!w.writeFile(canvas, alias, true, &why));
+            QVERIFY(QFileInfo(alias).isSymLink());
+        }
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), before);
+        original.close();
+        const QString copy = dir.filePath(QStringLiteral("copie.psb"));
+        QVERIFY2(w.writeFile(canvas, copy, false, &why), qPrintable(why));
+        QVERIFY(QFileInfo(copy).size() > 0);
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("maquette")));
+        QCOMPARE(s->path(), original.fileName());
+        QVERIFY(s->isModified() && img::hasMockups(s->doc()));
+        QCOMPARE(s->render(), converted);
         // Double clic sur le filtre : la boîte de PhotoCraft, ses neuf réglages
         QTimer::singleShot(0, &w, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -32047,6 +32135,7 @@ private slots:
             const img::FlatImage f = smooth(mode, icc);
             QVERIFY2(write(img::documentFromFlat(f, "a", "b"), QLatin1String(name)), qPrintable(error));
             QVERIFY(imageio::read(root + QLatin1Char('/') + QLatin1String(name), {}, doc, error));
+            QCOMPARE(doc.sourceJpegQuality, 100);
             QVERIFY2(doc.color.format == f.format && doc.color.profile && doc.color.profile->bytes() == f.icc, name);
             const img::FlatImage g = img::flatFromDocument(doc);
             int most = 0;
@@ -32061,6 +32150,7 @@ private slots:
         indexed.setPixel(1, 0, 0);
         QVERIFY(indexed.save(root + QStringLiteral("/p.png")));
         QVERIFY(imageio::read(root + QStringLiteral("/p.png"), {}, doc, error));
+        QCOMPARE(doc.sourceJpegQuality, 0);
         QVERIFY(doc.color.format.mode == ColorMode::Indexed && doc.color.table && doc.color.table->transparent == 2 && !doc.layer(0).background);
         for (const char* name : {"q.png", "q.gif", "q.bmp"}) {
             QVERIFY2(write(doc, QLatin1String(name)), qPrintable(error));

@@ -5,6 +5,7 @@
 //   « IMAGINE\0 », u32 version, puis des blocs [4 octets de nom][u64 taille][contenu] :
 //   HEAD  u32 largeur, u32 hauteur, u32 nombre de calques, i32 calque actif, u32 taille de tuile, u32 bits par couche
 //   THMB  (facultatif, juste après HEAD) vignette PNG de l'accueil, 256 px de côté au plus
+//   JPGQ  (facultatif) u8 qualité du JPEG d'origine, de 1 à 100
 //   LAYR  (un par calque, de bas en haut) u32 longueur du nom, nom UTF-8, u8 visible, u8 opacité,
 //         4 octets de mode de fusion (les clés de PSD : « norm », « mul »…), i32 x, i32 y, u32 nombre de tuiles,
 //         puis par tuile : i32 tx, i32 ty, u32 taille compressée, pixels RGBA prémultipliés compressés (zlib)
