@@ -511,6 +511,10 @@
         <translation>Preview</translation>
     </message>
     <message>
+        <source>Minimum : %1, Maximum : %2</source>
+        <translation>Minimum: %1, Maximum: %2</translation>
+    </message>
+    <message>
         <source>Filtre chaud</source>
         <translation>Warming Filter</translation>
     </message>

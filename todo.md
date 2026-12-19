@@ -2386,8 +2386,11 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 **Commits de PhotoCraft du 17 au 18 décembre 2026** (70bc214c87 → 76fc61a093, 155 PR fusionnées dont le lot d'intégration
 #25487, relecture du 18 décembre 2026). Reste à porter, par domaine :
 
-- [ ] Filtres, réglages et effets : Virage HDR, Rayon et Intensité affichés tronqués (#25311) ; Vibrance de Propriétés signée
-      « +21 », bulle « Minimum : -100, Maximum : 100 » (#25343) ; Balance des couleurs, Alt + Réinitialiser
+- [x] Virage HDR (#25311). Rayon et Intensité affichés tronqués à 7 px et 0,52. Passer d’un champ à l’autre
+      conserve les valeurs initiales de 7,68 et 0,5296 pour l’aperçu et le rendu.
+- [x] Vibrance dans Propriétés (#25343). Les deux champs indiquent le signe des valeurs positives.
+      Les bulles et descriptions accessibles des champs et des curseurs donnent la plage de −100 à +100.
+- [ ] Filtres, réglages et effets : Balance des couleurs, Alt + Réinitialiser
       (#25535, attend Alt + Annuler dans les boîtes de réglage) ; Lueur Précise, partie pleine arrondie (#24009) ; bruit de la
       Lueur externe en grain borné (#24914) ; Fond dans le mode des huit modes spéciaux avec effets et calques écrêtés (#23394,
       #23763, #15697) ; Estampage du contour extérieur (#24006) ; Fusion si, paires indépendantes (#23998) ; contour en dégradé

@@ -114,7 +114,9 @@ public:
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
     // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
-    class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0);
+    enum class Readout { Standard, Signed, Integer, Hundredths };
+    class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,
+                                    Readout format = Readout::Standard);
     // Ligne suivante de la grille : un libellé et sa commande, ou une commande sur toute la largeur
     void addRow(const QString& label, QWidget* field);
     void addRow(QWidget* wide);

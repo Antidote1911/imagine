@@ -29,6 +29,7 @@
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -244,15 +245,61 @@ void AdjustDialog::done(int r)
     if (!embedded_) QDialog::done(r);
 }
 
-QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double max, double value, int decimals)
+namespace {
+using Readout = AdjustDialog::Readout;
+
+// Tronquer la chaîne déjà formatée évite les erreurs d'arrondi binaire aux centièmes.
+// Seule une saisie explicite remplace la valeur précise utilisée par l'aperçu et le filtre.
+class AdjustmentField final : public QDoubleSpinBox {
+public:
+    explicit AdjustmentField(Readout format) : format_(format)
+    {
+        if (truncated()) setKeyboardTracking(false);
+    }
+
+protected:
+    QString textFromValue(double v) const override
+    {
+        QString text = QDoubleSpinBox::textFromValue(v);
+        if (format_ == Readout::Signed && v > 0) return locale().positiveSign() + text;
+        if (truncated()) {
+            const QString point = locale().decimalPoint();
+            const auto pos = text.indexOf(point);
+            if (pos >= 0) text.truncate(format_ == Readout::Integer ? pos : pos + point.size() + 2);
+        }
+        return text;
+    }
+
+    double valueFromText(const QString& text) const override
+    {
+        if (truncated() && !lineEdit()->isModified() && text == prefix() + textFromValue(value()) + suffix())
+            return value();
+        return QDoubleSpinBox::valueFromText(text);
+    }
+
+private:
+    bool truncated() const { return format_ == Readout::Integer || format_ == Readout::Hundredths; }
+    Readout format_;
+};
+} // namespace
+
+QDoubleSpinBox* AdjustDialog::addSlider(const QString& label, double min, double max, double value, int decimals, Readout format)
 {
     const double scale = std::pow(10.0, decimals);
-    auto* field = new QDoubleSpinBox;
+    auto* field = new AdjustmentField(format);
     field->setDecimals(decimals);
     field->setRange(min, max);
     field->setValue(value);
     field->setAccessibleName(label);
     auto* slider = new ScaledSlider(trackScaleFor(min, max));
+    slider->setAccessibleName(label);
+    if (format == Readout::Signed) {
+        const QString range = tr("Minimum : %1, Maximum : %2").arg(min).arg(max);
+        field->setToolTip(range);
+        field->setAccessibleDescription(range);
+        slider->setToolTip(range);
+        slider->setAccessibleDescription(range);
+    }
     slider->setRange(static_cast<int>(std::lround(min * scale)), static_cast<int>(std::lround(max * scale)));
     slider->setValue(static_cast<int>(std::lround(value * scale)));
     connect(slider, &QSlider::valueChanged, field, [field, scale](int v) { field->setValue(v / scale); });
@@ -1294,8 +1341,9 @@ bool runVibrance(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Vibrance"));
     const AdjustDialog::Owner owner(dlg);
     const Adjustment init = dlg.start(Adjustment::Kind::Vibrance);
-    QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance);
-    QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation);
+    const auto format = dlg.embedded() ? Readout::Signed : Readout::Standard;
+    QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance, 0, format);
+    QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation, 0, format);
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::Vibrance};
         a.vibrance = static_cast<float>(vibrance->value());
@@ -2466,9 +2514,9 @@ bool runHdrToning(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Méthode :"), method);
     const int glowRows = dlg.rowCount();
     dlg.addRow(new QLabel(QObject::tr("Lueur des contours")));
-    QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon :"), 1, 500, defaults.radius, 2);
+    QDoubleSpinBox* radius = dlg.addSlider(QObject::tr("Rayon :"), 1, 500, defaults.radius, 2, Readout::Integer);
     radius->setSuffix(QStringLiteral(" px"));
-    QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité :"), 0.1, 4, defaults.strength, 2);
+    QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité :"), 0.1, 4, defaults.strength, 4, Readout::Hundredths);
     auto* smooth = new QCheckBox(QObject::tr("Contours plus lisses"));
     smooth->setEnabled(false); // pas encore fait
     dlg.addRow(smooth);
