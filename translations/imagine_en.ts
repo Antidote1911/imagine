@@ -9084,6 +9084,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Le calque actif ne contient aucun pixel ici. Cochez « Échantillonner tous les calques » ou sélectionnez un calque contenant des pixels.</source>
+        <translation>The active layer has no pixels here. Turn on Sample All Layers or select a layer with pixels.</translation>
+    </message>
+    <message>
         <source>Tailles du document</source>
         <translation>Document Sizes</translation>
     </message>
@@ -13909,8 +13913,60 @@ Do you want to continue?</translation>
         <translation>Refresh Object Finder</translation>
     </message>
     <message>
-        <source>Afficher tous les objets</source>
-        <translation>Show All Objects</translation>
+        <source>Afficher tous les objets (maintenir N pour un aperçu)</source>
+        <translation>Show All Objects (hold N to preview)</translation>
+    </message>
+    <message>
+        <source>Actualisation automatique</source>
+        <translation>Auto Refresh</translation>
+    </message>
+    <message>
+        <source>Actualisation manuelle</source>
+        <translation>Manual Refresh</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Chartreuse</source>
+        <translation>Chartreuse</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Purple</translation>
+    </message>
+    <message>
+        <source>Indigo</source>
+        <translation>Indigo</translation>
+    </message>
+    <message>
+        <source>Fuchsia</source>
+        <translation>Fuchsia</translation>
+    </message>
+    <message>
+        <source>Vert d&apos;eau</source>
+        <translation>Seafoam</translation>
+    </message>
+    <message>
+        <source>Afficher automatiquement l&apos;incrustation</source>
+        <translation>Auto Show Overlay</translation>
+    </message>
+    <message>
+        <source>Toujours afficher l&apos;incrustation</source>
+        <translation>Always Show Overlay</translation>
+    </message>
+    <message>
+        <source>Ne jamais afficher l&apos;incrustation</source>
+        <translation>Never Show Overlay</translation>
     </message>
     <message>
         <source>Rectangle</source>

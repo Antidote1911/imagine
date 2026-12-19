@@ -123,6 +123,7 @@ signals:
     // Outils Texte : réglages changés (au texte en cours ou au calque de texte actif), orientation, ✓ et annuler
     void textOptionsChanged();
     void warpTextRequested(); // bouton « Créer un texte déformé »
+    void objectRefreshRequested();
     void subjectRequested(); // « Sélectionner le sujet » (Sélection d'objet, Sélection rapide, Baguette magique)
     // « Sélectionner et masquer… » des outils de sélection : ouvre l'espace de travail même sans sélection (PhotoCraft #18178)
     void selectAndMaskRequested();
@@ -208,7 +209,10 @@ private:
     // Page des outils de sélection : les quatre modes, puis les réglages de la famille d'outils.
     enum class SelectKind { Marquee, Lasso, Magnetic, Wand, Patch, ContentMove, Object };
     QCheckBox *objectFinder_ = nullptr, *objectAllLayers_ = nullptr, *objectSubtract_ = nullptr, *objectHardEdge_ = nullptr;
-    QComboBox* objectMode_ = nullptr;
+    QToolButton* objectShowAll_ = nullptr;
+    QButtonGroup *objectRefreshMode_ = nullptr, *objectOverlayShow_ = nullptr;
+    QComboBox *objectMode_ = nullptr, *objectOverlayColor_ = nullptr;
+    QSpinBox *objectOverlayOpacity_ = nullptr, *objectOverlayOutline_ = nullptr;
     struct SelectPage {
         QWidget* widget = nullptr;
         QToolButton* ops[4] = {};

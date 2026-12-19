@@ -2800,9 +2800,13 @@ bool Session::maskAllObjects()
     return true;
 }
 
-bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge)
+bool Session::objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge, const img::QuickRegion* region)
 {
-    const auto region = img::objectAt(smartSampler(doc_, allLayers), doc_.width(), doc_.height(), static_cast<float>(p.x()), static_cast<float>(p.y()));
+    std::optional<img::QuickRegion> found;
+    if (!region) {
+        found = img::objectAt(smartSampler(doc_, allLayers), doc_.width(), doc_.height(), static_cast<float>(p.x()), static_cast<float>(p.y()));
+        if (found) region = &*found;
+    }
     if (!region) return false;
     const int w = doc_.width(), h = doc_.height();
     combineSelection(regionMask(hardEdge ? *region : img::softenObjectEdge(*region, w, h), w, h), op, tr("Sélection d'objet"));
@@ -5770,12 +5774,15 @@ int Session::newAdjustmentBrushLayer(const img::Adjustment& adj, const QString& 
 }
 
 bool Session::adjustmentBrushObject(std::optional<QPointF> point, QRect rect, const img::Adjustment& adj, const QString& name, bool intoActive,
-                                    bool subtract)
+                                    bool subtract, const img::QuickRegion* region)
 {
     const int w = doc_.width(), h = doc_.height();
-    const std::optional<img::QuickRegion> region =
-        point ? img::chooseObjectAt(smartSampler(doc_, true), w, h, static_cast<float>(point->x()), static_cast<float>(point->y()))
-              : img::objectSelect(smartSampler(doc_, true), w, h, toRect(rect.intersected(docRect())));
+    std::optional<img::QuickRegion> found;
+    if (!region) {
+        found = point ? img::chooseObjectAt(smartSampler(doc_, true), w, h, static_cast<float>(point->x()), static_cast<float>(point->y()))
+                      : img::objectSelect(smartSampler(doc_, true), w, h, toRect(rect.intersected(docRect())));
+        if (found) region = &*found;
+    }
     if (!region) {
         commit(tr("Pinceau de réglage"));
         return false;

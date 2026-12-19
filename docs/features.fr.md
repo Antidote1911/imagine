@@ -242,7 +242,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Propriétés : document (taille et orientation de la zone de travail, règles, grilles, repères), calque
   (Transformer L/H/X/Y, Aligner et répartir, Actions rapides), masque de fusion et masque vectoriel (Densité, Contour progressif, Affiner, boutons du masque)
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
-  le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » le pose sur un objet d'un clic,
+  le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » surligne l'objet au survol et lui applique le réglage au clic,
   Incrustation montre les zones peintes
 - Calques de remplissage : Couleur unie, Dégradé (cinq styles, angle, échelle, aligner sur le calque) et Motif (angle,
   échelle, lier au calque, aligner sur l'origine ; un glisser sur l'image déplace le motif lié pendant que sa boîte est
@@ -352,7 +352,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélection › Transformer la sélection
 - Lasso magnétique (`L`) : le contour se colle aux bords de l'image en suivant le pointeur
 - Outil Sélection rapide (`W`) : la sélection s'étend jusqu'aux bords de l'image depuis un trait de forme
-- Sélection d'objet (`W`) : un rectangle ou un lasso autour de l'objet, ou un clic dessus (outil de recherche d'objets) ; Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant (méthode de PhotoCraft : GrabCut et saillance) ; Calque › Masquer tous les objets en fait le masque de fusion du calque
+- Avec Sélection d'objet (`W`), survolez un objet pour le voir en surbrillance, puis cliquez pour le sélectionner.
+  Vous pouvez aussi l'entourer au rectangle ou au lasso. Maintenez `N` pour voir tous les objets détectés ou activez
+  « Afficher tous les objets ». La roue dentée permet de choisir l'actualisation automatique ou manuelle et de régler
+  la couleur, le contour, l'opacité et l'affichage de l'incrustation. En mode manuel, cliquez sur Actualiser après une retouche.
+- Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant par la méthode de
+  PhotoCraft (GrabCut et saillance). Calque › Masquer tous les objets utilise les objets trouvés comme masque de fusion.
 - Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
 - Le mode Masque (`Q`) permet de peindre la sélection. Double-cliquez sur son bouton pour l’activer et régler la couleur, l’opacité et les zones à colorer (masquées ou sélectionnées). La session conserve ces réglages. La ligne Masque du panneau Couches ouvre les mêmes options au double-clic.
   Pour récupérer la sélection, appuyez sur `Q` ou glissez la ligne Masque sur la corbeille du panneau Couches.

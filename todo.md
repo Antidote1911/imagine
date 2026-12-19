@@ -244,9 +244,7 @@ Fait :
 - [ ] Tranches : pas d'enregistrement pour le Web (les options de tranche sont gardées dans le fichier mais ne
       servent pas encore) ; le type « Tableau » est gardé comme dans PhotoCraft mais rien ne l'exporte
 - [ ] Sélection d'objet et Sujet : méthode de PhotoCraft (GrabCut, saillance), pas le modèle appris de
-      Photoshop ; l'outil de recherche d'objets prend l'objet au clic mais ne le surligne pas au survol
-      (« Actualiser » et « Afficher tous les objets » grisés) ; le bord recoupé à pleine
-      résolution est adouci d'un pixel au lieu de l'affinage de PhotoCraft
+      Photoshop. Le bord recoupé à pleine résolution est adouci d'un pixel au lieu de l'affinage de PhotoCraft
 - [ ] Texte : pas de texte sur un tracé, d'axes de polices variables ni de césure
       ; 3D grisé ; lissages par les courbes de couverture de PhotoCraft (Windows LCD sans sous-pixels) ; les tailles
       sont en points à 72 ppp ; le texte vertical pose les caractères debout l'un sous l'autre (pas de rotation des
@@ -630,8 +628,8 @@ Fait :
       Le nom « Cadre Rouge » suit la traduction d’Imagine, sans vérification sur un Photoshop français.
 - [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
       (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
-      Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous) ; « Choisir un
-      objet » ne teinte pas l'objet survolé avant le clic ; pas de barre des tâches contextuelle pour cet outil
+      Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous). La barre des
+      tâches contextuelle manque encore pour cet outil
 - [ ] Pinceau mélangeur (règles de PhotoCraft) : Alt + clic charge une couleur unie, pas l'image de la forme ; «
       Charger uniquement les couleurs unies » grisé
 - [ ] Annotation : Fichier › Importation › Annotations… reste grisé
@@ -2346,7 +2344,9 @@ boîtes. Les commandes de menu non faites sont les cases vides de la section 3.
 - [ ] Recadrage : mode où l'image bouge sous un cadre droit (celui de départ dans PhotoCraft ; Imagine garde le « Mode
       classique », sans la case, ni la touche P, ni « Centrer l'aperçu ») ; flèches sur le cadre ; plan de travail
       redimensionné avec le cadre ; entrée Sélection des préréglages ; alertes des valeurs hors limites
-- [ ] Sélection d'objet : aperçu au survol et options de superposition ; « Actualiser » et « Afficher tous les objets »
+- [x] Sélection d'objet et « Choisir un objet » du Pinceau de réglage (PhotoCraft). Aperçu après 120 ms au
+      survol, repris au clic. Actualisation automatique ou manuelle, « Afficher tous les objets » (aussi en
+      maintenant N), couleur, opacité, contour et modes d'affichage de l'incrustation
 - [x] Tracés (PhotoCraft) : « Tracé de détourage… » (menu du panneau et clic droit des plumes ; Tracé : Aucun ou un tracé
       enregistré, Flèche 0 à 100 ; « Tracé de détourage » et « Effacer le tracé de détourage » dans l'historique ; en gras
       dans le panneau ; fichier natif ; ressource 2999 des PSD lue et écrite, gardée telle quelle tant qu'elle nomme le

@@ -657,6 +657,9 @@ void MainWindow::createBars()
     connect(optionsBar_, &OptionsBar::alignRequested, this, &MainWindow::alignLayers);
     connect(optionsBar_, &OptionsBar::autoAlignRequested, this, &MainWindow::autoAlignLayers);
     connect(optionsBar_, &OptionsBar::distributeRequested, this, &MainWindow::distributeLayers);
+    connect(optionsBar_, &OptionsBar::objectRefreshRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->refreshObjectFinder();
+    });
     connect(optionsBar_, &OptionsBar::subjectRequested, this, [this] {
         // Bouton de la barre d'options : « Échantillonner tous les calques » de l'outil actif
         const bool all = tools_.tool == Tool::ObjectSelection ? tools_.object.allLayers
@@ -4421,6 +4424,7 @@ void MainWindow::setTool(Tool tool)
     if (!toolInfo(tool).done) return;
     setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
+    if (tool != Tool::ObjectSelection) objectPreviewHeld_ = tools_.object.showAll = false;
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
     if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     tools_.tool = tool;
@@ -5574,6 +5578,11 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (tools_.rotateAll)
             for (int i = 0; i < tabs_->count(); ++i)
                 if (auto* c = canvasAt(i); c && c != canvas) c->setViewAngle(degrees);
+    });
+    connect(canvas, &CanvasWidget::objectLayerHint, this, [this, canvas](bool show) {
+        const auto hint = tr("Le calque actif ne contient aucun pixel ici. Cochez « Échantillonner tous les calques » ou sélectionnez un calque contenant des pixels.");
+        if (show && canvas == currentCanvas()) statusBar()->showMessage(hint);
+        else if (!show && statusBar()->currentMessage() == hint) statusBar()->clearMessage();
     });
     connect(canvas, &CanvasWidget::message, this, [this](const QString& text) { statusBar()->showMessage(text, 5000); });
     connect(canvas, &CanvasWidget::brushResized, this, [this] {
@@ -8559,8 +8568,35 @@ void MainWindow::fitIconColumn()
     }
 }
 
+void MainWindow::holdObjectPreview(bool down)
+{
+    objectPreviewHeld_ = tools_.object.showAll = down;
+    optionsBar_->refresh();
+    if (CanvasWidget* c = currentCanvas()) c->toolChanged();
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* e)
+{
+    // Les champs de saisie ont d'abord reçu la touche.
+    if (e->key() == Qt::Key_N && e->modifiers() == Qt::NoModifier && tools_.tool == Tool::ObjectSelection && currentCanvas()) {
+        if (!e->isAutoRepeat()) holdObjectPreview(true);
+        return;
+    }
+    QMainWindow::keyPressEvent(e);
+}
+
+void MainWindow::keyReleaseEvent(QKeyEvent* e)
+{
+    if (e->key() == Qt::Key_N && objectPreviewHeld_) {
+        if (!e->isAutoRepeat()) holdObjectPreview(false);
+        return;
+    }
+    QMainWindow::keyReleaseEvent(e);
+}
+
 void MainWindow::changeEvent(QEvent* e)
 {
+    if (e->type() == QEvent::ActivationChange && !isActiveWindow() && objectPreviewHeld_) holdObjectPreview(false);
     if (e->type() == QEvent::WindowStateChange) titleBar_->windowStateChanged();
     QMainWindow::changeEvent(e);
 }

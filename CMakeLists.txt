@@ -369,6 +369,7 @@ add_library(imagine_ui STATIC
     src/ui/colorhud.h     src/ui/colorhud.cpp
     src/ui/canvasgestures.cpp
     src/ui/canvasgradient.cpp
+    src/ui/canvasobjectfinder.cpp
     src/ui/canvascontentmove.cpp
     src/ui/blendcombo.h   src/ui/blendcombo.cpp
     src/ui/toolbox.h      src/ui/toolbox.cpp

@@ -445,7 +445,7 @@ public:
     // le masque (255, ou 0 avec Soustraire) du calque de réglage actif (intoActive) ou d'un nouveau calque (masque noir,
     // sélection laissée) ; sans objet trouvé, un état « Pinceau de réglage » sans changement, comme Photoshop
     bool adjustmentBrushObject(std::optional<QPointF> point, QRect rect, const img::Adjustment& adj, const QString& name, bool intoActive,
-                               bool subtract);
+                               bool subtract, const img::QuickRegion* preview = nullptr);
     // Incrustation du Pinceau de réglage (affichage seulement)
     void setMaskTint(bool on);
     // Outil Image : un nouveau cadre de forme outline, autour du calque content (-1 : vide) ; état « Nouveau cadre »
@@ -787,7 +787,7 @@ public:
     // Sélection d'objet : l'objet dans le rectangle r (ou dans le lasso, s'il a des points), ou sous le point p.
     // Alt sans « Soustraction d'objet » retire simplement la forme tracée, comme dans Photoshop
     bool objectSelection(QRect r, const std::vector<QPointF>& lasso, bool allLayers, img::Mask::Op op, bool objectSubtract, bool hardEdge = true);
-    bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge = true);
+    bool objectSelectionAt(QPointF p, bool allLayers, img::Mask::Op op, bool hardEdge = true, const img::QuickRegion* preview = nullptr);
     bool selectSubject(bool allLayers); // Sélection › Sujet
     // Sélection › Sélectionner et masquer… (règles de PhotoCraft, select.refineEdge). La sélection de départ est la
     // sélection, sinon le masque de fusion du calque actif (targetMask : le masque d'abord) ; les retouches de l'espace

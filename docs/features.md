@@ -227,7 +227,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Properties panel: document (canvas size and orientation, rulers, grids, guides), layer (Transform W/H/X/Y, Align and
   Distribute, Quick Actions), layer mask and vector mask (Density, Feather, Refine, mask buttons)
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
-  adjustment layer and paints its mask (Add, Subtract), "Choose an object" applies it to an object in one click,
+  adjustment layer and paints its mask (Add, Subtract), "Choose an object" highlights the object under the pointer and applies the adjustment on click,
   Overlay shows the painted areas
 - Fill layers: Solid Color, Gradient (five styles, angle, scale, align with layer) and Pattern (angle, scale, link
   with layer, snap to origin; drag on the image to move a linked pattern while its dialog is open); Layer › Rasterize
@@ -330,7 +330,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select › Transform Selection
 - Magnetic Lasso (`L`): the border snaps to the image's edges as the pointer moves
 - Quick Selection tool (`W`): the selection grows to the image's edges from a brush stroke
-- Object Selection (`W`): drag a rectangle or a lasso around an object, or click it (Object Finder); Select › Subject and the « Select Subject » buttons find the most salient object (PhotoCraft's GrabCut and saliency method); Layer › Mask All Objects turns the objects found into the layer mask
+- With Object Selection (`W`), hover over an object to highlight it, then click to select it. You can also draw a
+  rectangle or lasso around it. Hold `N` to preview all detected objects or turn on Show All Objects. Use the gear
+  menu to choose automatic or manual refresh and set the overlay color, outline, opacity and visibility. In manual
+  mode, click Refresh after editing the image.
+- Select › Subject and the Select Subject buttons find the most salient object using PhotoCraft's GrabCut and saliency
+  method. Layer › Mask All Objects turns the detected objects into a layer mask.
 - Selection Brush (`L`): a brush stroke paints the selection (Alt subtracts)
 - Paint a selection in Quick Mask mode (`Q`). Double-click its toolbar button to enter the mode and choose the overlay colour, opacity and whether to highlight masked or selected areas. These settings last for the session. Double-clicking the Quick Mask row in Channels opens the same options.
   To recover the selection, press `Q` or drag the Quick Mask row to the Channels panel trash. A warning

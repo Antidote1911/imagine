@@ -1002,10 +1002,67 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
     }
     if (kind == SelectKind::Object) {
         // Sélection d'objet, dans l'ordre de Photoshop
-        l->addWidget(objectFinder_ = new QCheckBox(tr("Outil de recherche d'objets")));
+        auto* refresh = iconButton("refresh-cw", tr("Actualiser l'outil de recherche d'objets"), true);
+        refresh->setObjectName(QStringLiteral("objectRefresh"));
+        connect(refresh, &QToolButton::clicked, this, &OptionsBar::objectRefreshRequested);
+        l->addWidget(refresh);
+        objectShowAll_ = iconButton("square", tr("Afficher tous les objets (maintenir N pour un aperçu)"), true);
+        objectShowAll_->setObjectName(QStringLiteral("objectShowAll"));
+        objectShowAll_->setCheckable(true);
+        l->addWidget(objectShowAll_);
+        auto* gear = iconButton("settings", tr("Définir des options supplémentaires"), true);
+        gear->setObjectName(QStringLiteral("objectOptions"));
+        gear->setPopupMode(QToolButton::InstantPopup);
+        auto* menu = new QMenu(gear);
+        auto* box = new QWidget;
+        auto* form = new QFormLayout(box);
+        form->setContentsMargins(10, 6, 10, 6);
+        form->addRow(objectFinder_ = new QCheckBox(tr("Outil de recherche d'objets")));
         objectFinder_->setObjectName(QStringLiteral("objectFinder"));
-        l->addWidget(iconButton("refresh-cw", tr("Actualiser l'outil de recherche d'objets"), false));
-        l->addWidget(iconButton("layers", tr("Afficher tous les objets"), false));
+        form->addRow(objectSubtract_ = new QCheckBox(tr("Soustraction d'objet")));
+        objectSubtract_->setObjectName(QStringLiteral("objectSubtract"));
+        const auto radios = [form, box](const QString& name, const QStringList& labels) {
+            auto* group = new QButtonGroup(box);
+            for (int i = 0; i < labels.size(); ++i) {
+                auto* button = new QRadioButton(labels[i]);
+                button->setObjectName(name + QString::number(i));
+                group->addButton(button, i);
+                form->addRow(button);
+            }
+            return group;
+        };
+        objectRefreshMode_ = radios(QStringLiteral("objectRefreshMode"), {tr("Actualisation automatique"), tr("Actualisation manuelle")});
+        auto* divider = new QFrame;
+        divider->setFrameShape(QFrame::HLine);
+        form->addRow(divider);
+        form->addRow(new QLabel(tr("Options d'incrustation")));
+        objectOverlayColor_ = new QComboBox;
+        objectOverlayColor_->setObjectName(QStringLiteral("objectOverlayColor"));
+        const QStringList names{tr("Bleu"), tr("Vert"), tr("Chartreuse"), tr("Jaune"), tr("Orange"), tr("Rouge"), tr("Magenta"),
+                                tr("Violet"), tr("Indigo"), tr("Fuchsia"), tr("Vert d'eau"), tr("Blanc"), tr("Noir")};
+        for (int i = 0; i < names.size(); ++i) {
+            QPixmap swatch(14, 14);
+            swatch.fill(QColor::fromRgb(ObjectSelectSettings::colors[static_cast<size_t>(i)]));
+            objectOverlayColor_->addItem(QIcon(swatch), names[i]);
+        }
+        form->addRow(tr("Couleur :"), objectOverlayColor_);
+        const auto field = [form](const QString& name, const QString& label, int limit, const QString& suffix) {
+            auto* spin = new QSpinBox;
+            spin->setObjectName(name);
+            spin->setRange(0, limit);
+            spin->setSuffix(suffix);
+            form->addRow(label, spin);
+            return spin;
+        };
+        objectOverlayOutline_ = field(QStringLiteral("objectOverlayOutline"), tr("Contour :"), 50, tr(" px"));
+        objectOverlayOpacity_ = field(QStringLiteral("objectOverlayOpacity"), tr("Opacité :"), 100, tr(" %"));
+        objectOverlayShow_ = radios(QStringLiteral("objectOverlayShow"), {tr("Afficher automatiquement l'incrustation"),
+                                                                          tr("Toujours afficher l'incrustation"), tr("Ne jamais afficher l'incrustation")});
+        auto* action = new QWidgetAction(menu);
+        action->setDefaultWidget(box);
+        menu->addAction(action);
+        gear->setMenu(menu);
+        l->addWidget(gear);
         l->addWidget(separator());
         l->addWidget(new QLabel(tr("Mode :")));
         objectMode_ = new QComboBox;
@@ -1015,7 +1072,7 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
         l->addWidget(objectAllLayers_ = new QCheckBox(tr("Échantillonner tous les calques")));
         l->addWidget(objectHardEdge_ = new QCheckBox(tr("Contour net")));
         objectHardEdge_->setObjectName(QStringLiteral("objectHardEdge"));
-        l->addWidget(objectSubtract_ = new QCheckBox(tr("Soustraction d'objet")));
+        objectAllLayers_->setObjectName(QStringLiteral("objectAllLayers"));
         l->addWidget(separator());
         auto* subject = new QPushButton(tr("Sélectionner le sujet"));
         subject->setObjectName(QStringLiteral("selectSubject"));
@@ -1030,12 +1087,22 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
             if (syncing_) return;
             ObjectSelectSettings& o = tools_->object;
             o.finder = objectFinder_->isChecked();
+            o.showAll = objectShowAll_->isChecked();
+            o.manualRefresh = objectRefreshMode_->checkedId() == 1;
+            o.overlayColor = objectOverlayColor_->currentIndex();
+            o.overlayOpacity = objectOverlayOpacity_->value();
+            o.overlayOutline = objectOverlayOutline_->value();
+            o.overlayShow = objectOverlayShow_->checkedId();
             o.lasso = objectMode_->currentIndex() == 1;
             o.allLayers = objectAllLayers_->isChecked();
             o.subtract = objectSubtract_->isChecked();
             o.hardEdge = objectHardEdge_->isChecked();
             emit changed();
         };
+        connect(objectShowAll_, &QToolButton::toggled, this, apply);
+        for (auto* b : {objectRefreshMode_, objectOverlayShow_}) connect(b, &QButtonGroup::idClicked, this, apply);
+        for (auto* s : {objectOverlayOpacity_, objectOverlayOutline_}) connect(s, &QSpinBox::valueChanged, this, apply);
+        connect(objectOverlayColor_, &QComboBox::currentIndexChanged, this, apply);
         connect(objectMode_, &QComboBox::currentIndexChanged, this, apply);
         for (QCheckBox* c : {objectFinder_, objectAllLayers_, objectSubtract_, objectHardEdge_}) connect(c, &QCheckBox::toggled, this, apply);
         return;
@@ -5002,6 +5069,12 @@ void OptionsBar::refresh()
     contentMoveMode_->setCurrentIndex(tools_->patch.extend ? 1 : 0);
     for (SelectPage* page : {&marquee_, &lasso_, &magnetic_, &wand_, &patch_, &contentMove_, &object_}) page->ops[static_cast<int>(tools_->selectionOp)]->setChecked(true);
     objectFinder_->setChecked(tools_->object.finder);
+    objectShowAll_->setChecked(tools_->object.showAll);
+    objectRefreshMode_->button(tools_->object.manualRefresh ? 1 : 0)->setChecked(true);
+    objectOverlayColor_->setCurrentIndex(tools_->object.overlayColor);
+    objectOverlayOpacity_->setValue(tools_->object.overlayOpacity);
+    objectOverlayOutline_->setValue(tools_->object.overlayOutline);
+    objectOverlayShow_->button(tools_->object.overlayShow)->setChecked(true);
     objectMode_->setCurrentIndex(tools_->object.lasso ? 1 : 0);
     objectAllLayers_->setChecked(tools_->object.allLayers);
     objectSubtract_->setChecked(tools_->object.subtract);

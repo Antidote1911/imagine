@@ -204,6 +204,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    for (auto signal : {&CanvasWidget::viewChanged, &CanvasWidget::transformChanged})
+        connect(this, signal, this, [this] { syncObjectFinder(); });
+    connect(session_, &Session::layersChanged, this, [this] { syncObjectFinder(); });
     const auto paintCursor = [this] {
         if (!tools_->painting() && tools_->tool != Tool::MagicEraser) return;
         updateCursorShape();
@@ -473,6 +476,7 @@ void CanvasWidget::update(const QRect& r)
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    syncObjectFinder(true);
     clearTransformPreview();
     warpPreviewOf_.reset();
     quickMaskBounds_.reset();
@@ -861,6 +865,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         paintContentMoveBox(p); // le contour suit la boîte de Transformer en cas de dépôt
         return;
     }
+    paintObjectFinder(p);
     paintSelection(p, exposed);
     paintEditBox(p);
     if (tools_->tool == Tool::Gradient) paintLiveGradient(p);
@@ -1303,6 +1308,7 @@ void CanvasWidget::updateCursorShape()
 
 void CanvasWidget::toolChanged()
 {
+    const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     if (drag_ == Drag::FrameEdit) cancelFrameDrag();
     if (drag_ == Drag::Artboard) drag_ = Drag::None;
     session_->endNudges();
@@ -1724,6 +1730,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     session_->endNudges();
     if (drag_ != Drag::None) return;
     lastPos_ = pos;
+    const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Début d'un trait éventuel : le lissage part de ce point
     smoother_.reset();
     smoothTimer_.stop();
@@ -2695,7 +2702,7 @@ void CanvasWidget::finishAdjustObject()
     const bool into = active && active->adjustment && active->adjustment->kind == *e.kind && active->mask;
     const QString base = QCoreApplication::translate("Tools", e.label);
     const bool found = session_->adjustmentBrushObject(rect ? std::nullopt : std::optional<QPointF>(objEnd_), box, img::adjustmentBrushStart(*e.kind),
-                                                       numberedLayerName(session_->doc(), base), into, ab.subtract);
+                                                       numberedLayerName(session_->doc(), base), into, ab.subtract, rect ? nullptr : cachedObject(objEnd_).get());
     if (found) {
         // Un objet appliqué : le bouton revient (il ne sert qu'une fois), le masque est ciblé avec les couleurs du trait
         ab.chooseObject = false;
@@ -3242,6 +3249,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     }
     lastPos_ = pos;
     pressure_ = pressure;
+    syncObjectFinder();
     updateHoverOutline();
     if (!edgeTimer_.isActive() && scrollsAtEdge() && !edgeDepth(viewRotation().map(pos)).isNull()) {
         edgeClock_.start();
@@ -3307,6 +3315,7 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
     if (drag_ == Drag::EditBox) {
@@ -3665,7 +3674,8 @@ void CanvasWidget::finishObjectSelect()
     for (const QPointF& q : objPoints_) reach = std::max(reach, QLineF(fromDoc(objStart_), fromDoc(q)).length());
     const bool click = reach < 3;
     if (click) {
-        if (tools_->object.finder) done = session_->objectSelectionAt(objStart_, tools_->object.allLayers, objOp_, tools_->object.hardEdge);
+        if (tools_->object.finder)
+            done = session_->objectSelectionAt(objStart_, tools_->object.allLayers, objOp_, tools_->object.hardEdge, cachedObject(objStart_).get());
         else done = true;
     } else if (tools_->object.lasso) {
         done = session_->objectSelection(QRect(), objPoints_, tools_->object.allLayers, objOp_, tools_->object.subtract, tools_->object.hardEdge);
@@ -5222,6 +5232,7 @@ static bool componentArrow(const QKeyEvent* e)
 bool CanvasWidget::event(QEvent* e)
 {
     if (e->type() == QEvent::FocusOut) session_->endNudges();
+    if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
         return true;
@@ -5630,6 +5641,10 @@ bool CanvasWidget::gradientPickerKey(const QKeyEvent* e) const
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
+        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, true);
+        syncObjectFinder();
+    }
     if (e->key() == Qt::Key_Shift) holdShift(true);
     if ((drag_ == Drag::BrushResize || drag_ == Drag::ColorHud) && e->key() == Qt::Key_Escape) { // les valeurs atteintes restent
         gestureRelease();
@@ -5877,6 +5892,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if (tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.chooseObject && (e->key() == Qt::Key_Alt || e->key() == Qt::Key_Control)) {
+        mods_.setFlag(e->key() == Qt::Key_Alt ? Qt::AltModifier : Qt::ControlModifier, false);
+        syncObjectFinder();
+    }
     if (e->key() == Qt::Key_Shift) holdShift(false);
     if (drag_ == Drag::BrushResize && (e->key() == Qt::Key_Alt || (resizeCtrl_ && e->key() == Qt::Key_Control))) {
         gestureRelease();
@@ -5918,7 +5937,9 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 void CanvasWidget::enterEvent(QEnterEvent* e)
 {
     hover_ = true;
+    mods_ = e->modifiers();
     lastPos_ = unrotate(e->position());
+    syncObjectFinder();
     setFocus(); // pour la barre d'espace
     update();
 }
@@ -5926,6 +5947,7 @@ void CanvasWidget::enterEvent(QEnterEvent* e)
 void CanvasWidget::leaveEvent(QEvent*)
 {
     hover_ = false;
+    syncObjectFinder();
     updateHoverOutline();
     emit hoverChanged(std::nullopt);
     update();

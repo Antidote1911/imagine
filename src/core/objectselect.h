@@ -8,6 +8,7 @@
 #include "quickselect.h"
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -59,6 +60,11 @@ float focusSplit(const std::vector<float>& sharp);
 std::vector<float> subjectSaliency(const std::vector<std::array<float, 3>>& px, int w, int h);
 // L'objet sous le point (x, y) ; rien sur un fond qui touche presque tout le bord de l'image
 std::optional<QuickRegion> objectAt(const QuickSampler& sampler, int width, int height, float x, float y);
+// L'outil de recherche considère un point couvert dès la moitié de la couverture.
+bool objectCovers(const QuickRegion& region, int x, int y);
+// « Afficher tous les objets » : les objets distincts rencontrés sur la grille de PhotoCraft.
+// Une annulation abandonne le parcours entre deux points et ne rend aucun résultat partiel.
+std::vector<QuickRegion> findAllObjects(const QuickSampler& sampler, int width, int height, const std::function<bool()>& cancelled = {});
 // « Choisir un objet » du Pinceau de réglage : comme objectAt, mais un objet posé dans un autre en fait partie, une
 // zone texturée est un objet, une image unie aussi (tout le document), et un objet uni à peine contrasté se trouve
 std::optional<QuickRegion> chooseObjectAt(const QuickSampler& sampler, int width, int height, float x, float y);
