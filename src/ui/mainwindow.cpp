@@ -77,6 +77,7 @@
 #include "gradientpicker.h"
 #include "gradienttaskbar.h"
 #include "patternpicker.h"
+#include "presetpanel.h"
 #include "presetmanager.h"
 #include "savewebdialog.h"
 #include "mergehdr.h"
@@ -1181,19 +1182,21 @@ void MainWindow::createDocks()
         optionsBar_->refresh();
         gradientPresetClicked(preset);
     });
-    dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsPanel_), top);
+    auto* gradientsView = new PresetPanel(gradientsPanel_);
+    dm_->addDockWidgetTabToArea(dock("gradients", tr("Dégradés"), gradientsView), top);
     // Panneau Motifs : un clic choisit le motif des outils et de la boîte Remplir
     auto* patterns = new PatternPicker;
     patterns->setObjectName(QStringLiteral("patternsPanel"));
     patterns->enableLibraryActions();
-    panelRows_.insert(QStringLiteral("patterns"), [patterns](QMenu& menu) { patterns->fillMenu(menu); });
+    auto* patternsView = new PresetPanel(patterns);
+    panelRows_.insert(QStringLiteral("patterns"), [patternsView](QMenu& menu) { patternsView->fillMenu(menu); });
     connect(&PatternLibrary::instance(), &PatternLibrary::storageError, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     connect(patterns, &PatternPicker::chosen, this, [this](const img::Pattern& pattern) {
         tools_.pattern = pattern;
         if (tools_.tool == Tool::PatternStamp) tools_.patternStampPattern = pattern;
         optionsBar_->refresh();
     });
-    dm_->addDockWidgetTabToArea(dock("patterns", tr("Motifs"), patterns), top);
+    dm_->addDockWidgetTabToArea(dock("patterns", tr("Motifs"), patternsView), top);
     ads::CDockAreaWidget* middle = dm_->addDockWidget(ads::BottomDockWidgetArea, dock("properties", tr("Propriétés"), propertiesPanel_), top);
     dm_->addDockWidgetTabToArea(dock("adjustments", tr("Réglages"), adjustmentsPanel()), middle);
     ads::CDockAreaWidget* bottom = dm_->addDockWidget(ads::BottomDockWidgetArea, dock("layers", tr("Calques"), layersPanel_), middle);
@@ -1285,7 +1288,7 @@ void MainWindow::createDocks()
         m.addAction(tr("Soustraire le masque de la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Subtract); });
         m.addAction(tr("Intersection du masque avec la sélection"), this, [s, i] { s->selectFromLayer(i, true, img::Mask::Op::Intersect); });
     });
-    panelRows_.insert(QStringLiteral("gradients"), [this](QMenu& menu) { gradientsPanel_->fillMenu(menu); });
+    panelRows_.insert(QStringLiteral("gradients"), [gradientsView](QMenu& menu) { gradientsView->fillMenu(menu); });
     panelRows_.insert(QStringLiteral("styles"), [this](QMenu& m) { stylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("characterStyles"), [this](QMenu& m) { characterStylesPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("paragraphStyles"), [this](QMenu& m) { paragraphStylesPanel_->fillMenu(m); });

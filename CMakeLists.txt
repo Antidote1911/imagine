@@ -411,6 +411,7 @@ add_library(imagine_ui STATIC
     src/ui/gradientpicker.h src/ui/gradientpicker.cpp src/ui/gradienteditor.h src/ui/gradienteditor.cpp
     src/ui/patternpicker.h src/ui/patternpicker.cpp src/ui/patternlibrary.cpp
     src/ui/shapepicker.h src/ui/shapepicker.cpp
+    src/ui/presetpanel.h src/ui/presetpanel.cpp
     src/ui/presetmanager.h src/ui/presetmanager.cpp
     src/ui/scriptevents.cpp
     src/ui/savewebdialog.h src/ui/savewebdialog.cpp

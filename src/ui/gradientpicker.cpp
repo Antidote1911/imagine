@@ -27,12 +27,17 @@ std::array<float, 3> rgbOf(const QColor& c)
 }
 } // namespace
 
-QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size)
+static QIcon gradientThumbnail(const img::GradientStops& stops, QSize size, bool diagonal)
 {
     QImage im(size, QImage::Format_RGB32);
-    for (int x = 0; x < size.width(); ++x) {
-        const auto c = img::sampleGradient(stops, size.width() > 1 ? static_cast<float>(x) / static_cast<float>(size.width() - 1) : 0.0f);
-        for (int y = 0; y < size.height(); ++y) {
+    // Chaque anti-diagonale partage une couleur, de l'angle supérieur gauche à l'angle inférieur droit.
+    const int steps = size.width() - 1 + (diagonal ? size.height() - 1 : 0);
+    for (int i = 0; i <= steps; ++i) {
+        const auto c = img::sampleGradient(stops, steps > 0 ? static_cast<float>(i) / static_cast<float>(steps) : 0.0f);
+        const int start = diagonal ? std::max(0, i - size.width() + 1) : 0;
+        const int end = diagonal ? std::min(size.height(), i + 1) : size.height();
+        for (int y = start; y < end; ++y) {
+            const int x = diagonal ? i - y : i;
             const float checker = ((x / 4 + y / 4) % 2) ? 1.0f : 0.8f;
             const auto ch = [&](int k) { return std::clamp(c[static_cast<size_t>(k)] * c[3] + checker * (1 - c[3]), 0.0f, 1.0f); };
             im.setPixelColor(x, y, QColor::fromRgbF(ch(0), ch(1), ch(2)));
@@ -42,6 +47,11 @@ QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size)
     p.setPen(QColor(30, 30, 30));
     p.drawRect(0, 0, size.width() - 1, size.height() - 1);
     return QIcon(QPixmap::fromImage(im));
+}
+
+QIcon gradientPresetIcon(const img::GradientStops& stops, QSize size)
+{
+    return gradientThumbnail(stops, size, false);
 }
 
 GradientStore& GradientStore::instance()
@@ -305,7 +315,8 @@ void GradientPicker::rebuildIcons()
     const QScopedValueRollback guard(rebuilding_, true);
     for (QTreeWidgetItemIterator it(this); *it; ++it)
         if (const img::GradientPreset* p = presetAt(*it))
-            (*it)->setIcon(0, gradientPresetIcon(img::resolveGradient(*p, rgbOf(foreground_), rgbOf(background_)), iconSize()));
+            (*it)->setIcon(0, gradientThumbnail(img::resolveGradient(*p, rgbOf(foreground_), rgbOf(background_)), iconSize(),
+                                               panel_ && iconSize().width() == iconSize().height()));
 }
 
 void GradientPicker::choose(int group, int index)
@@ -347,6 +358,7 @@ std::optional<img::GradientPreset> GradientPicker::presetFromMime(const QMimeDat
 void GradientPicker::enablePanelActions()
 {
     panel_ = true;
+    connect(this, &QAbstractItemView::iconSizeChanged, this, &GradientPicker::rebuildIcons);
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
     setDefaultDropAction(Qt::CopyAction);
@@ -452,11 +464,11 @@ std::vector<std::pair<img::GradientPreset, std::vector<std::string>>> GradientPi
     return out;
 }
 
-void GradientPicker::fillMenu(QMenu& menu)
+void GradientPicker::fillMenu(QMenu& menu, QAbstractItemView* view)
 {
     const bool group = currentItem() && !presetAt(currentItem());
-    auto* rename = menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer le dégradé…"), this, [this] {
-        if (currentItem()) editItem(currentItem());
+    auto* rename = menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer le dégradé…"), this, [this, view] {
+        if (currentItem()) (view ? view : this)->edit(currentIndex());
     });
     rename->setObjectName(QStringLiteral("gradientsRename"));
     rename->setEnabled(currentItem());

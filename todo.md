@@ -533,8 +533,9 @@ Fait :
       un groupe ou un sous-groupe. Les doublons sont refusés. Suppr demande confirmation. Le menu du panneau
       importe des fichiers `.grd` et exporte un groupe entier avec ses dossiers. Les noms et les groupes vides
       restent en place à la réouverture.
-- [ ] Dégradés : présentation en liste (vignette et nom), pas en grille. Les couleurs des préréglages sont celles
-      de PhotoCraft. Les dégradés de bruit d'un `.grd` sont sautés (PhotoCraft).
+- [x] Le panneau Dégradés s'ouvre en grille avec des vignettes en diagonale. La liste montre le nom et un
+      aperçu horizontal. Taille de 20 à 96 px, 40 px par défaut. Les couleurs suivent celles de PhotoCraft.
+      Comme PhotoCraft, l'import d'un `.grd` ignore les dégradés de bruit.
 - [ ] Comptage : les repères se dessinent par-dessus l'image, sans halo
 - [ ] Lasso magnétique : suivi des bords porté de PhotoCraft ; la règle de la Fréquence (un point d'ancrage tous
       les 8 + (100 − fréquence) × 0,8 px) est une estimation ; Alt + glisser (tracé à main levée) n'est pas fait ;
@@ -646,7 +647,8 @@ Fait :
 - [x] Le panneau Motifs renomme (F2), supprime (Suppr, avec confirmation), importe et exporte une sélection
       de motifs Photoshop `.pat`. Une nouvelle importation actualise le même identifiant, même après renommage.
       La bibliothèque retrouve les motifs, leur précision et leur palette entre les sessions.
-- [ ] Motifs : présentation en liste. Les motifs intégrés sont ceux de PhotoCraft.
+- [x] Le panneau Motifs propose une grille et une liste avec les noms. Les vignettes sont réglables de
+      20 à 96 px. La sélection multiple et les groupes ouverts sont conservés au changement de vue.
 - [x] Panneau Couches : Nouvelle couche… et Alt + clic sur « Créer une couche » ouvrent la boîte Nouvelle couche (nom, La
       couleur indique, couleur, opacité ; PhotoCraft #11451) ; une couche alpha se glisse pour changer l'ordre (« Ordre des
       couches », la cible suit) ou sur un bouton du bas (Supprimer, Créer : une copie, Récupérer : la sélection)

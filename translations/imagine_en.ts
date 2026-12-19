@@ -16003,6 +16003,21 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>PresetPanel</name>
+    <message>
+        <source>Grille</source>
+        <translation>Grid</translation>
+    </message>
+    <message>
+        <source>Liste</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+</context>
+<context>
     <name>PatternPicker</name>
     <message>
         <source>%1 (%2 × %3 pixels)</source>

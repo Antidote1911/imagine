@@ -60,7 +60,7 @@ public:
 
     // Panneau Dégradés : un dégradé se glisse sur l'image, qui le dépose (CanvasWidget, Session::dropGradient)
     void enablePanelActions();
-    void fillMenu(QMenu& menu);
+    void fillMenu(QMenu& menu, QAbstractItemView* view = nullptr);
     static constexpr const char* kMime = "application/x-imagine-gradient";
     static std::optional<img::GradientPreset> presetFromMime(const QMimeData* data);
 
