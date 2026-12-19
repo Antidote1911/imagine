@@ -1096,7 +1096,11 @@ Fait :
 - [x] Halo et Flou de forme dans les actions et sur un objet dynamique. Le centre du halo suit les limites
       du contenu avant filtrage. Le tracé de la forme est conservé dans le fichier Imagine même si
       la bibliothèque change. Sa vignette reste affichée pendant l’édition du filtre.
-- [ ] Flou de forme : la liste montre les formes d'Imagine, pas celles de Photoshop
+- [x] Flou de forme. Les neuf empreintes de PhotoCraft sont disponibles avec leurs vignettes.
+      Forme personnalisée ouvre la bibliothèque. La convolution respecte l’orientation du tracé,
+      les trous et la couverture partielle des contours. Les sommes de lignes sont réutilisées par bandes.
+- [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
+      identifiants de formes des actions ATN de Photoshop ne sont pas importés.
 - [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
       grisés
 - [ ] Transformer la sélection : pendant la transformation, la sélection est montrée en voile bleuté au lieu

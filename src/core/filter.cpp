@@ -11,6 +11,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 
 namespace img {
 
@@ -2738,61 +2739,154 @@ void lensFlare(FloatImage& px, int w, int h, float brightness, float centerX, fl
 
 namespace img {
 
-void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape)
+namespace {
+
+// Formes analytiques de PhotoCraft (algo/blur2.rs). Les formes de bibliothèque sont, elles,
+// des tracés avec une couverture continue sur le pourtour.
+bool shapeContains(BlurShape shape, float u, float v)
 {
-    if (w <= 0 || h <= 0) return;
-    const int r = std::max(1, static_cast<int>(std::lround(std::clamp(radius, 5.0f, 1000.0f))));
+    constexpr float pi = std::numbers::pi_v<float>;
+    switch (shape) {
+    case BlurShape::Circle: return u * u + v * v <= 1;
+    case BlurShape::Ring: {
+        const float d = u * u + v * v;
+        return d >= 0.36f && d <= 1;
+    }
+    case BlurShape::Square: return true;
+    case BlurShape::Diamond: return std::abs(u) + std::abs(v) <= 1;
+    case BlurShape::Triangle: return v <= 0.75f && std::abs(u) <= (v + 1) / 1.75f;
+    case BlurShape::Hexagon: {
+        constexpr float segment = 2 * pi / 6;
+        float a = std::fmod(std::atan2(v, u), segment);
+        if (a < 0) a += segment;
+        return std::sqrt(u * u + v * v) <= std::cos(pi / 6) / std::cos(a - segment / 2);
+    }
+    case BlurShape::Star: {
+        static const auto points = [] {
+            std::array<std::array<float, 2>, 10> p;
+            for (int i = 0; i < 10; ++i) {
+                const float r = i % 2 == 0 ? 1.f : 0.42f, a = -pi / 2 + i * pi / 5;
+                p[size_t(i)] = {r * std::cos(a), r * std::sin(a)};
+            }
+            return p;
+        }();
+        bool inside = false;
+        size_t j = points.size() - 1;
+        for (size_t i = 0; i < points.size(); j = i++) {
+            const auto [xi, yi] = points[i];
+            const auto [xj, yj] = points[j];
+            if ((yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+    case BlurShape::Heart: {
+        const float x = u * 1.2f, y = -v * 1.2f + 0.15f, d = x * x + y * y - 1;
+        return d * d * d - x * x * y * y * y <= 0;
+    }
+    case BlurShape::Cross: return std::abs(u) <= 0.3f || std::abs(v) <= 0.3f;
+    }
+    return false;
+}
+
+int kernelRadius(float radius)
+{
+    return std::isfinite(radius) ? int(std::ceil(std::clamp(radius, 0.f, 1000.f))) : 0;
+}
+
+void applyShape(FloatImage& px, int w, int h, int r, const std::vector<float>& mask, bool custom)
+{
     const int side = 2 * r + 1;
-    // Noyau : la forme posée sur le carré, pixels couverts à moitié au moins ; une ligne → ses intervalles
-    const Path fitted = fitPath(shape, 0, 0, side, side, true);
-    const std::vector<float> cov = pathCoverage(fitted, Rect{0, 0, side, side});
+    if (w <= 0 || h <= 0 || px.size() != size_t(w) * h * 4 || mask.size() != size_t(side) * side) return;
     struct Span {
-        int dy, x0, x1; // décalages dans le noyau, x1 exclu
+        int dy, x0, x1;
+        double weight;
     };
     std::vector<Span> spans;
-    size_t count = 0;
+    double count = 0;
+    const size_t limit = std::max<size_t>(1 << 16, size_t(side) * 64);
     for (int y = 0; y < side; ++y) {
-        int start = -1;
-        for (int x = 0; x <= side; ++x) {
-            const bool in = x < side && cov.size() == static_cast<size_t>(side) * side && cov[static_cast<size_t>(y) * side + static_cast<size_t>(x)] >= 0.5f;
-            if (in && start < 0) start = x;
-            if (!in && start >= 0) {
-                spans.push_back({y - r, start - r, x - r});
-                count += static_cast<size_t>(x - start);
-                start = -1;
-            }
+        const auto* row = mask.data() + size_t(y) * side;
+        for (int x = 0; x < side;) {
+            const int start = x;
+            const float weight = row[x++];
+            while (x < side && row[x] == weight) ++x;
+            if (!(weight > 0)) continue;
+            // Une impulsion doit reproduire le tracé choisi tel quel. Les formes analytiques
+            // emploient directement les décalages de leur noyau (PhotoCraft, shape_blur.rs).
+            if (custom) spans.push_back({r - y, side - x, side - start, weight});
+            else spans.push_back({y - r, start, x, weight});
+            if (spans.size() > limit) return;
+            count += (x - start) * double(weight);
         }
     }
     if (count == 0) return;
-    // Sommes cumulées par ligne (couleur prémultipliée), bords répétés
+    // Sommes cumulées des lignes de la fenêtre courante. Garder les lignes communes entre
+    // deux bandes dans un tampon circulaire évite une copie en doubles de toute l'image.
     premultiply(px);
-    const int pw = w + 2 * r;
-    std::vector<double> prefix(static_cast<size_t>(h) * static_cast<size_t>(pw + 1) * 4, 0.0);
-    parallelFor(static_cast<size_t>(h), [&](size_t y) {
-        double* row = &prefix[y * static_cast<size_t>(pw + 1) * 4];
-        for (int i = 0; i < pw; ++i) {
-            const int x = std::clamp(i - r, 0, w - 1);
-            const float* p = &px[(y * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
-            for (int c = 0; c < 4; ++c) row[(i + 1) * 4 + c] = row[i * 4 + c] + p[c];
-        }
-    });
     FloatImage out(px.size());
-    const double inv = 1.0 / static_cast<double>(count);
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy);
-        for (int x = 0; x < w; ++x) {
-            double acc[4] = {};
-            for (const Span& s : spans) {
-                const size_t row = static_cast<size_t>(std::clamp(y + s.dy, 0, h - 1)) * static_cast<size_t>(pw + 1) * 4;
-                const size_t a = row + static_cast<size_t>(x + s.x0 + r) * 4, b = row + static_cast<size_t>(x + s.x1 + r) * 4;
-                for (int c = 0; c < 4; ++c) acc[c] += prefix[b + static_cast<size_t>(c)] - prefix[a + static_cast<size_t>(c)];
-            }
-            float* o = &out[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
-            for (int c = 0; c < 4; ++c) o[c] = static_cast<float>(acc[c] * inv);
+    constexpr int width = 1536, height = 128;
+    const int rows = std::min(h, 2 * r + height);
+    for (int left = 0; left < w; left += width) {
+        const int n = std::min(w - left, width), stride = (n + 2 * r + 1) * 4;
+        std::vector<double> prefix(size_t(rows) * stride);
+        int next = 0;
+        for (int top = 0; top < h; top += height) {
+            const int end = std::min(h, top + height), stop = std::min(h, end + r);
+            parallelFor(size_t(stop - next), [&](size_t i) {
+                const auto y = size_t(next) + i;
+                double* row = prefix.data() + (y % rows) * stride;
+                for (int x = 0; x < n + 2 * r; ++x) {
+                    const auto sx = size_t(std::clamp(left + x - r, 0, w - 1));
+                    const float* p = &px[(y * w + sx) * 4];
+                    for (int c = 0; c < 4; ++c) row[(x + 1) * 4 + c] = row[x * 4 + c] + p[c];
+                }
+            });
+            next = stop;
+            parallelFor(size_t(end - top), [&](size_t i) {
+                const int y = top + int(i);
+                std::vector<double> acc(size_t(n) * 4);
+                for (const auto& s : spans) {
+                    const size_t sy = size_t(std::clamp(y + s.dy, 0, h - 1) % rows);
+                    const double* row = prefix.data() + sy * stride;
+                    const double *lo = row + s.x0 * 4, *hi = row + s.x1 * 4;
+                    for (int k = 0; k < n * 4; ++k) acc[size_t(k)] += (hi[k] - lo[k]) * s.weight;
+                }
+                float* dest = out.data() + (size_t(y) * w + left) * 4;
+                for (int k = 0; k < n * 4; ++k) dest[k] = float(acc[size_t(k)] / count);
+            });
         }
-    });
+    }
     px = std::move(out);
     unpremultiply(px);
+}
+
+} // namespace
+
+std::vector<float> blurShapeMask(float radius, BlurShape shape)
+{
+    const int r = kernelRadius(radius), side = 2 * r + 1;
+    std::vector<float> mask(size_t(side) * side);
+    if (!r || radius < 0.5f) {
+        mask[mask.size() / 2] = 1;
+        return mask;
+    }
+    radius = std::min(radius, 1000.f);
+    for (int y = -r; y <= r; ++y)
+        for (int x = -r; x <= r; ++x)
+            if (shapeContains(shape, float(x) / radius, float(y) / radius)) mask[size_t(y + r) * side + size_t(x + r)] = 1;
+    return mask;
+}
+
+void shapeBlur(FloatImage& px, int w, int h, float radius, BlurShape shape)
+{
+    applyShape(px, w, h, kernelRadius(radius), blurShapeMask(radius, shape), false);
+}
+
+void shapeBlur(FloatImage& px, int w, int h, float radius, const Path& shape)
+{
+    const int r = kernelRadius(radius), side = 2 * r + 1;
+    const Path fitted = fitPath(shape, 0, 0, side, side, true);
+    applyShape(px, w, h, r, pathCoverage(fitted, Rect{0, 0, side, side}), true);
 }
 
 } // namespace img

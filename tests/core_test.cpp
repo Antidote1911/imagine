@@ -14434,6 +14434,49 @@ static void testShapeBlur()
     q[static_cast<size_t>(20 * w + 20) * 4] = 1;
     img::shapeBlur(q, w, h, 10, *img::parseShape("O 50 50 50 ! O 50 50 32"));
     CHECK(q[static_cast<size_t>(20 * w + 20) * 4] == 0 && q[static_cast<size_t>(20 * w + 29) * 4] > 0);
+    // Effectifs des neuf empreintes de PhotoCraft au rayon 10 (algo/blur2.rs).
+    constexpr int counts[]{317, 208, 441, 221, 178, 257, 128, 255, 245};
+    for (int i = 0; i < 9; ++i) {
+        const auto shape = img::BlurShape(i);
+        const auto mask = img::blurShapeMask(10, shape);
+        CHECK(mask.size() == 21 * 21 && std::count(mask.begin(), mask.end(), 1.f) == counts[i]);
+        img::FloatImage impulse(size_t(w * h) * 4);
+        for (size_t j = 3; j < impulse.size(); j += 4) impulse[j] = 1;
+        impulse[(20 * w + 20) * 4] = 1;
+        img::shapeBlur(impulse, w, h, 10, shape);
+        for (int y = 0; y < 21; ++y)
+            for (int x = 0; x < 21; ++x)
+                CHECK(impulse[size_t((y + 10) * w + x + 10) * 4] == mask[size_t((20 - y) * 21 + 20 - x)] / counts[i]);
+    }
+    // Une flèche orientée vers la droite doit garder son sens et les valeurs intermédiaires de son contour.
+    const auto triangle = *img::parseShape("M 0 0 L 100 50 L 0 100 Z");
+    const auto cov = img::pathCoverage(img::fitPath(triangle, 0, 0, 21, 21, true), {0, 0, 21, 21});
+    double total = 0;
+    for (float v : cov) total += v;
+    CHECK(std::any_of(cov.begin(), cov.end(), [](float v) { return v > 0 && v < 1; }));
+    img::FloatImage dot(size_t(w * h) * 4);
+    dot[(20 * w + 20) * 4] = 0.8f;
+    dot[(20 * w + 20) * 4 + 3] = 1;
+    img::shapeBlur(dot, w, h, 10, triangle);
+    for (int y = 0; y < 21; ++y)
+        for (int x = 0; x < 21; ++x) {
+            const size_t j = size_t((y + 10) * w + x + 10) * 4;
+            CHECK(std::abs(dot[j + 3] - cov[size_t(y * 21 + x)] / total) < 1e-7);
+            CHECK(std::abs(dot[j] - (dot[j + 3] > 0 ? 0.8f : 0.f)) < 1e-6f);
+        }
+    // Traverser deux limites de bande en hauteur et une en largeur, avec prolongement des bords.
+    constexpr int wide = 1561, tall = 269;
+    img::FloatImage ramp(size_t(wide * tall) * 4, 1);
+    for (int y = 0; y < tall; ++y)
+        for (int x = 0; x < wide; ++x) ramp[size_t(y * wide + x) * 4] = float(x + y * 2);
+    img::shapeBlur(ramp, wide, tall, 5, img::BlurShape::Square);
+    for (int y : {0, 127, 128, 255, 256, tall - 1})
+        for (int x : {0, 1535, 1536, wide - 1}) {
+            float sum = 0;
+            for (int j = -5; j <= 5; ++j)
+                for (int i = -5; i <= 5; ++i) sum += std::clamp(x + i, 0, wide - 1) + 2 * std::clamp(y + j, 0, tall - 1);
+            CHECK(ramp[size_t(y * wide + x) * 4] == sum / 121);
+        }
 }
 
 static void testLightingEffects()
