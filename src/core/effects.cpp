@@ -1051,13 +1051,16 @@ std::pair<float, float> strokeWidths(const Effect& st)
 
 bool burst(const Effect& st) { return st.fill == FxFill::Gradient && st.shapeBurst; }
 
-void replaceUnderStroke(Px& pixel, const Px& paint, float coverage)
+void replaceUnderStroke(Px& pixel, const Px* backdrop, const Px& paint, float coverage)
 {
     if (paint[3] <= 0) return;
-    const float kept = pixel[3] * (1 - std::clamp(coverage, 0.f, 1.f)), alpha = kept + paint[3];
-    if (alpha > 0)
-        pixel = {(pixel[0] * kept + paint[0] * paint[3]) / alpha, (pixel[1] * kept + paint[1] * paint[3]) / alpha, (pixel[2] * kept + paint[2] * paint[3]) / alpha,
-                 std::min(alpha, 1.f)};
+    const float cov = std::clamp(coverage, 0.f, 1.f);
+    const float kept = pixel[3] * (1 - cov);
+    // Si le dessous est déjà dans le pixel, la partie transparente du contour le révèle.
+    const float bg = backdrop ? (*backdrop)[3] * std::max(0.f, cov - paint[3]) : 0;
+    const float alpha = kept + bg + paint[3];
+    for (int c = 0; c < 3; ++c) pixel[c] = (pixel[c] * kept + (backdrop ? (*backdrop)[c] * bg : 0) + paint[c] * paint[3]) / alpha;
+    pixel[3] = std::min(alpha, 1.f);
 }
 
 float outlineShare(float cov, float l)
@@ -1487,7 +1490,14 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     const bool interiorGroup = blendInterior && fillOpacity < 1;
     const bool premerge = !blendInterior && layerBlend != BlendMode::PassThrough && layerBlend != BlendMode::Dissolve &&
                           (layerBlend != BlendMode::Normal || blendsInside(style));
-    const float contentFill = interiorGroup ? 1.f : fillOpacity;
+    // Dans les huit modes spéciaux le Fond agit dans la formule du mode, comme sans effets.
+    // À 0 %, seul le corps disparaît. Le contour vectoriel conserve son mélange à pleine force.
+    const bool inBlend = premerge && fillOpacity > 0 && fillOpacity < 1 && fillIsSpecial(layerBlend);
+    const float contentFill = interiorGroup || inBlend ? 1.f : fillOpacity;
+    const auto merge = [&](const Px& bg, const Px& src) {
+        if (!inBlend) return compositePx(layerBlend, bg, src);
+        return compositeExactFill(layerBlend, bg, src, 1, fillOpacity, exactPaint ? exactPaint->space : BlendSpace::of({}));
+    };
     Buf lay(big);
     for (size_t i = 0; i < lay.px.size(); ++i) {
         const Px& p = contentBuf.px[i];
@@ -1496,7 +1506,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         lay.px[i] = {p[0], p[1], p[2], a};
     }
     if (premerge)
-        for (size_t i = 0; i < lay.px.size(); ++i) lay.px[i] = compositePx(layerBlend, work.px[i], lay.px[i]);
+        for (size_t i = 0; i < lay.px.size(); ++i) lay.px[i] = merge(work.px[i], lay.px[i]);
 
     Map full(w, h, 0);
     for (size_t i = 0; i < full.v.size(); ++i) full.v[i] = inside(shape.v[i]) ? 1.f : 0.f;
@@ -1550,8 +1560,9 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
             const float* s = vectorStroke + i * 4;
             if (!(s[3] > 0) || !inside(shape.v[i])) continue;
             Px rgb{s[0], s[1], s[2], 1};
-            if (premerge) rgb = compositePx(layerBlend, work.px[i], rgb);
-            lay.px[i] = compositePx(BlendMode::Normal, lay.px[i], {rgb[0], rgb[1], rgb[2], op * std::min(s[3] / shape.v[i], 1.f)});
+            if (premerge) rgb = merge(work.px[i], rgb);
+            const float k = std::min(s[3] / shape.v[i], 1.f);
+            lay.px[i] = inBlend ? mixPremul(lay.px[i], rgb, k) : compositePx(BlendMode::Normal, lay.px[i], {rgb[0], rgb[1], rgb[2], op * k});
         }
     }
 
@@ -1600,7 +1611,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         if (st.blend == BlendMode::Normal) {
             Buf px(big);
             paintStroke(px, m, st, BlendMode::Normal, st.opacity, t.empty() ? nullptr : &t);
-            for (size_t i = 0; i < lay.px.size(); ++i) replaceUnderStroke(lay.px[i], px.px[i], m.v[i]);
+            for (size_t i = 0; i < lay.px.size(); ++i) replaceUnderStroke(lay.px[i], premerge ? &work.px[i] : nullptr, px.px[i], m.v[i]);
         } else {
             paintStroke(lay, m, st, st.blend, st.opacity, t.empty() ? nullptr : &t);
         }
@@ -1615,8 +1626,9 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         });
     };
     paintBevel(lay, BevelPaint::Inner, true);
-    // L'alpha de la forme
-    for (size_t i = 0; i < lay.px.size(); ++i) lay.px[i][3] *= std::min(shape.v[i], 1.f);
+    // Après une fusion préalable, la couverture dose le résultat final, déjà mélangé au dessous.
+    if (!premerge)
+        for (size_t i = 0; i < lay.px.size(); ++i) lay.px[i][3] *= std::min(shape.v[i], 1.f);
 
     // Parties extérieures des contours, sous le calque : chaque contour prend la part laissée par ceux du dessus
     if (std::any_of(strokes.begin(), strokes.end(), [](const Effect* s) { return strokeWidths(*s).second > 0; })) {
@@ -1634,7 +1646,8 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
             std::vector<float> share(work.px.size(), 0);
             for (size_t i = 0; i < share.size(); ++i) {
                 const float band = std::clamp(outW + 0.5f - d[i], 0.f, 1.f);
-                const float extent = inside(shape.v[i]) ? band * outlineShare(shape.v[i], lay.px[i][3]) : band;
+                float extent = band;
+                if (inside(shape.v[i]) && !premerge) extent *= outlineShare(shape.v[i], lay.px[i][3]);
                 if (emboss) geometry[i] = std::max(geometry[i], extent);
                 float k = extent * st.opacity;
                 if (st.blend == BlendMode::Dissolve)
@@ -1693,9 +1706,12 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
     paintBevel(work, BevelPaint::Outer, false);
 
     // Le calque (avec ses effets intérieurs) sur le résultat extérieur, dans son mode
-    const BlendMode mode = premerge || layerBlend == BlendMode::PassThrough ? BlendMode::Normal : layerBlend;
-    for (size_t i = 0; i < work.px.size(); ++i)
-        if (lay.px[i][3] > 0) work.px[i] = compositePx(mode, work.px[i], lay.px[i]);
+    const BlendMode mode = layerBlend == BlendMode::PassThrough ? BlendMode::Normal : layerBlend;
+    for (size_t i = 0; i < work.px.size(); ++i) {
+        if (premerge) {
+            if (shape.v[i] > 0) work.px[i] = mixPremul(work.px[i], lay.px[i], std::min(shape.v[i], 1.f));
+        } else if (lay.px[i][3] > 0) work.px[i] = compositePx(mode, work.px[i], lay.px[i]);
+    }
     // Estampages : ils ombrent le calque fusionné
     paintBevel(work, BevelPaint::Both, false);
 
