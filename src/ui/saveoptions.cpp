@@ -9,8 +9,6 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QFile>
-#include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -97,9 +95,9 @@ QString sizeText(qint64 bytes)
 
 // ---------------------------------------------------------------- Options JPEG
 
-bool askJpeg(QWidget* parent, const img::Document& doc, const QString& ownFile, int fallbackPercent, imageio::WriteOptions& options)
+bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options)
 {
-    const JpegStart start = jpegStart(ownFile, fallbackPercent);
+    const JpegStart start = jpegStart(doc, fallbackPercent);
     QVBoxLayout* column = nullptr;
     std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options JPEG"), column));
     // Cache : la couleur posée sous la transparence ; Imagine pose toujours le blanc (grisé, comme PhotoCraft ne l'offre pas)
@@ -348,16 +346,10 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
     return Kind::None;
 }
 
-JpegStart jpegStart(const QString& ownFile, int fallbackPercent)
+JpegStart jpegStart(const img::Document& doc, int fallbackPercent)
 {
     JpegStart start;
-    if (!ownFile.isEmpty() && isJpegSuffix(QFileInfo(ownFile).suffix().toLower())) {
-        QFile f(ownFile);
-        if (f.open(QIODevice::ReadOnly)) {
-            const QByteArray head = f.read(1 << 20); // les tables sont dans l'en-tête
-            start.ownPercent = img::jpegFileQuality(std::vector<uint8_t>(head.begin(), head.end()));
-        }
-    }
+    start.ownPercent = doc.sourceJpegQuality;
     const QSettings settings;
     bool ok = false;
     const int remembered = settings.value(QStringLiteral("saveOptions/jpegQuality")).toInt(&ok);
@@ -367,10 +359,10 @@ JpegStart jpegStart(const QString& ownFile, int fallbackPercent)
     return start;
 }
 
-bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, const QString& ownFile, int fallbackPercent, imageio::WriteOptions& options)
+bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options)
 {
     switch (kindFor(doc, suffix)) {
-    case Kind::Jpeg: return askJpeg(parent, doc, ownFile, fallbackPercent, options);
+    case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
     case Kind::Dds: return askDds(parent, options);

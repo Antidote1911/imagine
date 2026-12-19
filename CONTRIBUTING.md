@@ -78,3 +78,4 @@ prudence. Tout écart qui reste est noté dans `todo.md` avec sa raison.
 - Contrôle de l'aspect sans écran : `./build/imagine --capture fenetre.png image.png` (thème sombre), ou
   `IMAGINE_CAPTURES=dossier ./build/ui_test` (fenêtre et tous les menus).
 - Pas de commit sans demande.
+- Rédiger en anglais le titre et la description de chaque commit.

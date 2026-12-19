@@ -17,7 +17,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
   les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
   automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
-- Aide › À propos d'Imagine affiche la version à côté du papillon animé. L'onglet Présentation indique le rendu
+- Aide › À propos d'Imagine affiche la version à côté du papillon animé. Ses ailes se replient en perspective
+  autour du corps, puis restent ouvertes un instant entre deux séries de battements. L'onglet Présentation indique le rendu
   et la carte graphique, puis propose les liens Site officiel et Code source GitHub sur une seule ligne.
   Les trois autres onglets regroupent les informations système, les crédits et les licences. Copier les
   informations place la version et les détails techniques dans le presse-papiers pour signaler un problème.
@@ -291,7 +292,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Paramètres de la maquette » (profondeur, éclairage ambiant, texture fine, tons clairs et ombres, normales de surface,
   segmentation et masquage des couleurs). Pendant qu'on fait glisser l'illustration, les plis et l'ombrage restent
   ancrés sur le fond. Ils s'actualisent aussi quand on déplace ou retouche le fond. La maquette reste modifiable
-  dans le format `.imagine`.
+  dans le format `.imagine`. Pour un PSD ou un PSB, Imagine écrit une copie et signale que le calque de
+  l'illustration devient un calque de pixels. Les plis et l'ombrage restent visibles, le fond reste séparé.
 
 ## Plans de travail, cadres et tranches
 
@@ -699,9 +701,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
 - Enregistrer, Enregistrer sous et Enregistrer une copie demandent d'abord les options du format : Options JPEG (qualité
   de 0 à 12 avec les préréglages Faible, Moyenne, Élevée et Maximum, taille du fichier, Standard de la ligne de base,
-  Ligne de base optimisée ou Progressif ; un JPEG ouvert part de sa propre qualité), Options TIFF (compression Sans, LZW
+  Ligne de base optimisée ou Progressif), Options TIFF (compression Sans, LZW
   ou ZIP, pyramide d'images, transparence), Options Targa (24 ou 32 bits/pixel) et Options DDS (sans compression ou BC1
   à BC3, mipmaps)
+- Imagine estime la qualité d'un JPEG à l'ouverture. Si vous laissez le curseur à sa position initiale,
+  Imagine réutilise cette valeur sans l'arrondir au cran affiché. Le document `.imagine` la conserve même
+  si vous déplacez ou remplacez le JPEG d'origine.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm (PBM, PGM, PPM, PAM, PFM) : ouverts et enregistrés (image aplatie) ;
   QOI, PCX et DICOM (non compressé) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
   seule couche alpha est enregistrée comme alpha du Targa ou du DDS. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et

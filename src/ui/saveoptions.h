@@ -17,10 +17,8 @@ enum class Kind { None, Jpeg, Tiff, Targa, Dds };
 Kind kindFor(const img::Document& doc, const QString& suffix);
 
 // La boîte du format de suffix (rien à demander : vrai tout de suite) ; vrai : OK, options reçoit la réponse ; faux :
-// Annuler. ownFile : le fichier du document, dont un JPEG donne sa qualité de départ ; fallbackPercent : la qualité
-// JPEG (1 à 100) des préférences d'exportation, faute de mieux.
-bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, const QString& ownFile, int fallbackPercent,
-         imageio::WriteOptions& options);
+// Annuler. À défaut de qualité connue, fallbackPercent donne celle des préférences d'exportation (1 à 100).
+bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options);
 
 // Où la boîte Options JPEG commence (PhotoCraft Start::for_active) : la qualité du JPEG ouvert, sinon la dernière
 // réponse (gardée d'une session à l'autre), sinon celle des préférences ; le format de la dernière réponse
@@ -29,6 +27,6 @@ struct JpegStart {
     int ownPercent = 0;  // la qualité du fichier ouvert (1 à 100), écrite telle quelle si la boîte la garde ; 0 : aucune
     imageio::JpegFormat format = imageio::JpegFormat::Baseline;
 };
-JpegStart jpegStart(const QString& ownFile, int fallbackPercent);
+JpegStart jpegStart(const img::Document& doc, int fallbackPercent);
 
 } // namespace saveoptions

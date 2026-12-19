@@ -105,6 +105,8 @@ public:
         bool operator==(const FileInfo&) const = default;
     };
     FileInfo info;
+    // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
+    int sourceJpegQuality = 0;
     std::vector<Note> notes;
     // Panneau Tracés : les tracés enregistrés et le tracé de travail ; activePath : le tracé choisi (-1 : aucun)
     std::vector<NamedPath> paths;

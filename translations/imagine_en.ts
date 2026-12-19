@@ -26861,6 +26861,10 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>type saved as pixels</translation>
     </message>
     <message>
+        <source>maquette enregistrée en pixels, car le format PSD ne conserve pas sa projection modifiable</source>
+        <translation>Mockup saved as pixels because PSD cannot preserve its editable surface projection</translation>
+    </message>
+    <message>
         <source>objet dynamique enregistré comme des pixels</source>
         <translation>Smart Object saved as pixels</translation>
     </message>

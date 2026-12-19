@@ -492,7 +492,7 @@ uint32_t scaledQuant(uint16_t base, int q, bool wide)
 }
 } // namespace
 
-int jpegFileQuality(const std::vector<uint8_t>& b)
+int jpegFileQuality(std::span<const uint8_t> b)
 {
     if (b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return 0;
     QuantTable tables[4];

@@ -336,6 +336,11 @@ std::vector<Block> Writing::content(const Layer& l)
             dropBlocks(raw, [](std::string_view k) { return k == "TySh" || k == "tySh"; });
             note(l, translate("core", "texte enregistré comme des pixels").c_str());
         }
+    } else if (hasMockup(l)) {
+        // PhotoCraft (psd_export) garde le rendu de la projection et de l'ombrage. Un objet dynamique
+        // sans son filtre de maquette reprendrait l'illustration d'origine dès le prochain calcul.
+        dropBlocks(raw, [](std::string_view k) { return holds(kContentKeys, k); });
+        note(l, translate("core", "maquette enregistrée en pixels, car le format PSD ne conserve pas sa projection modifiable").c_str());
     } else if (l.smart) {
         if (!writeSmart(out_, l, raw)) {
             dropBlocks(raw, [](std::string_view k) { return k == "SoLd" || k == "SoLE" || k == "PlLd"; });

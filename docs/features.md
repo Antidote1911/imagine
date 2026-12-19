@@ -16,7 +16,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Use the house button in the options bar or Window › Home to return to Home without closing your documents.
   Press Esc to return to the editor. In Edit › Preferences, General controls whether Home appears automatically
   and Interface lets you hide recent files on Home.
-- Help › About Imagine shows the version beside the animated butterfly. The Overview tab lists the renderer
+- Help › About Imagine shows the version beside the animated butterfly. Its wings fold up around its body
+  and pause fully open between pairs of wingbeats. The Overview tab lists the renderer
   and graphics card, followed by links to the official website and GitHub source code on one line.
   The other tabs contain system information, credits and licenses. Copy information puts the version and
   technical details on the clipboard for a bug report.
@@ -271,7 +272,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   artwork becomes a Smart Object with a "Mockup Settings" smart filter (depth, environment lighting, fine texture,
   accented highlights and shadows, surface normals, color segmentation and masking). Folds and shading stay anchored
   to the base image as you drag the artwork. They also update as you move or edit the base image. The mockup stays
-  editable in the `.imagine` format.
+  editable in the `.imagine` format. When saving a PSD or PSB, Imagine writes a copy and warns you that
+  the artwork becomes a pixel layer. The folds and shading stay visible and the base image stays separate.
 
 ## Artboards, frames and slices
 
@@ -641,9 +643,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.
 - Save, Save As and Save a Copy ask for the format's options first: JPEG Options (quality 0 to 12 with Low, Medium,
-  High and Maximum presets, file size, Baseline, Baseline Optimized or Progressive; an opened JPEG starts at its own
-  quality), TIFF Options (None, LZW or ZIP compression, image pyramid, transparency), Targa Options (24 or 32
+  High and Maximum presets, file size, Baseline, Baseline Optimized or Progressive),
+  TIFF Options (None, LZW or ZIP compression, image pyramid, transparency), Targa Options (24 or 32
   bits/pixel) and DDS Options (uncompressed or BC1 to BC3, mipmaps)
+- Imagine estimates JPEG quality when you open the image. Leave the slider at its initial position to reuse
+  that estimate without rounding it to the displayed step. The `.imagine` document keeps the value even
+  if you move or replace the original JPEG.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF and Netpbm (PBM, PGM, PPM, PAM, PFM): opened and saved (flattened image);
   QOI, PCX and DICOM (uncompressed): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
   only alpha channel is saved as the Targa or DDS alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
