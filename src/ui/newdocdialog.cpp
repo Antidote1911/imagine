@@ -182,7 +182,8 @@ int unitToPixels(double value, int unit, double ppi)
     return static_cast<int>(std::lround(value / kPerInch[unit] * ppi));
 }
 
-std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor, std::optional<QSize> clipboard)
+std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& name, const QColor& backgroundColor,
+                                              std::optional<QSize> clipboard, const std::vector<DocumentPixelAspect>& aspects)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("NewDocument", "Nouveau document"));
@@ -255,7 +256,9 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     landscape->setIcon(icons::get(QStringLiteral("rectangle-horizontal")));
     for (QToolButton* b : {portrait, landscape}) b->setCheckable(true);
     auto* artboards = new QCheckBox(QCoreApplication::translate("NewDocument", "Plans de travail"));
-    artboards->setEnabled(false); // plans de travail : pas encore faits
+    artboards->setObjectName(QStringLiteral("newDocArtboards"));
+    bool presetArtboard = false;
+    QObject::connect(artboards, &QCheckBox::clicked, &dlg, [&] { presetArtboard = false; });
     orientRow->addWidget(portrait);
     orientRow->addWidget(landscape);
     orientRow->addStretch();
@@ -295,6 +298,7 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     dl->addLayout(form);
     // Options avancées : dépliées par le bouton
     auto* advanced = new QToolButton;
+    advanced->setObjectName(QStringLiteral("newDocAdvanced"));
     advanced->setText(QCoreApplication::translate("NewDocument", "Options avancées"));
     advanced->setCheckable(true);
     advanced->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -306,8 +310,10 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     profile->setObjectName(QStringLiteral("newDocProfile"));
     profile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     auto* aspect = new QComboBox;
-    aspect->addItem(QCoreApplication::translate("NewDocument", "Pixels carrés"));
-    aspect->setEnabled(false);
+    aspect->setObjectName(QStringLiteral("newDocAspect"));
+    aspect->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    aspect->addItem(QCoreApplication::translate("NewDocument", "Pixels carrés"), QStringLiteral("square"));
+    for (const auto& entry : aspects) aspect->addItem(entry.label, entry.key);
     af->addRow(QCoreApplication::translate("NewDocument", "Profil colorimétrique"), profile);
     af->addRow(QCoreApplication::translate("NewDocument", "Format des pixels"), aspect);
     advancedBox->setVisible(false);
@@ -365,6 +371,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
 
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     QSettings settings;
+    artboards->setChecked(settings.value(QStringLiteral("new/artboard")).toBool());
+    aspect->setCurrentIndex(std::max(0, aspect->findData(settings.value(QStringLiteral("new/pixelAspect")))));
     int pxW = settings.value(QStringLiteral("new/width"), 2100).toInt(), pxH = settings.value(QStringLiteral("new/height"), 1500).toInt();
     double ppi = settings.value(QStringLiteral("new/resolution"), 300.0).toDouble();
     pxW = std::clamp(pxW, 1, 300000);
@@ -480,6 +488,10 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
         ppi = it.ppi;
         const auto& o = it.options;
         if (!o.isEmpty()) {
+            // Le dernier document garde ces deux options. Les jeux et les récents de PhotoCraft les omettent.
+            presetArtboard = false;
+            artboards->setChecked(false);
+            aspect->setCurrentIndex(0);
             const QSignalBlocker b(mode);
             unit->setCurrentIndex(std::clamp(o.value("unit").toInt(), 0, 5));
             resUnit->setCurrentIndex(std::clamp(o.value("resUnit").toInt(), 0, 1));
@@ -489,6 +501,14 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
             mode->setCurrentIndex(std::clamp(o.value("mode", 2).toInt(), 0, 4));
             fitMode(static_cast<img::SampleType>(o.value("depth").toInt()), o.value("profile").toString());
         } else {
+            const int tab = tabs->currentIndex();
+            if ((tab == 5 || tab == 6) && !artboards->isChecked()) {
+                artboards->setChecked(true);
+                presetArtboard = true;
+            } else if (tab >= 2 && tab != 5 && tab != 6 && presetArtboard) {
+                artboards->setChecked(false);
+                presetArtboard = false;
+            }
             // Les anciens formats n'ont pas d'unité explicite. Les séries A et B sont en millimètres.
             const auto& n = it.name;
             const bool metric = n.size() == 2 && (n.startsWith(QLatin1Char('A')) || n.startsWith(QLatin1Char('B')));
@@ -654,6 +674,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const auto last = snapshot({});
+    settings.setValue(QStringLiteral("new/artboard"), artboards->isChecked());
+    settings.setValue(QStringLiteral("new/pixelAspect"), aspect->currentData());
     settings.setValue(QStringLiteral("new/width"), pxW);
     settings.setValue(QStringLiteral("new/height"), pxH);
     settings.setValue(QStringLiteral("new/resolution"), ppi);
@@ -670,6 +692,8 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     spec.width = pxW;
     spec.height = pxH;
     spec.resolution = ppi;
+    spec.artboard = artboards->isChecked();
+    if (aspect->currentIndex() > 0) spec.pixelAspect = aspects[aspect->currentIndex() - 1].ratio;
     switch (content->currentIndex()) {
     case 0: spec.background = QColor(Qt::white); break;
     case 1: spec.background = QColor(Qt::black); break;

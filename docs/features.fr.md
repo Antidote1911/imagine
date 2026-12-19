@@ -35,6 +35,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le nom de l'image reste celui que vous avez saisi.
 - **Récents** conserve les réglages des 20 dernières créations. Comme les préréglages enregistrés, il reprend
   les dimensions, les unités, la résolution, le mode colorimétrique, la profondeur, le profil et l'arrière-plan.
+- Cochez **Plans de travail** pour créer un plan aux dimensions de l'image avec un calque vide. Le plan
+  porte la couleur de fond choisie. Les formats Web et Mobile cochent cette case automatiquement.
+- Dans **Options avancées**, choisissez le **Format des pixels** parmi les formats du menu Affichage,
+  y compris vos formats personnalisés. Le zoom tient compte de la correction du format des pixels.
+  La boîte retient le dernier choix de plan de travail et de format des pixels. Un clic sur un préréglage
+  enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
 - Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.

@@ -786,8 +786,10 @@ Fait :
 - [x] Nouveau document. Enregistrer, renommer et supprimer jusqu'à 256 préréglages. Le volet de saisie garde
       le nom du document. Les 20 créations récentes et les préréglages reprennent aussi les unités, le mode,
       la profondeur, le profil et le fond. Les anciens formats récents restent lisibles.
-- [ ] Nouveau document. Les plans de travail et le format des pixels restent grisés. Aligner les catégories
-      de formats fournis sur celles de PhotoCraft.
+- [x] Nouveau document. Le plan de travail contient un calque vide et porte le fond choisi. Les formats Web
+      et Mobile activent la case. Les options avancées proposent les formats de pixels du menu Affichage.
+      L'ajustement à l'écran des images, calques et plans tient compte de la largeur corrigée des pixels.
+- [ ] Nouveau document. Aligner les catégories de formats fournis sur celles de PhotoCraft.
 - [x] Calque « Arrière-plan » verrouillé comme dans Photoshop : seul calque d'un nouveau document blanc et
       d'une image opaque ouverte, toujours en bas, pixels transparents et position verrouillés ; la gomme et Effacer posent la couleur d'arrière-plan ; ce que la zone de travail, le
       recadrage ou la rotation ajoutent prend une couleur ; un clic sur le cadenas ou un double-clic le change

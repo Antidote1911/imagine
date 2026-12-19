@@ -1473,7 +1473,7 @@ void CanvasWidget::fillScreen()
     // Photoshop « Plein écran » : le plus petit zoom où l'image couvre toute la vue, centrée
     const img::Document& doc = session_->doc();
     if (doc.width() <= 0 || doc.height() <= 0) return;
-    zoom_ = std::clamp(std::max(double(width()) / doc.width(), double(height()) / doc.height()), kMinZoom, kMaxZoom);
+    zoom_ = std::clamp(std::max(double(width()) / (doc.width() * viewStretch()), double(height()) / doc.height()), kMinZoom, kMaxZoom);
     offset_ = QPointF(std::round((width() - doc.width() * zoom_) / 2), std::round((height() - doc.height() * zoom_) / 2));
     update();
     emit zoomChanged(zoom_);
@@ -1586,7 +1586,7 @@ void CanvasWidget::fitToWindow()
 {
     const double margin = 24;
     const img::Document& doc = session_->doc();
-    const double z = std::min((width() - margin) / doc.width(), (height() - margin) / doc.height());
+    const double z = std::min((width() - margin) / (doc.width() * viewStretch()), (height() - margin) / doc.height());
     zoom_ = std::clamp(std::min(z, 1.0), kMinZoom, kMaxZoom); // jamais agrandi au-delà de 100 %
     // Position entière : à 100 %, les pixels du document tombent sur ceux de l'écran
     offset_ = QPointF(std::round((width() - doc.width() * zoom_) / 2), std::round((height() - doc.height() * zoom_) / 2));
@@ -1617,7 +1617,7 @@ void CanvasWidget::fitArtboardToWindow()
 void CanvasWidget::fitRectToWindow(const img::Rect& box)
 {
     const double margin = 24;
-    zoom_ = std::clamp(std::min((width() - margin) / box.w, (height() - margin) / box.h), kMinZoom, kMaxZoom);
+    zoom_ = std::clamp(std::min((width() - margin) / (box.w * viewStretch()), (height() - margin) / box.h), kMinZoom, kMaxZoom);
     offset_ = QPointF(std::round(width() / 2.0 - (box.x + box.w / 2.0) * zoom_), std::round(height() / 2.0 - (box.y + box.h / 2.0) * zoom_));
     update();
     emit zoomChanged(zoom_);

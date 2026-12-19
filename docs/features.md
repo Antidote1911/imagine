@@ -32,6 +32,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Double-click a row to create the document. The image keeps the name you typed.
 - **Recent** keeps the settings of the last 20 documents you created. Both recent and saved presets restore
   dimensions, units, resolution, color mode, bit depth, profile and background.
+- Select **Artboards** to start with an artboard the size of the image and a blank layer. The artboard
+  supplies the background color. Web and Mobile presets select this option automatically.
+- Under **Advanced Options**, choose a **Pixel Aspect Ratio** from the View menu presets, including your
+  custom ratios. Fit on Screen accounts for pixel aspect ratio correction. The dialog remembers the last
+  artboard and pixel aspect choices. Selecting a saved or recent preset restores square pixels and clears
+  the Artboards checkbox.
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.

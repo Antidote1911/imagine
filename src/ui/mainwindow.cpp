@@ -3545,7 +3545,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
     QSize size = area;
     if (!fill) {
         const img::Document& doc = canvas->session()->doc();
-        const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+        const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom() * canvas->viewStretch())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
         size = (top->size() + (want - canvas->size())).boundedTo(area).expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)).boundedTo(area);
     }
     const QPoint at(std::max(0, std::min(corner.x(), area.width() - size.width())), std::max(0, std::min(corner.y(), area.height() - size.height())));
@@ -3562,7 +3562,7 @@ void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
     QWidget* top = area_->floatingFrame(canvas);
     if (!top || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
     const img::Document& doc = canvas->session()->doc();
-    const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+    const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom() * canvas->viewStretch())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
     QSize size = top->size() + (want - canvas->size());
     size = size.boundedTo(area_->size());
     top->resize(size.expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)));
@@ -6002,14 +6002,40 @@ void MainWindow::newDialog()
     std::optional<QSize> clip;
     if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage())
         if (const QImage im = QApplication::clipboard()->image(); !im.isNull()) clip = im.size();
-    const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip);
+    // Mêmes formats et coefficients que le menu Affichage. Le dialogue propose déjà les pixels carrés.
+    std::vector<DocumentPixelAspect> aspects;
+    for (const auto& [id, ratio] : kPixelAspects) {
+        const auto* action = commands_.value(QLatin1String(id));
+        if (ratio != 1 && action && action->isVisible())
+            aspects.push_back({QLatin1String(id), action->text().remove(QLatin1Char('&')), ratio});
+    }
+    const auto custom = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
+    for (auto it = custom.begin(); it != custom.end(); ++it) {
+        const double ratio = it.value().toDouble();
+        if (ratio >= 0.1 && ratio <= 10)
+            aspects.push_back({QStringLiteral("custom:%1:%2").arg(ratio, 0, 'g', 16).arg(it.key()), it.key(), ratio});
+    }
+    const auto spec = askNewDocument(this, tr("Sans titre %1").arg(untitledCounter_ + 1), tools_.background, clip, aspects);
     if (!spec) return;
     img::Document doc(spec->width, spec->height);
     doc.resolution = spec->resolution;
     doc.light = newDocumentLight();
     doc.color.format = {spec->mode, spec->depth};
     if (!spec->profile.isEmpty()) doc.color.setProfile(img::resolveProfile(spec->profile.toStdString()));
-    if (spec->background) { // fond coloré : le seul calque Arrière-plan
+    if (spec->artboard) {
+        // Le fond est celui du plan, le calque de peinture reste vide (PhotoCraft, new_artboard_document).
+        img::Artboard board;
+        using Background = img::Artboard::Background;
+        if (!spec->background) board.background = Background::Transparent;
+        else if (*spec->background == Qt::black) board.background = Background::Black;
+        else if (*spec->background != Qt::white) {
+            board.background = Background::Custom;
+            board.color = toRgba8(*spec->background);
+        }
+        doc.addLayer(tr("Calque 1").toStdString());
+        doc.layer(0).depth = 1;
+        img::makeArtboard(doc, doc.bounds(), board, img::nextArtboardName(doc, tr("Plan de travail").toStdString()), false);
+    } else if (spec->background) { // fond coloré : le seul calque Arrière-plan
         doc.addLayer(tr("Arrière-plan").toStdString());
         const QColor& c = *spec->background;
         img::Rgba8 fill{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
@@ -6023,7 +6049,10 @@ void MainWindow::newDialog()
     auto* session = new Session(std::move(doc), tr("Nouveau"));
     ++untitledCounter_;
     session->setUntitledName(spec->name);
-    addCanvas(session);
+    auto* canvas = addCanvas(session);
+    canvas->setPixelAspect(spec->pixelAspect, aspectCorrection_);
+    if (canvas->viewStretch() != 1.) canvas->fitToWindow();
+    updateActions();
     fireScriptEvent(QStringLiteral("newDocument"));
 }
 
