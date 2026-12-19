@@ -686,6 +686,55 @@ Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descrip
     return item;
 }
 
+// DspD est en petit-boutiste dans le descripteur PSD. Les deux couches de 8 bits
+// se suivent, sans pas de ligne (PhotoCraft, io/displace_map.rs et craft-psd).
+std::optional<Displacement> displacementOf(const Descriptor& d)
+{
+    const auto x = d.number("HrzS"), y = d.number("VrtS");
+    const auto scale = [](std::optional<double> v) { return v && *v >= -999 && *v <= 999; };
+    const auto fit = d.enumValue("DspM"), undefined = d.enumValue("UndA");
+    if (!scale(x) || !scale(y) || (fit != "StrF" && fit != "Tile") || (undefined != "RptE" && undefined != "WrpA")) return {};
+    const auto* data = d.get("DspD");
+    if (!data || data->type != Value::Type::Raw || data->raw.size() < 10) return {};
+    const Bytes& raw = data->raw;
+    if (raw[8] != 3 || raw[9] != 0) return {};
+    const auto u32 = [&](size_t i) {
+        return uint32_t(raw[i]) | (uint32_t(raw[i + 1]) << 8) | (uint32_t(raw[i + 2]) << 16) | (uint32_t(raw[i + 3]) << 24);
+    };
+    const uint32_t h = u32(0), w = u32(4);
+    const uint64_t count = uint64_t(w) * h;
+    if (!count || count > DisplaceMap::maxReadPixels || raw.size() < 10 + count * 2) return {};
+    auto map = std::make_shared<DisplaceMap>();
+    map->w = int(w);
+    map->h = int(h);
+    const uint8_t* src = raw.data() + 10;
+    for (auto& plane : map->planes) {
+        plane.assign(src, src + count);
+        src += count;
+    }
+    return Displacement{std::move(map), int(std::lround(*x)), int(std::lround(*y)), fit == "StrF", undefined == "WrpA"};
+}
+
+std::optional<Descriptor> displaceItem(const SmartFilter& f)
+{
+    if (!f.displacement || !f.displacement->map || !f.displacement->map->valid()) return {};
+    const auto& v = *f.displacement;
+    const auto& map = *v.map;
+    Bytes data;
+    data.reserve(10 + map.planes[0].size() * 2);
+    for (int n : {map.h, map.w})
+        for (int shift = 0; shift < 32; shift += 8) data.push_back(uint8_t(n >> shift));
+    data.push_back(3);
+    data.push_back(0);
+    for (const auto& plane : map.planes) data.insert(data.end(), plane.begin(), plane.end());
+    Descriptor d("Dspl");
+    d.with("HrzS", Value::integer(v.horizontal)).with("VrtS", Value::integer(v.vertical));
+    d.with("DspM", Value::enumeration("DspM", v.stretch ? "StrF" : "Tile"));
+    d.with("UndA", Value::enumeration("UndA", v.wrap ? "WrpA" : "RptE"));
+    d.with("EmbF", Value::boolean(true)).with("DspD", Value::rawData(std::move(data)));
+    return itemFor(f, "Displace...", std::move(d), codeOf("Dspl"));
+}
+
 } // namespace
 
 SmartFilter filterFromItem(const Descriptor& item)
@@ -698,6 +747,14 @@ SmartFilter filterFromItem(const Descriptor& item)
     }
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
+    if (d && d->classId == "Dspl") {
+        if (const auto displacement = displacementOf(*d)) {
+            f.command = "filter.distort.displace";
+            f.displacement = displacement;
+            return f;
+        }
+        // Une référence externe ou une carte inconnue reste intacte dans le filtre opaque.
+    }
     // Niveaux, Courbes, Teinte/Saturation : le réglage entier ; Tons foncés/Tons clairs sans réglage : ses valeurs par
     // défaut (« - » : la boîte garde ses champs)
     if (d)
@@ -748,6 +805,7 @@ SmartFilter filterFromItem(const Descriptor& item)
 
 std::optional<Descriptor> filterToItem(const SmartFilter& f)
 {
+    if (f.command == "filter.distort.displace") return displaceItem(f);
     if (f.command == kUnsupported) {
         const auto text = extra(f, kRaw);
         const auto raw = text ? unhex(*text) : std::nullopt;

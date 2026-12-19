@@ -30838,6 +30838,25 @@ private slots:
         });
         w.editSmartFilter(layer, 0);
         checkShift(1);
+
+        const auto psd = dir.filePath(QStringLiteral("dispersion.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(psd, s->doc(), error, nullptr, true), qPrintable(error));
+        QVERIFY(w.openFile(psd));
+        s = w.currentSession();
+        s->setActiveLayer(layer);
+        QVERIFY(active().smart && active().smart->filters.size() == 1);
+        const auto& fromPsd = active().smart->filters.front();
+        QVERIFY(fromPsd.displacement && !fromPsd.name.empty());
+        QCOMPARE(fromPsd.displacement->horizontal, 5);
+        modal([](QDialog* dlg, QComboBox* source, QDoubleSpinBox* x) {
+            QCOMPARE(source->currentText(), QObject::tr("Carte incorporée"));
+            QCOMPARE(x->value(), 5.);
+            x->setValue(-10);
+            dlg->accept();
+        });
+        w.editSmartFilter(layer, 0);
+        checkShift(-2);
     }
 
     void displaceSource()

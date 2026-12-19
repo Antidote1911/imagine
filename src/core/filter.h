@@ -317,10 +317,11 @@ void displace(FloatImage& px, int w, int h, Rect frame, float scaleX, float scal
 // La carte est partagée entre les états d’historique et les réglages successifs du filtre.
 struct DisplaceMap {
     static constexpr int64_t maxPixels = int64_t{1} << 24;
+    static constexpr int64_t maxReadPixels = int64_t{1} << 26; // cartes déjà incorporées dans un PSD
     int w = 0, h = 0;
     std::array<std::vector<uint8_t>, 2> planes;
-    static bool fits(int w, int h) { return w > 0 && h > 0 && int64_t(w) * h <= maxPixels; }
-    bool valid() const { return fits(w, h) && planes[0].size() == size_t(w) * h && planes[1].size() == planes[0].size(); }
+    static bool fits(int w, int h, int64_t limit = maxPixels) { return w > 0 && h > 0 && int64_t(w) * h <= limit; }
+    bool valid() const { return fits(w, h, maxReadPixels) && planes[0].size() == size_t(w) * h && planes[1].size() == planes[0].size(); }
     bool operator==(const DisplaceMap&) const = default;
 };
 struct Displacement {

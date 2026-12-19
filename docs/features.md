@@ -632,6 +632,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   On a Smart Object, the Imagine file includes the map. Double-click Displace and keep Embedded Map
   selected to adjust the effect, or choose another map. Embedding uses two 8-bit channels and accepts
   up to 16,777,216 pixels.
+  Imagine can also read, edit and save maps embedded in PSD and PSB files.
+  Maps linked to an external file remain read-only.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.

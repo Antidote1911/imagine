@@ -330,7 +330,7 @@ void MainWindow::resolveSmartFilters(Session* s)
         const img::Layer& l = s->doc().layer(i);
         if (!l.smart || l.smart->filters.empty()) continue;
         bool missing = false;
-        for (const img::SmartFilter& f : l.smart->filters) missing = missing || (!f.fn && !f.mockup && !f.displacement);
+        for (const img::SmartFilter& f : l.smart->filters) missing = missing || f.name.empty() || (!f.fn && !f.mockup && !f.displacement);
         if (!missing) continue;
         auto sm = std::make_shared<img::SmartObject>(*l.smart);
         for (img::SmartFilter& f : sm->filters) {
