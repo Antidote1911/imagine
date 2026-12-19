@@ -421,7 +421,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
 void saveToolSettings(QSettings& settings, const ToolState& t)
 {
     settings.beginGroup(QStringLiteral("tools"));
-    settings.setValue(QStringLiteral("version"), 2); // 2 : réglages de départ de PhotoCraft
+    settings.setValue(QStringLiteral("version"), 3); // 3 : couleur de tracé par défaut distincte du bleu personnalisé
     settings.setValue(QStringLiteral("tool"), static_cast<int>(t.tool));
     settings.setValue(QStringLiteral("foreground"), colorName(t.foreground));
     settings.setValue(QStringLiteral("background"), colorName(t.background));
@@ -510,6 +510,8 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     for (auto it = presets.begin(); it != presets.end(); ++it)
         if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::OutlineFill)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
     eachOption(t, OptionReader{settings});
+    // L'ancienne liste enregistrait ce bleu même pour « Par défaut ».
+    if (value("version").toInt() < 3 && t.pathColor == QColor(0, 120, 215)) t.pathColor = QColor();
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
     t.remove.brush.shapeDynamics.size.control = img::BrushControl::Off;
     t.crop.load(value("cropPreset").toStringList());

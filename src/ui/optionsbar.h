@@ -541,6 +541,7 @@ private:
     QComboBox* gradientKind_ = nullptr; // Dégradé ou Dégradé classique
     QWidget *gradientModeLabel_ = nullptr, *gradientOpacityLabel_ = nullptr;
     bool gradientForced_ = false, gradientMaskControls_ = false;
+    void syncPathColors();
     void syncGradientCells();
     QToolButton *zoomIn_ = nullptr, *zoomOut_ = nullptr;
     // Cases des outils Zoom et Main, avec le réglage de ToolState qu'elles suivent

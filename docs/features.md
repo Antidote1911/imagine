@@ -519,6 +519,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Paths and shapes
 
+- Click the colour swatch in the Pen or Shape tool’s gear menu to change the path display colour.
+  **Default** restores the theme colour and keeps the line thickness. Preferences shares these settings.
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.

@@ -521,8 +521,9 @@ Fait :
       des tracés, partagées par les outils ; même réglage que Préférences › Repères, grille et tranches › Tracé
       (Options de tracé, Largeur avec Autre, 1, 2 et 3 px, aperçu 32 × 32) ; groupe Commandes › Couleur des commandes,
       gardée seulement comme dans PhotoCraft (#18995)
-- [ ] Options de tracé : l'engrenage garde une liste (les couleurs de la page des préférences, puis Personnalisée…)
-      là où PhotoCraft a une pastille et un bouton Par défaut ; « Par défaut » est le bleu d'Imagine (0, 120, 215)
+- [x] Options de tracé, pastille de couleur et bouton Par défaut dans l'engrenage (#25230).
+      La couleur par défaut suit l'accent du thème. Les préférences et les outils partagent la couleur
+      choisie et l'épaisseur, indépendamment du fond et du contour des formes.
 - [x] Plume › Élastique : le segment suivant suit le pointeur (désactivé par défaut, comme Photoshop)
 - [x] Alignement des tracés (aligner, répartir, répartir l'espacement ; Aligner sur : Sélection ou Zone de travail)
       et Disposition des tracés (premier plan, avancer, reculer, arrière-plan) sur les composants choisis, comme

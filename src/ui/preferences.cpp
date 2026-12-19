@@ -1,6 +1,7 @@
 #include "preferences.h"
 
 #include "icons.h"
+#include "theme.h"
 #include "i18n.h"
 #include "adjustdialogs.h"
 #include "colorpicker.h"
@@ -881,7 +882,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
         pm.fill(Qt::white);
         QPainter painter(&pm);
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(prefs.pathColor, prefs.pathWidth));
+        painter.setPen(QPen(theme::pathColor(prefs.pathColor), prefs.pathWidth));
         painter.drawLine(QPointF(4, 28), QPointF(28, 4));
         painter.end();
         pathPreview->setPixmap(pm);

@@ -87,7 +87,7 @@ struct Preferences {
     // Tracé (PhotoCraft #18995) : les Options de tracé de l'engrenage des outils de tracé, un seul réglage (copiés de
     // l'état des outils à l'ouverture, rendus après) ; Couleur des commandes : 0 Classique, 1 Par défaut, puis les
     // couleurs de sa liste, gardée seulement (rien ne la dessine encore, comme dans PhotoCraft)
-    QColor pathColor{0, 120, 215};
+    QColor pathColor;
     double pathWidth = 1;
     int controlColor = 1;
     // Couleur autour de l'image : 0 par défaut, 1 noir, 2 à 4 gris foncé, moyen, clair, 5 personnalisée ; une par mode
