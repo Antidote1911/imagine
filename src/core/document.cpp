@@ -1299,9 +1299,9 @@ size_t Document::compositeChild(const std::vector<int>& children, size_t k, Rect
                     for (size_t ch = 0; ch < 3; ++ch)
                         opaque[p * 4 + ch] = static_cast<uint8_t>(std::min(255u, unsigned(mul255(opaque[p * 4 + ch], keep)) + mul255(src[p * 4 + ch], f)));
                 }
-            } else if ((cl.style && cl.style->active()) || (!cl.advanced.transparencyShapes && fillIsSpecial(cl.blend))) {
-                // Ses effets se fondent sur la base ; un mode spécial sans « Les calques transparents définissent la
-                // forme » y prend l'alpha du calque comme opacité de fond : comme le même calque non écrêté
+            } else if ((cl.style && cl.style->active()) || (fillIsSpecial(cl.blend) && (cl.fillOpacity < 255 || !cl.advanced.transparencyShapes))) {
+                // Les effets et les huit modes spéciaux se mélangent directement à la base opaque.
+                // Un passage intermédiaire sur du transparent transformerait le Fond en opacité.
                 drawLayer(ci, area, opaque.data(), ts, cl.opacity, cl.blend);
             } else {
                 src.assign(pixels * 4, 0);
@@ -1939,6 +1939,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
         const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
+        const bool inBlend = fillOpacity > 0 && fillOpacity < 255 && fillIsSpecial(blend);
         for (int y = 0; y < r.h; ++y) {
             renderFillRow(*l.fill, frame, r.x, r.y + y, r.w, masked.data());
             if (const uint8_t* values = rows.row(r.y + y))
@@ -1953,7 +1954,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
             const ShapeStroke& st = *l.stroke;
             for (int x = 0; x < r.w; ++x) {
                 uint8_t* m = masked.data() + static_cast<size_t>(x) * 4;
-                if (fillOpacity != 255)
+                if (!inBlend && fillOpacity != 255)
                     for (int k = 0; k < 4; ++k) m[k] = mul255(m[k], fillOpacity);
                 const float a = cov[x] * st.opacity * (pv ? pv[x] / 255.0f : 1.0f);
                 if (a <= 0) continue;
@@ -1962,7 +1963,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
                     m[k] = static_cast<uint8_t>(std::lround(std::clamp(st.color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255 * a + m[k] * keep));
                 m[3] = static_cast<uint8_t>(std::lround(255 * a + m[3] * keep));
             }
-            blendRowFill(out + y * stride, masked.data(), r.w, opacity, 255, blend, r.x, r.y + y);
+            blendRowFill(out + y * stride, masked.data(), r.w, opacity, inBlend ? fillOpacity : 255, blend, r.x, r.y + y);
         }
         return;
     }

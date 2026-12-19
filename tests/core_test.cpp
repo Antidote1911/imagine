@@ -7773,6 +7773,89 @@ static void testPathAlignArrange()
     CHECK((at == std::vector<size_t>{1, 2}) && a.subpaths[0] == p.subpaths[2]);
 }
 
+// Fond dans les huit modes spéciaux (#23394, #23763, #15697). Quand une base opaque couvre toute
+// l'image, l'écrêtage ne doit rien changer. Une ombre portée ne modifie ni le corps ni le trait.
+static void testSpecialLayerFill()
+{
+    const auto effect = [] {
+        Effect shadow = defaultEffect(FxKind::DropShadow);
+        shadow.blend = BlendMode::Normal;
+        shadow.opacity = 1;
+        shadow.angle = 180;
+        shadow.globalLight = false;
+        shadow.distance = 6;
+        shadow.size = 0;
+        shadow.knocksOut = true;
+        return std::make_shared<const LayerStyle>(LayerStyle{true, {shadow}});
+    }();
+    const auto base = [](SampleType depth, uint8_t alpha = 255) {
+        Document d(40, 40);
+        d.addLayer("Base");
+        d.layer(0).pixels.fillRect(d.bounds(), {mul255(90, alpha), mul255(110, alpha), mul255(130, alpha), alpha});
+        d.addLayer("Calque");
+        d.layer(1).pixels.fillRect({10, 10, 20, 20}, {200, 150, 80, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        return d;
+    };
+    const auto shape = [](Layer& l) {
+        l.pixels = {};
+        l.shape = true;
+        l.vmask = VectorMask{rectShape(10, 10, 20, 20)};
+        FillContent body;
+        body.kind = FillContent::Kind::Solid;
+        body.color = {0.3f, 0.6f, 0.8f};
+        l.fill = std::make_shared<const FillContent>(body);
+        ShapeStroke stroke;
+        stroke.width = 4;
+        stroke.align = StrokeAlign::Inside;
+        stroke.color = {0.8f, 0.3f, 0.6f};
+        l.stroke = stroke;
+    };
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        for (auto mode : {BlendMode::ColorBurn, BlendMode::LinearBurn, BlendMode::ColorDodge, BlendMode::Add,
+                          BlendMode::VividLight, BlendMode::LinearLight, BlendMode::HardMix, BlendMode::Difference}) {
+            Document d = base(depth);
+            Layer& l = d.layer(1);
+            l.blend = mode;
+            l.fillOpacity = 77;
+            for (uint8_t opacity : {255, 143}) {
+                l.opacity = opacity;
+                l.clipped = false;
+                l.style.reset();
+                const auto plain = compositeAt(d, 20, 20);
+                l.clipped = true;
+                CHECK(near(compositeAt(d, 20, 20), plain));
+                l.style = effect;
+                CHECK(near(compositeAt(d, 20, 20), plain));
+                l.clipped = false;
+                CHECK(near(compositeAt(d, 20, 20), plain));
+            }
+            l.style.reset();
+            l.opacity = 255;
+            l.fillOpacity = 128;
+            shape(l);
+            const auto body = compositeAt(d, 20, 20), stroke = compositeAt(d, 12, 20);
+            l.style = effect;
+            CHECK(near(compositeAt(d, 20, 20), body));
+            CHECK(near(compositeAt(d, 12, 20), stroke));
+        }
+        // Le fond sous le contour ou les pixels n'est compté qu'une fois, même s'il est translucide.
+        for (uint8_t alpha : {0, 120, 255})
+            for (uint8_t fill : {0, 128}) {
+                Document d = base(depth, alpha);
+                auto& l = d.layer(1);
+                shape(l);
+                l.blend = BlendMode::Difference;
+                l.fillOpacity = fill;
+                const auto body = compositeAt(d, 20, 20), stroke = compositeAt(d, 12, 20);
+                CHECK(stroke.a > 0);
+                l.style = effect;
+                CHECK(near(compositeAt(d, 20, 20), body));
+                CHECK(near(compositeAt(d, 12, 20), stroke));
+            }
+    }
+}
+
 static void testShapeStroke()
 {
     // Carré 10..30 : contour de 2 px à l'intérieur, au centre, à l'extérieur
@@ -21495,6 +21578,7 @@ int main()
     testTurnAdjustmentMask();
     testGradientBake();
     testCurvesPencil();
+    testSpecialLayerFill();
     testShapeStroke();
     testLinearToolGradient();
     testGradientToolRules();

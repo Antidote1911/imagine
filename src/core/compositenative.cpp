@@ -787,19 +787,19 @@ private:
                 if (base.px[p][3] > 0.f) base.px[p] = {o.px[p][0], o.px[p][1], o.px[p][2], base.px[p][3]};
             return;
         }
-        float op = opacity(l) * fill(l);
+        const float op = opacity(l);
+        float f = fill(l);
         bool shapeless = false;
         std::optional<Buf> own;
         std::vector<float> m;
         if (splitFill(l)) {
             auto [inside, stroke] = shapeParts(l, r);
             own = mergeStroke(l, std::move(inside), stroke, masks(l, r, 1), fill(l), masks(l, r, 2));
-            op = opacity(l);
+            f = 1.f; // le fond de la forme a déjà été dosé séparément du contour
         } else {
             own = content(i, r);
             if (!l.advanced.transparencyShapes && fillIsSpecial(l.blend)) {
                 shapeless = true;
-                op = opacity(l);
                 m = masks(l, r);
             }
         }
@@ -809,16 +809,16 @@ private:
             const float alpha = o[3];
             if (alpha <= 0.f) continue;
             if (l.blend == BlendMode::Dissolve) {
-                if (noise(p) < s[3] * op) o = {s[0], s[1], s[2], alpha};
+                if (noise(p) < s[3] * op * f) o = {s[0], s[1], s[2], alpha};
                 continue;
             }
             PxF v;
             if (shapeless) {
                 if (s[3] <= 0.f) continue;
                 const float cover = std::max(at(m, p), s[3]), part = std::clamp(s[3] / cover, 0.f, 1.f);
-                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, {s[0], s[1], s[2], cover}, op, fill(l) * part, space_);
+                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, {s[0], s[1], s[2], cover}, op, f * part, space_);
             } else {
-                v = compositeExact(l.blend, {o[0], o[1], o[2], 1.f}, s, op, space_);
+                v = compositeExactFill(l.blend, {o[0], o[1], o[2], 1.f}, s, op, f, space_);
             }
             o = {v[0], v[1], v[2], alpha};
         }
