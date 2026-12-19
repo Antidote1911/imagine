@@ -257,6 +257,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Calque › Nouveau › Cadre d'après des calques… et Convertir en cadre
 - Tranches (`C`) : outils Tranche et Sélection de tranche (tracer, choisir, déplacer, redimensionner, ordre, promouvoir, diviser, aligner et répartir, Options de tranche), tranches d'après un calque, Affichage › Verrouiller les tranches et Effacer les tranches ; les tranches sont enregistrées dans les fichiers `.imagine`
 - Cadres : l'image s'ajuste au cadre (remplir le cadre, adapter le cadre au contenu, centrer).
+- Avec l’outil Plan de travail, cliquez sur un **+** pour ajouter un plan vide de même taille et de même
+  fond de ce côté. **Alt + clic** duplique aussi les calques du plan. **Insér** ajoute un plan à droite.
+- Tirez une poignée pour redimensionner le plan sans déplacer son contenu. **Maj** sur un coin garde les
+  proportions, **Alt** garde le centre. Les flèches déplacent le plan, **Alt + flèche** modifie sa taille
+  et **Maj** porte le pas à dix pixels. **Échap** annule le geste en cours.
+- Faites glisser le nom du plan ou son contenu pour déplacer l’ensemble. Un clic dans une partie vide
+  passe à l’outil Déplacement.
 - Dans les options de l’outil Plan de travail, choisissez un fond blanc, noir, transparent ou personnalisé.
   Le réglage s’applique au prochain plan et à tous les plans sélectionnés, y compris par l’un de leurs calques.
   Une seule annulation rétablit les fonds précédents.

@@ -391,6 +391,7 @@ signals:
     void removeWaitingChanged(int strokes);
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
     void rulerMenuRequested(QPoint globalPos);
+    void moveToolRequested(); // clic sur la partie vide d’un plan de travail
     void toolOptionsChanged(); // un réglage d'outil a changé sans passer par la barre d'options
     void toolColorsChanged();  // couleurs de premier plan et d'arrière-plan posées par un outil (Pinceau de réglage)
 
@@ -414,7 +415,7 @@ protected:
     void leaveEvent(QEvent*) override;
 
 private:
-    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
+    enum class Drag { None, RedEye, Pan, Zoom, Paint, Pick, Marquee, Lasso, MoveLayer, MoveSelected, MoveOutline, Gradient, Crop, Perspective, PathEdit, Freeform, Transform, Ruler, Patch, Rotate, Sampler, Quick, Count, Note, SelectBrush, Shape, TextBox, TextSelect, ObjectSelect, Slice, Guide, AdjustObject, FrameMove, Artboard, TextFrame, Puppet, PerspectiveWarp, BrushResize, ColorHud, PathMarquee, LayerMarquee, BackgroundMove, EditBox, LiveGradient, ContentMoveBox };
     // Règles, repères, grille et magnétisme (canvasguides.cpp)
     enum SnapKind { SnapGuides = 1, SnapGrid = 2, SnapLayers = 4, SnapSlices = 8, SnapBounds = 16, SnapAll = 31 };
     int guideDrag_ = -1;      // repère glissé ; -1 : nouveau repère tiré d'une règle
@@ -430,6 +431,21 @@ private:
     void commitFrame(const img::Path& outline);
     void paintFramePlaceholders(QPainter& p);
     void paintArtboards(QPainter& p);
+    struct BoardDrag {
+        uint64_t uid = 0;
+        int part = -1; // 0..7 poignées, 8..11 boutons « + », depuis le haut dans le sens horaire
+        QRect from, preview;
+        bool copy = false;
+    } boardDrag_;
+    int activeArtboard() const;
+    int artboardPartAt(QPointF pos) const;
+    int artboardLabelAt(QPointF pos) const;
+    void artboardCursor(QPointF pos);
+    void artboardPress(QPointF pos, double pressure, Qt::KeyboardModifiers mods);
+    void artboardDrag(QPointF pos, Qt::KeyboardModifiers mods);
+    void artboardRelease();
+    void addArtboardBeside(int board, int side, bool copy);
+    bool artboardKey(QKeyEvent* e, QPoint delta);
     int frameMove_ = -1;  // calque que le glisser de l'outil Image déplace
     QPoint frameMoved_;   // déplacement déjà fait (pixels)
     void finishAdjustObject();

@@ -24,6 +24,10 @@ const std::vector<ArtboardPreset>& artboardPresets();
 // Nouveau plan de travail en haut de la pile ; takeBackground : le premier plan prend l'Arrière-plan (devenu calque
 // ordinaire) s'il le touche. Le canevas s'agrandit ensuite pour le contenir (bySteps : growCanvasBySteps). Rend son rang.
 int makeArtboard(Document& doc, Rect rect, Artboard board, std::string name, bool takeBackground, bool bySteps = false);
+// Boutons « + » du plan choisi. Insère un plan vide ou une copie complète juste au-dessus dans la pile.
+// Renvoie son rang, ou −1 sans toucher au document si le nouveau canevas serait trop grand.
+enum class ArtboardSide { Top, Right, Bottom, Left };
+int addArtboardBeside(Document& doc, int index, ArtboardSide side, bool copy, std::string name);
 // Agrandit le canevas pour contenir tous les plans de travail ; un plan à gauche ou au-dessus décale tout le document
 // d'autant. Rend le décalage.
 std::pair<int, int> fitCanvasToArtboards(Document& doc);

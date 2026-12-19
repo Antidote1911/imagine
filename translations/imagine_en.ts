@@ -2007,6 +2007,22 @@
         <translation>Artboard</translation>
     </message>
     <message>
+        <source>Le plan de travail dépasserait la taille maximale du document.</source>
+        <translation>The artboard would exceed the maximum document size.</translation>
+    </message>
+    <message>
+        <source>copie</source>
+        <translation>copy</translation>
+    </message>
+    <message>
+        <source>Dupliquer le plan de travail</source>
+        <translation>Duplicate Artboard</translation>
+    </message>
+    <message>
+        <source>Nouveau plan de travail</source>
+        <translation>New Artboard</translation>
+    </message>
+    <message>
         <source>Impossible de déplacer le calque : sa position est verrouillée.</source>
         <translation>Cannot move the layer: its position is locked.</translation>
     </message>

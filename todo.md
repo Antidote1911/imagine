@@ -535,11 +535,13 @@ Fait :
 - [x] Outil Plan de travail, option « Imbriquer les calques automatiquement » pour les déplacements aux
       flèches (#18153). Un glisser avec Déplacement garde l’imbrication automatique (#18155).
 - [x] Fond du prochain plan de travail et des plans sélectionnés dans la barre d’options, en une seule étape.
+- [x] Boutons « + » autour du plan choisi, Alt + clic pour dupliquer son contenu. Placement à 100 px
+      en évitant les autres plans, y compris vers la gauche et le haut. Insér ajoute un plan à droite.
+- [x] Huit poignées pour redimensionner un plan sans déplacer son contenu. Glisser son nom ou son contenu
+      le déplace avec ses calques. Un clic sur une partie vide passe à l’outil Déplacement.
 - [ ] Outil Plan de travail (règles de PhotoCraft). Les trois autres options de l’engrenage restent grisées.
-      Pas de boutons « + » autour du plan choisi, pas de poignées pour le redimensionner à la souris
-      (la taille se règle dans la barre). Un clic dans une partie vide devrait passer à l’outil Déplacement.
-      Le panneau Propriétés du plan manque. Un plan est fusionné comme un groupe isolé, pas en passe-transmission. Le
-      dehors des plans n'est pas gris comme le plan de montage de Photoshop ; la duplication d'un plan à côté de l'original n'est pas faite
+      Le panneau Propriétés du plan manque. Un plan est fusionné comme un groupe isolé, pas en passe-transmission.
+      Le dehors des plans n'est pas gris comme le plan de montage de Photoshop.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
       et calque d'image. Il manque encore celle

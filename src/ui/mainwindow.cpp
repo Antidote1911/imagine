@@ -5386,6 +5386,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (centred) r.moveCenter(box.center());
         canvas->newParagraph(r);
     });
+    connect(canvas, &CanvasWidget::moveToolRequested, this, [this, canvas] {
+        if (canvas == currentCanvas()) setTool(Tool::Move);
+    });
     connect(canvas, &CanvasWidget::toolOptionsChanged, optionsBar_, &OptionsBar::refresh);
     connect(canvas, &CanvasWidget::contentMoveBoxChanged, this, &MainWindow::transformStateChanged);
     connect(canvas, &CanvasWidget::removeWaitingChanged, this, [this](int strokes) {
