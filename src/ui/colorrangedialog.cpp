@@ -13,8 +13,10 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSlider>
@@ -36,6 +38,48 @@ protected:
         if (e->button() == Qt::LeftButton && picked) picked(e->position().toPoint(), e->modifiers());
     }
 };
+
+// Les touches changent temporairement la vignette ou la pipette sans modifier les boutons choisis.
+class RangeKeys : public QObject {
+public:
+    Qt::KeyboardModifiers mods;
+    std::function<void()> changed;
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        Qt::KeyboardModifiers next = mods;
+        if (e->type() == QEvent::WindowDeactivate) next = {};
+        else if (e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) {
+            const auto* key = static_cast<QKeyEvent*>(e);
+            if (key->isAutoRepeat()) return false;
+            const bool down = e->type() == QEvent::KeyPress;
+            if (key->key() == Qt::Key_Control) next.setFlag(Qt::ControlModifier, down);
+            if (key->key() == Qt::Key_Shift) next.setFlag(Qt::ShiftModifier, down);
+            if (key->key() == Qt::Key_Alt) next.setFlag(Qt::AltModifier, down);
+        }
+        if (mods != next) {
+            mods = next;
+            changed();
+        }
+        return false;
+    }
+};
+
+QCursor pickCursor(int mode)
+{
+    QPixmap pm(28, 24);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.drawPixmap(0, 0, icons::pixmap(QStringLiteral("pipette"), 22, Qt::white));
+    if (mode != 0) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(Qt::black);
+        p.drawEllipse(15, 11, 12, 12);
+        p.drawPixmap(15, 11, icons::pixmap(mode == 1 ? QStringLiteral("plus") : QStringLiteral("minus"), 12, Qt::white));
+    }
+    p.end();
+    return QCursor(pm, 2, 20);
+}
 
 std::array<float, 3> labOf(const QColor& c)
 {
@@ -163,7 +207,8 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     auto* right = new QVBoxLayout;
     root->addLayout(right);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
-    right->addWidget(buttons);
+    for (auto* b : buttons->buttons()) b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    right->addWidget(buttons, 0, Qt::AlignTop);
     for (const QString& n : {QObject::tr("Charger…"), QObject::tr("Enregistrer…")}) {
         auto* b = new QPushButton(n);
         b->setEnabled(false); // pas encore fait
@@ -185,6 +230,15 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     }
     tools[0]->setChecked(true);
     right->addLayout(pickers);
+    auto* sampleCount = new QLabel;
+    sampleCount->setObjectName(QStringLiteral("rangeSampleCount"));
+    sampleCount->setAlignment(Qt::AlignCenter);
+    sampleCount->setMinimumHeight(2 * sampleCount->fontMetrics().lineSpacing() + 2);
+    right->addWidget(sampleCount);
+    auto* clear = new QPushButton(QObject::tr("Effacer les échantillons"));
+    clear->setObjectName(QStringLiteral("rangeClear"));
+    clear->setAutoDefault(false);
+    right->addWidget(clear);
     auto* invert = new QCheckBox(QObject::tr("Inverser"));
     invert->setObjectName(QStringLiteral("rangeInvert"));
     invert->setChecked(last.invert);
@@ -196,7 +250,25 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     // L'image réduite, sur laquelle l'aperçu se calcule
     const QImage small = composite.scaled(QSize(220, 220), Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     img::ColorRangeOptions o;
-    o.range = img::LabRange::point(labOf(first));
+    const auto foreground = img::LabRange::point(labOf(first));
+    struct Sample {
+        std::array<float, 3> lab;
+        bool subtract;
+    };
+    std::vector<Sample> samples;
+    // Une soustraction dépend de la tolérance. Rejouer les clics dans leur ordre à chaque réglage.
+    const auto rebuild = [&] {
+        std::optional<img::LabRange> bounds;
+        for (const Sample& s : samples) {
+            if (s.subtract) bounds = bounds.value_or(foreground).subtract(s.lab, fuzziness.value());
+            else bounds = bounds ? bounds->grow(s.lab) : img::LabRange::point(s.lab);
+        }
+        o.range = bounds.value_or(foreground);
+        const auto added = o.at.size(), removed = samples.size() - added;
+        QString info = added == 1 ? QObject::tr("1 échantillon") : QObject::tr("%1 échantillons").arg(added);
+        if (removed) info += QLatin1Char('\n') + (removed == 1 ? QObject::tr("1 soustrait") : QObject::tr("%1 soustraits").arg(removed));
+        sampleCount->setText(samples.empty() ? QObject::tr("Premier plan") : info);
+    };
     const auto options = [&] {
         img::ColorRangeOptions r = o;
         r.select = kind();
@@ -256,8 +328,9 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         }
         canvas->setColorRangePreview(overlay);
     };
+    RangeKeys keys;
     const auto updateThumbnail = [&] {
-        if (showImage->isChecked()) {
+        if (showImage->isChecked() != keys.mods.testFlag(Qt::ControlModifier)) {
             preview->setPixmap(QPixmap::fromImage(small));
             return;
         }
@@ -267,11 +340,26 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
             std::copy_n(cover.data() + static_cast<size_t>(y) * static_cast<size_t>(small.width()), small.width(), gray.scanLine(y));
         preview->setPixmap(QPixmap::fromImage(gray));
     };
+    const auto toolFor = [&](Qt::KeyboardModifiers mods) {
+        if (mods & Qt::ShiftModifier) return 1;
+        if (mods & Qt::AltModifier) return 2;
+        return group->checkedId();
+    };
+    QWidget* overlay = nullptr;
+    const QCursor cursors[] = {pickCursor(0), pickCursor(1), pickCursor(2)};
+    const auto updateCursor = [&] {
+        const QCursor cursor = kind() == Kind::Sampled ? cursors[toolFor(keys.mods)] : QCursor(Qt::ArrowCursor);
+        preview->setCursor(cursor);
+        if (overlay) overlay->setCursor(cursor);
+    };
     const auto refresh = [&] {
         const Kind k = kind();
         const bool sampled = k == Kind::Sampled;
         const bool tonal = k == Kind::Highlights || k == Kind::Midtones || k == Kind::Shadows;
         localized->setEnabled(sampled);
+        sampleCount->setEnabled(sampled);
+        clear->setEnabled(sampled && !samples.empty());
+        updateCursor();
         form->setRowVisible(range.row, sampled && localized->isChecked());
         form->setRowVisible(fuzziness.row, !tonal);
         form->setRowVisible(toneFuzz.row, tonal);
@@ -297,18 +385,14 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         const QColor c = composite.pixelColor(dx, dy).toRgb();
         const auto lab = labOf(c);
         // Maj ajoute, Alt soustrait, comme les pipettes de Photoshop
-        int tool = group->checkedId();
-        if (mods & Qt::ShiftModifier) tool = 1;
-        if (mods & Qt::AltModifier) tool = 2;
+        const int tool = toolFor(mods);
         if (tool == 0) {
-            o.range = img::LabRange::point(lab);
-            o.at = {{static_cast<float>(dx), static_cast<float>(dy)}};
-        } else if (tool == 1) {
-            o.range = o.range.grow(lab);
-            o.at.push_back({static_cast<float>(dx), static_cast<float>(dy)});
-        } else {
-            o.range = o.range.subtract(lab, static_cast<float>(fuzziness.value()));
+            samples.clear();
+            o.at.clear();
         }
+        samples.push_back({lab, tool == 2});
+        if (tool != 2) o.at.push_back({static_cast<float>(dx), static_cast<float>(dy)});
+        rebuild();
         refresh();
     };
     preview->picked = [&](QPoint at, Qt::KeyboardModifiers mods) {
@@ -319,9 +403,21 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         if (!QRect(QPoint(0, 0), small.size()).contains(p)) return;
         pickDoc(int((p.x() + 0.5) * composite.width() / small.width()), int((p.y() + 0.5) * composite.height() / small.height()), mods);
     };
-    imagepick::attachPick(&dlg, [&](QPoint at, Qt::KeyboardModifiers mods) { pickDoc(at.x(), at.y(), mods); });
+    overlay = imagepick::attachPick(&dlg, [&](QPoint at, Qt::KeyboardModifiers mods) { pickDoc(at.x(), at.y(), mods); });
+    QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);
+    QObject::connect(clear, &QPushButton::clicked, &dlg, [&] {
+        samples.clear();
+        o.at.clear();
+        rebuild();
+        refresh();
+    });
+    keys.changed = [&] { updateThumbnail(); updateCursor(); };
+    dlg.installEventFilter(&keys);
+    for (QWidget* child : dlg.findChildren<QWidget*>()) child->installEventFilter(&keys);
+    rebuild();
     QObject::connect(select, &QComboBox::currentIndexChanged, &dlg, refresh);
-    for (const Control& c : {fuzziness, range, toneFuzz, shadows, highlights, midLow, midHigh})
+    QObject::connect(fuzziness.box, &QSpinBox::valueChanged, &dlg, [&] { rebuild(); refresh(); });
+    for (const Control& c : {range, toneFuzz, shadows, highlights, midLow, midHigh})
         QObject::connect(c.box, &QSpinBox::valueChanged, &dlg, refresh);
     for (QCheckBox* c : {localized, invert}) QObject::connect(c, &QCheckBox::toggled, &dlg, refresh);
     QObject::connect(showImage, &QRadioButton::toggled, &dlg, updateThumbnail);

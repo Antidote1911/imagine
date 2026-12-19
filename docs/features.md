@@ -393,6 +393,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   of the mask as an alpha channel.
 - Select › Color Range (sampled colors in Lab, hue families, tones, skin tones; localized color clusters)
   Click the image or the thumbnail to sample a colour. Shift adds a sample and Alt subtracts one.
+  The counter tracks additions and subtractions. Changing Fuzziness recalculates the result in click
+  order. Clear Samples returns to the foreground colour. Hold Ctrl to swap the thumbnail between
+  Image and Selection without changing the radio button.
   Preview the result on the canvas in Grayscale, Black Matte, White Matte or Quick Mask mode.
   The eyedropper reads the original image in every mode. An existing selection limits the result.
   Only OK records a history step.

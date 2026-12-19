@@ -64,6 +64,7 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Alt, Maj + clic (Pinceau de sélection) | Inverser le mode pour un trait, tracer une ligne droite depuis la fin du trait précédent |
 | Échap, Entrée (Pinceau de sélection) | Terminer le trait au point atteint, sélectionner le champ Opacité entre deux traits |
 | N maintenu (Sélection d'objet) | afficher tous les objets détectés. Touche modifiable dans Raccourcis clavier › Outils › Basculer le mode d'aperçu |
+| Maj + clic, Alt + clic, Ctrl maintenu (Plage de couleurs) | Ajouter un échantillon, en soustraire un, basculer temporairement la vignette entre Image et Sélection |
 | Ctrl+Alt+R | Sélectionner et masquer |
 | W, R, B, L, H, Z (Sélectionner et masquer) | Sélection rapide et Sélection d'objet, Pinceau Améliorer le contour, Pinceau, Lasso et Lasso polygonal, Main, Zoom |
 | O, M, V, A, T, K, Y, F (Sélectionner et masquer) | Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques, affichage suivant |

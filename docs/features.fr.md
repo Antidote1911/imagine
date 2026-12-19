@@ -424,6 +424,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   soustrait un. Sur l’image, choisissez entre Niveaux de gris, Cache noir, Cache blanc et Masque pour
   prévisualiser le résultat. La pipette lit toujours l’image d’origine. Une sélection existante limite
   le résultat. Seul le bouton OK inscrit une étape dans l’historique.
+  Le compteur indique les ajouts et les retraits. Modifier la tolérance recalcule le résultat dans
+  l’ordre des clics. Effacer les échantillons revient à la couleur de premier plan. Maintenez Ctrl pour
+  basculer temporairement la vignette entre Image et Sélection.
   Réglez la limite basse des tons clairs, la limite haute des tons foncés ou les deux limites des tons
   moyens. Les niveaux vont de 0 à 255 et partagent une tolérance distincte de 0 à 100 %.
   Couleurs non imprimables sélectionne les couleurs que le profil d’épreuve actif ne peut pas reproduire,

@@ -29940,6 +29940,79 @@ private slots:
         QVERIFY(!canvas->viewColor().gamutWarning);
     }
 
+    void colorRangeSamples()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(220, 100, false);
+        auto* s = canvas->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 110, 100}, {0, 0, 255, 255});
+        d.layer(0).pixels.fillRect({110, 0, 110, 100}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 220, 100));
+        s->commit(QStringLiteral("Deux couleurs"));
+        w.tools().foreground = Qt::blue;
+        QTimer::singleShot(40, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* select = dlg->findChild<QComboBox*>("rangeSelect");
+            auto* preview = dlg->findChild<QLabel*>("rangePreview");
+            auto* count = dlg->findChild<QLabel*>("rangeSampleCount");
+            auto* clear = dlg->findChild<QPushButton*>("rangeClear");
+            auto* pick = dlg->findChild<QWidget*>("canvasPick");
+            QVERIFY(select && preview && count && clear && pick);
+            select->setCurrentIndex(0);
+            dlg->findChild<QSpinBox*>("rangeFuzziness")->setValue(40);
+            dlg->findChild<QCheckBox*>("rangeLocalized")->setChecked(false);
+            dlg->findChild<QCheckBox*>("rangeInvert")->setChecked(false);
+            for (auto* b : dlg->findChildren<QRadioButton*>())
+                if (b->text() == QStringLiteral("Sélection")) b->setChecked(true);
+            const auto pixel = [&](int x) { return preview->pixmap().toImage().pixelColor(x, 50); };
+            const auto take = [&](int x, Qt::KeyboardModifiers mods) {
+                QTest::mouseClick(preview, Qt::LeftButton, mods, preview->rect().center() + QPoint(x - 110, 0));
+            };
+            QCOMPARE(pixel(50), QColor(Qt::white));
+            QVERIFY(!clear->isEnabled());
+            // Maj au premier clic ajoute le rouge seul, sans le bleu du premier plan.
+            const auto plain = pick->cursor().pixmap().toImage();
+            QTest::keyPress(select, Qt::Key_Shift);
+            const auto plus = pick->cursor().pixmap().toImage();
+            QVERIFY(plain != plus);
+            QTest::keyRelease(select, Qt::Key_Shift);
+            QCOMPARE(pick->cursor().pixmap().toImage(), plain);
+            take(160, Qt::ShiftModifier);
+            QCOMPARE(count->text(), QStringLiteral("1 échantillon"));
+            QCOMPARE(pixel(50), QColor(Qt::black));
+            QCOMPARE(pixel(160), QColor(Qt::white));
+            QTest::keyPress(select, Qt::Key_Control);
+            QCOMPARE(pixel(50), QColor(Qt::blue));
+            QCOMPARE(pixel(160), QColor(Qt::red));
+            QTest::keyRelease(select, Qt::Key_Control);
+            QCOMPARE(pixel(50), QColor(Qt::black));
+            take(50, Qt::ShiftModifier | Qt::AltModifier);
+            QCOMPARE(count->text(), QStringLiteral("2 échantillons"));
+            QCOMPARE(pixel(50), QColor(Qt::white));
+            take(50, Qt::AltModifier);
+            QVERIFY(count->text().contains(QStringLiteral("1 soustrait")));
+            QVERIFY(pixel(50).red() < 255);
+            dlg->findChild<QSpinBox*>("rangeFuzziness")->setValue(0);
+            QCOMPARE(pixel(50), QColor(Qt::white)); // la soustraction dépend de la tolérance
+            if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                dlg->grab().save(dir + QStringLiteral("/plage-echantillons.png"));
+            clear->click();
+            QVERIFY(!clear->isEnabled());
+            QCOMPARE(pixel(50), QColor(Qt::white));
+            QCOMPARE(pixel(160), QColor(Qt::black));
+            take(160, {});
+            dlg->accept();
+        });
+        w.command(QStringLiteral("select.colorRange"))->trigger();
+        QCOMPARE(d.selection().bounds(), (img::Rect{110, 0, 110, 100}));
+    }
+
     void pointPickers()
     {
         MainWindow w;

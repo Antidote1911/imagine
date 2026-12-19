@@ -64,6 +64,7 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Alt, Shift-click (Selection Brush) | Switch between adding and subtracting for one stroke, draw a straight line from the previous endpoint |
 | Esc, Enter (Selection Brush) | Finish the stroke at the current point, focus the opacity field between strokes |
 | Hold N (Object Selection) | Preview all detected objects. Change this key in Keyboard Shortcuts › Tools › Toggle Preview Mode |
+| Shift-click, Alt-click, hold Ctrl (Color Range) | Add a sample, subtract a sample, switch the thumbnail between Image and Selection temporarily |
 | Ctrl+Alt+R | Select and Mask |
 | W, R, B, L, H, Z (Select and Mask) | Quick Selection and Object Selection, Refine Edge Brush, Brush, Lasso and Polygonal Lasso, Hand, Zoom |
 | O, M, V, A, T, K, Y, F (Select and Mask) | Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers, next view |

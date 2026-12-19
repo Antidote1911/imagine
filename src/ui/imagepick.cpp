@@ -181,9 +181,9 @@ private:
     bool held_ = false;
 };
 
-void attach(QWidget* dialog, Drag d, Pick picked)
+QWidget* attach(QWidget* dialog, Drag d, Pick picked)
 {
-    if (!dialog || !source().viewRect) return;
+    if (!dialog || !source().viewRect) return nullptr;
     auto* o = new DialogOverlay(dialog, std::move(d), std::move(picked));
     // Montrée avec la boîte, partie avec elle
     struct Shown : QObject {
@@ -198,13 +198,14 @@ void attach(QWidget* dialog, Drag d, Pick picked)
         }
     };
     dialog->installEventFilter(new Shown(o));
+    return o;
 }
 
 } // namespace
 
 void attachDrag(QWidget* dialog, Drag d) { attach(dialog, std::move(d), {}); }
 
-void attachPick(QWidget* dialog, Pick picked) { attach(dialog, {}, std::move(picked)); }
+QWidget* attachPick(QWidget* dialog, Pick picked) { return attach(dialog, {}, std::move(picked)); }
 
 void dragAt(QWidget* dialog, QPoint from, QPoint to)
 {

@@ -1035,6 +1035,10 @@ Fait :
 - [x] Plage de couleurs. Une limite pour les tons clairs ou foncés, deux pour les tons moyens, de 0 à 255.
       La tolérance des tons, de 0 à 100 %, est indépendante de la tolérance des couleurs prélevées et des
       tons chair. Couleurs non imprimables utilise le profil du document et le format d'épreuve de la vue.
+- [x] Plage de couleurs. Le compteur, Effacer les échantillons et les signes de la pipette suivent les
+      clics et les touches Maj et Alt. Ctrl maintenu inverse temporairement la vue de la vignette. La
+      tolérance recalcule les ajouts et retraits dans leur ordre, sans ajouter le premier plan au premier
+      prélèvement avec Maj.
 - [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft. Charger et
       Enregistrer restent grisés en l'absence de prise en charge du format de réglages.
 - [ ] Dispersion : la carte est demandée avant la boîte (Photoshop la demande après OK), avec aperçu en direct ;
