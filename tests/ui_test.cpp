@@ -5370,6 +5370,141 @@ private slots:
 
     // Transformation libre : un calque écrêté le reste pendant la transformation (PhotoCraft 0de5b6f5b9)
     // #4560 : le masque délié découpe les pixels qui passent dessous, pendant le geste aussi.
+    void transformMovingMask()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(240, 160, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false); // ne pas recouvrir les points mesurés après sélection
+        c->zoomTo(1, c->rect().center());
+        s->addLayer();
+        d.activeLayer()->pixels.fillRect({20, 20, 180, 110}, {255, 0, 0, 255});
+        QVERIFY(s->addMask(Session::MaskKind::RevealAll));
+        d.activeLayer()->mask->pixels.fillRect({40, 35, 40, 70}, {0, 0, 0, 255});
+        s->setMaskLinked(false);
+        s->setEditingMask(true);
+        s->commit(QStringLiteral("Masque délié"));
+        const int before = s->history().index();
+        const auto seen = [&](int x, int y = 55) {
+            const QImage view = canvasView(c);
+            return view.pixelColor((c->fromDoc(QPointF(x, y)) * view.devicePixelRatio()).toPoint());
+        };
+        const auto shift = [&] {
+            w.tools().transform.x += 60;
+            c->update();
+        };
+        QVERIFY(c->beginTransform());
+        QCOMPARE(seen(55), QColor(Qt::white));
+        QCOMPARE(seen(109, 45), QColor(Qt::red));
+        shift();
+        QCOMPARE(seen(55), QColor(Qt::red));
+        QCOMPARE(seen(109, 45), QColor(Qt::white));
+        QCOMPARE(s->history().index(), before);
+        c->cancelTransform();
+        QCOMPARE(seen(55), QColor(Qt::white));
+        QCOMPARE(seen(109, 45), QColor(Qt::red));
+        QCOMPARE(s->history().index(), before);
+        // Alt + clic demande explicitement de voir le masque en gris, y compris dans l'aperçu.
+        s->setMaskView(1);
+        QVERIFY(c->beginTransform());
+        shift();
+        QCOMPARE(seen(55), QColor(Qt::white));
+        QCOMPARE(seen(109, 45), QColor(Qt::black));
+        c->cancelTransform();
+        s->setMaskView(0);
+        // Une sélection déplace seulement la moitié supérieure du masque.
+        s->combineSelection(img::Mask::rect(240, 160, {30, 25, 55, 45}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        QVERIFY(c->beginTransform());
+        shift();
+        QCOMPARE(seen(55), QColor(Qt::red));
+        QCOMPARE(seen(109, 45), QColor(Qt::white));
+        QCOMPARE(seen(55, 85), QColor(Qt::white));
+        QCOMPARE(seen(115, 85), QColor(Qt::red));
+        c->commitTransform();
+        QCOMPARE(seen(109, 45), QColor(Qt::white));
+        QCOMPARE(seen(55, 85), QColor(Qt::white));
+        QCOMPARE(img::contentBounds(*d.activeLayer()), (img::Rect{20, 20, 180, 110}));
+        s->undo();
+        s->deselect();
+        s->setEditingMask(true);
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Distort));
+        for (auto& corner : *w.tools().transform.quad) corner.rx() += 60;
+        c->update();
+        QCOMPARE(seen(55), QColor(Qt::red));
+        QCOMPARE(seen(109, 45), QColor(Qt::white));
+        c->commitTransform();
+        QCOMPARE(seen(109, 45), QColor(Qt::white));
+        s->undo();
+        QCOMPARE(seen(109, 45), QColor(Qt::red));
+    }
+
+    void transformGroupMask()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(240, 160, true);
+        auto* s = c->session();
+        auto& d = s->doc();
+        w.setTool(Tool::Move);
+        c->zoomTo(1, c->rect().center());
+        const int red = s->newShapeLayer(img::rectShape(20, 20, 180, 110), {255, 0, 0, 255}, QStringLiteral("Rouge"));
+        const auto shape = d.layer(red).vmask->path;
+        const auto targetMask = [&] {
+            QVERIFY(s->addMask(Session::MaskKind::HideAll));
+            d.activeLayer()->mask->pixels.fillRect({40, 35, 40, 70}, {255, 255, 255, 255});
+            s->setMaskLinked(false);
+            s->setEditingMask(true);
+            s->commit(QStringLiteral("Masque délié"));
+        };
+        const auto seen = [&](int x) {
+            const QImage view = canvasView(c);
+            return view.pixelColor((c->fromDoc(QPointF(x, 55)) * view.devicePixelRatio()).toPoint());
+        };
+        const auto check = [&] {
+            const int before = s->history().index();
+            const auto uid = d.activeLayer()->uid;
+            QVERIFY(c->beginTransform());
+            QCOMPARE(w.tools().transform.box, QRectF(40, 35, 40, 70));
+            w.tools().transform.x += 60;
+            c->update();
+            QCOMPARE(seen(55), QColor(Qt::white));
+            QCOMPARE(seen(115), QColor(Qt::red));
+            c->commitTransform();
+            QCOMPARE(d.activeLayer()->uid, uid);
+            QVERIFY(d.activeLayer()->mask && d.activeLayer()->mask->value(115, 55) == 255);
+            QCOMPARE(d.layer(red).vmask->path, shape);
+            QCOMPARE(s->history().index(), before + 1);
+            s->undo();
+            QCOMPARE(seen(55), QColor(Qt::red));
+            QCOMPARE(seen(115), QColor(Qt::white));
+        };
+        targetMask();
+        check();
+        if (c->isTransforming()) c->cancelTransform();
+        s->deleteMask();
+        QVERIFY(s->groupSelected(QStringLiteral("Dossier")));
+        QVERIFY(d.activeLayer()->group);
+        targetMask();
+        check();
+        QVERIFY(d.activeLayer()->group);
+        QCOMPARE(d.layerCount(), 3);
+        s->setEditingMask(true);
+        s->turnLayer(img::Turn::Rotate90Cw);
+        QCOMPARE(d.layer(red).vmask->path, shape);
+        QVERIFY(d.activeLayer()->mask->value(30, 60) > 250);
+        QVERIFY(d.activeLayer()->mask->value(55, 40) < 5);
+        s->undo();
+        QVERIFY(d.activeLayer()->mask->value(30, 60) < 5);
+        QVERIFY(d.activeLayer()->mask->value(55, 40) > 250);
+    }
+
     void transformThroughMask()
     {
         MainWindow w;

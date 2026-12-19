@@ -485,7 +485,7 @@ const img::Document& CanvasWidget::displayDocument()
 {
     if (frameDrag_.shown) return *frameDrag_.shown;
     const TransformState& t = tools_->transform;
-    if (!session_->hasFixedTransformMask() || t.puppet || t.perspective || t.contentAware) {
+    if (!session_->needsMaskedTransformPreview() || t.puppet || t.perspective || t.contentAware) {
         clearTransformPreview();
         return familyPreview_.shown ? *familyPreview_.shown : session_->doc();
     }

@@ -3792,8 +3792,9 @@ void Session::turnLayer(img::Turn turn)
         return;
     }
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return;
-    if (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment) {
+    const bool mask = maskTransformTarget();
+    if (!layer || (layer->group && !mask) || positionLockedByUser(*layer) || layer->pixelsLocked()) return;
+    if (mask || (doc_.hasSelection() && !editingMask() && layer->hasPixels() && !layer->text && !layer->shape && !layer->adjustment)) {
         // Avec une sélection, seuls les pixels sélectionnés tournent, autour du centre de leur cadre (Photoshop) ;
         // la sélection les suit
         if (!beginTransform()) return;
@@ -4296,6 +4297,12 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     return false;
 }
 
+bool Session::maskTransformTarget() const
+{
+    const img::Layer* l = doc_.activeLayer();
+    return l && l->mask && !editingFilterMask() && ((editingMask() && !l->mask->linked) || l->adjustment || l->filterLayer);
+}
+
 bool Session::beginTransform(bool outline, bool whole)
 {
     if (outline) {
@@ -4330,11 +4337,25 @@ bool Session::beginTransform(bool outline, bool whole)
     if (!floating_)
         if (const std::vector<int> many = transformMembers(); !many.empty()) return beginTransformMany(many);
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || floating_ || layer->group || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
+    const bool mask = maskTransformTarget();
+    if (!layer || floating_ || (layer->group && !mask) || positionLockedByUser(*layer) || layer->pixelsLocked()) return false;
     Floating f;
     f.layer = doc_.active();
     f.original = *layer;
-    f.selection = layer->smart || whole ? img::Mask() : doc_.selection(); // un objet dynamique se transforme en entier (Photoshop)
+    f.selection = (layer->smart && !mask) || whole ? img::Mask() : doc_.selection();
+    if (mask) {
+        // La cible du panneau prime sur le tracé de la forme ou les enfants du groupe.
+        // Le masque réel reste intact. Seule la copie servant à l'aperçu sera transformée.
+        f.source = f.selection.empty() ? img::maskAsLayer(*layer->mask) : img::maskPartAsLayer(*layer->mask, f.selection);
+        const img::Rect b = img::contentBounds(f.source);
+        if (b.empty()) return false;
+        f.maskOnly = true;
+        f.rect = toQRect(b);
+        floating_ = std::move(f);
+        emit pixelsChanged(docRect());
+        emit selectionChanged();
+        return true;
+    }
     f.source = *layer;
     if (layer->shape && layer->vmask && layer->fill) {
         // Calque de forme : toute la forme se transforme (son tracé) ; l'aperçu est son rendu
@@ -4374,39 +4395,6 @@ bool Session::beginTransform(bool outline, bool whole)
         f.fixedMask = fixedTransformMask(doc_, f.layer);
         if (!f.fixedMask) renderClipGroup(f);
         layer->vmask = img::VectorMask{{}, true}; // la forme est cachée pendant la transformation
-        floating_ = std::move(f);
-        emit pixelsChanged(docRect());
-        emit selectionChanged();
-        return true;
-    }
-    if ((editingMask() && layer->mask && !layer->mask->linked && !layer->adjustment) || ((layer->adjustment || layer->filterLayer) && layer->mask)) {
-        // Masque délié ciblé : il se transforme seul, les pixels restent (règle de PhotoCraft) ; un calque de
-        // réglage se transforme par son masque, lié ou non (PhotoCraft prend le cadre du masque d'un calque sans pixels). Aperçu : la partie
-        // qui bouge, en gris ; la place qu'elle quitte prend déjà la valeur du masque hors de ses tuiles.
-        const img::Layer part = f.selection.empty() ? img::maskAsLayer(*layer->mask) : img::maskPartAsLayer(*layer->mask, f.selection);
-        const img::Rect b = img::contentBounds(part);
-        if (b.empty()) return false;
-        f.maskOnly = true;
-        f.rect = toQRect(b);
-        f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
-        std::vector<uint8_t> gray(static_cast<size_t>(b.w));
-        std::vector<uint8_t> diff(static_cast<size_t>(b.w) * 4);
-        for (int y = 0; y < b.h; ++y) {
-            img::readMaskRow(*layer->mask, b.x, b.y + y, b.w, gray.data());
-            part.pixels.readRect({b.x - part.x, b.y + y - part.y, b.w, 1}, diff.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-            uchar* line = f.image.scanLine(y);
-            for (int x = 0; x < b.w; ++x) {
-                const uint8_t a = diff[static_cast<size_t>(x) * 4 + 3], v = img::mul255(gray[static_cast<size_t>(x)], a);
-                line[x * 4] = line[x * 4 + 1] = line[x * 4 + 2] = v;
-                line[x * 4 + 3] = a;
-            }
-        }
-        img::LayerMask rest = *layer->mask;
-        img::Layer restDiff = img::maskAsLayer(rest);
-        if (f.selection.empty()) restDiff.pixels.clear();
-        else img::clearPixels(restDiff, f.selection.bounds().intersected(restDiff.bounds()), f.selection);
-        img::setMaskFromLayer(rest, restDiff);
-        layer->mask = std::move(rest);
         floating_ = std::move(f);
         emit pixelsChanged(docRect());
         emit selectionChanged();
@@ -4555,10 +4543,27 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
             return moved;
         }
         if (warp) return img::warpedLayerMesh(source, *warp, method);
-        return img::projectPixels(source, h, img::freeTransformMethod(source.pixels, method), options);
+        return img::projectPixels(source, h, f.maskOnly ? method : img::freeTransformMethod(source.pixels, method), options);
     };
     const auto map = [&](double x, double y) { return warp ? warp->map(x, y) : h.apply(x, y); };
     const bool identity = warp ? warp->isIdentity() : h.m == img::Homography{}.m;
+    if (f.maskOnly) {
+        if (identity) return preview;
+        auto& mask = *preview.layer(f.layer).mask;
+        if (f.selection.empty()) {
+            if (shift) {
+                mask.x += static_cast<int>(dx);
+                mask.y += static_cast<int>(dy);
+            } else img::setMaskFromLayer(mask, project(f.source));
+        } else {
+            auto rest = img::maskAsLayer(mask);
+            img::clearPixels(rest, f.selection.bounds().intersected(rest.bounds()), f.selection);
+            img::compositeOver(rest, project(f.source));
+            rest.pixels.pruneEmpty();
+            img::setMaskFromLayer(mask, rest);
+        }
+        return preview;
+    }
     const auto move = [&](int i, const img::Layer& original, const img::Layer& source) {
         img::Layer& layer = preview.layer(i);
         layer = original;

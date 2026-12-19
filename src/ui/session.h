@@ -994,7 +994,8 @@ public:
     bool beginPathTransform(int index);
     bool transformingPath() const { return floating_ && floating_->path >= 0; }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
-    bool hasFixedTransformMask() const { return floating_ && floating_->fixedMask; }
+    bool maskTransformTarget() const;
+    bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const;
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
