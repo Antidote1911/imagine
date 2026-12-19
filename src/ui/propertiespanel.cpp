@@ -594,8 +594,23 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
             grid->addWidget(new QLabel(tr("Angle")), 2, 0);
             grid->addWidget(angle, 2, 1);
             auto* flips = new QHBoxLayout;
-            commandButton(flips, "edit.transform.flipHorizontal", "flip-horizontal-2", tr("Symétrie axe horizontal"));
-            commandButton(flips, "edit.transform.flipVertical", "flip-vertical-2", tr("Symétrie axe vertical"));
+            // Les actions du menu Édition retournent toute la sélection. Ces boutons désignent le trait affiché.
+            const bool canFlip = s->canFlipLine();
+            const auto addFlip = [&](img::Turn turn, const QString& id, const QString& icon, const QString& label) {
+                auto* button = new QToolButton;
+                button->setObjectName(id);
+                button->setAutoRaise(true);
+                button->setIcon(icons::get(icon));
+                button->setToolTip(label);
+                button->setAccessibleName(label);
+                button->setEnabled(canFlip);
+                connect(button, &QToolButton::clicked, this, [this, uid = l.uid, turn] {
+                    if (session_ && session_->doc().activeLayer() && session_->doc().activeLayer()->uid == uid) session_->flipLine(turn);
+                });
+                flips->addWidget(button);
+            };
+            addFlip(img::Turn::FlipHorizontal, QStringLiteral("edit.transform.flipHorizontal"), QStringLiteral("flip-horizontal-2"), tr("Symétrie axe horizontal"));
+            addFlip(img::Turn::FlipVertical, QStringLiteral("edit.transform.flipVertical"), QStringLiteral("flip-vertical-2"), tr("Symétrie axe vertical"));
             flips->addStretch(1);
             grid->addLayout(flips, 2, 3, 1, 2);
             const int index = d.active();

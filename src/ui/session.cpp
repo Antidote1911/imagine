@@ -6450,6 +6450,50 @@ void Session::resizeShape(int i, double width, double height)
     commit(tr("Modifier le calque de forme"));
 }
 
+// Les boutons du trait dans Propriétés visent ce calque et ses liens, indépendamment de la
+// sélection multiple. Un groupe lié emporte ses enfants, une seule fois chacun.
+static std::vector<int> lineFlipTargets(const img::Document& doc)
+{
+    const img::Layer* line = doc.activeLayer();
+    if (!line || !line->shape || !line->vmask || !line->vmask->linked) return {};
+    const auto* live = img::liveShape(*line->vmask);
+    if (!live || !img::lineFrameSize(*live)) return {};
+    std::vector<int> out;
+    for (int i = doc.layerCount() - 1; i >= 0; --i) {
+        const auto& layer = doc.layer(i);
+        if (i != doc.active() && (!line->link || line->link != layer.link)) continue;
+        const int start = layer.group ? doc.subtreeStart(i) : i;
+        for (int k = start; k <= i; ++k) {
+            const auto& member = doc.layer(k);
+            if (positionLockedByUser(member) || member.pixelsLocked()) return {};
+            if (!member.group) out.push_back(k);
+        }
+        i = start;
+    }
+    return out;
+}
+
+bool Session::canFlipLine() const
+{
+    return !isTransforming() && !lineFlipTargets(doc_).empty();
+}
+
+void Session::flipLine(img::Turn turn)
+{
+    if (isTransforming() || (turn != img::Turn::FlipHorizontal && turn != img::Turn::FlipVertical)) return;
+    const auto targets = lineFlipTargets(doc_);
+    if (targets.empty()) return;
+    const img::Rect frame = img::layerFrame(*doc_.activeLayer());
+    if (frame.empty()) return;
+    for (int i : targets) {
+        img::Layer& l = doc_.layer(i);
+        if (img::layerFrame(l).empty()) continue;
+        unlockBackground(l);
+        img::turnLayer(l, turn, &frame);
+    }
+    geometryChanged(docRect().size(), tr("Symétrie"));
+}
+
 bool Session::resizeLine(int i, double length, double thickness)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).shape || !doc_.layer(i).vmask) return false;

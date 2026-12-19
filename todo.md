@@ -2445,7 +2445,8 @@ de pixels et Aperçu de la forme gardés sans ligne de menu). Reste à porter, p
 - [x] Correction de perspective par recadrage avec poignées de côté, mouvement sur les lignes de fuite,
       modificateurs Maj et Alt, magnétisme des bords, rotation extérieure et déplacement au clavier
       (#11801, #18081, #11803). Le double-clic sur une poignée ne valide pas le cadre (#11806).
-- [ ] Symétries d'un trait dynamique (#24703)
+- [x] Propriétés du trait dynamique. Les symétries visent le trait affiché et les calques liés, autour de son
+      centre, en conservant la sélection et les pixels hors du cadre du trait (#24703, #11217).
 - [x] Définir une forme personnalisée juge chaque sous-tracé à part : refusée quand aucun n'enclôt de surface (deux
       droites, un X), gardée pour un triangle à côté d'une droite (#23968) ; Créer un triangle s'ouvre sur le cadre du
       contour du triangle actif, et Créer une ellipse sur la taille de l'ellipse active ou 100 × 100 sur un calque de
