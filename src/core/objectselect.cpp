@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <numbers>
 #include <tuple>
 
@@ -418,15 +419,121 @@ std::vector<bool> fillHolesByModel(const std::vector<bool>& mask, const Work& im
     return out;
 }
 
-// Retour à la pleine résolution : la bande du bord (les blocs dont un voisin diffère) est recoupée pixel par
-// pixel avec les deux modèles (sans modèle, les blocs restent tels quels) ; un léger lissage adoucit ensuite le bord
-std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int step, const std::vector<bool>& low, int lw, int lh, const Gmm* fg,
-                                  const Gmm* bg)
+std::optional<QuickRegion> trimRegion(QuickRegion full)
 {
-    bool any = false;
-    for (bool v : low) any = any || v;
-    if (!any) return std::nullopt;
-    // Rectangle de l'objet (blocs), avec une marge d'un bloc
+    const int width = full.bounds.w, height = full.bounds.h;
+    int x0 = width, y0 = height, x1 = -1, y1 = -1;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if (full.coverage[static_cast<size_t>(y) * width + x]) {
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x);
+                y1 = std::max(y1, y);
+            }
+    if (x1 < 0) return std::nullopt;
+    if (x0 == 0 && y0 == 0 && x1 + 1 == width && y1 + 1 == height) return full;
+    QuickRegion out;
+    out.bounds = {full.bounds.x + x0, full.bounds.y + y0, x1 - x0 + 1, y1 - y0 + 1};
+    out.coverage.resize(static_cast<size_t>(out.bounds.w) * out.bounds.h);
+    for (int y = 0; y < out.bounds.h; ++y)
+        std::copy_n(full.coverage.begin() + static_cast<std::ptrdiff_t>((y + y0) * static_cast<size_t>(width) + x0), out.bounds.w,
+                    out.coverage.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(y) * out.bounds.w));
+    return out;
+}
+
+// Lissage de PhotoCraft (segment::antialias_u8). Le pixel central garde la moitié du poids,
+// même au bord de l'image où il remplace aussi chaque voisin hors de la zone de travail.
+void antialiasObject(QuickRegion& region)
+{
+    const int w = region.bounds.w, h = region.bounds.h;
+    const auto src = region.coverage;
+    const auto row = [&](size_t y) {
+        const auto first = src.begin() + static_cast<std::ptrdiff_t>(y) * w;
+        for (int x0 = 0; x0 < w; x0 += 64) {
+            const int end = std::min(w, x0 + 64);
+            const int top = y > 0 ? -1 : 0, bottom = y + 1 < static_cast<size_t>(h) ? 1 : 0;
+            bool uniform = true;
+            for (int dy = top; dy <= bottom && uniform; ++dy) {
+                const auto line = first + dy * w;
+                uniform = std::all_of(line + std::max(0, x0 - 1), line + std::min(w, end + 1), [&](uint8_t v) { return v == first[x0]; });
+            }
+            if (uniform) continue;
+            for (int x = x0; x < end; ++x) {
+                const int center = first[x];
+                int sum = center * 9;
+                for (int dy = top; dy <= bottom; ++dy)
+                    for (int nx = std::max(0, x - 1); nx <= std::min(w - 1, x + 1); ++nx)
+                        sum += first[dy * w + nx] - center;
+                region.coverage[y * w + x] = static_cast<uint8_t>((9 * center + sum + 9) / 18);
+            }
+        }
+    };
+    if (src.size() >= 256 * 1024) parallelFor(static_cast<size_t>(h), row);
+    else for (int y = 0; y < h; ++y) row(static_cast<size_t>(y));
+}
+
+// Retour à pleine résolution (PhotoCraft, segment::refine_band). Seuls les blocs à la frontière
+// sont libres. Chaque tuile lit une marge de 12 pixels pour que la coupe voie ses voisines.
+void refineObjectBand(const QuickSampler& sampler, Rect window, int step, const std::vector<bool>& low, int lw, int lh,
+                      const Gmm& fg, const Gmm& bg, QuickRegion& out)
+{
+    constexpr int side = 192, halo = 12;
+    const auto block = [&](int x, int y) { return static_cast<size_t>((y - window.y) / step) * lw + (x - window.x) / step; };
+    std::vector<bool> band(low.size());
+    for (int y = 0; y < lh; ++y)
+        for (int x = 0; x < lw; ++x) {
+            const size_t i = static_cast<size_t>(y) * lw + x;
+            for (int ny = std::max(0, y - 1); ny <= std::min(lh - 1, y + 1); ++ny)
+                for (int nx = std::max(0, x - 1); nx <= std::min(lw - 1, x + 1); ++nx)
+                    if (low[static_cast<size_t>(ny) * lw + nx] != low[i]) band[i] = true;
+        }
+    const auto touchesBand = [&](Rect t) {
+        for (int y = (t.y - window.y) / step; y <= (t.bottom() - 1 - window.y) / step; ++y)
+            for (int x = (t.x - window.x) / step; x <= (t.right() - 1 - window.x) / step; ++x)
+                if (band[static_cast<size_t>(y) * lw + x]) return true;
+        return false;
+    };
+    const Rect b = out.bounds;
+    std::vector<Rect> tiles;
+    for (int y = window.y + (b.y - window.y) / side * side; y < b.bottom(); y += side)
+        for (int x = window.x + (b.x - window.x) / side * side; x < b.right(); x += side) {
+            const Rect t = Rect{x, y, side, side}.intersected(window);
+            if (touchesBand(t)) tiles.push_back(t);
+        }
+    // Un échantillonneur peut réutiliser son tampon de lecture. Seules les coupes sont parallèles.
+    std::mutex read;
+    parallelFor(tiles.size(), [&](size_t index) {
+        const Rect t = tiles[index];
+        const Rect r = Rect{t.x - halo, t.y - halo, t.w + 2 * halo, t.h + 2 * halo}.intersected(window);
+        Work im;
+        {
+            const std::lock_guard lock(read);
+            im = sample(sampler, r, 1);
+        }
+        std::vector<uint8_t> fixed(im.px.size(), FREE);
+        std::vector<float> cf(im.px.size()), cb(im.px.size());
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) {
+                const size_t i = static_cast<size_t>(y) * r.w + x, k = block(r.x + x, r.y + y);
+                if (!band[k]) fixed[i] = low[k] ? HARD_FG : HARD_BG;
+                else {
+                    cf[i] = fg.negLog(im.px[i]) + (low[k] ? 0.f : 0.4f);
+                    cb[i] = bg.negLog(im.px[i]) + (low[k] ? 0.4f : 0.f);
+                }
+            }
+        const auto cut = gridCut(im, cf, cb, fixed, contrastBeta(im));
+        const Rect core = t.intersected(b);
+        for (int y = core.y; y < core.bottom(); ++y)
+            for (int x = core.x; x < core.right(); ++x)
+                out.coverage[static_cast<size_t>(y - b.y) * b.w + x - b.x] = cut[static_cast<size_t>(y - r.y) * r.w + x - r.x] ? 255 : 0;
+    });
+}
+
+std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int step, const std::vector<bool>& low, int lw, int lh,
+                                  const Gmm* fg, const Gmm* bg)
+{
+    // Tout le reste de la fenêtre est du fond, même après la recoupe d'un bloc et le lissage d'un pixel.
     int x0 = lw, y0 = lh, x1 = 0, y1 = 0;
     for (int y = 0; y < lh; ++y)
         for (int x = 0; x < lw; ++x)
@@ -436,55 +543,19 @@ std::optional<QuickRegion> finish(const QuickSampler& sampler, Rect window, int 
                 x1 = std::max(x1, x + 1);
                 y1 = std::max(y1, y + 1);
             }
-    x0 = std::max(0, x0 - 1);
-    y0 = std::max(0, y0 - 1);
-    x1 = std::min(lw, x1 + 1);
-    y1 = std::min(lh, y1 + 1);
-    const Rect r = Rect{window.x + x0 * step, window.y + y0 * step, (x1 - x0) * step, (y1 - y0) * step}.intersected(window);
-    if (r.empty()) return std::nullopt;
-    const Work full = sample(sampler, r, 1);
-    std::vector<uint8_t> fixed(full.px.size());
-    const auto lowAt = [&](int bx, int by) { return bx >= 0 && by >= 0 && bx < lw && by < lh && low[static_cast<size_t>(by) * lw + bx]; };
-    for (int y = 0; y < r.h; ++y)
-        for (int x = 0; x < r.w; ++x) {
-            const int bx = (r.x - window.x + x) / step, by = (r.y - window.y + y) / step;
-            const bool v = lowAt(bx, by);
-            bool edge = false;
-            for (int dy = -1; dy <= 1 && !edge; ++dy)
-                for (int dx = -1; dx <= 1 && !edge; ++dx) edge = lowAt(bx + dx, by + dy) != v;
-            fixed[static_cast<size_t>(y) * r.w + x] = step > 1 && edge && fg && bg ? FREE : v ? HARD_FG : HARD_BG;
-        }
-    std::vector<float> cf(full.px.size(), 0), cb(full.px.size(), 0);
-    for (size_t i = 0; i < full.px.size(); ++i)
-        if (fixed[i] == FREE) {
-            cf[i] = fg->negLog(full.px[i]);
-            cb[i] = bg->negLog(full.px[i]);
-        }
-    const std::vector<bool> cut = gridCut(full, cf, cb, fixed, contrastBeta(full));
-    // Transparence : jamais l'objet
-    QuickRegion out;
-    out.bounds = r;
-    out.coverage.assign(cut.size(), 0);
-    for (size_t i = 0; i < cut.size(); ++i) out.coverage[i] = cut[i] && full.alpha[i] > 0.02f ? 255 : 0;
-    // Bord adouci d'un demi-pixel (moyenne 3 × 3 sur les pixels du bord), comme un lissage
-    std::vector<uint8_t> soft = out.coverage;
-    for (int y = 0; y < r.h; ++y)
-        for (int x = 0; x < r.w; ++x) {
-            int sum = 0, n = 0;
-            bool edge = false;
-            const uint8_t c = out.coverage[static_cast<size_t>(y) * r.w + x];
-            for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int nx = x + dx, ny = y + dy;
-                    const uint8_t v = nx >= 0 && ny >= 0 && nx < r.w && ny < r.h ? out.coverage[static_cast<size_t>(ny) * r.w + nx] : 0;
-                    sum += v;
-                    ++n;
-                    edge = edge || v != c;
-                }
-            if (edge) soft[static_cast<size_t>(y) * r.w + x] = static_cast<uint8_t>((sum + n / 2) / n);
-        }
-    out.coverage = std::move(soft);
-    return out;
+    if (x1 <= x0 || y1 <= y0) return std::nullopt;
+    const int margin = step > 1 && fg && bg ? step + 1 : 1;
+    const Rect r = Rect{window.x + x0 * step - margin, window.y + y0 * step - margin,
+                        (x1 - x0) * step + 2 * margin, (y1 - y0) * step + 2 * margin}.intersected(window);
+    QuickRegion out{r, std::vector<uint8_t>(static_cast<size_t>(r.w) * r.h)};
+    for (int y = 0; y < r.h; ++y) {
+        const size_t row = static_cast<size_t>((r.y + y - window.y) / step) * lw;
+        for (int x = 0; x < r.w; ++x)
+            out.coverage[static_cast<size_t>(y) * r.w + x] = low[row + (r.x + x - window.x) / step] ? 255 : 0;
+    }
+    if (step > 1 && fg && bg) refineObjectBand(sampler, window, step, low, lw, lh, *fg, *bg, out);
+    antialiasObject(out);
+    return trimRegion(std::move(out));
 }
 
 } // namespace
@@ -1322,28 +1393,6 @@ std::vector<float> guidedFilterColor(const std::vector<Rgb>& guide, int w, int h
 }
 
 // Une région de tout le document rognée sur ce qui est couvert ; rien si rien ne l'est
-std::optional<QuickRegion> trimRegion(const QuickRegion& full)
-{
-    const int width = full.bounds.w, height = full.bounds.h;
-    int x0 = width, y0 = height, x1 = -1, y1 = -1;
-    for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-            if (full.coverage[static_cast<size_t>(y) * width + x]) {
-                x0 = std::min(x0, x);
-                y0 = std::min(y0, y);
-                x1 = std::max(x1, x);
-                y1 = std::max(y1, y);
-            }
-    if (x1 < 0) return std::nullopt;
-    QuickRegion out;
-    out.bounds = {full.bounds.x + x0, full.bounds.y + y0, x1 - x0 + 1, y1 - y0 + 1};
-    out.coverage.resize(static_cast<size_t>(out.bounds.w) * out.bounds.h);
-    for (int y = 0; y < out.bounds.h; ++y)
-        std::copy_n(full.coverage.begin() + static_cast<std::ptrdiff_t>((y + y0) * static_cast<size_t>(width) + x0), out.bounds.w,
-                    out.coverage.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(y) * out.bounds.w));
-    return out;
-}
-
 // Nettoyage de PhotoCraft (clean_mask) : garde les morceaux d'au moins frac du plus grand, puis bouche les trous
 // fermés (4-connexes, sans contact avec le bord) d'au plus holeFrac de la surface gardée
 std::vector<bool> cleanMaskHoles(const std::vector<bool>& mask, int w, int h, float frac, float holeFrac)
@@ -1839,7 +1888,7 @@ std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int
                 static_cast<uint8_t>(std::lround(std::clamp((v - 0.5f) * 3.0f + 0.5f, 0.0f, 1.0f) * 255.0f));
         }
     });
-    return trimRegion(out);
+    return trimRegion(std::move(out));
 }
 
 namespace {
@@ -2080,7 +2129,7 @@ std::optional<QuickRegion> selectSky(const QuickSampler& sampler, int width, int
         for (size_t i = 0; i < n; ++i) guide[i] = luma601(full.px[i]);
         write(guidedFilterGray(guide, pm, win.w, win.h, r, eps));
     });
-    return trimRegion(out);
+    return trimRegion(std::move(out));
 }
 
 } // namespace img

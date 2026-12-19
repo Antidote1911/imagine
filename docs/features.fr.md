@@ -357,7 +357,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   « Afficher tous les objets ». La roue dentée permet de choisir l'actualisation automatique ou manuelle et de régler
   la couleur, le contour, l'opacité et l'affichage de l'incrustation. En mode manuel, cliquez sur Actualiser après une retouche.
 - Sélection › Sujet et les boutons « Sélectionner le sujet » trouvent l'objet le plus saillant par la méthode de
-  PhotoCraft (GrabCut et saillance). Calque › Masquer tous les objets utilise les objets trouvés comme masque de fusion.
+  PhotoCraft (GrabCut et saillance). Pour Sujet et Sélection d'objet, le contour est affiné à la résolution de l'image.
+  Calque › Masquer tous les objets utilise les objets trouvés comme masque de fusion.
 - Pinceau de sélection (`L`) : un trait de forme peint la sélection (Alt soustrait)
 - Le mode Masque (`Q`) permet de peindre la sélection. Double-cliquez sur son bouton pour l’activer et régler la couleur, l’opacité et les zones à colorer (masquées ou sélectionnées). La session conserve ces réglages. La ligne Masque du panneau Couches ouvre les mêmes options au double-clic.
   Pour récupérer la sélection, appuyez sur `Q` ou glissez la ligne Masque sur la corbeille du panneau Couches.

@@ -243,8 +243,9 @@ Fait :
       ajoute) ; le magnétisme ne s'applique pas encore au lasso ni au pinceau
 - [ ] Tranches : pas d'enregistrement pour le Web (les options de tranche sont gardées dans le fichier mais ne
       servent pas encore) ; le type « Tableau » est gardé comme dans PhotoCraft mais rien ne l'exporte
-- [ ] Sélection d'objet et Sujet : méthode de PhotoCraft (GrabCut, saillance), pas le modèle appris de
-      Photoshop. Le bord recoupé à pleine résolution est adouci d'un pixel au lieu de l'affinage de PhotoCraft
+- [ ] Sélection d'objet et Sujet utilisent GrabCut et la saillance de PhotoCraft. Photoshop emploie un modèle appris.
+- [x] Sélection d'objet et Sujet (PhotoCraft). Affinage du contour à pleine résolution par tuiles de 192 px
+      avec une marge de 12 px, puis lissage à mi-poids et recadrage du masque sur les pixels couverts.
 - [ ] Texte : pas de texte sur un tracé, d'axes de polices variables ni de césure
       ; 3D grisé ; lissages par les courbes de couverture de PhotoCraft (Windows LCD sans sous-pixels) ; les tailles
       sont en points à 72 ppp ; le texte vertical pose les caractères debout l'un sous l'autre (pas de rotation des
