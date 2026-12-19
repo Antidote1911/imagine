@@ -39,6 +39,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Menus du clic droit : panneau Calques (calque, groupe, plusieurs calques, vignette, masque, masque vectoriel, effets), image (selon l'outil), onglet du document
 - Réglages des outils gardés d'un lancement à l'autre : outil actif, couleurs, formes (avec pointe et dynamiques)
 - Panneau et sélecteur Outils prédéfinis : un outil et ses options (et sa couleur au besoin) sous un nom.
+  Une nouvelle bibliothèque contient 21 préréglages, dont une sélection carrée, un recadrage qui conserve
+  les pixels et un dégradé radial. Chaque préréglage conserve les options qu'il ne précise pas. Par exemple,
+  « Remplir tous les pixels similaires » décoche Pixels contigus et garde la tolérance en cours.
+  Une mise à jour conserve votre liste, même si vous avez supprimé tous les outils prédéfinis.
   Le Pinceau garde le dernier choix « Inclure la couleur » validé pendant la séance.
 - Panneau Touches de modification : Maj, Ctrl et Alt gardés enfoncés pour le tactile et le stylet sur l'image
 - Fichiers récents, préférences (info-bulles, zoom à la molette, zoom animé, le zoom redimensionne les fenêtres,

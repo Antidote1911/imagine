@@ -5717,6 +5717,98 @@ private slots:
         settings.remove(QStringLiteral("tools"));
     }
 
+    void defaultToolPresets()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.newDocument(240, 180, true));
+        auto& t = w.tools();
+        const auto& presets = ToolPresetLibrary::instance().presets();
+        QCOMPARE(presets.size(), size_t(21));
+        QSet<QString> names;
+        for (const auto& preset : presets) {
+            QVERIFY(!preset.color && !preset.name.isEmpty() && !names.contains(preset.name));
+            names.insert(preset.name);
+            QVERIFY(preset.tool != Tool::Brush && preset.tool != Tool::Eraser && preset.tool != Tool::CloneStamp);
+        }
+        t.heal.brush.size = 10;
+        t.heal.brush.hardness = 0.25f;
+        t.heal.brush.opacity = 0.4f;
+        w.chooseToolPreset(0);
+        QCOMPARE(t.tool, Tool::Healing);
+        QCOMPARE(t.heal.brush.size, 30.0f);
+        QCOMPARE(t.heal.brush.hardness, 1.0f);
+        QCOMPARE(t.heal.brush.opacity, 0.4f);
+        w.chooseToolPreset(1);
+        QCOMPARE(t.tool, Tool::RectMarquee);
+        const auto& style = t.selectionSettings().style;
+        QCOMPARE(style.kind, int(RectStyle::FixedRatio));
+        QCOMPARE(style.ratioW, 1.0);
+        QCOMPARE(style.ratioH, 1.0);
+        w.chooseToolPreset(2);
+        QCOMPARE(style.kind, int(RectStyle::FixedSize));
+        QCOMPARE(style.sizeW, 1920);
+        QCOMPARE(style.sizeH, 1080);
+        w.chooseToolPreset(3);
+        QCOMPARE(t.tool, Tool::MagneticLasso);
+        QCOMPARE(t.selectionSettings().feather, 2);
+        QCOMPARE(t.selectionTools[Tool::RectMarquee].feather, 0);
+        t.cropDelete = true;
+        w.chooseToolPreset(4);
+        QCOMPARE(t.tool, Tool::Crop);
+        QVERIFY(!t.cropDelete);
+        t.bucket.contiguous = true;
+        w.chooseToolPreset(5);
+        QCOMPARE(t.tool, Tool::PaintBucket);
+        QVERIFY(!t.bucket.antialias && t.bucket.contiguous && t.bucket.tolerance == 0);
+        t.bucket.tolerance = 19;
+        w.chooseToolPreset(6);
+        QVERIFY(!t.bucket.contiguous && t.bucket.tolerance == 19);
+        w.chooseToolPreset(7);
+        QVERIFY(t.tool == Tool::Pen && t.penShape);
+        w.chooseToolPreset(8);
+        QVERIFY(t.tool == Tool::Type && t.text.size == 12);
+        w.chooseToolPreset(9);
+        QCOMPARE(t.text.size, 36.0f);
+        w.chooseToolPreset(10);
+        QVERIFY(t.tool == Tool::VerticalType && t.text.size == 24);
+        w.chooseToolPreset(11);
+        QCOMPARE(t.tool, Tool::Rectangle);
+        for (double r : t.shape.radii) QCOMPARE(r, 16.0);
+        w.chooseToolPreset(12);
+        QVERIFY(t.tool == Tool::EllipseShape && t.shape.mode == ToolState::ShapeMode::Path);
+        w.chooseToolPreset(13);
+        QVERIFY(t.tool == Tool::Polygon && t.shape.sides == 6);
+        w.chooseToolPreset(14);
+        QCOMPARE(t.shape.sides, 8);
+        w.chooseToolPreset(15);
+        QVERIFY(t.tool == Tool::Line && t.shape.weight == 3 && t.shape.arrowEnd);
+        w.chooseToolPreset(16);
+        QVERIFY(t.shape.weight == 8 && t.shape.arrowEnd); // le trait ne change que l'épaisseur
+        t.shape.mode = ToolState::ShapeMode::Shape;
+        w.chooseToolPreset(17);
+        QVERIFY(t.tool == Tool::CustomShape && t.shape.mode == ToolState::ShapeMode::Path);
+        w.chooseToolPreset(18);
+        QVERIFY(t.tool == Tool::Gradient && t.gradient.type == img::GradientType::Radial);
+        w.chooseToolPreset(19);
+        QCOMPARE(t.gradient.type, img::GradientType::Reflected);
+        w.chooseToolPreset(20);
+        QCOMPARE(t.tool, Tool::BackgroundEraser);
+        const auto& eraser = t.retouchSettings(t.tool);
+        QCOMPARE(eraser.retouch.sampling, img::ReplaceSampling::Once);
+        QVERIFY(eraser.brush.size == 40 && eraser.brush.hardness == 1);
+        // Les réglages correspondants font aussi l'aller-retour dans un outil créé par l'utilisateur.
+        t.shape.radii = {3, 5, 7, 9};
+        for (const auto& p : presets) {
+            const auto options = captureToolOptions(t, p.tool);
+            ToolState restored;
+            applyToolOptions(restored, p.tool, options);
+            QCOMPARE(captureToolOptions(restored, p.tool), options);
+        }
+    }
+
     void brushPresetIncludeColor()
     {
         MainWindow w;

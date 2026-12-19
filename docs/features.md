@@ -37,6 +37,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Right-click menus: Layers panel (layer, group, several layers, thumbnail, mask, vector mask, effects), canvas (per tool), document tab
 - Tool options are kept from one launch to the next: active tool, colours, brushes (tip and dynamics included)
 - Tool Presets panel and picker: a tool with its options (and optionally its colour) under a name.
+  A new library starts with 21 presets, including Square Selection, Crop Keeping Pixels and Radial Gradient.
+  Each preset changes only the options it stores. For example, Fill All Matching Pixels turns off Contiguous
+  and keeps your current tolerance. Updates preserve your saved list, even if you removed every preset.
   The Brush tool remembers your last confirmed Include Color choice for the rest of the session.
 - Modifier Keys panel: latch Shift, Ctrl and Alt for touch and pen input on the image
 - Recent files, preferences (tooltips, wheel zoom, animated zoom, zoom resizes windows, zoom clicked point to center, recent file list length, history states, GPU), editable
