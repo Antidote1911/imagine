@@ -140,6 +140,7 @@ public:
     void setSmartInterpolation(img::Resample method);
     void setSmartStackMode(int mode); // -1 : sans
     void placeFile(bool linked, const QString& path = {}); // path : sans boîte de choix (tests)
+    void placeFiles(const QStringList& paths); // Importer et incorporer, dans l'ordre de la boîte
     void openAsSmartObject(const QString& path = {});
     void updateLinkedContent(bool all);
     void relinkSmartObject(const QString& path = {});
@@ -234,8 +235,9 @@ public:
     bool writeSessionFile(Session* s, const QString& path, bool copy = false, QString* failure = nullptr, const imageio::WriteOptions* options = nullptr);
     // Les boîtes d'options que le format de path demande avant d'écrire (PhotoCraft format_prompts) ; faux : Annuler
     bool askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options);
-    QPointer<CanvasWidget> placing_; // Importer et incorporer : Echap pendant la transformation retire l'objet
-    int placingState_ = -1;
+    void placeOne(CanvasWidget* canvas, const QString& path, bool linked, bool useFrame, QString* failure = nullptr);
+    void placeNextFile();
+    bool placingFile_ = false;
     // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
     bool quickExportPng(CanvasWidget* canvas, QString path = {}, bool layer = false); // layer : le calque actif seul, rogné
     ToolState& tools() { return tools_; }

@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QPromise>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -504,21 +505,66 @@ void MainWindow::setSmartStackMode(int mode)
 
 void MainWindow::placeFile(bool linked, const QString& given)
 {
+    if (!idleSession()) return;
+    if (!linked) {
+        placeFiles(given.isEmpty() ? QFileDialog::getOpenFileNames(this, tr("Importer et incorporer"), lastDir(), openFilters()) : QStringList{given});
+        return;
+    }
+    const auto path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Importer et lier"), lastDir(), openFilters()) : given;
     CanvasWidget* canvas = currentCanvas();
-    Session* s = idleSession();
-    if (!canvas || !s) return;
+    if (path.isEmpty() || !canvas) return;
+    canvas->commitTransform();
+    if (!canvas->isTransforming()) placeOne(canvas, path, true, true);
+}
+
+void MainWindow::placeFiles(const QStringList& paths)
+{
+    CanvasWidget* canvas = currentCanvas();
+    if (paths.isEmpty() || !canvas || !idleSession()) return;
     canvas->commitTransform();
     if (canvas->isTransforming()) return;
-    const QString path =
-        given.isEmpty() ? QFileDialog::getOpenFileName(this, linked ? tr("Importer et lier") : tr("Importer et incorporer"), lastDir(), openFilters()) : given;
-    if (path.isEmpty()) return;
+    Session* s = canvas->session();
+    if (paths.size() == 1 && !s->hasPendingPlaces()) {
+        placeOne(canvas, paths.front(), false, true);
+        return;
+    }
+    // Une série n'écrase pas l'image du cadre actif. Chaque fichier forme son propre calque.
+    s->queuePlaces(paths);
+    placeNextFile();
+}
+
+void MainWindow::placeNextFile()
+{
+    if (placingFile_) return;
+    QScopedValueRollback guard(placingFile_, true);
+    while (auto* canvas = currentCanvas()) {
+        Session* s = canvas->session();
+        if (canvas->isTransforming() || idleSession() != s || !s->hasPendingPlaces()) break;
+        // Une question de fermeture peut suivre la validation de la transformation.
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            connect(dialog, &QDialog::finished, this, [this] { QTimer::singleShot(0, this, &MainWindow::placeNextFile); }, Qt::SingleShotConnection);
+            return;
+        }
+        const QString path = s->takeNextPlace();
+        QString error;
+        placeOne(canvas, path, false, false, &error);
+        if (!error.isEmpty()) statusBar()->showMessage(error, 10000);
+    }
+}
+
+void MainWindow::placeOne(CanvasWidget* canvas, const QString& path, bool linked, bool useFrame, QString* failure)
+{
+    const QPointer<Session> s = canvas->session();
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
     const auto c = readContents(path, &why);
     if (!c) {
-        QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+        const auto message = tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why);
+        if (failure) *failure = message;
+        else QMessageBox::warning(this, tr("Imagine"), message);
         return;
     }
+    if (!s || currentCanvas() != canvas || idleSession() != s || s->isTransforming()) return;
     const img::Document& doc = s->doc();
     const int cw = c->width(), ch = c->height();
     const std::string name = QFileInfo(path).completeBaseName().toStdString();
@@ -529,7 +575,7 @@ void MainWindow::placeFile(bool linked, const QString& given)
     };
     // Le contenu d'un cadre est toujours un objet dynamique. Un cadre vide entièrement verrouillé
     // laisse l'image incorporée à côté, sauf si c'est un groupe qui le verrouille (PhotoCraft).
-    if (int f = img::frameOf(doc, doc.active()); f >= 0) {
+    if (int f = useFrame ? img::frameOf(doc, doc.active()) : -1; f >= 0) {
         const bool beside = !linked && (doc.layer(f).locks & img::LockAll) && img::frameContent(doc, f) < 0 && !(doc.parentOf(f) >= 0 && img::frameLocked(doc, doc.parentOf(f)));
         if (!beside) {
             if (img::frameLocked(doc, f)) {
@@ -572,25 +618,10 @@ void MainWindow::placeFile(bool linked, const QString& given)
     const double tx = offset(center.x() - cw * k / 2), ty = offset(center.y() - ch * k / 2);
     img::Layer placed = place({k, 0, 0, k, tx, ty});
     if (!smart) placed.smart.reset(); // le rendu est déjà dans le mode et la profondeur du document
-    const int before = s->history().index();
-    s->editLayers(
-        [&](img::Document& d) {
-            const int i = d.addLayer(name);
-            img::Layer l = placed;
-            l.depth = d.layer(i).depth;
-            d.layer(i) = std::move(l);
-            d.setActive(i);
-            if (onSelection) d.clearSelection();
-            return true;
-        },
-        linked ? tr("Importer et lier") : tr("Importer et incorporer"));
-    if (prefs_.skipTransformWhenPlacing) return;
-    // Échap pendant la transformation manuelle retire le calque importé.
-    placing_ = canvas;
-    placingState_ = s->history().index();
-    // Le cadre de placement garde les demi-pixels, même si les pixels affichés sont alignés sur la grille.
+    s->stagePlacement(std::move(placed), onSelection, linked ? tr("Importer et lier") : tr("Importer et incorporer"));
     const QRectF box(tx, ty, cw * k, ch * k);
-    if (s->history().index() == before || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box)) placing_ = nullptr;
+    if (prefs_.skipTransformWhenPlacing || !canvas->beginTransform(CanvasWidget::TransformMode::Free, false, false, box))
+        s->finishPlacement(true);
 }
 
 void MainWindow::openAsSmartObject(const QString& given)

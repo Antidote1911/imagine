@@ -5323,13 +5323,9 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::rolloverChanged, this, [this, canvas](int layer) {
         if (canvas == currentCanvas()) layersPanel_->setRollover(layer);
     });
-    // Importer et incorporer : Echap pendant la transformation retire l'objet importé (Photoshop) ; la valider le garde
-    connect(canvas, &CanvasWidget::transformCancelled, this, [this, canvas] {
-        if (placing_ == canvas && canvas->session()->history().index() == placingState_) canvas->session()->undo();
-        placing_ = nullptr;
-    });
     connect(canvas, &CanvasWidget::transformChanged, this, [this, canvas] {
-        if (placing_ == canvas && !canvas->isTransforming()) placing_ = nullptr;
+        if (!canvas->isTransforming() && canvas->session()->hasPendingPlaces())
+            QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     });
     connect(canvas, &CanvasWidget::rulerChanged, this, &MainWindow::rulerChanged);
     connect(canvas, &CanvasWidget::rulerMenuRequested, this, [this](QPoint at) {
@@ -8699,6 +8695,7 @@ void MainWindow::currentChanged()
     familyCanvas_ = nullptr;
     if (!settleTransforms(currentCanvas())) return; // la transformation d'un autre document est validée
     Session* s = currentSession();
+    if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
     channelsPanel_->setSession(s);
     historyPanel_->setSession(s);

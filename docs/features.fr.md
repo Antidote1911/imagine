@@ -332,6 +332,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Si le fichier lié a changé pendant que le document était fermé, Imagine conserve l'image enregistrée et
   signale le lien modifié. Choisissez Calque › Objets dynamiques › Mettre à jour le contenu modifié pour
   charger la nouvelle version. L'image reste aussi intacte si le fichier est introuvable ou illisible.
+- Dans Fichier › Importer et incorporer, sélectionnez plusieurs fichiers pour placer chaque image
+  sur son propre calque. Validez la transformation pour passer à la suivante ou appuyez sur Échap pour
+  ignorer l'image en cours. Chaque placement validé s'annule en une étape. La série attend votre retour
+  si vous changez de document et laisse intact le contenu d'un cadre sélectionné.
 - Dans Préférences › Général, désactivez Redimensionner l'image lors du placement pour laisser
   déborder une image trop grande. Désactivez Toujours créer des objets dynamiques lors du placement
   pour incorporer l'image sur un calque de pixels. Cochez Ignorer la transformation lors du placement

@@ -28067,6 +28067,136 @@ private slots:
         QCOMPARE(s->doc().width(), 80);
     }
 
+    void placeMultipleFiles()
+    {
+        const auto prefs = Preferences::load();
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restore = qScopeGuard([&] {
+            prefs.save();
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto image = [&](const char* name, int width, int height) {
+            const QString path = dir.filePath(QLatin1String(name) + QStringLiteral(".imagine"));
+            img::Document doc(width, height);
+            doc.addLayer("Source");
+            doc.layer(0).pixels.fillRect(doc.bounds(), {110, 75, 35, 255});
+            QString error;
+            return Session(std::move(doc), QStringLiteral("Test")).writeNative(path, error) ? path : QString();
+        };
+        const auto first = image("c", 20, 10), second = image("b", 8, 6), third = image("a", 12, 4);
+        QVERIFY(!first.isEmpty() && !second.isEmpty() && !third.isEmpty());
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* view = w.newDocument(40, 30, true);
+        Session* s = view->session();
+        const auto layer = [&]() -> const img::Layer& { return *s->doc().activeLayer(); };
+        const int before = s->history().index();
+        const bool dirty = s->isModified();
+        QTimer::singleShot(20, &w, [&] {
+            auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            QTimer::singleShot(4000, dlg, &QDialog::reject);
+            QCOMPARE(dlg->fileMode(), QFileDialog::ExistingFiles);
+            auto* edit = dlg->findChild<QLineEdit*>("fileNameEdit");
+            QVERIFY(edit);
+            edit->setText(QStringLiteral("\"%1\" \"%2\" \"%3\"").arg(first, second, third));
+            QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+        });
+        w.command(QStringLiteral("file.placeEmbedded"))->trigger();
+        QVERIFY(view->isTransforming() && layer().smart && layer().name == "c");
+        QCOMPARE(w.tools().transform.box, QRectF(10, 10, 20, 10));
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(s->isModified(), dirty);
+        w.tools().transform.x += 3;
+        view->commitTransform();
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->history().label(before + 1), QStringLiteral("Importer et incorporer"));
+        QCOMPARE(img::contentBounds(layer()).x, 13);
+        QTRY_VERIFY(view->isTransforming() && layer().name == "b");
+        QCOMPARE(w.tools().transform.box, QRectF(16, 12, 8, 6));
+        // Le troisième fichier est lu à son tour, y compris si son contenu change entre-temps.
+        QCOMPARE(image("a", 10, 8), third);
+        view->cancelTransform();
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(!s->history().canRedo());
+        QTRY_VERIFY(view->isTransforming() && layer().name == "a");
+        QCOMPARE(w.tools().transform.box, QRectF(15, 11, 10, 8));
+        view->commitTransform();
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        QVERIFY(layer().name == "c" && s->history().canRedo());
+        QCOMPARE(img::contentBounds(layer()).x, 13);
+        w.placeFile(false, first);
+        view->cancelTransform();
+        QVERIFY(s->history().canRedo());
+        s->redo();
+        QCOMPARE(layer().name, std::string("a"));
+
+        // La série attend que son document redevienne actif. Un fichier manquant ne l'interrompt pas.
+        const auto missing = dir.filePath(QStringLiteral("absent.png"));
+        w.placeFiles({first, missing, second});
+        QVERIFY(view->isTransforming());
+        view->commitTransform();
+        auto* other = w.newDocument(20, 20, false);
+        QTest::qWait(100);
+        QCOMPARE(other->session()->doc().layerCount(), 1);
+        QVERIFY(!other->isTransforming() && !s->isTransforming());
+        w.documentArea()->tabs()->setCurrentIndex(0);
+        QTRY_VERIFY(view->isTransforming() && layer().name == "b");
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("absent.png")));
+        view->cancelTransform();
+        QVERIFY(!s->history().canRedo());
+        // Un seul lien à la fois, même si l'importation incorporée accepte plusieurs fichiers.
+        QTimer::singleShot(20, &w, [] {
+            auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->reject();
+            QCOMPARE(dlg->fileMode(), QFileDialog::ExistingFile);
+        });
+        w.command(QStringLiteral("file.placeLinked"))->trigger();
+
+        // La validation avant fermeture ne doit pas placer l'image suivante derrière la question.
+        w.placeFiles({first, second});
+        QVERIFY(view->isTransforming() && s->hasPendingPlaces());
+        QTimer::singleShot(80, &w, [s] {
+            auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const bool waiting = s->hasPendingPlaces() && !s->isTransforming();
+            dialog->button(QMessageBox::Discard)->click();
+            QVERIFY(waiting);
+        });
+        w.command(QStringLiteral("file.close"))->trigger();
+        QTest::qWait(100);
+        QCOMPARE(w.currentCanvas(), other);
+        QVERIFY(!other->isTransforming() && !other->session()->hasPendingPlaces());
+        QCOMPARE(other->session()->doc().layerCount(), 1);
+
+        auto direct = prefs;
+        direct.skipTransformWhenPlacing = true;
+        direct.save();
+        MainWindow fast;
+        fast.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fast));
+        Session* t = fast.newDocument(40, 30, true)->session();
+        const int frame = t->makeFrame(img::rectShape(10, 5, 20, 20), std::nullopt, QStringLiteral("Cadre"), -1);
+        const int start = t->history().index();
+        fast.placeFiles({second, third, first});
+        QCOMPARE(t->history().index(), start + 3);
+        QVERIFY(!t->isTransforming() && img::frameContent(t->doc(), frame) == -1);
+        QCOMPARE(t->doc().layer(frame + 1).name, std::string("b"));
+        QCOMPARE(t->doc().layer(frame + 2).name, std::string("a"));
+        QCOMPARE(t->doc().layer(frame + 3).name, std::string("c"));
+        t->undo();
+        QCOMPARE(t->doc().activeLayer()->name, std::string("a"));
+    }
+
     void placePreferences()
     {
         const auto saved = Preferences::load();

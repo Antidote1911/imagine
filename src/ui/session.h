@@ -464,6 +464,13 @@ public:
     int makeArtboard(const QRect& r, const QString& name, img::Artboard board = {});
     std::vector<int> selectedArtboards() const;
     void setArtboardBackground(const img::Artboard& board, int only = -1); // toute la sélection, ou le plan indiqué
+    // Le placement et sa transformation manuelle forment un seul état. Échap abandonne
+    // le calque provisoire sans perdre les états rétablissables du document.
+    void queuePlaces(const QStringList& paths) { pendingPlaces_.append(paths); }
+    bool hasPendingPlaces() const { return !pendingPlaces_.isEmpty(); }
+    QString takeNextPlace() { return pendingPlaces_.takeFirst(); }
+    void stagePlacement(img::Layer layer, bool deselect, const QString& label);
+    void finishPlacement(bool keep);
     // Une modification de la pile qui peut agrandir le canevas (plans de travail, cadres) : edit rend faux si rien n'a
     // été fait ; sinon un état d'historique label
     bool editLayers(const std::function<bool(img::Document&)>& edit, const QString& label);
@@ -1134,6 +1141,13 @@ private:
     bool fresh_ = true; // aucun état depuis l'ouverture : l'instantané d'ouverture prend encore le nom du document
     std::optional<uint64_t> saveSnapshot_; // instantané du dernier enregistrement (Options d'historique)
     uint64_t saveSnapshotStateId_ = 0;
+    struct Placement {
+        img::Document before;
+        QString label;
+        bool editingMask;
+    };
+    std::optional<Placement> placement_;
+    QStringList pendingPlaces_; // les chemins attendent leur tour dans le document destinataire
     LinkedFiles linkedFiles_;
     QPointer<Session> smartParent_;
     uint64_t smartContentsId_ = 0;
