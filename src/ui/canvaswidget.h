@@ -211,7 +211,7 @@ public:
     // Mode Masque visible : le cadre de ce qu'il sélectionne, montré à côté (PhotoCraft 8d6ded454f), sans poignées actives
     std::optional<QRectF> quickMaskControlsRect() const;
     mutable std::optional<std::optional<img::Rect>> quickMaskBounds_; // calculé une fois par changement de pixels
-    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false, bool path = false); // false : rien à transformer ; outline : le contour de la sélection seul
+    bool beginTransform(TransformMode mode = TransformMode::Free, bool outline = false, bool path = false, std::optional<QRectF> placement = {}); // false : rien à transformer ; outline : le contour de la sélection seul
     // Transformation libre du tracé (PhotoCraft free_transform_path) : avec la Sélection de tracé ou la Sélection
     // directe, le tracé de travail ou enregistré choisi et montré se transforme seul, à la place du calque.
     // beginTransform(mode, false, true) le transforme quel que soit l'outil (menu du clic droit des plumes).

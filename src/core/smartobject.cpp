@@ -308,7 +308,7 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     return image;
 }
 
-void renderSmartObject(Layer& l)
+static void renderSmart(Layer& l, bool placing)
 {
     if (!l.smart) return;
     SmartObject sm = folded(l);
@@ -319,12 +319,19 @@ void renderSmartObject(Layer& l)
     if (sm.contents) canvas.source = canvas.canvas = sm.contents->bounds();
     for (const auto& step : sm.steps) {
         if (const auto* h = std::get_if<Homography>(&step)) {
-            if (const auto shift = wholeShift(*h)) {
+            // À l'importation, le placement centré reste exact dans l'objet. Seule
+            // la translation des pixels déjà ajustés à la taille est arrondie (#14114).
+            Homography matrix = *h;
+            if (placing && isAffine(matrix) && matrix.m[1] == 0 && matrix.m[3] == 0 && matrix.m[0] == matrix.m[4] && matrix.m[0] > 0) {
+                matrix.m[2] = std::round(matrix.m[2]);
+                matrix.m[5] = std::round(matrix.m[5]);
+            }
+            if (const auto shift = wholeShift(matrix)) {
                 cur.x += shift->first;
                 cur.y += shift->second;
                 if (canvas.source) canvas.source = canvas.canvas = canvas.source->translated(shift->first, shift->second);
             } else {
-                cur = projectPixels(cur, *h, method, canvas);
+                cur = projectPixels(cur, matrix, method, canvas);
                 canvas = {};
             }
         } else if (const auto* w = std::get_if<Warp>(&step)) {
@@ -340,6 +347,8 @@ void renderSmartObject(Layer& l)
     sm.originY = l.y;
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
 }
+
+void renderSmartObject(Layer& l) { renderSmart(l, false); }
 
 namespace {
 std::function<std::function<Rect(Plane&, const Rect&, const Mask&)>(const SmartFilter&)> smartFilterResolver;
@@ -854,7 +863,7 @@ Layer smartLayerFromDocument(Document contents, const std::string& name, const s
     out.x = out.smart->originX;
     out.y = out.smart->originY;
     if (host && !host->format.plainRgb8()) out.pixels.setColor(std::make_shared<const DocumentColor>(*host));
-    renderSmartObject(out);
+    renderSmart(out, true);
     return out;
 }
 

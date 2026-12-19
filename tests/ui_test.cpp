@@ -22941,6 +22941,96 @@ private slots:
         QVERIFY(active().smart->method == img::Resample::Bicubic);
     }
 
+    void replaceDuringTransform()
+    {
+        MainWindow w;
+        w.show();
+        auto* c = w.newDocument(120, 80, false);
+        auto* s = c->session();
+        s->addLayer();
+        s->doc().layer(1).pixels.fillRect({10, 10, 15, 25}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Pixels"));
+        const int before = s->history().index();
+        QVERIFY(c->beginTransform());
+        img::Document replacement(80, 60);
+        replacement.addLayer("Autre document");
+        s->replaceColors(replacement, QStringLiteral("Couleurs"));
+        s->replaceDocument(replacement, QStringLiteral("Document"));
+        QCOMPARE(s->doc().layerCount(), 2);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(c->isTransforming());
+        c->commitTransform();
+        QCOMPARE(s->doc().layer(1).pixelAt(10, 10).r, 255);
+        s->replaceDocument(replacement, QStringLiteral("Document"));
+        QCOMPARE(s->doc().layerCount(), 1);
+        QCOMPARE(s->doc().width(), 80);
+    }
+
+    void placeHalfPixel()
+    {
+        MainWindow w;
+        w.resize(1350, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 300, false);
+        auto* s = c->session();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto image = [&](int width, int height) {
+            QImage source(width, height, QImage::Format_RGB32);
+            source.fill(Qt::red);
+            for (int x = 1; x < width; x += 2)
+                for (int y = 0; y < height; ++y) source.setPixelColor(x, y, Qt::blue);
+            const auto path = dir.filePath(QStringLiteral("%1-%2.png").arg(width).arg(height));
+            return source.save(path) ? path : QString();
+        };
+        const QString small = image(101, 61), even = image(100, 60), big = image(1000, 800);
+        QVERIFY(!small.isEmpty() && !even.isEmpty() && !big.isEmpty());
+        for (auto depth : {img::SampleType::U8, img::SampleType::U16, img::SampleType::F32}) {
+            img::Document doc(400, 300);
+            doc.color.format = {img::ColorMode::Rgb, depth};
+            doc.addLayer("Pixels");
+            s->replaceColors(std::move(doc), QStringLiteral("Document"));
+            const auto check = [&](const QString& path, bool linked, QRectF box, double k) {
+                w.placeFile(linked, path);
+                QVERIFY(c->isTransforming());
+                const QRectF placement = w.tools().transform.box;
+                const QPointF centre(w.tools().transform.x, w.tools().transform.y);
+                c->commitTransform();
+                QCOMPARE(placement, box);
+                QCOMPARE(centre, QPointF(200, 150));
+                const auto verify = [&](const img::Layer& l) {
+                    const auto h = img::smartPose(l);
+                    QVERIFY(l.smart && h);
+                    QCOMPARE(!l.smart->linkedPath.empty(), linked);
+                    QCOMPARE(h->m[0], k);
+                    QCOMPARE(h->m[4], k);
+                    QCOMPARE(h->m[2], box.x());
+                    QCOMPARE(h->m[5], box.y());
+                    const auto r = img::contentBounds(l);
+                    QCOMPARE(r.x, qRound(box.x()));
+                    QCOMPARE(r.y, qRound(box.y()));
+                    if (k == 1) {
+                        QCOMPARE(l.pixelAt(r.x, r.y), (img::Rgba8{255, 0, 0, 255}));
+                        QCOMPARE(l.pixelAt(r.x + 1, r.y), (img::Rgba8{0, 0, 255, 255}));
+                    }
+                };
+                verify(*s->doc().activeLayer());
+                const auto bytes = img::encodeDocument(s->doc());
+                std::string error;
+                img::Document back(1, 1);
+                QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), back, error));
+                verify(*back.activeLayer());
+                s->undo();
+                QCOMPARE(s->doc().layerCount(), 1);
+            };
+            check(small, false, {149.5, 119.5, 101, 61}, 1);
+            check(small, true, {149.5, 119.5, 101, 61}, 1);
+            check(even, false, {150, 120, 100, 60}, 1);
+            check(big, false, {12.5, 0, 375, 300}, 0.375);
+        }
+    }
+
     void smartObjects()
     {
         MainWindow w;
