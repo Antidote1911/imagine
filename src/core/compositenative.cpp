@@ -48,7 +48,7 @@ PxF mixBounded(const PxF& a, const PxF& b, float k)
 
 float clampedOver(float v, float a, bool hdr) { return hdr ? v / a : std::clamp(v / a, 0.f, 1.f); }
 
-bool hasEffects(const Layer& l) { return l.style && l.style->active() && !l.adjustment; }
+bool hasEffects(const Layer& l) { return l.style && l.style->active() && !l.adjustment && !l.filterLayer; }
 
 bool separable(BlendMode m)
 {
@@ -185,11 +185,24 @@ public:
     {
     }
 
-    Buf run(Rect r)
+    // Une seule traversée de la pile, même pour plusieurs filtres successifs.
+    // Les erreurs de bord de chaque passe restent dans la marge cumulée.
+    Rect input(Rect r, int margin) const
     {
-        Buf b(r);
+        if (margin <= 0) return r;
+        const Rect wide{r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin};
+        return r.united(wide.intersected(doc_.bounds()));
+    }
+
+    Buf run(Rect r, int margin = 0)
+    {
+        const Rect area = input(r, margin);
+        Buf b(area);
         stack(doc_.childrenOf(-1), b, {true, false});
-        return b;
+        if (r == area) return b;
+        Buf out(r);
+        for (int y = 0; y < r.h; ++y) std::copy_n(b.row(r.y - area.y + y) + (r.x - area.x), r.w, out.row(y));
+        return out;
     }
 
     // Le contenu d'un calque, dosé par ses masques (use : 1 de fusion, 2 vectoriel), sans son mode ni son opacité ; rien
@@ -197,7 +210,7 @@ public:
     std::optional<Buf> content(int i, Rect r, int use = 3, bool boardBackground = true)
     {
         const Layer& l = layer(i);
-        if (l.adjustment) return std::nullopt;
+        if (l.adjustment || l.filterLayer) return std::nullopt;
         Buf b(r);
         if (l.group) {
             if (l.artboard) {
@@ -402,6 +415,11 @@ private:
                 if (shown(children[end])) clipped.push_back(children[end]);
             k = end;
             if (!shown(i)) continue;
+            if (layer(i).filterLayer) {
+                filter(i, clipped, b);
+                quantize(b);
+                continue;
+            }
             const std::optional<Buf> target = knockoutTarget(layer(i), floor ? &*floor : nullptr, b.rect, scope);
             composite(i, clipped, b, target ? &*target : nullptr, scope);
             if (layer(i).adjustment) quantize(b);
@@ -433,7 +451,7 @@ private:
     }
 
     // Couches décochées et Fusion si : ce qui était dessous revient
-    void finish(int i, const Buf& before, Buf& out)
+    void finish(int i, const Buf& before, Buf& out, const Buf* filtered = nullptr)
     {
         const Layer& l = layer(i);
         if (const unsigned x = excluded(l))
@@ -445,14 +463,14 @@ private:
         if (l.adjustment) {
             own = before;
             adjust(l, *own);
-        } else if (!l.group || blendIfGroups_ < 2) {
+        } else if (!filtered && (!l.group || blendIfGroups_ < 2)) {
             blendIfGroups_ += l.group;
             own = content(i, out.rect);
             blendIfGroups_ -= l.group;
         }
         for (size_t p = 0; p < out.px.size(); ++p) {
             const PxF &b = before.px[p], r = out.px[p];
-            const float k = blendIfWeight(l.advanced, own ? own->px[p] : r) * blendIfWeight(l.advanced, b, 1);
+            const float k = blendIfWeight(l.advanced, filtered ? filtered->px[p] : own ? own->px[p] : r) * blendIfWeight(l.advanced, b, 1);
             if (k >= 1.f) continue;
             out.px[p] = mixExact(b, r, k);
             for (size_t c = 0; c < 3; ++c) out.px[p][c] = std::clamp(out.px[p][c], 0.f, 1.f);
@@ -562,9 +580,66 @@ private:
     {
         const Layer& l = layer(i);
         if (!l.group || l.frame || l.blend != BlendMode::PassThrough || l.fillOpacity < 255 || hasEffects(l) || blendIf(l)) return false;
-        if (clipped.empty()) return true;
         const std::vector<int> inside = doc_.childrenOf(i);
-        return std::none_of(inside.begin(), inside.end(), [&](int c) { return layer(c).visible && layer(c).adjustment; });
+        return std::none_of(inside.begin(), inside.end(), [&](int c) {
+            return (shown(c) && layer(c).filterLayer) || (!clipped.empty() && layer(c).visible && layer(c).adjustment);
+        });
+    }
+
+    void filter(int i, const std::vector<int>& clipped, Buf& b)
+    {
+        const Layer& l = layer(i);
+        const std::vector<float> m = masks(l, b.rect);
+        if (!m.empty() && std::all_of(m.begin(), m.end(), [](float v) { return v <= 0.f; })) return;
+        Buf result(b.rect);
+        {
+            static_assert(sizeof(PxF) == sizeof(float) * 4);
+            std::vector<float> pixels(4 * b.px.size());
+            std::memcpy(pixels.data(), b.px.data(), b.px.size() * sizeof(PxF));
+            l.filterLayer->apply(pixels, b.rect);
+            if (quantum_ > 0)
+                for (float& v : pixels) v = std::clamp(v, 0.f, 1.f);
+            std::memcpy(result.px.data(), pixels.data(), pixels.size() * sizeof(float));
+        }
+        // Fusion si évalue le filtre seul, avant les calques qui lui sont écrêtés.
+        std::optional<Buf> own, before;
+        if (blendIf(l) && !clipped.empty()) own = result;
+        if (excluded(l) || blendIf(l)) before = b;
+        clip(clipped, result);
+        blendBack(l, result, m, b);
+        if (before) finish(i, *before, b, own ? &*own : &result);
+    }
+
+    void blendBack(const Layer& l, const Buf& adjusted, const std::vector<float>& m, Buf& b) const
+    {
+        const Rect r = b.rect;
+        const float op = opacity(l) * fill(l);
+        const bool special = l.fillOpacity < 255 && fillIsSpecial(l.blend);
+        const float k0 = special ? opacity(l) : op, f = special ? fill(l) : 1.f;
+        for (size_t p = 0; p < b.px.size(); ++p) {
+            const float k = k0 * at(m, p);
+            if (k <= 0.f) continue;
+            PxF& o = b.px[p];
+            const PxF& s = adjusted.px[p];
+            if (l.blend == BlendMode::Dissolve) {
+                const int w = r.w;
+                if (dissolveNoise(r.x + static_cast<int>(p) % w, r.y + static_cast<int>(p) / w) < op * at(m, p)) o = {s[0], s[1], s[2], l.filterLayer ? s[3] : o[3]};
+                continue;
+            }
+            const Rgb v = mode(l) == BlendMode::Normal ? Rgb{s[0], s[1], s[2]} : blendExactFill(l.blend, {o[0], o[1], o[2]}, {s[0], s[1], s[2]}, f, space_);
+            if (l.filterLayer && (o[3] < 1.f || s[3] < 1.f)) {
+                // Dans le halo transparent d'un flou, il n'y a pas de fond avec lequel fusionner.
+                const float wa = o[3] * (1 - k), wb = s[3] * k, alpha = wa + wb;
+                if (alpha > 0)
+                    for (size_t c = 0; c < 3; ++c) {
+                        const float color = mode(l) == BlendMode::Normal ? s[c] : s[c] * (1 - o[3]) + v[c] * o[3];
+                        o[c] = (o[c] * wa + color * wb) / alpha;
+                    }
+                o[3] = alpha;
+            } else {
+                for (size_t c = 0; c < 3; ++c) o[c] = o[c] * (1 - k) + v[c] * k;
+            }
+        }
     }
 
     void open(int i, const std::vector<int>& clipped, Buf& b, Scope scope)
@@ -613,21 +688,7 @@ private:
             Buf adjusted = b;
             adjust(l, adjusted);
             clip(clipped, adjusted);
-            const bool special = l.fillOpacity < 255 && fillIsSpecial(l.blend);
-            const float k0 = special ? opacity(l) : op, f = special ? fill(l) : 1.f;
-            for (size_t p = 0; p < b.px.size(); ++p) {
-                const float k = k0 * at(m, p);
-                if (k <= 0.f) continue;
-                PxF& o = b.px[p];
-                const PxF& s = adjusted.px[p];
-                if (l.blend == BlendMode::Dissolve) {
-                    const int w = r.w;
-                    if (dissolveNoise(r.x + static_cast<int>(p) % w, r.y + static_cast<int>(p) / w) < op * at(m, p)) o = {s[0], s[1], s[2], o[3]};
-                    continue;
-                }
-                const Rgb v = mode(l) == BlendMode::Normal ? Rgb{s[0], s[1], s[2]} : blendExactFill(l.blend, {o[0], o[1], o[2]}, {s[0], s[1], s[2]}, f, space_);
-                for (size_t c = 0; c < 3; ++c) o[c] = o[c] * (1 - k) + v[c] * k;
-            }
+            blendBack(l, adjusted, m, b);
             return;
         }
         if (hasEffects(l)) {
@@ -916,7 +977,7 @@ private:
             }
             if (l.blend != BlendMode::Normal || (l.mask && l.mask->enabled && l.mask->feather > 0)) return false;
             // Un texte, une forme ou un objet dynamique passe par le compositeur, comme dans PhotoCraft
-            if (l.fill || l.text || l.smart || (l.adjustment && (!adjustments || !preparedAdjustment(l.adjustment, doc_.color, NativeAdjustment::Use::Layer)->onChannels())))
+            if (l.filterLayer || l.fill || l.text || l.smart || (l.adjustment && (!adjustments || !preparedAdjustment(l.adjustment, doc_.color, NativeAdjustment::Use::Layer)->onChannels())))
                 return false;
             items_.push_back(i);
         }
@@ -950,7 +1011,7 @@ bool mixesInks(const Document& d)
     for (int i = 0; i < d.layerCount(); ++i) {
         const Layer& l = layers[static_cast<size_t>(i)];
         if (!d.shown(i)) continue;
-        if (l.artboard || (l.advanced.excluded & 15) || l.advanced.blendIfActive()) return false;
+        if (l.filterLayer || l.artboard || (l.advanced.excluded & 15) || l.advanced.blendIfActive()) return false;
         if (!separable(l.blend) && !(l.group && l.blend == BlendMode::PassThrough)) return false;
         if (l.adjustment && l.adjustment->kind != Adjustment::Kind::Invert && l.adjustment->kind != Adjustment::Kind::Posterize) return false;
         if (l.fill && l.fill->kind == FillContent::Kind::Pattern) return false;
@@ -991,8 +1052,15 @@ void renderInks(const Document& d, Rect r, float* out)
 }
 
 // fn(tuile) sur les tuiles d'un rectangle, en parallèle
-template <class F> void byTiles(Rect r, F fn)
+template <class F> void byTiles(Rect r, int margin, F fn)
 {
+    // Éviter de réserver en parallèle une grande zone de voisinage par cœur.
+    if (margin > kTile) {
+        constexpr int step = 1024;
+        for (int y = r.y; y < r.bottom(); y += step)
+            for (int x = r.x; x < r.right(); x += step) fn(r.intersected({x, y, step, step}));
+        return;
+    }
     std::vector<Rect> tiles;
     for (int y = floorDiv(r.y, kTile) * kTile; y < r.bottom(); y += kTile)
         for (int x = floorDiv(r.x, kTile) * kTile; x < r.right(); x += kTile) tiles.push_back(r.intersected({x, y, kTile, kTile}));
@@ -1022,9 +1090,10 @@ void Document::compositeNative(Rect r, float* out) const
     const Rect in = r.intersected(bounds());
     if (in.empty()) return;
     if (color.format.mode == ColorMode::Multichannel) return printedInks(*this, r, out);
+    const int margin = filterMargin();
     const ChannelStack own(*this);
     const bool adjusts = own.adjusts();
-    byTiles(in, [&](Rect t) {
+    byTiles(in, margin, [&](Rect t) {
         const auto place = [&](int y) { return out + (static_cast<size_t>(t.y - r.y + y) * static_cast<size_t>(r.w) + static_cast<size_t>(t.x - r.x)) * 4; };
         if (adjusts) {
             const auto n = static_cast<size_t>(color.format.channels());
@@ -1039,7 +1108,7 @@ void Document::compositeNative(Rect r, float* out) const
                 }
             return;
         }
-        const Buf b = NativeCompositor(*this, NativeCompositor::Planes::None).run(t);
+        const Buf b = NativeCompositor(*this, NativeCompositor::Planes::None).run(t, margin);
         for (int y = 0; y < t.h; ++y) std::memcpy(place(y), b.row(y), static_cast<size_t>(t.w) * sizeof(PxF));
     });
 }
@@ -1059,16 +1128,17 @@ void Document::channelsAt(Rect r, Rect in, float* out, bool paper) const
             if (rgba[i * 4 + 3] > 0.f) pixelFromRgba(f, {rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]}, out + i * n, color.cmyk.get());
         return;
     }
+    const int margin = filterMargin();
     const ChannelStack own(*this);
     const bool inks = !own.plain() && mixesInks(*this);
     if (!in.empty())
-        byTiles(in, [&](Rect t) {
+        byTiles(in, margin, [&](Rect t) {
             const size_t count = static_cast<size_t>(t.w) * static_cast<size_t>(t.h);
             std::vector<float> px(count * n, 0.f);
             if (own.plain()) own.render(t, px.data());
             else if (inks) renderInks(*this, t, px.data());
             else {
-                const Buf b = NativeCompositor(*this, NativeCompositor::Planes::None).run(t);
+                const Buf b = NativeCompositor(*this, NativeCompositor::Planes::None).run(t, margin);
                 for (size_t i = 0; i < count; ++i) {
                     PxF p = b.px[i];
                     if (paper) {
@@ -1135,9 +1205,15 @@ void fillNative(const Layer& l, Rect canvas, const DocumentColor& c, Rect r, flo
 
 void Document::layerNative(int i, Rect r, float* out, int maskUse) const
 {
-    const std::optional<Buf> b = NativeCompositor(*this, NativeCompositor::Planes::None).content(i, r, maskUse);
-    if (b) std::memcpy(out, b->px.data(), b->px.size() * sizeof(PxF));
-    else std::fill_n(out, static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0.f);
+    NativeCompositor compositor(*this, NativeCompositor::Planes::None);
+    const Rect area = compositor.input(r, isGroup(i) ? filterMargin() : 0);
+    const std::optional<Buf> b = compositor.content(i, area, maskUse);
+    if (!b) {
+        std::fill_n(out, static_cast<size_t>(r.w) * static_cast<size_t>(r.h) * 4, 0.f);
+        return;
+    }
+    for (int y = 0; y < r.h; ++y)
+        std::memcpy(out + static_cast<size_t>(y) * static_cast<size_t>(r.w) * 4, b->row(r.y - area.y + y) + (r.x - area.x), static_cast<size_t>(r.w) * sizeof(PxF));
 }
 
 void Document::compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const

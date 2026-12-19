@@ -1410,6 +1410,36 @@ const img::FilterExact kChannelFilter{img::FilterSamples::Channels, {}, {}}, kRg
 QString nextLayerName(const img::Document& doc, const QString& base); // plus bas
 } // namespace
 
+namespace {
+constexpr struct {
+    const char* suffix;
+    img::FilterLayer::Kind kind;
+} filterLayers[] = {
+    {"blur.blur", img::FilterLayer::Kind::Blur},
+    {"blur.blurMore", img::FilterLayer::Kind::BlurMore},
+    {"blur.gaussianBlur", img::FilterLayer::Kind::GaussianBlur},
+    {"blur.boxBlur", img::FilterLayer::Kind::BoxBlur},
+    {"blur.motionBlur", img::FilterLayer::Kind::MotionBlur},
+    {"blur.surfaceBlur", img::FilterLayer::Kind::SurfaceBlur},
+    {"sharpen.sharpen", img::FilterLayer::Kind::Sharpen},
+    {"sharpen.sharpenMore", img::FilterLayer::Kind::SharpenMore},
+    {"sharpen.sharpenEdges", img::FilterLayer::Kind::SharpenEdges},
+    {"sharpen.unsharpMask", img::FilterLayer::Kind::UnsharpMask},
+    {"sharpen.smartSharpen", img::FilterLayer::Kind::SmartSharpen},
+    {"noise.addNoise", img::FilterLayer::Kind::AddNoise},
+    {"noise.despeckle", img::FilterLayer::Kind::Despeckle},
+    {"noise.median", img::FilterLayer::Kind::Median},
+    {"noise.dustAndScratches", img::FilterLayer::Kind::DustAndScratches},
+    {"pixelate.mosaic", img::FilterLayer::Kind::Mosaic},
+    {"stylize.emboss", img::FilterLayer::Kind::Emboss},
+    {"stylize.findEdges", img::FilterLayer::Kind::FindEdges},
+    {"stylize.solarize", img::FilterLayer::Kind::Solarize},
+    {"other.highPass", img::FilterLayer::Kind::HighPass},
+    {"other.minimum", img::FilterLayer::Kind::Minimum},
+    {"other.maximum", img::FilterLayer::Kind::Maximum},
+};
+} // namespace
+
 QHash<QString, MainWindow::Handler> MainWindow::handlers()
 {
     const auto onSession = [this](void (Session::*slot)()) {
@@ -2056,9 +2086,13 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("layer.copySvg"), {[this] {
              // Calque › Copier le SVG : le texte va dans le presse-papiers
              if (Session* s = idleSession()) {
-                 const std::string svg = img::layerSvg(s->doc(), defaultFontFamily().toStdString(), textLines);
+                 std::vector<std::string> omitted;
+                 const std::string svg = img::layerSvg(s->doc(), defaultFontFamily().toStdString(), textLines, &omitted);
                  if (svg.empty()) return;
                  QGuiApplication::clipboard()->setText(QString::fromStdString(svg));
+                 QStringList warnings;
+                 for (const auto& name : omitted) warnings << tr("Le calque de filtre « %1 » a été omis du SVG.").arg(QString::fromStdString(name));
+                 if (!warnings.empty()) QMessageBox::information(this, tr("Copier le SVG"), warnings.join(QLatin1Char('\n')));
                  statusBar()->showMessage(tr("SVG copié."), 6000);
              }
          }}},
@@ -3321,6 +3355,16 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  }
                  s->placeScaleMarker(*bar, {v, v, v, 255}, label, replace);
              }});
+    for (const auto& entry : filterLayers) {
+        const QString suffix = QString::fromLatin1(entry.suffix);
+        h.insert(QStringLiteral("layer.newFilterLayer.") + suffix, {[this, suffix, kind = entry.kind] {
+                     Session* s = idleSession();
+                     if (!s) return;
+                     QString base = labels_.value(QStringLiteral("filter.") + suffix);
+                     base.remove(QChar(0x2026)).replace(QStringLiteral("&&"), QStringLiteral("&"));
+                     runFilterLayer(this, s, kind, nextLayerName(s->doc(), base));
+                 }});
+    }
     addColorHandlers(h);
     return h;
 }
@@ -6311,7 +6355,7 @@ bool MainWindow::canPaint(Session* s)
         s->rasterizePart(Session::RasterizePart::SmartObject);
         layer = s->doc().activeLayer();
     }
-    if (layer && (layer->group || layer->adjustment || layer->fill) && !s->editingMask()) {
+    if (layer && (layer->group || layer->adjustment || layer->filterLayer || layer->fill) && !s->editingMask()) {
         QMessageBox::information(this, tr("Imagine"),
                                  (layer->group ? tr("Impossible : le calque cible « %1 » est un groupe.") : tr("Impossible : le calque cible « %1 » n'a pas de pixels."))
                                      .arg(QString::fromStdString(layer->name)));
@@ -7931,7 +7975,7 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
             defaults = std::move(d);
             continue;
         }
-        if (l.adjustment) continue;
+        if (l.adjustment || l.filterLayer) continue;
         std::vector<std::pair<int, img::web::AssetSpec>> specs;
         for (img::web::AssetSpec& spec : img::web::parseAssetName(l.name, dpi)) specs.emplace_back(i, std::move(spec));
         byLayer.push_back(std::move(specs));
@@ -9278,7 +9322,7 @@ bool MainWindow::blendIntoSceneAllowed() const
     if (mode != img::ColorMode::Rgb && mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab) return false;
     if (d.color.format.sample == img::SampleType::F32 || d.selectedLayers().size() > 1) return false;
     const img::Layer* l = d.activeLayer();
-    if (!l || l->background || !l->visible || l->group || l->adjustment || l->fill || l->text || l->shape) return false;
+    if (!l || l->background || !l->visible || l->group || l->adjustment || l->filterLayer || l->fill || l->text || l->shape) return false;
     const img::Rect b = l->smart ? l->bounds() : img::contentBounds(*l);
     const img::Rect c = d.bounds();
     if (b.empty()) return false;
@@ -9959,6 +10003,12 @@ void MainWindow::editAdjustmentLayer(int index)
 {
     Session* s = idleSession();
     if (!s || index < 0 || index >= s->doc().layerCount()) return;
+    const img::Layer& layer = s->doc().layer(index);
+    if (layer.filterLayer) {
+        if (layer.filterLayer->configurable() && !(layer.allLocks() & img::LockAll))
+            runFilterLayer(this, s, layer.filterLayer->kind, QString::fromStdString(layer.name), index);
+        return;
+    }
     if (const auto& fill = s->doc().layer(index).fill) {
         // Verrouillé : le message vient avant la boîte, pas à sa validation (PhotoCraft)
         bool locked = s->doc().layer(index).pixelsLocked();
@@ -10575,6 +10625,8 @@ void MainWindow::updateActions()
         // Calque de réglage Luminosité/Contraste : ni en Bitmap ni en Couleurs indexées (PhotoCraft #25580)
         commands_[QStringLiteral("layer.newAdjustmentLayer.brightnessContrast")]->setEnabled(s != nullptr);
         refuse("layer.newAdjustmentLayer.brightnessContrast", {Bitmap, Indexed});
+        for (const auto& entry : filterLayers)
+            commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_)
             if (b->objectName() == QStringLiteral("adjust-%1").arg(static_cast<int>(img::Adjustment::Kind::BrightnessContrast)))
                 b->setEnabled(!s || adjustmentLayerRefusal(f.mode, img::Adjustment::Kind::BrightnessContrast).isEmpty());
@@ -10620,7 +10672,8 @@ void MainWindow::updateActions()
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
         commands_[QStringLiteral("filter.convertForSmartFilters")]->setEnabled(active && !sm);
-        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill));
+        commands_[QStringLiteral("layer.layerContentOptions")]->setEnabled(active && (active->adjustment || active->fill ||
+            (active->filterLayer && active->filterLayer->configurable() && !(active->allLocks() & img::LockAll))));
         commands_[QStringLiteral("layer.maskAllObjects")]->setEnabled(active && !(active->allLocks() & img::LockAll));
         {
             // Calque › Filtre dynamique : les libellés suivent l'état, comme dans Photoshop
@@ -10850,7 +10903,7 @@ void MainWindow::updateActions()
                 continue;
             }
             a->setEnabled(s && !(group && !s->editingMask()) &&
-                          !(layer && ((layer->adjustment && !(layer->mask && std::string_view(id) != "edit.contentAwareScale")) || (layer->fill && !layer->shape)) &&
+                          !(layer && (((layer->adjustment || layer->filterLayer) && !(layer->mask && std::string_view(id) != "edit.contentAwareScale")) || (layer->fill && !layer->shape)) &&
                             std::string_view(id) != "edit.fill") &&
                           !(layer && layer->shape && std::string_view(id) == "edit.fill")); // un calque de forme se transforme par son tracé
         }
@@ -11900,7 +11953,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     case P::Thumbnail: {
         const bool loads = !l.background && !l.group;
         v.push_back({QStringLiteral("layer.layerStyle.blendingOptions"), QString(), {}, !l.background});
-        cmd("layer.layerContentOptions", tr("Modifier le réglage…"));
+        cmd("layer.layerContentOptions", l.filterLayer ? tr("Modifier le filtre…") : tr("Modifier le réglage…"));
         sep();
         own(tr("Sélectionner les pixels"), [s, i] { s->selectFromLayer(i, false); }, loads);
         sep();
@@ -12039,7 +12092,8 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     }
     const bool common = !multi;
     cmd("layer.layerStyle.blendingOptions");
-    if (!multi && (l.adjustment || l.fill)) cmd("layer.layerContentOptions", l.adjustment ? tr("Modifier le réglage…") : QString());
+    if (!multi && (l.adjustment || l.fill || (l.filterLayer && l.filterLayer->configurable())))
+        cmd("layer.layerContentOptions", l.filterLayer ? tr("Modifier le filtre…") : l.adjustment ? tr("Modifier le réglage…") : QString());
     sep();
     if (common) {
         cmd("layer.new.layer");
@@ -12085,7 +12139,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
     } else if (l.shape) cmd("layer.rasterize.shape", tr("Pixelliser le calque"));
     else if (l.fill) cmd("layer.rasterize.fillContent", tr("Pixelliser le calque"));
     else if (!l.text) {
-        if (common && !l.adjustment) cmd("layer.maskAllObjects");
+        if (common && !l.adjustment && !l.filterLayer) cmd("layer.maskAllObjects");
         cmd("layer.rasterize.layer", tr("Pixelliser le calque"));
     }
     if (multi || (!l.text && l.style && !l.style->items.empty())) cmd("layer.rasterize.layerStyle", tr("Pixelliser le style de calque"));
@@ -13235,7 +13289,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     cmd("layer.duplicate", multi ? tr("Dupliquer les calques…") : QString());
     cmd("layer.new.groupFromLayers");
     if (l && l->group) cmd("layer.ungroupLayers");
-    if (!(l && l->adjustment)) {
+    if (!(l && (l->adjustment || l->filterLayer))) {
         cmd("layer.quickExportAsPng");
         cmd("layer.exportAs");
     }
@@ -13251,7 +13305,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layersPanelItems()
     cmd("layer.hideLayers"); // son texte dit Masquer ou Afficher
     sep();
     // Fondre dans la scène : un seul calque de pixels ou objet dynamique, hors arrière-plan
-    if (l && !multi && !l->background && !l->group && !l->adjustment && !l->fill && !l->text && !l->shape) {
+    if (l && !multi && !l->background && !l->group && !l->adjustment && !l->filterLayer && !l->fill && !l->text && !l->shape) {
         cmd("layer.blendIntoScene");
         sep();
     }

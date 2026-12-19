@@ -7773,6 +7773,136 @@ static void testPathAlignArrange()
     CHECK((at == std::vector<size_t>{1, 2}) && a.subpaths[0] == p.subpaths[2]);
 }
 
+// Calques de filtre (#11408) : comparer le composite par tuiles à l'application en une passe
+// sur toute l'image. Chaque ligne traverse deux frontières de tuiles.
+static void testFilterLayers()
+{
+    using K = FilterLayer::Kind;
+    const std::vector<FilterLayer> filters = {
+        {K::Blur}, {K::BlurMore}, {K::GaussianBlur, {7.3f}}, {K::BoxBlur, {7}}, {K::MotionBlur, {23, 16}}, {K::SurfaceBlur, {2, 35}},
+        {K::Sharpen}, {K::SharpenMore}, {K::SharpenEdges}, {K::UnsharpMask, {230, 1.7f, 4}}, {K::SmartSharpen, {120, 0.8f, 32}},
+        {K::AddNoise, {80, 1, 0}, 987654}, {K::Despeckle}, {K::Median, {2}}, {K::DustAndScratches, {3, 10}}, {K::Mosaic, {11}},
+        {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}}
+    };
+    const auto ptr = [](FilterLayer f) { return std::make_shared<const FilterLayer>(f); };
+    const auto native = [](const Document& d, Rect r) {
+        FloatImage px(static_cast<size_t>(r.w * r.h) * 4);
+        d.compositeNative(r, px.data());
+        return px;
+    };
+    constexpr int w = kTile * 2 + 11, h = 17;
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document src(w, h);
+        src.addLayer("Source");
+        for (int x = 0; x < w; ++x)
+            src.layer(0).pixels.fillRect({x, x % 4, 1, 11}, {static_cast<uint8_t>(x * 29), static_cast<uint8_t>(x * 93), static_cast<uint8_t>(x * 181), 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(src, depth, false, "Fond", "Fusion"));
+        const FloatImage input = native(src, src.bounds());
+        const float q = depth == SampleType::U8 ? 255.f : depth == SampleType::U16 ? 32768.f : 0.f;
+        CHECK(src.filterMargin() == -1 && encodeDocument(src)[8] == 1);
+        for (const FilterLayer& f : filters) {
+            CHECK(f.valid() && f.reach() >= 0);
+            Document d = src;
+            const int at = d.addLayer("Filtre", ptr(f));
+            CHECK(at == 1 && !d.layer(1).hasPixels() && !d.canClip(at) && !d.setClipped(at, true));
+            FloatImage expected = input;
+            f.apply(expected, d.bounds());
+            if (q > 0) for (float& v : expected) v = std::round(std::clamp(v, 0.f, 1.f) * q) / q;
+            const auto matches = [&](Rect r) {
+                const FloatImage rendered = native(d, r);
+                for (int y = 0; y < r.h; ++y)
+                    for (int x = 0; x < r.w; ++x) {
+                        const size_t p = static_cast<size_t>((y + r.y) * w + x + r.x) * 4, dst = static_cast<size_t>(y * r.w + x) * 4;
+                        for (size_t c = 0; c < 4; ++c) {
+                            if (c != 3 && expected[p + 3] < 1.e-6f) continue;
+                            if (std::abs(rendered[dst + c] - expected[p + c]) > 0.00002f) {
+                                std::printf("Filtre %d (%d), (%d,%d), canal %zu : %g au lieu de %g\n", int(f.kind), int(depth), x + r.x, y + r.y, c, rendered[dst + c], expected[p + c]);
+                                return false;
+                            }
+                        }
+                    }
+                return true;
+            };
+            CHECK(matches(d.bounds()));
+            CHECK(matches({kTile - 3, 4, 8, 8}));
+            const auto bytes = encodeDocument(d);
+            CHECK(bytes[8] == 2);
+            Document back(1, 1);
+            std::string err;
+            CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
+            CHECK(back.layerCount() == 2 && back.layer(1).filterLayer && *back.layer(1).filterLayer == f);
+            d.layer(1).visible = false;
+            CHECK(d.filterMargin() == -1 && native(d, d.bounds()) == input);
+        }
+    }
+
+    Document d(24, 8);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {0, 0, 255, 255});
+    d.addLayer("Objet");
+    d.layer(1).pixels.fillRect({6, 0, 4, 8}, {255, 0, 0, 255});
+    d.addLayer("Flou", ptr({K::BoxBlur, {1}}));
+    CHECK(d.groupLayers(1, 2, "Dossier") == 3);
+    d.layer(3).blend = BlendMode::PassThrough;
+    d.layer(2).blend = BlendMode::Multiply;
+    CHECK(near(compositeAt(d, 5, 2), {85, 0, 170, 255})); // bord rouge sur bleu, et non noir
+    CHECK(near(compositeAt(d, 6, 2), {170, 0, 85, 255}));
+    d.layer(2).opacity = 128;
+    CHECK(near(compositeAt(d, 5, 2), {43, 0, 212, 255}));
+    d.layer(2).mask.emplace(0);
+    d.layer(2).mask->pixels.fillRect({0, 0, 6, 8}, {255, 255, 255, 255});
+    CHECK(near(compositeAt(d, 5, 2), {43, 0, 212, 255}));
+    CHECK(near(compositeAt(d, 6, 2), {255, 0, 0, 255}));
+    d.setActive(3);
+    std::vector<std::string> omitted;
+    const std::string svg = layerSvg(d, "Arial", {}, &omitted);
+    CHECK(omitted == std::vector<std::string>{"Flou"});
+    CHECK(svg.find("width=\"4px\"") != std::string::npos && svg.find("width=\"5px\"") == std::string::npos);
+    d.layer(3).visible = false;
+    CHECK(d.filterMargin() == -1 && near(compositeAt(d, 5, 2), {0, 0, 255, 255}));
+
+    Document e(4, 3);
+    e.addLayer("Fond");
+    e.layer(0).pixels.fillRect(e.bounds(), {200, 190, 5, 255});
+    e.addLayer("Écrêté");
+    CHECK(e.setClipped(1, true));
+    e.setActive(0);
+    CHECK(e.addLayer("Solarisation", ptr({K::Solarize})) == 2);
+    CHECK(!e.moveLayer(2, 1) && e.layer(1).clipped && !e.layer(2).clipped);
+    CHECK(near(compositeAt(e, 1, 1), {55, 65, 5, 255}));
+    e.layer(2).advanced.excluded = 2;
+    CHECK(near(compositeAt(e, 1, 1), {55, 190, 5, 255}));
+    e.layer(2).advanced.blendIf[1][0] = {{100, 100}, {255, 255}};
+    CHECK(near(compositeAt(e, 1, 1), {200, 190, 5, 255}));
+    e.layer(2).advanced = {};
+    e.addLayer("Sur le filtre");
+    e.layer(3).pixels.fillRect({1, 1, 1, 1}, {20, 40, 60, 255});
+    CHECK(e.setClipped(3, true));
+    CHECK(near(compositeAt(e, 1, 1), {20, 40, 60, 255}));
+    CHECK(near(compositeAt(e, 0, 0), {55, 65, 5, 255}));
+    for (bool big : {false, true}) {
+        std::string why;
+        std::vector<std::string> warnings;
+        PsdWriteOptions options;
+        options.big = big;
+        const auto psd = writePsd(e, why, &warnings, options);
+        Document back(1, 1);
+        CHECK(!psd.empty() && readPsd(psd, back, why));
+        CHECK(warnings.size() == 2);
+        CHECK(back.layerCount() == 3 && back.layer(1).clipped && !back.layer(2).clipped);
+        CHECK(near(compositeAt(back, 0, 0), {200, 190, 5, 255}));
+        CHECK(near(compositeAt(e, 0, 0), {55, 65, 5, 255}));
+    }
+    Document copy = e;
+    CHECK(copy.duplicateLayer(2) == 4 && copy.layer(3).clipped && copy.layer(4).filterLayer);
+    copy.setActive(2);
+    CHECK(copy.duplicateSelected("copie") && copy.active() == 4 && copy.layer(3).clipped && copy.layer(4).filterLayer);
+    e.layer(2).filterLayer = ptr({K::GaussianBlur, {std::numeric_limits<float>::quiet_NaN()}});
+    const auto bad = encodeDocument(e);
+    std::string error;
+    CHECK(!decodeDocument(bad.data(), bad.size(), d, error));
+}
+
 // Fond dans les huit modes spéciaux (#23394, #23763, #15697). Quand une base opaque couvre toute
 // l'image, l'écrêtage ne doit rien changer. Une ombre portée ne modifie ni le corps ni le trait.
 static void testSpecialLayerFill()
@@ -21578,6 +21708,7 @@ int main()
     testTurnAdjustmentMask();
     testGradientBake();
     testCurvesPencil();
+    testFilterLayers();
     testSpecialLayerFill();
     testShapeStroke();
     testLinearToolGradient();

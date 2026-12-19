@@ -1592,6 +1592,167 @@ private slots:
         QCOMPARE(props->adjustment()->vibranceSaturation, -14.f);
     }
 
+    // Le filtre lit les pixels au-dessous, sur toute l'image. Le masque dose le résultat de la pile.
+    void filterLayers()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(40, 30, false)->session();
+        const img::Document& d = s->doc();
+        s->doc().layer(0).pixels.fillRect({20, 0, 20, 30}, {255, 0, 0, 255});
+        s->commit(QStringLiteral("Remplir"));
+        const auto source = d.layer(0).pixels.tile(0, 0);
+        const auto red = [&](int y) {
+            uint8_t px[4]{};
+            d.composite({19, y, 1, 1}, px, 4);
+            return int(px[0]);
+        };
+        s->combineSelection(img::Mask::rect(40, 30, {0, 0, 20, 15}), img::Mask::Op::Replace, QStringLiteral("Rectangle"));
+        const int start = s->history().index();
+        QAction* create = w.command(QStringLiteral("layer.newFilterLayer.blur.gaussianBlur"));
+        QAction* edit = w.command(QStringLiteral("layer.layerContentOptions"));
+        QVERIFY(create && create->isEnabled());
+        bool seen = false, rendered = false, previewOff = false;
+        int previous = 0;
+        const auto expect = [&](int radius, bool accept) {
+            seen = rendered = previewOff = false;
+            auto* watch = new QTimer(&w);
+            watch->start(10); // le premier clic sur la vignette peut traiter les événements avant le double-clic
+            connect(watch, &QTimer::timeout, &w, [&, watch, radius, accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                watch->stop();
+                watch->deleteLater();
+                auto* field = dlg->findChild<QDoubleSpinBox*>();
+                auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+                if (!field || !preview) {
+                    dlg->reject();
+                    return;
+                }
+                seen = true;
+                previous = qRound(field->value());
+                field->setValue(radius);
+                QApplication::processEvents();
+                rendered = d.layerCount() == 2 && d.layer(1).filterLayer && d.layer(1).filterLayer->params[0] == radius && red(8) > 0 && red(20) == 0;
+                preview->setChecked(false);
+                QApplication::processEvents();
+                previewOff = d.layerCount() == 1 ? d.hasSelection() && red(8) == 0 : d.layer(1).filterLayer->params[0] == previous;
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+        };
+        expect(2, false);
+        create->trigger();
+        QVERIFY(seen && rendered && previewOff);
+        QVERIFY(d.hasSelection() && d.layerCount() == 1 && d.active() == 0);
+        QCOMPARE(s->history().index(), start);
+        expect(3, true);
+        create->trigger();
+        QVERIFY(seen && rendered && previewOff);
+        QCOMPARE(s->history().index(), start + 1);
+        QCOMPARE(d.layerCount(), 2);
+        QCOMPARE(QString::fromStdString(d.layer(1).name), QStringLiteral("Flou gaussien 1"));
+        QVERIFY(d.layer(1).mask && !d.hasSelection() && s->editingMask());
+        QVERIFY(d.layer(1).mask->value(19, 8) == 255 && !d.layer(1).mask->value(20, 8));
+        QVERIFY(red(8) > 0 && red(20) == 0);
+        QVERIFY(d.layer(0).pixels.tile(0, 0) == source);
+        const auto uid = d.layer(1).uid;
+        QTRY_VERIFY(edit->isEnabled());
+        expect(5, false);
+        edit->trigger();
+        QVERIFY(seen && rendered && previewOff && previous == 3);
+        QCOMPARE(d.layer(1).filterLayer->params[0], 3.f);
+        QCOMPARE(s->history().index(), start + 1);
+        auto* list = w.findChild<LayersPanel*>()->findChild<QListWidget*>();
+        const QPoint thumb(58, list->visualItemRect(list->item(0)).center().y());
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, thumb);
+        expect(5, true);
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, thumb);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, thumb);
+        QTRY_VERIFY(seen);
+        QCOMPARE(QApplication::mouseButtons(), Qt::NoButton);
+        QVERIFY(rendered && previewOff && previous == 3);
+        QCOMPARE(d.layer(1).filterLayer->params[0], 5.f);
+        QCOMPARE(d.layer(1).uid, uid);
+        QCOMPARE(s->history().index(), start + 2);
+        expect(5, true);
+        edit->trigger();
+        QCOMPARE(s->history().index(), start + 2); // OK sans changement
+        s->undo();
+        QCOMPARE(d.layer(1).filterLayer->params[0], 3.f);
+        s->undo();
+        QVERIFY(d.hasSelection() && d.layerCount() == 1 && red(8) == 0);
+        s->redo();
+        s->redo();
+        QCOMPARE(d.layer(1).filterLayer->params[0], 5.f);
+        QVERIFY(d.layer(0).pixels.tile(0, 0) == source);
+        QString error;
+        QStringList warnings;
+        const auto ora = orafile::encode(d, error, &warnings);
+        QVERIFY2(!ora.isEmpty(), qPrintable(error));
+        QVERIFY(warnings.join(QLatin1Char(' ')).contains(QStringLiteral("Flou gaussien 1")));
+        img::Document back;
+        QVERIFY2(orafile::decode(ora, back, error), qPrintable(error));
+        QCOMPARE(back.layerCount(), 1);
+        s->deleteMask();
+        QVERIFY(!d.layer(1).mask && d.layer(1).filterLayer && red(20) > 0);
+        s->undo();
+        QVERIFY(d.layer(1).mask && red(20) == 0);
+    }
+
+    void filterLayerMenu()
+    {
+        MainWindow w;
+        Session* s = w.newDocument(20, 10, true)->session();
+        const auto& d = s->doc();
+        const QStringList commands{
+            QStringLiteral("blur.blur"), QStringLiteral("blur.blurMore"), QStringLiteral("blur.gaussianBlur"), QStringLiteral("blur.boxBlur"),
+            QStringLiteral("blur.motionBlur"), QStringLiteral("blur.surfaceBlur"), QStringLiteral("sharpen.sharpen"), QStringLiteral("sharpen.sharpenMore"),
+            QStringLiteral("sharpen.sharpenEdges"), QStringLiteral("sharpen.unsharpMask"), QStringLiteral("sharpen.smartSharpen"), QStringLiteral("noise.addNoise"),
+            QStringLiteral("noise.despeckle"), QStringLiteral("noise.median"), QStringLiteral("noise.dustAndScratches"), QStringLiteral("pixelate.mosaic"),
+            QStringLiteral("stylize.emboss"), QStringLiteral("stylize.findEdges"), QStringLiteral("stylize.solarize"), QStringLiteral("other.highPass"),
+            QStringLiteral("other.minimum"), QStringLiteral("other.maximum")
+        };
+        for (int i = 0; i < commands.size(); ++i) {
+            const QString suffix = commands[i];
+            auto* command = w.command(QStringLiteral("layer.newFilterLayer.") + suffix);
+            QVERIFY2(command && command->isEnabled(), qPrintable(suffix));
+            QVERIFY(command->text() != w.command(QStringLiteral("filter.") + suffix)->text());
+            const bool dialog = img::FilterLayer{static_cast<img::FilterLayer::Kind>(i)}.configurable();
+            int dialogs = 0;
+            const auto accept = [&] {
+                QTimer::singleShot(0, &w, [&] {
+                    if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                        ++dialogs;
+                        dlg->accept();
+                    }
+                });
+            };
+            if (dialog) accept();
+            const auto steps = s->history().index();
+            command->trigger();
+            QCOMPARE(d.layerCount(), 2);
+            const auto f = d.layer(1).filterLayer;
+            QVERIFY2(f && f->valid() && int(f->kind) == i, qPrintable(suffix));
+            QCOMPARE(dialogs, dialog ? 1 : 0);
+            QVERIFY(d.layer(1).mask && d.layer(1).mask->value(1, 1) == 255);
+            QCOMPARE(s->history().index(), steps + 1);
+            auto* edit = w.command(QStringLiteral("layer.layerContentOptions"));
+            QCOMPARE(edit->isEnabled(), dialog);
+            if (dialog) {
+                accept();
+                edit->trigger();
+                QCOMPARE(dialogs, 2);
+                QVERIFY(*d.layer(1).filterLayer == *f);
+                QCOMPARE(s->history().index(), steps + 1);
+            }
+            s->undo();
+            QCOMPARE(d.layerCount(), 1);
+        }
+    }
+
     // Image › Réglages : Négatif (Ctrl+I), Désaturation, et les boîtes avec aperçu (Annuler rend les pixels, OK
     // garde un état d'historique).
     // Calques de réglage : menu Calque (boîte « Nouveau calque », puis celle du réglage), bouton du panneau,

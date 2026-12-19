@@ -1754,7 +1754,7 @@ int Session::flattenAllEffects()
     int n = 0;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         img::Layer& l = doc_.layer(i);
-        if (!l.style || l.group || l.adjustment) continue;
+        if (!l.style || l.group || l.adjustment || l.filterLayer) continue;
         // Règle de PhotoCraft : le contenu (texte, forme, remplissage compris) devient des pixels avec ses effets ;
         // les masques restent sur le calque
         l.pixels = bakeStyled(l);
@@ -2575,7 +2575,7 @@ bool Session::selectLayersIn(QRectF area, bool group, bool add, LayerPick pick)
     std::vector<int> hits; // du haut vers le bas
     for (int i = doc_.layerCount() - 1; i >= 0; --i) {
         const img::Layer& l = doc_.layer(i);
-        if (l.group || l.isAdjustment() || l.background || !doc_.shown(i) || !pickable(i, pick)) continue;
+        if (l.group || l.filterLayer || l.isAdjustment() || l.background || !doc_.shown(i) || !pickable(i, pick)) continue;
         QRect b = toQRect(img::contentBounds(l));
         if (l.fill && !l.shape) b = docRect();
         if (const int board = img::artboardOf(doc_, i); board >= 0) {
@@ -2624,7 +2624,7 @@ QRect Session::layerOutline(int i) const
             if (doc_.layer(k).visible) all = all.united(layerOutline(k));
         return all;
     }
-    if (l.isAdjustment()) return {};
+    if (l.filterLayer || l.isAdjustment()) return {};
     if (l.fill && !l.shape) return docRect();
     return toQRect(img::contentBounds(l));
 }
@@ -2633,7 +2633,7 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
 {
     const bool outside = !docRect().contains(p);
     const img::Layer& l = doc_.layer(i);
-    if (l.group || l.isAdjustment() || !doc_.shown(i)) return false;
+    if (l.group || l.filterLayer || l.isAdjustment() || !doc_.shown(i)) return false;
     if (outside && l.fill && !l.shape) return false; // un calque de remplissage s'arrête au canevas (PhotoCraft)
     if (!pickable(i, pick)) return false;
     // Un plan de travail coupe ses calques
@@ -3525,7 +3525,7 @@ int Session::gradientDropTarget(QPoint p) const
         if (l.artboard) return i;
         if (l.group) continue;
         bool hit = false;
-        if (l.isAdjustment()) hit = true; // non mesuré (#17723) : un réglage arrête la recherche
+        if (l.filterLayer || l.isAdjustment()) hit = true; // non mesuré (#17723) : un réglage arrête la recherche
         else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
         else hit = alpha(i) > 0;
         if (!hit) continue;
@@ -3809,7 +3809,7 @@ void Session::turnLayer(img::Turn turn)
         endTransform(&m, img::Resample::Nearest, flip ? tr("Symétrie") : tr("Rotation"));
         return;
     }
-    if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !(layer->adjustment && layer->mask)) return;
+    if (img::contentBounds(*layer).empty() && !(layer->shape && layer->vmask && !layer->vmask->path.empty()) && !((layer->adjustment || layer->filterLayer) && layer->mask)) return;
     unlockBackground(*layer);
     const std::optional<QRectF> frame = loneTextFrame();
     if (frame && !layer->text->box) {
@@ -4372,7 +4372,7 @@ bool Session::beginTransform(bool outline, bool whole)
         emit selectionChanged();
         return true;
     }
-    if ((editingMask() && layer->mask && !layer->mask->linked && !layer->adjustment) || (layer->adjustment && layer->mask)) {
+    if ((editingMask() && layer->mask && !layer->mask->linked && !layer->adjustment) || ((layer->adjustment || layer->filterLayer) && layer->mask)) {
         // Masque délié ciblé : il se transforme seul, les pixels restent (règle de PhotoCraft) ; un calque de
         // réglage se transforme par son masque, lié ou non (PhotoCraft prend le cadre du masque d'un calque sans pixels). Aperçu : la partie
         // qui bouge, en gris ; la place qu'elle quitte prend déjà la valeur du masque hors de ses tuiles.
@@ -4557,7 +4557,7 @@ img::Document Session::maskedTransformPreview(const img::Homography& h, img::Res
         layer = original;
         if (identity) return;
         const bool shape = layer.shape && layer.vmask && layer.fill;
-        if (!shape && !layer.adjustment && !(layer.fill && !layer.hasPixels())) {
+        if (!shape && !layer.adjustment && !layer.filterLayer && !(layer.fill && !layer.hasPixels())) {
             img::Layer moved = project(source);
             if (f.selection.empty()) {
                 static_cast<img::Plane&>(layer) = std::move(static_cast<img::Plane&>(moved));
@@ -4612,7 +4612,7 @@ void Session::endTransform(const img::Affine* m, img::Resample method, const QSt
                     img::transformVectorMask(l, *m);
                     return;
                 }
-                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
                     if (l.mask) img::transformMask(*l.mask, *m, method);
                     img::transformVectorMask(l, *m);
                     return;
@@ -4710,7 +4710,7 @@ void Session::endTransformProjective(const img::Homography& h, img::Resample met
                     img::mapVectorMask(*l.vmask, map);
                     return;
                 }
-                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
                     if (l.mask) img::projectMask(*l.mask, h, method);
                     if (l.vmask && l.vmask->linked) img::mapVectorMask(*l.vmask, map);
                     return;
@@ -4800,7 +4800,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
                     img::bendPath(l.vmask->path, map);
                     return;
                 }
-                if (l.adjustment || (l.fill && !l.hasPixels())) {
+                if (l.adjustment || l.filterLayer || (l.fill && !l.hasPixels())) {
                     if (l.mask) img::warpLayerMask(*l.mask, w, method);
                     if (l.vmask && l.vmask->linked) img::bendPath(l.vmask->path, map);
                     return;
@@ -4865,7 +4865,7 @@ void Session::endTransformWarp(const img::Warp& w, img::Resample method, const Q
 bool Session::canPuppetWarp() const
 {
     const img::Layer* l = doc_.activeLayer();
-    if (!l || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->smart || l->frame) return false;
+    if (!l || floating_ || l->background || l->group || l->text || l->shape || l->fill || l->adjustment || l->filterLayer || l->smart || l->frame) return false;
     if (positionLockedByUser(*l) || l->pixelsLocked() || (editingMask() && l->mask) || doc_.selectedBlocks().size() > 1) return false;
     return !img::contentBounds(*l).empty();
 }
@@ -6569,6 +6569,21 @@ bool Session::editLiveShape(int i, const img::LiveShape& s)
     emit layersChanged();
     commit(label);
     return true;
+}
+
+// Le dialogue travaille sur une copie de la pile. L'historique ne reçoit que le résultat validé.
+void Session::commitFilterLayer(img::Document edited, bool created, const QString& label)
+{
+    if (created) {
+        if (doc_.hasSelection()) lastSelection_ = doc_.selection();
+        setEditingFilterMask(false);
+        editingMask_ = true;
+    }
+    doc_ = std::move(edited);
+    commit(label);
+    emit layersChanged();
+    if (created) emit selectionChanged();
+    emit pixelsChanged(docRect());
 }
 
 void Session::setLayerAdjustment(int i, const img::Adjustment& adj)

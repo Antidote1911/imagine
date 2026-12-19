@@ -158,6 +158,7 @@ add_library(imagine_core STATIC
     src/core/applyimage.h src/core/applyimage.cpp
     src/core/colorrange.h src/core/colorrange.cpp
     src/core/filter.h     src/core/filter.cpp
+    src/core/filterlayer.h src/core/filterlayer.cpp
     src/core/filtergallery.h src/core/filtergallery.cpp
     src/core/puppet.h src/core/puppet.cpp
     src/core/perspectivewarp.h src/core/perspectivewarp.cpp

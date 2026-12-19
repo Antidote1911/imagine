@@ -66,7 +66,7 @@ PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments
     }
     if (ignoreAdjustments)
         for (int i = 0; i < doc.layerCount(); ++i)
-            if (doc.layer(i).isAdjustment()) doc.layer(i).visible = false;
+            if (doc.layer(i).isAdjustment() || doc.layer(i).filterLayer) doc.layer(i).visible = false;
     return PixelReader::of(img::mergedPlane(doc));
 }
 
@@ -453,7 +453,8 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     quickMaskBounds_.reset();
     // Les styles de calque peignent autour de ce qui change (ombres, lueurs, contours)
     const int m = session_->doc().styleMargin();
-    const QRect r = changed.adjusted(-m, -m, m, m).intersected(session_->docRect());
+    // Un changement de la pile, même hors de la vue, peut atteindre les tuiles voisines.
+    const QRect r = session_->doc().filterMargin() >= 0 ? session_->docRect() : changed.adjusted(-m, -m, m, m).intersected(session_->docRect());
     if (r.isEmpty()) return;
     pyramid_.invalidate(toRect(r));
     const QRectF view(fromDoc(r.topLeft()), QSizeF(r.width() * zoom_, r.height() * zoom_));
@@ -2128,7 +2129,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
-    if ((tools_->painting() || fills) && (layer->group || layer->adjustment || layer->fill) &&
+    if ((tools_->painting() || fills) && (layer->group || layer->adjustment || layer->filterLayer || layer->fill) &&
         !session_->grayTarget()) { // une couche alpha ciblée se peint quel que soit le calque
         const bool shown = session_->doc().shown(session_->doc().active());
         refuse(tools_->tool, !shown                                   ? Refusal::Hidden
@@ -2156,7 +2157,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         // Un clic, ou un rectangle tracé autour de l'œil (Photoshop) : appliqué au relâchement
         // Refus de PhotoCraft (target_refusal) : masque ou calque de réglage, plusieurs calques
         const img::Layer* target = session_->doc().activeLayer();
-        if (session_->grayTarget() || (target && target->adjustment)) {
+        if (session_->grayTarget() || (target && (target->adjustment || target->filterLayer))) {
             emit message(tr("Impossible d'utiliser l'outil Yeux rouges : la cible n'est pas un calque de pixels."));
             return;
         }
@@ -2576,7 +2577,7 @@ void CanvasWidget::commitFrame(const img::Path& outline)
     // remplissage, hors Arrière-plan et calque déjà pris dans un cadre) ; sinon le cadre est vide (PhotoCraft)
     int content = -1;
     const int a = d.active();
-    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->background && img::frameOf(d, a) < 0 && !l->pixelsLocked()) {
+    if (const img::Layer* l = d.activeLayer(); l && !l->group && !l->adjustment && !l->filterLayer && !l->background && img::frameOf(d, a) < 0 && !l->pixelsLocked()) {
         const auto cb = outline.controlBounds();
         if (cb) {
             const img::Rect box{static_cast<int>(std::floor((*cb)[0])), static_cast<int>(std::floor((*cb)[1])),

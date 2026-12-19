@@ -175,7 +175,7 @@ public:
 
     // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe ; en haut de la pile
     // sans calque actif) ; il devient actif. Renvoie son index.
-    int addLayer(std::string name);
+    int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {});
     int addGroup(std::string name);
     // Calque › Style de calque › Créer un calque : chaque effet visible du calque i devient un calque de pixels
     // (« Ombre portée de Calque 1 »), avec le mode et l'opacité de l'effet. Ombre portée, lueur externe, contour
@@ -269,6 +269,8 @@ public:
     // prémultiplié ; transparent hors du document. Espace des couleurs : celui des tampons du document (documentRgb),
     // c'est-à-dire ses propres valeurs RVB, en lumière linéaire et sans borne en 32 bits ; un gris en R = V = B ; CMJN et
     // Lab lus en sRVB (0 à 1). Mêmes règles que composite(), aux arrondis près (compositenative.cpp).
+    // Portée cumulée des filtres visibles, ou -1 si aucun ne participe au rendu.
+    int filterMargin() const;
     void compositeNative(Rect r, float* out) const;
     // La même image dans les couches du document (format.channels() valeurs normalisées par pixel, alpha droit en dernier) :
     // ce que garde un calque fusionné ou aplati. Les encres CMJN et L, a, b se mélangent sans passer par le RVB quand

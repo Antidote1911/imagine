@@ -18,7 +18,7 @@ namespace img {
 namespace {
 
 constexpr char kMagic[8] = {'I', 'M', 'A', 'G', 'I', 'N', 'E', '\0'};
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2; // la version 1 ne connaît pas les calques de filtre
 constexpr int64_t kMaxCoord = 1 << 28; // position d'un calque ou d'une tuile, en pixels
 
 // Clés des modes de fusion : celles du format PSD.
@@ -409,7 +409,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
 {
     Writer w;
     w.bytes(kMagic, 8);
-    w.u32(kVersion);
+    w.u32(std::any_of(doc.layers().begin(), doc.layers().end(), [](const Layer& l) { return l.filterLayer != nullptr; }) ? kVersion : 1);
 
     size_t c = w.beginChunk("HEAD");
     w.u32(static_cast<uint32_t>(doc.width()));
@@ -677,6 +677,13 @@ std::vector<uint8_t> encodeDocument(const Document& doc)
                 w.endChunk(c);
                 writeCoverageTiles(w, "LSFN", sm.filterMask->pixels, doc.color.format.sample);
             }
+        }
+        if (l.filterLayer) {
+            c = w.beginChunk("LFTR");
+            w.u8(static_cast<uint8_t>(l.filterLayer->kind));
+            for (float v : l.filterLayer->params) w.f64(v);
+            w.u32(l.filterLayer->seed);
+            w.endChunk(c);
         }
         // Réglage du calque qui précède (calque de réglage)
         if (l.adjustment) {
@@ -999,7 +1006,8 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     Reader r(data, size);
     const uint8_t* magic = r.take(8);
     if (!magic || std::memcmp(magic, kMagic, 8) != 0) return fail(img::translate("core", "Ce n'est pas un fichier Imagine."));
-    if (r.u32() > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
+    const uint32_t version = r.u32();
+    if (version > kVersion) return fail(img::translate("core", "Ce fichier vient d'une version plus récente d'Imagine."));
 
     int width = 0, height = 0, active = 0;
     uint32_t expectedLayers = 0;
@@ -1396,6 +1404,14 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 }
             }
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LFTR")) {
+            FilterLayer filter;
+            filter.kind = static_cast<FilterLayer::Kind>(c.u8());
+            for (float& v : filter.params) v = static_cast<float>(c.f64());
+            filter.seed = c.u32();
+            if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid())
+                return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
+            layers.back().filterLayer = std::make_shared<const FilterLayer>(filter);
         } else if (is("LADJ")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (réglage sans calque)."));
             const auto adj = decodeAdjustment(c.take(c.left()), static_cast<size_t>(len));
@@ -1695,6 +1711,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
         // Tout autre bloc : ignoré
     }
     if (!r.ok() || !ended) return fail(img::translate("core", "Le fichier est tronqué."));
+    for (const Layer& l : layers)
+        if (l.filterLayer && (l.group || l.background || l.clipped || l.adjustment || l.fill || l.smart || l.text || l.shape || !l.pixels.bounds().empty()))
+            return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
     if (!haveHead || layers.empty() || layers.size() != expectedLayers) return fail(img::translate("core", "Le fichier est endommagé (calques manquants)."));
 
     // Maquettes : les rangs du fond et de la carte de profondeur deviennent leurs uid (0 : aucun ou hors des calques)

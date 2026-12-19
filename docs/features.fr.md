@@ -174,6 +174,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseautage et estampage, satin, incrustations couleur, en dégradé et de motif, contour ; boîte Style de calque avec aperçu en direct, éclairage global, copier/coller/effacer le style, mise à l'échelle des effets, masquer tous les effets, pixelliser le style, créer des calques d'après les effets ; « fx » et liste des effets dans le panneau Calques ; panneau Styles (styles prédéfinis, Nouveau style, nouveau groupe, chargement et enregistrement des bibliothèques de styles .asl)
 - Fichier › Scripts › Aplatir tous les effets de calque
 
+## Calques de filtre
+
+- Dans **Calque › Nouveau calque de filtre**, choisissez un des 22 filtres. Un filtre agit sur les calques visibles
+  en dessous de lui dans le document ou dans son groupe. Les pixels d’origine restent intacts.
+- La sélection devient le masque du filtre. Peignez sur le masque pour limiter l’effet ou réglez son opacité,
+  son mode de fusion et ses options de fusion. Un filtre dans un groupe en mode Passe-transmission isole ce groupe.
+- Les 14 filtres réglables ont un aperçu en direct. Double-cliquez sur leur vignette ou choisissez
+  **Calque › Options de contenu de calque** pour les modifier. Les huit autres s’appliquent dès le clic.
+- Les calques de filtre fonctionnent en 8, 16 et 32 bits. Enregistrez en `.imagine` pour les conserver.
+  Seuls les documents qui en contiennent exigent une version d’Imagine qui les prend en charge.
+  Les exports PSD, PSB, OpenRaster et la copie SVG signalent les calques omis. L’image fusionnée d’OpenRaster
+  et celle des PSD et PSB enregistrés avec la compatibilité maximale conservent le rendu.
+
 ## Calques de réglage et de remplissage
 
 - Calques de réglage : les 16 de Photoshop (Calque › Nouveau calque de réglage et bouton du panneau Calques),

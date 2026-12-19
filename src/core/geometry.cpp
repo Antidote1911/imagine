@@ -603,15 +603,15 @@ Rect layerFrame(const Layer& layer)
             const int x0 = static_cast<int>(std::floor((*cb)[0])), y0 = static_cast<int>(std::floor((*cb)[1]));
             b = {x0, y0, std::max(1, static_cast<int>(std::ceil((*cb)[2])) - x0), std::max(1, static_cast<int>(std::ceil((*cb)[3])) - y0)};
         }
-    if (b.empty() && layer.adjustment && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
+    if (b.empty() && (layer.adjustment || layer.filterLayer) && layer.mask) b = contentBounds(maskAsLayer(*layer.mask));
     return b;
 }
 
 void turnLayer(Layer& layer, Turn turn, const Rect* about)
 {
     const bool quarterTurn = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
-    if (layer.adjustment && layer.mask) {
-        // Calque de réglage : son masque tourne autour du centre de son contenu (PhotoCraft prend le cadre du
+    if ((layer.adjustment || layer.filterLayer) && layer.mask) {
+        // Calque de réglage ou de filtre : son masque tourne autour du centre de son contenu (PhotoCraft prend le cadre du
         // masque d'un calque sans pixels), ou du cadre commun
         throughMask(layer, [&](Layer& d) {
             const Rect mb = contentBounds(d);

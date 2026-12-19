@@ -588,7 +588,7 @@ bool convertToSmartObject(Document& doc, const std::string& backgroundName, bool
     Rect region = doc.bounds();
     for (const Layer& l : sub.layers()) {
         if (l.group) continue;
-        const Rect b = (l.adjustment || l.fill) ? doc.bounds() : contentBounds(l);
+        const Rect b = (l.adjustment || l.filterLayer || l.fill) ? doc.bounds() : contentBounds(l);
         if (!b.empty()) region = region.united(b);
     }
     const int margin = sub.styleMargin();

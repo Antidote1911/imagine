@@ -416,6 +416,7 @@ void AdjustDialog::refresh()
 void AdjustDialog::setOwnPreview(QWidget* view, std::function<void(bool)> refresh)
 {
     ownPreview_ = std::move(refresh);
+    if (!view) return; // calque de filtre : aperçu sur la zone de travail
     auto* outer = static_cast<QBoxLayout*>(layout());
     outer->insertWidget(0, view, 1);
     // La vue prend la place en plus ; les réglages restent groupés en haut

@@ -45,7 +45,7 @@ int LayerComps::indexOf(uint32_t id) const
 std::optional<std::pair<int, int>> compPosition(const Layer& l)
 {
     if (l.artboard) return std::pair{l.artboard->rect.x, l.artboard->rect.y};
-    if (l.group || l.adjustment || l.fill) return std::nullopt;
+    if (l.group || l.adjustment || l.filterLayer || l.fill) return std::nullopt;
     const Rect r = contentBounds(l);
     if (r.empty()) return std::nullopt;
     return std::pair{r.x, r.y};
