@@ -6006,6 +6006,129 @@ private slots:
         QCOMPARE(panel.list()->item(1)->text(), QStringLiteral("Titre"));
     }
 
+    void bundledToolPresetSets()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        using Mode = ToolPresetLibrary::Mode;
+        using Set = ToolPresetLibrary::Set;
+        auto& lib = ToolPresetLibrary::instance();
+        const auto initial = lib.presets();
+        const auto key = QStringLiteral("toolPresets/sets");
+        const auto saved = QSettings().value(key);
+        const bool sorted = lib.sortByTool();
+        const auto restore = qScopeGuard([&] {
+            while (!lib.presets().empty()) lib.remove(0);
+            lib.setSortByTool(sorted);
+            for (const auto& p : initial) lib.add(p);
+            if (saved.isValid()) QSettings().setValue(key, saved);
+            else QSettings().remove(key);
+        });
+        lib.setSortByTool(false);
+        MainWindow w;
+        w.resize(1540, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(320, 250, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        auto& t = w.tools();
+        auto& doc = canvas->session()->doc();
+        doc.resolution = 300;
+        ToolPresetList panel(&t, false);
+        QMenu menu;
+        panel.fillMenu(menu);
+        auto* print = menu.findChild<QAction*>(QStringLiteral("printSizeSet"));
+        auto* type = menu.findChild<QAction*>(QStringLiteral("typeSizeSet"));
+        QVERIFY(print && type);
+        QCOMPARE(print->text(), QStringLiteral("Formats d'impression"));
+        QCOMPARE(type->text(), QStringLiteral("Tailles de texte"));
+        QString error;
+        QVERIFY2(lib.resetSet(Mode::Replace, error, Set::PrintSize), qPrintable(error));
+        QCOMPARE(lib.presets().size(), size_t(10));
+        QCOMPARE(lib.presets()[4].name, QStringLiteral("Sélection A4 210 x 297 mm"));
+        w.chooseToolPreset(0);
+        auto* width = w.findChild<QDoubleSpinBox*>(QStringLiteral("marqueeStyleWidth"));
+        auto* height = w.findChild<QDoubleSpinBox*>(QStringLiteral("marqueeStyleHeight"));
+        QVERIFY(width && height);
+        QCOMPARE(t.tool, Tool::RectMarquee);
+        QCOMPARE(t.selectionSettings().style.sizeW, 1200.);
+        QCOMPARE(width->suffix(), QStringLiteral(" in"));
+        QCOMPARE(width->value(), 4.);
+        QCOMPARE(height->value(), 6.);
+        w.chooseToolPreset(4);
+        QCOMPARE(width->suffix(), QStringLiteral(" mm"));
+        QCOMPARE(width->value(), 210.);
+        QCOMPARE(height->value(), 297.);
+        const auto pixels = t.selectionSettings().style.sizeH;
+        width->setValue(100);
+        QCOMPARE(t.selectionSettings().style.sizeW, 100 * 300. / 25.4);
+        QCOMPARE(t.selectionSettings().style.sizeH, pixels);
+        doc.resolution = 150;
+        w.chooseToolPreset(0);
+        QCOMPARE(width->value(), 8.); // 1 200 px à 150 ppp
+        QCOMPARE(height->value(), 12.);
+        w.chooseToolPreset(2);
+        QCOMPARE(t.selectionSettings().style.sizeW, 2400.);
+        w.chooseToolPreset(4);
+        QCOMPARE(width->value(), 420.);
+        QCOMPARE(width->actions().size(), 7);
+        auto* editor = width->findChild<QLineEdit*>();
+        QVERIFY(editor && editor->isVisible());
+        bool unitsShown = false;
+        QTimer::singleShot(0, &w, [&] {
+            if (auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                unitsShown = popup->actions() == width->actions();
+                popup->close();
+            }
+        });
+        const QPoint pos = editor->rect().center();
+        QContextMenuEvent rightClick(QContextMenuEvent::Mouse, pos, editor->mapToGlobal(pos));
+        QApplication::sendEvent(editor, &rightClick);
+        QCoreApplication::processEvents();
+        QVERIFY(unitsShown);
+        width->actions().at(6)->trigger();
+        width->setValue(50);
+        height->actions().at(0)->trigger();
+        height->setValue(80);
+        QCOMPARE(width->suffix(), QStringLiteral(" %"));
+        QCOMPARE(t.selectionSettings().style.sizeW, 160.);
+        QCOMPARE(t.selectionSettings().style.sizeH, 80.);
+        const auto mixed = captureToolOptions(t, Tool::RectMarquee);
+        QCOMPARE(mixed.value("unitW").toInt(), 6);
+        QCOMPARE(mixed.value("unitH").toInt(), 0);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({20, 20}).toPoint());
+        QCOMPARE(doc.selection().bounds(), (img::Rect{20, 20, 160, 80}));
+        t.cropDelete = false;
+        t.crop.resolution = 72;
+        w.chooseToolPreset(5);
+        QVERIFY(t.tool == Tool::Crop && !t.cropDelete);
+        QCOMPARE(t.crop.ratio, CropSettings::Size);
+        QCOMPARE(t.crop.resolution, 0.);
+        auto target = t.crop.target(doc.resolution);
+        QVERIFY(target && target->width == 600 && target->height == 900);
+        w.chooseToolPreset(9);
+        QCOMPARE(t.crop.width, (CropLength{210, 3}));
+        QCOMPARE(t.crop.height, (CropLength{297, 3}));
+        QCOMPARE(w.findChild<QLineEdit*>(QStringLiteral("cropWidth"))->text(), QStringLiteral("210 mm"));
+        QVERIFY2(lib.resetSet(Mode::Append, error, Set::TypeSize), qPrintable(error));
+        QCOMPARE(lib.presets().size(), size_t(26));
+        const auto path = dir.filePath(QStringLiteral("Formats.pcpresets"));
+        QVERIFY2(lib.saveSet(path, error), qPrintable(error));
+        const auto before = lib.presets();
+        QVERIFY2(lib.loadSet(path, Mode::Replace, error), qPrintable(error));
+        for (size_t i = 0; i < before.size(); ++i) QCOMPARE(lib.presets()[i].options, before[i].options);
+        const std::array<std::string, 4> styles{"Regular", "Medium", "SemiBold", "Regular"};
+        int index = 10;
+        for (size_t i = 0; i < styles.size(); ++i)
+            for (const int size : {9, 12, 24, 48}) {
+                w.chooseToolPreset(index++);
+                QCOMPARE(t.tool, Tool::Type);
+                QCOMPARE(t.text.family, i == 3 ? std::string("JetBrains Mono") : std::string("Inter"));
+                QCOMPARE(t.text.style, styles[i]);
+                QCOMPARE(t.text.size, float(size));
+            }
+    }
+
     void convertToolPresets()
     {
         MainWindow w;

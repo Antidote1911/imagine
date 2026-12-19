@@ -110,7 +110,10 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("allLayers"), tools.wand.allLayers);
         m.insert(QStringLiteral("sampleSize"), tools.wand.sampleSize);
         break;
-    case Tool::Crop: m.insert(QStringLiteral("cropDelete"), tools.cropDelete); break;
+    case Tool::Crop:
+        m.insert(QStringLiteral("cropDelete"), tools.cropDelete);
+        m.insert(QStringLiteral("cropFields"), tools.crop.save());
+        break;
     case Tool::RectMarquee:
     case Tool::EllipseMarquee:
     case Tool::MagneticLasso: {
@@ -126,12 +129,18 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         } else if (style.kind == RectStyle::FixedSize) {
             m.insert(QStringLiteral("sizeW"), style.sizeW);
             m.insert(QStringLiteral("sizeH"), style.sizeH);
+            m.insert(QStringLiteral("unitW"), style.unitW);
+            m.insert(QStringLiteral("unitH"), style.unitH);
         }
         break;
     }
     case Tool::Pen: m.insert(QStringLiteral("penShape"), tools.penShape); break;
     case Tool::Type:
-    case Tool::VerticalType: m.insert(QStringLiteral("textSize"), tools.text.size); break;
+    case Tool::VerticalType:
+        m.insert(QStringLiteral("textSize"), tools.text.size);
+        m.insert(QStringLiteral("textFamily"), QString::fromStdString(tools.text.family));
+        m.insert(QStringLiteral("textStyle"), QString::fromStdString(tools.text.style));
+        break;
     case Tool::Rectangle:
     case Tool::EllipseShape:
     case Tool::Polygon:
@@ -215,7 +224,10 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         flag("allLayers", tools.wand.allLayers);
         number("sampleSize", tools.wand.sampleSize, 1, 101);
         break;
-    case Tool::Crop: flag("cropDelete", tools.cropDelete); break;
+    case Tool::Crop:
+        flag("cropDelete", tools.cropDelete);
+        if (m.contains("cropFields")) tools.crop.load(m.value("cropFields").toStringList());
+        break;
     case Tool::RectMarquee:
     case Tool::EllipseMarquee:
     case Tool::MagneticLasso: {
@@ -226,13 +238,17 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         number("style", style.kind, RectStyle::Normal, RectStyle::FixedSize);
         real(m.value(QStringLiteral("ratioW")), style.ratioW, 0.001, 999);
         real(m.value(QStringLiteral("ratioH")), style.ratioH, 0.001, 999);
-        number("sizeW", style.sizeW, 1, 30000);
-        number("sizeH", style.sizeH, 1, 30000);
+        real(m.value("sizeW"), style.sizeW, 1, 30000);
+        real(m.value("sizeH"), style.sizeH, 1, 30000);
+        number("unitW", style.unitW, 0, 6);
+        number("unitH", style.unitH, 0, 6);
         break;
     }
     case Tool::Pen: flag("penShape", tools.penShape); break;
     case Tool::Type:
     case Tool::VerticalType:
+        if (m.contains("textFamily")) tools.setTextFamily(m.value("textFamily").toString());
+        if (m.contains("textStyle")) tools.setTextStyle(m.value("textStyle").toString());
         if (m.contains(QStringLiteral("textSize"))) {
             double size = tools.text.size;
             real(m.value(QStringLiteral("textSize")), size, 0.01, 1296);
@@ -448,7 +464,7 @@ std::vector<ToolPreset> ToolPresetLibrary::defaults()
     return {
         {tr("Correcteur 30 px"), Healing, {{"brush", brush(30)}}, {}},
         {tr("Sélection carrée"), RectMarquee, {{"style", int(RectStyle::FixedRatio)}, {"ratioW", 1.0}, {"ratioH", 1.0}}, {}},
-        {tr("Sélection 1920 x 1080 px"), RectMarquee, {{"style", int(RectStyle::FixedSize)}, {"sizeW", 1920}, {"sizeH", 1080}}, {}},
+        {tr("Sélection 1920 x 1080 px"), RectMarquee, {{"style", int(RectStyle::FixedSize)}, {"sizeW", 1920}, {"sizeH", 1080}, {"unitW", 0}, {"unitH", 0}}, {}},
         {tr("Lasso magnétique avec contour progressif de 2 px"), MagneticLasso, {{"feather", 2}}, {}},
         {tr("Recadrage en conservant les pixels"), Crop, {{"cropDelete", false}}, {}},
         {tr("Remplir la couleur exacte"), PaintBucket, {{"tolerance", 0}, {"antialias", false}}, {}},
@@ -764,12 +780,13 @@ void ToolPresetList::askLoadSet(bool replace)
     else QSettings().setValue(QStringLiteral("toolPresets/lastDir"), QFileInfo(path).absolutePath());
 }
 
-void ToolPresetList::askResetSet(const QString& path)
+void ToolPresetList::askResetSet(ToolPresetLibrary::Set set, const QString& path)
 {
     const QString title = tr("Outils prédéfinis");
-    QMessageBox box(QMessageBox::Question, title, path.isEmpty()
+    const auto name = path.isEmpty() ? ToolPresetLibrary::setName(set) : QFileInfo(path).completeBaseName();
+    QMessageBox box(QMessageBox::Question, title, name.isEmpty()
         ? tr("Remplacer les outils prédéfinis actuels par ceux d'origine ?")
-        : tr("Remplacer les outils prédéfinis actuels par le jeu « %1 » ?").arg(QFileInfo(path).completeBaseName()),
+        : tr("Remplacer les outils prédéfinis actuels par le jeu « %1 » ?").arg(name),
         QMessageBox::Ok | QMessageBox::Cancel, this);
     box.setTextFormat(Qt::PlainText);
     box.setInformativeText(tr("Ajouter place le jeu à la suite des outils prédéfinis actuels."));
@@ -783,7 +800,7 @@ void ToolPresetList::askResetSet(const QString& path)
     }
     auto& lib = ToolPresetLibrary::instance();
     QString error;
-    const bool ok = path.isEmpty() ? lib.resetSet(mode, error) : lib.loadSet(path, mode, error);
+    const bool ok = path.isEmpty() ? lib.resetSet(mode, error, set) : lib.loadSet(path, mode, error);
     if (!ok) QMessageBox::warning(this, title, error);
 }
 
@@ -797,7 +814,8 @@ void ToolPresetList::fillMenu(QMenu& menu)
     menu.addSeparator();
     auto* reset = menu.addAction(tr("Réinitialiser les outils prédéfinis…"));
     reset->setObjectName(QStringLiteral("resetToolPresets"));
-    connect(reset, &QAction::triggered, this, [this] { askResetSet(); });
+    using Set = ToolPresetLibrary::Set;
+    connect(reset, &QAction::triggered, this, [this] { askResetSet(Set::Defaults); });
     connect(menu.addAction(tr("Charger des outils prédéfinis…")), &QAction::triggered, this, [this] { askLoadSet(false); });
     auto* save = menu.addAction(tr("Enregistrer les outils prédéfinis…"));
     save->setEnabled(!ToolPresetLibrary::instance().presets().empty());
@@ -828,13 +846,19 @@ void ToolPresetList::fillMenu(QMenu& menu)
     menu.addSeparator();
     connect(menu.addAction(tr("Réinitialiser l'outil")), &QAction::triggered, this, [this] { emit resetRequested(false); });
     connect(menu.addAction(tr("Réinitialiser tous les outils")), &QAction::triggered, this, [this] { emit resetRequested(true); });
+    menu.addSeparator();
+    for (const auto set : {Set::PrintSize, Set::TypeSize}) {
+        auto* entry = menu.addAction(ToolPresetLibrary::setName(set));
+        entry->setObjectName(set == Set::PrintSize ? QStringLiteral("printSizeSet") : QStringLiteral("typeSizeSet"));
+        connect(entry, &QAction::triggered, this, [this, set] { askResetSet(set); });
+    }
     const auto paths = ToolPresetLibrary::savedSets();
     if (!paths.isEmpty()) menu.addSeparator();
     for (const QString& path : paths) {
         auto* entry = menu.addAction(QFileInfo(path).completeBaseName().replace('&', QStringLiteral("&&")));
         entry->setData(path);
         entry->setToolTip(path);
-        connect(entry, &QAction::triggered, this, [this, path] { askResetSet(path); });
+        connect(entry, &QAction::triggered, this, [this, path] { askResetSet(Set::Defaults, path); });
     }
 }
 

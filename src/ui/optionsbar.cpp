@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "preferences.h"
 #include "session.h"
 #include "valuescrub.h"
 #include "typefields.h"
@@ -320,6 +321,7 @@ OptionsBar::OptionsBar(ToolState* tools, QWidget* parent) : QToolBar(tr("Options
     selectPage(patch_, SelectKind::Patch);
     selectPage(contentMove_, SelectKind::ContentMove);
     stack_->addWidget(object_.widget);
+    marquee_.widget = scrollableRow(marquee_.widget);
     stack_->addWidget(marquee_.widget);
     stack_->addWidget(lasso_.widget);
     stack_->addWidget(magnetic_.widget);
@@ -4860,18 +4862,31 @@ void OptionsBar::showArtHistoryMode()
     box->setCurrentIndex(artColorModes_ && row >= 3 ? row : 0);
 }
 
-void OptionsBar::setBrushTarget(Session* session)
+bool OptionsBar::updateDocumentUnits()
 {
+    const auto* session = documentTarget_.data();
+    const auto bounds = session ? session->doc().bounds() : img::Rect{0, 0, 1, 1};
+    const QSize size(std::max(1, bounds.w), std::max(1, bounds.h));
+    const double dpi = session ? std::max(1., double(session->doc().resolution)) : 72.;
+    if (size == documentSize_ && dpi == documentDpi_) return false;
+    documentSize_ = size;
+    documentDpi_ = dpi;
+    return true;
+}
+
+void OptionsBar::setDocumentTarget(Session* session)
+{
+    documentTarget_ = session;
+    if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     artColorModes_ = session && session->artHistoryColorModes();
     showArtHistoryMode();
-    mixerTarget_ = session;
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }
 
 std::array<float, 4> OptionsBar::mixerForeground() const
 {
     const auto fg = toRgba8(tools_->foreground);
-    if (mixerTarget_) return mixerTarget_->mixerColor(fg);
+    if (documentTarget_) return documentTarget_->mixerColor(fg);
     return {fg.r / 255.f, fg.g / 255.f, fg.b / 255.f, 1};
 }
 
@@ -4883,7 +4898,7 @@ void OptionsBar::refreshMixerLoad()
     const auto fg = mixerForeground();
     const bool same = m.color == fg;
     const auto next = same ? m.reservoir : std::optional(fg);
-    const bool linear = mixerTarget_ && !mixerTarget_->grayTarget() && img::linearLight(mixerTarget_->doc().color.format);
+    const bool linear = documentTarget_ && !documentTarget_->grayTarget() && img::linearLight(documentTarget_->doc().color.format);
     const auto rgba = [linear](const std::array<float, 4>& c) {
         const auto byte = [](float x) { return static_cast<int>(std::lround(255 * std::clamp(x, 0.f, 1.f))); };
         const auto rgb = [&](float x) { return byte(linear ? img::linearToSrgb(x) : x); };
@@ -4932,7 +4947,7 @@ void OptionsBar::setEraseHistoryAvailable(bool available)
 }
 
 // Style, L et H d'un rectangle tracé, dans l'ordre de Photoshop : Style, L, bouton d'échange, H. Les champs
-// montrent les proportions (Proportions fixes) ou la taille en pixels (Taille fixe) ; grisés en Normal
+// montrent les proportions (Proportions fixes) ou la taille dans l'unité de chaque axe (Taille fixe) ; grisés en Normal
 void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<RectStyle*()> target)
 {
     l->addWidget(new QLabel(tr("Style :")));
@@ -4944,6 +4959,10 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
     auto* height = new QDoubleSpinBox;
     width->setObjectName(QLatin1String(name) + QStringLiteral("StyleWidth"));
     height->setObjectName(QLatin1String(name) + QStringLiteral("StyleHeight"));
+    const bool marquee = QLatin1String(name) == QLatin1String("marquee");
+    const auto scaleOf = [this, width](QDoubleSpinBox* f, int unit) {
+        return Preferences::unitPixels(unit, f == width ? documentSize_.width() : documentSize_.height(), documentDpi_);
+    };
     l->addWidget(new QLabel(tr("L :")));
     l->addWidget(width);
     QToolButton* swap = iconButton("arrow-left-right", tr("Intervertir la hauteur et la largeur"), true);
@@ -4957,18 +4976,41 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
         const RectStyle style = s ? *s : RectStyle{};
         kind->setCurrentIndex(style.kind);
         const bool size = style.kind == RectStyle::FixedSize;
-        for (QDoubleSpinBox* f : {width, height}) {
-            f->setDecimals(size ? 0 : 3);
-            f->setRange(size ? 1 : 0.001, size ? 30000 : 999);
-            f->setSuffix(size ? tr(" px") : QString());
-            f->setFixedWidth(size ? 72 : 64);
+        const auto dimension = [&](QDoubleSpinBox* f, double pixels, int unit, double ratio) {
+            const double scale = scaleOf(f, unit);
+            f->setDecimals(size && unit == 0 ? 0 : 3);
+            f->setRange(size ? 1 / scale : 0.001, size ? 30000 / scale : 999);
+            f->setSuffix(size ? (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit)) : QString());
+            f->setFixedWidth(size ? (unit ? 102 : 72) : 64);
             f->setEnabled(s && style.kind != RectStyle::Normal);
-        }
+            f->setValue(size ? pixels / scale : ratio);
+            if (marquee) {
+                f->setContextMenuPolicy(size ? Qt::ActionsContextMenu : Qt::DefaultContextMenu);
+                for (auto* a : f->actions()) a->setChecked(a->data().toInt() == unit);
+            }
+        };
+        dimension(width, style.sizeW, style.unitW, style.ratioW);
+        dimension(height, style.sizeH, style.unitH, style.ratioH);
         swap->setEnabled(s && style.kind != RectStyle::Normal);
-        width->setValue(size ? style.sizeW : style.ratioW);
-        height->setValue(size ? style.sizeH : style.ratioH);
     };
     styleSyncs_.push_back(sync);
+    if (marquee) {
+        syncMarquee_ = sync;
+        const auto units = Preferences::unitNames();
+        for (auto* field : {width, height})
+            for (int unit = 0; unit < units.size(); ++unit) {
+                auto* action = field->addAction(units[unit]);
+                action->setCheckable(true);
+                action->setData(unit);
+                connect(action, &QAction::triggered, this, [=, this] {
+                    if (RectStyle* s = target(); s && s->kind == RectStyle::FixedSize) {
+                        (field == width ? s->unitW : s->unitH) = unit;
+                        sync();
+                        emit changed();
+                    }
+                });
+            }
+    }
     connect(kind, &QComboBox::currentIndexChanged, this, [=, this](int i) {
         if (RectStyle* s = target(); s && !syncing_) {
             s->kind = i;
@@ -4976,25 +5018,26 @@ void OptionsBar::styleControls(QHBoxLayout* l, const char* name, std::function<R
             emit changed();
         }
     });
-    const auto apply = [=, this] {
+    const auto applyDimension = [=, this](QDoubleSpinBox* field) {
         RectStyle* s = target();
         if (!s || syncing_) return;
         if (s->kind == RectStyle::FixedSize) {
-            s->sizeW = static_cast<int>(width->value());
-            s->sizeH = static_cast<int>(height->value());
+            const int unit = field == width ? s->unitW : s->unitH;
+            const double pixels = field->value() * scaleOf(field, unit);
+            (field == width ? s->sizeW : s->sizeH) = std::clamp(pixels, 1., 30000.);
         } else {
-            s->ratioW = width->value();
-            s->ratioH = height->value();
+            (field == width ? s->ratioW : s->ratioH) = field->value();
         }
         emit changed();
     };
-    connect(width, &QDoubleSpinBox::valueChanged, this, apply);
-    connect(height, &QDoubleSpinBox::valueChanged, this, apply);
+    connect(width, &QDoubleSpinBox::valueChanged, this, [=] { applyDimension(width); });
+    connect(height, &QDoubleSpinBox::valueChanged, this, [=] { applyDimension(height); });
     connect(swap, &QToolButton::clicked, this, [=, this] {
         RectStyle* s = target();
         if (!s) return;
         std::swap(s->ratioW, s->ratioH);
         std::swap(s->sizeW, s->sizeH);
+        std::swap(s->unitW, s->unitH);
         sync();
         emit changed();
     });
@@ -5008,6 +5051,7 @@ void OptionsBar::setObjectPreviewKey(const QString& key)
 void OptionsBar::refresh()
 {
     if (gradientMenu_ && gradientMenu_->atPointer && tools_->tool != Tool::Gradient) gradientMenu_->close();
+    updateDocumentUnits();
     for (const auto& sync : styleSyncs_) sync();
     if (moveAuto_) {
         syncing_ = true;
