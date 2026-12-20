@@ -14,6 +14,8 @@ This page is for people who want to compile Imagine or change its code. To just 
 - Qt 6.5 or newer
 - zlib
 - LibRaw (camera raw input, `libraw-dev` on Ubuntu)
+- On Linux, optional libunwind (`libunwind-dev` on Ubuntu) for crash stacks. Without it, native
+  capture records only the faulting instruction.
 - libheif with HEVC and AV1 decoders (`libheif-dev`, `libheif-plugin-libde265` and
   `libheif-plugin-dav1d` on Ubuntu 24.04)
 - HarfBuzz 2.0 or newer (OpenType menus)
@@ -40,6 +42,25 @@ IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
 ```
 
 Omit the test names to run the full interface suite and save all available screenshots.
+
+## Reading a crash report
+
+The JSON report includes the build, system, recent operations and active target. A session that
+ended without a recorded fatal signal or exception is marked `interrupted`. An unfinished step is
+a clue for reproduction. Confirm the cause independently. Reports and temporary journals are stored
+in `diagnostics` under Imagine’s local application data directory.
+
+Use the symbols ZIP from the exact build or the matching Arch package’s `.debug` file. The offline
+tool checks the ELF build ID or the Windows executable fingerprint before running `addr2line`.
+
+```sh
+python3 tools/diagnose_crash.py report.json --symbols Imagine-VERSION-linux-x86_64-symbols.zip
+python3 tools/diagnose_crash.py report.json --events 100
+```
+
+For Windows use the Windows symbols ZIP and, if needed, `--addr2line x86_64-w64-mingw32-addr2line`.
+Rebuilding the same version can change addresses. Keep symbols for each build. For local builds,
+choose `RelWithDebInfo` and pass the unstripped executable to `--symbols`.
 
 ## Installing system-wide
 

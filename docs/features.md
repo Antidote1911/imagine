@@ -21,6 +21,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and graphics card, followed by links to the official website and GitHub source code on one line.
   The other tabs contain system information, credits and licenses. Copy information puts the version and
   technical details on the clipboard for a bug report.
+- **Crash reports.** To document a problem, enable diagnostics under Edit › Preferences › Performance.
+  This is off by default. Reproduce the problem and open Help › Crash Reports. After an interruption,
+  Imagine shows the report at the next interactive launch. You can also review the current session.
+  The Timeline tab lists the latest actions first, with the tool, layer and target. The JSON report tab
+  includes settings, memory usage and the call stack when available. Copy the JSON or save it to a file.
+  Include the expected result when sharing a report.
+  The local log keeps the last 100 diagnostic events and excludes images, document paths, layer names
+  and typed text. Nothing is sent automatically. Exiting normally or turning off diagnostics clears the
+  current log. You can review or delete any of the ten most recent reports.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow

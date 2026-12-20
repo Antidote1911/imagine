@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "diagnostics.h"
 #include "saveformats.h"
 #include "saveoptions.h"
 #include "colorpicker.h"
@@ -1598,7 +1599,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              Session* s = idleSession();
              if (!s || !s->canAdjust()) return;
              // Sur un objet dynamique, la sélection devient le masque filtrant : rien à demander
-             if (!s->doc().hasSelection() || s->smartFilterPending() || s->doc().activeLayer()->smart) {
+             const img::Layer* layer = s->doc().activeLayer();
+             if (!s->doc().hasSelection() || s->smartFilterPending() || (layer && layer->smart)) {
                  s->equalize(true);
              } else if (const auto whole = askEqualize(this)) {
                  s->equalize(*whole);
@@ -4197,6 +4199,10 @@ void MainWindow::createMenus()
                           (legacyUndo_ && id == QLatin1String("edit.toggleLastState"));
         const bool redo = id == QLatin1String("edit.redo") || id == QLatin1String("history.stepForward");
         connect(a, &QAction::triggered, this, [this, a, id, recordable, run = h->run, keepsTransform, id_keeps_text, filterCommand, undo, redo] {
+            if (diagnostics::enabled()) diagnostics::record("command.begin", currentSession(), &tools_, {{"id", id}});
+            const auto finishCommand = qScopeGuard([&] {
+                if (diagnostics::enabled()) diagnostics::record("command.end", currentSession(), &tools_, {{"id", id}});
+            });
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
             const bool announced = recordable && actionsPanel_;
@@ -4324,6 +4330,8 @@ void MainWindow::createMenus()
         AboutDialog box(this);
         box.exec();
     });
+    help->addAction(tr("Rapports de plantage…"), this, [this] { diagnostics::showReports(this); })
+        ->setObjectName(QStringLiteral("diagnosticReportsAction"));
 #ifdef Q_OS_WIN
     // Mises à jour : seulement la version Windows (sous Linux, le gestionnaire de paquets ou l'AppImage s'en chargent)
     help->addSeparator();
@@ -4541,6 +4549,7 @@ void MainWindow::setTool(Tool tool)
     if (CanvasWidget* c = currentCanvas(); c && leavingCrop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
+    if (diagnostics::enabled()) diagnostics::record("tool.selected", currentSession(), &tools_);
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
     if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
@@ -5223,6 +5232,10 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         }
     }
     auto* canvas = new CanvasWidget(session, &tools_);
+    diagnostics::record("document.created", session, &tools_);
+    connect(session, &Session::layersChanged, canvas, [this, session] {
+        diagnostics::record("target.changed", session, &tools_);
+    });
     canvas->addAction(commands_[QStringLiteral("type.togglePointParagraph")]); // raccourci admis pendant la saisie
     // Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document garde la session de la première
     if (!qobject_cast<CanvasWidget*>(session->parent())) {
@@ -6005,6 +6018,8 @@ bool MainWindow::openPresetFile(const QString& path, const QString& panel)
 
 bool MainWindow::openFile(const QString& path, const QString& format)
 {
+    if (diagnostics::enabled()) diagnostics::record("file.open.begin", nullptr, nullptr, {{"type", diagnostics::fileType(path)}, {"forced", !format.isEmpty()}});
+    const auto finishOpen = qScopeGuard([] { diagnostics::record("file.open.end"); });
     if (format.isEmpty()) {
         const QString panel = presetPanels.value(QFileInfo(path).suffix().toLower());
         if (!panel.isEmpty()) return openPresetFile(path, panel);
@@ -6173,6 +6188,8 @@ bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteO
 
 bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QString* failure, const imageio::WriteOptions* options)
 {
+    if (diagnostics::enabled()) diagnostics::record("file.save.begin", s, &tools_, {{"copy", copy}, {"type", diagnostics::fileType(path)}});
+    const auto finishSave = qScopeGuard([] { diagnostics::record("file.save.end"); });
     const auto refuse = [&](const QString& why) {
         if (failure) *failure = why;
         else QMessageBox::warning(this, tr("Enregistrement impossible"), tr("« %1 » n'a pas pu être enregistré :\n%2").arg(QFileInfo(path).fileName(), why));
@@ -8755,6 +8772,7 @@ void MainWindow::currentChanged()
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i); c && c != currentCanvas() && c->cropPending()) c->cancelCrop();
     Session* s = currentSession();
+    diagnostics::record("document.activated", s, &tools_);
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
     channelsPanel_->setSession(s);
@@ -13405,6 +13423,16 @@ void MainWindow::openPreferences(int page)
     }
     if (p.useGpu != prefs_.useGpu)
         QMessageBox::information(this, tr("Préférences"), tr("Le changement de processeur graphique prendra effet au prochain lancement d'Imagine."));
+    if (p.crashReports != diagnostics::enabled()) {
+        if (!p.crashReports) diagnostics::stop();
+        else if (diagnostics::start()) {
+            diagnostics::graphicsReady();
+            diagnostics::record("diagnostic.enabled", currentSession(), &tools_);
+        } else {
+            p.crashReports = false;
+            QMessageBox::warning(this, tr("Diagnostic"), tr("Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
+        }
+    }
     prefs_ = p;
     prefs_.save();
     applyPreferences();

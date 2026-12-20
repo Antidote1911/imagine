@@ -1073,6 +1073,7 @@ signals:
     void pathsChanged(); // tracés, tracé choisi ou points d'un tracé
     void slicesChanged();
     void guidesChanged();
+    void paintTargetChanging(); // la vue termine le trait sur sa cible et abandonne les aperçus différés
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();
@@ -1082,6 +1083,7 @@ signals:
     void samplersChanged();
 
 private:
+    void beforeTargetChange();
     enum class Nudge { None, First, Join, Recorded };
     Nudge nudge_ = Nudge::None;
     QString nudgeTarget_;

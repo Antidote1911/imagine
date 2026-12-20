@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.24.0 LANGUAGES CXX)
+project(Imagine VERSION 0.25.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -364,6 +364,7 @@ add_library(imagine_ui STATIC
     src/ui/documentarea.h src/ui/documentarea.cpp
     src/ui/homescreen.h   src/ui/homescreen.cpp
     src/ui/aboutdialog.h  src/ui/aboutdialog.cpp
+    src/ui/diagnostics.h src/ui/diagnostics.cpp src/ui/crashcapture.h src/ui/crashcapture.cpp
     src/ui/characterpanel.h src/ui/characterpanel.cpp
     src/ui/typefields.h src/ui/typefields.cpp
     src/ui/opentype.h src/ui/opentype.cpp
@@ -442,6 +443,21 @@ add_library(imagine_ui STATIC
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(IMAGINE_UNWIND_INCLUDE libunwind.h)
+    find_library(IMAGINE_UNWIND_LIB unwind)
+    if(IMAGINE_UNWIND_INCLUDE AND IMAGINE_UNWIND_LIB)
+        target_compile_definitions(imagine_ui PRIVATE IMAGINE_UNWIND)
+        target_include_directories(imagine_ui PRIVATE ${IMAGINE_UNWIND_INCLUDE})
+        target_link_libraries(imagine_ui PRIVATE ${IMAGINE_UNWIND_LIB})
+    endif()
+elseif(WIN32)
+    target_link_libraries(imagine_ui PRIVATE psapi)
+endif()
+set(IMAGINE_REVISION "" CACHE STRING "Révision de la construction pour les rapports de plantage")
+if(IMAGINE_REVISION MATCHES "^[0-9a-fA-F]+$")
+    target_compile_definitions(imagine_ui PRIVATE IMAGINE_REVISION="${IMAGINE_REVISION}")
+endif()
 target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB harfbuzz::harfbuzz)
 if(UNIX AND NOT APPLE AND TARGET Qt6::GuiPrivate)
     # QX11Info pour les pipettes sur un bureau X11 sans compositeur.

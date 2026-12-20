@@ -2867,6 +2867,10 @@
         <source>La barre d’espace donne accès aux outils de navigation.</source>
         <translation>Hold the spacebar to use the navigation tools.</translation>
     </message>
+    <message>
+        <source>Pour définir la source, sélectionnez un calque de pixels ou choisissez « Tous les calques ».</source>
+        <translation>To set the source, select a pixel layer or choose “All Layers”.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -13444,6 +13448,18 @@ Do you want to continue?</translation>
         <source>Peignez sur l’image. Alt inverse le pinceau.</source>
         <translation>Paint on the image. Hold Alt to reverse the brush.</translation>
     </message>
+    <message>
+        <source>Rapports de plantage…</source>
+        <translation>Crash Reports…</translation>
+    </message>
+    <message>
+        <source>Diagnostic</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible.</source>
+        <translation>Could not start the diagnostic log. Check write permissions and free space.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -17579,6 +17595,18 @@ Do you want to continue?</translation>
     <message>
         <source>Ignorer la transformation lors du placement</source>
         <translation>Skip Transform when Placing</translation>
+    </message>
+    <message>
+        <source>Activer le diagnostic des plantages</source>
+        <translation>Enable crash diagnostics</translation>
+    </message>
+    <message>
+        <source>Conserve localement les 100 derniers événements techniques, sans image, nom de fichier ni texte saisi. Aucun envoi automatique. Consultez les rapports dans Aide › Rapports de plantage.</source>
+        <translation>Stores the last 100 diagnostic events locally, without images, document names or typed text. Nothing is sent automatically. View reports under Help › Crash Reports.</translation>
+    </message>
+    <message>
+        <source>Diagnostic</source>
+        <translation>Diagnostics</translation>
     </message>
 </context>
 <context>
@@ -29960,6 +29988,14 @@ Data points must be set before measurements can be recorded.</translation>
         <source>droplet</source>
         <translation>droplet</translation>
     </message>
+    <message>
+        <source>Diagnostic</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible.</source>
+        <translation>Could not start the diagnostic log. Check write permissions and free space.</translation>
+    </message>
 </context>
 <context>
     <name>orafile</name>
@@ -30528,6 +30564,333 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Modifier le développement RAW</source>
         <translation>Edit RAW Development</translation>
+    </message>
+</context>
+<context>
+    <name>Diagnostics</name>
+    <message>
+        <source>Rapports de plantage</source>
+        <translation>Crash Reports</translation>
+    </message>
+    <message>
+        <source>Diagnostic actif. Les 100 derniers événements restent sur cet ordinateur. Rien n’est envoyé automatiquement.</source>
+        <translation>Diagnostics are on. The last 100 events stay on this computer. Nothing is sent automatically.</translation>
+    </message>
+    <message>
+        <source>Diagnostic désactivé. Activez-le dans Édition › Préférences › Performances avant de reproduire un problème.</source>
+        <translation>Diagnostics are off. Enable them under Edit › Preferences › Performance before reproducing a problem.</translation>
+    </message>
+    <message>
+        <source>Session interrompue</source>
+        <translation>Interrupted session</translation>
+    </message>
+    <message>
+        <source>Session en cours</source>
+        <translation>Current session</translation>
+    </message>
+    <message>
+        <source>Vérifiez le rapport avant de le partager. Il contient la configuration, les outils, les réglages techniques et, si possible, la pile d’appels. Les dix derniers rapports sont conservés.</source>
+        <translation>Review the report before sharing. It includes system details, tools, technical settings and the call stack when available. The ten most recent reports are kept.</translation>
+    </message>
+    <message>
+        <source>Enregistrer sous…</source>
+        <translation>Save As…</translation>
+    </message>
+    <message>
+        <source>Supprimer…</source>
+        <translation>Delete…</translation>
+    </message>
+    <message>
+        <source>Ce rapport est illisible.</source>
+        <translation>This report cannot be read.</translation>
+    </message>
+    <message>
+        <source>Aucun rapport enregistré.</source>
+        <translation>No reports saved.</translation>
+    </message>
+    <message>
+        <source>État actuel de la session.</source>
+        <translation>Current session snapshot.</translation>
+    </message>
+    <message>
+        <source>La session s’est arrêtée sans fermeture normale. La cause n’a pas pu être déterminée.</source>
+        <translation>The session ended unexpectedly. The cause could not be determined.</translation>
+    </message>
+    <message>
+        <source>Plantage détecté (%1) dans le fil %2.</source>
+        <translation>A crash (%1) occurred on thread %2.</translation>
+    </message>
+    <message>
+        <source>La dernière étape enregistrée est « %1 ».</source>
+        <translation>The last recorded step is “%1”.</translation>
+    </message>
+    <message>
+        <source>Écriture du journal interrompue. Le rapport est incomplet.</source>
+        <translation>Logging stopped. The report is incomplete.</translation>
+    </message>
+    <message>
+        <source>Enregistrer le rapport</source>
+        <translation>Save Report</translation>
+    </message>
+    <message>
+        <source>Rapport JSON (*.json)</source>
+        <translation>JSON report (*.json)</translation>
+    </message>
+    <message>
+        <source>Impossible d’enregistrer ce rapport.</source>
+        <translation>Could not save this report.</translation>
+    </message>
+    <message>
+        <source>Supprimer définitivement ce rapport de cet ordinateur ?</source>
+        <translation>Permanently delete this report from this computer?</translation>
+    </message>
+    <message>
+        <source>Impossible de supprimer ce rapport.</source>
+        <translation>Could not delete this report.</translation>
+    </message>
+    <message>
+        <source>Démarrage</source>
+        <translation>Startup</translation>
+    </message>
+    <message>
+        <source>Affichage prêt</source>
+        <translation>Display ready</translation>
+    </message>
+    <message>
+        <source>Diagnostic activé</source>
+        <translation>Diagnostics enabled</translation>
+    </message>
+    <message>
+        <source>Création du document</source>
+        <translation>Document created</translation>
+    </message>
+    <message>
+        <source>Document actif</source>
+        <translation>Active document</translation>
+    </message>
+    <message>
+        <source>Début de commande</source>
+        <translation>Command started</translation>
+    </message>
+    <message>
+        <source>Fin de commande</source>
+        <translation>Command ended</translation>
+    </message>
+    <message>
+        <source>Ouverture</source>
+        <translation>Opening</translation>
+    </message>
+    <message>
+        <source>Fin de l’ouverture</source>
+        <translation>Opening ended</translation>
+    </message>
+    <message>
+        <source>Enregistrement</source>
+        <translation>Saving</translation>
+    </message>
+    <message>
+        <source>Fin de l’enregistrement</source>
+        <translation>Saving ended</translation>
+    </message>
+    <message>
+        <source>Outil sélectionné</source>
+        <translation>Tool selected</translation>
+    </message>
+    <message>
+        <source>Outil indisponible</source>
+        <translation>Tool unavailable</translation>
+    </message>
+    <message>
+        <source>Ajout à l’historique</source>
+        <translation>History entry</translation>
+    </message>
+    <message>
+        <source>Application du filtre</source>
+        <translation>Applying filter</translation>
+    </message>
+    <message>
+        <source>Aperçu du filtre</source>
+        <translation>Filter preview</translation>
+    </message>
+    <message>
+        <source>Aperçu du réglage</source>
+        <translation>Adjustment preview</translation>
+    </message>
+    <message>
+        <source>Application du réglage</source>
+        <translation>Applying adjustment</translation>
+    </message>
+    <message>
+        <source>Cible modifiée</source>
+        <translation>Target changed</translation>
+    </message>
+    <message>
+        <source>Changement de cible</source>
+        <translation>Leaving target</translation>
+    </message>
+    <message>
+        <source>Aperçu validé</source>
+        <translation>Preview accepted</translation>
+    </message>
+    <message>
+        <source>Aperçu annulé</source>
+        <translation>Preview canceled</translation>
+    </message>
+    <message>
+        <source>Clic</source>
+        <translation>Click</translation>
+    </message>
+    <message>
+        <source>Relâchement</source>
+        <translation>Release</translation>
+    </message>
+    <message>
+        <source>Début du trait</source>
+        <translation>Stroke started</translation>
+    </message>
+    <message>
+        <source>Validation du trait</source>
+        <translation>Committing stroke</translation>
+    </message>
+    <message>
+        <source>Fin du trait</source>
+        <translation>Stroke ended</translation>
+    </message>
+    <message>
+        <source>Source prélevée</source>
+        <translation>Source sampled</translation>
+    </message>
+    <message>
+        <source>Prélèvement refusé</source>
+        <translation>Sampling refused</translation>
+    </message>
+    <message>
+        <source>Calcul de l’incrustation</source>
+        <translation>Preparing overlay</translation>
+    </message>
+    <message>
+        <source>Incrustation prête</source>
+        <translation>Overlay ready</translation>
+    </message>
+    <message>
+        <source>Incrustation indisponible</source>
+        <translation>Overlay unavailable</translation>
+    </message>
+    <message>
+        <source>Aucun</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Groupe</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>Arrière-plan</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Pixels</source>
+        <translation>Pixels</translation>
+    </message>
+    <message>
+        <source>Réglage</source>
+        <translation>Adjustment</translation>
+    </message>
+    <message>
+        <source>Remplissage</source>
+        <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Objet dynamique</source>
+        <translation>Smart object</translation>
+    </message>
+    <message>
+        <source>Forme</source>
+        <translation>Shape</translation>
+    </message>
+    <message>
+        <source>Texte</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>Plan de travail</source>
+        <translation>Artboard</translation>
+    </message>
+    <message>
+        <source>Cadre</source>
+        <translation>Frame</translation>
+    </message>
+    <message>
+        <source>Filtre</source>
+        <translation>Filter</translation>
+    </message>
+    <message>
+        <source>Masque rapide</source>
+        <translation>Quick mask</translation>
+    </message>
+    <message>
+        <source>Couche alpha</source>
+        <translation>Alpha channel</translation>
+    </message>
+    <message>
+        <source>Masque filtrant</source>
+        <translation>Filter mask</translation>
+    </message>
+    <message>
+        <source>Masque de fusion</source>
+        <translation>Layer mask</translation>
+    </message>
+    <message>
+        <source>Calque vide</source>
+        <translation>Empty layer</translation>
+    </message>
+    <message>
+        <source>Clic droit</source>
+        <translation>Right click</translation>
+    </message>
+    <message>
+        <source>Clic central</source>
+        <translation>Middle click</translation>
+    </message>
+    <message>
+        <source>Maj</source>
+        <translation>Shift</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Chronologie</source>
+        <translation>Timeline</translation>
+    </message>
+    <message>
+        <source>Rapport JSON</source>
+        <translation>JSON report</translation>
+    </message>
+    <message>
+        <source>Heure</source>
+        <translation>Time</translation>
+    </message>
+    <message>
+        <source>Étape</source>
+        <translation>Step</translation>
+    </message>
+    <message>
+        <source>Outil ou commande</source>
+        <translation>Tool or command</translation>
+    </message>
+    <message>
+        <source>Calque</source>
+        <translation>Layer</translation>
+    </message>
+    <message>
+        <source>Cible</source>
+        <translation>Target</translation>
+    </message>
+    <message>
+        <source>Copier le JSON</source>
+        <translation>Copy JSON</translation>
     </message>
 </context>
 </TS>

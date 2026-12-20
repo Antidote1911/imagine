@@ -59,6 +59,7 @@ struct Preferences {
     int historyStates = 50;
     int cacheLevels = 4;
     bool useGpu = true; // prend effet au prochain lancement
+    bool crashReports = false;
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;
     bool showHomeRecentFiles = true;

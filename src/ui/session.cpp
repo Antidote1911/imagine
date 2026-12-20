@@ -1,5 +1,6 @@
 #include "toolstate.h"
 #include "session.h"
+#include "diagnostics.h"
 
 #include "core/mockup.h"
 #include "core/livegradient.h"
@@ -852,6 +853,7 @@ void Session::nudge(const QString& target, int pauseMs, const std::function<void
 
 void Session::commit(const QString& label, img::History::Change change)
 {
+    if (diagnostics::enabled()) diagnostics::record("history.commit", this, nullptr, {{"kind", int(change)}});
     syncFilterMask();
     toggledFrom_ = -1;
     fresh_ = false;
@@ -959,9 +961,18 @@ void Session::jumpTo(int index)
     if (history_.jumpTo(index, doc_)) afterRestore(before);
 }
 
+// Un aperçu de réglage, de filtre ou de Pièce doit rendre ses pixels à la cible d'origine.
+void Session::beforeTargetChange()
+{
+    diagnostics::record("target.leaving", this);
+    emit paintTargetChanging();
+    if (previewing()) endPreview(false, {});
+}
+
 void Session::setActiveLayer(int i, bool reveal)
 {
     if (i == doc_.activeOrNone() || i < 0 || i >= doc_.layerCount()) return;
+    beforeTargetChange();
     syncFilterMask();
     doc_.setActive(i);
     if (reveal)
@@ -991,6 +1002,7 @@ void Session::syncLayerPath()
 
 void Session::addLayer()
 {
+    beforeTargetChange();
     doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     emit layersChanged();
     commit(tr("Nouveau calque"));
@@ -1078,6 +1090,7 @@ void Session::selectAllLayers()
         if (doc_.parentOf(i) < 0 && !doc_.layer(i).background) picked.push_back(i);
     if (picked.empty()) return;
     const int active = std::find(picked.begin(), picked.end(), doc_.active()) != picked.end() ? doc_.active() : picked.back();
+    beforeTargetChange();
     doc_.setActive(active);
     for (int i : picked) doc_.setLayerSelected(i, i != active);
     editingMask_ = false;
@@ -1087,6 +1100,7 @@ void Session::selectAllLayers()
 void Session::deselectLayers()
 {
     if (!doc_.hasActive() && doc_.selectedLayers().empty()) return;
+    beforeTargetChange();
     syncFilterMask();
     doc_.deselectLayers();
     // Comme pour un autre calque : plus de masque ciblé ni affiché, plus de tracé de calque de forme
@@ -1118,6 +1132,7 @@ void Session::toggleLayerSelected(int i)
         setActiveLayer(i);
         return;
     }
+    beforeTargetChange();
     if (i != doc_.activeOrNone()) {
         if (doc_.layer(i).selected) doc_.setLayerSelected(i, false);
         else { // il rejoint la sélection et devient actif
@@ -1141,6 +1156,7 @@ void Session::selectLayerRange(int i, const std::vector<int>& rows)
     // Sans calque actif, il n'y a pas de point de départ : le calque cliqué seul (PhotoCraft)
     const auto a = std::find(rows.begin(), rows.end(), doc_.activeOrNone()), b = std::find(rows.begin(), rows.end(), i);
     if (a == rows.end() || b == rows.end()) return setActiveLayer(i);
+    beforeTargetChange();
     const int active = doc_.active();
     doc_.setActive(active); // repart d'une sélection vide
     for (auto k = std::min(a, b); k <= std::max(a, b); ++k) doc_.setLayerSelected(*k, *k != active);
@@ -1150,6 +1166,7 @@ void Session::selectLayerRange(int i, const std::vector<int>& rows)
 
 void Session::removeLayer(bool withContent)
 {
+    beforeTargetChange();
     if (!withContent && activeIsGroup() && doc_.selectedLayers().size() == 1) {
         if (!doc_.ungroup(doc_.active())) return;
         emit layersChanged();
@@ -1557,6 +1574,7 @@ void Session::mergeDown()
 
 void Session::newGroup(const QString& name, img::BlendMode mode, int opacity)
 {
+    beforeTargetChange();
     ++groupCounter_;
     const int g = doc_.addGroup(name.toStdString());
     doc_.layer(g).blend = mode;
@@ -1568,6 +1586,7 @@ void Session::newGroup(const QString& name, img::BlendMode mode, int opacity)
 
 bool Session::groupSelected(const QString& name, img::BlendMode mode, int opacity, bool fromLayers)
 {
+    beforeTargetChange();
     const bool single = doc_.selectedBlocks().size() == 1;
     const int g = doc_.groupSelected(name.toStdString(), fromLayers);
     if (g < 0) return false;
@@ -2981,7 +3000,9 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
-    if (grayTarget()) return painted(img::fillColor(*paintTarget(), doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
+    img::Plane* target = paintTarget();
+    if (!target) return false;
+    if (grayTarget()) return painted(img::fillColor(*target, doc_.bounds(), targetGray(background), doc_.selection(), {}), label, img::History::Change::Other);
     if (layer->transparencyLocked()) { // pixels transparents verrouillés : la sélection prend l'arrière-plan
         img::FillOptions keep;
         keep.preserveTransparency = true;
@@ -3444,7 +3465,7 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     const bool locked = !grayTarget() && doc_.activeLayer()->transparencyLocked();
     // « Tous les calques » : la règle du pot sur l'image fusionnée ; avec le lissage ou les pixels transparents
     // verrouillés, celle de la baguette (PhotoCraft)
-    const bool wand = allLayers && (antialias || doc_.activeLayer()->transparencyLocked());
+    const bool wand = allLayers && (antialias || locked);
     img::Mask region = wand ? img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
                                               contiguous, antialias)
                             : img::bucketRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
@@ -3988,8 +4009,10 @@ bool Session::contentAwareFill(img::BlendMode mode, float opacity, bool preserve
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    img::Plane* target = paintTarget();
+    if (!target) return false;
     const bool keepAlpha = !grayTarget() && (preserveTransparency || layer->transparencyLocked());
-    return painted(img::contentAwareFill(*paintTarget(), doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt), label);
+    return painted(img::contentAwareFill(*target, doc_.selection(), doc_.bounds(), mode, opacity, keepAlpha, adapt), label);
 }
 
 QString Session::contentAwareFillUnavailable() const
@@ -4083,17 +4106,18 @@ img::PixelSource Session::imageSampler() const
 bool Session::removeStrokes(const std::vector<img::RemoveArea>& strokes, const RemoveSettings& settings)
 {
     img::Layer* layer = doc_.activeLayer();
-    if (!layer || !paintTarget() || targetLocked()) return false;
+    img::Plane* target = paintTarget();
+    if (!target || targetLocked()) return false;
     const bool gray = grayTarget();
     img::PixelSource sample;
     if (settings.allLayers && !gray) {
         sample = imageSampler();
     } else {
-        sample = img::PixelSource::of(*paintTarget());
+        sample = img::PixelSource::of(*target);
     }
     const img::Mask selection = doc_.hasSelection() ? doc_.selection() : img::Mask{};
     if (gray || !(settings.newLayer || layer->smart))
-        return painted(img::removeStrokes(*paintTarget(), strokes, sample, selection, !gray && layer->transparencyLocked(), doc_.bounds()),
+        return painted(img::removeStrokes(*target, strokes, sample, selection, !gray && layer->transparencyLocked(), doc_.bounds()),
                        toolName(Tool::Remove));
     img::Plane result;
     if (!doc_.color.format.plainRgb8()) result.pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
@@ -4139,6 +4163,8 @@ bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, con
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked()) return false;
+    img::Plane* target = paintTarget();
+    if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
     const img::Mask sel = doc_.selection();
     const img::ContentMove move = contentMoveOf(offset, settings, transform);
@@ -4146,7 +4172,7 @@ bool Session::contentAwareMove(QPoint offset, const PatchSettings& settings, con
         if (why) *why = contentMoveRefusal(c);
         return false;
     }
-    const img::Rect changed = img::contentAwareMove(*paintTarget(), sel, doc_.bounds(), move, keepAlpha,
+    const img::Rect changed = img::contentAwareMove(*target, sel, doc_.bounds(), move, keepAlpha,
                                                     settings.moveAllLayers && !grayTarget() ? imageSampler() : nullptr);
     if (changed.empty()) return false;
     // La sélection suit le contenu, là seulement où il est tombé sur l'image
@@ -4219,6 +4245,8 @@ bool Session::patch(QPoint offset, const PatchSettings& settings)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked() || offset.isNull()) return false;
+    img::Plane* target = paintTarget();
+    if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
     const img::Mask sel = doc_.selection();
     const bool destination = settings.destination;
@@ -4226,11 +4254,11 @@ bool Session::patch(QPoint offset, const PatchSettings& settings)
         // La sélection est remplie d'après son entourage ; l'endroit visé n'est jamais recopié tel quel
         const img::Rect to = sel.bounds().translated(offset.x(), offset.y());
         if (to.intersected(doc_.bounds()) != to) return false; // la pièce doit rester dans la zone de travail
-        return painted(img::patchFromContent(*paintTarget(), sel, doc_.bounds(), settings.patchColor, keepAlpha,
+        return painted(img::patchFromContent(*target, sel, doc_.bounds(), settings.patchColor, keepAlpha,
                                              settings.patchAllLayers && !grayTarget() ? imageSampler() : nullptr),
                        tr("Sélection de la pièce"));
     }
-    const img::Rect changed = img::patchSelection(*paintTarget(), sel, doc_.bounds(), offset.x(), offset.y(), destination, keepAlpha);
+    const img::Rect changed = img::patchSelection(*target, sel, doc_.bounds(), offset.x(), offset.y(), destination, keepAlpha);
     if (changed.empty()) return false;
     if (destination) {
         // Sélection rectangulaire et nette : elle suit la pièce
@@ -4250,8 +4278,10 @@ bool Session::patchWithPattern(const img::Pattern& pattern)
 {
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !doc_.hasSelection() || targetLocked() || !pattern.valid()) return false;
+    img::Plane* target = paintTarget();
+    if (!target) return false;
     const bool keepAlpha = !grayTarget() && layer->transparencyLocked();
-    return painted(img::patchFromSource(*paintTarget(), doc_.selection(), doc_.bounds(), img::patternSource(pattern, {}, paintTarget()->pixels.color(), grayTarget()), keepAlpha),
+    return painted(img::patchFromSource(*target, doc_.selection(), doc_.bounds(), img::patternSource(pattern, {}, target->pixels.color(), grayTarget()), keepAlpha),
                    tr("Pièce"));
 }
 
@@ -4259,11 +4289,11 @@ bool Session::redEye(QPoint at, int pupil, int darken, QRect box)
 {
     img::Layer* layer = doc_.activeLayer();
     box = box.intersected(docRect());
-    if (!layer || targetLocked() || (box.isEmpty() && !docRect().contains(at))) return false;
+    if (!layer || !layer->hasPixels() || grayTarget() || targetLocked() || (box.isEmpty() && !docRect().contains(at))) return false;
     // Un clic hors de la sélection ne fait rien
     if (box.isEmpty() && doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false;
-    const bool keepClear = !grayTarget() && layer->transparencyLocked();
-    const img::Rect changed = img::redEye(*paintTarget(), doc_.bounds(), at.x(), at.y(), static_cast<float>(pupil), static_cast<float>(darken),
+    const bool keepClear = layer->transparencyLocked();
+    const img::Rect changed = img::redEye(*layer, doc_.bounds(), at.x(), at.y(), static_cast<float>(pupil), static_cast<float>(darken),
                                           doc_.hasSelection() ? doc_.selection() : img::Mask{}, keepClear,
                                           box.isEmpty() ? img::Rect{} : img::Rect{box.x(), box.y(), box.width(), box.height()});
     return painted(changed, toolName(Tool::RedEye));
@@ -5157,6 +5187,7 @@ bool Session::inQuickMask() const
 
 void Session::toggleQuickMask(const img::AlphaChannel* defaults)
 {
+    beforeTargetChange();
     auto& channels = doc_.channels;
     const auto it = std::find_if(channels.begin(), channels.end(), [](const img::AlphaChannel& c) { return c.quickMask; });
     if (it == channels.end()) {
@@ -5236,6 +5267,7 @@ void Session::selectChannel(int c, bool add)
 {
     const int alphas = static_cast<int>(doc_.channels.size()), base = img::alphaBase(doc_);
     if (c < -1 || c >= base + alphas || (c >= img::panelColors(doc_) && c < base)) return;
+    beforeTargetChange();
     if (c == -1) { // composite : toutes les couches de couleur, les couches alpha cachées
         colorTarget_ = kAllColors;
         alphaTarget_ = -1;
@@ -5296,6 +5328,7 @@ QString Session::nextSpotName() const { return freeChannelName(doc_, tr("Ton dir
 
 int Session::insertChannel(img::AlphaChannel channel)
 {
+    beforeTargetChange();
     // Une copie du masque temporaire est une couche alpha ordinaire, indépendante du mode Masque.
     channel.quickMask = channel.fromNothing = false;
     auto& channels = doc_.channels;
@@ -5458,6 +5491,7 @@ bool Session::deleteChannel(int k)
         toggleQuickMask(); // la corbeille du panneau Couches rend la sélection, comme Q (#19852)
         return true;
     }
+    beforeTargetChange();
     doc_.channels.erase(doc_.channels.begin() + k);
     if (alphaTarget_ == k) selectChannel(-1, false);
     else if (alphaTarget_ > k) --alphaTarget_;
@@ -5518,6 +5552,7 @@ void Session::setEditingMask(bool on)
         emit pixelsChanged(docRect());
     }
     if (on == editingMask_) return;
+    beforeTargetChange();
     editingMask_ = on;
     emit layersChanged();
 }
@@ -5545,9 +5580,11 @@ void Session::setMaskOverlay(img::Rgba8 color, int opacity)
 
 bool Session::addMask(MaskKind kind)
 {
+    if (!doc_.hasActive() || hasMask()) return false;
+    if ((kind == MaskKind::RevealSelection || kind == MaskKind::HideSelection) && !doc_.hasSelection()) return false;
+    beforeTargetChange();
     img::Layer* layer = doc_.activeLayer();
     if (!layer || layer->mask) return false;
-    if ((kind == MaskKind::RevealSelection || kind == MaskKind::HideSelection) && !doc_.hasSelection()) return false;
     unlockBackground(*layer); // l'arrière-plan n'a pas de masque : il devient « Calque 0 »
     QString label = tr("Ajouter un masque de fusion");
     switch (kind) {
@@ -5576,6 +5613,8 @@ bool Session::addMask(MaskKind kind)
 
 void Session::deleteMask()
 {
+    if (!hasMask()) return;
+    beforeTargetChange();
     img::Layer* layer = doc_.activeLayer();
     if (!layer || !layer->mask) return;
     const auto anchor = img::patternAnchor(*layer, doc_.bounds());
@@ -6339,6 +6378,7 @@ void Session::setLayerFill(int i, const img::FillContent& fill)
 int Session::newContentLayer(const std::function<void(img::Layer&)>& content, const QString& name, const QString& kindName, img::BlendMode mode,
                              int opacityPercent, bool commitNow)
 {
+    beforeTargetChange();
     const int at = doc_.addLayer(name.toStdString());
     img::Layer& l = doc_.layer(at);
     content(l);
@@ -6901,6 +6941,7 @@ void Session::addLayerQuiet(const QString& name)
 
 bool Session::applyFilterNow(const Filter& filter, const QString& label, bool layerCopy, const std::optional<img::Displacement>& displacement)
 {
+    if (diagnostics::enabled()) diagnostics::record("filter.apply", this, nullptr, {{"layerCopy", layerCopy}, {"smart", smartFilterPending()}});
     if (capturing_) {
         captured_ = filter;
         return false;
@@ -6916,6 +6957,7 @@ bool Session::applyFilterNow(const Filter& filter, const QString& label, bool la
 
 bool Session::adjust(const img::Adjustment& adj, const QString& label)
 {
+    if (diagnostics::enabled()) diagnostics::record("adjustment.apply", this, nullptr, diagnostics::adjustment(adj));
     if (!canAdjust()) return false;
     // Sur un objet dynamique (ou rejoué), le réglage devient un filtre dynamique (PhotoCraft adjust_as_smart_filter)
     if (capturing_ || smartFilterPending())
@@ -6933,11 +6975,13 @@ bool Session::equalize(bool wholeLayer)
 
 void Session::previewAdjustment(const img::Adjustment& adj)
 {
+    if (diagnostics::enabled()) diagnostics::record("adjustment.preview", this, nullptr, diagnostics::adjustment(adj));
     previewFilter([adj](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, adj, sel); });
 }
 
 void Session::previewFilter(const Filter& filter)
 {
+    if (!previewing()) diagnostics::record("filter.preview", this);
     if (capturing_) {
         captured_ = filter;
         return;
@@ -6985,18 +7029,25 @@ void Session::hidePreview()
         return;
     }
     if (!preview_) return;
-    paintTarget()->pixels = preview_->pixels;
+    img::Plane* target = paintTarget();
+    if (!target) {
+        preview_.reset();
+        return;
+    }
+    target->pixels = preview_->pixels;
     emit pixelsChanged(toQRect(preview_->shown));
 }
 
 bool Session::endPreview(bool keep, const QString& label, bool layerCopy)
 {
+    if (previewing()) diagnostics::record(keep ? "preview.accept" : "preview.cancel", this);
     if (capturing_) return false;
     if (smartPreview_) return endSmartPreview(keep, label);
     if (!preview_) return false;
+    img::Plane* target = paintTarget();
     const img::Rect shown = preview_->shown;
-    if (!keep || shown.empty()) {
-        paintTarget()->pixels = preview_->pixels;
+    if (!target || !keep || shown.empty()) {
+        if (target) target->pixels = preview_->pixels;
         preview_.reset();
         emit pixelsChanged(toQRect(shown));
         return false;
@@ -7259,6 +7310,9 @@ void Session::setEditingFilterMask(bool on)
     const img::Layer* l = doc_.activeLayer();
     on = on && l && l->smart && l->smart->filterMask;
     if (on == editingFilterMask_) return;
+    beforeTargetChange();
+    l = doc_.activeLayer();
+    if (on && (!l || !l->smart || !l->smart->filterMask)) return;
     syncFilterMask();
     editingFilterMask_ = on;
     if (on) {

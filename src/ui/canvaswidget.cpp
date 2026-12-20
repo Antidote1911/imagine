@@ -2,6 +2,7 @@
 #include "core/blendnative.h"
 #include "core/geometry.h"
 #include "canvaswidget.h"
+#include "diagnostics.h"
 
 #include "core/artboard.h"
 #include "core/frame.h"
@@ -50,24 +51,24 @@ namespace {
 constexpr double kMinZoom = 0.01, kMaxZoom = 64;
 
 using PixelReader = img::PixelSource;
+
+QString cloneSourceHint()
+{
+    return CanvasWidget::tr("Pour définir la source, sélectionnez un calque de pixels ou choisissez « Tous les calques ».");
 }
 
 // Pixels (prémultipliés) que lit le Tampon de duplication dans le document source, figés maintenant : le calque actif,
 // ou l'image fusionnée (avec « Calque actif et inférieurs », sans les calques au-dessus) ; « Ignorer les calques de
-// réglage » cache ceux-ci
+// réglage » cache ceux-ci. La cible a pu changer depuis le prélèvement, même dans un autre document.
 PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments)
 {
     if (sample == CloneSample::Current) {
-        return PixelReader::of(*src->paintTarget());
+        const img::Plane* plane = src->paintTarget();
+        return plane ? PixelReader::of(*plane) : PixelReader{};
     }
+    if (sample == CloneSample::CurrentAndBelow && !src->doc().hasActive()) return {};
     img::Document doc = src->doc();
-    if (sample == CloneSample::CurrentAndBelow) {
-        // Les calques au-dessus du calque actif sont cachés, sauf les groupes qui le contiennent
-        std::vector<bool> ancestor(static_cast<size_t>(doc.layerCount()), false);
-        for (int p = doc.parentOf(doc.active()); p >= 0; p = doc.parentOf(p)) ancestor[static_cast<size_t>(p)] = true;
-        for (int i = doc.active() + 1; i < doc.layerCount(); ++i)
-            if (!ancestor[static_cast<size_t>(i)]) doc.layer(i).visible = false;
-    }
+    if (sample == CloneSample::CurrentAndBelow) doc.hideLayersAbove(doc.active());
     if (ignoreAdjustments)
         for (int i = 0; i < doc.layerCount(); ++i)
             if (doc.layer(i).isAdjustment() || doc.layer(i).filterLayer) doc.layer(i).visible = false;
@@ -118,8 +119,6 @@ PixelReader cloneMapping(PixelReader read, const CloneSlot& slot, QPointF anchor
     };
     return {rgba, exact};
 }
-
-namespace {
 
 QBrush checkerBrush()
 {
@@ -215,6 +214,17 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(this, &CanvasWidget::textCaretMoved, this, &CanvasWidget::clearFamilyPreview);
     connect(this, &CanvasWidget::textEditChanged, this, &CanvasWidget::clearFamilyPreview);
     connect(session_, &Session::layersChanged, this, &CanvasWidget::clearFamilyPreview);
+    connect(session_, &Session::paintTargetChanging, this, [this] {
+        cancelContentMoveBox(); // invalide aussi un calcul d'aperçu encore en cours
+        if (drag_ == Drag::Paint) {
+            drag_ = Drag::None;
+            finishPaint(true);
+        } else if (drag_ == Drag::Patch || drag_ == Drag::RedEye || (drag_ == Drag::Gradient && !gradientLive_)) {
+            drag_ = Drag::None;
+            patchOffset_ = {};
+            update();
+        }
+    });
     for (auto signal : {&CanvasWidget::viewChanged, &CanvasWidget::transformChanged})
         connect(this, signal, this, [this] { syncObjectFinder(); });
     connect(session_, &Session::layersChanged, this, [this] { syncObjectFinder(); });
@@ -743,23 +753,36 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
     if (!painting && drag_ != Drag::None) return;
     const CloneSample sample = healing ? tools_->heal.sample : c.sample;
     const bool ignore = healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments;
-    const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6")
+    const QString key = QStringLiteral("%1/%2/%3/%4/%5/%6/%7/%8/%9")
                             .arg(quintptr(src))
                             .arg(int(sample))
                             .arg(ignore)
                             .arg(src->history().index())
                             .arg(src->history().count())
-                            .arg(src->doc().active());
-    if (key != cloneOverlayKey_ || cloneOverlay_.isNull()) {
+                            .arg(src->doc().activeOrNone())
+                            .arg(src->alphaTarget())
+                            .arg(src->editingMask())
+                            .arg(src->editingFilterMask());
+    if (key != cloneOverlayKey_) {
+        diagnostics::record("clone.preview.begin", session_, tools_);
         const PixelReader read = cloneReader(src, sample, ignore);
+        if (!read) {
+            diagnostics::record("clone.preview.unavailable", session_, tools_);
+            cloneOverlay_ = {};
+            cloneOverlayKey_ = key;
+            return;
+        }
         const int w = src->doc().width(), h = src->doc().height();
         cloneOverlay_ = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
+        if (cloneOverlay_.isNull()) return;
         for (int y = 0; y < h; ++y) {
             auto* line = reinterpret_cast<img::Rgba8*>(cloneOverlay_.scanLine(y));
             for (int x = 0; x < w; ++x) line[x] = read(x, y);
         }
         cloneOverlayKey_ = key;
+        diagnostics::record("clone.preview.ready", session_, tools_);
     }
+    if (cloneOverlay_.isNull()) return;
     // Ancre du prochain trait : le décalage aligné gardé, sinon le pointeur
     const QPointF pointer = toDoc(lastPos_);
     const std::optional<QPointF>& kept = healing ? tools_->heal.offset : slot.offset;
@@ -1795,6 +1818,7 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
 
 void CanvasWidget::refuse(Tool tool, Refusal why)
 {
+    if (diagnostics::enabled()) diagnostics::record("tool.refused", session_, tools_, {{"reason", int(why)}});
     const QString reason = why == Refusal::Hidden        ? tr("le calque cible est masqué")
                            : why == Refusal::Locked      ? tr("le calque est verrouillé")
                            : why == Refusal::SourceGroup ? tr("la source est un groupe")
@@ -1971,6 +1995,7 @@ static QPointF countPixel(QPointF p)
 
 void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
 {
+    diagnostics::input("pointer.press", session_, tools_, button, mods, eraserTip, zoom_, pen_);
     session_->endNudges();
     if (drag_ != Drag::None) return;
     lastPos_ = pos;
@@ -2108,14 +2133,23 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     pressMods_ = mods_ = mods;
     // Tampon de duplication : Alt + clic pose le point source (et oublie le décalage aligné)
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && (mods & Qt::AltModifier)) {
+        const CloneSample sample = tools_->tool == Tool::Healing ? tools_->heal.sample : tools_->clone.sample;
+        const img::Layer* layer = session_->doc().activeLayer();
+        if ((sample == CloneSample::Current && !session_->grayTarget() && (!layer || !layer->hasPixels())) ||
+            (sample == CloneSample::CurrentAndBelow && !layer)) {
+            diagnostics::record("clone.source.refused", session_, tools_);
+            emit message(cloneSourceHint());
+            return;
+        }
         // Dans la source active du panneau Source de duplication, qui garde sa transformation
         CloneSlot& slot = tools_->clone.slot();
         slot.source = docPos;
         slot.owner = session_;
         slot.document = session_->title();
-        slot.layer = session_->doc().activeLayer() ? QString::fromStdString(session_->doc().activeLayer()->name) : QString();
+        slot.layer = layer ? QString::fromStdString(layer->name) : QString();
         slot.offset.reset();
         tools_->heal.offset.reset();
+        diagnostics::record("clone.source.set", session_, tools_);
         emit message(tr("Point source défini."));
         emit cloneSourceChanged();
         return;
@@ -2285,6 +2319,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
         const bool inside = doc.hasSelection() && doc.bounds().contains(px, py) && doc.selection().at(px, py) > 0;
         if (inside && !(mods & (Qt::ShiftModifier | Qt::AltModifier))) {
+            const img::Layer* layer = doc.activeLayer();
+            if (!layer) return refuse(tools_->tool, Refusal::NoLayer);
+            if (!session_->grayTarget() && !layer->hasPixels())
+                return refuse(tools_->tool, layer->group ? Refusal::Group : Refusal::Content);
             if (session_->targetLocked()) {
                 refuse(tools_->tool, Refusal::Locked);
                 return;
@@ -2441,7 +2479,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
-    if ((tools_->painting() || fills) && (layer->group || layer->adjustment || layer->filterLayer || layer->fill) &&
+    if ((tools_->painting() || fills) && !layer->hasPixels() &&
         !session_->grayTarget()) { // une couche alpha ciblée se peint quel que soit le calque
         const bool shown = session_->doc().shown(session_->doc().active());
         refuse(tools_->tool, !shown                                   ? Refusal::Hidden
@@ -2533,6 +2571,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
 void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
 {
+    diagnostics::record("paint.begin", session_, tools_);
+    img::Plane* destination = session_->paintTarget();
+    if (!destination) return;
     if (tools_->tool == Tool::ColorReplacement && !eraserTip &&
         (session_->grayTarget() || !session_->allColorsTargeted())) {
         emit message(tr("Le remplacement de couleur nécessite toutes les composantes de l'image composite."));
@@ -2571,7 +2612,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
         const bool keepAlpha = tool != Tool::BackgroundEraser && !session_->grayTarget() && layer->transparencyLocked();
         strokeLabel_ = toolShortName(tool);
-        retouch_.emplace(*session_->paintTarget(), own.brush, rs, session_->doc().bounds(), session_->doc().selection(), keepAlpha);
+        retouch_.emplace(*destination, own.brush, rs, session_->doc().bounds(), session_->doc().selection(), keepAlpha);
         if (own.allLayers && !session_->grayTarget() && (rs.kind == img::RetouchKind::Blur || rs.kind == img::RetouchKind::Sharpen || rs.kind == img::RetouchKind::Smudge))
             retouch_->setVisible(session_->visibleImage());
         drag_ = Drag::Paint;
@@ -2596,17 +2637,17 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
         const SpotHealSettings& sh = tools_->spotHeal;
         const bool allLayers = sh.allLayers;
-        PixelReader sample = allLayers ? session_->imageSampler() : PixelReader::of(*session_->paintTarget());
+        PixelReader sample = allLayers ? session_->imageSampler() : PixelReader::of(*destination);
         img::BrushSettings shape = sh.brush;
         shape.mode = img::BlendMode::Normal;
-        heal_.emplace(Heal{*session_->paintTarget(), img::Plane{}, std::move(sample), std::nullopt, true, false});
+        heal_.emplace(Heal{*destination, img::Plane{}, std::move(sample), std::nullopt, true, false});
         heal_->coverage.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
         heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
         img::BrushSettings preview = shape;
         preview.opacity = 0.5f;
         strokeErases_ = false;
         strokeLabel_ = toolShortName(Tool::SpotHealing);
-        stroke_.emplace(*session_->paintTarget(), preview, img::Rgba8{40, 40, 40, 255}, false, session_->doc().bounds(), session_->doc().selection());
+        stroke_.emplace(*destination, preview, img::Rgba8{40, 40, 40, 255}, false, session_->doc().bounds(), session_->doc().selection());
         stroke_->setPreserveTransparency(!session_->grayTarget() && layer->transparencyLocked());
         drag_ = Drag::Paint;
         session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
@@ -2630,20 +2671,23 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         std::optional<QPointF>& kept = healing ? tools_->heal.offset : slot.offset;
         const CloneSample sample = healing ? tools_->heal.sample : c.sample;
         const QPointF off = patternSource ? QPointF() : aligned && kept ? *kept : docPos - *slot.source;
-        if (aligned && !patternSource) kept = off;
-        if (!patternSource) {
-            cloneOffset_ = off;
-            if (!healing) slot.offset = off; // le panneau montre le décalage du dernier trait
-            emit cloneSourceChanged();
-        }
         // La source est figée au début du trait : ce qui vient d'être peint n'est pas redupliqué
         PixelReader source;
         if (patternSource) {
             // Motif répété depuis l'origine du document (« Aligné ») ou depuis le début du trait
             const int ox = aligned ? 0 : static_cast<int>(std::floor(docPos.x())), oy = aligned ? 0 : static_cast<int>(std::floor(docPos.y()));
-            source = img::patternSource(tools_->pattern, {.x = static_cast<double>(ox), .y = static_cast<double>(oy)}, session_->paintTarget()->pixels.color(), session_->grayTarget());
+            source = img::patternSource(tools_->pattern, {.x = static_cast<double>(ox), .y = static_cast<double>(oy)}, destination->pixels.color(), session_->grayTarget());
         } else {
-            source = cloneMapping(cloneReader(sourceSession, sample, healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments), slot, *slot.source + off);
+            PixelReader read = cloneReader(sourceSession, sample, healing ? tools_->heal.ignoreAdjustments : c.ignoreAdjustments);
+            if (!read) {
+                emit message(cloneSourceHint());
+                return;
+            }
+            source = cloneMapping(std::move(read), slot, *slot.source + off);
+            if (aligned) kept = off;
+            cloneOffset_ = off;
+            if (!healing) slot.offset = off; // le panneau montre le décalage du dernier trait
+            emit cloneSourceChanged();
         }
         const bool mask = session_->grayTarget();
         img::BrushSettings brush = healing ? tools_->heal.brush : c.brush;
@@ -2656,11 +2700,11 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             img::BrushSettings shape = brush;
             shape.mode = img::BlendMode::Normal;
             brush.mode = img::BlendMode::Normal;
-            heal_.emplace(Heal{*session_->paintTarget(), img::Plane{}, source, std::nullopt, false, false});
+            heal_.emplace(Heal{*destination, img::Plane{}, source, std::nullopt, false, false});
             heal_->coverage.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
             heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
         }
-        stroke_.emplace(*session_->paintTarget(), brush, img::Rgba8{0, 0, 0, 255}, false, session_->doc().bounds(), session_->doc().selection());
+        stroke_.emplace(*destination, brush, img::Rgba8{0, 0, 0, 255}, false, session_->doc().bounds(), session_->doc().selection());
         stroke_->setSource(std::move(source));
         stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
         drag_ = Drag::Paint;
@@ -2679,7 +2723,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     }
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
         // Alt + clic charge l'image sous la forme ou la seule couleur du point cliqué.
-        const img::Plane& target = *session_->paintTarget();
+        const img::Plane& target = *destination;
         const auto fgc = session_->mixerColor(toRgba8(tools_->foreground));
         if (mods & Qt::AltModifier) {
             const std::optional<img::Plane> seen = tools_->mixerSampleAll ? std::optional(session_->visibleImage()) : std::nullopt;
@@ -2703,7 +2747,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         }
         const img::BrushSettings& b = tools_->mixerBrush;
         const bool onMask = session_->grayTarget();
-        mixer_.emplace(*session_->paintTarget(), mixerSample_ ? &*mixerSample_ : nullptr, b.size, b.hardness, b.spacing, tools_->mixer, tools_->mixerState,
+        mixer_.emplace(*destination, mixerSample_ ? &*mixerSample_ : nullptr, b.size, b.hardness, b.spacing, tools_->mixer, tools_->mixerState,
                        session_->doc().bounds(), session_->doc().selection(), !onMask && layer->transparencyLocked());
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
@@ -2782,7 +2826,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
             a.style = img::artStyleDone(tools_->artStyle) ? tools_->artStyle : img::ArtStyle::TightShort;
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
-            art_.emplace(*session_->paintTarget(), snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
+            art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
             drag_ = Drag::Paint;
             return;
@@ -2796,7 +2840,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // couleur d'arrière-plan (règle de PhotoCraft : couleur exacte d'un pixel visible)
     const std::optional<AutoEraseChain> chain = std::exchange(autoEraseChain_, std::nullopt);
     if (tools_->tool == Tool::Pencil && tools_->autoErase && !strokeErases_) {
-        const img::Plane& target = *session_->paintTarget();
+        const img::Plane& target = *destination;
         const int x = static_cast<int>(std::floor(docPos.x())) - target.x, y = static_cast<int>(std::floor(docPos.y())) - target.y;
         const img::Rgba8 p = target.pixels.pixel(x, y);
         const auto unpremultiply = [&p](uint8_t c) { return p.a ? static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)) : uint8_t(0); };
@@ -2839,7 +2883,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = QRandomGenerator::global()->generate64();
     brush.background = session_->targetColor(toRgba8(tools_->background));
-    stroke_.emplace(*session_->paintTarget(), brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
+    stroke_.emplace(*destination, brush, paint, strokeErases_ && !mask && !keepAlpha && !historySource,
                     session_->doc().bounds(), session_->doc().selection());
     stroke_->setPreserveTransparency(keepAlpha);
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
@@ -2860,7 +2904,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             place.x = img::patternStrokeOrigin(std::floor(docPos.x()), pattern.width);
             place.y = img::patternStrokeOrigin(std::floor(docPos.y()), pattern.height);
         }
-        const std::shared_ptr<const img::DocumentColor> exact = session_->paintTarget()->pixels.color();
+        const std::shared_ptr<const img::DocumentColor> exact = destination->pixels.color();
         if (tools_->patternImpressionist) {
             // Un masque prend le gris du motif, opaque
             const auto sampler = std::make_shared<const img::PatternSampler>(pattern, place, exact.get());
@@ -2988,7 +3032,7 @@ bool CanvasWidget::removeLive()
 {
     if (removeWaiting_.empty()) return false;
     const img::Layer* layer = session_->doc().activeLayer();
-    if (tools_->tool == Tool::Remove && layer && layer->uid == removeLayer_ && session_->paintTarget() == removePlane_) return true;
+    if (tools_->tool == Tool::Remove && (layer ? layer->uid : 0) == removeLayer_ && session_->paintTarget() == removePlane_) return true;
     cancelRemove();
     return false;
 }
@@ -3016,8 +3060,10 @@ void CanvasWidget::removeFinish(bool alt)
         QApplication::restoreOverrideCursor();
         return;
     }
-    removeLayer_ = session_->doc().activeLayer()->uid;
+    const img::Layer* layer = session_->doc().activeLayer();
+    removeLayer_ = layer ? layer->uid : 0; // une couche alpha peut être ciblée sans calque actif
     removePlane_ = session_->paintTarget();
+    if (!removePlane_) return;
     removeWaiting_.push_back(std::move(area));
     removeChanged();
 }
@@ -3135,6 +3181,8 @@ QPointF CanvasWidget::constrainStroke(QPointF p, bool shift)
 
 void CanvasWidget::finishPaint(bool commit)
 {
+    diagnostics::record("paint.finish", session_, tools_);
+    const auto endPaint = qScopeGuard([this] { diagnostics::record("paint.end", session_, tools_); });
     if (smoother_) {
         // Rattrapage à la fin du trait, et dernier arc
         std::vector<img::SmoothPoint> out;
@@ -3164,6 +3212,12 @@ void CanvasWidget::finishPaint(bool commit)
     }
     if (heal_) {
         heal_->coverage.reset();
+        img::Plane* target = session_->paintTarget();
+        if (!target) {
+            heal_.reset();
+            cloneOffset_.reset();
+            return;
+        }
         const img::Layer* layer = session_->doc().activeLayer();
         const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
         if (heal_->spot) {
@@ -3171,14 +3225,14 @@ void CanvasWidget::finishPaint(bool commit)
             const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
             // L'aperçu du trait s'efface, valeurs exactes comprises
             const img::Rect all = heal_->mask.bounds().intersected(session_->doc().bounds());
-            session_->paintTarget()->pixels = heal_->before.pixels;
-            img::spotHeal(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
+            target->pixels = heal_->before.pixels;
+            img::spotHeal(*target, heal_->before, heal_->mask, heal_->source, sh.type, sh.brush.size, mode, sh.replace, keepAlpha,
                           session_->doc().bounds(), heal_->singlePoint);
             session_->notifyPixels(toQRect(all));
         } else {
             const HealSettings& h = tools_->heal;
             const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-            session_->notifyPixels(toQRect(img::healStroke(*session_->paintTarget(), heal_->before, heal_->mask, heal_->source, mode, h.replace,
+            session_->notifyPixels(toQRect(img::healStroke(*target, heal_->before, heal_->mask, heal_->source, mode, h.replace,
                                                            keepAlpha, session_->doc().bounds())));
         }
         heal_.reset();
@@ -3588,6 +3642,7 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    const auto released = qScopeGuard([this] { diagnostics::record("pointer.release", session_, tools_); });
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });

@@ -14,6 +14,8 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - Qt 6.5 ou plus récent
 - zlib
 - LibRaw (lecture des RAW, paquet `libraw-dev` sous Ubuntu)
+- Sous Linux, libunwind (`libunwind-dev` sous Ubuntu) pour remonter la pile d’appels en cas de
+  plantage. Sans cette bibliothèque facultative, la capture native se limite à l’instruction fautive.
 - libheif et ses décodeurs HEVC et AV1 (sous Ubuntu 24.04, `libheif-dev`, `libheif-plugin-libde265`
   et `libheif-plugin-dav1d`)
 - HarfBuzz 2.0 ou plus récent (menus OpenType)
@@ -42,6 +44,27 @@ IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
 ```
 
 Sans les noms des tests, la commande exécute toute la suite d'interface et enregistre toutes les captures.
+
+## Analyser un rapport de plantage
+
+Le rapport JSON indique la version, la configuration, les dernières opérations et la cible active.
+Un arrêt sans signal ou exception identifiable est marqué `interrupted`. Une dernière opération
+inachevée aide à reproduire le problème, sans suffire à en établir la cause. Les rapports et les
+journaux temporaires se trouvent dans `diagnostics` sous le répertoire local de données d’Imagine.
+
+Pour retrouver les lignes de code, utilisez le ZIP de symboles de la même construction ou le
+fichier `.debug` du paquet Arch correspondant. L’outil vérifie l’identifiant ELF ou l’empreinte
+du programme Windows avant de lancer `addr2line`. Il ne télécharge rien.
+
+```sh
+python3 tools/diagnose_crash.py rapport.json --symbols Imagine-VERSION-linux-x86_64-symbols.zip
+python3 tools/diagnose_crash.py rapport.json --events 100
+```
+
+Pour Windows, utilisez le ZIP Windows et, si nécessaire, `--addr2line x86_64-w64-mingw32-addr2line`.
+Un paquet reconstruit avec le même numéro de version peut avoir d’autres adresses. Conservez ses
+propres symboles. Pour une compilation locale, choisissez `RelWithDebInfo` et passez le binaire
+non dépouillé à `--symbols`.
 
 ## Installer sur le système
 

@@ -15,6 +15,16 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Version 0.25.0
+
+- [x] Diagnostic facultatif des plantages. Journal local des 100 dernières étapes, contexte de la cible,
+      mémoire, trace native si disponible, chronologie et export JSON dans Aide. Résolution hors ligne avec
+      les symboles de la construction correspondante.
+- [x] Tampon de clonage et Pinceau correcteur. Un groupe sans masque ciblé ne provoque plus
+      de plantage au prélèvement. Si la source devient illisible, l’aperçu disparaît et le trait est refusé.
+- [x] Peinture, retouche et réglages. Vérification de la cible sur les groupes et les calques vides.
+      Les aperçus sont annulés sur leur cible d’origine quand on change de calque, de masque ou de couche.
+
 ### Version 0.24.0
 
 - [x] Exporter sous. Comparaison avant et après compression, zoom et déplacement synchronisés,

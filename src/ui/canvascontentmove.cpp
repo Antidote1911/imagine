@@ -83,7 +83,7 @@ std::optional<std::pair<QPoint, ContentMoveTransform>> placementOf(QPoint offset
 bool CanvasWidget::beginContentMoveBox(QPoint offset)
 {
     const img::Document& doc = session_->doc();
-    if (!doc.hasSelection()) return false;
+    if (!doc.hasSelection() || !doc.hasActive() || !session_->paintTarget() || session_->targetLocked()) return false;
     const img::Rect area = doc.selection().bounds().intersected(doc.bounds());
     if (area.empty()) return false;
     if (!camSettle_.isSingleShot()) {

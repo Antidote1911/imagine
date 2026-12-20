@@ -218,6 +218,7 @@ Preferences Preferences::load()
     p.quickCopyright = s.value(QStringLiteral("prefs/quickCopyright"), p.quickCopyright).toBool();
     p.quickSrgb = s.value(QStringLiteral("prefs/quickSrgb"), p.quickSrgb).toBool();
     p.useGpu = s.value(QStringLiteral("prefs/useGpu"), p.useGpu).toBool();
+    p.crashReports = s.value(QStringLiteral("prefs/crashReports"), false).toBool();
     p.language = i18n::savedLanguage();
     p.guideColor = s.value(QStringLiteral("prefs/guideColor"), p.guideColor).value<QColor>();
     p.guideStyle = std::clamp(s.value(QStringLiteral("prefs/guideStyle"), p.guideStyle).toInt(), 0, 1);
@@ -297,6 +298,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/quickCopyright"), quickCopyright);
     s.setValue(QStringLiteral("prefs/quickSrgb"), quickSrgb);
     s.setValue(QStringLiteral("prefs/useGpu"), useGpu);
+    s.setValue(QStringLiteral("prefs/crashReports"), crashReports);
     // Langue : n'est enregistrée qu'une fois choisie (sinon elle suit le système)
     if (language != i18n::savedLanguage() || s.contains(QStringLiteral("prefs/language"))) s.setValue(QStringLiteral("prefs/language"), language);
     s.setValue(QStringLiteral("prefs/guideColor"), guideColor);
@@ -686,7 +688,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
     gpuNote->setEnabled(false);
     gpuBox->addWidget(gpuNote);
-    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Historique et cache"), cache), group(QCoreApplication::translate("Preferences", "Paramètres du processeur graphique"), gpuBox)}));
+    auto* diagnosticBox = new QVBoxLayout;
+    auto* diagnostic = check(QCoreApplication::translate("Preferences", "Activer le diagnostic des plantages"), prefs.crashReports);
+    diagnostic->setObjectName(QStringLiteral("crashReports"));
+    diagnosticBox->addWidget(diagnostic);
+    auto* diagnosticNote = new QLabel(QCoreApplication::translate("Preferences", "Conserve localement les 100 derniers événements techniques, sans image, nom de fichier ni texte saisi. Aucun envoi automatique. Consultez les rapports dans Aide › Rapports de plantage."));
+    diagnosticNote->setWordWrap(true);
+    diagnosticBox->addWidget(diagnosticNote);
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Historique et cache"), cache),
+                           group(QCoreApplication::translate("Preferences", "Paramètres du processeur graphique"), gpuBox),
+                           group(QCoreApplication::translate("Preferences", "Diagnostic"), diagnosticBox)}));
 
     stack->addWidget(notYet()); // Disques de travail
 
@@ -1230,6 +1241,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.quickCopyright = copyrightMetadata->isChecked();
     prefs.quickSrgb = quickSrgb->isChecked();
     prefs.useGpu = gpu->isChecked();
+    prefs.crashReports = diagnostic->isChecked();
     prefs.language = language->currentData().toString();
     return true;
 }

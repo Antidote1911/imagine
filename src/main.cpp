@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "diagnostics.h"
 #include "kys.h"
 #include "mainwindow.h"
 #include "theme.h"
@@ -10,6 +11,9 @@
 #include <QCommandLineParser>
 #include <QImageReader>
 #include <QSurfaceFormat>
+#include <QSettings>
+#include <QScopeGuard>
+#include <QMessageBox>
 #include <QTimer>
 
 int main(int argc, char** argv)
@@ -61,8 +65,18 @@ int main(int argc, char** argv)
     parser.addOption(droplet);
     parser.process(app);
 
+    const bool diagnostic = QSettings().value(QStringLiteral("prefs/crashReports"), false).toBool();
+    const bool started = diagnostic && diagnostics::start();
+    const auto stop = qScopeGuard([] { diagnostics::stop(); });
+    const bool interactive = !parser.isSet(screenshot) && !parser.isSet(droplet);
+    const auto recovered = interactive && diagnostic ? diagnostics::recover() : QStringList{};
     MainWindow window;
     window.show();
+    diagnostics::graphicsReady();
+    if (interactive && diagnostic && !started)
+        QMessageBox::warning(&window, QCoreApplication::translate("main", "Diagnostic"), QCoreApplication::translate("main", "Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible."));
+    if (interactive && !recovered.isEmpty())
+        QTimer::singleShot(0, &window, [&window, file = recovered.last()] { diagnostics::showReports(&window, file); });
     window.fireScriptEvent(QStringLiteral("startApplication"));
     if (parser.isSet(droplet)) {
         const QString path = parser.value(droplet);

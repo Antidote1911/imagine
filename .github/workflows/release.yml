@@ -28,10 +28,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build zlib1g-dev libraw-dev libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libharfbuzz-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
-            libxcb-xinerama0 libxkbcommon-x11-0 libfuse2
+            libxcb-xinerama0 libxkbcommon-x11-0 libfuse2 libunwind-dev zip
       - name: Construction
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+            -DIMAGINE_REVISION="$GITHUB_SHA" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g1 -ffile-prefix-map=$PWD=."
           cmake --build build -- -k 0
       - name: Tests du cœur
         run: ./build/core_test
@@ -40,6 +41,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           [ "$GITHUB_REF_TYPE" = tag ] || VERSION="$(grep -oP 'project\(Imagine VERSION \K[0-9.]+' CMakeLists.txt)"
           DESTDIR="$PWD/AppDir" cmake --install build
+          mkdir -p dist
+          objcopy --only-keep-debug build/imagine build/imagine.debug
+          strip --strip-debug AppDir/usr/bin/imagine
+          zip -qj "dist/Imagine-$VERSION-linux-x86_64-symbols.zip" build/imagine.debug
           # Les modules de décodage sont chargés à la demande par libheif.
           mkdir -p AppDir/usr/lib/libheif
           for package in libheif-plugin-libde265 libheif-plugin-dav1d; do
@@ -82,7 +87,8 @@ jobs:
             qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p qt6-imageformats:p nsis:p
       - name: Construction
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DIMAGINE_REVISION="$GITHUB_SHA" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g1 -ffile-prefix-map=$(cygpath -m "$PWD")=."
           cmake --build build -- -k 0
       - name: Tests du cœur
         run: ./build/core_test.exe
@@ -93,6 +99,8 @@ jobs:
           APP="dist/Imagine"
           mkdir -p "$APP"
           cp build/imagine.exe build/pdfium.dll "$APP/"
+          objcopy --only-keep-debug build/imagine.exe build/imagine.debug
+          strip --strip-debug "$APP/imagine.exe"
           WDQ="$(find /ucrt64/bin /ucrt64/share/qt6 -iname 'windeployqt*.exe' 2>/dev/null | head -n 1 || true)"
           echo "windeployqt : $WDQ"
           [ -n "$WDQ" ]
@@ -123,6 +131,10 @@ jobs:
             -e "s~\]\($BLOB/((README|LICENSE|NOTICE)[^)/]*\))~](\1~g" \
             "$APP/README.md" "$APP/README.fr.md"
           mkdir -p "$APP/licenses" && cp licenses/* "$APP/licenses/"
+          sha256sum "$APP/imagine.exe" | cut -d ' ' -f1 > build/sha256.txt
+          objdump -p "$APP/imagine.exe" | awk '$1 == "ImageBase" {print $2}' > build/image-base.txt
+          test -s build/image-base.txt
+          zip -qj "dist/Imagine-$VERSION-windows-x64-symbols.zip" build/imagine.debug build/sha256.txt build/image-base.txt
           cd dist && zip -qr "Imagine-$VERSION-windows-x64.zip" Imagine
       # Installateur NSIS (pour l'utilisateur, sans élévation ; raccourcis bureau et menu Démarrer), du même dossier
       - name: Installateur

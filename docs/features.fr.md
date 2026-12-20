@@ -22,6 +22,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et la carte graphique, puis propose les liens Site officiel et Code source GitHub sur une seule ligne.
   Les trois autres onglets regroupent les informations système, les crédits et les licences. Copier les
   informations place la version et les détails techniques dans le presse-papiers pour signaler un problème.
+- **Rapports de plantage.** Pour documenter un problème, activez le diagnostic dans Édition › Préférences ›
+  Performances. Il est désactivé par défaut. Reproduisez le problème, puis ouvrez Aide › Rapports de plantage.
+  Après une interruption, Imagine présente le rapport au prochain démarrage interactif. Vous pouvez aussi
+  examiner la session en cours. L’onglet Chronologie présente d’abord les derniers gestes avec l’outil,
+  le calque et la cible. L’onglet Rapport JSON détaille aussi les réglages, la mémoire et la pile d’appels
+  disponible. Copiez le JSON ou enregistrez-le et joignez le résultat attendu au rapport.
+  Le journal local garde les 100 derniers événements techniques, sans photos, chemins de documents, noms de
+  calques ni frappes. Aucun envoi automatique. Fermer normalement Imagine ou désactiver le diagnostic efface
+  le journal en cours. Les dix derniers rapports restent consultables et peuvent être supprimés individuellement.
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau

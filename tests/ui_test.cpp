@@ -67,6 +67,14 @@
 #include "core/gif.h"
 #include "newdocdialog.h"
 #include "canvaswidget.h"
+#include "diagnostics.h"
+#include <QProcess>
+#include <cstdlib>
+#include <csignal>
+#ifdef Q_OS_LINUX
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#endif
 #include "layerspanel.h"
 #include "updater.h"
 #include "mainwindow.h"
@@ -270,6 +278,177 @@ private slots:
         edit.resize(120, 32);
         const QImage field = edit.grab().toImage();
         QCOMPARE(field.pixelColor(field.width() / 2, field.height() / 2), QColor(36, 36, 36));
+    }
+
+    void diagnosticPreferences()
+    {
+        QVERIFY(!diagnostics::enabled());
+        QVERIFY(!Preferences::load().crashReports);
+        const auto reset = qScopeGuard([] {
+            diagnostics::stop();
+            QSettings().remove(QStringLiteral("prefs/crashReports"));
+        });
+        MainWindow w;
+        auto* prefs = w.command(QStringLiteral("edit.preferences.performance"));
+        QVERIFY(prefs);
+        const auto change = [&](bool on, bool accept) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (accept) dlg->accept(); else dlg->reject(); });
+                auto* option = dlg->findChild<QCheckBox*>(QStringLiteral("crashReports"));
+                QVERIFY(option);
+                option->setChecked(on);
+                shown = true;
+            });
+            prefs->trigger();
+            QVERIFY(shown);
+        };
+        change(true, false);
+        QVERIFY(!diagnostics::enabled() && !Preferences::load().crashReports);
+        change(true, true);
+        QVERIFY(diagnostics::enabled() && Preferences::load().crashReports);
+        auto* canvas = w.newDocument(80, 60, true);
+        w.setTool(Tool::CloneStamp);
+        canvas->session()->newGroup(QStringLiteral("CONFIDENTIEL"));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->fromDoc({20, 20}).toPoint());
+        auto* action = w.findChild<QAction*>(QStringLiteral("diagnosticReportsAction"));
+        QVERIFY(action);
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            const auto* json = dlg->findChild<QPlainTextEdit*>(QStringLiteral("diagnosticJson"));
+            QVERIFY(json && json->isReadOnly());
+            const auto* timeline = dlg->findChild<QTreeWidget*>(QStringLiteral("diagnosticTimeline"));
+            QVERIFY(timeline && timeline->topLevelItemCount() > 0);
+            const auto clicks = timeline->findItems("Alt + ", Qt::MatchStartsWith, 1);
+            QCOMPARE(clicks.size(), 1);
+            QVERIFY(!clicks.first()->text(2).isEmpty() && !clicks.first()->text(3).isEmpty());
+            const auto data = json->toPlainText().toUtf8();
+            QVERIFY(!data.contains("CONFIDENTIEL"));
+            QVERIFY(data.contains("pointer.press") && data.contains("clone.source.refused") && data.contains("group"));
+            QCOMPARE(timeline->topLevelItemCount(), QJsonDocument::fromJson(data).object().value("events").toArray().size());
+            QCOMPARE(QJsonDocument::fromJson(data).object().value("status").toString(), QStringLiteral("running"));
+            auto* copy = dlg->findChild<QPushButton*>(QStringLiteral("diagnosticCopy"));
+            QVERIFY(copy);
+            copy->click();
+            QCOMPARE(QApplication::clipboard()->text(), json->toPlainText());
+            seen = true;
+        });
+        action->trigger();
+        QVERIFY(seen);
+        change(false, true);
+        QVERIFY(!diagnostics::enabled() && !Preferences::load().crashReports);
+        QVERIFY(diagnostics::current().isEmpty());
+    }
+
+    void diagnosticRecovery()
+    {
+        QTemporaryDir storage;
+        QVERIFY(storage.isValid());
+        const QString path = storage.path();
+        const auto reset = qScopeGuard([] { diagnostics::stop(); });
+        QVERIFY(diagnostics::start(path));
+        QCOMPARE(diagnostics::fileType("CONFIDENTIEL.PSD"), QStringLiteral("psd"));
+        QCOMPARE(diagnostics::fileType("photo.CONFIDENTIEL"), QStringLiteral("other"));
+        img::Adjustment adj;
+        adj.kind = img::Adjustment::Kind::HueSaturation;
+        adj.hue = 32;
+        adj.lutName = "CONFIDENTIEL";
+        const auto params = diagnostics::adjustment(adj);
+        QCOMPARE(params.value("hue").toInt(), 32);
+        QVERIFY(!QJsonDocument(params).toJson().contains("CONFIDENTIEL"));
+        for (int i = 0; i < 145; ++i) diagnostics::record("test.action", nullptr, nullptr, {{"index", i}});
+        const auto events = diagnostics::current().value("events").toArray();
+        QCOMPARE(events.size(), 100);
+        QCOMPARE(events.first().toObject().value("details").toObject().value("index").toInt(), 45);
+        QCOMPARE(events.last().toObject().value("details").toObject().value("index").toInt(), 144);
+        QVERIFY(diagnostics::recover(path).isEmpty());
+        // Autre processus, autre verrou. Une sortie brutale laisse le dernier geste sur disque.
+        const auto probe = [&](const QString& mode) {
+            QProcess child;
+            child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--diagnostic-probe"), path, mode});
+            QVERIFY(child.waitForFinished(30000));
+            if (mode == "interrupt") QCOMPARE(child.exitCode(), 42);
+            else QCOMPARE(child.exitStatus(), QProcess::CrashExit);
+        };
+        probe(QStringLiteral("interrupt"));
+        QCOMPARE(diagnostics::current().value("events").toArray().size(), 100);
+        diagnostics::stop();
+        const auto recovered = diagnostics::recover(path);
+        QCOMPARE(recovered.size(), 1);
+        QVERIFY(diagnostics::recover(path).isEmpty());
+        const auto read = [&](const QString& file) {
+            QFile f(QDir(path).filePath(file));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto raw = read(recovered.first());
+        QVERIFY(!raw.contains("CONFIDENTIEL") && !raw.contains(path.toUtf8()));
+        const auto data = QJsonDocument::fromJson(raw).object();
+        QCOMPARE(data.value("status").toString(), QStringLiteral("interrupted"));
+        QVERIFY(!data.contains("fault"));
+        const auto last = data.value("events").toArray().last().toObject();
+        QCOMPARE(last.value("step").toString(), QStringLiteral("pointer.press"));
+        QVERIFY(last.value("details").toObject().value("alt").toBool());
+        QCOMPARE(last.value("tool").toObject().value("sample").toString(), QStringLiteral("current"));
+        QCOMPARE(last.value("document").toObject().value("active").toObject().value("type").toString(), QStringLiteral("group"));
+#ifdef Q_OS_LINUX
+        if (QFileInfo::exists("/proc/self/status"))
+            QVERIFY(last.value("memoryMiB").toObject().value("resident").toInteger() > 0);
+        // La sonde n'est pas le processus des tests. Le noyau ne produira pas de fichier mémoire.
+        if (data.value("native").toObject().value("signals").toArray().contains(SIGABRT)) {
+            probe(QStringLiteral("signal"));
+            const auto crashed = diagnostics::recover(path);
+            QCOMPARE(crashed.size(), 1);
+            const auto incident = QJsonDocument::fromJson(read(crashed.first())).object();
+            QCOMPARE(incident.value("status").toString(), QStringLiteral("crash"));
+            const auto fault = incident.value("fault").toObject();
+            QCOMPARE(fault.value("reason").toString(), QStringLiteral("SIGABRT"));
+            QVERIFY(fault.value("thread").toInteger() > 0);
+            if (incident.value("native").toObject().value("capture") == "libunwind")
+                QVERIFY(QJsonDocument(fault).toJson().contains("imagine+0x"));
+        }
+        if (data.value("native").toObject().value("signals").toArray().contains(SIGSEGV)) {
+            probe(QStringLiteral("read"));
+            const auto crashed = diagnostics::recover(path);
+            QCOMPARE(crashed.size(), 1);
+            const auto fault = QJsonDocument::fromJson(read(crashed.first())).object().value("fault").toObject();
+            QCOMPARE(fault.value("reason").toString(), QStringLiteral("SIGSEGV"));
+            QVERIFY(fault.contains("nearNull") && !fault.value("nearNull").toBool());
+#if defined(__x86_64__)
+            QCOMPARE(fault.value("access").toString(), QStringLiteral("read"));
+            QVERIFY(fault.value("instruction").toString().startsWith("imagine+0x"));
+#endif
+        }
+#endif
+        // Une écriture tronquée n'efface pas les gestes précédents.
+        probe(QStringLiteral("interrupt"));
+        const QDir folder(path);
+        const auto pending = folder.entryList({"pending-*"}, QDir::Dirs);
+        QCOMPARE(pending.size(), 1);
+        QFile journal(folder.filePath(pending.first() + "/events.bin"));
+        QVERIFY(journal.open(QIODevice::ReadWrite) && journal.size() > 1);
+        QVERIFY(journal.resize(journal.size() - 1));
+        journal.close();
+        const auto partial = diagnostics::recover(path);
+        QCOMPARE(partial.size(), 1);
+        const auto preserved = QJsonDocument::fromJson(read(partial.first())).object().value("events").toArray();
+        QCOMPARE(preserved.size(), data.value("events").toArray().size() - 1);
+        QCOMPARE(preserved.first().toObject().value("step").toString(), QStringLiteral("session.start"));
+        // La rotation des archives ne supprime pas un export choisi par l'utilisateur.
+        const auto custom = folder.filePath("report-perso.json");
+        QVERIFY(QFile::copy(folder.filePath(partial.first()), custom));
+        for (int i = 0; i < 12; ++i) {
+            const auto name = QStringLiteral("report-20000101-%1-4041d060-9d02-45aa-ba4e-9e7bd7110ce9.json").arg(i, 9, 10, QChar('0'));
+            QVERIFY(QFile::copy(custom, folder.filePath(name)));
+        }
+        QVERIFY(diagnostics::recover(path).isEmpty());
+        QCOMPARE(diagnostics::reports(path).size(), 10);
+        QVERIFY(QFileInfo::exists(custom));
+        QVERIFY(diagnostics::reports(path).contains(partial.first()));
     }
 
     void appIcon()
@@ -7928,6 +8107,274 @@ private slots:
         w.tools().clone.sample = CloneSample::Current;
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 50));
         QCOMPARE(d.layer(1).pixels.pixel(50, 50).a, uint8_t(0));
+    }
+
+    void cloneSourceWithoutPixels()
+    {
+        img::Document doc(100, 60);
+        doc.addLayer("Photo");
+        const img::Rgba8 red{200, 40, 40, 255};
+        doc.layer(0).pixels.fillRect({0, 0, 20, 60}, red);
+        doc.addGroup("Groupe");
+        Session src(std::move(doc), QStringLiteral("Ouvrir"));
+        ToolState tools;
+        tools.tool = Tool::CloneStamp;
+        tools.clone.overlay.clipped = false;
+        tools.clone.brush.hardness = 1;
+        CanvasWidget canvas(&src, &tools);
+        canvas.resize(400, 240);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        const QPoint from = canvas.fromDoc({10, 30}).toPoint(), to = canvas.fromDoc({60, 30}).toPoint();
+        const auto preview = [&] {
+            QEnterEvent enter(to, to, canvas.mapToGlobal(to));
+            QApplication::sendEvent(&canvas, &enter);
+            return canvasView(&canvas);
+        };
+        QSignalSpy status(&canvas, &CanvasWidget::message);
+        QSignalSpy refused(&canvas, &CanvasWidget::refused);
+        const auto pick = [&] { QTest::mouseClick(&canvas, Qt::LeftButton, Qt::AltModifier, from); };
+        auto& slot = tools.clone.slot();
+        // Groupe actif : Alt + clic, incrustation sous le pointeur puis clic, sans toucher à l'image.
+        QVERIFY(src.doc().activeLayer()->group);
+        const int before = src.history().count();
+        pick();
+        QVERIFY(!status.isEmpty() && status.last().first().toString().contains(QStringLiteral("Tous les calques")));
+        QVERIFY(!slot.source);
+        const QImage without = preview();
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, to);
+        QCOMPARE(refused.size(), 1);
+        QCOMPARE(src.history().count(), before);
+        // Une source valide peut devenir illisible après le prélèvement, y compris avec l'aperçu en cache.
+        src.setActiveLayer(0);
+        pick();
+        QVERIFY(slot.source);
+        QVERIFY(preview() != without);
+        src.deselectLayers();
+        QCOMPARE(preview(), without);
+        src.setActiveLayer(1);
+        QCOMPARE(preview(), without);
+
+        // Si la destination est un autre document, le trait doit aussi contrôler la source, même sans incrustation.
+        img::Document other(100, 60);
+        other.addLayer("Retouche");
+        Session dst(std::move(other), QStringLiteral("Nouveau"));
+        CanvasWidget target(&dst, &tools);
+        QSignalSpy warning(&target, &CanvasWidget::message);
+        const auto stamp = [&] { QTest::mouseClick(&target, Qt::LeftButton, {}, target.fromDoc({60, 30}).toPoint()); };
+        const int states = dst.history().count();
+        tools.clone.overlay.show = false;
+        for (const Tool tool : {Tool::CloneStamp, Tool::Healing}) {
+            tools.tool = tool;
+            warning.clear();
+            stamp();
+            QVERIFY(!warning.isEmpty() && warning.last().first().toString().contains(QStringLiteral("Tous les calques")));
+            QVERIFY(!slot.offset && !tools.heal.offset);
+            QCOMPARE(dst.history().count(), states);
+            QCOMPARE(dst.doc().layer(0).pixels.pixel(60, 30).a, uint8_t(0));
+        }
+        // Le groupe ne bloque ni l'échantillonnage de l'image fusionnée, ni celui de son masque.
+        tools.tool = Tool::CloneStamp;
+        tools.clone.sample = CloneSample::All;
+        pick();
+        stamp();
+        QCOMPARE(dst.doc().layer(0).pixels.pixel(60, 30), red);
+        QVERIFY(src.addMask(Session::MaskKind::RevealAll));
+        src.setEditingMask(true);
+        tools.clone.sample = CloneSample::Current;
+        pick();
+        QVERIFY(!slot.offset);
+        stamp();
+        QCOMPARE(dst.doc().layer(0).pixels.pixel(60, 30), (img::Rgba8{255, 255, 255, 255}));
+    }
+
+    void toolsWithoutPixelTarget()
+    {
+        img::Document doc(80, 60);
+        doc.addLayer("Photo");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {210, 80, 30, 255});
+        doc.addGroup("Groupe");
+        doc.setSelection(img::Mask::rect(80, 60, {10, 10, 20, 20}));
+        Session s(std::move(doc), QStringLiteral("Ouvrir"));
+        ToolState tools;
+        tools.gradient.classic = true;
+        tools.patch.contentAware = true;
+        tools.pattern = img::builtinPatterns()[0].items[1];
+        CanvasWidget canvas(&s, &tools);
+        canvas.resize(400, 300);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        const auto at = [&](double x) { return canvas.fromDoc({x, 20}).toPoint(); };
+        QSignalSpy status(&canvas, &CanvasWidget::message), refused(&canvas, &CanvasWidget::refused);
+        constexpr Tool paintTools[] = {Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::Eraser, Tool::BackgroundEraser, Tool::MagicEraser,
+                                       Tool::HistoryBrush, Tool::ArtHistoryBrush, Tool::PatternStamp, Tool::CloneStamp, Tool::Healing,
+                                       Tool::SpotHealing, Tool::Remove, Tool::RedEye, Tool::Patch, Tool::ContentAwareMove, Tool::ColorReplacement,
+                                       Tool::Blur, Tool::Sharpen, Tool::Smudge, Tool::Dodge, Tool::Burn, Tool::Sponge, Tool::Gradient, Tool::PaintBucket};
+        const auto drag = [&] {
+            QTest::mousePress(&canvas, Qt::LeftButton, {}, at(20));
+            QTest::mouseMove(&canvas, at(48));
+            QTest::mouseRelease(&canvas, Qt::LeftButton, {}, at(48));
+        };
+        const auto check = [&] {
+            const int states = s.history().count();
+            QVERIFY(!s.paintTarget());
+            for (Tool tool : paintTools) {
+                tools.tool = tool;
+                status.clear();
+                refused.clear();
+                drag();
+                QVERIFY2(!refused.isEmpty() || !status.isEmpty(), qPrintable(toolName(tool)));
+                QVERIFY2(!canvas.isStroking() && !canvas.contentMoveBoxUp() && !s.previewing(), qPrintable(toolName(tool)));
+                QCOMPARE(s.history().count(), states);
+            }
+            // Les commandes et les validations différées doivent aussi se protéger sans passer par le clic.
+            QVERIFY(!s.patch({28, 0}, {}));
+            QVERIFY(!s.patch({28, 0}, tools.patch));
+            QVERIFY(!s.patchWithPattern(tools.pattern));
+            QVERIFY(!s.clearSelected(QStringLiteral("Effacer"), {255, 255, 255, 255}));
+            QVERIFY(!s.fill({255, 255, 255, 255}, {}, QStringLiteral("Remplir")));
+            QVERIFY(!s.contentAwareMove({28, 0}, tools.patch));
+            QVERIFY(!s.contentAwareFill(img::BlendMode::Normal, 1, false, QStringLiteral("Remplir")));
+            QVERIFY(!s.redEye({20, 20}, 50, 50));
+            QVERIFY(!s.canAdjust());
+            QVERIFY(!s.autoAdjust(img::AutoLevels::Contrast));
+            QVERIFY(!s.equalize(true));
+            const img::Adjustment invert{.kind = img::Adjustment::Kind::Invert};
+            QVERIFY(!s.adjust(invert, QStringLiteral("Négatif")));
+            s.previewAdjustment(invert);
+            QVERIFY(!s.previewing());
+            bool called = false;
+            const Session::Filter filter = [&](img::Plane&, const img::Rect& area, const img::Mask&) {
+                called = true;
+                return area;
+            };
+            s.previewFilter(filter);
+            QVERIFY(!s.applyFilterNow(filter, QStringLiteral("Filtre")));
+            QVERIFY(!s.applyFilterNow(filter, QStringLiteral("Copie"), true));
+            QVERIFY(!called && !s.previewing());
+            QCOMPARE(s.history().count(), states);
+            QCOMPARE(s.doc().layer(0).pixels.pixel(20, 20), (img::Rgba8{210, 80, 30, 255}));
+        };
+        check(); // groupe
+        s.deselectLayers();
+        check();
+        // Sur un remplissage ou un réglage, le masque est automatiquement ciblé tant qu'il existe.
+        for (bool fill : {true, false}) {
+            if (fill) s.newFillLayer(img::FillContent{}, QStringLiteral("Couleur"), QStringLiteral("Couleur"));
+            else s.newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif"), QStringLiteral("Négatif"));
+            QVERIFY(s.editingMask() && s.paintTarget() && s.canAdjust());
+            tools.tool = Tool::Brush;
+            tools.foreground = Qt::black;
+            QTest::mouseClick(&canvas, Qt::LeftButton, {}, at(20));
+            QVERIFY(s.doc().activeLayer()->mask->value(20, 20) < 255);
+            s.deleteMask();
+            s.doc().setSelection(img::Mask::rect(80, 60, {10, 10, 20, 20}));
+            check();
+        }
+        // Une surface entièrement transparente reste une cible. Chaque geste part d'un calque neuf.
+        tools.patch.transformOnDrop = false;
+        for (Tool tool : paintTools) {
+            s.addLayer();
+            s.doc().setSelection(img::Mask::rect(80, 60, {10, 10, 20, 20}));
+            QVERIFY(s.paintTarget() && s.paintTarget()->pixels.bounds().empty());
+            tools.tool = tool;
+            if (tool == Tool::CloneStamp || tool == Tool::Healing)
+                QTest::mouseClick(&canvas, Qt::LeftButton, Qt::AltModifier, at(48));
+            drag();
+            QVERIFY2(!canvas.isStroking() && !canvas.contentMoveBoxUp() && !s.previewing(), qPrintable(toolName(tool)));
+            if (tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::PaintBucket)
+                QVERIFY2(s.paintTarget()->pixels.pixel(20, 20).a > 0, qPrintable(toolName(tool)));
+            QCOMPARE(s.doc().layer(0).pixels.pixel(20, 20), (img::Rgba8{210, 80, 30, 255}));
+        }
+        s.addLayer();
+        const int before = s.history().count();
+        s.previewAdjustment(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+        s.hidePreview();
+        QVERIFY(!s.endPreview(false, {}));
+        QCOMPARE(s.history().count(), before);
+        QVERIFY(s.paintTarget()->pixels.bounds().empty());
+    }
+
+    void changePaintTargetDuringPreview()
+    {
+        img::Document doc(80, 60);
+        doc.addLayer("Photo");
+        const img::Rgba8 red{200, 30, 10, 255};
+        doc.layer(0).pixels.fillRect(doc.bounds(), red);
+        doc.addGroup("Groupe");
+        Session s(std::move(doc), QStringLiteral("Ouvrir"));
+        ToolState tools;
+        CanvasWidget canvas(&s, &tools);
+        canvas.resize(400, 300);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        const auto at = [&](double x) { return canvas.fromDoc({x, 20}).toPoint(); };
+        const img::Adjustment invert{.kind = img::Adjustment::Kind::Invert};
+        const int states = s.history().count();
+        s.setActiveLayer(0);
+        s.previewAdjustment(invert);
+        QVERIFY(s.previewing() && s.doc().layer(0).pixels.pixel(20, 20) != red);
+        s.setActiveLayer(1);
+        QVERIFY(!s.previewing());
+        s.hidePreview();
+        QVERIFY(!s.endPreview(true, QStringLiteral("Négatif")));
+        QCOMPARE(s.doc().layer(0).pixels.pixel(20, 20), red);
+        QCOMPARE(s.history().count(), states);
+        // Le masque d'un groupe reste une cible valide. Quitter son aperçu restaure le masque.
+        QVERIFY(s.addMask(Session::MaskKind::RevealAll));
+        QVERIFY(s.canAdjust());
+        s.previewAdjustment(invert);
+        QVERIFY(s.previewing());
+        s.setEditingMask(false);
+        QVERIFY(!s.previewing() && !s.paintTarget());
+        QCOMPARE(s.doc().layer(1).mask->value(20, 20), 255);
+        s.setEditingMask(true);
+        tools.tool = Tool::Brush;
+        tools.foreground = Qt::black;
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, at(20));
+        QVERIFY(s.doc().layer(1).mask->value(20, 20) < 255);
+        // Une pièce en cours ou son calcul différé ne doit pas viser le prochain calque.
+        s.setActiveLayer(0);
+        s.doc().setSelection(img::Mask::rect(80, 60, {10, 10, 20, 20}));
+        tools.tool = Tool::Patch;
+        QTest::mousePress(&canvas, Qt::LeftButton, {}, at(20));
+        QTest::mouseMove(&canvas, at(48));
+        QTRY_VERIFY(s.previewing());
+        s.deselectLayers();
+        QTest::mouseRelease(&canvas, Qt::LeftButton, {}, at(48));
+        QVERIFY(!s.previewing());
+        s.setActiveLayer(0);
+        tools.tool = Tool::ContentAwareMove;
+        QVERIFY(canvas.beginContentMoveBox({28, 0}));
+        s.setActiveLayer(1);
+        QVERIFY(!canvas.contentMoveBoxUp() && !s.previewing());
+        QCOMPARE(s.doc().layer(0).pixels.pixel(20, 20), red);
+        // Un calque transparent accepte le pinceau et un changement de calque en plein trait.
+        s.addLayer();
+        const int empty = s.doc().active();
+        QCOMPARE(s.doc().layer(empty).pixels.pixel(20, 20).a, uint8_t(0));
+        tools.tool = Tool::Brush;
+        QTest::mousePress(&canvas, Qt::LeftButton, {}, at(20));
+        QVERIFY(canvas.isStroking());
+        s.deselectLayers();
+        QTest::mouseRelease(&canvas, Qt::LeftButton, {}, at(20));
+        QVERIFY(!canvas.isStroking());
+        QVERIFY(s.doc().layer(empty).pixels.pixel(20, 20).a > 0);
+        // Le pot sans lissage et les traits en attente de Retirer peuvent viser une couche alpha seule.
+        QVERIFY(s.newChannel(QStringLiteral("Alpha")));
+        QVERIFY(!s.doc().hasActive() && s.alphaTarget() >= 0);
+        QVERIFY(s.bucketFill({20, 20}, {255, 255, 255, 255}, 10, true, false, true, {}));
+        tools.tool = Tool::Remove;
+        tools.remove.afterEach = false;
+        QTest::mouseClick(&canvas, Qt::LeftButton, {}, at(20));
+        QCOMPARE(canvas.removeWaiting(), 1);
+        QVERIFY(canvas.cancelRemove());
+        const auto alpha = s.paintTarget()->pixels;
+        s.previewAdjustment(invert);
+        QVERIFY(s.previewing());
+        s.selectChannel(-1, false);
+        QVERIFY(!s.previewing() && !s.paintTarget());
+        QVERIFY(s.doc().channels[0].plane.pixels.sameTiles(alpha));
     }
 
     void paintColorChannelPreview()
@@ -45416,6 +45863,32 @@ int main(int argc, char** argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QApplication::setApplicationVersion(QStringLiteral(IMAGINE_VERSION));
+    if (argc == 4 && QByteArray(argv[1]) == "--diagnostic-probe") {
+        QStandardPaths::setTestModeEnabled(true);
+        const auto path = QString::fromLocal8Bit(argv[2]);
+        if (!diagnostics::recover(path).isEmpty() || !diagnostics::start(path)) return 3;
+        diagnostics::graphicsReady();
+        img::Document doc(80, 60);
+        doc.addLayer("CONFIDENTIEL");
+        doc.addGroup("CONFIDENTIEL");
+        Session session(std::move(doc), QStringLiteral("CONFIDENTIEL"));
+        session.markSaved(QDir(path).filePath("CONFIDENTIEL.png"));
+        ToolState tools;
+        tools.tool = Tool::CloneStamp;
+        diagnostics::input("pointer.press", &session, &tools, Qt::LeftButton, Qt::AltModifier, false, 1, false);
+#ifdef Q_OS_LINUX
+        if (QByteArray(argv[3]) == "signal" || QByteArray(argv[3]) == "read") {
+            if (prctl(PR_SET_DUMPABLE, 0) != 0) return 4;
+            if (QByteArray(argv[3]) == "read") {
+                void* page = mmap(nullptr, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (page == MAP_FAILED) return 5;
+                return *static_cast<volatile unsigned char*>(page);
+            }
+            std::raise(SIGABRT);
+        }
+#endif
+        std::_Exit(42);
+    }
     theme::apply(app);
     UiTest test;
     return QTest::qExec(&test, argc, argv);
