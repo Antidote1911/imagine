@@ -2207,6 +2207,21 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
                     }
                     continue;
                 }
+                // En mode Normal les deux couleurs prémultipliées contribuent au même
+                // pixel. Arrondir leur somme une seule fois évite un biais de ±1 sur
+                // les aplats d'un masque de densité intermédiaire.
+                if (values && blend == BlendMode::Normal) {
+                    constexpr unsigned scale = 255 * 255;
+                    const unsigned op = withStyle ? mul255(opacity, l.fillOpacity) : opacity;
+                    uint8_t* dst = row(out, stride, part.x + l.x, y + l.y);
+                    for (int x = 0; x < part.w; ++x, dst += 4, src += 4) {
+                        const unsigned coverage = mul255(values[x], op);
+                        const unsigned behind = scale - coverage * src[3];
+                        for (int k = 0; k < 4; ++k)
+                            dst[k] = static_cast<uint8_t>((src[k] * coverage * 255 + dst[k] * behind + scale / 2) / scale);
+                    }
+                    continue;
+                }
                 if (values) {
                     for (int x = 0; x < part.w; ++x)
                         for (int k = 0; k < 4; ++k) masked[static_cast<size_t>(x) * 4 + k] = mul255(src[x * 4 + k], values[x]);

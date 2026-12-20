@@ -14625,6 +14625,28 @@ static void testLayerStyles()
         hidden.layer(1).style = std::make_shared<const LayerStyle>(st);
         CHECK(pixel(hidden, 302, 150).r == 255);
     }
+    // Photoshop 28.1, ombre à 55 % sur le fond gris bleu de la mire de styles.
+    {
+        Effect drop = factory;
+        drop.opacity = 0.55f;
+        drop.distance = 24;
+        drop.size = 16;
+        Document d = make(drop);
+        d.layer(0).pixels.fillRect(d.bounds(), {233, 237, 244, 255});
+        const auto p = pixel(d, 302, 150);
+        CHECK(p.r == 116 && p.g == 118);
+    }
+    // À quatre pixels de l'angle, la même fraction du dernier pixel
+    // est couverte de part et d'autre de l'ancienne limite de 20 px.
+    for (int width : {18, 20, 24, 32, 64}) {
+        Effect stroke = defaultEffect(FxKind::Stroke);
+        stroke.color = {1, 0, 0};
+        stroke.size = static_cast<float>(width);
+        const Document d = make(stroke);
+        const auto corner = pixel(d, 96, 75 - width);
+        CHECK(corner.r == 255 && std::abs(int(corner.g) - 241) <= 1 && corner.g == corner.b);
+        CHECK((pixel(d, 100, 75 - width) == Rgba8{255, 0, 0, 255}));
+    }
     // Contour extérieur de 3 px, rouge, opaque
     {
         Effect st = defaultEffect(FxKind::Stroke);
@@ -18217,6 +18239,24 @@ static void testMeasurementLog()
 
 static void testMaskDensityFeather()
 {
+    // Masque vectoriel à 60 %. À l'extérieur du tracé, la mire contribue
+    // pour 40 % et le fond pour 60 %, avec un seul arrondi par composante.
+    {
+        Document sample(11, 11);
+        sample.addLayer("fond");
+        sample.layer(0).pixels.fillRect(sample.bounds(), {24, 32, 55, 255});
+        sample.addLayer("mire");
+        auto& top = sample.layer(1);
+        top.pixels.fillRect(sample.bounds(), {1, 1, 197, 255});
+        top.vmask.emplace();
+        top.vmask->path = ellipseShape(2, 2, 7, 7);
+        top.vmask->density = 0.6f;
+        uint8_t px[4]{};
+        sample.composite({0, 0, 1, 1}, px, 4);
+        CHECK(px[0] == 15 && px[1] == 20 && px[2] == 112 && px[3] == 255);
+        sample.composite({5, 5, 1, 1}, px, 4);
+        CHECK(px[0] == 1 && px[1] == 1 && px[2] == 197 && px[3] == 255);
+    }
     // Document 200 × 200 blanc, calque noir, masque qui ne laisse voir que le carré 50..150 (PhotoCraft, mesures de
     // Photoshop)
     const auto make = [](float density, float feather) {
@@ -21610,6 +21650,19 @@ void testFilterGallery()
         chrome.set("smoothness", 10);
         g::apply({chrome}, ramp, length, 1, 0, 0, {0, 0, length, 1});
         CHECK(std::abs(level(ramp, 0) - level(horizontal, 0)) > 1);
+
+        // Premier reflet de la mire de 16 plages de gris de 64 pixels.
+        // À Détail 2, le maximum passe de 204 à 153 et la pente s'élargit.
+        constexpr int width = 1025;
+        img::FloatImage bands(width * 4, 1);
+        for (int x = 0; x < width; ++x)
+            std::fill_n(&bands[static_cast<size_t>(4 * x)], 3, static_cast<float>(std::min(x / 64, 15)) / 15);
+        auto sharp = bands;
+        g::apply({chrome}, bands, width, 1, 0, 0, {0, 0, width, 1});
+        chrome.set("smoothness", 0);
+        g::apply({chrome}, sharp, width, 1, 0, 0, {0, 0, width, 1});
+        CHECK(std::abs(level(sharp, 64) - 204) < 8 && std::abs(level(bands, 64) - 153) < 8);
+        CHECK(std::abs(level(sharp, 52) - 17) < 10 && std::abs(level(bands, 52) - 51) < 10);
     }
     // Trame à points de taille 9. Deux rangées décalées, période de 38 px.
     {
@@ -21631,7 +21684,7 @@ void testFilterGallery()
         dots.set("contrast", 0);
         auto soft = flat;
         g::apply({dots}, soft, w, h, 0, 0, bounds);
-        CHECK(at(soft, 9, 9) > at(pattern, 9, 9) && at(soft, 28, 9) < at(pattern, 28, 9));
+        CHECK(at(soft, 15, 9) > at(pattern, 15, 9) && at(soft, 22, 9) < at(pattern, 22, 9));
         for (float v : {0.0f, 1.0f}) {
             img::FloatImage pixel{v, v, v, 1};
             g::apply({dots}, pixel, 1, 1, 0, 0, {0, 0, 1, 1});
@@ -21645,10 +21698,42 @@ void testFilterGallery()
         CHECK(flat[1] == 0 && std::abs(flat[0] + flat[2] - 1) < 1e-5f && flat[3] == 0.5f);
         for (int type : {1, 2}) {
             dots.set("patternType", static_cast<float>(type));
-            CHECK(g::reach({dots}) < 1 << 20);
+            CHECK(g::reach({dots}) >= 1 << 20);
         }
         dots.visible = false;
         CHECK(g::reach({dots}) == 0);
+    }
+    // Mire uniforme Photoshop 28.1. La période des lignes est le double du pas.
+    // Les cercles se centrent dans le document, y compris pour une taille impaire.
+    {
+        constexpr int width = 151, height = 115;
+        const Rect box{7, -4, width, height};
+        g::Effect half = g::makeEffect(g::find("halftonePattern"));
+        half.set("size", 9);
+        half.set("contrast", 12);
+        const auto render = [&](int type) {
+            half.set("patternType", static_cast<float>(type));
+            img::FloatImage px(width * height * 4, 128.0f / 255);
+            g::apply({half}, px, width, height, box.x, box.y, box);
+            return px;
+        };
+        const auto at = [](const img::FloatImage& px, size_t x, size_t y) { return px[4 * (y * width + x)]; };
+        const auto lines = render(2);
+        for (size_t y = 9; y + 38 < height; ++y) {
+            CHECK(std::abs(at(lines, 0, y) - at(lines, 110, y + 38)) < 1e-5f);
+            CHECK(lines[4 * y * width + 3] == 128.0f / 255);
+        }
+        CHECK(at(lines, 57, 9) < 0.03f && at(lines, 57, 28) > 0.97f);
+        CHECK(std::abs(255 * at(lines, 57, 19) - 134) < 16);
+        const auto circles = render(1);
+        CHECK(at(circles, 75, 57) > 0.97f && at(circles, 94, 57) < 0.03f);
+        for (size_t k = 0; k < 50; ++k) {
+            CHECK(at(circles, 75 + k, 57) == at(circles, 75, 57 + k));
+            CHECK(at(circles, 75 - k, 57) == at(circles, 76 + k, 57));
+        }
+        half.set("contrast", 50);
+        auto binary = render(2);
+        for (size_t i = 0; i < binary.size(); i += 4) CHECK(binary[i] == 0 || binary[i] == 1);
     }
     // Un calque d'effet masqué ne fait rien ; deux effets s'appliquent l'un après l'autre
     {

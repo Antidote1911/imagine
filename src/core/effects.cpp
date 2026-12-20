@@ -403,7 +403,15 @@ std::vector<float> strokeOutsideDistance(const Map& s, const StrokeEdges& edges,
 {
     const bool exact = strokeOutsideExact(width);
     std::vector<size_t> nearest;
-    auto d = distOutside(s, exact ? Metric::Euclidean : Metric::Chamfer, edges.hasSharp() ? &nearest : nullptr);
+    // Les angles francs gardent le chanfrein 5 × 5 même pour les contours
+    // larges (mires de 1 à 70 px). Sur une courbe lissée le pied de la normale
+    // doit être recherché autour du vrai pixel le plus proche.
+    auto d = distOutside(s, Metric::Chamfer, !exact && edges.hasSharp() ? &nearest : nullptr);
+    if (exact && edges.hasSharp()) {
+        std::vector<bool> in(s.v.size());
+        for (size_t i = 0; i < in.size(); ++i) in[i] = inside(s.v[i]);
+        nearest = edtNearest(in, s.w, s.h).second;
+    }
     edges.refine(exact ? StrokeEdges::Field::OutsideExact : StrokeEdges::Field::Outside, width, nearest, d);
     return d;
 }
@@ -1475,7 +1483,14 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         Map m = per[k][0];
         if (e.knocksOut)
             for (size_t i = 0; i < m.v.size(); ++i) m.v[i] *= 1 - shape.v[i] * seeThrough;
-        paintColor(work, m, e.color, e.blend, e.opacity);
+        // En 8 bits, Photoshop arrondit séparément la carte de l'ombre et
+        // son opacité avant de les multiplier. Garder la précision native ailleurs.
+        if (!exactPaint) {
+            const auto byte = [](float v) { return static_cast<unsigned>(std::lround(255 * std::clamp(v, 0.f, 1.f))); };
+            const unsigned opacity = byte(e.opacity);
+            for (float& v : m.v) v = mul255(byte(v), opacity) / 255.f;
+        }
+        paintColor(work, m, e.color, e.blend, exactPaint ? e.opacity : 1.f);
     });
     rev([&](const Effect& e, size_t k) {
         if (e.kind != FxKind::OuterGlow) return;

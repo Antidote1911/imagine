@@ -52,8 +52,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       restituent exactement les 164 673 pixels de chaque rendu Photoshop. Avant et après
       recalcul, Imagine conserve les réglages et les pixels lors du réexport en PSD et en PSB,
       directement ou après passage par le format Imagine.
-- [x] Recalcul de Chrome et du Motif de demi-teintes à points. Les mires ont révélé deux écarts
-      dans les calculs repris de PhotoCraft. Chrome calcule désormais les reflets d’après la pente
+- [x] Premier recalcul de Chrome et du Motif de demi-teintes à points sur les séries 2 et 3.
+      Les mires ont révélé deux écarts dans les calculs repris de PhotoCraft.
+      Chrome calcule désormais les reflets d’après la pente
       du gris et la trame à points de taille 9 se répète tous les 38 pixels. Après réactivation,
       l’écart absolu moyen par composante RVB sur 255 passe de 101,52 à 3,43 pour Chrome
       (Détail 2), de 101,18 à 5,69 pour Détail 7, de 101,64 à 3,56 pour le motif seul
@@ -63,6 +64,20 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       et les images fusionnées des cinq PSD reproduisent les références Windows au pixel près.
       Les 40 rendus de Chrome et des motifs de demi-teintes sont identiques entre deux sessions
       Wine indépendantes. Les écarts avec le moteur d’Imagine sont suivis en section 4.
+- [x] Série 5, Motif de demi-teintes. Sur six couples taille/contraste par motif, l’écart absolu
+      moyen par composante RVB sur 255 passe de 92,74 à 3,04 pour les lignes, de 93,81 à 3,93
+      pour les cercles et de 9,65 à 3,47 pour les points. Les 18 rendus progressent.
+- [x] Chrome. Sur 67 couples Détail/Lissage, l’écart moyen passe de 7,03 à 5,18 sur la mire RVB
+      et de 15,71 à 7,47 sur les transitions franches. La pile Chrome puis points passe de 6,16
+      à 5,85. Les cinq filtres dynamiques conservent leurs paramètres et leur image lors des
+      réexports PSD et PSB avant et après recalcul, y compris via le format Imagine.
+- [x] Masques et styles. Six densités de masque vectoriel et seize variantes d’ombre et de contour
+      relues et réexportées en PSD et PSB. À 60 % de densité, le nombre de pixels différents de
+      Photoshop passe de 35 028 à 879 sur 164 673. Pour le contour de 18 px, il passe de 3 461
+      à 1 088. Pour 24 et 32 px, l’écart maximal passe respectivement de 123 et 175 à 2 sur 255.
+- [x] Comparaison des 47 filtres aux réglages initiaux d’Imagine. Sur la mire RVB, deux passages
+      de Photoshop donnent 29 rendus identiques entre eux et 18 variables. Le comparateur classe
+      les deux groupes séparément.
 
 ### Version 0.27.0
 
@@ -1785,20 +1800,59 @@ sortie=$(mktemp -d "$PWD/build/essai-photoshop.XXXXXXXX")
   locaux dans `build/photocraft-1220/serie3/aller-retour.cpp` et les résultats de la série 4
   dans `build/photocraft-1220/serie4/`. Camera Raw reste à valider séparément.
 
+**Série 5.** Pour classer les 47 filtres, garder les variables du bloc précédent et utiliser une
+compilation avec interface et tests. Vérifier que le banc isolé contient bien la version du script
+à mesurer. En cas de différence, examiner les deux fichiers avant de mettre à jour la copie locale.
+
+```bash
+cmake --build build --target measure_gallery &&
+    cmp tools/photoshop_gallery.jsx "$outil/filtres/scripts/Imagine.jsx" &&
+    "$outil/filtres/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/filtres-a" &&
+    "$outil/filtres/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/filtres-b" &&
+    build/measure_gallery "$sortie/filtres-a" "$sortie/filtres-b" > "$sortie/classement.csv"
+```
+
+Le CSV donne la moyenne des écarts absolus entre Imagine et les deux rendus de Photoshop,
+par composante RVB sur 255. La colonne `maximum` indique le plus grand écart observé.
+`variation_Photoshop` mesure l’écart entre les deux passages de Photoshop et `pixels_variables`
+compte les pixels qui ont changé entre eux. Lire en priorité les lignes à zéro pixel variable.
+Sur un autre poste de test, placer une copie de la mire RVB 8 bits opaque à un seul calque sous
+le nom `Mire.psd` à côté de `tools/photoshop_gallery.jsx`. Lancer le script depuis une session
+Photoshop sans document ouvert. Renommer le dossier `rendus` entre les deux passages.
+
+Sur ce poste, les lanceurs complémentaires réutilisent la même isolation. Les deux séries Chrome
+ajoutent chacune 45 réglages aux 22 du banc principal. Les styles produisent un PSD et un PNG
+pour chaque réglage. Comparer les rendus à 60 % et 18 px aux deux références de la série 2.
+
+```bash
+mesures="$outil/mesures"
+"$mesures/extra/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/chrome-rvb"
+"$outil/banc" galerie "$mesures/transitions.png" "$sortie/transitions-22"
+"$mesures/extra/banc" galerie "$mesures/transitions.png" "$sortie/transitions-45"
+"$mesures/styles/banc" dynamique "$corpus-Serie-2/01-Imagine/03-Masque-vectoriel.psd" "$sortie/masques"
+"$mesures/styles/banc" dynamique "$corpus-Serie-2/01-Imagine/04-Style.psb" "$sortie/contours"
+"$mesures/grands/banc" dynamique "$corpus-Serie-2/01-Imagine/04-Style.psb" "$sortie/grands-contours"
+```
+
+Les résultats locaux du 20 décembre 2026 se trouvent dans `build/photocraft-1220/serie5/`.
+Voir `catalogue.csv`, `complet-fin.csv`, `dernier.txt` et `aller-retour.log`.
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Affiner les reflets de Chrome sur les transitions franches. Sur la mire de la troisième série,
-      l’écart moyen passe de 104,81 à 9,01 sur 255, avec des décalages locaux allant jusqu’à 255.
-      Sur la mire RVB de la série 4, Lissage 0 donne 10,69 pour Détail 2 et 9,76 pour Détail 7,
-      contre 3,43 et 5,69 avec Lissage 4.
-- [ ] Corriger les lignes et les cercles du Motif de demi-teintes. À Taille 9 et Contraste 12,
-      l’écart moyen atteint 103,31 sur 255 pour les lignes et 103,72 pour les cercles, contre
-      3,56 pour les points. Revoir aussi les points aux extrêmes (17,74 à 1/0 et 20,99 à 12/50).
-- [ ] Affiner le rendu du masque vectoriel et du style de calque. Sur la deuxième série, l’écart
-      maximal par composante est de 6 sur 255 pour le masque et de 3 sur 255 pour le style.
-      Ces écarts se retrouvent dans l’image fusionnée après passage par le format Imagine.
-- [ ] Vérifier les autres identifiants de la galerie et les variantes du réglage Lumière.
-      Les extensions Imagine ne sont modifiables que dans Imagine.
+- [ ] Reprendre les effets stables qui s’écartent le plus de Photoshop sur la mire RVB. Commencer
+      par Fusain (141,38 sur 255), Plâtre (118,85), Tampon (71,35), Bas-relief (62,29) et Crayon
+      de couleur (54,40). Vérifier sur une deuxième mire et varier les réglages, dont Lumière.
+      Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
+- [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
+      Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,
+      Détail 2 et Lissage 4 passent de 9,01 à 6,52 en moyenne, avec des écarts locaux jusqu’à 255.
+- [ ] Motif de demi-teintes. À Taille 9 et Contraste 12, les écarts moyens sont de 2,87 pour
+      les lignes, 3,63 pour les cercles et 3,26 pour les points. Affiner les seuils à Contraste 50,
+      où un décalage d’un pixel peut encore inverser le noir et le blanc.
+- [ ] Vérifier les bords lissés sur d’autres formes. L’écart maximal atteint encore 9 sur 255
+      pour le masque vectoriel à 100 % et 8 pour le contour de 70 px.
+- [ ] Vérifier les variantes des identifiants de la galerie en PSD et PSB. Les extensions Imagine
+      ne sont modifiables que dans Imagine.
 - [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
       Le format propre aux cadres de Photoshop reste à identifier.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.

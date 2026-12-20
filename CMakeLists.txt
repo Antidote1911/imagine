@@ -500,6 +500,8 @@ target_compile_definitions(imagine PRIVATE IMAGINE_VERSION="${PROJECT_VERSION}")
 
 if(IMAGINE_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(measure_gallery EXCLUDE_FROM_ALL tools/measure_gallery.cpp)
+    target_link_libraries(measure_gallery PRIVATE imagine_core Qt6::Gui)
     add_executable(ui_test tests/ui_test.cpp)
     target_link_libraries(ui_test PRIVATE imagine_ui Qt6::Test)
     target_compile_definitions(ui_test PRIVATE IMAGINE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"

@@ -844,9 +844,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   also as a smart filter.
   Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
   order and visibility. An unknown option keeps the entire stack intact and read-only.
-  Chrome uses changes in gray levels to position reflections. The Dot option in Halftone Pattern
-  aligns the pattern to the document and adjusts contrast to the average gray level. After you edit
-  a smart filter, the result may differ from Photoshop, especially along high-contrast edges.
+  In Chrome, Detail and Smoothness control the position and width of reflections along changes
+  in gray levels. Halftone Pattern aligns dots and lines to the document and places concentric
+  circles at its center. Contrast uses the histogram of the entire pattern. After you edit a smart
+  filter, the result may differ from Photoshop, especially along high-contrast edges.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated

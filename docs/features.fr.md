@@ -929,9 +929,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
   Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
   leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
-  Chrome utilise les variations de gris pour placer les reflets. Le Motif de demi-teintes à points
-  aligne la trame sur le document et adapte le contraste au gris moyen. Après modification d’un
-  filtre dynamique, le rendu peut différer de celui de Photoshop, surtout sur les contours très contrastés.
+  Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
+  entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
+  les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Après modification d’un filtre dynamique, le rendu peut différer de celui de Photoshop, surtout
+  sur les contours très contrastés.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.
