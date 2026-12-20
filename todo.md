@@ -15,7 +15,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
-### Depuis la version 0.27.0
+### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
       sont détruites au plus tard avec leur page et ne reçoivent plus d’événement après la fermeture.
