@@ -15,6 +15,7 @@
 #include "colormenu.h"
 #include "toolbardialog.h"
 #include "core/blendnative.h"
+#include "core/filtergallery.h"
 #include "core/psd/psd.h"
 #include "core/pdfimport.h"
 #include "core/pdn.h"
@@ -190,6 +191,7 @@
 #include <QMimeData>
 #include <QPointer>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QUrl>
 #include <QStandardPaths>
 #include <QTimer>
@@ -1762,7 +1764,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("filter.filterGallery"), {[this] {
              Session* s = idleSession();
              if (!s || !s->canAdjust()) return;
-             if (auto done = runFilterGallery(this, s, tools_.foreground, tools_.background)) {
+             if (auto done = runFilterGallery(this, s, tools_.foreground, tools_.background, initialGalleryFilter_)) {
                  lastFilter_ = std::move(done);
                  updateActions();
              }
@@ -9801,6 +9803,52 @@ void MainWindow::loadPlugins(bool force)
     fillPluginMenu();
 }
 
+void MainWindow::updateGalleryMenus()
+{
+    const bool shown = !galleryMenuItems_.isEmpty() && galleryMenuItems_.first()->isVisible();
+    if (!filterMenu_ || shown == prefs_.galleryMenus) return;
+    if (galleryMenuItems_.isEmpty()) {
+        // Distorsion et Esthétiques ont déjà un sous-menu. Les quatre
+        // autres dossiers prennent place avant le groupe indiqué.
+        const char* const anchors[] = {"filter.blur.average", "filter.distort.displace", "filter.distort.displace",
+                                       "filter.stylize.emboss", "filter.stylize.emboss", "filter.video.deInterlace"};
+        auto* gallery = command(QStringLiteral("filter.filterGallery"));
+        const auto& filters = img::gallery::filters();
+        for (int group = 0; group < 6; ++group) {
+            auto* anchor = command(QLatin1String(anchors[group]));
+            auto* menu = anchor ? qobject_cast<QMenu*>(anchor->parent()) : nullptr;
+            if (!menu) continue;
+            if (group == 2 || group == 4) {
+                galleryMenuItems_ << menu->addSeparator();
+            } else {
+                auto* before = menu->menuAction();
+                menu = new ColorMenu(galleryCategoryName(group), filterMenu_);
+                filterMenu_->insertMenu(before, menu);
+                galleryMenuItems_ << menu->menuAction();
+            }
+            for (size_t i = 0; i < filters.size(); ++i) {
+                if (filters[i].category != group) continue;
+                const int index = static_cast<int>(i);
+                auto* item = menu->addAction(galleryFilterName(index) + QStringLiteral("…"));
+                item->setObjectName(QStringLiteral("filter.gallery.") + QString::fromStdString(filters[i].key));
+                galleryMenuItems_ << item;
+                item->setEnabled(gallery->isEnabled());
+                connect(gallery, &QAction::enabledChanged, item, &QAction::setEnabled);
+                connect(item, &QAction::triggered, this, [this, gallery, index] {
+                    // Même commande pour le contrôle du calque, les actions,
+                    // les objets dynamiques et la répétition du dernier filtre.
+                    const QScopedValueRollback<int> restore(initialGalleryFilter_, index);
+                    gallery->trigger();
+                });
+            }
+        }
+    }
+    for (auto* item : galleryMenuItems_) item->setVisible(prefs_.galleryMenus);
+    // Un module Filter Factory peut partager le nom d'un groupe de la galerie.
+    pluginRevision_ = UINT64_MAX;
+    fillPluginMenu();
+}
+
 void MainWindow::fillPluginMenu()
 {
     if (!filterMenu_) return;
@@ -9843,7 +9891,7 @@ void MainWindow::fillPluginMenu()
         if (auto it = categories.find(name); it != categories.end()) return it->second;
         QMenu* menu = nullptr;
         for (QAction* a : filterMenu_->actions())
-            if (a->menu() && a->menu() != pluginMenu_ && !ffMenuItems_.contains(a->menu()) && a->text().remove(QLatin1Char('&')) == name) {
+            if (a->isVisible() && a->menu() && a->menu() != pluginMenu_ && !ffMenuItems_.contains(a->menu()) && a->text().remove(QLatin1Char('&')) == name) {
                 menu = a->menu();
                 ffMenuItems_ << menu->addSeparator();
                 break;
@@ -13557,6 +13605,7 @@ public:
 
 void MainWindow::applyPreferences()
 {
+    updateGalleryMenus();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
     if (histogramPanel_) histogramPanel_->setCacheLevels(prefs_.cacheLevels);
     img::History::defaultLimit = prefs_.historyStates;

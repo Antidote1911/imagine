@@ -363,14 +363,22 @@ std::optional<FilterFn> recordedFilterGallery(const std::vector<std::string>& va
     return galleryRender(stack, docBounds);
 }
 
-std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background)
+std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background, int initialFilter)
 {
     const QString name = tr(QT_TRANSLATE_NOOP("FilterGallery", "Galerie de filtres"));
     AdjustDialog dlg(parent, session, name);
     dlg.setObjectName(QStringLiteral("filterGallery"));
     auto state = std::make_shared<State>();
-    // La pile de la fois précédente (Photoshop la garde), aux couleurs de premier plan et d'arrière-plan du moment
-    if (!decodeState(QSettings().value(QStringLiteral("filter/gallery")).toString(), *state)) state->stack = {g::makeEffect(0)};
+    // L'accès direct rappelle le dernier réglage de cet effet seul. Il ne
+    // doit ni réappliquer ni écraser la pile de la commande Galerie de filtres.
+    const bool direct = initialFilter >= 0 && static_cast<size_t>(initialFilter) < g::filters().size();
+    const auto settingsKey = direct ? QStringLiteral("filter/galleryPreset/") + QString::fromStdString(g::filters()[static_cast<size_t>(initialFilter)].key)
+                                    : QStringLiteral("filter/gallery");
+    if (!decodeState(QSettings().value(settingsKey).toString(), *state) ||
+        (direct && (state->stack.size() != 1 || state->stack.front().filter != initialFilter || !state->stack.front().visible))) {
+        state->current = 0;
+        state->stack = {g::makeEffect(direct ? initialFilter : 0)};
+    }
     for (g::Effect& e : state->stack) {
         e.foreground = rgb(foreground);
         e.background = rgb(background);
@@ -826,10 +834,11 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     QTimer::singleShot(0, view, [view] { view->zoomTo(1); });
 
     if (!dlg.run(name)) return std::nullopt;
-    QSettings().setValue(QStringLiteral("filter/gallery"), encodeState(*state));
-    LastFilter done{name, galleryRender(state->stack, docBounds)};
+    const bool single = direct && state->stack.size() == 1 && state->stack.front().visible;
+    if (!direct || (single && state->stack.front().filter == initialFilter)) QSettings().setValue(settingsKey, encodeState(*state));
+    LastFilter done{single ? galleryFilterName(state->stack.front().filter) : name, galleryRender(state->stack, docBounds)};
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    session->applyFilterNow(makeFilter(session, done.fn), name);
+    session->applyFilterNow(makeFilter(session, done.fn), done.name);
     QApplication::restoreOverrideCursor();
     return done;
 }

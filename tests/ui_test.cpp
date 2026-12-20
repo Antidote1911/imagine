@@ -31725,6 +31725,104 @@ private slots:
         }
     }
 
+    void galleryMenus()
+    {
+        QSettings settings;
+        const auto initial = Preferences::load();
+        const auto galleryKey = QStringLiteral("filter/gallery");
+        const auto chromeKey = QStringLiteral("filter/galleryPreset/chrome");
+        const auto previous = settings.value(galleryKey), preset = settings.value(chromeKey);
+        const auto restore = qScopeGuard([&] {
+            initial.save();
+            if (previous.isValid()) settings.setValue(galleryKey, previous);
+            else settings.remove(galleryKey);
+            if (preset.isValid()) settings.setValue(chromeKey, preset);
+            else settings.remove(chromeKey);
+        });
+        settings.remove(QStringLiteral("prefs/galleryMenus"));
+        settings.remove(chromeKey);
+        const auto stack = QStringLiteral("1#grain;intensity=70|stamp;smoothness=4");
+        settings.setValue(galleryKey, stack);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto change = [&](bool enabled, bool accept) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (accept) d->accept(); else d->reject(); });
+                auto* option = d->findChild<QCheckBox*>("prefGalleryMenus");
+                QVERIFY(option && option->isEnabled() && option->isVisible());
+                option->setChecked(enabled);
+                shown = true;
+            });
+            w.command(QStringLiteral("edit.preferences.plugIns"))->trigger();
+            QVERIFY(shown);
+        };
+        const auto count = [&] {
+            int n = 0;
+            for (auto* a : w.findChildren<QAction*>())
+                if (a->isVisible() && a->objectName().startsWith(QStringLiteral("filter.gallery."))) ++n;
+            return n;
+        };
+        QCOMPARE(count(), 0);
+        change(true, false);
+        QCOMPARE(count(), 0);
+        QVERIFY(!Preferences::load().galleryMenus);
+        change(true, true);
+        QVERIFY(Preferences::load().galleryMenus);
+        QCOMPARE(count(), 47);
+        auto* chrome = w.findChild<QAction*>("filter.gallery.chrome");
+        auto* glass = w.findChild<QAction*>("filter.gallery.glass");
+        auto* edges = w.findChild<QAction*>("filter.gallery.glowingEdges");
+        QVERIFY(chrome && glass && edges && !chrome->isEnabled());
+        QCOMPARE(glass->parent(), w.command(QStringLiteral("filter.distort.displace"))->parent());
+        QCOMPARE(edges->parent(), w.command(QStringLiteral("filter.stylize.emboss"))->parent());
+        auto* s = w.newDocument(120, 80, true)->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Texture");
+            d.layer(layer).pixels.fillRect({0, 0, 120, 80}, {128, 128, 128, 255});
+            d.layer(layer).pixels.fillRect({40, 0, 60, 80}, {248, 210, 100, 255});
+            return true;
+        }, QStringLiteral("Motif"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(chrome->isEnabled());
+        const auto open = [&](QAction* action, bool direct, bool apply) {
+            bool shown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (apply) d->accept(); else d->reject(); });
+                auto* effects = d->findChild<QListWidget*>("galleryEffects");
+                QVERIFY(effects);
+                QCOMPARE(effects->count(), direct ? 1 : 2);
+                if (direct) {
+                    auto* detail = d->findChild<QSpinBox*>("gallery_detail");
+                    QVERIFY(detail);
+                    if (apply) detail->setValue(8);
+                    else QCOMPARE(detail->value(), 8);
+                }
+                shown = true;
+            });
+            action->trigger();
+            QVERIFY(shown);
+        };
+        open(chrome, true, true);
+        const auto& smart = s->doc().layer(s->doc().active()).smart;
+        QVERIFY(smart && smart->filters.size() == 1);
+        QCOMPARE(QString::fromStdString(smart->filters.front().command), QStringLiteral("filter.filterGallery"));
+        QCOMPARE(QString::fromStdString(smart->filters.front().name), QStringLiteral("Chrome"));
+        QCOMPARE(settings.value(galleryKey).toString(), stack);
+        open(chrome, true, false);
+        open(w.command(QStringLiteral("filter.filterGallery")), false, false);
+        change(false, true);
+        QCOMPARE(count(), 0);
+        change(true, true);
+        QCOMPARE(count(), 47);
+        QVERIFY(chrome->isEnabled());
+    }
+
     void galleryTexture()
     {
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);

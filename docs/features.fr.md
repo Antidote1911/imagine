@@ -927,6 +927,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
+  Pour accéder aux effets directement depuis le menu **Filtre**, ouvrir **Préférences › Modules
+  externes** et cocher **Afficher tous les groupes et noms de la Galerie de filtres**.
+  Chaque entrée ouvre un effet seul et retrouve ses derniers réglages. La commande
+  **Galerie de filtres…** garde sa pile séparément.
   Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
   leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
   Dans Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre, **Charger une texture…**

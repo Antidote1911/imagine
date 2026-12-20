@@ -842,6 +842,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.
+  To access individual effects from the **Filter** menu, open **Preferences › Plugins** and
+  enable **Show all Filter Gallery groups and names**. Each entry opens one effect with its
+  last settings. The **Filter Gallery…** command remembers its own stack separately.
   Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
   order and visibility. An unknown option keeps the entire stack intact and read-only.
   In Texturizer, Underpainting, Rough Pastels, Conté Crayon and Glass, **Load Texture…** uses

@@ -199,6 +199,7 @@ Preferences Preferences::load()
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
     p.zoomClickedToCenter = s.value(QStringLiteral("prefs/zoomClickedToCenter"), p.zoomClickedToCenter).toBool();
     p.extraPluginsOn = s.value(QStringLiteral("prefs/extraPluginsOn"), p.extraPluginsOn).toBool();
+    p.galleryMenus = s.value(QStringLiteral("prefs/galleryMenus"), p.galleryMenus).toBool();
     p.generatorEnabled = s.value(QStringLiteral("prefs/generatorEnabled"), p.generatorEnabled).toBool();
     p.extraPluginsFolder = s.value(QStringLiteral("prefs/extraPluginsFolder"), p.extraPluginsFolder).toString();
     p.pdfDpi = std::clamp(s.value(QStringLiteral("prefs/pdfDpi"), p.pdfDpi).toDouble(), 1.0, 2400.0);
@@ -298,6 +299,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
     s.setValue(QStringLiteral("prefs/extraPluginsOn"), extraPluginsOn);
+    s.setValue(QStringLiteral("prefs/galleryMenus"), galleryMenus);
     s.setValue(QStringLiteral("prefs/generatorEnabled"), generatorEnabled);
     s.setValue(QStringLiteral("prefs/extraPluginsFolder"), extraPluginsFolder);
     s.setValue(QStringLiteral("prefs/recentFiles"), recentFiles);
@@ -1092,7 +1094,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     pluginsBox->addLayout(extraRow);
     pluginsBox->addWidget(folder);
     auto* filtersBox = new QVBoxLayout;
-    filtersBox->addWidget(check(QCoreApplication::translate("Preferences", "Afficher tous les groupes et noms de la Galerie de filtres"), false, false));
+    auto* galleryMenus = check(QCoreApplication::translate("Preferences", "Afficher tous les groupes et noms de la Galerie de filtres"), prefs.galleryMenus);
+    galleryMenus->setObjectName(QStringLiteral("prefGalleryMenus"));
+    filtersBox->addWidget(galleryMenus);
     auto* extensions = new QVBoxLayout;
     extensions->addWidget(check(QCoreApplication::translate("Preferences", "Autoriser les extensions à se connecter à Internet"), true, false));
     extensions->addWidget(check(QCoreApplication::translate("Preferences", "Charger les panneaux d'extension"), true, false));
@@ -1292,6 +1296,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.bundleNudges = bundle->isChecked();
     prefs.nudgeBundlePauseMs = pause->value();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();
+    prefs.galleryMenus = galleryMenus->isChecked();
     prefs.generatorEnabled = generator->isChecked();
     prefs.extraPluginsFolder = chosenFolder;
     prefs.gamutColor = gamutColor->color();

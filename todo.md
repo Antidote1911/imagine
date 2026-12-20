@@ -61,6 +61,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       dynamiques. Au-delà de 512 px de côté, la copie est réduite en gardant ses proportions.
       L’interface indique le motif utilisé si Photoshop recalcule le filtre dynamique.
 
+- [x] Préférences › Modules externes. L’option « Afficher tous les groupes et noms de la
+      Galerie de filtres » affiche les 47 effets dans le menu Filtre. Chaque accès direct
+      mémorise le réglage de son effet sans remplacer la pile de la galerie.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -680,8 +684,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
       libellés des réglages et des choix restent à vérifier sur un Photoshop français. Les vignettes
-      utilisent l'image ouverte et la première ouverture montre Crayon de couleur. La préférence « Afficher
-      tous les groupes et noms de la Galerie de filtres » reste grisée.
+      utilisent l'image ouverte et la première ouverture montre Crayon de couleur.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
       n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
       mouvement et le bruit restent à faire.

@@ -235,7 +235,10 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     if (const auto seed = storedSeed(values)) setFilterSeedOverride(seed);
     const int before = s->history().index();
     clearFilterSeed();
-    s->beginSmartFilter(id, replace, filterLabel(id));
+    // Un accès direct à la galerie prend le nom de l'effet finalement
+    // validé. La boîte peut remplacer l'effet de départ ou en empiler plusieurs.
+    const bool direct = initialGalleryFilter_ >= 0 && id == QLatin1String("filter.filterGallery");
+    s->beginSmartFilter(id, replace, direct ? QString() : filterLabel(id));
     s->setSmartFilterValues(smartFilterExtras());
     std::vector<std::string> fields; // champs de la boîte, gardés pour Filtre › Dernier filtre
     {
