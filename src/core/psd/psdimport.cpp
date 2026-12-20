@@ -344,7 +344,11 @@ Layer Reading::layer(const LayerRecord& r)
         if (stroke) s = parseStroke(*stroke->data, in_.ctx);
         vectorMask(l, r);
         if (rendered) l.mask.reset();
-        if (f && l.vmask && !(s && !s->fillEnabled)) {
+        if (s && !s->fillEnabled) {
+            if (!f) f.emplace();
+            l.fillOpacity = 0;
+        }
+        if (f && l.vmask) {
             l.shape = true;
             // Forme dynamique de Photoshop (vogk), gardée telle que lue avec le tracé du fichier
             if (const Block* origin = r.block("vogk"))
@@ -356,12 +360,12 @@ Layer Reading::layer(const LayerRecord& r)
             if (s) l.stroke = std::move(s->stroke);
             return l;
         }
-        // Une forme sans fond (contour seul) : ses pixels, et ses blocs tant qu'ils ne changent pas.
+        // Tracé ou remplissage illisible, conserver le rendu fourni.
         const auto path = std::move(l.vmask);
         l.vmask.reset();
         pixels(l, r);
         freeze(l);
-        note(l, translate("core", "forme sans fond ; gardée comme des pixels").c_str());
+        note(l, translate("core", "forme illisible, conservée sous forme de pixels").c_str());
         return l;
     }
     if (fill) {
@@ -472,6 +476,11 @@ void Reading::layers()
         const size_t clip = i - (info->stroke ? 2 : 1);
         if (start[clip] != start[i] + 1 || !records[clip].block("pcFc")) continue;
         if (info->stroke && (records[i - 1].section() != 0 || !records[i - 1].block("pcFs"))) continue;
+        // Les couleurs du marqueur pcFr sont unies. Le contour PSD décrit aussi les motifs et dégradés.
+        if (info->stroke)
+            if (const auto* b = records[i - 1].block("vstk"))
+                if (auto parsed = parseStroke(*b->data, in_.ctx); parsed && parsed->stroke && parsed->stroke->paint)
+                    info->stroke->paint = parsed->stroke->paint;
         skip[start[clip]] = skip[clip] = true;
         if (info->stroke) skip[i - 1] = true;
         frames.emplace(i, FrameGroup{clip, std::move(*info)});

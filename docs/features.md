@@ -341,7 +341,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   delete); saved in `.imagine`
 - **Clarity and Dehaze** controls local contrast and haze. **Grain** controls amount, size and
   roughness. The pattern stays in place when zooming or reopening a document. Paint either effect
-  on its mask with the Adjustment Brush. Save an `.imagine` file to keep these settings editable.
+  on its mask with the Adjustment Brush. Imagine can also reopen these settings and **Light** in PSD
+  and PSB files using its own extension. Include the composite image for other readers.
+- Levels, Curves and Channel Mixer adjustment layers can target each of the four CMYK inks, including
+  black, or the individual Lab components.
 - Adjustments panel: one click adds an adjustment layer
 - The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
   you use in view.
@@ -794,17 +797,18 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   selected to adjust the effect, or choose another map. Embedding uses two 8-bit channels and accepts
   up to 16,777,216 pixels.
   Imagine can also read, edit and save maps embedded in PSD and PSB files.
-  Maps linked to an external file remain read-only.
+  For a missing or external map, double-click Displace and select a replacement. Imagine keeps the
+  original reference until you confirm the replacement.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.
-  In PSD and PSB files, stacks of Chrome and Halftone Pattern stay editable and keep their colors,
-  order and individual visibility settings. Use the Imagine format to keep other effects editable.
+  Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
+  order and visibility. An unknown option keeps the entire stack intact and read-only.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated
-  when the object's contents change. Imagine reads and writes Shadows/Highlights with its default
-  settings in these formats. Save in Imagine format to keep custom values.
+  when the object's contents change. Shadows/Highlights also retains custom settings, including
+  radii, color correction and clipping.
 - If Imagine cannot interpret a PSD Smart Filter, the Imagine file keeps its data for the next PSD
   export. The effect itself remains read-only.
 - Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)
@@ -943,6 +947,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   names. Imagine reports oversized RLE rows and recovers the layer pixels.
   When saving back to the same format with Maximize Compatibility, Imagine preserves the original merged image
   if it is valid and the content is unchanged, including after undoing an edit.
+- An intermediate save in `.imagine` preserves unknown PSD blocks, resources and unsupported settings.
+  Color samplers, slice groups and slice bounds survive edits. Set Maximize Compatibility to **Ask** in
+  File Handling preferences to choose whether to include a composite image when saving interactively.
+- A linked Smart Object saved in a PSD includes a copy of the contents and the source file name.
+  Choose **Layer › Smart Objects › Relink to File** to select the source to track. Imagine does not
+  access external sources when opening a PSD. Stack mode and additional Camera Raw calibration and
+  vignette settings are specific to Imagine.
+- Unfilled shapes remain editable. Strokes can retain a gradient or pattern. Type on a path keeps its
+  path reference in the PSD. Imagine displays a straight baseline during editing.
 - In PSD and PSB files, Imagine and PhotoCraft can reopen editable frames, including their image,
   clipping path, layer mask and solid-color stroke. Other readers see editable groups, a vector mask
   and a separate border. Photoshop’s native Frame layer format remains unverified.

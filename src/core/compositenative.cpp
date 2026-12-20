@@ -363,6 +363,15 @@ private:
     {
         const ShapeStroke& st = *l.stroke;
         const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+        if (st.paint) {
+            Layer source;
+            source.fill = st.paint;
+            source.vmask = l.vmask;
+            Buf result(r);
+            fillInto(source, result);
+            for (size_t i = 0; i < result.px.size(); ++i) result.px[i][3] *= std::clamp(cov[i] * st.opacity, 0.f, 1.f);
+            return result;
+        }
         const Rgb c = paint({std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});
         Buf b(r);
         for (size_t i = 0; i < b.px.size(); ++i) b.px[i] = {c[0], c[1], c[2], std::clamp(cov[i] * st.opacity, 0.f, 1.f)};

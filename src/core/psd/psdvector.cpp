@@ -197,9 +197,8 @@ std::optional<StrokeInfo> parseStroke(View data, const Context& c)
             if (f->kind == FillContent::Kind::Solid) {
                 s.color = f->color;
             } else {
-                // Notre contour n'a qu'une couleur : le bloc d'origine est gardé tant qu'on n'y touche pas.
+                s.paint = std::make_shared<const FillContent>(*f);
                 if (gradient && !f->stops.empty()) s.color = f->stops.front().second;
-                c.warn("Contour de forme en dégradé ou en motif : affiché d'une seule couleur");
             }
         }
     }
@@ -209,7 +208,7 @@ std::optional<StrokeInfo> parseStroke(View data, const Context& c)
     return info;
 }
 
-Bytes writeStroke(const ShapeStroke* stroke, bool fillEnabled, double dpi)
+Bytes writeStroke(const ShapeStroke* stroke, bool fillEnabled, Context& ctx)
 {
     const ShapeStroke s = stroke ? *stroke : ShapeStroke{};
     std::vector<Value> dashes;
@@ -219,6 +218,12 @@ Bytes writeStroke(const ShapeStroke* stroke, bool fillEnabled, double dpi)
     const char* align = s.align == StrokeAlign::Inside    ? "strokeStyleAlignInside"
                         : s.align == StrokeAlign::Outside ? "strokeStyleAlignOutside"
                                                           : "strokeStyleAlignCenter";
+    Descriptor paint("solidColorLayer");
+    if (s.paint) {
+        auto [key, desc] = fillToDesc(*s.paint, ctx);
+        paint = std::move(desc);
+        paint.classId = key == "GdFl" ? "gradientLayer" : key == "PtFl" ? "patternLayer" : "solidColorLayer";
+    } else paint.with("Clr ", Value::obj(colorToDesc(s.color)));
     return versionedBytes(Descriptor("strokeStyle")
                               .with("strokeStyleVersion", Value::integer(2))
                               .with("strokeEnabled", Value::boolean(stroke != nullptr))
@@ -234,8 +239,8 @@ Bytes writeStroke(const ShapeStroke* stroke, bool fillEnabled, double dpi)
                               .with("strokeStyleLineDashSet", Value::listOf(std::move(dashes)))
                               .with("strokeStyleBlendMode", strokeEnum("BlnM", "Nrml"))
                               .with("strokeStyleOpacity", Value::unit("#Prc", s.opacity * 100))
-                              .with("strokeStyleContent", Value::obj(Descriptor("solidColorLayer").with("Clr ", Value::obj(colorToDesc(s.color)))))
-                              .with("strokeStyleResolution", Value::dbl(dpi)));
+                              .with("strokeStyleContent", Value::obj(std::move(paint)))
+                              .with("strokeStyleResolution", Value::dbl(ctx.dpi)));
 }
 
 } // namespace img::psd

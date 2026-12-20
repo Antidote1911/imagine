@@ -24,6 +24,39 @@
 #include <vector>
 
 namespace img {
+namespace {
+// Couleur droite et opacité du contour à la position du document. La couleur unie
+// conserve sa précision, le motif et le dégradé suivent le cadre du tracé entier.
+class StrokeRow {
+    const ShapeStroke& stroke;
+    Rect area, frame;
+    std::vector<uint8_t> pixels;
+    int last = -1;
+public:
+    StrokeRow(const ShapeStroke& s, const VectorMask& mask, Rect canvas, Rect r) : stroke(s), area(r)
+    {
+        if (!s.paint) return;
+        Layer source;
+        source.fill = s.paint;
+        source.vmask = mask;
+        frame = fillFrame(source, canvas);
+        pixels.resize(size_t(r.w) * 4);
+    }
+    std::array<float, 3> get(int x, int y, float& alpha)
+    {
+        if (pixels.empty()) return stroke.color;
+        if (last != y) {
+            renderFillRow(*stroke.paint, frame, area.x, area.y + y, area.w, pixels.data());
+            last = y;
+        }
+        const auto* p = pixels.data() + size_t(x) * 4;
+        alpha *= p[3] / 255.f;
+        if (!p[3]) return {};
+        return {float(p[0]) / p[3], float(p[1]) / p[3], float(p[2]) / p[3]};
+    }
+};
+} // namespace
+
 
 void Document::setSize(int width, int height)
 {
@@ -1989,14 +2022,16 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
             const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            StrokeRow brush(st, *l.vmask, bounds(), r);
             MaskRows pixelMask(l, r, bounds(), 1 & ~hidden);
             vstroke.resize(static_cast<size_t>(r.w) * r.h * 4);
             for (int y = 0; y < r.h; ++y) {
                 const uint8_t* pv = pixelMask.row(r.y + y);
                 for (int x = 0; x < r.w; ++x) {
                     float* o = vstroke.data() + (static_cast<size_t>(y) * r.w + x) * 4;
-                    for (int k = 0; k < 3; ++k) o[k] = std::clamp(st.color[static_cast<size_t>(k)], 0.f, 1.f);
                     o[3] = cov[static_cast<size_t>(y) * r.w + x] * st.opacity * (pv ? pv[x] / 255.f : 1.f);
+                    const auto color = brush.get(x, y, o[3]);
+                    for (int k = 0; k < 3; ++k) o[k] = std::clamp(color[k], 0.f, 1.f);
                 }
             }
         }
@@ -2045,9 +2080,11 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         // Fond du panneau Calques ne dose que le fond (PhotoCraft, merge_shape_stroke)
         const bool stroked = l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0;
         std::vector<float> strokeCov;
+        std::optional<StrokeRow> brush;
         std::optional<MaskRows> pixelMask;
         if (stroked) {
             strokeCov = strokeCoverage(l.vmask->path, *l.stroke, r);
+            brush.emplace(*l.stroke, *l.vmask, bounds(), r);
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
         const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
@@ -2068,11 +2105,12 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
                 uint8_t* m = masked.data() + static_cast<size_t>(x) * 4;
                 if (!inBlend && fillOpacity != 255)
                     for (int k = 0; k < 4; ++k) m[k] = mul255(m[k], fillOpacity);
-                const float a = cov[x] * st.opacity * (pv ? pv[x] / 255.0f : 1.0f);
+                float a = cov[x] * st.opacity * (pv ? pv[x] / 255.0f : 1.0f);
+                const auto color = brush->get(x, y, a);
                 if (a <= 0) continue;
                 const float keep = 1 - a;
                 for (int k = 0; k < 3; ++k)
-                    m[k] = static_cast<uint8_t>(std::lround(std::clamp(st.color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255 * a + m[k] * keep));
+                    m[k] = static_cast<uint8_t>(std::lround(std::clamp(color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255 * a + m[k] * keep));
                 m[3] = static_cast<uint8_t>(std::lround(255 * a + m[3] * keep));
             }
             blendRowFill(out + y * stride, masked.data(), r.w, opacity, inBlend ? fillOpacity : 255, blend, r.x, r.y + y);
@@ -2118,13 +2156,15 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         if (l.frame && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
             const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            StrokeRow brush(st, *l.vmask, bounds(), r);
             std::vector<uint8_t> row(static_cast<size_t>(r.w) * 4);
             for (int y = 0; y < r.h; ++y) {
                 for (int x = 0; x < r.w; ++x) {
-                    const float a = cov[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] * st.opacity;
+                    float a = cov[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] * st.opacity;
+                    const auto color = brush.get(x, y, a);
                     uint8_t* m = row.data() + static_cast<size_t>(x) * 4;
                     m[3] = static_cast<uint8_t>(std::lround(std::clamp(a, 0.0f, 1.0f) * 255));
-                    for (int k = 0; k < 3; ++k) m[k] = mul255(static_cast<unsigned>(std::lround(std::clamp(st.color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255)), m[3]);
+                    for (int k = 0; k < 3; ++k) m[k] = mul255(static_cast<unsigned>(std::lround(std::clamp(color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255)), m[3]);
                 }
                 blendRow(out + y * stride, row.data(), r.w, opacity, BlendMode::Normal, r.x, r.y + y);
             }
@@ -2253,15 +2293,21 @@ void rasterizeShapeStroke(Layer& l)
     const float reach = strokeReach(st);
     const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
     const Rect b{x0, y0, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0};
+    if (b.empty()) return;
     const std::vector<float> cov = strokeCoverage(vm->path, st, b);
+    StrokeRow brush(st, *vm, b, b);
     if (const std::shared_ptr<const DocumentColor> c = l.pixels.color()) {
         const std::array<float, 3> v = documentRgb(c.get(), {std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});
         const Rect local = b.translated(-l.x, -l.y);
         std::vector<PxF> px(cov.size());
         readRgba(l.pixels, c.get(), local, px.front().data());
         const std::vector<PxF> before = px;
-        for (size_t i = 0; i < px.size(); ++i)
-            if (const float a = std::clamp(cov[i] * st.opacity, 0.f, 1.f); a > 0.f) px[i] = compositeExact(BlendMode::Normal, px[i], {v[0], v[1], v[2], a}, 1.f, BlendSpace::of(c->format));
+        for (size_t i = 0; i < px.size(); ++i) {
+            float a = std::clamp(cov[i] * st.opacity, 0.f, 1.f);
+            if (a <= 0.f) continue;
+            const auto ink = st.paint ? documentRgb(c.get(), brush.get(int(i % b.w), int(i / b.w), a)) : v;
+            px[i] = compositeExact(BlendMode::Normal, px[i], {ink[0], ink[1], ink[2], a}, 1.f, BlendSpace::of(c->format));
+        }
         writeRgba(l.pixels, c.get(), local, px.front().data(), before.front().data());
         return;
     }
@@ -2269,8 +2315,9 @@ void rasterizeShapeStroke(Layer& l)
     std::vector<uint8_t> row(static_cast<size_t>(b.w) * 4);
     for (int y = 0; y < b.h; ++y) {
         for (int x = 0; x < b.w; ++x) {
-            const float a = cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)] * st.opacity;
-            for (int k = 0; k < 3; ++k) row[static_cast<size_t>(x) * 4 + k] = static_cast<uint8_t>(std::lround(std::clamp(st.color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255 * a));
+            float a = cov[static_cast<size_t>(y) * static_cast<size_t>(b.w) + static_cast<size_t>(x)] * st.opacity;
+            const auto color = brush.get(x, y, a);
+            for (int k = 0; k < 3; ++k) row[static_cast<size_t>(x) * 4 + k] = static_cast<uint8_t>(std::lround(std::clamp(color[static_cast<size_t>(k)], 0.0f, 1.0f) * 255 * a));
             row[static_cast<size_t>(x) * 4 + 3] = static_cast<uint8_t>(std::lround(255 * a));
         }
         paint.pixels.writeRect({b.x, b.y + y, b.w, 1}, row.data(), b.w * 4);

@@ -18345,7 +18345,17 @@ static void testPsdLibraryLinks()
         CHECK(back.layer(1).name == d.layer(1).name && psd::cachedSmartSource(back.layer(1)) == Source::Library);
         CHECK(flatPixels(back) == flatPixels(d));
     }
+    const auto viaImagine = [](const Document& doc) {
+        Document opened;
+        std::string error;
+        const auto native = encodeDocument(doc);
+        CHECK(decodeDocument(native.data(), native.size(), opened, error));
+        return opened;
+    };
+    CHECK(psd::cachedSmartSource(viaImagine(d).layer(1)) == Source::Library);
+    CHECK(linkBlock(savePsd(viaImagine(d))) == source);
     d.layer(1).pixels.fillRect({1, 1, 2, 2}, {18, 19, 20, 255});
+    CHECK(psd::cachedSmartSource(viaImagine(d).layer(1)) == Source::None);
     CHECK(psd::cachedSmartSource(d.layer(1)) == Source::None);
     CHECK(psd::cachedSmartSource(openPsd(savePsd(d)).layer(1)) == Source::None);
 
@@ -18614,6 +18624,265 @@ static void testPsdLayers()
     CHECK(openPsd(savePsd(d, small)).channels.empty() && openPsd(savePsd(d)).channels.size() == 1);
 }
 
+static void testPsdShapesAndResources()
+{
+    using namespace img;
+    for (bool big : {false, true}) {
+        Document d(48, 36);
+        auto& l = d.layer(d.addLayer("Contour"));
+        l.shape = true;
+        l.fill = std::make_shared<const FillContent>();
+        l.fillOpacity = 0;
+        l.vmask.emplace().path.subpaths.push_back(rectPath(5, 5, 43, 31));
+        l.stroke.emplace().width = 4;
+        FillContent paint;
+        paint.kind = FillContent::Kind::Gradient;
+        paint.stops = {{0.f, {1, 0, 0}}, {1.f, {0, 0, 1}}};
+        paint.angle = 0;
+        l.stroke->paint = std::make_shared<const FillContent>(paint);
+        d.samplers = {{9, 15, 3}, {21, 17, 7}, {35, 18, 6}};
+        Slice slice;
+        slice.id = 7;
+        slice.rect = {-5, -2, 20, 15};
+        d.slices.push_back(slice);
+        PsdWriteOptions options;
+        options.big = big;
+        const auto bytes = savePsd(d, options);
+        auto file = psd::parseFile(bytes);
+        CHECK(file.resource(1073) && file.resource(1050));
+        for (auto& r : file.resources)
+            if (r.id == 1050) {
+                auto data = *r.data;
+                // Version, limites, nom vide, nombre, identifiant, groupe.
+                CHECK(data.size() >= 36);
+                if (data.size() >= 36) data[35] = 23;
+                r.data = psd::share(std::move(data));
+            }
+        auto back = openPsd(psd::writeFile(file));
+        CHECK(back.samplers == d.samplers);
+        CHECK(back.layer(0).shape && back.layer(0).vmask && back.layer(0).fillOpacity == 0);
+        CHECK(back.layer(0).stroke && back.layer(0).stroke->paint && back.layer(0).stroke->paint->kind == FillContent::Kind::Gradient);
+        CHECK(compositeAt(back, 24, 18).a == 0);
+        CHECK(compositeAt(back, 7, 17).r > 200 && compositeAt(back, 40, 17).b > 200);
+        CHECK(!back.slices.empty());
+        if (back.slices.empty() || !back.layer(0).stroke || back.samplers.empty()) continue;
+        back.slices.front().name = "Renommée";
+        back.samplers[0][0] = 11;
+        back.layer(0).stroke->width = 5;
+        const auto native = encodeDocument(back);
+        std::string err;
+        Document restored;
+        CHECK(decodeDocument(native.data(), native.size(), restored, err));
+        const auto edited = savePsd(restored, options);
+        const auto parsed = psd::parseFile(edited);
+        const auto* r = parsed.resource(1050);
+        CHECK(r && r->data->size() >= 36 && r->data->at(35) == 23);
+        auto again = openPsd(edited);
+        CHECK(again.samplers == back.samplers && again.layer(0).stroke && again.layer(0).stroke->paint);
+        again.samplers.clear();
+        CHECK(!psd::parseFile(savePsd(again, options)).resource(1073));
+
+        psd::Writer legacy;
+        legacy.u32(1);
+        legacy.u32(1);
+        legacy.i32(16 * 17 + 5);
+        legacy.i32(16 * 21 + 7);
+        legacy.i16(7);
+        std::erase_if(file.resources, [](const auto& res) { return res.id == 1073; });
+        file.resources.push_back({1038, {}, psd::share(legacy.out)});
+        const auto sampled = openPsd(psd::writeFile(file));
+        CHECK((sampled.samplers == std::vector<std::array<int, 3>>{{21, 17, 7}}));
+        const auto old = psd::parseFile(savePsd(sampled, options));
+        CHECK(old.resource(1038) && *old.resource(1038)->data == legacy.out);
+    }
+}
+
+// Corpus local facultatif, sans redistribuer de fichiers tiers. Une entrée par ligne.
+static void testPsdCorpus()
+{
+    using namespace img;
+    const auto* path = std::getenv("IMAGINE_PSD_CORPUS");
+    if (!path) return;
+    std::ifstream files(path);
+    CHECK(files.good());
+    int count = 0;
+    for (std::string name; std::getline(files, name);) {
+        if (name.empty()) continue;
+        std::ifstream file(name, std::ios::binary);
+        const std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(file), {});
+        std::string error;
+        std::vector<std::string> notes;
+        Document source, restored, result;
+        std::printf("PSD %s\n", name.c_str());
+        if (!readPsd(bytes, source, error, &notes)) {
+            std::printf("  %s\n", error.c_str());
+            CHECK(false);
+            continue;
+        }
+        const bool pathText = anyWarning(notes, {"texte sur tracé"});
+        const auto native = encodeDocument(source);
+        if (!decodeDocument(native.data(), native.size(), restored, error)) {
+            std::printf("  %s\n", error.c_str());
+            CHECK(false);
+            continue;
+        }
+        PsdWriteOptions options;
+        options.big = bytes.size() > 5 && bytes[5] == 2;
+        const auto written = writePsd(restored, error, nullptr, options);
+        if (written.empty() || !readPsd(written, result, error)) {
+            std::printf("  %s\n", error.c_str());
+            CHECK(false);
+            continue;
+        }
+        CHECK(result.width() == source.width() && result.height() == source.height());
+        CHECK(result.layerCount() == source.layerCount() && result.validTree());
+        for (int i = 0; i < std::min(result.layerCount(), source.layerCount()); ++i) {
+            const auto &a = source.layer(i), &b = result.layer(i);
+            CHECK(a.name == b.name && a.group == b.group);
+            CHECK(!a.smart || b.smart);
+            CHECK(!a.adjustment || b.adjustment);
+            CHECK(!a.text || b.text);
+            CHECK(!a.shape || b.shape);
+        }
+        if (pathText) {
+            for (int i = 0; i < restored.layerCount(); ++i)
+                if (auto& layer = restored.layer(i); layer.text) {
+                    auto changed = std::make_shared<TextContent>(*layer.text);
+                    changed->text = "Imagine";
+                    layer.text = std::move(changed);
+                }
+            std::vector<std::string> after;
+            const auto saved = writePsd(restored, error, nullptr, options);
+            CHECK(readPsd(saved, result, error, &after));
+            CHECK(anyWarning(after, {"texte sur tracé"}));
+        }
+        std::printf("  %zu avertissement(s) à l’ouverture\n", notes.size());
+        ++count;
+    }
+    CHECK(count > 0);
+    std::printf("Corpus PSD / PSB : %d fichiers relus\n", count);
+}
+
+static void testPsdLinkedCache()
+{
+    using namespace img;
+    Document content(12, 8), host(16, 16);
+    content.addLayer("Source");
+    content.layer(0).pixels.fillRect(content.bounds(), {54, 75, 96, 255});
+    host.addLayer("Objet");
+    auto layer = smartLayerFromDocument(content, "Objet", "source.psd", {}, "/confidentiel/source.psd");
+    auto sm = std::make_shared<SmartObject>(*layer.smart);
+    sm->stackMode = StackStat::Maximum;
+    layer.smart = sm;
+    host.layer(0) = layer;
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto bytes = savePsd(host, options);
+        const auto file = psd::parseFile(bytes);
+        CHECK(file.block("lnkE") && !file.block("lnk2"));
+        Document back = openPsd(bytes);
+        const auto obj = back.layer(0).smart;
+        CHECK(obj && obj->contents && obj->pendingLink && obj->linkedPath.empty() && obj->stackMode == StackStat::Maximum);
+        if (!obj) continue;
+        back.layer(0).smart = std::make_shared<SmartObject>(*obj);
+        CHECK(psd::originalSmart(back.layer(0)));
+        const auto native = encodeDocument(back);
+        std::string err;
+        CHECK(decodeDocument(native.data(), native.size(), back, err));
+        CHECK(back.layer(0).smart && back.layer(0).smart->pendingLink);
+        CHECK(psd::originalSmart(back.layer(0)));
+        const auto saved = savePsd(back, options);
+        CHECK(psd::parseFile(saved).block("lnkE"));
+        auto copy = std::make_shared<SmartObject>(*back.layer(0).smart);
+        copy->pendingLink = false;
+        copy->stackMode.reset();
+        back.layer(0).smart = copy;
+        CHECK(!psd::originalSmart(back.layer(0)));
+        const auto embedded = savePsd(back, options);
+        const auto result = psd::parseFile(embedded);
+        CHECK(!result.block("lnkE") && result.block("lnk2"));
+    }
+}
+
+static void testPsdNativeTones()
+{
+    using namespace img;
+    using K = Adjustment::Kind;
+    const auto roundTrip = [](const DocumentColor& color, const Adjustment& a) {
+        Document doc(12, 8);
+        doc.color = color;
+        doc.addLayer("Fond");
+        doc.layer(0).pixels.fillRect(doc.bounds(), {54, 75, 96, 255});
+        doc.addLayer("Réglage");
+        doc.layer(1).adjustment = std::make_shared<const Adjustment>(a);
+        for (bool big : {false, true}) {
+            PsdWriteOptions options;
+            options.big = big;
+            const auto back = openPsd(savePsd(doc, options));
+            CHECK(back.layerCount() == 2 && back.color.format == color.format);
+            if (back.layerCount() != 2) continue;
+            const auto& read = back.layer(1).adjustment;
+            CHECK(read && encodeAdjustment(*read) == encodeAdjustment(a));
+        }
+    };
+    for (ColorMode mode : {ColorMode::Cmyk, ColorMode::Lab}) {
+        psd::Context ctx;
+        ctx.mode = mode;
+        const bool ink = mode == ColorMode::Cmyk;
+        DocumentColor color;
+        color.format = {mode, SampleType::U16};
+        for (K kind : {K::Levels, K::Curves, K::ChannelMixer}) {
+            Adjustment a{.kind = kind};
+            a.toneSpace = ink ? Adjustment::ToneSpace::Cmyk : Adjustment::ToneSpace::Lab;
+            if (kind == K::Levels) (ink ? a.levelsBlack : a.levelsChannels[1]).outWhite = 0.4f;
+            if (kind == K::Curves) (ink ? a.curveBlack : a.curveChannels[1]) = {{0, 0}, {1, 0.4f}};
+            if (kind == K::ChannelMixer) {
+                if (ink) a.inkMixer[3] = {0, 0, 0, 0.4f, 0};
+                else a.mixer[1] = {0, 0.4f, 0, 0};
+            }
+            roundTrip(color, a);
+            const auto blocks = psd::writeAdjustment(a, ctx);
+            CHECK(!blocks.empty());
+            if (blocks.empty()) continue;
+            const auto back = psd::parseAdjustment(blocks[0].key, *blocks[0].data, nullptr, ctx);
+            CHECK(back && encodeAdjustment(*back) == encodeAdjustment(a));
+            if (!back) continue;
+            const auto saved = encodeAdjustment(*back);
+            const auto loaded = decodeAdjustment(saved.data(), saved.size());
+            CHECK(loaded && encodeAdjustment(*loaded) == saved);
+            if (!loaded) continue;
+            NativeAdjustment op(*loaded, color, NativeAdjustment::Use::Layer);
+            CHECK(op.onChannels());
+            if (!op.onChannels()) continue;
+            float v[] = {0.25f, 0.5f, 0.75f, 0.5f};
+            op.channels(v);
+            CHECK(v[0] == 0.25f && v[2] == 0.75f && v[ink ? 1 : 3] == 0.5f);
+            CHECK(std::abs(v[ink ? 3 : 1] - (ink && kind != K::ChannelMixer ? 0.8f : 0.2f)) < 0.001f);
+        }
+    }
+    for (K kind : {K::Light, K::ClarityDehaze, K::Grain}) {
+        Adjustment a{.kind = kind};
+        a.grainAmount = 27;
+        a.highlights = -31;
+        a.clarity = 42;
+        roundTrip({}, a);
+        const auto blocks = psd::writeAdjustment(a, {});
+        CHECK(blocks.size() == 1 && blocks.front().key == "imAd");
+        if (blocks.empty()) continue;
+        const auto back = psd::parseAdjustment("imAd", *blocks.front().data, nullptr, {});
+        CHECK(back && encodeAdjustment(*back) == encodeAdjustment(a));
+    }
+    auto d = psd::Descriptor().with("Brgh", psd::Value::integer(0)).with("Cntr", psd::Value::integer(-2))
+                 .with("Exps", psd::Value::dbl(-2.3)).with("Hghl", psd::Value::integer(-64));
+    auto data = psd::versionedBytes(d);
+    const auto light = psd::parseAdjustment("brit", {}, &data, {});
+    CHECK(light && light->kind == K::Light && light->highlights == -64 && light->exposure == -2.3f);
+    d.with("Unknown", psd::Value::integer(0));
+    data = psd::versionedBytes(d);
+    CHECK(!psd::parseAdjustment("brit", {}, &data, {}));
+}
+
 // Ce qu'Imagine ne comprend pas reste dans le fichier : bloc de calque, ressource et bloc global inconnus
 static void testPsdUnknownBlocks()
 {
@@ -18629,6 +18898,32 @@ static void testPsdUnknownBlocks()
     Document d = openPsd(bytes);
     d.layer(1).name = "Renommé"; // un changement ailleurs ne les fait pas perdre
     d.layer(1).opacity = 90;
+    const auto native = encodeDocument(d);
+    Document restored;
+    std::string err;
+    CHECK(decodeDocument(native.data(), native.size(), restored, err));
+    CHECK(restored.psd && d.psd && restored.psd->xmp == d.psd->xmp);
+    CHECK(restored.layer(1).psd && restored.layer(1).psd->id == d.layer(1).psd->id);
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto viaNative = savePsd(restored, options);
+        const auto parsed = psd::parseFile(viaNative);
+        CHECK(parsed.header.big == big);
+        CHECK(parsed.resource(4999) && *parsed.resource(4999)->data == *payload("ressource inconnue"));
+        CHECK(parsed.block("yyyy") && *parsed.block("yyyy")->data == *payload("bloc du document"));
+        CHECK(parsed.layers[1].block("zzzz") && *parsed.layers[1].block("zzzz")->data == *payload("bloc de calque!!"));
+    }
+    for (std::string_view tag : {"LPSD", "DPSD"}) {
+        auto wrong = native;
+        auto at = std::search(wrong.begin(), wrong.end(), tag.begin(), tag.end());
+        CHECK(at != wrong.end());
+        if (wrong.end() - at > 20) {
+            at[12] = 9;
+            Document bad;
+            CHECK(!decodeDocument(wrong.data(), wrong.size(), bad, err));
+        }
+    }
     const auto out = savePsd(d);
     CHECK(has(out, "bloc de calque!!") && has(out, "bloc du document") && has(out, "ressource inconnue"));
     const Document back = openPsd(out);
@@ -18967,7 +19262,17 @@ static void testPsdSmartFilters()
         CHECK(psd::filterFromItem(*fx).command == "psd.unsupportedFilter");
         raw.values = {"l:exposure=16"};
         CHECK(!psd::filterToItem(raw));
-        raw.values = {"l:calibrationHue1=5"};
+        CameraRaw more;
+        more.calibrationHue[1] = 5;
+        more.vignetteStyle = CrVignetteStyle::PaintOverlay;
+        more.vignetteHighlights = 15;
+        more.shadowTint = -30;
+        more.calibrationSat[2] = 32;
+        raw.values = {"l:" + crEncode(more)};
+        const auto ext = psd::filterToItem(raw);
+        CHECK(ext && ext->obj("Fltr")->text("imagineCameraRaw"));
+        if (ext) CHECK(psd::filterFromItem(*ext).values.front() == raw.values.front());
+        raw.values = {"l:calibrationHue1=105"};
         CHECK(!psd::filterToItem(raw));
     }
     // Galerie de filtres. Un effet visible est écrit directement, une pile ou un effet
@@ -19015,7 +19320,26 @@ static void testPsdSmartFilters()
             const auto item = itemOf({half});
             CHECK(item && item->obj("Fltr")->enumValue("ScrT") == codes[i]);
         }
-        CHECK(!itemOf({half, gallery::makeEffect(gallery::find("cutout"))}));
+        std::vector<gallery::Effect> all;
+        for (const auto& def : gallery::filters()) {
+            auto e = gallery::makeEffect(gallery::find(def.key));
+            roundTrip({e});
+            for (const auto& p : def.params) {
+                if (p.kind == gallery::ParamKind::Choice) {
+                    for (size_t i = 0; i < p.choices.size(); ++i) {
+                        e.set(p.key, float(i));
+                        roundTrip({e});
+                    }
+                } else e.set(p.key, p.max);
+            }
+            e.visible = all.size() % 2 == 0;
+            all.push_back(e);
+        }
+        CHECK(all.size() == 47);
+        roundTrip(all);
+        auto fractional = half;
+        fractional.set("size", 3.5f);
+        CHECK(!itemOf({fractional}));
         const auto saved = itemOf({chrome, half});
         if (!saved || !saved->obj("Fltr") || !saved->obj("Fltr")->list("GEfs")) {
             CHECK(false);
@@ -19137,6 +19461,12 @@ static void testPsdSmartFilters()
     }
     displace.erase("DspD");
     CHECK(!read(displace).displacement);
+    displace.set("EmbF", psd::Value::boolean(false));
+    displace.set("DspF", psd::Value::str("source.psd"));
+    const auto pending = read(displace);
+    const auto settings = psd::pendingDisplacement(pending);
+    CHECK(settings && !settings->map && settings->horizontal == 10 && settings->vertical == -20 && !settings->stretch && settings->wrap);
+    CHECK(psd::filterToItem(pending)->obj("Fltr")->text("DspF") == "source.psd");
 
     Document doc(40, 30);
     doc.addLayer("Fond");
@@ -19323,15 +19653,17 @@ static void testPsdAdjustmentSmartFilters()
     const auto invBack = psd::filterToItem(inv2);
     CHECK(invBack && !invBack->get("Fltr") && !invBack->flag("hasoptions", true) && invBack->number("filterID") == 0x496e7672 && invBack->text("Nm  ") == "Invert");
 
-    // Tons foncés/Tons clairs : seulement à ses valeurs par défaut, sans Fltr (filterID 781)
+    // Tons foncés/Tons clairs : aux valeurs par défaut, sans Fltr (filterID 781)
     SmartFilter shadows;
     shadows.command = "image.adjustments.shadowsHighlights";
     shadows.values = {"b:1", "s:35", "r:35", "s:50", "r:50", "s:30", "r:30", "s:0", "r:0", "s:50", "r:50", "s:30", "r:30", "s:20", "r:20", "s:0", "r:0", "s:0.01", "r:10", "s:0.01", "r:10", "b:0"};
     const auto sh = viaPsd(shadows);
     CHECK(sh && sh->command == shadows.command && sh->values == (std::vector<std::string>{"-"}) && psd::filterToItem(*sh));
     CHECK(psd::filterToItem(shadows) && !psd::filterToItem(shadows)->get("Fltr") && psd::filterToItem(shadows)->number("filterID") == 781);
-    shadows.values[1] = "s:50"; // unwritable_filters_are_reported_not_fatal
-    CHECK(!psd::filterToItem(shadows));
+    shadows.values[1] = "s:50";
+    const auto adjusted = viaPsd(shadows);
+    CHECK(adjusted && adjusted->command == shadows.command && smartShadows(*adjusted) && smartShadows(*adjusted)->shadowAmount == 50);
+    CHECK(adjusted && smartShadows(*adjusted)->whiteClip == 0.01f);
     // Le moteur peut recalculer les réglages relus sans fenêtre, même si les pixels de l'objet
     // ont changé depuis l'enregistrement. Le résultat doit être celui de la commande directe.
     const auto rerender = [](const SmartFilter& filter, const Adjustment* direct) {
@@ -24278,6 +24610,10 @@ int main()
     testPsdModes();
     testSavedLayerSelection();
     testPsdLayers();
+    testPsdShapesAndResources();
+    testPsdCorpus();
+    testPsdLinkedCache();
+    testPsdNativeTones();
     testPsdUnknownBlocks();
     testPsdPathNames();
     testPsdPreview();

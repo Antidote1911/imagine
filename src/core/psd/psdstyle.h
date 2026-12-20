@@ -63,7 +63,7 @@ Bytes writeEffects(const LayerStyle& s, Context& c);
 LayerStyle effectsFromDesc(const Descriptor& d, const Context& c);
 Descriptor effectsToDesc(const LayerStyle& s, Context& c);
 
-extern const std::array<std::string_view, 16> kAdjustmentKeys;
+extern const std::array<std::string_view, 17> kAdjustmentKeys;
 // Rien : réglage qu'imagine ne sait pas représenter (bloc gardé tel quel).
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c);
 std::vector<Block> writeAdjustment(const Adjustment& a, const Context& c);
@@ -79,6 +79,6 @@ struct StrokeInfo {
     bool fillEnabled = true;
 };
 std::optional<StrokeInfo> parseStroke(View data, const Context& c);
-Bytes writeStroke(const ShapeStroke* s, bool fillEnabled, double dpi);
+Bytes writeStroke(const ShapeStroke* s, bool fillEnabled, Context& ctx);
 
 } // namespace img::psd

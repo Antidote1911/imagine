@@ -1,4 +1,5 @@
 #include "fileformat.h"
+#include "psd/psddata.h"
 
 #include "smartobject.h"
 #include "rawfile.h"
@@ -132,6 +133,113 @@ private:
     const uint8_t *p_, *end_;
     bool ok_ = true;
 };
+
+// Les données qui n'ont pas d'équivalent natif restent attachées à leur propriétaire.
+// La version interne et les longueurs 64 bits sont indépendantes de la variante PSD ou PSB.
+// Ne jamais sérialiser les pointeurs, le cache du composite ou les révisions du processus.
+template<class T> void psdBytes(Writer& w, const T& data)
+{
+    w.u64(data.size());
+    if (!data.empty()) w.bytes(data.data(), data.size());
+}
+
+template<class T> bool psdBytes(Reader& r, T& data)
+{
+    const uint64_t size = r.u64();
+    if (!r.ok() || size > r.left()) return false;
+    const auto* bytes = r.take(static_cast<size_t>(size));
+    data.assign(bytes, bytes + size);
+    return true;
+}
+
+void psdBlocks(Writer& w, const std::vector<psd::Block>& blocks)
+{
+    w.u32(static_cast<uint32_t>(blocks.size()));
+    for (const auto& b : blocks) {
+        psdBytes(w, b.sig);
+        psdBytes(w, b.key);
+        if (b.data) psdBytes(w, *b.data);
+        else w.u64(0);
+    }
+}
+
+bool psdBlocks(Reader& r, std::vector<psd::Block>& blocks)
+{
+    const uint32_t count = r.u32();
+    if (count > r.left() / 32) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        psd::Block block;
+        psd::Bytes data;
+        if (!psdBytes(r, block.sig) || (block.sig != "8BIM" && block.sig != "8B64") ||
+            !psdBytes(r, block.key) || block.key.size() != 4 || !psdBytes(r, data)) return false;
+        block.data = psd::share(std::move(data));
+        blocks.push_back(std::move(block));
+    }
+    return r.ok();
+}
+
+void writePsdData(Writer& w, const psd::DocumentData& d)
+{
+    const auto chunk = w.beginChunk("DPSD");
+    w.u8(1);
+    psdBytes(w, d.xmp);
+    psdBlocks(w, d.blocks);
+    w.u32(static_cast<uint32_t>(d.resources.size()));
+    for (const auto& resource : d.resources) {
+        w.u32(resource.id);
+        psdBytes(w, resource.name);
+        if (resource.data) psdBytes(w, *resource.data);
+        else w.u64(0);
+    }
+    w.endChunk(chunk);
+}
+
+bool readPsdData(Reader& r, psd::DocumentData& d)
+{
+    if (r.u8() != 1 || !psdBytes(r, d.xmp) || !psdBlocks(r, d.blocks)) return false;
+    const uint32_t count = r.u32();
+    if (count > r.left() / 20) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t id = r.u32();
+        psd::Bytes name, data;
+        if (id > 65535 || !psdBytes(r, name) || name.size() > 255 || !psdBytes(r, data)) return false;
+        d.resources.push_back({static_cast<uint16_t>(id), std::move(name), psd::share(std::move(data))});
+    }
+    return r.ok() && !r.left();
+}
+
+void writePsdLayer(Writer& w, const Layer& layer)
+{
+    const auto& d = *layer.psd;
+    const auto chunk = w.beginChunk("LPSD");
+    w.u8(1);
+    w.u32(d.id);
+    // Garder le lien au descripteur uniquement si l'objet n'a pas été remplacé ou modifié.
+    w.u8(psd::originalPixels(layer));
+    w.u8(static_cast<uint8_t>(d.source));
+    w.u8(psd::originalSmart(layer));
+    psdBytes(w, d.ranges);
+    psdBlocks(w, d.blocks);
+    w.endChunk(chunk);
+}
+
+bool readPsdLayer(Reader& r, Layer& layer)
+{
+    if (r.u8() != 1 || layer.psd) return false;
+    auto d = std::make_shared<psd::LayerData>();
+    d->id = r.u32();
+    const auto frozen = r.u8(), source = r.u8(), sameSmart = r.u8();
+    if (frozen > 1 || source > static_cast<uint8_t>(psd::SmartSource::Library) || sameSmart > 1 ||
+        (sameSmart && !layer.smart) || !psdBytes(r, d->ranges) || !psdBlocks(r, d->blocks) || r.left()) return false;
+    d->frozen = frozen != 0;
+    d->source = static_cast<psd::SmartSource>(source);
+    if (sameSmart) d->smart = layer.smart;
+    d->revision = layer.pixels.revision();
+    d->x = layer.x;
+    d->y = layer.y;
+    layer.psd = std::move(d);
+    return true;
+}
 
 // Un tracé : règle, sous-tracés, points (ancrage et tangentes en doubles, lisse)
 void writePath(Writer& w, const Path& p)
@@ -651,6 +759,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                 w.u64(static_cast<uint64_t>(sm.linkedStamp.size));
                 w.u32(sm.linkedStamp.nanosecondsWithinMs);
             }
+            if (sm.pendingLink) w.u8(1);
             w.endChunk(c);
             // La première occurrence porte les octets d’origine. Un ancien lecteur garde le rendu LSMO.
             if (!written && sm.raw && sm.raw->bytes) {
@@ -754,7 +863,9 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             w.bytes(bytes.data(), bytes.size());
             w.endChunk(c);
         }
+        if (l.psd) writePsdLayer(w, l);
     }
+    if (doc.psd) writePsdData(w, *doc.psd);
 
     if (doc.hasSelection()) {
         const Mask& m = doc.selection();
@@ -1106,6 +1217,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
     std::vector<std::array<int, 3>> samplers;       // échantillonnages de couleur
     uint8_t overlayOpacity = 50;
+    std::shared_ptr<psd::DocumentData> psdData;
     Document::FileInfo info;
     TextMetadata textMetadata;
     int sourceJpegQuality = 0;
@@ -1410,6 +1522,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 sm.linkedStamp.nanosecondsWithinMs = c.u32();
                 if (sm.linkedStamp.size < 0 || sm.linkedStamp.nanosecondsWithinMs >= 1000000) return bad();
             }
+            if (c.left() == 1 && sm.linkedPath.empty()) sm.pendingLink = c.u8() == 1;
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LSRW")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (source RAW illisible).")); };
@@ -1852,6 +1965,14 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (std::isfinite(note.position.x) && std::isfinite(note.position.y)) notes.push_back(std::move(note));
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (annotations illisibles)."));
+        } else if (is("DPSD")) {
+            auto data = std::make_shared<psd::DocumentData>();
+            if (psdData || !readPsdData(c, *data))
+                return fail(img::translate("core", "Le fichier est endommagé (données PSD illisibles)."));
+            psdData = std::move(data);
+        } else if (is("LPSD")) {
+            if (layers.empty() || !readPsdLayer(c, layers.back()))
+                return fail(img::translate("core", "Le fichier est endommagé (données PSD illisibles)."));
         } else if (is("END ")) {
             ended = true;
         }
@@ -1880,6 +2001,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc = Document(width, height);
     doc.restore(std::move(layers), active, std::move(selection), false);
     if (noActiveLayer) doc.deselectLayers();
+    doc.psd = std::move(psdData);
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
     doc.sourceJpegQuality = sourceJpegQuality;

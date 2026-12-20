@@ -45,6 +45,12 @@ IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
 
 Sans les noms des tests, la commande exécute toute la suite d'interface et enregistre toutes les captures.
 
+Pour vérifier vos propres PSD et PSB, créez un fichier texte contenant un chemin absolu par ligne,
+puis lancez `IMAGINE_PSD_CORPUS=chemins.txt ./build/core_test`. Le test ouvre chaque fichier, passe par
+le format Imagine et réexporte en mémoire dans le format initial. Il compare les dimensions, les groupes,
+les noms et les types de calques reconnus. Il vérifie aussi que le lien au tracé survit à une modification
+du texte. Les fichiers d’origine restent intacts.
+
 ## Analyser un rapport de plantage
 
 Le rapport JSON indique la version, la configuration, les dernières opérations et la cible active.

@@ -81,6 +81,9 @@ struct SmartObject {
     // Objet lié (Importer et lier, Convertir en objet lié) : le fichier dont le contenu est relu ; vide : incorporé
     std::string linkedPath;
     LinkedFileStamp linkedStamp;
+    // Un lien lu dans un PSD n'est jamais surveillé ni ouvert avant la réédition du lien.
+    bool pendingLink = false;
+    bool linked() const { return pendingLink || !linkedPath.empty(); }
     // Du contenu (son pixel (0, 0) à l'origine) vers le document, dans l'ordre : homographies (une transformation
     // affine en est une) et déformations (coordonnées du document au moment où elles ont été faites)
     std::vector<std::variant<Homography, Warp>> steps;

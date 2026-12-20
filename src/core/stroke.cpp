@@ -1,4 +1,5 @@
 #include "stroke.h"
+#include "filllayer.h"
 
 #include "parallel.h"
 
@@ -313,6 +314,11 @@ std::vector<uint8_t> encodeStroke(const ShapeStroke& s)
     u32(o, static_cast<uint32_t>(s.dashes.size()));
     for (float d : s.dashes) f32(o, d);
     f32(o, s.dashOffset);
+    if (s.paint) {
+        const auto data = encodeFill(*s.paint);
+        u32(o, static_cast<uint32_t>(data.size()));
+        o.insert(o.end(), data.begin(), data.end());
+    }
     return o;
 }
 
@@ -359,6 +365,13 @@ std::optional<ShapeStroke> decodeStroke(const uint8_t* p, size_t size)
     if (n > 64) return std::nullopt;
     for (uint32_t i = 0; i < n && ok; ++i) s.dashes.push_back(std::clamp(f(), 0.0f, 1000.0f));
     s.dashOffset = f();
+    if (ok && p != end) {
+        const auto length = u();
+        if (!ok || size_t(end - p) != length) return {};
+        auto fill = decodeFill(p, length);
+        if (!fill) return {};
+        s.paint = std::make_shared<const FillContent>(std::move(*fill));
+    }
     if (!ok) return std::nullopt;
     return s;
 }

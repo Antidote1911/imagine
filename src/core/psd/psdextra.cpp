@@ -447,7 +447,63 @@ Bytes writeComps(const LayerComps& comps)
 
 // ---------------------------------------------------------------- tranches
 
+constexpr uint16_t kOldSamplers = 1038, kSamplers = 1073;
+// Indices du panneau Informations. Les codes inconnus restent dans la ressource d'origine.
+constexpr int kSamplerCodes[]{-1, -2, 8, 0, -3, 1, 2, 7, -4, -5};
+struct ColorSample {
+    std::array<int, 3> display{};
+    float x = 0, y = 0;
+    int16_t space = -1, depth = 1;
+};
+using Samples = std::vector<ColorSample>;
+
+std::optional<Samples> parseSamplers(View data)
+{
+    try {
+        Reader r(data);
+        const auto version = r.u32(), n = r.u32();
+        if (version < 1 || version > 3 || n > 10) return {};
+        Samples result;
+        for (uint32_t i = 0; i < n; ++i) {
+            const auto format = version == 3 ? r.u32() : version;
+            if (format != 1 && format != 2) return {};
+            ColorSample sample;
+            sample.y = format == 1 ? r.i32() / 16.f : r.f32();
+            sample.x = format == 1 ? r.i32() / 16.f : r.f32();
+            if (!(std::abs(sample.x) <= (1 << 28) && std::abs(sample.y) <= (1 << 28))) return {};
+            sample.space = r.i16();
+            if (version >= 2) sample.depth = r.i16();
+            const auto* at = std::find(std::begin(kSamplerCodes), std::end(kSamplerCodes), sample.space);
+            sample.display = {int(std::floor(sample.x)), int(std::floor(sample.y)), at == std::end(kSamplerCodes) ? 0 : int(at - kSamplerCodes)};
+            result.push_back(sample);
+        }
+        return result;
+    } catch (const PsdError&) {
+        return {};
+    }
+}
+
+Bytes writeSamplers(const Document& doc, const Samples& old)
+{
+    Writer w;
+    w.u32(3);
+    w.u32(uint32_t(doc.samplers.size()));
+    for (size_t i = 0; i < doc.samplers.size(); ++i) {
+        const auto& point = doc.samplers[i];
+        const auto match = std::find_if(old.begin(), old.end(), [&](const auto& s) { return s.display == point; });
+        const ColorSample* prior = match != old.end() ? &*match : i < old.size() ? &old[i] : nullptr;
+        w.u32(2);
+        w.f32(prior && prior->display[1] == point[1] ? prior->y : float(point[1]));
+        w.f32(prior && prior->display[0] == point[0] ? prior->x : float(point[0]));
+        w.i16(prior && prior->display[2] == point[2] ? prior->space : kSamplerCodes[std::clamp(point[2], 0, 9)]);
+        w.i16(prior ? prior->depth : 1);
+    }
+    return std::move(w.out);
+}
+
 struct SliceList {
+    std::unordered_map<uint32_t, uint32_t> groups;
+    std::optional<std::array<int32_t, 4>> bounds;
     std::string base; // nom du groupe
     std::vector<Slice> list;
 };
@@ -495,15 +551,19 @@ std::optional<SliceList> parseSlices(View data, const std::unordered_map<uint32_
             out.base = d.text("baseName").value_or("");
             if (const std::vector<Value>* list = d.list("slices"))
                 for (const Value& v : *list)
-                    if (const Descriptor* s = v.desc()) out.list.push_back(sliceFromDesc(*s, uids));
+                    if (const Descriptor* s = v.desc()) {
+                        out.list.push_back(sliceFromDesc(*s, uids));
+                        out.groups[out.list.back().id] = sliceNumber(*s, "groupID");
+                    }
         } else if (version == 6) {
-            r.skip(16);
+            out.bounds.emplace();
+            for (auto& side : *out.bounds) side = r.i32();
             out.base = readUnicode(r);
             const size_t n = r.count(r.u32(), 16);
             for (size_t i = 0; i < n; ++i) {
                 Slice s;
                 s.id = r.u32();
-                r.skip(4);
+                out.groups[s.id] = r.u32();
                 const uint32_t origin = r.u32();
                 s.origin = origin == 0 ? Slice::Origin::Auto : Slice::Origin::User;
                 if (origin == 1)
@@ -535,7 +595,7 @@ std::optional<SliceList> parseSlices(View data, const std::unordered_map<uint32_
     return out;
 }
 
-Bytes writeSlices(const Export& out, const std::string& base)
+Bytes writeSlices(const Export& out, const SliceList& prior)
 {
     const Document& doc = out.doc;
     std::vector<Slice> all = doc.slices;
@@ -557,12 +617,20 @@ Bytes writeSlices(const Export& out, const std::string& base)
     }
     Writer w;
     w.u32(6);
-    for (const int v : {0, 0, doc.height(), doc.width()}) w.i32(v);
-    writeUnicode(w, base);
+    std::array<int32_t, 4> bounds{0, 0, doc.height(), doc.width()};
+    if (prior.bounds) bounds = *prior.bounds;
+    for (const auto& s : all) {
+        bounds[0] = std::min(bounds[0], s.rect.y);
+        bounds[1] = std::min(bounds[1], s.rect.x);
+        bounds[2] = std::max(bounds[2], s.rect.bottom());
+        bounds[3] = std::max(bounds[3], s.rect.right());
+    }
+    for (int v : bounds) w.i32(v);
+    writeUnicode(w, prior.base);
     w.u32(static_cast<uint32_t>(all.size()));
     for (const Slice& s : all) {
         w.u32(s.id);
-        w.u32(0);
+        w.u32(prior.groups.contains(s.id) ? prior.groups.at(s.id) : 0);
         const auto layer = out.ids.find(s.layerUid);
         if (s.origin == Slice::Origin::Layer && layer != out.ids.end()) {
             w.u32(1);
@@ -966,6 +1034,12 @@ void readLayerExtras(Import& in)
 {
     Document& doc = in.doc;
     if (const Resource* r = in.file.resource(kComps)) doc.comps = parseComps(*r->data, doc);
+    for (uint16_t id : {kSamplers, kOldSamplers})
+        if (const Resource* r = in.file.resource(id))
+            if (const auto samples = parseSamplers(*r->data)) {
+                for (const auto& sample : *samples) doc.samplers.push_back(sample.display);
+                break;
+            }
     if (const Resource* r = in.file.resource(kSlices))
         if (auto s = parseSlices(*r->data, layersById(doc))) doc.slices = std::move(s->list);
 }
@@ -1126,6 +1200,15 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     const Resource* colored = stored(doc, kGuides);
     const auto v2 = colored ? parseColoredGuides(*colored->data) : std::nullopt;
     const bool guidesKept = v2 && sameGuides(*v2, doc.guides);
+    Samples oldSamples;
+    for (uint16_t id : {kSamplers, kOldSamplers})
+        if (const auto* r = stored(doc, id))
+            if (const auto samples = parseSamplers(*r->data)) {
+                oldSamples = *samples;
+                break;
+            }
+    const bool samplesKept = std::equal(oldSamples.begin(), oldSamples.end(), doc.samplers.begin(), doc.samplers.end(),
+                                        [](const auto& sample, const auto& value) { return sample.display == value; });
     const Resource* slices = stored(doc, kSlices);
     const auto oldSlices = slices ? parseSlices(*slices->data, layersById(doc)) : std::nullopt;
     const bool slicesKept = slices ? (oldSlices ? oldSlices->list == doc.slices : doc.slices.empty()) : doc.slices.empty();
@@ -1135,6 +1218,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     if (doc.psd)
         for (const Resource& r : doc.psd->resources) {
             if ((r.id == kGuides || r.id == kGuideIds) && !guidesKept) continue;
+            if ((r.id == kSamplers || r.id == kOldSamplers) && !samplesKept) continue;
             if (r.id == kSlices && !slicesKept) continue;
             if (r.id == kScale && !scaleKept) continue;
             if (r.id == kComps && out.freshComps) continue;
@@ -1174,7 +1258,8 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     if (!scaleKept && !doc.scale.isDefault()) add(kScale, writeScale(doc.scale));
     if (!doc.countGroups.empty()) add(kCount, writeCounts(doc.countGroups));
     if (out.freshComps && !doc.comps.list.empty()) add(kComps, writeComps(doc.comps));
-    if (!slicesKept && !doc.slices.empty()) add(kSlices, writeSlices(out, oldSlices ? oldSlices->base : std::string()));
+    if (!samplesKept && !doc.samplers.empty()) add(kSamplers, writeSamplers(doc, oldSamples));
+    if (!slicesKept && !doc.slices.empty()) add(kSlices, writeSlices(out, oldSlices.value_or(SliceList{})));
     {
         Writer w;
         w.u32(1);

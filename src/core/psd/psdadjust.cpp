@@ -11,8 +11,8 @@
 // Calques de réglage : un bloc par réglage, tous de formes différentes.
 namespace img::psd {
 
-const std::array<std::string_view, 16> kAdjustmentKeys = {"levl", "curv", "hue2", "brit", "nvrt", "thrs", "post", "expA",
-                                                          "vibA", "blnc", "mixr", "grdm", "phfl", "selc", "blwh", "clrL"};
+const std::array<std::string_view, 17> kAdjustmentKeys = {"levl", "curv", "hue2", "brit", "nvrt", "thrs", "post", "expA",
+                                                          "vibA", "blnc", "mixr", "grdm", "phfl", "selc", "blwh", "clrL", "imAd"};
 
 namespace {
 
@@ -46,7 +46,7 @@ std::optional<Adjustment> readCurves(View data, bool gray)
     const int version = r.u16();
     if (version != 1 && version != 4) return std::nullopt;
     const uint32_t bits = r.u32();
-    std::array<CurvePoints, 4> curves;
+    std::array<CurvePoints, 5> curves;
     for (size_t bit = 0; bit < 32; ++bit) {
         if (!(bits >> bit & 1)) continue;
         CurvePoints c;
@@ -62,8 +62,9 @@ std::optional<Adjustment> readCurves(View data, bool gray)
         }
         // La diagonale s'écrit « vide » chez nous.
         if (straight(c) && (a.curvePencil || (!c.empty() && c.front().first == 0 && c.back().first == 1))) c.clear();
-        if (bit < 4) curves[bit] = std::move(c);
+        if (bit < curves.size()) curves[bit] = std::move(c);
     }
+    a.curveBlack = std::move(curves[4]);
     a.curveMaster = curves[0];
     for (size_t i = 0; i < 3; ++i) a.curveChannels[i] = curves[i + 1];
     if (gray) {
@@ -202,6 +203,14 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
     const bool gray = ctx.mode == ColorMode::Grayscale || ctx.mode == ColorMode::Duotone || ctx.mode == ColorMode::Bitmap;
     Reader r(data);
     Adjustment a;
+    using Space = Adjustment::ToneSpace;
+    const auto toneSpace = ink ? Space::Cmyk : lab ? Space::Lab : Space::Rgb;
+    if (key == "imAd") {
+        if (data.empty()) return std::nullopt;
+        auto native = decodeAdjustment(data.data(), data.size());
+        if (native && (native->kind == Kind::Light || native->kind == Kind::ClarityDehaze || native->kind == Kind::Grain)) return native;
+        return std::nullopt;
+    }
     if (key == "nvrt") return a;
     if (key == "thrs") {
         a.kind = Kind::Threshold;
@@ -218,9 +227,29 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
         if (const auto d = cged ? versionedPrefix(*cged) : std::nullopt) {
             // Une version étendue du réglage (Camera Raw) : d'autres clés que les siennes.
             constexpr std::string_view known[] = {"Vrsn", "Brgh", "Cntr", "means", "Lab ", "useLegacy", "Auto", "presetKind", "presetFileName"};
-            for (const auto& item : d->items)
-                if (std::find(std::begin(known), std::end(known), item.first) == std::end(known)) return std::nullopt;
+            bool extended = false;
+            for (const auto& [name, value] : d->items) {
+                float* field = nullptr;
+                if (name == "Exps" || name == "Ex12" || name == "exposure") field = &a.exposure;
+                else if (name == "Hghl" || name == "Hi12" || name == "highlights") field = &a.highlights;
+                else if (name == "Shdw" || name == "Sh12" || name == "shadows") field = &a.shadows;
+                else if (name == "Wh12" || name == "whites") field = &a.whites;
+                else if (name == "Bk12" || name == "blacks") field = &a.blacks;
+                else if (std::find(std::begin(known), std::end(known), name) == std::end(known)) return std::nullopt;
+                if (field) {
+                    const auto n = d->number(name);
+                    if (!n || !(std::abs(*n) <= (field == &a.exposure ? 5 : 100))) return std::nullopt;
+                    *field = static_cast<float>(*n);
+                    extended = true;
+                }
+            }
             const auto b = d->number("Brgh"), c = d->number("Cntr");
+            if (extended) {
+                if (!b || *b != 0 || !c || !(std::abs(*c) <= 100) || d->flag("useLegacy", false)) return std::nullopt;
+                a.kind = Kind::Light;
+                a.contrast = static_cast<float>(*c);
+                return a;
+            }
             if (b && c) {
                 a.brightness = static_cast<float>(*b);
                 a.contrast = static_cast<float>(*c);
@@ -271,11 +300,8 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
         r.skip(2);
         a.levelsMaster = readLevels(r);
         for (LevelsChannel& c : a.levelsChannels) c = readLevels(r);
-        bool neutral = a.levelsMaster.isIdentity();
-        for (const LevelsChannel& c : a.levelsChannels) neutral &= c.isIdentity();
-        const LevelsChannel black = ink && r.remaining() >= 10 ? readLevels(r) : LevelsChannel{};
-        // Couches d'encre ou Lab : notre réglage ne connaît que le rouge, le vert et le bleu.
-        if ((ink || lab) && !(neutral && black.isIdentity())) return std::nullopt;
+        a.toneSpace = toneSpace;
+        if (ink && r.remaining() >= 10) a.levelsBlack = readLevels(r);
         if (gray) {
             const LevelsChannel g = a.levelsChannels[0];
             const bool alone = a.levelsMaster.isIdentity();
@@ -286,8 +312,11 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
     }
     if (key == "curv") {
         auto c = readCurves(data, gray);
-        const bool neutral = c && c->curveMaster.empty() && c->curveChannels == std::array<CurvePoints, 3>{};
-        return (ink || lab) && !neutral ? std::nullopt : c;
+        if (c) {
+            c->toneSpace = toneSpace;
+            if (!ink) c->curveBlack.clear();
+        }
+        return c;
     }
     if (key == "selc") {
         a.kind = Kind::SelectiveColor;
@@ -331,9 +360,18 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
         a.kind = Kind::ChannelMixer;
         if (r.u16() != 1) return std::nullopt;
         a.monochrome = r.u16() != 0;
-        // En CMJN, seules les rangées « RVB » (une part de noir nulle, la quatrième répétant la première) se lisent ici.
-        const auto row = [&](size_t i) { return data.subspan(4 + i * 10, 10); };
-        if (ink && !(data.size() == 44 && std::equal(row(0).begin(), row(0).end(), row(3).begin()))) return std::nullopt;
+        // Les anciens exports RVB répètent la première sortie et n'utilisent aucune entrée noire.
+        bool rgb = data.size() == 44 && std::equal(data.begin() + 4, data.begin() + 14, data.begin() + 34);
+        for (size_t i = 0; rgb && i < 4; ++i) rgb = !data[10 + i * 10] && !data[11 + i * 10];
+        if (ink && !rgb) {
+            a.toneSpace = Space::Cmyk;
+            for (size_t i = 0; i < 4; ++i) {
+                if (i && a.monochrome && !r.remaining()) break;
+                for (float& v : a.inkMixer[i]) v = std::clamp<int>(r.i16(), -200, 200) / 100.f;
+            }
+            return a;
+        }
+        if (lab) a.toneSpace = Space::Lab;
         for (size_t i = 0; i < 3; ++i) {
             if (i && a.monochrome && r.remaining() < 10) {
                 a.mixer[i] = {};
@@ -474,14 +512,17 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         w.u16(2);
         writeLevels(w, a.levelsMaster);
         for (const LevelsChannel& c : a.levelsChannels) writeLevels(w, c);
-        for (int i = 4; i < 29; ++i) writeLevels(w, {});
+        writeLevels(w, a.toneSpace == Adjustment::ToneSpace::Cmyk ? a.levelsBlack : LevelsChannel{});
+        for (int i = 5; i < 29; ++i) writeLevels(w, {});
         return one("levl");
     case Kind::Curves: {
         w.u8(a.curvePencil);
         w.u16(1);
-        w.u32(0b1111);
-        const CurvePoints* all[] = {&a.curveMaster, &a.curveChannels[0], &a.curveChannels[1], &a.curveChannels[2]};
+        const bool ink = a.toneSpace == Adjustment::ToneSpace::Cmyk;
+        w.u32(ink ? 0b11111 : 0b1111);
+        const CurvePoints* all[] = {&a.curveMaster, &a.curveChannels[0], &a.curveChannels[1], &a.curveChannels[2], &a.curveBlack};
         for (const CurvePoints* c : all) {
+            if (!ink && c == &a.curveBlack) break;
             if (a.curvePencil) {
                 for (const float v : curveMapSamples(*c)) w.u8(static_cast<uint8_t>(q255(v)));
                 continue;
@@ -531,6 +572,11 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
     case Kind::ChannelMixer:
         w.u16(1);
         w.u16(a.monochrome);
+        if (a.toneSpace == Adjustment::ToneSpace::Cmyk) {
+            for (const auto& row : a.inkMixer)
+                for (float v : row) w.i16(word(v * 100, -200, 200));
+            return one("mixr");
+        }
         for (const size_t i : {0, 1, 2, 0}) {
             const auto& row = a.mixer[i];
             for (size_t k = 0; k < 3; ++k) w.i16(word(row[k] * 100, -200, 200));
@@ -600,7 +646,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
     }
     case Kind::Light:
     case Kind::ClarityDehaze:
-    case Kind::Grain: break; // le composite PSD garde le rendu, l’export signale le réglage non modifiable
+    case Kind::Grain: return {{"8BIM", "imAd", share(encodeAdjustment(a))}};
     case Kind::Desaturate:
     case Kind::ReplaceColor: break; // jamais des calques
     }

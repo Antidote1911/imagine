@@ -551,9 +551,34 @@ void belowPixels(Session* s, int i, F&& visit)
     }
 }
 
-std::array<std::array<int, 256>, 4> belowHistograms(Session* s, int i)
+std::array<std::array<int, 256>, 5> belowHistograms(Session* s, int i, Adjustment::ToneSpace space)
 {
-    std::array<std::array<int, 256>, 4> hist{};
+    std::array<std::array<int, 256>, 5> hist{};
+    const bool ink = space == Adjustment::ToneSpace::Cmyk;
+    if ((ink && s->doc().color.format.mode == img::ColorMode::Cmyk) ||
+        (space == Adjustment::ToneSpace::Lab && s->doc().color.format.mode == img::ColorMode::Lab)) {
+        img::Document d = s->doc();
+        if (i < 0 || i >= d.layerCount()) return hist;
+        d.hideLayersAbove(i);
+        d.layer(i).visible = false;
+        const auto b = d.bounds();
+        const int stride = d.color.format.channels();
+        const int step = std::max(1, int(int64_t(b.w) * b.h / 4'000'000));
+        std::vector<float> row(size_t(b.w) * stride);
+        for (int y = 0; y < b.h; y += step) {
+            d.compositeChannels({0, y, b.w, 1}, row.data(), false);
+            for (int x = 0; x < b.w; ++x) {
+                const auto* px = &row[size_t(x) * stride];
+                if (px[stride - 1] <= 0) continue;
+                for (int k = 0; k < stride - 1; ++k) {
+                    const int level = int(std::lround(255 * std::clamp(ink ? 1 - px[k] : px[k], 0.f, 1.f)));
+                    ++hist[k + 1][level];
+                    ++hist[0][level];
+                }
+            }
+        }
+        return hist;
+    }
     belowPixels(s, i, [&](int r, int g, int b) {
         for (int c = 0; c < 3; ++c) {
             const int v = c == 0 ? r : c == 1 ? g : b;
@@ -571,9 +596,9 @@ std::array<int, 256> belowLuminosity(Session* s, int i)
     return hist;
 }
 
-std::array<std::array<int, 256>, 4> channelHistograms(Session* s)
+std::array<std::array<int, 256>, 5> channelHistograms(Session* s)
 {
-    std::array<std::array<int, 256>, 4> hist{};
+    std::array<std::array<int, 256>, 5> hist{};
     const img::Plane* target = s->paintTarget();
     if (!target) return hist;
     const img::Rect area = target->bounds().intersected(s->doc().bounds());
@@ -1156,11 +1181,24 @@ bool runHueSaturation(QWidget* parent, Session* session)
 
 // Liste des couches de Niveaux et de Courbes ; donnée : 0 la composite, 1 à 3 rouge, vert, bleu. Une cible à une seule
 // couche (gris, masque, couche alpha, couche choisie dans le panneau Couches) est seule dans la liste ; plusieurs couches
-// choisies : leurs initiales, puis chacune (PhotoCraft). CMJN et Lab : ces réglages passent encore par le RVB.
-QComboBox* channelCombo(const Session* s, bool adjustmentLayer)
+// choisies : leurs initiales, puis chacune (PhotoCraft).
+QStringList toneNames(Adjustment::ToneSpace space)
+{
+    if (space == Adjustment::ToneSpace::Cmyk) return {QObject::tr("Cyan"), QObject::tr("Magenta"), QObject::tr("Jaune"), QObject::tr("Noir")};
+    if (space == Adjustment::ToneSpace::Lab) return {QObject::tr("Luminosité"), QStringLiteral("a"), QStringLiteral("b")};
+    return {QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
+}
+
+QComboBox* channelCombo(const Session* s, bool adjustmentLayer, Adjustment::ToneSpace space)
 {
     auto* c = new QComboBox;
     c->setObjectName(QStringLiteral("channel"));
+    if (space != Adjustment::ToneSpace::Rgb) {
+        if (space == Adjustment::ToneSpace::Cmyk) c->addItem(QObject::tr("CMJN"), 0);
+        int k = 1;
+        for (const auto& name : toneNames(space)) c->addItem(name, k++);
+        return c;
+    }
     const img::Document& d = s->doc();
     const img::ColorMode mode = d.color.format.mode;
     if (!adjustmentLayer && s->grayTarget()) {
@@ -1364,9 +1402,9 @@ bool runLevels(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Niveaux"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Levels));
-    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer()) : channelHistograms(session);
+    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
-    QComboBox* channel = channelCombo(session, dlg.editingLayer());
+    QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
     dlg.addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
     const Shared<bool> loading(false);
@@ -1381,7 +1419,7 @@ bool runLevels(QWidget* parent, Session* session)
     const Shared<LevelsBar*> output(nullptr);
     const auto current = [=]() -> img::LevelsChannel& {
         const int k = channel->currentData().toInt();
-        return k == 0 ? state->levelsMaster : state->levelsChannels[static_cast<size_t>(k - 1)];
+        return k == 0 ? state->levelsMaster : k == 4 ? state->levelsBlack : state->levelsChannels[static_cast<size_t>(k - 1)];
     };
     // Les champs et les curseurs écrivent la couche affichée
     const auto store = [=, &dlg] {
@@ -1470,14 +1508,17 @@ bool runLevels(QWidget* parent, Session* session)
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
-    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
+    autoButton->setVisible(rgb);
+    optionsButton->setVisible(rgb);
+    if (rgb) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::levelsEyedropper(*state, picker, c);
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
         dlg.changed();
     }));
     channel->currentIndexChanged(0); // champs et curseurs d'après les réglages de départ
     dlg.setReset([=] {
-        *state = Adjustment{.kind = Adjustment::Kind::Levels};
+        *state = Adjustment{.kind = Adjustment::Kind::Levels, .toneSpace = state->toneSpace};
         if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
         else channel->setCurrentIndex(0);
     });
@@ -1490,16 +1531,16 @@ bool runCurves(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Courbes"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Curves));
-    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer()) : channelHistograms(session);
+    const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
-    QComboBox* channel = channelCombo(session, dlg.editingLayer());
+    QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
     QSpinBox *outField = levelField(0, 255, 0), *inField = levelField(0, 255, 0);
     const Shared<bool> loading(false);
     const Shared<CurveEditor*> editor(nullptr);
     const auto current = [=]() -> img::CurvePoints& {
         const int k = channel->currentData().toInt();
-        return k == 0 ? state->curveMaster : state->curveChannels[static_cast<size_t>(k - 1)];
+        return k == 0 ? state->curveMaster : k == 4 ? state->curveBlack : state->curveChannels[static_cast<size_t>(k - 1)];
     };
     editor = new CurveEditor([=, &dlg] {
         current() = editor->points();
@@ -1523,7 +1564,9 @@ bool runCurves(QWidget* parent, Session* session)
     };
     QObject::connect(outField, &QSpinBox::valueChanged, &dlg, typed);
     QObject::connect(inField, &QSpinBox::valueChanged, &dlg, typed);
-    const QColor colors[] = {QColor(220, 220, 220), QColor(240, 80, 80), QColor(80, 220, 80), QColor(90, 140, 255)};
+    std::array<QColor, 5> colors{Qt::lightGray, QColor(240, 80, 80), QColor(80, 220, 80), QColor(90, 140, 255), Qt::gray};
+    if (state->toneSpace == Adjustment::ToneSpace::Cmyk) colors = {Qt::lightGray, Qt::cyan, Qt::magenta, Qt::yellow, Qt::gray};
+    if (state->toneSpace == Adjustment::ToneSpace::Lab) colors = {Qt::lightGray, Qt::lightGray, Qt::magenta, Qt::yellow, Qt::gray};
     editor->setHistogram(hist[0], colors[0]);
     editor->setObjectName(QStringLiteral("curve"));
     editor->setPencil(state->curvePencil);
@@ -1633,7 +1676,10 @@ bool runCurves(QWidget* parent, Session* session)
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
-    dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
+    const bool rgb = state->toneSpace == Adjustment::ToneSpace::Rgb;
+    autoButton->setVisible(rgb);
+    optionsButton->setVisible(rgb);
+    if (rgb) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::curvesEyedropper(*state, picker, c);
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
@@ -1641,7 +1687,7 @@ bool runCurves(QWidget* parent, Session* session)
     }));
     dlg.setReset([=] {
         showPoints();
-        *state = Adjustment{.kind = Adjustment::Kind::Curves};
+        *state = Adjustment{.kind = Adjustment::Kind::Curves, .toneSpace = state->toneSpace};
         if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
         else channel->setCurrentIndex(0);
     });
@@ -2041,22 +2087,27 @@ bool runChannelMixer(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
     auto* output = new QComboBox;
     output->setObjectName(QStringLiteral("output"));
-    output->addItems({QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")});
+    const auto labels = toneNames(state->toneSpace);
+    const int count = int(labels.size());
+    output->addItems(labels);
     dlg.addRow(QObject::tr("Couche de sortie :"), output);
     dlg.addRow(new QLabel(QObject::tr("Couches source")));
-    std::array<QDoubleSpinBox*, 4> parts{};
-    const QString names[4] = {QObject::tr("Rouge :"), QObject::tr("Vert :"), QObject::tr("Bleu :"), QObject::tr("Constante :")};
+    std::array<QDoubleSpinBox*, 5> parts{};
+
     auto* total = new QLabel;
     total->setObjectName(QStringLiteral("total"));
-    const auto row = [=]() -> std::array<float, 4>& { return state->mixer[state->monochrome ? 0 : std::max(0, output->currentIndex())]; };
+    const auto row = [=] {
+        const int i = state->monochrome ? 0 : std::max(0, output->currentIndex());
+        return count == 4 ? state->inkMixer[i].data() : state->mixer[i].data();
+    };
     const auto showTotal = [=] {
         const auto& r = row();
-        const int sum = static_cast<int>(std::lround((r[0] + r[1] + r[2]) * 100));
+        const int sum = static_cast<int>(std::lround((r[0] + r[1] + r[2] + (count == 4 ? r[3] : 0)) * 100));
         // Photoshop signale un total au-delà de 100 % par un triangle d'avertissement
         total->setText(QObject::tr("Total : %1 %2 %").arg(sum > 100 ? QStringLiteral("⚠ ") : QString()).arg(sum));
     };
-    for (int i = 0; i < 4; ++i) {
-        if (i == 3) {
+    for (int i = 0; i <= count; ++i) {
+        if (i == count) {
             auto* totalRow = new QWidget;
             auto* trl = new QHBoxLayout(totalRow);
             trl->setContentsMargins(0, 0, 0, 0);
@@ -2064,7 +2115,7 @@ bool runChannelMixer(QWidget* parent, Session* session)
             trl->addWidget(total);
             dlg.addRow(totalRow);
         }
-        parts[i] = dlg.addSlider(names[i], -200, 200, i == 0 ? 100 : 0);
+        parts[i] = dlg.addSlider(i == count ? QObject::tr("Constante :") : QObject::tr("%1 :").arg(labels[i]), -200, 200, i == 0 ? 100 : 0);
         parts[i]->setSuffix(QStringLiteral(" %"));
         QObject::connect(parts[i], &QDoubleSpinBox::valueChanged, &dlg, [=](double v) {
             if (loading) return;
@@ -2074,7 +2125,7 @@ bool runChannelMixer(QWidget* parent, Session* session)
     }
     const auto load = [=] {
         loading = true;
-        for (int i = 0; i < 4; ++i) parts[i]->setValue(row()[i] * 100);
+        for (int i = 0; i <= count; ++i) parts[i]->setValue(row()[i] * 100);
         loading = false;
         showTotal();
     };
@@ -2088,7 +2139,7 @@ bool runChannelMixer(QWidget* parent, Session* session)
         const QSignalBlocker block(output);
         output->clear();
         if (on) output->addItem(QObject::tr("Gris"));
-        else output->addItems({QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")});
+        else output->addItems(labels);
         load();
         dlg.changed();
     });
@@ -2100,7 +2151,7 @@ bool runChannelMixer(QWidget* parent, Session* session)
     }
     load();
     dlg.setReset([=] {
-        *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer};
+        *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer, .toneSpace = state->toneSpace};
         mono->setChecked(false);
         output->setCurrentIndex(0);
         load();

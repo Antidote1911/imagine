@@ -1577,14 +1577,15 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
                                        static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
     auto* source = new QComboBox;
     source->setObjectName(QStringLiteral("displaceSource"));
-    const auto stored = session->editedDisplacement();
+    const auto settings = session->editedDisplacement();
+    const auto stored = settings && settings->map ? settings : std::nullopt;
     const bool smart = session->smartFilterPending();
-    if (stored) {
-        source->addItem(QObject::tr("Carte incorporée"));
-        sx->setValue(stored->horizontal);
-        sy->setValue(stored->vertical);
-        fit.buttons[stored->stretch ? 0 : 1]->setChecked(true);
-        undefined.buttons[stored->wrap ? 0 : 1]->setChecked(true);
+    if (stored) source->addItem(QObject::tr("Carte incorporée"));
+    if (settings) {
+        sx->setValue(settings->horizontal);
+        sy->setValue(settings->vertical);
+        fit.buttons[settings->stretch ? 0 : 1]->setChecked(true);
+        undefined.buttons[settings->wrap ? 0 : 1]->setChecked(true);
     }
     for (const auto& entry : sources) source->addItem(entry.name);
     dlg.addRow(QObject::tr("Document de déplacement :"), source);

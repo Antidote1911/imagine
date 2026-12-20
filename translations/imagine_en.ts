@@ -13460,6 +13460,14 @@ Do you want to continue?</translation>
         <source>Impossible de démarrer le journal de diagnostic. Vérifiez les droits d’écriture et l’espace disponible.</source>
         <translation>Could not start the diagnostic log. Check write permissions and free space.</translation>
     </message>
+    <message>
+        <source>Compatibilité PSD et PSB</source>
+        <translation>PSD and PSB compatibility</translation>
+    </message>
+    <message>
+        <source>Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux.</source>
+        <translation>Include a composite image for applications that cannot read layers? This increases the file size.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -29076,6 +29084,34 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>le rendu développé est incorporé sans la source RAW. Conservez un fichier Imagine pour modifier le développement</source>
         <translation>the developed image is embedded without its RAW source. Keep an Imagine file to edit the development settings</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (données PSD illisibles).</source>
+        <translation>The file is damaged (unreadable PSD data).</translation>
+    </message>
+    <message>
+        <source>seul Imagine peut modifier ce réglage, son rendu figure dans l’image fusionnée</source>
+        <translation>only Imagine can edit this adjustment. Its appearance is included in the composite image</translation>
+    </message>
+    <message>
+        <source>copie du fichier lié ouverte. Rééditez le lien pour suivre les modifications du fichier source</source>
+        <translation>opened a copy of the linked file. Relink it to track changes to the source file</translation>
+    </message>
+    <message>
+        <source>lien enregistré avec le nom du fichier et une copie du contenu. Placez la source à côté du PSD ou rééditez le lien</source>
+        <translation>saved the link with the file name and a copy of its contents. Place the source next to the PSD or relink it</translation>
+    </message>
+    <message>
+        <source>le mode d’empilement reste modifiable dans Imagine uniquement</source>
+        <translation>only Imagine can edit the stack mode</translation>
+    </message>
+    <message>
+        <source>forme illisible, conservée sous forme de pixels</source>
+        <translation>unreadable shape kept as pixels</translation>
+    </message>
+    <message>
+        <source>texte sur tracé conservé dans le PSD. L’édition dans Imagine affiche le texte à plat</source>
+        <translation>the PSD retains the text path. Imagine shows the text on a straight line while editing</translation>
     </message>
 </context>
 <context>

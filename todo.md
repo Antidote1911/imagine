@@ -15,6 +15,25 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Version 0.26.0
+
+- [x] PSD et PSB. Les ressources et blocs inconnus du document et des calques survivent à un
+      enregistrement intermédiaire en `.imagine`. Un rendu remplacé ne réactive pas son ancienne source.
+- [x] Niveaux, Courbes et Mélangeur de couches sur les encres CMJN et les axes Lab. Lecture des variantes
+      reconnues de Lumière. Imagine conserve Lumière, Clarté et correction du voile et Grain dans un bloc privé.
+- [x] Galerie de filtres dynamiques. Lecture et écriture des 47 effets, des choix, de l’ordre et de la
+      visibilité. Une option inconnue garde le descripteur entier.
+- [x] Objets liés. Copie du contenu et lien relatif dans le PSD. Réédition manuelle du lien. Maillage
+      adaptatif des transformations composées et mémorisation du mode d’empilement par Imagine.
+- [x] Dispersion. Remplacement manuel d’une carte externe. Tons foncés/Tons clairs personnalisés.
+      Les paramètres supplémentaires de Camera Raw sont conservés dans une extension Imagine.
+- [x] Formes sans fond et contours en dégradé ou en motif, y compris sur les cadres. Conservation de la
+      référence au tracé du texte lors d'une édition. Échantillonnages, groupes et débords des tranches.
+      « Demander » propose l’image fusionnée à l’enregistrement interactif d’un PSD ou PSB.
+- [x] Essai sur 17 fichiers PSD et PSB d’ag-psd avec passage par le format Imagine. ag-psd relit les
+      dimensions et le nombre de calques des 17 sorties. Les trois exemples de texte sur tracé gardent
+      leurs courbes après modification du texte. Le corpus local se choisit avec `IMAGINE_PSD_CORPUS`.
+
 ### Version 0.25.0
 
 - [x] Diagnostic facultatif des plantages. Journal local des 100 dernières étapes, contexte de la cible,
@@ -1634,33 +1653,23 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
-**PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
-ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
+**PSD et PSB, ce qui reste**
 
-- [ ] Les calques Clarté et correction du voile et Grain ne sont modifiables que dans le format Imagine.
-      L’image fusionnée des PSD et TIFF montre leur rendu. Leurs réglages ne sont pas exportés.
-- [ ] Les cadres utilisent les blocs de PhotoCraft. Le format propre à Photoshop reste à identifier.
-- [ ] Lus et gardés dans le PSD, mais sans effet : niveaux, courbes et mélangeur par encre CMJN ou Lab,
-      ancienne luminosité étendue
-- [ ] Les cartes de Dispersion liées par un chemin externe et les cartes au format inconnu sont conservées
-      comme filtres non modifiables dans les PSD.
-- [ ] Exporter les 45 effets de galerie encore absents des filtres dynamiques PSD. Seuls Chrome et
-      Motif de demi-teintes sont pris en charge. Une pile contenant un effet inconnu reste non modifiable.
-- [ ] Filtres dynamiques gardés sans recalcul comme dans PhotoCraft. Tons foncés/Tons clairs avec des valeurs
-      personnalisées dans un PSD, Déformation de la marionnette, Déformation de perspective.
-- [ ] Camera Raw dans les PSD. Les masques locaux, profils, réglages HDR et versions de processus
-      inconnus restent non modifiables. L’étalonnage des primaires n’a pas de correspondance vérifiée.
+- [ ] Confronter les sorties à Photoshop, notamment les identifiants des effets de la galerie et
+      les variantes du réglage Lumière. Les extensions Imagine ne sont modifiables que dans Imagine.
+- [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
+      Le format propre aux cadres de Photoshop reste à identifier.
+- [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
+- [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
+      non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.
 - [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
-- [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
-      la réunion de sous-tracés est approchée
-- [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et
-      une déformation en cylindre gardent le rendu du PSD et les blocs originaux tant que ses pixels restent
-      intacts et en place. Pas d'édition du contenu dans ce cas. Déformations ramenées à une grille 4 × 4,
-      mode d'empilement non enregistré
-- [ ] Texte : réglages de paragraphe pour tout le calque ; un texte sur tracé perd son tracé si on le modifie
-- [ ] Les blocs inconnus d'un PSD sont réécrits dans un PSD, mais pas gardés dans un `.imagine`
-- [ ] Échantillonnages de couleur non repris ; débords et groupe des tranches perdus si on les modifie ; « Maximiser la
-      compatibilité : Demander » agit comme « Toujours » (comme PhotoCraft)
+- [ ] Formes. La réunion de sous-tracés reste approchée. Les propriétés permettent de remplacer un
+      contour complexe par une couleur unie, sans éditeur du dégradé ou du motif du contour.
+- [ ] Un lien sans copie lisible ou un élément de bibliothèque conserve le rendu et les blocs originaux
+      tant que les pixels restent intacts et en place. Cylindre vertical ou avec distorsion à mesurer.
+      La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
+- [ ] Texte. Réglages de paragraphe pour tout le calque. La référence du cadre sur tracé reste dans
+      le PSD, la composition de texte sur la courbe reste à faire dans Imagine.
 
 ## 5. Autres grands blocs de PhotoCraft
 

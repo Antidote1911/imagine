@@ -340,8 +340,7 @@ std::optional<Descriptor> customDesc(const SmartFilter& f)
 // Fltr = Crvs { Adjs = [ CrvA { Chnl, Crv  = [ Pnt  { Hrzn, Vrtc } … ] } ou CrvA { Chnl, Mpng = 256 long } … ] }
 // Fltr = HStr { presetKind, Clrz bool, Adjs = [ Hst2 { H   , Strt, Lght } (global),
 //                                             Hst2 { LclR 1..6, BgnR, BgnS, EndS, EndR, H   , Strt, Lght } … ] }
-// Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ). Tons foncés/Tons clairs n'est lu et
-// écrit qu'à ses valeurs par défaut (sans Fltr), comme PhotoCraft ; réglé autrement, il reste tel quel.
+// Chnl : référence énumérée à la couche (Cmps composite, Rd  , Grn , Bl  ).
 
 constexpr const char* kLevels = "image.adjustments.levels";
 constexpr const char* kCurves = "image.adjustments.curves";
@@ -692,6 +691,48 @@ Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descrip
     return item;
 }
 
+// Adaptation des tons. Seuls les descripteurs complets et bornés sont recalculables.
+std::optional<std::vector<std::string>> shadowFields(const Descriptor& d)
+{
+    using T = Value::Type;
+    if (d.classId != "adaptCorrect" || d.items.size() != 6) return {};
+    SmartFilter trial;
+    trial.values = {"-"};
+    const auto add = [&](const Descriptor& obj, const char* name, T type, int factor = 1) {
+        const auto* v = obj.get(name);
+        if (!v || v->type != type || (type == T::Unit && v->text != "#Prc") || !(std::abs(v->number) <= 2500)) return false;
+        trial.values.push_back("s:" + numberText(v->number));
+        trial.values.push_back("r:" + std::to_string(std::lround(v->number * factor)));
+        return true;
+    };
+    for (const char* key : {"sdwM", "hglM"}) {
+        const auto* tone = d.obj(key);
+        if (!tone || tone->classId != "adaptCorrectTones" || tone->items.size() != 3 || !add(*tone, "Amnt", T::Unit) ||
+            !add(*tone, "Wdth", T::Unit) || !add(*tone, "Rds ", T::Integer)) return {};
+    }
+    if (!add(d, "ClrC", T::Integer) || !add(d, "Cntr", T::Integer) || !add(d, "BlcC", T::Double, 1000) ||
+        !add(d, "WhtC", T::Double, 1000) || !smartShadows(trial)) return {};
+    trial.values.push_back("b:1");
+    return trial.values;
+}
+
+std::optional<Descriptor> shadowItem(const SmartFilter& filter)
+{
+    const auto p = smartShadows(filter);
+    if (!p) return {};
+    if (defaultSmartShadows(filter)) return itemFor(filter, "Shado&ws/Highlights...", std::nullopt, kShadowsId);
+    const auto tone = [](float amount, float width, float radius) {
+        return Value::obj(Descriptor("adaptCorrectTones").with("Amnt", Value::unit("#Prc", amount))
+                              .with("Wdth", Value::unit("#Prc", width)).with("Rds ", Value::integer(int(std::lround(radius)))));
+    };
+    Descriptor d("adaptCorrect");
+    d.with("sdwM", tone(p->shadowAmount, p->shadowTone, p->shadowRadius))
+        .with("hglM", tone(p->highlightAmount, p->highlightTone, p->highlightRadius))
+        .with("BlcC", Value::dbl(p->blackClip)).with("WhtC", Value::dbl(p->whiteClip))
+        .with("Cntr", Value::integer(int(std::lround(p->midtone)))).with("ClrC", Value::integer(int(std::lround(p->color))));
+    return itemFor(filter, "Shado&ws/Highlights...", std::move(d), kShadowsId);
+}
+
 // Camera Raw, versions de processus et champs observés par PhotoCraft (camera_raw_map.rs).
 // Une opération inconnue (masque local, HDR, profil...) doit rester entière et opaque.
 constexpr auto kCameraRaw = "filter.cameraRaw";
@@ -724,7 +765,19 @@ std::optional<CameraRaw> cameraParams(const Descriptor& item)
     for (const auto& [key, v] : d->items) {
         if (key.empty() || d->get(key) != &v) return {};
         if (key == "CrVe" || key == "PrVN" || key == "PrVe") continue;
-        if (key == "WBal") {
+        if (key == "imagineCameraRaw") {
+            // Les primaires et le style de vignettage ne disposent pas de clés Adobe vérifiées.
+            if (v.type != T::Text) return {};
+            auto extension = crDecode(v.text);
+            if (!extension) return {};
+            p.vignetteStyle = extension->vignetteStyle;
+            for (const auto& field : crFields(*extension)) {
+                if (!field.key.empty()) continue;
+                if (!(*field.value >= field.min && *field.value <= field.max)) return {};
+                const auto at = std::ranges::find(fields, field.name, &CrField::name);
+                *at->value = *field.value;
+            }
+        } else if (key == "WBal") {
             if (v.type != T::Enum || v.text != "WBal" || v.id != "Cst ") return {};
         } else if (auto match = neutral.find(key); match != neutral.end()) {
             if (v.type != T::Integer || v.number != match->second) return {};
@@ -750,7 +803,7 @@ std::optional<Descriptor> cameraItem(const SmartFilter& f)
 {
     const auto text = extra(f, "l:");
     auto p = text ? crDecode(*text) : std::nullopt;
-    if (!p || !orderedSplits(*p) || p->vignetteStyle != CrVignetteStyle::HighlightPriority) return {};
+    if (!p || !orderedSplits(*p)) return {};
     CameraRaw original;
     Descriptor d(kCameraClass), item;
     if (auto source = extra(f, kCameraSource)) {
@@ -775,15 +828,24 @@ std::optional<Descriptor> cameraItem(const SmartFilter& f)
         d.with("CrVe", Value::str("18.4")).with("PrVN", Value::integer(6)).with("PrVe", Value::integer(251920384));
         item = itemFor(f, "Camera Raw Filter", d, kCameraId);
     }
-    const auto fields = crFields(*p), base = crFields(original);
+    CameraRaw extension;
+    extension.vignetteStyle = p->vignetteStyle;
+    const auto fields = crFields(*p), base = crFields(original), extraFields = crFields(extension);
     for (size_t i = 0; i < fields.size(); ++i) {
         const auto& field = fields[i];
         const float v = *field.value;
+        if (!(v >= field.min && v <= field.max)) return {};
+        if (field.key.empty()) {
+            *extraFields[i].value = v;
+            continue;
+        }
         if (v == *base[i].value) continue;
-        if (field.key.empty() || !(v >= field.min && v <= field.max)) return {};
         d.set(field.key, field.decimal ? Value::dbl(v) : Value::integer(int32_t(std::lround(v))));
         if (field.key == "Temp" || field.key == "Tint") d.set("WBal", Value::enumeration("WBal", "Cst "));
     }
+    const auto additional = crEncode(extension);
+    if (additional.empty()) d.erase("imagineCameraRaw");
+    else d.set("imagineCameraRaw", Value::str(additional));
     const auto curves = crCurves(*p), old = crCurves(original);
     for (size_t i = 0; i < curves.size(); ++i) {
         auto points = *curves[i].points;
@@ -806,7 +868,85 @@ std::optional<Descriptor> cameraItem(const SmartFilter& f)
 // GEfc contient un effet seul ou une liste GEfs dans l’ordre du calcul. On ne décompose
 // une pile que si chaque effet peut être reconstruit (PhotoCraft, smart_map/import.rs).
 constexpr const char* kGallery = "filter.filterGallery";
-constexpr std::array<std::string_view, 3> kScreens{"ScrD", "ScrC", "ScrL"};
+// Les champs suivent les paramètres de gallery::filters. Les mêmes noms (notamment
+// « texture » et « light ») ont des types différents selon l'effet.
+struct GallerySpec {
+    const char* name;
+    const char* code;
+    std::vector<std::string_view> fields;
+};
+
+const GallerySpec kGallerySpecs[] = {
+    {"coloredPencil", "ClrP", {"Pncl", "StrP", "PprB"}},
+    {"cutout", "Ct  ", {"NmbL", "EdgS", "EdgF"}},
+    {"dryBrush", "DryB", {"BrsS", "BrsD", "Txtr"}},
+    {"filmGrain", "FlmG", {"Grn ", "HghA", "Intn"}},
+    {"fresco", "Frsc", {"BrsS", "BrsD", "Txtr"}},
+    {"neonGlow", "NGlw", {"Sz  ", "Brgh"}},
+    {"paintDaubs", "PntD", {"BrsS", "Shrp", "BrsT"}},
+    {"paletteKnife", "PltK", {"StrS", "StDt", "Sftn"}},
+    {"plasticWrap", "PlsW", {"HghS", "Dtl ", "Smth"}},
+    {"posterEdges", "PstE", {"EdgT", "EdgI", "Pstr"}},
+    {"roughPastels", "RghP", {"StrL", "StDt", "TxtT", "Scln", "Rlf ", "LghD", "InvT"}},
+    {"smudgeStick", "SmdS", {"StrL", "HghA", "Intn"}},
+    {"sponge", "Spng", {"BrsS", "Dfnt", "Smth"}},
+    {"underpainting", "Undr", {"BrsS", "TxtC", "TxtT", "Scln", "Rlf ", "LghD", "InvT"}},
+    {"watercolor", "Wtrc", {"BrsD", "ShdI", "Txtr"}},
+    {"accentedEdges", "AccE", {"EdgW", "EdgB", "Smth"}},
+    {"angledStrokes", "AngS", {"DrcB", "StrL", "Shrp"}},
+    {"crosshatch", "Crsh", {"StrL", "Shrp", "Strg"}},
+    {"darkStrokes", "DrkS", {"Blnc", "BlcI", "WhtI"}},
+    {"inkOutlines", "InkO", {"StrL", "DrkI", "LghI"}},
+    {"spatter", "Spt ", {"SprR", "Smth"}},
+    {"sprayedStrokes", "SprS", {"StrL", "SprR", "SDir"}},
+    {"sumiE", "Smie", {"StrW", "StrP", "Cntr"}},
+    {"diffuseGlow", "DfsG", {"Grns", "GlwA", "ClrA"}},
+    {"glass", "Gls ", {"Dstr", "Smth", "TxtT", "Scln", "InvT"}},
+    {"oceanRipple", "OcnR", {"RplS", "RplM"}},
+    {"basRelief", "BsRl", {"Dtl ", "Smth", "LghP"}},
+    {"chalkCharcoal", "ChlC", {"ChrA", "ChlA", "StrP"}},
+    {"charcoal", "Chrc", {"ChAm", "Dtl ", "LgDr"}},
+    {"chrome", "Chrm", {"Dtl ", "Smth"}},
+    {"conteCrayon", "CntC", {"FrgL", "BckL", "TxtT", "Scln", "Rlf ", "LghD", "InvT"}},
+    {"graphicPen", "GraP", {"StrL", "LgDr", "SDir"}},
+    {"halftonePattern", "HlfS", {"HlSz", "Cntr", "ScrT"}},
+    {"notePaper", "NtPr", {"ImgB", "Grns", "Rlf "}},
+    {"photocopy", "Phtc", {"Dtl ", "Drkn"}},
+    {"plaster", "Plst", {"ImgB", "Smth", "LghP"}},
+    {"reticulation", "Rtcl", {"Dnst", "FrgL", "BckL"}},
+    {"stamp", "Stmp", {"LgDr", "Smth"}},
+    {"tornEdges", "TrnE", {"ImgB", "Smth", "Cntr"}},
+    {"waterPaper", "WtrP", {"FbrL", "Brgh", "Cntr"}},
+    {"glowingEdges", "GlwE", {"EdgW", "EdgB", "Smth"}},
+    {"craquelure", "Crql", {"CrcS", "CrcD", "CrcB"}},
+    {"grain", "Grn ", {"Intn", "Cntr", "Grnt"}},
+    {"mosaicTiles", "MscT", {"TlSz", "GrtW", "LghG"}},
+    {"patchwork", "Ptch", {"SqrS", "Rlf "}},
+    {"stainedGlass", "StnG", {"ClSz", "BrdT", "LghI"}},
+    {"texturizer", "Txtz", {"TxtT", "Scln", "Rlf ", "LghD", "InvT"}},
+};
+
+struct GalleryChoices {
+    const char* type;
+    std::vector<std::string_view> codes;
+};
+
+GalleryChoices galleryChoices(std::string_view code, const gallery::Param& p)
+{
+    if (code == "ScrT") return {"ScrT", {"ScrD", "ScrC", "ScrL"}};
+    if (code == "BrsT") return {"BrsT", {"BrSm", "BrsL", "BrDR", "BrsW", "BrbW", "BrSp"}};
+    if (code == "Grnt") return {"Grnt", {"GrnR", "GrSf", "GrSr", "GrnC", "GrCn", "GrnE", "GrSt", "GrnH", "GrnV", "GrSp"}};
+    if (code == "SDir") return {"StrD", {"SDRD", "SDHz", "SDLD", "SDVt"}};
+    if (code == "TxtT") {
+        if (p.choices.front() == "frosted") return {"TxtT", {"TxFr", "TxBl", "TxCa", "TxTL"}};
+        return {"TxtT", {"TxCa", "TxBr", "TxBu", "TxSt"}};
+    }
+    const bool pos = code == "LghP";
+    GalleryChoices c = pos ? GalleryChoices{"LghP", {"LPTp", "LPTR", "LPRg", "LPBr", "LPBt", "LPBL", "LPLf", "LPTL"}}
+                           : GalleryChoices{"LghD", {"LDTp", "LDTR", "LDRg", "LDBR", "LDBt", "LDBL", "LDLf", "LDTL"}};
+    if (p.choices.front() == "bottom") std::rotate(c.codes.begin(), c.codes.begin() + 4, c.codes.end());
+    return c;
+}
 
 std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
 {
@@ -814,28 +954,37 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
     const auto* visible = d.get("GELv");
     if (d.classId != "GEfc" || !filter || filter->type != Value::Type::Enum || filter->text != "GEft" ||
         (visible && visible->type != Value::Type::Boolean)) return {};
-    const bool chrome = filter->id == "Chrm";
-    if (!chrome && filter->id != "HlfS") return {};
-    gallery::Effect e = gallery::makeEffect(gallery::find(chrome ? "chrome" : "halftonePattern"));
+    const auto* spec = std::find_if(std::begin(kGallerySpecs), std::end(kGallerySpecs), [&](const auto& s) { return filter->id == s.code || filter->id == s.name; });
+    if (spec == std::end(kGallerySpecs)) return {};
+    const int index = gallery::find(spec->name);
+    if (index < 0) return {};
+    auto e = gallery::makeEffect(index);
     e.visible = d.flag("GELv", true);
-    const auto read = [&](const char* key, const char* name, bool required) {
-        const auto* v = d.get(key);
-        if (!v) return !required;
-        if (v->type != Value::Type::Integer) return false;
-        e.set(name, static_cast<float>(v->number));
-        return e.get(name) == v->number;
-    };
-    if (chrome) {
-        if (!read("Dtl ", "detail", false) || !read("Smth", "smoothness", false)) return {};
-        if (d.items.size() != 1u + bool(visible) + bool(d.get("Dtl ")) + bool(d.get("Smth"))) return {};
-    } else {
-        if (!read("HlSz", "size", true) || !read("Cntr", "contrast", true) || d.items.size() != 4u + bool(visible)) return {};
-        const auto* shape = d.get("ScrT");
-        if (!shape || shape->type != Value::Type::Enum || shape->text != "ScrT") return {};
-        const auto at = std::find(kScreens.begin(), kScreens.end(), shape->id);
-        if (at == kScreens.end()) return {};
-        e.set("patternType", static_cast<float>(at - kScreens.begin()));
+    const auto& params = gallery::filters()[size_t(index)].params;
+    if (params.size() != spec->fields.size()) return {};
+    size_t read = 1 + bool(visible);
+    for (size_t i = 0; i < params.size(); ++i) {
+        const auto& p = params[i];
+        const auto key = spec->fields[i];
+        const Value* v = d.get(key);
+        if (!v) v = d.get(p.key);
+        if (!v && p.key == "darkness") v = d.get("darken");
+        if (!v && std::string_view(spec->code) == "Chrm") continue;
+        if (!v) return {};
+        ++read;
+        if (p.kind == gallery::ParamKind::Choice) {
+            const auto choices = galleryChoices(key, p);
+            if (v->type != Value::Type::Enum || v->text != choices.type || choices.codes.size() != p.choices.size()) return {};
+            const auto at = std::find(choices.codes.begin(), choices.codes.end(), v->id);
+            if (at == choices.codes.end()) return {};
+            e.set(p.key, float(at - choices.codes.begin()));
+        } else {
+            if (v->type != (p.kind == gallery::ParamKind::Bool ? Value::Type::Boolean : Value::Type::Integer)) return {};
+            e.set(p.key, float(v->number));
+            if (e.get(p.key) != v->number) return {};
+        }
     }
+    if (d.items.size() != read) return {};
     return e;
 }
 
@@ -882,20 +1031,26 @@ std::optional<Descriptor> galleryItem(const SmartFilter& f)
     Descriptor filter = galleryDesc();
     std::vector<Value> list;
     for (const auto& e : stack) {
-        const auto& key = gallery::filters()[size_t(e.filter)].key;
-        if (key != "chrome" && key != "halftonePattern") return {};
-        const bool chrome = key == "chrome";
-        const auto type = Value::enumeration("GEft", chrome ? "Chrm" : "HlfS");
+        const auto& def = gallery::filters()[size_t(e.filter)];
+        const auto* spec = std::find_if(std::begin(kGallerySpecs), std::end(kGallerySpecs), [&](const auto& s) { return def.key == s.name; });
+        if (spec == std::end(kGallerySpecs) || def.params.size() != spec->fields.size()) return {};
+        const auto type = Value::enumeration("GEft", spec->code);
         Descriptor effect = galleryDesc();
         if (single) effect.with("GEfk", type);
-        if (chrome) {
-            effect.with("Dtl ", Value::integer(int(std::lround(e.get("detail")))));
-            effect.with("Smth", Value::integer(int(std::lround(e.get("smoothness")))));
-        } else {
-            const float size = e.get("size"), contrast = e.get("contrast");
-            if (size != std::round(size) || contrast != std::round(contrast)) return {};
-            effect.with("HlSz", Value::integer(int(size))).with("Cntr", Value::integer(int(contrast)));
-            effect.with("ScrT", Value::enumeration("ScrT", kScreens[size_t(e.get("patternType"))]));
+        for (size_t i = 0; i < def.params.size(); ++i) {
+            const auto& p = def.params[i];
+            const std::string key(spec->fields[i]);
+            const float value = e.get(p.key);
+            if (value != std::round(value)) return {};
+            if (p.kind == gallery::ParamKind::Choice) {
+                const auto choices = galleryChoices(key, p);
+                if (choices.codes.size() != p.choices.size()) return {};
+                effect.with(key, Value::enumeration(choices.type, choices.codes[size_t(value)]));
+            } else if (p.kind == gallery::ParamKind::Bool) {
+                effect.with(key, Value::boolean(value != 0));
+            } else {
+                effect.with(key, Value::integer(int(value)));
+            }
         }
         if (single) filter = std::move(effect);
         else {
@@ -968,12 +1123,13 @@ std::optional<Descriptor> flareItem(const SmartFilter& f)
 
 // DspD est en petit-boutiste dans le descripteur PSD. Les deux couches de 8 bits
 // se suivent, sans pas de ligne (PhotoCraft, io/displace_map.rs et craft-psd).
-std::optional<Displacement> displacementOf(const Descriptor& d)
+std::optional<Displacement> displacementOf(const Descriptor& d, bool settingsOnly = false)
 {
     const auto x = d.number("HrzS"), y = d.number("VrtS");
     const auto scale = [](std::optional<double> v) { return v && *v >= -999 && *v <= 999; };
     const auto fit = d.enumValue("DspM"), undefined = d.enumValue("UndA");
     if (!scale(x) || !scale(y) || (fit != "StrF" && fit != "Tile") || (undefined != "RptE" && undefined != "WrpA")) return {};
+    if (settingsOnly) return Displacement{nullptr, int(std::lround(*x)), int(std::lround(*y)), fit == "StrF", undefined == "WrpA"};
     const auto* data = d.get("DspD");
     if (!data || data->type != Value::Type::Raw || data->raw.size() < 10) return {};
     const Bytes& raw = data->raw;
@@ -1064,6 +1220,12 @@ SmartFilter filterFromItem(const Descriptor& item)
             f.values = {"-", smartAdjustmentValue(adj->second)};
             return f;
         }
+    if (id == kShadowsId && d)
+        if (auto fields = shadowFields(*d)) {
+            f.command = kShadows;
+            f.values = std::move(*fields);
+            return f;
+        }
     if (!item.get("Fltr") && id == kShadowsId) {
         f.command = kShadows;
         f.values = {"-"};
@@ -1140,7 +1302,7 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
         if (f.command == kHueSat && a && a->kind == Adjustment::Kind::HueSaturation) return itemFor(f, "Hue/Saturation...", hueSatDesc(*a), codeOf("HStr"));
         return std::nullopt;
     }
-    if (f.command == kShadows) return defaultSmartShadows(f) ? std::optional(itemFor(f, "Shado&ws/Highlights...", std::nullopt, kShadowsId)) : std::nullopt;
+    if (f.command == kShadows) return shadowItem(f);
     const auto& all = table();
     const auto at = std::find_if(all.begin(), all.end(), [&](const Known& k) { return f.command == k.command; });
     const Known* k = at != all.end() ? &*at : f.command == kCustom.command ? &kCustom : nullptr;
@@ -1158,6 +1320,15 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
     if (options) item.with("Fltr", Value::obj(std::move(*d)));
     item.with("filterID", Value::integer(idOf(*k)));
     return item;
+}
+
+std::optional<Displacement> pendingDisplacement(const SmartFilter& f)
+{
+    if (f.command != kUnsupported) return {};
+    const auto item = filterToItem(f);
+    const auto* d = item ? item->obj("Fltr") : nullptr;
+    if (!d || d->classId != "Dspl") return {};
+    return displacementOf(*d, true);
 }
 
 } // namespace img::psd

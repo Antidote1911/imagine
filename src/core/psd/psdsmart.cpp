@@ -58,7 +58,7 @@ std::vector<LinkedRecord> linkedRecords(View block)
             Reader q(item);
             try {
                 const std::string kind = q.tag();
-                q.skip(4);
+                const uint32_t version = q.u32();
                 const View id = q.bytes(q.u8());
                 const std::string uuid(id.begin(), id.end());
                 rec.name = readUnicode(q);
@@ -76,6 +76,8 @@ std::vector<LinkedRecord> linkedRecords(View block)
                         try {
                             const auto ref = readVersioned(q).text("elementReference");
                             if (ref && !ref->empty()) rec.source = SmartSource::Library;
+                            // Seule la version 2 porte une copie du contenu après la taille du fichier.
+                            else if (version == 2) rec.data = q.bytes(q.u64());
                         } catch (const PsdError&) { // lien ancien ou incomplet, garder le bloc d'origine
                         }
                     }
@@ -92,23 +94,35 @@ std::vector<LinkedRecord> linkedRecords(View block)
     return out;
 }
 
-Bytes linkedRecord(const std::string& uuid, const std::string& name, View data)
+Bytes linkedRecord(const std::string& uuid, const std::string& name, View data, bool linked)
 {
     Writer w;
     const size_t start = w.begin(true);
-    w.tag("liFD");
-    w.u32(7);
+    w.tag(linked ? "liFE" : "liFD");
+    w.u32(linked ? 2 : 7);
     w.u8(static_cast<uint8_t>(uuid.size()));
     w.tag(uuid);
     writeUnicode(w, name, true);
     w.tag(data.size() > 5 && data[5] == 2 ? "8BPB" : "8BPS");
     w.tag("8BIM");
-    w.u64(data.size());
+    w.u64(linked ? 0 : data.size());
     w.u8(0);
+    if (linked) {
+        // Ne pas diffuser le chemin absolu de la machine d'origine.
+        writeVersioned(w, Descriptor("ExternalFileLink")
+                             .with("descVersion", Value::integer(2))
+                             .with("Nm  ", Value::str(name))
+                             .with("fullPath", Value::str(""))
+                             .with("originalPath", Value::str(""))
+                             .with("relPath", Value::str(name)));
+        w.u64(data.size());
+    }
     w.bytes(data);
-    w.u32(0); // document enfant
-    w.f64(0); // date
-    w.u8(0);  // verrou
+    if (!linked) {
+        w.u32(0); // document enfant
+        w.f64(0); // date
+        w.u8(0);  // verrou
+    }
     w.end(start, true);
     w.pad(4);
     return std::move(w.out);
@@ -674,8 +688,21 @@ std::optional<Pose> poseOf(const std::vector<std::variant<Homography, Warp>>& st
     };
     Warp w;
     w.bounds = {0, 0, width, height};
-    w.mesh = BezierMesh::fit(all, {0, 0.25, 0.5, 0.75, 1}, {0, 0.25, 0.5, 0.75, 1});
-    if (!w.mesh->valid()) return std::nullopt;
+    // Raffiner les déformations composées si la grille s’écarte de plus d'un huitième de pixel.
+    for (size_t n = 4; n <= kMaxPatches; n *= 2) {
+        std::vector<double> knots(n + 1);
+        for (size_t i = 0; i <= n; ++i) knots[i] = double(i) / n;
+        w.mesh = BezierMesh::fit(all, knots, knots);
+        if (!w.mesh->valid()) return std::nullopt;
+        double error = 0;
+        for (size_t y = 0; y < n * 2 && error < 0.125; ++y)
+            for (size_t x = 0; x < n * 2; ++x) {
+                const double u = (x + 0.5) / (n * 2), v = (y + 0.5) / (n * 2);
+                const auto a = all(u, v), b = w.mesh->eval(u, v);
+                error = std::max(error, std::hypot(a[0] - b[0], a[1] - b[1]));
+            }
+        if (error < 0.125) break;
+    }
     p.warp = std::move(w);
     return p;
 }
@@ -748,6 +775,19 @@ SmartObject currentSmart(const Layer& l)
 
 } // namespace
 
+// Résoudre les fonctions de calcul et les noms traduits dans l'interface peut avoir copié l'objet.
+bool originalSmart(const Layer& layer)
+{
+    if (!layer.psd || !layer.psd->smart || !layer.smart) return false;
+    if (layer.psd->smart == layer.smart) return true;
+    const SmartObject& was = *layer.psd->smart;
+    const SmartObject& sm = *layer.smart;
+    return was.contents == sm.contents && was.contentsId == sm.contentsId && was.raw == sm.raw &&
+           was.linkedPath == sm.linkedPath && was.pendingLink == sm.pendingLink && was.method == sm.method &&
+           was.originX == sm.originX && was.originY == sm.originY && was.stackMode == sm.stackMode &&
+           sameSteps(was.steps, sm.steps) && sameFilters(was, sm);
+}
+
 // ---------------------------------------------------------------- lecture
 
 std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source)
@@ -812,6 +852,13 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
     sm->contents = contents;
     sm->contentsId = file.id;
     sm->fileName = file.name;
+    sm->pendingLink = file.source == SmartSource::Linked;
+    if (sm->pendingLink) in.warn(layerNote(l.name, translate("core", "copie du fichier lié ouverte. Rééditez le lien pour suivre les modifications du fichier source")));
+    if (p->desc) {
+        const auto* stat = p->desc->get("imagineStackMode");
+        if (stat && stat->type == Value::Type::Integer && stat->number >= 0 && stat->number <= static_cast<int>(StackStat::Variance))
+            sm->stackMode = static_cast<StackStat>(int(stat->number));
+    }
     Homography scale;
     scale.m = {w / cw, 0, 0, 0, h / ch, 0, 0, 0, 1};
     const bool scaled = std::abs(w - cw) > 1e-6 || std::abs(h - ch) > 1e-6;
@@ -885,7 +932,7 @@ struct SmartState {
     std::map<uint64_t, std::string> embedded; // contentsId → identifiant du contenu ajouté
     std::set<std::string> known, used, placedUsed, keptEffects;
     bool prune = true; // faux : un placement illisible, dont on ne sait ce qu'il montre
-    Bytes records;     // contenus à ajouter
+    Bytes records, links; // contenus incorporés et liens à ajouter
     std::vector<EffectItem> items;
     Bytes effects; // sections nouvelles de FEid
     std::map<uint64_t, std::tuple<TileBuffer, int, int>> plain; // calque → pixels filtrés sans le masque
@@ -950,7 +997,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     const auto old = block ? parsePlaced(*block) : std::nullopt;
     const SmartObject* was = old && l.psd ? l.psd->smart.get() : nullptr;
     // Le même contenu que dans le fichier d'origine : il y est encore
-    const bool sameSource = was && was->contents == sm.contents && was->contentsId == sm.contentsId && state.known.contains(old->uuid);
+    const bool sameSource = was && was->contents == sm.contents && was->contentsId == sm.contentsId && was->linkedPath == sm.linkedPath && was->pendingLink == sm.pendingLink && state.known.contains(old->uuid);
     const double cw = sm.contents->width(), ch = sm.contents->height();
     std::string uuid;
     if (sameSource) {
@@ -969,19 +1016,24 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
         if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0) name.resize(dot);
         for (const std::string& s : notes) out.warn(arg(translate("core", "Objet dynamique « %1 »"), name) + " : " + s);
         uuid = uuidFrom(sm.contentsId, bytes);
-        if (!state.known.contains(uuid)) {
-            const Bytes record = linkedRecord(uuid, name + ".psb", bytes);
-            state.records.insert(state.records.end(), record.begin(), record.end());
-        }
+        // Une conversion lié ↔ incorporé peut garder le même contenu binaire.
+        for (uint64_t salt = sm.contentsId; state.known.contains(uuid);) uuid = uuidFrom(++salt, bytes);
+        state.known.insert(uuid);
+        std::string filename = sm.linkedPath.empty() ? sm.fileName : sm.linkedPath;
+        filename.erase(0, filename.find_last_of("/\\") + 1);
+        if (!sm.linked() || filename.empty() || filename == "." || filename == "..") filename = name + ".psb";
+        const Bytes record = linkedRecord(uuid, filename, bytes, sm.linked());
+        auto& records = sm.linked() ? state.links : state.records;
+        records.insert(records.end(), record.begin(), record.end());
         state.embedded.emplace(sm.contentsId, uuid);
         if (sm.raw) out.warn(layerNote(l.name, translate("core", "le rendu développé est incorporé sans la source RAW. Conservez un fichier Imagine pour modifier le développement")));
-        if (!sm.linkedPath.empty()) out.warn(layerNote(l.name, translate("core", "objet lié, enregistré dans le PSD comme un objet incorporé")));
+        if (sm.linked()) out.warn(layerNote(l.name, translate("core", "lien enregistré avec le nom du fichier et une copie du contenu. Placez la source à côté du PSD ou rééditez le lien")));
     }
-    if (sm.stackMode) out.warn(layerNote(l.name, translate("core", "le mode d'empilement ne s'enregistre pas en PSD ; ses pixels restent")));
+    if (sm.stackMode) out.warn(layerNote(l.name, translate("core", "le mode d’empilement reste modifiable dans Imagine uniquement")));
     state.used.insert(uuid);
 
     // Identifiant de l'exemplaire : unique dans le fichier
-    const bool unchanged = sameSource && sameSteps(was->steps, sm.steps) && sameFilters(*was, sm);
+    const bool unchanged = sameSource && was->stackMode == sm.stackMode && sameSteps(was->steps, sm.steps) && sameFilters(*was, sm);
     std::string placed;
     if (sameSource && old->placed.empty() && unchanged && sm.filters.empty()) return true; // ancien bloc PlLd seul
     if (sameSource && !old->placed.empty() && state.owners[old->placed] == l.uid && state.placedUsed.insert(old->placed).second) {
@@ -1059,6 +1111,8 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
         if (fx) d.with("filterFX", Value::obj(*fx));
         d.with("comp", Value::integer(-1)).with("compInfo", Value::obj(Descriptor().with("compID", Value::integer(-1)).with("originalCompID", Value::integer(-1))));
     }
+    if (sm.stackMode) d.set("imagineStackMode", Value::integer(static_cast<int>(*sm.stackMode)));
+    else d.erase("imagineStackMode");
     d.set("warp", warpValue(pose->warp, w, h));
     if (split(pose->warp)) {
         const auto at = std::find_if(d.items.begin(), d.items.end(), [](const auto& i) { return i.first == "warp"; });
@@ -1067,7 +1121,8 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
     if (fx) d.set("filterFX", Value::obj(*fx));
     else d.erase("filterFX");
     putBlock(raw, "PlLd", plldBytes(uuid, *pose, w, h));
-    const bool external = sameSource && findBlock(raw, "SoLE") && !findBlock(raw, "SoLd");
+    const bool external = sm.linked() || (sameSource && findBlock(raw, "SoLE") && !findBlock(raw, "SoLd"));
+    if (external) std::erase_if(raw, [](const Block& b) { return b.key == "SoLd"; });
     if (!external) std::erase_if(raw, [](const Block& b) { return b.key == "SoLE"; });
     putBlock(raw, external ? "SoLE" : "SoLd", soldBytes(d));
 
@@ -1127,6 +1182,10 @@ void finishSmart(Export& out)
             Bytes kept;
             for (const LinkedRecord& r : linkedRecords(*b.data))
                 if (!state.prune || r.uuid.empty() || state.used.contains(r.uuid)) kept.insert(kept.end(), r.raw.begin(), r.raw.end());
+            if (b.key == "lnkE" && !state.links.empty()) {
+                kept.insert(kept.end(), state.links.begin(), state.links.end());
+                state.links.clear();
+            }
             if (b.key == "lnk2" && !state.records.empty()) {
                 kept.insert(kept.end(), state.records.begin(), state.records.end());
                 state.records.clear();
@@ -1163,6 +1222,7 @@ void finishSmart(Export& out)
         }
         blocks.push_back(std::move(b));
     }
+    if (!state.links.empty()) blocks.push_back({"8BIM", "lnkE", share(std::move(state.links))});
     if (!state.records.empty()) blocks.push_back({"8BIM", "lnk2", share(std::move(state.records))});
     if (!state.effects.empty()) {
         Writer w;

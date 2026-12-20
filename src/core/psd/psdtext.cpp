@@ -460,7 +460,7 @@ struct Parsed {
     TextContent text;
     std::vector<TextStyle> charStyles, paragraphStyles; // feuilles nommées
     bool mixedParagraphs = false;
-    bool onPath = false;
+    std::optional<size_t> pathFrame;
 };
 
 std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
@@ -621,18 +621,21 @@ std::optional<Parsed> parseText(View data, const E* txt2, const CmykSpace* cmyk)
                 if (std::max(std::abs((*b)[0]), std::abs((*b)[1])) > 1024 && here > 4096 && there < here && !sameBoxes && safe(moved)) c.m = moved;
             }
 
-        // Txt2 donne la place du cadre quand celle du TySh tombe hors du texte
-        if (object)
-            if (const auto f = frameOf(*object)) {
+        // Certaines générations de Photoshop ne donnent que le rang TextIndex dans TextFrameSet.
+        // N'utiliser ce repli que pour une courbe avec de vrais points de contrôle.
+        const auto ref = object ? frameOf(*object) : std::nullopt;
+        if (txt2)
+            if (const auto f = ref ? ref : textIndex(*t)) {
                 const E* entry = at(listOf(txt2->path({"0", "8", "0"})), static_cast<int64_t>(*f));
                 const E* frame = entry ? entry->get("0") : nullptr;
-                if (const E* kind = frame ? frame->path({"2", "0"}) : nullptr; kind && kind->whole() == 2) out.onPath = true;
+                if (const E* kind = frame ? frame->path({"2", "0"}) : nullptr; kind && kind->whole() == 2 &&
+                    (ref || !listOf(frame->path({"1", "0"})).empty())) out.pathFrame = f;
                 const std::vector<double> m = numbers(frame ? frame->path({"2", "2"}) : nullptr);
                 Matrix local = m.size() == 6 ? Matrix{m[0], m[1], m[2], m[3], m[4], m[5]} : Matrix{1, 0, 0, 1, 0, 0};
                 if (const std::vector<double> p = numbers(frame ? frame->get("0") : nullptr); !c.box && p.size() == 2) local = multiply(local, {1, 0, 0, 1, p[0], p[1]});
                 const auto b = rectOf(t->text, "bounds");
                 const double det = local[0] * local[3] - local[1] * local[2];
-                if (b && local != Matrix{1, 0, 0, 1, 0, 0} && std::abs(det) > 1e-9 && !out.onPath) {
+                if (b && local != Matrix{1, 0, 0, 1, 0, 0} && std::abs(det) > 1e-9 && ref && !out.pathFrame) {
                     const std::vector<double> bb = c.box ? numbers(child->path({"Cookie", "Photoshop", "BoxBounds"})) : std::vector<double>{0, 0};
                     const auto inside = [&](double x, double y) { return x >= (*b)[0] - 1 && x <= (*b)[2] + 1 && y >= (*b)[1] - 1 && y <= (*b)[3] + 1; };
                     const double x = bb[0], y = bb[1];
@@ -807,7 +810,7 @@ E fontEntry(const std::string& name)
     return E::dict({{"Name", E::string(name)}, {"Script", E::of(0)}, {"FontType", E::of(1)}, {"Synthetic", E::of(0)}});
 }
 
-E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyles& styles)
+E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyles& styles, bool onPath)
 {
     E e = old && old->isDict() ? *old : E::dict();
     for (const char* key : {"EngineDict", "ResourceDict"})
@@ -925,6 +928,12 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
                        {"Procession", E::of(t.vertical ? 1 : 0)},
                        {"Lines", E::dict({{"WritingDirection", E::of(writing)}, {"Children", E::list({})}})},
                        {"Cookie", E::dict({{"Photoshop", std::move(photoshop)}})}});
+    if (onPath && old) {
+        const auto* previous = at(listOf(old->path({"EngineDict", "Rendered", "Shapes", "Children"})), 0);
+        if (previous)
+            for (const char* key : {"ShapeType", "Cookie"})
+                if (const E* value = previous->get(key)) child.set(key, *value);
+    }
     dict.set("Rendered", E::dict({{"Version", E::of(1)}, {"Shapes", E::dict({{"WritingDirection", E::of(writing)}, {"Children", E::list({std::move(child)})}})}}));
 
     // Feuilles : celle de base du fichier (ou le premier style), puis les styles nommés du document
@@ -957,7 +966,7 @@ E buildEngine(const TextContent& t, const std::optional<E>& old, const TextStyle
     return e;
 }
 
-TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextStyles& styles, std::array<double, 4> ink)
+TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextStyles& styles, std::array<double, 4> ink, bool onPath)
 {
     TySh out;
     if (old) out.text = old->text;
@@ -982,7 +991,7 @@ TySh buildText(const TextContent& t, const std::optional<TySh>& old, const TextS
         for (const char* side : {"Left", "Top ", "Rght", "Btom"}) d.with(side, Value::unit("#Pnt", box[i++]));
         out.text.set(key, Value::obj(std::move(d)));
     }
-    out.text.set("EngineData", Value::rawData(writeEngine(buildEngine(t, old ? engineOf(*old) : std::nullopt, styles))));
+    out.text.set("EngineData", Value::rawData(writeEngine(buildEngine(t, old ? engineOf(*old) : std::nullopt, styles, onPath))));
     if (t.warped()) {
         out.warp = Descriptor("warp")
                        .with("warpStyle", Value::enumeration("warpStyle", kWarps[t.warpStyle]))
@@ -1077,6 +1086,7 @@ struct TextState {
     struct Entry {
         size_t index;
         std::shared_ptr<const TextContent> text;
+        std::optional<size_t> pathFrame;
         std::optional<size_t> from; // copie de cet objet de Txt2 (calque dupliqué)
     };
     std::vector<Entry> changed;
@@ -1103,7 +1113,7 @@ std::shared_ptr<const TextContent> readText(Import& in, View tysh, const std::st
     if (!p) return nullptr;
     if (p->mixedParagraphs)
         in.warn(layerNote(layer, translate("core", "ses paragraphes n'ont pas tous les mêmes réglages ; ceux du premier vaudront pour tous si le texte est modifié")));
-    if (p->onPath) in.warn(layerNote(layer, translate("core", "texte sur un tracé : il perdra son tracé s'il est modifié")));
+    if (p->pathFrame) in.warn(layerNote(layer, translate("core", "texte sur tracé conservé dans le PSD. L’édition dans Imagine affiche le texte à plat")));
     for (const bool paragraph : {false, true}) {
         auto& to = paragraph ? in.doc.textStyles.paragraph : in.doc.textStyles.character;
         for (TextStyle& s : paragraph ? p->paragraphStyles : p->charStyles)
@@ -1119,6 +1129,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
     const Block* block = typeBlock(raw);
     const auto old = block ? parseTySh(*block->data) : std::nullopt;
     const auto was = block ? parseText(*block->data, state.txt2.get(), out.ctx.cmyk.get()) : std::nullopt;
+    const auto pathFrame = was && was->text.box == l.text->box ? was->pathFrame : std::nullopt;
     std::optional<TySh> made;
     bool changed = true;
     if (was && old) {
@@ -1153,7 +1164,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
                     }
             }
         if (!safe(l.text->m)) return false;
-        made = buildText(*l.text, old, out.doc.textStyles, ink);
+        made = buildText(*l.text, old, out.doc.textStyles, ink, pathFrame.has_value());
     }
     // Chaque texte a son propre rang dans Txt2
     const auto had = old ? textIndex(*old) : std::nullopt;
@@ -1165,7 +1176,7 @@ bool writeText(Export& out, const Layer& l, std::vector<Block>& raw)
         if (!made) made = *old;
         setIndex(made->text, index);
     }
-    if (changed || !own) state.changed.push_back({index, l.text, changed ? std::nullopt : had});
+    if (changed || !own) state.changed.push_back({index, l.text, pathFrame, changed ? std::nullopt : had});
     state.any = true;
     if (made) {
         Bytes data = writeTySh(*made);
@@ -1210,8 +1221,14 @@ void finishText(Export& out)
         if (objects.size() <= e.index) objects.resize(e.index + 1);
         std::optional<E> copy;
         if (e.from && *e.from < objects.size()) copy = objects[*e.from];
-        frames.push_back(point);
-        objects[e.index] = copy ? *copy : txt2ObjectFor(*e.text, frames.size() - 1, fonts);
+        if (copy) {
+            objects[e.index] = std::move(*copy);
+            continue;
+        }
+        // Le contour du texte sur tracé appartient à la ressource de cadre du document.
+        const size_t frame = e.pathFrame && *e.pathFrame < frames.size() ? *e.pathFrame : frames.size();
+        if (frame == frames.size()) frames.push_back(point);
+        objects[e.index] = txt2ObjectFor(*e.text, frame, fonts);
     }
     // La mise en page gardée ailleurs pour d'anciennes versions ne vaut plus pour ces textes
     root.erase("DocumentObjects");

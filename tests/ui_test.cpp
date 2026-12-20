@@ -33115,6 +33115,45 @@ private slots:
         }
     }
 
+    void psdAdjustmentChannels()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(40, 30, false)->session();
+        for (auto mode : {img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            const bool ink = mode == img::ColorMode::Cmyk;
+            img::Document doc(40, 30);
+            doc.color.format = {mode, img::SampleType::U16};
+            doc.addLayer("Fond");
+            doc.layer(0).pixels.fillRect(doc.bounds(), {54, 94, 139, 255});
+            s->replaceColors(std::move(doc), QStringLiteral("Mode"));
+            for (const QString& name : {QStringLiteral("levels"), QStringLiteral("curves"), QStringLiteral("channelMixer")}) {
+                const bool mixer = name == QStringLiteral("channelMixer");
+                auto* action = w.command(QStringLiteral("layer.newAdjustmentLayer.") + name);
+                QVERIFY(action);
+                QTRY_VERIFY(action->isEnabled());
+                QTimer::singleShot(0, &w, [] {
+                    if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+                });
+                action->trigger();
+                auto* editor = w.propertiesPanel()->adjustmentEditor();
+                QVERIFY(editor);
+                auto* channel = editor->findChild<QComboBox*>(mixer ? QStringLiteral("output") : QStringLiteral("channel"));
+                QVERIFY(channel);
+                QCOMPARE(channel->count(), ink ? (mixer ? 4 : 5) : 3);
+                channel->setCurrentIndex(channel->count() - 1);
+                QCOMPARE(channel->currentText(), ink ? QStringLiteral("Noir") : QStringLiteral("b"));
+                if (!mixer) QCOMPARE(channel->currentData().toInt(), ink ? 4 : 3);
+                editor->flush();
+                const auto& a = s->doc().activeLayer()->adjustment;
+                QVERIFY(a);
+                QCOMPARE(a->toneSpace, ink ? img::Adjustment::ToneSpace::Cmyk : img::Adjustment::ToneSpace::Lab);
+            }
+        }
+    }
+
     void psdFiles()
     {
         QTemporaryDir dir;
@@ -33295,6 +33334,24 @@ private slots:
             runLensBatch(lens, written, errors);
             QVERIFY2(errors.isEmpty() && written.size() == 3, qPrintable(errors.join(QLatin1Char(' '))));
             QVERIFY(psdfiles::matches(written[0]));
+        }
+        // Une annulation de la question de compatibilité précède toute écriture.
+        {
+            Preferences prefs = Preferences::load();
+            const auto before = prefs;
+            prefs.maximizePsd = 2;
+            prefs.save();
+            const auto path = dir.filePath(QStringLiteral("confirmation.psb"));
+            bool asked = false;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    asked = true;
+                    box->button(QMessageBox::Cancel)->click();
+                }
+            });
+            const bool saved = w.writeSessionFile(s, path, true);
+            before.save();
+            QVERIFY(asked && !saved && !QFileInfo::exists(path));
         }
         // Préférences : ni vignette, ni image fusionnée véritable
         {

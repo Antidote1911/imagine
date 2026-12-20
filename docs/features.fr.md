@@ -373,8 +373,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
 - **Clarté et correction du voile** agit sur le contraste local et la brume. **Grain** règle la quantité,
   la taille et la rugosité. Le motif reste stable au zoom et à la réouverture. Le Pinceau de réglage
-  permet de peindre chaque effet sur son masque. Conservez un fichier `.imagine` pour modifier ces
-  réglages après enregistrement.
+  permet de peindre chaque effet sur son masque. Imagine peut aussi rouvrir ces réglages et ceux de
+  **Lumière** dans un PSD ou PSB grâce à une extension qui lui est propre. Pour les autres lecteurs,
+  incluez l’image fusionnée lors de l’enregistrement.
+- En CMJN, Niveaux, Courbes et Mélangeur de couches donnent accès aux quatre encres, noir compris.
+  En Lab, les trois composantes se règlent séparément.
 - Panneau Réglages : un clic ajoute un calque de réglage
 - Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
   pas besoin pour garder les réglages utiles à portée de main.
@@ -873,19 +876,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   gardez « Carte incorporée » pour régler l’effet, ou choisissez une autre carte. L’incorporation
   utilise deux couches de 8 bits et accepte jusqu’à 16 777 216 pixels.
   Imagine peut aussi lire, modifier et enregistrer les cartes incorporées aux PSD et PSB.
-  Les cartes liées à un fichier externe restent non modifiables.
+  Si la carte manque ou dépend d’un fichier externe, double-cliquez sur Dispersion et choisissez une
+  nouvelle carte. Le lien d’origine reste intact jusqu’à la validation du remplacement.
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
-  Dans un PSD ou PSB, les piles composées de Chrome et de Motif de demi-teintes restent modifiables,
-  avec leurs couleurs, leur ordre et la visibilité de chaque effet. Utilisez le format Imagine pour
-  garder les autres effets modifiables.
+  Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
+  leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.
 - Dans les fichiers PSD et PSB, Négatif, Niveaux, Courbes et Teinte/Saturation restent modifiables
-  et se recalculent quand le contenu de l'objet change. Tons foncés/Tons clairs se relit et s'exporte
-  avec ses valeurs par défaut. Pour conserver des valeurs personnalisées, enregistrez au format Imagine.
+  et se recalculent quand le contenu de l'objet change. Tons foncés/Tons clairs conserve aussi les valeurs
+  personnalisées, y compris les rayons, la correction colorimétrique et l’écrêtage.
 - Quand Imagine ne reconnaît pas un filtre dynamique PSD, son contenu est conservé dans le fichier
   Imagine pour le prochain export PSD. L’effet lui-même reste non modifiable.
 - Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
@@ -1034,6 +1037,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   avec compatibilité maximale. Imagine signale les rangées RLE trop longues et récupère les pixels du calque.
   Lors d'un réenregistrement au même format avec compatibilité maximale, Imagine conserve l'image fusionnée
   d'origine si elle est valide et que le contenu est resté inchangé, y compris après annulation d'une retouche.
+- Un passage par `.imagine` conserve les blocs PSD inconnus, les ressources et les réglages non interprétés.
+  Les échantillonnages de couleur, les groupes et les débords des tranches sont repris à l’enregistrement.
+  Dans les préférences de gestion des fichiers, choisissez **Demander** pour décider à chaque enregistrement
+  interactif si le PSD ou le PSB doit contenir une image fusionnée.
+- Un objet lié enregistré dans un PSD conserve une copie du contenu et le nom du fichier source.
+  **Calque › Objets dynamiques › Rééditer le lien au fichier** permet de choisir la source à suivre.
+  Imagine ne consulte pas de fichier externe à l’ouverture du PSD. Le mode d’empilement et les réglages
+  supplémentaires d’étalonnage et de vignettage de Camera Raw sont propres à Imagine.
+- Les formes sans fond restent vectorielles. Les contours peuvent conserver un dégradé ou un motif.
+  Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.
 - Dans les fichiers PSD et PSB, Imagine et PhotoCraft retrouvent les cadres modifiables avec leur image,
   leur tracé, leur masque de fusion et leur contour de couleur unie. Les autres lecteurs voient des groupes,
   un masque vectoriel et un contour séparé. Le format natif des cadres de Photoshop reste à vérifier.

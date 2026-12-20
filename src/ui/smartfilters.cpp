@@ -4,6 +4,7 @@
 // validée seule avec ces réglages. Panneau Calques : une ligne « Filtres dynamiques » (le masque filtrant) et une
 // ligne par filtre ; double clic sur un filtre : sa boîte ; sur son icône de réglages : Options de fusion.
 
+#include "core/psd/psdmap.h"
 #include "mainwindow.h"
 #include "actionspanel.h"
 #include "adjustdialogs.h"
@@ -366,15 +367,16 @@ void MainWindow::editSmartFilter(int layer, int index)
         mockupSettings(layer, index);
         return;
     }
-    const QString id = fromStd(f.command);
+    const bool chooseMap = img::psd::pendingDisplacement(f).has_value();
+    const QString id = chooseMap ? QStringLiteral("filter.distort.displace") : fromStd(f.command);
     if (!smartFilterAllowed(id)) return;
     // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier
-    if (!f.displacement && std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
+    if (!chooseMap && !f.displacement && std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
     if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
     s->setEditingFilterMask(false);
     s->setEditingMask(false);
     // La carte et ses réglages suffisent. L’ancien numéro d’onglet n’a plus de sens.
-    runSmartFilter(id, index, f.displacement ? std::vector<std::string>{} : f.values);
+    runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : f.values);
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run)

@@ -60,6 +60,11 @@ std::optional<Adjustment> storedSmartAdjustment(const std::vector<std::string>& 
     return std::nullopt;
 }
 
+std::optional<ShadowsHighlights> smartShadows(const SmartFilter& filter)
+{
+    return storedShadows(filter, false);
+}
+
 bool defaultSmartShadows(const SmartFilter& filter)
 {
     return storedShadows(filter, true).has_value();

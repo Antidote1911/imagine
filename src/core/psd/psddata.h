@@ -14,6 +14,7 @@ namespace img::psd {
 // Un objet dont on n'a que le rendu garde son type et ses blocs tant que ses pixels sont intacts.
 enum class SmartSource { None, Embedded, Linked, Library };
 bool originalPixels(const Layer& layer);
+bool originalSmart(const Layer& layer);
 SmartSource cachedSmartSource(const Layer& layer);
 
 struct LayerData {

@@ -43,6 +43,12 @@ IMAGINE_CAPTURES=build/captures ./build/ui_test paintUndoLayers appIcon
 
 Omit the test names to run the full interface suite and save all available screenshots.
 
+To check your own PSD and PSB files, list one absolute path per line in a text file and run
+`IMAGINE_PSD_CORPUS=paths.txt ./build/core_test`. The test opens each file, saves it in Imagine format
+and exports it back to its original format in memory. It compares dimensions, groups, names and
+recognized layer types. It also checks that editing text on a path preserves the path reference.
+The original files stay untouched.
+
 ## Reading a crash report
 
 The JSON report includes the build, system, recent operations and active target. A session that

@@ -1,3 +1,4 @@
+#include "core/psd/psdmap.h"
 #include "toolstate.h"
 #include "session.h"
 #include "diagnostics.h"
@@ -7211,7 +7212,8 @@ std::optional<img::Displacement> Session::editedDisplacement() const
 {
     const img::Layer* l = doc_.activeLayer();
     if (!smartFilterPending() || !l || !l->smart || smartReplace_ < 0 || size_t(smartReplace_) >= l->smart->filters.size()) return {};
-    return l->smart->filters[size_t(smartReplace_)].displacement;
+    const auto& f = l->smart->filters[size_t(smartReplace_)];
+    return f.displacement ? f.displacement : img::psd::pendingDisplacement(f);
 }
 
 bool Session::smartFilterPreview(const Filter& filter, const std::optional<img::Displacement>& displacement)

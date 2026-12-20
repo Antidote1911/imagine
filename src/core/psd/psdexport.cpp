@@ -313,6 +313,8 @@ std::vector<Block> Writing::content(const Layer& l)
         if (!same) {
             dropBlocks(raw, isAdjustment);
             std::vector<Block> blocks = writeAdjustment(*l.adjustment, ctx);
+            if (!blocks.empty() && blocks.front().key == "imAd")
+                note(l, translate("core", "seul Imagine peut modifier ce réglage, son rendu figure dans l’image fusionnée").c_str());
             if (blocks.empty()) note(l, translate("core", "ce réglage ne s'enregistre pas en PSD ; le calque y sera sans effet").c_str());
             made.insert(made.end(), blocks.begin(), blocks.end());
         }
@@ -333,8 +335,10 @@ std::vector<Block> Writing::content(const Layer& l)
         }
         const Block* vstk = find("vstk");
         const auto old = vstk ? parseStroke(*vstk->data, ctx) : std::nullopt;
-        const bool same = old ? old->fillEnabled && old->stroke == l.stroke : !l.stroke;
-        if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, true, ctx.dpi));
+        const bool fillEnabled = l.fillOpacity != 0;
+        const bool same = old ? old->fillEnabled == fillEnabled && (old->stroke == l.stroke ||
+                                (old->stroke && l.stroke && encodeStroke(*old->stroke) == encodeStroke(*l.stroke))) : !l.stroke && fillEnabled;
+        if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, fillEnabled, out_.ctx));
         // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
         const Block* origin = find("vogk");
         const std::optional<LiveShape> current = origin ? liveFromVogk(*origin->data) : std::nullopt;
@@ -443,7 +447,11 @@ void Writing::record(const Layer& l)
         emptyChannels(r);
     } else if (l.fill) {
         Layer image = l;
-        rasterizeFill(image, doc_.bounds());
+        if (l.shape && !l.fillOpacity) {
+            image.fill.reset();
+            image.pixels = TileBuffer();
+            image.pixels.setColor(l.pixels.color());
+        } else rasterizeFill(image, doc_.bounds());
         if (l.shape) rasterizeShapeStroke(image);
         pixels(r, image);
     } else {
@@ -581,7 +589,7 @@ void Writing::frameRecords(const Layer& l, Bytes data)
         fill.insert(fill.end(), body.begin(), body.end());
         if (fill.size() % 2) fill.push_back(0);
         putBlock(r.blocks, "vscg", std::move(fill));
-        Bytes stroke = writeStroke(&*l.stroke, false, out_.ctx.dpi);
+        Bytes stroke = writeStroke(&*l.stroke, false, out_.ctx);
         if (stroke.size() % 2) stroke.push_back(0);
         putBlock(r.blocks, "vstk", std::move(stroke));
         links_.u16(0);

@@ -108,6 +108,7 @@ img::LinkedFileStamp linkedFileStamp(const QString& path)
 
 LinkState linkState(const img::SmartObject& sm, const Session* session)
 {
+    if (sm.pendingLink) return LinkState::Missing;
     if (sm.linkedPath.empty()) return LinkState::Embedded;
     if (session) {
         const auto& files = session->linkedFiles();
@@ -263,6 +264,7 @@ void MainWindow::newSmartObjectViaCopy()
             // Un contenu à lui : le modifier ne change plus l'original (un objet lié devient incorporé, PhotoCraft)
             img::SmartObject sm = *l.smart;
             sm.contentsId = img::newContentsId();
+            sm.pendingLink = false;
             sm.linkedPath.clear();
             l.smart = std::make_shared<const img::SmartObject>(std::move(sm));
             return true;
@@ -341,7 +343,7 @@ void MainWindow::replaceSmartContents(const QString& given)
         return;
     }
     const uint64_t id = l->smart->contentsId;
-    const bool linked = !l->smart->linkedPath.empty();
+    const bool linked = l->smart->linked();
     const std::string fileName = QFileInfo(path).fileName().toStdString(),
                       linkedPath = linked ? QFileInfo(path).absoluteFilePath().toStdString() : std::string();
     const auto stamp = linked ? linkedFileStamp(path) : img::LinkedFileStamp{};
@@ -352,6 +354,7 @@ void MainWindow::replaceSmartContents(const QString& given)
                 d, id,
                 [&](img::SmartObject& sm) {
                     sm.fileName = fileName;
+                    sm.pendingLink = false;
                     sm.linkedPath = linkedPath;
                     sm.linkedStamp = stamp;
                 },
@@ -776,6 +779,7 @@ void MainWindow::relinkSmartObject(const QString& given)
                 [&](img::SmartObject& sm) {
                     sm.contents = c;
                     sm.raw.reset();
+                    sm.pendingLink = false;
                     sm.linkedPath = abs;
                     sm.linkedStamp = linkedFileStamp(path);
                     sm.fileName = fileName;
@@ -790,15 +794,16 @@ void MainWindow::embedLinked(bool all)
     Session* s = idleSession();
     if (!s) return;
     const img::Layer* l = activeSmart(s);
-    if (!all && (!l || l->smart->linkedPath.empty())) return;
+    if (!all && (!l || !l->smart->linked())) return;
     const uint64_t id = all ? 0 : l->smart->contentsId;
     s->editLayers(
         [&](img::Document& d) {
             bool any = false;
             std::vector<img::Layer> layers = d.layers();
             for (img::Layer& x : layers) {
-                if (!x.smart || x.smart->linkedPath.empty() || (!all && x.smart->contentsId != id)) continue;
+                if (!x.smart || !x.smart->linked() || (!all && x.smart->contentsId != id)) continue;
                 img::SmartObject sm = *x.smart;
+                sm.pendingLink = false;
                 sm.linkedPath.clear();
                 x.smart = std::make_shared<const img::SmartObject>(std::move(sm));
                 any = true;
@@ -831,6 +836,7 @@ void MainWindow::convertToLinked(const QString& given)
                 d, id,
                 [&](img::SmartObject& sm) {
                     sm.raw.reset();
+                    sm.pendingLink = false;
                     sm.linkedPath = abs;
                     sm.linkedStamp = linkedFileStamp(path);
                     sm.fileName = fileName;

@@ -1077,6 +1077,7 @@ void setCurvesPencil(Adjustment& a, bool pencil)
     const auto convert = [&](CurvePoints& c) { c = pencil ? curveToMap(c) : (c.empty() ? CurvePoints{} : mapToCurve(c)); };
     convert(a.curveMaster);
     for (auto& c : a.curveChannels) convert(c);
+    if (a.toneSpace == Adjustment::ToneSpace::Cmyk) convert(a.curveBlack);
     a.curvePencil = pencil;
 }
 
@@ -1309,6 +1310,8 @@ Adjustment levelsToCurves(const Adjustment& levels)
         return pts;
     };
     for (size_t c = 0; c < 3; ++c) a.curveChannels[c] = curve(levels.levelsChannels[c]);
+    a.toneSpace = levels.toneSpace;
+    a.curveBlack = curve(levels.levelsBlack);
     a.curveMaster = curve(levels.levelsMaster);
     return a;
 }
@@ -2157,6 +2160,23 @@ template <class IO, class A> void fields(IO& io, A& a)
     }
 }
 
+template <class IO, class A>
+void blackFields(IO& io, A& a)
+{
+    if (a.kind == Adjustment::Kind::Levels) {
+        io.num(a.levelsBlack.inBlack);
+        io.num(a.levelsBlack.inWhite);
+        io.num(a.levelsBlack.gamma);
+        io.num(a.levelsBlack.outBlack);
+        io.num(a.levelsBlack.outWhite);
+    } else if (a.kind == Adjustment::Kind::Curves) {
+        io.points(a.curveBlack);
+    } else {
+        for (auto& row : a.inkMixer)
+            for (auto& v : row) io.num(v);
+    }
+}
+
 struct Out {
     Bytes w;
     void num(int v) { w.u32(static_cast<uint32_t>(v)); }
@@ -2278,6 +2298,11 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
     o.w.u32(adj.hueHidden ? 1 : 0);
     if (adj.hueHidden)
         for (float v : *adj.hueHidden) o.w.f(v);
+    if (adj.toneSpace != Adjustment::ToneSpace::Rgb) {
+        o.w.u32(0x544F4E45); // TONE
+        o.w.u32(static_cast<uint32_t>(adj.toneSpace));
+        if (adj.toneSpace == Adjustment::ToneSpace::Cmyk) blackFields(o, adj);
+    }
     // Extension facultative de Vibrance. Les anciennes versions ne lisent que les deux curseurs historiques.
     if (adj.kind == Adjustment::Kind::Vibrance && (adj.temperature != 0 || adj.tint != 0)) {
         o.w.u32(0x5742414C); // WBAL
@@ -2338,7 +2363,14 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                     if (in.r.ok) a.hueHidden = std::array<float, 3>{h, s, l};
                 }
                 const auto tag = in.r.ok && in.r.end - in.r.p >= 4 ? in.r.u32() : 0;
-                if (tag == 0x5742414C && a.kind == Adjustment::Kind::Vibrance) {
+                if (tag == 0x544F4E45) {
+                    if (a.kind != Adjustment::Kind::Curves && a.kind != Adjustment::Kind::Levels && a.kind != Adjustment::Kind::ChannelMixer) return std::nullopt;
+                    const uint32_t mode = in.r.u32();
+                    if (mode != 1 && mode != 2) return std::nullopt;
+                    a.toneSpace = static_cast<Adjustment::ToneSpace>(mode);
+                    if (a.toneSpace == Adjustment::ToneSpace::Cmyk) blackFields(in, a);
+                    if (!in.r.ok) return std::nullopt;
+                } else if (tag == 0x5742414C && a.kind == Adjustment::Kind::Vibrance) {
                     a.temperature = in.r.f();
                     a.tint = in.r.f();
                     if (!in.r.ok || !(std::abs(a.temperature) <= 100 && std::abs(a.tint) <= 100)) return std::nullopt;

@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -16,6 +17,8 @@ namespace img {
 enum class StrokeAlign : uint8_t { Inside, Center, Outside };
 enum class LineCap : uint8_t { Butt, Round, Square };
 enum class LineJoin : uint8_t { Miter, Round, Bevel };
+
+struct FillContent;
 
 struct ShapeStroke {
     float width = 1;                        // px
@@ -27,6 +30,7 @@ struct ShapeStroke {
     float miterLimit = 100;   // multiple de la demi-épaisseur (Photoshop : 100, toujours en onglet en pratique)
     std::vector<float> dashes; // tirets et espaces, en multiples de l'épaisseur ; vide : trait plein
     float dashOffset = 0;
+    std::shared_ptr<const FillContent> paint; // dégradé ou motif, sinon color
     bool operator==(const ShapeStroke&) const = default;
 };
 

@@ -462,6 +462,76 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     const std::shared_ptr<const CmykSpace> space = c.cmyk;
     const bool hueSat = a.kind == K::HueSaturation || a.kind == K::Desaturate;
 
+    if (a.toneSpace != Adjustment::ToneSpace::Rgb && (a.kind == K::Levels || a.kind == K::Curves || a.kind == K::ChannelMixer)) {
+        const bool ink = a.toneSpace == Adjustment::ToneSpace::Cmyk;
+        const size_t count = ink ? 4 : 3;
+        std::function<void(float*)> op;
+        if (a.kind == K::ChannelMixer) {
+            op = [adj, ink, count](float* v) {
+                std::array<float, 4> result{};
+                for (size_t i = 0; i < (adj->monochrome ? 1 : count); ++i) {
+                    const auto* row = ink ? adj->inkMixer[i].data() : adj->mixer[i].data();
+                    float x = row[count];
+                    for (size_t j = 0; j < count; ++j) x += v[j] * row[j];
+                    result[i] = clamp01(x);
+                }
+                if (adj->monochrome) {
+                    if (ink) result = {0, 0, 0, result[0]};
+                    else result[1] = result[2] = 128.f / 255.f;
+                }
+                std::copy_n(result.begin(), count, v);
+            };
+        } else {
+            // Les courbes CMJN mesurent la lumière du papier. En Lab les trois axes sont indépendants.
+            std::array<std::vector<float>, 4> tables;
+            const auto master = curveTable(a.curveMaster, a.curvePencil, kLut);
+            for (size_t i = 0; i < count; ++i) {
+                auto& t = tables[i];
+                if (a.kind == K::Levels) {
+                    const auto& c = i == 3 ? a.levelsBlack : a.levelsChannels[i];
+                    if (c.isIdentity() && (!ink || a.levelsMaster.isIdentity())) continue;
+                    t.resize(kLut);
+                    for (int j = 0; j < kLut; ++j) {
+                        const float x = levels(c, step(j, kLut), quantum);
+                        t[static_cast<size_t>(j)] = ink ? levels(a.levelsMaster, x, quantum) : x;
+                    }
+                } else {
+                    const auto& c = i == 3 ? a.curveBlack : a.curveChannels[i];
+                    if (identityCurve(c) && (!ink || identityCurve(a.curveMaster))) continue;
+                    t = curveTable(c, a.curvePencil, kLut);
+                    if (ink)
+                        for (float& x : t) x = lookup(master, x);
+                }
+            }
+            op = [tables = std::move(tables), ink, count](float* v) {
+                for (size_t i = 0; i < count; ++i)
+                    if (!tables[i].empty()) v[i] = ink ? 1 - lookup(tables[i], 1 - v[i]) : lookup(tables[i], v[i]);
+            };
+        }
+        if (ink ? cmyk : lab) channel_ = op;
+        pixel_ = [op = std::move(op), ink, space, hdr](const Rgb& v, int, int) {
+            Rgb before, after;
+            if (ink) {
+                auto color = rgbToCmyk(v, space.get());
+                before = cmykToRgb(color, space.get());
+                op(color.data());
+                after = cmykToRgb(color, space.get());
+            } else {
+                auto color = labOf(v);
+                before = rgbOf(color);
+                op(color.data());
+                after = rgbOf(color);
+            }
+            Rgb out = v;
+            for (size_t i = 0; i < 3; ++i) {
+                out[i] += after[i] - before[i];
+                if (!hdr) out[i] = clamp01(out[i]);
+            }
+            return out;
+        };
+        return;
+    }
+
     // ------------------------------------------------ sur le RVB des tampons
     std::function<Rgb(const Rgb&)> fn;
     switch (a.kind) {

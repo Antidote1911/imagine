@@ -6217,8 +6217,16 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
     if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) {
         QString error;
         QStringList notes;
+        std::optional<bool> maximize;
+        if (!failure && psdfiles::isSuffix(suffix) && Preferences::load().maximizePsd == 2) {
+            const auto answer = QMessageBox::question(this, tr("Compatibilité PSD et PSB"),
+                tr("Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux."),
+                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+            if (answer != QMessageBox::Yes && answer != QMessageBox::No) return false;
+            maximize = answer == QMessageBox::Yes;
+        }
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psdfiles::isSuffix(suffix) ? psdfiles::write(path, s->doc(), error, &notes) : orafile::write(path, s->doc(), error, &notes);
+        const bool ok = psdfiles::isSuffix(suffix) ? psdfiles::write(path, s->doc(), error, &notes, maximize) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
         // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
@@ -10162,6 +10170,11 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
         clip = choice->clip;
     }
     img::Adjustment adj{.kind = kind};
+    if (kind == img::Adjustment::Kind::Levels || kind == img::Adjustment::Kind::Curves || kind == img::Adjustment::Kind::ChannelMixer) {
+        const auto mode = s->doc().color.format.mode;
+        if (mode == img::ColorMode::Cmyk) adj.toneSpace = img::Adjustment::ToneSpace::Cmyk;
+        if (mode == img::ColorMode::Lab) adj.toneSpace = img::Adjustment::ToneSpace::Lab;
+    }
     if (kind == img::Adjustment::Kind::Grain) adj.grainSeed = QRandomGenerator::global()->bounded(0x7fffffff);
     if (kind == img::Adjustment::Kind::GradientMap) // du premier plan vers l'arrière-plan, comme dans Photoshop
         adj.gradientStops = {{0.0f, {static_cast<float>(tools_.foreground.redF()), static_cast<float>(tools_.foreground.greenF()), static_cast<float>(tools_.foreground.blueF())}},
@@ -11141,7 +11154,7 @@ void MainWindow::updateActions()
         const bool linked = sm && !sm->linkedPath.empty();
         bool anyLinked = false;
         if (s)
-            for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && !l.smart->linkedPath.empty());
+            for (const img::Layer& l : s->doc().layers()) anyLinked = anyLinked || (l.smart && l.smart->linked());
         commands_[QStringLiteral("layer.smartObjects.convertToSmartObject")]->setEnabled(active);
         // Convertir en maquette : un fond, une carte de profondeur masquée facultative et l'illustration, voisins (PhotoCraft)
         commands_[QStringLiteral("layer.convertToMockup")]->setEnabled(s && img::mockupRefusal(s->doc()).empty());
@@ -11167,9 +11180,10 @@ void MainWindow::updateActions()
                                "layer.smartObjects.relinkToFile", "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
-        for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent", "layer.smartObjects.convertToEmbedded"})
+        for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
             commands_[QLatin1String(id)]->setEnabled(linked);
-        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !linked);
+        commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(sm && sm->linked());
+        commands_[QStringLiteral("layer.smartObjects.convertToLinked")]->setEnabled(sm && !sm->linked());
         commands_[QStringLiteral("layer.smartObjects.embedAllLinked")]->setEnabled(anyLinked);
         commands_[QStringLiteral("layer.smartObjects.updateAllModifiedContent")]->setEnabled(anyLinked);
         {
@@ -12686,7 +12700,7 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.smartObjects.relinkToFile");
         cmd("layer.smartObjects.replaceContents");
         cmd("layer.smartObjects.exportContents");
-        cmd(l.smart->linkedPath.empty() ? "layer.smartObjects.convertToLinked" : "layer.smartObjects.convertToEmbedded");
+        cmd(!l.smart->linked() ? "layer.smartObjects.convertToLinked" : "layer.smartObjects.convertToEmbedded");
         cmd("layer.smartObjects.convertToLayers");
         if (common) cmd("layer.maskAllObjects");
         cmd("layer.rasterize.smartObject", tr("Pixelliser le calque"));

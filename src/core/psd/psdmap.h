@@ -123,6 +123,8 @@ const TileBuffer* smartPixels(const Export& out, const Layer& l, int& x, int& y)
 uint64_t pixelsNeeded(View data); // psdimport.cpp
 
 // psdfilters.cpp : filtres dynamiques
+// Réglages d'une dispersion dont il faut choisir la carte, sans ouvrir de chemin issu du fichier.
+std::optional<Displacement> pendingDisplacement(const SmartFilter& f);
 SmartFilter filterFromItem(const Descriptor& item);
 std::optional<Descriptor> filterToItem(const SmartFilter& f); // rien : ce filtre ne s'écrit pas en PSD
 

@@ -455,7 +455,7 @@ void PropertiesPanel::rebuild()
         else if (l->frame) kindText = tr("Cadre"), iconName = QStringLiteral("image");
         else if (l->group) kindText = tr("Groupe"), iconName = QStringLiteral("folder");
         else if (l->text) kindText = tr("Calque de texte"), iconName = QStringLiteral("type");
-        else if (l->smart) kindText = l->smart->linkedPath.empty() ? tr("Objet dynamique incorporé") : tr("Objet dynamique lié"), iconName = QStringLiteral("image");
+        else if (l->smart) kindText = !l->smart->linked() ? tr("Objet dynamique incorporé") : tr("Objet dynamique lié"), iconName = QStringLiteral("image");
         else kindText = tr("Calque de pixels"), iconName = QStringLiteral("image");
         layerBody(v);
     }
@@ -1272,6 +1272,7 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
         connect(color, &QToolButton::clicked, this, [this, set, c, st = *stroke]() mutable {
             const auto picked = ColorPickerDialog::getColor(c, this, tr("Sélecteur de couleurs (couleur du contour)"));
             if (!picked.isValid()) return;
+            st.paint.reset();
             st.color = {float(picked.redF()), float(picked.greenF()), float(picked.blueF())};
             set(st);
         });
@@ -1380,6 +1381,7 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
             const QColor c = ColorPickerDialog::getColor(st ? rgb(st->color) : QColor(Qt::black), this, tr("Sélecteur de couleurs (couleur du contour)"));
             if (!c.isValid()) return;
             img::ShapeStroke n = st.value_or(img::ShapeStroke{});
+            n.paint.reset();
             n.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
             set(n);
         });
