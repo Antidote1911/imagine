@@ -15,6 +15,14 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Depuis la version 0.28.0
+
+- [x] Néon. La taille négative inverse les tons. Deux flous règlent la part du papier et
+      l’étendue de la lueur. Chaque Néon garde sa propre couleur en PSD et PSB, y compris dans
+      une pile. Les anciens fichiers sans couleur explicite retrouvent le bleu initial.
+      L’écart RVB moyen avec Photoshop 28.1 passe de 47,17 à 0,15 sur 255 sur la mire couleur.
+      Les 26 réglages progressent sur les trois mires, transitions et textures comprises.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -1882,7 +1890,7 @@ recalcul par Imagine aux réglages initiaux, en écart absolu moyen par composan
 ### PSD et PSB, ce qui reste
 
 - [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Contour
-      encré (47,25 sur 255), Néon (47,17), Sumi-e (40,39), Noir/Blanc (39,77) et Crayon Conté (38,29).
+      encré (47,25 sur 255), Sumi-e (40,39), Noir/Blanc (39,77) et Crayon Conté (38,29).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
 - [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
       Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.

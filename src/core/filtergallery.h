@@ -3,7 +3,7 @@
 //
 // Réglages (noms, bornes, valeurs par défaut, choix) et calculs : ceux de PhotoCraft (crates/algo/src/artistic.rs,
 // artistic_fx.rs, cutout/), avec des adaptations mesurées dans Photoshop pour les demi-teintes, Chrome,
-// Fusain, Plâtre, Tampon, Bas-relief et Crayon de couleur.
+// Fusain, Plâtre, Tampon, Bas-relief, Crayon de couleur et Néon.
 // Chaque effet travaille sur la couleur sRGB non prémultipliée (l'alpha est gardé) ; bruits, traits et textures
 // dépendent de la position dans le document, pas du découpage.
 #pragma once

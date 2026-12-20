@@ -19596,6 +19596,25 @@ static void testPsdSmartFilters()
         roundTrip({chrome});
         const auto single = itemOf({chrome});
         CHECK(single && single->obj("Fltr")->enumValue("GEfk") == "Chrm" && single->obj("Fltr")->number("Smth") == 4);
+        auto neon = gallery::makeEffect(gallery::find("neonGlow"));
+        neon.set("glowSize", -5);
+        neon.color = {245 / 255.f, 130 / 255.f, 38 / 255.f};
+        auto blue = gallery::makeEffect(gallery::find("neonGlow"));
+        roundTrip({neon});
+        roundTrip({blue, neon});
+        auto oldNeon = itemOf({neon});
+        if (oldNeon && oldNeon->obj("Fltr")) {
+            auto fx = *oldNeon->obj("Fltr");
+            const auto* rgb = fx.obj("Clr ");
+            CHECK(rgb && rgb->classId == "RGBC" && rgb->number("Rd  ") == 245);
+            fx.erase("Clr ");
+            oldNeon->set("Fltr", psd::Value::obj(fx));
+            const auto decoded = gallery::recorded(psd::filterFromItem(*oldNeon).values);
+            CHECK(decoded.size() == 1 && decoded.front().color == blue.color && decoded.front().get("glowSize") == -5);
+            fx.set("Clr ", psd::Value::integer(123));
+            oldNeon->set("Fltr", psd::Value::obj(fx));
+            CHECK(psd::filterFromItem(*oldNeon).command == "psd.unsupportedFilter");
+        }
         chrome.visible = false;
         roundTrip({chrome});
         const auto hidden = itemOf({chrome});
@@ -21654,6 +21673,33 @@ void testFilterGallery()
         crayon.set("strokePressure", 15);
         CHECK(first(crayon) < pale);
     }
+    // Néon, marche noir-blanc de la mire Photoshop 28.1. La lueur
+    // se prolonge au-delà du premier flou. Une taille négative inverse la source.
+    {
+        auto e = g::makeEffect(g::find("neonGlow"));
+        img::FloatImage step(96 * 4, 1);
+        for (int x = 0; x < 48; ++x) std::fill_n(&step[4 * x], 3, 0.0f);
+        auto halo = step;
+        g::apply({e}, halo, 96, 1, 0, 0, {0, 0, 96, 1});
+        CHECK(std::abs(255 * halo[48 * 4] - 162) < 3);
+        CHECK(std::abs(255 * halo[48 * 4 + 2] - 232) < 4);
+        CHECK(halo[54 * 4] == 0 && std::abs(255 * halo[54 * 4 + 2] - 53) < 5);
+        e.set("glowSize", -5);
+        for (size_t i = 0; i < step.size(); ++i)
+            if (i % 4 != 3) step[i] = 1 - step[i];
+        g::apply({e}, step, 96, 1, 0, 0, {0, 0, 96, 1});
+        CHECK(step == halo);
+        e.set("glowSize", 0);
+        e.color = {245 / 255.f, 130 / 255.f, 38 / 255.f};
+        e.foreground = {192 / 255.f, 24 / 255.f, 64 / 255.f};
+        e.background = {16 / 255.f, 160 / 255.f, 230 / 255.f};
+        img::FloatImage mid(4, 136 / 255.f);
+        g::apply({e}, mid, 1, 1, 0, 0, {0, 0, 1, 1});
+        CHECK(std::abs(255 * mid[0] - 134) < 3 && std::abs(255 * mid[1] - 90) < 3 && std::abs(255 * mid[2] - 122) < 3);
+        e.set("glowBrightness", 0);
+        g::apply({e}, mid, 1, 1, 0, 0, {0, 0, 1, 1});
+        CHECK(std::equal(e.foreground.begin(), e.foreground.end(), mid.begin()));
+    }
     // Les directions des deux reliefs sont rangées différemment dans les PSD.
     // L'éclairage d'une surface plane suit les coordonnées du document.
     {
@@ -21699,7 +21745,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil"}) {
+    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

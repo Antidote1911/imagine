@@ -963,6 +963,16 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
     const auto& params = gallery::filters()[size_t(index)].params;
     if (params.size() != spec->fields.size()) return {};
     size_t read = 1 + bool(visible);
+    // Chaque Néon possède sa couleur, même dans une pile qui partage
+    // l'encre et le papier. Les anciens fichiers Imagine ne la précisent pas.
+    if (gallery::filters()[size_t(index)].glow && d.get("Clr ")) {
+        const auto* color = d.obj("Clr ");
+        if (!color || color->classId != "RGBC" || color->items.size() != 3) return {};
+        const auto rgb = colorFromDesc(*color, nullptr);
+        if (!rgb || !std::all_of(rgb->begin(), rgb->end(), [](float v) { return v >= 0 && v <= 1; })) return {};
+        e.color = *rgb;
+        ++read;
+    }
     for (size_t i = 0; i < params.size(); ++i) {
         const auto& p = params[i];
         auto key = spec->fields[i];
@@ -1055,6 +1065,7 @@ std::optional<Descriptor> galleryItem(const SmartFilter& f)
                 effect.with(key, Value::integer(int(value)));
             }
         }
+        if (def.glow) effect.with("Clr ", Value::obj(colorToDesc(e.color)));
         if (single) filter = std::move(effect);
         else {
             effect.with("GEfk", type).with("GELv", Value::boolean(e.visible));

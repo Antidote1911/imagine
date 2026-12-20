@@ -803,6 +803,37 @@ void squareAverage(std::vector<float>& values, int w, int h, int side, int passe
     }
 }
 
+// La taille du halo progresse par paliers. Les rayons sont mesurés sur
+// une marche noir-blanc pour les 25 valeurs absolues de la galerie.
+int neonRadius(int size)
+{
+    static constexpr int radius[] = {0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10, 10, 11, 12, 12, 13, 13, 14};
+    return radius[std::clamp(size, 0, 24)];
+}
+
+void neonGlow(Win& win, const Effect& e)
+{
+    const float size = e.get("glowSize"), brightness = e.get("glowBrightness");
+    const int radius = toInt(std::round(std::abs(size)));
+    auto tone = sketchGrey(win);
+    if (size < 0)
+        for (auto& v : tone) v = 255 - v;
+
+    // Le premier flou règle la part du papier. Le second diffuse sa
+    // limite dans la zone de lueur avant de poser l'encre au premier plan.
+    auto paper = tone;
+    for (auto& v : paper) v = 255 - v;
+    squareAverage(paper, win.w, win.h, 2 * neonRadius(radius) + 1, 2);
+    for (auto& v : paper) v = std::min(255.0f, v * brightness / 10);
+    auto halo = paper;
+    squareAverage(halo, win.w, win.h, 2 * radius + 1, 2);
+    each(win, [&](size_t i, int, int) {
+        const float amount = clamp01(halo[i] * brightness / (255 * 11.6f));
+        const Px glow = mix(e.foreground, e.color, amount);
+        win.c[i] = mix(e.foreground, mix(glow, e.background, paper[i] / 255), tone[i] / 255);
+    });
+}
+
 // Sur un aplat l'éclairage parcourt tout le document. Dans une diagonale,
 // la contribution de chaque axe est proportionnelle à sa longueur.
 struct SketchLight {
@@ -1026,7 +1057,11 @@ int reach(const std::vector<Effect>& effects)
         case ConteCrayon:
         case Craquelure: r = 0; break;
         case RoughPastels: r = gs(0.6f + 1.2f) + toInt((2 + g("strokeLength")) / 2) + 3; break;
-        case NeonGlow: r = gs(std::abs(g("glowSize")) * 0.6f + 0.5f); break;
+        case NeonGlow: {
+            const int size = toInt(std::round(std::abs(g("glowSize"))));
+            r = 2 * (size + neonRadius(size));
+            break;
+        }
         case PaintDaubs: r = kuwaharaReach(daubsRadius(e)) + gs(1.5f) + 1; break;
         case PaletteKnife: r = kuwaharaReach(toSize(std::max(g("strokeSize") / 3, 1.0f))) + gs(g("softness") * 0.5f); break;
         case PlasticWrap: r = gs(plasticSigma(e)) + 2; break;
@@ -1103,21 +1138,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case NeonGlow: {
-        const float size = g("glowSize"), br = g("glowBrightness") / 50;
-        const Px glow = e.color;
-        const std::vector<float> l = win.lum();
-        std::vector<float> m = l;
-        if (size < 0)
-            for (float& v : m) v = 1 - v;
-        blur1(m, w, h, std::abs(size) * 0.6f + 0.5f);
-        each(win, [&](size_t i, int, int) {
-            const Px base = mix(fg, bg, l[i]);
-            const float k = clamp01(m[i] * 1.2f) * br * 2;
-            for (size_t c = 0; c < 3; ++c) win.c[i][c] = 1 - (1 - base[c]) * (1 - clamp01(glow[c] * k));
-        });
-        break;
-    }
+    case NeonGlow: neonGlow(win, e); break;
     case PaintDaubs: {
         const std::string ty = e.choice("brushType");
         kuwahara(win, daubsRadius(e));

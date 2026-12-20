@@ -932,6 +932,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
   entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
+  plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
   de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le

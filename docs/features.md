@@ -849,6 +849,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   circles at its center. Contrast uses the histogram of the entire pattern.
   Charcoal and Colored Pencil leave the paper visible in flat areas. Paper Brightness in Colored
   Pencil ranges from black to white. Stamp retains a dark line along contrasting edges.
+  In Neon Glow, a negative size inverts the tones. The glow spreads between the foreground and
+  background colors. PSD and PSB files retain a separate glow color for each effect in the stack.
   All eight light directions in Plaster and Bas Relief account for position within the document.
   Imagine also reads the Bas Relief light direction in older PSD and PSB files created with Imagine.
   After you edit a smart filter, the result may differ from Photoshop, especially in fine textures
