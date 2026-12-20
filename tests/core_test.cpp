@@ -21928,7 +21928,10 @@ void testFilterGallery()
         CHECK((step(2) == std::array{102, 102, 102, 102, 136, 136}));
         CHECK((step(3) == std::array{119, 110, 127, 144, 136, 136}));
         CHECK((step(4) == std::array{119, 119, 136, 136, 136, 136}));
+        CHECK((step(5) == std::array{119, 119, 119, 119, 153, 153}));
+        CHECK(g::reach({e}) == 11);
         e.set("sharpness", 7);
+        CHECK((step(5) == std::array{119, 119, 149, 149, 255, 255}));
         img::FloatImage bw(32 * 4, 1);
         for (int x = 0; x < 16; ++x) std::fill_n(&bw[x * 4], 3, 0.f);
         e.set("brushType", 3);
@@ -21940,6 +21943,11 @@ void testFilterGallery()
         e.set("brushSize", 50);
         CHECK(g::reach({e}) == 26);
         CHECK((step(0) == std::array{136, 136, 136, 136, 136, 136}));
+        e.set("brushType", 5);
+        CHECK(g::reach({e}) == 53);
+        img::FloatImage dot{0.2f, 0.4f, 0.6f, 0.75f};
+        g::apply({e}, dot, 1, 1, 0, 0, {0, 0, 1, 1});
+        CHECK((dot == img::FloatImage{0.2f, 0.4f, 0.6f, 0.75f}));
     }
     // Couteau à palette. Avec dix échantillons, cinq de chaque
     // côté, la valeur la plus sombre gagne. Le mélange des teintes
@@ -22289,16 +22297,10 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"glass", "dryBrush", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
-        auto e = g::makeEffect(g::find(key));
-        if (e.filter == g::find("basRelief")) {
-            e.set("detail", 10);
-            e.set("smoothness", 4);
-            e.set("light", 5);
-        }
+    const auto checkTile = [&](const g::Effect& e) {
         const int r = g::reach({e});
         CHECK(r > 0 && r < 24);
-        if (r <= 0 || r >= 24) continue;
+        if (r <= 0 || r >= 24) return;
         const int side = 2 * r + 1, left = 32 - r, top = 23 - r;
         auto whole = src;
         img::FloatImage part(size_t(side * side * 4));
@@ -22308,6 +22310,21 @@ void testFilterGallery()
         g::apply({e}, part, side, side, left, top, bounds);
         for (int c = 0; c < 4; ++c)
             CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
+    };
+    for (const char* key : {"glass", "dryBrush", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+        auto e = g::makeEffect(g::find(key));
+        if (e.filter == g::find("basRelief")) {
+            e.set("detail", 10);
+            e.set("smoothness", 4);
+            e.set("light", 5);
+        }
+        checkTile(e);
+        if (e.filter == g::find("paintDaubs")) {
+            for (int type = 1; type <= 5; ++type) {
+                e.set("brushType", float(type));
+                checkTile(e);
+            }
+        }
     }
     // Chrome. Mêmes niveaux de gris pour les primaires et aucun reflet sur un aplat.
     {

@@ -51,8 +51,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       les 436 rendus coïncident avec les PNG de Photoshop 28.1. Les essais couvrent les teintes
       saturées, les tailles paires et les passages successifs au bord du document.
 
-- [x] Barbouillage. Les cinq premières brosses donnent les mêmes pixels que Photoshop 28.1
-      pour les 76 comparaisons à la taille initiale. La taille reste réglable dans Imagine.
+- [x] Barbouillage. Les six brosses donnent les mêmes pixels que Photoshop 28.1 pour les
+      380 comparaisons à la taille initiale de la série 13. Scintillement resserre les plages
+      claires avant l’accentuation. La taille reste réglable dans Imagine.
 - [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
       le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
 
@@ -2154,11 +2155,34 @@ document natif, le PSD et le PSB avant et après le passage de 4 à 7 niveaux po
 du détail 8 à 4 pour Pinceau à sec. Dans Photoshop, remettre les valeurs initiales sur les PSD
 modifiés. Les deux PNG et les deux composites PSD retrouvent exactement les pixels de départ.
 
+**Série 13.** Le 21 décembre 2026, Scintillement sur cinq mires. Le banc parcourt les
+41 valeurs de netteté à la taille 8, huit autres diamètres à la netteté 7 et sept valeurs
+de netteté pour chacune des cinq autres brosses à la taille 8.
+
+```bash
+brosses="$outil/mesures/scintillement"
+"$brosses/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/brosses-rvb"
+"$brosses/banc" galerie "$outil/mesures/transitions.png" "$sortie/brosses-transitions"
+"$brosses/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/brosses-textures"
+"$brosses/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/brosses-rampe"
+"$brosses/banc" galerie "$outil/mesures/decoupage/coins.png" "$sortie/brosses-coins"
+for mire in rvb transitions textures rampe coins
+do
+    "$brosses/mesurer" "$sortie/brosses-$mire" > "$sortie/brosses-$mire.csv" || break
+done
+```
+
+Par rapport à `e93d422`, l’écart RVB moyen de Scintillement à la taille 8 passe de 18,67 à 0
+sur 255 pour les 205 essais. Les 175 autres essais à la taille 8 restent identiques. Les 40
+rendus Photoshop aux tailles 1, 2, 4, 10, 19, 32, 49 et 50 reproduisent ceux de la taille 8
+sous Wine. Sur ces essais, l’écart moyen d’Imagine passe de 24,83 à 16,18. Seule la mire des
+textures à la taille 49 se dégrade de 0,09. Les tests de tuiles couvrent les six brosses.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
       L’extension Imagine conserve la tuile, mais seul Imagine l’utilise lors du recalcul.
-- [ ] Barbouillage. Affiner Scintillement et contrôler le diamètre dans l’interface de Photoshop.
+- [ ] Barbouillage. Contrôler le diamètre dans l’interface de Photoshop, hors script.
       Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.

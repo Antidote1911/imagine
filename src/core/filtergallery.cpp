@@ -1170,24 +1170,28 @@ std::vector<uint8_t> squareRank(const std::vector<uint8_t>& src, int w, int h, i
 
 // Le rang se calcule sur la source prolongée. Prolonger la sortie
 // elle-même changerait les contours qui touchent un bord de l'image.
-template <class Value> std::vector<uint8_t> paddedPlane(const Win& win, int side, int margin, Value value)
+template <class Value> std::vector<uint8_t> paddedPlane(const Win& win, int side, int margin, Value value, int passes = 1)
 {
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
-    const int stride = w + side - 1;
-    const int pad = margin + side / 2;
-    std::vector<uint8_t> src(static_cast<size_t>(stride) * (h + side - 1));
-    parallelFor(static_cast<size_t>(h + side - 1), [&](size_t y) {
+    // Deux passages pairs décalent chacun le centre d'un demi-pixel.
+    const int stride = w + passes * (side - 1), rows = h + passes * (side - 1);
+    const int pad = margin + passes * (side / 2);
+    std::vector<uint8_t> src(static_cast<size_t>(stride) * rows);
+    parallelFor(static_cast<size_t>(rows), [&](size_t y) {
         const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
         for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(value(row[std::clamp(x - pad, 0, win.w - 1)]));
     });
     return src;
 }
 
-std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int rank, int margin)
+std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int rank, int margin, int secondRank = -1)
 {
-    auto src = paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[channel]); });
+    auto src = paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[channel]); }, secondRank < 0 ? 1 : 2);
     if (side == 1) return src;
-    return squareRank(src, win.w + 2 * margin, win.h + 2 * margin, side, rank);
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    if (secondRank < 0) return squareRank(src, w, h, side, rank);
+    auto first = squareRank(src, w + side - 1, h + side - 1, side, rank);
+    return squareRank(first, w, h, side, secondRank);
 }
 
 void dryBrush(Win& win, const Effect& e)
@@ -1228,10 +1232,14 @@ void paintDaubs(Win& win, const Effect& e)
     const float sharp = e.get("sharpness") / 4;
     const auto brush = e.choice("brushType");
     const bool simple = brush == "simple";
-    const int margin = simple ? 1 : 4;
+    // Scintillement resserre les plages claires avec un second passage
+    // du même diamètre dans les tons sombres, avant les deux accentuations.
+    const bool sparkle = brush == "sparkle";
+    const int secondRank = sparkle ? (size * size - 1) / 5 : -1;
+    const int margin = simple ? 1 : sparkle ? 3 : 4;
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     for (size_t c = 0; c < 3; ++c) {
-        const auto paint = rankPlane(win, c, size, rank, margin);
+        const auto paint = rankPlane(win, c, size, rank, margin, secondRank);
         // Les brosses composées accentuent une première fois à gain fixe.
         // Écrêter avant le passage réglable conserve les noirs et les blancs.
         const auto sharpen = [](const std::vector<uint8_t>& src, int width, int height, float gain) {
@@ -1261,18 +1269,11 @@ void paintDaubs(Win& win, const Effect& e)
             });
             continue;
         }
-        const int level = brush == "lightRough" ? 19 : brush == "darkRough" ? 4 : 12;
-        const auto result = squareRank(finish, win.w, win.h, 5, level);
-        if (brush == "sparkle") {
-            const auto lights = squareRank(finish, win.w, win.h, 5, 19);
-            const auto shadows = squareRank(finish, win.w, win.h, 5, 4);
-            for (size_t i = 0; i < result.size(); ++i) {
-                const float contrast = static_cast<float>(lights[i] - shadows[i]);
-                win.c[i][c] = clamp01((result[i] + contrast * 0.55f * smoothstep(25, 180, contrast)) / 255);
-            }
-        } else {
-            for (size_t i = 0; i < result.size(); ++i) win.c[i][c] = static_cast<float>(result[i]) / 255;
-        }
+        // Sur le carré de 3 × 3, le deuxième ton le plus clair
+        // conserve les reflets tout en écartant un pic isolé.
+        const int level = sparkle ? 7 : brush == "lightRough" ? 19 : brush == "darkRough" ? 4 : 12;
+        const auto result = squareRank(finish, win.w, win.h, sparkle ? 3 : 5, level);
+        for (size_t i = 0; i < result.size(); ++i) win.c[i][c] = static_cast<float>(result[i]) / 255;
     }
 }
 
@@ -2076,7 +2077,12 @@ int reach(const std::vector<Effect>& effects)
             r = 2 * (size + neonRadius(size));
             break;
         }
-        case PaintDaubs: r = toInt(std::round(g("brushSize"))) / 2 + (e.choice("brushType") == "simple" ? 1 : 4); break;
+        case PaintDaubs: {
+            const int radius = toInt(std::round(g("brushSize"))) / 2;
+            const auto brush = e.choice("brushType");
+            r = brush == "sparkle" ? 2 * radius + 3 : radius + (brush == "simple" ? 1 : 4);
+            break;
+        }
         case PaletteKnife:
             r = (toInt(std::round(g("strokeSize"))) / 2) * (4 - toInt(std::round(g("strokeDetail")))) + (g("softness") >= 0.5f ? 1 : 0);
             break;
