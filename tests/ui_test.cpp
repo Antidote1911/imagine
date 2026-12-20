@@ -24,6 +24,7 @@
 #include "core/psd/psdfile.h"
 #include "core/plugin.h"
 #include "ffbuilder.h"
+#include "../tools/gallerymetrics.h"
 #include <QColorSpace>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -31575,6 +31576,34 @@ private slots:
         QVERIFY(s->render() != image);
         s->undo();
         QCOMPARE(s->render(), image);
+    }
+
+    void galleryMeasures()
+    {
+        using namespace gallerymetrics;
+        const auto stripes = [](bool vertical) {
+            QImage im(2, 2, QImage::Format_RGBA8888);
+            for (int y = 0; y < 2; ++y)
+                for (int x = 0; x < 2; ++x) im.setPixelColor(x, y, (vertical ? x : y) ? Qt::white : Qt::black);
+            return profile(im);
+        };
+        // Même histogramme et même contraste global, directions opposées.
+        const auto v = stripes(true), h = stripes(false);
+        QCOMPARE(tones(v, h), 0.);
+        QCOMPARE(texture(v, v, v, 0).imagine, 0.);
+        QCOMPARE(texture(v, h, h, 0).imagine, 127.5);
+        QCOMPARE(texture(v, h, v, 0).imagine, 63.75);
+        QCOMPARE(texture(v, h, v, 0).photoshop, 127.5);
+        QImage line(17, 1, QImage::Format_RGBA8888);
+        line.fill(Qt::black);
+        const auto black = profile(line);
+        line.fill(Qt::red);
+        QCOMPARE(tones(black, profile(line)), 85.);
+        line.setPixelColor(16, 0, Qt::black);
+        const auto end = profile(line);
+        QCOMPARE(texture(black, end, end, 2).imagine, 85.);
+        QCOMPARE(texture(black, end, end, 1).imagine, 85. / 13);
+        QCOMPARE(texture(black, end, end, 0).imagine, 85. / 16);
     }
 
     void filterGallery()

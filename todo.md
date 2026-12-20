@@ -1879,6 +1879,28 @@ Le CSV donne la moyenne des écarts absolus entre Imagine et les deux rendus de 
 par composante RVB sur 255. La colonne `maximum` indique le plus grand écart observé.
 `variation_Photoshop` mesure l’écart entre les deux passages de Photoshop et `pixels_variables`
 compte les pixels qui ont changé entre eux. Lire en priorité les lignes à zéro pixel variable.
+
+Pour les rendus variables, relancer le comparateur avec les deux mêmes séries.
+
+```bash
+build/measure_gallery --textures "$sortie/filtres-a" "$sortie/filtres-b" > "$sortie/textures.csv"
+```
+
+Les cinq premières colonnes sont inchangées. Les suivantes comparent les distributions de
+tons par canal (distance de Wasserstein sur 255) et le contraste à 1, 4 et 16 pixels. Pour
+chaque pas, mesurer l’écart absolu moyen entre pixels dans les deux axes et les deux diagonales.
+Comparer les quatre directions séparément avant de moyenner. Chaque paire de colonnes donne
+l’écart moyen d’Imagine aux deux références, puis leur variation entre elles. Une case vide
+correspond à un pas qui dépasse la mire dans les deux axes. Deux passages ne suffisent pas
+pour déterminer la variabilité maximale d’un effet aléatoire.
+
+Le 21 décembre 2026, sur la mire couleur et les deux passages de la série 6, les 18 effets
+variables ont été mesurés avec le moteur de `8495fb0`. Pour les tons, Papier gaufré (74,32),
+Réticulation (52,45), Vitrail (41,15) et Effet mosaïque (37,03) présentent les plus grands écarts.
+Pour le contraste à un pixel, Craie/Fusain arrive en tête (30,64). La Plume calligraphique
+a un écart par pixel de 82,01, mais un écart de contraste à un pixel de 0,64 pour une variation
+de 0,65 entre les références. Voir `build/photocraft-1220/serie14/rapport.csv`.
+
 Sur un autre poste de test, placer une copie de la mire RVB 8 bits opaque à un seul calque sous
 le nom `Mire.psd` à côté de `tools/photoshop_gallery.jsx`. Lancer le script depuis une session
 Photoshop sans document ouvert. Renommer le dossier `rendus` entre les deux passages.
@@ -2186,7 +2208,10 @@ textures à la taille 49 se dégrade de 0,09. Les tests de tuiles couvrent les s
       Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
-- [ ] Pour les 18 effets variables, comparer les distributions de tons et les textures.
+- [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
+      commandes et les premiers résultats figurent à la série 5.
+- [ ] Affiner les tons de Papier gaufré, Réticulation, Vitrail et Effet mosaïque. Contrôler le
+      contraste des traits fins de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

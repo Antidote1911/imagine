@@ -52,6 +52,24 @@ le format Imagine et réexporte en mémoire dans le format initial. Il compare l
 les noms et les types de calques reconnus. Il vérifie aussi que le lien au tracé survit à une modification
 du texte. Les fichiers d’origine restent intacts.
 
+## Comparer la Galerie de filtres
+
+Avec une compilation incluant les tests et l’interface, comparez deux séries de PNG obtenues
+avec `tools/photoshop_gallery.jsx` sur la même mire opaque RVB 8 bits. Chaque dossier doit
+contenir `original.png` et les 47 rendus aux réglages initiaux.
+
+```sh
+cmake --build build --target measure_gallery
+./build/measure_gallery --textures serie-a serie-b > mesures.csv
+```
+
+Sans `--textures`, le CSV indique les écarts par pixel et le nombre de pixels qui varient entre
+les deux passages de Photoshop. Pour un grain aléatoire, `--textures` ajoute une comparaison des
+histogrammes RVB et du contraste dans quatre directions à 1, 4 et 16 pixels de distance. Comparez
+chaque colonne `ecart_` à la colonne `variation_` voisine pour situer l’écart d’Imagine par rapport
+aux différences entre les deux références. Les mesures sont exprimées sur 255. Une cellule vide
+indique que la mire est trop petite pour cette distance.
+
 ## Analyser un rapport de plantage
 
 Le rapport JSON indique la version, la configuration, les dernières opérations et la cible active.

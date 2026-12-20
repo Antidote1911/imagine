@@ -50,6 +50,24 @@ and exports it back to its original format in memory. It compares dimensions, gr
 recognized layer types. It also checks that editing text on a path preserves the path reference.
 The original files stay untouched.
 
+## Comparing Filter Gallery output
+
+Use a build with tests and the user interface enabled. Run `tools/photoshop_gallery.jsx` twice on
+the same opaque 8-bit RGB image. Each output folder should contain `original.png` and 47 renders
+with the default settings.
+
+```sh
+cmake --build build --target measure_gallery
+./build/measure_gallery --textures series-a series-b > measurements.csv
+```
+
+Without `--textures`, the CSV reports per-pixel differences and counts the pixels that changed
+between Photoshop runs. For random grain, `--textures` also compares RGB histograms and contrast
+in four directions at distances of 1, 4 and 16 pixels. Compare each `ecart_` column with the
+adjacent `variation_` column to see how Imagine’s error compares with the difference between
+the references. Values use a 0–255 scale. Blank cells indicate that the image is too small
+for that distance.
+
 ## Reading a crash report
 
 The JSON report includes the build, system, recent operations and active target. A session that
