@@ -934,6 +934,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
+  Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.
+  La pression de Sumi-e assombrit les bords du côté des ombres. Crayon Conté dépose deux couleurs
+  sur un papier gris. Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
   de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le

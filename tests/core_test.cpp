@@ -21700,6 +21700,66 @@ void testFilterGallery()
         g::apply({e}, mid, 1, 1, 0, 0, {0, 0, 1, 1});
         CHECK(std::equal(e.foreground.begin(), e.foreground.end(), mid.begin()));
     }
+    // Marches de la mire Photoshop. Le trait d'encre accentue la marche,
+    // Noir/Blanc l'étire et Sumi-e la diffuse même à pression nulle.
+    {
+        const auto step = [](const g::Effect& e, int left, int right) {
+            img::FloatImage px(64 * 4, 1);
+            for (int x = 0; x < 64; ++x)
+                std::fill_n(&px[4 * x], 3, static_cast<float>(x < 32 ? left : right) / 255);
+            g::apply({e}, px, 64, 1, 0, 0, {0, 0, 64, 1});
+            std::array<int, 5> v{};
+            for (int j = 0; j < 5; ++j) v[j] = int(std::lround(255 * px[4 * (32 + j)]));
+            return v;
+        };
+        auto ink = g::makeEffect(g::find("inkOutlines"));
+        ink.set("lightIntensity", 0);
+        ink.set("darkIntensity", 0);
+        CHECK((step(ink, 34, 51) == std::array<int, 5>{17, 68, 51, 51, 51}));
+        ink.set("lightIntensity", 50);
+        ink.set("darkIntensity", 50);
+        CHECK((step(ink, 34, 51) == std::array<int, 5>{0, 255, 255, 255, 255}));
+        auto dark = g::makeEffect(g::find("darkStrokes"));
+        dark.set("blackIntensity", 0);
+        dark.set("whiteIntensity", 0);
+        CHECK((step(dark, 34, 51) == std::array<int, 5>{34, 34, 51, 51, 51}));
+        dark.set("balance", 0);
+        CHECK(step(dark, 34, 51)[0] == 51);
+        auto sumi = g::makeEffect(g::find("sumiE"));
+        sumi.set("contrast", 0);
+        sumi.set("strokePressure", 0);
+        CHECK((step(sumi, 0, 255) == std::array<int, 5>{28, 85, 170, 226, 255}));
+        const auto dry = step(sumi, 96, 128);
+        sumi.set("strokePressure", 7);
+        CHECK(step(sumi, 96, 128)[0] < dry[0]);
+        for (const char* key : {"inkOutlines", "darkStrokes", "sumiE"}) {
+            auto e = g::makeEffect(g::find(key));
+            CHECK(g::reach({e}) >= 1 << 20);
+            if (e.filter == g::find("inkOutlines")) e.set("strokeLength", 50);
+            img::FloatImage pixel{1, 1, 1, 0.25f};
+            g::apply({e}, pixel, 1, 1, -3, 5, {-3, 5, 1, 1});
+            CHECK(pixel[0] == 1 && pixel[1] == 1 && pixel[2] == 1 && pixel[3] == 0.25f);
+        }
+    }
+    // Crayon Conté pose deux pigments sur un papier gris indépendant des
+    // couleurs de la palette. Sans relief, la rampe est reproductible.
+    {
+        auto e = g::makeEffect(g::find("conteCrayon"));
+        e.set("relief", 0);
+        const auto color = [&](int v) {
+            img::FloatImage p(4, static_cast<float>(v) / 255);
+            g::apply({e}, p, 1, 1, 0, 0, {0, 0, 1, 1});
+            return std::array<int, 3>{int(std::lround(p[0] * 255)), int(std::lround(p[1] * 255)), int(std::lround(p[2] * 255))};
+        };
+        CHECK(std::abs(color(96)[0] - 63) <= 2 && std::abs(color(192)[0] - 191) <= 2);
+        e.foreground = {1, 0, 0};
+        e.background = {0, 0, 1};
+        CHECK((color(0) == std::array<int, 3>{255, 0, 0}));
+        CHECK((color(144) == std::array<int, 3>{128, 128, 128}));
+        CHECK((color(255) == std::array<int, 3>{0, 0, 255}));
+        e.set("foregroundLevel", 15);
+        CHECK(color(144)[0] > 220);
+    }
     // Les directions des deux reliefs sont rangées différemment dans les PSD.
     // L'éclairage d'une surface plane suit les coordonnées du document.
     {
@@ -21745,7 +21805,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow"}) {
+    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cmath>
 #include <mutex>
+#include <type_traits>
 
 namespace img::gallery {
 
@@ -834,6 +835,199 @@ void neonGlow(Win& win, const Effect& e)
     });
 }
 
+// Les deux colonnes du pinceau long suivent une diagonale. Le rang est
+// calculé séparément sur les trois canaux. Le déplacement d'un pixel
+// ne renouvelle qu'une paire, même à la longueur maximale de 50.
+struct StrokeHistogram {
+    std::array<int, 256> bins{};
+    std::array<int, 16> groups{};
+
+    void add(int v, int delta)
+    {
+        bins[v] += delta;
+        groups[v / 16] += delta;
+    }
+    int select(int rank) const
+    {
+        int g = 0;
+        while (rank >= groups[g]) rank -= groups[g++];
+        int v = 16 * g;
+        while (rank >= bins[v]) rank -= bins[v++];
+        return v;
+    }
+};
+
+inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
+
+inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
+
+template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction)
+{
+    constexpr bool mono = std::is_same_v<T, float>;
+    std::vector<T> result(win.c.size());
+    parallelFor(static_cast<size_t>(win.w + win.h - 1), [&](size_t line) {
+        const int start = static_cast<int>(line);
+        int x = start < win.w ? start : (direction > 0 ? 0 : win.w - 1);
+        int y = std::max(0, start - win.w + 1);
+        std::array<StrokeHistogram, mono ? 1 : 3> hist;
+        const auto update = [&](int offset, int delta) {
+            const int xx = win.x0 + x + offset * direction;
+            const int yy = win.y0 + y + offset;
+            const auto a = win.at(xx - 1, yy), b = win.at(xx, yy);
+            if constexpr (mono) {
+                hist[0].add(strokeValue(a), delta);
+                hist[0].add(strokeValue(b), delta);
+            } else {
+                for (size_t c = 0; c < 3; ++c) {
+                    hist[c].add(strokeByte(a[c]), delta);
+                    hist[c].add(strokeByte(b[c]), delta);
+                }
+            }
+        };
+        const int begin = -length / 2;
+        for (int j = 0; j < length; ++j) update(begin + j, 1);
+        for (;;) {
+            auto& out = result[static_cast<size_t>(y) * win.w + x];
+            if constexpr (mono) out = static_cast<float>(hist[0].select(rank)) / 255;
+            else
+                for (size_t c = 0; c < 3; ++c) out[c] = static_cast<float>(hist[c].select(rank)) / 255;
+            if (y + 1 == win.h || x + direction < 0 || x + direction == win.w) break;
+            update(begin, -1);
+            update(begin + length, 1);
+            x += direction;
+            ++y;
+        }
+    });
+    return result;
+}
+
+// Le contraste porte sur la valeur TSV après le tracé. À intensité nulle
+// la borne reste au noir ou au blanc, même si l'image ne les contient pas.
+template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float light)
+{
+    if (dark == 0 && light == 0) return;
+    const auto value = [](const T& p) {
+        if constexpr (std::is_same_v<T, float>) return strokeByte(p);
+        else return strokeValue(p);
+    };
+    std::array<size_t, 256> counts{};
+    for (const T& p : pixels) ++counts[value(p)];
+    const auto quantile = [&](float percent) {
+        size_t rank = static_cast<size_t>(static_cast<double>(pixels.size() - 1) * percent / 100);
+        for (int v = 0; v < 256; ++v) {
+            if (rank < counts[v]) return v;
+            rank -= counts[v];
+        }
+        return 255;
+    };
+    const int low = dark == 0 ? 0 : quantile(dark);
+    const int high = light == 0 ? 255 : quantile(100 - light);
+    if (low == high && counts[low] == pixels.size()) return;
+    std::array<float, 256> scale{};
+    for (int v = 1; v <= 255; ++v) {
+        const float tone = clamp01(static_cast<float>(v - low) / static_cast<float>(std::max(1, high - low)));
+        scale[v] = 255 * tone / static_cast<float>(v);
+    }
+    for (auto& pixel : pixels) {
+        const float k = scale[value(pixel)];
+        if constexpr (std::is_same_v<T, float>) pixel = clamp01(k * pixel);
+        else pixel = map(pixel, [k](float v) { return clamp01(k * v); });
+    }
+}
+
+void inkOutlines(Win& win, const Effect& e)
+{
+    const int length = toInt(std::round(e.get("strokeLength")));
+    const Win ink{win.x0, win.y0, win.w, win.h, diagonalRank<Px>(win, length, length - 1, 1)};
+    each(win, [&](size_t i, int x, int y) {
+        const auto a = ink.at(x - 1, y), b = ink.at(x + 1, y);
+        const auto c = ink.at(x, y - 1), d = ink.at(x, y + 1);
+        for (size_t j = 0; j < 3; ++j)
+            win.c[i][j] = clamp01(5 * ink.c[i][j] - a[j] - b[j] - c[j] - d[j]);
+    });
+    strokeLevels(win.c, e.get("darkIntensity"), e.get("lightIntensity"));
+}
+
+void darkStrokes(Win& win, const Effect& e)
+{
+    const float threshold = e.get("balance") / 10;
+    auto strokes = diagonalRank<Px>(win, 15, 15, -1);
+    each(win, [&](size_t i, int x, int y) {
+        Px dark = win.c[i], weights{};
+        for (int d : {-2, -1, 1, 2}) {
+            const auto sample = win.at(x + d, y + d);
+            for (size_t c = 0; c < 3; ++c) dark[c] = std::min(dark[c], sample[c]);
+        }
+        // La balance croise les deux directions sur trois pixels.
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const auto p = win.at(x + dx, y + dy);
+                for (size_t c = 0; c < 3; ++c)
+                    if (p[c] <= threshold) weights[c] += 1.f / 9;
+            }
+        for (size_t c = 0; c < 3; ++c) {
+            auto& v = strokes[i][c];
+            v = std::lerp(v, dark[c], weights[c]);
+        }
+    });
+    win.c.swap(strokes);
+    strokeLevels(win.c, 5 * e.get("blackIntensity"), 5 * e.get("whiteIntensity"));
+}
+
+void sumiE(Win& win, const Effect& e)
+{
+    const int width = toInt(std::round(e.get("strokeWidth")));
+    const float pressure = e.get("strokePressure");
+    const float contrast = e.get("contrast");
+    // Le trait est tracé sur la valeur TSV. Garder la couleur séparée
+    // évite le noir à la jonction de deux primaires de même valeur.
+    auto tone = diagonalRank<float>(win, 15, 12, -1);
+    strokeLevels(tone, contrast, contrast);
+    for (auto& v : tone) v *= 255;
+    if (pressure > 0) {
+        // La pression dépose l'encre du côté sombre des ruptures de pente.
+        auto paper = tone;
+        squareAverage(paper, win.w, win.h, width, 1);
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = std::max(0.f, tone[i] - 4 * pressure * std::max(0.f, paper[i] - tone[i]));
+    }
+    squareAverage(tone, win.w, win.h, 3, 2);
+    blur3(win.c, win.w, win.h, 2);
+    each(win, [&](size_t i, int, int) {
+        const auto& p = win.c[i];
+        const float peak = std::max({p[0], p[1], p[2]});
+        const float v = tone[i] / 255;
+        win.c[i] = peak > 0 ? map(p, [=](float f) { return f / peak * v; }) : grey(v);
+    });
+}
+
+void conteCrayon(Win& win, const Effect& e)
+{
+    auto values = sketchGrey(win);
+    squareAverage(values, win.w, win.h, 3, 2);
+    // Deux couches de pigment sur un papier gris. Le relief augmente
+    // ou réduit l'adhérence des deux poudres, le premier plan recouvre le fond.
+    const float fg = (19 - e.get("foregroundLevel")) / 4;
+    const float bg = (19 - e.get("backgroundLevel")) / 4;
+    const std::string kind = e.choice("texture");
+    const float scale = e.get("scaling") / 100, relief = e.get("relief");
+    const auto dir = lightDir(e.choice("light"));
+    const float sign = e.flag("invert") ? -1.f : 1.f;
+    each(win, [&](size_t i, int x, int y) {
+        float grain = 0;
+        if (relief > 0) {
+            const float u = static_cast<float>(x), v = static_cast<float>(y);
+            const float a = texture(kind, u + dir.first, v + dir.second, scale);
+            const float b = texture(kind, u - dir.first, v - dir.second, scale);
+            grain = sign * (a - b) * 16 * relief;
+        }
+        const float dark = clamp01((255 - values[i] * fg + grain) / 128);
+        const float light = clamp01((255 - (255 - values[i]) * bg + grain) / 128);
+        const Px paper = mix(grey(128.f / 255), e.background, light);
+        win.c[i] = mix(paper, e.foreground, dark);
+    });
+}
+
 // Sur un aplat l'éclairage parcourt tout le document. Dans une diagonale,
 // la contribution de chaque axe est proportionnelle à sa longueur.
 struct SketchLight {
@@ -1054,9 +1248,9 @@ int reach(const std::vector<Effect>& effects)
         case Grain:
         case MosaicTiles:
         case Texturizer:
-        case ConteCrayon:
         case Craquelure: r = 0; break;
         case RoughPastels: r = gs(0.6f + 1.2f) + toInt((2 + g("strokeLength")) / 2) + 3; break;
+        case ConteCrayon: r = 2; break;
         case NeonGlow: {
             const int size = toInt(std::round(std::abs(g("glowSize"))));
             r = 2 * (size + neonRadius(size));
@@ -1073,11 +1267,11 @@ int reach(const std::vector<Effect>& effects)
         case AccentedEdges: r = gs(0.4f + g("smoothness") * 0.3f) + gs(g("edgeWidth") * 0.5f) + 2; break;
         case AngledStrokes: r = gs(0.8f) + toInt(std::max(g("strokeLength"), 3.0f) / 2) + gs(1.0f) + 3; break;
         case Crosshatch: r = toInt(g("strokeLength") / 3) + gs(1.0f) + 2; break;
-        case DarkStrokes: r = 9; break;
-        case InkOutlines: r = toInt(g("strokeLength") / 2) + 3; break;
+        case DarkStrokes:
+        case SumiE:
+        case InkOutlines: return 1 << 20; // histogramme sur toute l'image
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
         case SprayedStrokes: r = toInt(std::ceil(g("sprayRadius"))) + toInt(g("strokeLength") / 2) + 3; break;
-        case SumiE: r = gs(g("strokeWidth") * 0.2f) + toInt(g("strokeWidth") / 2) + 2; break;
         case Glass: r = toInt(std::ceil(g("distortion") * 2)) + 2; break;
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
         case BasRelief: r = 2 * (reliefSide(e) / 2 + toInt(std::round(g("smoothness"))) / 2) + 1; break;
@@ -1292,32 +1486,8 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         unsharp(win, 1.0f, g("sharpness") / 20 * 3);
         break;
     }
-    case DarkStrokes: {
-        const float bal = g("balance") / 10, bi = g("blackIntensity") / 10, wi = g("whiteIntensity") / 10;
-        const std::vector<float> l = win.lum();
-        std::vector<Px> a = win.c;
-        lineBlur3(a, w, h, {1, 1}, 3);
-        lineBlur3(win.c, w, h, {1, -1}, 8);
-        const float t = 0.25f + bal * 0.5f;
-        for (size_t i = 0; i < count; ++i) {
-            const Px d = map(a[i], [bi](float v) { return v * (1 - bi * 0.85f); });
-            const Px li = map(win.c[i], [wi](float v) { return v + (1 - v) * wi * 0.5f; });
-            win.c[i] = mix(d, li, smoothstep(t - 0.1f, t + 0.1f, l[i]));
-        }
-        break;
-    }
-    case InkOutlines: {
-        const float di = g("darkIntensity") / 50, li = g("lightIntensity") / 50;
-        const std::vector<float> l = win.lum();
-        const std::vector<float> edge = gradMag(l, w, h);
-        lineBlur3(win.c, w, h, {1, 1}, toSize(g("strokeLength") / 2));
-        for (size_t i = 0; i < count; ++i) {
-            const float ink = clamp01(edge[i] * 5) * di * 1.5f;
-            const float lt = smoothstep(0.5f, 1.0f, l[i]) * li, dk = smoothstep(0.5f, 0.0f, l[i]) * di * 0.8f;
-            win.c[i] = map(win.c[i], [&](float v) { return (v + (1 - v) * lt) * (1 - dk) * (1 - clamp01(ink)); });
-        }
-        break;
-    }
+    case DarkStrokes: darkStrokes(win, e); break;
+    case InkOutlines: inkOutlines(win, e); break;
     case Spatter: {
         const float rad = g("sprayRadius"), feature = 1 + g("smoothness") * 0.35f;
         const float rr = std::min(rad * 1.2f / feature, rad);
@@ -1340,17 +1510,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         lineBlur3(win.c, w, h, direction(e.choice("strokeDirection")), toSize(g("strokeLength") / 2));
         break;
     }
-    case SumiE: {
-        const float sw = g("strokeWidth"), pr = g("strokePressure") / 15, con = g("contrast") / 40;
-        blur3(win.c, w, h, sw * 0.2f);
-        lineBlur3(win.c, w, h, {1, 1}, toSize(sw / 2));
-        for (Px& p : win.c) {
-            const float l = lum(p);
-            const float ink = std::pow(smoothstep(0.65f, 0.15f, l), 1 - pr * 0.5f);
-            p = map(p, [&](float v) { return clamp01((v - 0.5f) * (1 + con) + 0.5f) * (1 - ink * 0.9f * (0.5f + con)); });
-        }
-        break;
-    }
+    case SumiE: sumiE(win, e); break;
     // ---- Distorsion
     case DiffuseGlow: {
         const float gr = g("graininess") / 10, ga = g("glowAmount") / 20, ca = g("clearAmount") / 20;
@@ -1403,18 +1563,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     }
     case Charcoal: sketchMarks(win, e); break;
     case Chrome: chrome(win, e); break;
-    case ConteCrayon: {
-        const float fl = g("foregroundLevel") / 15, bl = g("backgroundLevel") / 15;
-        const Px mid = mix(fg, bg, 0.5f);
-        each(win, [&](size_t i, int x, int y) {
-            const float l = lum(win.c[i]);
-            const float sn = strokes(x, y, {1, -1}, 7, 1, 141) - 0.5f;
-            const float cf = clamp01((0.6f - l) * 2 * fl * 1.4f + sn * 0.5f), cb = clamp01((l - 0.4f) * 2 * bl * 1.4f - sn * 0.5f);
-            win.c[i] = mix(mix(mid, fg, cf), bg, cb * (1 - cf));
-        });
-        texturize(win, e.choice("texture"), g("scaling"), g("relief"), e.choice("light"), e.flag("invert"));
-        break;
-    }
+    case ConteCrayon: conteCrayon(win, e); break;
     case GraphicPen: {
         const size_t r = toSize(g("strokeLength") / 2);
         const float bal = g("lightDarkBalance") / 100;

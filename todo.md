@@ -22,6 +22,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       une pile. Les anciens fichiers sans couleur explicite retrouvent le bleu initial.
       L’écart RVB moyen avec Photoshop 28.1 passe de 47,17 à 0,15 sur 255 sur la mire couleur.
       Les 26 réglages progressent sur les trois mires, transitions et textures comprises.
+- [x] Contour encré, Noir/Blanc et Sumi-e. Le trait suit les diagonales du pinceau et le contraste
+      dépend des tons de toute l’image. Sumi-e dépose l’encre sur les ruptures de pente du côté sombre.
+- [x] Crayon Conté. Le premier plan recouvre l’arrière-plan sur un papier gris. Chaque niveau
+      dose son propre pigment. Le relief de la texture modifie l’adhérence des deux poudres.
 
 ### Version 0.28.0
 
@@ -1887,11 +1891,48 @@ recalcul par Imagine aux réglages initiaux, en écart absolu moyen par composan
 | Bas-relief | 62,29 | 0,31 | 0,38 | 0,52 |
 | Crayon de couleur | 54,40 | 16,12 | 7,56 | 23,95 |
 
+**Série 7.** Le banc local `mesures/contours` couvre 19 réglages de Contour encré, 26 de Néon,
+19 de Sumi-e, 24 de Noir/Blanc et 32 de Crayon Conté. Dans les noms des fichiers, `m5` représente
+la taille −5 de Néon. Les textures et les éclairages suivent l’ordre des choix dans Imagine.
+
+```bash
+contours="$outil/mesures/contours"
+"$contours/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/contours-rvb"
+"$contours/banc" galerie "$outil/mesures/transitions.png" "$sortie/contours-transitions"
+"$contours/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/contours-textures"
+for mire in rvb transitions textures
+do
+    "$contours/mesurer" "$sortie/contours-$mire" > "$sortie/contours-$mire.csv" || break
+done
+```
+
+Le 20 décembre 2026, l’écart absolu moyen avec Photoshop 28.1 a diminué pour les 360 comparaisons
+avec Imagine 0.28.0. Les chiffres ci-dessous portent sur les réglages initiaux, en niveaux RVB sur 255.
+Les autres réglages figurent dans `build/photocraft-1220/serie7/comparaisons.csv`.
+
+| Effet | RVB avant | RVB après | Transitions après | Textures après |
+|---|---:|---:|---:|---:|
+| Contour encré | 47,25 | 14,87 | 0,41 | 17,34 |
+| Néon | 47,17 | 0,15 | 0,16 | 0,13 |
+| Sumi-e | 40,39 | 4,56 | 3,64 | 18,05 |
+| Noir/Blanc | 39,77 | 2,50 | 1,87 | 6,84 |
+| Crayon Conté | 38,29 | 25,00 | 23,62 | 27,78 |
+
+Pour chaque effet, deux PSD dynamiques de Photoshop ont été relus et modifiés dans Imagine.
+Le premier utilise le noir et le blanc, le second une encre rouge et un fond bleu, avec une lueur
+orange pour Néon. Vérifier les réglages et l’image fusionnée avant et après modification, en PSD
+et PSB, en direct et via le format Imagine. Après retour aux réglages initiaux dans Photoshop,
+les dix PNG et les dix images fusionnées des PSD correspondent aux références au pixel près.
+Voir `aller-retour.log` et `controle.log` dans le même dossier local.
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Contour
-      encré (47,25 sur 255), Sumi-e (40,39), Noir/Blanc (39,77) et Crayon Conté (38,29).
+- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Fresque
+      (37,42 sur 255), Photocopie (36,75), Aquarelle (29,59), Contour postérisé (27,44) et
+      Placage de texture (22,72).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
+- [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
+      et les reliefs de Crayon Conté. La toile calculée par Imagine conserve un grain différent.
 - [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
       Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.

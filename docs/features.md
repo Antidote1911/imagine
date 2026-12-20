@@ -851,6 +851,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Pencil ranges from black to white. Stamp retains a dark line along contrasting edges.
   In Neon Glow, a negative size inverts the tones. The glow spreads between the foreground and
   background colors. PSD and PSB files retain a separate glow color for each effect in the stack.
+  Ink Outlines, Dark Strokes and Sumi-e calculate contrast across the entire image. Sumi-e pressure
+  darkens the shadow side of edges. Conté Crayon lays down two colors on gray paper. The foreground
+  and background levels control how much of each color appears.
   All eight light directions in Plaster and Bas Relief account for position within the document.
   Imagine also reads the Bas Relief light direction in older PSD and PSB files created with Imagine.
   After you edit a smart filter, the result may differ from Photoshop, especially in fine textures
