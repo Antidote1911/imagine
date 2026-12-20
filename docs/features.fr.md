@@ -935,6 +935,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
   couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
   sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.
+  Fresque et Aquarelle renforcent les ombres dans les détails fins. Le contraste tient compte
+  de toute l’image, même quand elle ne contient ni noir ni blanc. Placage de texture et Crayon
+  Conté partagent quatre reliefs calculés par Imagine. Leur grain peut différer de celui de Photoshop.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.

@@ -774,7 +774,6 @@ size_t daubsRadius(const Effect& e)
     return toSize(std::max(e.get("brushSize") / 2 * (wide ? 1.5f : 1.0f), 1.0f));
 }
 float plasticSigma(const Effect& e) { return 0.5f + e.get("smoothness") * 0.5f + (15 - e.get("detail")) * 0.2f; }
-size_t watercolorRadius(const Effect& e) { return 1 + toSize((15 - e.get("brushDetail")) / 2.5f); }
 float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), 3.0f, 50.0f); }
 // Les trois primaires pures donnent 85 sur les mires de la galerie. L'arrondi
 // supérieur de la moyenne est visible dans les pentes de Bas-relief.
@@ -930,11 +929,10 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
     return result;
 }
 
-// Le contraste porte sur la valeur TSV après le tracé. À intensité nulle
-// la borne reste au noir ou au blanc, même si l'image ne les contient pas.
+// Le contraste porte sur la valeur TSV après le tracé. Même à intensité
+// nulle, les extrémités de la gamme se calent sur les tons présents.
 template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float light)
 {
-    if (dark == 0 && light == 0) return;
     const auto value = [](const T& p) {
         if constexpr (std::is_same_v<T, float>) return strokeByte(p);
         else return strokeValue(p);
@@ -949,9 +947,8 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
         }
         return 255;
     };
-    const int low = dark == 0 ? 0 : quantile(dark);
-    const int high = light == 0 ? 255 : quantile(100 - light);
-    if (low == high && counts[low] == pixels.size()) return;
+    const int low = std::min(254, quantile(dark)), high = quantile(100 - light);
+    if (low == 0 && high == 255) return;
     std::array<float, 256> scale{};
     for (int v = 1; v <= 255; ++v) {
         const float tone = clamp01(static_cast<float>(v - low) / static_cast<float>(std::max(1, high - low)));
@@ -1007,6 +1004,57 @@ void posterEdges(Win& win, const Effect& e)
         const float tone = clamp01(static_cast<float>(level) / 255 - edges[j] / static_cast<float>(peak));
         win.c[i] = withValue(win.c[i], tone);
     });
+}
+
+// Sur les mires de la galerie, Fresque et Aquarelle déposent davantage
+// de pigment dans les détails serrés. Une marche isolée garde ses aplats.
+// La fenêtre la plus uniforme autour du pixel limite le dépôt sur son bord.
+void paintStrokes(Win& win, const Effect& e)
+{
+    const bool fresco = e.filter == Fresco;
+    const float detail = e.get("brushDetail"), texture = e.get("texture") - 1;
+    const float size = fresco ? e.get("brushSize") : 0;
+    const float strength = 4 + (10 - detail) / 4 + texture / 2;
+    const size_t count = win.c.size();
+    std::vector<float> tone(count), changes(count), deviation(fresco ? 0 : count);
+    for (size_t i = 0; i < count; ++i) tone[i] = static_cast<float>(strokeValue(win.c[i]));
+    const auto offset = [&](int x, int y) {
+        const int col = std::clamp(x - win.x0, 0, win.w - 1);
+        const int row = std::clamp(y - win.y0, 0, win.h - 1);
+        return static_cast<size_t>(row) * win.w + col;
+    };
+    each(win, [&](size_t i, int x, int y) {
+        const auto diff = [&](int dx, int dy) { return std::abs(tone[i] - tone[offset(x + dx, y + dy)]); };
+        changes[i] = (diff(-1, 0) + diff(1, 0) + diff(0, -1) + diff(0, 1)) / 2;
+        if (fresco) return;
+        float sum = 0, squares = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const float v = tone[offset(x + dx, y + dy)];
+                sum += v;
+                squares += v * v;
+            }
+        deviation[i] = std::sqrt(std::max(0.f, 9 * squares - sum * sum)) / 9;
+    });
+    boxBlurN(changes, win.w, win.h, 1, 1 + toSize(size / 4));
+    each(win, [&](size_t i, int x, int y) {
+        float variation = changes[i], sigma = 255;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const size_t j = offset(x + dx, y + dy);
+                variation = std::min(variation, changes[j]);
+                if (!fresco) sigma = std::min(sigma, deviation[j]);
+            }
+        const float pigment = fresco
+            ? strength * std::lerp(variation, changes[i], 0.2f + size / 40)
+            : std::min((8 - detail * 0.35f) * sigma, (1.6f + detail / 40) * variation + 4) * (1 + texture / 5);
+        tone[i] = std::max(0.f, std::floor(tone[i] - pigment)) / 255;
+    });
+    // Les gradins de Fresque donnent deux seuils fixes. Aquarelle ne
+    // déplace que le noir, de huit centiles par cran d'intensité.
+    if (fresco) strokeLevels(tone, 19, 19);
+    else strokeLevels(tone, 8 * e.get("shadowIntensity"), 0);
+    each(win, [&](size_t i, int, int) { win.c[i] = withValue(win.c[i], tone[i]); });
 }
 
 void inkOutlines(Win& win, const Effect& e)
@@ -1072,6 +1120,103 @@ void sumiE(Win& win, const Effect& e)
     });
 }
 
+// Reliefs procéduraux de la galerie. À 100 %, les mires montrent une
+// répétition de 128 × 120 pixels. La toile compte environ 39 fils de
+// chaîne et 41 fils de trame, avec une légère ondulation du tissage.
+struct GalleryRelief {
+    static constexpr int width = 128, height = 120;
+    int w = 0, h = 0;
+    std::vector<float> light;
+
+    static float surface(const std::string& kind, int x, int y)
+    {
+        const float u = (2 * kPi / width) * static_cast<float>(x);
+        const float v = (2 * kPi / height) * static_cast<float>(y);
+        if (kind == "canvas") {
+            const float weft = 41 * v + 0.5f;
+            const float warp = 39 * u + 2 * v - std::cos(v);
+            const float a = std::sin(weft) - 0.9f * std::sin(weft + u)
+                            + 0.4f * (std::sin(weft - u - 1) - std::sin(weft + 2 * u));
+            const float b = std::sin(warp) - 0.5f * (std::sin(warp + u) + std::sin(39 * u))
+                            + 0.35f * std::sin(warp - u);
+            return 3 * a + 3.5f * b;
+        }
+        if (kind == "brick") {
+            const int row = y / 10;
+            const int dx = (x + 16 * (row % 2)) % 32, dy = y % 10;
+            const int edge = std::min({dx, 31 - dx, dy, 9 - dy});
+            return std::min(16.f, 13.f * static_cast<float>(edge)) + 3 * hash01(x, y, 0, 115);
+        }
+        if (kind == "burlap") {
+            const float crossing = std::sin(19 * u) * std::sin(17 * v);
+            return 2 * std::sin(19 * u) - 3 * std::sin(16 * v) + 2 * std::sin(17 * v + 0.8f) + 2 * crossing;
+        }
+        return 6.35f * hash01(x, y, 0, 116);
+    }
+
+    explicit GalleryRelief(const Effect& e)
+    {
+        const float relief = e.get("relief");
+        if (relief == 0) return;
+        const std::string kind = e.choice("texture");
+        const auto dir = lightDir(e.choice("light"));
+        const float scale = e.get("scaling") / 100;
+        w = toInt(std::round(width * scale));
+        h = toInt(std::round(height * scale));
+        // Calculer une tuile de hauteur avant de l'éclairer, pour que les
+        // variations d'échelle modifient aussi la pente du grain.
+        std::vector<float> original(width * height);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) original[y * width + x] = surface(kind, x, y);
+        const auto at = [&](int x, int y) { return original[((y + height) % height) * width + (x + width) % width]; };
+        std::vector<float> scaled(static_cast<size_t>(w * h));
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float fx = (static_cast<float>(x) + 0.5f) * width / static_cast<float>(w) - 0.5f;
+                const float fy = (static_cast<float>(y) + 0.5f) * height / static_cast<float>(h) - 0.5f;
+                const int ix = toInt(std::floor(fx)), iy = toInt(std::floor(fy));
+                const float dx = fx - static_cast<float>(ix), dy = fy - static_cast<float>(iy);
+                const float a = std::lerp(at(ix, iy), at(ix + 1, iy), dx);
+                const float b = std::lerp(at(ix, iy + 1), at(ix + 1, iy + 1), dx);
+                scaled[y * w + x] = std::lerp(a, b, dy);
+            }
+        const float gain = e.flag("invert") ? -relief : relief;
+        const auto sample = [&](int x, int y) { return scaled[((y + h) % h) * w + (x + w) % w]; };
+        const bool sandstone = kind == "sandstone";
+        light.resize(scaled.size());
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                float dx = sample(x + 1, y) - sample(x - 1, y);
+                float dy = sample(x, y + 1) - sample(x, y - 1);
+                // Sur le grès, la pente d'un grain se prolonge sur trois
+                // pixels dans la direction perpendiculaire à la lumière.
+                if (sandstone) {
+                    const float a = sample(x - 1, y - 1), b = sample(x + 1, y - 1);
+                    const float c = sample(x - 1, y + 1), d = sample(x + 1, y + 1);
+                    dx += b + d - a - c;
+                    dy += c + d - a - b;
+                }
+                light[y * w + x] = gain * (dx * dir.first - dy * dir.second);
+            }
+    }
+
+    float operator()(int x, int y) const
+    {
+        if (light.empty()) return 0;
+        return light[((y % h + h) % h) * w + (x % w + w) % w];
+    }
+};
+
+void galleryTexture(Win& win, const Effect& e)
+{
+    const GalleryRelief relief(e);
+    if (relief.light.empty()) return;
+    each(win, [&](size_t i, int x, int y) {
+        const float bias = relief(x, y) / 255;
+        win.c[i] = map(win.c[i], [bias](float v) { return clamp01(v + bias); });
+    });
+}
+
 void conteCrayon(Win& win, const Effect& e)
 {
     auto values = sketchGrey(win);
@@ -1080,18 +1225,9 @@ void conteCrayon(Win& win, const Effect& e)
     // ou réduit l'adhérence des deux poudres, le premier plan recouvre le fond.
     const float fg = (19 - e.get("foregroundLevel")) / 4;
     const float bg = (19 - e.get("backgroundLevel")) / 4;
-    const std::string kind = e.choice("texture");
-    const float scale = e.get("scaling") / 100, relief = e.get("relief");
-    const auto dir = lightDir(e.choice("light"));
-    const float sign = e.flag("invert") ? -1.f : 1.f;
+    const GalleryRelief relief(e);
     each(win, [&](size_t i, int x, int y) {
-        float grain = 0;
-        if (relief > 0) {
-            const float u = static_cast<float>(x), v = static_cast<float>(y);
-            const float a = texture(kind, u + dir.first, v + dir.second, scale);
-            const float b = texture(kind, u - dir.first, v - dir.second, scale);
-            grain = sign * (a - b) * 16 * relief;
-        }
+        const float grain = -2 * relief(x, y);
         const float dark = clamp01((255 - values[i] * fg + grain) / 128);
         const float light = clamp01((255 - (255 - values[i]) * bg + grain) / 128);
         const Px paper = mix(grey(128.f / 255), e.background, light);
@@ -1310,8 +1446,7 @@ int reach(const std::vector<Effect>& effects)
         case ColoredPencil:
         case Charcoal: r = std::max(markRadius(e) + 1, gs(1.5f) + 3); break;
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
-        case DryBrush:
-        case Fresco: r = kuwaharaReach(1 + toSize(g("brushSize"))) + gs(1.0f) + 2; break;
+        case DryBrush: r = kuwaharaReach(1 + toSize(g("brushSize"))) + gs(1.0f) + 2; break;
         case FilmGrain:
         case DiffuseGlow:
         case ChalkCharcoal:
@@ -1334,7 +1469,8 @@ int reach(const std::vector<Effect>& effects)
         case SmudgeStick: r = toInt(g("strokeLength") * 1.5f) + 2; break;
         case Sponge: r = kuwaharaReach(1 + toSize(g("brushSize"))); break;
         case Underpainting: r = gs(0.5f + g("brushSize") * 0.4f); break;
-        case Watercolor: r = kuwaharaReach(watercolorRadius(e)) + 2; break;
+        case Fresco:
+        case Watercolor: return 1 << 20; // contraste sur toute l'image
         case AccentedEdges: r = gs(0.4f + g("smoothness") * 0.3f) + gs(g("edgeWidth") * 0.5f) + 2; break;
         case AngledStrokes: r = gs(0.8f) + toInt(std::max(g("strokeLength"), 3.0f) / 2) + gs(1.0f) + 3; break;
         case Crosshatch: r = toInt(g("strokeLength") / 3) + gs(1.0f) + 2; break;
@@ -1379,18 +1515,13 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     // ---- Artistiques
     case ColoredPencil: sketchMarks(win, e); break;
     case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
-    case DryBrush:
-    case Fresco: {
-        const bool fresco = e.filter == Fresco;
+    case DryBrush: {
         kuwahara(win, 1 + toSize(g("brushSize")));
-        unsharp(win, 1.0f, fresco ? 0.9f : 0.5f);
+        unsharp(win, 1.0f, 0.5f);
         const float levels = 3 + g("brushDetail"), amp = 0.02f + (g("texture") - 1) * 0.05f;
-        const std::vector<float> l = fresco ? gradMag(win.lum(), w, h) : std::vector<float>();
         each(win, [&](size_t i, int x, int y) {
             const float n = (hash01(x, y, 0, 21) - 0.5f) * amp;
-            Px p = map(win.c[i], [&](float v) { return posterize(v, levels) * 0.6f + v * 0.4f + n; });
-            if (fresco) p = map(p, [&](float v) { return std::pow(clamp01((v - 0.5f) * 1.3f + 0.45f), 1.15f) * (1 - clamp01(l[i] * 2.5f) * 0.6f); });
-            win.c[i] = p;
+            win.c[i] = map(win.c[i], [&](float v) { return posterize(v, levels) * 0.6f + v * 0.4f + n; });
         });
         break;
     }
@@ -1493,17 +1624,8 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         texturize(win, e.choice("texture"), g("scaling"), g("relief") * (0.5f + cov * 1.5f), e.choice("light"), e.flag("invert"));
         break;
     }
-    case Watercolor: {
-        kuwahara(win, watercolorRadius(e));
-        const float sh = g("shadowIntensity") / 10, amp = (g("texture") - 1) * 0.04f;
-        const std::vector<float> edge = gradMag(win.lum(), w, h);
-        each(win, [&](size_t i, int x, int y) {
-            const float n = (fbm(static_cast<float>(x) / 3, static_cast<float>(y) / 3, 71) - 0.5f) * amp;
-            const float k = 1 - clamp01(edge[i] * (3 + sh * 8)) * 0.6f;
-            win.c[i] = map(saturate(win.c[i], 1.2f), [&](float v) { return std::pow(clamp01(v * k + n), 1.1f + sh * 0.6f); });
-        });
-        break;
-    }
+    case Fresco:
+    case Watercolor: paintStrokes(win, e); break;
     // ---- Contours
     case AccentedEdges: {
         std::vector<float> l = win.lum();
@@ -1797,7 +1919,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Texturizer: texturize(win, e.choice("texture"), g("scaling"), g("relief"), e.choice("light"), e.flag("invert")); break;
+    case Texturizer: galleryTexture(win, e); break;
     default: break;
     }
 }

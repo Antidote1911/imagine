@@ -32,6 +32,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Contour postérisé conserve les teintes et limite la luminosité à des paliers de 128 à 2
       niveaux. L’intensité du tracé dépend du contraste des bords sur toute l’image.
       Au réglage initial, l’écart RVB moyen passe de 27,44 à 0,97 sur 255 sur la mire couleur.
+- [x] Fresque et Aquarelle. Les zones de petits détails retiennent davantage de pigment.
+      L’intensité des ombres d’Aquarelle déplace le point noir de huit centiles par cran.
+      Les deux effets et les trois filtres de contours de la série 7 étalent aussi les images
+      sans noir ni blanc sur la gamme des tons disponibles.
+- [x] Placage de texture et Crayon Conté partagent le même relief de toile, de brique, de toile de
+      jute ou de grès. L’échelle agit sur le pas de la texture et la pente des reliefs. Le grès
+      retrouve un contraste proche de Photoshop, avec un grain placé différemment.
 
 ### Version 0.28.0
 
@@ -1931,13 +1938,51 @@ et PSB, en direct et via le format Imagine. Après retour aux réglages initiaux
 les dix PNG et les dix images fusionnées des PSD correspondent aux références au pixel près.
 Voir `aller-retour.log` et `controle.log` dans le même dossier local.
 
+**Série 8.** Le banc local `mesures/peinture` comprend 20 réglages de Fresque, 30 de Photocopie,
+22 d’Aquarelle, 31 de Contour postérisé et 25 de Placage de texture.
+
+```bash
+peinture="$outil/mesures/peinture"
+"$peinture/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/peinture-rvb"
+"$peinture/banc" galerie "$outil/mesures/transitions.png" "$sortie/peinture-transitions"
+"$peinture/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/peinture-textures"
+for mire in rvb transitions textures
+do
+    "$peinture/mesurer" "$sortie/peinture-$mire" > "$sortie/peinture-$mire.csv" || break
+done
+```
+
+Le 20 décembre 2026, sur les 384 comparaisons avec le commit `9317384`, 378 écarts diminuent.
+Les trois essais sans relief restent identiques. Le placement du grain du grès diffère de la
+référence et l’écart augmente de 4,31 à 5,34 niveaux selon la mire. Sur un aplat gris à 126,
+l’écart-type du grès passe de 2,14 à 17,78 contre 17,96 dans Photoshop. La corrélation entre deux
+pixels voisins d’une ligne passe de 0,18 à 0,66 comme dans Photoshop.
+
+| Effet | RVB avant | RVB après | Transitions après | Textures après |
+|---|---:|---:|---:|---:|
+| Fresque | 37,42 | 6,10 | 2,48 | 22,25 |
+| Photocopie | 36,75 | 0,00 | 0,00 | 0,00 |
+| Aquarelle | 29,59 | 5,67 | 1,61 | 22,35 |
+| Contour postérisé | 27,44 | 0,97 | 0,41 | 0,77 |
+| Placage de texture | 22,72 | 16,40 | 13,46 | 15,08 |
+
+Avec le nouveau relief de toile, Crayon Conté passe de 25,00 à 17,13 sur la mire RVB et de
+27,78 à 19,17 sur les textures. Les réglages de grès ont la même limite que Placage de texture.
+La rampe supplémentaire confirme Photocopie au pixel près sur les 30 réglages. La rampe sans
+noir ni blanc vérifie la mise à l’échelle des tons. Dans `build/photocraft-1220/serie8/`,
+`comparaisons.csv` donne les écarts par réglage. `aller-retour.log` et `validation.log` couvrent
+dix PSD dynamiques modifiés dans Imagine, relus en PSD et PSB et rétablis dans Photoshop.
+Les dix aperçus et les dix images fusionnées retrouvent les pixels d’origine après rétablissement.
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Fresque
-      (37,42 sur 255), Aquarelle (29,59) et Placage de texture (22,72).
+- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Pastels
+      (21,73 sur 255), Emballage plastique (16,83), Diagonales (16,15), Contour lumineux (15,26)
+      et Sous-couche (12,20).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
-      et les reliefs de Crayon Conté. La toile calculée par Imagine conserve un grain différent.
+      et le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de Fresque et
+      d’Aquarelle sur les détails fins.
 - [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
       Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.

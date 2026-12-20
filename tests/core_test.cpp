@@ -21705,8 +21705,11 @@ void testFilterGallery()
     {
         const auto step = [](const g::Effect& e, int left, int right) {
             img::FloatImage px(64 * 4, 1);
-            for (int x = 0; x < 64; ++x)
-                std::fill_n(&px[4 * x], 3, static_cast<float>(x < 32 ? left : right) / 255);
+            // Deux témoins noir et blanc fixent les bornes de la mire.
+            for (int x = 0; x < 64; ++x) {
+                const int v = x < 8 ? 0 : x >= 56 ? 255 : x < 32 ? left : right;
+                std::fill_n(&px[4 * x], 3, static_cast<float>(v) / 255);
+            }
             g::apply({e}, px, 64, 1, 0, 0, {0, 0, 64, 1});
             std::array<int, 5> v{};
             for (int j = 0; j < 5; ++j) v[j] = int(std::lround(255 * px[4 * (32 + j)]));
@@ -21807,6 +21810,77 @@ void testFilterGallery()
         e.set("edgeIntensity", 10);
         g::apply({e}, strong, 128, 1, 0, 0, {0, 0, 128, 1});
         CHECK(strong[4 * 60] < px[4 * 60] && strong[4 * 64] == px[4 * 64]);
+    }
+    // Rampe Photoshop sans blanc ni noir. Les deux effets étalent les
+    // tons restants sur toute la gamme, même si les ombres sont à zéro.
+    {
+        const auto ramp = [&](const g::Effect& e) {
+            img::FloatImage image(480 * 4, 1);
+            for (int x = 0; x < 480; ++x)
+                std::fill_n(&image[4 * x], 3, static_cast<float>(48 + 10 * (x / 30)) / 255);
+            g::apply({e}, image, 480, 1, 0, 0, {0, 0, 480, 1});
+            std::array<int, 16> result{};
+            for (int i = 0; i < 16; ++i) result[i] = int(std::lround(255 * image[4 * (15 + 30 * i)]));
+            return result;
+        };
+        auto outline = g::makeEffect(g::find("inkOutlines"));
+        outline.set("darkIntensity", 0);
+        outline.set("lightIntensity", 0);
+        const auto outlines = ramp(outline);
+        for (int i = 0; i < 16; ++i) CHECK(outlines[i] == 15 * (i + 1));
+        auto wash = g::makeEffect(g::find("watercolor"));
+        CHECK(g::reach({wash}) >= 1 << 20);
+        wash.set("shadowIntensity", 0);
+        const auto all = ramp(wash);
+        for (int i = 0; i < 16; ++i) CHECK(all[i] == 17 * i);
+        wash.set("shadowIntensity", 10);
+        const auto shadows = ramp(wash);
+        CHECK(shadows[12] == 0 && shadows[13] == 85 && shadows[14] == 170 && shadows[15] == 255);
+        auto fresco = g::makeEffect(g::find("fresco"));
+        CHECK(g::reach({fresco}) >= 1 << 20);
+        const auto paint = ramp(fresco);
+        CHECK(paint[2] == 0 && std::abs(paint[7] - 127) <= 2 && paint[12] == 255);
+        for (auto e : {wash, fresco}) {
+            img::FloatImage flat(8 * 4, 126.f / 255);
+            g::apply({e}, flat, 8, 1, 0, 0, {0, 0, 8, 1});
+            CHECK(flat[0] == 0 && flat[3] == 126.f / 255);
+        }
+    }
+    // Placage de texture est additif. Inverser le relief ou éclairer par
+    // le côté opposé produit la même pente, même aux coordonnées négatives.
+    {
+        auto e = g::makeEffect(g::find("texturizer"));
+        const auto texture = [&](int x, int y) {
+            img::FloatImage px(64 * 32 * 4, 0.5f);
+            g::apply({e}, px, 64, 32, x, y, {0, 0, 256, 240});
+            return px;
+        };
+        e.set("relief", 0);
+        CHECK(texture(0, 0) == img::FloatImage(64 * 32 * 4, 0.5f));
+        e.set("relief", 4);
+        for (int k = 0; k < 4; ++k) {
+            e.set("texture", float(k));
+            e.set("invert", 0);
+            e.set("light", 0);
+            const auto top = texture(-33, -16);
+            CHECK(top == texture(95, 104));
+            e.set("light", 4);
+            const auto bottom = texture(-33, -16);
+            e.set("light", 0);
+            e.set("invert", 1);
+            CHECK(bottom == texture(-33, -16));
+            double squares = 0;
+            for (size_t i = 0; i < top.size(); i += 4) {
+                const double change = (top[i] - 0.5) * 255;
+                squares += change * change;
+                CHECK(std::abs(top[i] + bottom[i] - 1) < 1e-5f && top[i + 3] == 0.5f);
+            }
+            const double rms = std::sqrt(squares / (64 * 32));
+            CHECK(rms > 10 && rms < 45);
+            if (k == 3) CHECK(rms > 15 && rms < 21);
+        }
+        e.set("scaling", 150);
+        CHECK(texture(-60, -125) == texture(132, 55));
     }
     // Les directions des deux reliefs sont rangées différemment dans les PSD.
     // L'éclairage d'une surface plane suit les coordonnées du document.
