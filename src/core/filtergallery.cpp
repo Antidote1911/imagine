@@ -200,11 +200,6 @@ inline Px mix(const Px& a, const Px& b, float t) { return {a[0] + (b[0] - a[0]) 
 template <class Fn> inline Px map(const Px& p, Fn f) { return {f(p[0]), f(p[1]), f(p[2])}; }
 inline Px grey(float v) { return {v, v, v}; }
 inline float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
-inline float posterize(float v, float levels)
-{
-    const float l = std::max(levels - 1, 1.0f);
-    return std::round(clamp01(v) * l) / l;
-}
 inline float remEuclid(float a, float b)
 {
     const float r = std::fmod(a, b);
@@ -425,15 +420,6 @@ void kuwahara(Win& win, size_t r)
 }
 
 int kuwaharaReach(size_t r) { return 2 * static_cast<int>(std::max<size_t>((r + 1) / 2, 1)) + 1; }
-
-void unsharp(Win& win, float sigma, float amount)
-{
-    if (amount <= 0) return;
-    std::vector<Px> b = win.c;
-    blur3(b, win.w, win.h, sigma);
-    for (size_t i = 0; i < b.size(); ++i)
-        for (size_t c = 0; c < 3; ++c) win.c[i][c] += (win.c[i][c] - b[i][c]) * amount;
-}
 
 // Bruit de valeurs lissé (0 à 1) sur un réseau unité
 float vnoise(float x, float y, uint32_t seed)
@@ -1149,28 +1135,42 @@ void angledStrokes(Win& win, const Effect& e)
     sharpenStrokes(win, down, sharp);
 }
 
-std::vector<uint8_t> squareRank(const std::vector<uint8_t>& src, int w, int h, int side, int rank)
+// Une colonne entre dans le carré à chaque pas et une autre en sort.
+// Pinceau à sec compare aussi la médiane à la moyenne du même carré.
+template <class Write> void squareHistogram(const std::vector<uint8_t>& src, int w, int h, int side, Write write)
 {
     const int stride = w + side - 1;
-    std::vector<uint8_t> result(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         StrokeHistogram hist;
+        int sum = 0;
         const auto update = [&](int x, int delta) {
-            for (int j = 0; j < side; ++j) hist.add(src[(y + j) * stride + x], delta);
+            for (int j = 0; j < side; ++j) {
+                const int v = src[(y + j) * stride + x];
+                hist.add(v, delta);
+                sum += v * delta;
+            }
         };
         for (int x = 0; x < side - 1; ++x) update(x, 1);
         for (int x = 0; x < w; ++x) {
             update(x + side - 1, 1);
-            result[y * w + x] = static_cast<uint8_t>(hist.select(rank));
+            write(y * w + x, hist, sum);
             update(x, -1);
         }
+    });
+}
+
+std::vector<uint8_t> squareRank(const std::vector<uint8_t>& src, int w, int h, int side, int rank)
+{
+    std::vector<uint8_t> result(static_cast<size_t>(w) * h);
+    squareHistogram(src, w, h, side, [&](size_t i, const StrokeHistogram& hist, int) {
+        result[i] = static_cast<uint8_t>(hist.select(rank));
     });
     return result;
 }
 
 // Le rang se calcule sur la source prolongée. Prolonger la sortie
 // elle-même changerait les contours qui touchent un bord de l'image.
-std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int rank, int margin)
+template <class Value> std::vector<uint8_t> paddedPlane(const Win& win, int side, int margin, Value value)
 {
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     const int stride = w + side - 1;
@@ -1178,10 +1178,45 @@ std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int ran
     std::vector<uint8_t> src(static_cast<size_t>(stride) * (h + side - 1));
     parallelFor(static_cast<size_t>(h + side - 1), [&](size_t y) {
         const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
-        for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(strokeByte(row[std::clamp(x - pad, 0, win.w - 1)][channel]));
+        for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(value(row[std::clamp(x - pad, 0, win.w - 1)]));
     });
+    return src;
+}
+
+std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int rank, int margin)
+{
+    auto src = paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[channel]); });
     if (side == 1) return src;
-    return squareRank(src, w, h, side, rank);
+    return squareRank(src, win.w + 2 * margin, win.h + 2 * margin, side, rank);
+}
+
+void dryBrush(Win& win, const Effect& e)
+{
+    const int size = 5 + toInt(std::round(e.get("brushSize")));
+    const int detail = toInt(std::round(e.get("brushDetail")));
+    const int side = 15 - detail;
+    // Rangs de départ et de fin mesurés sur des mires à niveaux distincts,
+    // par détail croissant. La texture 3 garde les deux extrêmes.
+    struct Ranks { int low, high; };
+    static constexpr Ranks fine[] = {{44, 179}, {38, 156}, {33, 134}, {28, 114}, {23, 96}, {19, 79}, {15, 64}, {12, 50}, {9, 39}, {6, 28}, {4, 19}};
+    static constexpr Ranks coarse[] = {{22, 201}, {19, 175}, {17, 151}, {14, 128}, {12, 108}, {9, 89}, {8, 72}, {6, 56}, {4, 44}, {3, 31}, {2, 21}};
+    const int texture = toInt(std::round(e.get("texture")));
+    const auto ranks = texture == 1 ? fine[detail] : texture == 2 ? coarse[detail] : Ranks{0, side * side - 1};
+
+    // La taille choisit le côté clair ou sombre une seule fois pour les
+    // trois canaux. L'égalité conserve le côté sombre, même en aplat.
+    std::vector<uint8_t> light(win.c.size());
+    const int n = size * size;
+    const auto gray = [](const Px& p) { return (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3; };
+    squareHistogram(paddedPlane(win, size, 0, gray), win.w, win.h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
+        light[i] = hist.select((n - 1) / 2) * n > sum;
+    });
+    for (size_t c = 0; c < 3; ++c) {
+        const auto src = paddedPlane(win, side, 0, [=](const Px& p) { return strokeByte(p[c]); });
+        squareHistogram(src, win.w, win.h, side, [&](size_t i, const StrokeHistogram& hist, int) {
+            win.c[i][c] = static_cast<float>(hist.select(light[i] ? ranks.high : ranks.low)) / 255;
+        });
+    }
 }
 
 // La brosse simple retient les tons clairs du voisinage. La taille
@@ -2025,7 +2060,7 @@ int reach(const std::vector<Effect>& effects)
         case ColoredPencil:
         case Charcoal: r = std::max(markRadius(e) + 1, gs(1.5f) + 3); break;
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
-        case DryBrush: r = kuwaharaReach(1 + toSize(g("brushSize"))) + gs(1.0f) + 2; break;
+        case DryBrush: r = std::max(5 + toInt(std::round(g("brushSize"))), 15 - toInt(std::round(g("brushDetail")))) / 2; break;
         case FilmGrain:
         case DiffuseGlow:
         case ChalkCharcoal:
@@ -2096,16 +2131,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     // ---- Artistiques
     case ColoredPencil: sketchMarks(win, e); break;
     case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
-    case DryBrush: {
-        kuwahara(win, 1 + toSize(g("brushSize")));
-        unsharp(win, 1.0f, 0.5f);
-        const float levels = 3 + g("brushDetail"), amp = 0.02f + (g("texture") - 1) * 0.05f;
-        each(win, [&](size_t i, int x, int y) {
-            const float n = (hash01(x, y, 0, 21) - 0.5f) * amp;
-            win.c[i] = map(win.c[i], [&](float v) { return posterize(v, levels) * 0.6f + v * 0.4f + n; });
-        });
-        break;
-    }
+    case DryBrush: dryBrush(win, e); break;
     case FilmGrain: {
         const float grain = g("grain") / 20, area = g("highlightArea"), inten = g("intensity");
         each(win, [&](size_t i, int x, int y) {

@@ -65,6 +65,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Galerie de filtres » affiche les 47 effets dans le menu Filtre. Chaque accès direct
       mémorise le réglage de son effet sans remplacer la pile de la galerie.
 
+- [x] Découpage. Les seuils de gris répartissent les aplats par bandes de largeur entière.
+      Le tracé relie les plages qui se touchent en diagonale et adoucit les bords droits.
+      Sur les quatre mires, 114 comparaisons progressent, 9 sont inchangées et 17 régressent.
+- [x] Pinceau à sec. La taille détermine le côté clair ou sombre de la touche. Le détail et
+      la texture règlent le choix des couleurs. Les 218 comparaisons de la série 12 donnent
+      les mêmes pixels que Photoshop 28.1 sur les mires opaques en RVB 8 bits.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2116,14 +2123,46 @@ avec `serie10/controle/banc dynamique`, Photoshop conserve `imagineTexture` et l
 Il recalcule toutefois Verre avec Givré. Le PNG est identique à `serie10/retours/glass.png`.
 Dans Imagine, chaque effet relit sa propre tuile. Un bloc incomplet conserve la pile en lecture seule.
 
+**Série 12.** Le 21 décembre 2026, 35 réglages de Découpage et 35 de Pinceau à sec
+sur quatre mires, puis sur une mire supplémentaire de coins et de traits de 1 à 16 pixels.
+La série complémentaire compare les onze valeurs de détail pour les trois textures et
+fait varier la taille du pinceau sur la mire de textures.
+
+```bash
+decoupage="$outil/mesures/decoupage"
+"$decoupage/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/decoupage-rvb"
+"$decoupage/banc" galerie "$outil/mesures/transitions.png" "$sortie/decoupage-transitions"
+"$decoupage/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/decoupage-textures"
+"$decoupage/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/decoupage-rampe"
+"$decoupage/banc" galerie "$decoupage/coins.png" "$sortie/decoupage-coins"
+"$decoupage/gamme/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/decoupage-gamme"
+for mire in rvb transitions textures rampe coins gamme
+do
+    "$decoupage/mesurer" "$sortie/decoupage-$mire" > "$sortie/decoupage-$mire.csv" || break
+done
+```
+
+Par rapport à `371afe6`, sur les quatre premières mires, l’écart RVB moyen sur 255 passe de
+14,73 à 11,98 pour Découpage et de 14,68 à 0 pour Pinceau à sec. Pour ce dernier, les 35 essais
+sur les coins et les 43 de la série complémentaire sont également identiques au pixel près.
+Pour Découpage au réglage initial, l’écart passe de 14,97 à 6,42 sur la mire couleur et de
+12,33 à 1,21 sur les transitions. Les pertes les plus fortes concernent les textures à 2/4/2
+(+7,44) et la mire couleur à 4/4/1 (+6,64), dans l’ordre niveaux, simplicité et fidélité.
+
+Les deux filtres dynamiques créés dans Photoshop restent modifiables dans Imagine. Relire le
+document natif, le PSD et le PSB avant et après le passage de 4 à 7 niveaux pour Découpage et
+du détail 8 à 4 pour Pinceau à sec. Dans Photoshop, remettre les valeurs initiales sur les PSD
+modifiés. Les deux PNG et les deux composites PSD retrouvent exactement les pixels de départ.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
       L’extension Imagine conserve la tuile, mais seul Imagine l’utilise lors du recalcul.
 - [ ] Barbouillage. Affiner Scintillement et contrôler le diamètre dans l’interface de Photoshop.
       Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
-- [ ] Comparer Découpage sur les aplats et les textures. Pour les 18 effets variables, comparer
-      aussi les distributions de tons et les textures.
+- [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
+      fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
+- [ ] Pour les 18 effets variables, comparer les distributions de tons et les textures.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

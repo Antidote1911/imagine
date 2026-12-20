@@ -21884,6 +21884,28 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Pinceau à sec. Sur 25 gris croissants, la médiane égale la
+    // moyenne. Abaisser un gris entier fait basculer les trois canaux.
+    {
+        auto e = g::makeEffect(g::find("dryBrush"));
+        e.set("brushSize", 0);
+        e.set("brushDetail", 10);
+        const auto centre = [&](int texture, int channels) {
+            e.set("texture", float(texture));
+            img::FloatImage p(5 * 5 * 4, 0.75f);
+            for (int j = 0; j < 25; ++j) std::fill_n(&p[j * 4], 3, float(j) / 255);
+            std::fill_n(&p[4], channels, 0.f);
+            g::apply({e}, p, 5, 5, 0, 0, {0, 0, 5, 5});
+            CHECK(p[48] == p[49] && p[49] == p[50] && p[51] == 0.75f);
+            return int(std::lround(255 * p[48]));
+        };
+        CHECK(centre(1, 0) == 4 && centre(1, 2) == 4 && centre(1, 3) == 19);
+        CHECK(centre(2, 0) == 2 && centre(2, 3) == 21);
+        CHECK(centre(3, 0) == 0 && centre(3, 3) == 24);
+        CHECK(g::reach({e}) == 2);
+        e.set("brushSize", 10);
+        CHECK(g::reach({e}) == 7);
+    }
     // Barbouillage. Marche de la mire RVB avec la taille par défaut.
     // Les brosses claires et sombres déplacent le bord différemment.
     {
@@ -22267,7 +22289,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"glass", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "dryBrush", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);
@@ -22492,6 +22514,33 @@ void testFilterGallery()
         CHECK(merged[static_cast<size_t>((14 * s + 14) * 4)] < 0.4f);
         // Le fond, de tons voisins, devient uni
         CHECK(std::abs(kept[0] - kept[static_cast<size_t>((s * s - 1) * 4)]) < 1e-5f);
+    }
+    // Découpage. À sept bandes, 36 reste dans la première et 37 passe
+    // dans la suivante. Vérifier aussi les deux bords d'une marche franche.
+    {
+        auto e = g::makeEffect(g::find("cutout"));
+        e.set("numberOfLevels", 7);
+        e.set("edgeSimplicity", 0);
+        img::FloatImage p(64 * 24 * 4, 1);
+        for (int i = 0; i < 64 * 24; ++i) {
+            const int v = std::array{0, 36, 37, 255}[(i % 64) / 16];
+            std::fill_n(&p[i * 4], 3, float(v) / 255);
+        }
+        g::apply({e}, p, 64, 24, 0, 0, {0, 0, 64, 24});
+        const auto tone = [&](int x) { return std::lround(255 * p[4 * (12 * 64 + x)]); };
+        CHECK(tone(8) == 18 && tone(24) == 18 && tone(40) == 37);
+        CHECK(tone(46) == 37 && tone(47) == 73 && tone(48) == 219 && tone(49) == 255);
+        e.set("numberOfLevels", 2);
+        for (bool mirror : {false, true}) {
+            const auto corner = [&](int i) {
+                return (i / 64 >= 12 ? 2 : 0) + (((i % 64 >= 32) != mirror) ? 1 : 0);
+            };
+            for (int i = 0; i < 64 * 24; ++i)
+                std::fill_n(&p[i * 4], 3, std::array{0.1f, 0.6f, 0.8f, 0.3f}[corner(i)]);
+            g::apply({e}, p, 64, 24, -23, 3, {-23, 3, 64, 24});
+            for (int i : {6 * 64 + 12, 6 * 64 + 50, 18 * 64 + 12, 18 * 64 + 50})
+                CHECK(std::abs(p[4 * i] - std::array{0.2f, 0.6f, 0.8f, 0.2f}[corner(i)]) < 1e-5f);
+        }
     }
     // Découpage de PhotoCraft. Sur un disque, les sommets du polygone et les fractions de
     // pixel au bord changent avec la fidélité, sans modifier la transparence.

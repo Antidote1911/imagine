@@ -865,6 +865,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Accented Edges darkens edges below 25 and lightens them above 25. At 25, median smoothing
   still applies. Crosshatch builds up to three passes of diagonal strokes. Palette Knife uses
   the most frequent local brightness value. Stroke size also controls the area used to blend colors.
+  Cutout groups tones into flat shapes and softens straight edges. Diagonal outlines may
+  differ from Photoshop, especially on fine textures or at low level counts.
+  In Dry Brush, Brush Size sets the area used to decide whether a stroke is light or dark.
+  Increasing Brush Detail preserves smaller features. Higher Texture settings increase stroke
+  contrast by drawing on the lightest and darkest colors nearby.
   In Paint Daubs, Brush Size controls how far light tones spread. Sharpness strengthens their
   edges before the brush applies its finishing stroke. Results can differ from Photoshop when
   using Sparkle or changing the brush size.

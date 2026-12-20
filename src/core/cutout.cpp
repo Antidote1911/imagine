@@ -35,7 +35,7 @@ float bySimplicity(const std::array<float, 11>& table, float simplicity)
     return table[i] + (table[i + 1] - table[i]) * t;
 }
 
-// Les pixels d'une même bande forment des zones 4-connexes. Fusionner les petites
+// Les pixels d'une même bande forment des zones. Fusionner les petites
 // zones avec la voisine qui partage le plus de bord, en commençant par la plus petite.
 struct Regions {
     std::vector<uint32_t> ids;
@@ -45,12 +45,17 @@ struct Regions {
 Regions regions(const std::vector<Px>& pixels, size_t w, size_t h, int levelsIn, float simplicity)
 {
     const int levels = std::clamp(levelsIn, 2, 8);
+    // Sur la rampe de la galerie les seuils sont des multiples d'une
+    // largeur entière (37 niveaux pour sept bandes, 43 pour six).
+    const int step = (256 + levels / 2) / levels;
     std::vector<uint8_t> labels(w * h);
     for (size_t i = 0; i < labels.size(); ++i) {
         const Px& p = pixels[i];
         float v = (p[0] + p[1] + p[2]) / 3;
         v = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
-        labels[i] = static_cast<uint8_t>(std::min(static_cast<int>(v * static_cast<float>(levels)), levels - 1));
+        // Garder la précision du document entre les seuils, en particulier
+        // pour le tracé des obliques sur les rampes en virgule flottante.
+        labels[i] = static_cast<uint8_t>(std::min(static_cast<int>(256 * v) / step, levels - 1));
     }
     // Zones 4-connexes, numérotées dans l'ordre du balayage
     std::vector<uint32_t> comp(w * h), parent;
@@ -71,6 +76,31 @@ Regions regions(const std::vector<Px>& pixels, size_t w, size_t h, int levelsIn,
                 parent.push_back(static_cast<uint32_t>(parent.size()));
                 comp[i] = static_cast<uint32_t>(parent.size() - 1);
             }
+        }
+    // Deux plages de même ton peuvent aussi se toucher en un seul point.
+    // À un croisement de deux diagonales, ne pas souder tout le damier.
+    // On raccorde le ton le plus sombre de deux bandes voisines si les
+    // quatre coins sont des aplats, pour ne pas enchaîner des grains isolés.
+    const auto join = [&](size_t i, size_t j) {
+        const uint32_t a = findRoot(parent, comp[i]), b = findRoot(parent, comp[j]);
+        parent[std::max(a, b)] = std::min(a, b);
+    };
+    for (size_t y = 1; y < h; ++y)
+        for (size_t x = 1; x < w; ++x) {
+            const size_t se = y * w + x, sw = se - 1, ne = se - w, nw = ne - 1;
+            const bool down = labels[nw] == labels[se] && labels[nw] != labels[ne] && labels[nw] != labels[sw];
+            const bool up = labels[ne] == labels[sw] && labels[ne] != labels[nw] && labels[ne] != labels[se];
+            if (down && up) {
+                if (std::abs(labels[nw] - labels[ne]) != 1 || x < 2 || y < 2 || x + 1 == w || y + 1 == h) continue;
+                const auto flat = [&](size_t i, size_t a, size_t b, size_t c) {
+                    return labels[i] == labels[a] && labels[i] == labels[b] && labels[i] == labels[c];
+                };
+                if (!flat(nw, nw - 1, nw - w, nw - w - 1) || !flat(ne, ne + 1, ne - w, ne - w + 1) ||
+                    !flat(sw, sw - 1, sw + w, sw + w - 1) || !flat(se, se + 1, se + w, se + w + 1)) continue;
+                if (labels[nw] < labels[ne]) join(nw, se);
+                else join(ne, sw);
+            } else if (down) join(nw, se);
+            else if (up) join(ne, sw);
         }
     std::vector<uint32_t> index(parent.size(), UINT32_MAX);
     uint32_t n = 0;
@@ -509,6 +539,35 @@ void fill(std::vector<Px>& pixels, int w, int h, const std::vector<Chain>& chain
             for (float& value : pixels[i]) value /= weights[i];
 }
 
+// Un bord droit entre deux aplats reçoit un sixième du ton voisin.
+// Les obliques ont déjà été lissées par leur couverture fractionnaire.
+void softenSteps(std::vector<Px>& pixels, int w, int h)
+{
+    for (int axis = 0; axis < 2; ++axis) {
+        const int length = axis ? h : w, stride = axis ? w : 1;
+        if (length < 4) continue;
+        parallelFor(static_cast<size_t>(axis ? w : h), [&](size_t line) {
+            Px* p = pixels.data() + (axis ? line : line * w);
+            bool flat = p[0] == p[stride];
+            for (int i = 1; i < length - 2; ++i) {
+                const size_t j = static_cast<size_t>(i) * stride;
+                const Px a = p[j], b = p[j + stride];
+                if (!flat || a == b || b != p[j + 2 * stride]) {
+                    flat = a == b;
+                    continue;
+                }
+                for (size_t c = 0; c < 3; ++c) {
+                    p[j][c] = (5 * a[c] + b[c]) / 6;
+                    p[j + stride][c] = (a[c] + 5 * b[c]) / 6;
+                }
+                // Les deux pixels de droite étaient égaux avant le mélange.
+                // Ne pas perdre le prochain bord si l'aplat ne fait que 2 px.
+                ++i;
+            }
+        });
+    }
+}
+
 } // namespace
 
 void cutout(std::vector<Px>& pixels, int width, int height, int levels, float simplicity, float fidelity)
@@ -526,6 +585,7 @@ void cutout(std::vector<Px>& pixels, int width, int height, int levels, float si
     const float tol = bySimplicity(tolerance, simplicity) * std::pow(2.f, 2.f - fidelity);
     parallelFor(chains.size(), [&](size_t i) { fit(chains[i], tol, fidelity); });
     fill(pixels, width, height, chains, zones.colours);
+    softenSteps(pixels, width, height);
 }
 
 } // namespace img::gallery

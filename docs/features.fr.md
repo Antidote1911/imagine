@@ -951,6 +951,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le lissage médian. Croisillons superpose jusqu’à trois passages de traits en diagonale.
   Couteau à palette reprend la valeur la plus fréquente dans le voisinage. La taille du trait
   détermine aussi la zone où les couleurs se mélangent.
+  Découpage regroupe les tons en aplats et adoucit leurs bords droits. Le tracé des diagonales
+  peut différer de Photoshop, surtout dans les textures fines ou avec peu de niveaux.
+  Dans Pinceau à sec, la taille du pinceau règle la zone qui détermine si la touche est claire
+  ou sombre. Augmenter le détail conserve les petits motifs. La texture renforce le contraste
+  des touches en puisant les couleurs dans les tons extrêmes du voisinage.
   Dans Barbouillage, la taille du pinceau règle la zone où les tons clairs s’étendent. La netteté
   renforce leurs contours avant la finition de la brosse. Le rendu peut différer de Photoshop
   pour Scintillement ou quand la taille change.
