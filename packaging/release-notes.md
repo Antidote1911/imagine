@@ -1,4 +1,4 @@
-Imagine 0.22.0 brings type controls into a more compact Properties panel. You can now format selected characters, adjust paragraph spacing and change text orientation without switching panels.
+Imagine 0.23.0 lets you compare the histogram before and after an adjustment, check the tones in a single layer and get an exact pixel count on large photos.
 
 [Version française plus bas](#français)
 
@@ -6,44 +6,44 @@ Imagine 0.22.0 brings type controls into a more compact Properties panel. You ca
 
 | Platform | File | Getting started |
 | --- | --- | --- |
-| Windows installer | `Imagine-0.22.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
-| Windows portable | `Imagine-0.22.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
-| Linux | `Imagine-0.22.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.22.0-linux-x86_64.AppImage`, then open the file. |
+| Windows installer | `Imagine-0.23.0-windows-x64-setup.exe` | Install for your account without administrator rights. You can also use Help › Check for Updates… in Imagine. |
+| Windows portable | `Imagine-0.23.0-windows-x64.zip` | Unzip the folder and run `imagine.exe`. |
+| Linux | `Imagine-0.23.0-linux-x86_64.AppImage` | Run `chmod +x Imagine-0.23.0-linux-x86_64.AppImage`, then open the file. |
 | Beauty retouch plug-in | `beauty-retouch.wasm` | Install it from Plugins › Manage Plugins…, then open Filter › Plug-ins. |
 
-Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.22.0/packaging/arch/PKGBUILD).
+Arch Linux users can build `imagine-git` with the [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.23.0/packaging/arch/PKGBUILD).
 
 ## What's new
 
-- **Properties** keeps the controls and scroll position steady as you drag a value or preview a layer style. Collapse individual sections to make room. All 16 adjustment layers now fit in a panel just 315 pixels wide.
-- **Type layers** have Character, Paragraph and Type Options sections. Change fonts, leading, tracking, color, OpenType features and anti-aliasing. The controls follow the characters or type layers you select.
-- **Transform** shows the combined bounds of selected layers. With the Path Selection tool, you can move or resize just the selected components. You can also edit line arrowheads and frame strokes in Properties.
-- **History** shows a thumbnail for each snapshot, so you can recognize the state you want to restore.
-- **Keyboard shortcuts** now offer separate options for legacy undo and channel shortcuts. Enable legacy undo and restart Imagine to toggle between two history states with Ctrl+Z. The channel setting takes effect as soon as you confirm it.
+- **Histogram** can show the entire image, the selected layer or the result up to the active adjustment layer. During a preview, the original histogram stays visible as an outline. Numbered markers show your color samples.
+- **Large photos** update in the background. When the histogram uses a sample, double-click the graph or click the warning triangle to count every pixel. Set Cache Levels to 1 in Preferences › Performance to always use the full image.
+- **Crop** lets you move and rotate the photo under a fixed frame. Press P to switch to classic mode. Start from the bounds of a selection and check the frame dimensions in Info as you drag.
+- **Navigator and Info** make it easier to inspect details. Ctrl-drag in the Navigator thumbnail to zoom into an area. Customize the Info readouts and Ctrl-drag with the Eyedropper to move a color sampler.
+- **History** can keep later states when you go back and try a different edit. You can also exclude layer visibility changes from History.
 
-PSD compatibility has not been tested in Photoshop itself. Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.22.0/todo.md) (in French).
+PSD compatibility has not been tested in Photoshop itself. Keep copies of your originals. See [known limitations](https://github.com/Antidote1911/imagine/blob/v0.23.0/todo.md) (in French).
 
 ## Français
 
-Imagine 0.22.0 réunit les réglages du texte dans un panneau Propriétés plus compact. Vous pouvez mettre en forme les caractères sélectionnés, régler les espacements des paragraphes et changer l’orientation du texte sans quitter le panneau.
+Imagine 0.23.0 permet de comparer l’histogramme avant et après un réglage, d’examiner les tons d’un seul calque et de compter précisément les pixels des grandes photos.
 
 ### Téléchargements
 
 | Plateforme | Fichier | Mise en route |
 | --- | --- | --- |
-| Installateur Windows | `Imagine-0.22.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
-| Windows portable | `Imagine-0.22.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
-| Linux | `Imagine-0.22.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.22.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
+| Installateur Windows | `Imagine-0.23.0-windows-x64-setup.exe` | Installez Imagine sans droits d'administrateur. Vous pouvez aussi passer par Aide › Rechercher les mises à jour… |
+| Windows portable | `Imagine-0.23.0-windows-x64.zip` | Décompressez l'archive et lancez `imagine.exe`. |
+| Linux | `Imagine-0.23.0-linux-x86_64.AppImage` | Exécutez `chmod +x Imagine-0.23.0-linux-x86_64.AppImage`, puis ouvrez le fichier. |
 | Module de retouche beauté | `beauty-retouch.wasm` | Installez-le via Modules externes › Gérer les modules externes…, puis ouvrez Filtre › Modules externes. |
 
-Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.22.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
+Sur Arch Linux, le [PKGBUILD](https://github.com/Antidote1911/imagine/blob/v0.23.0/packaging/arch/PKGBUILD) permet de construire le paquet `imagine-git`.
 
 ### Nouveautés
 
-- **Propriétés** conserve la position des champs et du défilement quand vous faites glisser une valeur ou prévisualisez un style de calque. Repliez les sections pour gagner de la place. Les 16 calques de réglage tiennent désormais dans un panneau de 315 pixels de large.
-- **Les calques de texte** disposent des sections Caractère, Paragraphe et Options de texte. La police, l’interlignage, l’approche, la couleur, les fonctions OpenType et le lissage suivent les caractères ou les calques de texte sélectionnés.
-- **Transformer** affiche les dimensions communes des calques sélectionnés. Avec l’outil Sélection de tracé, déplacez ou redimensionnez les seuls composants choisis. Vous pouvez aussi modifier les pointes de flèche d’un trait et le contour d’un cadre dans Propriétés.
-- **L’historique** affiche une vignette pour chaque instantané afin de repérer facilement l’état à restaurer.
-- **Les raccourcis clavier** proposent deux options distinctes pour retrouver les anciens raccourcis d’annulation et de sélection des couches. Activez les anciens raccourcis d’annulation et relancez Imagine pour alterner entre deux états avec Ctrl+Z. Les raccourcis des couches changent dès la validation.
+- **Histogramme** affiche l’image entière, le calque sélectionné ou le résultat jusqu’au calque de réglage actif. Pendant un aperçu, le tracé d’origine reste visible en superposition. Des repères numérotés indiquent vos échantillons de couleur.
+- **Sur les grandes photos**, le calcul se fait en arrière-plan. Quand l’histogramme repose sur un échantillon, double-cliquez sur le graphique ou cliquez sur le triangle pour compter tous les pixels. Pour un calcul toujours exact, réglez Niveaux de cache sur 1 dans Préférences › Performances.
+- **Recadrage** permet de déplacer et de tourner la photo sous un cadre fixe. Appuyez sur P pour passer au mode classique. Vous pouvez reprendre les limites d’une sélection et suivre les dimensions du cadre dans Informations.
+- **Navigation et Informations** facilitent l’examen des détails. Maintenez Ctrl et tracez une zone dans la vignette de Navigation pour l’agrandir. Personnalisez les lectures du panneau Informations et déplacez un échantillon avec Ctrl et la Pipette.
+- **Historique** peut conserver les états suivants quand vous revenez en arrière pour essayer une autre retouche. Vous pouvez aussi exclure les changements de visibilité des calques de l’historique.
 
-La compatibilité PSD n'a pas été vérifiée dans Photoshop lui-même. Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.22.0/todo.md).
+La compatibilité PSD n'a pas été vérifiée dans Photoshop lui-même. Gardez une copie de vos originaux. Consultez les [écarts connus](https://github.com/Antidote1911/imagine/blob/v0.23.0/todo.md).
