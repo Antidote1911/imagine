@@ -51,6 +51,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       les 436 rendus coïncident avec les PNG de Photoshop 28.1. Les essais couvrent les teintes
       saturées, les tailles paires et les passages successifs au bord du document.
 
+- [x] Barbouillage. Les cinq premières brosses donnent les mêmes pixels que Photoshop 28.1
+      pour les 76 comparaisons à la taille initiale. La taille reste réglable dans Imagine.
+- [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
+      le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2055,11 +2060,38 @@ Le premier essai sous Wine s’est interrompu pendant la mire des transitions. �
 dossiers `refs-` de cet essai. La seconde exécution a terminé les quatre mires avec les
 six codes de pinceau explicites. Vérifier `Succes` et les 185 PNG, original compris.
 
+Le 21 décembre, les 148 essais de Barbouillage font passer l’écart moyen de 18,11 à 7,15
+sur 255 par rapport à `b5fcee2`. La brosse Simple au réglage initial passe de 10,86 à 0 sur
+la mire couleur. Dans Photoshop 28.1 sous Wine, les appels directs `PntD` et la galerie
+`GEfc` produisent les mêmes pixels aux tailles 1, 8, 15, 32 et 50, bien que `BrsS` change
+dans le PSD. Imagine garde un diamètre variable. Sur 27 essais, l’écart augmente.
+
+La mire de coordonnées de Verre code x en rouge, y en vert et x + 3y en bleu, modulo 256.
+Elle permet de vérifier où le filtre prélève un pixel et s’il mélange des voisins.
+
+```bash
+verre="$outil/mesures/refraction"
+"$verre/banc" galerie "$verre/coordonnees.png" "$sortie/refraction"
+"$pinceaux/mesurer" "$sortie/refraction" > "$sortie/refraction.csv"
+```
+
+Sur une période, à déformation 5, lissage 3 et échelle 100 %, le déplacement quadratique
+moyen par axe en pixels vaut 5,21 pour Givré, 7,45 pour Blocs, 4,15 pour Toile et 12,77 pour
+Petite lentille. Photoshop donne respectivement 5,27, 7,07, 4,30 et 12,71. Sur la mire RVB,
+Petite lentille passe de 16,45 à 5,29 sur 255 et Givré à lissage 15 de 6,16 à 0,38.
+Le grain de Givré reste différent. Au réglage initial l’écart passe de 10,36 à 11,82.
+Sur les 152 essais, il augmente dans 90 cas. La moyenne générale passe de 28,38 à 27,99.
+
+Les retours de Barbouillage et de Verre complètent les trois précédents. Voir les cinq
+contrôles dans `validation.log`, les 69 déformations dans `mesure-verre` et les écarts sur
+les quatre mires dans `comparaisons-final.csv` du dossier de la série 10.
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par
-      Barbouillage (10,86 sur 255) et Verre (10,36).
-      Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
+- [ ] Barbouillage. Affiner Scintillement et contrôler le diamètre dans l’interface de Photoshop.
+      Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
+- [ ] Comparer Découpage sur les aplats et les textures. Pour les 18 effets variables, comparer
+      aussi les distributions de tons et les textures.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

@@ -318,14 +318,6 @@ void sobel(const std::vector<float>& p, int w, int h, std::vector<float>& gx, st
     });
 }
 
-std::vector<float> gradMag(const std::vector<float>& p, int w, int h)
-{
-    std::vector<float> gx, gy;
-    sobel(p, w, h, gx, gy);
-    for (size_t i = 0; i < gx.size(); ++i) gx[i] = std::sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
-    return gx;
-}
-
 // Moyenne glissante de rayon r pas le long de la direction d ((1,0), (0,1), (1,1) ou (1,-1)), n couches
 void lineBlur(float* buf, size_t n, int w, int h, std::pair<int, int> d, size_t r)
 {
@@ -462,35 +454,168 @@ inline float shade(float gx, float gy, std::pair<float, float> light, float k)
     return d / (lz / ll);
 }
 
-// Vannerie de fils de p pixels, irrégularité noise
-float weave(float x, float y, float p, float noise)
+// Mise à l’échelle bilinéaire d’une surface périodique. Les pixels à
+// cheval sur le raccord prennent leur voisin dans la tuile suivante.
+std::vector<float> scaleSurface(const std::vector<float>& original, int width, int height, int w, int h)
 {
-    const int cx = static_cast<int>(std::floor(x / p)), cy = static_cast<int>(std::floor(y / p));
-    const bool overH = (((cx + cy) % 2) + 2) % 2 == 0;
-    const float u = remEuclid(x, p) / p, v = remEuclid(y, p) / p;
-    const float ridge = overH ? std::sin(v * kPi) : std::sin(u * kPi);
-    const float n = vnoise(x / (p * 0.7f), y / (p * 2.0f), 97);
-    return ridge * (1 - noise) + n * noise;
+    const auto at = [&](int x, int y) { return original[((y + height) % height) * width + (x + width) % width]; };
+    std::vector<float> scaled(static_cast<size_t>(w * h));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float fx = (static_cast<float>(x) + 0.5f) * static_cast<float>(width) / static_cast<float>(w) - 0.5f;
+            const float fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(height) / static_cast<float>(h) - 0.5f;
+            const int ix = toInt(std::floor(fx)), iy = toInt(std::floor(fy));
+            const float dx = fx - static_cast<float>(ix), dy = fy - static_cast<float>(iy);
+            const float a = std::lerp(at(ix, iy), at(ix + 1, iy), dx);
+            const float b = std::lerp(at(ix, iy + 1), at(ix + 1, iy + 1), dx);
+            scaled[y * w + x] = std::lerp(a, b, dy);
+        }
+    return scaled;
 }
 
-// Textures de Verre (hauteurs de 0 à 1) en coordonnées du document, à l’échelle s.
-float texture(const std::string& kind, float x, float y, float s)
+// Verre réfracte les pixels entiers suivant les deux pentes d'un relief.
+// La mire de coordonnées donne la période et la dispersion du déplacement
+// pour chaque matériau. Les surfaces sont générées ici, sans fichier externe.
+struct Refraction {
+    int base, period, smooth;
+    float sigma, bias;
+    bool lens, blocks, canvas;
+
+    explicit Refraction(const Effect& e)
+    {
+        const auto texture = e.choice("texture");
+        lens = texture == "tinyLens";
+        blocks = texture == "blocks";
+        canvas = texture == "canvas";
+        base = lens ? 111 : 128;
+        const float scale = e.get("scaling") / 100;
+        period = toInt(std::round(static_cast<float>(base) * scale));
+        smooth = toInt(std::round(e.get("smoothness")));
+        const float d = e.get("distortion") / 5;
+        const float gain = d * (0.94f + 0.06f * d + 0.69f * std::pow(d / 4, 5.f));
+        const float s = static_cast<float>(smooth);
+        // Le lissage atténue plus vite les grains fins que les pavés.
+        if (lens) {
+            const float a = 5 * kPi / static_cast<float>(period);
+            const float response = std::sin(s * a) / (s * std::sin(a));
+            sigma = 15.4f * std::pow(response, 6.f) * (0.96f + 0.04f / s);
+        } else if (blocks) {
+            sigma = 11.5f / std::pow(s, 0.39f);
+        } else {
+            const float grain = canvas ? 13.3f : 17.7f;
+            const float cutoff = canvas ? 10.5f : 8.f;
+            sigma = smooth == 1 ? (canvas ? 19.7f : 21.f) : grain / (s * (1 + s * s / (cutoff * cutoff)));
+        }
+        sigma *= gain * std::sqrt(scale);
+        if (e.flag("invert")) sigma = -sigma;
+        // La fenêtre paire est centrée un cran plus tôt sur chaque axe.
+        bias = (smooth % 2 ? -1.f : -2.f) + (blocks || lens ? 2.f : 12.f) / (s * s * s);
+        if (smooth == 1 && !blocks && !lens) bias = 7.f;
+        if (smooth == 3 && (blocks || lens)) bias = 0;
+    }
+
+    int reach() const
+    {
+        if (sigma == 0) return 0;
+        return toInt(std::ceil((blocks ? 4.5f : 3.3f) * std::abs(sigma) + std::abs(bias)));
+    }
+
+    int index(int x, int y) const
+    {
+        const auto wrap = [n = period](int v) { return (v % n + n) % n; };
+        return wrap(y) * period + wrap(x);
+    }
+
+    float height(int x, int y) const
+    {
+        const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(base);
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(base);
+        if (lens) {
+            // Cinq paires de rangées en quinconce par période.
+            const float a = 10 * kPi * u, b = 10 * kPi * v;
+            return std::cos(a) * std::cos(b) + 0.16f * (std::cos(2 * a) + std::cos(2 * b))
+                   + 0.13f * std::cos(2 * a) * std::cos(2 * b);
+        }
+        if (blocks) {
+            // Un joint bombé sépare deux pavés légèrement ondulés.
+            const auto seam = [](float t) {
+                const float f = 128 * (t - 0.5f);
+                const float edge = std::abs(f) - 5;
+                return 115 * std::exp(-0.2f * f * f) - 48 * std::exp(-0.25f * edge * edge);
+            };
+            return seam(u) + seam(v) + 16 * std::cos(4 * kPi * u) + 88 * std::cos(2 * kPi * v + 0.74f)
+                   + 30 * std::cos(4 * kPi * v - 0.2f) + 10 * std::sin(4 * kPi * (u + v));
+        }
+        const float noise = hash01(x, y, 0, 95) - 0.5f;
+        // La seconde octave adoucit les variations d'un grain à l'autre.
+        const float grain = noise + 0.31f * (hash01(x / 2, y / 2, 1, 95) - 0.5f);
+        if (!canvas) return grain;
+        const float warp = std::sin(78 * kPi * u + std::sin(4 * kPi * v));
+        const float weft = std::sin(88 * kPi * v + std::cos(2 * kPi * u));
+        return grain + 0.4f * (warp + weft);
+    }
+
+    // Trois moyennes glissantes par axe. Le prolongement est périodique
+    // avant le calcul des pentes, y compris au raccord entre deux tuiles.
+    void soften(std::vector<float>& tile) const
+    {
+        if (smooth == 1) return;
+        std::vector<float> tmp(tile.size());
+        for (int pass = 0; pass < 3; ++pass)
+            for (int axis = 0; axis < 2; ++axis) {
+                for (int j = 0; j < period; ++j) {
+                    const auto at = [&](int i) { return axis ? index(j, i) : index(i, j); };
+                    const int first = -smooth / 2;
+                    double sum = 0;
+                    for (int k = 0; k < smooth; ++k) sum += tile[at(first + k)];
+                    for (int i = 0; i < period; ++i) {
+                        tmp[at(i)] = static_cast<float>(sum / smooth);
+                        sum += tile[at(first + i + smooth)] - tile[at(first + i)];
+                    }
+                }
+                tile.swap(tmp);
+            }
+    }
+};
+
+void glass(Win& win, const Effect& e, const Rect& bounds)
 {
-    x /= s;
-    y /= s;
-    if (kind == "canvas") return weave(x, y, 3.5f, 0.18f);
-    if (kind == "blocks") {
-        const float b = 18;
-        const float u = remEuclid(x, b) / b, v = remEuclid(y, b) / b;
-        return std::min(std::min(std::min(u, 1 - u), std::min(v, 1 - v)) * 4, 1.0f);
+    const Refraction r(e);
+    const int limit = r.reach();
+    if (!limit) return;
+    const int n = r.period;
+    std::vector<float> tile(static_cast<size_t>(r.base * r.base));
+    for (int y = 0; y < r.base; ++y)
+        for (int x = 0; x < r.base; ++x) tile[y * r.base + x] = r.height(x, y);
+    if (r.base != n) tile = scaleSurface(tile, r.base, r.base, n, n);
+    r.soften(tile);
+    double energy = 0;
+    for (int i = 0; i < n * n; ++i) {
+        const float dx = tile[i] - tile[r.index(i % n - 1, i / n)];
+        const float dy = tile[i] - tile[r.index(i % n, i / n - 1)];
+        energy += dx * dx + dy * dy;
     }
-    if (kind == "frosted") return fbm(x / 2.5f, y / 2.5f, 95);
-    if (kind == "tinyLens") {
-        const float p = 12;
-        const float u = (remEuclid(x, p) / p - 0.5f) * 2, v = (remEuclid(y, p) / p - 0.5f) * 2;
-        return std::sqrt(std::max(1 - (u * u + v * v), 0.0f));
-    }
-    return 0.5f;
+    const float gain = energy > 0 ? r.sigma * static_cast<float>(std::sqrt(2 * n * n / energy)) : 0;
+    const auto offset = [&](float slope) {
+        return std::clamp(toInt(std::round(r.bias + gain * slope)), -limit, limit);
+    };
+    std::vector<std::pair<int, int>> field(tile.size());
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const float a = tile[y * n + x];
+            field[y * n + x] = {offset(a - tile[r.index(x - 1, y)]), offset(a - tile[r.index(x, y - 1)])};
+        }
+    // La mire montre un prolongement côté gauche et haut et un retour
+    // en miroir à droite et en bas. Seul le bord du document intervient.
+    const auto sample = [](int v, int start, int size) {
+        const int end = start + size - 1;
+        return std::max(start, v > end ? end - (v - end) : v);
+    };
+    const Win src{win.x0, win.y0, win.w, win.h, win.c};
+    each(win, [&](size_t i, int x, int y) {
+        const auto [dx, dy] = field[r.index(x - bounds.x, y - bounds.y)];
+        win.c[i] = src.at(sample(x + dx, bounds.x, bounds.w), sample(y + dy, bounds.y, bounds.h));
+    });
 }
 
 // Points des cellules les plus proches (distances au premier et au deuxième, et le premier)
@@ -712,12 +837,6 @@ void halftone(Win& win, const Effect& e, const Rect& bounds)
     });
 }
 
-size_t daubsRadius(const Effect& e)
-{
-    const std::string t = e.choice("brushType");
-    const bool wide = t == "wideSharp" || t == "wideBlurry";
-    return toSize(std::max(e.get("brushSize") / 2 * (wide ? 1.5f : 1.0f), 1.0f));
-}
 float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), 3.0f, 50.0f); }
 // Les trois primaires pures donnent 85 sur les mires de la galerie. L'arrondi
 // supérieur de la moyenne est visible dans les pentes de Bas-relief.
@@ -966,21 +1085,10 @@ void angledStrokes(Win& win, const Effect& e)
     sharpenStrokes(win, down, sharp);
 }
 
-// La médiane s'applique à la source prolongée. Prolonger la médiane
-// elle-même changerait les contours qui touchent un bord de l'image.
-std::vector<uint8_t> medianPlane(const Win& win, size_t channel, int side, int margin)
+std::vector<uint8_t> squareRank(const std::vector<uint8_t>& src, int w, int h, int side, int rank)
 {
-    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     const int stride = w + side - 1;
-    const int pad = margin + side / 2;
-    std::vector<uint8_t> src(static_cast<size_t>(stride) * (h + side - 1));
-    parallelFor(static_cast<size_t>(h + side - 1), [&](size_t y) {
-        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
-        for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(strokeByte(row[std::clamp(x - pad, 0, win.w - 1)][channel]));
-    });
-    if (side == 1) return src;
     std::vector<uint8_t> result(static_cast<size_t>(w) * h);
-    const int rank = (side * side - 1) / 2;
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         StrokeHistogram hist;
         const auto update = [&](int x, int delta) {
@@ -994,6 +1102,79 @@ std::vector<uint8_t> medianPlane(const Win& win, size_t channel, int side, int m
         }
     });
     return result;
+}
+
+// Le rang se calcule sur la source prolongée. Prolonger la sortie
+// elle-même changerait les contours qui touchent un bord de l'image.
+std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int rank, int margin)
+{
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    const int stride = w + side - 1;
+    const int pad = margin + side / 2;
+    std::vector<uint8_t> src(static_cast<size_t>(stride) * (h + side - 1));
+    parallelFor(static_cast<size_t>(h + side - 1), [&](size_t y) {
+        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(strokeByte(row[std::clamp(x - pad, 0, win.w - 1)][channel]));
+    });
+    if (side == 1) return src;
+    return squareRank(src, w, h, side, rank);
+}
+
+// La brosse simple retient les tons clairs du voisinage. La taille
+// commande son diamètre, indépendamment de la finition choisie.
+void paintDaubs(Win& win, const Effect& e)
+{
+    const int size = toInt(std::round(e.get("brushSize")));
+    const int rank = (4 * (size * size - 1) + 2) / 5;
+    const float sharp = e.get("sharpness") / 4;
+    const auto brush = e.choice("brushType");
+    const bool simple = brush == "simple";
+    const int margin = simple ? 1 : 4;
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    for (size_t c = 0; c < 3; ++c) {
+        const auto paint = rankPlane(win, c, size, rank, margin);
+        // Les brosses composées accentuent une première fois à gain fixe.
+        // Écrêter avant le passage réglable conserve les noirs et les blancs.
+        const auto sharpen = [](const std::vector<uint8_t>& src, int width, int height, float gain) {
+            std::vector<uint8_t> result(static_cast<size_t>(width - 2) * (height - 2));
+            parallelFor(static_cast<size_t>(height - 2), [&](size_t y) {
+                for (int x = 0; x < width - 2; ++x) {
+                    const size_t j = (y + 1) * width + x + 1;
+                    const int d = 4 * src[j] - src[j - 1] - src[j + 1] - src[j - width] - src[j + width];
+                    const float value = src[j] + gain * static_cast<float>(d);
+                    result[y * (width - 2) + x] = static_cast<uint8_t>(std::clamp(toInt(std::floor(value + 0.25f)), 0, 255));
+                }
+            });
+            return result;
+        };
+        auto finish = sharpen(paint, w, h, simple ? sharp : 1);
+        if (simple) {
+            for (size_t i = 0; i < finish.size(); ++i) win.c[i][c] = static_cast<float>(finish[i]) / 255;
+            continue;
+        }
+        finish = sharpen(finish, w - 2, h - 2, sharp);
+        const int width = w - 4;
+        if (brush == "wideSharp") {
+            each(win, [&](size_t i, int x, int y) {
+                const size_t j = static_cast<size_t>(y - win.y0 + 2) * width + (x - win.x0 + 2);
+                const int sum = finish[j] + finish[j - 1] + finish[j - width] + finish[j - width - 1];
+                win.c[i][c] = static_cast<float>(sum / 4) / 255;
+            });
+            continue;
+        }
+        const int level = brush == "lightRough" ? 19 : brush == "darkRough" ? 4 : 12;
+        const auto result = squareRank(finish, win.w, win.h, 5, level);
+        if (brush == "sparkle") {
+            const auto lights = squareRank(finish, win.w, win.h, 5, 19);
+            const auto shadows = squareRank(finish, win.w, win.h, 5, 4);
+            for (size_t i = 0; i < result.size(); ++i) {
+                const float contrast = static_cast<float>(lights[i] - shadows[i]);
+                win.c[i][c] = clamp01((result[i] + contrast * 0.55f * smoothstep(25, 180, contrast)) / 255);
+            }
+        } else {
+            for (size_t i = 0; i < result.size(); ++i) win.c[i][c] = static_cast<float>(result[i]) / 255;
+        }
+    }
 }
 
 // Sur les mires de la galerie, le passage par TSV arrondit la saturation
@@ -1138,7 +1319,7 @@ void galleryEdges(Win& win, const Effect& e)
     // mesure celle de la valeur après avoir lissé les canaux séparément.
     std::vector<uint8_t> tone;
     for (size_t c = 0; c < 3; ++c) {
-        auto plane = medianPlane(win, c, side, margin);
+        auto plane = rankPlane(win, c, side, (side * side - 1) / 2, margin);
         if (e.filter == GlowingEdges) {
             ranges(plane, [&](size_t i, int range) {
                 win.c[i][c] = static_cast<float>(std::min(255, (range * brightness + 1) / 2)) / 255;
@@ -1400,18 +1581,7 @@ struct GalleryRelief {
         std::vector<float> original(width * height);
         for (int y = 0; y < height; ++y)
             for (int x = 0; x < width; ++x) original[y * width + x] = surface(kind, x, y);
-        const auto at = [&](int x, int y) { return original[((y + height) % height) * width + (x + width) % width]; };
-        std::vector<float> scaled(static_cast<size_t>(w * h));
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                const float fx = (static_cast<float>(x) + 0.5f) * width / static_cast<float>(w) - 0.5f;
-                const float fy = (static_cast<float>(y) + 0.5f) * height / static_cast<float>(h) - 0.5f;
-                const int ix = toInt(std::floor(fx)), iy = toInt(std::floor(fy));
-                const float dx = fx - static_cast<float>(ix), dy = fy - static_cast<float>(iy);
-                const float a = std::lerp(at(ix, iy), at(ix + 1, iy), dx);
-                const float b = std::lerp(at(ix, iy + 1), at(ix + 1, iy + 1), dx);
-                scaled[y * w + x] = std::lerp(a, b, dy);
-            }
+        const auto scaled = scaleSurface(original, width, height, w, h);
         const float gain = e.flag("invert") ? -relief : relief;
         const auto sample = [&](int x, int y) { return scaled[((y + h) % h) * w + (x + w) % w]; };
         const bool sandstone = kind == "sandstone";
@@ -1812,7 +1982,7 @@ int reach(const std::vector<Effect>& effects)
             r = 2 * (size + neonRadius(size));
             break;
         }
-        case PaintDaubs: r = kuwaharaReach(daubsRadius(e)) + gs(1.5f) + 1; break;
+        case PaintDaubs: r = toInt(std::round(g("brushSize"))) / 2 + (e.choice("brushType") == "simple" ? 1 : 4); break;
         case PaletteKnife:
             r = (toInt(std::round(g("strokeSize"))) / 2) * (4 - toInt(std::round(g("strokeDetail")))) + (g("softness") >= 0.5f ? 1 : 0);
             break;
@@ -1829,7 +1999,7 @@ int reach(const std::vector<Effect>& effects)
         case InkOutlines: return 1 << 20; // histogramme sur toute l'image
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
         case SprayedStrokes: r = toInt(std::ceil(g("sprayRadius"))) + toInt(g("strokeLength") / 2) + 3; break;
-        case Glass: r = toInt(std::ceil(g("distortion") * 2)) + 2; break;
+        case Glass: r = Refraction(e).reach(); break;
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
         case PlasticWrap:
         case BasRelief: r = 2 * (reliefSide(e) / 2 + toInt(std::round(g("smoothness"))) / 2) + 1; break;
@@ -1887,27 +2057,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     case NeonGlow: neonGlow(win, e); break;
-    case PaintDaubs: {
-        const std::string ty = e.choice("brushType");
-        kuwahara(win, daubsRadius(e));
-        const float sharp = g("sharpness") / 40;
-        if (ty == "wideBlurry") blur3(win.c, w, h, 1.5f);
-        else if (ty == "wideSharp") unsharp(win, 1.5f, sharp * 4);
-        else unsharp(win, 1.2f, sharp * 2.5f);
-        if (ty == "lightRough" || ty == "darkRough" || ty == "sparkle") {
-            const std::vector<float> edges = ty == "sparkle" ? gradMag(win.lum(), w, h) : std::vector<float>();
-            each(win, [&](size_t i, int x, int y) {
-                const float n = fbm(static_cast<float>(x) / 2, static_cast<float>(y) / 2, 41) - 0.5f;
-                if (ty == "lightRough") win.c[i] = map(win.c[i], [n](float v) { return v + std::max(n, 0.0f) * 0.35f; });
-                else if (ty == "darkRough") win.c[i] = map(win.c[i], [n](float v) { return v * (1 - std::max(n, 0.0f) * 0.7f); });
-                else {
-                    const float k = clamp01(edges[i] * 4) * smoothstep(0.75f, 0.95f, hash01(x, y, 0, 42)) * 0.8f;
-                    win.c[i] = map(win.c[i], [k](float v) { return v + k; });
-                }
-            });
-        }
-        break;
-    }
+    case PaintDaubs: paintDaubs(win, e); break;
     case PaletteKnife: paletteKnife(win, e); break;
     case PlasticWrap: plasticWrap(win, e, bounds); break;
     case PosterEdges: posterEdges(win, e); break;
@@ -1976,20 +2126,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Glass: {
-        const float dist = g("distortion"), step = 0.5f + g("smoothness") * 0.5f;
-        const std::string kind = e.choice("texture");
-        const float s = std::clamp(g("scaling") / 100, 0.5f, 2.0f), sign = e.flag("invert") ? -1.0f : 1.0f, mx = dist * 2;
-        const Win src{win.x0, win.y0, w, h, win.c};
-        each(win, [&](size_t i, int x, int y) {
-            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
-            const float gx = texture(kind, fx + step, fy, s) - texture(kind, fx - step, fy, s);
-            const float gy = texture(kind, fx, fy + step, s) - texture(kind, fx, fy - step, s);
-            const float dx = std::clamp(gx * sign * dist * 3, -mx, mx), dy = std::clamp(gy * sign * dist * 3, -mx, mx);
-            win.c[i] = src.sample(fx + 0.5f + dx, fy + 0.5f + dy);
-        });
-        break;
-    }
+    case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
         const float s = 2 + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;
         const Win src{win.x0, win.y0, w, h, win.c};

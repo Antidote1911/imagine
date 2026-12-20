@@ -21771,6 +21771,98 @@ void testFilterGallery()
         e.set("directionBalance", 0);
         CHECK((corner() == std::array<int, 6>{}));
     }
+    // Verre. Le rouge et le vert codent les coordonnées. Le bleu permet de
+    // repérer un mélange de pixels, et l'alpha doit rester à sa place.
+    {
+        constexpr int side = 384;
+        constexpr img::Rect area{-700, -40, side, side};
+        img::FloatImage coord(side * side * 4);
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) {
+                float* p = &coord[4 * (y * side + x)];
+                p[0] = float(x) / 512;
+                p[1] = float(y) / 512;
+                p[2] = float((x + 3 * y) % 17) / 16;
+                p[3] = float((x + y) % 13) / 16;
+            }
+        auto e = g::makeEffect(g::find("glass"));
+        e.set("distortion", 0);
+        auto p = coord;
+        g::apply({e}, p, side, side, area.x, area.y, area);
+        CHECK(p == coord && g::reach({e}) == 0);
+        e.set("distortion", 5);
+        for (int type = 0; type < 4; ++type) {
+            e.set("texture", float(type));
+            const int r = g::reach({e}), period = type == 3 ? 111 : 128;
+            CHECK(r > 0 && r < 64);
+            p = coord;
+            g::apply({e}, p, side, side, area.x, area.y, area);
+            double squares = 0;
+            for (int y = 64; y < 64 + period; ++y)
+                for (int x = 64; x < 64 + period; ++x) {
+                    const int i = 4 * (y * side + x);
+                    const int dx = int(512 * p[i]) - x, dy = int(512 * p[i + 1]) - y;
+                    CHECK(std::abs(dx) <= r && std::abs(dy) <= r);
+                    CHECK(p[i + 2] == coord[i + 4 * (dy * side + dx) + 2] && p[i + 3] == coord[i + 3]);
+                    for (int stride : {4 * period, 4 * period * side}) {
+                        CHECK(p[i] - coord[i] == p[i + stride] - coord[i + stride]);
+                        CHECK(p[i + 1] - coord[i + 1] == p[i + stride + 1] - coord[i + stride + 1]);
+                    }
+                    squares += dx * dx + dy * dy;
+                }
+            // Écart quadratique relevé sur une période de chaque matériau.
+            const double rms = std::sqrt(squares / (2 * period * period));
+            CHECK(std::abs(rms - std::array{5.3, 7.1, 4.3, 12.7}[type]) < 0.5);
+        }
+        // Lissage maximal sur les lentilles, puis déformation maximale
+        // avec une image plus petite que la portée, y compris sur un axe seul.
+        e.set("smoothness", 15);
+        p = coord;
+        g::apply({e}, p, side, side, area.x, area.y, area);
+        CHECK(p[4 * (100 * side + 100)] == 99.f / 512);
+        e.set("smoothness", 1);
+        e.set("distortion", 20);
+        e.set("scaling", 200);
+        e.set("invert", 1);
+        img::FloatImage line(4 * 3, 0.25f);
+        g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
+        CHECK(line == img::FloatImage(4 * 3, 0.25f));
+    }
+    // Barbouillage. Marche de la mire RVB avec la taille par défaut.
+    // Les brosses claires et sombres déplacent le bord différemment.
+    {
+        auto e = g::makeEffect(g::find("paintDaubs"));
+        const auto step = [&](int type) {
+            e.set("brushType", float(type));
+            img::FloatImage p(32 * 4, 0.75f);
+            for (int x = 0; x < 32; ++x) std::fill_n(&p[4 * x], 3, (x < 16 ? 119.f : 136.f) / 255);
+            g::apply({e}, p, 32, 1, 0, 0, {0, 0, 32, 1});
+            std::array<int, 6> out{};
+            for (size_t j = 0; j < out.size(); ++j) {
+                out[j] = int(std::lround(255 * p[4 * (j + 12)]));
+                CHECK(p[4 * (j + 12) + 3] == 0.75f);
+            }
+            return out;
+        };
+        CHECK((step(0) == std::array{119, 89, 166, 136, 136, 136}));
+        e.set("sharpness", 0);
+        CHECK((step(1) == std::array{119, 136, 136, 136, 136, 136}));
+        CHECK((step(2) == std::array{102, 102, 102, 102, 136, 136}));
+        CHECK((step(3) == std::array{119, 110, 127, 144, 136, 136}));
+        CHECK((step(4) == std::array{119, 119, 136, 136, 136, 136}));
+        e.set("sharpness", 7);
+        img::FloatImage bw(32 * 4, 1);
+        for (int x = 0; x < 16; ++x) std::fill_n(&bw[x * 4], 3, 0.f);
+        e.set("brushType", 3);
+        g::apply({e}, bw, 32, 1, 0, 0, {0, 0, 32, 1});
+        CHECK(bw[4 * 13] == 0 && bw[4 * 14] == 127.f / 255 && bw[4 * 15] == 1);
+        e.set("sharpness", 0);
+        e.set("brushSize", 1);
+        CHECK((step(0) == std::array{119, 119, 119, 119, 136, 136}));
+        e.set("brushSize", 50);
+        CHECK(g::reach({e}) == 26);
+        CHECK((step(0) == std::array{136, 136, 136, 136, 136, 136}));
+    }
     // Couteau à palette. Avec dix échantillons, cinq de chaque
     // côté, la valeur la plus sombre gagne. Le mélange des teintes
     // reste le même quand le détail impose plusieurs passages.
@@ -22119,7 +22211,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

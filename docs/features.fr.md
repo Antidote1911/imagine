@@ -939,6 +939,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le lissage médian. Croisillons superpose jusqu’à trois passages de traits en diagonale.
   Couteau à palette reprend la valeur la plus fréquente dans le voisinage. La taille du trait
   détermine aussi la zone où les couleurs se mélangent.
+  Dans Barbouillage, la taille du pinceau règle la zone où les tons clairs s’étendent. La netteté
+  renforce leurs contours avant la finition de la brosse. Le rendu peut différer de Photoshop
+  pour Scintillement ou quand la taille change.
+  Verre déplace les pixels entiers en suivant le relief de la texture. Le lissage atténue les
+  déformations et l’inversion les fait changer de sens. Les quatre textures sont calculées par
+  Imagine. La position des grains peut différer de celle de Photoshop.
   Dans Diagonales, la balance répartit les traits montants et descendants selon les tons de
   l’image. La netteté accentue le résultat. Contour lumineux lisse chaque canal par une médiane,
   puis éclaire les écarts locaux selon la largeur et la luminosité choisies.
