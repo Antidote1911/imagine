@@ -15,6 +15,40 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Version 0.27.0
+
+- [x] Accueil. « Demander » propose la vignette à l’enregistrement interactif en Imagine, PSD ou PSB.
+      Un dialogue unique permet de choisir indépendamment la vignette et l’image fusionnée.
+- [x] Correction de l’objectif. Cadran d’angle, chargement de plusieurs profils locaux et recherche par
+      fabricant, boîtier et objectif parmi les 16 derniers profils LCP. La distance du sujet dans les EXIF
+      complète la focale et l’ouverture, y compris en traitement par lot.
+- [x] Filtre dynamique Correction de l’objectif. Le document Imagine et les actions emportent le profil
+      et les réglages. L’aperçu repart de l’image avant le filtre et réduit les grandes photos par lignes.
+- [x] Options d’enregistrement. Cache JPEG avec couleur de premier plan, d’arrière-plan, blanc, noir
+      ou couleur personnalisée. Choix de l’ordre des pixels en TIFF et des octets pour une image aplatie.
+      Targa 16 bits RVB 5:5:5, compression RLE facultative et DDS BC4 ou BC5.
+- [x] Relecture TIFF. Les couches alpha, les avertissements et le profil d’une image précédente ne
+      sont plus repris en cas de réutilisation du tampon.
+- [x] Retouche beauté 2.1.0. Quatre préréglages et trois onglets dans le module WebAssembly.
+- [x] Taille de l’image et de la zone de travail. Unité Colonnes et gouttière réglables dans
+      Unités et règles. Poids de l’image selon le mode et la profondeur. Aperçu du rééchantillonnage,
+      avec zoom et déplacement, dans Taille de l’image.
+- [x] Échantillonnage. Réglage distinct pour la Baguette magique et suivi des points et de leur
+      mode d’affichage lors du recadrage en perspective, de l’annulation et du rétablissement.
+- [x] Navigation. Zoom et rotation au pavé tactile, cadrage des vues tournées et raccourcis
+      d’outils temporaires. Relâcher une touche pendant un trait laisse le geste se terminer.
+- [x] Retouche. Dynamique de forme et Diffusion pour les tampons, intensité commune à Goutte d’eau,
+      Netteté et Doigt, couverture maximale par centre avec Protéger les détails. Netteté et Doigt
+      travaillent en mode Normal hors du RVB 8 bits.
+- [x] Forme d’historique artistique en 16 bits. Le motif du refus dépend de la source, du calque,
+      de sa visibilité, de ses verrous et du contenu du groupe.
+- [x] Pot de peinture en couleurs indexées. Seuil et Fondu, lissage désactivé, alerte en mode
+      Effacer et étape d’historique sous 50 % d’opacité. Le Remplissage de contour indique aussi Seuil.
+- [x] Filtre Personnalisé. Chargement et enregistrement des fichiers Photoshop ACF, avec vérification
+      de la grille, de l’échelle et du décalage avant tout changement de l’aperçu.
+- [x] Remplissage en dégradé. Déplacement du centre sur l’image depuis la boîte et réinitialisation
+      de l’alignement dans le cadre du masque ou du document.
+
 ### Version 0.26.0
 
 - [x] PSD et PSB. Les ressources et blocs inconnus du document et des calques survivent à un
@@ -118,18 +152,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 - [ ] Accueil. L'icône générique reste pour les fichiers sans aperçu exploitable qui dépassent les limites
       de décodage et les PSD et PSB sans JPEG ni image fusionnée véritable. Pour limiter le coût à l'enregistrement,
-      Imagine omet le PNG au-delà de 64 Mipixels ou de 512 Mipixels cumulés sur les calques. Comme pour le JPEG
-      des PSD, « Jamais » désactive l'écriture et « Demander » suit « Toujours » sans poser la question.
+      Imagine omet le PNG au-delà de 64 Mipixels ou de 512 Mipixels cumulés sur les calques.
+      En traitement non interactif, « Demander » conserve la vignette et l’image fusionnée.
 - [ ] Maquettes. Les libellés français de la boîte « Paramètres de la maquette » restent à vérifier.
       Ils sont déduits de l'anglais.
-- [ ] Boîtes d'options d'enregistrement : Options JPEG sans Cache ni nombre de Balayages (grisés : le codeur JPEG de Qt
-      pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
-      non plus) ; Ligne de base optimisée passe par l'écriture optimisée de Qt (tables de Huffman
-      ajustées, aussi en 4:2:0, où PhotoCraft garde les tables standard à cause de son décodeur) ; Options TIFF sans
-      compression JPEG ni ordre des pixels par couche. L’ordre des octets est automatique, Macintosh avec
-      les calques et IBM PC sans eux. La note sur la taille des fichiers reste à ajouter. Options Targa, 16 bits/pixel
-      grisé (absent de PhotoCraft), Compresser (RLE) coché et grisé (l'encodeur compresse toujours) ; Options DDS
-      sans BC4 ni BC5 (que le codeur écrit, mais que PhotoCraft n'offre pas à l'enregistrement)
+- [ ] Options JPEG. Le codeur Qt ne permet pas de choisir le nombre de balayages progressifs.
+      La ligne de base optimisée ajuste aussi les tables de Huffman en 4:2:0. Options TIFF.
+      La compression JPEG reste à faire. Les calques exigent encore l’ordre Macintosh.
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
       ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
@@ -152,9 +181,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 #### Correction, sélection et effets
 
-- [ ] Correction de l’objectif. Il reste les recherches en ligne et par fabricant et le cadran du réglage
-      Angle. À focale et ouverture identiques, Imagine retient la plus grande distance de mise au point
-      du profil. Sans EXIF, il prend la plus courte focale et la plus grande ouverture mesurées.
+- [ ] Correction de l’objectif. La recherche en ligne reste à faire. Sans EXIF, Imagine prend la plus
+      courte focale, la plus grande ouverture et la plus grande distance mesurées. Pour garder la correction
+      comme filtre dynamique avec son profil LCP, enregistrer en Imagine. Le PSD ne conserve que le rendu.
 - [ ] Sélection › Ciel : Photoshop emploie un modèle appris ; Imagine suit PhotoCraft (vraisemblance de couleur et de
       texture, croissance depuis le haut, mélange de gaussiennes, filtre guidé), toujours sur l'image fusionnée
 - [x] Zone de mise au point. Sept affichages, raccourcis et pinceaux d’ajout et de soustraction sur l’image.
@@ -211,21 +240,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       plus de 256 × 256 pixels (la réduction de la zone et de la sélection n'est pas portée) ; un aperçu en cours n'est
       pas interrompu (le calcul n'a pas d'arrêt : il finit, puis est écarté) ; pas de copie des pixels sous le pointeur
       pendant le glisser (seul le contour suit, comme pour la Pièce)
-- [ ] Échantillonnage de couleur : la pipette, l'échantillonnage et la baguette partagent la taille
-      d'échantillonnage ; les points
-      ne suivent pas la correction de perspective par recadrage
-- [ ] Rotation de l'affichage : angle positif dans le sens horaire (sens de Photoshop non vérifié, PhotoCraft
-      le tient d'une bibliothèque absente du clone) ; pas de rotation à deux doigts sur pavé tactile ni de
-      touche R maintenue pour un usage temporaire ; « Taille écran » ne tient pas compte de la rotation
+- [x] Échantillonnage de couleur. La pipette et les points partagent leur taille, indépendante de la
+      Baguette magique. Les points suivent la perspective du recadrage et les changements de géométrie
+      s’annulent avec l’image. Déplacer un point seul ne crée pas d’étape d’historique.
+- [x] Rotation de l’affichage. « Taille écran », le remplissage de l’écran et l’ajustement des calques,
+      des plans de travail et des fenêtres flottantes tiennent compte de la rotation et du format des pixels.
+- [x] Maintenir une lettre pour un outil temporaire. Durée de 200 à 2 000 ms dans Préférences › Outils.
+- [ ] Les gestes de pincement et de rotation dépendent des événements transmis par Qt et le pilote.
+      Le sens positif est horaire en vue normale. À confirmer sur pavé tactile physique.
 - [ ] Analyse (règles de PhotoCraft) : Échelle de mesure sans mesure de la longueur en pixels à la règle pendant que
       la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ;
       le journal ne garde ses lignes que jusqu'à la fermeture d'Imagine ; export en CSV (Photoshop :
       texte séparé par des tabulations) ; la taille du texte du marqueur d'échelle est convertie en pixels à la
       résolution du document, puis gardée telle quelle dans le calque de texte
-- [ ] Outils de retouche (règles de PhotoCraft) : les dynamiques de la forme ne s'appliquent pas aux tampons de
-      retouche ; Goutte d'eau, Netteté et Doigt gardent chacun leur Intensité (PhotoCraft la partage) ; la Netteté
-      avec « Protéger les détails » ne suit pas, comme PhotoCraft, la couverture déjà appliquée par des tampons de
-      même centre
 
 #### Filtres et réglages
 
@@ -233,14 +260,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
 - [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : « Echelle » grisée (absente de
-      PhotoCraft) ; Personnalisé : Charger… et Enregistrer… grisés ; Netteté optimisée : version de base de PhotoCraft
+      PhotoCraft) ; Netteté optimisée : version de base de PhotoCraft
       (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
       (CMJN) est grisée ; Flou radial : le centre se place dans le carré, sans aperçu des lignes du flou ; Dernier
       filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage répètent les pixels du bord du
       document
-- [ ] Dans la boîte de remplissage en dégradé, le centre ne se déplace pas par glissement sur l’image et
-      « Réinitialiser l’alignement » reste grisé. L’outil Dégradé permet de déplacer le centre.
-      Le panneau Propriétés permet de réinitialiser l’alignement.
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -321,8 +345,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 #### Dimensions, transformations et sortie
 
-- [ ] Taille de l'image : pas d'unité « Colonnes », pas d'aperçu
-- [ ] Taille de la zone de travail : pas d'unité « Colonnes »
+- [ ] L’aperçu de Taille de l’image rééchantillonne une fusion RVB 8 bits et passe par une vignette
+      pour les fortes réductions. Le résultat final recalcule chaque calque dans la profondeur du document.
 - [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
       de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de zoom dans l'aperçu, pas de
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
@@ -373,9 +397,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 #### Préférences et commandes
 
-- [ ] Préférences. Les pages Intégrations IA, Journal de l’historique, Disques de travail et Commandes
-      améliorées ne contiennent qu’une note. L’exportation rapide en SVG
-      et l’ancienne fonction « Exporter sous » restent grisés.
+- [ ] Préférences. Les pages Intégrations IA, Journal de l’historique et Disques de travail ne contiennent
+      qu’une note. L’exportation rapide en SVG et l’ancienne fonction « Exporter sous » restent grisées.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
 - [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer et la recherche restent à faire.
@@ -418,8 +441,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       fichiers PSB ne sont pas gérés ; le badge du panneau Calques est dessiné, pas l'icône de Photoshop
 - [ ] Filtres dynamiques (règles de PhotoCraft quand celles de Photoshop ne sont pas connues) : les filtres dont
       les réglages ne sont pas tous dans les champs de leur boîte restent grisés sur un objet dynamique (Fluidité,
-      Correction de l'objectif, rendus
-      Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
+      Grand-angle adaptatif, rendus Flammes, Cadre et Arbre) ; les modules externes ne deviennent pas des filtres dynamiques ; un filtre lu dans
       un fichier est reconstruit en rejouant sa boîte, cachée ; le masque filtrant peint n'est appliqué qu'à la
       fin du trait ; l'aperçu d'un filtre modifié montre aussi les filtres
       du dessus ; libellés du menu du clic droit et de la boîte d'options traduits de l'anglais ; dans un PSD, les
@@ -478,8 +500,6 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 - [ ] Filtres. En 32 bits, les couleurs passent en lumière linéaire. En Lab, les faces sombres de
       l’Extrusion modifient seulement la clarté là où PhotoCraft atténue aussi a et b.
-- [ ] Retouche. Netteté et Doigt conservent leur mode hors du RVB 8 bits alors que PhotoCraft revient à Normal.
-      La Forme d’historique artistique renvoie le même message de refus dans tous les cas en 16 bits.
 - [ ] Calculs qui passent encore par 8 bits (les pixels changés perdent leur précision, les autres restent exacts) : filtres
       Filter Factory (leurs formules comptent en 256 niveaux) ; image d'un contenu d'objet dynamique en bichromie ou multicouche
 - [ ] Modes et profondeurs, écarts avec PhotoCraft : encres d'une image multicouche imprimées à l'écran en 8 bits (leurs
@@ -1692,7 +1712,8 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 
 ### Modules externes
 
-- [ ] Retouche beauté. Ajouter les préréglages et organiser les réglages par sections.
+- [x] Retouche beauté 2.1.0. Quatre préréglages et trois onglets. Les extensions facultatives
+      `imaginePresets` et `imagineSection` sont aussi disponibles pour les autres modules WebAssembly.
 - [ ] WebAssembly. Le délai est vérifié entre les bandes. WAMR ne peut pas interrompre un appel
       en cours et limite chaque appel à 2³¹ − 1 instructions. L’aperçu affiche le calque seul dans la boîte.
       Les filtres dynamiques et les actions restent à prendre en charge pour ces modules.
@@ -1745,8 +1766,6 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
       à l’import. Pointes ramenées à 8 bits et à 2 500 pixels de côté au maximum.
 - [ ] L’alerte de symétrie du Pinceau mélangeur arrive au relâchement du premier trait.
       L’ouvrir pendant l’appui intercepterait le relâchement (#17385, #21614).
-- [ ] En couleurs indexées, le Pot de peinture en mode Effacer ne montre pas l’alerte de PhotoCraft.
-      Un pot sous 50 % ne crée pas d’état d’historique.
 
 ### Sélections, recadrage, tracés et transformations
 

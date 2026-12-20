@@ -185,6 +185,11 @@ Preferences Preferences::load()
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
     p.quietMode = s.value(QStringLiteral("prefs/quietMode"), p.quietMode).toBool();
     p.richTooltips = s.value(QStringLiteral("prefs/richTooltips"), p.richTooltips).toBool();
+    p.touchGestures = s.value(QStringLiteral("prefs/touchGestures"), p.touchGestures).toBool();
+    p.trackpadPinch = s.value(QStringLiteral("prefs/trackpadPinch"), p.trackpadPinch).toBool();
+    p.trackpadRotate = s.value(QStringLiteral("prefs/trackpadRotate"), p.trackpadRotate).toBool();
+    p.springTools = s.value(QStringLiteral("prefs/springTools"), p.springTools).toBool();
+    p.springTimingMs = std::clamp(s.value(QStringLiteral("prefs/springTimingMs"), p.springTimingMs).toInt(), 200, 2000);
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
@@ -234,6 +239,13 @@ Preferences Preferences::load()
         const double value = s.value(key, fallback).toDouble();
         return value >= 1 && value <= 10000 ? value : fallback;
     };
+    const auto columnLength = [&](const QString& key, double fallback, double min) {
+        bool ok = false;
+        const double value = s.value(key, fallback).toDouble(&ok);
+        return ok && value >= min && value <= 10000 ? value : fallback;
+    };
+    p.columnWidth = columnLength(QStringLiteral("prefs/columnWidth"), p.columnWidth, 0.01);
+    p.columnGutter = columnLength(QStringLiteral("prefs/columnGutter"), p.columnGutter, 0);
     p.printResolution = resolution(QStringLiteral("prefs/printResolution"), p.printResolution);
     p.screenResolution = resolution(QStringLiteral("prefs/screenResolution"), p.screenResolution);
     p.typeUnit = std::clamp(s.value(QStringLiteral("prefs/typeUnit"), p.typeUnit).toInt(), 0, 2);
@@ -271,6 +283,11 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
     s.setValue(QStringLiteral("prefs/quietMode"), quietMode);
     s.setValue(QStringLiteral("prefs/richTooltips"), richTooltips);
+    s.setValue(QStringLiteral("prefs/touchGestures"), touchGestures);
+    s.setValue(QStringLiteral("prefs/trackpadPinch"), trackpadPinch);
+    s.setValue(QStringLiteral("prefs/trackpadRotate"), trackpadRotate);
+    s.setValue(QStringLiteral("prefs/springTools"), springTools);
+    s.setValue(QStringLiteral("prefs/springTimingMs"), springTimingMs);
     s.setValue(QStringLiteral("prefs/wheelZooms"), wheelZooms);
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
@@ -315,6 +332,8 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/gridUnit"), gridUnit);
     s.setValue(QStringLiteral("prefs/rulerUnit"), rulerUnit);
     s.setValue(QStringLiteral("prefs/typeUnit"), typeUnit);
+    s.setValue(QStringLiteral("prefs/columnWidth"), columnWidth);
+    s.setValue(QStringLiteral("prefs/columnGutter"), columnGutter);
     s.setValue(QStringLiteral("prefs/printResolution"), printResolution);
     s.setValue(QStringLiteral("prefs/screenResolution"), screenResolution);
     for (int i = 0; i < 4; ++i) {
@@ -546,7 +565,21 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* arrows = check(QCoreApplication::translate("Preferences", "Les flèches tournent la pointe de la forme"), prefs.arrowsRotateTip);
     arrows->setObjectName(QStringLiteral("arrowsRotateTip"));
     auto* tools = new QVBoxLayout;
-    tools->addWidget(check(QCoreApplication::translate("Preferences", "Activer les gestes"), false, false));
+    auto* gestures = check(QCoreApplication::translate("Preferences", "Activer les gestes"), prefs.touchGestures);
+    gestures->setObjectName(QStringLiteral("touchGestures"));
+    tools->addWidget(gestures);
+    auto* spring = check(QCoreApplication::translate("Preferences", "Raccourcis d’outils temporaires"), prefs.springTools);
+    spring->setObjectName(QStringLiteral("springTools"));
+    tools->addWidget(spring);
+    auto* timing = spin(200, 2000, prefs.springTimingMs);
+    timing->setSingleStep(50);
+    timing->setSuffix(QStringLiteral(" ms"));
+    timing->setObjectName(QStringLiteral("springTimingMs"));
+    auto* sensitivity = new QFormLayout;
+    sensitivity->addRow(QCoreApplication::translate("Preferences", "Durée de maintien de la touche"), timing);
+    tools->addLayout(sensitivity);
+    sensitivity->setRowVisible(timing, spring->isChecked());
+    QObject::connect(spring, &QCheckBox::toggled, sensitivity, [=](bool on) { sensitivity->setRowVisible(timing, on); });
     tools->addWidget(animated);
     tools->addWidget(resizes);
     tools->addWidget(wheel);
@@ -785,6 +818,19 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     typeUnit->addItems({names[4], names[0], names[3]});
     typeUnit->setCurrentIndex(prefs.typeUnit);
     units->addRow(QCoreApplication::translate("Preferences", "Texte :"), typeUnit);
+    auto* columns = new QFormLayout;
+    const auto columnField = [&](const QString& name, const QString& label, double& value, double minimum) {
+        auto* field = new QDoubleSpinBox;
+        field->setObjectName(name);
+        field->setDecimals(2);
+        field->setRange(minimum, 10000);
+        field->setSuffix(QCoreApplication::translate("Preferences", " pt"));
+        field->setValue(value);
+        columns->addRow(label, field);
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&value](double v) { value = v; });
+    };
+    columnField(QStringLiteral("columnWidth"), QCoreApplication::translate("Preferences", "Largeur :"), prefs.columnWidth, 0.01);
+    columnField(QStringLiteral("columnGutter"), QCoreApplication::translate("Preferences", "Gouttière :"), prefs.columnGutter, 0);
     auto* resolutions = new QFormLayout;
     const auto resolutionField = [&](const QString& name, const QString& label, double& value) {
         auto* field = new QDoubleSpinBox;
@@ -799,6 +845,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     resolutionField(QStringLiteral("printResolution"), QCoreApplication::translate("Preferences", "Résolution d'impression :"), prefs.printResolution);
     resolutionField(QStringLiteral("screenResolution"), QCoreApplication::translate("Preferences", "Résolution de l'écran :"), prefs.screenResolution);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Unités"), units),
+                           group(QCoreApplication::translate("Preferences", "Taille des colonnes"), columns),
                            group(QCoreApplication::translate("Preferences", "Résolutions prédéfinies des nouveaux documents"), resolutions)}));
 
     // Repères, grille et tranches, dans la disposition de Photoshop
@@ -1083,6 +1130,22 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
         QObject::connect(c, &QCheckBox::toggled, &dlg, [&prefs, field](bool on) { prefs.*field = on; });
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options de texte"), typeBox),
                            group(QCoreApplication::translate("Preferences", "Orthographe"), spellingBox)}));
+    auto* improved = new QVBoxLayout;
+    auto* gesturesAlso = check(gestures->text(), prefs.touchGestures);
+    gesturesAlso->setObjectName(QStringLiteral("enhancedGestures"));
+    improved->addWidget(gesturesAlso);
+    QObject::connect(gestures, &QCheckBox::toggled, gesturesAlso, &QCheckBox::setChecked);
+    QObject::connect(gesturesAlso, &QCheckBox::toggled, gestures, &QCheckBox::setChecked);
+    auto* pinch = check(QCoreApplication::translate("Preferences", "Zoomer par pincement sur le pavé tactile"), prefs.trackpadPinch);
+    pinch->setObjectName(QStringLiteral("trackpadPinch"));
+    auto* rotate = check(QCoreApplication::translate("Preferences", "Faire pivoter l’affichage avec le pavé tactile"), prefs.trackpadRotate);
+    rotate->setObjectName(QStringLiteral("trackpadRotate"));
+    for (auto* box : {pinch, rotate}) {
+        improved->addWidget(box);
+        box->setEnabled(gestures->isChecked());
+        QObject::connect(gestures, &QCheckBox::toggled, box, &QCheckBox::setEnabled);
+    }
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Gestes"), improved)}));
     while (stack->count() < static_cast<int>(std::size(kPages))) stack->addWidget(notYet());
     for (const Page& p : kPages) list->addItem(QCoreApplication::translate("Preferences", p.title));
     list->ensurePolished();
@@ -1210,6 +1273,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.showTooltips = tooltips->isChecked();
     prefs.quietMode = quiet->isChecked();
     prefs.richTooltips = richSaved;
+    prefs.touchGestures = gestures->isChecked();
+    prefs.trackpadPinch = pinch->isChecked();
+    prefs.trackpadRotate = rotate->isChecked();
+    prefs.springTools = spring->isChecked();
+    prefs.springTimingMs = timing->value();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();

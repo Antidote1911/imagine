@@ -14,6 +14,7 @@
 #include "core/camerasettings.h"
 #include "filterdialogs.h"
 #include "filtergallery.h"
+#include "lensdialog.h"
 #include "session.h"
 
 #include "core/adjust.h"
@@ -194,7 +195,7 @@ bool MainWindow::smartFilterAllowed(const QString& id) const
                                       QStringLiteral("filter.render.flame"),
                                       QStringLiteral("filter.render.pictureFrame"), QStringLiteral("filter.render.tree"),
                                       QStringLiteral("filter.vanishingPoint"),
-                                      QStringLiteral("filter.lensCorrection"),    QStringLiteral("filter.adaptiveWideAngle"),
+                                      QStringLiteral("filter.adaptiveWideAngle"),
                                       QStringLiteral("filter.neuralFilters")};
     return !excluded.contains(id);
 }
@@ -269,6 +270,10 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     if (layer < 0 || layer >= s->doc().layerCount()) return {};
     // Une carte incorporée se calcule dans le cœur. Un filtre incomplet ne doit jamais rouvrir le sélecteur de fichier.
     if (id == QLatin1String("filter.distort.displace")) return {};
+    if (id == QLatin1String("filter.lensCorrection")) {
+        if (auto fn = recordedLensCorrection(f.values)) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
+        return {};
+    }
     if (id.startsWith(QLatin1String("filter.blurGallery.")) || id == QLatin1String("filter.render.lightingEffects") ||
         id == QLatin1String("filter.filterGallery")) {
         std::optional<FilterFn> fn;

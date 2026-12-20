@@ -472,7 +472,7 @@ bool decodeTga(const std::vector<uint8_t>& b, RasterImage& out, std::string& err
     return true;
 }
 
-std::vector<uint8_t> encodeTga(const RasterImage& img, std::string& error)
+std::vector<uint8_t> encodeTga(const RasterImage& img, std::string& error, bool rle, bool rgb555)
 {
     if (img.sample != RasterImage::Sample::U8) return fail(error, "Targa : 8 bits par couche seulement."), std::vector<uint8_t>();
     int type = 10, alpha = 0;
@@ -484,7 +484,11 @@ std::vector<uint8_t> encodeTga(const RasterImage& img, std::string& error)
     default: return fail(error, "Targa : disposition des couches impossible."), std::vector<uint8_t>();
     }
     if (img.width > 65535 || img.height > 65535) return fail(error, "Targa : 65535 × 65535 pixels au plus."), std::vector<uint8_t>();
-    const size_t bpp = static_cast<size_t>(img.channels()), row = img.rowBytes();
+    if (!rle) type -= 8;
+    if (rgb555 && img.layout != RasterImage::Layout::Rgb) return fail(error, "Targa 16 bits : image RVB attendue."), std::vector<uint8_t>();
+    const size_t bpp = rgb555 ? 2 : static_cast<size_t>(img.channels()), row = img.rowBytes();
+    if (img.width <= 0 || img.height <= 0 || img.data.size() < row * size_t(img.height))
+        return fail(error, "Targa : données de pixels incomplètes."), std::vector<uint8_t>();
     std::vector<uint8_t> out{0, 0, static_cast<uint8_t>(type), 0, 0, 0, 0, 0, 0, 0, 0, 0};
     for (int v : {img.width, img.height}) {
         out.push_back(static_cast<uint8_t>(v));
@@ -492,12 +496,23 @@ std::vector<uint8_t> encodeTga(const RasterImage& img, std::string& error)
     }
     out.push_back(static_cast<uint8_t>(bpp * 8));
     out.push_back(static_cast<uint8_t>(alpha)); // bits d'alpha, origine en bas à gauche
-    std::vector<uint8_t> px(row);
+    std::vector<uint8_t> px(size_t(img.width) * bpp);
     for (int y = img.height - 1; y >= 0; --y) {
-        std::memcpy(px.data(), &img.data[static_cast<size_t>(y) * row], row);
-        if (bpp >= 3)
-            for (size_t x = 0; x < static_cast<size_t>(img.width); ++x) std::swap(px[x * bpp], px[x * bpp + 2]);
-        tgaRow(px.data(), static_cast<size_t>(img.width), bpp, out);
+        const auto* src = img.data.data() + size_t(y) * row;
+        if (rgb555) {
+            const auto five = [](unsigned v) { return (v * 31 + 127) / 255; };
+            for (int x = 0; x < img.width; ++x, src += 3) {
+                const unsigned v = (five(src[0]) << 10) | (five(src[1]) << 5) | five(src[2]);
+                px[2 * x] = uint8_t(v);
+                px[2 * x + 1] = uint8_t(v >> 8);
+            }
+        } else {
+            std::memcpy(px.data(), src, row);
+            if (bpp >= 3)
+                for (size_t x = 0; x < static_cast<size_t>(img.width); ++x) std::swap(px[x * bpp], px[x * bpp + 2]);
+        }
+        if (rle) tgaRow(px.data(), static_cast<size_t>(img.width), bpp, out);
+        else out.insert(out.end(), px.begin(), px.end());
     }
     static const char footer[] = "\0\0\0\0\0\0\0\0TRUEVISION-XFILE.";
     out.insert(out.end(), footer, footer + 26); // avec le zéro final
@@ -988,16 +1003,17 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
         sample = S::U8;
         if (format == RasterFormat::Targa && gray && options.tgaBits != 0)
             warn("Un Targa de " + std::to_string(options.tgaBits) + " bits s'applique aux images RVB ; l'image en gris est écrite telle quelle.");
-        if (format == RasterFormat::Targa && !gray && options.tgaBits == 24) {
-            // 24 bits : les couleurs seules, posées sur du blanc sous la transparence ; aucune couche alpha (PhotoCraft tga_image)
+        if (format == RasterFormat::Targa && !gray && (options.tgaBits == 16 || options.tgaBits == 24)) {
+            // 16 ou 24 bits : les couleurs seules, posées sur du blanc sous la transparence.
+            const std::string bits = std::to_string(options.tgaBits);
             if (!image.extras.empty()) {
                 std::string names;
                 for (size_t k = 0; k < image.extras.size(); ++k)
                     names += (k ? ", « " : "« ") + (image.extras[k].name.empty() ? "Alpha " + std::to_string(k + 1) : image.extras[k].name) + " »";
-                warn("Un Targa 24 bits n'a pas d'alpha ; non enregistrée(s) : " + names + ".");
+                warn("Un Targa " + bits + " bits n'a pas d'alpha ; non enregistrée(s) : " + names + ".");
             }
             if (alpha) {
-                warn("Transparence posée sur du blanc : un Targa 24 bits n'a pas d'alpha.");
+                warn("Transparence posée sur du blanc : un Targa " + bits + " bits n'a pas d'alpha.");
                 matte = true;
             }
             alpha = false;
@@ -1058,7 +1074,7 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
         if (alpha) setRasterValue(r, i * nc + static_cast<size_t>(outColors), channel ? channel->a[i] : image.alpha ? a : 1.f);
     }
     switch (format) {
-    case RasterFormat::Targa: return encodeTga(r, error);
+    case RasterFormat::Targa: return encodeTga(r, error, options.tgaRle, options.tgaBits == 16 && !gray);
     case RasterFormat::Dds: return encodeDds(r, options.dds, error);
     case RasterFormat::Fits: return encodeFits(r, error);
     case RasterFormat::Cineon: return encodeCineon(r, error);

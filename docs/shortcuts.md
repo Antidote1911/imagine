@@ -16,6 +16,12 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 
 ## Tools
 
+Tap a letter to keep the new tool or hold it to use the tool temporarily. For example, hold **R**,
+drag to rotate the view and release **R** to return to the brush. If you release the key while
+dragging, the switch waits until you finish the gesture. Hold a second letter to use that tool until
+both keys are up. **Shift + letter** keeps the new tool. Set the delay in **Preferences › Tools**
+(200 to 2,000 ms).
+
 | Key | Action |
 |---|---|
 | V, M, L, W | move, rectangular or elliptical marquee, lasso, magic wand (Shift + letter: next tool of the group) |

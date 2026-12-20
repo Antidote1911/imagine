@@ -3219,7 +3219,15 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
     checks->addWidget(align);
     form->addRow(checks);
     auto* resetAlign = new QPushButton(QObject::tr("Réinitialiser l'alignement"));
-    resetAlign->setEnabled(false); // le centre se déplace sur l'image : pas encore fait
+    resetAlign->setObjectName(QStringLiteral("resetGradientAlignment"));
+    resetAlign->setAutoDefault(false);
+    align->setObjectName(QStringLiteral("alignGradient"));
+    const auto movable = [=] {
+        if (index >= session->doc().layerCount()) return false;
+        const auto& layer = session->doc().layer(index);
+        return layer.fill && !(layer.allLocks() & (img::LockAll | img::LockPixels));
+    };
+    resetAlign->setEnabled(movable() && (state->offsetX != 0 || state->offsetY != 0));
     form->addRow(resetAlign);
     auto* buttons = new QVBoxLayout;
     auto* ok = new QPushButton(QObject::tr("OK"));
@@ -3247,6 +3255,36 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
     QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, update);
     QObject::connect(scale, &QSpinBox::valueChanged, &dlg, update);
     for (QCheckBox* c : {reverse, dither, align}) QObject::connect(c, &QCheckBox::toggled, &dlg, update);
+    const auto moveCenter = [=](QPointF offset) {
+        if (!movable() || !std::isfinite(offset.x()) || !std::isfinite(offset.y())) return;
+        const float x = static_cast<float>(std::clamp(offset.x(), -100., 100.));
+        const float y = static_cast<float>(std::clamp(offset.y(), -100., 100.));
+        if (state->offsetX == x && state->offsetY == y) return;
+        state->offsetX = x;
+        state->offsetY = y;
+        resetAlign->setEnabled(x != 0 || y != 0);
+        session->setLayerFill(index, *state);
+    };
+    QObject::connect(resetAlign, &QPushButton::clicked, &dlg, [=] { moveCenter({}); });
+    // Le décalage est relatif au cadre rendu (masque ou document). Garder celui du début du geste
+    // évite de reparcourir le masque à chaque mouvement et de cumuler les arrondis.
+    struct CenterDrag {
+        QPointF from, offset;
+        img::Rect frame;
+    };
+    auto held = std::make_shared<CenterDrag>();
+    imagepick::attachDrag(&dlg, {movable,
+                                 [=](QPointF at, Qt::KeyboardModifiers) {
+                                     const auto& doc = session->doc();
+                                     *held = {at, {state->offsetX, state->offsetY}, img::fillFrame(doc.layer(index), doc.bounds())};
+                                 },
+                                 [=](QPointF at) {
+                                     if (held->frame.empty()) return;
+                                     const auto delta = at - held->from;
+                                     moveCenter(held->offset + QPointF(delta.x() / held->frame.w, delta.y() / held->frame.h));
+                                 },
+                                 nullptr});
+    imagepick::placeBeside(&dlg, parent);
     update();
     if (dlg.exec() != QDialog::Accepted) {
         session->setLayerFill(index, before);

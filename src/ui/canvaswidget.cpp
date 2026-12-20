@@ -32,6 +32,9 @@
 #include <QSettings>
 #include <QPushButton>
 #include <QMouseEvent>
+#include <QGestureEvent>
+#include <QtMath>
+#include <QNativeGestureEvent>
 #include <QApplication>
 #include <QPainter>
 #include <QRandomGenerator>
@@ -165,6 +168,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
 {
     pyramid_.reset(session->doc().width(), session->doc().height());
     connect(this, &CanvasWidget::transformChanged, this, &CanvasWidget::rememberWarpStep);
+    grabGesture(Qt::PinchGesture);
     setAcceptDrops(true); // dégradés du panneau Dégradés (canvasgradient.cpp)
     // Ligne de la règle gardée dans le document ; chaque changement y retourne
     if (const auto& r = session->doc().ruler)
@@ -503,6 +507,7 @@ QPointF CanvasWidget::nudgeInView(QPoint delta) const
 
 void CanvasWidget::setViewAngle(double degrees)
 {
+    if (!std::isfinite(degrees)) return;
     // Entre -180 et 180, comme le champ de Photoshop
     degrees = std::remainder(degrees, 360.0);
     if (std::abs(degrees) < 1e-9) degrees = 0;
@@ -1644,8 +1649,11 @@ void CanvasWidget::fillScreen()
     // Photoshop « Plein écran » : le plus petit zoom où l'image couvre toute la vue, centrée
     const img::Document& doc = session_->doc();
     if (doc.width() <= 0 || doc.height() <= 0) return;
-    zoom_ = std::clamp(std::max(double(width()) / (doc.width() * viewStretch()), double(height()) / doc.height()), kMinZoom, kMaxZoom);
-    offset_ = QPointF(std::round((width() - doc.width() * zoom_) / 2), std::round((height() - doc.height() * zoom_) / 2));
+    // Les quatre coins de la vue doivent entrer dans l’image après la rotation inverse.
+    const QSizeF extent = viewRotation().inverted().mapRect(QRectF(rect())).size();
+    zoom_ = std::clamp(std::max(extent.width() / doc.width(), extent.height() / doc.height()), kMinZoom, kMaxZoom);
+    offset_ = QRectF(rect()).center() - QPointF(doc.width(), doc.height()) * (zoom_ / 2);
+    if (!viewTransformed()) offset_ = offset_.toPoint();
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
@@ -1754,17 +1762,16 @@ void CanvasWidget::openAtActualSize()
     if (!fitPending_) zoomActual();
 }
 
+QSize CanvasWidget::displayedDocumentSize() const
+{
+    const auto& doc = session_->doc();
+    const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, doc.width(), doc.height())).size() * zoom_;
+    return {qCeil(extent.width()), qCeil(extent.height())};
+}
+
 void CanvasWidget::fitToWindow()
 {
-    const double margin = 24;
-    const img::Document& doc = session_->doc();
-    const double z = std::min((width() - margin) / (doc.width() * viewStretch()), (height() - margin) / doc.height());
-    zoom_ = std::clamp(std::min(z, 1.0), kMinZoom, kMaxZoom); // jamais agrandi au-delà de 100 %
-    // Position entière : à 100 %, les pixels du document tombent sur ceux de l'écran
-    offset_ = QPointF(std::round((width() - doc.width() * zoom_) / 2), std::round((height() - doc.height() * zoom_) / 2));
-    update();
-    emit zoomChanged(zoom_);
-    emit viewChanged();
+    fitRectToWindow(session_->doc().bounds(), false); // à l'ouverture, ne pas dépasser 100 %
 }
 
 void CanvasWidget::fitLayersToWindow()
@@ -1786,11 +1793,16 @@ void CanvasWidget::fitArtboardToWindow()
     fitRectToWindow(doc.layer(b).artboard->rect);
 }
 
-void CanvasWidget::fitRectToWindow(const img::Rect& box)
+void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge)
 {
+    if (box.empty()) return;
     const double margin = 24;
-    zoom_ = std::clamp(std::min((width() - margin) / (box.w * viewStretch()), (height() - margin) / box.h), kMinZoom, kMaxZoom);
-    offset_ = QPointF(std::round(width() / 2.0 - (box.x + box.w / 2.0) * zoom_), std::round(height() / 2.0 - (box.y + box.h / 2.0) * zoom_));
+    const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, box.w, box.h)).size();
+    const double fit = std::min((width() - margin) / extent.width(), (height() - margin) / extent.height());
+    zoom_ = std::clamp(fit, kMinZoom, enlarge ? kMaxZoom : 1.);
+    const QPointF center(box.x + box.w / 2., box.y + box.h / 2.);
+    offset_ = QRectF(rect()).center() - center * zoom_;
+    if (!viewTransformed()) offset_ = offset_.toPoint(); // netteté des pixels à 100 %
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
@@ -1815,6 +1827,24 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
 }
 
 // ---------------------------------------------------------------- saisie
+
+namespace {
+QString art16Reason()
+{
+    return CanvasWidget::tr("elle ne fonctionne pas avec les images 16 bits par couche (convertissez l'image en 8 bits par couche)");
+}
+
+// Dans ces cas précis, la profondeur prend la priorité sur le refus du calque (PhotoCraft #18505).
+bool art16BeforeLayer(const img::Document& doc, const img::Layer& layer)
+{
+    if (doc.color.format.mode != img::ColorMode::Rgb || doc.color.format.sample != img::SampleType::U16 ||
+        doc.layerCount() < 2 || layer.depth != 0) return false;
+    if (layer.group) return layer.visible && doc.childrenOf(doc.active()).empty();
+    if (!layer.hasPixels() || layer.text || layer.smart || layer.shape) return false;
+    if (!layer.visible) return !(layer.allLocks() & (img::LockAll | img::LockPixels | img::LockTransparency));
+    return layer.allLocks() & img::LockAll;
+}
+} // namespace
 
 void CanvasWidget::refuse(Tool tool, Refusal why)
 {
@@ -1998,6 +2028,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     diagnostics::input("pointer.press", session_, tools_, button, mods, eraserTip, zoom_, pen_);
     session_->endNudges();
     if (drag_ != Drag::None) return;
+    emit canvasPressed();
     lastPos_ = pos;
     if (tools_->tool == Tool::Zoom) zoomPressHint_ = infoHint();
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
@@ -2476,6 +2507,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         if (session_->doc().layerCount() > 0) refuse(tools_->tool, Refusal::NoLayer);
         return;
     }
+    if (tools_->tool == Tool::ArtHistoryBrush && !eraserTip && !session_->grayTarget() && art16BeforeLayer(session_->doc(), *layer)) {
+        emit refused(tr("Impossible d'utiliser %1, car %2.").arg(tr("la forme d'historique artistique"), art16Reason()));
+        return;
+    }
     // Un groupe n'a pas de pixels à peindre
     const bool fills = tools_->tool == Tool::PaintBucket || tools_->tool == Tool::Gradient || tools_->tool == Tool::MagicEraser ||
                        tools_->tool == Tool::RedEye;
@@ -2538,6 +2573,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             return;
         }
         const BucketSettings& b = tools_->bucket;
+        if (b.mode == img::BlendMode::Clear && session_->doc().color.format.mode == img::ColorMode::Indexed && !session_->grayTarget()) {
+            emit refused(tr("Le mode Effacer du Pot de peinture est indisponible en couleurs indexées. Convertissez l’image en couleurs RVB pour effacer des pixels."));
+            return;
+        }
         img::FillOptions fill;
         fill.opacity = static_cast<float>(b.opacity) / 100.0f;
         fill.mode = usableMode(b.mode, session_->targetHasTransparency(), true);
@@ -2594,6 +2633,8 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const RetouchToolSettings& own = tools_->retouchSettings(tools_->tool);
         img::RetouchSettings rs = own.retouch;
         rs.kind = defaultRetouch(tool).retouch.kind;
+        rs.strength = static_cast<float>(tools_->retouchStrength);
+        if (tool == Tool::Sharpen) rs.protectDetail = tools_->retouchSettings(tool).retouch.protectDetail;
         if (tools_->tool == Tool::Smudge && alt) rs.fingerPainting = !rs.fingerPainting;
         rs.finger = session_->docColor(toRgba8(tools_->foreground));
         rs.swatch = session_->docColor(toRgba8(tools_->background));
@@ -2775,20 +2816,27 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             emit refused(tr("Impossible d'utiliser %1, car aucun état d'historique n'a été désigné comme source de peinture.").arg(who));
             return;
         }
-        if (h.sourceWidth() != session_->doc().width() || h.sourceHeight() != session_->doc().height()) {
+        const img::Document& doc = session_->doc();
+        const img::PixelFormat now = doc.color.format, then = h.sourceFormat();
+        const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
+        // L’arrière-plan RVB seul prime aussi sur une différence de dimensions de la source (#18504).
+        const bool background16 = art && !otherMode && now.mode == img::ColorMode::Rgb && now.sample == img::SampleType::U16 &&
+                                  doc.layerCount() == 1 && doc.layer(0).background;
+        if (!background16 && (h.sourceWidth() != doc.width() || h.sourceHeight() != doc.height())) {
             emit message(tr("Impossible d'utiliser %1, car la taille de la zone de travail ne correspond pas à celle de l'état "
                             "d'historique.").arg(who));
             return;
         }
         // Mode et profondeur de l'état source (refus de PhotoCraft, relevés dans Photoshop)
-        const img::PixelFormat now = session_->doc().color.format, then = h.sourceFormat();
-        const bool otherMode = now.mode != then.mode, pixels = !session_->grayTarget();
         QString why;
         if (art) {
             if (otherMode) why = tr("le mode de couleur actuel ne correspond pas à celui de l'état d'historique");
             else if (pixels && now.mode == img::ColorMode::Indexed) why = tr("il est impossible de peindre dans le mode de couleur actuel");
             else if (now.sample == img::SampleType::F32) why = tr("elle ne fonctionne pas avec les images 32 bits par couche (convertissez l'image en 8 ou 16 bits par couche)");
-            else if (now.sample == img::SampleType::U16) why = tr("elle ne fonctionne pas avec les images 16 bits par couche (convertissez l'image en 8 bits par couche)");
+            else if (now.sample == img::SampleType::U16) {
+                const bool single = now.mode != img::ColorMode::Rgb && doc.layerCount() == 1 && then.sample == now.sample;
+                why = background16 || single ? art16Reason() : tr("les pixels de ce calque ne sont pas directement modifiables");
+            }
         } else if (strokeErases_) {
             if (otherMode) {
                 emit refused(tr("Choisissez une source d'historique dans le mode de couleur actuel pour utiliser Effacer de l'historique."));
@@ -3359,7 +3407,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF c = QRectF(rect()).center();
         const QPointF now = viewRotation().map(pos);
         const double swept = qRadiansToDegrees(std::atan2(now.y() - c.y(), now.x() - c.x()) - std::atan2(rotateStart_.y() - c.y(), rotateStart_.x() - c.x()));
-        double angle = rotateStartAngle_ + swept;
+        double angle = rotateStartAngle_ + (viewFlipped_ ? -swept : swept);
         if (mods & Qt::ShiftModifier) angle = std::round(angle / 15.0) * 15.0;
         setViewAngle(angle);
         lastPos_ = unrotate(now);
@@ -3642,6 +3690,7 @@ bool CanvasWidget::scrollInside(QPointF step)
 
 void CanvasWidget::pointerRelease()
 {
+    const auto notify = qScopeGuard([this] { emit canvasReleased(); });
     const auto released = qScopeGuard([this] { diagnostics::record("pointer.release", session_, tools_); });
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
@@ -5741,6 +5790,41 @@ static bool componentArrow(const QKeyEvent* e)
 
 bool CanvasWidget::event(QEvent* e)
 {
+    // Qt fournit soit les incréments natifs du pavé tactile, soit un geste de pincement.
+    // Ne jamais modifier les coordonnées de la vue au milieu d’un trait.
+    const auto& prefs = extras_.prefs;
+    if (prefs.touchGestures && !pointerBusy() && !cropPending() && !isTransforming() &&
+        (e->type() == QEvent::NativeGesture || e->type() == QEvent::Gesture)) {
+        const auto pinch = [this, &prefs](QPointF center, double factor, double degrees) {
+            if (prefs.trackpadPinch && std::isfinite(factor) && factor > 0 && factor != 1)
+                zoomTo(zoom_ * factor, unrotate(center));
+            if (prefs.trackpadRotate && std::isfinite(degrees) && degrees != 0)
+                setViewAngle(viewAngle_ + (viewFlipped_ ? -degrees : degrees));
+        };
+        if (e->type() == QEvent::NativeGesture) {
+            const auto* gesture = static_cast<QNativeGestureEvent*>(e);
+            const auto type = gesture->gestureType();
+            if ((type == Qt::BeginNativeGesture || type == Qt::EndNativeGesture) && (prefs.trackpadPinch || prefs.trackpadRotate)) {
+                e->accept();
+                return true;
+            }
+            if ((type == Qt::ZoomNativeGesture && prefs.trackpadPinch) || (type == Qt::RotateNativeGesture && prefs.trackpadRotate)) {
+                pinch(gesture->position(), type == Qt::ZoomNativeGesture ? 1 + gesture->value() : 1,
+                      type == Qt::RotateNativeGesture ? gesture->value() : 0);
+                e->accept();
+                return true;
+            }
+        } else if (prefs.trackpadPinch || prefs.trackpadRotate) {
+            auto* gestures = static_cast<QGestureEvent*>(e);
+            if (auto* g = static_cast<QPinchGesture*>(gestures->gesture(Qt::PinchGesture))) {
+                if (g->state() != Qt::GestureCanceled)
+                    pinch(g->centerPoint(), g->changeFlags().testFlag(QPinchGesture::ScaleFactorChanged) ? g->scaleFactor() : 1,
+                          g->changeFlags().testFlag(QPinchGesture::RotationAngleChanged) ? g->rotationAngle() - g->lastRotationAngle() : 0);
+                gestures->accept(g);
+                return true;
+            }
+        }
+    }
     if (e->type() == QEvent::FocusOut) {
         session_->endNudges();
         if (hintMods_) {
@@ -5904,7 +5988,7 @@ void CanvasWidget::pick(QPointF pos)
 {
     // Image fusionnée, moyennée sur la « Taille d'échantillonnage » (la même que celle de la baguette magique)
     const QPoint d(static_cast<int>(std::floor(toDoc(pos).x())), static_cast<int>(std::floor(toDoc(pos).y())));
-    const std::optional<QColor> c = session_->sampleColor(d, tools_->wand.sampleSize);
+    const std::optional<QColor> c = session_->sampleColor(d, tools_->eyedropperSize);
     if (!c) return;
     emit colorPicked(QColor(c->red(), c->green(), c->blue()), pickBackground_);
 }

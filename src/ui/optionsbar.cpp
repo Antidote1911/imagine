@@ -737,6 +737,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         l->addWidget(page.mode);
         l->addWidget(new QLabel(tr("Intensité :")));
         l->addWidget(page.strength = percent(50));
+        page.strength->setObjectName(QStringLiteral("retouchStrength"));
         if (tool != Tool::Blur) angle(); // PhotoCraft : pas d'Angle pour la Goutte d'eau
         l->addWidget(page.allLayers = new QCheckBox(tr("Échantillonner tous les calques")));
         if (tool == Tool::Sharpen) l->addWidget(page.protect = new QCheckBox(tr("Protéger les détails")));
@@ -824,7 +825,6 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         r.brush.hardness = page.hardness->value() / 100.0f;
         r.brush.pressureSize = page.pressureSize->isChecked();
         if (page.mode) r.retouch.mode = static_cast<img::BlendMode>(page.mode->currentData().toInt());
-        if (page.strength) r.retouch.strength = page.strength->value() / 100.0f;
         if (page.protect) r.retouch.protectDetail = page.protect->isChecked();
         if (page.finger) r.retouch.fingerPainting = page.finger->isChecked();
         if (page.allLayers) r.allLayers = page.allLayers->isChecked();
@@ -851,7 +851,13 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         if (b) connect(b, &QToolButton::toggled, this, apply);
     for (QComboBox* c : {page.mode, page.spongeMode, page.range, page.limits, page.toleranceControl})
         if (c) connect(c, &QComboBox::currentIndexChanged, this, apply);
-    for (QSpinBox* s : {page.strength, page.flow, page.exposure, page.tolerance})
+    if (page.strength)
+        connect(page.strength, &QSpinBox::valueChanged, this, [this](int value) {
+            if (syncing_) return;
+            tools_->retouchStrength = value / 100.0;
+            emit changed();
+        });
+    for (QSpinBox* s : {page.flow, page.exposure, page.tolerance})
         if (s) connect(s, &QSpinBox::valueChanged, this, apply);
     for (QCheckBox* c : {page.protect, page.finger, page.allLayers, page.vibrance, page.protectTones, page.antialias, page.protectFg})
         if (c) connect(c, &QCheckBox::toggled, this, apply);
@@ -866,7 +872,7 @@ void OptionsBar::syncRetouch(RetouchPage& page)
     page.pressureSize->setChecked(r.brush.pressureSize);
     page.preset->setText(QString::number(page.size->value()));
     if (page.mode) page.mode->setCurrentIndex(std::max(0, page.mode->findData(static_cast<int>(r.retouch.mode))));
-    if (page.strength) page.strength->setValue(static_cast<int>(std::lround(r.retouch.strength * 100)));
+    if (page.strength) page.strength->setValue(static_cast<int>(std::lround(tools_->retouchStrength * 100)));
     if (page.protect) page.protect->setChecked(r.retouch.protectDetail);
     if (page.finger) page.finger->setChecked(r.retouch.fingerPainting);
     if (page.allLayers) page.allLayers->setChecked(r.allLayers);
@@ -1114,11 +1120,8 @@ void OptionsBar::selectPage(SelectPage& page, SelectKind kind)
     if (kind == SelectKind::Wand) {
         // Baguette magique, dans l'ordre de Photoshop
         l->addWidget(new QLabel(tr("Taille de l'échantillon :")));
-        wandSample_ = new QComboBox;
-        const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
-                                                 {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
-                                                 {tr("Moyenne 101 × 101"), 101}};
-        for (const auto& [label, size] : sizes) wandSample_->addItem(label, size);
+        wandSample_ = sampleSizeCombo(true);
+        wandSample_->setObjectName(QStringLiteral("wandSampleSize"));
         l->addWidget(wandSample_);
         l->addWidget(separator());
         l->addWidget(new QLabel(tr("Tolérance :")));
@@ -3236,6 +3239,24 @@ QWidget* OptionsBar::outlineFillPage()
     return scrollableRow(page);
 }
 
+namespace {
+// Le même menu pour les deux outils. Le mode mémorisé survit au changement de document (#17748).
+void configureFillModes(QComboBox* combo, bool indexed, bool transparency, bool newLayer)
+{
+    using enum img::BlendMode;
+    const QSignalBlocker block(combo);
+    combo->setItemText(combo->findData(int(Normal)), indexed ? OptionsBar::tr("Seuil") : OptionsBar::tr("Normal"));
+    if (auto* model = qobject_cast<QStandardItemModel*>(combo->model()))
+        for (int i = 0; i < combo->count(); ++i) {
+            if (!combo->itemData(i).isValid()) continue;
+            const auto m = static_cast<img::BlendMode>(combo->itemData(i).toInt());
+            const bool enabled = indexed ? (m == Normal || m == Dissolve)
+                                         : (transparency || (m != Clear && (m != Behind || newLayer)));
+            model->item(i)->setEnabled(enabled);
+        }
+}
+} // namespace
+
 void OptionsBar::syncOutlineFill()
 {
     const QScopedValueRollback guard(syncing_, true);
@@ -3257,15 +3278,7 @@ void OptionsBar::syncOutlineFill()
     p.allLayers->setEnabled(o.average);
     p.antialias->setEnabled(!p.indexed);
     p.newLayer->setEnabled(o.mode != img::BlendMode::Clear);
-    using enum img::BlendMode;
-    if (auto* model = qobject_cast<QStandardItemModel*>(p.mode->model()))
-        for (int i = 0; i < p.mode->count(); ++i) {
-            if (!p.mode->itemData(i).isValid()) continue;
-            const auto m = static_cast<img::BlendMode>(p.mode->itemData(i).toInt());
-            const bool enabled = p.indexed ? (m == Normal || m == Dissolve)
-                                           : (p.transparency || (m != Clear && (m != Behind || o.makesLayer())));
-            model->item(i)->setEnabled(enabled);
-        }
+    configureFillModes(p.mode, p.indexed, p.transparency, o.makesLayer());
     selectBlendMode(p.mode, o.mode);
 }
 
@@ -3282,6 +3295,7 @@ QWidget* OptionsBar::bucketPage()
     l->addWidget(separator());
     l->addWidget(new QLabel(tr("Mode :")));
     l->addWidget(bucketMode_ = new QComboBox);
+    bucketMode_->setObjectName(QStringLiteral("bucketMode"));
     fillBlendModes(bucketMode_, true, true);
     l->addWidget(new QLabel(tr("Opacité :")));
     l->addWidget(bucketOpacity_ = percent(100));
@@ -3291,6 +3305,7 @@ QWidget* OptionsBar::bucketPage()
     bucketTolerance_->setFixedWidth(56);
     l->addWidget(bucketTolerance_);
     l->addWidget(bucketAntialias_ = new QCheckBox(tr("Lissage")));
+    bucketAntialias_->setObjectName(QStringLiteral("bucketAntialias"));
     l->addWidget(bucketContiguous_ = new QCheckBox(tr("Pixels contigus")));
     l->addWidget(bucketAllLayers_ = new QCheckBox(tr("Tous les calques")));
     l->addStretch();
@@ -4740,17 +4755,23 @@ void OptionsBar::setGradientTarget(bool forced, bool maskControls)
     syncGradientCells();
 }
 
-// Taille d'échantillonnage de la pipette et de l'outil Échantillonnage de couleur (la même que celle de la baguette)
-QComboBox* OptionsBar::sampleSizeCombo()
+// Les mêmes tailles sont proposées pour la pipette et la baguette. Leurs réglages sont indépendants.
+QComboBox* OptionsBar::sampleSizeCombo(bool wand)
 {
     auto* combo = new QComboBox;
     const std::pair<QString, int> sizes[] = {{tr("Échantillon ponctuel"), 1}, {tr("Moyenne 3 × 3"), 3},    {tr("Moyenne 5 × 5"), 5},
                                              {tr("Moyenne 11 × 11"), 11},     {tr("Moyenne 31 × 31"), 31}, {tr("Moyenne 51 × 51"), 51},
                                              {tr("Moyenne 101 × 101"), 101}};
     for (const auto& [label, size] : sizes) combo->addItem(label, size);
+    if (wand) return combo; // appliqué avec les autres options de la Baguette magique
     connect(combo, &QComboBox::currentIndexChanged, this, [this, combo] {
         if (syncing_) return;
-        tools_->wand.sampleSize = combo->currentData().toInt();
+        tools_->eyedropperSize = combo->currentData().toInt();
+        QComboBox* peer = combo == eyedropperSize_ ? samplerSize_ : eyedropperSize_;
+        if (peer) {
+            const QSignalBlocker block(peer);
+            peer->setCurrentIndex(combo->currentIndex());
+        }
         emit changed();
     });
     return combo;
@@ -4762,6 +4783,7 @@ QWidget* OptionsBar::colorSamplerPage()
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Taille de l'échantillon :")));
     l->addWidget(samplerSize_ = sampleSizeCombo());
+    samplerSize_->setObjectName(QStringLiteral("samplerSize"));
     auto* clear = new QPushButton(tr("Tout effacer"));
     connect(clear, &QPushButton::clicked, this, &OptionsBar::clearSamplersRequested);
     l->addWidget(clear);
@@ -4775,6 +4797,7 @@ QWidget* OptionsBar::eyedropperPage()
     QHBoxLayout* l = row(w);
     l->addWidget(new QLabel(tr("Taille :")));
     l->addWidget(eyedropperSize_ = sampleSizeCombo());
+    eyedropperSize_->setObjectName(QStringLiteral("eyedropperSize"));
     l->addWidget(new QLabel(tr("Échantillon :")));
     l->addWidget(fixedCombo({tr("Tous les calques")}));
     l->addWidget(fixedCheck(tr("Afficher l'anneau d'échantillonnage")));
@@ -5008,7 +5031,8 @@ void OptionsBar::setPaintTarget(bool transparency, bool colour, const std::vecto
     showPencilMode();
     setPaintModesEnabled(history_.mode, transparency, colour);
     setPaintModesEnabled(cloneMode_, transparency, colour);
-    setPaintModesEnabled(bucketMode_, transparency, true);
+    configureFillModes(bucketMode_, indexed, transparency, false);
+    bucketAntialias_->setEnabled(!indexed);
     outline_.transparency = transparency;
     outline_.indexed = indexed;
     syncOutlineFill();
@@ -5346,7 +5370,7 @@ void OptionsBar::refresh()
     magneticPressure_->setChecked(tools_->magnetic.pressureWidth);
     const WandSettings& w = tools_->wand;
     wandSample_->setCurrentIndex(std::max(0, wandSample_->findData(w.sampleSize)));
-    for (QComboBox* c : {eyedropperSize_, samplerSize_}) c->setCurrentIndex(std::max(0, c->findData(w.sampleSize)));
+    for (QComboBox* c : {eyedropperSize_, samplerSize_}) c->setCurrentIndex(std::max(0, c->findData(tools_->eyedropperSize)));
     wandTolerance_->setValue(w.tolerance);
     wand_.antialias->setChecked(w.antialias);
     wandContiguous_->setChecked(w.contiguous);

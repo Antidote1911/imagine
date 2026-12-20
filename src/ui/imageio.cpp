@@ -429,6 +429,7 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     if (tiff) t.cmyk = t.lab = t.deep16 = t.deep32 = true;
     if (exr || hdr) t.linear = true;
     if (hdr || jpeg || bmp) t.alpha = false;
+    if (jpeg) t.matte = options.jpegMatte;
     if (tiff && options.tiffTransparency == false) t.alpha = false; // Enregistrer la transparence décoché : posée sur du blanc
     if (png) t.deep16 = true;
     if (png || bmp || gif) t.palette = true;
@@ -457,7 +458,7 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
             }
             if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
         }
-        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr);
+        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout);
     }
     if (exr) bytes = img::encodeExr(flat);
     if (hdr) bytes = img::encodeHdr(flat);

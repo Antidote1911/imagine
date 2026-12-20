@@ -38,6 +38,7 @@ enum LensModelIndex { GeometryModel, GreenModel, RedModel, BlueModel, VignetteMo
 
 struct LensProfile {
     std::string name;
+    std::string make, model, lens; // critères de recherche du profil LCP
     std::array<std::optional<LensModel>, LensModelCount> models{};
     double k1 = 0, k2 = 0, p1 = 0, p2 = 0;
     std::array<double, 3> vignette{}; // chute 1 + v1 r² + v2 r⁴ + v3 r⁶
@@ -53,7 +54,7 @@ struct LensCalibration {
     double distance = 0;
 };
 using LensCalibrations = std::vector<LensCalibration>;
-std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber);
+std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber, double distance = 0);
 
 // Profil générique pour une focale équivalente 24 × 36 (comportement typique d'un zoom : barillet et fort vignetage au
 // grand-angle, léger coussinet au téléobjectif) ; les données des fabricants sont propriétaires

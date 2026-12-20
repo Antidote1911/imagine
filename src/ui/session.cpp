@@ -80,11 +80,7 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     img::History::nonLinear = historyOption(HistoryOption::NonLinear);
     img::History::visibilityUndoable = historyOption(HistoryOption::VisibilityUndoable);
     history_.reset(doc_, firstStateLabel.toStdString());
-    for (const auto& p : doc_.samplers)
-        if (samplers_.size() < static_cast<size_t>(kMaxSamplers)) {
-            samplers_.emplace_back(p[0], p[1]);
-            samplerModes_.push_back(p[2]);
-        }
+    readSamplers();
     // Les noms des nouveaux calques et groupes continuent la numérotation du document (« Calque 1 », …)
     for (const img::Layer& l : doc_.layers()) {
         const QString name = QString::fromStdString(l.name);
@@ -131,13 +127,18 @@ bool Session::readNative(const QString& path, img::Document& doc, QString& error
     return true;
 }
 
-bool Session::writeNative(const QString& path, QString& error) const
+bool Session::canSavePreview() const
 {
     // L'accueil peut lire la vignette en tête du fichier sans décompresser les calques. Ne pas imposer
     // une fusion démesurée à l'enregistrement, notamment pour une grande zone de travail presque vide.
-    QByteArray png;
     const qint64 pixels = qint64(doc_.width()) * doc_.height();
-    if (pixels <= (64LL << 20) && pixels * doc_.layerCount() <= (512LL << 20) && Preferences::load().imagePreviews != 1) {
+    return pixels <= (64LL << 20) && pixels * doc_.layerCount() <= (512LL << 20);
+}
+
+bool Session::writeNative(const QString& path, QString& error, std::optional<bool> preview) const
+{
+    QByteArray png;
+    if (canSavePreview() && (preview ? *preview : Preferences::load().imagePreviews != 1)) {
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly) || !imageio::filePreview(doc_).save(&buffer, "PNG")) png.clear();
     }
@@ -493,10 +494,29 @@ void Session::setSamplerMode(int index, int mode)
     syncSamplers();
 }
 
-void Session::syncSamplers()
+void Session::readSamplers()
+{
+    std::vector<QPoint> points;
+    std::vector<int> modes;
+    for (const auto& p : doc_.samplers) {
+        if (points.size() == kMaxSamplers) break;
+        points.emplace_back(p[0], p[1]);
+        modes.push_back(p[2]);
+    }
+    if (points == samplers_ && modes == samplerModes_) return;
+    samplers_ = std::move(points);
+    samplerModes_ = std::move(modes);
+    emit samplersChanged();
+}
+
+void Session::syncSamplers(bool geometry)
 {
     doc_.samplers.clear();
     for (size_t i = 0; i < samplers_.size(); ++i) doc_.samplers.push_back({samplers_[i].x(), samplers_[i].y(), samplerModes_[i]});
+    if (!geometry) {
+        history_.updateSamplers(doc_);
+        setModified(true);
+    }
     emit samplersChanged();
 }
 
@@ -901,6 +921,7 @@ void Session::commit(const QString& label, img::History::Change change)
 
 void Session::afterRestore(QSize before)
 {
+    readSamplers();
     setModified(true);
     // Masque filtrant en cours de modification : la copie repart de l'état rétabli
     if (editingFilterMask_) {
@@ -3459,14 +3480,19 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     img::Plane* layer = paintTarget();
     if (!layer || !docRect().contains(at) || targetLocked()) return false;
     if (doc_.hasSelection() && doc_.selection().at(at.x(), at.y()) == 0) return false; // clic hors de la sélection
+    const bool indexed = !grayTarget() && doc_.color.format.mode == img::ColorMode::Indexed;
+    if (indexed && options.mode == img::BlendMode::Clear) return false;
+    const bool threshold = indexed && !pattern && (options.opacity <= .49f || options.opacity >= .5f);
+    if (threshold) antialias = false;
     // La région se cherche dans le calque actif, ou dans l'image fusionnée avec « Tous les calques »
     QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
+    if (sample.isNull()) return false;
     if (allLayers) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
     else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
     const bool locked = !grayTarget() && doc_.activeLayer()->transparencyLocked();
     // « Tous les calques » : la règle du pot sur l'image fusionnée ; avec le lissage ou les pixels transparents
     // verrouillés, celle de la baguette (PhotoCraft)
-    const bool wand = allLayers && (antialias || locked);
+    const bool wand = allLayers && (antialias || locked || indexed);
     img::Mask region = wand ? img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
                                               contiguous, antialias)
                             : img::bucketRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
@@ -3478,11 +3504,14 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     else if (doc_.activeLayer()->transparencyLocked()) o.preserveTransparency = true;
     // Couleurs indexées (pixels, couleur) : l'opacité est un seuil à 50 % en mode Normal, les autres modes et Derrière
     // compris ; Fondu garde ses pixels entiers (PhotoCraft #17747)
-    if (!pattern && !grayTarget() && doc_.color.format.mode == img::ColorMode::Indexed && o.mode != img::BlendMode::Dissolve &&
-        o.mode != img::BlendMode::Clear) {
-        o.opacity = o.opacity >= 0.5f ? 1.0f : 0.0f;
+    if (threshold && o.mode != img::BlendMode::Dissolve) {
+        if (o.opacity < .5f) {
+            // Le clic sur une région valide reste une étape, même sans pixel peint.
+            commit(tr("Pot de peinture"), img::History::Change::PixelEdit);
+            return false;
+        }
+        o.opacity = 1;
         o.mode = img::BlendMode::Normal;
-        if (o.opacity <= 0) return false;
     }
     if (pattern) return painted(img::fillPattern(*layer, doc_.bounds(), *pattern, region, o, grayTarget()), tr("Pot de peinture"));
     return painted(img::fillColor(*layer, doc_.bounds(), targetColor(color), region, o), tr("Pot de peinture"));
@@ -3786,7 +3815,7 @@ void Session::mapSamplers(const std::function<QPoint(QPoint)>& f)
     if (out == samplers_) return;
     samplers_ = std::move(out);
     samplerModes_ = std::move(modes);
-    syncSamplers();
+    syncSamplers(true);
 }
 
 void Session::crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill)
@@ -3857,6 +3886,7 @@ bool Session::perspectiveCrop(const img::Quad& q, int width, int height, img::Rg
 {
     const QSize before = docRect().size();
     if (!img::perspectiveCrop(doc_, q, width, height)) return false;
+    readSamplers();
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), fill);
     geometryChanged(before, tr("Correction de perspective par recadrage"));
     return true;
@@ -7206,6 +7236,22 @@ void Session::beginSmartFilter(const QString& command, int replace, const QStrin
     smartName_ = name;
     smartReplace_ = replace;
     smartValues_.clear();
+}
+
+std::optional<img::Plane> Session::filterInput()
+{
+    const auto* target = paintTarget();
+    if (!target) return {};
+    if (!smartFilterPending() || !smartFilterTarget()) return *target;
+    auto l = *doc_.activeLayer();
+    if (smartReplace_ < 0 && !l.smart->filterMask && l.smart->filtersEnabled) return *target;
+    // Dans la boîte du filtre, montrer son entrée sans appliquer deux fois la pile ou le masque.
+    img::editSmartFilters(l, doc_.bounds(), [this](img::SmartObject& sm) {
+        if (smartReplace_ >= 0 && size_t(smartReplace_) < sm.filters.size()) sm.filters.resize(size_t(smartReplace_));
+        sm.filtersEnabled = true;
+        sm.filterMask.reset();
+    });
+    return static_cast<img::Plane&>(l);
 }
 
 std::optional<img::Displacement> Session::editedDisplacement() const

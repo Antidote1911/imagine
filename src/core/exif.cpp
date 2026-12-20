@@ -1,6 +1,7 @@
 #include "exif.h"
 
 #include <cstring>
+#include <limits>
 
 namespace img {
 
@@ -52,6 +53,15 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
         case 0xA433: if (type == 2) info.lensMake = ascii(t, e); break;
         case 0xA434: if (type == 2) info.lensModel = ascii(t, e); break;
         case 0x8769: readIfd(t, t.u32(e + 8), info, depth + 1); break; // répertoire EXIF
+        case 0x9206: // SubjectDistance, en mètres. Le numérateur seul signale l'infini.
+            if (type == 5 && t.u32(e + 4) == 1) {
+                const size_t at = t.valueAt(e, 8);
+                if (!t.has(at, 8)) break;
+                const uint32_t num = t.u32(at), den = t.u32(at + 4);
+                if (num == UINT32_MAX) info.subjectDistance = std::numeric_limits<double>::infinity();
+                else if (num && den) info.subjectDistance = double(num) / den;
+            }
+            break;
         case 0x920A:                                                    // FocalLength : RATIONAL
             if (type == 5) {
                 const size_t at = t.valueAt(e, 8);

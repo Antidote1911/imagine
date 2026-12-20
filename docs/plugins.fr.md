@@ -81,6 +81,14 @@ L’extension facultative du manifeste `"imagineLayerCopy": true` demande à Ima
 placer le résultat sur une copie du calque de pixels, en un état d’historique. Le module reçoit alors
 toujours du RVB, quel que soit le mode du document. Les hôtes ABI v1 qui ignorent cette extension appliquent le filtre selon leurs règles habituelles.
 
+Deux autres champs facultatifs organisent les commandes sans changer les paramètres reçus par le filtre.
+Dans la définition d’un paramètre, `"imagineSection": "Lissage"` l’affiche sous l’onglet Lissage.
+Les onglets suivent l’ordre de leur première apparition. Les paramètres sans section restent visibles.
+À la racine du manifeste, `"imaginePresets": {"Doux": {"rayon": 3}}` ajoute un préréglage.
+Les paramètres omis reprennent leur valeur par défaut. Imagine accepte jusqu’à 64 préréglages,
+avec un nom de 1 à 64 caractères imprimables par préréglage ou section. Un nom de paramètre inconnu,
+une valeur hors plage ou un type incorrect rend le manifeste invalide.
+
 ## Filtres Filter Factory
 
 Imagine exécute aussi les filtres faits avec **Filter Factory** d'Adobe (le module à formules livré avec Photoshop 3

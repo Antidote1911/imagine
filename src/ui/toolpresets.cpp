@@ -103,6 +103,10 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
         m.insert(QStringLiteral("opacity"), tools.bucket.opacity);
         m.insert(QStringLiteral("mode"), static_cast<int>(tools.bucket.mode));
         break;
+    case Tool::Eyedropper:
+    case Tool::ColorSampler:
+        m.insert(QStringLiteral("sampleSize"), tools.eyedropperSize);
+        break;
     case Tool::MagicWand:
         m.insert(QStringLiteral("tolerance"), tools.wand.tolerance);
         m.insert(QStringLiteral("contiguous"), tools.wand.contiguous);
@@ -158,6 +162,9 @@ QVariantMap captureToolOptions(const ToolState& tools, Tool tool)
             m.insert(QStringLiteral("arrowStart"), tools.shape.arrowStart);
             m.insert(QStringLiteral("arrowEnd"), tools.shape.arrowEnd);
         }
+        break;
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge:
+        m.insert(QStringLiteral("strength"), tools.retouchStrength * 100);
         break;
     case Tool::Gradient: m.insert(QStringLiteral("gradientType"), static_cast<int>(tools.gradient.type)); break;
     case Tool::BackgroundEraser: m.insert(QStringLiteral("sampling"), static_cast<int>(s.retouchSettings(tool).retouch.sampling)); break;
@@ -217,12 +224,16 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
         tools.bucket.mode = static_cast<img::BlendMode>(mode);
         break;
     }
+    case Tool::Eyedropper:
+    case Tool::ColorSampler:
+        tools.eyedropperSize = validSampleSize(m.value("sampleSize").toInt(), tools.eyedropperSize);
+        break;
     case Tool::MagicWand:
         number("tolerance", tools.wand.tolerance, 0, 255);
         flag("contiguous", tools.wand.contiguous);
         flag("antialias", tools.wand.antialias);
         flag("allLayers", tools.wand.allLayers);
-        number("sampleSize", tools.wand.sampleSize, 1, 101);
+        tools.wand.sampleSize = validSampleSize(m.value("sampleSize").toInt(), tools.wand.sampleSize);
         break;
     case Tool::Crop:
         flag("cropDelete", tools.cropDelete);
@@ -273,6 +284,12 @@ void applyToolOptions(ToolState& tools, Tool tool, const QVariantMap& m)
             flag("arrowEnd", tools.shape.arrowEnd);
         }
         break;
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: {
+        double percent = tools.retouchStrength * 100;
+        real(m.value(QStringLiteral("strength")), percent, 1, 100);
+        tools.retouchStrength = percent / 100;
+        break;
+    }
     case Tool::Gradient: choice("gradientType", tools.gradient.type, img::GradientType::Diamond); break;
     case Tool::BackgroundEraser:
         choice("sampling", tools.retouchSettings(tool).retouch.sampling, img::ReplaceSampling::BackgroundSwatch);
@@ -317,6 +334,8 @@ void resetTool(ToolState& t, Tool tool)
     case Tool::SelectionBrush: t.selectionBrush = d.selectionBrush; break;
     case Tool::ObjectSelection: selection(), t.object = d.object; break;
     case Tool::QuickSelection: t.quick = d.quick; break;
+    case Tool::Eyedropper:
+    case Tool::ColorSampler: t.eyedropperSize = d.eyedropperSize; break;
     case Tool::MagicWand: selection(), t.wand = d.wand; break;
     case Tool::Crop: t.cropDelete = d.cropDelete, t.crop = d.crop; break;
     case Tool::PerspectiveCrop:
@@ -369,7 +388,11 @@ void resetTool(ToolState& t, Tool tool)
     }
     case Tool::PaintBucket: t.bucket = d.bucket; break;
     case Tool::OutlineFill: t.outlineFill = d.outlineFill; break;
-    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge:
+        t.retouchStrength = d.retouchStrength;
+        t.retouchTools.erase(tool);
+        break;
+    case Tool::Dodge: case Tool::Burn: case Tool::Sponge:
     case Tool::ColorReplacement: case Tool::BackgroundEraser: t.retouchTools.erase(tool); break;
     case Tool::Pen: path(), t.autoAddDelete = d.autoAddDelete, t.rubberBand = d.rubberBand, t.pathThickness = d.pathThickness, t.pathColor = d.pathColor; break;
     case Tool::FreeformPen: path(), t.curveFit = d.curveFit; break;

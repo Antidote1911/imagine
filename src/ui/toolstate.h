@@ -348,6 +348,14 @@ struct CropSettings {
     static const std::vector<CropSettings>& presets(); // réglages prédéfinis de Photoshop, dans l'ordre du menu
     bool samePreset(const CropSettings& o) const;
 };
+inline int validSampleSize(int size, int fallback = 1)
+{
+    switch (size) {
+    case 1: case 3: case 5: case 11: case 31: case 51: case 101: return size;
+    default: return fallback;
+    }
+}
+
 struct WandSettings {
     int sampleSize = 1; // « Taille d'échantillonnage » : côté du carré moyenné (1 : échantillon ponctuel)
     int tolerance = 32; // 0 à 255
@@ -664,6 +672,7 @@ struct ToolState {
     RedEyeSettings redEye;
     CloneSettings clone;
     WandSettings wand;
+    int eyedropperSize = 1; // pipette, panneau Informations et points d’échantillonnage
     QuickSelectSettings quick;
     ObjectSelectSettings object;
     SliceSettings slice;
@@ -715,6 +724,7 @@ struct ToolState {
     TransformState transform;
     std::optional<TransformState> lastTransform; // pour Edition › Transformation › Répéter
 
+    double retouchStrength = 0.5; // Intensité commune à Goutte d’eau, Netteté et Doigt
     std::map<Tool, RetouchToolSettings> retouchTools;
     RetouchToolSettings& retouchSettings(Tool t)
     {

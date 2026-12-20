@@ -119,7 +119,7 @@ bool decodeDpx(const std::vector<uint8_t>& file, RasterImage& out, std::string& 
 bool decodeCineon(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 
 // Encodeurs : l'image dans une disposition et une profondeur que le format garde (sinon vide, avec la raison)
-std::vector<uint8_t> encodeTga(const RasterImage& image, std::string& error);  // 8 bits : gris, gris + alpha, RVB, RVBA ; RLE
+std::vector<uint8_t> encodeTga(const RasterImage& image, std::string& error, bool rle = true, bool rgb555 = false);
 std::vector<uint8_t> encodePnm(const RasterImage& image, std::string& error);  // P5, P6, P7 (PAM) ou PFM selon l'image
 std::vector<uint8_t> encodeIff(const RasterImage& image, std::string& error);  // ILBM 24 plans (+ masque), RVB ou RVBA 8 bits
 std::vector<uint8_t> encodeFits(const RasterImage& image, std::string& error); // gris ou RVB, 8, 16 ou 32 bits flottants
@@ -144,11 +144,12 @@ bool decodeRasterFile(RasterFormat format, const std::vector<uint8_t>& file, Fla
 // warnings reçoit ce qui n'a pas été gardé.
 // Les boîtes Options Targa et Options DDS de PhotoCraft (targa_options_ui, dds_options_ui)
 struct RasterWriteOptions {
-    // Targa RVB, Résolution : 24 (les couleurs seules, la transparence posée sur du blanc), 32 (un alpha : la couche
+    // Targa RVB, Résolution : 16 (RVB 5:5:5) ou 24 (couleurs seules sur blanc), 32 (un alpha : la couche
     // alpha s'il n'y en a qu'une, sinon la transparence, sinon opaque) ; 0 : 32 avec une couche alpha ou de la
     // transparence, 24 sinon (PhotoCraft tga_image). Un Targa en gris reste en gris.
     int tgaBits = 0;
     DdsOptions dds; // DDS : compression et mipmaps
+    bool tgaRle = true;
 };
 std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& image, std::string& error, std::vector<std::string>* warnings = nullptr,
                                       const RasterWriteOptions& options = {});

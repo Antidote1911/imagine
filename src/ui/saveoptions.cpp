@@ -1,4 +1,5 @@
 #include "saveoptions.h"
+#include "colorpicker.h"
 
 #include "core/imagefile.h"
 #include "core/rastercodecs.h"
@@ -43,6 +44,7 @@ bool isJpegSuffix(const QString& s)
 struct TiffRemembered {
     img::TiffCompression compression = img::TiffCompression::None;
     bool pyramid = false;
+    img::TiffLayout layout;
 };
 TiffRemembered& tiffRemembered()
 {
@@ -95,18 +97,28 @@ QString sizeText(qint64 bytes)
 
 // ---------------------------------------------------------------- Options JPEG
 
-bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options)
+bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options, QColor foreground, QColor background)
 {
     const JpegStart start = jpegStart(doc, fallbackPercent);
     QVBoxLayout* column = nullptr;
     std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options JPEG"), column));
-    // Cache : la couleur posée sous la transparence ; Imagine pose toujours le blanc (grisé, comme PhotoCraft ne l'offre pas)
+    // Cache : la couleur posée sous la transparence avant conversion en JPEG.
     auto* matteRow = new QHBoxLayout;
     matteRow->addWidget(new QLabel(tr("Cache :")));
     auto* matte = new QComboBox;
     matte->setObjectName(QStringLiteral("jpegMatte"));
-    matte->addItem(tr("Sans"));
-    matte->setEnabled(false);
+    matte->addItem(tr("Sans"), QColor(Qt::transparent));
+    matte->addItem(tr("Couleur de premier plan"), foreground);
+    matte->addItem(tr("Couleur d’arrière-plan"), background);
+    matte->addItem(tr("Blanc"), QColor(Qt::white));
+    matte->addItem(tr("Noir"), QColor(Qt::black));
+    matte->addItem(tr("Autre…"), QColor(Qt::white));
+    matte->setCurrentIndex(3);
+    matte->setEnabled(!doc.hasBackground() || !doc.layer(0).visible);
+    const auto chosenMatte = [matte] {
+        const auto color = matte->currentData().value<QColor>();
+        return img::Rgba8{uint8_t(color.red()), uint8_t(color.green()), uint8_t(color.blue()), uint8_t(matte->currentIndex() == 0 ? 0 : 255)};
+    };
     matteRow->addWidget(matte);
     matteRow->addStretch(1);
     column->addLayout(matteRow);
@@ -180,7 +192,7 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     auto* timer = new QTimer(dlg.get());
     timer->setSingleShot(true);
     timer->setInterval(150);
-    QObject::connect(timer, &QTimer::timeout, dlg.get(), [&doc, size, quality, chosenFormat, percentFor, options] {
+    QObject::connect(timer, &QTimer::timeout, dlg.get(), [&doc, size, quality, chosenFormat, chosenMatte, percentFor, options] {
         if (static_cast<qint64>(doc.width()) * doc.height() > 40'000'000) {
             size->setText(QStringLiteral("—"));
             return;
@@ -188,6 +200,7 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
         imageio::WriteOptions o = options;
         o.quality = percentFor(quality->value());
         o.jpegFormat = chosenFormat();
+        o.jpegMatte = chosenMatte();
         QString error;
         const QByteArray bytes = imageio::write(doc, QStringLiteral("jpg"), o, error);
         size->setText(bytes.isEmpty() ? QStringLiteral("—") : sizeText(bytes.size()));
@@ -200,12 +213,23 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     QObject::connect(slider, &QSlider::valueChanged, dlg.get(), later);
     QObject::connect(preset, &QComboBox::activated, dlg.get(), later);
     QObject::connect(group, &QButtonGroup::buttonToggled, dlg.get(), later);
+    QObject::connect(matte, &QComboBox::activated, dlg.get(), [matte, later, previous = 3](int i) mutable {
+        if (i == 5) {
+            const auto color = ColorPickerDialog::getColor(matte->itemData(i).value<QColor>(), matte->window(), tr("Couleur du cache"));
+            if (!color.isValid()) { matte->setCurrentIndex(previous); return; }
+            matte->setItemData(i, color);
+            matte->setItemText(i, tr("Autre…") + QLatin1Char(' ') + color.name());
+        }
+        previous = i;
+        later();
+    });
     later();
 
     if (!finish(dlg.get(), column)) return false;
     const int q = quality->value();
     options.quality = percentFor(q);
     options.jpegFormat = chosenFormat();
+    options.jpegMatte = chosenMatte();
     // La réponse sert de départ à la suivante ; une qualité laissée sur celle du fichier ouvert n'en est pas une
     QSettings settings;
     if (options.quality != start.ownPercent || !start.ownPercent) settings.setValue(QStringLiteral("saveOptions/jpegQuality"), q);
@@ -232,27 +256,33 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     (start.compression == img::TiffCompression::Lzw ? lzw : start.compression == img::TiffCompression::Deflate ? zip : none)->setChecked(true);
     column->addWidget(compression);
 
-    // Entrelacé, ordre Macintosh pour les calques Photoshop et IBM PC pour une image à plat.
+    // L'ordre des pixels de l'image fusionnée ne change pas les données des calques.
     auto* order = new QGroupBox(tr("Ordre des pixels"));
     auto* orderColumn = new QVBoxLayout(order);
     auto* orderGroup = new QButtonGroup(dlg.get());
-    radio(tr("Entrelacé (RVBRVB)"), "tiffInterleaved", orderGroup, orderColumn, false)->setChecked(true);
-    radio(tr("Par couche (RRVVBB)"), "tiffPerChannel", orderGroup, orderColumn, false);
+    auto* chunky = radio(tr("Entrelacé (RVBRVB)"), "tiffInterleaved", orderGroup, orderColumn);
+    auto* planar = radio(tr("Par couche (RRVVBB)"), "tiffPerChannel", orderGroup, orderColumn);
+    (start.layout.planar ? planar : chunky)->setChecked(true);
     column->addWidget(order);
     auto* bytes = new QGroupBox(tr("Ordre des octets"));
     auto* bytesColumn = new QVBoxLayout(bytes);
     auto* bytesGroup = new QButtonGroup(dlg.get());
-    auto* intel = radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn, false);
-    auto* mac = radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn, false);
-    (imageio::tiffCanKeepLayers(doc) ? mac : intel)->setChecked(true);
+    auto* intel = radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn);
+    auto* mac = radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn);
+    const auto setOrder = [intel, mac, start](bool flat) {
+        intel->setEnabled(flat);
+        mac->setEnabled(flat);
+        (!flat || start.layout.bigEndian ? mac : intel)->setChecked(true);
+    };
+    setOrder(!imageio::tiffCanKeepLayers(doc));
     column->addWidget(bytes);
 
     auto* pyramid = new QCheckBox(tr("Enregistrer la pyramide d'images"));
     pyramid->setObjectName(QStringLiteral("tiffPyramid"));
     pyramid->setChecked(start.pyramid);
     column->addWidget(pyramid);
-    // Enregistrer la transparence : sans arrière-plan seulement ; cochée sauf avec des couches alpha ou de ton direct
-    const bool transparent = !doc.hasBackground();
+    // Enregistrer la transparence : sans arrière-plan visible ; cochée sauf avec des couches alpha ou de ton direct
+    const bool transparent = !doc.hasBackground() || !doc.layer(0).visible;
     auto* transparency = new QCheckBox(tr("Enregistrer la transparence"));
     transparency->setObjectName(QStringLiteral("tiffTransparency"));
     transparency->setEnabled(transparent);
@@ -270,18 +300,24 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
         discard->setObjectName(QStringLiteral("tiffDiscardLayers"));
         (options.tiffLayerZip ? layerZip : rle)->setChecked(true);
         layersGroup->addButton(discard);
-        QObject::connect(discard, &QRadioButton::toggled, dlg.get(), [intel, mac](bool flat) { (flat ? intel : mac)->setChecked(true); });
+        QObject::connect(discard, &QRadioButton::toggled, dlg.get(), setOrder);
         layersColumn->addWidget(discard);
         column->addWidget(layers);
     }
 
+    if (discard) {
+        auto* note = new QLabel(tr("Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh."));
+        note->setWordWrap(true);
+        column->addWidget(note);
+    }
     if (!finish(dlg.get(), column)) return false;
     options.tiff = lzw->isChecked() ? img::TiffCompression::Lzw : zip->isChecked() ? img::TiffCompression::Deflate : img::TiffCompression::None;
     options.tiffLayers = discard && !discard->isChecked();
     options.tiffLayerZip = layerZip && layerZip->isChecked();
     options.tiffPyramid = pyramid->isChecked();
     options.tiffTransparency = transparent ? std::optional<bool>(transparency->isChecked()) : std::nullopt;
-    tiffRemembered() = {options.tiff, options.tiffPyramid};
+    options.tiffLayout = {planar->isChecked(), mac->isChecked()};
+    tiffRemembered() = {options.tiff, options.tiffPyramid, {options.tiffLayout.planar, discard && !discard->isChecked() ? start.layout.bigEndian : mac->isChecked()}};
     return true;
 }
 
@@ -294,20 +330,19 @@ bool askTarga(QWidget* parent, const img::Document& doc, imageio::WriteOptions& 
     auto* resolution = new QGroupBox(tr("Résolution"));
     auto* resolutionColumn = new QVBoxLayout(resolution);
     auto* group = new QButtonGroup(dlg.get());
-    // 16 bits/pixel : l'encodeur n'en écrit pas (grisé, comme PhotoCraft ne l'offre pas)
-    radio(tr("16 bits/pixel"), "tgaBits16", group, resolutionColumn, false);
+    auto* bits16 = radio(tr("16 bits/pixel"), "tgaBits16", group, resolutionColumn);
+    bits16->setToolTip(tr("5 bits par couleur, sans couche alpha."));
     QRadioButton* bits24 = radio(tr("24 bits/pixel"), "tgaBits24", group, resolutionColumn);
     QRadioButton* bits32 = radio(tr("32 bits/pixel"), "tgaBits32", group, resolutionColumn);
     (img::tgaDefaultBits(doc) == 32 ? bits32 : bits24)->setChecked(true);
     column->addWidget(resolution);
-    // Compresser (RLE) : l'encodeur compresse toujours (coché, grisé)
     auto* rle = new QCheckBox(tr("Compresser (RLE)"));
     rle->setObjectName(QStringLiteral("tgaRle"));
     rle->setChecked(true);
-    rle->setEnabled(false);
     column->addWidget(rle);
     if (!finish(dlg.get(), column)) return false;
-    options.raster.tgaBits = bits32->isChecked() ? 32 : 24;
+    options.raster.tgaBits = bits32->isChecked() ? 32 : bits16->isChecked() ? 16 : 24;
+    options.raster.tgaRle = rle->isChecked();
     return true;
 }
 
@@ -317,7 +352,7 @@ bool askDds(QWidget* parent, imageio::WriteOptions& options)
 {
     QVBoxLayout* column = nullptr;
     std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options DDS"), column));
-    // Sans compression, ou BC1 à BC3 (PhotoCraft DDS_COMPRESSIONS) ; sans mipmaps au départ
+    // BC4 et BC5 complètent les formats de PhotoCraft.
     auto* compression = new QGroupBox(tr("Compression"));
     auto* compressionColumn = new QVBoxLayout(compression);
     auto* group = new QButtonGroup(dlg.get());
@@ -325,13 +360,17 @@ bool askDds(QWidget* parent, imageio::WriteOptions& options)
     QRadioButton* bc1 = radio(QStringLiteral("BC1 / DXT1"), "ddsBc1", group, compressionColumn);
     QRadioButton* bc2 = radio(QStringLiteral("BC2 / DXT3"), "ddsBc2", group, compressionColumn);
     QRadioButton* bc3 = radio(QStringLiteral("BC3 / DXT5"), "ddsBc3", group, compressionColumn);
+    auto* bc4 = radio(tr("BC4 (niveaux de gris)"), "ddsBc4", group, compressionColumn);
+    auto* bc5 = radio(tr("BC5 (rouge et vert)"), "ddsBc5", group, compressionColumn);
     column->addWidget(compression);
     auto* mipmaps = new QCheckBox(tr("Générer les mipmaps"));
     mipmaps->setObjectName(QStringLiteral("ddsMipmaps"));
     column->addWidget(mipmaps);
     if (!finish(dlg.get(), column)) return false;
     using C = img::DdsCompression;
-    options.raster.dds = {bc1->isChecked() ? C::Bc1 : bc2->isChecked() ? C::Bc2 : bc3->isChecked() ? C::Bc3 : C::None, mipmaps->isChecked()};
+    const auto kind = bc1->isChecked() ? C::Bc1 : bc2->isChecked() ? C::Bc2 : bc3->isChecked() ? C::Bc3 :
+                      bc4->isChecked() ? C::Bc4 : bc5->isChecked() ? C::Bc5 : C::None;
+    options.raster.dds = {kind, mipmaps->isChecked()};
     return true;
 }
 
@@ -362,10 +401,11 @@ JpegStart jpegStart(const img::Document& doc, int fallbackPercent)
     return start;
 }
 
-bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options)
+bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options,
+         QColor foreground, QColor background)
 {
     switch (kindFor(doc, suffix)) {
-    case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options);
+    case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options, foreground, background);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
     case Kind::Dds: return askDds(parent, options);

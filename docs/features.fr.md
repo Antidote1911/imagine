@@ -13,7 +13,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - L'accueil lit les vignettes intégrées aux fichiers Imagine, PSD et PSB. Sans vignette, il peut afficher
   l'image fusionnée d'un PSD ou d'un PSB de 2 048 px par côté au plus, dans la limite de 64 Mio pour le fichier
   et pour les pixels décompressés. Pour ne pas enregistrer de vignette, choisissez « Jamais » pour
-  « Aperçus d'image » dans Préférences › Gestion des fichiers.
+  « Aperçus d'image » dans Préférences › Gestion des fichiers. « Demander » vous laisse choisir
+  à chaque enregistrement. En PSD et PSB, vous pouvez décider séparément si le fichier doit aussi
+  contenir l’image fusionnée. L’annulation conserve le fichier précédent. Les traitements par lot
+  incluent les aperçus quand la préférence est sur « Demander ».
 - Le bouton en forme de maison de la barre d'options et Fenêtre › Accueil ramènent à l'accueil sans fermer
   les documents. Échap revient à l'éditeur. Dans Edition › Préférences, la page Général règle l'affichage
   automatique de l'accueil et la page Interface permet d'y masquer les fichiers récents.
@@ -155,6 +158,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Documents, affichage et navigation
 
+- **Taille écran** ajuste la vue au document tourné, y compris avec des pixels non carrés.
+  **Remplir l’écran** garde les quatre coins de la vue dans l’image. Vous pouvez aussi ajuster
+  les calques sélectionnés ou le plan de travail actif.
+- Dans **Préférences › Commandes améliorées**, le pincement pour zoomer est activé au départ.
+  Cochez **Faire pivoter l’affichage avec le pavé tactile** pour tourner la vue à deux doigts.
+  Les gestes disponibles dépendent du pilote. Le zoom conserve le point situé sous les doigts.
+- Maintenez **R** pour tourner la vue et reprendre ensuite l’outil précédent. Dans **Préférences › Outils**,
+  réglez la durée de maintien des raccourcis temporaires ou désactivez-les. Un clic sur l’image pendant
+  le maintien suffit à rendre le changement temporaire, même avant le délai.
+
 - Outil Zoom : paliers de Photoshop au clic, zoom dynamique (glisser à gauche ou à droite), rectangle de zoom (sans zoom
   dynamique, ou avec Maj), zoom continu bouton maintenu, Zoom toutes fenêtres, Redimensionner les fenêtres (documents
   flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
@@ -207,6 +220,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
+- La **Pipette** et l’outil **Échantillonnage de couleur** utilisent la même taille de prélèvement.
+  Celle de la **Baguette magique** est indépendante. Les points suivent le recadrage en perspective.
+  Annuler le recadrage rétablit aussi les points sortis du cadre, avec leur mode de lecture.
 - Dans le menu du panneau **Informations**, ouvrez **Options de panneau…** pour choisir les deux lectures
   de couleur, leur échelle (8, 16 ou 32 bits) et les lignes d’état. Vous pouvez afficher ensemble les dimensions,
   le profil et le nombre de calques, par exemple. Le choix reste indépendant de la barre d’état. L’icône de
@@ -406,6 +422,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   retouchent sur l'image (ajout, déplacement, arrachage, Alt prélève, flèches pour le tourner), la barre d'options et le
   panneau Propriétés le modifient en direct ; le Dégradé classique peint les pixels ; sur un masque de fusion, chaque méthode
   pose les niveaux de gris de Photoshop (conversion dans le gris de travail)
+- Dans **Remplissage en dégradé**, faites glisser le dégradé directement sur l’image.
+  **Réinitialiser l’alignement** le recentre dans la zone délimitée par le masque si **Aligner sur
+  le calque** est coché, ou dans l’image entière si la case est décochée. Validez tous les déplacements
+  en une seule étape ou cliquez sur **Annuler** pour retrouver la position initiale.
 - Sur un calque Dégradé, la barre des tâches contextuelle permet de choisir ou de créer un dégradé prédéfini,
   de changer de style et d’inverser le dégradé. Cliquez sur **Modifier les arrêts d’opacité**, puis sur un arrêt
   de la ligne. Le cercle de la barre ouvre le curseur d’opacité. Le panneau Propriétés et l’image indiquent le
@@ -636,6 +656,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
+- En couleurs indexées, le Pot de peinture propose **Seuil** et **Fondu**. En mode Seuil, une couleur
+  de premier plan remplit la région dès 50 % d’opacité. En dessous, le clic reste dans l’historique
+  sans modifier les pixels. Pour effacer des pixels, convertissez d’abord l’image en RVB.
 - Remplissage de contour (`G`, avec le Dégradé et le Pot de peinture). Dessinez à main levée, cliquez avec
   `Alt` pour tracer des segments ou faites glisser un rectangle ou une ellipse. Relâchez `Alt` ou appuyez
   sur `Entrée` pour fermer le contour. `Échap` annule le dessin. Remplissez la forme, tracez son contour ou
@@ -651,6 +674,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   En Lab et CMJN 8 bits, sélectionnez plusieurs couches de couleur pour utiliser les modes Teinte, Saturation,
   Couleur ou Luminosité. Si vous passez à une seule couche, le mode Normal s'applique jusqu'à ce que vous
   sélectionniez à nouveau plusieurs couches de couleur.
+  En 16 bits, le trait est refusé sans modifier le document. Vérifiez le calque et la source d’historique,
+  puis utilisez une copie en 8 bits pour peindre.
 - Motifs : panneau Motifs, Edition › Utiliser comme motif, Remplir et Pot de peinture avec un motif, outil
   Tampon de motif (`S`), source « Motif » du Correcteur, calque de remplissage Motif.
   Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
@@ -687,6 +712,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   détails), Doigt (peinture au doigt), Densité − et + (plage, exposition, Protéger les tons), Eponge
   (désaturer ou saturer, Vibrance), Remplacement de couleur et Gomme d'arrière-plan (échantillonnage, limites, tolérance) ; Alt
   échange Densité − et +, Goutte d'eau et Netteté
+- Goutte d’eau, Netteté et Doigt partagent l’**Intensité** (1 à 100 %). Chaque outil conserve sa forme.
+  Les tampons de retouche suivent **Dynamique de forme** et **Diffusion**. Avec **Protéger les détails**,
+  des tampons de même centre ne renforcent que la couverture supplémentaire. Hors RVB 8 bits, Netteté
+  et Doigt utilisent le mode Normal sans modifier le mode choisi dans la barre d’options.
 - Avec l’outil Retirer, peignez sur un objet ou entourez-le pour le remplacer par son entourage.
   Réglez la taille entre 1 et 5 000 px au clavier ou avec le curseur accessible par la flèche.
   Le bouton de pression de la plume pilote la taille indépendamment des autres outils.
@@ -757,7 +786,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   suivent les lignes de fuite et s’aimantent aux bords du document à huit pixels d’écran. Maintenez Maj pour garder
   les proportions, Alt pour déplacer aussi le côté opposé ou Ctrl pour inverser le magnétisme. Glissez à l’extérieur
   pour faire pivoter le cadre. Entrée ou un double-clic à l’intérieur redresse l’image.
-- Taille de l'image avec résolution, unités physiques et case Rééchantillonnage
+- Dans **Taille de l’image**, la molette agrandit l’aperçu de 100 à 800 % et le glisser déplace la vue.
+  L’aperçu utilise une image fusionnée en RVB 8 bits, réduite au préalable si nécessaire. La validation
+  rééchantillonne chaque calque dans la profondeur du document. Décochez **Rééchantillonnage** pour
+  modifier la résolution ou la taille imprimée sans changer le nombre de pixels.
+- **Taille de l’image** et **Taille de la zone de travail** proposent les colonnes. Réglez la largeur et
+  la gouttière en points dans **Préférences › Unités et règles**. Avec les valeurs initiales, deux
+  colonnes de 180 points et leur gouttière de 12 points occupent 372 pixels à 72 ppp. Le poids estimé
+  de l’image aplatie tient compte du mode de couleur et de la profondeur.
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
   répétition et rotation paramétrée de l'image. Une réduction droite en 8 bits conserve l’opacité des pixels de
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
@@ -841,6 +877,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   par différence, Fibres, Halo, Eclairage ; Diffusion, Estampage, Tracé des contours, Solarisation, Carrelage, Courbes de niveau,
   Soufflerie, Peinture à l'huile, Extrusion ; Passe-haut, Minimum, Maximum, Translation, Personnalisé, TSL/TSI ; Désentrelacement, Couleurs
   NTSC ; Dernier filtre (Ctrl+Alt+F)
+- Dans **Filtre › Divers › Personnalisé**, chargez ou enregistrez une grille de 5 × 5 coefficients,
+  son échelle et son décalage au format Photoshop `.acf`. Charger actualise l’aperçu. Enregistrer écrit
+  le fichier sans appliquer le filtre. Annuler rend à l’image son état initial.
 - Dans Halo, cliquez sur la vignette pour déplacer le centre du reflet. Sur un objet dynamique, il suit
   les limites du contenu quand vous déplacez ou redimensionnez l’objet.
   Dans les fichiers PSD et PSB, le centre, la luminosité et le type d’objectif restent modifiables.
@@ -908,9 +947,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft).
   Les données EXIF indiquent l’appareil et l’objectif. La focale équivalente 24 × 36, ou la focale réelle
   si elle manque, sélectionne le profil générique. « Choisir un profil d’objectif » charge un profil
-  `.lcp` rectilinéaire ou fisheye. Imagine interpole les calibrations selon la focale et l’ouverture,
-  avec la mesure la plus proche hors de la plage. Sous Personnalisé, le menu Paramètres enregistre
-  et charge les réglages au format JSON avec le profil LCP, réévalué pour chaque photo.
+  `.lcp` rectilinéaire ou fisheye. Sélectionnez plusieurs fichiers pour les comparer. Filtrez les
+  16 derniers profils locaux par fabricant, boîtier et objectif. La correction tient compte de la
+  focale, de l’ouverture et de la distance du sujet si les EXIF et le profil les indiquent.
+  Sous Personnalisé, réglez l’angle au cadran ou au clavier. Le menu Paramètres enregistre et
+  charge les réglages au format JSON avec le profil LCP, réévalué pour chaque photo.
+  Sur un objet dynamique, double-cliquez sur le filtre pour le modifier. Les actions et les fichiers
+  Imagine conservent une copie du profil qui reste utilisable si vous déplacez le fichier LCP.
 - Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
@@ -922,6 +965,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   des fichiers de réglages `.afs`, interprétées comme Filter Factory 3.0.4 ; un sous-menu de Filtre par catégorie,
   comme dans Photoshop. Voir [docs/plugins.fr.md](plugins.fr.md#filtres-filter-factory)
 - Le module [Retouche beauté](../examples/plugins/beauty-retouch-c) corrige le teint, les rougeurs et les brillances sur une copie du calque : lissage fin, moyen et large, masque de peau réglable et affichable.
+  Les onglets **Lissage**, **Teint** et **Masque** partagent le réglage **Affichage**. Quatre préréglages sont disponibles, **Naturel**, **Gros plan**, **Rougeurs** et **Brillances**.
 
 ## Texte
 
@@ -1071,11 +1115,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
-- Enregistrer, Enregistrer sous et Enregistrer une copie demandent d'abord les options du format : Options JPEG (qualité
-  de 0 à 12 avec les préréglages Faible, Moyenne, Élevée et Maximum, taille du fichier, Standard de la ligne de base,
-  Ligne de base optimisée ou Progressif), Options TIFF (compression Sans, LZW
-  ou ZIP, pyramide d'images, transparence), Options Targa (24 ou 32 bits/pixel) et Options DDS (sans compression ou BC1
-  à BC3, mipmaps)
+- Enregistrer, Enregistrer sous et Enregistrer une copie proposent les options de chaque format.
+  - **JPEG** accepte une qualité de 0 à 12, avec les préréglages Faible, Moyenne, Élevée et Maximum.
+    Le poids estimé suit le réglage de qualité, la couleur du cache et le format standard, optimisé ou progressif.
+    Pour remplacer la transparence, choisissez le premier plan, l’arrière-plan, le blanc, le noir ou une autre
+    couleur. « Sans » retire la transparence sans mélanger les couleurs à un fond.
+  - **TIFF** propose les pixels entrelacés ou par couche, une compression Sans, LZW ou ZIP, la pyramide d’images
+    et la transparence. Avec les calques, l’ordre des octets est Macintosh. Une image aplatie peut aussi utiliser
+    l’ordre IBM PC.
+  - **Targa** enregistre les images couleur en 16, 24 ou 32 bits par pixel, avec ou sans compression RLE.
+    Le mode 16 bits utilise cinq bits par couleur. Seul le mode 32 bits conserve la couche alpha.
+  - **DDS** propose les mipmaps, sans compression ou avec les formats BC1 à BC5. BC4 conserve les niveaux
+    de gris, BC5 les couches rouge et verte.
 - Imagine estime la qualité d'un JPEG à l'ouverture. Si vous laissez le curseur à sa position initiale,
   Imagine réutilise cette valeur sans l'arrondir au cran affiché. Le document `.imagine` la conserve même
   si vous déplacez ou remplacez le JPEG d'origine.

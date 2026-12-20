@@ -242,6 +242,11 @@ void transferOptions(Fields& o, Tool tool)
         o.field("aligned", "clone_aligned");
         o.field("sample", "clone_sample", {"current", "currentAndBelow", "all"});
         break;
+    case Tool::Eyedropper:
+    case Tool::ColorSampler:
+        // Champ numérique historique que lit également PhotoCraft (tool_memory.rs).
+        o.field("sampleSize", "eyedropper_size");
+        break;
     case Tool::PaintBucket:
     case Tool::MagicWand:
         o.field("tolerance");
@@ -323,6 +328,7 @@ void transferOptions(Fields& o, Tool tool)
         }
         break;
     case Tool::Gradient: o.field("gradientType", "gradient_style", {"linear", "radial", "angle", "reflected", "diamond"}); break;
+    case Tool::Blur: case Tool::Sharpen: case Tool::Smudge: o.field("strength"); break;
     case Tool::BackgroundEraser: o.field("sampling", "bg_sampling", {"continuous", "once", "backgroundSwatch"}); break;
     default: break;
     }

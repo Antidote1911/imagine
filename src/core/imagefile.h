@@ -39,6 +39,10 @@ struct FlatImage {
 
 // ---------------------------------------------------------------- fichiers
 enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits };
+struct TiffLayout {
+    bool planar = false;
+    bool bigEndian = false; // les calques Photoshop imposent l'ordre Macintosh
+};
 // Rendent faux avec la raison en français. Les flottants de 16 bits s'ouvrent en 32 bits.
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
 bool decodeHdr(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
@@ -99,6 +103,7 @@ struct FileTraits {
     bool deep16 = false, deep32 = false;
     bool linear = false; // OpenEXR et HDR : lumière linéaire sRVB en 32 bits
     bool palette = false;
+    Rgba8 matte{255, 255, 255, 255}; // fond sous la transparence, alpha nul pour garder les couleurs droites
 };
 // L'image prête à écrire (PhotoCraft prepare_flat) : un document sans profil est étiqueté, un mode que le format ne sait
 // pas garder passe en sRVB, la transparence non gardée est posée sur du blanc, un format sans profil reçoit du sRVB

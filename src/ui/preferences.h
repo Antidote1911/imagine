@@ -25,6 +25,9 @@ struct Preferences {
     bool openAsTabs = true; // « Ouvrir les documents sous forme d'onglets » ; sinon chacun s'ouvre dans sa fenêtre flottante
     // Outils
     bool showTooltips = true;
+    bool touchGestures = true, trackpadPinch = true, trackpadRotate = false;
+    bool springTools = true; // un raccourci d'outil maintenu est temporaire
+    int springTimingMs = 200;
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
@@ -80,6 +83,7 @@ struct Preferences {
     int subdivisions = 4;
     int rulerUnit = 0; // unité des règles, mêmes valeurs que gridUnit
     int typeUnit = 0; // 0 points, 1 pixels, 2 millimètres
+    double columnWidth = 180, columnGutter = 12; // en points, pour les tailles d'image et de zone de travail
     double printResolution = 300; // préréglages d'impression, en pixels par pouce
     double screenResolution = 72; // préréglages écran et Affichage › Taille d'impression
     QColor sliceColor{74, 132, 255};

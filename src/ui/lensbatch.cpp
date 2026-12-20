@@ -132,7 +132,7 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             if (cam.bestFocal() > 0) lc.profile = img::genericLensProfile(cam.bestFocal());
         } else if (!custom.empty()) {
             const auto cam = cameraInfoForFile(path);
-            lc.profile = img::interpolateLens(custom, cam.focal > 0 ? cam.focal : cam.focal35, cam.fNumber);
+            lc.profile = img::interpolateLens(custom, cam.focal > 0 ? cam.focal : cam.focal35, cam.fNumber, cam.subjectDistance);
         }
         lc.correctDistortion = st.distortion;
         lc.correctCa = st.ca;

@@ -1,6 +1,8 @@
 #include "lensdialog.h"
 #include "lensprofile.h"
+#include "angledial.h"
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QMenu>
 #include "core/smartobject.h"
@@ -22,6 +24,8 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -64,11 +68,13 @@ class LensDialog : public QDialog {
 public:
     // Contexte de traduction propre à la boîte (pas de Q_OBJECT : classe interne au fichier)
     static QString tr(const char* text) { return QCoreApplication::translate("LensDialog", text); }
-    LensDialog(QWidget* parent, Session* session);
+    LensDialog(QWidget* parent, Session* session, const img::Plane& target);
     ~LensDialog() override { gCurrent = nullptr; }
 
     img::LensCorrection settings() const; // ce que la boîte applique (échelle automatique comprise)
     LensPreset preset() const;
+    std::string capture() const;
+    bool restore(const std::vector<std::string>& values);
     LensTool tool() const { return tool_; }
     void setTool(LensTool t);
     const QImage& image() const { return image_; }
@@ -90,8 +96,9 @@ private:
     void refresh();
     void setValues(const img::LensCorrection& lc);
     void markCustom();
+    void filterProfiles(int from = 0);
+    void selectProfile(int row);
 
-    Session* session_;
     img::Rect bounds_;
     std::vector<uint8_t> source_, shown_;
     int pw_ = 1, ph_ = 1;
@@ -102,8 +109,15 @@ private:
     QButtonGroup* tools_ = nullptr;
     QCheckBox *autoDistortion_, *autoCa_, *autoVignette_, *autoScale_, *preview_, *grid_;
     QComboBox *edge_, *settings_;
+    std::array<QComboBox*, 3> criteria_{};
+    img::CameraInfo camera_;
+    std::function<void(const LensPreset&)> applyPreset_;
     QListWidget* profiles_;
-    std::vector<img::LensProfile> available_;
+    struct ProfileEntry {
+        img::LensProfile profile;
+        img::CameraInfo calibration; // EXIF utilisés pour interpoler ce profil précis
+    };
+    std::vector<ProfileEntry> available_;
     QDoubleSpinBox *distortion_, *redCyan_, *greenMagenta_, *blueYellow_, *vigAmount_, *vigMid_, *vertical_, *horizontal_, *angle_, *scale_;
     QSpinBox* gridSize_;
     QToolButton* gridColorButton_;
@@ -299,7 +313,7 @@ private:
     QPointF gridStart_;
 };
 
-LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), session_(session)
+LensDialog::LensDialog(QWidget* parent, Session* session, const img::Plane& target) : QDialog(parent)
 {
     gCurrent = this;
     setWindowTitle(tr("Correction de l'objectif"));
@@ -308,26 +322,32 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
 
     // Le calque cible, réduit à 1,5 Mpx au plus pour l'aperçu (le calcul est le même à toute échelle)
     {
-        const img::Plane* target = session->paintTarget();
-        std::vector<uint8_t> full(static_cast<size_t>(bounds_.w) * static_cast<size_t>(bounds_.h) * 4);
-        target->pixels.readRect(bounds_.translated(-target->x, -target->y), full.data(), static_cast<std::ptrdiff_t>(bounds_.w) * 4);
         const double s = std::min(1.0, std::sqrt(1'500'000.0 / (static_cast<double>(bounds_.w) * bounds_.h)));
         pw_ = std::max(1, static_cast<int>(std::lround(bounds_.w * s)));
         ph_ = std::max(1, static_cast<int>(std::lround(bounds_.h * s)));
-        if (pw_ == bounds_.w && ph_ == bounds_.h) source_ = std::move(full);
-        else {
-            proxyScale_ = static_cast<double>(pw_) / bounds_.w;
-            source_.assign(static_cast<size_t>(pw_) * static_cast<size_t>(ph_) * 4, 0);
+        source_.resize(size_t(pw_) * ph_ * 4);
+        if (pw_ == bounds_.w && ph_ == bounds_.h) {
+            target.pixels.readRect(bounds_.translated(-target.x, -target.y), source_.data(), std::ptrdiff_t(pw_) * 4);
+        } else {
+            // Le tampon de travail reste limité à une ligne, même pour un PSB très large.
+            proxyScale_ = double(pw_) / bounds_.w;
+            std::vector<uint8_t> row(size_t(bounds_.w) * 4);
+            std::vector<uint64_t> acc(size_t(pw_) * 4);
+            const auto edge = [](int i, int extent, int reduced) { return int(int64_t(i) * extent / reduced); };
             for (int y = 0; y < ph_; ++y) {
-                const int y0 = y * bounds_.h / ph_, y1 = std::max(y0 + 1, (y + 1) * bounds_.h / ph_);
-                for (int x = 0; x < pw_; ++x) {
-                    const int x0 = x * bounds_.w / pw_, x1 = std::max(x0 + 1, (x + 1) * bounds_.w / pw_);
-                    unsigned acc[4] = {0, 0, 0, 0};
-                    for (int yy = y0; yy < y1; ++yy)
+                std::fill(acc.begin(), acc.end(), 0);
+                const int y0 = edge(y, bounds_.h, ph_), y1 = edge(y + 1, bounds_.h, ph_);
+                for (int yy = y0; yy < y1; ++yy) {
+                    target.pixels.readRect({-target.x, yy - target.y, bounds_.w, 1}, row.data(), std::ptrdiff_t(bounds_.w) * 4);
+                    for (int x = 0; x < pw_; ++x) {
+                        const int x0 = edge(x, bounds_.w, pw_), x1 = edge(x + 1, bounds_.w, pw_);
                         for (int xx = x0; xx < x1; ++xx)
-                            for (int c = 0; c < 4; ++c) acc[c] += full[(static_cast<size_t>(yy) * static_cast<size_t>(bounds_.w) + static_cast<size_t>(xx)) * 4 + static_cast<size_t>(c)];
-                    const unsigned n = static_cast<unsigned>((y1 - y0) * (x1 - x0));
-                    for (int c = 0; c < 4; ++c) source_[(static_cast<size_t>(y) * static_cast<size_t>(pw_) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(c)] = static_cast<uint8_t>((acc[c] + n / 2) / n);
+                            for (int c = 0; c < 4; ++c) acc[4 * x + c] += row[4 * xx + c];
+                    }
+                }
+                for (int x = 0; x < pw_; ++x) {
+                    const uint64_t n = uint64_t(y1 - y0) * (edge(x + 1, bounds_.w, pw_) - edge(x, bounds_.w, pw_));
+                    for (int c = 0; c < 4; ++c) source_[(size_t(y) * pw_ + x) * 4 + c] = uint8_t((acc[4 * x + c] + n / 2) / n);
                 }
             }
         }
@@ -466,17 +486,31 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     const auto* layer = session->doc().activeLayer();
     const auto camera = layer && layer->smart && layer->smart->raw ? img::rawCameraInfo(*layer->smart->raw->bytes)
                                                                   : cameraInfoForFile(session->path());
+    camera_ = camera;
     const std::string metadata[] = {camera.make, camera.model, camera.lensModel};
     auto* search = new QGroupBox(tr("Critères de recherche"));
     auto* searchLayout = new QGridLayout(search);
     const QString labels[] = {tr("Fabricant de l'appareil"), tr("Modèle d'appareil"), tr("Modèle d'objectif")};
     for (int i = 0; i < 3; ++i) {
-        auto* combo = new QComboBox;
+        auto* combo = criteria_[i] = new QComboBox;
         combo->setObjectName(QStringLiteral("lensExif%1").arg(i));
-        combo->addItem(metadata[i].empty() ? tr("Tout") : QString::fromStdString(metadata[i]));
-        combo->setEnabled(false);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setAccessibleName(labels[i]);
+        if (!metadata[i].empty()) combo->setToolTip(QString::fromStdString(metadata[i]));
+        connect(combo, &QComboBox::currentIndexChanged, this, [this, i] { filterProfiles(i + 1); });
         searchLayout->addWidget(new QLabel(labels[i]), i * 2, 0);
         searchLayout->addWidget(combo, i * 2 + 1, 0);
+    }
+    QStringList exif;
+    for (const auto& text : metadata)
+        if (!text.empty()) exif << QString::fromStdString(text);
+    if (!exif.isEmpty()) {
+        auto* summary = new QLabel;
+        const QString values = exif.join(QStringLiteral(" · "));
+        summary->setTextFormat(Qt::PlainText);
+        summary->setText(summary->fontMetrics().elidedText(values, Qt::ElideRight, 280));
+        summary->setToolTip(values);
+        searchLayout->addWidget(summary, 6, 0);
     }
     autoLayout->addWidget(search);
     auto* profBox = new QGroupBox(tr("Profils d'objectif"));
@@ -485,25 +519,61 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     profiles_->setObjectName(QStringLiteral("lensProfiles"));
     profiles_->addItem(tr("Aucun"));
     auto addProfile = [this](const img::LensProfile& p, double focal, const QByteArray& xml = {}, const QString& prefix = {}) {
-        available_.push_back(p);
+        if (!xml.isEmpty())
+            for (int i = 1; i < profiles_->count(); ++i)
+                if (profiles_->item(i)->data(Qt::UserRole + 1).toByteArray() == xml) return i;
+        available_.push_back({p, camera_});
         auto* item = new QListWidgetItem(prefix + QString::fromStdString(p.name), profiles_);
         item->setData(Qt::UserRole, focal);
         item->setData(Qt::UserRole + 1, xml);
+        item->setData(Qt::UserRole + 2, QStringList{QString::fromStdString(p.make), QString::fromStdString(p.model), QString::fromStdString(p.lens)});
+        return profiles_->row(item);
     };
     for (const int f : kFocals) addProfile(img::genericLensProfile(f), f);
-    if (camera.bestFocal() > 0) addProfile(img::genericLensProfile(camera.bestFocal()), camera.bestFocal(), {}, QStringLiteral("EXIF · "));
-    profiles_->setCurrentRow(camera.bestFocal() > 0 ? profiles_->count() - 1 : 0);
+    int initial = 0;
+    if (camera.bestFocal() > 0) {
+        auto p = img::genericLensProfile(camera.bestFocal());
+        p.make = camera.make;
+        p.model = camera.model;
+        p.lens = camera.lensModel;
+        initial = addProfile(p, camera.bestFocal(), {}, QStringLiteral("EXIF · "));
+    }
+    // Rouvrir seulement les profils locaux choisis par l'utilisateur. Chaque photo a ses propres EXIF.
+    const auto recentKey = QStringLiteral("lens/recentProfiles");
+    const auto loadProfile = [addProfile, camera](const QString& path) {
+        const auto xml = lensProfileBytes(path);
+        auto profile = readLensProfile(xml, camera);
+        if (!profile) return -1;
+        if (profile->name == "LCP") profile->name = QFileInfo(path).completeBaseName().toStdString();
+        return addProfile(*profile, 0, xml);
+    };
+    for (const auto& path : QSettings().value(recentKey).toStringList().mid(0, 16))
+        if (QFileInfo(path).isFile()) loadProfile(path);
+    filterProfiles();
+    profiles_->setCurrentRow(initial);
     profLayout->addWidget(profiles_);
     auto* load = new QPushButton(QObject::tr("Choisir un profil d’objectif"));
     load->setObjectName("lensLoadProfile");
-    connect(load, &QPushButton::clicked, this, [this, addProfile, camera] {
-        const auto path = QFileDialog::getOpenFileName(this, windowTitle(), {}, QObject::tr("Profils d’objectif (*.lcp *.LCP)"));
-        if (path.isEmpty()) return;
-        const auto xml = lensProfileBytes(path);
-        const auto profile = readLensProfile(xml, camera);
-        if (!profile) { QMessageBox::warning(this, windowTitle(), QObject::tr("Profil LCP non pris en charge ou illisible.")); return; }
-        addProfile(*profile, 0, xml);
-        profiles_->setCurrentRow(profiles_->count() - 1);
+    connect(load, &QPushButton::clicked, this, [this, loadProfile, recentKey] {
+        const auto paths = QFileDialog::getOpenFileNames(this, windowTitle(), {}, QObject::tr("Profils d’objectif (*.lcp *.LCP)"));
+        if (paths.isEmpty()) return;
+        QSettings prefs;
+        auto recent = prefs.value(recentKey).toStringList();
+        QStringList skipped;
+        int first = -1;
+        for (auto it = paths.crbegin(); it != paths.crend(); ++it) {
+            const int row = loadProfile(*it);
+            if (row < 0) { skipped << QFileInfo(*it).fileName(); continue; }
+            recent.removeAll(*it);
+            recent.prepend(*it);
+            first = row;
+        }
+        if (first >= 0) {
+            prefs.setValue(recentKey, recent.mid(0, 16));
+            selectProfile(first);
+        }
+        if (!skipped.isEmpty())
+            QMessageBox::warning(this, windowTitle(), QObject::tr("Profil LCP non pris en charge ou illisible.") + QLatin1Char('\n') + skipped.join(QLatin1Char('\n')));
     });
     profLayout->addWidget(load);
     auto* online = new QPushButton(tr("Rechercher en ligne"));
@@ -549,13 +619,26 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     QGridLayout* tr_ = group(tr("Transformer"));
     vertical_ = slider(tr_, 0, tr("Perspective verticale"), -100, 100, 0, QStringLiteral("lensVertical"));
     horizontal_ = slider(tr_, 2, tr("Perspective horizontale"), -100, 100, 0, QStringLiteral("lensHorizontal"));
-    tr_->addWidget(new QLabel(tr("Angle :")), 4, 0);
+    auto* angleRow = new QHBoxLayout;
+    angleRow->addWidget(new QLabel(tr("Angle :")));
+    angleRow->addStretch();
+    auto* dial = new AngleDial;
+    dial->setObjectName(QStringLiteral("lensAngleDial"));
+    angleRow->addWidget(dial);
+    tr_->addLayout(angleRow, 4, 0);
     angle_ = new QDoubleSpinBox;
     angle_->setObjectName(QStringLiteral("lensAngle"));
     angle_->setRange(-360, 360);
     angle_->setDecimals(2);
     angle_->setSuffix(QStringLiteral(" °"));
     angle_->setWrapping(true);
+    // La rotation de l'image est horaire, les angles du cadran sont trigonométriques.
+    connect(angle_, &QDoubleSpinBox::valueChanged, dial, [dial](double value) { dial->setAngle(-value); });
+    connect(dial, &AngleDial::moved, angle_, [this](double value) {
+        double angle = angle_->value() + std::remainder(-value - angle_->value(), 360.);
+        if (std::abs(angle) > 360.) angle = std::remainder(angle, 360.);
+        angle_->setValue(angle);
+    });
     tr_->addWidget(angle_, 4, 1);
     scale_ = slider(tr_, 5, tr("Échelle"), 50, 150, 100, QStringLiteral("lensScale"));
     scale_->setSuffix(QStringLiteral(" %"));
@@ -579,13 +662,11 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
                     break;
                 }
             }
-            if (!row) {
-                addProfile(*c.profile, preset.genericFocal, preset.xml);
-                row = profiles_->count() - 1;
-            }
+            if (!row) row = addProfile(*c.profile, preset.genericFocal, preset.xml);
+            available_[size_t(row - 1)] = {*c.profile, camera_};
         }
         loading_ = true;
-        profiles_->setCurrentRow(row);
+        selectProfile(row);
         autoDistortion_->setChecked(c.correctDistortion);
         autoCa_->setChecked(c.correctCa);
         autoVignette_->setChecked(c.correctVignette);
@@ -593,6 +674,7 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
         edge_->setCurrentIndex(int(c.edge));
         setValues(c);
     };
+    applyPreset_ = applyPreset;
     connect(settings_, &QComboBox::activated, this, [this, applyPreset, camera](int i) {
         if (i == 0) setValues(img::LensCorrection{});
         else if (i == 1 && previousCorrection()) {
@@ -669,6 +751,39 @@ QDoubleSpinBox* LensDialog::slider(QGridLayout* grid, int row, const QString& la
     return field;
 }
 
+void LensDialog::filterProfiles(int from)
+{
+    // Les critères sont liés. Un changement de fabricant actualise les appareils et les objectifs.
+    for (int col = from; col <= 3; ++col) {
+        QStringList choices;
+        for (int i = 1; i < profiles_->count(); ++i) {
+            auto* item = profiles_->item(i);
+            const auto tags = item->data(Qt::UserRole + 2).toStringList();
+            bool matches = true;
+            for (int j = 0; j < col && matches; ++j)
+                if (criteria_[j]->currentIndex() > 0) matches = !tags[j].compare(criteria_[j]->currentText(), Qt::CaseInsensitive);
+            if (col == 3) item->setHidden(!matches);
+            else if (matches && !tags[col].isEmpty() && !choices.contains(tags[col], Qt::CaseInsensitive)) choices << tags[col];
+        }
+        if (col == 3) break;
+        auto* combo = criteria_[col];
+        const QSignalBlocker block(combo);
+        choices.sort(Qt::CaseInsensitive);
+        combo->clear();
+        combo->addItem(tr("Tout"));
+        combo->addItems(choices);
+        combo->setEnabled(!choices.isEmpty());
+    }
+    if (profiles_->currentItem() && profiles_->currentItem()->isHidden()) profiles_->setCurrentRow(0);
+}
+
+void LensDialog::selectProfile(int row)
+{
+    filterProfiles();
+    profiles_->setCurrentRow(row);
+    profiles_->scrollToItem(profiles_->currentItem());
+}
+
 void LensDialog::markCustom()
 {
     if (!loading_) settings_->setCurrentIndex(2);
@@ -695,7 +810,7 @@ img::LensCorrection LensDialog::settings() const
 {
     img::LensCorrection lc;
     const int row = profiles_->currentRow();
-    if (row > 0 && row <= static_cast<int>(available_.size())) lc.profile = available_[size_t(row - 1)];
+    if (row > 0 && row <= static_cast<int>(available_.size())) lc.profile = available_[size_t(row - 1)].profile;
     lc.correctDistortion = autoDistortion_->isChecked();
     lc.correctCa = autoCa_->isChecked();
     lc.correctVignette = autoVignette_->isChecked();
@@ -726,6 +841,58 @@ LensPreset LensDialog::preset() const
         out.xml = item->data(Qt::UserRole + 1).toByteArray();
     }
     return out;
+}
+
+// Un filtre dynamique doit reproduire la calibration choisie, même après un passage par .imagine
+// ou si la photo d'origine n'est plus là. Ne garder ni chemin, ni identifiant de l'appareil.
+std::string LensDialog::capture() const
+{
+    const auto p = preset();
+    auto json = QJsonDocument::fromJson(encodeLensPreset(p)).object();
+    json["appliedScale"] = settings().scale;
+    if (!p.xml.isEmpty() && profiles_->currentRow() > 0) {
+        const auto& camera = available_[size_t(profiles_->currentRow() - 1)].calibration;
+        json["focal"] = camera.focal > 0 ? camera.focal : camera.focal35;
+        json["fNumber"] = camera.fNumber;
+        json["distance"] = std::min(camera.subjectDistance, 1.e9);
+    }
+    return "l:" + QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+}
+
+std::optional<LensPreset> recordedPreset(const std::vector<std::string>& values, img::CameraInfo* camera)
+{
+    if (values.empty() || !values.front().starts_with("l:") || values.front().size() > (8u << 20)) return {};
+    const auto json = QByteArray::fromRawData(values.front().data() + 2, qsizetype(values.front().size() - 2));
+    const auto info = QJsonDocument::fromJson(json).object();
+    const double scale = info["appliedScale"].toDouble();
+    if (scale < 50 || scale > 500) return {};
+    img::CameraInfo source;
+    source.focal = info["focal"].toDouble();
+    source.fNumber = info["fNumber"].toDouble();
+    source.subjectDistance = info["distance"].toDouble();
+    auto p = decodeLensPreset(json, source);
+    if (p) {
+        if (!camera) p->correction.scale = scale;
+        else if (!p->xml.isEmpty()) *camera = source;
+    }
+    return p;
+}
+
+bool LensDialog::restore(const std::vector<std::string>& values)
+{
+    img::CameraInfo recorded = camera_;
+    auto p = recordedPreset(values, &recorded);
+    if (!p) return false;
+    applyPreset_(*p);
+    if (!p->xml.isEmpty() && profiles_->currentRow() > 0)
+        available_[size_t(profiles_->currentRow() - 1)].calibration = std::move(recorded);
+    settings_->setCurrentIndex(2);
+    return true;
+}
+
+FilterFn lensFilter(const img::LensCorrection& lc)
+{
+    return {[lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); }, img::FilterReach::Canvas, img::lensExact(lc)};
 }
 
 void LensDialog::refresh()
@@ -766,17 +933,29 @@ void LensDialog::straighten(QPointF a, QPointF b)
 
 QDialog* currentLensDialog() { return gCurrent; }
 
+std::string captureLensCorrection() { return gCurrent ? gCurrent->capture() : std::string(); }
+
+bool restoreLensCorrection(const std::vector<std::string>& values) { return gCurrent && gCurrent->restore(values); }
+
+std::optional<FilterFn> recordedLensCorrection(const std::vector<std::string>& values)
+{
+    if (auto p = recordedPreset(values, nullptr)) return lensFilter(p->correction);
+    return {};
+}
+
 img::LensCorrection currentLensSettings() { return gCurrent ? gCurrent->settings() : img::LensCorrection{}; }
 
 std::optional<LastFilter> runLensCorrection(QWidget* parent, Session* session)
 {
     if (!session->canAdjust()) return std::nullopt;
-    LensDialog dlg(parent, session);
+    const auto target = session->filterInput();
+    if (!target) return std::nullopt;
+    LensDialog dlg(parent, session, *target);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::LensCorrection lc = dlg.settings();
     previousCorrection() = dlg.preset();
     if (lc.identity()) return std::nullopt;
-    const FilterFn fn{[lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); }, img::FilterReach::Canvas, img::lensExact(lc)};
+    const FilterFn fn = lensFilter(lc);
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const bool ok = session->applyFilterNow(makeFilter(session, fn), QObject::tr("Correction de l'objectif"));
     QApplication::restoreOverrideCursor();

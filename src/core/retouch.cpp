@@ -368,11 +368,16 @@ float spongeSingleChannel(float v, float coverage, bool saturate)
 RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const RetouchSettings& settings, Rect clip, Mask selection, bool keepAlpha)
     : layer_(layer), base_(layer.pixels), b_(brush), s_(settings), clip_(clip), selection_(std::move(selection)), keepAlpha_(keepAlpha), exact_(layer.pixels.color())
 {
+    if (b_.shapeDynamics.enabled || b_.scattering.enabled || (s_.kind == RetouchKind::Sponge && b_.transfer.enabled))
+        dynamics_ = std::make_unique<BrushStroke>(layer, b_, Rgba8{}, false, clip);
     carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }
 
 float RetouchStroke::radiusFor(float pressure) const { return std::max(0.5f, b_.size * 0.5f * (b_.pressureSize ? pressure : 1.0f)); }
-float RetouchStroke::stepFor(float pressure) const { return std::max(0.5f, 2 * radiusFor(pressure) * b_.spacing); }
+float RetouchStroke::stepFor(float pressure) const
+{
+    return dynamics_ ? dynamics_->stepFor(pressure) : std::max(0.5f, 2 * radiusFor(pressure) * b_.spacing);
+}
 
 // Gomme d'arrière-plan, pression la plus légère : un trait dont aucune pointe n'atteint un demi-pixel n'efface rien ;
 // la première pointe assez large rejoue les points en attente (PhotoCraft, background_eraser_stroke)
@@ -429,6 +434,7 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure)
     Rect dirty;
     if (tooThin(x, y, pressure, dirty)) return {};
     const float dx = x - x_, dy = y - y_, dist = std::hypot(dx, dy);
+    if (dist > 0 && dynamics_) dynamics_->setDirection(dx, dy);
     if (dist > 0 && s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous) {
         dirty = dirty.united(eraserLine(dx, dy, dist, pressure));
     } else if (dist > 0) {
@@ -463,10 +469,40 @@ Rect RetouchStroke::advanceTime(double ms)
 
 Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
 {
-    const float r = radiusFor(pressure);
-    // Forme : angle, arrondi et pointe échantillonnée des Paramètres de forme
-    const float tipAngle = b_.angle * std::numbers::pi_v<float> / 180 * (!b_.tip && b_.flipX != b_.flipY ? -1.0f : 1.0f);
-    const float ca = std::cos(tipAngle), sa = std::sin(tipAngle), round = std::clamp(b_.roundness, 0.01f, 1.0f);
+    if (dynamics_) {
+        Rect dirty;
+        for (const auto& d : dynamics_->nextDabs(cx, cy, pressure)) dirty = dirty.united(stamp(d, pressure, timed));
+        return dirty;
+    }
+    const float angle = b_.angle * std::numbers::pi_v<float> / 180 * (!b_.tip && b_.flipX != b_.flipY ? -1.0f : 1.0f);
+    const float flow = std::clamp(b_.flow * (b_.pressureFlow ? pressure : 1.0f), 0.0f, 1.0f);
+    return stamp({cx, cy, radiusFor(pressure), angle, std::clamp(b_.roundness, 0.01f, 1.0f), flow}, pressure, timed);
+}
+
+// Tous les tampons d’un même centre partagent la dose du pas. Une variation de taille ou d’angle
+// peut agrandir leur emprise sans que les pixels déjà couverts reçoivent une deuxième dose.
+void RetouchStroke::prepareDetail(Rect box, float moved, float radius)
+{
+    if (first_ || moved > 0) {
+        detailShare_ = first_ ? 1.f : std::min(1.f, moved / (2 * radius * kProtectSpacing));
+        detailBox_ = box;
+        detailCoverage_.assign(static_cast<size_t>(box.w) * box.h, 0.f);
+        return;
+    }
+    const Rect all = detailBox_.united(box);
+    if (all == detailBox_) return;
+    std::vector<float> enlarged(static_cast<size_t>(all.w) * all.h);
+    for (int y = 0; y < detailBox_.h; ++y)
+        std::copy_n(detailCoverage_.data() + static_cast<size_t>(y) * detailBox_.w, detailBox_.w,
+                    enlarged.data() + static_cast<size_t>(y + detailBox_.y - all.y) * all.w + (detailBox_.x - all.x));
+    detailCoverage_.swap(enlarged);
+    detailBox_ = all;
+}
+
+Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool timed)
+{
+    const float cx = tipDab.x, cy = tipDab.y, r = tipDab.radius, tipAngle = tipDab.angle;
+    const float ca = std::cos(tipAngle), sa = std::sin(tipAngle), round = tipDab.roundness;
     const RoundTip tip(cx, cy, r, b_.hardness, tipAngle, round);
     const int wide = static_cast<int>(std::ceil(r * 1.4143f)) + 1; // une pointe tournée déborde du cercle
     const Rect box = (b_.tip ? Rect{static_cast<int>(std::floor(cx)) - wide, static_cast<int>(std::floor(cy)) - wide, 2 * wide + 1, 2 * wide + 1} : tip.box())
@@ -483,7 +519,8 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
     Plane& from = seen_ ? *seen_ : layer_; // ce que les tampons lisent
     lastRadius_ = r;
     const bool firstDab = first_;
-    const float moved = std::hypot(cx - lastX_, cy - lastY_);
+    const bool protect = s_.kind == RetouchKind::Sharpen && s_.protectDetail;
+    if (protect) prepareDetail(box, std::hypot(cx - lastX_, cy - lastY_), r);
     first_ = false;
     lastX_ = cx;
     lastY_ = cy;
@@ -496,7 +533,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
     };
 
     // Couverture de la forme (et du flux pour l'Eponge), dosée par la sélection
-    const float flow = s_.kind == RetouchKind::Sponge ? std::clamp(b_.flow * (b_.pressureFlow ? pressure : 1.0f), 0.0f, 1.0f) : 1.0f;
+    const float flow = s_.kind == RetouchKind::Sponge ? tipDab.flow : 1.0f;
     const int bw = box.w, bh = box.h;
     std::vector<float> cov(static_cast<size_t>(bw) * bh, 0.0f);
     bool any = false;
@@ -508,11 +545,18 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
                 const uint8_t sel = selection_.at(box.x + x, box.y + y);
                 a *= seen_ ? static_cast<float>(sel > 0) : sel / 255.0f; // sur l'image visible, elle dose le dépôt final
             }
-            cov[static_cast<size_t>(y) * bw + x] = a * flow;
+            a *= flow;
+            if (protect) {
+                float& done = detailCoverage_[static_cast<size_t>(box.y + y - detailBox_.y) * detailBox_.w + (box.x + x - detailBox_.x)];
+                const float fresh = std::max(0.f, a - done);
+                done = std::max(done, a);
+                a = fresh;
+            }
+            cov[static_cast<size_t>(y) * bw + x] = a;
             any = any || a > 0;
         }
     if (!any) return {};
-    if (exact_) return dabExact(box, cov, {cx, cy, r, pressure, moved, firstDab, timed});
+    if (exact_) return dabExact(box, cov, {cx, cy, pressure, firstDab, timed});
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
     int halo = 0;
@@ -663,7 +707,6 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
         } else {
             // Protéger les détails : écart au flou gaussien (sigma 2,5) limité en douceur à 6 niveaux ; un
             // glissement totalise 4 tampons par point, quel que soit l'espacement
-            const float share = firstDab ? 1.0f : std::clamp(moved / (2 * std::max(r, 0.5f) * kProtectSpacing), 0.0f, 1.0f);
             const int kr = static_cast<int>(std::ceil(kProtectSigma * 3));
             std::vector<float> kernel(static_cast<size_t>(2 * kr + 1));
             float ks = 0;
@@ -683,7 +726,7 @@ Rect RetouchStroke::dab(float cx, float cy, float pressure, bool timed)
                 }
             for (int y = 0; y < bh; ++y)
                 for (int x = 0; x < bw; ++x) {
-                    const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength * share;
+                    const float k = cov[static_cast<size_t>(y) * bw + x] * s_.strength * detailShare_;
                     if (k <= 0) continue;
                     float bl[4] = {};
                     for (int i = -kr; i <= kr; ++i) {

@@ -6,6 +6,7 @@
 #include "imageio.h"
 
 #include <QString>
+#include <QColor>
 
 class QWidget;
 
@@ -18,7 +19,8 @@ Kind kindFor(const img::Document& doc, const QString& suffix);
 
 // La boîte du format de suffix (rien à demander : vrai tout de suite) ; vrai : OK, options reçoit la réponse ; faux :
 // Annuler. À défaut de qualité connue, fallbackPercent donne celle des préférences d'exportation (1 à 100).
-bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options);
+bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options,
+         QColor foreground = Qt::black, QColor background = Qt::white);
 
 // Où la boîte Options JPEG commence (PhotoCraft Start::for_active) : la qualité du JPEG ouvert, sinon la dernière
 // réponse (gardée d'une session à l'autre), sinon celle des préférences ; le format de la dernière réponse

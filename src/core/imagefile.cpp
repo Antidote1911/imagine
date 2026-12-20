@@ -347,18 +347,24 @@ void toSample(FlatImage& image, SampleType s)
     });
 }
 
-void matteOverWhite(FlatImage& image)
+static void flattenAlpha(FlatImage& image, const float* background)
 {
     if (!image.alpha) return;
     const int n = image.format.colors();
-    const bool lab = image.format.mode == ColorMode::Lab;
-    const float white = image.format.mode == ColorMode::Cmyk ? 0.f : 1.f;
     remap(image, image.format, [&](const float* in, float* out) {
         const float a = std::clamp(in[n], 0.f, 1.f);
-        for (int i = 0; i < n; ++i) out[i] = in[i] * a + (lab && i ? 128.f / 255.f : white) * (1 - a);
+        for (int i = 0; i < n; ++i) out[i] = background ? in[i] * a + background[i] * (1 - a) : in[i];
         out[n] = 1.f;
     });
     image.alpha = false;
+}
+
+void matteOverWhite(FlatImage& image)
+{
+    const bool lab = image.format.mode == ColorMode::Lab;
+    const float white = image.format.mode == ColorMode::Cmyk ? 0.f : 1.f;
+    const float paper[] = {white, lab ? 128.f / 255.f : white, lab ? 128.f / 255.f : white, white};
+    flattenAlpha(image, paper);
 }
 
 bool convertFlatToSrgb(FlatImage& image)
@@ -424,8 +430,17 @@ FlatImage forFile(const Document& doc, FileTraits traits)
     }
     if (image.format.mode == ColorMode::Multichannel) image.format.mode = ColorMode::Rgb;
     if (image.alpha && !traits.alpha) {
-        matteOverWhite(image);
-        image.warnings.push_back(img::translate("core", "La transparence a été remplacée par un fond blanc."));
+        if (traits.matte == Rgba8{255, 255, 255, 255}) {
+            matteOverWhite(image);
+            image.warnings.push_back(img::translate("core", "La transparence a été remplacée par un fond blanc."));
+        } else {
+            DocumentColor color = doc.color;
+            color.format = image.format;
+            float background[5]{};
+            nativePixel(color, traits.matte, background);
+            flattenAlpha(image, traits.matte.a ? background : nullptr);
+            image.warnings.push_back(img::translate("core", "La transparence a été supprimée."));
+        }
     }
     const ColorMode mode = image.format.mode;
     if ((mode == ColorMode::Cmyk && !traits.cmyk) || (mode == ColorMode::Lab && !traits.lab)) convertFlatToSrgb(image);

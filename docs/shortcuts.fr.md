@@ -16,6 +16,12 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 
 ## Outils
 
+Appuyez brièvement sur une lettre pour garder l’outil. Maintenez-la pour utiliser l’outil
+temporairement. Par exemple, maintenez **R**, faites glisser la vue et relâchez **R** pour revenir
+au pinceau. Si vous avez déjà commencé le geste, terminez-le avant de reprendre la peinture.
+Une autre lettre maintenue prend le relais jusqu’au relâchement des deux touches. **Maj + lettre**
+garde le changement d’outil. Le délai se règle dans **Préférences › Outils** (200 à 2 000 ms).
+
 | Touche | Action |
 |---|---|
 | V, M, L, W | déplacement, rectangle ou ellipse de sélection, lasso, baguette magique (Maj + lettre : outil suivant du groupe) |

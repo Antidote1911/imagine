@@ -416,6 +416,11 @@ std::optional<Manifest> Manifest::parse(std::string_view text, Error* error)
             if (!type || !type->isString()) return bad(img::arg(img::translate("core", "paramètre « %1 » : « type » manquant"), key));
             ParamSpec p;
             p.name = key;
+            if (const auto* group = spec.find("imagineSection")) {
+                if (group->isString()) p.section = trimName(group->toString());
+                if (!printableName(p.section))
+                    return bad(img::arg(img::translate("core", "Section du paramètre « %1 » incorrecte."), key));
+            }
             const auto number = [&](const char* k, double& out, std::optional<double> fallback) {
                 const json::Value* v = spec.find(k);
                 if (!v || v->isNull()) {
@@ -469,6 +474,24 @@ std::optional<Manifest> Manifest::parse(std::string_view text, Error* error)
                 return bad(img::arg(img::arg(img::translate("core", "paramètre « %1 » : type « %2 » inconnu"), key), t));
             }
             m.params.push_back(std::move(p));
+        }
+    }
+    if (const auto* presets = doc->find("imaginePresets")) {
+        if (!presets->isObject() || presets->members().size() > 64)
+            return bad(img::translate("core", "« imaginePresets » doit contenir au plus 64 préréglages nommés."));
+        for (const auto& [title, settings] : presets->members()) {
+            const auto name = trimName(title);
+            const auto invalid = img::arg(img::translate("core", "Préréglage du module incorrect « %1 »."), name);
+            if (!printableName(name) || !settings.isObject() || settings.members().empty() ||
+                std::ranges::any_of(m.presets, [&](const Preset& p) { return p.name == name; })) return bad(invalid);
+            // Vérifier aussi les noms. Une faute de frappe ne doit pas rappeler le défaut en silence.
+            const auto resolved = m.resolve(settings, nullptr);
+            if (!resolved) return bad(invalid);
+            for (const auto& [key, value] : settings.members()) {
+                const auto* actual = resolved->find(key);
+                if (!actual || value.isNull() || (value.isNumber() && value.toNumber() != actual->toNumber())) return bad(invalid);
+            }
+            m.presets.push_back({name, *resolved});
         }
     }
     m.name = trimName(m.name);

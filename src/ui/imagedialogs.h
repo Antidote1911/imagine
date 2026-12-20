@@ -15,14 +15,14 @@
 #include <optional>
 
 class QWidget;
+struct Preferences;
 
 struct ImageSizeChoice {
     int width, height;
     img::Resample method;
     double resolution; // pixels par pouce
 };
-// nearestOnly : Rééchantillonnage limité à Automatique et Au plus proche (Couleurs indexées, Bitmap)
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi = 72, bool nearestOnly = false);
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs);
 
 // Renvoie le nouveau rectangle du document, dans les coordonnées du document actuel.
 // Couleur d'extension de la zone de travail, dans l'ordre de Photoshop.
@@ -31,8 +31,7 @@ struct CanvasChoice {
     QRect rect; // le nouveau document dans l'ancien
     CanvasColor color = CanvasColor::Background;
 };
-// hasBackground : la couleur ne sert qu'au calque Arrière-plan ; sans lui, elle est grisée.
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground, double ppi = 72);
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs);
 
 struct TrimChoice {
     img::TrimBasis basis;

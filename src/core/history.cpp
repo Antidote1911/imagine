@@ -22,7 +22,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -34,6 +34,7 @@ void History::apply(const State& s, Document& doc)
     doc.countGroups = s.counts;
     doc.activeCountGroup = s.activeCount;
     doc.notes = s.notes;
+    doc.samplers = s.samplers;
     doc.paths = s.paths;
     doc.activePath = s.activePath;
     doc.slices = s.slices;
@@ -404,6 +405,22 @@ void History::amend(const Document& doc)
     next.visibility = std::move(current.visibility);
     noteVisibility(current.layers, next.layers, next.visibility);
     current = std::move(next);
+}
+
+void History::updateSamplers(const Document& doc)
+{
+    if (index_ < 0 || index_ >= count()) return;
+    // Conserver les changements de la vue lors de l’annulation d’une retouche. S’arrêter
+    // au premier changement de repère (recadrage, rotation ou redimensionnement).
+    const auto& current = states_[static_cast<size_t>(index_)];
+    const auto same = [&](int i) {
+        const auto& state = states_[static_cast<size_t>(i)];
+        return state.width == current.width && state.height == current.height && state.samplers == current.samplers;
+    };
+    int first = index_, last = index_;
+    while (first > 0 && same(first - 1)) --first;
+    while (last + 1 < count() && same(last + 1)) ++last;
+    for (int i = first; i <= last; ++i) states_[static_cast<size_t>(i)].samplers = doc.samplers;
 }
 
 void History::updateGroupView(const Document& doc)

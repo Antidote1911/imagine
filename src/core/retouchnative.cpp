@@ -98,18 +98,6 @@ void mixTo(float* dst, const float* src, size_t a, float k)
     dst[a] = oa;
 }
 
-// Mode de la barre d'options (Netteté, Doigt) : le résultat fusionné avec le pixel d'avant le trait
-void applyModeExact(const DocumentColor& c, float* px, const float* backdrop, BlendMode mode)
-{
-    const auto a = static_cast<size_t>(c.format.colors());
-    if (mode == BlendMode::Normal || backdrop[a] <= 0) return;
-    const PxF s = pixelToRgba(c.format, px, c.cmyk.get()), b = pixelToRgba(c.format, backdrop, c.cmyk.get());
-    const Rgb o = blendExact(mode, {b[0], b[1], b[2]}, {s[0], s[1], s[2]}, BlendSpace::of(c.format));
-    float v[3];
-    for (size_t i = 0; i < 3; ++i) v[i] = s[i] + (o[i] - s[i]) * backdrop[a];
-    putRgb(c, px, v);
-}
-
 // La valeur telle que le document la garde
 float stored(SampleType s, float v)
 {
@@ -182,9 +170,9 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
     const int hx = box.x - area.x, hy = box.y - area.y;
     std::vector<float> out(count * n), orig;
     for (int y = 0; y < bh; ++y) std::copy_n(workAt(hx, hy + y), static_cast<size_t>(bw) * n, &out[static_cast<size_t>(y) * static_cast<size_t>(bw) * n]);
-    const bool moded = s_.mode != BlendMode::Normal && (s_.kind == RetouchKind::Sharpen || s_.kind == RetouchKind::Smudge);
+    // Hors RVB 8 bits, Netteté et Doigt travaillent toujours en mode Normal.
     const bool tone = s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn;
-    if (moded || tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
+    if (tone || s_.kind == RetouchKind::BackgroundErase || s_.kind == RetouchKind::ColorReplace) {
         orig.resize(count * n);
         readBase(box, orig.data());
     }
@@ -325,7 +313,6 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
                 keep(px, own);
             });
         } else {
-            const float share = at.first ? 1.f : std::clamp(at.moved / (2 * std::max(at.radius, 0.5f) * kProtectSpacing), 0.f, 1.f);
             const int kr = static_cast<int>(std::ceil(kProtectSigma * 3));
             std::vector<float> kernel(static_cast<size_t>(2 * kr + 1));
             float ks = 0;
@@ -343,7 +330,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
                     }
                 }
             each([&](size_t i, int x, int y, float* px) {
-                const float k = cov[i] * s_.strength * share;
+                const float k = cov[i] * s_.strength * detailShare_;
                 if (k <= 0) return;
                 float bl[5] = {};
                 for (int j = -kr; j <= kr; ++j) {
@@ -358,7 +345,6 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
                 keep(px, workAt(hx + x, hy + y));
             });
         }
-        if (moded) each([&](size_t i, int, int, float* px) { applyModeExact(c, px, &orig[i * n], s_.mode); });
         break;
     }
     case RetouchKind::BackgroundErase: {
@@ -552,11 +538,6 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
                 q[a] = p[a];
             }
     }
-    std::vector<float> orig;
-    if (s_.mode != BlendMode::Normal) {
-        orig.resize(cov.size() * n);
-        readBase(box, orig.data());
-    }
     for (int y = 0; y < box.h; ++y)
         for (int x = 0; x < box.w; ++x) {
             const size_t i = static_cast<size_t>(y) * static_cast<size_t>(box.w) + static_cast<size_t>(x);
@@ -567,15 +548,7 @@ void RetouchStroke::smudgeExact(Rect box, const std::vector<float>& cov, const D
             for (size_t k = 0; k < a; ++k) src[k] = q[a] > 1e-6f ? q[k] / q[a] : q[k];
             src[a] = q[a];
             float* px = &out[i * n];
-            if (s_.mode == BlendMode::Normal) {
-                mixTo(px, src, a, cov[i] * s_.strength);
-                continue;
-            }
-            float laid[5];
-            std::copy_n(px, n, laid);
-            mixTo(laid, src, a, s_.strength);
-            applyModeExact(c, laid, &orig[i * n], s_.mode);
-            mixTo(px, laid, a, cov[i]);
+            mixTo(px, src, a, cov[i] * s_.strength);
         }
     // Reprise : la couleur portée garde « intensité » d'elle-même
     const float keep = s_.strength;

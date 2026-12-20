@@ -21,7 +21,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
 // Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb ; maximize : image fusionnée véritable
 // (Préférences › Gestion des fichiers, si rien n'est demandé)
 bool write(const QString& path, const img::Document& doc, QString& error, QStringList* notes = nullptr, std::optional<bool> maximize = std::nullopt,
-           bool embedProfile = true);
+           bool embedProfile = true, std::optional<bool> preview = std::nullopt);
 
 // Le calque seul, dans ses groupes, tous visibles ; trim : le canevas réduit à ses pixels (PhotoCraft, Calques vers
 // fichiers). Vide si le calque ne montre rien et que trim est demandé

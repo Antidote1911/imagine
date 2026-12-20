@@ -1,6 +1,7 @@
 #include "actionspanel.h"
 
 #include "icons.h"
+#include "lensdialog.h"
 
 #include <QAbstractSpinBox>
 #include <algorithm>
@@ -792,12 +793,14 @@ void ActionsPanel::captureDialog(QDialog* d, std::vector<std::string>& values, s
         if (qobject_cast<QCheckBox*>(w) && (label == QStringLiteral("Aperçu") || label == QLatin1String("Preview"))) continue;
         details.push_back(toStd(shown.isEmpty() ? label : label + QStringLiteral(" : ") + shown));
     }
+    if (d == currentLensDialog()) values = {captureLensCorrection()};
 }
 
 void ActionsPanel::accept(QDialog* d) { acceptDialog(d); }
 
 void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& values)
 {
+    if (d == currentLensDialog() && restoreLensCorrection(values)) return;
     const QList<QWidget*> fields = dialogFields(d);
     for (int i = 0; i < fields.size() && i < static_cast<int>(values.size()); ++i) {
         QWidget* w = fields[i];

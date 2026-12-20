@@ -63,15 +63,20 @@ bool tree(QXmlStreamReader& xml, Node& node, int depth, int& count, int& attribu
 }
 
 struct Metadata {
-    QString name;
+    QString name, make, model, lens;
     double focal = 0, sensor = 0, distance = 0;
     std::optional<double> aperture;
 };
 
 bool metadata(const Node& n, Metadata& meta)
 {
+    meta.make = n.fields.value("Make", meta.make);
+    meta.model = n.fields.value("Model", n.fields.value("CameraPrettyName", meta.model));
+    meta.lens = n.fields.value("Lens", n.fields.value("LensPrettyName", meta.lens));
     if (n.fields.contains("LensPrettyName")) meta.name = n.fields["LensPrettyName"];
     if (meta.name.isEmpty()) meta.name = n.fields.value("ProfileName");
+    // Les libellés hérités sont copiés dans chaque calibration.
+    if (meta.name.size() > 1024 || meta.make.size() > 1024 || meta.model.size() > 1024 || meta.lens.size() > 1024) return false;
     for (const auto& key : {"FocalLength", "SensorFormatFactor", "ApertureValue", "FNumber", "FocusDistance"}) {
         const auto it = n.fields.constFind(key);
         if (it == n.fields.cend()) continue;
@@ -141,6 +146,9 @@ bool scan(const Node& n, Metadata meta, img::LensCalibrations& out)
         c.aperture = params.aperture;
         c.distance = params.distance;
         c.profile.name = params.name.isEmpty() ? "LCP" : params.name.toStdString();
+        c.profile.make = params.make.toStdString();
+        c.profile.model = params.model.toStdString();
+        c.profile.lens = params.lens.toStdString();
         if (!readModel(child, img::GeometryModel, params, c.profile) || !extras(child, params, c.profile) || !extras(n, params, c.profile))
             return false;
         if (out.front().profile.models[0]->fisheye != c.profile.models[0]->fisheye) return false;
@@ -174,7 +182,7 @@ img::LensCalibrations readLensCalibrations(const QByteArray& data)
 
 std::optional<img::LensProfile> readLensProfile(const QByteArray& data, const img::CameraInfo& camera)
 {
-    return img::interpolateLens(readLensCalibrations(data), camera.focal > 0 ? camera.focal : camera.focal35, camera.fNumber);
+    return img::interpolateLens(readLensCalibrations(data), camera.focal > 0 ? camera.focal : camera.focal35, camera.fNumber, camera.subjectDistance);
 }
 
 QByteArray lensProfileBytes(const QString& path)

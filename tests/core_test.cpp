@@ -517,6 +517,17 @@ static void testLensCorrection()
     CHECK(middle && std::abs(middle->models[VignetteModel]->radial[0] - .2) < 1e-8);
     CHECK(interpolateLens(zoom, 200, 8)->models[GeometryModel]->radial[0] == .6);
     CHECK(interpolateLens(zoom, 12, 1)->models[GeometryModel]->radial[0] == .1);
+    // Deux distances pour une même ouverture. À deux mètres, milieu logarithmique de 1 et 4.
+    auto nearLens = zoom[0], farLens = zoom[0];
+    nearLens.distance = 1;
+    farLens.distance = 4;
+    farLens.profile.models[GeometryModel]->radial[0] = .5;
+    const LensCalibrations focus{zoom[0], farLens, nearLens};
+    CHECK(std::abs(interpolateLens(focus, 20, 2, 2)->models[GeometryModel]->radial[0] - .3) < 1e-8);
+    CHECK(interpolateLens(focus, 20, 2, .2)->models[GeometryModel]->radial[0] == .1);
+    CHECK(interpolateLens(focus, 20, 2, 100)->models[GeometryModel]->radial[0] == .5);
+    CHECK(interpolateLens(focus, 20, 2)->models[GeometryModel]->radial[0] == .5);
+    CHECK(interpolateLens(zoom, 20, 2, 2)->models[GeometryModel]->radial[0] == .1);
     LensModel fish;
     fish.fisheye = true;
     fish.focal = {.5, .5};
@@ -682,6 +693,19 @@ static void testExif()
     CHECK(std::abs(e.exposureTime - 0.004) < 1e-12 && e.fNumber == 8 && e.iso == 200);
     CHECK(std::abs(e.exposureFactor() - 0.004 * 2 / 64) < 1e-12);
     CHECK(CameraInfo{}.exposureFactor() == 0);
+    t = {'I', 'I'};
+    u16(42); u32(8); u16(1);
+    u16(0x9206); u16(5); u32(1); u32(26); u32(0);
+    u32(35); u32(10);
+    CHECK(readCameraInfo(t).subjectDistance == 3.5);
+    t.resize(26);
+    u32(0); u32(1);
+    CHECK(readCameraInfo(t).subjectDistance == 0);
+    t.resize(26);
+    u32(UINT32_MAX); u32(1);
+    CHECK(std::isinf(readCameraInfo(t).subjectDistance));
+    t.pop_back();
+    CHECK(readCameraInfo(t).subjectDistance == 0);
 }
 
 static void testRawFiles()
@@ -1362,6 +1386,18 @@ static void testRasterTga()
         const std::vector<uint8_t> file = encodeTga(src, err);
         CHECK(file.size() > 44 && std::memcmp(file.data() + file.size() - 18, "TRUEVISION-XFILE.", 18) == 0);
         CHECK(decodeTga(file, t, err) && t.layout == l && t.data == src.data);
+        const auto plain = encodeTga(src, err, false);
+        CHECK(plain.size() == 44 + src.data.size() && plain[2] == file[2] - 8);
+        CHECK(decodeTga(plain, t, err) && t.layout == l && t.data == src.data);
+        if (l == L::Rgb) {
+            for (const bool rle : {false, true}) {
+                const auto packed = encodeTga(src, err, rle, true);
+                CHECK(packed.size() > 44 && packed[16] == 16 && packed[17] == 0 && packed[2] == (rle ? 10 : 2));
+                CHECK(decodeTga(packed, t, err) && t.layout == l && t.data.size() == src.data.size());
+                if (t.data.size() == src.data.size())
+                    for (size_t i = 0; i < src.data.size(); ++i) CHECK(std::abs(int(t.data[i]) - src.data[i]) <= 4);
+            }
+        }
     }
     // Paquets de PhotoCraft (codecs/tga.rs) : 129 pixels égaux font un paquet de 128 et un de 1 ; une ligne ne déborde pas
     const std::vector<uint8_t> runs = encodeTga(rasterOf(129, 2, L::Gray, S::U8, std::vector<uint16_t>(258, 9)), err);
@@ -9369,6 +9405,64 @@ static void testRetouch()
         CHECK(m.pixels.pixel(20, 10).r > 128 && m.pixels.pixel(20, 10).r <= 134);
     }
     {
+        // Une seule dose au centre, même avec Diffusion et plusieurs diamètres successifs.
+        const auto edge = [] {
+            img::Layer layer;
+            layer.pixels.fillRect({0, 0, 20, 20}, {96, 96, 96, 255});
+            layer.pixels.fillRect({20, 0, 20, 20}, {160, 160, 160, 255});
+            return layer;
+        };
+        auto shape = b;
+        shape.shapeDynamics.enabled = true;
+        shape.shapeDynamics.size.control = img::BrushControl::PenPressure;
+        shape.scattering.enabled = true;
+        shape.scattering.count = 5;
+        img::RetouchSettings rs{.kind = img::RetouchKind::Sharpen, .strength = 1};
+        auto repeated = edge(), single = edge();
+        img::RetouchStroke many(repeated, shape, rs, clip), once(single, b, rs, clip);
+        many.begin(20, 10, .4f);
+        once.begin(20, 10, 1);
+        const auto center = repeated.pixels.pixel(20, 10);
+        CHECK(center == single.pixels.pixel(20, 10) && center.r > 160);
+        CHECK(repeated.pixels.pixel(20, 13).r == 160);
+        CHECK(!many.begin(20, 10, 1).empty());
+        CHECK(repeated.pixels.pixel(20, 10) == center && repeated.pixels.pixel(20, 13).r > 160);
+        CHECK(many.begin(20, 10, .7f).empty());
+        many.lineTo(20, 13, 1);
+        CHECK(repeated.pixels.pixel(20, 10).r > center.r);
+        rs.protectDetail = false;
+        auto raw = edge(), rawOnce = edge();
+        img::RetouchStroke(raw, shape, rs, clip).begin(20, 10, 1);
+        img::RetouchStroke(rawOnce, b, rs, clip).begin(20, 10, 1);
+        CHECK(raw.pixels.pixel(20, 10).r > rawOnce.pixels.pixel(20, 10).r);
+    }
+    {
+        // Les tampons dispersés suivent les positions et le fondu du pinceau, même au bord de l’image.
+        auto shape = b;
+        shape.size = 4;
+        shape.spacing = 1;
+        shape.scattering.enabled = true;
+        shape.scattering.bothAxes = true;
+        shape.scattering.count = 8;
+        shape.scattering.scatter.jitter = 4;
+        shape.shapeDynamics.enabled = true;
+        shape.shapeDynamics.size.control = img::BrushControl::Fade;
+        shape.shapeDynamics.size.fadeSteps = 1;
+        img::Layer paper, reference;
+        paper.pixels.fillRect(clip, {90, 90, 90, 255});
+        img::BrushStroke brush(reference, shape, {}, false, clip);
+        const auto stamps = brush.dabsAt(10, 10, 1, 0);
+        img::RetouchStroke stroke(paper, shape, {.kind = img::RetouchKind::Dodge}, clip);
+        const auto dirty = stroke.begin(10, 10, 1);
+        CHECK(stamps.size() == 8 && dirty.w > 4);
+        for (const auto& tip : stamps) {
+            const int x = static_cast<int>(tip.x), y = static_cast<int>(tip.y);
+            CHECK(dirty.contains(x, y) && paper.pixels.pixel(x, y).r > 90);
+        }
+        CHECK(stroke.lineTo(39, 10, 1).empty());
+        CHECK(paper.pixels.pixel(35, 10).r == 90);
+    }
+    {
         // Doigt : le noir est tiré dans le blanc
         img::Layer l = make();
         img::RetouchSettings rs{.kind = img::RetouchKind::Smudge, .strength = 0.8f};
@@ -11802,7 +11896,9 @@ static void testPerspectiveCrop()
         l.pixels.fillRect({100, 0, 100, 200}, {0, 0, 255, 255});
         d.setSelection(Mask::rect(200, 200, {0, 0, 100, 200}));
         const Quad trap{{{60, 20}, {140, 20}, {190, 180}, {10, 180}}};
+        d.samplers = {{0, 0, 3}, {100, 100, 4}, {60, 20, 1}, {199, 199, 2}};
         CHECK(perspectiveCrop(d, trap, 100, 100, Resample::Nearest));
+        CHECK(d.samplers == (std::vector<std::array<int, 3>>{{50, 69, 4}, {0, 0, 1}}));
         CHECK(d.layer(0).pixels.pixel(10, 50) == (Rgba8{255, 0, 0, 255}) && d.layer(0).pixels.pixel(90, 50) == (Rgba8{0, 0, 255, 255}));
         CHECK(d.selection().at(10, 50) == 255 && d.selection().at(90, 50) == 0);
         // Le milieu du bord haut (100, 20) reste au milieu
@@ -15864,6 +15960,23 @@ static void testExactRetouch()
             r.tolerance = .9f;
             retouch(d, r);
             const auto l2 = at(d, 23), r2 = at(d, 24);
+            if (kind == RetouchKind::Sharpen || kind == RetouchKind::Smudge) {
+                Document other = halves(f, b, a);
+                r.mode = BlendMode::Multiply;
+                retouch(other, r);
+                CHECK(at(other, 23) == l2 && at(other, 24) == r2);
+            }
+            if (kind == RetouchKind::Sharpen) {
+                Document multi = halves(f, b, a), single = halves(f, b, a);
+                r.protectDetail = true;
+                retouch(single, r);
+                brush.scattering.enabled = true;
+                brush.scattering.count = 4;
+                retouch(multi, r);
+                brush.scattering = {};
+                CHECK(at(single, 23) != left);
+                CHECK(at(multi, 23) == at(single, 23) && at(multi, 24) == at(single, 24));
+            }
             CHECK(at(d, 23, 5) == far && l2[n - 1] == 1); // hors de la forme : au bit près
             if (n == 2 && (kind == RetouchKind::Sponge || kind == RetouchKind::ColorReplace)) continue; // un gris n'a pas de teinte
             CHECK(l2 != left || r2 != right);
@@ -17531,6 +17644,13 @@ static void testFlatImageFiles()
                     CHECK(img::decodeTiff(img::encodeTiff(f, c), back, error));
                     CHECK(back.format == f.format && back.alpha == alpha && back.width == 37 && back.height == 21);
                     CHECK(std::abs(back.dpi - 300) < 1e-6 && back.icc == f.icc);
+                    for (const img::TiffLayout layout : {img::TiffLayout{true, false}, {true, true}, {false, true}}) {
+                        const auto bytes = img::encodeTiff(f, c, false, nullptr, layout);
+                        CHECK(bytes.size() > 8 && bytes[0] == (layout.bigEndian ? 'M' : 'I'));
+                        img::FlatImage other;
+                        CHECK(img::decodeTiff(bytes, other, error) && other.format == back.format && other.alpha == back.alpha);
+                        CHECK(other.px == back.px && other.icc == back.icc && other.dpi == back.dpi);
+                    }
                     if (mode == ColorMode::Lab && sample == SampleType::U16) { // a et b : le fichier a un pas de 1/256
                         bool near = true;
                         for (size_t i = 0; i < f.pixels(); ++i)
@@ -17547,10 +17667,26 @@ static void testFlatImageFiles()
     for (size_t i = 0; i < big.px.size(); ++i) big.px[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((seed = seed * 1103515245u + 12345u) >> (i % 1000 < 500 ? 16 : 28));
     img::FlatImage again;
     CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw), again, error) && again.px == big.px);
+    CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw, true, nullptr, {true, true}), again, error) && again.px == big.px);
     // Couches alpha du document : des échantillons de plus
     img::FlatImage extra = flatSample(ColorMode::Rgb, SampleType::U16, true);
     extra.extras.push_back({"Contour", std::vector<float>(extra.pixels(), 20001 / 65535.f)});
     CHECK(img::decodeTiff(img::encodeTiff(extra), again, error) && again.alpha && again.extras.size() == 1 && again.extras[0].a == extra.extras[0].a && again.px == extra.px);
+    CHECK(img::decodeTiff(img::encodeTiff(extra, img::TiffCompression::Deflate, false, nullptr, {true, true}), again, error));
+    CHECK(again.alpha && again.extras.size() == 1 && again.extras[0].a == extra.extras[0].a && again.px == extra.px);
+    CHECK(img::decodeTiff(img::encodeTiff(big), again, error) && !again.alpha && again.extras.empty());
+
+    img::Document transparent(2, 1);
+    transparent.addLayer("Dessin");
+    transparent.layer(0).pixels.fillRect({0, 0, 1, 1}, {128, 0, 0, 128});
+    img::FileTraits format;
+    format.alpha = false;
+    format.matte = {0, 0, 255, 255};
+    const auto purple = img::forFile(transparent, format);
+    CHECK(!purple.alpha && purple.at(0)[0] == 128 && purple.at(0)[2] == 127 && purple.at(1)[2] == 255);
+    format.matte = {0, 0, 0, 0};
+    const auto straight = img::forFile(transparent, format);
+    CHECK(!straight.alpha && straight.at(0)[0] == 255 && straight.at(0)[3] == 255);
 
     for (const ColorMode mode : {ColorMode::Rgb, ColorMode::Grayscale})
         for (const bool alpha : {false, true}) {
@@ -19832,10 +19968,23 @@ static void testBeautyRetouch()
     using namespace img::plugin;
     Error e;
     CHECK(!Manifest::parse(R"({"kind":"filter","name":"X","id":"x","imagineLayerCopy":"true"})", &e));
+    for (const char* invalid : {R"({"A":{"x":2}})", R"({"A":{"y":0}})", R"({"A":{"x":false}})",
+                                R"({"A":{"x":null}})", R"({"A":{}})", R"({"   ":{"x":0}})", "[]"}) {
+        const auto text = std::string(R"({"kind":"filter","name":"X","id":"x","params":{"x":{"type":"int","min":0,"max":1}},"imaginePresets":)") + invalid + "}";
+        CHECK(!Manifest::parse(text, &e) && e.kind == Error::Kind::Manifest);
+    }
+    CHECK(!Manifest::parse(R"({"kind":"filter","name":"X","id":"x","params":{"x":{"type":"int","imagineSection":false}}})", &e));
     const auto bytes = readFixture("../../examples/plugins/beauty-retouch-c/beauty-retouch.wasm");
     const auto plugin = Plugin::load(bytes, Limits{}, &e);
     CHECK(plugin && plugin->manifest().layerCopy);
     if (!plugin) return;
+    const auto& manifest = plugin->manifest();
+    CHECK(manifest.presets.size() == 4 && manifest.params.front().section == "Lissage" && manifest.params.back().section.empty());
+    for (const auto& preset : manifest.presets) {
+        CHECK(preset.values.members().size() == manifest.params.size());
+        const auto* display = preset.values.find("affichage");
+        CHECK(display && display->toString() == "Résultat");
+    }
     // Mémoire déclarée par le module : plus de bandes en parallèle dans le même budget
     CHECK(plugin->memoryBytes() == 64u << 20);
     Limits tight;

@@ -76,6 +76,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
 #define OPTION(key, ...) f(QStringLiteral(key), __VA_ARGS__)
     const auto mode = [&](const QString& key, img::BlendMode& m) { f(key, m, img::BlendMode::Normal, img::BlendMode::Clear); };
     OPTION("eraseToHistory", t.eraseToHistory);
+    OPTION("retouchStrength", t.retouchStrength, 0.01, 1.0);
     // Outils de retouche, Remplacement de couleur et Gomme d'arrière-plan
     const std::pair<Tool, const char*> retouch[] = {
         {Tool::Blur, "blur"}, {Tool::Sharpen, "sharpen"}, {Tool::Smudge, "smudge"}, {Tool::Dodge, "dodge"}, {Tool::Burn, "burn"},
@@ -87,7 +88,6 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p, s.brush);
         f(p + QLatin1String("AllLayers"), s.allLayers);
         mode(p + QLatin1String("Mode"), r.mode);
-        f(p + QLatin1String("Strength"), r.strength, 0.01f, 1.0f);
         f(p + QLatin1String("ProtectDetail"), r.protectDetail);
         f(p + QLatin1String("FingerPainting"), r.fingerPainting);
         f(p + QLatin1String("Range"), r.range, img::ToneRange::Shadows, img::ToneRange::Highlights);
@@ -456,6 +456,7 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("wandTolerance"), t.wand.tolerance);
     settings.setValue(QStringLiteral("wandContiguous"), t.wand.contiguous);
     settings.setValue(QStringLiteral("wandSampleSize"), t.wand.sampleSize);
+    settings.setValue(QStringLiteral("eyedropperSize"), t.eyedropperSize);
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
     settings.setValue(QStringLiteral("cropPreset"), t.crop.save());
     settings.setValue(QStringLiteral("cropView"), QVariant::fromValue(QList<int>{static_cast<int>(t.crop.guide), t.crop.guideShow, t.crop.orientation, t.crop.showCropped,
@@ -511,7 +512,9 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     t.bucket.antialias = value("bucketAntialias").toBool();
     t.wand.tolerance = std::clamp(value("wandTolerance").toInt(), 0, 255);
     t.wand.contiguous = value("wandContiguous").toBool();
-    t.wand.sampleSize = std::clamp(value("wandSampleSize").toInt(), 1, 101);
+    t.wand.sampleSize = validSampleSize(value("wandSampleSize").toInt());
+    // Les versions antérieures gardaient une seule taille pour ces outils.
+    t.eyedropperSize = validSampleSize(settings.value(g + QStringLiteral("eyedropperSize"), t.wand.sampleSize).toInt());
     t.zoomScrubby = settings.value(g + QStringLiteral("zoomScrubby"), t.zoomScrubby).toBool();
     t.zoomAllWindows = value("zoomAllWindows").toBool();
     t.zoomResizeWindows = value("zoomResizeWindows").toBool();
@@ -522,6 +525,13 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     for (auto it = presets.begin(); it != presets.end(); ++it)
         if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::OutlineFill)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
     eachOption(t, OptionReader{settings});
+    // Avant l’intensité commune, reprendre celle du dernier outil utilisé dans ce groupe, sinon celle du flou.
+    if (!value("retouchStrength").isValid()) {
+        OptionReader read{settings};
+        read(QStringLiteral("blurStrength"), t.retouchStrength, 0.01, 1.0);
+        if (t.tool == Tool::Sharpen) read(QStringLiteral("sharpenStrength"), t.retouchStrength, 0.01, 1.0);
+        if (t.tool == Tool::Smudge) read(QStringLiteral("smudgeStrength"), t.retouchStrength, 0.01, 1.0);
+    }
     // L'ancienne liste enregistrait ce bleu même pour « Par défaut ».
     if (value("version").toInt() < 3 && t.pathColor == QColor(0, 120, 215)) t.pathColor = QColor();
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.

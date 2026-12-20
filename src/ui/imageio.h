@@ -35,6 +35,8 @@ struct WriteOptions {
     img::RasterWriteOptions raster;       // Options Targa et Options DDS
     QString comment;  // copyright, en commentaire dans un JPEG
     bool embed = true; // Inclure le profil ICC
+    img::TiffLayout tiffLayout;
+    img::Rgba8 jpegMatte{255, 255, 255, 255};
 };
 bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé

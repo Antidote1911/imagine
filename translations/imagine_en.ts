@@ -2871,6 +2871,14 @@
         <source>Pour définir la source, sélectionnez un calque de pixels ou choisissez « Tous les calques ».</source>
         <translation>To set the source, select a pixel layer or choose “All Layers”.</translation>
     </message>
+    <message>
+        <source>les pixels de ce calque ne sont pas directement modifiables</source>
+        <translation>the pixel data for this layer is not directly editable</translation>
+    </message>
+    <message>
+        <source>Le mode Effacer du Pot de peinture est indisponible en couleurs indexées. Convertissez l’image en couleurs RVB pour effacer des pixels.</source>
+        <translation>Paint Bucket Clear is unavailable in Indexed Color. Convert the image to RGB Color to clear pixels.</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -7362,6 +7370,26 @@ or drop a file in the window.</translation>
     <message>
         <source>Annuler</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Colonnes</source>
+        <translation>Columns</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour vous déplacer et tournez la molette pour zoomer.</source>
+        <translation>Drag to pan and turn the wheel to zoom.</translation>
+    </message>
+    <message>
+        <source>%1 o</source>
+        <translation>%1 B</translation>
+    </message>
+    <message>
+        <source>%1 Ko</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 Go</source>
+        <translation>%1 GB</translation>
     </message>
 </context>
 <context>
@@ -13468,6 +13496,22 @@ Do you want to continue?</translation>
         <source>Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux.</source>
         <translation>Include a composite image for applications that cannot read layers? This increases the file size.</translation>
     </message>
+    <message>
+        <source>Enregistrer une vignette pour l’accueil</source>
+        <translation>Save a thumbnail for the Home screen</translation>
+    </message>
+    <message>
+        <source>Inclure une image fusionnée pour les autres applications (fichier plus volumineux)</source>
+        <translation>Include a merged image for other applications (larger file)</translation>
+    </message>
+    <message>
+        <source>Aperçu de l’image</source>
+        <translation>Image preview</translation>
+    </message>
+    <message>
+        <source>Enregistrer une vignette dans ce fichier pour l’afficher à l’accueil ?</source>
+        <translation>Save a thumbnail in this file for the Home screen?</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -16460,6 +16504,10 @@ Do you want to continue?</translation>
         <source>Cliquez pour modifier le dégradé (%1)</source>
         <translation>Click to edit the gradient (%1)</translation>
     </message>
+    <message>
+        <source>Seuil</source>
+        <translation>Threshold</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -17615,6 +17663,38 @@ Do you want to continue?</translation>
     <message>
         <source>Diagnostic</source>
         <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation> pt</translation>
+    </message>
+    <message>
+        <source>Gouttière :</source>
+        <translation>Gutter:</translation>
+    </message>
+    <message>
+        <source>Taille des colonnes</source>
+        <translation>Column Size</translation>
+    </message>
+    <message>
+        <source>Raccourcis d’outils temporaires</source>
+        <translation>Spring-loaded Tool Shortcuts</translation>
+    </message>
+    <message>
+        <source>Durée de maintien de la touche</source>
+        <translation>Timing Sensitivity</translation>
+    </message>
+    <message>
+        <source>Zoomer par pincement sur le pavé tactile</source>
+        <translation>Zoom with Trackpad Pinch</translation>
+    </message>
+    <message>
+        <source>Faire pivoter l’affichage avec le pavé tactile</source>
+        <translation>Rotate View with Trackpad</translation>
+    </message>
+    <message>
+        <source>Gestes</source>
+        <translation>Gestures</translation>
     </message>
 </context>
 <context>
@@ -22534,6 +22614,14 @@ Do you want to continue?</translation>
         <translation>Could not export “%1”:
 %2</translation>
     </message>
+    <message>
+        <source>Filtre personnalisé (*.acf *.ACF)</source>
+        <translation>Custom filter (*.acf *.ACF)</translation>
+    </message>
+    <message>
+        <source>Le fichier ne contient pas de filtre personnalisé ACF valide.</source>
+        <translation>This file does not contain a valid ACF custom filter.</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -22970,6 +23058,46 @@ Do you want to continue?</translation>
     <message>
         <source>Maximum</source>
         <translation type="unfinished">Maximum</translation>
+    </message>
+    <message>
+        <source>Couleur de premier plan</source>
+        <translation>Foreground Color</translation>
+    </message>
+    <message>
+        <source>Couleur d’arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Couleur du cache</source>
+        <translation>Matte Color</translation>
+    </message>
+    <message>
+        <source>Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh.</source>
+        <translation>Keeping layers increases file size and requires Macintosh byte order.</translation>
+    </message>
+    <message>
+        <source>5 bits par couleur, sans couche alpha.</source>
+        <translation>5 bits per color, no alpha channel.</translation>
+    </message>
+    <message>
+        <source>BC4 (niveaux de gris)</source>
+        <translation>BC4 (grayscale)</translation>
+    </message>
+    <message>
+        <source>BC5 (rouge et vert)</source>
+        <translation>BC5 (red and green)</translation>
     </message>
 </context>
 <context>
@@ -29112,6 +29240,22 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>texte sur tracé conservé dans le PSD. L’édition dans Imagine affiche le texte à plat</source>
         <translation>the PSD retains the text path. Imagine shows the text on a straight line while editing</translation>
+    </message>
+    <message>
+        <source>La transparence a été supprimée.</source>
+        <translation>Transparency was removed.</translation>
+    </message>
+    <message>
+        <source>Section du paramètre « %1 » incorrecte.</source>
+        <translation>Invalid section for parameter “%1”.</translation>
+    </message>
+    <message>
+        <source>« imaginePresets » doit contenir au plus 64 préréglages nommés.</source>
+        <translation>“imaginePresets” must contain at most 64 named presets.</translation>
+    </message>
+    <message>
+        <source>Préréglage du module incorrect « %1 ».</source>
+        <translation>Invalid plug-in preset “%1”.</translation>
     </message>
 </context>
 <context>

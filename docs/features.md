@@ -13,6 +13,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Home reads embedded thumbnails from Imagine, PSD and PSB files. If a PSD or PSB has no thumbnail, Home
   can show the merged image for files up to 2,048 pixels per side. The file and the decoded pixels must each
   fit within 64 MiB. To save files without thumbnails, set Image previews to Never in Preferences › File Handling.
+  Choose Ask to decide each time you save. For PSD and PSB, you can choose separately whether to include
+  the merged image. Cancel leaves the previous file intact. Batch jobs include previews when set to Ask.
 - Use the house button in the options bar or Window › Home to return to Home without closing your documents.
   Press Esc to return to the editor. In Edit › Preferences, General controls whether Home appears automatically
   and Interface lets you hide recent files on Home.
@@ -147,6 +149,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
   Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
   and the clipboard keep their pixel dimensions at the screen resolution.
+- **Fit on Screen** accounts for view rotation and non-square pixels. **Fill Screen** keeps all four
+  corners of the view covered. You can also fit selected layers or the active artboard.
+- Under **Preferences › Enhanced Controls**, pinch to zoom is on by default. Enable **Rotate View
+  with Trackpad** for two-finger rotation. Available gestures depend on the driver. Pinching keeps
+  the point under your fingers in place.
+- Hold **R** to rotate the view and return to the previous tool. Under **Preferences › Tools**, adjust
+  the hold time or turn off spring-loaded shortcuts. Clicking the image while holding a key makes
+  the switch temporary even before the delay expires.
 - **Print Size** divides the whole-number part of your screen resolution setting by the image resolution.
   **Actual Size** uses the physical screen dimensions reported by the system and falls back to the screen
   resolution setting when measurements are unavailable. Both commands change only the zoom.
@@ -187,6 +197,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
+- The **Eyedropper** and **Color Sampler** share one sample size. The **Magic Wand** remembers a separate
+  size. Samplers follow a perspective crop. Undoing the crop restores points outside the frame along
+  with their readout modes.
 - Open **Panel Options** in the **Info** panel menu to choose both color readouts, their depth (8, 16 or 32 bits)
   and the status rows. For example, show dimensions, profile and layer count together. The status bar keeps its
   own setting. The ruler icon next to X and Y changes the units in the panel and on the document rulers.
@@ -369,6 +382,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   it) and a drag elsewhere redraws it; its start and end, color stops and midpoints are edited on the image (add, move,
   tear off, Alt to sample, arrow keys to turn it), the options bar and the Properties panel edit it live; Classic
   Gradient paints pixels; on a layer mask each method stores Photoshop's gray levels (working gray conversion)
+- In **Gradient Fill**, drag on the image to move the gradient. **Reset Alignment** centers it
+  within the mask bounds when **Align with Layer** is on, or within the whole image when it is off.
+  Confirm all your moves as a single history step or click **Cancel** to restore the starting position.
 - On a Gradient fill layer, use the Contextual Task Bar to choose or save a preset, change the style or reverse
   the gradient. Click **Edit Opacity Stops**, then select a stop on the line. Click the circle in the bar to
   open the opacity slider. The canvas and Properties panel share the selected stop. One **Undo** restores the
@@ -587,6 +603,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
+- In Indexed Color, the Paint Bucket offers **Threshold** and **Dissolve**. In Threshold mode,
+  foreground color fills the region at 50% opacity and above. Below 50%, the click creates a history
+  step without changing the pixels. Convert the image to RGB before clearing pixels.
 - Outline Fill (`G`, grouped with Gradient and Paint Bucket). Draw freehand, hold `Alt` and click for
   straight segments, or drag a rectangle or ellipse. Release `Alt` or press `Enter` to close the outline.
   Press `Escape` to cancel. Fill the shape, stroke it, or do both with a background-colored stroke.
@@ -600,6 +619,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In 8-bit Lab and CMYK, select multiple color channels to use Hue, Saturation, Color or Luminosity.
   Switching to a single channel temporarily uses Normal mode. Selecting multiple color channels again
   restores your previous mode.
+  In 16-bit documents the stroke is refused without changing the image. Check the target layer and
+  history source, then use an 8-bit copy to paint.
 - Patterns: Patterns panel, Edit › Define Pattern, Fill and Paint Bucket with a pattern, Pattern Stamp tool
   (`S`), pattern source of the Healing Brush, Pattern fill layer.
   If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
@@ -632,6 +653,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Retouching tools (rules from PhotoCraft, measured on Photoshop): Blur, Sharpen (Protect Detail), Smudge
   (finger painting), Dodge and Burn (range, exposure, Protect Tones), Sponge (desaturate or saturate,
   Vibrance), Color Replacement and Background Eraser (sampling, limits, tolerance); Alt swaps Dodge and Burn, Blur and Sharpen
+- Blur, Sharpen and Smudge share **Strength** (1–100%). Each tool keeps its own brush.
+  Retouching strokes follow **Shape Dynamics** and **Scattering**. With **Protect Detail** on, stamps
+  at the same center only sharpen the extra area or coverage they add. Outside 8-bit RGB, Sharpen and
+  Smudge use Normal mode and keep your chosen mode in the options bar.
 - With the Remove tool, paint over an object or around it to replace it with its surroundings.
   Type a size from 1 to 5,000 px or click the arrow to open the slider.
   The pen pressure toggle controls size independently of other tools.
@@ -694,7 +719,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Perspective Crop (`C`). Drag a box or click four corners. Side handles follow the perspective lines and snap to
   the document edges within eight screen pixels. Hold Shift to maintain proportions, Alt to also move the opposite
   edge or Ctrl to reverse snapping. Drag outside the box to rotate it. Press Enter or double-click inside to apply.
-- Image Size with resolution, physical units and the Resample option
+- In **Image Size**, use the wheel to zoom from 100% to 800% and drag to pan. The preview uses a
+  merged 8-bit RGB image, downscaled first when needed. Confirming resamples each layer at the original
+  document depth. Clear **Resample** to change resolution or print size while keeping the pixel count.
+- **Image Size** and **Canvas Size** support columns. Set the width and gutter in points under
+  **Preferences › Units & Rulers**. By default, two 180-point columns and one 12-point gutter span
+  372 pixels at 72 ppi. The estimated size of the flattened image accounts for color mode and bit depth.
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
@@ -764,6 +794,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ZigZag; Facet, Fragment, Mosaic, Color Halftone, Crystallize, Mezzotint, Pointillize; Clouds, Difference
   Clouds, Fibers, Lens Flare, Lighting Effects; Diffuse, Emboss, Find Edges, Solarize, Tiles, Trace Contour, Wind, Oil Paint, Extrude; High Pass, Minimum, Maximum,
   Offset, Custom, HSB/HSL; De-Interlace, NTSC Colors; Last Filter (Ctrl+Alt+F)
+- In **Filter › Other › Custom**, load or save a 5 × 5 grid of weights, its scale and offset as a
+  Photoshop `.acf` file. Load updates the preview. Save writes the file without applying the filter.
+  Cancel restores the original image.
 - In Lens Flare, click the thumbnail to position the flare. On a Smart Object, the center follows the
   bounds of the content when you move or resize it.
   In PSD and PSB files, the center, brightness and lens type remain editable.
@@ -827,9 +860,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model).
   EXIF metadata supplies the camera and lens names. Imagine selects a generic profile by 35 mm equivalent
   focal length, falling back to the actual focal length. Choose Lens Profile loads rectilinear or fisheye
-  `.lcp` profiles. Imagine interpolates calibrations by focal length and aperture, using the nearest
-  measured value outside the range. In Custom, the Settings menu saves or loads JSON presets with
-  their LCP data. The profile is recalculated from the next image’s EXIF metadata.
+  `.lcp` profiles. Select multiple files to compare them. Filter your 16 most recent local profiles by
+  camera make, model and lens. Imagine uses focal length, aperture and subject distance when the profile
+  and EXIF metadata provide them. Under Custom, use the dial or keyboard to adjust the angle.
+  The Settings menu saves and loads JSON presets with LCP data, recalculated for each photo.
+  On a Smart Object, double-click the filter to edit it. Actions and Imagine files keep a copy
+  of the profile so you can still use it after moving the LCP file.
 - Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
   sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins, Plugins ›
@@ -839,6 +875,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   `.afs` settings files, interpreted as in Filter Factory 3.0.4; one Filter submenu per category, as in Photoshop.
   See [docs/plugins.md](plugins.md#filter-factory-filters)
 - The [beauty retouch plug-in](../examples/plugins/beauty-retouch-c) evens out skin tone, local redness and shine on a separate layer: fine, medium and large smoothing, adjustable skin mask that can be displayed.
+  The **Lissage** (smoothing), **Teint** (skin tone) and **Masque** (mask) tabs share the **Affichage** (view) setting. Choose between four presets, **Naturel**, **Gros plan**, **Rougeurs** and **Brillances**.
 
 ## Type
 
@@ -977,10 +1014,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Image Processor also keeps layers. If the stack is unreadable, Imagine opens the composite and shows a warning.
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.
-- Save, Save As and Save a Copy ask for the format's options first: JPEG Options (quality 0 to 12 with Low, Medium,
-  High and Maximum presets, file size, Baseline, Baseline Optimized or Progressive),
-  TIFF Options (None, LZW or ZIP compression, image pyramid, transparency), Targa Options (24 or 32
-  bits/pixel) and DDS Options (uncompressed or BC1 to BC3, mipmaps)
+- Save, Save As and Save a Copy offer format-specific options.
+  - **JPEG** quality ranges from 0 to 12 with Low, Medium, High and Maximum presets. The estimated file size
+    reflects the quality, matte color and Baseline, Baseline Optimized or Progressive format.
+    Choose Foreground, Background, White, Black or a custom color to replace transparency.
+    None removes transparency without blending the colors against a background.
+  - **TIFF** offers interleaved or per-channel pixels, None, LZW or ZIP compression, an image pyramid
+    and transparency. Layered images use Macintosh byte order. Flat images also support IBM PC byte order.
+  - **Targa** saves color images at 16, 24 or 32 bits per pixel, with optional RLE compression. The 16-bit
+    option uses five bits per color. Only the 32-bit option keeps the alpha channel.
+  - **DDS** offers mipmaps with uncompressed pixels or BC1 through BC5 compression. BC4 stores grayscale
+    and BC5 stores the red and green channels.
 - Imagine estimates JPEG quality when you open the image. Leave the slider at its initial position to reuse
   that estimate without rounding it to the displayed step. The `.imagine` document keeps the value even
   if you move or replace the original JPEG.

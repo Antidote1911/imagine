@@ -8,6 +8,12 @@ Retouche beauté atténue les irrégularités de lumière, les rougeurs locales 
 2. Activer la vignette du calque de pixels et la couche composite RVB. Si le fond, les vêtements ou le maquillage ont des teintes proches de la peau, sélectionner la zone du visage à traiter. Une sélection progressive permet de fondre la correction aux bords.
 3. Ouvrir **Filtre › Modules externes › Retouche beauté…**. Examiner une joue, les cils et le bord du nez à **100 %** (molette pour zoomer, glisser pour se déplacer). Tirer la ligne **Avant/après** pour comparer avec l’original, puis valider. Avec une sélection, seule sa zone est calculée, ce qui accélère aussi la validation.
 
+La version 2.1 ajoute quatre préréglages. **Naturel** réduit le lissage et le rayon, **Gros plan**
+augmente le rayon sans lisser fortement les pores. **Rougeurs** et **Brillances** isolent la correction
+correspondante et coupent le lissage. Chaque préréglage rétablit l’affichage du résultat.
+Les onglets **Lissage**, **Teint** et **Masque** partagent le même aperçu. Un changement manuel
+affiche **Personnalisé**. Choisir **Par défaut** restaure les valeurs du tableau.
+
 | Réglage | Effet |
 |---|---|
 | Lissage fin (0–100, défaut 15) | Atténue le grain et les pores. À garder bas pour éviter l’effet plastique. |

@@ -230,11 +230,14 @@ public:
     };
     // Les tampons d'un pas (Dynamique de forme, Diffusion, Transfert, Dynamique de la couleur), règle de PhotoCraft
     std::vector<Dab> dabsAt(float x, float y, float pressure, float direction);
+    // Le pinceau et les outils de retouche avancent du même pas, indépendamment du nombre de tampons.
+    void setDirection(float dx, float dy);
+    std::vector<Dab> nextDabs(float x, float y, float pressure);
+    float stepFor(float pressure) const;
 
 private:
     Rect dab(const Dab& d);
     Rect step(float x, float y, float pressure);
-    float stepFor(float pressure) const;
     float radiusFor(float pressure) const;
     float baseDiameter(float pressure) const;
     float unflooredDiameter(float pressure) const;

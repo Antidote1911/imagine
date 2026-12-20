@@ -1,5 +1,7 @@
 #include "imagedialogs.h"
 #include "newdocdialog.h"
+#include "preferences.h"
+#include "imageio.h"
 #include "layercolors.h"
 
 #include "core/artboard.h"
@@ -30,6 +32,12 @@
 #include <QSpinBox>
 #include <QToolButton>
 
+#include <QPainter>
+#include <QMouseEvent>
+#include <QTimer>
+#include <QtMath>
+#include <QWheelEvent>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -43,20 +51,202 @@ QDialogButtonBox* okCancel(QDialog* dlg)
     return buttons;
 }
 
-// Poids en mémoire d'une image RVB 8 bits aplatie, comme l'affiche Photoshop.
-QString megabytes(double width, double height)
+// Poids de l’image aplatie, sans les couches alpha ni les calques (PhotoCraft, sizing.rs).
+double flatBytesPerPixel(const img::Document& doc)
 {
-    return QCoreApplication::translate("ImageDialogs", "%1 Mo").arg(QLocale().toString(width * height * 3 / (1024.0 * 1024.0), 'f', 1));
+    const auto format = doc.color.format;
+    if (format.mode == img::ColorMode::Bitmap) return 1.0 / 8;
+    if (format.mode == img::ColorMode::Indexed) return 1;
+    int count = format.colors();
+    if (format.mode == img::ColorMode::Multichannel) {
+        const auto inks = std::count_if(doc.channels.begin(), doc.channels.end(), [](const auto& channel) { return channel.spot; });
+        if (inks) count = static_cast<int>(inks);
+    }
+    return count * img::sampleBytes(format.sample);
 }
+
+constexpr int columnUnit = 7;
+
+struct SizeUnits {
+    const Preferences& prefs;
+    double bytes;
+
+    QString memorySize(double w, double h) const
+    {
+        const double total = std::ceil(std::round(w) * std::round(h) * bytes);
+        const QLocale locale;
+        if (total < 1024) return QCoreApplication::translate("ImageDialogs", "%1 o").arg(locale.toString(qint64(total)));
+        if (total < 1024 * 1024) return QCoreApplication::translate("ImageDialogs", "%1 Ko").arg(locale.toString(total / 1024, 'f', 1));
+        if (total < 1024 * 1024 * 1024) return QCoreApplication::translate("ImageDialogs", "%1 Mo").arg(locale.toString(total / 1048576, 'f', 1));
+        return QCoreApplication::translate("ImageDialogs", "%1 Go").arg(locale.toString(total / 1073741824, 'f', 1));
+    }
+
+    // Une gouttière entre deux colonnes. Une fraction de la première colonne n'en a pas.
+    // Les écarts négatifs de « Relative » se calculent dans le même sens que les positifs.
+    double show(double px, int unit, double original, double ppi) const
+    {
+        if (unit == 0) return px * 100 / original;
+        if (unit != columnUnit) return pixelsToUnit(px, unit - 1, ppi);
+        const double pt = std::abs(px) * 72 / ppi;
+        const double gap = pt > prefs.columnWidth ? prefs.columnGutter : 0;
+        return std::copysign((pt + gap) / (prefs.columnWidth + gap), px);
+    }
+
+    double pixels(double value, int unit, double original, double ppi) const
+    {
+        if (unit == 0) return value * original / 100;
+        if (unit == 1) return value;
+        if (unit != columnUnit) return value * ppi / pixelsToUnit(1, unit - 1, 1);
+        const double n = std::abs(value);
+        return std::copysign((n * prefs.columnWidth + std::max(0., n - 1) * prefs.columnGutter) * ppi / 72, value);
+    }
+};
+
+// L’aperçu montre le résultat à taille réelle ou agrandi. On fusionne la zone affichée
+// avec une marge pour le filtre, sans redimensionner les calques du document ouvert.
+class SizePreview final : public QWidget {
+public:
+    explicit SizePreview(const img::Document& doc) : doc_(doc)
+    {
+        setObjectName(QStringLiteral("imageSizePreview"));
+        setFixedSize(300, 300);
+        setCursor(Qt::OpenHandCursor);
+        setToolTip(QCoreApplication::translate("ImageDialogs", "Faites glisser pour vous déplacer et tournez la molette pour zoomer."));
+        refresh_.setSingleShot(true);
+        connect(&refresh_, &QTimer::timeout, this, [this] { renderArea(); });
+    }
+
+    void request(QSize size, img::Resample method)
+    {
+        if (size == size_ && method == method_) return;
+        size_ = size;
+        method_ = method;
+        refresh_.start(75);
+    }
+
+    void zoomBy(int steps)
+    {
+        zoom_ = std::clamp(zoom_ + steps, 0, 3);
+        refresh_.start(0);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        setCursor(Qt::ClosedHandCursor);
+        last_ = e->position();
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!(e->buttons() & Qt::LeftButton)) return;
+        const auto delta = (last_ - e->position()) / (1 << zoom_);
+        last_ = e->position();
+        center_ += QPointF(delta.x() / size_.width(), delta.y() / size_.height());
+        refresh_.start(16);
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { setCursor(Qt::OpenHandCursor); }
+    void wheelEvent(QWheelEvent* e) override
+    {
+        if (e->angleDelta().y()) zoomBy(e->angleDelta().y() > 0 ? 1 : -1);
+        e->accept();
+    }
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), palette().dark());
+        if (result_.isNull()) return;
+        const QRect bounds = destination_.intersected(rect());
+        Checkerboard::current.paint(p, bounds);
+        p.drawImage(destination_, result_);
+        const QRect badge(6, height() - 28, 58, 22);
+        p.fillRect(badge, QColor(0, 0, 0, 180));
+        p.setPen(Qt::white);
+        p.drawText(badge, Qt::AlignCenter, QStringLiteral("%1 %").arg(100 << zoom_));
+    }
+
+private:
+    void renderArea()
+    {
+        const int zoom = 1 << zoom_;
+        const auto clampCenter = [](double fraction, int extent, int visible) {
+            const double half = std::min(.5, double(visible) / (2 * extent));
+            return std::clamp(fraction, half, 1 - half);
+        };
+        center_ = {clampCenter(center_.x(), size_.width(), width() / zoom), clampCenter(center_.y(), size_.height(), height() / zoom)};
+        const QPoint origin(qRound(width() * .5 - center_.x() * size_.width() * zoom),
+                            qRound(height() * .5 - center_.y() * size_.height() * zoom));
+        const double sx = double(size_.width()) / doc_.width(), sy = double(size_.height()) / doc_.height();
+        const auto area = [&](int sourceWidth, int sourceHeight) {
+            const double x = double(sourceWidth) / (size_.width() * zoom), y = double(sourceHeight) / (size_.height() * zoom);
+            const QRectF visible(-origin.x() * x, -origin.y() * y, width() * x, height() * y);
+            const int dx = 4 + qCeil(5 * x * zoom), dy = 4 + qCeil(5 * y * zoom);
+            return visible.toAlignedRect().adjusted(-dx, -dy, dx, dy).intersected({0, 0, sourceWidth, sourceHeight});
+        };
+        QRect part = area(doc_.width(), doc_.height());
+        QSize sourceSize(doc_.width(), doc_.height());
+        QImage source;
+        if (std::max(part.width(), part.height()) > 1536) {
+            // Très forte réduction : une seule fusion par bandes et une base réutilisable.
+            if (small_.isNull()) small_ = imageio::thumbnail(doc_, 1024);
+            if (small_.isNull()) return;
+            sourceSize = small_.size();
+            part = area(sourceSize.width(), sourceSize.height());
+            source = small_.copy(part);
+        } else {
+            source = QImage(part.size(), QImage::Format_RGBA8888_Premultiplied);
+            if (source.isNull()) return;
+            doc_.composite({part.x(), part.y(), part.width(), part.height()}, source.bits(), source.bytesPerLine());
+        }
+        if (source.isNull()) return;
+        const double rx = double(size_.width()) / sourceSize.width(), ry = double(size_.height()) / sourceSize.height();
+        const int x = qRound(part.x() * rx), y = qRound(part.y() * ry);
+        const int w = std::max(1, qRound((part.x() + part.width()) * rx) - x);
+        const int h = std::max(1, qRound((part.y() + part.height()) * ry) - y);
+        destination_ = QRect(origin + QPoint(x, y) * zoom, QSize(w, h) * zoom);
+        img::Document sample(source.width(), source.height());
+        sample.addLayer({});
+        sample.layer(0).pixels.writeRect(sample.bounds(), source.constBits(), source.bytesPerLine());
+        const int tw = std::min(w, 768), th = std::min(h, 768);
+        img::Resample how = method_;
+        if (how == img::Resample::Automatic) how = sx > 1 || sy > 1 ? img::Resample::PreserveDetails : img::Resample::BicubicSharper;
+        img::resizeDocument(sample, tw, th, how);
+        result_ = QImage(tw, th, QImage::Format_RGBA8888_Premultiplied);
+        if (!result_.isNull()) {
+            sample.composite(sample.bounds(), result_.bits(), result_.bytesPerLine());
+            imageio::convertToSrgb(result_, imageio::shownProfile(doc_));
+        }
+        update();
+    }
+
+    const img::Document& doc_;
+    QTimer refresh_;
+    QImage small_, result_;
+    QSize size_;
+    QRect destination_;
+    QPointF last_, center_{.5, .5};
+    int zoom_ = 0;
+    img::Resample method_ = img::Resample::Automatic;
+};
 
 } // namespace
 
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int height, int maxSide, double ppi, bool nearestOnly)
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs)
 {
+    const int width = doc.width(), height = doc.height(), maxSide = img::kMaxDocumentSide;
+    const bool nearestOnly = doc.color.format.mode == img::ColorMode::Indexed || doc.color.format.mode == img::ColorMode::Bitmap;
+    const SizeUnits units{prefs, flatBytesPerPixel(doc)};
+    const double ppi = doc.resolution;
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Taille de l'image"));
-    auto* grid = new QGridLayout(&dlg);
+    auto* layout = new QHBoxLayout(&dlg);
+    layout->setSpacing(16);
+    auto* preview = new SizePreview(doc);
+    layout->addWidget(preview);
+    auto* grid = new QGridLayout;
+    layout->addLayout(grid);
     auto* size = new QLabel;
+    size->setObjectName(QStringLiteral("imageMemorySize"));
     auto* dims = new QLabel;
     auto* w = new QDoubleSpinBox;
     auto* h = new QDoubleSpinBox;
@@ -67,7 +257,7 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     wUnit->setObjectName(QStringLiteral("imageUnit"));
     // Unités de Photoshop ; les unités physiques passent par la résolution
     for (QComboBox* u : {wUnit, hUnit})
-        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas")});
+        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas"), QCoreApplication::translate("ImageDialogs", "Colonnes")});
     auto* link = new QToolButton;
     link->setIcon(icons::get(QStringLiteral("link")));
     link->setToolTip(QCoreApplication::translate("ImageDialogs", "Conserver les proportions"));
@@ -112,35 +302,38 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     grid->addWidget(resolutionUnit, 4, 2);
     grid->addWidget(resample, 5, 0);
     grid->addWidget(method, 5, 1, 1, 2);
-    grid->addWidget(okCancel(&dlg), 6, 0, 1, 4);
+    grid->setVerticalSpacing(9);
+    grid->setRowStretch(6, 1);
+    grid->addWidget(okCancel(&dlg), 7, 0, 1, 4);
 
     // État : la taille en pixels et la résolution en pixels par pouce ; les champs les montrent dans leur unité
     double pw = width, ph = height, res = ppi;
     wUnit->setCurrentIndex(1);
     hUnit->setCurrentIndex(1);
     bool syncing = false;
-    // Une valeur en pixels dans l'unité u (0 pourcentage de la taille d'origine o, 1 pixels, 2 à 6 physiques)
-    const auto toUnit = [&](double px, int u, double original) { return u == 0 ? px * 100 / original : pixelsToUnit(px, u - 1, res); };
-    const auto fromUnit = [&](double v, int u, double original) {
-        return u == 0 ? v * original / 100 : u == 1 ? v : v / pixelsToUnit(1, u - 1, 1); // pouces × ppp
+    const auto updatePreview = [&] {
+        preview->request({qRound(pw), qRound(ph)}, nearestOnly ? img::Resample::Nearest : static_cast<img::Resample>(method->currentData().toInt()));
     };
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, updatePreview);
     const auto show = [&] {
+        updatePreview();
         syncing = true;
         const int u = wUnit->currentIndex();
         for (QDoubleSpinBox* f : {w, h}) {
             f->setDecimals(u == 1 ? 0 : 2);
             f->setRange(u == 1 ? 1 : 0.01, 1e7);
         }
-        w->setValue(toUnit(pw, u, width));
-        h->setValue(toUnit(ph, u, height));
+        w->setValue(units.show(pw, u, width, res));
+        h->setValue(units.show(ph, u, height, res));
         const bool perCm = resolutionUnit->currentIndex() == 1;
         resolution->setRange(perCm ? 0.4 : 1, perCm ? 3937 : 10000);
         resolution->setValue(perCm ? res / 2.54 : res);
-        size->setText(std::lround(pw) == width && std::lround(ph) == height ? megabytes(pw, ph)
-                                                                            : QCoreApplication::translate("ImageDialogs", "%1 (était %2)").arg(megabytes(pw, ph), megabytes(width, height)));
+        size->setText(std::lround(pw) == width && std::lround(ph) == height ? units.memorySize(pw, ph)
+                                                                            : QCoreApplication::translate("ImageDialogs", "%1 (était %2)").arg(units.memorySize(pw, ph), units.memorySize(width, height)));
         dims->setText(QCoreApplication::translate("ImageDialogs", "%1 px × %2 px").arg(std::lround(pw)).arg(std::lround(ph)));
         // Sans rééchantillonnage, les pixels ne changent pas : seule la résolution et la taille physique bougent
-        wUnit->setItemData(0, resample->isChecked() ? QVariant() : QVariant(0), Qt::UserRole - 1);
+        for (auto* uBox : {wUnit, hUnit})
+            for (int i : {0, 1}) uBox->setItemData(i, resample->isChecked() ? QVariant() : QVariant(0), Qt::UserRole - 1);
         syncing = false;
     };
     const auto edited = [&](bool widthEdited) {
@@ -150,19 +343,17 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
         if (!resample->isChecked()) {
             // Sans rééchantillonnage : une taille physique change la résolution (les pixels restent)
             if (u >= 2) {
-                const double inches = widthEdited ? fromUnit(w->value(), u, width) : fromUnit(h->value(), u, height); // en pouces × 1
+                const double inches = widthEdited ? units.pixels(w->value(), u, width, 1) : units.pixels(h->value(), u, height, 1);
                 if (inches > 0) res = std::clamp((widthEdited ? pw : ph) / inches, 1.0, 10000.0);
             }
             show();
             return;
         }
-        // Une unité physique se convertit en pixels à la résolution actuelle
-        const auto px = [&](double v, int unit, double original) { return unit >= 2 ? fromUnit(v, unit, original) * res : fromUnit(v, unit, original); };
         if (widthEdited) {
-            pw = std::clamp(px(w->value(), u, width), 1.0, limit);
+            pw = std::clamp(units.pixels(w->value(), u, width, res), 1.0, limit);
             if (link->isChecked()) ph = std::clamp(pw * height / width, 1.0, limit);
         } else {
-            ph = std::clamp(px(h->value(), u, height), 1.0, limit);
+            ph = std::clamp(units.pixels(h->value(), u, height, res), 1.0, limit);
             if (link->isChecked()) pw = std::clamp(ph * width / height, 1.0, limit);
         }
         show();
@@ -187,12 +378,13 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
             pw = width;
             ph = height;
             link->setChecked(true);
-            if (wUnit->currentIndex() == 0) wUnit->setCurrentIndex(2);
+            if (wUnit->currentIndex() <= 1) wUnit->setCurrentIndex(2);
         }
         link->setEnabled(on);
         show();
     });
     const auto unitChanged = [&](int index) {
+        if (syncing) return;
         syncing = true;
         wUnit->setCurrentIndex(index);
         hUnit->setCurrentIndex(index);
@@ -207,13 +399,17 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, int width, int heig
     return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res};
 }
 
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height, int maxSide, bool hasBackground, double ppi)
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs)
 {
+    const int width = doc.width(), height = doc.height(), maxSide = img::kMaxDocumentSide;
+    const bool hasBackground = doc.hasBackground();
+    const double ppi = doc.resolution;
+    const SizeUnits units{prefs, flatBytesPerPixel(doc)};
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ImageDialogs", "Taille de la zone de travail"));
     auto* layout = new QVBoxLayout(&dlg);
 
-    auto* current = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Taille actuelle : %1").arg(megabytes(width, height)));
+    auto* current = new QGroupBox(QCoreApplication::translate("ImageDialogs", "Taille actuelle : %1").arg(units.memorySize(width, height)));
     auto* currentGrid = new QGridLayout(current);
     currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 0, 0);
     currentGrid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "%1 pixels").arg(width)), 0, 1);
@@ -231,7 +427,7 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     auto* hUnit = new QComboBox;
     wUnit->setObjectName(QStringLiteral("canvasUnit"));
     for (QComboBox* u : {wUnit, hUnit})
-        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas")});
+        u->addItems({QCoreApplication::translate("ImageDialogs", "Pourcentage"), QCoreApplication::translate("ImageDialogs", "Pixels"), QCoreApplication::translate("ImageDialogs", "Pouces"), QCoreApplication::translate("ImageDialogs", "Centimètres"), QCoreApplication::translate("ImageDialogs", "Millimètres"), QCoreApplication::translate("ImageDialogs", "Points"), QCoreApplication::translate("ImageDialogs", "Picas"), QCoreApplication::translate("ImageDialogs", "Colonnes")});
     auto* relative = new QCheckBox(QCoreApplication::translate("ImageDialogs", "Relative"));
     grid->addWidget(new QLabel(QCoreApplication::translate("ImageDialogs", "Largeur :")), 0, 0);
     grid->addWidget(w, 0, 1);
@@ -280,12 +476,13 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
     const auto shown = [&](int px, int original) {
         const int u = wUnit->currentIndex();
         const double v = relative->isChecked() ? px - original : px;
-        return u == 0 ? v * 100 / original : u == 1 ? v : pixelsToUnit(v, u - 1, ppi);
+        return units.show(v, u, original, ppi);
     };
     const auto pixels = [&](double v, int original) {
         const int u = wUnit->currentIndex();
-        const int px = u == 0 ? static_cast<int>(std::lround(v * original / 100)) : unitToPixels(v, u == 1 ? 0 : u - 1, ppi);
-        return std::clamp(relative->isChecked() ? original + px : px, 1, maxSide);
+        const double px = units.pixels(v, u, original, ppi);
+        const double total = relative->isChecked() ? original + px : px;
+        return static_cast<int>(std::lround(std::clamp(total, 1., double(maxSide))));
     };
     const auto show = [&] {
         syncing = true;
@@ -296,21 +493,22 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, int width, int height
         }
         w->setValue(shown(nw, width));
         h->setValue(shown(nh, height));
-        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(units.memorySize(nw, nh)));
         syncing = false;
     };
     QObject::connect(w, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         if (syncing) return;
         nw = pixels(v, width);
-        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(units.memorySize(nw, nh)));
     });
     QObject::connect(h, &QDoubleSpinBox::valueChanged, &dlg, [&](double v) {
         if (syncing) return;
         nh = pixels(v, height);
-        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(megabytes(nw, nh)));
+        next->setTitle(QCoreApplication::translate("ImageDialogs", "Nouvelle taille : %1").arg(units.memorySize(nw, nh)));
     });
     QObject::connect(relative, &QCheckBox::toggled, &dlg, [&] { show(); }); // la taille finale reste
     const auto unitChanged = [&](int index) {
+        if (syncing) return;
         syncing = true;
         wUnit->setCurrentIndex(index);
         hUnit->setCurrentIndex(index);

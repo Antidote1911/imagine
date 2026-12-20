@@ -104,27 +104,38 @@ LensModel interpolateAxis(const std::map<double, T>& samples, double query, Get 
 }
 } // namespace
 
-std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber)
+std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber, double distance)
 {
     if (data.empty()) return {};
     LensProfile out;
     out.name = data.front().profile.name;
+    out.make = data.front().profile.make;
+    out.model = data.front().profile.model;
+    out.lens = data.front().profile.lens;
     // La grille d’un profil peut être irrégulière. Chaque modèle utilise ses propres mesures,
     // notamment le vignetage, souvent renseigné pour davantage d’ouvertures que la géométrie.
     for (size_t k = 0; k < LensModelCount; ++k) {
-        using Stops = std::map<double, const LensCalibration*>;
+        struct Distances {
+            std::map<double, const LensModel*> measured;
+            const LensModel* fallback = nullptr;
+        };
+        using Stops = std::map<double, Distances>;
         std::map<double, Stops> zoom;
         for (const auto& c : data) {
             if (!c.profile.models[k]) continue;
             const double axis = c.focal > 0 ? std::log(c.focal) : 0.;
-            auto& current = zoom[axis][c.aperture.value_or(0.)];
-            // À focale et ouverture égales, préférer la mesure à la plus grande distance.
-            if (!current || c.distance > current->distance) current = &c;
+            auto& samples = zoom[axis][c.aperture.value_or(0.)];
+            // Une distance non renseignée ne doit pas servir de borne pour une mesure en mètres.
+            if (c.distance > 0 && std::isfinite(c.distance)) samples.measured.try_emplace(std::log(c.distance), &*c.profile.models[k]);
+            else if (!samples.fallback) samples.fallback = &*c.profile.models[k];
         }
         if (zoom.empty()) continue;
         out.models[k] = interpolateAxis(zoom, focal > 0 ? std::log(focal) : zoom.begin()->first, [&](const Stops& stops) {
-            return interpolateAxis(stops, fNumber > 0 ? 2 * std::log2(fNumber) : stops.begin()->first,
-                                   [k](const LensCalibration* c) { return *c->profile.models[k]; });
+            return interpolateAxis(stops, fNumber > 0 ? 2 * std::log2(fNumber) : stops.begin()->first, [&](const Distances& samples) {
+                if (samples.measured.empty()) return *samples.fallback;
+                if (!(distance > 0)) return *samples.measured.rbegin()->second;
+                return interpolateAxis(samples.measured, std::log(distance), [](const LensModel* m) { return *m; });
+            });
         });
     }
     return out.models[GeometryModel] ? std::optional(out) : std::nullopt;

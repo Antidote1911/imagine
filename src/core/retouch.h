@@ -88,10 +88,12 @@ public:
 
 private:
     Rect dab(float x, float y, float pressure, bool timed = false);
+    Rect stamp(const BrushStroke::Dab& d, float pressure, bool timed);
+    void prepareDetail(Rect box, float moved, float radius);
     // Document 16 ou 32 bits, CMJN, Lab ou gris : le même tampon sur ses valeurs exactes (retouchnative.cpp), dans une
     // copie de travail flottante gardée pendant tout le trait. cov : couverture de box
     struct DabAt {
-        float x, y, radius, pressure, moved;
+        float x, y, pressure;
         bool first, timed;
     };
     Rect dabExact(Rect box, const std::vector<float>& cov, const DabAt& at);
@@ -116,6 +118,10 @@ private:
     std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>> cov_; // Densité : couverture par tuile du calque
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
+    std::unique_ptr<BrushStroke> dynamics_; // génère les tampons, sans peindre sur le calque
+    float detailShare_ = 1;
+    Rect detailBox_;
+    std::vector<float> detailCoverage_; // maximum déjà appliqué par les tampons de même centre
     bool first_ = true;
     float x_ = 0, y_ = 0, p_ = 1, next_ = 0;
     float lastX_ = 0, lastY_ = 0, lastRadius_ = 0.5f;

@@ -125,6 +125,14 @@ The optional manifest field `"imagineLayerCopy": true` asks Imagine to keep the 
 result on a separate pixel layer in one history step. It always receives sRGB-coded RGBA, whatever the document's mode. ABI v1 hosts that ignore
 this extension use their usual filter output behaviour.
 
+Two more optional fields organize the controls without changing the parameters passed to the filter.
+Add `"imagineSection": "Smoothing"` to a parameter definition to display it on the Smoothing tab.
+Tabs appear in the order they first occur. Parameters with no section remain visible on every tab.
+At the top level, `"imaginePresets": {"Soft": {"radius": 3}}` adds a preset. Omitted parameters
+return to their defaults. Imagine accepts up to 64 presets. Each preset or section name must contain
+1 to 64 printable characters. Unknown parameter names, out-of-range values and incorrect types
+make the manifest invalid.
+
 ## Filter Factory filters
 
 Imagine also runs filters made with Adobe's **Filter Factory** (the formula plug-in shipped with Photoshop 3 to 5).

@@ -1149,7 +1149,7 @@ void MainWindow::createDocks()
                               const QPointF d = c->toDoc(c->unrotate(c->mapFromGlobal(global)));
                               return QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y())));
                           },
-                          [this] { return tools_.wand.sampleSize; },
+                          [this] { return tools_.eyedropperSize; },
                           [this](QPoint global) -> std::optional<QPointF> {
                               CanvasWidget* c = currentCanvas();
                               if (!c) return std::nullopt;
@@ -3624,8 +3624,7 @@ void MainWindow::fitOnScreen(CanvasWidget* canvas, bool fill)
     fill ? canvas->fillScreen() : canvas->fitToWindow();
     QSize size = area;
     if (!fill) {
-        const img::Document& doc = canvas->session()->doc();
-        const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom() * canvas->viewStretch())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+        const QSize want = canvas->displayedDocumentSize();
         size = (top->size() + (want - canvas->size())).boundedTo(area).expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)).boundedTo(area);
     }
     const QPoint at(std::max(0, std::min(corner.x(), area.width() - size.width())), std::max(0, std::min(corner.y(), area.height() - size.height())));
@@ -3641,8 +3640,7 @@ void MainWindow::fitWindowToZoom(CanvasWidget* canvas)
 {
     QWidget* top = area_->floatingFrame(canvas);
     if (!top || !top->isVisible()) return; // onglet de la fenêtre principale : comme Photoshop, rien ne change
-    const img::Document& doc = canvas->session()->doc();
-    const QSize want(static_cast<int>(std::ceil(doc.width() * canvas->zoom() * canvas->viewStretch())), static_cast<int>(std::ceil(doc.height() * canvas->zoom())));
+    const QSize want = canvas->displayedDocumentSize();
     QSize size = top->size() + (want - canvas->size());
     size = size.boundedTo(area_->size());
     top->resize(size.expandedTo(top->minimumSizeHint()).expandedTo(QSize(200, 150)));
@@ -4538,6 +4536,7 @@ bool MainWindow::settlePerspectiveCrop(const QString& question)
 void MainWindow::setTool(Tool tool)
 {
     if (!toolInfo(tool).done) return;
+    heldTool_.reset(); // une sélection explicite remplace le choix temporaire
     setHomeVisible(false);
     if (!settleTransforms()) return; // changer d'outil valide la transformation en cours, comme dans Photoshop
     if (tool != Tool::ObjectSelection) {
@@ -5086,6 +5085,7 @@ void MainWindow::chooseSymmetry(int mode, int axes)
 
 void MainWindow::brushChanged()
 {
+    if (tools_.tool == Tool::Eyedropper || tools_.tool == Tool::ColorSampler) updateInfo();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
     if (brushSettingsPanel_) brushSettingsPanel_->refresh();
     if (brushesPanel_) brushesPanel_->refresh();
@@ -5556,6 +5556,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(session, &Session::selectionChanged, this, [this] { updateInfo(); });
     connect(session, &Session::pixelsChanged, canvas, [this, canvas] {
         if (canvas == currentCanvas()) updateInfo();
+    });
+    connect(canvas, &CanvasWidget::canvasPressed, this, [this, canvas] {
+        if (heldTool_ && heldTool_->canvas == canvas) heldTool_->used = true;
+    });
+    connect(canvas, &CanvasWidget::canvasReleased, this, [this, canvas] {
+        if (heldTool_ && heldTool_->canvas == canvas && heldTool_->keys.isEmpty()) finishToolHold();
     });
     connect(canvas, &CanvasWidget::viewAngleChanged, this, [this, canvas](double degrees) {
         if (canvas != currentCanvas()) return;
@@ -6181,7 +6187,7 @@ bool MainWindow::writeFile(CanvasWidget* canvas, const QString& path, bool copy,
 
 bool MainWindow::askSaveOptions(Session* s, const QString& path, imageio::WriteOptions& options)
 {
-    if (saveoptions::ask(this, s->doc(), QFileInfo(path).suffix(), prefs_.quickQuality, options)) return true;
+    if (saveoptions::ask(this, s->doc(), QFileInfo(path).suffix(), prefs_.quickQuality, options, tools_.foreground, tools_.background)) return true;
     statusBar()->showMessage(tr("Enregistrement annulé."), 6000);
     return false;
 }
@@ -6206,27 +6212,57 @@ bool MainWindow::writeSessionFile(Session* s, const QString& path, bool copy, QS
         statusBar()->showMessage(pdf.warnings.join(QLatin1Char(' ')), 10000);
         return true;
     }
-    if (suffix == QLatin1String(kNativeSuffix)) {
+    std::optional<bool> preview, maximize;
+    const bool psd = psdfiles::isSuffix(suffix);
+    const bool native = suffix == QLatin1String(kNativeSuffix);
+    if (!failure && (psd || native)) {
+        const auto prefs = Preferences::load();
+        const bool askPreview = prefs.imagePreviews == 2 && (psd || s->canSavePreview());
+        const bool askMerged = psd && prefs.maximizePsd == 2;
+        const QPointer<Session> target(s);
+        if (askMerged && askPreview) {
+            // Un seul dialogue pour deux préférences indépendantes.
+            QDialog dlg(this);
+            dlg.setWindowTitle(tr("Compatibilité PSD et PSB"));
+            auto* layout = new QVBoxLayout(&dlg);
+            auto* thumb = new QCheckBox(tr("Enregistrer une vignette pour l’accueil"));
+            auto* merged = new QCheckBox(tr("Inclure une image fusionnée pour les autres applications (fichier plus volumineux)"));
+            thumb->setObjectName(QStringLiteral("savePreview"));
+            merged->setObjectName(QStringLiteral("saveMerged"));
+            thumb->setChecked(true);
+            merged->setChecked(true);
+            layout->addWidget(thumb);
+            layout->addWidget(merged);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+            connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+            layout->addWidget(buttons);
+            if (dlg.exec() != QDialog::Accepted) return false;
+            preview = thumb->isChecked();
+            maximize = merged->isChecked();
+        } else if (askMerged || askPreview) {
+            const auto answer = QMessageBox::question(this, askMerged ? tr("Compatibilité PSD et PSB") : tr("Aperçu de l’image"),
+                askMerged ? tr("Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux.")
+                          : tr("Enregistrer une vignette dans ce fichier pour l’afficher à l’accueil ?"),
+                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+            if (answer != QMessageBox::Yes && answer != QMessageBox::No) return false;
+            (askMerged ? maximize : preview) = answer == QMessageBox::Yes;
+        }
+        if (!target) return false;
+    }
+    if (native) {
         QString error;
-        if (!s->writeNative(path, error)) return refuse(error);
+        if (!s->writeNative(path, error, preview)) return refuse(error);
         if (!copy) s->markSaved(path);
         addRecent(path);
         statusBar()->showMessage(copy ? tr("Copie enregistrée.") : tr("Enregistré."), 6000);
         return true;
     }
-    if (psdfiles::isSuffix(suffix) || orafile::isSuffix(suffix)) {
+    if (psd || orafile::isSuffix(suffix)) {
         QString error;
         QStringList notes;
-        std::optional<bool> maximize;
-        if (!failure && psdfiles::isSuffix(suffix) && Preferences::load().maximizePsd == 2) {
-            const auto answer = QMessageBox::question(this, tr("Compatibilité PSD et PSB"),
-                tr("Inclure une image fusionnée pour les applications qui ne lisent pas les calques ? Le fichier sera plus volumineux."),
-                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
-            if (answer != QMessageBox::Yes && answer != QMessageBox::No) return false;
-            maximize = answer == QMessageBox::Yes;
-        }
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        const bool ok = psdfiles::isSuffix(suffix) ? psdfiles::write(path, s->doc(), error, &notes, maximize) : orafile::write(path, s->doc(), error, &notes);
+        const bool ok = psd ? psdfiles::write(path, s->doc(), error, &notes, maximize, true, preview) : orafile::write(path, s->doc(), error, &notes);
         QApplication::restoreOverrideCursor();
         if (!ok) return refuse(error);
         // Les avertissements d'écriture OpenRaster signalent des données que l'archive ne garde pas.
@@ -8706,6 +8742,44 @@ void MainWindow::holdObjectPreview(bool down)
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
 }
 
+void MainWindow::activateToolKey(char key, bool shift)
+{
+    auto* canvas = currentCanvas();
+    // Laisser le trait en cours à l’outil qui l’a commencé.
+    if (canvas && canvas->pointerBusy()) return;
+    const Tool before = tools_.tool;
+    auto held = std::move(heldTool_);
+    heldTool_.reset();
+    QElapsedTimer press;
+    press.start();
+    toolBox_->selectByKey(key, shift);
+    if (!canvas || canvas != currentCanvas() || shift || !prefs_.springTools) return;
+    if (held && held->canvas == canvas && held->active == before && !held->keys.isEmpty()) {
+        held->keys.insert(key);
+        held->used = true;
+        held->active = tools_.tool;
+        heldTool_ = std::move(held);
+    } else if (before != tools_.tool && !toolBindings(before).contains(QString(QLatin1Char(key)))) {
+        heldTool_ = ToolHold{before, tools_.tool, canvas, {key}, press};
+    }
+}
+
+void MainWindow::finishToolHold()
+{
+    if (!heldTool_ || !heldTool_->keys.isEmpty()) return;
+    CanvasWidget* c = heldTool_->canvas;
+    if (!c || c != currentCanvas() || !prefs_.springTools || tools_.tool != heldTool_->active ||
+        c->isEditingText() || c->isTransforming() || c->cropPending() || c->perspectiveQuad()) {
+        // La saisie ou le cadre en cours appartient désormais à l'outil choisi.
+        heldTool_.reset();
+        return;
+    }
+    if (c->pointerBusy()) return; // attendre aussi la fin du geste au stylet ou à la souris
+    const auto previous = heldTool_->previous;
+    heldTool_.reset();
+    setTool(previous);
+}
+
 void MainWindow::keyPressEvent(QKeyEvent* e)
 {
     // Les champs de saisie ont d'abord reçu la touche.
@@ -8721,6 +8795,16 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
 
 void MainWindow::keyReleaseEvent(QKeyEvent* e)
 {
+    if (heldTool_ && heldTool_->keys.contains(e->key())) {
+        if (!e->isAutoRepeat()) {
+            heldTool_->keys.remove(e->key());
+            if (heldTool_->keys.isEmpty()) {
+                if (!heldTool_->used && heldTool_->since.elapsed() < prefs_.springTimingMs) heldTool_.reset();
+                else finishToolHold();
+            }
+        }
+        return;
+    }
     // La touche de modification peut avoir été relâchée avant la lettre.
     if (objectPreviewHeld_.contains(e->key())) {
         if (!e->isAutoRepeat()) {
@@ -8734,7 +8818,13 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
 
 void MainWindow::changeEvent(QEvent* e)
 {
-    if (e->type() == QEvent::ActivationChange && !isActiveWindow() && !objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
+    if (e->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        if (!objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
+        if (heldTool_) {
+            heldTool_->keys.clear();
+            finishToolHold();
+        }
+    }
     if (e->type() == QEvent::WindowStateChange) titleBar_->windowStateChanged();
     QMainWindow::changeEvent(e);
 }
@@ -10452,8 +10542,7 @@ void MainWindow::imageSizeDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    if (const auto choice = askImageSize(this, s->doc().width(), s->doc().height(), img::kMaxDocumentSide, s->doc().resolution,
-                                              s->doc().color.format.mode == img::ColorMode::Indexed || s->doc().color.format.mode == img::ColorMode::Bitmap))
+    if (const auto choice = askImageSize(this, s->doc(), prefs_))
         s->resizeImage(choice->width, choice->height, choice->method, choice->resolution);
 }
 
@@ -10461,7 +10550,7 @@ void MainWindow::canvasSizeDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    const auto choice = askCanvasSize(this, s->doc().width(), s->doc().height(), img::kMaxDocumentSide, s->doc().hasBackground(), s->doc().resolution);
+    const auto choice = askCanvasSize(this, s->doc(), prefs_);
     if (!choice || choice->rect == s->docRect()) return;
     const QRect* r = &choice->rect;
     QColor fill;
@@ -10724,7 +10813,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
     if (s && docPos) {
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
-        sample.color = s->sampleValues(px, tools_.wand.sampleSize);
+        sample.color = s->sampleValues(px, tools_.eyedropperSize);
     }
     infoPanel_->setPointer(sample);
     updateInfoMeasure();
@@ -10801,7 +10890,7 @@ void MainWindow::updateInfo()
     updateInfoStatus();
     std::vector<std::optional<img::Readout>> colors;
     if (!tools_.hideColorSamplers)
-        for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
+        for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.eyedropperSize));
     infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
     histogramPanel_->setSamplers(colors);
     if (infoMeasured_ || (tools_.tool == Tool::Ruler && s->doc().ruler)) updateInfoMeasure();
@@ -11905,7 +11994,8 @@ void MainWindow::rebuildToolShortcuts()
             const QKeySequence k((shift ? QStringLiteral("Shift+") : QString()) + QLatin1Char(key));
             if (taken(k)) continue;
             auto* sc = new QShortcut(k, this);
-            connect(sc, &QShortcut::activated, this, [this, key, shift] { toolBox_->selectByKey(key, shift); });
+            sc->setAutoRepeat(false);
+            connect(sc, &QShortcut::activated, this, [this, key, shift] { activateToolKey(key, shift); });
             toolShortcuts_.push_back(sc);
         }
     }
@@ -13487,6 +13577,7 @@ void MainWindow::applyPreferences()
     }
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->setViewColor(gamutLook(c->viewColor()));
+    if (!prefs_.springTools) heldTool_.reset();
     tools_.wheelZooms = prefs_.wheelZooms;
     toolBox_->shiftKeyForSwitch = prefs_.shiftKeyForTools;
     tools_.animatedZoom = prefs_.animatedZoom;

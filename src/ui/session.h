@@ -79,7 +79,8 @@ public:
     static img::Document documentFromImage(const QImage& image);
     // Format natif .imagine (calques, positions, sélection). En cas d'échec, error dit pourquoi.
     static bool readNative(const QString& path, img::Document& doc, QString& error);
-    bool writeNative(const QString& path, QString& error) const;
+    bool canSavePreview() const;
+    bool writeNative(const QString& path, QString& error, std::optional<bool> preview = std::nullopt) const;
 
     img::Document& doc() { return doc_; }
     const img::Document& doc() const { return doc_; }
@@ -131,7 +132,7 @@ public:
     std::optional<QColor> sampleBeforeAdjustment(QPoint p, int size, int index) const;
     // Vignette de l'image fusionnée (côté le plus long : maxSide au plus), calculée par bandes (panneau Navigation)
     QImage thumbnail(int maxSide) const;
-    // Points de l'outil Échantillonnage de couleur (dix au plus, comme dans Photoshop) ; pas dans l'historique
+    // Points de l'outil Échantillonnage de couleur (dix au plus, comme dans Photoshop) ; pas d’étape propre
     static constexpr int kMaxSamplers = 10;
     const std::vector<QPoint>& samplers() const { return samplers_; }
     void setSamplers(std::vector<QPoint> points);
@@ -142,7 +143,8 @@ public:
     void setRuler(const std::optional<img::Document::RulerLine>& r);
     void mapSamplers(const std::function<QPoint(QPoint)>& f); // géométrie : les points suivent l'image
 private:
-    void syncSamplers();
+    void syncSamplers(bool geometry = false);
+    void readSamplers();
 public:
     // Outil Comptage (dans l'historique, comme dans Photoshop) ; le premier repère crée « Groupe de comptage 1 »
     void addCount(QPointF at);
@@ -796,6 +798,7 @@ public:
     // réglages (relevés dans sa boîte) arrivent par setSmartFilterValues avant la validation ; replace : indice du
     // filtre remplacé (modifier un filtre dynamique), −1 pour en ajouter un.
     bool smartFilterTarget() const;
+    std::optional<img::Plane> filterInput();
     std::optional<img::Displacement> editedDisplacement() const;
     void beginSmartFilter(const QString& command, int replace = -1, const QString& name = {});
     void setSmartFilterValues(const std::vector<std::string>& values) { smartValues_ = values; }

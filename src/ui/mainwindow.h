@@ -20,6 +20,7 @@
 #include <array>
 #include <QHash>
 #include <QSet>
+#include <QElapsedTimer>
 #include "documentarea.h"
 
 #include <QMainWindow>
@@ -510,6 +511,17 @@ private:
     // Préférences et raccourcis clavier
     void openPreferences(int page);
     void applyPreferences();
+    // La première lettre retient l’outil d’origine, les suivantes prolongent le maintien.
+    struct ToolHold {
+        Tool previous, active;
+        QPointer<CanvasWidget> canvas;
+        QSet<int> keys;
+        QElapsedTimer since;
+        bool used = false;
+    };
+    std::optional<ToolHold> heldTool_;
+    void activateToolKey(char key, bool shift);
+    void finishToolHold();
     std::vector<class QShortcut*> toolShortcuts_;
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
     std::vector<ShortcutEntry> shortcutEntries() const;

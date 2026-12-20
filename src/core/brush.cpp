@@ -469,10 +469,26 @@ std::optional<float> BrushStroke::wetHardness() const
     return std::clamp(b.hardness, 0.0f, 1.0f);
 }
 
+void BrushStroke::setDirection(float dx, float dy)
+{
+    direction_ = std::atan2(-dy, dx); // radians, sens inverse des aiguilles d’une montre, y vers le haut
+    if (!hasDirection_) {
+        initialDirection_ = direction_;
+        hasDirection_ = true;
+    }
+}
+
+std::vector<BrushStroke::Dab> BrushStroke::nextDabs(float x, float y, float pressure)
+{
+    auto dabs = dabsAt(x, y, pressure, direction_);
+    ++step_;
+    return dabs;
+}
+
 Rect BrushStroke::step(float x, float y, float pressure)
 {
     Rect dirty;
-    for (const Dab& d : dabsAt(x, y, pressure, direction_)) {
+    for (const Dab& d : nextDabs(x, y, pressure)) {
         dirty = dirty.united(dab(d));
         std::vector<Mirror> local;
         if (localMirror_)
@@ -492,7 +508,6 @@ Rect BrushStroke::step(float x, float y, float pressure)
             dirty = dirty.united(dab(e));
         }
     }
-    ++step_;
     steppedX_ = x;
     steppedY_ = y;
     return dirty;
@@ -586,12 +601,7 @@ Rect BrushStroke::lineTo(float x, float y, float pressure)
     const float dist = std::hypot(dx, dy);
     Rect dirty;
     if (dist > 0) {
-        // Direction du trait (radians, sens inverse des aiguilles d'une montre, y vers le haut)
-        direction_ = std::atan2(-dy, dx);
-        if (!hasDirection_) {
-            initialDirection_ = direction_;
-            hasDirection_ = true;
-        }
+        setDirection(dx, dy);
         float pos = next_;
         if (pixelGrid()) {
             dirty = gridTo(x, y, pressure);

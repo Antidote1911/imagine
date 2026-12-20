@@ -32,6 +32,8 @@ public:
     void amend(const Document& doc);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
+    // Déplacer une sonde ne crée pas d’étape. Sa position change avec les opérations géométriques.
+    void updateSamplers(const Document& doc);
 
     bool canUndo() const { return index_ > 0 || isCleared(); }
     bool isCleared() const { return cleared_.has_value(); }
@@ -138,6 +140,7 @@ private:
         std::vector<CountGroup> counts;
         int activeCount = 0;
         std::vector<Note> notes;
+        std::vector<std::array<int, 3>> samplers;
         std::vector<NamedPath> paths;
         int activePath = -1;
         std::vector<Slice> slices;

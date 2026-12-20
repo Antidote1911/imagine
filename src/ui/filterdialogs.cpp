@@ -26,7 +26,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QFile>
 #include <QFileDialog>
+#include <QtEndian>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QJsonObject>
@@ -43,6 +45,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QTabBar>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -1736,12 +1739,62 @@ std::optional<LastFilter> runCustom(QWidget* parent, Session* session)
     dlg.addRow(QObject::tr("Décalage :"), offset);
     QObject::connect(scale, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
     QObject::connect(offset, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
-    // Charger… et Enregistrer… : fichiers .acf pas encore lus
-    for (const QString& label : {QObject::tr("Charger..."), QObject::tr("Enregistrer...")}) {
-        auto* b = new QPushButton(label);
-        b->setEnabled(false);
-        dlg.buttons()->insertWidget(dlg.buttons()->count() - 1, b);
+    // Adobe Custom Kernel (.acf) : 25 coefficients par lignes, puis échelle et décalage.
+    // Les 27 entiers signés de 16 bits sont écrits octet fort en premier, sans en-tête.
+    std::array<QSpinBox*, 27> fields{};
+    std::copy(cells.begin(), cells.end(), fields.begin());
+    fields[25] = scale;
+    fields[26] = offset;
+    for (size_t i = 0; i < fields.size(); ++i) fields[i]->setObjectName(QStringLiteral("kernel%1").arg(i));
+    const auto types = QObject::tr("Filtre personnalisé (*.acf *.ACF)");
+    auto* load = new QPushButton(QObject::tr("Charger…"));
+    auto* save = new QPushButton(QObject::tr("Enregistrer…"));
+    load->setObjectName(QStringLiteral("loadKernel"));
+    save->setObjectName(QStringLiteral("saveKernel"));
+    for (auto* button : {load, save}) {
+        button->setAutoDefault(false);
+        dlg.buttons()->insertWidget(dlg.buttons()->count() - 1, button);
     }
+    QObject::connect(load, &QPushButton::clicked, &dlg, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger les paramètres"), {}, types);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
+            return;
+        }
+        const auto bytes = file.read(55);
+        std::array<qint16, 27> values{};
+        bool valid = bytes.size() == 54 && file.error() == QFile::NoError;
+        if (valid) {
+            qFromBigEndian<qint16>(bytes.constData(), values.size(), values.data());
+            for (size_t i = 0; i < fields.size(); ++i)
+                if (values[i] < fields[i]->minimum() || values[i] > fields[i]->maximum()) valid = false;
+        }
+        if (!valid) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Le fichier ne contient pas de filtre personnalisé ACF valide."));
+            return;
+        }
+        // Valider tout le fichier avant de modifier la grille ou son aperçu.
+        for (size_t i = 0; i < fields.size(); ++i) {
+            const QSignalBlocker block(fields[i]);
+            fields[i]->setValue(values[i]);
+        }
+        dlg.changed();
+    });
+    QObject::connect(save, &QPushButton::clicked, &dlg, [&] {
+        QFileDialog picker(&dlg, QObject::tr("Enregistrer les paramètres"), {}, types);
+        picker.setAcceptMode(QFileDialog::AcceptSave);
+        picker.setDefaultSuffix(QStringLiteral("acf"));
+        if (picker.exec() != QDialog::Accepted || picker.selectedFiles().isEmpty()) return;
+        const auto path = picker.selectedFiles().first();
+        QByteArray bytes(54, Qt::Uninitialized);
+        for (size_t i = 0; i < fields.size(); ++i)
+            qToBigEndian<qint16>(static_cast<qint16>(fields[i]->value()), bytes.data() + i * 2);
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Impossible d'écrire %1").arg(path));
+    });
     const auto r = runFilter(dlg, session, QObject::tr("Personnalisé"), [cells, scale, offset] {
         std::array<float, 25> k{};
         for (size_t i = 0; i < 25; ++i) k[i] = static_cast<float>(cells[i]->value());
@@ -2228,9 +2281,34 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     if (title.endsWith(QStringLiteral("…"))) title.chop(1);
     AdjustDialog dlg(parent, session, title);
     const img::json::Value start = *m.resolve(pluginRememberedParams(*plugin), nullptr);
+    // Ces commandes ne modifient pas l'ordre des valeurs que les actions enregistrent.
+    QComboBox* presets = nullptr;
+    if (!m.presets.empty()) {
+        presets = new QComboBox;
+        presets->setObjectName(QStringLiteral("pluginPresets"));
+        presets->setProperty("actionSkip", true);
+        presets->setPlaceholderText(QObject::tr("Personnalisé"));
+        presets->addItem(QObject::tr("Par défaut"));
+        for (const auto& preset : m.presets) presets->addItem(QString::fromStdString(preset.name));
+        dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
+    }
+    QStringList sections;
+    for (const auto& p : m.params)
+        if (!p.section.empty() && !sections.contains(QString::fromStdString(p.section))) sections << QString::fromStdString(p.section);
+    QTabBar* tabs = nullptr;
+    if (!sections.empty()) {
+        tabs = new QTabBar;
+        tabs->setObjectName(QStringLiteral("pluginSections"));
+        tabs->setProperty("actionSkip", true);
+        tabs->setExpanding(true);
+        for (const auto& section : sections) tabs->addTab(QString(section).replace("&", "&&"));
+        dlg.addRow(tabs);
+    }
     // Une commande par paramètre, dans l'ordre du manifeste
     std::vector<std::function<void(img::json::Value&)>> readers;
+    std::vector<std::function<void(const img::json::Value&)>> writers;
     for (const img::plugin::ParamSpec& p : m.params) {
+        const int from = dlg.rowCount();
         const img::json::Value* v = start.find(p.name);
         // Le libellé du filtre (Filter Factory, vide pour le second curseur d'une table), sinon tiré du nom
         const auto label = [&p](const std::string& name) {
@@ -2249,6 +2327,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
             f->setObjectName(QStringLiteral("plugin_") + QString::fromStdString(p.name));
             if (p.pixels) f->setSuffix(QStringLiteral(" ") + QObject::tr("pixels"));
             readers.push_back([f, name = p.name, integer](img::json::Value& out) { out.set(name, integer ? std::round(f->value()) : f->value()); });
+            writers.push_back([f](const auto& value) { f->setValue(value.toNumber()); });
             break;
         }
         case img::plugin::ParamSpec::Type::Bool: {
@@ -2258,6 +2337,7 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
             QObject::connect(c, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
             dlg.addRow(c);
             readers.push_back([c, name = p.name](img::json::Value& out) { out.set(name, c->isChecked()); });
+            writers.push_back([c](const auto& value) { c->setChecked(value.toBool()); });
             break;
         }
         case img::plugin::ParamSpec::Type::Choice: {
@@ -2268,8 +2348,15 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
             QObject::connect(c, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
             dlg.addRow(label(p.name), c);
             readers.push_back([c, name = p.name](img::json::Value& out) { out.set(name, c->currentText().toStdString()); });
+            writers.push_back([c](const auto& value) { c->setCurrentText(QString::fromStdString(value.toString())); });
             break;
         }
+        }
+        if (tabs && !p.section.empty()) {
+            const auto group = sections.indexOf(QString::fromStdString(p.section));
+            const auto show = [&dlg, from, to = dlg.rowCount(), group](int index) { dlg.showRows(from, to, group == index); };
+            QObject::connect(tabs, &QTabBar::currentChanged, &dlg, show);
+            show(tabs->currentIndex());
         }
     }
     if (!m.description.empty()) {
@@ -2283,6 +2370,18 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
         for (const auto& r : readers) r(out);
         return out;
     };
+    std::vector<std::string> presetValues;
+    if (presets) {
+        const auto defaults = *m.resolve(img::json::Value::object(), nullptr);
+        presetValues.push_back(defaults.dump());
+        for (const auto& preset : m.presets) presetValues.push_back(preset.values.dump());
+        QObject::connect(presets, &QComboBox::currentIndexChanged, &dlg, [&m, &writers, defaults](int i) {
+            if (i < 0 || size_t(i) > m.presets.size()) return;
+            const auto& values = i == 0 ? defaults : m.presets[size_t(i - 1)].values;
+            for (size_t j = 0; j < m.params.size(); ++j)
+                if (const auto* value = values.find(m.params[j].name)) writers[j](*value);
+        });
+    }
     // L'aperçu et ses commandes : zoom, taille réelle, ajuster, séparateur avant/après
     auto* left = new QWidget;
     auto* column = new QVBoxLayout(left);
@@ -2327,9 +2426,15 @@ std::optional<LastFilter> runPluginFilter(QWidget* parent, Session* session, std
     });
     bar->addWidget(compare);
     column->addLayout(bar);
-    dlg.setOwnPreview(left, [view, &current](bool shown) {
+    dlg.setOwnPreview(left, [view, &current, presets, &presetValues](bool shown) {
+        const auto params = current();
+        if (presets) {
+            const QSignalBlocker block(presets);
+            const auto it = std::find(presetValues.begin(), presetValues.end(), params.dump());
+            presets->setCurrentIndex(it == presetValues.end() ? -1 : int(it - presetValues.begin()));
+        }
         view->setEffectShown(shown);
-        view->setParams(current());
+        view->setParams(params);
     });
     const QSize room = parent && parent->screen() ? parent->screen()->availableSize() : QSize(1280, 800);
     dlg.resize(std::min(1180, room.width() * 9 / 10), std::max(dlg.sizeHint().height(), std::min(760, room.height() * 85 / 100)));

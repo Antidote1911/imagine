@@ -55,6 +55,7 @@ struct ParamSpec {
     std::vector<std::string> options; // Choice
     std::string choiceDefault;        // Choice : vide → la première option
     std::optional<std::string> label; // texte de la boîte (Filter Factory) ; sans lui, tiré du nom
+    std::string section; // onglet facultatif, sinon commande commune à tous les onglets
 };
 
 struct Manifest {
@@ -63,6 +64,11 @@ struct Manifest {
     int overlap = 0;
     bool layerCopy = false; // extension Imagine : conserver le calque source
     bool canvasArea = false; // area: "canvas" (sinon "content")
+    struct Preset {
+        std::string name;
+        json::Value values;
+    };
+    std::vector<Preset> presets;
 
     static std::optional<Manifest> parse(std::string_view text, Error* error);
     // Aperçu sur une copie réduite (règle de PhotoCraft) : la réduction permise la plus proche de wanted (0 à 1), pour

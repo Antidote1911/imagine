@@ -101,13 +101,15 @@ public:
     void zoomStep(bool in); // autour du pointeur s'il survole la vue, sinon du centre
     void zoomActual();
     void fitToWindow();
+    QSize displayedDocumentSize() const; // dimensions de l’image tournée au zoom courant
+    bool pointerBusy() const { return drag_ != Drag::None || isStroking(); }
     void openAtActualSize(); // une vue qui s'ouvre à 100 % (Nouvelle fenêtre), pas ajustée à l'écran
     void fillScreen(); // « Plein écran » de l'outil Zoom ou Main : l'image couvre toute la vue
     void panBy(QPointF screenDelta); // défilement, en pixels de l'écran (« Défilement de toutes les fenêtres »)
     void fitLayersToWindow(); // Affichage › Ajuster le ou les calques à l'écran : les calques sélectionnés
     void fitArtboardToWindow(); // Affichage › Ajuster le plan de travail à l'écran
     bool guideShown(const img::Guide& g) const; // repère de la zone de travail ou de plan de travail affiché
-    void fitRectToWindow(const img::Rect& box); // le rectangle du document au centre, au plus grand zoom qui le montre
+    void fitRectToWindow(const img::Rect& box, bool enlarge = true); // le rectangle du document au centre, au plus grand zoom qui le montre
     void toolChanged();
     void refreshObjectFinder();
     // Outil Recadrage : cadre en cours (tout le document tant qu'il n'a pas été modifié)
@@ -388,6 +390,8 @@ signals:
     void zoomToolUsed(); // l'outil Zoom (ou Ctrl + Espace) a changé le zoom : « Zoom toutes fenêtres », fenêtres flottantes
     void panned(QPointF screenDelta); // défilement par la Main avec « Défilement de toutes les fenêtres » ou Maj
     void viewAngleChanged(double degrees);
+    void canvasPressed();
+    void canvasReleased();
     void viewChanged(); // zoom, défilement, rotation ou taille de la vue
     void textCaretMoved();    // le point d'insertion ou la sélection du texte a bougé, ou les réglages montrés
     void textLayoutChanged(); // le texte en cours de saisie a changé de forme (la barre des tâches le suit)
