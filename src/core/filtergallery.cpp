@@ -804,6 +804,35 @@ void squareAverage(std::vector<float>& values, int w, int h, int side, int passe
     }
 }
 
+// Photocopie compare deux échelles sur le même gris. Le papier reste
+// visible sur les aplats et seul le côté sombre des contours reçoit l'encre.
+void photocopy(Win& win, const Effect& e)
+{
+    const int radius = toInt(std::round(e.get("detail")));
+    const float darkness = e.get("darkness");
+    auto fine = sketchGrey(win);
+
+    // Les deux passes du grand flou lisent le prolongement de la source.
+    // Prolonger la première passe à la place donne un liseré sur les bords.
+    const int w = win.w + 2 * radius, h = win.h + 2 * radius;
+    std::vector<float> wide(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const int row = std::clamp(static_cast<int>(y) - radius, 0, win.h - 1);
+        const float* src = fine.data() + static_cast<size_t>(row) * win.w;
+        float* dst = wide.data() + y * w;
+        std::fill_n(dst, radius, src[0]);
+        std::copy_n(src, win.w, dst + radius);
+        std::fill_n(dst + radius + win.w, radius, src[win.w - 1]);
+    });
+    squareAverage(wide, w, h, 2 * radius + 1, 2);
+    squareAverage(fine, win.w, win.h, 3, 1);
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + radius) * w + (x - win.x0 + radius);
+        const float ink = clamp01((wide[j] - fine[i]) * darkness / 255);
+        win.c[i] = mix(e.background, e.foreground, ink);
+    });
+}
+
 // La taille du halo progresse par paliers. Les rayons sont mesurés sur
 // une marche noir-blanc pour les 25 valeurs absolues de la galerie.
 int neonRadius(int size)
@@ -935,6 +964,51 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
     }
 }
 
+// Régler la valeur en conservant la teinte et la saturation du pixel.
+Px withValue(const Px& p, float tone)
+{
+    const float value = std::max({p[0], p[1], p[2]});
+    return value > 0 ? map(p, [=](float v) { return v / value * tone; }) : grey(tone);
+}
+
+// Contour postérisé arrondit la valeur TSV par pas de 128 à 2 niveaux,
+// puis soustrait le tracé. L'intensité est le pourcentage de contours
+// les plus marqués qui recevront la quantité maximale d'encre.
+void posterEdges(Win& win, const Effect& e)
+{
+    const int side = 5 + toInt(std::round(e.get("edgeThickness")));
+    const int step = 128 >> toInt(std::round(e.get("posterization")));
+    const int w = win.w + 2, h = win.h + 2;
+    std::vector<float> base(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const size_t row = static_cast<size_t>(std::clamp(static_cast<int>(y) - 1, 0, win.h - 1));
+        const auto* src = win.c.data() + row * win.w;
+        auto* dst = base.data() + y * w;
+        for (int x = 0; x < win.w; ++x) dst[x + 1] = static_cast<float>(strokeValue(src[x]));
+        dst[0] = dst[1];
+        dst[w - 1] = dst[w - 2];
+    });
+    squareAverage(base, w, h, 3, 1);
+    auto edges = base;
+    squareAverage(edges, w, h, side, 1);
+    std::array<size_t, 256> counts{};
+    for (int y = 1; y <= win.h; ++y)
+        for (int x = 1; x <= win.w; ++x) {
+            const size_t j = static_cast<size_t>(y) * w + x;
+            edges[j] = std::max(0.f, edges[j] - base[j]);
+            ++counts[static_cast<size_t>(edges[j])];
+        }
+    size_t rank = static_cast<size_t>(static_cast<double>(win.c.size() - 1) * e.get("edgeIntensity") / 100);
+    int peak = 255;
+    while (peak > 1 && rank >= counts[peak]) rank -= counts[peak--];
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + 1) * w + (x - win.x0 + 1);
+        const int level = std::min(255, ((static_cast<int>(base[j]) + step / 2) / step) * step);
+        const float tone = clamp01(static_cast<float>(level) / 255 - edges[j] / static_cast<float>(peak));
+        win.c[i] = withValue(win.c[i], tone);
+    });
+}
+
 void inkOutlines(Win& win, const Effect& e)
 {
     const int length = toInt(std::round(e.get("strokeLength")));
@@ -994,10 +1068,7 @@ void sumiE(Win& win, const Effect& e)
     squareAverage(tone, win.w, win.h, 3, 2);
     blur3(win.c, win.w, win.h, 2);
     each(win, [&](size_t i, int, int) {
-        const auto& p = win.c[i];
-        const float peak = std::max({p[0], p[1], p[2]});
-        const float v = tone[i] / 255;
-        win.c[i] = peak > 0 ? map(p, [=](float f) { return f / peak * v; }) : grey(v);
+        win.c[i] = withValue(win.c[i], tone[i] / 255);
     });
 }
 
@@ -1259,7 +1330,7 @@ int reach(const std::vector<Effect>& effects)
         case PaintDaubs: r = kuwaharaReach(daubsRadius(e)) + gs(1.5f) + 1; break;
         case PaletteKnife: r = kuwaharaReach(toSize(std::max(g("strokeSize") / 3, 1.0f))) + gs(g("softness") * 0.5f); break;
         case PlasticWrap: r = gs(plasticSigma(e)) + 2; break;
-        case PosterEdges: r = gs(0.6f + g("edgeThickness") * 0.6f) + 2; break;
+        case PosterEdges: return 1 << 20; // seuil des contours sur toute l'image
         case SmudgeStick: r = toInt(g("strokeLength") * 1.5f) + 2; break;
         case Sponge: r = kuwaharaReach(1 + toSize(g("brushSize"))); break;
         case Underpainting: r = gs(0.5f + g("brushSize") * 0.4f); break;
@@ -1279,7 +1350,7 @@ int reach(const std::vector<Effect>& effects)
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
         case HalftonePattern: return 1 << 20; // histogramme sur toute l'image
         case NotePaper: r = gs(1.0f) + gs(1.2f) + 2; break;
-        case Photocopy: r = gs(1 + g("detail") * 0.5f); break;
+        case Photocopy: r = 2 * toInt(std::round(g("detail"))); break;
         case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + gs(3.8f) + 1 + gs(1.05f); break;
         case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
         case TornEdges: r = gs(1.0f); break;
@@ -1379,17 +1450,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case PosterEdges: {
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 0.6f + g("edgeThickness") * 0.6f);
-        const std::vector<float> edge = gradMag(l, w, h);
-        const float inten = g("edgeIntensity") / 10, levels = g("posterization") + 2;
-        each(win, [&](size_t i, int, int) {
-            const float ink = smoothstep(0.015f, 0.06f, edge[i] * (1 + inten * 3)) * (0.55f + inten * 0.45f);
-            win.c[i] = map(win.c[i], [&](float v) { return posterize(v, levels) * (1 - ink); });
-        });
-        break;
-    }
+    case PosterEdges: posterEdges(win, e); break;
     case RoughPastels: {
         const float len = g("strokeLength"), det = (g("strokeDetail") - 1) / 19;
         if (len >= 1) {
@@ -1595,18 +1656,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Photocopy: {
-        const float det = g("detail"), dk = g("darkness") / 50;
-        const std::vector<float> l = win.lum();
-        std::vector<float> b = l;
-        blur1(b, w, h, 1 + det * 0.5f);
-        for (size_t i = 0; i < count; ++i) {
-            const float hp = l[i] - b[i];
-            const float ink = smoothstep(0.0f, 0.06f, -hp * (1 + dk * 8)) + smoothstep(0.35f, 0.05f, l[i]) * dk * 1.5f;
-            win.c[i] = mix(bg, fg, clamp01(ink));
-        }
-        break;
-    }
+    case Photocopy: photocopy(win, e); break;
     case Plaster: plaster(win, e, bounds); break;
     case Reticulation: {
         const float den = g("density") / 50, fl = g("foregroundLevel") / 50, bl = g("backgroundLevel") / 50;

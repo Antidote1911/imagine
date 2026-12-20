@@ -849,6 +849,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   circles at its center. Contrast uses the histogram of the entire pattern.
   Charcoal and Colored Pencil leave the paper visible in flat areas. Paper Brightness in Colored
   Pencil ranges from black to white. Stamp retains a dark line along contrasting edges.
+  Photocopy fills flat areas with the background color and draws edges in the foreground color.
+  In Poster Edges, posterization adjusts the number of tones while preserving hue.
+  Edge intensity controls the proportion of edges that turn black.
   In Neon Glow, a negative size inverts the tones. The glow spreads between the foreground and
   background colors. PSD and PSB files retain a separate glow color for each effect in the stack.
   Ink Outlines, Dark Strokes and Sumi-e calculate contrast across the entire image. Sumi-e pressure

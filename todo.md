@@ -26,6 +26,12 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       dépend des tons de toute l’image. Sumi-e dépose l’encre sur les ruptures de pente du côté sombre.
 - [x] Crayon Conté. Le premier plan recouvre l’arrière-plan sur un papier gris. Chaque niveau
       dose son propre pigment. Le relief de la texture modifie l’adhérence des deux poudres.
+- [x] Photocopie compare deux flous du même gris en prolongeant les bords de la source.
+      Pour les 30 réglages noir et blanc sur quatre mires, les 120 rendus correspondent à
+      Photoshop 28.1 au pixel près. Avec une palette personnalisée, l’arrondi peut différer.
+- [x] Contour postérisé conserve les teintes et limite la luminosité à des paliers de 128 à 2
+      niveaux. L’intensité du tracé dépend du contraste des bords sur toute l’image.
+      Au réglage initial, l’écart RVB moyen passe de 27,44 à 0,97 sur 255 sur la mire couleur.
 
 ### Version 0.28.0
 
@@ -1928,8 +1934,7 @@ Voir `aller-retour.log` et `controle.log` dans le même dossier local.
 ### PSD et PSB, ce qui reste
 
 - [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Fresque
-      (37,42 sur 255), Photocopie (36,75), Aquarelle (29,59), Contour postérisé (27,44) et
-      Placage de texture (22,72).
+      (37,42 sur 255), Aquarelle (29,59) et Placage de texture (22,72).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
       et les reliefs de Crayon Conté. La toile calculée par Imagine conserve un grain différent.

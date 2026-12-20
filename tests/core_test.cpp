@@ -21760,6 +21760,54 @@ void testFilterGallery()
         e.set("foregroundLevel", 15);
         CHECK(color(144)[0] > 220);
     }
+    // Photocopie, rampe de la mire Photoshop. Les deux flous gardent
+    // le prolongement de la source, y compris au tout premier pixel.
+    {
+        auto e = g::makeEffect(g::find("photocopy"));
+        const auto step = [&](int start, float left) {
+            img::FloatImage px(128 * 4, 1);
+            for (int x = 0; x < start; ++x) std::fill_n(&px[4 * x], 3, left);
+            g::apply({e}, px, 128, 1, 0, 0, {0, 0, 128, 1});
+            return px;
+        };
+        auto px = step(64, 128.f / 255);
+        const std::array<int, 13> expected{231, 215, 191, 167, 135, 95, 55, 15, 0, 0, 0, 127, 255};
+        for (size_t j = 0; j < expected.size(); ++j)
+            CHECK(std::lround(255 * px[4 * (52 + j)]) == expected[j]);
+        e.set("darkness", 1);
+        CHECK(std::lround(255 * step(2, 0)[0]) == 152);
+        e.set("detail", 24);
+        CHECK(g::reach({e}) == 48);
+        CHECK(std::lround(255 * step(2, 0)[0]) == 136);
+        e.set("darkness", 50);
+        e.foreground = {1, 0, 0};
+        e.background = {0, 0, 1};
+        px = step(64, 0);
+        CHECK(px[0] == 0 && px[2] == 1 && px[4 * 62] == 1 && px[4 * 62 + 2] == 0);
+    }
+    // Contour postérisé change la valeur sans réduire chaque primaire
+    // séparément. Les deux extrémités de la postérisation gardent la teinte.
+    {
+        auto e = g::makeEffect(g::find("posterEdges"));
+        CHECK(g::reach({e}) >= 1 << 20);
+        for (int k = 0; k <= 6; ++k) {
+            e.set("posterization", static_cast<float>(k));
+            img::FloatImage color{170.f / 255, 85.f / 255, 0, 0.75f};
+            g::apply({e}, color, 1, 1, 0, 0, {0, 0, 1, 1});
+            const int expected[] = {128, 192, 160, 176, 168, 172, 170};
+            CHECK(std::lround(color[0] * 255) == expected[k]);
+            CHECK(color[1] == color[0] * 0.5f && color[2] == 0 && color[3] == 0.75f);
+        }
+        e.set("posterization", 2);
+        img::FloatImage px(128 * 4, 1);
+        for (int x = 0; x < 64; ++x) std::fill_n(&px[4 * x], 3, 128.f / 255);
+        auto strong = px;
+        e.set("edgeIntensity", 0);
+        g::apply({e}, px, 128, 1, 0, 0, {0, 0, 128, 1});
+        e.set("edgeIntensity", 10);
+        g::apply({e}, strong, 128, 1, 0, 0, {0, 0, 128, 1});
+        CHECK(strong[4 * 60] < px[4 * 60] && strong[4 * 64] == px[4 * 64]);
+    }
     // Les directions des deux reliefs sont rangées différemment dans les PSD.
     // L'éclairage d'une surface plane suit les coordonnées du document.
     {
@@ -21805,7 +21853,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon"}) {
+    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

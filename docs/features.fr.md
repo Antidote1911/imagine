@@ -932,6 +932,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
   entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
+  couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
+  sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.
