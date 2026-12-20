@@ -775,7 +775,221 @@ size_t daubsRadius(const Effect& e)
 float plasticSigma(const Effect& e) { return 0.5f + e.get("smoothness") * 0.5f + (15 - e.get("detail")) * 0.2f; }
 size_t watercolorRadius(const Effect& e) { return 1 + toSize((15 - e.get("brushDetail")) / 2.5f); }
 float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), 3.0f, 50.0f); }
-float basreliefSigma(const Effect& e) { return 0.3f + e.get("smoothness") * 0.5f + (15 - e.get("detail")) * 0.12f; }
+// Les trois primaires pures donnent 85 sur les mires de la galerie. L'arrondi
+// supérieur de la moyenne est visible dans les pentes de Bas-relief.
+std::vector<float> sketchGrey(const Win& win)
+{
+    std::vector<float> out(win.c.size());
+    each(win, [&](size_t i, int, int) {
+        int sum = 0;
+        for (float v : win.c[i]) sum += toInt(clamp01(v) * 255 + 0.5f);
+        out[i] = static_cast<float>((sum + 2) / 3);
+    });
+    return out;
+}
+
+// Sommes entières, division après les deux axes. Avec un côté pair, le
+// pixel central appartient à la moitié droite et basse de la fenêtre.
+void squareAverage(std::vector<float>& values, int w, int h, int side, int passes)
+{
+    if (side <= 1) return;
+    std::vector<float> kernel(static_cast<size_t>(side), 1);
+    std::vector<float> tmp(values.size());
+    const float area = static_cast<float>(side * side);
+    for (int pass = 0; pass < passes; ++pass) {
+        smoothPlane(values, tmp, w, h, kernel, false);
+        smoothPlane(tmp, values, w, h, kernel, true);
+        for (float& v : values) v = std::floor(v / area);
+    }
+}
+
+// Sur un aplat l'éclairage parcourt tout le document. Dans une diagonale,
+// la contribution de chaque axe est proportionnelle à sa longueur.
+struct SketchLight {
+    Rect bounds;
+    float dx, dy, horizontal;
+
+    SketchLight(const Rect& box, const Effect& e) : bounds(box)
+    {
+        const auto dir = lightDir(e.choice("light"));
+        dx = dir.first;
+        dy = dir.second;
+        const float u = std::abs(dx) * static_cast<float>(std::max(1, box.w - 1));
+        const float v = std::abs(dy) * static_cast<float>(std::max(1, box.h - 1));
+        horizontal = u / (u + v);
+    }
+
+    static float position(int p, int start, int length)
+    {
+        return length <= 1 ? 0.5f : clamp01(static_cast<float>(p - start) / static_cast<float>(length - 1));
+    }
+
+    template<class Fn> float project(int x, int y, float gx, float gy, Fn tilt) const
+    {
+        const float a = tilt(position(x, bounds.x, bounds.w), gx);
+        const float b = tilt(position(y, bounds.y, bounds.h), gy);
+        return std::lerp(dy < 0 ? 1 - b : b, dx < 0 ? 1 - a : a, horizontal);
+    }
+};
+
+int reliefSide(const Effect& e) { return 16 - toInt(std::round(e.get("detail"))); }
+
+void basRelief(Win& win, const Effect& e, const Rect& bounds)
+{
+    const SketchLight lamp(bounds, e);
+    auto grey = sketchGrey(win);
+    squareAverage(grey, win.w, win.h, reliefSide(e), 2);
+    std::vector<float> surface(grey.size());
+    each(win, [&](size_t i, int x, int y) {
+        const float gx = x == win.x0 ? 0 : grey[i] - grey[i - 1];
+        const float gy = y == win.y0 ? 0 : grey[i] - grey[i - static_cast<size_t>(win.w)];
+        // Les marches de 1, 2 et 3 niveaux donnent 191, 217 et 229 sur 255.
+        const auto tilt = [](float flat, float slope) { return slope == 0 ? flat : 0.5f + std::atan(slope) / kPi; };
+        const float tone = 255 * lamp.project(x, y, gx, gy, tilt);
+        surface[i] = (gx == 0 && gy == 0) ? std::floor(tone) : std::round(tone);
+    });
+    squareAverage(surface, win.w, win.h, toInt(std::round(e.get("smoothness"))), 2);
+    for (size_t i = 0; i < surface.size(); ++i) win.c[i] = mix(e.foreground, e.background, surface[i] / 255);
+}
+
+void plaster(Win& win, const Effect& e, const Rect& bounds)
+{
+    const SketchLight lamp(bounds, e);
+    auto mask = sketchGrey(win);
+    squareAverage(mask, win.w, win.h, toInt(std::round(e.get("smoothness"))), 1);
+    const float threshold = std::floor(e.get("imageBalance") * 255 / 50);
+    for (float& v : mask) v = v < threshold ? 0.f : 1.f;
+    // Le lissage modifie la silhouette. La largeur du biseau qui l'éclaire
+    // reste la même lorsque le curseur change.
+    auto height = mask;
+    blur1(height, win.w, win.h, 3.8f);
+    const size_t width = static_cast<size_t>(win.w);
+    each(win, [&](size_t i, int x, int y) {
+        if (mask[i] == 0) return;
+        const float gx = height[x == win.x0 + win.w - 1 ? i : i + 1] - height[x == win.x0 ? i : i - 1];
+        const float gy = height[y == win.y0 + win.h - 1 ? i : i + width] - height[y == win.y0 ? i : i - width];
+        const auto bevel = [](float flat, float slope) {
+            return std::lerp(flat, slope > 0 ? 1.f : 0.f, clamp01(4.5f * std::abs(slope)));
+        };
+        mask[i] = lamp.project(x, y, gx, gy, bevel);
+    });
+    blur1(mask, win.w, win.h, 1.05f);
+    for (size_t i = 0; i < mask.size(); ++i) win.c[i] = mix(e.foreground, e.background, clamp01(mask[i]));
+}
+
+// Sur la rampe de gris, la balance de Tampon avance par cinq niveaux,
+// puis par deux entre 11 et 46. Les quatre dernières positions couvrent
+// à elles seules la seconde moitié des tons.
+float stampThreshold(float balance)
+{
+    if (balance <= 2) return std::max(0.f, 4 * balance - 3);
+    if (balance <= 11) return 5 * balance - 5;
+    if (balance <= 46) return 2 * balance + 28;
+    if (balance <= 47) return 5 * balance - 110;
+    if (balance <= 48) return 25 * balance - 1050;
+    return std::min(254.f, 50 * balance - 2250);
+}
+
+float stampSigma(const Effect& e) { return std::max(1.25f, e.get("smoothness") * 0.44f - 0.8f); }
+
+void stamp(Win& win, const Effect& e)
+{
+    if (e.get("lightDarkBalance") == 0) {
+        std::fill(win.c.begin(), win.c.end(), e.background);
+        return;
+    }
+    const float threshold = stampThreshold(e.get("lightDarkBalance"));
+    auto ink = sketchGrey(win);
+    {
+        auto fine = ink, wide = ink;
+        blur1(fine, win.w, win.h, 1.f);
+        blur1(wide, win.w, win.h, 4.5f);
+        for (size_t i = 0; i < ink.size(); ++i) {
+            // Le côté sombre d'une marche garde un filet d'encre même
+            // lorsque les deux plages sont plus claires que le seuil.
+            const float edge = fine[i] - wide[i];
+            const float tone = fine[i] + 3 * edge - 4 * std::abs(edge) - 6 * std::abs(ink[i] - fine[i]);
+            ink[i] = tone > threshold + 0.001f ? 1.f : 0.f;
+        }
+    }
+    blur1(ink, win.w, win.h, stampSigma(e));
+    const float smooth = e.get("smoothness");
+    const float cut = std::clamp(0.6f - 0.02f * smooth, 0.39f, 0.6f);
+    const float aa = smooth <= 1 ? 0 : 0.008f;
+    for (size_t i = 0; i < ink.size(); ++i) win.c[i] = mix(e.foreground, e.background, smoothstep(cut - aa, cut + aa, ink[i]));
+}
+
+// Sur les mires à gradins, Fusain et Crayon de couleur laissent le papier
+// intact dans les aplats et sur les rampes régulières. Une rupture de pente
+// isolée n'apparaît qu'avec un trait assez large. Les détails rapprochés
+// (grain et croisements de traits) sont visibles dès la première largeur.
+int markRadius(const Effect& e)
+{
+    const float width = e.filter == Charcoal ? e.get("charcoalThickness") : e.get("pencilWidth");
+    return std::max(2, toInt(std::round(width * 0.75f)));
+}
+
+void sketchMarks(Win& win, const Effect& e)
+{
+    const bool charcoal = e.filter == Charcoal;
+    const float width = charcoal ? e.get("charcoalThickness") : e.get("pencilWidth");
+    const float detail = charcoal ? e.get("detail") / 5 : 1;
+    const int radius = markRadius(e);
+    const auto grey = sketchGrey(win);
+    const size_t w = static_cast<size_t>(win.w), h = static_cast<size_t>(win.h);
+    std::vector<float> marks(grey.size());
+    // Distinguer une marche isolée d'une texture. Le rayon du trait varie
+    // avec sa largeur, celui de l'analyse du grain reste fixé à deux pixels.
+    std::vector<Px> texture(grey.size());
+    auto local = grey;
+    if (charcoal) {
+        blur1(local, win.w, win.h, 1.5f);
+    } else {
+        blur3(win.c, win.w, win.h, 1.5f);
+        for (size_t i = 0; i < local.size(); ++i) local[i] = 85 * (win.c[i][0] + win.c[i][1] + win.c[i][2]);
+    }
+    const float cutoff = 2 + 5 * (1 - detail);
+    const float limit = 12 * width + 6;
+    const float fine = 1 - smoothstep(4, 6, width);
+    each(win, [&](size_t i, int x, int y) {
+        const size_t left = x == win.x0 ? i : i - 1, right = x == win.x0 + win.w - 1 ? i : i + 1;
+        const size_t top = y == win.y0 ? i : i - w, bottom = y == win.y0 + win.h - 1 ? i : i + w;
+        const float change = std::abs(grey[left] + grey[right] - 2 * grey[i]) + std::abs(grey[top] + grey[bottom] - 2 * grey[i]);
+        const float slope = 0.5f * std::hypot(local[right] - local[left], local[bottom] - local[top]);
+        texture[i] = {smoothstep(2, 10, change), std::abs(grey[i] - local[i]), slope};
+        // Un trait fin dépose moins de matière sur les grands écarts de ton.
+        const float hard = smoothstep(limit, 2 * limit, change);
+        marks[i] = smoothstep(cutoff, cutoff + 8, change) * (1 - 0.55f * fine * hard);
+    });
+    boxBlurN(marks, w, h, 1, static_cast<size_t>(radius));
+    boxRows(texture.data()->data(), w, h, 3, 2);
+    boxCols(texture.data()->data(), w, h, 3, 2);
+    const float narrow = 1 - smoothstep(1, charcoal ? 3.f : 3.5f, width);
+    const float band = 2 / static_cast<float>(2 * radius + 1);
+    const float balance = charcoal ? e.get("lightDarkBalance") / 100 : 0;
+    const float pressure = charcoal ? 0 : e.get("strokePressure") / 8;
+    const float paper = charcoal ? 0 : std::round(e.get("paperBrightness") * 255 / 50) / 255;
+    const float mid = 64 + 24 * detail + 47 * balance;
+    const float broad = charcoal ? smoothstep(2, 5, width) * smoothstep(0.1f, 0.6f, balance + width * 0.02f) : smoothstep(2, 6, width);
+    const float threshold = std::lerp(0.35f * band, 0.41f, narrow);
+    const float full = std::lerp(1.35f * band, 0.78f, narrow);
+    each(win, [&](size_t i, int, int) {
+        const auto [grain, deviation, slope] = texture[i];
+        const float coverage = std::max({smoothstep(threshold, full, marks[i]), smoothstep(0.66f, 0.93f, grain),
+                                         broad * smoothstep(1.3f, 5, slope), 0.8f * (1 - narrow) * smoothstep(6, 14, deviation)});
+        if (charcoal) {
+            const float tone = smoothstep(mid - 36, mid + 36, 0.8f * local[i] + 0.2f * grey[i]);
+            const float light = std::lerp(tone, 0.5f + 0.35f * (local[i] - 128) / 128 - 0.2f * (balance - 0.5f), smoothstep(30, 55, deviation));
+            win.c[i] = mix(e.background, e.foreground, coverage * (1 - light));
+        } else {
+            // Le réglage du papier est un gris absolu. La pression rapproche
+            // progressivement le trait de la couleur du dessin.
+            const float amount = coverage * std::min(1.f, pressure * (0.6f + 1.1f * marks[i]));
+            win.c[i] = map(win.c[i], [&](float v) { return clamp01(std::lerp(paper, v, amount)); });
+        }
+    });
+}
+
 float patchSize(const Effect& e) { return 3 + e.get("squareSize") * 1.5f; }
 float glassCell(const Effect& e) { return e.get("cellSize") * 1.6f + 1; }
 
@@ -797,7 +1011,8 @@ int reach(const std::vector<Effect>& effects)
         const auto g = [&](const char* k) { return e.get(k); };
         int r = 0;
         switch (e.filter) {
-        case ColoredPencil: r = 2; break;
+        case ColoredPencil:
+        case Charcoal: r = std::max(markRadius(e) + 1, gs(1.5f) + 3); break;
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
         case DryBrush:
         case Fresco: r = kuwaharaReach(1 + toSize(g("brushSize"))) + gs(1.0f) + 2; break;
@@ -830,15 +1045,14 @@ int reach(const std::vector<Effect>& effects)
         case SumiE: r = gs(g("strokeWidth") * 0.2f) + toInt(g("strokeWidth") / 2) + 2; break;
         case Glass: r = toInt(std::ceil(g("distortion") * 2)) + 2; break;
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
-        case BasRelief: r = gs(basreliefSigma(e)) + 2; break;
-        case Charcoal: r = gs(1.0f) + 2; break;
+        case BasRelief: r = 2 * (reliefSide(e) / 2 + toInt(std::round(g("smoothness"))) / 2) + 1; break;
         case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
         case HalftonePattern: return 1 << 20; // histogramme sur toute l'image
         case NotePaper: r = gs(1.0f) + gs(1.2f) + 2; break;
         case Photocopy: r = gs(1 + g("detail") * 0.5f); break;
-        case Plaster: r = gs(0.5f + g("smoothness") * 0.8f) + gs(1.5f) + 2; break;
-        case Stamp: r = gs(0.3f + g("smoothness") * 0.3f); break;
+        case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + gs(3.8f) + 1 + gs(1.05f); break;
+        case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
         case GlowingEdges: r = gs(0.3f + g("smoothness") * 0.25f) + gs(g("edgeWidth") * 0.4f) + 2; break;
@@ -863,21 +1077,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     const size_t count = win.c.size();
     switch (e.filter) {
     // ---- Artistiques
-    case ColoredPencil: {
-        const float pw = g("pencilWidth"), pressure = g("strokePressure") / 15;
-        const Px paper = map(bg, [&](float v) { return v * (0.7f + 0.3f * g("paperBrightness") / 50); });
-        const std::vector<float> l = win.lum();
-        const std::vector<float> e2 = gradMag(l, w, h);
-        each(win, [&](size_t i, int x, int y) {
-            const float d = 1 - l[i];
-            const float h1 = strokes(x, y, {1, 1}, 5 + pw * 3, 0.5f + pw * 0.45f, 11);
-            const float h2 = strokes(x, y, {1, -1}, 5 + pw * 3, 0.5f + pw * 0.45f, 12);
-            const float hatch = std::max(h1, h2 * smoothstep(0.3f, 0.8f, d));
-            const float cov = clamp01(d * (0.55f + pressure) + e2[i] * 3 - (1 - hatch) * 0.8f + 0.25f);
-            win.c[i] = mix(paper, map(win.c[i], [](float v) { return v * 0.88f; }), cov);
-        });
-        break;
-    }
+    case ColoredPencil: sketchMarks(win, e); break;
     case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
     case DryBrush:
     case Fresco: {
@@ -1167,17 +1367,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     // ---- Esquisse (premier plan : encre ; arrière-plan : papier)
-    case BasRelief: {
-        std::vector<float> l = win.lum();
-        const std::vector<float> orig = l;
-        blur1(l, w, h, basreliefSigma(e));
-        std::vector<float> gx, gy;
-        sobel(l, w, h, gx, gy);
-        const auto lt = lightDir(e.choice("light"));
-        const float k = 3 + g("detail") * 0.4f;
-        for (size_t i = 0; i < count; ++i) win.c[i] = mix(fg, bg, clamp01(orig[i] * 0.5f + 0.25f + k * -(gx[i] * lt.first + gy[i] * lt.second)));
-        break;
-    }
+    case BasRelief: basRelief(win, e, bounds); break;
     case ChalkCharcoal: {
         const float ca = g("charcoalArea") / 20, ch = g("chalkArea") / 20, pr = g("strokePressure") / 5;
         const Px mid = mix(fg, bg, 0.5f);
@@ -1190,18 +1380,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Charcoal: {
-        const float th = g("charcoalThickness"), det = g("detail") / 5, bal = g("lightDarkBalance") / 100;
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 1.0f);
-        const std::vector<float> edge = gradMag(l, w, h);
-        each(win, [&](size_t i, int x, int y) {
-            const float sn = strokes(x, y, {1, 1}, 8 + th * 3, 0.6f + th * 0.5f, 131) - 0.5f;
-            const float cov = smoothstep(1 - bal - 0.2f, 1 - bal + 0.2f, 1 - l[i] + sn * 0.6f) + clamp01(edge[i] * det * 6);
-            win.c[i] = mix(bg, fg, clamp01(cov));
-        });
-        break;
-    }
+    case Charcoal: sketchMarks(win, e); break;
     case Chrome: chrome(win, e); break;
     case ConteCrayon: {
         const float fl = g("foregroundLevel") / 15, bl = g("backgroundLevel") / 15;
@@ -1258,22 +1437,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         }
         break;
     }
-    case Plaster: {
-        const float bal = g("imageBalance") / 50;
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 0.5f + g("smoothness") * 0.8f);
-        std::vector<float> m(count);
-        for (size_t i = 0; i < count; ++i) m[i] = smoothstep(bal + 0.1f, bal - 0.1f, l[i]);
-        blur1(m, w, h, 1.5f);
-        std::vector<float> gx, gy;
-        sobel(m, w, h, gx, gy);
-        const auto lt = lightDir(e.choice("light"));
-        for (size_t i = 0; i < count; ++i) {
-            const float f = std::clamp(shade(gx[i], gy[i], lt, 6), 0.0f, 2.0f);
-            win.c[i] = map(mix(bg, fg, m[i] * 0.6f), [f](float v) { return v * f; });
-        }
-        break;
-    }
+    case Plaster: plaster(win, e, bounds); break;
     case Reticulation: {
         const float den = g("density") / 50, fl = g("foregroundLevel") / 50, bl = g("backgroundLevel") / 50;
         const Px inkC = mix(bg, fg, 0.3f + fl * 0.7f), paper = mix(bg, fg, bl * 0.6f);
@@ -1284,13 +1448,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Stamp: {
-        const float bal = g("lightDarkBalance") / 50;
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 0.3f + g("smoothness") * 0.3f);
-        for (size_t i = 0; i < count; ++i) win.c[i] = l[i] < bal ? fg : bg;
-        break;
-    }
+    case Stamp: stamp(win, e); break;
     case TornEdges: {
         const float bal = g("imageBalance") / 50, sm = g("smoothness"), con = g("contrast");
         std::vector<float> l = win.lum();

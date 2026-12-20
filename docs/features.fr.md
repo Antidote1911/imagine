@@ -932,8 +932,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
   entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
+  de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
+  Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le
+  document. Imagine relit aussi la direction de Bas-relief des anciens PSD et PSB créés avec Imagine.
   Après modification d’un filtre dynamique, le rendu peut différer de celui de Photoshop, surtout
-  sur les contours très contrastés.
+  sur les textures fines et les contours très contrastés.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.

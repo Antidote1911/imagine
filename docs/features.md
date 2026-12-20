@@ -846,8 +846,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   order and visibility. An unknown option keeps the entire stack intact and read-only.
   In Chrome, Detail and Smoothness control the position and width of reflections along changes
   in gray levels. Halftone Pattern aligns dots and lines to the document and places concentric
-  circles at its center. Contrast uses the histogram of the entire pattern. After you edit a smart
-  filter, the result may differ from Photoshop, especially along high-contrast edges.
+  circles at its center. Contrast uses the histogram of the entire pattern.
+  Charcoal and Colored Pencil leave the paper visible in flat areas. Paper Brightness in Colored
+  Pencil ranges from black to white. Stamp retains a dark line along contrasting edges.
+  All eight light directions in Plaster and Bas Relief account for position within the document.
+  Imagine also reads the Bas Relief light direction in older PSD and PSB files created with Imagine.
+  After you edit a smart filter, the result may differ from Photoshop, especially in fine textures
+  and along high-contrast edges.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated

@@ -19613,6 +19613,22 @@ static void testPsdSmartFilters()
             const auto item = itemOf({half});
             CHECK(item && item->obj("Fltr")->enumValue("ScrT") == codes[i]);
         }
+        // Bas-relief lit la direction de la lumière. Seul Plâtre utilise sa position.
+        auto relief = gallery::makeEffect(gallery::find("basRelief"));
+        relief.set("light", 7);
+        auto legacy = itemOf({relief});
+        CHECK(legacy && legacy->obj("Fltr") && legacy->obj("Fltr")->enumValue("LghD") == "LDBR");
+        if (legacy && legacy->obj("Fltr")) {
+            auto fx = *legacy->obj("Fltr");
+            fx.erase("LghD");
+            fx.set("LghP", psd::Value::enumeration("LghP", "LPBr"));
+            legacy->set("Fltr", psd::Value::obj(fx));
+            const auto imported = psd::filterFromItem(*legacy);
+            const auto stack = gallery::recorded(imported.values);
+            CHECK(stack.size() == 1 && stack.front().choice("light") == "bottomRight");
+        }
+        const auto plaster = itemOf({gallery::makeEffect(gallery::find("plaster"))});
+        CHECK(plaster && plaster->obj("Fltr") && plaster->obj("Fltr")->enumValue("LghP") == "LPTp");
         std::vector<gallery::Effect> all;
         for (const auto& def : gallery::filters()) {
             auto e = gallery::makeEffect(gallery::find(def.key));
@@ -21612,6 +21628,97 @@ void testFilterGallery()
         if (!changed || !finite || !alphaKept) std::fprintf(stderr, "  galerie : %s\n", g::filters()[f].key.c_str());
         CHECK(changed && finite && alphaKept);
     }
+    // Mire Photoshop 28.1. Sur un aplat, seul le papier subsiste. Les deux
+    // outils déposent du pigment sur des traits rapprochés.
+    {
+        img::FloatImage paper(64 * 32 * 4, 0.25f);
+        const auto first = [&](const g::Effect& effect) {
+            auto image = paper;
+            g::apply({effect}, image, 64, 32, 0, 0, {0, 0, 64, 32});
+            CHECK(image[3] == paper[3]);
+            return image[0];
+        };
+        auto crayon = g::makeEffect(g::find("coloredPencil"));
+        crayon.background = {1, 0, 0};
+        CHECK(std::abs(255 * first(crayon) - 128) < 0.01f);
+        crayon.set("paperBrightness", 10);
+        CHECK(std::abs(255 * first(crayon) - 51) < 0.01f);
+        auto coal = g::makeEffect(g::find("charcoal"));
+        CHECK(first(coal) == 1);
+        for (size_t i = 0; i < paper.size(); i += 4)
+            std::fill_n(&paper[i], 3, (i / 4) % 2 ? 0.3f : 0.04f);
+        CHECK(first(coal) < 0.5f);
+        crayon.set("paperBrightness", 50);
+        crayon.set("strokePressure", 1);
+        const float pale = first(crayon);
+        crayon.set("strokePressure", 15);
+        CHECK(first(crayon) < pale);
+    }
+    // Les directions des deux reliefs sont rangées différemment dans les PSD.
+    // L'éclairage d'une surface plane suit les coordonnées du document.
+    {
+        const Rect box{11, -7, 101, 51};
+        for (const char* key : {"basRelief", "plaster"}) {
+            auto e = g::makeEffect(g::find(key));
+            const bool relief = e.choice("light") == "bottom";
+            std::array<int, 8> levels{};
+            for (int k = 0; k < 8; ++k) {
+                e.set("light", float(k));
+                img::FloatImage plane(101 * 51 * 4, 1);
+                g::apply({e}, plane, 101, 51, box.x, box.y, box);
+                levels[k] = int(std::round(255 * plane[4 * (10 * 101 + 75)]));
+            }
+            CHECK(std::abs(levels[0] - (relief ? 51 : 204)) < 3);
+            CHECK(std::abs(levels[2] - (relief ? 64 : 191)) < 3);
+            for (int k = 0; k < 4; ++k) CHECK(std::abs(levels[k] + levels[k + 4] - 255) < 4);
+        }
+        auto e = g::makeEffect(g::find("basRelief"));
+        e.set("detail", 15);
+        e.set("smoothness", 1);
+        e.set("light", 6);
+        img::FloatImage steps(4 * 4, 1);
+        for (int x = 0; x < 4; ++x) std::fill_n(&steps[4 * x], 3, float(x * (x + 1) / 2) / 255);
+        g::apply({e}, steps, 4, 1, 0, 0, {0, 0, 4, 1});
+        CHECK(std::abs(255 * steps[4] - 191) < 1 && std::abs(255 * steps[8] - 217) < 1 && std::abs(255 * steps[12] - 229) < 1);
+    }
+    // Seuil de Tampon sur la rampe et sur les trois primaires.
+    {
+        auto e = g::makeEffect(g::find("stamp"));
+        const auto tone = [&](float balance, int value) {
+            e.set("lightDarkBalance", balance);
+            img::FloatImage pixel(4, float(value) / 255);
+            g::apply({e}, pixel, 1, 1, 0, 0, {0, 0, 1, 1});
+            return pixel[0];
+        };
+        CHECK(tone(0, 0) == 1 && tone(25, 78) == 0 && tone(25, 79) == 1);
+        CHECK(tone(48, 150) == 0 && tone(48, 151) == 1 && tone(50, 255) == 1);
+        e.set("lightDarkBalance", 25);
+        img::FloatImage primaries{1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1};
+        g::apply({e}, primaries, 3, 1, 0, 0, {0, 0, 3, 1});
+        CHECK(primaries[0] == 1 && primaries[4] == 1 && primaries[8] == 1);
+    }
+    // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
+    // l'image entière, y compris pour un noyau de taille paire.
+    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil"}) {
+        auto e = g::makeEffect(g::find(key));
+        if (e.filter == g::find("basRelief")) {
+            e.set("detail", 10);
+            e.set("smoothness", 4);
+            e.set("light", 5);
+        }
+        const int r = g::reach({e});
+        CHECK(r > 0 && r < 24);
+        if (r <= 0 || r >= 24) continue;
+        const int side = 2 * r + 1, left = 32 - r, top = 23 - r;
+        auto whole = src;
+        img::FloatImage part(size_t(side * side * 4));
+        for (int j = 0; j < side; ++j)
+            std::copy_n(&src[4 * ((top + j) * w + left)], side * 4, &part[j * side * 4]);
+        g::apply({e}, whole, w, h, 0, 0, bounds);
+        g::apply({e}, part, side, side, left, top, bounds);
+        for (int c = 0; c < 4; ++c)
+            CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
+    }
     // Chrome. Mêmes niveaux de gris pour les primaires et aucun reflet sur un aplat.
     {
         g::Effect chrome = g::makeEffect(g::find("chrome"));
@@ -21744,8 +21851,10 @@ void testFilterGallery()
         CHECK(px == src);
         // Dans l'ordre : Tampon en dernier ne laisse que l'encre et le papier ; en premier, le grain s'y ajoute
         img::FloatImage a = src, b = src;
-        g::apply({g::makeEffect(g::find("filmGrain")), g::makeEffect(g::find("stamp"))}, a, w, h, 0, 0, bounds);
-        g::apply({g::makeEffect(g::find("stamp")), g::makeEffect(g::find("filmGrain"))}, b, w, h, 0, 0, bounds);
+        auto stamp = g::makeEffect(g::find("stamp"));
+        stamp.set("smoothness", 1);
+        g::apply({g::makeEffect(g::find("filmGrain")), stamp}, a, w, h, 0, 0, bounds);
+        g::apply({stamp, g::makeEffect(g::find("filmGrain"))}, b, w, h, 0, 0, bounds);
         const auto inkOrPaper = [](const img::FloatImage& im) {
             for (size_t i = 0; i < im.size(); i += 4)
                 if (!(im[i] == im[i + 1] && im[i + 1] == im[i + 2] && (im[i] == 0 || im[i] == 1))) return false;
@@ -21753,10 +21862,11 @@ void testFilterGallery()
         };
         CHECK(inkOrPaper(a) && !inkOrPaper(b));
     }
-    // Tampon : seulement l'encre (premier plan) et le papier (arrière-plan)
+    // Au lissage minimal, Tampon donne uniquement l'encre et le papier.
     {
         img::FloatImage px = src;
         g::Effect stamp = g::makeEffect(g::find("stamp"));
+        stamp.set("smoothness", 1);
         stamp.foreground = {1, 0, 0};
         stamp.background = {0, 0, 1};
         g::apply({stamp}, px, w, h, 0, 0, bounds);

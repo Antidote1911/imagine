@@ -38,7 +38,7 @@
         ["diffuseGlow", "DfsG", [["Grns", 6], ["GlwA", 10], ["ClrA", 15]]],
         ["glass", "Gls ", [["Dstr", 5], ["Smth", 3], ["TxtT", "TxFr"], ["Scln", 100], ["InvT", false]]],
         ["oceanRipple", "OcnR", [["RplS", 9], ["RplM", 9]]],
-        ["basRelief", "BsRl", [["Dtl ", 13], ["Smth", 3], ["LghP", "LPBt"]]],
+        ["basRelief", "BsRl", [["Dtl ", 13], ["Smth", 3], ["LghD", "LDBt"]]],
         ["chalkCharcoal", "ChlC", [["ChrA", 6], ["ChlA", 6], ["StrP", 1]]],
         ["charcoal", "Chrc", [["ChAm", 1], ["Dtl ", 5], ["LgDr", 50]]],
         ["chrome", "Chrm", [["Dtl ", 4], ["Smth", 7]]],

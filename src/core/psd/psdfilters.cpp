@@ -903,7 +903,7 @@ const GallerySpec kGallerySpecs[] = {
     {"diffuseGlow", "DfsG", {"Grns", "GlwA", "ClrA"}},
     {"glass", "Gls ", {"Dstr", "Smth", "TxtT", "Scln", "InvT"}},
     {"oceanRipple", "OcnR", {"RplS", "RplM"}},
-    {"basRelief", "BsRl", {"Dtl ", "Smth", "LghP"}},
+    {"basRelief", "BsRl", {"Dtl ", "Smth", "LghD"}},
     {"chalkCharcoal", "ChlC", {"ChrA", "ChlA", "StrP"}},
     {"charcoal", "Chrc", {"ChAm", "Dtl ", "LgDr"}},
     {"chrome", "Chrm", {"Dtl ", "Smth"}},
@@ -965,7 +965,10 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
     size_t read = 1 + bool(visible);
     for (size_t i = 0; i < params.size(); ++i) {
         const auto& p = params[i];
-        const auto key = spec->fields[i];
+        auto key = spec->fields[i];
+        // Photoshop ignore LghP pour Bas-relief. Les anciens fichiers Imagine
+        // utilisent pourtant cette clé de Plâtre et les valeurs LP correspondantes.
+        if (key == "LghD" && e.filter == gallery::find("basRelief") && !d.get(key) && d.get("LghP")) key = "LghP";
         const Value* v = d.get(key);
         if (!v) v = d.get(p.key);
         if (!v && p.key == "darkness") v = d.get("darken");

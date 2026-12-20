@@ -78,6 +78,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Comparaison des 47 filtres aux réglages initiaux d’Imagine. Sur la mire RVB, deux passages
       de Photoshop donnent 29 rendus identiques entre eux et 18 variables. Le comparateur classe
       les deux groupes séparément.
+- [x] Série 6. Fusain et Crayon de couleur distinguent les aplats, les traits et le grain.
+      Tampon suit les seuils de la rampe de gris. Plâtre et Bas-relief éclairent la surface selon
+      sa position dans le document. Sur les trois mires, 302 rendus se rapprochent de Photoshop
+      et quatre étaient déjà identiques. La moyenne des 306 écarts passe de 88,67 à 9,34 sur 255.
+- [x] Bas-relief en PSD et PSB. Photoshop attend `LghD` pour la direction, tandis que Plâtre attend
+      `LghP`. Les anciens fichiers Imagine avec `LghP` restent lisibles. Un filtre inchangé conserve
+      son descripteur original. Après modification des réglages, Imagine écrit la clé attendue.
 
 ### Version 0.27.0
 
@@ -1837,12 +1844,48 @@ mesures="$outil/mesures"
 Les résultats locaux du 20 décembre 2026 se trouvent dans `build/photocraft-1220/serie5/`.
 Voir `catalogue.csv`, `complet-fin.csv`, `dernier.txt` et `aller-retour.log`.
 
+**Série 6.** Rejouer les 102 réglages sur chacune des trois mires. Le lanceur local
+`mesures/esquisses` utilise le même préfixe isolé. Les 14 réglages de Fusain, 26 de Plâtre,
+21 de Tampon, 25 de Bas-relief et 16 de Crayon de couleur couvrent les valeurs initiales, les
+extrêmes et les huit orientations des deux éclairages. Le dernier nombre du fichier de chaque
+relief est le rang du choix dans Imagine. Zéro donne Haut pour Plâtre et Bas pour Bas-relief.
+
+```bash
+esquisses="$outil/mesures/esquisses"
+"$esquisses/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/esquisses-rvb"
+"$esquisses/banc" galerie "$outil/mesures/transitions.png" "$sortie/esquisses-transitions"
+"$esquisses/banc" galerie "$esquisses/textures.png" "$sortie/esquisses-textures"
+for mire in rvb transitions textures
+do
+    "$esquisses/mesurer" "$sortie/esquisses-$mire" > "$sortie/esquisses-$mire.csv" || break
+done
+```
+
+Le dossier local `build/photocraft-1220/serie6/` contient `comparaisons.csv` pour les 306 rendus,
+`catalogue-affines.csv` pour les 47 filtres et `aller-retour.log` pour les échanges PSD et PSB.
+Le 20 décembre 2026, un second passage a reproduit les 102 références RVB au pixel près.
+Pour les cinq filtres et l’ancien codage de Bas-relief, Imagine a modifié les réglages et vérifié
+les réexports PSD et PSB, directement et via le format Imagine. Photoshop 28.1 sous Wine a relu
+les six PSD modifiés et confirmé les nouveaux réglages. Après rétablissement des réglages de
+référence dans Photoshop, les six PNG et les six images fusionnées sont identiques aux références
+Photoshop (`controle.log`). Ce contrôle vérifie les échanges. Le tableau mesure séparément le
+recalcul par Imagine aux réglages initiaux, en écart absolu moyen par composante RVB sur 255.
+
+| Effet | RVB avant | RVB après | Transitions après | Textures après |
+|---|---:|---:|---:|---:|
+| Fusain | 141,38 | 0,56 | 0,14 | 17,82 |
+| Plâtre | 118,85 | 9,32 | 3,42 | 31,65 |
+| Tampon | 71,35 | 4,05 | 2,66 | 17,19 |
+| Bas-relief | 62,29 | 0,31 | 0,38 | 0,52 |
+| Crayon de couleur | 54,40 | 16,12 | 7,56 | 23,95 |
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Reprendre les effets stables qui s’écartent le plus de Photoshop sur la mire RVB. Commencer
-      par Fusain (141,38 sur 255), Plâtre (118,85), Tampon (71,35), Bas-relief (62,29) et Crayon
-      de couleur (54,40). Vérifier sur une deuxième mire et varier les réglages, dont Lumière.
+- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Contour
+      encré (47,25 sur 255), Néon (47,17), Sumi-e (40,39), Noir/Blanc (39,77) et Crayon Conté (38,29).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
+- [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
+      Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
       Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,
       Détail 2 et Lissage 4 passent de 9,01 à 6,52 en moyenne, avec des écarts locaux jusqu’à 255.

@@ -2,7 +2,8 @@
 // Esquisse, Esthétiques, Textures), appliqués comme une pile de calques d'effet, du premier au dernier.
 //
 // Réglages (noms, bornes, valeurs par défaut, choix) et calculs : ceux de PhotoCraft (crates/algo/src/artistic.rs,
-// artistic_fx.rs, cutout/), avec des adaptations pour Chrome et les trois trames de demi-teintes mesurées dans Photoshop.
+// artistic_fx.rs, cutout/), avec des adaptations mesurées dans Photoshop pour les demi-teintes, Chrome,
+// Fusain, Plâtre, Tampon, Bas-relief et Crayon de couleur.
 // Chaque effet travaille sur la couleur sRGB non prémultipliée (l'alpha est gardé) ; bruits, traits et textures
 // dépendent de la position dans le document, pas du découpage.
 #pragma once
