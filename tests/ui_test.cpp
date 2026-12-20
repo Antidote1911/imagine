@@ -42,6 +42,7 @@
 #include "core/mockup.h"
 #include "exportdialog.h"
 #include "imageio.h"
+#include "jpegreader.h"
 #include "core/rastercodecs.h"
 #include <QColorSpace>
 #include "lensbatch.h"
@@ -2482,9 +2483,10 @@ private slots:
         w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
         c->zoomTo(1, c->rect().center());
         d.addGroup("Grand");
-        d.addGroup("Petit");
         const int child = d.addLayer("Rouge");
+        QVERIFY(d.groupSelected("Petit") >= 0);
         const int inner = d.parentOf(child), outer = d.parentOf(inner);
+        QVERIFY(inner >= 0 && outer >= 0);
         d.layer(child).pixels.fillRect({20, 20, 80, 80}, {255, 0, 0, 255});
         d.layer(outer).mask.emplace(255);
         d.layer(outer).mask->pixels.fillRect({20, 20, 30, 80}, {0, 0, 0, 255});
@@ -2616,8 +2618,8 @@ private slots:
         img::Document doc(120, 80);
         doc.addLayer("Fond");
         doc.addGroup("Grand");
-        doc.addGroup("Petit");
         doc.addLayer("Enfant");
+        QCOMPARE(doc.groupSelected("Petit"), 2);
         doc.deselectLayers();
         doc.addGroup("Voisin");
         doc.deselectLayers();
@@ -3314,6 +3316,71 @@ private slots:
         QCOMPARE(back.retouchStrength, .12);
     }
 
+    void brushNewLayer()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setTool(Tool::Brush);
+        w.tools().brush = img::BrushSettings{};
+        w.tools().brush.size = 10;
+        w.tools().foreground = Qt::red;
+        for (const bool smart : {false, true}) {
+            auto* canvas = w.newDocument(120, 80, false);
+            auto* s = canvas->session();
+            auto& doc = s->doc();
+            if (smart) {
+                img::Document source(120, 80);
+                source.addLayer("Source");
+                source.layer(0).pixels.fillRect(source.bounds(), {0, 0, 255, 255});
+                doc.layer(0) = img::smartLayerFromDocument(source, "Objet", "source.imagine");
+            } else {
+                img::TextContent text;
+                text.text = "Titre";
+                doc.layer(0).text = std::make_shared<const img::TextContent>(text);
+            }
+            doc.addLayer("Dessus");
+            doc.setActive(0);
+            s->commit(QStringLiteral("Préparation"));
+            QTRY_VERIFY(canvas->width() > 100);
+            const auto click = [&](int x) { QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->fromDoc({double(x), 30.}).toPoint()); };
+            const int before = s->history().index();
+            const auto uid = doc.layer(0).uid;
+            w.tools().createNewLayerWhenBrushing = false;
+            bool asked = false;
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    asked = box->text().contains(QStringLiteral("ixelliser"));
+                    box->reject();
+                }
+            });
+            click(30);
+            QVERIFY(asked);
+            QCOMPARE(s->history().index(), before);
+            w.tools().createNewLayerWhenBrushing = true;
+            click(30);
+            QCOMPARE(doc.layerCount(), 3);
+            QCOMPARE(doc.active(), 1);
+            QCOMPARE(doc.layer(0).uid, uid);
+            QVERIFY(smart ? bool(doc.layer(0).smart) : bool(doc.layer(0).text));
+            QVERIFY(doc.layer(1).pixels.pixel(30, 30).r > 0);
+            QCOMPARE(s->history().index(), before + 1);
+            click(80);
+            QCOMPARE(s->history().index(), before + 2);
+            s->undo();
+            QCOMPARE(doc.layerCount(), 3);
+            QCOMPARE(doc.layer(1).pixels.pixel(80, 30).a, uint8_t(0));
+            s->undo();
+            QCOMPARE(doc.layerCount(), 2);
+            QCOMPARE(doc.active(), 0);
+            QCOMPARE(doc.layer(0).uid, uid);
+            s->redo();
+            QCOMPARE(doc.layerCount(), 3);
+            QVERIFY(doc.layer(1).pixels.pixel(30, 30).r > 0);
+        }
+    }
+
     void retouchTools()
     {
         MainWindow w;
@@ -3386,6 +3453,28 @@ private slots:
         stroke(Qt::AltModifier, {150, 30}, {150, 70});
         QCOMPARE(label(), QStringLiteral("Assombrir"));
         QVERIFY(d.layer(1).pixels.pixel(150, 50).r < 128);
+        // Un appui maintenu sur Densité + assombrit encore le gris. Une seule annulation.
+        s->undo();
+        w.setTool(Tool::Burn);
+        auto& burn = w.tools().retouchSettings(Tool::Burn);
+        burn.retouch.exposure = .25f;
+        burn.brush.hardness = 1;
+        burn.brush.buildUpRate = 20;
+        QToolButton* air = nullptr;
+        for (auto* b : w.findChild<OptionsBar*>()->findChildren<QToolButton*>(QStringLiteral("airbrush")))
+            if (b->isVisible()) air = b;
+        QVERIFY(air);
+        air->setChecked(true);
+        QVERIFY(burn.brush.buildUp);
+        const int beforeBurn = s->history().index();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(150, 50));
+        const int initial = d.layer(1).pixels.pixel(150, 50).r;
+        QTRY_VERIFY(d.layer(1).pixels.pixel(150, 50).r < initial);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(150, 50));
+        QCOMPARE(s->history().index(), beforeBurn + 1);
+        s->undo();
+        QCOMPARE(d.layer(1).pixels.pixel(150, 50).r, uint8_t(128));
+        air->setChecked(false);
         // Eponge sur une couleur : désature
         d.layer(1).pixels.fillRect({0, 0, 50, 100}, {200, 40, 40, 255});
         s->notifyPixels(QRect(0, 0, 50, 100));
@@ -13760,8 +13849,8 @@ private slots:
     {
         img::Document doc(120, 80);
         doc.addGroup("Extérieur");
-        doc.addGroup("Intérieur");
         doc.addLayer("A");
+        QVERIFY(doc.groupSelected("Intérieur") >= 0);
         doc.addLayer("B");
         Session session(std::move(doc), QStringLiteral("Nouveau"));
         LayersPanel panel;
@@ -19501,6 +19590,24 @@ private slots:
         QCOMPARE(greys(), 0);
         a->trigger();
         QVERIFY(!canvas->pixelArtPreview());
+    }
+
+    void closedCanvasLifetime()
+    {
+        QPointer<CanvasWidget> tab, floating;
+        {
+            MainWindow w;
+            tab = w.newDocument(60, 40, true);
+            floating = w.newDocument(80, 50, true);
+            w.documentArea()->floatDocument(floating);
+            QVERIFY(w.closeDocumentView(floating));
+            QVERIFY(w.closeDocumentView(tab));
+            QCOMPARE(w.documentArea()->count(), 0);
+            QVERIFY(w.findChildren<CanvasWidget*>().isEmpty());
+            // Aucun tour de boucle entre la fermeture des documents et la destruction de la fenêtre.
+        }
+        QVERIFY(tab.isNull());
+        QVERIFY(floating.isNull());
     }
 
     void newWindowForDocument()
@@ -31719,7 +31826,8 @@ private slots:
         s->addLayer();
         const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
         static const char* ids[] = {"image.adjustments.hueSaturation", "image.adjustments.colorLookup", "image.adjustments.channelMixer",
-                                    "image.adjustments.brightnessContrast"};
+                                    "image.adjustments.brightnessContrast", "image.adjustments.blackWhite"};
+        const auto index = s->history().index();
         for (const char* id : ids) {
             QVERIFY(cmd(id)->isEnabled());
             bool seen = false;
@@ -31731,11 +31839,12 @@ private slots:
             });
             cmd(id)->trigger();
             QVERIFY2(seen, id);
+            QCOMPARE(s->history().index(), index);
         }
-        // Sur un masque de calque : seule Luminosité/Contraste reste
+        // Sur un masque de calque, Luminosité/Contraste et Noir et blanc restent disponibles.
         s->addMask(Session::MaskKind::RevealAll);
         s->setEditingMask(true);
-        for (const char* id : ids) QCOMPARE(cmd(id)->isEnabled(), id == ids[3]);
+        for (const char* id : ids) QCOMPARE(cmd(id)->isEnabled(), id == ids[3] || id == ids[4]);
         s->setEditingMask(false);
         s->setLayerVisible(s->doc().active(), false);
         for (const char* id : ids) QVERIFY(!cmd(id)->isEnabled());
@@ -32637,6 +32746,7 @@ private slots:
         const auto restore = qScopeGuard([&] { saved.save(); });
         auto prefs = saved;
         prefs.resizeImageDuringPlace = prefs.alwaysCreateSmartObjectsWhenPlacing = true;
+        prefs.createNewLayerWhenBrushing = false;
         prefs.skipTransformWhenPlacing = false;
         prefs.save();
         QTemporaryDir dir;
@@ -32663,6 +32773,9 @@ private slots:
                     auto* fit = dlg->findChild<QCheckBox*>("prefsResizeImageDuringPlace");
                     auto* smart = dlg->findChild<QCheckBox*>("prefsPlaceSmart");
                     auto* skip = dlg->findChild<QCheckBox*>("prefsSkipPlaceTransform");
+                    auto* brushLayer = dlg->findChild<QCheckBox*>("prefsCreateNewLayerWhenBrushing");
+                    QVERIFY(brushLayer && !brushLayer->isChecked());
+                    brushLayer->setChecked(true);
                     QVERIFY(fit && smart && skip && fit->isEnabled() && smart->isEnabled() && skip->isEnabled());
                     QVERIFY(fit->isChecked() && smart->isChecked() && !skip->isChecked());
                     fit->setChecked(false);
@@ -32683,6 +32796,7 @@ private slots:
             select(true);
             const auto read = Preferences::load();
             QVERIFY(!read.resizeImageDuringPlace && !read.alwaysCreateSmartObjectsWhenPlacing && read.skipTransformWhenPlacing);
+            QVERIFY(read.createNewLayerWhenBrushing && w.tools().createNewLayerWhenBrushing);
             const int before = s->history().index();
             w.placeFile(false, file);
             QVERIFY(!view->isTransforming() && !s->doc().activeLayer()->smart);
@@ -42747,8 +42861,27 @@ private slots:
         QVERIFY(s->doc().layer(2).mask);
         const img::Layer* first = s->history().sourceLayer(s->doc().layer(2).uid);
         QVERIFY(first && !first->mask);
-        // Un seul fichier : une raison, pas de document
+        // Sans alignement, la fusion garde un instantané sans masque et ne prétend pas avoir rempli.
         PhotomergeChoice choice;
+        QTemporaryDir flat;
+        QImage solid(64, 48, QImage::Format_RGB32);
+        for (const auto& name : {QStringLiteral("a.png"), QStringLiteral("b.png")}) {
+            solid.fill(name.startsWith(QLatin1Char('a')) ? Qt::red : Qt::blue);
+            QVERIFY(solid.save(flat.filePath(name)));
+        }
+        choice.folder = flat.path();
+        choice.options.fill = true;
+        QString failed, warning;
+        auto* fallback = w.photomerge(choice, failed, &warning);
+        QVERIFY(fallback && !warning.isEmpty());
+        Session* merged = fallback->session();
+        const auto& top = merged->doc().layer(1);
+        QVERIFY(top.mask && top.mask->value(0, 0) == 0);
+        QCOMPARE(merged->doc().selectedLayers().size(), size_t(2));
+        QCOMPARE(merged->history().label(merged->history().index()), QStringLiteral("Fusion automatique des calques"));
+        const auto* original = merged->history().sourceLayer(top.uid);
+        QVERIFY(original && !original->mask);
+        // Un seul fichier : une raison, pas de document
         choice.folder = dir.filePath(QStringLiteral("rien"));
         QString error;
         QVERIFY(!w.photomerge(choice, error) && !error.isEmpty());
@@ -43540,6 +43673,94 @@ private slots:
         QFile::remove(unsaved);
         QSettings().remove(QStringLiteral("prefs"));
         (void)s;
+    }
+
+    void jpegBands()
+    {
+        const auto encode = [](const QImage& image, bool progressive = false) {
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            buffer.open(QIODevice::WriteOnly);
+            QImageWriter writer(&buffer, "jpeg");
+            writer.setQuality(92);
+            writer.setProgressiveScanWrite(progressive);
+            return writer.write(image) ? bytes : QByteArray{};
+        };
+        // Bords de tuiles, dernière bande incomplète et couleurs non prémultipliées.
+        for (auto format : {QImage::Format_RGB32, QImage::Format_Grayscale8
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                            , QImage::Format_CMYK8888
+#endif
+             }) {
+            QImage source(529, 273, format);
+            source.fill(QColor(48, 96, 142));
+            const auto jpeg = encode(source);
+            QVERIFY(!jpeg.isEmpty());
+            const QImage qt = QImage::fromData(jpeg);
+            QVERIFY(!qt.isNull());
+            img::Document doc(11, 12);
+            QCOMPARE(imageio::readJpegBands(jpeg, doc, "Fond", {}, 256), imageio::JpegRead::TooLarge);
+            QCOMPARE(doc.width(), 11);
+            QCOMPARE(imageio::readJpegBands(encode(source, true), doc, "Fond", {}, 64 << 20), imageio::JpegRead::UseQt);
+            QCOMPARE(doc.width(), 11);
+            QCOMPARE(imageio::readJpegBands(jpeg, doc, "Fond", {}, 64 << 20), imageio::JpegRead::Read);
+            QCOMPARE(doc.width(), 529);
+            QCOMPARE(doc.height(), 273);
+            QVERIFY(doc.layer(0).background);
+            if (format == QImage::Format_Grayscale8) QCOMPARE(doc.color.format.mode, img::ColorMode::Grayscale);
+            for (const QPoint pt : {QPoint(0, 0), QPoint(256, 255), QPoint(528, 272)}) {
+                const auto px = doc.layer(0).pixelAt(pt.x(), pt.y());
+                const auto expected = qt.pixelColor(pt);
+                QCOMPARE(px.a, uint8_t(255));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                if (qt.format() == QImage::Format_CMYK8888) {
+                    QCOMPARE(doc.color.format.mode, img::ColorMode::Cmyk);
+                    float ink[5]{};
+                    img::readNative(doc.layer(0).pixels, doc.color, {pt.x(), pt.y(), 1, 1}, ink);
+                    const auto* raw = qt.constScanLine(pt.y()) + pt.x() * 4;
+                    for (int k = 0; k < 4; ++k) QCOMPARE(qRound(ink[k] * 255), int(raw[k]));
+                    continue;
+                }
+#endif
+                QCOMPARE(int(px.r), expected.red());
+                QCOMPARE(int(px.g), expected.green());
+                QCOMPARE(int(px.b), expected.blue());
+            }
+        }
+        // Plus de 32 Mio une fois décodée. Le chemin par bandes n’a besoin d’aucune QImage complète.
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("bandes.jpg"));
+        QImage photo(4097, 2051, QImage::Format_RGB32);
+        photo.fill(QColor(52, 98, 181));
+        photo.setColorSpace(QColorSpace::SRgb);
+        photo.setDotsPerMeterX(11811);
+        photo.setDotsPerMeterY(11811);
+        const QByteArray data = encode(photo);
+        QVERIFY(!data.isEmpty());
+        photo = {};
+        const auto save = [&](const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(save(data));
+        img::Document doc;
+        QString error;
+        QImage shown;
+        QVERIFY2(imageio::read(path, {}, doc, error, &shown), qPrintable(error));
+        QVERIFY(shown.isNull() && doc.layer(0).background);
+        QCOMPARE(doc.width(), 4097);
+        QCOMPARE(doc.height(), 2051);
+        QVERIFY(doc.color.profile && doc.color.profile->space() == img::IccSpace::Rgb);
+        QVERIFY(std::abs(doc.resolution - 300.) < 1.);
+        QCOMPARE(doc.sourceJpegQuality, img::jpegFileQuality({reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size())}));
+        QCOMPARE(doc.layer(0).pixelAt(0, 0), doc.layer(0).pixelAt(4096, 2050));
+        // Rotation EXIF 6, un quart de tour. La lecture par Qt doit rester possible.
+        const QByteArray exif = QByteArray::fromHex("ffe1002245786966000049492a0008000000010012010300010000000600000000000000");
+        QVERIFY(save(data.left(2) + exif + data.mid(2)));
+        QVERIFY2(imageio::read(path, {}, doc, error, &shown), qPrintable(error));
+        QVERIFY(!shown.isNull());
+        QCOMPARE(doc.width(), 2051);
+        QCOMPARE(doc.height(), 4097);
     }
 
     void jpegFileInfo()
@@ -45872,16 +46093,16 @@ private slots:
         QCOMPARE(names(), QStringLiteral("Arrière-plan rouge bleu"));
         s->undo();
 
-        // Nouveau groupe par le menu (boîte de dialogue) : en haut du groupe actif ouvert
+        // Nouveau groupe par le menu au-dessus du groupe actif, même ouvert.
         clickRow(QStringLiteral("Groupe 1"));
         QTimer::singleShot(0, &w, [] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dlg) return;
-            dlg->findChild<QLineEdit*>()->setText(QStringLiteral("Intérieur"));
+            dlg->findChild<QLineEdit*>()->setText(QStringLiteral("Dessus"));
             dlg->accept();
         });
         w.command(QStringLiteral("layer.new.group"))->trigger();
-        QCOMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu -Intérieur/ Groupe 1/"));
+        QCOMPARE(names(), QStringLiteral("Arrière-plan -rouge -bleu Groupe 1/ Dessus/"));
         s->undo();
 
         // Fusionner le groupe : un seul calque, même image

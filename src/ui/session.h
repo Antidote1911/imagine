@@ -256,6 +256,7 @@ public:
     void toggleSelectedLayersVisible(); // Sélection › Tous les calques : tous sauf l'arrière-plan, comme dans Photoshop
     void selectLayerRange(int i, const std::vector<int>& rows);
     void addLayer();
+    void beginBrushLayer(); // le premier trait valide la création dans le même état d’historique
     // Supprime les calques sélectionnés ; withContent faux : un groupe actif est seulement dissocié.
     void removeLayer(bool withContent = true);
     // Calque › Supprimer › Calques masqués : les calques et groupes masqués, avec leur contenu

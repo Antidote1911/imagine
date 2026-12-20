@@ -15,6 +15,55 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Depuis la version 0.27.0
+
+- [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
+      sont détruites au plus tard avec leur page et ne reçoivent plus d’événement après la fermeture.
+- [x] Fusion HDR Pro (#15236). En cas d’égalité, l’alignement reste au plus près de la position trouvée.
+      Un contrôle par régions évite de décaler le fond pour suivre un sujet mobile.
+- [x] Correspondance de la couleur (#25755). Conservation des détails avec une source uniforme ou presque.
+      Le Fondu n’agit qu’avec une source explicite.
+- [x] Nouveau groupe (#25794, #25796, #25799). Le groupe vide se place au-dessus des calques écrêtés,
+      du groupe ouvert ou du frère sélectionné le plus haut. Nouveau calque conserve ses propres règles.
+- [x] Photomerge (#16709). Quand l’alignement échoue pour toutes les images, la fusion conserve les pixels
+      de chaque source avec un masque et un instantané avant fusion. Les bords ne sont pas remplis.
+- [x] Densité + (#12665). L’aérographe accumule jusqu’à l’effet d’un passage à 100 % d’exposition.
+- [x] Préférences › Général (#25924). Création facultative d’un calque de pixels au premier trait du Pinceau
+      sur du texte ou un objet dynamique. L’annulation du trait retire aussi le calque.
+- [x] Noir et blanc. Refus du calque RVB vide sans modifier l’historique, prise en compte de la visibilité
+      et du mode de couleur, maintien du réglage sur les masques et les objets dynamiques compatibles.
+- [x] Ouverture des grands JPEG séquentiels 8 bits par bandes avec libjpeg-turbo. Contrôle de la mémoire
+      avant le décodage. Les JPEG progressifs, à plusieurs passes ou à réorienter restent lus par Qt.
+      Essai sous Linux sur une mire JPEG RVB de 6 000 × 4 000 pixels. Le pic de mémoire du processus
+      de lecture passe de 331 à 155 Mio par rapport à la version 0.27.0, à pixels RGBA identiques.
+- [x] Aller-retour de quatre PSD et d’un PSB entre Imagine et Photoshop 28.1 sous Windows.
+      Les cinq fichiers s’ouvrent dans Photoshop sans message ni différence visible avec les aperçus.
+      Après réenregistrement, Imagine les relit sans avertissement. Le profil ICC et les 164 673 pixels
+      de chaque image sont identiques aux originaux. La pile d’écrêtage conserve ses deux calques
+      écrêtés et son groupe vide en PSD comme en PSB. Les objets dynamiques gardent les réglages
+      de Chrome seul et de Chrome suivi de Motif de demi-teintes.
+- [x] Deuxième série avec Photoshop 28.1. Imagine relit les quatre modifications effectuées
+      sous Windows. Chrome garde Détail 2, le Motif de demi-teintes garde Taille 9, le masque
+      vectoriel garde une densité de 60 % et le contour du PSB mesure 18 px. Un réexport direct
+      sans retouche conserve les quatre images fusionnées à l’identique.
+- [x] Troisième série avec Photoshop 28.1. Les trois PSD s’ouvrent sans message dans Photoshop.
+      Imagine relit les trois modifications sans avertissement. Sur les cinq PSD de la galerie
+      des séries 2 et 3, l’ouverture et la double annulation après masquage et réactivation
+      restituent exactement les 164 673 pixels de chaque rendu Photoshop. Avant et après
+      recalcul, Imagine conserve les réglages et les pixels lors du réexport en PSD et en PSB,
+      directement ou après passage par le format Imagine.
+- [x] Recalcul de Chrome et du Motif de demi-teintes à points. Les mires ont révélé deux écarts
+      dans les calculs repris de PhotoCraft. Chrome calcule désormais les reflets d’après la pente
+      du gris et la trame à points de taille 9 se répète tous les 38 pixels. Après réactivation,
+      l’écart absolu moyen par composante RVB sur 255 passe de 101,52 à 3,43 pour Chrome
+      (Détail 2), de 101,18 à 5,69 pour Détail 7, de 101,64 à 3,56 pour le motif seul
+      et de 122,23 à 6,16 pour Chrome suivi du motif.
+- [x] [Essais automatisés de Photoshop 28.1 avec Lutris et Wine](#essais-photoshop-avec-lutris-et-wine).
+      Les cinq filtres dynamiques des séries 2 et 3 ont été modifiés par script. Les cinq PNG
+      et les images fusionnées des cinq PSD reproduisent les références Windows au pixel près.
+      Les 40 rendus de Chrome et des motifs de demi-teintes sont identiques entre deux sessions
+      Wine indépendantes. Les écarts avec le moteur d’Imagine sont suivis en section 4.
+
 ### Version 0.27.0
 
 - [x] Accueil. « Demander » propose la vignette à l’enregistrement interactif en Imagine, PSD ou PSB.
@@ -1673,15 +1722,90 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
-**PSD et PSB, ce qui reste**
+### Essais Photoshop avec Lutris et Wine
 
-- [ ] Confronter les sorties à Photoshop, notamment les identifiants des effets de la galerie et
-      les variantes du réglage Lumière. Les extensions Imagine ne sont modifiables que dans Imagine.
+Pour vérifier une mire ou un filtre, utiliser le banc local sans demander de manipulation
+dans Photoshop. Il ouvre **une copie du document par session**, exécute `Imagine.jsx` et
+enregistre les résultats dans un nouveau dossier. Les originaux et les références Windows
+restent dans `~/Public/Imagine-Photoshop-2027{,-Serie-2,-Serie-3}`, respectivement sous
+`01-Imagine` et `02-Photoshop`. Ne jamais remplacer une référence Windows par une sortie Wine.
+
+**Configuration validée le 20 décembre 2026.** Photoshop 2027 (28.1.0), préfixe Lutris
+`~/Games/adobe-photoshop-2027`, Wine 64 bits `wine-11.23-gecko-x86_64`, DXVK 2.6.2
+et VKD3D 2.14. Dans le profil Lutris de Photoshop uniquement, conserver `wine.overrides.dxcore`
+à `disabled` (équivalent Wine `dxcore=`). Sans ce réglage, la fenêtre disparaissait au démarrage
+et `sniffer-out.txt` indiquait `kExitException`. Le résultat attendu est `kExitNormal`.
+
+Le banc et le script `scripts/Imagine.jsx` résident sur ce poste dans
+`~/.local/share/imagine/validation-photoshop/`, hors du dépôt Git.
+Le lanceur copie le préfixe par reflink et utilise Bubblewrap sans réseau, un dossier personnel
+temporaire et un bureau Xvfb avec Openbox. Il vérifie la boîte de confirmation de son propre
+script avant de la valider avec xdotool. Laisser les avertissements de scripts actifs. La signature
+de l’installateur local n’a pas pu être validée. Conserver cette isolation et utiliser des mires
+synthétiques. L’interface interactive sous Wine reste peu fiable. Inutile de cliquer sur « Jouer ».
+
+**Depuis la racine d’Imagine**, lancer la série complète ou l’un des essais ciblés ci-dessous.
+Chaque destination doit être nouvelle. Pour mesurer la version de travail, utiliser un dossier
+`build` configuré et une bibliothèque `build/libimagine_core.a` à jour.
+
+```bash
+outil="$HOME/.local/share/imagine/validation-photoshop"
+corpus="$HOME/Public/Imagine-Photoshop-2027"
+sortie=$(mktemp -d "$PWD/build/essai-photoshop.XXXXXXXX")
+
+# Rejouer les cinq modifications, comparer à Windows et produire les 40 variantes.
+"$outil/serie" "$sortie/serie" &&
+    "$outil/mesurer" "$sortie/serie/galerie" > "$sortie/mesures.csv"
+
+# Exemples indépendants pour ne rejouer qu’un seul essai.
+"$outil/banc" dynamique "$corpus-Serie-3/01-Imagine/03-Chrome-mire.psd" "$sortie/transitions"
+"$outil/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/variantes"
+"$outil/banc" retour "$corpus/01-Imagine/01-Mire.psd" "$sortie/lecture"
+```
+
+- `dynamique` modifie le filtre existant de l’objet dynamique. Série 2, Chrome passe à Détail 2
+  et le motif après Chrome à Taille 9. Série 3, le motif seul passe à Taille 9, Chrome seul à
+  Détail 7 et Chrome sur les transitions à Lissage 4. `retour` réenregistre sans modifier le filtre.
+  Les deux modes produisent `retour.psd` et `rendu.png`.
+- `galerie` repart de la mire RVB originale pour chaque rendu. Les fichiers `chrome-D-L.png`
+  couvrent Détail 2 et 7 avec Lissage de 0 à 10. Les fichiers `point-T-C.png`, `ligne-T-C.png`
+  et `cercle-T-C.png` couvrent les couples taille/contraste 1/0, 3/5, 5/12, 9/12, 9/30 et 12/50.
+- **Vérifier la référence.** La commande `serie` doit réussir. Lire `comparaisons.txt` et les
+  `rapport.txt`. ImageMagick compare chaque PNG et l’image fusionnée `retour.psd[0]` au
+  `02-Photoshop/*.psd[0]` correspondant. La métrique `AE` doit donner zéro pixel différent sur
+  513 × 321. En cas d’échec, consulter `lancement.log`, `wine.log` et, si disponible, `echec.jpg`.
+  Un fichier absent ou une ouverture sans recalcul ne valide pas le filtre.
+- **Mesurer le moteur d’Imagine.** `mesurer` compile un petit programme lié à la bibliothèque
+  locale. Il applique chaque réglage à `original.png` avec `gallery::apply`. Le CSV doit contenir
+  40 lignes de données avec l’écart absolu moyen par composante RVB, le maximum sur 255 et le
+  nombre de pixels différents. Réutiliser le dossier `galerie` pour comparer deux versions du moteur.
+- **Vérifier les calques séparément.** Relire les PSD de `serie/retours`, contrôler les paramètres
+  et l’image à l’ouverture, puis forcer le recalcul des filtres dynamiques. Vérifier les réexports
+  PSD et PSB avant et après recalcul, directement et via le format Imagine. Voir les contrôles
+  locaux dans `build/photocraft-1220/serie3/aller-retour.cpp` et les résultats de la série 4
+  dans `build/photocraft-1220/serie4/`. Camera Raw reste à valider séparément.
+
+### PSD et PSB, ce qui reste
+
+- [ ] Affiner les reflets de Chrome sur les transitions franches. Sur la mire de la troisième série,
+      l’écart moyen passe de 104,81 à 9,01 sur 255, avec des décalages locaux allant jusqu’à 255.
+      Sur la mire RVB de la série 4, Lissage 0 donne 10,69 pour Détail 2 et 9,76 pour Détail 7,
+      contre 3,43 et 5,69 avec Lissage 4.
+- [ ] Corriger les lignes et les cercles du Motif de demi-teintes. À Taille 9 et Contraste 12,
+      l’écart moyen atteint 103,31 sur 255 pour les lignes et 103,72 pour les cercles, contre
+      3,56 pour les points. Revoir aussi les points aux extrêmes (17,74 à 1/0 et 20,99 à 12/50).
+- [ ] Affiner le rendu du masque vectoriel et du style de calque. Sur la deuxième série, l’écart
+      maximal par composante est de 6 sur 255 pour le masque et de 3 sur 255 pour le style.
+      Ces écarts se retrouvent dans l’image fusionnée après passage par le format Imagine.
+- [ ] Vérifier les autres identifiants de la galerie et les variantes du réglage Lumière.
+      Les extensions Imagine ne sont modifiables que dans Imagine.
 - [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
       Le format propre aux cadres de Photoshop reste à identifier.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
       non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.
+      L’essai d’exposition de la deuxième série reste à faire sur un poste avec accélération
+      graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
 - [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
 - [ ] Formes. La réunion de sous-tracés reste approchée. Les propriétés permettent de remplacer un
       contour complexe par une couleur unie, sans éditeur du dégradé ou du motif du contour.
@@ -1745,8 +1869,29 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 
 ## 7. Écarts avec PhotoCraft
 
-Dernière référence examinée le 18 décembre 2026, PhotoCraft 0.24.6 (`f37fda8355`).
+Dernière référence examinée le 20 décembre 2026, PhotoCraft 0.24.6 (`1406730458`).
 Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les numéros de tickets et les vérifications.
+
+### Comparaison du 20 décembre 2026
+
+La [comparaison du 18 au 20 décembre](https://github.com/storytold/photocraft/compare/f37fda8355...1406730458)
+inclut 957 commits, dont 394 fusions. Les 267 tests ciblés de PhotoCraft ont réussi. Les cas de décalage HDR,
+d’aplatissement du contraste et de création d’un groupe écrêté ont été reproduits dans Imagine 0.27.0.
+
+### Autres changements de PhotoCraft à comparer
+
+- [ ] **Cibles et historique.** Comparer le comportement sur les groupes verrouillés, les objets dynamiques
+      masqués et la remise en service d’un filtre dynamique importé dont le rendu est indisponible
+      (#20772, #25398, `172075ac56`).
+- [ ] **Fichiers.** Vérifier l’avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées
+      (#25339), ainsi que le nombre de segments des symétries radiales et mandalas enregistrées en PSD (#25447).
+- [ ] **Aperçus et styles.** Comparer le Navigateur pendant une transformation manuelle (#17186), le rendu
+      aux zooms intermédiaires (#24460), le déplacement de l’incrustation de motif sur l’image (#14966)
+      et la mise à l’échelle des motifs lors du rééchantillonnage (`8ccefb9731`).
+
+Imagine propose déjà le motif et l’exclusion des calques de réglage dans le Correcteur (#12104, #12105),
+ainsi que le choix du mode de Netteté (#12943). PhotoCraft a retiré le nouveau modèle local de sélection
+du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes gardent leur méthode intégrée.
 
 ### Filtres, réglages et effets
 
@@ -1788,8 +1933,9 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
 - [ ] Le voile du masque de texte mêle la transparence sur du blanc. PhotoCraft utilise l’image avec son damier.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
-**Commits de PhotoCraft** : environ 1 900 ont été classés par domaine. Une partie n'a été écartée que sur son titre
-(moteur interne, modes de couleur, formats ou fonctions absents d'Imagine) : un comportement visible peut s'y cacher.
+Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
+ont été écartés sur leur seul titre (moteur interne, modes de couleur, formats ou fonctions absents d’Imagine).
+Il peut rester des changements de comportement à examiner.
 
 ## 8. En dernier, après la photographie
 

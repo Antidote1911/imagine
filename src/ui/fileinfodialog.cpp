@@ -9,6 +9,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -168,6 +169,16 @@ img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& imag
             if (!xmp.isEmpty()) {
                 const auto info = fileInfoFromXmp(QString::fromUtf8(xmp));
                 if (!info.empty()) return info;
+            }
+            if (image.isNull()) {
+                // Le lecteur par bandes ne construit pas de QImage. Lire les commentaires de l’en-tête seulement.
+                QImageReader reader(path, "jpeg");
+                img::Document::FileInfo info;
+                info.title = reader.text(QStringLiteral("Title")).toStdString();
+                info.author = reader.text(QStringLiteral("Author")).toStdString();
+                info.description = reader.text(QStringLiteral("Description")).toStdString();
+                info.copyright = reader.text(QStringLiteral("Copyright")).toStdString();
+                return info;
             }
         } else if (head.startsWith("\x89PNG")) {
             const QByteArray all = f.readAll();

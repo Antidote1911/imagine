@@ -68,10 +68,10 @@ struct PhotomergeOptions {
 };
 struct PhotomergeResult {
     std::optional<Document> doc;    // vide : trop grand (width × height)
-    std::optional<Document> before; // les calques alignés, avant leur fusion
+    std::optional<Document> before; // les calques avant leur fusion, même si l’alignement a échoué
     int width = 0, height = 0;
     int unplaced = 0;               // images qui n'ont pas pu être alignées
-    bool aligned = true;            // faux : aucune ; les images sont posées côte à côte
+    bool aligned = true;            // faux si aucune image ne s’aligne, les calques restent à l’origine
 };
 // merged : le nom du calque rempli
 PhotomergeResult photomerge(std::vector<MergeSource> sources, const PhotomergeOptions& options, const std::string& merged);

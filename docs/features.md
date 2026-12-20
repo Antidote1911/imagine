@@ -648,7 +648,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Each tool remembers its brush preset; `,` and `.` go to the previous or next one, ← and → rotate the tip
 - Mixer Brush: ready-made combinations (Dry, Moist, Wet…)
 
+- In **Preferences › General**, turn on **Create a layer when brushing on text or a Smart Object**
+  to paint with the Brush on a pixel layer directly above it. The original remains editable.
+  Undoing the first stroke also removes the new layer. This option is off by default.
+
 ## Retouching
+
+- With **Burn**, turn on Airbrush and hold the pointer still to darken an area gradually,
+  up to the effect of one pass at 100% exposure.
 
 - Retouching tools (rules from PhotoCraft, measured on Photoshop): Blur, Sharpen (Protect Detail), Smudge
   (finger painting), Dodge and Burn (range, exposure, Protect Tones), Sponge (desaturate or saturate,
@@ -837,6 +844,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   also as a smart filter.
   Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
   order and visibility. An unknown option keeps the entire stack intact and read-only.
+  Chrome uses changes in gray levels to position reflections. The Dot option in Halftone Pattern
+  aligns the pattern to the document and adjusts contrast to the average gray level. After you edit
+  a smart filter, the result may differ from Photoshop, especially along high-contrast edges.
   Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
   retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated
@@ -964,7 +974,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Auto-Align Layers: six projections (auto, perspective, collage, cylindrical, spherical, reposition), vignette
   removal and geometric distortion; Auto-Blend Layers: panorama or image stack (extended focus), seamless tones and
   colors, fill of transparent areas
-- File › Automate › Photomerge: a panorama from a folder or the open documents
+- **File › Automate › Photomerge** creates a panorama from a folder or the open documents.
+  If none of the images align, each source stays on its own layer. With blending enabled, masks
+  manage overlaps and the initial snapshot keeps the unmasked sources. Edge filling requires alignment.
 - File › Automate › Merge to HDR Pro: two or more exposures (files, a folder or the open documents) merged into a high
   dynamic range image: exposures from EXIF (or set by hand), automatic alignment, ghost removal, and a 32-bit result or a
   16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression
@@ -1007,6 +1019,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
   Imagine warns you about modes with no equivalent and saves them as Normal.
 - Opens the formats Qt can read and saves PNG, JPEG, WebP, TIFF and BMP.
+- Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
+  Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
 - HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
   opens 10-bit and 12-bit sources at 16 bits. It does not reproduce PQ or HLG HDR transfer functions.
 - TIFF files retain layers, groups and masks in Photoshop data blocks and include a composite for other

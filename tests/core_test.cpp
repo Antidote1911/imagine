@@ -4247,6 +4247,35 @@ static void testHdrMerge()
         for (int x = 0; x < W; ++x) gb[static_cast<size_t>(y) * W + x] = ga[static_cast<size_t>(std::clamp(y + 2, 0, H - 1)) * W + std::clamp(x - 3, 0, W - 1)];
     const auto [dx, dy] = hdr::mtbOffset(W, H, gb, ga, 5);
     CHECK(dx == 3 && dy == -2);
+    // Un axe sans détail ne doit pas dériver au fil des niveaux, même quand l’autre se décale.
+    {
+        constexpr int width = 511, height = 383;
+        std::vector<float> bars(width * height, .4f), movedBars(bars);
+        const auto offset = [&] { return hdr::mtbOffset(width, height, bars, movedBars, 5); };
+        CHECK(offset() == std::make_pair(0, 0));
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                bars[y * width + x] = static_cast<float>(((x / 9) * 13157u ^ (x / 11) * 2789u) % 1000) / 1000;
+                const float f = bars[y * width + std::max(0, x - 3)];
+                movedBars[y * width + x] = f * f;
+            }
+        CHECK(offset() == std::make_pair(-3, 0));
+        // Les dernières régions déborderaient de l'image avec un décalage positif.
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                movedBars[y * width + x] = bars[y * width + std::min(width - 1, x + 3)];
+        CHECK(offset() == std::make_pair(3, 0));
+        movedBars = bars;
+        CHECK(offset() == std::make_pair(0, 0));
+        // Le même sujet mobile dans un cadre décalé puis dans un cadre fixe.
+        for (int y = 35; y < 77; ++y)
+            for (int x = 24; x < 73; ++x) gb[y * W + x] = ga[(y + 11) * W + x + 16];
+        CHECK(hdr::mtbOffset(W, H, gb, ga, 5) == std::make_pair(3, -2));
+        gb = ga;
+        for (int y = 35; y < 77; ++y)
+            for (int x = 24; x < 73; ++x) gb[y * W + x] = ga[(y + 11) * W + x + 16];
+        CHECK(hdr::mtbOffset(W, H, gb, ga, 5) == std::make_pair(0, 0));
+    }
     // Fantômes : un carré présent dans une seule exposition est pris dans la base
     auto moved = shot(4);
     for (int y = 20; y < 40; ++y)
@@ -5368,6 +5397,28 @@ static void testBackgroundEraserRules()
     };
     const auto off = dodge(false), on = dodge(true);
     CHECK(off.first == off.second && on.first == off.first && on.second > on.first + 60);
+    // Densité + : l’appui maintenu atteint la limite d’un seul passage à pleine exposition.
+    for (const auto range : {ToneRange::Shadows, ToneRange::Midtones, ToneRange::Highlights}) {
+        const auto burn = [&](bool air, float exposure) {
+            Plane layer;
+            layer.pixels.fillRect({0, 0, 16, 16}, {96, 128, 172, 255});
+            BrushSettings b;
+            b.size = 10;
+            b.hardness = 1;
+            b.buildUp = air;
+            RetouchSettings r{.kind = RetouchKind::Burn};
+            r.exposure = exposure;
+            r.range = range;
+            RetouchStroke stroke(layer, b, r, {0, 0, 16, 16});
+            stroke.begin(8, 8, 1);
+            const auto first = layer.pixels.pixel(8, 8);
+            stroke.advanceTime(3000);
+            return std::pair{first, layer.pixels.pixel(8, 8)};
+        };
+        const auto normal = burn(false, .25f), spray = burn(true, .25f), full = burn(false, 1);
+        CHECK(normal.first == normal.second && normal.first == spray.first);
+        CHECK(spray.second == full.first && spray.second.g < spray.first.g);
+    }
     // Pinceau mélangeur : « Nettoyer la forme » tient malgré le chargement automatique
     const std::array<float, 4> pink{1, 0.4f, 0.7f, 1}, green{0, 1, 0, 1};
     MixerState st;
@@ -7320,6 +7371,34 @@ static void testAdjustments()
         const float white[3] = {1, 1, 1};
         CHECK(std::abs(img::srgbToLab(white)[0] - 100) < 0.05f && std::abs(img::srgbToLab(white)[1]) < 0.05f);
     }
+    // Source uniforme et presque uniforme : le dégradé conserve ses huit tons (#25755).
+    {
+        img::Plane ramp, source;
+        const img::Rect bounds{0, 0, 8, 2};
+        for (int x = 0; x < 8; ++x) {
+            const auto v = static_cast<uint8_t>(32 + 26 * x);
+            ramp.pixels.fillRect({x, 0, 1, 2}, {v, v, v, 255});
+        }
+        source.pixels.fillRect(bounds, {130, 130, 130, 255});
+        const auto ts = img::labStats(ramp, bounds, nullptr), ss = img::labStats(source, bounds, nullptr);
+        CHECK(ts && ss && ss->std[0] == 0);
+        for (float spread : {0.f, 1e-8f}) {
+            img::Plane result = ramp;
+            auto flat = *ss;
+            flat.std[0] = spread;
+            img::matchColor(result, bounds, *ts, flat, {}, {});
+            for (int x = 1; x < 8; ++x) CHECK(result.pixels.pixel(x, 0).r > result.pixels.pixel(x - 1, 0).r);
+            CHECK(result.pixels.pixel(2, 0).r != ramp.pixels.pixel(2, 0).r);
+        }
+        img::Plane result = ramp;
+        img::MatchColor opts;
+        opts.luminance = 50;
+        opts.fade = 100;
+        img::matchColor(result, bounds, *ts, ss, opts, {});
+        CHECK(result.pixels.pixel(4, 0) == ramp.pixels.pixel(4, 0));
+        img::matchColor(result, bounds, *ts, std::nullopt, opts, {});
+        CHECK(result.pixels.pixel(4, 0).r < ramp.pixels.pixel(4, 0).r);
+    }
     // Correspondance de la couleur : la cible prend la moyenne de la source ; Neutraliser retire la dominante
     {
         img::Plane target, source;
@@ -8033,6 +8112,29 @@ static void testClipGroupRules()
 
 static void testClipping()
 {
+    // Nouveau groupe au-dessus de toute la pile écrêtée, y compris dans un groupe.
+    for (int active : {0, 1, 2}) {
+        Document stack(8, 8);
+        stack.addGroup("Parent");
+        stack.addLayer("Base");
+        CHECK(stack.setClipped(stack.addLayer("A"), true));
+        CHECK(stack.setClipped(stack.addLayer("B"), true));
+        stack.setActive(active);
+        Document plain = stack;
+        CHECK(stack.addGroup("Vide") == 3 && stack.parentOf(3) == 4 && !stack.layer(3).clipped);
+        CHECK(stack.layer(1).clipped && stack.layer(2).clipped && !stack.layer(0).clipped);
+        CHECK(stack.addGroup("Frère") == 4 && stack.parentOf(4) == 5);
+        CHECK(plain.addLayer("Pixel") == active + 1 && plain.activeLayer()->clipped == (active < 2));
+    }
+    {
+        Document d(8, 8);
+        d.addLayer("A");
+        d.addLayer("B");
+        d.addLayer("C");
+        d.setActive(0);
+        d.setLayerSelected(1, true);
+        CHECK(d.addGroup("G") == 2 && d.layer(3).name == "C");
+    }
     img::Document d(10, 4);
     d.addLayer("Fond");
     d.layer(0).pixels.fillRect({0, 0, 10, 4}, {255, 255, 255, 255});
@@ -15995,6 +16097,21 @@ static void testExactRetouch()
         retouch(d, {.kind = RetouchKind::Blur}, false);
         CHECK(near(at(d, 23)[0], .5f + .002f * .25f * .5f) && near(at(d, 24)[0], .502f - .002f * .25f * .5f));
     }
+    for (const auto f : {rgb16, rgb32}) {
+        auto layer = halves(f, {.5f, .5f, .5f, 1}, {.5f, .5f, .5f, 1});
+        auto full = layer;
+        RetouchSettings r{.kind = RetouchKind::Burn};
+        r.exposure = 1;
+        retouch(full, r, false);
+        r.exposure = .25f;
+        auto air = brush;
+        air.buildUp = true;
+        RetouchStroke held(layer.layer(0), air, r, canvas);
+        held.begin(20, 24, 1);
+        const auto first = at(layer, 20);
+        held.advanceTime(2500);
+        CHECK(at(layer, 20)[0] < first[0] && near(at(layer, 20)[0], at(full, 20)[0], 1e-4f));
+    }
     // 32 bits : une lumière au-delà du blanc y reste
     {
         RetouchSettings r;
@@ -18623,8 +18740,8 @@ static void testSavedLayerSelection()
     Document d(24, 16);
     d.addLayer("Fond");
     d.addGroup("Grand");
-    d.addGroup("Petit");
     d.addLayer("Enfant");
+    CHECK(d.groupSelected("Petit") == 2);
     d.deselectLayers();
     d.addLayer("Sommet");
     CHECK(d.layerCount() == 5 && d.parentOf(1) == 2 && d.parentOf(2) == 3);
@@ -21455,6 +21572,84 @@ void testFilterGallery()
         if (!changed || !finite || !alphaKept) std::fprintf(stderr, "  galerie : %s\n", g::filters()[f].key.c_str());
         CHECK(changed && finite && alphaKept);
     }
+    // Chrome. Mêmes niveaux de gris pour les primaires et aucun reflet sur un aplat.
+    {
+        g::Effect chrome = g::makeEffect(g::find("chrome"));
+        chrome.set("detail", 2);
+        chrome.set("smoothness", 4);
+        CHECK(g::reach({chrome}) >= 1 << 20);
+        img::FloatImage primaries{1, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 0};
+        g::apply({chrome}, primaries, 3, 1, 0, 0, {0, 0, 3, 1});
+        for (size_t i = 0; i < primaries.size(); ++i)
+            if (i % 4 != 3) CHECK(std::abs(primaries[i] - 1.0f / 3) < 1e-5f);
+        CHECK(primaries[3] == 1 && primaries[7] == 0.5f && primaries[11] == 0);
+
+        // Niveaux relevés sur la rampe et les marches de la mire Photoshop 28.1.
+        constexpr int length = 513;
+        img::FloatImage ramp(length * 4, 1), steps = ramp;
+        for (int x = 0; x < length; ++x) {
+            std::fill_n(&ramp[static_cast<size_t>(4 * x)], 3, static_cast<float>(std::min(x / 2, 255)) / 255);
+            std::fill_n(&steps[static_cast<size_t>(4 * x)], 3, static_cast<float>(std::min(x / 32 * 17, 255)) / 255);
+        }
+        auto horizontal = ramp, vertical = ramp;
+        g::apply({chrome}, horizontal, length, 1, 0, 0, {0, 0, length, 1});
+        g::apply({chrome}, vertical, 1, length, 0, 0, {0, 0, 1, length});
+        for (size_t i = 0; i < horizontal.size(); ++i) CHECK(std::abs(horizontal[i] - vertical[i]) < 1e-5f);
+        const auto level = [](const img::FloatImage& px, size_t x) { return px[4 * x] * 255; };
+        CHECK(std::abs(level(horizontal, 40) - 105) < 5);
+        CHECK(std::abs(level(horizontal, 256) - 159) < 5);
+        CHECK(std::abs(level(horizontal, 480) - 214) < 5);
+        auto coarse = steps;
+        g::apply({chrome}, coarse, length, 1, 0, 0, {0, 0, length, 1});
+        CHECK(std::abs(level(coarse, 32) - 183) < 10);
+        CHECK(std::abs(level(coarse, 48) - 34) < 10);
+        chrome.set("detail", 7);
+        g::apply({chrome}, steps, length, 1, 0, 0, {0, 0, length, 1});
+        CHECK(std::abs(level(steps, 48) - 17) < 3);
+        chrome.set("detail", 2);
+        chrome.set("smoothness", 10);
+        g::apply({chrome}, ramp, length, 1, 0, 0, {0, 0, length, 1});
+        CHECK(std::abs(level(ramp, 0) - level(horizontal, 0)) > 1);
+    }
+    // Trame à points de taille 9. Deux rangées décalées, période de 38 px.
+    {
+        g::Effect dots = g::makeEffect(g::find("halftonePattern"));
+        dots.set("size", 9);
+        dots.set("contrast", 12);
+        CHECK(g::reach({dots}) >= 1 << 20);
+        img::FloatImage flat(w * h * 4, 0.5f);
+        auto pattern = flat;
+        g::apply({dots}, pattern, w, h, 0, 0, bounds);
+        const auto at = [](const img::FloatImage& p, size_t x, size_t y) { return p[4 * (y * w + x)]; };
+        CHECK(at(pattern, 9, 9) < 0.02f && at(pattern, 28, 9) > 0.98f);
+        CHECK(at(pattern, 9, 28) > 0.98f && at(pattern, 28, 28) < 0.02f);
+        CHECK(at(pattern, 0, 0) == at(pattern, 9, 9));
+        for (size_t x = 9; x + 38 < w; ++x) CHECK(std::abs(at(pattern, x, 9) - at(pattern, x + 38, 9)) < 1e-5f);
+        auto shifted = flat;
+        g::apply({dots}, shifted, w, h, 19, 0, {0, 0, w + 19, h});
+        CHECK(std::abs(at(shifted, 9, 9) - at(pattern, 28, 9)) < 1e-5f);
+        dots.set("contrast", 0);
+        auto soft = flat;
+        g::apply({dots}, soft, w, h, 0, 0, bounds);
+        CHECK(at(soft, 9, 9) > at(pattern, 9, 9) && at(soft, 28, 9) < at(pattern, 28, 9));
+        for (float v : {0.0f, 1.0f}) {
+            img::FloatImage pixel{v, v, v, 1};
+            g::apply({dots}, pixel, 1, 1, 0, 0, {0, 0, 1, 1});
+            CHECK(std::abs(pixel[0] - v) < 1e-5f);
+        }
+        dots.set("size", 1);
+        dots.foreground = {1, 0, 0};
+        dots.background = {0, 0, 1};
+        g::apply({dots}, flat, w, h, 0, 0, bounds);
+        CHECK(at(flat, 1, 1) > at(flat, 4, 1));
+        CHECK(flat[1] == 0 && std::abs(flat[0] + flat[2] - 1) < 1e-5f && flat[3] == 0.5f);
+        for (int type : {1, 2}) {
+            dots.set("patternType", static_cast<float>(type));
+            CHECK(g::reach({dots}) < 1 << 20);
+        }
+        dots.visible = false;
+        CHECK(g::reach({dots}) == 0);
+    }
     // Un calque d'effet masqué ne fait rien ; deux effets s'appliquent l'un après l'autre
     {
         img::FloatImage px = src;
@@ -24220,9 +24415,26 @@ void testPhotomerge()
     o = {};
     r = img::photomerge(std::move(mixed), o, "");
     CHECK(r.aligned && r.unplaced == 1 && r.doc && r.doc->layerCount() == 4 && r.doc->layer(0).name == "x.png" && img::contentBounds(r.doc->layer(0)) == (img::Rect{0, 0, 100, 80}));
-    // Rien ne s'aligne : côte à côte, 10 pixels entre les images
+    // Rien ne s'aligne : les deux sources sont conservées, avec et sans fusion.
+    o.blend = false;
     r = img::photomerge({{"x.png", other}, {"a.png", photo(20, 30)}}, o, "");
     CHECK(!r.aligned && r.unplaced == 2 && r.width == 370 && r.height == 220 && r.doc && r.doc->layer(1).name == "x.png" && !r.doc->layer(1).mask);
+    o.blend = true;
+    o.fill = true;
+    other.layer(0).pixels.fillRect({10, 4, 3, 3}, {0, 0, 0, 0});
+    other.layer(0).pixels.fillRect({20, 4, 3, 3}, {12, 12, 12, 128});
+    r = img::photomerge({{"large", photo(20, 30)}, {"petite", other}}, o, "fusionné");
+    CHECK(!r.aligned && r.before && r.doc && r.doc->layerCount() == 2);
+    if (r.before && r.doc) {
+        const auto& top = r.doc->layer(1);
+        CHECK(!r.before->layer(1).mask && top.mask && r.doc->layer(0).mask);
+        CHECK(top.pixelAt(5, 5) == r.before->layer(1).pixelAt(5, 5));
+        if (top.mask) {
+            CHECK(top.mask->value(5, 5) == 0 && top.mask->value(11, 5) == 255);
+            CHECK(top.mask->value(21, 5) == 255 && top.mask->value(150, 5) == 255);
+        }
+    }
+    o.fill = false;
     // Une première image CMJN donne un panorama RVB
     std::vector<img::MergeSource> inks = sources();
     CHECK(img::convertMode(inks[0].doc, img::ColorMode::Cmyk, false, ""));

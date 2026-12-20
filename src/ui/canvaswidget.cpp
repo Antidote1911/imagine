@@ -2604,6 +2604,17 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         paintSegment(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
         return;
     }
+    if (tools_->tool == Tool::Brush && !eraserTip && !session_->grayTarget() && (layer->text || layer->smart)) {
+        if (!tools_->createNewLayerWhenBrushing) {
+            // Le dialogue consomme le relâchement. Le prochain appui commencera le trait.
+            emit brushRasterizationRequested();
+            return;
+        }
+        // L’insertion peut déplacer tous les calques. Reprendre la cible avant de créer le trait.
+        session_->beginBrushLayer();
+        layer = session_->doc().activeLayer();
+        if (!layer) return;
+    }
     beginPaint(layer, docPos, pressure, mods, eraserTip);
 }
 
@@ -2658,7 +2669,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             retouch_->setVisible(session_->visibleImage());
         drag_ = Drag::Paint;
         session_->notifyPixels(toQRect(retouch_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
-        if (rs.kind == img::RetouchKind::Dodge && own.brush.buildUp) airTimer_.start();
+        if ((rs.kind == img::RetouchKind::Dodge || rs.kind == img::RetouchKind::Burn) && own.brush.buildUp) airTimer_.start();
         return;
     }
     if ((tools_->tool == Tool::SpotHealing || tools_->tool == Tool::Remove) && !eraserTip) {
@@ -3201,7 +3212,7 @@ bool CanvasWidget::strokeTimed() const
 {
     const Tool t = tools_->tool;
     return t == Tool::Brush || t == Tool::Pencil || t == Tool::Eraser || t == Tool::AdjustmentBrush ||
-           ((t == Tool::Dodge || t == Tool::HistoryBrush) && tools_->activeBrush().buildUp);
+           ((t == Tool::Dodge || t == Tool::Burn || t == Tool::HistoryBrush) && tools_->activeBrush().buildUp);
 }
 
 QPointF CanvasWidget::constrainStroke(QPointF p, bool shift)
@@ -5793,8 +5804,8 @@ bool CanvasWidget::event(QEvent* e)
     // Qt fournit soit les incréments natifs du pavé tactile, soit un geste de pincement.
     // Ne jamais modifier les coordonnées de la vue au milieu d’un trait.
     const auto& prefs = extras_.prefs;
-    if (prefs.touchGestures && !pointerBusy() && !cropPending() && !isTransforming() &&
-        (e->type() == QEvent::NativeGesture || e->type() == QEvent::Gesture)) {
+    if ((e->type() == QEvent::NativeGesture || e->type() == QEvent::Gesture) &&
+        prefs.touchGestures && !pointerBusy() && !cropPending() && !isTransforming()) {
         const auto pinch = [this, &prefs](QPointF center, double factor, double degrees) {
             if (prefs.trackpadPinch && std::isfinite(factor) && factor > 0 && factor != 1)
                 zoomTo(zoom_ * factor, unrotate(center));

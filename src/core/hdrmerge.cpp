@@ -98,38 +98,82 @@ std::vector<double> estimateExposures(const std::vector<const std::vector<Px>*>&
     return ex;
 }
 
-std::pair<int, int> mtbOffset(int w, int h, const std::vector<float>& reference, const std::vector<float>& img, int levels)
+namespace {
+
+struct MtbScore {
+    uint64_t errors = 0, pixels = 0;
+    double rate() const { return pixels ? static_cast<double>(errors) / static_cast<double>(pixels) : 0; }
+};
+
+// Recherche dans la pyramide. Seul le résultat à pleine résolution est soumis au contrôle par régions.
+std::pair<int, int> mtbSearch(int w, int h, const std::vector<float>& reference, const std::vector<float>& img, int levels, bool validate)
 {
-    if (levels == 0 || w < 16 || h < 16) return {0, 0};
+    if (levels <= 0 || w < 16 || h < 16) return {0, 0};
     int curX, curY;
     {
         auto [sw, sh, sr] = shrink(w, h, reference);
         auto si = std::get<2>(shrink(w, h, img));
-        const auto [x, y] = mtbOffset(sw, sh, sr, si, levels - 1);
+        const auto [x, y] = mtbSearch(sw, sh, sr, si, levels - 1, false);
         curX = x * 2;
         curY = y * 2;
     }
     const auto [tr, er] = bitmaps(reference);
     const auto [ti, ei] = bitmaps(img);
-    uint64_t best = UINT64_MAX;
-    int bx = 0, by = 0;
+    // Le dénominateur est la surface de recouvrement. Un simple décompte favoriserait les grands décalages.
+    const auto score = [&](int ox, int oy, int left, int top, int right, int bottom) {
+        const int x0 = std::max(left, ox), x1 = std::min({right, w, w + ox});
+        const int y0 = std::max(top, oy), y1 = std::min({bottom, h, h + oy});
+        MtbScore result;
+        if (x1 <= x0 || y1 <= y0) return result;
+        result.pixels = static_cast<uint64_t>(x1 - x0) * (y1 - y0);
+        for (int y = y0; y < y1; ++y) {
+            size_t a = static_cast<size_t>(y) * w + x0, b = static_cast<size_t>(y - oy) * w + (x0 - ox);
+            for (int x = x0; x < x1; ++x, ++a, ++b)
+                if (tr[a] != ti[b] && er[a] && ei[b]) ++result.errors;
+        }
+        return result;
+    };
+    double best = 2;
+    int bx = curX, by = curY;
     for (int dy = -1; dy <= 1; ++dy)
         for (int dx = -1; dx <= 1; ++dx) {
             const int ox = curX + dx, oy = curY + dy;
-            uint64_t err = 0;
-            for (int y = 0; y < h; ++y) {
-                const int sy = y - oy;
-                if (sy < 0 || sy >= h) continue;
-                for (int x = 0; x < w; ++x) {
-                    const int sx = x - ox;
-                    if (sx < 0 || sx >= w) continue;
-                    const size_t a = static_cast<size_t>(y) * w + x, b = static_cast<size_t>(sy) * w + sx;
-                    if (tr[a] != ti[b] && er[a] && ei[b]) ++err;
-                }
+            const double rate = score(ox, oy, 0, 0, w, h).rate();
+            if (rate < best || (rate == best && std::abs(dx) + std::abs(dy) < std::abs(bx - curX) + std::abs(by - curY))) {
+                best = rate;
+                bx = ox;
+                by = oy;
             }
-            if (err < best) best = err, bx = ox, by = oy;
         }
+    if (!validate || (bx == 0 && by == 0)) return {bx, by};
+
+    // PhotoCraft #15236. Le déplacement doit expliquer la majorité des régions en désaccord,
+    // sans décaler le décor fixe pour suivre un sujet mobile.
+    const int tw = (w + 7) / 8, th = (h + 7) / 8;
+    int disagree = 0, explained = 0;
+    uint64_t added = 0, removed = 0;
+    for (int y = 0; y < h; y += th)
+        for (int x = 0; x < w; x += tw) {
+            const auto before = score(0, 0, x, y, x + tw, y + th);
+            const auto after = score(bx, by, x, y, x + tw, y + th);
+            if (!after.pixels) continue;
+            if (before.errors * 50 < before.pixels) {
+                if (after.errors > before.errors) added += after.errors - before.errors;
+            } else {
+                ++disagree;
+                if (before.errors > after.errors) removed += before.errors - after.errors;
+                if (after.rate() <= 0.5 * before.rate()) ++explained;
+            }
+        }
+    if (explained < 2 || 2 * explained <= disagree || 4 * added > removed) return {0, 0};
     return {bx, by};
+}
+
+} // namespace
+
+std::pair<int, int> mtbOffset(int w, int h, const std::vector<float>& reference, const std::vector<float>& img, int levels)
+{
+    return mtbSearch(w, h, reference, img, levels, true);
 }
 
 std::vector<size_t> samplePixels(int w, int h, const std::vector<Px>& middle, size_t count)

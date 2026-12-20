@@ -1796,7 +1796,7 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
 {
     const Rect area = layer.bounds().intersected(docBounds);
     if (area.empty()) return std::nullopt;
-    double sum[3] = {0, 0, 0}, sq[3] = {0, 0, 0}, wsum = 0;
+    double origin[3]{}, sum[3] = {0, 0, 0}, sq[3] = {0, 0, 0}, wsum = 0;
     const auto& color = layer.pixels.color();
     std::vector<uint8_t> row(static_cast<size_t>(area.w) * 4), cover(area.w, 255);
     std::vector<float> line(color ? row.size() : 0);
@@ -1806,15 +1806,18 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
         else layer.pixels.readRect(from, row.data(), static_cast<std::ptrdiff_t>(row.size()));
         if (selection && !selection->empty()) selection->readRow(y, area.x, area.w, cover.data());
         for (int x = 0; x < area.w; ++x) {
-            const float* q = line.data() + static_cast<size_t>(x) * 4;
+            const float* q = color ? line.data() + static_cast<size_t>(x) * 4 : nullptr;
             const Rgba8 s = color ? Rgba8{} : unpremultiply({row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]});
             const double w = (color ? static_cast<double>(q[3]) : s.a / 255.0) * cover[x] / 255.0;
             if (w <= 0) continue;
             const float c[3] = {color ? q[0] : s.r / 255.0f, color ? q[1] : s.g / 255.0f, color ? q[2] : s.b / 255.0f};
             const std::array<float, 3> lab = toLab(c);
             for (int k = 0; k < 3; ++k) {
-                sum[k] += w * lab[k];
-                sq[k] += w * lab[k] * lab[k];
+                // Centrer les sommes sur le premier pixel garde la variance d’un aplat exactement nulle.
+                if (wsum == 0) origin[k] = lab[k];
+                const double delta = lab[k] - origin[k];
+                sum[k] += w * delta;
+                sq[k] += w * delta * delta;
             }
             wsum += w;
         }
@@ -1822,7 +1825,7 @@ std::optional<LabStats> labStats(const Plane& layer, const Rect& docBounds, cons
     if (wsum <= 0) return std::nullopt;
     LabStats st;
     for (int k = 0; k < 3; ++k) {
-        st.mean[k] = static_cast<float>(sum[k] / wsum);
+        st.mean[k] = static_cast<float>(origin[k] + sum[k] / wsum);
         st.std[k] = static_cast<float>(std::sqrt(std::max(sq[k] / wsum - (sum[k] / wsum) * (sum[k] / wsum), 0.0)));
     }
     return st;
@@ -1833,9 +1836,17 @@ Rect matchColor(Plane& layer, const Rect& docBounds, const LabStats& target, con
 {
     // Transfert de Reinhard dans Lab : chaque couche décalée et mise à l'échelle vers les statistiques de la source
     const LabStats src = source.value_or(target);
-    const float lum = o.luminance / 100, inten = o.intensity / 100, fade = std::clamp(o.fade / 100, 0.0f, 1.0f);
+    const float lum = o.luminance / 100, inten = o.intensity / 100, fade = source ? std::clamp(o.fade / 100, 0.0f, 1.0f) : 0;
+    if (fade == 1) return {};
     float scale[3], dst[3] = {src.mean[0], src.mean[1], src.mean[2]};
-    for (int k = 0; k < 3; ++k) scale[k] = target.std[k] > 1e-4f ? src.std[k] / target.std[k] : 1;
+    // Une source uniforme déplace la moyenne sans écraser les écarts de la cible (#25755).
+    constexpr float lowSpread = 1e-4f;
+    for (int k = 0; k < 3; ++k) {
+        scale[k] = 1;
+        if (target.std[k] <= lowSpread) continue;
+        const float ratio = src.std[k] / target.std[k];
+        scale[k] = src.std[k] >= lowSpread ? ratio : std::lerp(1.f, ratio, std::clamp(src.std[k] / lowSpread, 0.f, 1.f));
+    }
     if (o.neutralize) dst[1] = dst[2] = 0;
     const auto match = [=](const float c[3]) -> std::array<float, 3> {
         const std::array<float, 3> lab = toLab(c);

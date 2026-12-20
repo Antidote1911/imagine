@@ -526,6 +526,7 @@ struct ToolState {
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
+    bool createNewLayerWhenBrushing = false; // sur un texte ou un objet dynamique
     bool arrowsRotateTip = true;      // Préférences › Outils : ← et → tournent la pointe des outils de peinture
     bool zoomClickedToCenter = false; // Préférences › Outils › « Zoomer sur le point cliqué » : il vient au centre
     bool rotateAll = false; // outil Rotation de l'affichage : « Pivoter toutes les fenêtres »

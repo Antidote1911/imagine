@@ -162,12 +162,16 @@ bool MainWindow::refusesEmptyLayer(const QString& id)
 {
     const bool hue = id == QLatin1String("image.adjustments.hueSaturation"), lookup = id == QLatin1String("image.adjustments.colorLookup"),
                bright = id == QLatin1String("image.adjustments.brightnessContrast"), mixer = id == QLatin1String("image.adjustments.channelMixer");
-    if (!hue && !lookup && !bright && !mixer) return false;
+    const bool blackWhite = id == QLatin1String("image.adjustments.blackWhite");
+    if (!hue && !lookup && !bright && !mixer && !blackWhite) return false;
     const Session* s = currentSession();
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
-    if (!l || !l->hasPixels() || s->grayTarget() || !img::contentBounds(*l).empty()) return false;
+    if (!l || !l->hasPixels() || s->grayTarget()) return false;
+    if (blackWhite && (l->smart || s->doc().color.format.mode != img::ColorMode::Rgb)) return false;
+    if (!img::contentBounds(*l).empty()) return false;
     QMessageBox::warning(this, tr("Imagine"),
-                         hue      ? tr("Impossible d'exécuter la commande Teinte/Saturation : le calque actif est vide.")
+                         blackWhite ? tr("Impossible d'exécuter la commande Noir et blanc : le calque actif est vide.")
+                         : hue    ? tr("Impossible d'exécuter la commande Teinte/Saturation : le calque actif est vide.")
                          : lookup ? tr("Impossible d'exécuter la commande Correspondance de couleurs : le calque actif est vide.")
                          : bright ? tr("Impossible d'exécuter la commande Luminosité/Contraste : le calque actif est vide.")
                                   : tr("Impossible d'exécuter la commande Mélangeur de couches : le calque actif est vide."));

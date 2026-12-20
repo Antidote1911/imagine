@@ -10800,6 +10800,14 @@ or drop a file in the window.</translation>
         <translation>Exposures must be positive.</translation>
     </message>
     <message>
+        <source>Mémoire insuffisante pour ouvrir cette image JPEG.</source>
+        <translation>There is not enough memory to open this JPEG image.</translation>
+    </message>
+    <message>
+        <source>Impossible de décoder cette image JPEG.</source>
+        <translation>Could not decode this JPEG image.</translation>
+    </message>
+    <message>
         <source>Image trop grande.</source>
         <translation type="unfinished">Image too large.</translation>
     </message>
@@ -13173,6 +13181,10 @@ Do you want to continue?</translation>
     <message>
         <source>Pixelliser</source>
         <translation>Rasterize</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;exécuter la commande Noir et blanc : le calque actif est vide.</source>
+        <translation>Could not complete the Black &amp; White command because the active layer is empty.</translation>
     </message>
     <message>
         <source>Impossible d&apos;exécuter la commande Teinte/Saturation : le calque actif est vide.</source>
@@ -17647,6 +17659,10 @@ Do you want to continue?</translation>
     <message>
         <source>Toujours créer des objets dynamiques lors du placement</source>
         <translation>Always Create Smart Objects when Placing</translation>
+    </message>
+    <message>
+        <source>Créer un calque en peignant sur du texte ou un objet dynamique</source>
+        <translation>Create a layer when brushing on text or a Smart Object</translation>
     </message>
     <message>
         <source>Ignorer la transformation lors du placement</source>

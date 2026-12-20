@@ -578,19 +578,139 @@ Px highlights(const Px& p, float l, float area, float intensity)
 
 float halftoneCell(const Effect& e) { return 1.5f + 2 * std::clamp(e.get("size"), 1.0f, 12.0f); }
 
-const std::vector<float>& halftoneDotRanks()
+// Sur les mires réenregistrées dans Photoshop, ces deux effets donnent le même gris
+// aux trois primaires. Les autres filtres gardent leur luminance pondérée.
+std::vector<float> meanRgb(const Win& win)
 {
-    static const std::vector<float> ranks = [] {
-        constexpr int N = 128;
-        std::vector<float> v(N * N);
-        for (int i = 0; i < N * N; ++i) {
-            const float u = (static_cast<float>(i % N) + 0.5f) / N, w = (static_cast<float>(i / N) + 0.5f) / N;
-            v[static_cast<size_t>(i)] = (std::cos(2 * kPi * u) + std::cos(2 * kPi * w)) / 2;
+    std::vector<float> out(win.c.size());
+    for (size_t i = 0; i < out.size(); ++i) {
+        const auto& p = win.c[i];
+        const float v = (p[0] + p[1] + p[2]) / 3;
+        out[i] = std::isfinite(v) ? clamp01(v) : 0;
+    }
+    return out;
+}
+
+// Un noyau décentré permet de déplacer la pente sans arrondir le déplacement au pixel.
+std::vector<float> gaussianProfile(float sigma, float shift = 0, int radius = 0)
+{
+    if (!radius) radius = static_cast<int>(std::round(3 * sigma));
+    std::vector<float> kernel(static_cast<size_t>(2 * radius + 1));
+    float sum = 0;
+    for (int i = -radius; i <= radius; ++i) {
+        const float t = (static_cast<float>(i) + shift) / sigma;
+        const float v = std::exp(-0.5f * t * t);
+        kernel[static_cast<size_t>(i + radius)] = v;
+        sum += v;
+    }
+    for (float& v : kernel) v /= sum;
+    return kernel;
+}
+
+// Une passe sur un plan de gris, bords prolongés. Les deux directions parcourent
+// les pixels contigus d'une ligne dans la boucle interne.
+void smoothPlane(const std::vector<float>& src, std::vector<float>& dst, int w, int h, const std::vector<float>& kernel, bool vertical)
+{
+    const int origin = static_cast<int>(kernel.size() / 2);
+    const size_t width = static_cast<size_t>(w);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        float* out = dst.data() + y * width;
+        std::fill_n(out, w, 0.0f);
+        for (size_t tap = 0; tap < kernel.size(); ++tap) {
+            const int i = static_cast<int>(tap) - origin;
+            const float weight = kernel[tap];
+            const size_t row = vertical ? static_cast<size_t>(std::clamp(static_cast<int>(y) + i, 0, h - 1)) : y;
+            const float* in = src.data() + row * width;
+            const int dx = vertical ? 0 : i;
+            const int left = std::clamp(-dx, 0, w), right = std::clamp(w - dx, 0, w);
+            for (int x = 0; x < left; ++x) out[x] += weight * in[0];
+            for (int x = left; x < right; ++x) out[x] += weight * in[x + dx];
+            for (int x = right; x < w; ++x) out[x] += weight * in[w - 1];
         }
-        std::sort(v.begin(), v.end());
-        return v;
-    }();
-    return ranks;
+    });
+}
+
+// Approximation de Chrome mesurée sur des gradins, des rampes et des aplats.
+// Chaque pente dévie le reflet vers un point du document, indépendamment sur
+// chaque axe. Sans pente on retrouve le gris local, même loin du gris moyen.
+void chrome(Win& win, const Effect& e)
+{
+    const float detail = e.get("detail"), scale = 0.5f + e.get("smoothness") * 0.125f;
+    const auto along = gaussianProfile((7.35f - 0.36f * detail) * scale, (detail - 1) * 0.25f * scale,
+                                       static_cast<int>(std::round((20 - detail) * scale)));
+    const auto across = gaussianProfile((7.4f - 0.1f * detail) * scale);
+    const auto reflection = gaussianProfile((8 - 0.26f * detail) * scale);
+    // Intégrer la différence arrière au noyau prolonge le gris du bord et
+    // donne une pente nulle au-delà, sans étirer la dernière transition.
+    std::vector<float> derivative(along.size() + 1);
+    for (size_t i = 0; i < along.size(); ++i) {
+        derivative[i] -= along[i];
+        derivative[i + 1] += along[i];
+    }
+    const auto greyMap = meanRgb(win);
+    std::vector<float> tmp(greyMap.size()), field(greyMap.size());
+    const size_t width = static_cast<size_t>(win.w);
+    const float blend = clamp01((detail - 1) / 6);
+    for (size_t axis = 0; axis < 2; ++axis) {
+        const bool vertical = axis == 1;
+        const float last = static_cast<float>((vertical ? win.h : win.w) - 1);
+        smoothPlane(greyMap, tmp, win.w, win.h, derivative, vertical);
+        smoothPlane(tmp, field, win.w, win.h, across, !vertical);
+        // Le reflet est borné au document. On réutilise deux canaux pour ses coordonnées.
+        parallelFor(static_cast<size_t>(win.h), [&](size_t y) {
+            for (size_t x = 0; x < width; ++x) {
+                const size_t i = y * width + x;
+                const float slope = field[i], m = std::abs(slope) * 255;
+                const float weight = std::lerp(std::min(m, 0.9f), m / std::sqrt(1 + m * m), blend);
+                const float offset = 0.2f + std::min(0.3f, m * (0.04f + 0.02f * detail) / (1 + std::max(0.04f, (detail - 2) * 0.2f) * m));
+                const float target = (0.5f + std::copysign(offset, slope)) * last;
+                win.c[i][axis] = std::lerp(static_cast<float>(vertical ? y : x), target, weight);
+            }
+        });
+    }
+    smoothPlane(greyMap, tmp, win.w, win.h, reflection, false);
+    smoothPlane(tmp, field, win.w, win.h, reflection, true);
+    each(win, [&](size_t i, int, int) {
+        const float x = win.c[i][0], y = win.c[i][1];
+        const size_t x0 = static_cast<size_t>(x), y0 = static_cast<size_t>(y);
+        const size_t x1 = std::min(x0 + 1, width - 1), y1 = std::min(y0 + 1, static_cast<size_t>(win.h - 1));
+        const auto row = [&](size_t j) { return std::lerp(field[j * width + x0], field[j * width + x1], x - static_cast<float>(x0)); };
+        win.c[i] = grey(std::lerp(row(y0), row(y1), y - static_cast<float>(y0)));
+    });
+}
+
+void halftoneDots(Win& win, const Effect& e, const Rect& bounds)
+{
+    const float size = e.get("size"), pitch = 2 * size + 1;
+    const auto kernel = gaussianProfile(pitch * 0.2f);
+    auto values = meanRgb(win);
+    double sum = 0;
+    for (float v : values) sum += v;
+    // Le seuil suit le gris moyen de l'image. Limiter sa course préserve les tons extrêmes.
+    const float mean = static_cast<float>(sum / static_cast<double>(values.size()));
+    const float contrast = e.get("contrast"), gain = 1 + contrast * 0.15f;
+    const float centre = std::lerp(0.5f, std::clamp(mean + 1.0f / 255, 0.25f, 0.75f), clamp01(contrast / 12));
+    std::vector<float> tmp(values.size());
+    smoothPlane(values, tmp, win.w, win.h, kernel, false);
+    smoothPlane(tmp, values, win.w, win.h, kernel, true);
+    // Deux rangées décalées forment une période. Ancrer les centres des points
+    // au document. En haut et à gauche, le premier point s'étend jusqu'au bord.
+    const auto wave = [&](int start, int count) {
+        std::vector<float> a(static_cast<size_t>(count));
+        for (int j = 0; j < count; ++j) {
+            const float pos = std::max(size, static_cast<float>(start + j));
+            const float s = std::sin(kPi * (pos + 0.5f) / pitch);
+            a[static_cast<size_t>(j)] = std::copysign(std::pow(std::abs(s), 0.83f), s);
+        }
+        return a;
+    };
+    const auto cols = wave(win.x0 - bounds.x, win.w), rows = wave(win.y0 - bounds.y, win.h);
+    each(win, [&](size_t i, int x, int y) {
+        const float spot = -cols[static_cast<size_t>(x - win.x0)] * rows[static_cast<size_t>(y - win.y0)];
+        const float v = values[i], depth = std::min(0.375f * v, 6 * (1 - v));
+        const float tone = clamp01(0.5f + gain * (v - centre + depth * spot));
+        win.c[i] = mix(e.foreground, e.background, tone);
+    });
 }
 
 std::vector<float> halftoneOffsets(float gain)
@@ -683,9 +803,12 @@ int reach(const std::vector<Effect>& effects)
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
         case BasRelief: r = gs(basreliefSigma(e)) + 2; break;
         case Charcoal: r = gs(1.0f) + 2; break;
-        case Chrome: r = gs(1 + g("smoothness") * 0.4f) + 2; break;
+        case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
-        case HalftonePattern: r = gs(halftoneCell(e) * 0.15f); break;
+        case HalftonePattern:
+            if (e.choice("patternType") == "dot") return 1 << 20; // seuil sur toute l'image
+            r = gs(halftoneCell(e) * 0.15f);
+            break;
         case NotePaper: r = gs(1.0f) + gs(1.2f) + 2; break;
         case Photocopy: r = gs(1 + g("detail") * 0.5f); break;
         case Plaster: r = gs(0.5f + g("smoothness") * 0.8f) + gs(1.5f) + 2; break;
@@ -1053,17 +1176,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Chrome: {
-        const float det = g("detail") / 10, sm = g("smoothness") / 10;
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 1 + sm * 4);
-        const std::vector<float> edge = gradMag(l, w, h);
-        for (size_t i = 0; i < count; ++i) {
-            const float v = 0.5f + 0.5f * std::sin((l[i] * (2.5f + det * 3) + edge[i] * 6) * 2 * kPi);
-            win.c[i] = grey(smoothstep(0.05f, 0.95f, v));
-        }
-        break;
-    }
+    case Chrome: chrome(win, e); break;
     case ConteCrayon: {
         const float fl = g("foregroundLevel") / 15, bl = g("backgroundLevel") / 15;
         const Px mid = mix(fg, bg, 0.5f);
@@ -1091,27 +1204,20 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     case HalftonePattern: {
+        const std::string ty = e.choice("patternType");
+        if (ty == "dot") {
+            halftoneDots(win, e, bounds);
+            break;
+        }
         const float cell = halftoneCell(e), gain = 0.5f + g("contrast") * 0.6f;
         const std::vector<float> offsets = halftoneOffsets(gain);
         std::vector<float> l = win.lum();
         blur1(l, w, h, cell * 0.15f);
         const float cx = static_cast<float>(bounds.x + bounds.right()) / 2, cy = static_cast<float>(bounds.y + bounds.bottom()) / 2;
-        const std::string ty = e.choice("patternType");
-        const std::vector<float>& dots = halftoneDotRanks();
         each(win, [&](size_t i, int x, int y) {
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
             const auto band = [&](float t) { return std::abs(remEuclid(t / cell, 1.0f) - 0.5f) * 2; };
-            float spot;
-            if (ty == "circle") spot = band(std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)));
-            else if (ty == "line") spot = band(fy);
-            else {
-                const float s2 = 0.70710678f;
-                const float rx = (fx + fy) * s2, ry = (fy - fx) * s2;
-                const float u = remEuclid(rx / cell, 1.0f), v = remEuclid(ry / cell, 1.0f);
-                const float f = (std::cos(2 * kPi * u) + std::cos(2 * kPi * v)) / 2;
-                const auto k = std::lower_bound(dots.begin(), dots.end(), f) - dots.begin();
-                spot = static_cast<float>(k) / static_cast<float>(std::max<size_t>(dots.size(), 1));
-            }
+            const float spot = ty == "circle" ? band(std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy))) : band(fy);
             const float tone = clamp01(1 - l[i]) * static_cast<float>(offsets.size() - 1);
             const size_t k = static_cast<size_t>(std::floor(tone));
             const float f = tone - std::floor(tone);

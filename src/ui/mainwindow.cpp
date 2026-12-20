@@ -130,6 +130,7 @@
 #include "toolbox.h"
 #include "icons.h"
 #include "imageio.h"
+#include "jpegreader.h"
 
 #include <DockAreaTitleBar.h>
 #include <DockAreaWidget.h>
@@ -5582,6 +5583,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         if (brushSettingsPanel_) brushSettingsPanel_->refresh();
         if (brushesPanel_) brushesPanel_->refresh();
     });
+    connect(canvas, &CanvasWidget::brushRasterizationRequested, this, [this, canvas] { canPaint(canvas->session()); });
     connect(canvas, &CanvasWidget::refused, this, [this](const QString& text) {
         auto* box = new QMessageBox(QMessageBox::Information, tr("Imagine"), text, QMessageBox::Ok, this);
         box->setAttribute(Qt::WA_DeleteOnClose);
@@ -11189,6 +11191,11 @@ void MainWindow::updateActions()
         if (s && s->alphaTarget() < 0) {
             if (f.sample != img::SampleType::F32) refuse("image.adjustments.hueSaturation", {Grayscale});
             refuse("image.adjustments.hueSaturation", {Multichannel});
+            if (!s->grayTarget()) {
+                refuse("image.adjustments.blackWhite", {Grayscale, Cmyk, Lab, Indexed});
+                if (f.mode == Rgb && s->doc().hasActive() && !s->doc().shown(s->doc().active()))
+                    commands_[QStringLiteral("image.adjustments.blackWhite")]->setEnabled(false);
+            }
         }
         refuse("image.adjustments.channelMixer", {Grayscale, Lab, Indexed, Multichannel});
         refuse("image.adjustments.colorLookup", {Grayscale, Indexed, Multichannel, Cmyk, Lab});
@@ -11624,15 +11631,6 @@ QString psBytes(double bytes)
     return QLocale().toString(bytes / 1024.0, 'f', 1) + QStringLiteral("K");
 }
 
-// Mémoire libre du système (Linux : /proc/meminfo), 0 si inconnue
-double availableMemory()
-{
-    QFile f(QStringLiteral("/proc/meminfo"));
-    if (!f.open(QIODevice::ReadOnly)) return 0;
-    for (const QByteArray& line : f.readAll().split('\n'))
-        if (line.startsWith("MemAvailable:")) return line.mid(13).trimmed().split(' ').value(0).toDouble() * 1024;
-    return 0;
-}
 } // namespace
 
 QString MainWindow::statusInfoText() const
@@ -11676,7 +11674,7 @@ QString MainWindow::statusInfoText(StatusInfo info) const
                     const img::Rect b = w->session()->doc().layer(i).bounds();
                     used += static_cast<double>(b.w) * b.h * 4;
                 }
-        const double free = availableMemory();
+        const double free = static_cast<double>(imageio::availableMemory());
         return tr("Travail : %1/%2").arg(psBytes(used), free > 0 ? psBytes(used + free) : QStringLiteral("—"));
     }
     case StatusInfo::Efficiency: return tr("Efficacité : 100 %");
@@ -12265,13 +12263,13 @@ CanvasWidget* MainWindow::photomerge(const PhotomergeChoice& choice, QString& er
         return nullptr;
     }
     // Calques ciblés : tous après une fusion, celui du bas sans elle, le calque rempli s'il existe (PhotoCraft)
-    const bool blended = options.blend && r.aligned;
+    const bool blended = options.blend, filled = blended && r.aligned && options.fill;
     const int last = r.doc->layerCount() - 1;
-    if (!(blended && options.fill)) {
+    if (!filled) {
         r.doc->setActive(blended ? last : 0);
         for (int i = 0; blended && i <= last; ++i) r.doc->setLayerSelected(i, true);
     }
-    auto* session = new Session(std::move(*r.doc), !blended ? tr("Déplacement") : options.fill ? tr("Remplir") : tr("Fusion automatique des calques"));
+    auto* session = new Session(std::move(*r.doc), !blended ? tr("Déplacement") : filled ? tr("Remplir") : tr("Fusion automatique des calques"));
     if (r.before) session->setSnapshot(*r.before);
     session->setUntitledName(tr("Panorama sans titre %1").arg(++panoramaCounter_));
     if (warning && r.unplaced > 0) *warning = tr("Certaines images n'ont pas pu être alignées automatiquement.");
@@ -13587,6 +13585,7 @@ void MainWindow::applyPreferences()
                         prefs_.textAutoLists};
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
+    tools_.createNewLayerWhenBrushing = prefs_.createNewLayerWhenBrushing;
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
     tools_.bundleNudges = prefs_.bundleNudges;
     tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;

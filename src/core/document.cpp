@@ -108,7 +108,7 @@ std::string Document::copyName(const std::string& name, const std::string& copy)
 }
 
 namespace {
-// Un filtre ne doit ni couper une chaîne d'écrêtage, ni en prendre la base.
+// Un filtre ou un groupe vide ne doit ni couper une chaîne d'écrêtage, ni en prendre la base.
 // Les enfants d'un groupe écrêté précèdent ce groupe dans le tableau.
 int aboveClipping(const std::vector<Layer>& layers, int at, int depth)
 {
@@ -257,17 +257,17 @@ int Document::groupSelected(std::string name, bool keepLocks)
 
 namespace {
 // Place d'un nouveau calque : au-dessus du calque actif, ou en haut du groupe actif s'il est ouvert.
-std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active)
+std::pair<int, int> insertionPoint(const std::vector<Layer>& layers, int active, bool group)
 {
     if (layers.empty()) return {0, 0};
     // Un calque pris dans un cadre compte pour son cadre : le nouveau calque va au-dessus du cadre
     for (int k = active + 1; k < static_cast<int>(layers.size()) && layers[static_cast<size_t>(active)].depth > 0; ++k)
         if (layers[static_cast<size_t>(k)].depth < layers[static_cast<size_t>(active)].depth) {
-            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k);
+            if (layers[static_cast<size_t>(k)].frame) return insertionPoint(layers, k, group);
             break;
         }
     const Layer& a = layers[static_cast<size_t>(active)];
-    if (a.group && a.expanded && !a.frame) return {active, a.depth + 1};
+    if (a.group && a.expanded && !a.frame && (!group || a.artboard)) return {active, a.depth + 1};
     return {active + 1, a.depth};
 }
 
@@ -277,9 +277,20 @@ int Document::addLayer(std::string name, std::shared_ptr<const FilterLayer> filt
 {
     Layer l;
     l.name = std::move(name);
-    auto [at, depth] = hasActive() ? insertionPoint(layers_, active_) : std::pair<int, int>{layerCount(), 0};
     l.filterLayer = std::move(filter);
-    if (l.filterLayer) at = aboveClipping(layers_, at, depth);
+    return insertNewLayer(std::move(l));
+}
+
+int Document::insertNewLayer(Layer l)
+{
+    int anchor = activeOrNone();
+    if (l.group && anchor >= 0) {
+        // « Nouveau groupe » prend le frère sélectionné le plus haut (#25799).
+        for (int i = siblingAbove(anchor); i >= 0; i = siblingAbove(i))
+            if (isSelected(i)) anchor = i;
+    }
+    auto [at, depth] = anchor >= 0 ? insertionPoint(layers_, anchor, l.group) : std::pair<int, int>{layerCount(), 0};
+    if (l.filterLayer || l.group) at = aboveClipping(layers_, at, depth);
     l.depth = depth;
     clearSelected();
     layers_.insert(layers_.begin() + at, std::move(l));
@@ -453,11 +464,11 @@ bool Document::setClipped(int i, bool on)
 
 int Document::addGroup(std::string name)
 {
-    const int at = addLayer(std::move(name));
-    Layer& g = layers_[static_cast<size_t>(at)];
+    Layer g;
+    g.name = std::move(name);
     g.group = true;
     g.blend = BlendMode::PassThrough;
-    return at;
+    return insertNewLayer(std::move(g));
 }
 
 bool Document::removeLayer(int i)

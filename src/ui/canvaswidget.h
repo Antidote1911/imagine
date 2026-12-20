@@ -401,6 +401,7 @@ signals:
     void message(const QString& text);
     void objectLayerHint(bool show);
     void brushResized(); // taille, dureté ou opacité changées en glissant sur l'image
+    void brushRasterizationRequested();
     void refused(const QString& text); // l'outil ne peut pas peindre : alerte avec OK (PhotoCraft, brush_refusal)
     void transformChanged(); // début, fin ou nouvelles valeurs de la transformation manuelle
     void transformCancelled(); // la transformation manuelle est annulée (Echap)

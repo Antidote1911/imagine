@@ -198,15 +198,21 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
         // Réponses mesurées à 50 % sur les tons moyens : un gris 8 bits, et le RVB 32 bits
         const bool measured = s_.range == ToneRange::Midtones && s_.protectTones && std::abs(s_.exposure - 0.5f) < 1e-4f;
         const bool grey = measured && a == 1 && f.sample == SampleType::U8, linear = measured && real && rgbMode;
-        const auto toned = [&](const float* px, float k, float* o) {
+        const auto toned = [&](const float* px, float k, float* o, const float* original = nullptr) {
             const PxF v = rgba(px);
             float t[3] = {v[0], v[1], v[2]};
             if (grey) t[0] = t[1] = t[2] = singleChannelMidtones(v[0], burn);
-            else if (linear)
+            else if (linear && !original)
                 for (float& q : t) q = linearMidtones(q, s_.exposure, burn);
             else if (real) dodgeBurnFloat(t, s_.exposure, s_.range, burn, s_.protectTones);
             else dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
             for (size_t i = 0; i < 3; ++i) t[i] = v[i] + (t[i] - v[i]) * k;
+            if (original) {
+                auto limit = rgba(original);
+                if (real) dodgeBurnFloat(limit.data(), 1, s_.range, true, s_.protectTones);
+                else dodgeBurn(limit.data(), 1, s_.range, true, s_.protectTones);
+                for (size_t i = 0; i < 3; ++i) t[i] = std::clamp(t[i], std::min(limit[i], v[i]), std::max(limit[i], v[i]));
+            }
             putRgb(c, o, t);
         };
         each([&](size_t i, int x, int y, float* px) {
@@ -219,8 +225,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
             if (nk <= prev || prev >= 1 - 1e-6f) {
                 if (!at.timed) return; // seul l'aérographe, pointeur immobile, dépasse le plafond du trait
                 prev = 1;
-                const std::vector<float> now(px, px + n);
-                toned(now.data(), k, px);
+                toned(px, k, px, burn ? &orig[i * n] : nullptr);
                 return;
             }
             prev = nk;

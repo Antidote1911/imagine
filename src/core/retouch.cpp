@@ -408,7 +408,7 @@ Rect RetouchStroke::begin(float x, float y, float pressure)
     next_ = s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous ? std::max(1.0f, b_.size * (b_.pressureSize ? pressure : 1.0f)) * b_.spacing
                                                                                              : stepFor(pressure);
     Rect dirty = dab(x, y, pressure);
-    if (s_.kind == RetouchKind::Dodge && b_.buildUp) dirty = dirty.united(dab(x, y, pressure));
+    if ((s_.kind == RetouchKind::Dodge || s_.kind == RetouchKind::Burn) && b_.buildUp) dirty = dirty.united(dab(x, y, pressure));
     return dirty;
 }
 
@@ -456,7 +456,7 @@ Rect RetouchStroke::advanceTime(double ms)
 {
     const double dt = ms - time_, iv = 1000.0 / std::max(0.1, static_cast<double>(b_.buildUpRate));
     time_ = std::max(time_, ms);
-    if (s_.kind != RetouchKind::Dodge || !b_.buildUp || !(dt > 0) || !std::isfinite(dt)) return {};
+    if ((s_.kind != RetouchKind::Dodge && s_.kind != RetouchKind::Burn) || !b_.buildUp || !(dt > 0) || !std::isfinite(dt)) return {};
     if (dt > iv * 512) {
         // Une longue attente ne rejoue pas tout son retard
         timeAcc_ = 0;
@@ -601,16 +601,22 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
                         dodgeBurn(t, s_.exposure, s_.range, burn, s_.protectTones);
                 };
                 float t[3];
-                if (nk <= prev || nk >= 1 - 1e-6f) {
-                    if (nk <= prev || prev >= 1 - 1e-6f) {
-                        // Le trait a déjà ici tout son effet : seul un tampon de l'aérographe, pointeur immobile, éclaircit
-                        // encore, depuis le pixel courant (PhotoCraft, tone_stroke)
-                        if (!timed) continue;
-                        prev = 1;
-                        toned(px, t);
-                        for (int c = 0; c < 3; ++c) px[c] += (t[c] - px[c]) * k;
-                        continue;
+                if (nk <= prev || prev >= 1 - 1e-6f) {
+                    // L’aérographe repart du pixel courant. Densité + s’arrête au résultat
+                    // d’un passage à 100 % sur le pixel d’origine (#12665).
+                    if (!timed) continue;
+                    prev = 1;
+                    toned(px, t);
+                    float limit[4];
+                    if (burn) {
+                        backdrop(box.x + x, box.y + y, limit);
+                        dodgeBurn(limit, 1, s_.range, true, s_.protectTones);
                     }
+                    for (int c = 0; c < 3; ++c) {
+                        const float next = px[c] + (t[c] - px[c]) * k;
+                        px[c] = burn ? std::clamp(next, std::min(limit[c], px[c]), std::max(limit[c], px[c])) : next;
+                    }
+                    continue;
                 }
                 prev = nk;
                 float o[4];

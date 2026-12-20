@@ -180,6 +180,7 @@ public:
     // Nouveau calque transparent au-dessus du calque actif (en haut du groupe si c'est un groupe ; en haut de la pile
     // sans calque actif) ; il devient actif. Renvoie son index.
     int addLayer(std::string name, std::shared_ptr<const FilterLayer> filter = {});
+    // Groupe vide au-dessus de la sélection, sans couper le masque d'écrêtage.
     int addGroup(std::string name);
     // Calque › Style de calque › Créer un calque : chaque effet visible du calque i devient un calque de pixels
     // (« Ombre portée de Calque 1 »), avec le mode et l'opacité de l'effet. Ombre portée, lueur externe, contour
@@ -189,7 +190,7 @@ public:
     // Masque d'écrêtage : peut-on écrêter le calque i sur celui du dessous (pas le plus bas de son groupe, pas
     // l'arrière-plan) ; Annuler le masque d'écrêtage libère aussi les calques écrêtés au-dessus de lui
     bool canClip(int i) const;
-    bool setClipped(int i, bool on);  // groupe vide, placé comme un nouveau calque
+    bool setClipped(int i, bool on);
     bool removeLayer(int i);         // un groupe part avec son contenu ; refuse de vider la pile
     int duplicateLayer(int i);       // un groupe est copié avec son contenu ; renvoie l'index de la copie
     bool moveLayer(int from, int to); // ancienne forme (pile sans groupe) : le bloc de from arrive en to
@@ -298,6 +299,7 @@ public:
 
 private:
     friend class NativeCompositor;
+    int insertNewLayer(Layer layer);
     using CompositePixels = std::vector<std::array<float, 4>>;
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
     // composite() d'un document qui n'est pas en RVB 8 bits

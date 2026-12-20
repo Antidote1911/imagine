@@ -2,7 +2,7 @@
 // Esquisse, Esthétiques, Textures), appliqués comme une pile de calques d'effet, du premier au dernier.
 //
 // Réglages (noms, bornes, valeurs par défaut, choix) et calculs : ceux de PhotoCraft (crates/algo/src/artistic.rs,
-// artistic_fx.rs, cutout/), qui les a relevés sur les boîtes de Photoshop ; les rendus sont ses approximations.
+// artistic_fx.rs, cutout/), avec des adaptations pour Chrome et la trame à points d’après des mires Photoshop.
 // Chaque effet travaille sur la couleur sRGB non prémultipliée (l'alpha est gardé) ; bruits, traits et textures
 // dépendent de la position dans le document, pas du découpage.
 #pragma once
@@ -57,7 +57,7 @@ struct Effect {
 
 Effect makeEffect(int filter); // valeurs par défaut, encre noire sur papier blanc
 
-// Pixels lus autour d'un pixel par la pile (effets visibles) ; très grand avec Découpage, qui lit toute l'image
+// Pixels lus autour d'un pixel par la pile (effets visibles) ; très grand si toute l'image est nécessaire
 int reach(const std::vector<Effect>& effects);
 
 // Applique les effets visibles, dans l'ordre, à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document).

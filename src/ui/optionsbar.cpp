@@ -808,8 +808,7 @@ void OptionsBar::retouchPage(RetouchPage& page, Tool tool)
         l->addWidget(page.range);
         l->addWidget(new QLabel(tr("Exposition :")));
         l->addWidget(page.exposure = percent(50));
-        // L'aérographe de Densité − éclaircit tant que le pointeur reste immobile ; PhotoCraft n'en a pas pour Densité +
-        if (tool == Tool::Dodge) l->addWidget(airbrushButton([this] { return &tools_->retouchSettings(Tool::Dodge).brush; }));
+        l->addWidget(airbrushButton([this, tool] { return &tools_->retouchSettings(tool).brush; }));
         angle();
         l->addWidget(page.protectTones = new QCheckBox(tr("Protéger les tons")));
     }

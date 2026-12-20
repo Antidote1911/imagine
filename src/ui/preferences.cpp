@@ -180,6 +180,7 @@ Preferences Preferences::load()
     p.shiftKeyForTools = s.value(QStringLiteral("prefs/shiftKeyForTools"), p.shiftKeyForTools).toBool();
     p.resizeImageDuringPlace = s.value(QStringLiteral("prefs/resizeImageDuringPlace"), p.resizeImageDuringPlace).toBool();
     p.alwaysCreateSmartObjectsWhenPlacing = s.value(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), p.alwaysCreateSmartObjectsWhenPlacing).toBool();
+    p.createNewLayerWhenBrushing = s.value(QStringLiteral("prefs/createNewLayerWhenBrushing"), p.createNewLayerWhenBrushing).toBool();
     p.skipTransformWhenPlacing = s.value(QStringLiteral("prefs/skipTransformWhenPlacing"), p.skipTransformWhenPlacing).toBool();
     p.openAsTabs = s.value(QStringLiteral("prefs/openAsTabs"), p.openAsTabs).toBool();
     p.showTooltips = s.value(QStringLiteral("prefs/showTooltips"), p.showTooltips).toBool();
@@ -278,6 +279,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/shiftKeyForTools"), shiftKeyForTools);
     s.setValue(QStringLiteral("prefs/resizeImageDuringPlace"), resizeImageDuringPlace);
     s.setValue(QStringLiteral("prefs/alwaysCreateSmartObjectsWhenPlacing"), alwaysCreateSmartObjectsWhenPlacing);
+    s.setValue(QStringLiteral("prefs/createNewLayerWhenBrushing"), createNewLayerWhenBrushing);
     s.setValue(QStringLiteral("prefs/skipTransformWhenPlacing"), skipTransformWhenPlacing);
     s.setValue(QStringLiteral("prefs/openAsTabs"), openAsTabs);
     s.setValue(QStringLiteral("prefs/showTooltips"), showTooltips);
@@ -465,6 +467,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* skipTransformWhenPlacing = check(QCoreApplication::translate("Preferences", "Ignorer la transformation lors du placement"), prefs.skipTransformWhenPlacing);
     skipTransformWhenPlacing->setObjectName(QStringLiteral("prefsSkipPlaceTransform"));
     generalOptions->addWidget(skipTransformWhenPlacing);
+    auto* brushLayer = check(QCoreApplication::translate("Preferences", "Créer un calque en peignant sur du texte ou un objet dynamique"), prefs.createNewLayerWhenBrushing);
+    brushLayer->setObjectName(QStringLiteral("prefsCreateNewLayerWhenBrushing"));
+    generalOptions->addWidget(brushLayer);
     // Réinitialiser toutes les boîtes d'avertissement (Photoshop, PhotoCraft) : après confirmation
     auto* warnings = new QPushButton(QCoreApplication::translate("Preferences", "Réinitialiser toutes les boîtes d'avertissement"));
     warnings->setObjectName(QStringLiteral("prefsResetWarnings"));
@@ -1269,6 +1274,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.resizeImageDuringPlace = resizeImageDuringPlace->isChecked();
     prefs.alwaysCreateSmartObjectsWhenPlacing = alwaysCreateSmartObjectsWhenPlacing->isChecked();
     prefs.skipTransformWhenPlacing = skipTransformWhenPlacing->isChecked();
+    prefs.createNewLayerWhenBrushing = brushLayer->isChecked();
     prefs.openAsTabs = openAsTabs->isChecked();
     prefs.showTooltips = tooltips->isChecked();
     prefs.quietMode = quiet->isChecked();

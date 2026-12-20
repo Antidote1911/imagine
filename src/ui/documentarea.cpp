@@ -208,7 +208,10 @@ void DocumentArea::removeDocument(int index)
     if (view) {
         view->hide();
         view->setParent(nullptr);
-        view->deleteLater();
+        // La vue sort aussitôt des documents de la fenêtre. La page reste son propriétaire
+        // jusqu'à la suppression différée, même si la fenêtre est détruite avant le prochain
+        // tour de boucle. La vue ne doit jamais survivre aux outils de cette fenêtre.
+        connect(page, &QObject::destroyed, view, [view] { delete view; });
     }
     page->deleteLater();
     // Les onglets restants peuvent tous être masqués (fenêtres flottantes) : la barre ne choisit alors aucun document

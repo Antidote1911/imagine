@@ -1,4 +1,5 @@
 #include "imageio.h"
+#include "jpegreader.h"
 #include "rawopen.h"
 #include "psdfiles.h"
 #include "fileinfodialog.h"
@@ -283,9 +284,11 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
         return true;
     }
+    const bool jpeg = data.startsWith("\xff\xd8");
+    const bool openJpeg = jpeg && (format.isEmpty() || format == "jpeg" || format == "jpg");
     // Targa, DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm (PhotoCraft) : d'après le contenu, sinon
     // l'extension (Targa n'a pas de signature sûre) ; Ouvrir sous : le format choisi
-    {
+    if (!openJpeg) {
         const std::vector<uint8_t> all = bytesOf(data);
         img::RasterFormat raster = img::rasterFormatForSuffix(format.toStdString());
         if (format.isEmpty()) {
@@ -314,6 +317,29 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         reader.setDecideFormatFromContent(false);
     }
     reader.setAutoTransform(true); // orientation EXIF
+    if (openJpeg) {
+        const QSize size = reader.size();
+        if (size.isValid() && uint64_t(size.width()) * size.height() * 4 >= (32u << 20) &&
+            reader.transformation() == QImageIOHandler::TransformationNone) {
+            // Garder de la place pour la vue, les autres documents et le système.
+            const uint64_t free = availableMemory();
+            const uint64_t limit = QImageReader::allocationLimit() > 0 ? uint64_t(QImageReader::allocationLimit()) << 20 : 1ull << 32;
+            const uint64_t budget = free && sizeof(void*) == 8 ? free - free / 4 : limit;
+            const QByteArray icc = jpegIcc(data);
+            const auto profile = icc.isEmpty() ? img::IccProfilePtr{} : img::IccProfile::parse(bytesOf(icc));
+            const auto result = readJpegBands(data, doc, background, profile, budget);
+            if (result == JpegRead::Read) {
+                if (const double dpi = jpegDpi(data); dpi > 0) doc.resolution = dpi;
+                doc.sourceJpegQuality = img::jpegFileQuality(bytes);
+                if (shown) *shown = {};
+                return true;
+            }
+            if (result == JpegRead::TooLarge || result == JpegRead::Invalid) {
+                error = result == JpegRead::TooLarge ? tr("Mémoire insuffisante pour ouvrir cette image JPEG.") : tr("Impossible de décoder cette image JPEG.");
+                return false;
+            }
+        }
+    }
     const QImage image = reader.read();
     if (image.isNull()) {
         error = reader.errorString();
@@ -321,7 +347,6 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     }
     if (shown) *shown = image;
     const PngHead png = pngHead(data);
-    const bool jpeg = data.startsWith("\xff\xd8");
     double dpi = png.type >= 0 ? png.dpi : jpeg ? jpegDpi(data) : 0;
     // Les autres formats : la densité que Qt a lue, sauf celle qu'il met quand le fichier n'en dit rien
     if (png.type < 0 && !jpeg && image.dotsPerMeterX() != QImage(1, 1, QImage::Format_RGB32).dotsPerMeterX()) dpi = image.dotsPerMeterX() * 0.0254;

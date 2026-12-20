@@ -883,6 +883,39 @@ std::vector<float> filledColour(int w, int h, size_t ch, const std::vector<float
     return out;
 }
 
+// Sans point commun, les images restent chacune à l’origine du panorama. Un masque
+// révèle les images du dessous là où elles sont opaques (PhotoCraft #16709).
+void blendUnaligned(Document& doc, const std::vector<MergeSource>& sources)
+{
+    const size_t n = sources.size();
+    int width = 0;
+    for (const auto& source : sources) width = std::max(width, source.doc.width());
+    for (int i = 0; i < doc.layerCount(); ++i) doc.layer(i).mask.emplace(0);
+    // Une bande à la fois, sans créer d’image pleine taille pour chaque masque.
+    std::vector<uint8_t> covered(static_cast<size_t>(width) * kTile);
+    std::vector<float> mask(covered.size()), rgba(covered.size() * 4);
+    for (int y = 0; y < doc.height(); y += kTile) {
+        std::fill(covered.begin(), covered.end(), 0);
+        for (size_t i = 0; i < n; ++i) {
+            const Document& source = sources[n - 1 - i].doc;
+            if (source.height() <= y) continue;
+            const Rect band{0, y, source.width(), std::min(kTile, source.height() - y)};
+            Layer& l = doc.layer(static_cast<int>(i));
+            readRgba(l.pixels, l.pixels.color().get(), band, rgba.data());
+            bool visible = false;
+            for (int row = 0; row < band.h; ++row)
+                for (int x = 0; x < band.w; ++x) {
+                    const size_t pos = static_cast<size_t>(row) * band.w + x;
+                    auto& opaque = covered[static_cast<size_t>(row) * width + x];
+                    mask[pos] = opaque ? 0.f : 1.f;
+                    visible |= !opaque;
+                    if (rgba[4 * pos + 3] >= 1) opaque = 1;
+                }
+            if (visible) writeCoverage(l.mask->pixels, doc.color.format.sample, band, mask.data());
+        }
+    }
+}
+
 bool panoramaFits(double w, double h) { return w > 0 && h > 0 && w <= 30000 && h <= 30000 && w * h <= 6e8; }
 
 } // namespace
@@ -912,7 +945,11 @@ PhotomergeResult photomerge(std::vector<MergeSource> sources, const PhotomergeOp
         create(out.width, out.height);
         std::vector<Layer> layers;
         for (size_t i = n; i-- > 0;) layers.push_back(sources[i].doc.layer(0));
-        out.doc->restore(std::move(layers), 0);
+        out.doc->restore(std::move(layers), options.blend ? static_cast<int>(n) - 1 : 0);
+        if (options.blend) {
+            out.before = *out.doc;
+            blendUnaligned(*out.doc, sources);
+        }
         return out;
     }
     std::vector<size_t> placed;

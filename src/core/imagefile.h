@@ -1,6 +1,6 @@
 // Images à plat dans leur format d'origine : TIFF, OpenEXR et Radiance HDR (règles de PhotoCraft, craft image-codecs et
 // crates/io/src/flat.rs), et le passage du document à l'image et retour sans perdre la profondeur ni le profil.
-// PNG, JPEG et les autres formats sont lus et écrits par Qt (src/ui/imageio.h) à partir de la même image.
+// PNG, JPEG et les autres formats passent par src/ui/imageio.h.
 #pragma once
 
 #include "document.h"

@@ -284,7 +284,7 @@ protected:
 
 FilterFn galleryRender(const std::vector<g::Effect>& stack, img::Rect docBounds)
 {
-    // Découpage trace ses zones sur tout le document. Les autres filtres suivent le calque hors du document.
+    // Découpage, Chrome et la trame à points demandent le document entier.
     const auto reach = g::reach(stack) >= 1 << 20 ? img::FilterReach::Canvas : img::FilterReach::Layer;
     const auto render = [stack, docBounds](img::FloatImage& px, int w, int h, int x0, int y0) {
         g::apply(stack, px, w, h, x0, y0, docBounds);

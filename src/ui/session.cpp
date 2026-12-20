@@ -1022,11 +1022,18 @@ void Session::syncLayerPath()
     if (doc_.activePath != before) emit pathsChanged();
 }
 
-void Session::addLayer()
+void Session::beginBrushLayer()
 {
     beforeTargetChange();
-    doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+    const int index = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
+    if (!doc_.color.format.plainRgb8()) doc_.layer(index).pixels.setColor(std::make_shared<const img::DocumentColor>(doc_.color));
+    doc_.refreshGroupLocks();
     emit layersChanged();
+}
+
+void Session::addLayer()
+{
+    beginBrushLayer();
     commit(tr("Nouveau calque"));
 }
 

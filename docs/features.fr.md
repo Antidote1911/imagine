@@ -706,7 +706,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Chaque outil retient sa forme prédéfinie ; `,` et `.` passent à la précédente ou à la suivante, ← et → tournent la pointe
 - Pinceau mélangeur : combinaisons toutes prêtes (Sec, Humide, Mouillé…)
 
+- Dans **Préférences › Général**, activez **Créer un calque en peignant sur du texte ou un objet dynamique**
+  pour peindre au Pinceau sur un calque de pixels juste au-dessus. Le texte ou l’objet reste modifiable.
+  Annuler le premier trait retire aussi ce nouveau calque. L’option est désactivée par défaut.
+
 ## Retouche
+
+- Avec **Densité +**, activez l’aérographe et maintenez le pointeur en place pour assombrir la zone
+  progressivement, jusqu’au résultat d’un passage à 100 % d’exposition.
 
 - Outils de retouche (règles de PhotoCraft, mesurées sur Photoshop) : Goutte d'eau, Netteté (Protéger les
   détails), Doigt (peinture au doigt), Densité − et + (plage, exposition, Protéger les tons), Eponge
@@ -922,6 +929,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
   Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
   leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
+  Chrome utilise les variations de gris pour placer les reflets. Le Motif de demi-teintes à points
+  aligne la trame sur le document et adapte le contraste au gris moyen. Après modification d’un
+  filtre dynamique, le rendu peut différer de celui de Photoshop, surtout sur les contours très contrastés.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
   des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
   règle la précision du tracé dans les détails.
@@ -1060,7 +1070,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Édition › Alignement automatique des calques : six projections (automatique, perspective, collage, cylindrique, sphérique,
   repositionner), suppression du vignetage et distorsion géométrique ; Fusion automatique des calques : panorama ou pile
   d'images (mise au point étendue), tons et couleurs continus, remplissage des zones transparentes
-- Fichier › Automatisation › Photomerge : un panorama à partir d'un dossier ou des documents ouverts
+- **Fichier › Automatisation › Photomerge** crée un panorama à partir d’un dossier ou des documents ouverts.
+  Si aucune image ne s’aligne, la commande garde les sources dans des calques séparés. Quand la fusion
+  est activée, des masques limitent les recouvrements et l’instantané initial conserve les sources sans masque.
+  Le remplissage des bords nécessite un alignement.
 - Fichier › Automatisation › Fusion HDR Pro : au moins deux expositions (fichiers, dossier ou documents ouverts) fusionnées
   en une image à grande gamme dynamique : expositions d'après l'EXIF (ou données à la main), alignement automatique,
   suppression des fantômes, et un résultat 32 bits ou 16/8 bits par Adaptation locale, Égaliser l'histogramme, Exposition
@@ -1107,6 +1120,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
   Imagine signale les modes sans équivalent et les enregistre en Normal.
 - Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, WebP, TIFF et BMP.
+- Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
+  limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
+  EXIF passent par le lecteur Qt.
 - HEIF, HEIC et AVIF. Imagine ouvre l’image principale avec sa transparence et son profil ICC.
   Les sources 10 et 12 bits s’ouvrent en 16 bits. Les transferts HDR PQ et HLG ne sont pas reproduits.
 - Les TIFF conservent les calques, groupes et masques dans les blocs Photoshop, ainsi qu’une image

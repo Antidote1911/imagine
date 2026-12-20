@@ -187,6 +187,10 @@ Copyright 2008-2025 LibRaw LLC et les contributeurs de LibRaw.
 Bibliothèque liée dynamiquement pour la lecture des fichiers RAW, sous licence GNU LGPL 2.1
 (licenses/LICENSE-LGPL-2.1.txt). Sources et versions disponibles sur https://www.libraw.org/.
 
+libjpeg-turbo
+This software is based in part on the work of the Independent JPEG Group.
+Voir licenses/LICENSE-libjpeg-turbo.txt et licenses/README-ijg.txt.
+
 libheif, Copyright (c) Dirk Farin et les contributeurs de libheif.
 Bibliothèque liée dynamiquement pour la lecture de HEIF, HEIC et AVIF, sous GNU LGPL 3
 (licenses/LICENSE-LGPL-3.0.txt et licenses/LICENSE-GPL-3.0.txt).

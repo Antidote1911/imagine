@@ -280,6 +280,7 @@ endif()
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport Network LinguistTools)
+find_package(JPEG REQUIRED) # grands JPEG séquentiels, par bandes
 if(UNIX AND NOT APPLE)
     # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)
@@ -392,6 +393,7 @@ add_library(imagine_ui STATIC
     src/ui/swatchespanel.h src/ui/swatchespanel.cpp
     src/ui/session.h      src/ui/session.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
+    src/ui/jpegreader.h   src/ui/jpegreader.cpp
     src/ui/glview.h       src/ui/glview.cpp
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
@@ -458,7 +460,7 @@ set(IMAGINE_REVISION "" CACHE STRING "Révision de la construction pour les rapp
 if(IMAGINE_REVISION MATCHES "^[0-9a-fA-F]+$")
     target_compile_definitions(imagine_ui PRIVATE IMAGINE_REVISION="${IMAGINE_REVISION}")
 endif()
-target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB harfbuzz::harfbuzz)
+target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB JPEG::JPEG harfbuzz::harfbuzz)
 if(UNIX AND NOT APPLE AND TARGET Qt6::GuiPrivate)
     # QX11Info pour les pipettes sur un bureau X11 sans compositeur.
     target_link_libraries(imagine_ui PRIVATE Qt6::GuiPrivate)
@@ -523,6 +525,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

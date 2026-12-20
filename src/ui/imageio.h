@@ -1,5 +1,5 @@
 // Lecture et écriture des images à plat sans perdre le mode, la profondeur ni le profil. PNG, JPEG, BMP… passent par
-// Qt ; TIFF, OpenEXR et Radiance HDR par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent) ; Targa,
+// Qt, sauf les grands JPEG séquentiels (jpegreader.h) ; TIFF, OpenEXR et Radiance HDR par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent) ; Targa,
 // DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm par core/rastercodecs.h.
 #pragma once
 
