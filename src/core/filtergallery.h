@@ -63,7 +63,7 @@ Effect makeEffect(int filter); // valeurs par défaut, encre noire sur papier bl
 int reach(const std::vector<Effect>& effects);
 
 // Applique les effets visibles, dans l'ordre, à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document).
-// bounds : le document (centre des cercles de Motif de demi-teintes et de la lumière de Vitrail).
+// bounds : limites du document pour centrer les motifs, les éclairages et les reflets.
 void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int x0, int y0, const Rect& bounds);
 
 // Pile en texte (réglages gardés d'une ouverture à l'autre, filtres dynamiques, actions)

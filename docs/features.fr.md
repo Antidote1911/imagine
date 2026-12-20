@@ -941,6 +941,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Fresque et Aquarelle renforcent les ombres dans les détails fins. Le contraste tient compte
   de toute l’image, même quand elle ne contient ni noir ni blanc. Placage de texture et Crayon
   Conté partagent quatre reliefs calculés par Imagine. Leur grain peut différer de celui de Photoshop.
+  Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
+  Sous-couche mélange les couleurs et laisse apparaître la texture selon le contraste local.
+  Emballage plastique centre son reflet sur le document et le déforme suivant les variations de ton.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.

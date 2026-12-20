@@ -42,6 +42,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Diagonales et Contour lumineux. La balance des directions mélange les deux traits autour
       des changements de ton. Le contour compare les extrêmes locaux de chaque canal après lissage
       médian. Sur les quatre mires, les 260 rendus correspondent à Photoshop 28.1 au pixel près.
+- [x] Emballage plastique. Les pentes déplacent le reflet sur les deux axes du document.
+      Le lissage précède l’éclairage. À intensité nulle, l’image reste intacte.
+- [x] Pastels et Sous-couche utilisent les quatre reliefs de Placage de texture. Pastels dépose les
+      traits sur une seule face du grain. Sous-couche préserve les aplats et montre davantage de
+      texture dans les régions contrastées.
 
 ### Version 0.28.0
 
@@ -1998,15 +2003,31 @@ de Diagonales et les 128 de Contour lumineux sont identiques aux PNG de référe
 aux bords. Ce résultat porte sur les mires RVB opaques en 8 bits. Les essais incluent les
 longueurs paires, les deux extrêmes de la balance des directions et les deux parités du lissage.
 
-Les PSD dynamiques de ces deux effets ont été réouverts et modifiés dans Imagine. Après
-rétablissement des réglages dans Photoshop, les aperçus et les images fusionnées retrouvent les
-pixels de départ. Voir `paire.log` et `controle-paire.log` dans `build/photocraft-1220/serie9`.
+Sur les 660 comparaisons, 656 écarts moyens diminuent. Les quatre essais de Pastels sans
+relief et à longueur nulle étaient déjà exacts. Voici l’écart RVB moyen sur 255 avec les réglages
+initiaux. Les quatre dernières colonnes donnent les résultats après correction.
+
+| Filtre | RVB avant | RVB | Transitions | Textures | Rampe |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Diagonales | 16,15 | 0 | 0 | 0 | 0 |
+| Contour lumineux | 15,26 | 0 | 0 | 0 | 0 |
+| Emballage plastique | 16,83 | 0,10 | 0,12 | 0,36 | 0,07 |
+| Pastels | 21,73 | 7,28 | 4,95 | 11,25 | 5,97 |
+| Sous-couche | 12,20 | 5,56 | 5,31 | 13,52 | 7,53 |
+
+Les cinq PSD dynamiques ont été rouverts et modifiés dans Imagine, puis relus en PSD et PSB.
+Après rétablissement des réglages dans Photoshop, les cinq aperçus et les cinq images fusionnées
+retrouvent les pixels de départ. Voir `comparaisons-final.csv`, `aller-retour.log` et
+`validation.log` dans `build/photocraft-1220/serie9`.
 
 ### PSD et PSB, ce qui reste
 
-- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Pastels
-      (21,73 sur 255), Emballage plastique (16,83) et Sous-couche (12,20).
+- [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par
+      Barbouillage (10,86 sur 255), Croisillons (10,69), Verre (10,36), Couteau à palette (9,87)
+      et Contour accentué (7,05).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
+- [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
+      surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
       et le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de Fresque et
       d’Aquarelle sur les détails fins.

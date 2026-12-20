@@ -21980,9 +21980,64 @@ void testFilterGallery()
         g::apply({e}, primaries, 3, 1, 0, 0, {0, 0, 3, 1});
         CHECK(primaries[0] == 1 && primaries[4] == 1 && primaries[8] == 1);
     }
+    // Pastels au relief nul doit restituer l’original, y compris les
+    // pixels translucides. Sur une toile en relief, l’inversion change
+    // le côté du fil sur lequel se dépose le pigment.
+    {
+        auto e = g::makeEffect(g::find("roughPastels"));
+        e.set("strokeLength", 40);
+        e.set("relief", 0);
+        auto p = src;
+        g::apply({e}, p, w, h, 0, 0, bounds);
+        CHECK(p == src && g::reach({e}) == 0);
+        e.set("relief", 20);
+        CHECK(g::reach({e}) == 49);
+        auto inverse = p;
+        g::apply({e}, p, w, h, 0, 0, bounds);
+        e.set("invert", 1);
+        g::apply({e}, inverse, w, h, 0, 0, bounds);
+        CHECK(p != src && inverse != src);
+        for (size_t i = 0; i < p.size(); ++i)
+            CHECK(p[i] == src[i] || inverse[i] == src[i]);
+    }
+    // Sous-couche ne marque pas les aplats. Sans relief, la couverture
+    // élargit la transition sans effacer le bord de la marche.
+    {
+        auto e = g::makeEffect(g::find("underpainting"));
+        img::FloatImage flat(96 * 4, 126.f / 255);
+        auto p = flat;
+        g::apply({e}, p, 96, 1, 0, 0, {0, 0, 96, 1});
+        for (size_t i = 0; i < p.size(); ++i) CHECK(std::abs(p[i] - flat[i]) < 1e-6f);
+        e.set("relief", 0);
+        for (int x = 0; x < 96; ++x) std::fill_n(&flat[4 * x], 3, x < 48 ? 0.f : 1.f);
+        p = flat;
+        g::apply({e}, p, 96, 1, 0, 0, {0, 0, 96, 1});
+        CHECK(std::abs(255 * p[4 * 47] - 97) < 3 && std::abs(255 * p[4 * 48] - 156) < 3);
+        CHECK(p[4 * 40] > 0.1f && p[4 * 34] == 0);
+        e.set("textureCoverage", 0);
+        g::apply({e}, flat, 96, 1, 0, 0, {0, 0, 96, 1});
+        CHECK(flat[4 * 40] == 0 && flat[4 * 47] < p[4 * 47]);
+    }
+    // Emballage plastique sur un aplat gris. La lumière dépend de la
+    // distance au centre du document et reste fixe si on décale l’origine.
+    {
+        auto e = g::makeEffect(g::find("plasticWrap"));
+        const img::FloatImage flat(192 * 96 * 4, 126.f / 255);
+        auto p = flat;
+        g::apply({e}, p, 192, 96, -37, 10, {-37, 10, 192, 96});
+        const auto tone = [&](int x, int y) { return int(std::lround(255 * p[4 * (y * 192 + x)])); };
+        CHECK(tone(96, 48) == 222);
+        CHECK(std::abs(tone(104, 56) - 163) <= 1);
+        CHECK(tone(132, 48) == 114 && tone(60, 48) == 114);
+        CHECK(tone(0, 0) == 126 && p[4 * (48 * 192 + 96) + 3] == flat[3]);
+        e.set("highlightStrength", 0);
+        p = src;
+        g::apply({e}, p, w, h, 0, 0, bounds);
+        CHECK(p == src);
+    }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);
