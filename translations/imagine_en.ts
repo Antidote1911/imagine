@@ -5483,6 +5483,30 @@ or drop a file in the window.</translation>
 <context>
     <name>FilterGallery</name>
     <message>
+        <source>Si Photoshop recalcule ce filtre dynamique, il utilisera « %1 ».</source>
+        <translation>If Photoshop recalculates this Smart Filter, it will use “%1”.</translation>
+    </message>
+    <message>
+        <source>Charger une texture…</source>
+        <translation>Load Texture…</translation>
+    </message>
+    <message>
+        <source>Images (%1)</source>
+        <translation>Images (%1)</translation>
+    </message>
+    <message>
+        <source>Impossible de lire la texture.</source>
+        <translation>Could not read the texture.</translation>
+    </message>
+    <message>
+        <source>Personnalisée (%1 × %2)</source>
+        <translation>Custom (%1 × %2)</translation>
+    </message>
+    <message>
+        <source>Incorporer l’image en niveaux de gris, jusqu’à %1 px de côté.</source>
+        <translation>Embed a grayscale copy of the image, up to %1 px on its longest side.</translation>
+    </message>
+    <message>
         <source>Crayon de couleur</source>
         <translation>Colored Pencil</translation>
     </message>

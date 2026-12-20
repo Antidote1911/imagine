@@ -997,6 +997,17 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
             if (e.get(p.key) != v->number) return {};
         }
     }
+    // Extension d'Imagine. TxtT reste le dernier motif standard choisi
+    // pour les lecteurs qui ignorent la tuile de niveaux de gris.
+    if (const auto* surface = d.get("imagineTexture")) {
+        if (surface->type != Value::Type::Raw || surface->raw.size() < 4) return {};
+        Reader r(surface->raw);
+        const int w = r.u16(), h = r.u16();
+        if (w < 1 || h < 1 || w > gallery::Texture::maxSide || h > gallery::Texture::maxSide ||
+            r.remaining() != static_cast<size_t>(w * h)) return {};
+        if (!e.setTexture(w, h, Bytes(r.rest().begin(), r.rest().end()))) return {};
+        ++read;
+    }
     if (d.items.size() != read) return {};
     return e;
 }
@@ -1066,6 +1077,13 @@ std::optional<Descriptor> galleryItem(const SmartFilter& f)
             }
         }
         if (def.glow) effect.with("Clr ", Value::obj(colorToDesc(e.color)));
+        if (const auto* texture = e.texture()) {
+            Writer data;
+            data.u16(static_cast<uint16_t>(texture->w));
+            data.u16(static_cast<uint16_t>(texture->h));
+            data.bytes(texture->pixels);
+            effect.with("imagineTexture", Value::rawData(std::move(data.out)));
+        }
         if (single) filter = std::move(effect);
         else {
             effect.with("GEfk", type).with("GELv", Value::boolean(e.visible));

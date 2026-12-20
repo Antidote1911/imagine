@@ -19602,6 +19602,26 @@ static void testPsdSmartFilters()
         auto blue = gallery::makeEffect(gallery::find("neonGlow"));
         roundTrip({neon});
         roundTrip({blue, neon});
+        auto glass = gallery::makeEffect(gallery::find("glass"));
+        glass.set("texture", 2);
+        CHECK(glass.setTexture(3, 2, {0, 64, 128, 192, 254, 255}));
+        roundTrip({glass});
+        roundTrip({blue, glass, neon});
+        auto withTexture = itemOf({glass});
+        CHECK(withTexture && withTexture->obj("Fltr"));
+        if (withTexture && withTexture->obj("Fltr")) {
+            auto fx = *withTexture->obj("Fltr");
+            CHECK(fx.get("imagineTexture") && fx.get("imagineTexture")->raw.size() == 10);
+            fx.erase("imagineTexture");
+            withTexture->set("Fltr", psd::Value::obj(fx));
+            const auto fallback = gallery::recorded(psd::filterFromItem(*withTexture).values);
+            CHECK(fallback.size() == 1 && fallback.front().choice("texture") == "canvas");
+            for (const psd::Bytes& data : {psd::Bytes{0, 2}, psd::Bytes{0, 3, 0, 2, 255}, psd::Bytes{255, 255, 255, 255}}) {
+                fx.set("imagineTexture", psd::Value::rawData(data));
+                withTexture->set("Fltr", psd::Value::obj(fx));
+                CHECK(psd::filterFromItem(*withTexture).command == "psd.unsupportedFilter");
+            }
+        }
         auto oldNeon = itemOf({neon});
         if (oldNeon && oldNeon->obj("Fltr")) {
             auto fx = *oldNeon->obj("Fltr");
@@ -21770,6 +21790,42 @@ void testFilterGallery()
         CHECK((corner() == std::array<int, 6>{85, 85, 114, 142, 170, 170}));
         e.set("directionBalance", 0);
         CHECK((corner() == std::array<int, 6>{}));
+    }
+    // Motifs chargés. Même tuile rectangulaire à la relecture. Modifier
+    // un exemplaire du calque ne doit pas toucher les autres exemplaires.
+    {
+        std::vector<uint8_t> tile(7 * 9);
+        for (size_t i = 0; i < tile.size(); ++i) tile[i] = static_cast<uint8_t>(i * 43);
+        for (const char* key : {"texturizer", "glass", "roughPastels", "underpainting", "conteCrayon"}) {
+            auto e = g::makeEffect(g::find(key));
+            CHECK(e.setTexture(7, 9, tile));
+            auto preset = e;
+            preset.set("texture", 0);
+            CHECK(!preset.texture() && e.texture() && e.choice("texture") == "custom");
+            const auto saved = g::encode({preset, e});
+            auto replay = g::recorded({"b:1", "l:1#" + saved});
+            CHECK(replay.size() == 2 && g::encode(replay) == saved);
+            if (replay.size() != 2) continue;
+            CHECK(!replay[0].texture() && replay[1].texture() && replay[1].texture()->pixels == tile);
+            auto imported = src, copy = src, builtIn = src;
+            g::apply({e}, imported, w, h, 0, 0, bounds);
+            g::apply({replay[1]}, copy, w, h, 0, 0, bounds);
+            g::apply({preset}, builtIn, w, h, 0, 0, bounds);
+            CHECK(copy == imported && imported != builtIn);
+            for (size_t i = 3; i < src.size(); i += 4) CHECK(imported[i] == src[i]);
+            e.set("scaling", 50);
+            e.set("invert", 1);
+            CHECK(e.setTexture(1, 1, {128}));
+            auto flat = src;
+            g::apply({e}, flat, w, h, 0, 0, bounds);
+            if (e.filter == g::find("glass") || e.filter == g::find("texturizer")) CHECK(flat == src);
+        }
+        std::vector<g::Effect> stack{pastels};
+        for (const char* data : {"glass;surface=0,3,AQ==", "glass;surface=3,1,AQ==", "glass;surface=513,2,",
+                                 "dryBrush;surface=1,1,AQ==", "glass;surface=1,1,?Q==", "glass;surface=1,1,AQ==;surface=1,1,AQ=="}) {
+            CHECK(!g::decode(data, stack));
+            CHECK(stack.size() == 1 && stack[0].filter == pastels.filter);
+        }
     }
     // Verre. Le rouge et le vert codent les coordonnées. Le bleu permet de
     // repérer un mélange de pixels, et l'alpha doit rester à sa place.

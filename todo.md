@@ -56,6 +56,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
       le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
 
+- [x] Charger une texture dans Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre.
+      La copie en niveaux de gris accompagne chaque effet dans la pile, les actions et les filtres
+      dynamiques. Au-delà de 512 px de côté, la copie est réduite en gardant ses proportions.
+      L’interface indique le motif utilisé si Photoshop recalcule le filtre dynamique.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -674,8 +679,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
       boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
-      libellés des réglages et des choix restent à vérifier sur un Photoshop français. « Charger une
-      texture… » manque pour Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre. Les vignettes
+      libellés des réglages et des choix restent à vérifier sur un Photoshop français. Les vignettes
       utilisent l'image ouverte et la première ouverture montre Crayon de couleur. La préférence « Afficher
       tous les groupes et noms de la Galerie de filtres » reste grisée.
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
@@ -2086,8 +2090,33 @@ Les retours de Barbouillage et de Verre complètent les trois précédents. Voir
 contrôles dans `validation.log`, les 69 déformations dans `mesure-verre` et les écarts sur
 les quatre mires dans `comparaisons-final.csv` du dossier de la série 10.
 
+**Série 11.** Textures importées, le 21 décembre 2026. Dans `build/photocraft-1220/serie11`,
+`verifier` produit cinq effets isolés et une pile des cinq en PSD et PSB. Chaque filtre contient
+une tuile de 76 × 53 px. Le script compare le rendu, la pile et l’image fusionnée après passage
+par le format Imagine. Le test d’interface `galleryTexture` charge un PSD puis un PNG, vérifie
+la taille de la copie et efface les sources avant la relecture des trois formats.
+
+```bash
+textures="$PWD/build/photocraft-1220/serie11"
+bash "$textures/verifier"
+"$outil/banc" retour "$textures/motif-glass.psd" "$sortie/verre"
+"$outil/banc" retour "$textures/motif-pile.psb" "$sortie/pile"
+for nom in verre pile
+do
+    "$textures/texture" "$sortie/$nom/retour.psd"
+done
+```
+
+Sans modification, Photoshop 28.1 conserve la tuile de Verre et les cinq tuiles de la pile.
+Les PNG obtenus sont identiques aux aperçus d’Imagine. En ramenant la déformation de 10 à 5
+avec `serie10/controle/banc dynamique`, Photoshop conserve `imagineTexture` et le nouveau réglage.
+Il recalcule toutefois Verre avec Givré. Le PNG est identique à `serie10/retours/glass.png`.
+Dans Imagine, chaque effet relit sa propre tuile. Un bloc incomplet conserve la pile en lecture seule.
+
 ### PSD et PSB, ce qui reste
 
+- [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
+      L’extension Imagine conserve la tuile, mais seul Imagine l’utilise lors du recalcul.
 - [ ] Barbouillage. Affiner Scintillement et contrôler le diamètre dans l’interface de Photoshop.
       Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Comparer Découpage sur les aplats et les textures. Pour les 18 effets variables, comparer

@@ -13,8 +13,11 @@
 #include "types.h"
 
 #include <array>
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace img::gallery {
@@ -43,6 +46,15 @@ inline constexpr const char* kCategories[6] = {"Artistic", "Brush Strokes", "Dis
 const std::vector<Filter>& filters(); // dans l'ordre de la galerie, dossier par dossier
 int find(const std::string& key);     // -1 si inconnu
 
+// Hauteurs 8 bits, sans nom de fichier ni dépendance envers le document
+// d'origine. Le côté est borné avant la mise à l'échelle (jusqu'à 200 %).
+struct Texture {
+    static constexpr int maxSide = 512;
+    int w, h;
+    std::vector<uint8_t> pixels;
+    std::string encode() const;
+};
+
 // Un calque d'effet : un filtre et ses valeurs (choix : leur rang ; cases : 0 ou 1). Couleurs sRGB, 0 à 1.
 struct Effect {
     int filter = 0;
@@ -55,6 +67,12 @@ struct Effect {
     void set(const std::string& key, float v);
     std::string choice(const std::string& key) const;
     bool flag(const std::string& key) const { return get(key) != 0; }
+    const Texture* texture() const { return texture_.get(); }
+    bool setTexture(int w, int h, std::vector<uint8_t> pixels);
+    bool setTexture(std::string_view data);
+
+private:
+    std::shared_ptr<const Texture> texture_; // partagée avec les copies du calque d'effet
 };
 
 Effect makeEffect(int filter); // valeurs par défaut, encre noire sur papier blanc

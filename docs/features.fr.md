@@ -929,6 +929,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
   Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
   leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
+  Dans Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre, **Charger une texture…**
+  utilise une image, y compris un PSD ou un PSB, comme relief. Imagine en incorpore une copie
+  en niveaux de gris dans le filtre. La transparence correspond au gris moyen. Au-delà de 512 px
+  sur le côté le plus long, la copie est réduite en gardant ses proportions. Le fichier d’origine
+  peut ensuite être déplacé. Chaque calque d’effet garde sa propre texture.
+  En PSD ou PSB, Imagine conserve cette copie dans une extension. Si Photoshop recalcule le filtre
+  dynamique, il utilise le dernier motif standard choisi. Son nom apparaît sous le bouton de chargement.
+  Pour conserver exactement le rendu dans Photoshop, appliquer le filtre sur un calque de pixels.
   Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
   entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.

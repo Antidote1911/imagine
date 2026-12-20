@@ -844,6 +844,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   also as a smart filter.
   Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
   order and visibility. An unknown option keeps the entire stack intact and read-only.
+  In Texturizer, Underpainting, Rough Pastels, Conté Crayon and Glass, **Load Texture…** uses
+  an image, including a PSD or PSB, as a height map. Imagine embeds a grayscale copy in each
+  effect layer and treats transparency as middle gray. Images over 512 px on the longest side
+  are scaled down proportionally. You can move the original file after loading it.
+  In PSD and PSB files, Imagine stores the copy in an extension. If Photoshop recalculates
+  the Smart Filter, it uses the last built-in texture you selected. Its name appears below
+  the load button. To preserve the exact appearance in Photoshop, apply the filter to a pixel layer.
   In Chrome, Detail and Smoothness control the position and width of reflections along changes
   in gray levels. Halftone Pattern aligns dots and lines to the document and places concentric
   circles at its center. Contrast uses the histogram of the entire pattern.

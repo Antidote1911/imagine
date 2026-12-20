@@ -4,7 +4,9 @@
 
 #include "adjustdialogs.h"
 #include "icons.h"
+#include "imageio.h"
 #include "pluginpreview.h"
+#include "psdfiles.h"
 #include "session.h"
 
 #include "core/document.h"
@@ -17,12 +19,14 @@
 #include <QColor>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -38,6 +42,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <numeric>
 
@@ -219,6 +224,50 @@ QString choiceLabel(const std::string& key)
     return QString::fromStdString(key);
 }
 
+std::optional<g::Texture> loadTexture(QWidget* parent)
+{
+    const auto title = tr(QT_TRANSLATE_NOOP("FilterGallery", "Charger une texture…"));
+    QStringList patterns = psdfiles::patterns();
+    for (const auto& ext : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + ext;
+    const auto filter = tr(QT_TRANSLATE_NOOP("FilterGallery", "Images (%1)")).arg(patterns.join(' '));
+    const auto path = QFileDialog::getOpenFileName(parent, title, {}, filter);
+    if (path.isEmpty()) return {};
+
+    img::Document doc;
+    QString error;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = psdfiles::matches(path) ? psdfiles::read(path, doc, error) : imageio::read(path, {}, doc, error);
+    const auto image = ok ? imageio::filePreview(doc, g::Texture::maxSide).convertToFormat(QImage::Format_RGBA8888_Premultiplied) : QImage();
+    QApplication::restoreOverrideCursor();
+    if (image.isNull()) {
+        QMessageBox::warning(parent, title, error.isEmpty() ? tr(QT_TRANSLATE_NOOP("FilterGallery", "Impossible de lire la texture.")) : error);
+        return {};
+    }
+    g::Texture result{image.width(), image.height(), {}};
+    result.pixels.reserve(static_cast<size_t>(result.w * result.h));
+    for (int y = 0; y < result.h; ++y) {
+        const auto* row = image.constScanLine(y);
+        for (int x = 0; x < result.w; ++x) {
+            const auto* p = row + 4 * x;
+            // Poser les transparences sur le gris moyen avant de calculer la hauteur.
+            const int grey = (299 * p[0] + 587 * p[1] + 114 * p[2] + 500) / 1000;
+            result.pixels.push_back(static_cast<uint8_t>(grey + (256 - p[3]) / 2));
+        }
+    }
+    return result;
+}
+
+void showTexture(QComboBox* box, int row, const g::Texture& t)
+{
+    const QSignalBlocker block(box);
+    if (box->count() == row) box->addItem(QString());
+    const QImage image(t.pixels.data(), t.w, t.h, t.w, QImage::Format_Grayscale8);
+    box->setItemIcon(row, QPixmap::fromImage(image.scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    box->setItemText(row, tr(QT_TRANSLATE_NOOP("FilterGallery", "Personnalisée (%1 × %2)")).arg(t.w).arg(t.h));
+    box->setItemData(row, QByteArray::fromStdString(t.encode()));
+    box->setCurrentIndex(row);
+}
+
 std::array<float, 3> rgb(const QColor& c) { return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())}; }
 QColor qcolor(const std::array<float, 3>& c) { return QColor::fromRgbF(c[0], c[1], c[2]); }
 
@@ -331,7 +380,8 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     // Tout l'état tient dans ce champ caché : les actions et les filtres dynamiques le relèvent et le rejouent
     auto* field = new QLineEdit(&dlg);
     field->setObjectName(QStringLiteral("galleryState"));
-    field->setMaxLength(65536);
+    // Une seule texture incorporée peut dépasser les 65 536 caractères.
+    field->setMaxLength(std::numeric_limits<int>::max());
     field->hide();
 
     // ---- Aperçu
@@ -592,12 +642,48 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
                 box->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));
                 for (const std::string& c : p.choices) box->addItem(choiceLabel(c));
                 box->setCurrentIndex(static_cast<int>(e.get(key)));
+                const int presets = box->count();
                 QObject::connect(box, &QComboBox::currentIndexChanged, box, [=](int i) {
-                    state->stack[static_cast<size_t>(state->current)].set(key, static_cast<float>(i));
+                    auto& current = state->stack[static_cast<size_t>(state->current)];
+                    if (i == presets && key == "texture") {
+                        if (!current.setTexture(box->itemData(i).toByteArray().toStdString())) return;
+                    } else {
+                        current.set(key, static_cast<float>(i));
+                    }
                     changed();
                 });
                 grid->addWidget(new QLabel(paramLabel(e.filter, key)), row, 0);
                 grid->addWidget(box, row++, 1);
+                if (key == "texture") {
+                    if (e.texture()) showTexture(box, presets, *e.texture());
+                    auto* load = new QPushButton(tr(QT_TRANSLATE_NOOP("FilterGallery", "Charger une texture…")));
+                    load->setObjectName(QStringLiteral("galleryLoadTexture"));
+                    load->setAutoDefault(false);
+                    load->setToolTip(tr(QT_TRANSLATE_NOOP("FilterGallery", "Incorporer l’image en niveaux de gris, jusqu’à %1 px de côté.")).arg(g::Texture::maxSide));
+                    grid->addWidget(load, row++, 0, 1, 2);
+                    auto* fallback = new QLabel;
+                    fallback->setObjectName(QStringLiteral("galleryTextureFallback"));
+                    fallback->setWordWrap(true);
+                    grid->addWidget(fallback, row++, 0, 1, 2);
+                    const auto explain = [=] {
+                        const auto& current = state->stack[static_cast<size_t>(state->current)];
+                        fallback->setVisible(current.texture() != nullptr);
+                        if (!current.texture()) return;
+                        const auto preset = box->itemText(static_cast<int>(current.get("texture")));
+                        fallback->setText(tr(QT_TRANSLATE_NOOP("FilterGallery", "Si Photoshop recalcule ce filtre dynamique, il utilisera « %1 ».")).arg(preset));
+                    };
+                    explain();
+                    QObject::connect(box, &QComboBox::currentIndexChanged, fallback, explain);
+                    QObject::connect(load, &QPushButton::clicked, box, [=] {
+                        auto t = loadTexture(load);
+                        if (!t) return;
+                        auto& current = state->stack[static_cast<size_t>(state->current)];
+                        if (!current.setTexture(t->w, t->h, std::move(t->pixels))) return;
+                        showTexture(box, presets, *current.texture());
+                        explain();
+                        changed();
+                    });
+                }
             } else {
                 auto* check = new QCheckBox(paramLabel(e.filter, key));
                 check->setObjectName(QStringLiteral("gallery_") + QString::fromStdString(key));

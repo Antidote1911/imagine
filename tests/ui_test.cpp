@@ -31725,6 +31725,122 @@ private slots:
         }
     }
 
+    void galleryTexture()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QSettings settings;
+        const QString key = QStringLiteral("filter/gallery");
+        const auto old = settings.value(key);
+        const auto restore = qScopeGuard([&] {
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+            if (old.isValid()) settings.setValue(key, old);
+            else settings.remove(key);
+        });
+        settings.remove(key);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("relief été.png"));
+        const auto psdPath = dir.filePath(QStringLiteral("texture.psd"));
+        img::Document source(7, 11);
+        const int index = source.addLayer("Texture");
+        source.layer(index).pixels.fillRect({0, 0, 7, 11}, {255, 255, 255, 255});
+        source.layer(index).pixels.fillRect({2, 0, 3, 11}, {0, 0, 0, 255});
+        QString why;
+        QVERIFY2(psdfiles::write(psdPath, source, why, nullptr, true), qPrintable(why));
+        QImage tile(640, 160, QImage::Format_RGBA8888);
+        for (int y = 0; y < tile.height(); ++y)
+            for (int x = 0; x < tile.width(); ++x)
+                tile.setPixelColor(x, y, QColor(x % 256, (y * 17) % 256, (x + y) % 256, x < 10 ? 0 : 255));
+        QVERIFY(tile.save(path));
+
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(120, 80, true);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Gris");
+            d.layer(layer).pixels.fillRect({0, 0, 120, 80}, {128, 128, 128, 255});
+            return true;
+        }, QStringLiteral("Fond"));
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        const int layer = s->doc().active();
+        const auto before = s->render();
+        QString encoded;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* box = dialog->findChild<QComboBox*>("galleryFilter");
+            QVERIFY(box);
+            box->setCurrentText(QStringLiteral("Placage de texture"));
+            emit box->activated(box->currentIndex());
+            auto* choice = dialog->findChild<QComboBox*>("gallery_texture");
+            auto* button = dialog->findChild<QPushButton*>("galleryLoadTexture");
+            auto* field = dialog->findChild<QLineEdit*>("galleryState");
+            auto* fallback = dialog->findChild<QLabel*>("galleryTextureFallback");
+            QVERIFY(button && choice && field && fallback && fallback->isHidden());
+            QCOMPARE(choice->count(), 4);
+            const auto selectFile = [&](const QString& file) {
+                QTimer::singleShot(0, dialog, [file] {
+                    auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    QTimer::singleShot(3000, picker, &QDialog::reject);
+                    auto* edit = picker->findChild<QLineEdit*>("fileNameEdit");
+                    QVERIFY(edit);
+                    edit->setText(file);
+                    QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
+                });
+                button->click();
+            };
+            selectFile(psdPath);
+            QVERIFY(field->text().contains(";surface=7,11,"));
+            selectFile(path);
+            QCOMPARE(choice->count(), 5);
+            QCOMPARE(choice->currentIndex(), 4);
+            QVERIFY(!choice->itemIcon(4).isNull());
+            QVERIFY(!fallback->isHidden() && fallback->text().contains(choice->itemText(0)));
+            encoded = field->text();
+            QVERIFY(encoded.size() > 65536 && encoded.contains(";surface=512,128,") && !encoded.contains(path));
+            choice->setCurrentIndex(0);
+            QVERIFY(!field->text().contains(";surface=") && fallback->isHidden());
+            choice->setCurrentIndex(4);
+            QCOMPARE(field->text(), encoded);
+            choice->setCurrentIndex(1);
+            choice->setCurrentIndex(4);
+            QVERIFY(fallback->text().contains(choice->itemText(1)));
+            encoded = field->text();
+            QTimer::singleShot(0, dialog, [] {
+                if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) picker->reject();
+            });
+            button->click();
+            QCOMPARE(field->text(), encoded);
+            dialog->accept();
+        });
+        w.command(QStringLiteral("filter.filterGallery"))->trigger();
+        QCOMPARE(settings.value(key).toString(), encoded);
+        const auto result = s->render();
+        QVERIFY(result != before);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QFile::remove(psdPath));
+        settings.remove(key);
+        for (const auto* suffix : {"imagine", "psd", "psb"}) {
+            const auto output = dir.filePath(QStringLiteral("relief.") + QLatin1String(suffix));
+            if (QLatin1String(suffix) == QStringLiteral("imagine")) QVERIFY(w.writeFile(canvas, output));
+            else QVERIFY2(psdfiles::write(output, s->doc(), why, nullptr, true), qPrintable(why));
+            QVERIFY(w.openFile(output));
+            auto* reopened = w.currentSession();
+            const auto& active = reopened->doc().layer(layer);
+            QVERIFY(active.smart && active.smart->filters.size() == 1 && active.smart->filters.front().fn);
+            const auto& values = active.smart->filters.front().values;
+            QVERIFY(std::find(values.begin(), values.end(), "l:" + encoded.toStdString()) != values.end());
+            QCOMPARE(reopened->render(), result);
+            reopened->markSaved(output);
+        }
+    }
+
     void filterOnTextLayer()
     {
         MainWindow w;

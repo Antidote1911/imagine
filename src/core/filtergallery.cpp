@@ -1,6 +1,7 @@
 // Galerie de filtres : réglages et calculs de PhotoCraft (crates/algo/src/artistic.rs, artistic_fx.rs, cutout/).
 #include "filtergallery.h"
 
+#include "base64.h"
 #include "cutout.h"
 #include "parallel.h"
 
@@ -8,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <mutex>
+#include <optional>
 #include <type_traits>
 
 namespace img::gallery {
@@ -107,6 +109,7 @@ float Effect::get(const std::string& key) const
 void Effect::set(const std::string& key, float v)
 {
     if (paramOf(filter, key)) {
+        if (key == "texture") texture_.reset();
         values[key] = v;
         values[key] = get(key);
     }
@@ -114,9 +117,39 @@ void Effect::set(const std::string& key, float v)
 
 std::string Effect::choice(const std::string& key) const
 {
+    if (key == "texture" && texture_) return "custom";
     const Param* p = paramOf(filter, key);
     if (!p || p->kind != ParamKind::Choice || p->choices.empty()) return {};
     return p->choices[static_cast<size_t>(get(key))];
+}
+
+std::string Texture::encode() const
+{
+    return std::to_string(w) + ',' + std::to_string(h) + ',' + base64Encode(pixels);
+}
+
+bool Effect::setTexture(int w, int h, std::vector<uint8_t> pixels)
+{
+    const Param* p = paramOf(filter, "texture");
+    if (!p || p->kind != ParamKind::Choice || w < 1 || h < 1 || w > Texture::maxSide || h > Texture::maxSide ||
+        pixels.size() != static_cast<size_t>(w * h)) return false;
+    texture_ = std::make_shared<const Texture>(Texture{w, h, std::move(pixels)});
+    return true;
+}
+
+bool Effect::setTexture(std::string_view data)
+{
+    const auto dimension = [&](int& v) {
+        const char* end = data.data() + data.size();
+        const auto [next, ec] = std::from_chars(data.data(), end, v);
+        if (ec != std::errc{} || next == end || *next != ',' || v < 1 || v > Texture::maxSide) return false;
+        data.remove_prefix(static_cast<size_t>(next - data.data()) + 1);
+        return true;
+    };
+    int w, h;
+    if (data.empty() || !dimension(w) || !dimension(h) || data.size() != static_cast<size_t>((w * h + 2) / 3 * 4)) return false;
+    auto pixels = base64Decode(data);
+    return pixels && setTexture(w, h, std::move(*pixels));
 }
 
 Effect makeEffect(int filter)
@@ -473,30 +506,63 @@ std::vector<float> scaleSurface(const std::vector<float>& original, int width, i
     return scaled;
 }
 
+// Une texture importée garde ses proportions et son contraste. Les gris
+// décrivent des hauteurs, avant éclairage ou déformation de la surface.
+struct Surface {
+    int width, height, w, h;
+
+    Surface(const Effect& e, int cols, int rows)
+    {
+        width = e.texture() ? e.texture()->w : cols;
+        height = e.texture() ? e.texture()->h : rows;
+        const float scale = e.get("scaling") / 100;
+        w = std::max(1, toInt(std::round(static_cast<float>(width) * scale)));
+        h = std::max(1, toInt(std::round(static_cast<float>(height) * scale)));
+    }
+
+    template<class Fn> std::vector<float> make(const Effect& e, float depth, Fn preset) const
+    {
+        std::vector<float> original(static_cast<size_t>(width * height));
+        if (const auto* texture = e.texture()) {
+            for (size_t i = 0; i < original.size(); ++i) original[i] = texture->pixels[i] * (depth / 255);
+        } else {
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x) original[y * width + x] = preset(x, y);
+        }
+        if (w == width && h == height) return original;
+        return scaleSurface(original, width, height, w, h);
+    }
+
+    int index(int x, int y) const
+    {
+        const auto wrap = [](int v, int n) { return (v % n + n) % n; };
+        return wrap(y, h) * w + wrap(x, w);
+    }
+};
+
 // Verre réfracte les pixels entiers suivant les deux pentes d'un relief.
 // La mire de coordonnées donne la période et la dispersion du déplacement
 // pour chaque matériau. Les surfaces sont générées ici, sans fichier externe.
 struct Refraction {
-    int base, period, smooth;
+    int smooth;
+    Surface surface;
     float sigma, bias;
     bool lens, blocks, canvas;
 
-    explicit Refraction(const Effect& e)
+    explicit Refraction(const Effect& e, int size) : surface(e, size, size)
     {
         const auto texture = e.choice("texture");
         lens = texture == "tinyLens";
         blocks = texture == "blocks";
         canvas = texture == "canvas";
-        base = lens ? 111 : 128;
         const float scale = e.get("scaling") / 100;
-        period = toInt(std::round(static_cast<float>(base) * scale));
         smooth = toInt(std::round(e.get("smoothness")));
         const float d = e.get("distortion") / 5;
         const float gain = d * (0.94f + 0.06f * d + 0.69f * std::pow(d / 4, 5.f));
         const float s = static_cast<float>(smooth);
         // Le lissage atténue plus vite les grains fins que les pavés.
         if (lens) {
-            const float a = 5 * kPi / static_cast<float>(period);
+            const float a = 5 * kPi / static_cast<float>(surface.w);
             const float response = std::sin(s * a) / (s * std::sin(a));
             sigma = 15.4f * std::pow(response, 6.f) * (0.96f + 0.04f / s);
         } else if (blocks) {
@@ -512,7 +578,10 @@ struct Refraction {
         bias = (smooth % 2 ? -1.f : -2.f) + (blocks || lens ? 2.f : 12.f) / (s * s * s);
         if (smooth == 1 && !blocks && !lens) bias = 7.f;
         if (smooth == 3 && (blocks || lens)) bias = 0;
+        if (e.texture()) bias = 0;
     }
+
+    explicit Refraction(const Effect& e) : Refraction(e, e.choice("texture") == "tinyLens" ? 111 : 128) {}
 
     int reach() const
     {
@@ -520,16 +589,10 @@ struct Refraction {
         return toInt(std::ceil((blocks ? 4.5f : 3.3f) * std::abs(sigma) + std::abs(bias)));
     }
 
-    int index(int x, int y) const
-    {
-        const auto wrap = [n = period](int v) { return (v % n + n) % n; };
-        return wrap(y) * period + wrap(x);
-    }
-
     float height(int x, int y) const
     {
-        const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(base);
-        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(base);
+        const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(surface.width);
+        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(surface.height);
         if (lens) {
             // Cinq paires de rangées en quinconce par période.
             const float a = 10 * kPi * u, b = 10 * kPi * v;
@@ -563,12 +626,12 @@ struct Refraction {
         std::vector<float> tmp(tile.size());
         for (int pass = 0; pass < 3; ++pass)
             for (int axis = 0; axis < 2; ++axis) {
-                for (int j = 0; j < period; ++j) {
-                    const auto at = [&](int i) { return axis ? index(j, i) : index(i, j); };
+                for (int j = 0; j < (axis ? surface.w : surface.h); ++j) {
+                    const auto at = [&](int i) { return axis ? surface.index(j, i) : surface.index(i, j); };
                     const int first = -smooth / 2;
                     double sum = 0;
                     for (int k = 0; k < smooth; ++k) sum += tile[at(first + k)];
-                    for (int i = 0; i < period; ++i) {
+                    for (int i = 0; i < (axis ? surface.h : surface.w); ++i) {
                         tmp[at(i)] = static_cast<float>(sum / smooth);
                         sum += tile[at(first + i + smooth)] - tile[at(first + i)];
                     }
@@ -583,27 +646,28 @@ void glass(Win& win, const Effect& e, const Rect& bounds)
     const Refraction r(e);
     const int limit = r.reach();
     if (!limit) return;
-    const int n = r.period;
-    std::vector<float> tile(static_cast<size_t>(r.base * r.base));
-    for (int y = 0; y < r.base; ++y)
-        for (int x = 0; x < r.base; ++x) tile[y * r.base + x] = r.height(x, y);
-    if (r.base != n) tile = scaleSurface(tile, r.base, r.base, n, n);
+    const auto& surface = r.surface;
+    auto tile = surface.make(e, 1, [&](int x, int y) { return r.height(x, y); });
     r.soften(tile);
     double energy = 0;
-    for (int i = 0; i < n * n; ++i) {
-        const float dx = tile[i] - tile[r.index(i % n - 1, i / n)];
-        const float dy = tile[i] - tile[r.index(i % n, i / n - 1)];
+    const int w = surface.w, h = surface.h;
+    for (int i = 0; i < w * h; ++i) {
+        const float dx = tile[i] - tile[surface.index(i % w - 1, i / w)];
+        const float dy = tile[i] - tile[surface.index(i % w, i / w - 1)];
         energy += dx * dx + dy * dy;
     }
-    const float gain = energy > 0 ? r.sigma * static_cast<float>(std::sqrt(2 * n * n / energy)) : 0;
+    if (energy == 0) return;
+    // Un faible contraste de l'image chargée doit peu déformer la source.
+    const float normal = static_cast<float>(std::sqrt(2 * w * h / energy));
+    const float gain = r.sigma * (e.texture() ? std::min(normal, 8.f) : normal);
     const auto offset = [&](float slope) {
         return std::clamp(toInt(std::round(r.bias + gain * slope)), -limit, limit);
     };
     std::vector<std::pair<int, int>> field(tile.size());
-    for (int y = 0; y < n; ++y)
-        for (int x = 0; x < n; ++x) {
-            const float a = tile[y * n + x];
-            field[y * n + x] = {offset(a - tile[r.index(x - 1, y)]), offset(a - tile[r.index(x, y - 1)])};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float a = tile[y * w + x];
+            field[y * w + x] = {offset(a - tile[surface.index(x - 1, y)]), offset(a - tile[surface.index(x, y - 1)])};
         }
     // La mire montre un prolongement côté gauche et haut et un retour
     // en miroir à droite et en bas. Seul le bord du document intervient.
@@ -613,7 +677,7 @@ void glass(Win& win, const Effect& e, const Rect& bounds)
     };
     const Win src{win.x0, win.y0, win.w, win.h, win.c};
     each(win, [&](size_t i, int x, int y) {
-        const auto [dx, dy] = field[r.index(x - bounds.x, y - bounds.y)];
+        const auto [dx, dy] = field[surface.index(x - bounds.x, y - bounds.y)];
         win.c[i] = src.at(sample(x + dx, bounds.x, bounds.w), sample(y + dy, bounds.y, bounds.h));
     });
 }
@@ -1573,15 +1637,10 @@ struct GalleryRelief {
         if (relief == 0) return;
         const std::string kind = e.choice("texture");
         const auto dir = lightDir(e.choice("light"));
-        const float scale = e.get("scaling") / 100;
-        w = toInt(std::round(width * scale));
-        h = toInt(std::round(height * scale));
-        // Calculer une tuile de hauteur avant de l'éclairer, pour que les
-        // variations d'échelle modifient aussi la pente du grain.
-        std::vector<float> original(width * height);
-        for (int y = 0; y < height; ++y)
-            for (int x = 0; x < width; ++x) original[y * width + x] = surface(kind, x, y);
-        const auto scaled = scaleSurface(original, width, height, w, h);
+        const Surface sheet(e, width, height);
+        w = sheet.w;
+        h = sheet.h;
+        const auto scaled = sheet.make(e, 24, [&](int x, int y) { return surface(kind, x, y); });
         const float gain = e.flag("invert") ? -relief : relief;
         const auto sample = [&](int x, int y) { return scaled[((y + h) % h) * w + (x + w) % w]; };
         const bool sandstone = kind == "sandstone";
@@ -2384,6 +2443,7 @@ std::string encode(const std::vector<Effect>& effects)
         if (!out.empty()) out += '|';
         out += filters()[static_cast<size_t>(e.filter)].key;
         for (const Param& p : filters()[static_cast<size_t>(e.filter)].params) out += ';' + p.key + '=' + number(e.get(p.key));
+        if (e.texture()) out += ";surface=" + e.texture()->encode();
         out += ";fg=" + colour(e.foreground) + ";bg=" + colour(e.background) + ";color=" + colour(e.color) + ";visible=" + (e.visible ? "1" : "0");
     }
     return out;
@@ -2398,6 +2458,7 @@ bool decode(const std::string& text, std::vector<Effect>& effects)
             const int f = find(std::string(fields[0]));
             if (f < 0) return false;
             Effect e = makeEffect(f);
+            std::optional<std::string_view> surface;
             for (size_t i = 1; i < fields.size(); ++i) {
                 const size_t eq = fields[i].find('=');
                 if (eq == std::string_view::npos) return false;
@@ -2407,12 +2468,16 @@ bool decode(const std::string& text, std::vector<Effect>& effects)
                     if (!parseColour(value, key == "fg" ? e.foreground : key == "bg" ? e.background : e.color)) return false;
                 } else if (key == "visible") {
                     e.visible = value != "0";
+                } else if (key == "surface") {
+                    if (surface) return false;
+                    surface = value;
                 } else {
                     float v = 0;
                     if (!parseNumber(value, v) || !paramOf(f, key)) return false;
                     e.set(key, v);
                 }
             }
+            if (surface && !e.setTexture(*surface)) return false;
             out.push_back(std::move(e));
         }
     effects = std::move(out);
