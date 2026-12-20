@@ -5,9 +5,16 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Plateforme à reconstruire
+        type: choice
+        default: both
+        options: [both, linux, windows]
 
 jobs:
   linux:
+    if: inputs.platform != 'windows'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -38,8 +45,11 @@ jobs:
           for package in libheif-plugin-libde265 libheif-plugin-dav1d; do
             cp "$(dpkg -L "$package" | grep -E '/libheif/.*[.]so$' | head -1)" AppDir/usr/lib/libheif/
           done
-          ldd AppDir/usr/lib/libheif/*.so | awk '/lib(de265|dav1d)[.]so/ {print $3}' | sort -u |
+          # Avec plusieurs modules, ldd affiche aussi un en-tête « libheif-libde265.so: » sans chemin de dépendance.
+          ldd AppDir/usr/lib/libheif/*.so | awk '$1 ~ /^lib(de265|dav1d)[.]so/ && $2 == "=>" && $3 ~ /^\// {print $3}' | sort -u |
             while read -r lib; do cp -L "$lib" AppDir/usr/lib/; done
+          compgen -G "AppDir/usr/lib/libde265.so.*" >/dev/null
+          compgen -G "AppDir/usr/lib/libdav1d.so.*" >/dev/null
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
@@ -55,6 +65,7 @@ jobs:
           path: dist/*
 
   windows:
+    if: inputs.platform != 'linux'
     runs-on: windows-latest
     defaults:
       run:
