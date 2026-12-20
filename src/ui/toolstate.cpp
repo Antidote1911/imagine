@@ -105,10 +105,10 @@ const std::vector<AdjustmentBrushEntry>& adjustmentBrushEntries()
 {
     using K = img::Adjustment::Kind;
     static const std::vector<AdjustmentBrushEntry> entries = {
-        {QT_TRANSLATE_NOOP("Tools", "Lumière"), std::nullopt},
+        {QT_TRANSLATE_NOOP("Tools", "Lumière"), K::Light},
         {QT_TRANSLATE_NOOP("Tools", "Couleur et vibrance"), K::Vibrance},
-        {QT_TRANSLATE_NOOP("Tools", "Clarté et suppression de la brume"), std::nullopt},
-        {QT_TRANSLATE_NOOP("Tools", "Grain"), std::nullopt, true},
+        {QT_TRANSLATE_NOOP("Tools", "Clarté et suppression de la brume"), K::ClarityDehaze},
+        {QT_TRANSLATE_NOOP("Tools", "Grain"), K::Grain, true},
         {QT_TRANSLATE_NOOP("Tools", "Niveaux"), K::Levels},
         {QT_TRANSLATE_NOOP("Tools", "Courbes"), K::Curves},
         {QT_TRANSLATE_NOOP("Tools", "Exposition"), K::Exposure, true},

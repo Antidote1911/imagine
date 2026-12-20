@@ -49,15 +49,14 @@ UI Language, then restart Imagine.
 
 ## File formats
 
-- **Open**: common image formats, including PNG, JPEG, WebP, TIFF, BMP, GIF, OpenEXR, HDR and PDF, and Photoshop files (PSD).
-- **Save your work**: the `.imagine` format keeps layers, masks and selections. You can also save as PSD.
-- **Save a finished image**: PNG, JPEG, WebP, TIFF, BMP or PDF, with the layers flattened.
+- **Open photos and documents** in PNG, JPEG, WebP, TIFF, BMP, GIF, OpenEXR, HDR, PDF or PSD format.
+  Imagine also opens raw files from supported cameras, along with HEIF, HEIC and AVIF images.
+- **Keep your layers** in an `.imagine`, PSD or layered TIFF file. The `.imagine` format also keeps masks and selections.
+- **Export a flattened image** as PNG, JPEG, WebP, TIFF, BMP or PDF.
 
 ## Good to know
 
-Imagine is still young. Before you start, note that:
-
-- PSD support is new: keep a copy of your original files. Camera RAW files are not supported yet.
+- Keep a copy of your originals. Support for PSD and layered TIFF is recent.
 - CMYK, Lab, 16-bit and 32-bit images can be edited, but Filter Factory filters still compute in 8 bits.
 - Commands that are not ready yet are shown greyed out in the menus.
 

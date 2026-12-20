@@ -1,4 +1,5 @@
 #include "wideangledialog.h"
+#include "lensprofile.h"
 
 #include "icons.h"
 
@@ -665,14 +666,8 @@ std::optional<LastFilter> runAdaptiveWideAngle(QWidget* parent, Session* session
 {
     if (!session->canAdjust()) return std::nullopt;
     // La focale du fichier du document (EXIF), s'il en a un
-    double focal = 0, focal35 = 0;
-    if (QFile f(session->path()); !session->path().isEmpty() && f.open(QIODevice::ReadOnly)) {
-        const QByteArray bytes = f.readAll();
-        const img::CameraInfo info = img::readCameraInfo(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
-        focal = info.focal;
-        focal35 = info.focal35;
-    }
-    WideAngleDialog dlg(parent, session, focal, focal35);
+    const auto camera = cameraInfoForFile(session->path());
+    WideAngleDialog dlg(parent, session, camera.focal, camera.focal35);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::WideAngle p = dlg.settings();
     if (p.constraints.empty() && std::abs(p.scale - 100) < 1e-9) return std::nullopt; // rien à faire

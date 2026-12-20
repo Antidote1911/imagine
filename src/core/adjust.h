@@ -31,7 +31,13 @@ struct HueRange {
     static HueRange neutral(int i); // 0 = rouges … 5 = magentas, étendue par défaut de Photoshop
     bool isNeutral() const { return hue == 0 && saturation == 0 && lightness == 0; }
     float weight(float degrees) const; // 0..1
+    enum class Pick { Center, Add, Subtract };
+    void sample(float degrees, Pick mode);
+    void slide(int handle, float delta); // 0..3, ou -1 pour déplacer toute la plage
 };
+
+// Bornes rangées sur un tour, y compris les rouges qui passent par zéro.
+std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& bounds);
 
 // Une couche de Niveaux, en fractions de 0..1 : niveaux d'entrée (noir, blanc), gamma des tons moyens,
 // niveaux de sortie
@@ -45,7 +51,7 @@ using CurvePoints = std::vector<std::pair<float, float>>;
 
 struct Adjustment {
     enum class Kind { Invert, Desaturate, Posterize, Threshold, BrightnessContrast, Exposure, HueSaturation, Levels, Curves, Vibrance, ColorBalance, BlackWhite, PhotoFilter, ChannelMixer,
-                      GradientMap, SelectiveColor, ColorLookup, ReplaceColor };
+                      GradientMap, SelectiveColor, ColorLookup, ReplaceColor, ClarityDehaze, Grain, Light };
     Kind kind = Kind::Invert;
     int levels = 4;      // Isohélie : 2..255
     int threshold = 128; // Seuil : 1..255
@@ -109,6 +115,22 @@ struct Adjustment {
     // hue, saturation, lightness
     std::array<float, 3> replaceColor = {0, 0, 0};
     float fuzziness = 40;
+    // Calques calculés sur la pile, avec les paramètres et les valeurs initiales de Camera Raw.
+    float clarity = 0, dehaze = 0;
+    float grainAmount = 0, grainSize = 25, grainRoughness = 50;
+    int grainSeed = 0;
+    float highlights = 0, shadows = 0, whites = 0, blacks = 0;
+    float temperature = 0, tint = 0;
+    bool spatial() const
+    {
+        return kind == Kind::ClarityDehaze || kind == Kind::Grain || kind == Kind::Light ||
+               (kind == Kind::Vibrance && (temperature != 0 || tint != 0));
+    }
+    bool needsFullFrame() const
+    {
+        return (kind == Kind::ClarityDehaze && (clarity != 0 || dehaze != 0)) ||
+               (kind == Kind::Light && (highlights != 0 || shadows != 0 || whites != 0 || blacks != 0));
+    }
 };
 
 // « Redéfinir » cochée ou décochée : le global et « Redéfinir » gardent chacun leurs valeurs (PhotoCraft). La

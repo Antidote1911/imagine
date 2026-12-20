@@ -26,6 +26,10 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -917,47 +921,232 @@ std::optional<LastFilter> runExtrude(QWidget* parent, Session* session)
     return r;
 }
 
+QByteArray encodeDenoisePreset(const img::DenoiseSpec& spec)
+{
+    QJsonArray channels;
+    for (const auto& c : spec.rgb) channels.append(QJsonObject{{"strength", c.strength}, {"preserve", c.preserve}});
+    const QJsonObject data{{"format", "imagine.denoise"}, {"version", 1}, {"advanced", spec.advanced}, {"jpeg", spec.jpeg},
+                           {"strength", spec.strength}, {"preserve", spec.preserve}, {"color", spec.color}, {"sharpen", spec.sharpen},
+                           {"rgb", channels}};
+    return QJsonDocument(data).toJson();
+}
+
+std::optional<img::DenoiseSpec> decodeDenoisePreset(const QByteArray& data)
+{
+    if (data.size() > 65536) return std::nullopt;
+    const auto o = QJsonDocument::fromJson(data).object();
+    const auto rgb = o.value("rgb").toArray();
+    if (o.value("format").toString() != "imagine.denoise" || o.value("version").toInt() != 1 || rgb.size() != 3 ||
+        !o.value("advanced").isBool() || !o.value("jpeg").isBool()) return std::nullopt;
+    img::DenoiseSpec d;
+    d.advanced = o.value("advanced").toBool();
+    d.jpeg = o.value("jpeg").toBool();
+    const auto read = [](const QJsonObject& obj, const char* key, float& field, int high) {
+        const int n = obj.value(QLatin1String(key)).toInt(-1);
+        if (n < 0 || n > high) return false;
+        field = float(n);
+        return true;
+    };
+    if (!read(o, "strength", d.strength, 10) || !read(o, "preserve", d.preserve, 100) ||
+        !read(o, "color", d.color, 100) || !read(o, "sharpen", d.sharpen, 100)) return std::nullopt;
+    for (int i = 0; i < 3; ++i) {
+        auto& c = d.rgb[size_t(i)];
+        if (!read(rgb[i].toObject(), "strength", c.strength, 10) || !read(rgb[i].toObject(), "preserve", c.preserve, 100)) return std::nullopt;
+    }
+    return d;
+}
+
+namespace {
+// Le même aperçu que sur la toile. Une région seulement est composée, sans réduire les pixels
+// pour le niveau de zoom de la vue principale. Un glisser déplace la loupe.
+class DenoiseDetail final : public QWidget {
+public:
+    explicit DenoiseDetail(Session* session) : session_(session)
+    {
+        setObjectName("denoiseDetail");
+        setMinimumSize(250, 230);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setCursor(Qt::OpenHandCursor);
+        setToolTip(QObject::tr("Faire glisser pour examiner une autre zone à 100 %"));
+        const auto& d = session_->doc();
+        const auto area = d.hasSelection() ? d.selection().bounds().intersected(d.bounds()) : d.bounds();
+        center_ = QPoint(area.x + area.w / 2, area.y + area.h / 2);
+        connect(session_, &Session::pixelsChanged, this, [this] { update(); });
+    }
+
+private:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), palette().brush(QPalette::Dark));
+        const auto& doc = session_->doc();
+        const double ratio = devicePixelRatioF();
+        const int w = std::min(doc.width(), qRound(width() * ratio)), h = std::min(doc.height(), qRound(height() * ratio));
+        if (w < 1 || h < 1) return;
+        const img::Rect r{std::clamp(center_.x() - w / 2, 0, doc.width() - w), std::clamp(center_.y() - h / 2, 0, doc.height() - h), w, h};
+        center_ = {r.x + w / 2, r.y + h / 2};
+        QImage detail(w, h, QImage::Format_RGBA8888_Premultiplied);
+        doc.composite(r, detail.bits(), detail.bytesPerLine());
+        detail.setDevicePixelRatio(ratio);
+        p.drawImage(QPointF(qRound((width() * ratio - w) / 2) / ratio, qRound((height() * ratio - h) / 2) / ratio), detail);
+    }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        from_ = e->position();
+        setCursor(Qt::ClosedHandCursor);
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!(e->buttons() & Qt::LeftButton)) return;
+        center_ += ((from_ - e->position()) * devicePixelRatioF()).toPoint();
+        from_ = e->position();
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { setCursor(Qt::OpenHandCursor); }
+    Session* session_;
+    QPoint center_;
+    QPointF from_;
+};
+} // namespace
+
 std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
 {
-    // La boîte de Photoshop en mode De base ; le mode Avancé (réglages par couche) est présent et grisé
-    AdjustDialog dlg(parent, session, QObject::tr("Réduction du bruit"));
+    const auto title = QObject::tr("Réduction du bruit");
+    AdjustDialog dlg(parent, session, title);
+    auto* column = new QVBoxLayout;
+    column->addWidget(new DenoiseDetail(session), 1);
+    auto* scale = new QLabel(QObject::tr("100 % — Faire glisser pour déplacer l’aperçu"));
+    scale->setAlignment(Qt::AlignCenter);
+    column->addWidget(scale);
+    static_cast<QBoxLayout*>(dlg.layout())->insertLayout(0, column, 1);
     auto* modes = new QWidget;
     auto* modesRow = new QHBoxLayout(modes);
     modesRow->setContentsMargins(0, 0, 0, 0);
     auto* basic = new QRadioButton(QObject::tr("De base"));
     auto* advanced = new QRadioButton(QObject::tr("Avancé"));
+    advanced->setObjectName("denoiseAdvanced");
     basic->setChecked(true);
-    advanced->setEnabled(false);
+    const bool rgb = session->doc().color.format.mode == img::ColorMode::Rgb && !session->editingMask();
+    advanced->setEnabled(rgb);
+    if (!rgb) advanced->setToolTip(QObject::tr("Les réglages par couche nécessitent une image RVB."));
     modesRow->addWidget(basic);
     modesRow->addWidget(advanced);
     modesRow->addStretch();
     dlg.addRow(modes);
-    QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité :"), 0, 10, remembered(QStringLiteral("denoiseStrength"), 6), 0);
-    QDoubleSpinBox* preserve = dlg.addSlider(QObject::tr("Conserver les détails (%) :"), 0, 100, remembered(QStringLiteral("denoisePreserve"), 60), 0);
-    QDoubleSpinBox* color = dlg.addSlider(QObject::tr("Réduire le bruit de la couleur (%) :"), 0, 100, remembered(QStringLiteral("denoiseColor"), 45), 0);
-    QDoubleSpinBox* sharpen = dlg.addSlider(QObject::tr("Accentuer les détails (%) :"), 0, 100, remembered(QStringLiteral("denoiseSharpen"), 25), 0);
+    auto* strength = dlg.addSlider(QObject::tr("Intensité :"), 0, 10, remembered("denoiseStrength", 6));
+    auto* preserve = dlg.addSlider(QObject::tr("Conserver les détails (%) :"), 0, 100, remembered("denoisePreserve", 60));
+    auto* color = dlg.addSlider(QObject::tr("Réduire le bruit de la couleur (%) :"), 0, 100, remembered("denoiseColor", 45));
+    auto* sharpen = dlg.addSlider(QObject::tr("Accentuer les détails (%) :"), 0, 100, remembered("denoiseSharpen", 25));
+    strength->setObjectName("denoiseStrength");
+    preserve->setObjectName("denoisePreserve");
+    color->setObjectName("denoiseColor");
+    sharpen->setObjectName("denoiseSharpen");
     auto* jpeg = new QCheckBox(QObject::tr("Supprimer l'artefact JPEG"));
-    jpeg->setChecked(remembered(QStringLiteral("denoiseJpeg"), 0) != 0);
+    jpeg->setChecked(remembered("denoiseJpeg", 0) != 0);
     dlg.addRow(jpeg);
     QObject::connect(jpeg, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
-    const auto r = runFilter(dlg, session, QObject::tr("Réduction du bruit"), [=] {
+
+    auto* group = new QGroupBox(QObject::tr("Par couche"));
+    auto* grid = new QGridLayout(group);
+    grid->addWidget(new QLabel(QObject::tr("Intensité")), 0, 1);
+    grid->addWidget(new QLabel(QObject::tr("Conserver les détails")), 0, 2);
+    const QStringList names{QObject::tr("Rouge"), QObject::tr("Vert"), QObject::tr("Bleu")};
+    std::array<QSpinBox*, 3> amount{}, keep{};
+    for (size_t i = 0; i < 3; ++i) {
+        grid->addWidget(new QLabel(names[int(i)]), int(i) + 1, 0);
+        const auto field = [&](int col, int max, const QString& label) {
+            auto* box = new QSpinBox;
+            box->setRange(0, max);
+            box->setAccessibleName(names[int(i)] + " — " + label);
+            box->setObjectName(QStringLiteral("denoise%1%2").arg(col == 1 ? "Amount" : "Keep").arg(int(i)));
+            grid->addWidget(box, int(i) + 1, col);
+            QObject::connect(box, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
+            return box;
+        };
+        amount[i] = field(1, 10, QObject::tr("Intensité"));
+        keep[i] = field(2, 100, QObject::tr("Conserver les détails"));
+        keep[i]->setSuffix(" %");
+        keep[i]->setValue(60);
+    }
+    dlg.addRow(group);
+    group->hide();
+    QObject::connect(advanced, &QRadioButton::toggled, group, &QWidget::setVisible);
+    QObject::connect(advanced, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
+    const auto read = [=] {
         img::DenoiseSpec d;
-        d.strength = static_cast<float>(strength->value());
-        d.preserve = static_cast<float>(preserve->value());
-        d.color = static_cast<float>(color->value());
-        d.sharpen = static_cast<float>(sharpen->value());
+        d.strength = float(strength->value());
+        d.preserve = float(preserve->value());
+        d.color = float(color->value());
+        d.sharpen = float(sharpen->value());
         d.jpeg = jpeg->isChecked();
+        d.advanced = rgb && advanced->isChecked();
+        for (size_t i = 0; i < 3; ++i) d.rgb[i] = {float(amount[i]->value()), float(keep[i]->value())};
+        return d;
+    };
+    const auto assign = [=](const img::DenoiseSpec& d) {
+        strength->setValue(d.strength);
+        preserve->setValue(d.preserve);
+        color->setValue(d.color);
+        sharpen->setValue(d.sharpen);
+        jpeg->setChecked(d.jpeg);
+        for (size_t i = 0; i < 3; ++i) {
+            amount[i]->setValue(int(d.rgb[i].strength));
+            keep[i]->setValue(int(d.rgb[i].preserve));
+        }
+        (d.advanced && rgb ? advanced : basic)->setChecked(true);
+    };
+    if (rgb)
+        if (auto d = decodeDenoisePreset(QSettings().value("filter/denoiseChannels").toByteArray())) {
+            auto current = read();
+            current.advanced = d->advanced;
+            current.rgb = d->rgb;
+            assign(current);
+        }
+    auto* presets = new QWidget;
+    auto* row = new QHBoxLayout(presets);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* load = new QPushButton(QObject::tr("Charger…"));
+    auto* save = new QPushButton(QObject::tr("Enregistrer une copie…"));
+    load->setAutoDefault(false);
+    save->setAutoDefault(false);
+    row->addWidget(load);
+    row->addWidget(save);
+    dlg.addRow(presets);
+    const auto types = QObject::tr("Réduction du bruit (*.json)");
+    QObject::connect(load, &QPushButton::clicked, &dlg, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger les paramètres"), {}, types);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        const auto preset = file.open(QIODevice::ReadOnly) ? decodeDenoisePreset(file.read(65537)) : std::nullopt;
+        if (!preset) QMessageBox::warning(&dlg, title, QObject::tr("Paramètres de réduction du bruit illisibles."));
+        else if (preset->advanced && !rgb) QMessageBox::warning(&dlg, title, advanced->toolTip());
+        else assign(*preset);
+    });
+    QObject::connect(save, &QPushButton::clicked, &dlg, [&] {
+        auto path = QFileDialog::getSaveFileName(&dlg, QObject::tr("Enregistrer les paramètres"), {}, types);
+        if (path.isEmpty()) return;
+        if (QFileInfo(path).suffix().isEmpty()) path += ".json";
+        QSaveFile file(path);
+        const auto data = encodeDenoisePreset(read());
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+            QMessageBox::warning(&dlg, title, QObject::tr("Impossible d'écrire %1").arg(path));
+    });
+    dlg.resize(880, 550);
+    const auto r = runFilter(dlg, session, title, [read] {
+        const auto d = read();
         return Fn([d](img::FloatImage& px, int w, int h, int x0, int y0) { img::reduceNoise(px, w, h, x0, y0, d); }, kLayer,
                   {img::FilterSamples::Together, [d](Px& px, Px&, const DocColor& c, int w, int h, int x0, int y0) {
                        img::reduceNoise(px, w, h, x0, y0, d, c.format.mode == img::ColorMode::Lab);
                    }, img::ColorMode::Cmyk});
     });
     if (r) {
-        remember(QStringLiteral("denoiseStrength"), strength->value());
-        remember(QStringLiteral("denoisePreserve"), preserve->value());
-        remember(QStringLiteral("denoiseColor"), color->value());
-        remember(QStringLiteral("denoiseSharpen"), sharpen->value());
-        remember(QStringLiteral("denoiseJpeg"), jpeg->isChecked() ? 1 : 0);
+        remember("denoiseStrength", strength->value());
+        remember("denoisePreserve", preserve->value());
+        remember("denoiseColor", color->value());
+        remember("denoiseSharpen", sharpen->value());
+        remember("denoiseJpeg", jpeg->isChecked() ? 1 : 0);
+        if (rgb) remember("denoiseChannels", encodeDenoisePreset(read()));
     }
     return r;
 }

@@ -303,9 +303,6 @@ Layer Reading::layer(const LayerRecord& r)
     if (adjustment) {
         const Block* cged = r.block("CgEd");
         if (auto a = parseAdjustment(adjustment->key, *adjustment->data, cged ? cged->data.get() : nullptr, in_.ctx)) {
-            if (a->kind == Adjustment::Kind::Vibrance)
-                if (const auto d = versionedPrefix(*adjustment->data); d && (d->number("temperature", 0) != 0 || d->number("tint", 0) != 0))
-                    note(l, translate("core", "la température et la teinte du réglage Vibrance ne sont pas rendues ; elles restent dans le fichier").c_str());
             l.adjustment = std::make_shared<const Adjustment>(std::move(*a));
         } else {
             note(l, translate("core", "réglage illisible ou inconnu ; le calque est gardé tel quel, sans effet").c_str());

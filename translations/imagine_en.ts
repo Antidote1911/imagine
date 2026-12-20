@@ -2158,6 +2158,116 @@
         <source>Impossible d&apos;écrire %1</source>
         <translation>Could not write %1</translation>
     </message>
+    <message>
+        <source>Camera Raw (%1)</source>
+        <translation>Camera Raw (%1)</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>Gauche</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>Haut</source>
+        <translation>Top</translation>
+    </message>
+    <message>
+        <source>Droite</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>Bas</source>
+        <translation>Bottom</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Angle</translation>
+    </message>
+    <message>
+        <source>Recadrage</source>
+        <translation>Crop</translation>
+    </message>
+    <message>
+        <source>Réinitialiser le cadrage</source>
+        <translation>Reset Crop</translation>
+    </message>
+</context>
+<context>
+    <name>CameraRawHistogram</name>
+    <message>
+        <source>Histogramme</source>
+        <translation>Histogram</translation>
+    </message>
+    <message>
+        <source>Vectorscope</source>
+        <translation>Vectorscope</translation>
+    </message>
+    <message>
+        <source>Sélection seulement</source>
+        <translation>Selection only</translation>
+    </message>
+    <message>
+        <source>Axe des tons chair</source>
+        <translation>Skin tone line</translation>
+    </message>
+    <message>
+        <source>RVB</source>
+        <translation>RGB</translation>
+    </message>
+    <message>
+        <source>Lab</source>
+        <translation>Lab</translation>
+    </message>
+    <message>
+        <source>Ancrer l’histogramme</source>
+        <translation>Dock histogram</translation>
+    </message>
+    <message>
+        <source>Détacher l’histogramme</source>
+        <translation>Detach histogram</translation>
+    </message>
+</context>
+<context>
+    <name>CameraRawPreview</name>
+    <message>
+        <source>Loupe (Z)</source>
+        <translation>Zoom (Z)</translation>
+    </message>
+    <message>
+        <source>Main (H)</source>
+        <translation>Hand (H)</translation>
+    </message>
+    <message>
+        <source>Échantillonnage de couleur (S)</source>
+        <translation>Color Sampler (S)</translation>
+    </message>
+    <message>
+        <source>Adapter à la vue</source>
+        <translation>Fit in View</translation>
+    </message>
+    <message>
+        <source>Vectorscope</source>
+        <translation>Vectorscope</translation>
+    </message>
+    <message>
+        <source>Détacher ou ancrer l’histogramme</source>
+        <translation>Detach or dock the histogram</translation>
+    </message>
+    <message>
+        <source>R %1  V %2  B %3</source>
+        <translation>R %1  G %2  B %3</translation>
+    </message>
+    <message>
+        <source>Aperçu réduit uniquement</source>
+        <translation>Reduced preview only</translation>
+    </message>
+    <message>
+        <source>Calcul du détail…</source>
+        <translation>Rendering detail…</translation>
+    </message>
 </context>
 <context>
     <name>CanvasWidget</name>
@@ -5139,6 +5249,50 @@ or drop a file in the window.</translation>
         <translation>&quot;%1&quot; could not be written:
 %2</translation>
     </message>
+    <message>
+        <source>Calque à prévisualiser</source>
+        <translation>Preview layer</translation>
+    </message>
+    <message>
+        <source>Taille à prévisualiser</source>
+        <translation>Preview size</translation>
+    </message>
+    <message>
+        <source>Molette pour zoomer, glisser pour déplacer, double-clic pour ajuster.</source>
+        <translation>Scroll to zoom, drag to pan, double-click to fit.</translation>
+    </message>
+    <message>
+        <source>Côte à côte</source>
+        <translation>Side by Side</translation>
+    </message>
+    <message>
+        <source>Ajuster</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>Ajusté</source>
+        <translation>Fit</translation>
+    </message>
+    <message>
+        <source>100 %</source>
+        <translation>100%</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>Avant compression</source>
+        <translation>Before compression</translation>
+    </message>
+    <message>
+        <source>Exportation</source>
+        <translation>Export</translation>
+    </message>
+    <message>
+        <source>Aperçu indisponible</source>
+        <translation>Preview unavailable</translation>
+    </message>
 </context>
 <context>
     <name>ExportDataSetsDialog</name>
@@ -7340,6 +7494,42 @@ or drop a file in the window.</translation>
         <source>Indiquez une largeur et une hauteur pour le redimensionnement.</source>
         <translation>Enter a width and a height for resizing.</translation>
     </message>
+    <message>
+        <source>Régler le premier RAW lisible dans Camera Raw et appliquer ses réglages et son cadrage aux autres RAW.</source>
+        <translation>Edit the first readable raw file in Camera Raw and apply its settings and crop to the other raw files.</translation>
+    </message>
+    <message>
+        <source>Ignorer les fichiers existants</source>
+        <translation>Skip existing files</translation>
+    </message>
+    <message>
+        <source>Si cette case est décochée, une copie numérotée est créée.</source>
+        <translation>Clear this option to create a numbered copy.</translation>
+    </message>
+    <message>
+        <source>Configuration du processeur d’images (*.json)</source>
+        <translation>Image Processor Settings (*.json)</translation>
+    </message>
+    <message>
+        <source>Charger la configuration</source>
+        <translation>Load Settings</translation>
+    </message>
+    <message>
+        <source>Enregistrer la configuration</source>
+        <translation>Save Settings</translation>
+    </message>
+    <message>
+        <source>Configuration du processeur d’images illisible ou non prise en charge.</source>
+        <translation>The Image Processor settings are unreadable or unsupported.</translation>
+    </message>
+    <message>
+        <source>Action introuvable dans le panneau Actions (%1 / %2).</source>
+        <translation>Action not found in the Actions panel (%1 / %2).</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire %1</source>
+        <translation>Could not write %1</translation>
+    </message>
 </context>
 <context>
     <name>ImportDataSetDialog</name>
@@ -8872,6 +9062,30 @@ or drop a file in the window.</translation>
     <message>
         <source>Échelle</source>
         <translation>Scale</translation>
+    </message>
+    <message>
+        <source>Charger les paramètres…</source>
+        <translation>Load Settings…</translation>
+    </message>
+    <message>
+        <source>Charger les paramètres</source>
+        <translation>Load Settings</translation>
+    </message>
+    <message>
+        <source>Enregistrer les paramètres…</source>
+        <translation>Save Settings…</translation>
+    </message>
+    <message>
+        <source>Enregistrer les paramètres</source>
+        <translation>Save Settings</translation>
+    </message>
+    <message>
+        <source>Correction de l’objectif (*.json)</source>
+        <translation>Lens Correction (*.json)</translation>
+    </message>
+    <message>
+        <source>Préréglage de correction illisible.</source>
+        <translation>Could not read the lens correction preset.</translation>
     </message>
 </context>
 <context>
@@ -13193,6 +13407,42 @@ Do you want to continue?</translation>
     <message>
         <source>Afficher les astuces sur les outils</source>
         <translation>Show Tool Hints</translation>
+    </message>
+    <message>
+        <source>Copie TIFF aplatie enregistrée.</source>
+        <translation>Flattened TIFF copy saved.</translation>
+    </message>
+    <message>
+        <source>Clarté et correction du voile</source>
+        <translation>Clarity and Dehaze</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation>Grain</translation>
+    </message>
+    <message>
+        <source>Ce réglage n’est pas disponible dans ce mode colorimétrique.</source>
+        <translation>This adjustment is not available in this color mode.</translation>
+    </message>
+    <message>
+        <source>Lumière</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Diamètre :</source>
+        <translation>Diameter:</translation>
+    </message>
+    <message>
+        <source>Annuler le dernier trait</source>
+        <translation>Undo last stroke</translation>
+    </message>
+    <message>
+        <source>Effacer les traits</source>
+        <translation>Clear strokes</translation>
+    </message>
+    <message>
+        <source>Peignez sur l’image. Alt inverse le pinceau.</source>
+        <translation>Paint on the image. Hold Alt to reverse the brush.</translation>
     </message>
 </context>
 <context>
@@ -21985,6 +22235,269 @@ Do you want to continue?</translation>
         <source>Utiliser les anciens raccourcis des couches</source>
         <translation>Use Legacy Channel Shortcuts</translation>
     </message>
+    <message>
+        <source>Profil LCP non pris en charge ou illisible.</source>
+        <translation>Unsupported or unreadable LCP profile.</translation>
+    </message>
+    <message>
+        <source>Choisir un profil d’objectif</source>
+        <translation>Choose Lens Profile</translation>
+    </message>
+    <message>
+        <source>Profils d’objectif (*.lcp *.LCP)</source>
+        <translation>Lens profiles (*.lcp *.LCP)</translation>
+    </message>
+    <message>
+        <source>Inclure tous les sous-dossiers</source>
+        <translation>Include All Subfolders</translation>
+    </message>
+    <message>
+        <source>Destination indisponible ou en conflit avec une source (%1).</source>
+        <translation>Destination unavailable or conflicts with a source file (%1).</translation>
+    </message>
+    <message>
+        <source>Clarté et correction du voile</source>
+        <translation>Clarity and Dehaze</translation>
+    </message>
+    <message>
+        <source>Grain</source>
+        <translation>Grain</translation>
+    </message>
+    <message>
+        <source>Correction du voile</source>
+        <translation>Dehaze</translation>
+    </message>
+    <message>
+        <source>Quantité</source>
+        <translation>Amount</translation>
+    </message>
+    <message>
+        <source>Taille du grain</source>
+        <translation>Grain Size</translation>
+    </message>
+    <message>
+        <source>Rugosité du grain</source>
+        <translation>Grain Roughness</translation>
+    </message>
+    <message>
+        <source>Lumière</source>
+        <translation>Light</translation>
+    </message>
+    <message>
+        <source>Contraste</source>
+        <translation>Contrast</translation>
+    </message>
+    <message>
+        <source>Ombres</source>
+        <translation>Shadows</translation>
+    </message>
+    <message>
+        <source>Température</source>
+        <translation>Temperature</translation>
+    </message>
+    <message>
+        <source>Teinte</source>
+        <comment>balance des blancs</comment>
+        <translation>Tint</translation>
+    </message>
+    <message>
+        <source>Faire glisser pour examiner une autre zone à 100 %</source>
+        <translation>Drag to inspect another area at 100%</translation>
+    </message>
+    <message>
+        <source>100 % — Faire glisser pour déplacer l’aperçu</source>
+        <translation>100% — Drag to pan the preview</translation>
+    </message>
+    <message>
+        <source>Les réglages par couche nécessitent une image RVB.</source>
+        <translation>Per-channel settings require an RGB image.</translation>
+    </message>
+    <message>
+        <source>Par couche</source>
+        <translation>Per Channel</translation>
+    </message>
+    <message>
+        <source>Conserver les détails</source>
+        <translation>Preserve Details</translation>
+    </message>
+    <message>
+        <source>Enregistrer une copie…</source>
+        <translation>Save a Copy…</translation>
+    </message>
+    <message>
+        <source>Réduction du bruit (*.json)</source>
+        <translation>Reduce Noise (*.json)</translation>
+    </message>
+    <message>
+        <source>Charger les paramètres</source>
+        <translation>Load Settings</translation>
+    </message>
+    <message>
+        <source>Paramètres de réduction du bruit illisibles.</source>
+        <translation>Could not read the noise reduction settings.</translation>
+    </message>
+    <message>
+        <source>Enregistrer les paramètres</source>
+        <translation>Save Settings</translation>
+    </message>
+    <message>
+        <source>Impossible d&apos;écrire %1</source>
+        <translation>Could not write %1</translation>
+    </message>
+    <message>
+        <source>Traitement annulé avant l’écriture des fichiers.</source>
+        <translation>Processing cancelled before any files were written.</translation>
+    </message>
+    <message>
+        <source>Images lues %1/%2 · Fichiers écrits %3 · Renommés %4 · Ignorés %5 · Erreurs %6</source>
+        <translation>Images read %1/%2 · Files written %3 · Renamed %4 · Skipped %5 · Errors %6</translation>
+    </message>
+    <message>
+        <source>Bilan du processeur d’images</source>
+        <translation>Image Processor Report</translation>
+    </message>
+    <message>
+        <source>Enregistrer le bilan…</source>
+        <translation>Save Report…</translation>
+    </message>
+    <message>
+        <source>Texte (*.txt)</source>
+        <translation>Text (*.txt)</translation>
+    </message>
+    <message>
+        <source>Aucune image à traiter.</source>
+        <translation>No images to process.</translation>
+    </message>
+    <message>
+        <source>Erreur — %1</source>
+        <translation>Error — %1</translation>
+    </message>
+    <message>
+        <source>Avertissement — %1 — %2</source>
+        <translation>Warning — %1 — %2</translation>
+    </message>
+    <message>
+        <source>Réglages RAW — %1</source>
+        <translation>Raw settings — %1</translation>
+    </message>
+    <message>
+        <source>Aucun RAW lisible. Les autres formats gardent leurs réglages.</source>
+        <translation>No readable raw files. Other formats will keep their own settings.</translation>
+    </message>
+    <message>
+        <source>Le document n’a jamais été enregistré. Choisissez un dossier de destination.</source>
+        <translation>The document has never been saved. Choose a destination folder.</translation>
+    </message>
+    <message>
+        <source>Action indisponible.</source>
+        <translation>Action unavailable.</translation>
+    </message>
+    <message>
+        <source>Impossible de créer le dossier %1.</source>
+        <translation>Could not create folder %1.</translation>
+    </message>
+    <message>
+        <source>Ignoré — %1 → %2</source>
+        <translation>Skipped — %1 → %2</translation>
+    </message>
+    <message>
+        <source>Renommé — %1 → %2</source>
+        <translation>Renamed — %1 → %2</translation>
+    </message>
+    <message>
+        <source>Écrit — %1 → %2</source>
+        <translation>Written — %1 → %2</translation>
+    </message>
+    <message>
+        <source>Plage de couleurs Imagine (*.json)</source>
+        <translation>Imagine Color Range (*.json)</translation>
+    </message>
+    <message>
+        <source>Impossible d’enregistrer la plage de couleurs.</source>
+        <translation>Could not save the color range.</translation>
+    </message>
+    <message>
+        <source>Plage de couleurs illisible ou incompatible.</source>
+        <translation>Unreadable or incompatible color range.</translation>
+    </message>
+    <message>
+        <source>Plage de teintes</source>
+        <translation>Hue range</translation>
+    </message>
+    <message>
+        <source>Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.</source>
+        <translation>Drag the handles to adjust falloff or the middle to move the range. Double-click to reset the bounds.</translation>
+    </message>
+    <message>
+        <source>Choisissez une famille de couleurs pour régler sa plage.</source>
+        <translation>Choose a color family to edit its range.</translation>
+    </message>
+    <message>
+        <source>Saturation renforcée</source>
+        <translation>Increase Saturation</translation>
+    </message>
+    <message>
+        <source>Saturation réduite</source>
+        <translation>Decrease Saturation</translation>
+    </message>
+    <message>
+        <source>Sépia</source>
+        <translation>Sepia</translation>
+    </message>
+    <message>
+        <source>Cyanotype</source>
+        <translation>Cyanotype</translation>
+    </message>
+    <message>
+        <source>Centrer la plage sur une couleur</source>
+        <translation>Center range on a color</translation>
+    </message>
+    <message>
+        <source>Ajouter une couleur à la plage (Maj)</source>
+        <translation>Add a color to the range (Shift)</translation>
+    </message>
+    <message>
+        <source>Retirer une couleur de la plage (Alt)</source>
+        <translation>Remove a color from the range (Alt)</translation>
+    </message>
+    <message>
+        <source>Les métadonnées XMP dépassent la limite d’un segment JPEG (%1 octets).</source>
+        <translation>The XMP metadata exceeds the JPEG segment limit (%1 bytes).</translation>
+    </message>
+    <message>
+        <source>En-tête JPEG invalide.</source>
+        <translation>Invalid JPEG header.</translation>
+    </message>
+    <message>
+        <source>Inclure le profil ICC</source>
+        <translation>Include ICC Profile</translation>
+    </message>
+    <message>
+        <source>Entrelacé</source>
+        <translation>Interlaced</translation>
+    </message>
+    <message>
+        <source>24 bits (fond blanc)</source>
+        <translation>24 bits (white background)</translation>
+    </message>
+    <message>
+        <source>32 bits (avec transparence)</source>
+        <translation>32 bits (with transparency)</translation>
+    </message>
+    <message>
+        <source>Profondeur Targa :</source>
+        <translation>Targa Depth:</translation>
+    </message>
+    <message>
+        <source>Image trop grande.</source>
+        <translation>Image too large.</translation>
+    </message>
+    <message>
+        <source>« %1 » n&apos;a pas pu être exporté :
+%2</source>
+        <translation>Could not export “%1”:
+%2</translation>
+    </message>
 </context>
 <context>
     <name>SaveForWebDialog</name>
@@ -23925,6 +24438,10 @@ Do you want to continue?</translation>
     <message>
         <source>Remplir</source>
         <translation>Fill</translation>
+    </message>
+    <message>
+        <source>Ouvrir</source>
+        <translation>Open</translation>
     </message>
 </context>
 <context>
@@ -28492,6 +29009,46 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Paramètres de la maquette</source>
         <translation>Mockup Settings</translation>
     </message>
+    <message>
+        <source>Lecture RAW impossible (%1).</source>
+        <translation>Cannot read raw file (%1).</translation>
+    </message>
+    <message>
+        <source>Mode de couleur incompatible avec les calques TIFF.</source>
+        <translation>The color mode does not support TIFF layers.</translation>
+    </message>
+    <message>
+        <source>Pas assez de mémoire pour enregistrer les calques TIFF.</source>
+        <translation>Not enough memory to save the TIFF layers.</translation>
+    </message>
+    <message>
+        <source>Conteneur HEIF ou AVIF illisible ou trop grand.</source>
+        <translation>The HEIF or AVIF container is unreadable or too large.</translation>
+    </message>
+    <message>
+        <source>Décodage HEIF ou AVIF impossible (%1).</source>
+        <translation>Cannot decode the HEIF or AVIF image (%1).</translation>
+    </message>
+    <message>
+        <source>Dimensions ou profondeur HEIF incorrectes.</source>
+        <translation>Invalid HEIF dimensions or bit depth.</translation>
+    </message>
+    <message>
+        <source>Le transfert HDR PQ ou HLG n’est pas reproduit.</source>
+        <translation>PQ or HLG HDR transfer is not reproduced.</translation>
+    </message>
+    <message>
+        <source>Les calques TIFF sont illisibles. Seule l’image fusionnée est ouverte.</source>
+        <translation>Cannot read the TIFF layers. Only the composite image has been opened.</translation>
+    </message>
+    <message>
+        <source>Le fichier est endommagé (source RAW illisible).</source>
+        <translation>The file is damaged (unreadable RAW source).</translation>
+    </message>
+    <message>
+        <source>le rendu développé est incorporé sans la source RAW. Conservez un fichier Imagine pour modifier le développement</source>
+        <translation>the developed image is embedded without its RAW source. Keep an Imagine file to edit the development settings</translation>
+    </message>
 </context>
 <context>
     <name>imageio</name>
@@ -29860,6 +30417,117 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Impossible de lancer l&apos;installateur %1.</source>
         <translation>Unable to start the installer %1.</translation>
+    </message>
+</context>
+<context>
+    <name>RawOpen</name>
+    <message>
+        <source>Paramètres RAW par défaut</source>
+        <translation>RAW Defaults</translation>
+    </message>
+    <message>
+        <source>Espace colorimétrique</source>
+        <translation>Color space</translation>
+    </message>
+    <message>
+        <source>Profondeur</source>
+        <translation>Bit depth</translation>
+    </message>
+    <message>
+        <source>8 bits/couche</source>
+        <translation>8 bits/channel</translation>
+    </message>
+    <message>
+        <source>16 bits/couche</source>
+        <translation>16 bits/channel</translation>
+    </message>
+    <message>
+        <source>pixels/pouce</source>
+        <translation>pixels/inch</translation>
+    </message>
+    <message>
+        <source>pixels/cm</source>
+        <translation>pixels/cm</translation>
+    </message>
+    <message>
+        <source>Résolution</source>
+        <translation>Resolution</translation>
+    </message>
+    <message>
+        <source>Dématriçage</source>
+        <translation>Demosaicing</translation>
+    </message>
+    <message>
+        <source>Bilinéaire</source>
+        <translation>Bilinear</translation>
+    </message>
+    <message>
+        <source>Netteté de sortie</source>
+        <translation>Output sharpening</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Écran</source>
+        <translation>Screen</translation>
+    </message>
+    <message>
+        <source>Papier mat</source>
+        <translation>Matte paper</translation>
+    </message>
+    <message>
+        <source>Papier brillant</source>
+        <translation>Glossy paper</translation>
+    </message>
+    <message>
+        <source>Gain</source>
+        <translation>Amount</translation>
+    </message>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>Élevé</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Ouvrir dans Camera Raw</source>
+        <translation>Open in Camera Raw</translation>
+    </message>
+    <message>
+        <source>Appliquer les tonalités automatiques en l’absence de réglages</source>
+        <translation>Apply Auto Tone when there are no saved settings</translation>
+    </message>
+    <message>
+        <source>Lire le fichier .xmp associé</source>
+        <translation>Read matching .xmp sidecar</translation>
+    </message>
+    <message>
+        <source>Ouvrir en tant qu’objet dynamique</source>
+        <translation>Open as Smart Object</translation>
+    </message>
+    <message>
+        <source>Fichier XMP associé illisible.</source>
+        <translation>Cannot read the XMP sidecar.</translation>
+    </message>
+    <message>
+        <source>Paramètres XMP ignorés (%1).</source>
+        <translation>Ignored XMP settings (%1).</translation>
+    </message>
+    <message>
+        <source>Conversion du profil RAW impossible.</source>
+        <translation>Could not convert the raw color profile.</translation>
+    </message>
+    <message>
+        <source>Modifier le développement RAW</source>
+        <translation>Edit RAW Development</translation>
     </message>
 </context>
 </TS>

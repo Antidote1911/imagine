@@ -17,12 +17,63 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QXmlStreamReader>
+#include <QtEndian>
 
 namespace {
 
 QString escaped(const std::string& s) { return QString::fromStdString(s).toHtmlEscaped(); }
 
+// Identifiant APP1 du XMP standard, zéro terminal compris.
+const QByteArray xmpTag = QByteArrayLiteral("http://ns.adobe.com/xap/1.0/\0");
+
+QByteArray jpegXmp(QFile& file)
+{
+    if (file.read(2) != QByteArrayLiteral("\xff\xd8")) return {};
+    // Les métadonnées précèdent le premier balayage. Sauter notamment EXIF (autre APP1) et ICC (APP2).
+    char c;
+    while (file.getChar(&c) && uchar(c) == 0xff) {
+        do {
+            if (!file.getChar(&c)) return {};
+        } while (uchar(c) == 0xff);
+        const uchar marker = uchar(c);
+        if (!marker || marker == 0xda || marker == 0xd9 || marker == 0xd8) break;
+        if (marker == 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        char length[2];
+        if (file.read(length, 2) != 2) break;
+        const int size = int(qFromBigEndian<quint16>(length)) - 2;
+        if (size < 0 || size > file.size() - file.pos()) break;
+        if (marker == 0xe1) {
+            const QByteArray body = file.read(size);
+            if (body.startsWith(xmpTag)) return body.mid(xmpTag.size());
+        } else if (file.skip(size) != size) break;
+    }
+    return {};
+}
+
 } // namespace
+
+QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error)
+{
+    if (xmp.isEmpty()) return jpeg;
+    constexpr int maxBody = 65535 - 2;
+    if (xmp.size() > maxBody - xmpTag.size()) {
+        if (error) *error = QObject::tr("Les métadonnées XMP dépassent la limite d’un segment JPEG (%1 octets).").arg(maxBody - xmpTag.size());
+        return {};
+    }
+    // Garder JFIF en tête, sans toucher au profil ICC ni aux données compressées.
+    qsizetype at = 2;
+    if (jpeg.size() >= 6 && jpeg.startsWith("\xff\xd8\xff\xe0")) at = 4 + qFromBigEndian<quint16>(jpeg.constData() + 4);
+    if (!jpeg.startsWith("\xff\xd8\xff") || (at != 2 && at < 6) || at >= jpeg.size() || uchar(jpeg[at]) != 0xff) {
+        if (error) *error = QObject::tr("En-tête JPEG invalide.");
+        return {};
+    }
+    QByteArray segment = QByteArrayLiteral("\xff\xe1\0\0");
+    qToBigEndian<quint16>(quint16(2 + xmpTag.size() + xmp.size()), segment.data() + 2);
+    segment += xmpTag;
+    segment += xmp;
+    jpeg.insert(at, segment);
+    return jpeg;
+}
 
 QString fileInfoXmp(const img::Document::FileInfo& f)
 {
@@ -89,6 +140,7 @@ img::Document::FileInfo fileInfoFromXmp(const QString& xmp)
             element.clear();
         }
     }
+    if (x.hasError()) return {};
     f.keywords = keywords.join(QStringLiteral("; ")).toStdString();
     return f;
 }
@@ -111,7 +163,13 @@ img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& imag
     QFile f(path);
     if (f.open(QIODevice::ReadOnly)) {
         const QByteArray head = f.peek(8);
-        if (head.startsWith("\x89PNG")) {
+        if (head.startsWith("\xff\xd8")) {
+            const QByteArray xmp = jpegXmp(f);
+            if (!xmp.isEmpty()) {
+                const auto info = fileInfoFromXmp(QString::fromUtf8(xmp));
+                if (!info.empty()) return info;
+            }
+        } else if (head.startsWith("\x89PNG")) {
             const QByteArray all = f.readAll();
             const auto xmp = img::pngText(std::vector<uint8_t>(all.begin(), all.end()), kXmpKey);
             if (xmp) return fileInfoFromXmp(QString::fromStdString(*xmp));

@@ -2476,6 +2476,30 @@ std::vector<float> guideMoments(const std::vector<float>& g, int w, int h, int r
     return m;
 }
 
+// Filtre guidé par le plan lui-même. Conserver les détails réduit la régularisation.
+void denoisePlane(std::vector<float>& plane, int w, int h, float strength, float preserve)
+{
+    const float s = std::clamp(strength, 0.f, 10.f) / 10;
+    if (s <= 0) return;
+    const size_t len = plane.size();
+    const int r = std::min(static_cast<int>(std::lround(1 + std::clamp(strength, 0.0f, 10.0f) * 0.4f)), 5);
+    const float keep = std::clamp(preserve, 0.0f, 100.0f) / 100;
+    const float eps = (0.004f + 0.05f * s) * (0.004f + 0.05f * s) * (1.05f - keep);
+    std::vector<float> ab = guideMoments(plane, w, h, r);
+    for (size_t i = 0; i < len; ++i) {
+        const float mean = ab[i * 2], cov = ab[i * 2 + 1] - mean * mean;
+        const float a = cov / (std::max(cov, 0.0f) + eps);
+        ab[i * 2] = a;
+        ab[i * 2 + 1] = mean - a * mean;
+    }
+    boxBlurN(ab, w, h, 2, r);
+    const float k = std::sqrt(s);
+    for (size_t i = 0; i < len; ++i) {
+        const float d = ab[i * 2] * plane[i] + ab[i * 2 + 1];
+        plane[i] += (d - plane[i]) * k;
+    }
+}
+
 } // namespace
 
 void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec, bool lab)
@@ -2483,7 +2507,19 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
     const size_t len = static_cast<size_t>(std::max(w, 0)) * static_cast<size_t>(std::max(h, 0));
     const float s = std::clamp(spec.strength, 0.0f, 10.0f) / 10, col = std::clamp(spec.color, 0.0f, 100.0f) / 100,
                 sh = std::clamp(spec.sharpen, 0.0f, 100.0f) / 100;
-    if (len == 0 || (s <= 0 && col <= 0 && sh <= 0 && !spec.jpeg)) return;
+    if (len == 0) return;
+    if (spec.advanced && !lab) {
+        std::vector<float> plane;
+        for (size_t c = 0; c < spec.rgb.size(); ++c) {
+            const auto channel = spec.rgb[c];
+            if (channel.strength <= 0) continue;
+            plane.resize(len);
+            for (size_t i = 0; i < len; ++i) plane[i] = px[4 * i + c];
+            denoisePlane(plane, w, h, channel.strength, channel.preserve);
+            for (size_t i = 0; i < len; ++i) px[4 * i + c] = plane[i];
+        }
+    }
+    if (s <= 0 && col <= 0 && sh <= 0 && !spec.jpeg) return;
     // Luminance et deux plans de chrominance (Y, B − Y, R − Y)
     std::vector<float> yv(len), c1(len), c2(len);
     for (size_t i = 0; i < len; ++i) {
@@ -2511,25 +2547,7 @@ void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec
                 yv[i] = 0.5f * orig[i] + 0.5f * a / 9;
             }
     }
-    // Luminance : filtre guidé par elle-même ; Conserver les détails réduit la régularisation
-    if (s > 0) {
-        const int r = std::min(static_cast<int>(std::lround(1 + std::clamp(spec.strength, 0.0f, 10.0f) * 0.4f)), 5);
-        const float keep = std::clamp(spec.preserve, 0.0f, 100.0f) / 100;
-        const float eps = (0.004f + 0.05f * s) * (0.004f + 0.05f * s) * (1.05f - keep);
-        std::vector<float> ab = guideMoments(yv, w, h, r);
-        for (size_t i = 0; i < len; ++i) {
-            const float mean = ab[i * 2], cov = ab[i * 2 + 1] - mean * mean;
-            const float a = cov / (std::max(cov, 0.0f) + eps);
-            ab[i * 2] = a;
-            ab[i * 2 + 1] = mean - a * mean;
-        }
-        boxBlurN(ab, w, h, 2, r);
-        const float k = std::sqrt(s);
-        for (size_t i = 0; i < len; ++i) {
-            const float d = ab[i * 2] * yv[i] + ab[i * 2 + 1];
-            yv[i] += (d - yv[i]) * k;
-        }
-    }
+    denoisePlane(yv, w, h, spec.strength, spec.preserve);
     // Chrominance : guidée par la luminance nettoyée, les bords de couleur restent en place
     if (col > 0) {
         const int r = std::min(static_cast<int>(std::lround(1 + col * 8)), 9);

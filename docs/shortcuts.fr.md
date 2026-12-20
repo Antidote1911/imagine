@@ -171,3 +171,16 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | fermer les autres documents, enregistrer une copie, version précédente |
 | Ctrl+K, Ctrl+Maj+K, Ctrl+Alt+Maj+K | préférences, couleurs, raccourcis clavier |
+
+## Filtre de développement RAW
+
+| Touche | Action |
+|---|---|
+| Z, H | Loupe, Main |
+| Espace + glisser, bouton central | Déplacer la vue |
+| Ctrl + glisser, Alt + molette | Zoom sur un rectangle, zoom autour du pointeur |
+| Ctrl + 0, Ctrl + Alt + 0 | Adapter à la vue, afficher à 100 % |
+| Ctrl + plus ou moins | Agrandir ou réduire |
+| U, O | Écrêtage des ombres, des hautes lumières |
+| S, puis clic ou glisser | Poser ou déplacer une des neuf sondes de couleur |
+| Alt + clic sur une sonde | Supprimer la sonde |

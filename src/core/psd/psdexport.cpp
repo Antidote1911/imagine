@@ -4,6 +4,7 @@
 
 #include "../geometry.h"
 #include "../imagefile.h"
+#include "../tifflayers.h"
 #include "../paintnetblend.h"
 #include "../smartobject.h"
 #include "../translate.h"
@@ -141,6 +142,12 @@ class Writing {
 public:
     explicit Writing(Export& out) : out_(out), doc_(out.doc) {}
     void run();
+    void forTiff(bool zip, bool alpha) {
+        tiff_ = true;
+        zip_ = zip;
+        merged_.alpha = alpha;
+        run();
+    }
 
 private:
     void flat(); // couleurs indexées et bitmap : une image sans calque
@@ -160,6 +167,12 @@ private:
     void note(const Layer& l, const char* message) { out_.warn(layerNote(l.name, message)); }
     std::pair<std::vector<const AlphaChannel*>, int> extraChannels(int room);
 
+    bool tiff_ = false, zip_ = false;
+    Compression layerCompression() const
+    {
+        if (tiff_) return zip_ ? Compression::Zip : Compression::Rle;
+        return color_.format.sample == SampleType::F32 ? Compression::ZipPrediction : Compression::Rle;
+    }
     Export& out_;
     const Document& doc_;
     DocumentColor color_; // format des pixels dans le fichier
@@ -199,7 +212,7 @@ void Writing::pixels(LayerRecord& r, const Layer& l)
     }
     const std::vector<Bytes> planes = takePlanes(l.pixels, color_, area.translated(-l.x, -l.y));
     const Header& h = out_.file.header;
-    const Compression c = color_.format.sample == SampleType::F32 ? Compression::ZipPrediction : Compression::Rle;
+    const Compression c = layerCompression();
     r.rect = area;
     const bool opaque = l.background && opaquePlane(planes.back(), color_.format.sample);
     for (int id = opaque ? 0 : -1; id < color_.format.colors(); ++id)
@@ -239,7 +252,7 @@ void Writing::mask(LayerRecord& r, const Layer& l)
             note(l, translate("core", "masque de fusion trop grand pour un fichier PSD ; il n'est pas enregistré").c_str());
             return;
         }
-        const Compression c = area.empty() ? Compression::Raw : color_.format.sample == SampleType::F32 ? Compression::ZipPrediction : Compression::Rle;
+        const Compression c = area.empty() ? Compression::Raw : layerCompression();
         if (!area.empty()) m.rect = area.translated(l.mask->x, l.mask->y);
         r.channels.push_back(encodeChannel(-2, c, takeMask(l.mask->pixels, area, h.depth), area.w, area.h, h.depth, h.big));
     }
@@ -923,7 +936,10 @@ void Writing::run()
     finishText(out_);
     finishSmart(out_);
     patterns();
-    merged();
+    if (tiff_) {
+        f.mergedAlpha = merged_.alpha;
+        h.channels = h.colorChannels() + int(merged_.alpha);
+    } else merged();
     writeDocumentExtras(out_, merged_);
     // Le repère « l'image fusionnée a une transparence » ne reste que s'il est vrai.
     if (!merged_.alpha)
@@ -964,6 +980,30 @@ Bytes hdrToning()
 } // namespace img::psd
 
 namespace img {
+
+bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& data, std::string& error, std::vector<std::string>& notes, const std::string& xmp)
+{
+    using namespace psd;
+    try {
+        PsdWriteOptions options;
+        options.embedProfile = embed;
+        options.xmp = xmp;
+        options.big = doc.width() > kMaxPsdSide || doc.height() > kMaxPsdSide;
+        Export out{doc, options, {}, notes, {}, {}, 0, {}, false, {}, {}};
+        Writing(out).forTiff(zip, alpha);
+        if (!out.file.hasLayers) throw PsdError(translate("core", "Mode de couleur incompatible avec les calques TIFF."));
+        data.layers = imageSourceData(out.file);
+        Writer resources;
+        writeResources(resources, out.file);
+        data.resources = std::move(resources.out);
+        return true;
+    } catch (const PsdError& e) {
+        error = e.what();
+    } catch (const std::bad_alloc&) {
+        error = translate("core", "Pas assez de mémoire pour enregistrer les calques TIFF.");
+    }
+    return false;
+}
 
 std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vector<std::string>* warnings, const PsdWriteOptions& options)
 {

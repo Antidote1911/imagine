@@ -72,6 +72,7 @@ public:
     void setGradientTarget(bool forced, bool maskControls);
     void popupGradientPreset(QPoint globalPos);
     void focusSelectionBrushOpacity();
+    void addAdjustmentBrushControls(class CommandTaskBar* bar);
     // « Effacer de l'historique » grisé (coche gardée) quand l'état source n'a pas le calque actif (PhotoCraft #17692)
     void setEraseHistoryAvailable(bool available);
     void setRemoveWaiting(bool waiting);
@@ -100,6 +101,7 @@ signals:
     void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();
+    void adjustmentBrushRefreshed();
     // Dégradé : le style, Inverser ou Simuler ont changé (mode Dégradé : ils modifient le calque Dégradé choisi)
     void gradientOptionsEdited(bool style, bool reverse, bool dither);
     void artboardBackgroundChosen();

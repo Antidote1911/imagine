@@ -49,6 +49,8 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
         switch (tag) {
         case 0x010F: info.make = ascii(t, e); break;
         case 0x0110: info.model = ascii(t, e); break;
+        case 0xA433: if (type == 2) info.lensMake = ascii(t, e); break;
+        case 0xA434: if (type == 2) info.lensModel = ascii(t, e); break;
         case 0x8769: readIfd(t, t.u32(e + 8), info, depth + 1); break; // répertoire EXIF
         case 0x920A:                                                    // FocalLength : RATIONAL
             if (type == 5) {

@@ -15,6 +15,7 @@
 #include "viewextras.h"
 #include "core/effects.h"
 #include "core/imagefile.h"
+#include "fileexport.h"
 
 #include <array>
 #include <QHash>
@@ -702,7 +703,7 @@ public:
     // Calques vers fichiers sans la boîte (tests) : rend le nombre de fichiers écrits, -1 en cas d'erreur
     // jpegQuality : 0 à 12 (-1 : celle du codeur) ; tiff : compression d'un TIFF
     int exportLayers(Session* s, const QString& dir, const QString& prefix, const QString& format, bool visibleOnly, bool trim, bool icc = true,
-                     int jpegQuality = -1, img::TiffCompression tiff = img::TiffCompression::None);
+                     int jpegQuality = -1, img::TiffCompression tiff = img::TiffCompression::None, fileexport::Options options = {});
 private:
     void editAdjustmentLayer(int index);
     void buildAdjustmentEditor(QWidget* host, int index); // commandes du calque de réglage dans Propriétés

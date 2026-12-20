@@ -71,7 +71,10 @@ struct LinkedFileStamp {
     }
 };
 
+struct RawSource;
 struct SmartObject {
+    // Le contenu est le rendu courant. La source RAW incorporée reste indépendante du fichier sur disque.
+    std::shared_ptr<const RawSource> raw;
     std::shared_ptr<const Document> contents;
     uint64_t contentsId = newContentsId();
     std::string fileName; // nom du contenu (« Calque 1.imagine ») : titre de Modifier le contenu, nom proposé à l'export

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/webexport.h"
+#include "exportpreview.h"
 #include "core/document.h"
 
 #include <QDialog>
@@ -27,7 +28,6 @@ class QWidget;
 class Session;
 
 namespace saveweb {
-class Pane;
 class ColorTableView;
 } // namespace saveweb
 
@@ -80,10 +80,7 @@ public:
     static int downloadSeconds(qint64 bytes, double kbps);
 
     // Vue commune des aperçus : ajustée, ou zoom (pixels d'écran par pixel du fichier) et centre (en pixels du fichier)
-    struct ViewState {
-        bool fit = true;
-        double zoom = 1, cx = 0, cy = 0;
-    };
+    using ViewState = exportui::ViewState;
     ViewState& viewState() { return viewState_; }
     void selectPane(int pane);
     void viewChanged(); // zoom ou défilement d'un aperçu : tous suivent
@@ -125,7 +122,7 @@ private:
 
     QTabBar* tabs_ = nullptr;
     QWidget* paneArea_ = nullptr;
-    std::array<saveweb::Pane*, 4> panes_{};
+    std::array<exportui::Pane*, 4> panes_{};
     QComboBox *zoom_ = nullptr, *speedBox_ = nullptr;
     QComboBox *preset_ = nullptr, *format_ = nullptr, *table_ = nullptr, *dither_ = nullptr, *trDither_ = nullptr, *metadata_ = nullptr,
               *wbmpDither_ = nullptr, *resampleBox_ = nullptr, *slicesBox_ = nullptr;

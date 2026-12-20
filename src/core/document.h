@@ -298,6 +298,8 @@ public:
 
 private:
     friend class NativeCompositor;
+    using CompositePixels = std::vector<std::array<float, 4>>;
+    std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;
     // composite() d'un document qui n'est pas en RVB 8 bits
     void compositeProxy(Rect r, uint8_t* out, std::ptrdiff_t stride) const;
     // compositeChannels sans la limite du document : in, dans r, est fusionné, le reste est transparent

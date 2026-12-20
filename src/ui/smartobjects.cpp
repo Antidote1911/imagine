@@ -15,6 +15,7 @@
 #include "core/mockup.h"
 #include "colorpicker.h"
 #include "imageio.h"
+#include "rawopen.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -274,6 +275,11 @@ void MainWindow::editSmartContents()
     Session* s = idleSession();
     const img::Layer* l = activeSmart(s);
     if (!l) return;
+    if (l->smart->raw) {
+        QString error;
+        if (!rawio::edit(s, this, error) && !error.isEmpty()) QMessageBox::warning(this, tr("Imagine"), error);
+        return;
+    }
     // Objet lié : son fichier s'ouvre lui-même ; l'enregistrer met à jour les objets liés à lui
     if (!l->smart->linkedPath.empty()) {
         const QString path = QString::fromStdString(l->smart->linkedPath);
@@ -673,18 +679,30 @@ void MainWindow::openAsSmartObject(const QString& given)
     if (path.isEmpty()) return;
     QSettings().setValue(QStringLiteral("files/lastDir"), QFileInfo(path).absolutePath());
     QString why;
-    const auto c = readContents(path, &why);
-    if (!c) {
-        QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
-        return;
+    img::Document doc;
+    QFile raw(path);
+    if (raw.open(QIODevice::ReadOnly) && rawio::matches(path, {}, raw.peek(65536))) {
+        QStringList notes;
+        if (!rawio::open(path, raw.readAll(), doc, why, &notes, this, true)) {
+            if (!why.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), why);
+            return;
+        }
+        if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
+    } else {
+        raw.close();
+        const auto c = readContents(path, &why);
+        if (!c) {
+            QMessageBox::warning(this, tr("Ouverture impossible"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
+            return;
+        }
+        // Un document de la taille du fichier, dont le seul calque est l'objet dynamique du nom du fichier
+        doc = img::Document(c->width(), c->height());
+        doc.resolution = c->resolution;
+        // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
+        using img::ColorMode;
+        if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
+        doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     }
-    // Un document de la taille du fichier, dont le seul calque est l'objet dynamique du nom du fichier
-    img::Document doc(c->width(), c->height());
-    doc.resolution = c->resolution;
-    // Dans le mode, la profondeur et le profil du fichier ; une image indexée, en bichromie ou multicouche, en RVB
-    using img::ColorMode;
-    if (const ColorMode m = c->color.format.mode; m == ColorMode::Rgb || m == ColorMode::Cmyk || m == ColorMode::Lab || m == ColorMode::Grayscale) doc.color = c->color;
-    doc.restore({img::smartLayerFromDocument(*c, QFileInfo(path).completeBaseName().toStdString(), QFileInfo(path).fileName().toStdString(), {}, {}, {}, &doc.color)}, 0);
     auto* session = new Session(std::move(doc), tr("Ouvrir"));
     // Un document sans titre « nom-1 », le numéro suivant tant qu'un document ouvert porte ce nom (règle de PhotoCraft)
     const QString stem = QFileInfo(path).completeBaseName();
@@ -757,6 +775,7 @@ void MainWindow::relinkSmartObject(const QString& given)
                 d, id,
                 [&](img::SmartObject& sm) {
                     sm.contents = c;
+                    sm.raw.reset();
                     sm.linkedPath = abs;
                     sm.linkedStamp = linkedFileStamp(path);
                     sm.fileName = fileName;
@@ -811,6 +830,7 @@ void MainWindow::convertToLinked(const QString& given)
             return editInstances(
                 d, id,
                 [&](img::SmartObject& sm) {
+                    sm.raw.reset();
                     sm.linkedPath = abs;
                     sm.linkedStamp = linkedFileStamp(path);
                     sm.fileName = fileName;

@@ -559,6 +559,7 @@ ApplyResult applyDataSet(Document& doc, const Variables& vars, const DataSet& se
                 auto sm = std::make_shared<SmartObject>(*l.smart);
                 sm->contentsId = newContentsId();
                 sm->linkedPath.clear();
+                sm->raw.reset();
                 const Rect image{dx, dy, static_cast<int>(std::ceil(sw)), static_cast<int>(std::ceil(sh))};
                 if (!def->clip || target.intersected(image) == image) {
                     sm->contents = src;

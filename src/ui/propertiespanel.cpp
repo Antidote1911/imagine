@@ -816,6 +816,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         const img::Adjustment& now = *session_->doc().layer(i).adjustment;
         img::Adjustment def{.kind = now.kind};
         if (now.kind == img::Adjustment::Kind::GradientMap) def.gradientStops = now.gradientStops;
+        if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
         if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
         const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
         session_->setLayerAdjustment(i, def);
@@ -845,7 +846,12 @@ void PropertiesPanel::updateAdjustmentRow()
                                        : tr("Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous."));
     const bool changed = start_ && l->adjustment && start_->first == l->uid && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(start_->second);
     if (!previousButton_->isDown()) previousButton_->setEnabled(changed);
-    resetButton_->setEnabled(l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(img::Adjustment{.kind = l->adjustment->kind}));
+    img::Adjustment neutral;
+    if (l->adjustment) {
+        neutral.kind = l->adjustment->kind;
+        neutral.grainSeed = l->adjustment->grainSeed;
+    }
+    resetButton_->setEnabled(l->adjustment && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(neutral));
     eyeButton_->setIcon(icons::get(l->visible ? QStringLiteral("eye") : QStringLiteral("eye-off")));
 }
 

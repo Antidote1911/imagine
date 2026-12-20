@@ -9,10 +9,13 @@ inline QString adjustmentIcon(img::Adjustment::Kind kind)
 {
     using K = img::Adjustment::Kind;
     switch (kind) {
+    case K::Light:
     case K::BrightnessContrast: return QStringLiteral("sun");
     case K::Levels: return QStringLiteral("chart-column");
     case K::Curves: return QStringLiteral("spline");
     case K::Exposure: return QStringLiteral("aperture");
+    case K::ClarityDehaze: return QStringLiteral("sparkles");
+    case K::Grain: return QStringLiteral("spray-can");
     case K::Vibrance: return QStringLiteral("triangle");
     case K::HueSaturation: return QStringLiteral("palette");
     case K::ColorBalance: return QStringLiteral("sliders-horizontal");

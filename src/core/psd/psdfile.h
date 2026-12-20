@@ -117,6 +117,8 @@ Header parseHeader(Reader& r);
 enum class ReadMode { Document, MergedOnly };
 File parseFile(View data, ReadMode mode = ReadMode::Document);
 Bytes writeFile(const File& f);
+Bytes imageSourceData(const File& f);
+void writeResources(Writer& w, const File& f);
 
 // Plans décompressés : gros-boutiste, rangées serrées, « planes » plans à la suite.
 // clipped : pour les pixels de calque seulement, couper les paquets RLE complets trop longs et compter les rangées touchées.

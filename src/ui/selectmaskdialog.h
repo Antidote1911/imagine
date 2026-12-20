@@ -50,6 +50,8 @@ public:
     enum class Tool { Quick, RefineEdge, Brush, Object, Lasso, PolygonalLasso, Hand, Zoom };
     // Les sept affichages, dans l'ordre du menu (celui de F)
     enum class View { OnionSkin, MarchingAnts, Overlay, OnBlack, OnWhite, BlackAndWhite, OnLayers };
+    // Pellicule et Sur les calques partagent le même rendu avec Zone de mise au point.
+    static void maskPreviewLayers(img::Document& shown, const img::Mask& coverage, View view, double opacity);
     using Output = Session::RefineOutput;
     // Réglages du panneau Propriétés : dans la session (annulables) et dans les paramètres mémorisés
     struct Refine {

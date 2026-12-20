@@ -82,7 +82,7 @@ public:
     // Affichage › Aperçu pixel art : pixels nets à tous les zooms (pas d'interpolation à l'affichage)
     bool pixelArtPreview() const { return pixelArt_; }
     void setPixelArtPreview(bool on);
-    void setColorRangePreview(const QImage& overlay);
+    void setSelectionPreview(const QImage& overlay);
     QPointF unrotate(QPointF widgetPos) const;
     // Partie du document visible dans la vue (quatre coins, en pixels du document) ; panneau Navigation
     QPolygonF visibleDocArea() const;
@@ -776,7 +776,7 @@ private:
     std::shared_ptr<const img::QuickRegion> cachedObject(QPointF point) const;
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
-    QImage colorRangePreview_; // masque temporaire de Sélection › Plage de couleurs
+    QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
     QImage cloneOverlay_;                // source rendue, gardée tant que son document ne change pas
     QString cloneOverlayKey_;
 

@@ -181,3 +181,13 @@ quantize.cpp, colormanage.cpp, imagefile.cpp, tifffile.cpp, hdrfile.cpp) et fich
 PhotoCraft (crates/compose, engine-core, io) et de craft-libs (https://github.com/storytold/craft-libs : PSD, TIFF, OpenEXR,
 Radiance HDR), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team, the PhotoCraft contributors and the craft-libs
 contributors. Les fichiers d'essai de tests/fixtures/psd ont été écrits par PhotoCraft.
+
+LibRaw
+Copyright 2008-2025 LibRaw LLC et les contributeurs de LibRaw.
+Bibliothèque liée dynamiquement pour la lecture des fichiers RAW, sous licence GNU LGPL 2.1
+(licenses/LICENSE-LGPL-2.1.txt). Sources et versions disponibles sur https://www.libraw.org/.
+
+libheif, Copyright (c) Dirk Farin et les contributeurs de libheif.
+Bibliothèque liée dynamiquement pour la lecture de HEIF, HEIC et AVIF, sous GNU LGPL 3
+(licenses/LICENSE-LGPL-3.0.txt et licenses/LICENSE-GPL-3.0.txt).
+Sources et versions disponibles sur https://github.com/strukturag/libheif.

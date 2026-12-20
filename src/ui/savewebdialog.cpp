@@ -59,7 +59,6 @@ namespace {
 
 constexpr int kProxy = 2048; // côté le plus long des aperçus (règle de PhotoCraft)
 constexpr double kSpeeds[] = {28.8, 56.6, 128, 256, 512, 1024, 2048, 8192};
-constexpr double kZooms[] = {0.125, 0.25, 0.333, 0.5, 0.667, 1, 2, 3, 4, 8, 16};
 constexpr img::Resample kResamples[] = {img::Resample::Nearest, img::Resample::Bilinear, img::Resample::Bicubic, img::Resample::BicubicSmoother,
                                         img::Resample::BicubicSharper};
 
@@ -90,19 +89,6 @@ QString speedText(double kbps)
 {
     if (kbps >= 1024) return QObject::tr("%1 Mbit/s").arg(QLocale().toString(kbps / 1024, 'g', 3));
     return QObject::tr("%1 Kbit/s").arg(QLocale().toString(kbps, 'g', 3));
-}
-
-std::vector<img::RgbaF> floats(const QImage& image)
-{
-    const QImage im = image.convertToFormat(QImage::Format_RGBA8888);
-    std::vector<img::RgbaF> px(static_cast<size_t>(im.width()) * static_cast<size_t>(im.height()));
-    for (int y = 0; y < im.height(); ++y) {
-        const uchar* s = im.constScanLine(y);
-        for (int x = 0; x < im.width(); ++x)
-            px[static_cast<size_t>(y) * static_cast<size_t>(im.width()) + static_cast<size_t>(x)] = {s[x * 4] / 255.f, s[x * 4 + 1] / 255.f, s[x * 4 + 2] / 255.f,
-                                                                                                        s[x * 4 + 3] / 255.f};
-    }
-    return px;
 }
 
 // Image → calque d'un document, pour le rééchantillonnage du cœur
@@ -141,156 +127,11 @@ img::Document::FileInfo metadataOf(const img::Document::FileInfo& info, img::web
     return out;
 }
 
-// Paquet XMP dans un JPEG : segment APP1 « http://ns.adobe.com/xap/1.0/ » après le début de l'image
-QByteArray jpegWithXmp(const QByteArray& jpeg, const QByteArray& xmp)
-{
-    if (xmp.isEmpty() || jpeg.size() < 2) return jpeg;
-    QByteArray body = QByteArrayLiteral("http://ns.adobe.com/xap/1.0/");
-    body.append('\0');
-    body.append(xmp);
-    if (body.size() + 2 > 0xffff) return jpeg;
-    QByteArray seg;
-    seg.append(char(0xff)).append(char(0xe1));
-    const int len = static_cast<int>(body.size()) + 2;
-    seg.append(char(len >> 8)).append(char(len & 0xff));
-    seg.append(body);
-    // Après SOI et un éventuel APP0 (JFIF)
-    int at = 2;
-    if (jpeg.size() > 4 && uchar(jpeg[2]) == 0xff && uchar(jpeg[3]) == 0xe0) at = 4 + ((uchar(jpeg[4]) << 8) | uchar(jpeg[5]));
-    return jpeg.left(at) + seg + jpeg.mid(at);
-}
-
 QByteArray bytesOf(const std::vector<uint8_t>& v) { return QByteArray(reinterpret_cast<const char*>(v.data()), static_cast<qsizetype>(v.size())); }
 
 } // namespace
 
 namespace saveweb {
-
-// Un aperçu : l'image (réduite au besoin) à la taille du fichier, sous le zoom et le défilement communs, et deux lignes
-// de légende
-class Pane : public QWidget {
-public:
-    Pane(SaveForWebDialog* dialog, int index) : dialog_(dialog), index_(index)
-    {
-        setMinimumSize(160, 120);
-        setMouseTracking(false);
-        setObjectName(QStringLiteral("webPane%1").arg(index));
-        setFocusPolicy(Qt::ClickFocus);
-    }
-    void setPicture(const QImage& picture, QSize output)
-    {
-        picture_ = picture;
-        output_ = output;
-        update();
-    }
-    void setCaption(const QString& first, const QString& second)
-    {
-        first_ = first, second_ = second;
-        update();
-    }
-    void setSelected(bool on)
-    {
-        selected_ = on;
-        update();
-    }
-    QString caption() const { return first_ + QLatin1Char('\n') + second_; }
-    QSize output() const { return output_; }
-
-    double scale() const
-    {
-        const SaveForWebDialog::ViewState& v = dialog_->viewState();
-        if (!v.fit || output_.isEmpty()) return v.zoom;
-        const QRect area = imageArea();
-        return std::min({1.0, double(area.width()) / output_.width(), double(area.height()) / output_.height()});
-    }
-
-protected:
-    QRect imageArea() const { return rect().adjusted(1, 1, -1, -captionHeight() - 1); }
-    int captionHeight() const { return fontMetrics().height() * 2 + 8; }
-
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), palette().color(QPalette::Mid));
-        const QRect area = imageArea();
-        p.save();
-        p.setClipRect(area);
-        if (!output_.isEmpty()) {
-            const SaveForWebDialog::ViewState& v = dialog_->viewState();
-            const double k = scale();
-            const double cx = v.fit ? output_.width() / 2.0 : v.cx, cy = v.fit ? output_.height() / 2.0 : v.cy;
-            const QRectF target(area.center().x() + 0.5 - cx * k, area.center().y() + 0.5 - cy * k, output_.width() * k, output_.height() * k);
-            // Damier sous la transparence
-            const QRect board = target.toAlignedRect().intersected(area);
-            for (int y = board.top() - board.top() % 8; y < board.bottom(); y += 8)
-                for (int x = board.left() - board.left() % 8; x < board.right(); x += 8)
-                    p.fillRect(QRect(x, y, 8, 8).intersected(board), ((x / 8 + y / 8) % 2) ? QColor(204, 204, 204) : QColor(255, 255, 255));
-            if (!picture_.isNull()) {
-                p.setRenderHint(QPainter::SmoothPixmapTransform, k * output_.width() / std::max(1, picture_.width()) < 1);
-                p.drawImage(target, picture_);
-            }
-        }
-        p.restore();
-        // Légende
-        const QRect cap = rect().adjusted(6, rect().height() - captionHeight(), -6, -2);
-        p.setPen(palette().color(QPalette::WindowText));
-        p.drawText(cap, Qt::AlignLeft | Qt::AlignTop, first_ + QLatin1Char('\n') + second_);
-        if (selected_) {
-            p.setPen(QPen(palette().color(QPalette::Highlight), 2));
-            p.drawRect(rect().adjusted(1, 1, -1, -1));
-        }
-    }
-
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        dialog_->selectPane(index_);
-        last_ = e->position();
-        dragging_ = e->button() == Qt::LeftButton;
-    }
-    void mouseMoveEvent(QMouseEvent* e) override
-    {
-        if (!dragging_ || output_.isEmpty()) return;
-        SaveForWebDialog::ViewState& v = dialog_->viewState();
-        const double k = scale();
-        if (v.fit) v = {false, k, output_.width() / 2.0, output_.height() / 2.0};
-        const QPointF d = e->position() - last_;
-        last_ = e->position();
-        v.cx -= d.x() / k;
-        v.cy -= d.y() / k;
-        dialog_->viewChanged();
-    }
-    void mouseReleaseEvent(QMouseEvent*) override { dragging_ = false; }
-    void mouseDoubleClickEvent(QMouseEvent*) override
-    {
-        dialog_->viewState().fit = true;
-        dialog_->viewChanged();
-    }
-    void wheelEvent(QWheelEvent* e) override
-    {
-        if (!(e->modifiers() & Qt::ControlModifier) || output_.isEmpty()) return QWidget::wheelEvent(e);
-        SaveForWebDialog::ViewState& v = dialog_->viewState();
-        const double k = scale();
-        if (v.fit) v = {false, k, output_.width() / 2.0, output_.height() / 2.0};
-        // Zoom autour du pointeur
-        const QRect area = imageArea();
-        const QPointF at = e->position();
-        const double ox = v.cx + (at.x() - area.center().x()) / k, oy = v.cy + (at.y() - area.center().y()) / k;
-        const double nk = std::clamp(k * (e->angleDelta().y() > 0 ? 1.25 : 0.8), 0.01, 32.0);
-        v.zoom = nk;
-        v.cx = ox - (at.x() - area.center().x()) / nk;
-        v.cy = oy - (at.y() - area.center().y()) / nk;
-        dialog_->viewChanged();
-    }
-
-private:
-    SaveForWebDialog* dialog_;
-    int index_;
-    QImage picture_;
-    QSize output_;
-    QString first_, second_;
-    bool selected_ = false, dragging_ = false;
-    QPointF last_;
-};
 
 // Table des couleurs : une case par couleur de la palette, les couleurs décalées marquées d'un losange blanc ;
 // clic, Ctrl + clic et Maj + clic choisissent, double-clic décale la couleur
@@ -452,7 +293,11 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
     auto* grid = new QGridLayout(paneArea_);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(4);
-    for (int i = 0; i < 4; ++i) panes_[static_cast<size_t>(i)] = new saveweb::Pane(this, i);
+    for (int i = 0; i < 4; ++i) {
+        auto* p = new exportui::Pane(viewState_, [this] { viewChanged(); }, [this, i] { selectPane(i); });
+        p->setObjectName(QStringLiteral("webPane%1").arg(i));
+        panes_[static_cast<size_t>(i)] = p;
+    }
     left->addWidget(paneArea_, 1);
     // Zoom, vitesse, aperçu dans le navigateur
     auto* bar = new QHBoxLayout;
@@ -464,7 +309,7 @@ SaveForWebDialog::SaveForWebDialog(QWidget* parent, Session* session) : QDialog(
     bar->addWidget(fit);
     zoom_ = new QComboBox;
     zoom_->setObjectName(QStringLiteral("webZoom"));
-    for (double z : kZooms) zoom_->addItem(QStringLiteral("%1 %").arg(QLocale().toString(z * 100, 'g', 4)), z);
+    for (double z : exportui::kZooms) zoom_->addItem(QStringLiteral("%1 %").arg(QLocale().toString(z * 100, 'g', 4)), z);
     connect(zoom_, &QComboBox::activated, this, [this](int i) {
         const QSize out(width_, height_);
         if (viewState_.fit) viewState_.cx = out.width() / 2.0, viewState_.cy = out.height() / 2.0;
@@ -952,7 +797,7 @@ void SaveForWebDialog::setView(View v)
 void SaveForWebDialog::layoutPanes()
 {
     auto* grid = static_cast<QGridLayout*>(paneArea_->layout());
-    for (saveweb::Pane* p : panes_) {
+    for (exportui::Pane* p : panes_) {
         grid->removeWidget(p);
         p->hide();
     }
@@ -966,7 +811,7 @@ void SaveForWebDialog::layoutPanes()
     // Deux aperçus côte à côte si l'image est plus haute que large, l'un sous l'autre sinon (Photoshop)
     const bool wide = original_.width() > original_.height();
     for (size_t k = 0; k < shown.size(); ++k) {
-        saveweb::Pane* p = panes_[static_cast<size_t>(shown[k])];
+        exportui::Pane* p = panes_[static_cast<size_t>(shown[k])];
         const int r = view_ == FourUp ? static_cast<int>(k) / 2 : view_ == TwoUp && wide ? static_cast<int>(k) : 0;
         const int c = view_ == FourUp ? static_cast<int>(k) % 2 : view_ == TwoUp && !wide ? static_cast<int>(k) : 0;
         grid->addWidget(p, r, c);
@@ -999,7 +844,7 @@ void SaveForWebDialog::viewChanged()
             if (std::abs(zoom_->itemData(i).toDouble() - viewState_.zoom) < std::abs(zoom_->itemData(best).toDouble() - viewState_.zoom)) best = i;
         zoom_->setCurrentIndex(best);
     }
-    for (saveweb::Pane* p : panes_) p->update();
+    for (exportui::Pane* p : panes_) p->update();
 }
 
 std::array<Settings, 2> SaveForWebDialog::fourUpVariants(const Settings& s)
@@ -1082,7 +927,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
     }
     image = image.convertToFormat(QImage::Format_RGBA8888);
     const int w = image.width(), h = image.height();
-    const std::vector<img::RgbaF> px = floats(image);
+    const std::vector<img::RgbaF> px = imageio::rgbaFloats(image);
     const img::Rgb8 m8 = s.matte.value_or(img::Rgb8{255, 255, 255});
     const auto over = [&](const img::RgbaF& p, int k) { return static_cast<uint8_t>(std::lround(std::clamp(p[static_cast<size_t>(k)] * p[3] + m8[static_cast<size_t>(k)] / 255.f * (1 - p[3]), 0.f, 1.f) * 255)); };
     const img::Document::FileInfo info = metadataOf(doc.info, s.metadata);
@@ -1142,7 +987,10 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
             return e;
         }
         buffer.close();
-        if (!webp) e.bytes = jpegWithXmp(e.bytes, xmp);
+        if (!webp) {
+            e.bytes = jpegWithXmp(std::move(e.bytes), xmp, &e.error);
+            if (e.bytes.isEmpty()) return e;
+        }
         e.look.loadFromData(e.bytes);
         if (e.look.isNull()) e.look = out;
         e.look = e.look.convertToFormat(QImage::Format_RGBA8888);

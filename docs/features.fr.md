@@ -359,9 +359,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Calques de réglage et de remplissage
 
-- Calques de réglage : les 16 de Photoshop (Calque › Nouveau calque de réglage et bouton du panneau Calques),
+- Les 18 calques de réglage (Calque › Nouveau calque de réglage et bouton du panneau Calques),
   avec masque, opacité et mode de fusion ; réglés en direct dans le panneau Propriétés (écrêter au calque, état
   précédent maintenu, valeurs par défaut, visibilité, supprimer) ; enregistrés dans `.imagine`
+- **Clarté et correction du voile** agit sur le contraste local et la brume. **Grain** règle la quantité,
+  la taille et la rugosité. Le motif reste stable au zoom et à la réouverture. Le Pinceau de réglage
+  permet de peindre chaque effet sur son masque. Conservez un fichier `.imagine` pour modifier ces
+  réglages après enregistrement.
 - Panneau Réglages : un clic ajoute un calque de réglage
 - Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
   pas besoin pour garder les réglages utiles à portée de main.
@@ -378,7 +382,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     d’un trait, le contour d’un cadre ou encore la densité et le contour progressif d’un masque.
 - Pinceau de réglage (`B`) : peindre un réglage (Niveaux, Courbes, Exposition…) là où on le veut ; le trait crée
   le calque de réglage et peint son masque (Ajouter, Soustraire), « Choisir un objet » surligne l'objet au survol et lui applique le réglage au clic,
-  Incrustation montre les zones peintes
+  Incrustation montre les zones peintes. La barre contextuelle reprend ces commandes et ouvre Propriétés.
+  **Lumière** démarre à +1 IL. Ajustez l’exposition, le contraste, les tons clairs, les ombres, les blancs et
+  les noirs dans Propriétés. Le format `.imagine` conserve ce réglage. **Couleur et vibrance** propose aussi
+  la température et la teinte de la balance des blancs.
 - Calques de remplissage : Couleur unie, Dégradé (cinq styles, angle, échelle, aligner sur le calque) et Motif (angle,
   échelle, lier au calque, aligner sur l'origine ; un glisser sur l'image déplace le motif lié pendant que sa boîte est
   ouverte) ; Calque › Pixellisation
@@ -451,6 +458,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   à chaque rendu ; lignes du panneau Calques (masque filtrant, chaque filtre avec son œil, double-clic pour le
   modifier ou modifier ses options de fusion), Calque › Filtre dynamique (désactiver, masque filtrant, Options de
   fusion, effacer), Filtre › Dernier filtre ; enregistrés avec leurs réglages
+- Dans un PSD ou PSB, double-cliquez sur le filtre dynamique Camera Raw pour modifier la lumière,
+  la couleur, les courbes, le détail ou les effets. Imagine reconnaît les processus 5 et 6.
+  Un filtre contenant un réglage inconnu reste intact dans le fichier, sans édition partielle.
 - Nuages, Nuages par différence et Fibres suivent les limites du contenu de l’objet dynamique.
   Le motif se déplace avec l’objet. Dans Fibres et Onde, « Randomiser » crée un nouveau motif.
   Une fois validé, ce motif est conservé dans le fichier Imagine et par Filtre › Dernier filtre.
@@ -547,6 +557,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le compteur indique les ajouts et les retraits. Modifier la tolérance recalcule le résultat dans
   l’ordre des clics. Effacer les échantillons revient à la couleur de premier plan. Maintenez Ctrl pour
   basculer temporairement la vignette entre Image et Sélection.
+  Enregistrer conserve les réglages, les couleurs Lab et l’ordre des prélèvements dans un fichier JSON
+  Imagine. Charger adapte les positions des groupes localisés aux dimensions de l’image ouverte.
+  Le masque est recalculé sur cette image. Les fichiers de réglages Photoshop ne sont pas compatibles.
   Réglez la limite basse des tons clairs, la limite haute des tons foncés ou les deux limites des tons
   moyens. Les niveaux vont de 0 à 255 et partagent une tolérance distincte de 0 à 100 %.
   Couleurs non imprimables sélectionne les couleurs que le profil d’épreuve actif ne peut pas reproduire,
@@ -558,7 +571,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélection › Sélectionner et masquer… (`Ctrl+Alt+R`) : l'espace de travail de Photoshop sur la sélection ou le masque de fusion, avec Sélection rapide, Pinceau Améliorer le contour, Pinceau, Sélection d'objet, Lasso et Lasso polygonal, Sélectionner un sujet ; sept affichages (Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques), Afficher le contour et Afficher l'original ; Rayon, Rayon dynamique, Lisser, Contour progressif, Contraste, Décaler le contour, Décontaminer les couleurs ; sortie vers la sélection, le masque de fusion, un nouveau calque ou un nouveau document, avec ou sans masque ; son propre historique et Mémoriser les paramètres (calculs de PhotoCraft)
   L’aperçu se calcule en arrière-plan pendant que vous ajustez le contour. **Aperçu haute qualité** affiche
   le résultat à pleine résolution. Les retouches et la sortie finale utilisent toujours la pleine résolution.
-- Sélection › Zone de mise au point… : les parties nettes de l'image, avec Plage de mise au point, Bruit d'image, Adoucir le contour et les six sorties de Photoshop (méthode de PhotoCraft)
+- Sélection › Zone de mise au point… détecte les parties nettes de l’image fusionnée avec la méthode
+  de PhotoCraft. Choisissez Pellicule (V), Fourmis en marche (M), Incrustation (O), Sur noir (A),
+  Sur blanc (T), Noir et blanc (K) ou Sur les calques (Y). Avec Aperçu activé, utilisez + ou − pour
+  peindre directement sur le masque. Alt inverse le pinceau et Ctrl+Z annule le dernier trait.
+  Modifier la plage ou le bruit de l’image conserve les traits. Adoucir le contour s’applique après
+  les retouches. Choisissez ensuite l’une des six sorties ou poursuivez dans Sélectionner et masquer.
 - Sélection › Convertir en forme : le contour de la sélection devient un calque de forme rempli de la couleur de premier plan (règle de PhotoCraft)
 
 ## Couches et opérations
@@ -785,11 +803,22 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   extérieur, extrémités et angles) ; éditeur de dégradé (paramètres prédéfinis, lissage, arrêts de couleur et d'opacité,
   milieux) et méthodes Perceptive, Linéaire, Classique et Lisse, pour l'outil Dégradé, la Courbe de transfert de
   dégradé, les calques de remplissage Dégradé et l'incrustation de dégradé
+- Dans Teinte/Saturation, choisissez une famille ou prélevez une couleur sur l’image avec la pipette.
+  Maj étend la plage et Alt la réduit. Les poignées intérieures délimitent la zone de plein effet,
+  les extérieures règlent les transitions. Faites glisser le centre pour déplacer toute la plage.
+  Les flèches gauche et droite la décalent de 1° ou de 10° avec Maj. Un double-clic rétablit les
+  bornes de la famille. Ces commandes sont aussi dans Propriétés. Les préréglages Imagine renforcent
+  ou réduisent la saturation, ou appliquent un virage sépia ou cyanotype.
 - Ton, Contraste et Couleur automatiques ; Fusionner les calques visibles ; Sélection › Tous les calques, Désélectionner les calques
   (aussi par un clic dans l'espace vide du panneau Calques ou sur le plan de travail avec l'outil Déplacement : aucun calque
   n'est actif, un nouveau calque va en haut de la pile)
 
 ## Filtres et modules externes
+
+- **Filtre › Bruit › Réduction du bruit** affiche un détail à 100 %. Faites-le glisser pour examiner
+  une autre zone. Décochez Aperçu pour comparer avec l’original. En mode Avancé, réglez séparément
+  l’intensité et la conservation des détails du rouge, du vert et du bleu. Les réglages généraux
+  s’appliquent ensuite. Charger et Enregistrer une copie utilisent des préréglages JSON.
 
 - Menu Filtre avec aperçu en direct (règles de PhotoCraft) : Moyenne, Flou, Plus flou, flous par moyenne,
   gaussien, directionnel, radial, de surface, optimisé, de forme et de l'objectif ; Galerie d'effets de flou (profondeur de
@@ -857,11 +886,19 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Filtre › Filtre de développement RAW (`Maj+Ctrl+A`) : le développement Camera Raw de PhotoCraft sur le calque —
   Lumière (Auto), Couleur, Effets (texture, clarté, correction du voile, vignetage, grain), Courbe, Mélangeur de
   couleurs, Étalonnage des couleurs, Détails (netteté, réduction du bruit) et Étalonnage, avec aperçu et histogramme,
-  Avant, annulation, et fichiers de paramètres Camera Raw `.xmp`
+  Avant, annulation et fichiers de paramètres Camera Raw `.xmp`. La loupe et la main gardent le cadrage entre
+  Avant et Après. À 100 %, le détail se calcule en arrière-plan jusqu’à 64 Mipixels. Glisser sur les cinq zones de
+  l’histogramme règle la lumière. Les triangles montrent en bleu les ombres écrêtées et en rouge les hautes
+  lumières écrêtées. Le menu contextuel propose les mesures RVB ou Lab, le vectorscope et le détachement du panneau.
 - Filtre › Point de fuite (`Ctrl+Alt+V`) : plans en perspective tracés sur l'image (grille bleue, jaune ou rouge),
   plans perpendiculaires détachés de leurs bords, l'image du presse-papiers collée sur un plan dans ses proportions
   réelles, duplication en perspective avec l'outil Tampon, résultat sur le calque ou sur un nouveau calque
-- Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft)
+- Filtre › Correction de l'objectif (`Ctrl+Maj+R`) : outils Suppression de la déformation, Redressement, Déplacement de la grille ; déformation, aberration chromatique, vignetage, perspective, angle, échelle, mise à l'échelle auto, modes de contour, profils d'objectif génériques (modèle de PhotoCraft).
+  Les données EXIF indiquent l’appareil et l’objectif. La focale équivalente 24 × 36, ou la focale réelle
+  si elle manque, sélectionne le profil générique. « Choisir un profil d’objectif » charge un profil
+  `.lcp` rectilinéaire ou fisheye. Imagine interpole les calibrations selon la focale et l’ouverture,
+  avec la mesure la plus proche hors de la plage. Sous Personnalisé, le menu Paramètres enregistre
+  et charge les réglages au format JSON avec le profil LCP, réévalué pour chaque photo.
 - Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
@@ -943,7 +980,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Automatisation › Créer un droplet : une action et les réglages du traitement par lots enregistrés en
   droplet, avec un lanceur à côté (entrée `.desktop` sous Linux, `.command` sous macOS, `.cmd` sous Windows) ; les
   fichiers déposés dessus sont traités (`imagine --droplet fichier`)
-- Fichier › Scripts › Processeur d'images (JPEG dans un sous-dossier « JPEG », ajustement facultatif, copyright)
+- **Fichier › Scripts › Processeur d’images** traite les documents ouverts ou un dossier, sous-dossiers
+  compris. Choisissez JPEG, PSD ou TIFF, seuls ou ensemble, et fixez les dimensions maximales de chaque
+  format. L’action éventuelle s’exécute avant le redimensionnement. Charger et Enregistrer conservent
+  la configuration dans un fichier JSON.
+  - **Ouvrir la première image pour appliquer les paramètres** ouvre le premier RAW lisible dans Camera Raw.
+    Son cadrage et ses réglages remplacent ceux des fichiers XMP suivants pour ce traitement uniquement.
+    Les autres formats gardent leur rendu. Annuler ferme le traitement avant toute écriture.
+  - Chaque format a son dossier. Vous pouvez reproduire l’arborescence source. Les fichiers existants sont
+    conservés et les copies numérotées, sauf si vous cochez **Ignorer les fichiers existants**.
+    La recherche exclut la destination située sous la source. Au même emplacement, elle ignore les JPG
+    dans JPEG, les PSD dans PSD et les TIF dans TIFF. Le bilan par fichier s’enregistre au format texte.
 - Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
 - Fichier › Importation › Images vidéo dans des calques : les images d'un dossier (et celles d'un GIF ou d'un WebP
   animé, les pages d'un TIFF) deviennent des calques du document actif
@@ -964,7 +1011,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et gamma ou Compression des tons clairs
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
-- Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, le profil générique choisi d'après la focale EXIF (règles de PhotoCraft)
+- Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP pour tout le dossier. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 
 ## Fichiers, exportation et impression
@@ -993,7 +1040,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
   Imagine signale les modes sans équivalent et les enregistre en Normal.
-- Ouverture des formats lus par Qt ; enregistrement en PNG, JPEG, WebP, TIFF, BMP (image aplatie), avec le profil ICC
+- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, WebP, TIFF et BMP.
+- HEIF, HEIC et AVIF. Imagine ouvre l’image principale avec sa transparence et son profil ICC.
+  Les sources 10 et 12 bits s’ouvrent en 16 bits. Les transferts HDR PQ et HLG ne sont pas reproduits.
+- Les TIFF conservent les calques, groupes et masques dans les blocs Photoshop, ainsi qu’une image
+  fusionnée pour les autres lecteurs. Dans Options TIFF, choisissez RLE ou ZIP pour les calques, ou
+  « Supprimer les calques et enregistrer une copie ». Le Processeur d’images conserve les calques.
+  Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
 - Enregistrer, Enregistrer sous et Enregistrer une copie demandent d'abord les options du format : Options JPEG (qualité
@@ -1015,6 +1068,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   en `.imagine` avant de revenir au format FITS ou DPX sans perdre ces métadonnées.
 - Pour les FITS et PFM 32 bits, Imagine convertit les couleurs du profil en sRVB ou en sGray en virgule
   flottante. Les valeurs d'une image sans profil restent inchangées.
+- Ouverture des fichiers RAW des appareils photo (DNG, NEF, CR2, CR3, ARW, RAF, RW2, ORF, 3FR et autres,
+  selon le boîtier). Imagine développe les données du capteur en ProPhoto RVB 16 bits. Le fichier `.xmp`
+  du même nom est lu à l’ouverture. Édition › Préférences › Paramètres RAW par défaut permet de choisir le
+  dématriçage, le profil de sortie, la profondeur, la résolution, la netteté et l’ouverture comme objet dynamique.
+  Le traitement par lots utilise ces réglages sans ouvrir la boîte. Enregistrer sous conserve le RAW d’origine.
+  Ouvrir en tant qu’objet dynamique incorpore le RAW au document `.imagine`. Un double-clic sur la
+  vignette permet de reprendre le développement, même sans le fichier d’origine. Recadrage règle les
+  quatre bords et l’angle. Enregistrer les paramètres écrit un XMP avec le cadrage. Les formats PSD
+  et TIFF conservent uniquement l’image développée.
 - PNG 16 bits ; TIFF en 8, 16 et 32 bits (RVB, niveaux de gris, CMJN, Lab) ; JPEG en niveaux de gris et CMJN ; OpenEXR et
   Radiance HDR en 32 bits
 - Fichier › Ouvrir les parties EXR : les parties et groupes de couches d'un rendu OpenEXR à plusieurs parties ou à calques
@@ -1025,8 +1087,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   une page par plan de travail
 - Fichier › Ouvrir sous (le format choisi dans la boîte, quelle que soit l'extension) et Fichier › Automatisation › Adapter l'image
 - Fichier › Assemblage (un dossier avec le document et son dossier Links)
-- Fichier › Informations (Élémentaire : titre, auteur, description, mots-clés, copyright ; gardées en XMP dans les PNG)
+- **Fichier › Informations** conserve le titre, l’auteur, sa fonction, la description, les mots-clés,
+  le statut du copyright, sa mention et son URL. Imagine lit et écrit ces champs en XMP dans les PNG
+  et les JPEG. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
+  Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
+  l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
 - Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+  Choisissez le calque et la taille à examiner quand plusieurs fichiers sont prévus. « Côte à côte »
+  compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
+  pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
+  Un double-clic ajuste l’image à la vue. Ces commandes ne modifient pas l’exportation.
 - Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,
@@ -1034,8 +1104,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Exportation › Enregistrer pour le web (hérité) : aperçus Original, Optimisé, 2 et 4 vignettes avec poids et temps de téléchargement ; GIF, PNG-8, PNG-24, JPEG, WebP et WBMP ; paramètres prédéfinis, table des couleurs, cache, métadonnées, taille de l'image ; tranches avec page HTML
 - Fichier › Exportation › Préférences d'exportation (format, qualité, emplacement dans un dossier `nom-assets`, métadonnées de l'exportation rapide)
 - Image › Variables (Définir, Ensembles de données) et Image › Appliquer l'ensemble de données (avec aperçu) : la visibilité, le texte ou les pixels d'un calque (méthode, alignement, écrêtage ; un objet dynamique reçoit l'image comme contenu) liés à des ensembles de valeurs ; Fichier › Importation › Ensembles de données variables (CSV ou tabulations, codages Automatique, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16) ; Fichier › Exportation › Ensembles de données sous forme de fichiers (un PSD par ensemble, nom de fichier à jetons, compatibilité Unix) (règles de PhotoCraft)
-- Fichier › Exportation › Calques vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24 ; calques visibles uniquement, rognage, qualité JPEG, compression TIFF)
-- Fichier › Exportation › Plans de travail vers fichiers (BMP, JPEG, PDF, PSD, TIFF, PNG-24) et en PDF (un document à
+- Dans **Fichier › Exportation**, les commandes **Calques vers fichiers**, **Compositions de calques vers
+  fichiers** et **Plans de travail vers fichiers** proposent BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 et PNG-24.
+  Chaque commande mémorise ses réglages de format.
+  - **PNG-8** écrit un fichier `.png` avec une palette de 256 couleurs au maximum. Vous pouvez activer
+    l’entrelacement et la transparence. Les pixels à moins de 50 % d’opacité deviennent alors transparents.
+    Les autres sont mélangés à du blanc. Sans transparence, le fond est blanc.
+  - **Targa** écrit un fichier `.tga` en sRVB sans profil ICC. Choisissez 32 bits pour garder les niveaux
+    de transparence ou 24 bits pour poser les pixels sur du blanc.
+  - Pour les calques, vous pouvez limiter l’export aux calques visibles, les rogner, régler la qualité JPEG
+    et choisir la compression TIFF.
+- Fichier › Exportation › Plans de travail vers fichiers et en PDF (un document à
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné

@@ -1,0 +1,220 @@
+#include "rawfile.h"
+#include "transform.h"
+#include <numbers>
+#include "translate.h"
+#include "parallel.h"
+#include <libraw/libraw.h>
+
+#include <cmath>
+#include <cstring>
+
+namespace img
+{
+bool RawCrop::valid() const
+{
+    return left >= 0 && top >= 0 && right <= 1 && bottom <= 1 && right > left && bottom > top && std::abs(angle) <= 45;
+}
+
+// Sur l’unique calque développé, une seule interpolation, à la profondeur native.
+void cropRaw(Document& doc, const RawCrop& crop)
+{
+    if (!crop.valid() || crop == RawCrop{} || doc.layerCount() != 1) return;
+    const int w = doc.width(), h = doc.height();
+    const double cx = (crop.left + crop.right) * w / 2, cy = (crop.top + crop.bottom) * h / 2;
+    const int width = std::max(1, int(std::round((crop.right - crop.left) * w)));
+    const int height = std::max(1, int(std::round((crop.bottom - crop.top) * h)));
+    if (!crop.angle) {
+        cropDocument(doc, {int(std::round(crop.left * w)), int(std::round(crop.top * h)), width, height}, true);
+        return;
+    }
+    const double a = crop.angle * std::numbers::pi / 180, co = std::cos(a), si = std::sin(a);
+    auto layer = warpedLayer(doc.layer(0), {0, 0, width, height}, [=](double x, double y) {
+        x -= width * .5;
+        y -= height * .5;
+        return std::pair{cx + co * x - si * y, cy + si * x + co * y};
+    }, Resample::Bicubic);
+    layer.background = false;
+    doc.setSize(width, height);
+    doc.restore({std::move(layer)}, 0);
+}
+
+bool rawSuffix(std::string_view suffix)
+{
+    return std::ranges::any_of(rawExtensions, [&](std::string_view x) { return x == suffix; });
+}
+
+// Les DNG et de nombreux RAW sont des TIFF. Les reconnaître avant d’ouvrir leur vignette comme image principale.
+bool rawSignature(std::span<const uint8_t> bytes)
+{
+    if (bytes.size() < 12) return false;
+    const auto* p = bytes.data();
+    if (std::memcmp(p, "FUJIFILMCCD-RAW", std::min<size_t>(15, bytes.size())) == 0 || !std::memcmp(p + 4, "ftypcrx ", 8)) return true;
+    const bool be = p[0] == 'M' && p[1] == 'M';
+    if (!be && !(p[0] == 'I' && p[1] == 'I')) return false;
+    const auto u16 = [&](size_t i) -> unsigned { return unsigned(p[i + !be]) << 8 | p[i + be]; };
+    if (u16(2) == 0x55 || u16(2) == 0x4f52 || u16(2) == 0x5352) return true;
+    if (u16(2) != 42) return false;
+    if (!std::memcmp(p + 8, "CR\2\0", 4)) return true;
+    size_t dir = (u16(be ? 4 : 6) << 16) | u16(be ? 6 : 4);
+    if (dir < 8 || dir > bytes.size() - 2) return false;
+    const size_t count = std::min<size_t>(u16(dir), (bytes.size() - dir - 2) / 12);
+    for (size_t i = 0; i < count; ++i) {
+        size_t e = dir + 2 + i * 12;
+        if (u16(e) == 50706 && u16(e + 2) == 1) return true;
+        if (u16(e) == 262 && u16(e + 2) == 3 && (u16(e + 8) == 32803 || u16(e + 8) == 34892)) return true;
+    }
+    return false;
+}
+
+namespace
+{
+// Table de PhotoCraft, crates/raw/src/develop.rs, GammaLut. Les valeurs d’entrée sont en lumière linéaire.
+uint16_t proPhoto(float v)
+{
+    static const auto lut = [] {
+        std::array<float, 4098> t{};
+        for (size_t i = 0; i < t.size(); ++i) {
+            float s = std::min(1.f, float(i) / 4096);
+            t[i] = std::pow(s * s, 1.f / 1.8f) * 65535.f;
+        }
+        return t;
+    }();
+    if (!std::isfinite(v)) return 0;
+    const float x = std::sqrt(std::clamp(v, 0.f, 1.f)) * 4096;
+    size_t i = size_t(x);
+    return uint16_t(lut[i] + (lut[i + 1] - lut[i]) * (x - float(i)) + .5f);
+}
+
+// Les noyaux bilinéaire et Malvar–He–Cutler de PhotoCraft (demosaic.rs) lisent la mosaïque
+// après soustraction du noir et balance des blancs. La réflexion aux bords conserve la phase Bayer.
+class Decoder : public LibRaw
+{
+  public:
+    void interpolation(RawDemosaic method)
+    {
+        if (method == RawDemosaic::Ahd || imgdata.idata.filters < 1000 || imgdata.idata.colors != 3) return;
+        mhc_ = method == RawDemosaic::Mhc;
+        callbacks.interpolate_bayer_cb = [](void* context) { static_cast<Decoder*>(static_cast<LibRaw*>(context))->interpolate(); };
+    }
+
+  private:
+    bool mhc_ = false;
+    void interpolate()
+    {
+        const int w = imgdata.sizes.width, h = imgdata.sizes.height;
+        if (w < 4 || h < 4 || w != imgdata.sizes.iwidth || h != imgdata.sizes.iheight) {
+            lin_interpolate();
+            return;
+        }
+        auto channel = [&](int y, int x) {
+            int c = COLOR(y, x);
+            return c == 3 ? 1 : c;
+        };
+        if (channel(0, 0) + channel(0, 1) + channel(1, 0) + channel(1, 1) != 4 || (channel(0, 0) == 1) == (channel(0, 1) == 1)) {
+            lin_interpolate();
+            return;
+        }
+        std::vector<float> d(size_t(w) * h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                size_t i = size_t(y) * w + x;
+                d[i] = imgdata.image[i][channel(y, x)] / 65535.f;
+            }
+        auto mirror = [](int x, int n) { return x < 0 ? -x : x >= n ? 2 * n - x - 2 : x; };
+        parallelFor(size_t(h), [&](size_t row) {
+            int y = int(row);
+            for (int x = 0; x < w; ++x) {
+                auto at = [&](int dx, int dy) { return d[size_t(mirror(y + dy, h)) * w + mirror(x + dx, w)]; };
+                float v = at(0, 0), a = at(-1, 0) + at(1, 0), b = at(0, -1) + at(0, 1);
+                float diag = at(-1, -1) + at(1, -1) + at(-1, 1) + at(1, 1);
+                float a2 = at(-2, 0) + at(2, 0), b2 = at(0, -2) + at(0, 2);
+                int own = channel(y, x);
+                float rgb[3] = {};
+                rgb[own] = v;
+                if (own == 1) {
+                    int hc = channel(y, x ^ 1);
+                    if (hc != 0 && hc != 2) continue;
+                    rgb[hc] = a * .5f + (mhc_ ? .625f * v - .125f * (diag + a2) + .0625f * b2 : 0);
+                    rgb[2 - hc] = b * .5f + (mhc_ ? .625f * v - .125f * (diag + b2) + .0625f * a2 : 0);
+                } else {
+                    rgb[1] = (a + b) * .25f + (mhc_ ? .5f * v - .125f * (a2 + b2) : 0);
+                    rgb[2 - own] = diag * .25f + (mhc_ ? .75f * v - .1875f * (a2 + b2) : 0);
+                }
+                for (int k = 0; k < 3; ++k)
+                    imgdata.image[row * w + x][k] = uint16_t(std::clamp(rgb[k], 0.f, 1.f) * 65535.f + .5f);
+            }
+        });
+    }
+};
+} // namespace
+
+CameraInfo rawCameraInfo(std::span<const uint8_t> bytes)
+{
+    auto info = readCameraInfo(bytes.data(), bytes.size());
+    auto decoder = std::make_unique<LibRaw>();
+    if (bytes.size() >= 16 && !decoder->open_buffer(const_cast<uint8_t*>(bytes.data()),bytes.size())) {
+        const auto& data = decoder->imgdata;
+        if (info.make.empty()) info.make = data.idata.make;
+        if (info.model.empty()) info.model = data.idata.model;
+        if (info.lensMake.empty()) info.lensMake = data.lens.LensMake;
+        if (info.lensModel.empty()) info.lensModel = data.lens.Lens;
+        if (!info.focal) info.focal = data.other.focal_len;
+        if (!info.fNumber) info.fNumber = data.other.aperture;
+    }
+    return info;
+}
+
+bool decodeRaw(std::span<const uint8_t> bytes, FlatImage& out, RawDemosaic method, std::string& error, CameraInfo* info)
+{
+    auto fail = [&](int rc) {
+        error = arg(translate("core", "Lecture RAW impossible (%1)."), libraw_strerror(rc));
+        return false;
+    };
+    if (bytes.size() < 16 || bytes.size() > size_t{2} * 1024 * 1024 * 1024) return fail(LIBRAW_IO_ERROR);
+    auto decoder = std::make_unique<Decoder>();
+    auto& data = decoder->imgdata;
+    int rc = decoder->open_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size());
+    if (rc) return fail(rc);
+    if (!data.idata.raw_count || uint64_t(data.sizes.raw_width) * data.sizes.raw_height > 256ull * 1024 * 1024) return fail(LIBRAW_TOO_BIG);
+    if (info) {
+        info->make = data.idata.make;
+        info->model = data.idata.model;
+        info->focal = data.other.focal_len;
+        info->exposureTime = data.other.shutter;
+        info->fNumber = data.other.aperture;
+        info->iso = data.other.iso_speed;
+    }
+    auto& p = data.params;
+    p.use_camera_wb = 1;
+    p.output_bps = 16;
+    p.output_color = 4; // ProPhoto, sans courbe jusqu'au codage final
+    p.gamm[0] = p.gamm[1] = 1;
+    p.no_auto_bright = 1;
+    p.user_qual = method == RawDemosaic::Bilinear ? 0 : 3;
+    decoder->interpolation(method);
+    if ((rc = decoder->unpack()) != 0 || (rc = decoder->dcraw_process()) != 0) return fail(rc);
+    std::unique_ptr<libraw_processed_image_t, decltype(&LibRaw::dcraw_clear_mem)> image(decoder->dcraw_make_mem_image(&rc), LibRaw::dcraw_clear_mem);
+    if (!image || rc) return fail(rc ? rc : LIBRAW_IO_ERROR);
+    const int w = image->width, h = image->height, n = image->colors;
+    if (image->type != LIBRAW_IMAGE_BITMAP || image->bits != 16 || (n != 1 && n != 3) || uint64_t(w) * h * n * 2 > image->data_size)
+        return fail(LIBRAW_DATA_ERROR);
+    FlatImage result;
+    if (!result.allocate(w, h, {ColorMode::Rgb, SampleType::U16})) return fail(LIBRAW_TOO_BIG);
+    result.icc = IccProfile::builtin("prophoto-compat")->bytes();
+    float gain = 1;
+    const float base = data.color.dng_levels.baseline_exposure;
+    if (data.idata.dng_version && std::isfinite(base) && std::abs(base) <= 10) gain = std::exp2(base);
+    parallelFor(size_t(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = y * w + x;
+            uint16_t samples[3] = {}, rgba[4] = {0, 0, 0, 65535};
+            std::memcpy(samples, image->data + i * n * 2, size_t(n) * 2);
+            for (int c = 0; c < 3; ++c)
+                rgba[c] = proPhoto(samples[n == 1 ? 0 : c] * (gain / 65535.f));
+            std::memcpy(result.at(i), rgba, 8);
+        }
+    });
+    out = std::move(result);
+    return true;
+}
+} // namespace img

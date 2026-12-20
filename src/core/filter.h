@@ -187,6 +187,14 @@ struct DenoiseSpec {
     float color = 45;        // Réduire le bruit de la couleur, %
     float sharpen = 25;      // Accentuer les détails, %
     bool jpeg = false;       // Supprimer l'artefact JPEG
+    // Le mode Avancé effectue d’abord une passe indépendante sur chaque couche RVB.
+    struct Channel {
+        float strength = 0, preserve = 60;
+        bool operator==(const Channel&) const = default;
+    };
+    bool advanced = false;
+    std::array<Channel, 3> rgb{};
+    bool operator==(const DenoiseSpec&) const = default;
 };
 // lab : px est en Lab, la clarté et les deux chrominances sont déjà séparées
 void reduceNoise(FloatImage& px, int w, int h, int x0, int y0, const DenoiseSpec& spec, bool lab = false);

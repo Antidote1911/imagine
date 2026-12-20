@@ -1,0 +1,68 @@
+// Un DNG synthétique, sans vignette, une seule bande 16 bits et une mosaïque RGGB.
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+
+inline std::vector<uint8_t> bayerDng()
+{
+    constexpr unsigned w = 128, h = 96, data = 1024;
+    std::vector<uint8_t> bytes(data + w * h * 2);
+    auto put = [&](size_t at, unsigned v, int n = 4) {
+        for (int i = 0; i < n; ++i)
+            bytes[at + i] = uint8_t(v >> (8 * i));
+    };
+    put(0, 0x002a4949);
+    put(4, 8);
+    unsigned count = 0;
+    auto tag = [&](unsigned id, unsigned type, unsigned n, unsigned value) {
+        const auto at = 10 + 12 * count++;
+        put(at, id, 2);
+        put(at + 2, type, 2);
+        put(at + 4, n);
+        put(at + 8, value);
+    };
+    tag(254, 4, 1, 0);
+    tag(256, 4, 1, w);
+    tag(257, 4, 1, h);
+    tag(258, 3, 1, 16);
+    tag(259, 3, 1, 1);
+    tag(262, 3, 1, 32803);
+    tag(271, 2, 8, 512);
+    tag(272, 2, 8, 528);
+    tag(273, 4, 1, data);
+    tag(274, 3, 1, 1);
+    tag(277, 3, 1, 1);
+    tag(278, 4, 1, h);
+    tag(279, 4, 1, w * h * 2);
+    tag(284, 3, 1, 1);
+    tag(33421, 3, 2, 0x00020002);
+    tag(33422, 1, 4, 0x02010100);
+    tag(50706, 1, 4, 0x00000401);
+    tag(50707, 1, 4, 0x00000101);
+    tag(50708, 2, 8, 528);
+    tag(50710, 1, 3, 0x00020100);
+    tag(50711, 3, 1, 1);
+    tag(50714, 3, 1, 0);
+    tag(50717, 4, 1, 65535);
+    tag(50721, 10, 9, 600);
+    tag(50728, 5, 3, 700);
+    tag(50778, 3, 1, 21);
+    put(8, count, 2);
+    for (unsigned i = 0; i < 7; ++i) {
+        bytes[512 + i] = "Imagine"[i];
+        bytes[528 + i] = "TestCam"[i];
+    }
+    for (unsigned i = 0; i < 9; ++i) {
+        put(600 + 8 * i, i % 4 == 0 ? 1 : 0);
+        put(604 + 8 * i, 1);
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        put(700 + 8 * i, 1);
+        put(704 + 8 * i, 1);
+    }
+    for (unsigned y = 0; y < h; ++y)
+        for (unsigned x = 0; x < w; ++x)
+            put(data + 2 * (y * w + x), 3000 + 300 * x + 12 * y, 2);
+    return bytes;
+}

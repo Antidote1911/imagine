@@ -17,6 +17,15 @@
 
 namespace img {
 
+// Mesures sur les flottants droits. Les six bits d'écrêtage ne dépendent pas de l'arrondi à 8 bits.
+struct CrHistogram {
+    std::array<std::array<unsigned, 256>, 3> bins{};
+    unsigned clipped = 0;
+    void count(const std::vector<float>& pixels);
+};
+uint8_t crClipping(const float* rgba);
+int crVectorBin(float r, float g, float b);
+
 // Une roue de l'étalonnage des couleurs
 struct CrWheel {
     float hue = 0; // degrés, 0 à 360
@@ -56,6 +65,7 @@ struct CrInputs {
     uint32_t seed = 0;        // graine du grain
     float pixelScale = 1;     // aperçu sur une image réduite : les rayons en pixels sont multipliés par lui
     float encodingGamma = 0;  // courbe du document : 0 pour celle du sRVB, sinon le gamma d'une loi de puissance
+    int originX = 0, originY = 0; // coordonnées du grain dans un rendu par tuiles
 };
 
 // Une courbe par points venue de l'extérieur : vide, ou de 2 à 16 points finis de 0 à 255, entrées croissantes d'au

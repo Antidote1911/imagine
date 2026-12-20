@@ -2,6 +2,8 @@
 // l'export selon les règles de PhotoCraft (core/artboard.h : renderArtboard, artboardFileNames ; core/pdfexport.h).
 #pragma once
 
+#include "fileexport.h"
+
 #include <QColor>
 #include <QFont>
 #include <QImage>
@@ -27,14 +29,15 @@ struct ArtboardExportOptions {
     bool selectedOnly = false; // Exporter les plans de travail sélectionnés
     bool overlapping = true;   // Inclure les zones de chevauchement (sinon : Contenu de plan de travail uniquement)
     bool background = true;    // Inclure l'arrière-plan dans l'exportation
-    QString format = QStringLiteral("png"); // bmp, jpg, pdf, psd, tif, png
+    QString format = QStringLiteral("png"); // bmp, jpg, pdf, psd, tga, tif, png8, png
     double quality = 8;        // JPEG et PDF : 0 à 12, l'échelle de Photoshop
-    bool icc = true;           // Inclure le profil ICC (hors PDF)
+    bool icc = true;           // Inclure le profil ICC si le format le permet
     double pageDpi = 0;        // PDF : résolution des pages (0 : celle du document)
     bool zip = false;          // PDF : codage ZIP (sans perte) au lieu de JPEG
     bool reverse = false;      // PDF : Inverser l'ordre des pages
     bool perArtboard = false;  // PDF : un document par plan de travail (sinon un document à plusieurs pages)
     ArtboardNameOptions name;
+    fileexport::Options options;
 };
 
 // Les plans de travail exportés : tous, ou ceux des calques sélectionnés ; du bas vers le haut du panneau Calques
@@ -52,7 +55,8 @@ struct LayerCompExportOptions {
     bool index = true;
     std::vector<uint32_t> comps;
     double quality = 8;
-    bool icc = true; // Inclure le profil ICC (hors PDF)
+    bool icc = true; // Inclure le profil ICC si le format le permet
+    fileexport::Options options;
 };
 QImage layerCompImage(const Session* s, uint32_t comp);
 QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error);

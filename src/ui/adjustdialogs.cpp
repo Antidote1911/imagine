@@ -1,5 +1,6 @@
 #include "adjustdialogs.h"
 #include "curveeditor.h"
+#include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
 
@@ -154,7 +155,7 @@ QWidget* AdjustDialog::pointPickers(std::function<void(img::PointPicker, const s
                 }
             imagepick::start(
                 this,
-                [this, picker, picked](QPoint p) {
+                [this, picker, picked](QPoint p, Qt::KeyboardModifiers) {
                     if (const auto c = sampleImage(p)) picked(picker, *c);
                 },
                 [self] {
@@ -712,29 +713,144 @@ private:
 };
 
 // Les deux barres de couleurs de Teinte/Saturation : le spectre, et ce qu'il devient
-class HueBars : public QWidget {
+class HueBars final : public QWidget {
 public:
-    explicit HueBars(std::function<Adjustment()> build) : build_(std::move(build)) { setFixedHeight(30); }
+    explicit HueBars(std::shared_ptr<Adjustment> state) : state_(std::move(state))
+    {
+        setObjectName(QStringLiteral("hueBars"));
+        setFixedHeight(52);
+        setMinimumWidth(180);
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setAccessibleName(QObject::tr("Plage de teintes"));
+    }
+
+    std::function<void()> changed;
+
+    void select(int index)
+    {
+        index_ = index;
+        dragging_ = false;
+        setToolTip(index ? QObject::tr("Glissez les poignées pour régler les fondus ou le centre pour déplacer la plage. Double-cliquez pour rétablir les bornes.")
+                         : QObject::tr("Choisissez une famille de couleurs pour régler sa plage."));
+        update();
+    }
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        const Adjustment adj = build_();
         const int w = width();
         for (int x = 0; x < w; ++x) {
             const QColor c = QColor::fromHslF(std::fmod(static_cast<float>(x) / w + 0.5f, 1.0f), 1.0f, 0.5f);
             const img::Rgba8 in{static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255};
-            const img::Rgba8 out = img::adjustColor(adj, in);
+            const img::Rgba8 out = img::adjustColor(*state_, in);
             p.setPen(c);
             p.drawLine(x, 0, x, 12);
             p.setPen(QColor(out.r, out.g, out.b));
-            p.drawLine(x, 17, x, 29);
+            p.drawLine(x, 39, x, 51);
+            if (index_) {
+                const float weight = current().weight(360.f * x / w - 180);
+                p.setPen(QColor(160, 160, 160, qRound(weight * 220)));
+                p.drawLine(x, 15, x, 36);
+            }
+        }
+        if (!index_) return;
+        p.setRenderHint(QPainter::Antialiasing);
+        // Une poignée à la coupure de la rampe reste visible et saisissable des deux côtés.
+        for (int i = 0; i < 4; ++i) {
+            const bool inner = i == 1 || i == 2;
+            for (int dx : {-w, 0, w}) {
+                const double x = handleX(i) + dx;
+                p.setPen(QPen(Qt::black, 1));
+                p.setBrush(inner ? Qt::white : QColor(170, 170, 170));
+                if (inner) p.drawRoundedRect(QRectF(x - 3, 17, 6, 17), 1, 1);
+                else p.drawPolygon(QPolygonF{{x - 5, 35}, {x + 5, 35}, {x, 21}});
+            }
+        }
+        if (hasFocus()) {
+            p.setPen(palette().highlight().color());
+            p.drawLine(0, 37, w, 37);
         }
     }
 
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (!index_ || e->button() != Qt::LeftButton) return;
+        handle_ = hit(e->position());
+        if (handle_ == -2) return;
+        start_ = e->position().x();
+        original_ = current();
+        dragging_ = true;
+        setCursor(handle_ >= 0 ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
+    }
+
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!dragging_) {
+            const int h = hit(e->position());
+            setCursor(h >= 0 ? Qt::SizeHorCursor : h == -1 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+            return;
+        }
+        auto next = original_;
+        next.slide(handle_, std::round((e->position().x() - start_) * 360 / width()));
+        if (next.bounds == current().bounds) return;
+        current().bounds = next.bounds;
+        changed();
+    }
+
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (!dragging_ || e->button() != Qt::LeftButton) return;
+        mouseMoveEvent(e);
+        dragging_ = false;
+        unsetCursor();
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent* e) override
+    {
+        if (!index_ || e->button() != Qt::LeftButton) return;
+        dragging_ = false;
+        current().bounds = img::HueRange::neutral(index_ - 1).bounds;
+        changed();
+    }
+
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        if (!index_ || (e->key() != Qt::Key_Left && e->key() != Qt::Key_Right)) return QWidget::keyPressEvent(e);
+        const int step = e->modifiers() & Qt::ShiftModifier ? 10 : 1;
+        current().slide(-1, e->key() == Qt::Key_Right ? step : -step);
+        changed();
+    }
+
 private:
-    std::function<Adjustment()> build_;
+    img::HueRange& current() const { return state_->ranges[index_ - 1]; }
+    double handleX(int i) const
+    {
+        const double turn = (current().bounds[i] + 180.) / 360.;
+        return (turn - std::floor(turn)) * width();
+    }
+    int hit(QPointF at) const
+    {
+        if (!index_) return -2;
+        int nearest = -2;
+        double distance = 7;
+        for (int i = 0; i < 4; ++i) {
+            const double dx = std::abs(handleX(i) - at.x());
+            const double d = std::min(dx, width() - dx);
+            if (d < distance || (d == distance && ((i == 0 || i == 3) == (at.y() > 28)))) {
+                nearest = i;
+                distance = d;
+            }
+        }
+        if (nearest >= 0) return nearest;
+        return current().weight(360 * at.x() / width() - 180) > 0 ? -1 : -2;
+    }
+    std::shared_ptr<Adjustment> state_;
+    int index_ = 0, handle_ = -1;
+    double start_ = 0;
+    bool dragging_ = false;
+    img::HueRange original_;
 };
 
 // Réglages retenus d'une ouverture à l'autre (groupe « adjust »)
@@ -879,9 +995,12 @@ bool runHueSaturation(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Teinte/Saturation"));
     const AdjustDialog::Owner owner(dlg);
+    auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::HueSaturation));
     auto* preset = new QComboBox;
-    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
-    preset->setEnabled(false); // paramètres prédéfinis : pas encore faits
+    preset->setObjectName(QStringLiteral("huePreset"));
+    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé"), QObject::tr("Saturation renforcée"),
+                      QObject::tr("Saturation réduite"), QObject::tr("Sépia"), QObject::tr("Cyanotype")});
+    preset->setCurrentIndex(dlg.fromState() ? 1 : 0);
     dlg.addRow(QObject::tr("Paramètre prédéfini :"), preset);
     auto* range = new QComboBox;
     range->addItems({QObject::tr("Global"), QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"), QObject::tr("Bleus"),
@@ -893,60 +1012,143 @@ bool runHueSaturation(QWidget* parent, Session* session)
     rangeLayout->setContentsMargins(0, 0, 0, 0);
     rangeLayout->addWidget(range);
     rangeLayout->addStretch(1);
+    const QStringList tips{QObject::tr("Centrer la plage sur une couleur"), QObject::tr("Ajouter une couleur à la plage (Maj)"),
+                           QObject::tr("Retirer une couleur de la plage (Alt)")};
+    const QStringList iconsList{QStringLiteral("pipette"), QStringLiteral("plus"), QStringLiteral("minus")};
+    std::array<QToolButton*, 3> tools;
+    for (int i = 0; i < 3; ++i) {
+        auto* b = tools[i] = new QToolButton;
+        b->setObjectName(QStringLiteral("huePick%1").arg(i));
+        b->setIcon(icons::get(iconsList[i]));
+        b->setToolTip(tips[i]);
+        b->setCheckable(true);
+        rangeLayout->addWidget(b);
+    }
     dlg.addRow(rangeRow);
-    auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::HueSaturation));
-    QDoubleSpinBox* hue = dlg.addSlider(QObject::tr("Teinte :"), -180, 180, state->hue);
-    QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, state->saturation);
-    QDoubleSpinBox* lightness = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, state->lightness);
-    auto* bars = new HueBars([state] { return *state; });
+    auto* hue = dlg.addSlider(QObject::tr("Teinte :"), -180, 180, 0);
+    auto* hueSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
+    auto* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, 0);
+    auto* satSlider = qobject_cast<QSlider*>(dlg.form()->itemAtPosition(dlg.rowCount() - 1, 0)->widget());
+    auto* lightness = dlg.addSlider(QObject::tr("Luminosité :"), -100, 100, 0);
+    auto* bars = new HueBars(state);
     dlg.addRow(bars);
+    auto* bounds = new QLabel;
+    bounds->setObjectName(QStringLiteral("hueBounds"));
+    bounds->setAlignment(Qt::AlignCenter);
+    dlg.addRow(bounds);
     auto* colorize = new QCheckBox(QObject::tr("Redéfinir"));
     colorize->setObjectName(QStringLiteral("colorize"));
-    colorize->setChecked(state->colorize);
-    range->setEnabled(!state->colorize);
     dlg.addRow(colorize);
 
-    // Les champs montrent les réglages du global ou de la plage choisie
+    // Les actions plus anciennes ne contiennent que les valeurs de la famille visible.
+    // À la fin des champs existants, conserver aussi le réglage entier pour les six familles.
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->hide();
+    const auto display = [=] {
+        const int r = range->currentIndex();
+        bounds->setVisible(r > 0);
+        if (r > 0) {
+            const auto& b = state->ranges[r - 1].bounds;
+            const auto angle = [](float x) { return (qRound(x) % 360 + 360) % 360; };
+            bounds->setText(QStringLiteral("%1°  /  %2°     —     %3°  /  %4°")
+                                .arg(angle(b[0])).arg(angle(b[1])).arg(angle(b[2])).arg(angle(b[3])));
+        }
+        bars->update();
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto edited = [=, &dlg] {
+        preset->setCurrentIndex(1);
+        display();
+        dlg.changed();
+    };
+    bars->changed = edited;
+
     const Shared<bool> loading(false);
     const auto load = [=] {
         loading = true;
-        const int r = range->currentIndex();
+        const int r = std::max(0, range->currentIndex());
+        const QSignalBlocker block(colorize);
+        colorize->setChecked(state->colorize);
+        range->setEnabled(!state->colorize);
+        for (int i = 0; i < 3; ++i) tools[i]->setEnabled(!state->colorize && (i == 0 || r > 0));
         hue->setRange(state->colorize ? 0 : -180, state->colorize ? 360 : 180);
         saturation->setRange(state->colorize ? 0 : -100, 100);
+        hueSlider->setRange(int(hue->minimum()), int(hue->maximum()));
+        satSlider->setRange(int(saturation->minimum()), int(saturation->maximum()));
         hue->setValue(r ? state->ranges[r - 1].hue : state->hue);
         saturation->setValue(r ? state->ranges[r - 1].saturation : state->saturation);
         lightness->setValue(r ? state->ranges[r - 1].lightness : state->lightness);
+        bars->select(r);
+        display();
         loading = false;
     };
     const auto store = [=] {
         if (loading) return;
-        const int r = range->currentIndex();
-        float& h = r ? state->ranges[r - 1].hue : state->hue;
-        float& s = r ? state->ranges[r - 1].saturation : state->saturation;
-        float& l = r ? state->ranges[r - 1].lightness : state->lightness;
-        h = static_cast<float>(hue->value());
-        s = static_cast<float>(saturation->value());
-        l = static_cast<float>(lightness->value());
-        bars->update();
+        const int r = std::max(0, range->currentIndex());
+        (r ? state->ranges[r - 1].hue : state->hue) = static_cast<float>(hue->value());
+        (r ? state->ranges[r - 1].saturation : state->saturation) = static_cast<float>(saturation->value());
+        (r ? state->ranges[r - 1].lightness : state->lightness) = static_cast<float>(lightness->value());
+        edited();
     };
+    load();
     for (QDoubleSpinBox* f : {hue, saturation, lightness}) QObject::connect(f, &QDoubleSpinBox::valueChanged, &dlg, store);
     QObject::connect(range, &QComboBox::currentIndexChanged, &dlg, load);
-    load();
-    // « Redéfinir » : réglages globaux seulement, avec leurs propres valeurs
-    QObject::connect(colorize, &QCheckBox::toggled, &dlg, [=, &dlg](bool on) {
+    QObject::connect(colorize, &QCheckBox::toggled, &dlg, [=](bool on) {
+        const QSignalBlocker block(range);
         range->setCurrentIndex(0);
-        range->setEnabled(!on);
         img::setColorize(*state, on);
         load();
-        bars->update();
-        dlg.changed();
+        edited();
     });
-    dlg.setReset([=] {
-        colorize->setChecked(false);
+    const auto applyPreset = [=, &dlg](int index) {
+        if (index < 0 || index == 1) return;
         *state = Adjustment{.kind = Adjustment::Kind::HueSaturation};
+        if (index == 2 || index == 3) state->saturation = index == 2 ? 25 : -25;
+        if (index == 4 || index == 5) {
+            img::setColorize(*state, true);
+            state->hue = index == 4 ? 35 : 210;
+            state->saturation = index == 4 ? 25 : 45;
+        }
+        const QSignalBlocker block(range);
         range->setCurrentIndex(0);
         load();
-        bars->update();
+        dlg.changed();
+    };
+    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, applyPreset);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::HueSaturation) return;
+        *state = *a;
+        if (a->colorize) range->setCurrentIndex(0);
+        load();
+        dlg.changed();
+    });
+    for (int i = 0; i < 3; ++i) {
+        QObject::connect(tools[i], &QToolButton::toggled, &dlg, [=, &dlg](bool on) {
+            if (!on) return imagepick::stop();
+            imagepick::start(&dlg, [=, &dlg](QPoint p, Qt::KeyboardModifiers mods) {
+                const auto c = dlg.sampleImage(p);
+                if (!c || state->colorize) return;
+                const int angle = QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]).hslHue();
+                if (angle < 0) return; // gris sans teinte
+                if (range->currentIndex() <= 0) range->setCurrentIndex((angle + 30) / 60 % 6 + 1);
+                using Pick = img::HueRange::Pick;
+                const auto mode = mods & Qt::ShiftModifier ? Pick::Add : mods & Qt::AltModifier ? Pick::Subtract : static_cast<Pick>(i);
+                state->ranges[range->currentIndex() - 1].sample(angle, mode);
+                edited();
+            }, [button = QPointer<QToolButton>(tools[i])] {
+                if (button) {
+                    const QSignalBlocker block(button);
+                    button->setChecked(false);
+                }
+            });
+        });
+    }
+    dlg.setReset([=] {
+        const QSignalBlocker block(preset);
+        preset->setCurrentIndex(0);
+        applyPreset(0);
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Teinte/Saturation"));
@@ -1452,20 +1654,106 @@ std::array<float, 3> toFloats(const QColor& c)
     return {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
 }
 
+bool runLight(QWidget* parent, Session* session)
+{
+    const auto title = QObject::tr("Lumière");
+    AdjustDialog& dlg = AdjustDialog::create(parent, session, title);
+    const AdjustDialog::Owner owner(dlg);
+    const auto init = dlg.start(Adjustment::Kind::Light);
+    auto* exposure = dlg.addSlider(QObject::tr("Exposition"), -5, 5, init.exposure, 2, Readout::Signed);
+    exposure->setSingleStep(.05);
+    exposure->setObjectName("adjustLightExposure");
+    auto* contrast = dlg.addSlider(QObject::tr("Contraste"), -100, 100, init.contrast, 0, Readout::Signed);
+    auto* highlights = dlg.addSlider(QObject::tr("Tons clairs"), -100, 100, init.highlights, 0, Readout::Signed);
+    auto* shadows = dlg.addSlider(QObject::tr("Ombres"), -100, 100, init.shadows, 0, Readout::Signed);
+    auto* whites = dlg.addSlider(QObject::tr("Blancs"), -100, 100, init.whites, 0, Readout::Signed);
+    auto* blacks = dlg.addSlider(QObject::tr("Noirs"), -100, 100, init.blacks, 0, Readout::Signed);
+    dlg.setReset([=] {
+        for (auto* field : {exposure, contrast, highlights, shadows, whites, blacks}) field->setValue(0);
+    });
+    dlg.setAdjustment([=] {
+        Adjustment a{.kind = Adjustment::Kind::Light};
+        a.exposure = float(exposure->value());
+        a.contrast = float(contrast->value());
+        a.highlights = float(highlights->value());
+        a.shadows = float(shadows->value());
+        a.whites = float(whites->value());
+        a.blacks = float(blacks->value());
+        return a;
+    });
+    return dlg.run(title);
+}
+
+bool runClarityDehaze(QWidget* parent, Session* session)
+{
+    const auto title = QObject::tr("Clarté et correction du voile");
+    AdjustDialog& dlg = AdjustDialog::create(parent, session, title);
+    const AdjustDialog::Owner owner(dlg);
+    const auto init = dlg.start(Adjustment::Kind::ClarityDehaze);
+    auto* clarity = dlg.addSlider(QObject::tr("Clarté"), -100, 100, init.clarity, 0, Readout::Signed);
+    auto* dehaze = dlg.addSlider(QObject::tr("Correction du voile"), -100, 100, init.dehaze, 0, Readout::Signed);
+    clarity->setObjectName("adjustClarity");
+    dehaze->setObjectName("adjustDehaze");
+    dlg.setReset([=] { clarity->setValue(0); dehaze->setValue(0); });
+    dlg.setAdjustment([=] {
+        Adjustment a{.kind = Adjustment::Kind::ClarityDehaze};
+        a.clarity = float(clarity->value());
+        a.dehaze = float(dehaze->value());
+        return a;
+    });
+    return dlg.run(title);
+}
+
+bool runGrain(QWidget* parent, Session* session)
+{
+    const auto title = QObject::tr("Grain");
+    AdjustDialog& dlg = AdjustDialog::create(parent, session, title);
+    const AdjustDialog::Owner owner(dlg);
+    const auto init = dlg.start(Adjustment::Kind::Grain);
+    const int seed = init.grainSeed;
+    auto* amount = dlg.addSlider(QObject::tr("Quantité"), 0, 100, init.grainAmount);
+    auto* size = dlg.addSlider(QObject::tr("Taille du grain"), 0, 100, init.grainSize);
+    auto* roughness = dlg.addSlider(QObject::tr("Rugosité du grain"), 0, 100, init.grainRoughness);
+    amount->setObjectName("adjustGrainAmount");
+    size->setObjectName("adjustGrainSize");
+    roughness->setObjectName("adjustGrainRoughness");
+    dlg.setReset([=] { amount->setValue(0); size->setValue(25); roughness->setValue(50); });
+    dlg.setAdjustment([=] {
+        Adjustment a{.kind = Adjustment::Kind::Grain};
+        a.grainAmount = float(amount->value());
+        a.grainSize = float(size->value());
+        a.grainRoughness = float(roughness->value());
+        a.grainSeed = seed;
+        return a;
+    });
+    return dlg.run(title);
+}
+
 bool runVibrance(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Vibrance"));
     const AdjustDialog::Owner owner(dlg);
     const Adjustment init = dlg.start(Adjustment::Kind::Vibrance);
     const auto format = dlg.embedded() ? Readout::Signed : Readout::Standard;
+    QDoubleSpinBox *temperature = nullptr, *tint = nullptr;
+    if (dlg.embedded()) {
+        temperature = dlg.addSlider(QObject::tr("Température"), -100, 100, init.temperature, 0, format);
+        tint = dlg.addSlider(QObject::tr("Teinte", "balance des blancs"), -100, 100, init.tint, 0, format);
+        temperature->setObjectName("adjustTemperature");
+        tint->setObjectName("adjustTint");
+    }
     QDoubleSpinBox* vibrance = dlg.addSlider(QObject::tr("Vibrance :"), -100, 100, init.vibrance, 0, format);
     QDoubleSpinBox* saturation = dlg.addSlider(QObject::tr("Saturation :"), -100, 100, init.vibranceSaturation, 0, format);
     dlg.setReset([=] {
+        if (temperature) temperature->setValue(0);
+        if (tint) tint->setValue(0);
         vibrance->setValue(0);
         saturation->setValue(0);
     });
     dlg.setAdjustment([=] {
         Adjustment a{.kind = Adjustment::Kind::Vibrance};
+        if (temperature) a.temperature = float(temperature->value());
+        if (tint) a.tint = float(tint->value());
         a.vibrance = static_cast<float>(vibrance->value());
         a.vibranceSaturation = static_cast<float>(saturation->value());
         return a;
@@ -2516,9 +2804,9 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         QObject::connect(t, &QToolButton::clicked, &dlg, [&, pick] {
             imagepick::start(
                 &dlg,
-                [&, pick](QPoint at) {
+                [&, pick](QPoint at, Qt::KeyboardModifiers mods) {
                     if (const auto c = dlg.sampleImage(at))
-                        pick(QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]), QPointF(at), QGuiApplication::keyboardModifiers());
+                        pick(QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]), QPointF(at), mods);
                 },
                 [] {});
         });
@@ -3035,7 +3323,7 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
                                      const uint8_t locks = session->doc().layer(index).allLocks();
                                      return !(locks & (img::LockPixels | img::LockAll));
                                  },
-                                 [=](QPointF at) { *held = {phase(), at, phase(), at}; },
+                                 [=](QPointF at, Qt::KeyboardModifiers) { *held = {phase(), at, phase(), at}; },
                                  [=](QPointF at) {
                                      const QPointF current = phase();
                                      if (current != held->shown) {

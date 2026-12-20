@@ -100,6 +100,8 @@ std::optional<LastFilter> runTraceContour(QWidget* parent, Session* session);
 std::optional<LastFilter> runWind(QWidget* parent, Session* session);
 std::optional<LastFilter> runOilPaint(QWidget* parent, Session* session);
 std::optional<LastFilter> runExtrude(QWidget* parent, Session* session);
+QByteArray encodeDenoisePreset(const img::DenoiseSpec& spec);
+std::optional<img::DenoiseSpec> decodeDenoisePreset(const QByteArray& data);
 std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session);
 // Source placée, sans les effets qui pourraient avoir élargi ses bords.
 img::Layer beforeSmartFilters(const img::Layer& layer);

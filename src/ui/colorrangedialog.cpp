@@ -5,13 +5,18 @@
 #include "icons.h"
 #include "imagepick.h"
 #include "session.h"
+#include "selectionpreview.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -19,6 +24,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSaveFile>
 #include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
@@ -105,6 +111,83 @@ struct Last {
     int previewMode = 0;
 };
 Last last;
+
+using Lab = std::array<float, 3>;
+struct Sample {
+    Lab lab;
+    bool subtract;
+    QPointF position; // centre du pixel, en proportion des dimensions de l'image
+};
+
+struct Preset {
+    Last settings;
+    Lab foreground;
+    std::vector<Sample> samples;
+
+    QByteArray encode() const
+    {
+        const auto& s = settings;
+        const auto& t = s.tones;
+        const auto color = [](const Lab& lab) { return QJsonArray{lab[0], lab[1], lab[2]}; };
+        QJsonArray picks;
+        for (const auto& p : samples)
+            picks.append(QJsonObject{{"lab", color(p.lab)}, {"subtract", p.subtract},
+                                     {"x", p.position.x()}, {"y", p.position.y()}});
+        return QJsonDocument(QJsonObject{
+            {"format", "imagine.colorRange"}, {"version", 1}, {"select", int(s.select)},
+            {"fuzziness", s.fuzziness}, {"localized", s.localized}, {"radius", s.rangePercent},
+            {"invert", s.invert}, {"showImage", s.showImage}, {"preview", s.previewMode},
+            {"toneFuzziness", t.fuzziness}, {"shadows", t.shadows}, {"highlights", t.highlights},
+            {"midLow", t.midLow}, {"midHigh", t.midHigh}, {"foreground", color(foreground)},
+            {"samples", picks}}).toJson();
+    }
+
+    static std::optional<Preset> decode(const QByteArray& data)
+    {
+        const auto obj = QJsonDocument::fromJson(data).object();
+        if (obj["format"] != QStringLiteral("imagine.colorRange") || obj["version"].toInt() != 1
+            || !obj["localized"].isBool() || !obj["invert"].isBool() || !obj["showImage"].isBool()
+            || !obj["samples"].isArray()) return std::nullopt;
+        Preset p;
+        auto& s = p.settings;
+        const int kind = obj["select"].toInt(-1);
+        if (kind < 0 || kind > int(img::RangeSelect::OutOfGamut)) return std::nullopt;
+        s.select = static_cast<img::RangeSelect>(kind);
+        s.localized = obj["localized"].toBool();
+        s.invert = obj["invert"].toBool();
+        s.showImage = obj["showImage"].toBool();
+        const auto read = [&](const QString& name, int& value, int max) {
+            value = obj[name].toInt(-1);
+            return value >= 0 && value <= max;
+        };
+        auto& t = s.tones;
+        if (!read("fuzziness", s.fuzziness, 200) || !read("radius", s.rangePercent, 100)
+            || !read("preview", s.previewMode, 4) || !read("toneFuzziness", t.fuzziness, 100)
+            || !read("shadows", t.shadows, 255) || !read("highlights", t.highlights, 255)
+            || !read("midLow", t.midLow, 255) || !read("midHigh", t.midHigh, 255)) return std::nullopt;
+        const auto lab = [](const QJsonValue& value, Lab& out) {
+            const auto v = value.toArray();
+            if (v.size() != 3) return false;
+            for (int i = 0; i < 3; ++i) {
+                const double component = v[i].toDouble(10001);
+                if (component < -10000 || component > 10000) return false; // laisse la place aux tons HDR
+                out[i] = static_cast<float>(component);
+            }
+            return true;
+        };
+        if (!lab(obj["foreground"], p.foreground)) return std::nullopt;
+        const auto picks = obj["samples"].toArray();
+        for (const auto& entry : picks) {
+            const auto pick = entry.toObject();
+            const double x = pick["x"].toDouble(-1), y = pick["y"].toDouble(-1);
+            Sample sample{{}, pick["subtract"].toBool(), {x, y}};
+            if (x < 0 || x > 1 || y < 0 || y > 1 || !pick["subtract"].isBool()
+                || !lab(pick["lab"], sample.lab)) return std::nullopt;
+            p.samples.push_back(sample);
+        }
+        return p;
+    }
+};
 
 } // namespace
 
@@ -215,11 +298,21 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Vertical);
     for (auto* b : buttons->buttons()) b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     right->addWidget(buttons, 0, Qt::AlignTop);
-    for (const QString& n : {QObject::tr("Charger…"), QObject::tr("Enregistrer…")}) {
-        auto* b = new QPushButton(n);
-        b->setEnabled(false); // pas encore fait
+    auto* load = new QPushButton(QObject::tr("Charger…"));
+    auto* save = new QPushButton(QObject::tr("Enregistrer…"));
+    load->setObjectName(QStringLiteral("rangeLoad"));
+    save->setObjectName(QStringLiteral("rangeSave"));
+    for (auto* b : {load, save}) {
+        b->setAutoDefault(false);
         right->addWidget(b);
     }
+    auto* error = new QLabel;
+    error->setObjectName(QStringLiteral("rangeError"));
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
+    error->setMaximumWidth(185);
+    error->hide();
+    right->addWidget(error);
     auto* pickers = new QHBoxLayout;
     auto* group = new QButtonGroup(&dlg);
     QToolButton* tools[3];
@@ -258,18 +351,21 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     const QSize shown = QSize(doc.width(), doc.height()).scaled(220, 220, Qt::KeepAspectRatio).expandedTo({1, 1});
     const auto image = QPixmap::fromImage(thumbnail(small, doc.color).scaled(shown));
     img::ColorRangeOptions o = img::colorRangeFor(doc.color);
-    const auto foreground = img::LabRange::point(img::rangeLab({first.redF(), first.greenF(), first.blueF()}, o));
-    struct Sample {
-        std::array<float, 3> lab;
-        bool subtract;
-    };
+    const auto initial = img::rangeLab({first.redF(), first.greenF(), first.blueF()}, o);
+    auto foreground = img::LabRange::point(initial);
+    bool loading = false;
     std::vector<Sample> samples;
     // Une soustraction dépend de la tolérance. Rejouer les clics dans leur ordre à chaque réglage.
     const auto rebuild = [&] {
         std::optional<img::LabRange> bounds;
+        o.at.clear();
         for (const Sample& s : samples) {
             if (s.subtract) bounds = bounds.value_or(foreground).subtract(s.lab, fuzziness.value());
-            else bounds = bounds ? bounds->grow(s.lab) : img::LabRange::point(s.lab);
+            else {
+                bounds = bounds ? bounds->grow(s.lab) : img::LabRange::point(s.lab);
+                const auto pixel = [](double f, int size) { return float(std::min(int(f * size), size - 1)); };
+                o.at.push_back({pixel(s.position.x(), doc.width()), pixel(s.position.y(), doc.height())});
+            }
         }
         o.range = bounds.value_or(foreground);
         const auto added = o.at.size(), removed = samples.size() - added;
@@ -292,29 +388,19 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     img::RangeImage proxy;
     std::vector<uint8_t> mask;
     const auto updateCanvas = [&] {
+        if (loading) return;
         const int mode = previewMode->currentIndex();
         if (mode == 0) {
-            canvas->setColorRangePreview({});
+            canvas->setSelectionPreview({});
             return;
         }
         if (proxy.pixels.empty()) proxy = img::rangeImage(doc, 1024);
         if (mask.empty()) mask = proxy.coverage(options());
-        QImage overlay(proxy.width, proxy.height, QImage::Format_ARGB32_Premultiplied);
-        for (int y = 0; y < proxy.height; ++y) {
-            auto* row = reinterpret_cast<QRgb*>(overlay.scanLine(y));
-            for (int x = 0; x < proxy.width; ++x) {
-                const int v = mask[size_t(y) * proxy.width + x];
-                const int a = 255 - v;
-                if (mode == 1) row[x] = qRgb(v, v, v);
-                else if (mode == 2) row[x] = qRgba(0, 0, 0, a);
-                else if (mode == 3) row[x] = qRgba(a, a, a, a);
-                else row[x] = qRgba((a + 1) / 2, 0, 0, (a + 1) / 2);
-            }
-        }
-        canvas->setColorRangePreview(overlay);
+        canvas->setSelectionPreview(selectionOverlay(proxy.width, proxy.height, mask, static_cast<SelectionPreview>(mode)));
     };
     RangeKeys keys;
     const auto updateThumbnail = [&] {
+        if (loading) return;
         if (showImage->isChecked() != keys.mods.testFlag(Qt::ControlModifier)) {
             preview->setPixmap(image);
             return;
@@ -338,12 +424,13 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         if (overlay) overlay->setCursor(cursor);
     };
     const auto refresh = [&] {
+        if (loading) return;
         const Kind k = kind();
         const bool sampled = k == Kind::Sampled;
         const bool tonal = k == Kind::Highlights || k == Kind::Midtones || k == Kind::Shadows;
         localized->setEnabled(sampled);
         sampleCount->setEnabled(sampled);
-        clear->setEnabled(sampled && !samples.empty());
+        clear->setEnabled(sampled && (!samples.empty() || foreground.lo != initial));
         updateCursor();
         form->setRowVisible(range.row, sampled && localized->isChecked());
         form->setRowVisible(fuzziness.row, !tonal);
@@ -371,10 +458,9 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         const int tool = toolFor(mods);
         if (tool == 0) {
             samples.clear();
-            o.at.clear();
+            foreground = img::LabRange::point(initial);
         }
-        samples.push_back({lab, tool == 2});
-        if (tool != 2) o.at.push_back({static_cast<float>(dx), static_cast<float>(dy)});
+        samples.push_back({lab, tool == 2, {(dx + 0.5) / doc.width(), (dy + 0.5) / doc.height()}});
         rebuild();
         refresh();
     };
@@ -389,7 +475,61 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);
     QObject::connect(clear, &QPushButton::clicked, &dlg, [&] {
         samples.clear();
-        o.at.clear();
+        foreground = img::LabRange::point(initial);
+        rebuild();
+        refresh();
+    });
+    const auto settings = [&] {
+        return Last{kind(), levels(), fuzziness.value(), localized->isChecked(), range.value(),
+                    invert->isChecked(), showImage->isChecked(), previewMode->currentIndex()};
+    };
+    const QString filter = QObject::tr("Plage de couleurs Imagine (*.json)");
+    constexpr int maxBytes = 4 * 1024 * 1024;
+    QObject::connect(save, &QPushButton::clicked, &dlg, [&] {
+        QFileDialog picker(&dlg, save->text(), {}, filter);
+        picker.setAcceptMode(QFileDialog::AcceptSave);
+        picker.setDefaultSuffix(QStringLiteral("json"));
+        if (!picker.exec()) return;
+        const auto bytes = Preset{settings(), foreground.lo, samples}.encode();
+        QSaveFile file(picker.selectedFiles().first());
+        if (bytes.size() > maxBytes || !file.open(QIODevice::WriteOnly)
+            || file.write(bytes) != bytes.size() || !file.commit()) {
+            error->setText(QObject::tr("Impossible d’enregistrer la plage de couleurs."));
+            error->show();
+        } else error->hide();
+    });
+    QObject::connect(load, &QPushButton::clicked, &dlg, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dlg, load->text(), {}, filter);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        std::optional<Preset> p;
+        if (file.open(QIODevice::ReadOnly)) {
+            const auto bytes = file.read(maxBytes + 1);
+            if (file.error() == QFile::NoError && bytes.size() <= maxBytes) p = Preset::decode(bytes);
+        }
+        if (!p) {
+            error->setText(QObject::tr("Plage de couleurs illisible ou incompatible."));
+            error->show();
+            return;
+        }
+        error->hide();
+        loading = true;
+        const auto& s = p->settings;
+        select->setCurrentIndex(select->findData(int(s.select)));
+        localized->setChecked(s.localized);
+        invert->setChecked(s.invert);
+        (s.showImage ? showImage : showSelection)->setChecked(true);
+        previewMode->setCurrentIndex(s.previewMode);
+        range.box->setValue(s.rangePercent);
+        fuzziness.box->setValue(s.fuzziness);
+        toneFuzz.box->setValue(s.tones.fuzziness);
+        shadows.box->setValue(s.tones.shadows);
+        highlights.box->setValue(s.tones.highlights);
+        midLow.box->setValue(s.tones.midLow);
+        midHigh.box->setValue(s.tones.midHigh);
+        foreground = img::LabRange::point(p->foreground);
+        samples = std::move(p->samples);
+        loading = false;
         rebuild();
         refresh();
     });
@@ -406,15 +546,8 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
     QObject::connect(previewMode, &QComboBox::currentIndexChanged, &dlg, updateCanvas);
     refresh();
     const bool accepted = dlg.exec() == QDialog::Accepted;
-    canvas->setColorRangePreview({});
+    canvas->setSelectionPreview({});
     if (!accepted) return std::nullopt;
-    last.select = kind();
-    last.tones = levels();
-    last.fuzziness = fuzziness.value();
-    last.localized = localized->isChecked();
-    last.rangePercent = range.value();
-    last.invert = invert->isChecked();
-    last.showImage = showImage->isChecked();
-    last.previewMode = previewMode->currentIndex();
+    last = settings();
     return options();
 }

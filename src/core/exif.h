@@ -14,7 +14,7 @@ struct CameraInfo {
     double focal = 0;   // FocalLength (mm), 0 : absente
     double focal35 = 0; // FocalLengthIn35mmFilm (mm), 0 : absente
     double exposureTime = 0, fNumber = 0, iso = 0; // ExposureTime (s), FNumber, ISOSpeedRatings ; 0 : absents
-    std::string make, model;
+    std::string make, model, lensMake, lensModel;
     // Fusion HDR Pro : t × ISO/100 / N² (N = 1, ISO 100 s'ils manquent) ; 0 sans durée d'exposition (PhotoCraft)
     double exposureFactor() const
     {

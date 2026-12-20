@@ -5,6 +5,7 @@
 #include <QCloseEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QOpenGLWidget>
 #include <QPainter>
 #include <QPointer>
 #include <QRegion>
@@ -14,6 +15,10 @@
 #include <QWheelEvent>
 #include <QApplication>
 #include <QWidget>
+#if defined(QT_FEATURE_xcb) && QT_FEATURE_xcb == 1 && __has_include(<QtGui/private/qtx11extras_p.h>)
+#include <QtGui/private/qtx11extras_p.h>
+#define IMAGINE_X11_INFO
+#endif
 
 #include <algorithm>
 
@@ -26,12 +31,65 @@ Source& source()
     return s;
 }
 
-class Overlay : public QWidget {
+// Sur X11 sans compositeur, une fenêtre transparente est noire. Reprendre alors le
+// contenu de la vue sous la pipette et l'invalider quand l'aperçu change.
+class PickSurface : public QWidget {
 public:
-    Overlay(QWidget* owner, std::function<void(QPoint)> picked, std::function<void()> ended)
-        : QWidget(owner, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), picked_(std::move(picked)), ended_(std::move(ended))
+    PickSurface(QWidget* parent, Qt::WindowFlags flags) : QWidget(parent, flags)
     {
-        setAttribute(Qt::WA_TranslucentBackground);
+#ifdef IMAGINE_X11_INFO
+        if (QX11Info::isPlatformX11() && !QX11Info::isCompositingManagerRunning() && source().view)
+            view_ = source().view();
+#endif
+        if (view_) {
+            // Le rendu OpenGL est fait par un enfant, sans événement de peinture sur la vue.
+            gl_ = view_->findChild<QOpenGLWidget*>();
+            if (gl_) connect(gl_, &QOpenGLWidget::frameSwapped, this, &PickSurface::invalidate);
+            else view_->installEventFilter(this);
+        } else setAttribute(Qt::WA_TranslucentBackground);
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
+        if (object == view_ && e->type() == QEvent::Paint) invalidate();
+        return QWidget::eventFilter(object, e);
+    }
+    void paintBackground(QPainter& painter)
+    {
+        if (view_) {
+            if (background_.isNull()) {
+                grabbing_ = true;
+                background_ = gl_ ? QPixmap::fromImage(gl_->grabFramebuffer()) : view_->grab();
+                grabbing_ = false;
+            }
+            painter.drawPixmap(0, 0, background_);
+        } else {
+            // Certains gestionnaires de fenêtres ne donnent pas les clics aux pixels vides.
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.fillRect(rect(), QColor(0, 0, 0, 1));
+            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        }
+    }
+
+private:
+    void invalidate()
+    {
+        if (grabbing_) return;
+        background_ = {};
+        update();
+    }
+    QPointer<QWidget> view_;
+    QPointer<QOpenGLWidget> gl_;
+    QPixmap background_;
+    bool grabbing_ = false;
+};
+
+class Overlay : public PickSurface {
+public:
+    Overlay(QWidget* owner, Pick picked, std::function<void()> ended)
+        : PickSurface(owner, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint), picked_(std::move(picked)), ended_(std::move(ended))
+    {
         setAttribute(Qt::WA_DeleteOnClose);
         setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
         setGeometry(source().viewRect ? source().viewRect() : QRect());
@@ -45,7 +103,7 @@ public:
         ended_ = nullptr;
         e();
     }
-    void pickAt(QPoint global)
+    void pickAt(QPoint global, Qt::KeyboardModifiers mods)
     {
         // La vue a pu bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre de prise la suit
         const QRect view = source().viewRect ? source().viewRect() : QRect();
@@ -54,18 +112,18 @@ public:
             close();
             return;
         }
-        if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p);
+        if (const auto p = source().docPoint ? source().docPoint(global) : std::nullopt) picked_(*p, mods);
     }
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        // Presque transparente : certains gestionnaires de fenêtres ne donnent pas les clics aux pixels vides
-        QPainter(this).fillRect(rect(), QColor(0, 0, 0, 1));
+        QPainter p(this);
+        paintBackground(p);
     }
     void mousePressEvent(QMouseEvent* e) override
     {
-        if (e->button() == Qt::LeftButton) pickAt(e->globalPosition().toPoint());
+        if (e->button() == Qt::LeftButton) pickAt(e->globalPosition().toPoint(), e->modifiers());
         else close();
     }
     void closeEvent(QCloseEvent* e) override
@@ -80,7 +138,7 @@ protected:
     }
 
 private:
-    std::function<void(QPoint)> picked_;
+    Pick picked_;
     std::function<void()> ended_;
 };
 
@@ -90,15 +148,14 @@ QPointer<Overlay>& current()
     return o;
 }
 
-class DialogOverlay : public QWidget {
+class DialogOverlay : public PickSurface {
 public:
     DialogOverlay(QWidget* dialog, Drag d, Pick picked)
-        : QWidget(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
+        : PickSurface(dialog, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
           drag_(std::move(d)), picked_(std::move(picked))
     {
         setObjectName(picked_ ? QStringLiteral("canvasPick") : QStringLiteral("canvasDrag"));
         if (picked_) setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
-        setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setMouseTracking(true);
         // La vue peut bouger (panneau ouvert, fenêtre redimensionnée) : la fenêtre la suit
@@ -141,7 +198,7 @@ public:
         if (!drag_.enabled || !drag_.enabled()) return;
         if (const auto p = at(global)) {
             held_ = true;
-            drag_.press(*p);
+            drag_.press(*p, mods);
         }
     }
     void moveAt(QPoint global)
@@ -164,9 +221,7 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
-        p.setCompositionMode(QPainter::CompositionMode_Source);
-        p.fillRect(rect(), QColor(0, 0, 0, 1));
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        paintBackground(p);
         if (drag_.paint) drag_.paint(p);
     }
     void mousePressEvent(QMouseEvent* e) override
@@ -176,7 +231,15 @@ protected:
     void mouseMoveEvent(QMouseEvent* e) override
     {
         if (e->buttons() & Qt::LeftButton) moveAt(e->globalPosition().toPoint());
-        else place();
+        else {
+            place();
+            if (drag_.paint) update();
+        }
+    }
+    void leaveEvent(QEvent* e) override
+    {
+        if (drag_.paint) update();
+        QWidget::leaveEvent(e);
     }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
@@ -236,11 +299,11 @@ QWidget* attachDrag(QWidget* dialog, Drag d) { return attach(dialog, std::move(d
 
 QWidget* attachPick(QWidget* dialog, Pick picked) { return attach(dialog, {}, std::move(picked)); }
 
-void dragAt(QWidget* dialog, QPoint from, QPoint to)
+void dragAt(QWidget* dialog, QPoint from, QPoint to, Qt::KeyboardModifiers mods)
 {
     auto* o = dialog ? static_cast<DialogOverlay*>(dialog->findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly)) : nullptr;
     if (!o) return;
-    o->pressAt(from);
+    o->pressAt(from, mods);
     o->moveAt((from + to) / 2);
     o->moveAt(to);
     o->releaseAt(to);
@@ -250,7 +313,7 @@ void setSource(Source s) { source() = std::move(s); }
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }
 
-void start(QWidget* owner, std::function<void(QPoint)> picked, std::function<void()> ended)
+void start(QWidget* owner, Pick picked, std::function<void()> ended)
 {
     stop();
     if (!source().viewRect || source().viewRect().isEmpty()) {
@@ -270,9 +333,9 @@ void stop()
 
 bool active() { return current() != nullptr; }
 
-void clickAt(QPoint global)
+void clickAt(QPoint global, Qt::KeyboardModifiers mods)
 {
-    if (Overlay* o = current()) o->pickAt(global);
+    if (Overlay* o = current()) o->pickAt(global, mods);
 }
 
 } // namespace imagepick

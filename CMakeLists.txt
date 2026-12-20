@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Imagine VERSION 0.23.0 LANGUAGES CXX)
+project(Imagine VERSION 0.24.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +21,10 @@ endif()
 # Pixels en tuiles, calques, modes de fusion, sélection, pinceau, historique, format de fichier.
 find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
 find_package(Threads REQUIRED)
+find_path(HEIF_INCLUDE_DIR libheif/heif.h REQUIRED)
+find_library(HEIF_LIBRARY NAMES heif libheif REQUIRED)
+find_path(LIBRAW_INCLUDE_DIR libraw/libraw.h REQUIRED)
+find_library(LIBRAW_LIBRARY NAMES raw_r raw libraw_r libraw REQUIRED)
 # ---------------------------------------------------------------- LittleCMS (profils ICC)
 # Celle du système à partir de la 2.16 (textes UTF-8), sinon ses sources, construites ici
 include(FetchContent)
@@ -117,7 +121,8 @@ add_library(imagine_core STATIC
     src/core/pixelkinds.h
     src/core/paintnative.h src/core/paintnative.cpp
     src/core/readout.h src/core/readout.cpp
-    src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/hdrfile.cpp
+    src/core/heiffile.h src/core/heiffile.cpp
+    src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/tifflayers.cpp src/core/tifflayers.h src/core/hdrfile.cpp
     src/core/blend.h      src/core/blend.cpp src/core/paintnetblend.h
     src/core/blendnative.h src/core/blendnative.cpp
     src/core/layer.h
@@ -214,7 +219,7 @@ add_library(imagine_core STATIC
     src/core/hdrmerge.h src/core/hdrmerge.cpp
     src/core/wideangle.h src/core/wideangle.cpp
     src/core/vanishing.h src/core/vanishing.cpp
-    src/core/cameraraw.h src/core/cameraraw.cpp
+    src/core/cameraraw.h src/core/cameraraw.cpp src/core/camerasettings.h src/core/camerasettings.cpp src/core/rawfile.h src/core/rawfile.cpp
     src/core/rastercodecs.h src/core/rastercodecs.cpp src/core/rastersci.cpp src/core/rasterdds.cpp src/core/rasterdpx.cpp
     src/core/printlayout.h src/core/printlayout.cpp
     src/core/pngtext.h src/core/pngtext.cpp
@@ -244,7 +249,8 @@ add_library(imagine_core STATIC
     src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
-target_link_libraries(imagine_core PRIVATE ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
+target_include_directories(imagine_core SYSTEM PRIVATE ${LIBRAW_INCLUDE_DIR} ${HEIF_INCLUDE_DIR})
+target_link_libraries(imagine_core PRIVATE ${LIBRAW_LIBRARY} ${HEIF_LIBRARY} ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
 endif()
@@ -318,18 +324,21 @@ add_library(imagine_ui STATIC
     src/ui/pluginpreview.h src/ui/pluginpreview.cpp
     src/ui/renderdialogs.h src/ui/renderdialogs.cpp
     src/ui/liquifydialog.h src/ui/liquifydialog.cpp
-    src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp
+    src/ui/selectmaskdialog.h src/ui/selectmaskdialog.cpp src/ui/focusareadialog.cpp
     src/ui/contentawarefilldialog.h src/ui/contentawarefilldialog.cpp
     src/ui/matchfontdialog.h src/ui/matchfontdialog.cpp
     src/ui/variablesdialogs.h src/ui/variablesdialogs.cpp
     src/ui/lensdialog.h src/ui/lensdialog.cpp
     src/ui/wideangledialog.h src/ui/wideangledialog.cpp
     src/ui/vanishingdialog.h src/ui/vanishingdialog.cpp
-    src/ui/camerarawdialog.h src/ui/camerarawdialog.cpp
+    src/ui/lensprofile.h src/ui/lensprofile.cpp
+    src/ui/rawopen.h src/ui/rawopen.cpp
+    src/ui/camerarawdialog.h src/ui/camerarawdialog.cpp src/ui/camerarawview.h src/ui/camerarawview.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
-    src/ui/exportdialog.h src/ui/exportdialog.cpp
+    src/ui/exportdialog.h src/ui/exportdialog.cpp src/ui/exportpreview.h
     src/ui/printdialog.h src/ui/printdialog.cpp
     src/ui/artboardexport.h src/ui/artboardexport.cpp
+    src/ui/fileexport.h src/ui/fileexport.cpp
     src/ui/pdfsave.h src/ui/pdfsave.cpp
     src/ui/psdfiles.h src/ui/psdfiles.cpp
     src/ui/orafile.h src/ui/orafile.cpp
@@ -393,7 +402,7 @@ add_library(imagine_ui STATIC
     src/ui/canvaswidget.h src/ui/canvaswidget.cpp
     src/ui/layerspanel.h  src/ui/layerspanel.cpp src/ui/layerpaneloptions.cpp src/ui/layercolors.h
     src/ui/newdocdialog.h src/ui/newdocdialog.cpp
-    src/ui/colorrangedialog.h src/ui/colorrangedialog.cpp
+    src/ui/colorrangedialog.h src/ui/colorrangedialog.cpp src/ui/selectionpreview.h
     src/ui/historypanel.h src/ui/historypanel.cpp
     src/ui/brushsettingspanel.h src/ui/brushsettingspanel.cpp
     src/ui/brushespanel.h src/ui/brushespanel.cpp
@@ -434,6 +443,10 @@ add_library(imagine_ui STATIC
 )
 target_include_directories(imagine_ui PUBLIC src/ui)
 target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB harfbuzz::harfbuzz)
+if(UNIX AND NOT APPLE AND TARGET Qt6::GuiPrivate)
+    # QX11Info pour les pipettes sur un bureau X11 sans compositeur.
+    target_link_libraries(imagine_ui PRIVATE Qt6::GuiPrivate)
+endif()
 target_link_libraries(imagine_ui PUBLIC imagine_core Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::PrintSupport Qt6::Network ads::qtadvanceddocking-qt6)
 # Icônes Lucide (licence ISC, licenses/LICENSE-lucide.txt)
 file(GLOB IMAGINE_ICONS CONFIGURE_DEPENDS resources/icons/*.svg)
@@ -494,6 +507,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

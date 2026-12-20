@@ -974,6 +974,7 @@ bool writeSmart(Export& out, const Layer& l, std::vector<Block>& raw)
             state.records.insert(state.records.end(), record.begin(), record.end());
         }
         state.embedded.emplace(sm.contentsId, uuid);
+        if (sm.raw) out.warn(layerNote(l.name, translate("core", "le rendu développé est incorporé sans la source RAW. Conservez un fichier Imagine pour modifier le développement")));
         if (!sm.linkedPath.empty()) out.warn(layerNote(l.name, translate("core", "objet lié, enregistré dans le PSD comme un objet incorporé")));
     }
     if (sm.stackMode) out.warn(layerNote(l.name, translate("core", "le mode d'empilement ne s'enregistre pas en PSD ; ses pixels restent")));

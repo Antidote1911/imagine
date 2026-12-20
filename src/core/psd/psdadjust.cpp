@@ -37,17 +37,6 @@ bool straight(const CurvePoints& c)
     return std::all_of(c.begin(), c.end(), [](const auto& p) { return p.first == p.second; });
 }
 
-// Teinte ramenée dans un tour et bornes rangées : les rouges passent par zéro.
-std::array<float, 4> canonicalBounds(const std::array<float, 4>& b)
-{
-    const auto turn = [](float v) { return v - 360 * std::floor(v / 360); };
-    std::array<float, 4> out{b[0], b[0], b[0], b[0]};
-    for (size_t k = 1; k < 4; ++k) out[k] = std::min(out[k - 1] + turn(b[k] - out[k - 1]), out[0] + 359);
-    const float centre = (out[1] + out[2]) / 2, shift = turn(centre + 30) - 30 - centre;
-    for (float& v : out) v += shift;
-    return out;
-}
-
 std::optional<Adjustment> readCurves(View data, bool gray)
 {
     Reader r(data);
@@ -261,7 +250,7 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
             if (r.remaining() < 14) break;
             std::array<float, 4> b;
             for (float& v : b) v = r.i16();
-            h.bounds = canonicalBounds(b);
+            h.bounds = canonicalHueBounds(b);
             h.hue = r.i16();
             h.saturation = r.i16();
             h.lightness = r.i16();
@@ -316,9 +305,10 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
         const auto d = versionedPrefix(data);
         if (!d) return std::nullopt;
         if (key == "vibA") {
-            // Température et teinte (versions récentes), absentes de notre réglage : psdimport le signale
             a.kind = Kind::Vibrance;
             a.vibrance = static_cast<float>(std::clamp(d->number("vibrance", 0), -100., 100.));
+            a.temperature = static_cast<float>(std::clamp(d->number("temperature", 0), -100., 100.));
+            a.tint = static_cast<float>(std::clamp(d->number("tint", 0), -100., 100.));
             a.vibranceSaturation = static_cast<float>(std::clamp(d->number("Strt", 0), -100., 100.));
             return a;
         }
@@ -415,8 +405,6 @@ void writeGradientMap(Writer& w, const Adjustment& a)
 
 } // namespace
 
-std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& b) { return canonicalBounds(b); }
-
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c)
 {
     try {
@@ -509,9 +497,13 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         }
         return one("curv");
     }
-    case Kind::Vibrance:
-        return {{"8BIM", "vibA",
-                 described(Descriptor().with("vibrance", whole(a.vibrance, -100, 100)).with("Strt", whole(a.vibranceSaturation, -100, 100)))}};
+    case Kind::Vibrance: {
+        Descriptor d;
+        d.with("vibrance", whole(a.vibrance, -100, 100)).with("Strt", whole(a.vibranceSaturation, -100, 100));
+        if (a.temperature != 0 || a.tint != 0)
+            d.with("temperature", whole(a.temperature, -100, 100)).with("tint", whole(a.tint, -100, 100));
+        return {{"8BIM", "vibA", described(d)}};
+    }
     case Kind::ColorBalance:
         for (const auto& tone : a.balance)
             for (const float v : tone) w.i16(word(v, -100, 100));
@@ -606,6 +598,9 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
                               .with("LUT3DFileName", Value::str(name)));
         return one("clrL");
     }
+    case Kind::Light:
+    case Kind::ClarityDehaze:
+    case Kind::Grain: break; // le composite PSD garde le rendu, l’export signale le réglage non modifiable
     case Kind::Desaturate:
     case Kind::ReplaceColor: break; // jamais des calques
     }

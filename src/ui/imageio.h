@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/imagefile.h"
+#include "core/quantize.h"
 #include "core/rastercodecs.h"
 
 #include <QByteArray>
@@ -29,16 +30,21 @@ struct WriteOptions {
     JpegFormat jpegFormat = JpegFormat::Baseline;
     img::TiffCompression tiff = img::TiffCompression::None;
     std::optional<bool> tiffTransparency; // Enregistrer la transparence ; faux : posée sur du blanc, vide : gardée
+    bool tiffLayers = true, tiffLayerZip = false;
     bool tiffPyramid = false;             // Enregistrer la pyramide d'images
     img::RasterWriteOptions raster;       // Options Targa et Options DDS
     QString comment;  // copyright, en commentaire dans un JPEG
     bool embed = true; // Inclure le profil ICC
 };
+bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé
 QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes = nullptr);
 
 // Une image déjà rendue (plan de travail, composition, calque), aux nombres du profil donné (nullptr : sRVB)
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error);
+
+// Entrée des réducteurs de palette du cœur, RVBA droits entre 0 et 1.
+std::vector<img::RgbaF> rgbaFloats(const QImage& image);
 
 // Exports 8 bits : profil des nombres que rend Document::composite (nullptr : sRVB), et passage en sRVB
 img::IccProfilePtr shownProfile(const img::Document& doc);

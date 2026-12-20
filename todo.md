@@ -7,13 +7,55 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 692/715, outils 72/72.
+- Avancement : menus 695/715, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
   La section 8 regroupe les travaux reportés.
 
 ## 0. La base
+
+### Version 0.24.0
+
+- [x] Exporter sous. Comparaison avant et après compression, zoom et déplacement synchronisés,
+      aperçu d’un calque ou d’une taille de sortie au choix.
+- [x] Métadonnées JPEG. Lecture et écriture des huit champs élémentaires en XMP et filtrage à l’export.
+- [x] Calques, compositions et plans de travail vers fichiers. PNG-8 et Targa 24 ou 32 bits.
+- [x] Plage de couleurs, Teinte/Saturation et Zone de mise au point. Prélèvements, préréglages,
+      modes d’affichage et pinceaux de correction de la sélection.
+
+- [x] Processeur d’images. Développement commun à partir du premier RAW, configurations JSON,
+      sous-dossiers, numérotation ou exclusion des doublons et bilan enregistrable.
+
+- [x] Réduction du bruit. Intensité et conservation des détails par couche RVB avant les réglages
+      généraux, aperçu à 100 % déplaçable et préréglages JSON.
+
+- [x] Pinceau de réglage. Lumière et ses six curseurs, température et teinte dans Couleur et vibrance,
+      barre contextuelle synchronisée avec les options. Les PSD conservent la balance des blancs de Vibrance.
+
+- [x] Calques de réglage Clarté et correction du voile et Grain. Calcul sur la pile, propriétés
+      en direct, masques, opacité, historique et conservation dans le format Imagine.
+      Le Pinceau de réglage propose les deux effets.
+
+- [x] Profils LCP de zoom et fisheye. Interpolation par focale et ouverture EXIF, préréglages
+      de correction au format JSON avec leur profil, traitement par lots avec sous-dossiers.
+
+- [x] RAW incorporé dans un objet dynamique Imagine. Double-clic pour reprendre le développement
+      depuis le capteur, recadrage avec rotation, lecture et enregistrement explicite des réglages XMP.
+
+- [x] Filtre de développement RAW. Loupe, Main et affichage à 100 % avec calcul du détail en
+      arrière-plan jusqu’à 64 Mipixels. Avant garde le cadrage. Cinq zones de l’histogramme,
+      alertes d’écrêtage, neuf sondes RVB ou Lab, vectorscope et histogramme détachable.
+
+- [x] Ouverture des RAW. Lecture par LibRaw, développement ProPhoto 16 bits, préférences RAW,
+      chargement du fichier .xmp adjacent, aperçu dans Camera Raw et ouverture directe en traitement par lots.
+
+- [x] Correction de l’objectif. Critères EXIF, focale équivalente et profil LCP rectilinéaire
+      dans le filtre et en traitement par lot.
+- [x] Lecture de l’image principale des fichiers HEIF, HEIC et AVIF.
+- [x] TIFF à calques avec image fusionnée, compression RLE ou ZIP et copie aplatie.
+      Le Processeur d’images conserve la pile dans le TIFF.
+- [x] Filtre dynamique Camera Raw dans les PSD et PSB pour les réglages reconnus des processus 5 et 6.
 
 ### Version 0.23.0
 
@@ -55,9 +97,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       pose toujours le blanc sous la transparence et ne choisit pas le nombre de balayages ; PhotoCraft ne les offre pas
       non plus) ; Ligne de base optimisée passe par l'écriture optimisée de Qt (tables de Huffman
       ajustées, aussi en 4:2:0, où PhotoCraft garde les tables standard à cause de son décodeur) ; Options TIFF sans
-      compression JPEG, ordre des pixels par couche ni ordre des octets Macintosh (grisés : l'encodeur TIFF ne les écrit
-      pas) et, faute de TIFF à calques, Compression des calques grisée sur « Supprimer les calques » (sans la note
-      « L'inclusion de calques augmente la taille du fichier » ni « Ne plus afficher ») ; Options Targa : 16 bits/pixel
+      compression JPEG ni ordre des pixels par couche. L’ordre des octets est automatique, Macintosh avec
+      les calques et IBM PC sans eux. La note sur la taille des fichiers reste à ajouter. Options Targa, 16 bits/pixel
       grisé (absent de PhotoCraft), Compresser (RLE) coché et grisé (l'encodeur compresse toujours) ; Options DDS
       sans BC4 ni BC5 (que le codeur écrit, mais que PhotoCraft n'offre pas à l'enregistrement)
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
@@ -82,17 +123,15 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 #### Correction, sélection et effets
 
-- [ ] Correction de l'objectif : pas de base de profils de fabricants (données propriétaires) ni de lecture des
-      données EXIF ; la liste « Profils d'objectif » propose des profils génériques par focale (ceux de PhotoCraft),
-      les critères de recherche et « Rechercher en ligne » sont grisés. Le menu Paramètres n'a ni « Charger »
-      ni « Enregistrer », et le réglage Angle n'a pas de cadran. Automatisation › Correction de l'objectif : un
-      dossier source sans sous-dossiers, TIFF grisé sans le module TIFF de Qt, profils LCP non lus (« Choisir... »
-      grisé), le profil générique est choisi d'après la focale EXIF des JPEG et TIFF
+- [ ] Correction de l’objectif. Il reste les recherches en ligne et par fabricant et le cadran du réglage
+      Angle. À focale et ouverture identiques, Imagine retient la plus grande distance de mise au point
+      du profil. Sans EXIF, il prend la plus courte focale et la plus grande ouverture mesurées.
 - [ ] Sélection › Ciel : Photoshop emploie un modèle appris ; Imagine suit PhotoCraft (vraisemblance de couleur et de
       texture, croissance depuis le haut, mélange de gaussiennes, filtre guidé), toujours sur l'image fusionnée
+- [x] Zone de mise au point. Sept affichages, raccourcis et pinceaux d’ajout et de soustraction sur l’image.
+      Les retouches survivent au changement de plage et de bruit. Annulation locale et effacement des traits.
 - [ ] Zone de mise au point : calcul de PhotoCraft (énergie du laplacien, filtre guidé), toujours sur l'image
-      fusionnée. Seul le mode d'affichage « Fourmis en marche » est fait (les autres sont grisés) ; les outils Ajout
-      et Soustraction de zone de mise au point sont grisés. « Sélectionner et masquer... » sélectionne la zone puis
+      fusionnée. Les pinceaux retouchent directement le masque. « Sélectionner et masquer... » sélectionne la zone puis
       ouvre l'espace de travail, comme dans Photoshop. « Auto » prend le
       milieu de la plage (3,75) et un bruit nul, sans l'estimation de Photoshop ; la plage du bruit (0 à 1) n'est
       pas mesurée sur Photoshop. « Adoucir le contour » est un contour progressif d'un pixel
@@ -163,7 +202,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 - [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
-- [ ] Filtres : pas de vignette d'aperçu avec zoom dans les boîtes (l'aperçu se fait sur l'image) ; curseurs
+- [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : « Echelle » grisée (absente de
       PhotoCraft) ; Personnalisé : Charger… et Enregistrer… grisés ; Netteté optimisée : version de base de PhotoCraft
       (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
@@ -173,9 +212,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [ ] Dans la boîte de remplissage en dégradé, le centre ne se déplace pas par glissement sur l’image et
       « Réinitialiser l’alignement » reste grisé. L’outil Dégradé permet de déplacer le centre.
       Le panneau Propriétés permet de réinitialiser l’alignement.
-- [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ; paramètres prédéfinis de Teinte/Saturation
-      (seulement « Par défaut ») ; pipettes et curseurs de plage de Teinte/Saturation absents (étendue des
-      plages par défaut de Photoshop) ; Niveaux et Courbes : « Améliorer la luminosité et le contraste »
+- [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
+      quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
+- [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
+      Niveaux et Courbes : « Améliorer la luminosité et le contraste »
       (algorithme par défaut d'Auto dans Photoshop, méthode inconnue) grisé, Auto part du contraste par couche ;
       « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches) ; les
       options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
@@ -259,9 +299,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
 - [ ] Modes d'affichage : le message de Photoshop à l'entrée du plein écran manque ; en plein écran, pas de
       panneaux qui apparaissent au bord de l'écran ; avec Tab, pas de panneaux qui apparaissent au bord de la fenêtre
-- [ ] Processeur d'images (règles de PhotoCraft : JPEG, PSD et TIFF) : « Ouvrir la première image… », Charger… et
-      Enregistrer… grisés ; « Exécuter l'action » joue l'action du panneau Actions sur chaque image, avant le
-      redimensionnement
+- [ ] Processeur d’images. Les configurations utilisent le format JSON d’Imagine. En traitement récursif au
+      même emplacement, les JPG dans JPEG, PSD dans PSD et TIF dans TIFF sont considérés comme des sorties.
+      « Ouvrir la première image » concerne les RAW des dossiers. Les images ouvertes gardent leurs réglages.
 - [ ] Chargement des fichiers dans une pile (règles de PhotoCraft) : un fichier à plusieurs calques est aplati
 - [ ] Assemblage (règles de PhotoCraft) : le document est écrit au format natif ; seuls les objets liés du premier
       niveau sont copiés dans Links (pas ceux d'un objet incorporé dans un autre) ; un fichier lié manquant garde
@@ -273,16 +313,17 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       calque devient actif) ; la boîte ne cherche pas depuis le curseur pendant la saisie d'un texte
 - [ ] Copier CSS (règles de PhotoCraft) : pas de border-radius ; le texte de point est placé au coin de ses pixels, non d'après
       les mesures de sa police ; line-height vaut toujours 1.2
-- [ ] Fichier › Informations : seule la catégorie Élémentaire se modifie (Données brutes montre son XMP), les dix
-      autres sont grisées, Modèles… aussi ; le XMP est gardé dans les PNG et le format natif, pas dans les JPG
-      (seul le copyright y passe, en commentaire, à l'exportation)
+- [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
+      en PNG et dans le format natif. Exporter sous et Exportation rapide filtrent aussi le XMP en JPEG.
+- [ ] Informations. Les dix autres catégories et Modèles… restent grisés. Données brutes montre le XMP
+      des champs gérés. Le XMP étendu JPEG reste à faire (un seul segment de 65 504 octets utiles).
 - [ ] Imprimer (mise en page et repères de PhotoCraft) : la gestion des couleurs se limite à « L'imprimante gère
       les couleurs » et « Pas de gestion des couleurs » (profil, mode de rendu, épreuve grisés) ; Description, Fond,
       Contour et les options PostScript sont grisés (Description imprime le texte de Fichier › Informations) ; le format du papier est aussi dans la boîte (Photoshop le
       laisse aux paramètres de l'imprimante) ; « Enregistrer au format PDF » est ajouté à la liste des imprimantes
-- [ ] Exporter sous : SVG et les métadonnées « Copyright et coordonnées » sont grisés ; l'aperçu n'a ni zoom ni vue
-      côte à côte ; « Convertir en sRVB » n'a pas d'effet (le document est déjà en sRVB) ; le GIF est réduit à 256
-      couleurs par la palette de Qt
+- [x] Exporter sous. Zoom, déplacement et comparaison synchronisée de l’original à la taille de sortie
+      et du fichier relu. Choix de la taille et du calque prévisualisés. La conversion en sRVB est active.
+- [ ] Exporter sous. SVG reste grisé. Le GIF est réduit à 256 couleurs par la palette de Qt.
 - [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
       point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
@@ -304,7 +345,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 #### Préférences et commandes
 
 - [ ] Préférences. Les pages Intégrations IA, Journal de l’historique, Disques de travail et Commandes
-      améliorées ne contiennent qu’une note. « Paramètres RAW par défaut… », l’exportation rapide en SVG
+      améliorées ne contiennent qu’une note. L’exportation rapide en SVG
       et l’ancienne fonction « Exporter sous » restent grisés.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
@@ -332,7 +373,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
-      et calque d'image. Il manque encore celle
+      et calque d'image, Pinceau de réglage. Il manque encore celle
       du calque détouré (Supprimer l'arrière-plan manque) ; les pastilles Fond et Contour de
       la barre des formes ne prennent qu'une couleur unie (pas de dégradé ni de motif, comme le panneau Propriétés) ; Supprimer l'arrière-plan grisé (IA) ; libellés du menu ⋯
       et bulles traduits de l'anglais (PhotoCraft n'a pas de traduction) ; la position épinglée vaut pour la vue, pas
@@ -357,10 +398,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Saturation (le jeu caché de « Redéfinir » perdu, PhotoCraft n'ayant pas de place pour lui dans HStr), Négatif, et
       Tons foncés/Tons clairs à ses seules valeurs par défaut ; un Tons foncés/Tons clairs réglé autrement et les autres
       réglages (Luminosité/Contraste, Vibrance, Balance des couleurs…) ne sont pas écrits, comme dans PhotoCraft
-- [ ] Pinceau de réglage (règles de PhotoCraft) : Lumière, « Clarté et suppression de la brume » et Grain grisés
-      (Imagine n'a pas ces réglages) ; « Couleur et vibrance » est la Vibrance (sans température ni teinte) ; la
-      Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous). La barre des
-      tâches contextuelle manque encore pour cet outil
+- [ ] Pinceau de réglage. Lumière commence à +1 IL, Clarté à +50 et Grain à 25, valeurs choisies dans Imagine.
+      Le calque Lumière reste modifiable dans le format Imagine. Sa barre contextuelle est propre à Imagine.
+      La Correspondance de la couleur part sans table (le look intégré de Photoshop n'est pas à nous).
 
 #### Panneaux et formes prédéfinies
 
@@ -425,8 +465,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
       dynamiques » ; « Fondre le texte avec un gamma » absent ; profil de l'écran à choisir à la main (« Automatique » :
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
-- [ ] Calques vers fichiers : types BMP, JPEG, PDF, PSD, TIFF et PNG-24 (Targa et PNG-8 grisés) ; qualité JPEG de 0 à
-      12 (case Qualité, comme PhotoCraft) et compression TIFF (Sans, LZW, ZIP ; JPEG grisé)
+- [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
+      dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.
+- [ ] Calques vers fichiers. La qualité JPEG va de 0 à 12. La compression TIFF propose Sans, LZW et ZIP.
+      La compression JPEG dans un TIFF reste grisée.
 - [ ] Traitement par lots : sources Importer et Bridge grisées (pas de modules d'acquisition ni d'Adobe Bridge) ;
       « Supprimer les boîtes de dialogue d'options d'ouverture » et « … avertissements de profil colorimétrique »
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
@@ -444,8 +486,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       du panneau Paragraphe (Photoshop y met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
       qu'une page (pas de couleur ni de fonctions OpenType) ; libellés traduits de l'anglais
 - [ ] Compositions de calques (règles de PhotoCraft) : la case « Sélection de compositions de calques d'objets
-      dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques). Compositions de calques vers fichiers
-      laisse Targa et PNG-8 grisés. Les libellés français restent à vérifier dans Photoshop.
+      dynamiques » est grisée (les objets dynamiques n'ont pas de compositions de calques).
+      Les libellés français restent à vérifier dans Photoshop.
 - [ ] PDF (règles de PhotoCraft 0.24.6) : toujours écrit en RVB 8 bits, sans tons directs, CMJN, niveaux de gris ni profil
       ICC ; les pages se lisent en pixels (un PDF modifiable n'existe que dans la ligne de
       commande de PhotoCraft) ; EPS et `.ai` enregistré sans PDF non lus (PhotoCraft a son propre interpréteur PostScript) ;
@@ -453,15 +495,15 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       pages à lire dans Préférences › Gestion des fichiers (réglables seulement par script dans PhotoCraft) ; « Inclure le
       nom du plan de travail » de Photoshop reste dans « Plans de travail en PDF ». Corrigé par rapport à PhotoCraft : le
       texte sélectionnable a la hauteur de sa ligne (les lignes se mélangeaient à la copie)
-- [ ] Plans de travail vers fichiers et en PDF (règles de PhotoCraft) : types BMP, JPEG, PDF, PSD, TIFF et PNG-24
-      (Targa et PNG-8 grisés) ; les Options de nom n'ont pas de choix de style de
-      police ; les plans qui chevauchent sont fusionnés dans l'image ;
-      libellés français des deux boîtes traduits de l'anglais, pas relevés sur un Photoshop français
+- [ ] Plans de travail vers fichiers et en PDF. Les Options de nom ne proposent pas le style de police.
+      Les plans qui se chevauchent sont fusionnés dans l’image. Les libellés français des deux boîtes
+      restent à vérifier dans Photoshop.
 - [ ] Appliquer une image et Opérations : pas de Masque (case présente et grisée) ; sources limitées aux
       calques de pixels et aux documents ouverts de même taille ; Appliquer une image cible le calque, pas
       une couche ni un masque
-- [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft. Charger et
-      Enregistrer restent grisés en l'absence de prise en charge du format de réglages.
+- [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
+- [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft.
+      Les fichiers de réglages de Photoshop ne sont pas pris en charge.
 - [ ] Déformation de perspective. La commande reste grisée sur un objet dynamique, un calque de texte,
       de forme ou de remplissage et sur l'arrière-plan, comme la marionnette. Le masque vectoriel ne suit
       pas. Il manque le message d'aide animé et la vérification des bulles des trois boutons de redressement
@@ -482,8 +524,6 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       et la couleur de l’ambiance n’est pas réglable.
 - [ ] Flou de forme. La bibliothèque de formes personnalisées contient les formes d’Imagine. Les
       identifiants de formes des actions ATN de Photoshop ne sont pas importés.
-- [ ] Réduction du bruit : le mode Avancé (réglages par couche) et Enregistrer une copie des paramètres sont
-      grisés
 - [ ] Sortie HDR
 - [ ] Carte graphique pour les aperçus en direct (transformation, calques de réglage, filtres) ; le calcul
       final reste sur le processeur
@@ -784,7 +824,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Modules externes…
 - [x] Texte…
 - [x] Commandes améliorées…
-- [ ] Paramètres RAW par défaut…
+- [x] Paramètres RAW par défaut…
 - [x] Personnaliser les formats de fichier de la boîte Enregistrer… (PhotoCraft #18241 : deux listes, glisser-déposer,
       Monter, Descendre, Activer ou Désactiver le format, Effacer les formats, Rétablir les valeurs par défaut ; Enregistrer
       sous et Enregistrer une copie suivent la liste, un format désactivé proposé devient PSD)
@@ -954,9 +994,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 
 - [x] Luminosité/Contraste…
 - [x] Couleur et vibrance…
-- [ ] Clarté et correction du voile… (grisé comme dans PhotoCraft, #17622 : réglage spatial, alors que les calques de
-      réglage s'appliquent pixel par pixel ; le calcul existe, Filtre de développement RAW)
-- [ ] Grain… (grisé, même raison)
+- [x] Clarté et correction du voile…
+- [x] Grain…
 - [x] Niveaux…
 - [x] Courbes…
 - [x] Exposition…
@@ -1271,8 +1310,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Galerie de filtres…
 - [x] Filtre de développement RAW… — `Ctrl+Shift+A` (développement Camera Raw de PhotoCraft, identique au bit près ;
       sections Lumière, Couleur, Effets, Courbe, Mélangeur de couleurs, Étalonnage des couleurs, Détails, Étalonnage ; Auto,
-      Avant, histogramme, annulation, paramètres `.xmp` ; filtre dynamique. Écarts : pas de pipettes d'échantillonnage ni
-      d'affichage de l'écrêtage, l'aperçu est la copie réduite entière, sans zoom)
+      Avant, histogramme, annulation, paramètres `.xmp` ; filtre dynamique. Mesures sur l’aperçu réduit, détail jusqu’à 64 Mipixels)
 - [x] Grand-angle adaptatif… — `Ctrl+Alt+Shift+A` (PhotoCraft : modèles Auto, Fisheye, Perspective, Sphérique complète,
       focale d'après l'EXIF du fichier, contraintes libres, horizontales ou verticales, maillage qui préserve le contenu ;
       outils Contrainte, Main et Zoom ; sans les outils Contrainte polygonale et Déplacement, absents de PhotoCraft)
@@ -1565,7 +1603,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 
 | Format | PhotoCraft | Imagine |
 |---|---|---|
-| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | lecture et écriture, image aplatie : PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits en RVB, gris, CMJN et Lab, avec le profil ICC ; pas de calques ni de JPEG dans les TIFF |
+| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Pas de compression JPEG |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
 | GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
@@ -1577,26 +1615,32 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
 | Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
 | QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM non compressé (8 et 16 bits, MONOCHROME1/2, RVB, YBR_FULL) |
-| HEIF/HEIC | lecture | à faire |
+| HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
 | EPS, `.ai` PostScript | lecture | à faire |
-| Camera Raw (DNG, NEF, ARW, RAF, 3FR…) | partiel | à faire |
-| AVIF, JPEG XL, JPEG 2000, CR3 Canon | absents de PhotoCraft | à faire : occasion de faire mieux |
+| Camera Raw (DNG, NEF, CR2, CR3, ARW, RAF, 3FR…) | partiel | lecture selon les boîtiers pris en charge par LibRaw |
+| AVIF | absent de PhotoCraft | lecture de l’image principale |
+| JPEG XL, JPEG 2000 | absents de PhotoCraft | à faire |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
 **PSD et PSB, ce qui reste** (vérifié contre PhotoCraft et, dans les deux sens, avec
 ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec un fichier de Photoshop)
 
+- [ ] Les calques Clarté et correction du voile et Grain ne sont modifiables que dans le format Imagine.
+      L’image fusionnée des PSD et TIFF montre leur rendu. Leurs réglages ne sont pas exportés.
 - [ ] Les cadres utilisent les blocs de PhotoCraft. Le format propre à Photoshop reste à identifier.
 - [ ] Lus et gardés dans le PSD, mais sans effet : niveaux, courbes et mélangeur par encre CMJN ou Lab,
-      ancienne luminosité étendue, température et teinte de Vibrance
+      ancienne luminosité étendue
 - [ ] Les cartes de Dispersion liées par un chemin externe et les cartes au format inconnu sont conservées
       comme filtres non modifiables dans les PSD.
 - [ ] Exporter les 45 effets de galerie encore absents des filtres dynamiques PSD. Seuls Chrome et
       Motif de demi-teintes sont pris en charge. Une pile contenant un effet inconnu reste non modifiable.
 - [ ] Filtres dynamiques gardés sans recalcul comme dans PhotoCraft. Tons foncés/Tons clairs avec des valeurs
-      personnalisées dans un PSD, Camera Raw, Déformation de la marionnette, Déformation de perspective.
+      personnalisées dans un PSD, Déformation de la marionnette, Déformation de perspective.
+- [ ] Camera Raw dans les PSD. Les masques locaux, profils, réglages HDR et versions de processus
+      inconnus restent non modifiables. L’étalonnage des primaires n’a pas de correspondance vérifiée.
+- [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
 - [ ] Formes : un contour en dégradé ou en motif est rendu d'une seule couleur, une forme sans fond devient des pixels,
       la réunion de sous-tracés est approchée
 - [ ] Objets dynamiques : les objets liés depuis Imagine sont incorporés. Un lien externe ou de bibliothèque et
@@ -1610,8 +1654,14 @@ ImageMagick en gris, RVB et CMJN ; jamais ouvert dans Photoshop, ni essayé avec
 
 ## 5. Autres grands blocs de PhotoCraft
 
-- [ ] Camera Raw. Ouvrir les fichiers RAW des appareils photo et gérer les profils d’objectif.
-      Le filtre de développement, ses panneaux, les fichiers `.xmp` et l’étalonnage sont disponibles.
+- [x] Camera Raw. Ouverture des RAW et lecture des réglages .xmp, choix de l’espace, de la profondeur,
+      de la résolution, du dématriçage, de la netteté et de l’ouverture comme objet dynamique.
+- [ ] Écarts RAW. LibRaw décode les conteneurs et assure la calibration et le dématriçage AHD.
+      Les noyaux Bayer bilinéaire et Malvar–He–Cutler et le gamma ProPhoto viennent de PhotoCraft.
+      Les réglages s’appliquent après dématriçage. Pas de repli sur la vignette JPEG ni d’ajustement des
+      couleurs sur celle-ci. Le profil de sortie par défaut est ProPhoto. Le fichier XMP est lu sans réécriture
+      automatique. Le cadre se règle par les quatre bords et un angle de −45 à +45°. Hors du format
+      Imagine, l’objet dynamique conserve le rendu sans la source RAW.
 - [ ] Texte sur un tracé, césure, écritures de droite à gauche et options du Moyen-Orient.
 - [ ] Polices variables. Conserver les coordonnées de variation dans les styles de caractères
       et ajouter les curseurs correspondants dans Caractère et Propriétés.
@@ -1651,7 +1701,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Aperçu en direct dans tous les filtres
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
-- [ ] AVIF, JPEG XL, DDS avec transparence
+- [ ] Export AVIF, lecture et écriture JPEG XL, DDS avec transparence
 
 ## 7. Écarts avec PhotoCraft
 
@@ -1681,8 +1731,7 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
 
 ### Sélections, recadrage, tracés et transformations
 
-- [ ] Tracés, écarts : le tracé de détourage n'est pas écrit dans les TIFF (Imagine n'écrit pas de ressources Photoshop
-      dans ses TIFF ; PhotoCraft ne l'écrit que dans ses TIFF à calques). La symétrie d'après un tracé reste un réglage
+- [ ] Tracés. La symétrie d'après un tracé reste un réglage
       des outils, comme les autres symétries d'Imagine : pas d'état « Tracé de symétrie » dans l'historique ni de marque
       dans le fichier (PhotoCraft la garde dans le document), pas d'après le tracé d'un calque de forme ou d'un masque
       vectoriel, pas de « Dernière symétrie utilisée » ; chaque tampon se reflète (PhotoCraft reflète les points du trait,
@@ -1696,7 +1745,6 @@ Les [notes de portage](todo-archive.md) conservent les relevés détaillés, les
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
-- [ ] Processeur d’images. L’écriture de TIFF à calques manque encore.
 - [ ] Coller dans le document source avec une marge ne centre pas les pixels peints (#21540).
 - [ ] Correspondance de police. La liste ne propose pas de filtre des familles favorites.
 - [ ] Le voile du masque de texte mêle la transparence sur du blanc. PhotoCraft utilise l’image avec son damier.

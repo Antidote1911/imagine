@@ -1,6 +1,8 @@
 #include "fileformat.h"
 
 #include "smartobject.h"
+#include "rawfile.h"
+#include "camerasettings.h"
 
 #include "translate.h"
 
@@ -650,6 +652,17 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
                 w.u32(sm.linkedStamp.nanosecondsWithinMs);
             }
             w.endChunk(c);
+            // La première occurrence porte les octets d’origine. Un ancien lecteur garde le rendu LSMO.
+            if (!written && sm.raw && sm.raw->bytes) {
+                c = w.beginChunk("LSRW");
+                w.u8(static_cast<uint8_t>(sm.raw->method));
+                writeString(w, sm.raw->name);
+                writeString(w, crEncode(sm.raw->settings));
+                const auto& r = sm.raw->crop;
+                for (double v : {r.left, r.top, r.right, r.bottom, r.angle}) w.f64(v);
+                w.bytes(sm.raw->bytes->data(), sm.raw->bytes->size());
+                w.endChunk(c);
+            }
             // Filtres dynamiques de l'objet qui précède, puis son masque filtrant
             if (!sm.filters.empty()) {
                 c = w.beginChunk("LSFI");
@@ -1073,6 +1086,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     uint32_t expectedLayers = 0;
     bool haveHead = false, ended = false;
     std::vector<Layer> layers;
+    std::map<uint64_t, std::shared_ptr<const RawSource>> rawSources;
     std::map<uint64_t, std::pair<std::shared_ptr<const Document>, uint64_t>> smartContents; // contenu partagé (LSMO)
     Mask selection;
     std::vector<CountGroup> counts;
@@ -1376,6 +1390,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (it == smartContents.end()) return bad();
                 sm.contents = it->second.first;
                 sm.contentsId = it->second.second;
+                if (auto raw = rawSources.find(sm.contentsId); raw != rawSources.end()) sm.raw = raw->second;
             } else {
                 const uint64_t n = c.u64();
                 const uint8_t* b = c.take(n);
@@ -1396,6 +1411,25 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (sm.linkedStamp.size < 0 || sm.linkedStamp.nanosecondsWithinMs >= 1000000) return bad();
             }
             layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
+        } else if (is("LSRW")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (source RAW illisible).")); };
+            if (layers.empty() || !layers.back().smart || layers.back().smart->raw || !layers.back().smart->linkedPath.empty()) return bad();
+            auto raw = std::make_shared<RawSource>();
+            const auto method = c.u8();
+            const auto name = readString(c), settings = readString(c, 32767);
+            if (!name || !settings || method > 2) return bad();
+            const auto decoded = crDecode(*settings);
+            raw->crop = {c.f64(), c.f64(), c.f64(), c.f64(), c.f64()};
+            if (!decoded || !raw->crop.valid() || !c.ok() || c.left() < 16 || c.left() > (2ull << 30)) return bad();
+            raw->method = RawDemosaic(method);
+            raw->name = *name;
+            raw->settings = *decoded;
+            const size_t size = c.left();
+            const auto* data = c.take(size);
+            raw->bytes = std::make_shared<const std::vector<uint8_t>>(data, data + size);
+            auto sm = std::make_shared<SmartObject>(*layers.back().smart);
+            rawSources[sm->contentsId] = sm->raw = std::move(raw);
+            layers.back().smart = std::move(sm);
         } else if (is("LSFD")) {
             const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (filtres dynamiques illisibles).")); };
             if (layers.empty() || !layers.back().smart) return bad();

@@ -37,7 +37,6 @@
 #include <QRadioButton>
 #include <QSettings>
 #include <QSpinBox>
-#include <QStandardItemModel>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -61,19 +60,14 @@ QString documentStem(const Session* s)
 // La qualité JPEG de Photoshop (0 à 12) pour l'encodeur de Qt (0 à 100)
 int qtQuality(double quality) { return std::clamp(static_cast<int>(std::lround(quality * 100.0 / 12.0)), 1, 100); }
 
-// Un fichier, avec le profil du document (ou celui où ses couleurs sont lues) si « Inclure le profil ICC » ; le PNG d'un
-// document CMJN, écrit en RVB, n'en porte pas (PhotoCraft)
-bool writeFile(const Session* s, const QImage& image, const QString& path, const QString& format, double quality, bool icc, QString* error)
+// Réglages des images déjà rendues, communs aux plans et aux compositions.
+template<class Export>
+bool writeFile(const Session* s, QImage image, const QString& path, const Export& o, QString* error)
 {
-    imageio::WriteOptions w;
-    w.quality = qtQuality(quality);
-    w.embed = icc && !(format == QLatin1String("png") && s->doc().color.format.mode == img::ColorMode::Cmyk);
-    QString why;
-    const QByteArray bytes = imageio::writeImage(image, imageio::shownProfile(s->doc()), format, w, why);
-    QFile out(path);
-    if (!bytes.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) return true;
-    if (error) *error = ArtboardExport::tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? why : out.errorString());
-    return false;
+    imageio::WriteOptions settings;
+    settings.quality = qtQuality(o.quality);
+    settings.embed = o.icc;
+    return fileexport::write(s->doc(), std::move(image), path, o.format, settings, o.options, error);
 }
 
 // Inclure le nom du plan de travail (PhotoCraft) : une bordure de (l + h) / 20 px de chaque côté, de la couleur
@@ -187,7 +181,7 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
     if (o.format == QLatin1String("pdf")) { // PDF : un seul document à plusieurs pages, « <préfixe>.pdf »
         ArtboardExportOptions pdf = o;
         pdf.perArtboard = false;
-        pdf.background = true; // seuls PNG et TIFF peuvent laisser le fond de côté (PhotoCraft)
+        pdf.background = true; // les pages PDF ont un fond
         pdf.pageDpi = 72;
         return exportArtboardsToPdf(s, pdf, error);
     }
@@ -207,8 +201,8 @@ QStringList exportArtboardsToFiles(const Session* s, const ArtboardExportOptions
             continue;
         }
         QImage image = artboardImage(s, boards[k], o);
-        const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + o.format;
-        if (!writeFile(s, image, path, o.format, o.quality, o.icc, error)) return {};
+        const QString path = o.dir + QLatin1Char('/') + QString::fromStdString(names[k]) + QLatin1Char('.') + fileexport::suffix(o.format);
+        if (!writeFile(s, std::move(image), path, o, error)) return {};
         files << path;
     }
     return files;
@@ -425,16 +419,8 @@ bool runArtboardsToFiles(QWidget* parent, Session* s)
     const QString key = QStringLiteral("export/artboards");
     common.build(dlg, form, s, key);
     QSettings settings;
-    auto* type = new QComboBox;
-    type->setObjectName(QStringLiteral("artboardsType"));
-    // Les types de Photoshop, dans son ordre ; ceux qu'Imagine n'écrit pas encore sont grisés
-    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"},    {"JPEG", "jpg"}, {"PDF", "pdf"},  {"PSD", "psd"},
-                                                         {"Targa", ""},     {"TIFF", "tif"}, {"PNG-8", ""},   {"PNG-24", "png"}};
-    for (const auto& [label, ext] : types) type->addItem(QLatin1String(label), QLatin1String(ext));
-    if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
-        for (int k = 0; k < type->count(); ++k)
-            if (type->itemData(k).toString().isEmpty()) model->item(k)->setEnabled(false);
-    type->setCurrentIndex(std::max(0, type->findData(settings.value(key + QStringLiteral("Type"), QStringLiteral("png")).toString())));
+    const fileexport::FormatFields fields(form, key, QStringLiteral("artboards"));
+    auto* type = fields.type;
     auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 8).toInt());
     auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
     const auto syncQuality = [=] {
@@ -444,26 +430,17 @@ bool runArtboardsToFiles(QWidget* parent, Session* s)
     };
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncQuality);
     syncQuality();
-    auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
-    icc->setObjectName(QStringLiteral("artboardsIcc"));
-    icc->setChecked(settings.value(key + QStringLiteral("Icc"), true).toBool());
-    const auto syncIcc = [=] { icc->setEnabled(type->currentData().toString() != QLatin1String("pdf")); }; // les PDF n'en portent pas encore
-    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncIcc);
-    syncIcc();
-    form->addRow(ArtboardExport::tr("Type de fichier :"), type);
     form->addRow(qualityLabel, quality);
-    form->addRow(QString(), icc);
     common.buildName(dlg, form);
     form->addRow(runButtons(dlg));
     do { // un dossier introuvable garde la boîte ouverte, avec ses réglages (PhotoCraft)
         if (dlg.exec() != QDialog::Accepted) return false;
     } while (!common.checkDir(parent));
     common.save(key);
-    settings.setValue(key + QStringLiteral("Type"), type->currentData());
     settings.setValue(key + QStringLiteral("Quality"), quality->value());
-    settings.setValue(key + QStringLiteral("Icc"), icc->isChecked());
     ArtboardExportOptions o = common.options();
-    o.icc = icc->isChecked();
+    o.options = fields.save();
+    o.icc = fields.icc->isChecked();
     o.format = type->currentData().toString();
     o.quality = quality->value();
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -587,13 +564,14 @@ QImage layerCompImage(const Session* s, uint32_t comp)
 QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptions& o, QString* error)
 {
     const img::LayerComps& comps = s->doc().comps;
+    const QString ext = fileexport::suffix(o.format);
     QStringList files;
     std::vector<std::string> names;
     for (size_t k = 0; k < comps.list.size(); ++k) {
         const img::LayerComp& c = comps.list[k];
         if (!o.comps.empty() && std::find(o.comps.begin(), o.comps.end(), c.id) == o.comps.end()) continue;
         const std::string name = img::compFileName(o.prefix.toStdString(), o.index ? static_cast<int>(k) : -1, c.name, c.comment,
-                                                   o.format.toStdString(), o.format == QLatin1String("png"));
+                                                   ext.toStdString(), ext == QLatin1String("png"));
         // Sans rang, deux compositions du même nom donneraient le même fichier : rien n'est écrit (PhotoCraft)
         if (std::find(names.begin(), names.end(), name) != names.end()) {
             if (error) *error = ArtboardExport::tr("Deux compositions de calques donnent le même nom de fichier « %1 ».").arg(QString::fromStdString(name));
@@ -629,7 +607,7 @@ QStringList exportLayerCompsToFiles(const Session* s, const LayerCompExportOptio
                 return {};
             }
         } else {
-            if (!writeFile(s, image, path, o.format, o.quality, o.icc, error)) return {};
+            if (!writeFile(s, std::move(image), path, o, error)) return {};
         }
         files << path;
     }
@@ -667,15 +645,12 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
     auto* index = new QCheckBox(ArtboardExport::tr("Index"));
     index->setObjectName(QStringLiteral("compsIndex"));
     index->setChecked(true);
-    auto* type = new QComboBox;
-    type->setObjectName(QStringLiteral("compsType"));
-    const std::pair<const char*, const char*> types[] = {{"BMP", "bmp"},    {"JPEG", "jpg"}, {"PDF", "pdf"},  {"PSD", "psd"},
-                                                         {"Targa", ""},     {"TIFF", "tif"}, {"PNG-8", ""},   {"PNG-24", "png"}};
-    for (const auto& [label, ext] : types) type->addItem(QLatin1String(label), QLatin1String(ext));
-    if (auto* model = qobject_cast<QStandardItemModel*>(type->model()))
-        for (int k = 0; k < type->count(); ++k)
-            if (type->itemData(k).toString().isEmpty()) model->item(k)->setEnabled(false);
-    type->setCurrentIndex(std::max(0, type->findData(settings.value(key + QStringLiteral("Type"), QStringLiteral("png")).toString())));
+    form->addRow(ArtboardExport::tr("Destination :"), destRow);
+    form->addRow(ArtboardExport::tr("Préfixe du nom de fichier :"), prefix);
+    form->addRow(QString(), selectedOnly);
+    form->addRow(QString(), index);
+    const fileexport::FormatFields fields(form, key, QStringLiteral("comps"));
+    auto* type = fields.type;
     auto* quality = qualityBox(settings.value(key + QStringLiteral("Quality"), 8).toInt());
     auto* qualityLabel = new QLabel(ArtboardExport::tr("Qualité :"));
     const auto syncQuality = [=] {
@@ -685,19 +660,7 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
     };
     QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncQuality);
     syncQuality();
-    auto* icc = new QCheckBox(ArtboardExport::tr("Inclure le profil ICC"));
-    icc->setObjectName(QStringLiteral("compsIcc"));
-    icc->setChecked(settings.value(key + QStringLiteral("Icc"), true).toBool());
-    const auto syncIcc = [=] { icc->setEnabled(type->currentData().toString() != QLatin1String("pdf")); }; // les PDF n'en portent pas encore
-    QObject::connect(type, &QComboBox::currentIndexChanged, &dlg, syncIcc);
-    syncIcc();
-    form->addRow(ArtboardExport::tr("Destination :"), destRow);
-    form->addRow(ArtboardExport::tr("Préfixe du nom de fichier :"), prefix);
-    form->addRow(QString(), selectedOnly);
-    form->addRow(QString(), index);
-    form->addRow(ArtboardExport::tr("Type de fichier :"), type);
     form->addRow(qualityLabel, quality);
-    form->addRow(QString(), icc);
     form->addRow(new QLabel(ArtboardExport::tr("Précisez le format et l'emplacement d'enregistrement de chaque composition de calques.")));
     form->addRow(runButtons(dlg));
     if (dlg.exec() != QDialog::Accepted) return false;
@@ -707,11 +670,10 @@ bool runLayerCompsToFiles(QWidget* parent, Session* s, uint32_t selected)
         return false;
     }
     settings.setValue(key + QStringLiteral("Dir"), dir);
-    settings.setValue(key + QStringLiteral("Type"), type->currentData());
     settings.setValue(key + QStringLiteral("Quality"), quality->value());
-    settings.setValue(key + QStringLiteral("Icc"), icc->isChecked());
     LayerCompExportOptions o;
-    o.icc = icc->isChecked();
+    o.options = fields.save();
+    o.icc = fields.icc->isChecked();
     o.dir = dir;
     o.prefix = prefix->text();
     o.format = type->currentData().toString();

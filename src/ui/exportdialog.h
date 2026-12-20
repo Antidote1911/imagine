@@ -9,6 +9,7 @@
 
 #include "core/document.h"
 #include "session.h"
+#include "exportpreview.h"
 
 class QCheckBox;
 class QComboBox;
@@ -33,10 +34,12 @@ public:
 
 private:
     void updatePreview();
+    void viewChanged();
     void resetAll();
     void sizeEdited(bool fromWidth);
     QImage rendered(const QImage& source, double factor) const;
-    QByteArray encodedFrom(const QImage& source, double factor, QImage* decoded = nullptr) const;
+    QByteArray encodedFrom(const QImage& source, double factor, QImage* decoded = nullptr, QImage* original = nullptr,
+                           QString* error = nullptr) const;
     void showSizeWarning(bool on);
 
     Session* session_;
@@ -50,7 +53,10 @@ private:
     QDoubleSpinBox* scale_ = nullptr;
     QSpinBox *quality_ = nullptr, *width_ = nullptr, *height_ = nullptr, *canvasW_ = nullptr, *canvasH_ = nullptr;
     QComboBox* resample_ = nullptr;
-    QLabel *preview_ = nullptr, *info_ = nullptr;
+    exportui::ViewState view_;
+    exportui::Pane *preview_ = nullptr, *original_ = nullptr;
+    QComboBox *zoom_ = nullptr, *previewScale_ = nullptr, *previewLayer_ = nullptr;
+    QLabel* info_ = nullptr;
     QWidget *pngOptions_ = nullptr, *jpgOptions_ = nullptr;
     QVBoxLayout* rows_ = nullptr; // Tout mettre à l'échelle
     bool syncing_ = false;
@@ -68,7 +74,7 @@ struct ExportEncoding {
     img::Document::FileInfo metadata; // vide : aucune métadonnée
 };
 // Le fichier encodé ; decoded : l'image relue (aperçu)
-QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded = nullptr);
+QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded = nullptr, QString* error = nullptr);
 
 // Ouvre la boîte ; rend vrai si des fichiers ont été écrits
 bool runExportAs(QWidget* parent, Session* session, bool layer = false);

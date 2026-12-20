@@ -9,6 +9,8 @@
 #include "adjustdialogs.h"
 #include "blendcombo.h"
 #include "canvaswidget.h"
+#include "camerarawdialog.h"
+#include "core/camerasettings.h"
 #include "filterdialogs.h"
 #include "filtergallery.h"
 #include "session.h"
@@ -62,14 +64,20 @@ protected:
         dialog_ = d;
         connect(d, &QDialog::accepted, this, [this, d] {
             std::vector<std::string> values, details;
-            ActionsPanel::captureDialog(d, values, details);
+            if (auto* raw = qobject_cast<CameraRawDialog*>(d)) {
+                values.push_back("l:" + img::crEncode(raw->settings()));
+                for (const auto& v : values_)
+                    if (v.starts_with("x:crPsd=")) values.push_back(v);
+            } else ActionsPanel::captureDialog(d, values, details);
             // Un réglage d'Image › Réglages : le réglage entier, encodé (courbes, dégradé, table… hors des champs)
             if (auto* adjust = qobject_cast<AdjustDialog*>(d))
                 if (const auto a = adjust->adjustment()) values.push_back(img::smartAdjustmentValue(*a));
             if (accepted_) accepted_(values);
         });
         // Les réglages posés dès l'ouverture ; la boîte cachée est validée juste après
-        if (!values_.empty()) ActionsPanel::applyDialog(d, values_);
+        if (auto* raw = qobject_cast<CameraRawDialog*>(d); raw && !values_.empty() && values_.front().starts_with("l:"))
+            raw->setSettings(CameraRawDialog::decode(fromStd(values_.front().substr(2))), false);
+        else if (!values_.empty()) ActionsPanel::applyDialog(d, values_);
         if (headless_) {
             QPointer<QDialog> dp(d);
             QTimer::singleShot(0, d, [dp] {
@@ -268,6 +276,10 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
         else fn = recordedBlurGallery(f.values);
         if (fn) return makeFilter(s->doc().layer(layer).transparencyLocked(), std::move(*fn));
         return {};
+    }
+    if (id == QLatin1String("filter.cameraRaw")) {
+        if (const auto text = extra(f.values, "l:"))
+            if (auto p = img::crDecode(*text)) return makeFilter(s->doc().layer(layer).transparencyLocked(), cameraRawFilter(*p));
     }
     // Un réglage gardé entier se refait sans sa boîte
     if (auto fn = img::recordedAdjustmentFilter(f)) return fn;

@@ -5,6 +5,7 @@
 #include "psdmap.h"
 
 #include "../adjust.h"
+#include "../camerasettings.h"
 #include "../smartadjustment.h"
 #include "../json.h"
 #include "../filtergallery.h"
@@ -691,6 +692,117 @@ Descriptor itemFor(const SmartFilter& f, const char* name, std::optional<Descrip
     return item;
 }
 
+// Camera Raw, versions de processus et champs observés par PhotoCraft (camera_raw_map.rs).
+// Une opération inconnue (masque local, HDR, profil...) doit rester entière et opaque.
+constexpr auto kCameraRaw = "filter.cameraRaw";
+constexpr auto kCameraClass = "Adobe Camera Raw Filter";
+constexpr auto kCameraSource = "x:crPsd=";
+constexpr int kCameraId = 2783;
+
+bool orderedSplits(const CameraRaw& p)
+{
+    const auto& s = p.curveSplits;
+    return s[0] < s[1] && s[1] < s[2];
+}
+
+std::optional<CameraRaw> cameraParams(const Descriptor& item)
+{
+    using T = Value::Type;
+    const auto* d = item.obj("Fltr");
+    const auto integer = [](const Descriptor& obj, const char* key) {
+        const auto* v = obj.get(key);
+        return v && v->type == T::Integer ? v->number : -1.;
+    };
+    if (!d || d->classId != kCameraClass || integer(item, "filterID") != kCameraId || !d->text("CrVe")) return {};
+    const auto version = integer(*d, "PrVN"), process = integer(*d, "PrVe");
+    if (!((version == 5 && process == 184549376) || (version == 6 && process == 251920384))) return {};
+    static const std::map<std::string, int> neutral{{"LNRC", 0},   {"CNRS", 50}, {"MDis", 0}, {"VigA", 0}, {"VigM", 50},
+                                                    {"crfs", 100}, {"TMMs", 0},  {"PGTM", 0}, {"RGBt", 0}};
+    CameraRaw p;
+    auto fields = crFields(p);
+    auto curves = crCurves(p);
+    for (const auto& [key, v] : d->items) {
+        if (key.empty() || d->get(key) != &v) return {};
+        if (key == "CrVe" || key == "PrVN" || key == "PrVe") continue;
+        if (key == "WBal") {
+            if (v.type != T::Enum || v.text != "WBal" || v.id != "Cst ") return {};
+        } else if (auto match = neutral.find(key); match != neutral.end()) {
+            if (v.type != T::Integer || v.number != match->second) return {};
+        } else if (auto field = std::ranges::find(fields, key, &CrField::key); field != fields.end()) {
+            if (v.type != (field->decimal ? T::Double : T::Integer) || !(v.number >= field->min && v.number <= field->max)) return {};
+            *field->value = static_cast<float>(v.number);
+        } else if (auto curve = std::ranges::find(curves, key, &CrCurve::key); curve != curves.end()) {
+            if (v.type != T::List || v.list.size() < 4 || v.list.size() > 32 || v.list.size() % 2) return {};
+            for (size_t i = 0; i < v.list.size(); i += 2) {
+                if (v.list[i].type != T::Integer || v.list[i + 1].type != T::Integer) return {};
+                curve->points->push_back({float(v.list[i].number), float(v.list[i + 1].number)});
+            }
+            if (!crValidateCurve(*curve->points).empty()) return {};
+            if (*curve->points == CrPoints{{0, 0}, {255, 255}}) curve->points->clear();
+        } else
+            return {};
+    }
+    if (!orderedSplits(p)) return {};
+    return p;
+}
+
+std::optional<Descriptor> cameraItem(const SmartFilter& f)
+{
+    const auto text = extra(f, "l:");
+    auto p = text ? crDecode(*text) : std::nullopt;
+    if (!p || !orderedSplits(*p) || p->vignetteStyle != CrVignetteStyle::HighlightPriority) return {};
+    CameraRaw original;
+    Descriptor d(kCameraClass), item;
+    if (auto source = extra(f, kCameraSource)) {
+        if (source->size() > 2 * 1024 * 1024) return {};
+        auto bytes = unhex(*source);
+        if (!bytes) return {};
+        try {
+            Reader r(*bytes);
+            item = readDescriptor(r);
+            const auto prior = cameraParams(item);
+            if (!prior || r.remaining() || item.classId != "filterFX") return {};
+            original = *prior;
+            d = *item.obj("Fltr");
+            SmartFilter before;
+            readBlendOptions(item, before);
+            if (f.visible != before.visible) item.set("enab", Value::boolean(f.visible));
+            if (f.blend != before.blend || f.opacity != before.opacity) item.set("blendOptions", blendOptions(f));
+        } catch (const PsdError&) {
+            return {};
+        }
+    } else {
+        d.with("CrVe", Value::str("18.4")).with("PrVN", Value::integer(6)).with("PrVe", Value::integer(251920384));
+        item = itemFor(f, "Camera Raw Filter", d, kCameraId);
+    }
+    const auto fields = crFields(*p), base = crFields(original);
+    for (size_t i = 0; i < fields.size(); ++i) {
+        const auto& field = fields[i];
+        const float v = *field.value;
+        if (v == *base[i].value) continue;
+        if (field.key.empty() || !(v >= field.min && v <= field.max)) return {};
+        d.set(field.key, field.decimal ? Value::dbl(v) : Value::integer(int32_t(std::lround(v))));
+        if (field.key == "Temp" || field.key == "Tint") d.set("WBal", Value::enumeration("WBal", "Cst "));
+    }
+    const auto curves = crCurves(*p), old = crCurves(original);
+    for (size_t i = 0; i < curves.size(); ++i) {
+        auto points = *curves[i].points;
+        if (points == *old[i].points) continue;
+        if (points.empty()) points = {{0, 0}, {255, 255}};
+        std::vector<Value> values;
+        for (auto& pt : points)
+            for (auto& x : pt) {
+                x = std::round(x);
+                values.push_back(Value::integer(int32_t(x)));
+            }
+        if (!crValidateCurve(points).empty()) return {};
+        d.set(curves[i].key, Value::listOf(std::move(values)));
+    }
+    item.set("Fltr", Value::obj(std::move(d)));
+    if (!cameraParams(item)) return {};
+    return item;
+}
+
 // GEfc contient un effet seul ou une liste GEfs dans l’ordre du calcul. On ne décompose
 // une pile que si chaque effet peut être reconstruit (PhotoCraft, smart_map/import.rs).
 constexpr const char* kGallery = "filter.filterGallery";
@@ -911,6 +1023,17 @@ SmartFilter filterFromItem(const Descriptor& item)
     readBlendOptions(item, f);
     const Descriptor* d = item.obj("Fltr");
     const int id = static_cast<int>(item.number("filterID", 0));
+    if (id == kCameraId && d && d->classId == kCameraClass) {
+        if (auto p = cameraParams(item)) {
+            Writer w;
+            writeDescriptor(w, item);
+            if (w.out.size() <= 1024 * 1024) {
+                f.command = kCameraRaw;
+                f.values = {"l:" + crEncode(*p), kCameraSource + hex(w.out)};
+                return f;
+            }
+        }
+    }
     if (d && d->classId == "GEfc") {
         if (auto fields = galleryFields(item, *d)) {
             f.command = kGallery;
@@ -983,6 +1106,7 @@ SmartFilter filterFromItem(const Descriptor& item)
 
 std::optional<Descriptor> filterToItem(const SmartFilter& f)
 {
+    if (f.command == kCameraRaw) return cameraItem(f);
     if (f.command == kGallery) return galleryItem(f);
     if (f.command == kFlare) return flareItem(f);
     if (f.command == "filter.distort.displace") return displaceItem(f);

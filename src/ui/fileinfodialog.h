@@ -30,10 +30,12 @@ QString fileInfoXmp(const img::Document::FileInfo& info);
 img::Document::FileInfo fileInfoFromXmp(const QString& xmp);
 class QImage;
 img::Document::FileInfo fileInfoFromImage(const QImage& image);
-// Les informations d'un fichier image : le paquet XMP d'un PNG, sinon les textes lus par Qt
+// Les informations d'un fichier image : le paquet XMP d'un PNG ou d'un JPEG, sinon les textes lus par Qt
 img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& image);
 // Un PNG avec le paquet XMP de ces informations
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info);
+// Ajoute le paquet XMP à un JPEG fraîchement encodé. Renvoie un tableau vide en cas d'erreur.
+QByteArray jpegWithXmp(QByteArray jpeg, const QByteArray& xmp, QString* error);
 // Copyright et coordonnées seulement (Exporter sous)
 img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info);
 // La clé des textes PNG qui porte le paquet XMP

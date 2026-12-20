@@ -77,7 +77,7 @@ struct ToolInfo {
 
 const ToolInfo& toolInfo(Tool tool);
 // Liste « Réglage » du Pinceau de réglage, dans l'ordre de Photoshop (séparateurs après Grain, Exposition et
-// Correction sélective) ; sans réglage d'Imagine, l'entrée est grisée (Lumière, Couleur et vibrance par la Vibrance)
+// Correction sélective). Couleur et vibrance s’appuie sur le calque Vibrance.
 struct AdjustmentBrushEntry {
     const char* label; // à traduire dans le contexte « Tools »
     std::optional<img::Adjustment::Kind> kind;
@@ -681,7 +681,7 @@ struct ToolState {
     // Soustraire, la forme (100 px, dureté 0 %, relevés par PhotoCraft), « Choisir un objet » (une fois), Incrustation
     struct AdjustmentBrushSettings {
         img::BrushSettings brush = denseBrush(100, 0);
-        int entry = 4; // Niveaux : Lumière, que Photoshop choisit d'abord, n'est pas fait
+        int entry = 0; // Lumière
         bool subtract = false, chooseObject = false, overlay = false;
         uint64_t followed = 0; // calque déjà suivi par la liste (identifiant), pour qu'un choix fait ensuite tienne
     } adjustmentBrush;

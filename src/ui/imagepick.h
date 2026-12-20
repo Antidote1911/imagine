@@ -26,29 +26,32 @@ struct Source {
 void setSource(Source s);
 int sampleSize();
 
+// Les touches du clic suivent celui-ci, même si la prise de focus d'une fenêtre a changé le clavier.
+using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
+
 // Arme la prise : chaque clic sur la vue appelle picked (pixel du document) ; Échap, un clic hors de la vue ou
 // stop() l'arrêtent, puis ended est appelé
-void start(QWidget* owner, std::function<void(QPoint)> picked, std::function<void()> ended);
+void start(QWidget* owner, Pick picked, std::function<void()> ended);
 void stop();
 bool active();
 // Pour les tests : un clic à ce point de l'écran
-void clickAt(QPoint global);
+void clickAt(QPoint global, Qt::KeyboardModifiers mods = {});
 
 // Glisser sur la vue pendant une boîte modale (motif d'un Remplissage de motif, PhotoCraft #12834) : une fenêtre
 // transparente rattachée à la boîte, posée sur la vue, reçoit le bouton gauche ; la molette passe à la vue. Elle
 // reste tant que la boîte est ouverte ; enabled dit si un glisser peut commencer. Points en pixels du document
 struct Drag {
     std::function<bool()> enabled;
-    std::function<void(QPointF)> press, move, release;
+    std::function<void(QPointF, Qt::KeyboardModifiers)> press;
+    std::function<void(QPointF)> move, release;
     std::function<void(QPainter&)> paint = {}; // poignées en coordonnées de la vue
     std::function<Qt::CursorShape(QPointF)> cursor = {};
 };
 QWidget* attachDrag(QWidget* dialog, Drag d);
 void placeBeside(QWidget* dialog, QWidget* view);
 // Pipette disponible tant que la boîte reste ouverte, sans intercepter les clics dans celle-ci.
-using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
 QWidget* attachPick(QWidget* dialog, Pick picked); // la fenêtre dont la boîte peut régler le curseur
 // Pour les tests : un glisser de a à b (points de l'écran) sur la fenêtre de la boîte
-void dragAt(QWidget* dialog, QPoint from, QPoint to);
+void dragAt(QWidget* dialog, QPoint from, QPoint to, Qt::KeyboardModifiers mods = {});
 
 } // namespace imagepick

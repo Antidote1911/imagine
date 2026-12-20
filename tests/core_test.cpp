@@ -13,6 +13,11 @@
 #include "core/xcf.h"
 #include "core/pdn.h"
 #include "core/cameraraw.h"
+#include "core/rawfile.h"
+#include "core/heiffile.h"
+#include "core/tifflayers.h"
+#include "core/camerasettings.h"
+#include "rawfixture.h"
 #include "core/rastercodecs.h"
 #include "core/blendnative.h"
 #include "core/colormanage.h"
@@ -495,6 +500,30 @@ static void testPressureOpacity()
 
 static void testLensCorrection()
 {
+    // Grille irrégulière : deux focales et deux ouvertures à la première focale.
+    LensCalibrations zoom;
+    for (auto [f, av, r] : {std::array{20., 2., .1}, std::array{20., 6., .3}, std::array{80., 4., .6}}) {
+        LensCalibration c;
+        c.focal = f;
+        c.aperture = av;
+        auto& m = c.profile.models[GeometryModel].emplace();
+        m.focal = {1, 1};
+        m.radial[0] = r;
+        if (f == 20) c.profile.models[VignetteModel] = m;
+        zoom.push_back(c);
+    }
+    const auto middle = interpolateLens(zoom, 40, 4);
+    CHECK(middle && std::abs(middle->models[GeometryModel]->radial[0] - .4) < 1e-8);
+    CHECK(middle && std::abs(middle->models[VignetteModel]->radial[0] - .2) < 1e-8);
+    CHECK(interpolateLens(zoom, 200, 8)->models[GeometryModel]->radial[0] == .6);
+    CHECK(interpolateLens(zoom, 12, 1)->models[GeometryModel]->radial[0] == .1);
+    LensModel fish;
+    fish.fisheye = true;
+    fish.focal = {.5, .5};
+    const Rect sensor{0, 0, 200, 100};
+    const auto point = fish.map({200, 50}, sensor);
+    CHECK(std::abs(point[0] - 100 - 25 * std::numbers::pi) < 1e-8 && point[1] == 50);
+    CHECK((fish.map({100, 50}, sensor) == std::array<double, 2>{100, 50}));
     // Les cas de PhotoCraft
     const Rect frame{0, 0, 200, 100};
     LensCorrection lc;
@@ -608,12 +637,16 @@ static void testExif()
     u32(0);
     for (char c : std::string("Canon")) t.push_back(uint8_t(c));
     t.push_back(0);                           // 38..43
-    // IFD EXIF à 44 : 2 entrées (44 + 2 + 24 + 4 = 74)
-    u16(2);
-    u16(0x920A); u16(5); u32(1); u32(74);     // FocalLength → 74
+    // IFD EXIF à 44, puis focale à 98 et noms de l'objectif à 106 et 112
+    u16(4);
+    u16(0x920A); u16(5); u32(1); u32(98);
     u16(0xA405); u16(3); u32(1); u16(38); u16(0);
+    u16(0xA433); u16(2); u32(6); u32(106);
+    u16(0xA434); u16(2); u32(7); u32(112);
     u32(0);
     u32(24); u32(1);
+    for (char c : "Canon") t.push_back(uint8_t(c));
+    for (char c : "24-105") t.push_back(uint8_t(c));
     const CameraInfo tiff = readCameraInfo(t);
     CHECK(tiff.make == "Canon" && std::abs(tiff.focal - 24) < 1e-9 && tiff.focal35 == 38 && tiff.bestFocal() == 38);
     // Le même bloc dans un segment APP1 de JPEG
@@ -628,6 +661,7 @@ static void testExif()
     jpg.push_back(0xFF);
     jpg.push_back(0xD9);
     const CameraInfo j = readCameraInfo(jpg);
+    CHECK(j.lensMake == "Canon" && j.lensModel == "24-105");
     CHECK(j.focal35 == 38 && std::abs(j.focal - 24) < 1e-9);
     // Rien d'EXIF : tout à zéro ; données tronquées : pas de lecture hors du tampon
     CHECK(readCameraInfo(std::vector<uint8_t>{0xFF, 0xD8, 0xFF, 0xD9}).bestFocal() == 0);
@@ -650,8 +684,57 @@ static void testExif()
     CHECK(CameraInfo{}.exposureFactor() == 0);
 }
 
+static void testRawFiles()
+{
+    const auto dng = bayerDng();
+    CHECK(rawSignature(dng) && rawSuffix("dng") && rawSuffix("nef") && rawSuffix("cr2") && rawSuffix("arw") && rawSuffix("raf"));
+    CHECK(!rawSuffix("tiff") && !rawSignature({}));
+    FlatImage image;
+    std::string error;
+    for (auto method : {RawDemosaic::Ahd, RawDemosaic::Mhc, RawDemosaic::Bilinear}) {
+        CHECK(decodeRaw(dng, image, method, error));
+        if (image.width != 128 || image.height != 96) { CHECK(false); return; }
+        CHECK(image.format.sample == SampleType::U16 && image.icc == IccProfile::builtin("prophoto-compat")->bytes());
+        CHECK(readSample(image.at(48 * 128 + 100), SampleType::U16, 1) > readSample(image.at(48 * 128 + 20), SampleType::U16, 1));
+        CHECK(readSample(image.at(100), SampleType::U16, 3) == 1.f);
+    }
+    auto doc = documentFromFlat(image, "RAW", "Photo");
+    RawCrop crop{.25, .25, .75, .75, 12};
+    cropRaw(doc, crop);
+    CHECK(doc.width() == 64 && doc.height() == 48 && doc.color.format.sample == SampleType::U16);
+    CHECK(doc.layer(0).pixels.pixel(32, 36).g < doc.layer(0).pixels.pixel(32, 12).g);
+    CHECK(convertToSmartObject(doc, "Photo"));
+    auto source = std::make_shared<RawSource>();
+    source->name = "source.dng";
+    source->bytes = std::make_shared<const std::vector<uint8_t>>(dng);
+    source->method = RawDemosaic::Mhc;
+    source->settings.exposure = .35f;
+    source->crop = crop;
+    auto sm = std::make_shared<SmartObject>(*doc.layer(0).smart);
+    sm->raw = source;
+    doc.layer(0).smart = sm;
+    auto duplicate = doc.layer(0);
+    duplicate.uid = 0;
+    doc.restore({doc.layer(0), duplicate}, 0);
+    const auto encoded = encodeDocument(doc);
+    Document decoded;
+    CHECK(decodeDocument(encoded.data(), encoded.size(), decoded, error));
+    if (decoded.layerCount() != 2 || !decoded.layer(0).smart || !decoded.layer(0).smart->raw) { CHECK(false); return; }
+    const auto restored = decoded.layer(0).smart->raw;
+    CHECK(restored == decoded.layer(1).smart->raw && *restored->bytes == dng);
+    CHECK(restored->crop == crop && restored->settings == source->settings && restored->method == source->method);
+    CHECK(!decodeRaw(std::span(dng).first(50), image, RawDemosaic::Ahd, error) && !error.empty());
+}
+
 static void testCameraRaw()
 {
+    CrHistogram counts;
+    counts.count({0, .99999f, .5f, 1, 1, 0, 0, 0, .4f, .5f, 1, .2f});
+    CHECK(counts.clipped == (1 | 32));
+    CHECK(counts.bins[1][255] == 1 && counts.bins[1][0] == 0);
+    CHECK(counts.bins[2][128] == 1 && counts.bins[2][255] == 1);
+    CHECK(crVectorBin(1, 0, 0) == 63 && crVectorBin(1, 1, 1) == 0 && crVectorBin(0, 1, 0) == 42 * 64 + 63);
+
     // Tests de PhotoCraft (craft-libs crates/develop/src/camera_raw : mod.rs, spatial.rs, local_tone.rs, whites_blacks.rs)
     using Px = std::vector<float>;
     const auto img = [](int w, int h) {
@@ -7012,6 +7095,24 @@ static void testAdjustments()
     const Rgba8 red = run(a, {255, 0, 0, 255});
     CHECK(std::abs(red.r - 159) <= 1 && std::abs(red.g - 95) <= 1 && std::abs(red.b - 95) <= 1);
     CHECK((run(a, {0, 0, 255, 255}) == run(Adjustment{.kind = K::HueSaturation, .saturation = -50}, {0, 0, 255, 255})));
+    // Quatre bornes sur un cercle : les rouges passent à travers la coupure de la rampe.
+    auto band = HueRange::neutral(0);
+    band.sample(350, HueRange::Pick::Center);
+    CHECK(band.weight(350) == 1 && band.weight(2) == 1 && band.weight(40) == 0);
+    band.sample(35, HueRange::Pick::Add);
+    CHECK(band.weight(35) == 1 && band.weight(350) == 1 && band.weight(50) == .5f);
+    band.sample(28, HueRange::Pick::Subtract);
+    CHECK(band.weight(28) == 0 && band.weight(350) == 1);
+    band.sample(335, HueRange::Pick::Subtract);
+    CHECK(band.weight(335) == 0 && band.weight(358) == 1);
+    band.slide(-1, 180);
+    CHECK(band.weight(178) == 1 && band.weight(358) == 0);
+    for (int i = 0; i < 4; ++i) {
+        auto shifted = band;
+        shifted.slide(i, i % 2 == 0 ? -600 : 600);
+        CHECK(std::is_sorted(shifted.bounds.begin(), shifted.bounds.end()));
+        CHECK(shifted.bounds[3] - shifted.bounds[0] <= 359);
+    }
     // Désaturation : la luminosité TSL
     a = {};
     a.kind = K::Desaturate;
@@ -8103,6 +8204,97 @@ static void testPathAlignArrange()
 
 // Calques de filtre (#11408) : comparer le composite par tuiles à l'application en une passe
 // sur toute l'image. Chaque ligne traverse deux frontières de tuiles.
+static void testSpatialAdjustments()
+{
+    using K = Adjustment::Kind;
+    constexpr int w = kTile * 2 + 5, h = 47;
+    const auto rendered = [](const Document& d, Rect r) {
+        FloatImage px(size_t(r.w) * r.h * 4);
+        d.compositeNative(r, px.data());
+        return px;
+    };
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document src(w, h);
+        src.addLayer("Photo");
+        for (int x = 0; x < w; ++x)
+            src.layer(0).pixels.fillRect({x, 0, 1, h}, {uint8_t(60 + x % 140), uint8_t(90 + x % 94), 100, 255});
+        if (depth != SampleType::U8) CHECK(convertDepth(src, depth, false, "Fond", "Fusion"));
+        const FloatImage input = rendered(src, src.bounds());
+        for (auto kind : {K::Grain, K::ClarityDehaze, K::Light, K::Vibrance}) {
+            Document d = src;
+            const int layer = d.addLayer("Réglage");
+            Adjustment a{.kind = kind};
+            CameraRaw cr;
+            if (kind == K::Grain) {
+                a.grainSeed = 45678;
+                cr.grainAmount = a.grainAmount = 76;
+                cr.grainSize = a.grainSize = 42;
+                cr.grainRoughness = a.grainRoughness = 28;
+            } else if (kind == K::Light) {
+                cr.exposure = a.exposure = .35f;
+                cr.contrast = a.contrast = 20;
+                cr.highlights = a.highlights = -32;
+                cr.shadows = a.shadows = 40;
+                cr.whites = a.whites = 9;
+                cr.blacks = a.blacks = -12;
+            } else if (kind == K::Vibrance) {
+                cr.temperature = a.temperature = 35;
+                cr.tint = a.tint = -12;
+            } else {
+                cr.clarity = a.clarity = 46;
+                cr.dehaze = a.dehaze = 22;
+            }
+            d.layer(layer).adjustment = std::make_shared<const Adjustment>(a);
+            FloatImage expected = input;
+            cameraRawDevelop(expected, w, h, cr, {uint32_t(a.grainSeed)}, depth == SampleType::F32);
+            const auto full = rendered(d, d.bounds());
+            const auto partial = rendered(d, {kTile - 7, 4, 17, 15});
+            CHECK(full != input);
+            const float epsilon = depth == SampleType::U8 ? .0021f : depth == SampleType::U16 ? .000017f : .000002f;
+            bool matches = true;
+            for (size_t i = 0; i < full.size(); ++i) matches &= std::abs(full[i] - expected[i]) < epsilon;
+            CHECK(matches);
+            for (int y = 0; y < 15; ++y)
+                CHECK(std::equal(partial.begin() + y * 68, partial.begin() + (y + 1) * 68, full.begin() + ((y + 4) * w + kTile - 7) * 4));
+            const auto bytes = encodeDocument(d);
+            Document back;
+            std::string error;
+            CHECK(decodeDocument(bytes.data(), bytes.size(), back, error));
+            CHECK(back.layerCount() == 2 && back.layer(1).adjustment && encodeAdjustment(*back.layer(1).adjustment) == encodeAdjustment(a));
+            CHECK(rendered(back, back.bounds()) == full);
+            d.layer(layer).opacity = 128;
+            const auto half = rendered(d, d.bounds());
+            CHECK(half != full && half != input);
+            d.layer(layer).mask = LayerMask(0);
+            const auto masked = rendered(d, d.bounds());
+            CHECK(std::equal(masked.begin(), masked.end(), input.begin(), [=](float x, float y) { return std::abs(x - y) < epsilon; }));
+            d.layer(layer).mask.reset();
+            d.layer(layer).opacity = 255;
+            d.layer(0).pixels.clear();
+            const auto empty = rendered(d, d.bounds());
+            CHECK(empty[3] == 0.f && empty[empty.size() - 1] == 0.f);
+        }
+    }
+    const psd::Context ctx;
+    Adjustment color = adjustmentBrushStart(K::Vibrance);
+    const auto legacy = encodeAdjustment(color);
+    const auto decoded = decodeAdjustment(legacy.data(), legacy.size());
+    CHECK(decoded && !decoded->spatial() && decoded->temperature == 0 && decoded->tint == 0);
+    color.temperature = -29;
+    color.tint = 8;
+    const auto blocks = psd::writeAdjustment(color, ctx);
+    CHECK(blocks.size() == 1 && blocks.front().key == "vibA");
+    const auto read = psd::parseAdjustment("vibA", *blocks.front().data, nullptr, ctx);
+    CHECK(read && read->temperature == -29 && read->tint == 8 && read->vibrance == 100);
+    auto truncated = encodeAdjustment(color);
+    CHECK(!decodeAdjustment(truncated.data(), truncated.size() - 1));
+    Adjustment invalid{.kind = K::Grain};
+    invalid.grainAmount = 101;
+    auto bytes = encodeAdjustment(invalid);
+    CHECK(!decodeAdjustment(bytes.data(), bytes.size()));
+    CHECK(adjustmentBrushStart(K::Grain).grainAmount > 0 && adjustmentBrushStart(K::ClarityDehaze).clarity > 0);
+}
+
 static void testFilterLayers()
 {
     using K = FilterLayer::Kind;
@@ -14633,6 +14825,31 @@ static void testReduceNoise()
         }
     img::DenoiseSpec d;
     d.sharpen = 0;
+    // Une seule couche bruitée à la fois, sans la passe commune. Les autres et l’alpha restent exacts.
+    for (size_t c = 0; c < 3; ++c) {
+        auto channel = px;
+        for (size_t i = 3; i < channel.size(); i += 4) channel[i] = .7f;
+        const auto src = channel;
+        DenoiseSpec per;
+        per.strength = per.color = per.sharpen = 0;
+        per.rgb[c] = {10, 0};
+        reduceNoise(channel, w, h, 0, 0, per);
+        CHECK(channel == src);
+        per.advanced = true;
+        reduceNoise(channel, w, h, 0, 0, per, true);
+        CHECK(channel == src);
+        reduceNoise(channel, w, h, 0, 0, per);
+        const size_t middle = (16 * w + 16) * 4 + c;
+        CHECK(std::abs(channel[middle] - .5f) < .005f);
+        bool unchanged = true;
+        for (size_t i = 0; i < src.size(); ++i)
+            if (i % 4 != c && channel[i] != src[i]) unchanged = false;
+        CHECK(unchanged);
+        auto detailed = src;
+        per.rgb[c].preserve = 100;
+        reduceNoise(detailed, w, h, 0, 0, per);
+        CHECK(std::abs(detailed[middle] - src[middle]) < std::abs(channel[middle] - src[middle]));
+    }
     img::reduceNoise(px, w, h, 0, 0, d);
     CHECK(std::abs(px[static_cast<size_t>(16 * w + 16) * 4] - 0.5f) < 0.012f);
     for (int y = 0; y < h; ++y)
@@ -17953,6 +18170,96 @@ static int worstGap(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b
     return worst;
 }
 
+static void testHeifFiles()
+{
+    for (bool avif : {false, true}) {
+        const auto bytes = readFixture(avif ? "colors.avif" : "colors.heic");
+        FlatImage f;
+        std::string error;
+        CHECK(isHeif(bytes));
+        CHECK(decodeHeif(bytes, f, error));
+        if (f.width != 32 || f.height != 24) { CHECK(false); continue; }
+        CHECK(f.format.sample == (avif ? SampleType::U16 : SampleType::U8));
+        CHECK(f.alpha == avif);
+        CHECK(readSample(f.at(4), f.format.sample, 0) > .75f);
+        CHECK(readSample(f.at(27), f.format.sample, 2) > .75f);
+        CHECK(std::abs(readSample(f.at(20 * 32 + 4), f.format.sample, 3) - (avif ? .5f : 1.f)) < .04f);
+        CHECK(!decodeHeif(std::span(bytes).first(16), f, error) && !error.empty());
+    }
+}
+
+static void testLayeredTiff()
+{
+    // Un bloc Intel indépendant de l’encodeur. Un seul pixel RVB, sans compression.
+    {
+        TiffLayers intel;
+        auto& b = intel.layers;
+        auto ascii = [&](std::string_view text) { b.insert(b.end(), text.begin(), text.end()); };
+        auto le = [&](unsigned v, int bytes = 4) {
+            for (int i = 0; i < bytes; ++i) b.push_back(uint8_t(v >> (8 * i)));
+        };
+        ascii("Adobe Photoshop Document Data Block");
+        le(0, 1);
+        ascii("MIB8ryaL");
+        le(75); // nombre, rectangle, plans, fusion, extras et trois valeurs de couche
+        le(1, 2);
+        le(0); le(0); le(1); le(1);
+        le(3, 2);
+        for (int i = 0; i < 3; ++i) { le(i, 2); le(3); }
+        ascii("MIB8mron");
+        le(255);
+        le(12); le(0); le(0);
+        le(1, 1); ascii("A"); le(0, 2);
+        for (int value : {120, 45, 70}) { le(0, 2); le(value, 1); }
+        le(0, 1);
+        Document flat(1, 1);
+        std::vector<std::string> notes;
+        CHECK(restoreTiffLayers(intel, flat, notes));
+        CHECK(flat.layerCount() == 1 && flat.layer(0).pixelAt(0, 0).r == 120);
+    }
+    for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (bool zip : {false, true}) {
+            auto f = flatSample(ColorMode::Rgb, sample, false);
+            auto d = documentFromFlat(f, "Fond", "Image");
+            const int i = d.addLayer("Détail");
+            auto& layer = d.layer(i);
+            layer.pixels.fillRect({-2, 4, 17, 12}, {5, 50, 20, 255});
+            layer.mask.emplace(255);
+            layer.mask->pixels.fillRect({1, 6, 3, 5}, {0, 0, 0, 255});
+            layer.opacity = 169;
+            layer.blend = BlendMode::Multiply;
+            CHECK(d.groupLayers(i, i, "Groupe") == 2);
+            settle(d, nullptr);
+            FileTraits traits;
+            traits.deep16 = traits.deep32 = true;
+            const auto flat = forFile(d, traits);
+            TiffLayers layers;
+            std::string error;
+            std::vector<std::string> notes;
+            CHECK(tiffLayerData(d, zip, flat.alpha, true, layers, error, notes));
+            const auto bytes = encodeTiff(flat, zip ? TiffCompression::Deflate : TiffCompression::Lzw, true, &layers);
+            FlatImage composite;
+            CHECK(decodeTiff(bytes, composite, error) && composite.px == flat.px);
+            TiffLayers recovered;
+            CHECK(decodeTiff(bytes, composite, error, &recovered));
+            CHECK(!recovered.resources.empty() && recovered.layers.size() > 48);
+            auto back = documentFromFlat(composite, "Fond", "Image");
+            auto shortData = recovered;
+            shortData.layers.resize(47);
+            CHECK(!restoreTiffLayers(shortData, back, notes) && !notes.empty() && back.layerCount() == 1);
+            notes.clear();
+            CHECK(restoreTiffLayers(recovered, back, notes));
+            if (back.layerCount() != 3) { CHECK(false); continue; }
+            CHECK(back.color.format.sample == sample && back.validTree());
+            CHECK(back.layer(2).group && back.layer(2).name == "Groupe" && back.layer(1).depth == 1);
+            CHECK(back.layer(1).name == "Détail" && back.layer(1).opacity == 169 && back.layer(1).blend == BlendMode::Multiply);
+            CHECK(back.layer(1).mask && back.layer(1).mask->value(2, 7) == 0 && back.layer(1).mask->value(8, 8) == 255);
+            CHECK(back.layer(1).pixelAt(-1, 4).a == 255);
+            CHECK(worstGap(flatPixels(back), flatPixels(d)) <= 1);
+        }
+}
+
+
 static img::Document openPsd(const std::vector<uint8_t>& bytes, std::vector<std::string>* warnings = nullptr)
 {
     img::Document d(1, 1);
@@ -18625,6 +18932,44 @@ static void testPsdSmartFilters()
     CHECK(back.command == f.command && back.opacity == 128 && back.blend == BlendMode::Multiply && back.visible);
     const auto again = psd::filterToItem(back);
     CHECK(again && psd::filterFromItem(*again).values == back.values);
+    // Camera Raw : niveaux entiers, nombres réels et courbes. Un champ inconnu garde le filtre entier.
+    {
+        CameraRaw p;
+        p.exposure = 1.15f;
+        p.sharpenRadius = 1.4f;
+        p.shadows = 15;
+        p.tint = -3;
+        p.hslLum[4] = -30;
+        p.gradeMidtones = {263, 8, 2};
+        p.pointCurveGreen = {{0, 0}, {120, 139}, {255, 255}};
+        SmartFilter raw;
+        raw.command = "filter.cameraRaw";
+        raw.values = {"l:" + crEncode(p)};
+        auto fx = psd::filterToItem(raw);
+        CHECK(fx && fx->number("filterID") == 2783);
+        if (!fx || !fx->obj("Fltr")) return;
+        auto settings = *fx->obj("Fltr");
+        CHECK(settings.enumValue("WBal") == "Cst " && settings.number("LA_A") == -30 && settings.number("CgMH") == 263);
+        settings.set("Ex12", psd::Value::dbl(1.15));
+        settings.set("CNRS", psd::Value::integer(50));
+        fx->set("Fltr", psd::Value::obj(settings));
+        auto imported = psd::filterFromItem(*fx);
+        CHECK(imported.command == raw.command && imported.values.size() == 2);
+        if (imported.values.empty()) return;
+        CHECK(imported.values.front() == raw.values.front());
+        p.shadows = 0;
+        imported.values.front() = "l:" + crEncode(p);
+        auto changed = psd::filterToItem(imported);
+        CHECK(changed && changed->obj("Fltr") && changed->obj("Fltr")->number("Ex12") == 1.15 &&
+              changed->obj("Fltr")->number("CNRS") == 50 && changed->obj("Fltr")->number("Sh12") == 0);
+        settings.set("mask", psd::Value::boolean(true));
+        fx->set("Fltr", psd::Value::obj(settings));
+        CHECK(psd::filterFromItem(*fx).command == "psd.unsupportedFilter");
+        raw.values = {"l:exposure=16"};
+        CHECK(!psd::filterToItem(raw));
+        raw.values = {"l:calibrationHue1=5"};
+        CHECK(!psd::filterToItem(raw));
+    }
     // Galerie de filtres. Un effet visible est écrit directement, une pile ou un effet
     // masqué passe par GEfs. Une option inconnue garde le descripteur entier.
     {
@@ -23661,6 +24006,8 @@ int main()
     testMeasureShapes();
     testColorLookupExport();
     testFlatImageFiles();
+    testHeifFiles();
+    testLayeredTiff();
     testFlatImageDocument();
     testPathsToIllustrator();
     testStackStats();
@@ -23772,6 +24119,7 @@ int main()
     testXcf();
     testPdn();
     testVanishingPoint();
+    testRawFiles();
     testCameraRaw();
     testRasterCodecs();
     testPrintLayout();
@@ -23819,6 +24167,7 @@ int main()
     testTurnAdjustmentMask();
     testGradientBake();
     testCurvesPencil();
+    testSpatialAdjustments();
     testFilterLayers();
     testSpecialLayerFill();
     testShapeStroke();

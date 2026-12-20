@@ -1665,6 +1665,10 @@ int Document::filterMargin() const
     int margin = -1;
     for (int i = 0; i < layerCount(); ++i) {
         const Layer& l = layer(i);
+        if (l.adjustment && l.adjustment->spatial() && l.opacity && shown(i)) {
+            if (l.adjustment->needsFullFrame()) return std::max(w_, h_);
+            margin = std::max(0, margin);
+        }
         if (l.filterLayer && l.opacity && shown(i))
             margin = std::min(std::max(w_, h_), std::max(margin, 0) + l.filterLayer->reach());
     }
@@ -1827,6 +1831,47 @@ struct StyleMapsEntry {
 };
 
 } // namespace
+
+// La correction du voile estime la lumière sur toute la photo et la clarté dépend de sa taille.
+// Les demandes simultanées de la pyramide partagent un rendu, invalidé comme les cartes de style.
+// Une seule image est gardée. Les tuiles partagées imposent la copie sur écriture lors des retouches.
+std::shared_ptr<const Document::CompositePixels> Document::spatialComposite(const std::function<CompositePixels()>& render) const
+{
+    using Result = std::shared_ptr<const CompositePixels>;
+    struct Entry {
+        Rect bounds;
+        DocumentColor color;
+        std::vector<uint8_t> light;
+        std::vector<LayerSig> layers;
+        std::shared_future<Result> result;
+    };
+    static std::mutex mutex;
+    static Entry previous;
+    std::vector<LayerSig> signatures;
+    signatures.reserve(layers_.size());
+    for (const Layer& layer : layers_) signatures.push_back(layerSig(layer));
+    const auto lighting = encodeLight(light);
+    std::shared_future<Result> result;
+    std::promise<Result> pending;
+    bool compute = false;
+    {
+        const std::lock_guard guard(mutex);
+        if (!previous.result.valid() || previous.bounds != bounds() || previous.color != color ||
+            previous.light != lighting || previous.layers != signatures) {
+            previous = {bounds(), color, lighting, std::move(signatures), pending.get_future().share()};
+            compute = true;
+        }
+        result = previous.result;
+    }
+    if (compute) {
+        try {
+            pending.set_value(std::make_shared<const CompositePixels>(render()));
+        } catch (...) {
+            pending.set_exception(std::current_exception());
+        }
+    }
+    return result.get();
+}
 
 bool Document::strokeOnCanvas(int i) const
 {

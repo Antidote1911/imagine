@@ -910,10 +910,10 @@ static bool selectionBrushSubtracts(const ToolState& tools, const img::Document&
     return (tools.selectionBrush.subtract && doc.hasSelection()) != bool(mods & Qt::AltModifier);
 }
 
-void CanvasWidget::setColorRangePreview(const QImage& overlay)
+void CanvasWidget::setSelectionPreview(const QImage& overlay)
 {
-    if (overlay.isNull() && colorRangePreview_.isNull()) return;
-    colorRangePreview_ = overlay;
+    if (overlay.isNull() && selectionPreview_.isNull()) return;
+    selectionPreview_ = overlay;
     update();
 }
 
@@ -928,14 +928,14 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
         paintContentMoveBox(p); // le contour suit la boîte de Transformer en cas de dépôt
         return;
     }
-    if (colorRangePreview_.isNull()) {
+    if (selectionPreview_.isNull()) {
         paintObjectFinder(p);
         paintSelection(p, exposed);
     } else {
         const auto& doc = session_->doc();
         p.save();
-        p.setRenderHint(QPainter::SmoothPixmapTransform, colorRangePreview_.width() < doc.width() || zoom_ < 1.);
-        p.drawImage(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), colorRangePreview_);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, selectionPreview_.width() < doc.width() || zoom_ < 1.);
+        p.drawImage(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), selectionPreview_);
         p.restore();
     }
     paintEditBox(p);

@@ -1,4 +1,11 @@
 #include "lensdialog.h"
+#include "lensprofile.h"
+#include <QFileDialog>
+#include <QSaveFile>
+#include <QMenu>
+#include "core/smartobject.h"
+#include "core/rawfile.h"
+#include <QMessageBox>
 
 #include "colorpicker.h"
 
@@ -45,9 +52,9 @@ LensDialog* gCurrent = nullptr;
 constexpr int kFocals[] = {12, 16, 20, 24, 28, 35, 50, 85, 135, 200};
 
 // Dernière correction appliquée (Paramètres › Correction précédente)
-std::optional<img::LensCorrection>& previousCorrection()
+std::optional<LensPreset>& previousCorrection()
 {
-    static std::optional<img::LensCorrection> last;
+    static std::optional<LensPreset> last;
     return last;
 }
 
@@ -61,6 +68,7 @@ public:
     ~LensDialog() override { gCurrent = nullptr; }
 
     img::LensCorrection settings() const; // ce que la boîte applique (échelle automatique comprise)
+    LensPreset preset() const;
     LensTool tool() const { return tool_; }
     void setTool(LensTool t);
     const QImage& image() const { return image_; }
@@ -95,6 +103,7 @@ private:
     QCheckBox *autoDistortion_, *autoCa_, *autoVignette_, *autoScale_, *preview_, *grid_;
     QComboBox *edge_, *settings_;
     QListWidget* profiles_;
+    std::vector<img::LensProfile> available_;
     QDoubleSpinBox *distortion_, *redCyan_, *greenMagenta_, *blueYellow_, *vigAmount_, *vigMid_, *vertical_, *horizontal_, *angle_, *scale_;
     QSpinBox* gridSize_;
     QToolButton* gridColorButton_;
@@ -454,13 +463,17 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     corrLayout->addWidget(new QLabel(tr("Contour :")), 4, 0);
     corrLayout->addWidget(edge_, 4, 1);
     autoLayout->addWidget(corr);
-    // Critères de recherche : pas de base de profils de fabricants (données propriétaires)
+    const auto* layer = session->doc().activeLayer();
+    const auto camera = layer && layer->smart && layer->smart->raw ? img::rawCameraInfo(*layer->smart->raw->bytes)
+                                                                  : cameraInfoForFile(session->path());
+    const std::string metadata[] = {camera.make, camera.model, camera.lensModel};
     auto* search = new QGroupBox(tr("Critères de recherche"));
     auto* searchLayout = new QGridLayout(search);
     const QString labels[] = {tr("Fabricant de l'appareil"), tr("Modèle d'appareil"), tr("Modèle d'objectif")};
     for (int i = 0; i < 3; ++i) {
         auto* combo = new QComboBox;
-        combo->addItem(tr("Tout"));
+        combo->setObjectName(QStringLiteral("lensExif%1").arg(i));
+        combo->addItem(metadata[i].empty() ? tr("Tout") : QString::fromStdString(metadata[i]));
         combo->setEnabled(false);
         searchLayout->addWidget(new QLabel(labels[i]), i * 2, 0);
         searchLayout->addWidget(combo, i * 2 + 1, 0);
@@ -471,9 +484,28 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     profiles_ = new QListWidget;
     profiles_->setObjectName(QStringLiteral("lensProfiles"));
     profiles_->addItem(tr("Aucun"));
-    for (const int f : kFocals) profiles_->addItem(QString::fromStdString(img::genericLensProfile(f).name));
-    profiles_->setCurrentRow(0);
+    auto addProfile = [this](const img::LensProfile& p, double focal, const QByteArray& xml = {}, const QString& prefix = {}) {
+        available_.push_back(p);
+        auto* item = new QListWidgetItem(prefix + QString::fromStdString(p.name), profiles_);
+        item->setData(Qt::UserRole, focal);
+        item->setData(Qt::UserRole + 1, xml);
+    };
+    for (const int f : kFocals) addProfile(img::genericLensProfile(f), f);
+    if (camera.bestFocal() > 0) addProfile(img::genericLensProfile(camera.bestFocal()), camera.bestFocal(), {}, QStringLiteral("EXIF · "));
+    profiles_->setCurrentRow(camera.bestFocal() > 0 ? profiles_->count() - 1 : 0);
     profLayout->addWidget(profiles_);
+    auto* load = new QPushButton(QObject::tr("Choisir un profil d’objectif"));
+    load->setObjectName("lensLoadProfile");
+    connect(load, &QPushButton::clicked, this, [this, addProfile, camera] {
+        const auto path = QFileDialog::getOpenFileName(this, windowTitle(), {}, QObject::tr("Profils d’objectif (*.lcp *.LCP)"));
+        if (path.isEmpty()) return;
+        const auto xml = lensProfileBytes(path);
+        const auto profile = readLensProfile(xml, camera);
+        if (!profile) { QMessageBox::warning(this, windowTitle(), QObject::tr("Profil LCP non pris en charge ou illisible.")); return; }
+        addProfile(*profile, 0, xml);
+        profiles_->setCurrentRow(profiles_->count() - 1);
+    });
+    profLayout->addWidget(load);
     auto* online = new QPushButton(tr("Rechercher en ligne"));
     online->setEnabled(false);
     profLayout->addWidget(online);
@@ -490,6 +522,13 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     settings_->addItems({tr("Par défaut"), tr("Correction précédente"), tr("Personnalisé")});
     if (auto* model = qobject_cast<QStandardItemModel*>(settings_->model())) model->item(1)->setEnabled(previousCorrection().has_value()); // grisé sans correction précédente
     settingsRow->addWidget(settings_, 1);
+    auto* options = new QToolButton;
+    options->setObjectName("lensPresetMenu");
+    options->setText(QStringLiteral("…"));
+    options->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(options);
+    options->setMenu(menu);
+    settingsRow->addWidget(options);
     custom->addLayout(settingsRow);
     const auto group = [custom](const QString& title) {
         auto* box = new QGroupBox(title);
@@ -529,9 +568,56 @@ LensDialog::LensDialog(QWidget* parent, Session* session) : QDialog(parent), ses
     for (QCheckBox* b : {autoDistortion_, autoCa_, autoVignette_, autoScale_}) connect(b, &QCheckBox::toggled, this, [this] { refresh(); });
     connect(edge_, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
     connect(profiles_, &QListWidget::currentRowChanged, this, [this] { refresh(); });
-    connect(settings_, &QComboBox::activated, this, [this](int i) {
+    const auto applyPreset = [this, addProfile](const LensPreset& preset) {
+        const auto& c = preset.correction;
+        int row = 0;
+        if (c.profile) {
+            for (int i = 1; i < profiles_->count(); ++i) {
+                const auto* item = profiles_->item(i);
+                if (item->data(Qt::UserRole).toDouble() == preset.genericFocal && item->data(Qt::UserRole + 1).toByteArray() == preset.xml) {
+                    row = i;
+                    break;
+                }
+            }
+            if (!row) {
+                addProfile(*c.profile, preset.genericFocal, preset.xml);
+                row = profiles_->count() - 1;
+            }
+        }
+        loading_ = true;
+        profiles_->setCurrentRow(row);
+        autoDistortion_->setChecked(c.correctDistortion);
+        autoCa_->setChecked(c.correctCa);
+        autoVignette_->setChecked(c.correctVignette);
+        autoScale_->setChecked(preset.autoScale);
+        edge_->setCurrentIndex(int(c.edge));
+        setValues(c);
+    };
+    connect(settings_, &QComboBox::activated, this, [this, applyPreset, camera](int i) {
         if (i == 0) setValues(img::LensCorrection{});
-        else if (i == 1 && previousCorrection()) setValues(*previousCorrection());
+        else if (i == 1 && previousCorrection()) {
+            auto last = *previousCorrection();
+            if (!last.xml.isEmpty()) last.correction.profile = readLensProfile(last.xml, camera);
+            applyPreset(last);
+        }
+    });
+    connect(menu->addAction(tr("Charger les paramètres…")), &QAction::triggered, this, [this, applyPreset, camera] {
+        const auto path = QFileDialog::getOpenFileName(this, tr("Charger les paramètres"), {}, tr("Correction de l’objectif (*.json)"));
+        if (path.isEmpty()) return;
+        QFile file(path);
+        const auto saved = file.open(QIODevice::ReadOnly) ? decodeLensPreset(file.read(8 * 1024 * 1024 + 1), camera) : std::nullopt;
+        if (!saved) { QMessageBox::warning(this, windowTitle(), tr("Préréglage de correction illisible.")); return; }
+        applyPreset(*saved);
+        settings_->setCurrentIndex(2);
+    });
+    connect(menu->addAction(tr("Enregistrer les paramètres…")), &QAction::triggered, this, [this] {
+        auto path = QFileDialog::getSaveFileName(this, tr("Enregistrer les paramètres"), {}, tr("Correction de l’objectif (*.json)"));
+        if (path.isEmpty()) return;
+        if (!path.endsWith(".json", Qt::CaseInsensitive)) path += ".json";
+        QSaveFile file(path);
+        const auto bytes = encodeLensPreset(preset());
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            QMessageBox::warning(this, windowTitle(), file.errorString());
     });
 
     // Réglages de la grille retenus
@@ -609,7 +695,7 @@ img::LensCorrection LensDialog::settings() const
 {
     img::LensCorrection lc;
     const int row = profiles_->currentRow();
-    if (row > 0 && row <= static_cast<int>(std::size(kFocals))) lc.profile = img::genericLensProfile(kFocals[row - 1]);
+    if (row > 0 && row <= static_cast<int>(available_.size())) lc.profile = available_[size_t(row - 1)];
     lc.correctDistortion = autoDistortion_->isChecked();
     lc.correctCa = autoCa_->isChecked();
     lc.correctVignette = autoVignette_->isChecked();
@@ -629,8 +715,22 @@ img::LensCorrection LensDialog::settings() const
     return lc;
 }
 
+LensPreset LensDialog::preset() const
+{
+    LensPreset out;
+    out.correction = settings();
+    out.correction.scale = scale_->value();
+    out.autoScale = autoScale_->isChecked();
+    if (const auto* item = profiles_->currentItem()) {
+        out.genericFocal = item->data(Qt::UserRole).toDouble();
+        out.xml = item->data(Qt::UserRole + 1).toByteArray();
+    }
+    return out;
+}
+
 void LensDialog::refresh()
 {
+    if (loading_) return;
     const img::LensCorrection lc = settings();
     if (preview_->isChecked() && !lc.identity()) img::lensCorrect(source_.data(), pw_, ph_, lc, shown_.data());
     else shown_ = source_;
@@ -674,7 +774,7 @@ std::optional<LastFilter> runLensCorrection(QWidget* parent, Session* session)
     LensDialog dlg(parent, session);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     const img::LensCorrection lc = dlg.settings();
-    previousCorrection() = lc;
+    previousCorrection() = dlg.preset();
     if (lc.identity()) return std::nullopt;
     const FilterFn fn{[lc](img::FloatImage& px, int w, int h, int, int) { img::lensCorrectStraight(px, w, h, lc); }, img::FilterReach::Canvas, img::lensExact(lc)};
     QApplication::setOverrideCursor(Qt::WaitCursor);

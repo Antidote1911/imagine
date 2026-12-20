@@ -24,12 +24,36 @@ namespace img {
 // Ce qui remplit la sortie là où l'image corrigée n'arrive pas
 enum class LensEdge { Extension, Transparency, Black, White };
 
+// Modèle LCP rectilinéaire ou fisheye. Le centre est une fraction de chaque côté, la focale une
+// fraction du plus grand côté. Index des modèles dans LensProfile, comme PhotoCraft lcp.rs.
+struct LensModel {
+    std::array<double, 2> focal{}, center{.5, .5}, tangential{};
+    std::array<double, 3> radial{};
+    double scale = 1;
+    bool fisheye = false;
+    double radiusSquared(std::array<double, 2> p, Rect frame) const;
+    std::array<double, 2> map(std::array<double, 2> p, Rect frame) const;
+};
+enum LensModelIndex { GeometryModel, GreenModel, RedModel, BlueModel, VignetteModel, LensModelCount };
+
 struct LensProfile {
     std::string name;
+    std::array<std::optional<LensModel>, LensModelCount> models{};
     double k1 = 0, k2 = 0, p1 = 0, p2 = 0;
     std::array<double, 3> vignette{}; // chute 1 + v1 r² + v2 r⁴ + v3 r⁶
     double caRed = 0, caBlue = 0;     // échelle radiale du rouge et du bleu par rapport au vert (1 + ca)
 };
+
+// Focale réelle en mm et valeur d’ouverture APEX (2 log₂ N). Les mesures manquantes
+// utilisent la première calibration disponible, sans extrapolation hors du zoom.
+struct LensCalibration {
+    LensProfile profile;
+    double focal = 0;
+    std::optional<double> aperture;
+    double distance = 0;
+};
+using LensCalibrations = std::vector<LensCalibration>;
+std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber);
 
 // Profil générique pour une focale équivalente 24 × 36 (comportement typique d'un zoom : barillet et fort vignetage au
 // grand-angle, léger coussinet au téléobjectif) ; les données des fabricants sont propriétaires
@@ -64,6 +88,8 @@ public:
 
 private:
     std::array<double, 2> c_;
+    Rect frame_;
+    std::array<std::optional<LensModel>, LensModelCount> models_{};
     double r_, k1_, k2_, p1_, p2_, caR_, caB_, vigAmount_, vigMid_, h_, g_, sin_, cos_, scale_;
     std::array<double, 3> vig_;
 };

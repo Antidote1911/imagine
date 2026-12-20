@@ -327,9 +327,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Adjustment and fill layers
 
-- Adjustment layers: the 16 of Photoshop (Layer › New Adjustment Layer and the Layers panel button), with mask,
+- All 18 adjustment layers (Layer › New Adjustment Layer and the Layers panel button), with mask,
   opacity and blend mode; edited live in the Properties panel (clip to layer, hold for previous state, reset, visibility,
   delete); saved in `.imagine`
+- **Clarity and Dehaze** controls local contrast and haze. **Grain** controls amount, size and
+  roughness. The pattern stays in place when zooming or reopening a document. Paint either effect
+  on its mask with the Adjustment Brush. Save an `.imagine` file to keep these settings editable.
 - Adjustments panel: one click adds an adjustment layer
 - The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
   you use in view.
@@ -345,7 +348,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     and the density and feathering of a layer or vector mask.
 - Adjustment Brush (`B`): paint an adjustment (Levels, Curves, Exposure…) where you want it; the stroke makes the
   adjustment layer and paints its mask (Add, Subtract), "Choose an object" highlights the object under the pointer and applies the adjustment on click,
-  Overlay shows the painted areas
+  Overlay shows the painted areas. The contextual task bar offers these controls and opens Properties.
+  **Light** starts at +1 EV. Adjust exposure, contrast, highlights, shadows, whites and blacks in Properties.
+  Save as `.imagine` to keep Light editable. **Color and vibrance** also offers temperature and tint for white balance.
 - Fill layers: Solid Color, Gradient (five styles, angle, scale, align with layer) and Pattern (angle, scale, link
   with layer, snap to origin; drag on the image to move a linked pattern while its dialog is open); Layer › Rasterize
 - Gradient tool: in Gradient mode (the default) a drag lays a Gradient fill layer (an empty selected pixel layer becomes
@@ -412,6 +417,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Layers panel rows (filter mask, each filter with its eye, double-click to edit it or its Blending Options),
   Layer › Smart Filter (disable, filter mask, Blending Options, clear), Filter › Last Filter; saved with their
   settings
+- Double-click a Camera Raw Smart Filter in a PSD or PSB to edit light, color, curves, detail and effects.
+  Imagine recognizes process versions 5 and 6. If a filter includes an unknown setting, Imagine keeps the
+  original filter intact and disables editing.
 - Clouds, Difference Clouds and Fibers follow the bounds of the Smart Object’s content.
   Moving the object moves the pattern with it. In Fibers and Wave, Randomize generates a new pattern.
   The Imagine file and Filter › Last Filter keep the pattern you accept.
@@ -502,6 +510,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The counter tracks additions and subtractions. Changing Fuzziness recalculates the result in click
   order. Clear Samples returns to the foreground colour. Hold Ctrl to swap the thumbnail between
   Image and Selection without changing the radio button.
+  Save writes the settings, Lab colours and sampling order to an Imagine JSON file. Load scales
+  localised sample positions to the current image dimensions and recalculates the mask on that
+  image. Photoshop settings files are unsupported.
   Preview the result on the canvas in Grayscale, Black Matte, White Matte or Quick Mask mode.
   The eyedropper reads the original image in every mode. An existing selection limits the result.
   Only OK records a history step.
@@ -515,7 +526,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select › Select and Mask… (`Ctrl+Alt+R`): Photoshop's workspace on the selection or the layer mask, with Quick Selection, Refine Edge Brush, Brush, Object Selection, Lasso and Polygonal Lasso, Select Subject; seven views (Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers), Show Edge and Show Original; Radius, Smart Radius, Smooth, Feather, Contrast, Shift Edge, Decontaminate Colors; output to the selection, the layer mask, a new layer or a new document, with or without a mask; its own undo and Remember Settings (PhotoCraft's algorithms)
   The preview updates in the background while you refine the edge. Turn on **High Quality Preview** to see
   it at full resolution. Edits and final output always use the full resolution.
-- Select › Focus Area…: the in-focus parts of the image, with In-Focus Range, Image Noise Level, Soften Edge and Photoshop's six outputs (PhotoCraft's method)
+- Select › Focus Area… detects sharp areas in the merged image using PhotoCraft’s method.
+  Choose Onion Skin (V), Marching Ants (M), Overlay (O), On Black (A), On White (T), Black & White (K)
+  or On Layers (Y). With Preview enabled, use + or − to paint directly on the mask. Alt reverses
+  the brush and Ctrl+Z undoes the last stroke. Changing In-Focus Range or Image Noise Level keeps
+  your strokes. Soften Edge applies after those edits. Choose one of the six outputs or continue
+  in Select and Mask.
 - Select › Convert to Shape: the selection outline becomes a shape layer filled with the foreground colour (PhotoCraft's rule)
 
 ## Channels and calculations
@@ -715,10 +731,20 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and corners); Gradient Editor (presets, smoothness, color and opacity
   stops, midpoints) and the Perceptual, Linear, Classic and Smooth interpolation methods, for the Gradient tool,
   Gradient Map, gradient fill layers and Gradient Overlay
+- In Hue/Saturation, select a colour family or sample a colour on the image with the eyedropper.
+  Shift expands the range and Alt narrows it. The inner handles delimit the full effect and the outer
+  ones adjust its falloff. Drag the middle to move the entire range. Left and Right move it by 1°
+  or 10° with Shift. Double-click to restore the family's default bounds. The same controls are
+  available in Properties. Imagine presets increase or reduce saturation or apply sepia or cyanotype toning.
 - Auto Tone, Auto Contrast and Auto Color; Merge Visible; Select › All Layers, Deselect Layers (also by clicking the empty
   space of the Layers panel or the pasteboard with the Move tool: no layer is active, new layers go to the top)
 
 ## Filters and plug-ins
+
+- **Filter › Noise › Reduce Noise** shows a 100% preview. Drag to inspect another area.
+  Uncheck Preview to compare with the original. Advanced mode lets you set Strength and Preserve
+  Details separately for red, green and blue before the global settings are applied. Load and
+  Save a Copy use JSON presets.
 
 - Filter menu with live preview (rules from PhotoCraft): Average, Blur, Blur More, Box, Gaussian, Motion,
   Radial, Surface, Smart, Shape and Lens Blur; Blur Gallery (Field, Iris, Tilt-Shift, Path, Spin); Add Noise, Despeckle, Dust & Scratches, Median, Reduce Noise; Sharpen, Sharpen More,
@@ -778,11 +804,19 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   constraint list, undo inside the workspace
 - Filter › RAW Develop Filter (`Ctrl+Shift+A`): PhotoCraft's Camera Raw develop on the layer — Light (Auto), Color,
   Effects (texture, clarity, dehaze, vignette, grain), Curve, Color Mixer, Color Grading, Detail (sharpening, noise
-  reduction) and Calibration, with a live preview and histogram, Before, undo, and Camera Raw `.xmp` settings files
+  reduction) and Calibration, with a live preview and histogram, Before, undo, and Camera Raw `.xmp` settings files.
+  Zoom and pan stay in place when comparing Before and After. At 100%, detail renders in the background up to
+  64 megapixels. Drag the five histogram zones to change light settings. The triangles show clipped shadows in
+  blue and highlights in red. Right-click for RGB or Lab readouts, the vectorscope and a floating histogram.
 - Filter › Vanishing Point (`Ctrl+Alt+V`): draw perspective planes (blue, yellow or red grid), tear perpendicular
   planes off their edges, paste the clipboard image onto a plane in its true proportions, clone in perspective with the
   Stamp tool, result on the layer or on a new layer
-- Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model)
+- Filter › Lens Correction (`Ctrl+Shift+R`): Remove Distortion, Straighten, Move Grid tools; distortion, chromatic aberration, vignette, perspective, angle, scale, auto scale, edge modes, generic lens profiles (PhotoCraft's model).
+  EXIF metadata supplies the camera and lens names. Imagine selects a generic profile by 35 mm equivalent
+  focal length, falling back to the actual focal length. Choose Lens Profile loads rectilinear or fisheye
+  `.lcp` profiles. Imagine interpolates calibrations by focal length and aperture, using the nearest
+  measured value outside the range. In Custom, the Settings menu saves or loads JSON presets with
+  their LCP data. The profile is recalculated from the next image’s EXIF metadata.
 - Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
   sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins, Plugins ›
@@ -858,7 +892,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Automate › Create Droplet: an action and its batch settings saved as a droplet, with a launcher beside it (a
   `.desktop` entry on Linux, `.command` on macOS, `.cmd` on Windows); files dropped on it are processed
   (`imagine --droplet file`)
-- File › Scripts › Image Processor (JPEG into a « JPEG » subfolder, optional fit, copyright)
+- **File › Scripts › Image Processor** processes open documents or a folder including subfolders.
+  Select any combination of JPEG, PSD and TIFF and set the maximum dimensions for each format.
+  The optional action runs before resizing. Load and Save use JSON configuration files.
+  - **Open first image to apply settings** opens the first readable raw file in Camera Raw. Its crop and
+    settings override subsequent sidecars for this run only. Other formats keep their own rendering.
+    Cancelling stops the batch before any output is written.
+  - Each format gets its own folder. You can preserve the source folder hierarchy. Existing files are
+    kept and copies numbered unless you select **Skip existing files**. A destination inside the input
+    folder is excluded. When saving in place, the scan ignores JPG files in JPEG, PSD files in PSD and
+    TIF files in TIFF. Save the per-file report as a text file.
 - File › Scripts › Load Files into Stack (one layer per file, first file on top)
 - File › Import › Video Frames to Layers: the images of a folder (and the frames of an animated GIF or WebP, the pages of
   a TIFF) become layers of the active document
@@ -877,7 +920,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
-- File › Automate › Lens Correction: corrects a folder of images, the generic profile picked from the EXIF focal length (PhotoCraft's rules)
+- File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP profile for the folder. Include All Subfolders preserves the folder structure at the destination.
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 
 ## Files, export and printing
@@ -904,7 +947,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
   Imagine warns you about modes with no equivalent and saves them as Normal.
-- Opens the formats Qt can read; saves PNG, JPEG, WebP, TIFF, BMP (flattened image), with the ICC profile
+- Opens the formats Qt can read and saves PNG, JPEG, WebP, TIFF and BMP.
+- HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
+  opens 10-bit and 12-bit sources at 16 bits. It does not reproduce PQ or HLG HDR transfer functions.
+- TIFF files retain layers, groups and masks in Photoshop data blocks and include a composite for other
+  readers. In TIFF Options, choose RLE or ZIP for the layers or select Discard Layers and Save a Copy.
+  Image Processor also keeps layers. If the stack is unreadable, Imagine opens the composite and shows a warning.
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.
 - Save, Save As and Save a Copy ask for the format's options first: JPEG Options (quality 0 to 12 with Low, Medium,
@@ -925,6 +973,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   or DPX later with the metadata intact.
 - For 32-bit FITS and PFM files, Imagine converts colors from the document profile to sRGB or sGray using
   floating-point precision. Values in images without a profile stay unchanged.
+- Open camera raw files (DNG, NEF, CR2, CR3, ARW, RAF, RW2, ORF, 3FR and more, depending on the camera).
+  Imagine develops sensor data in 16-bit ProPhoto RGB and reads a matching `.xmp` sidecar. Edit › Preferences ›
+  RAW Defaults sets demosaicing, output space, bit depth, resolution, sharpening and Smart Object opening.
+  Batch processing uses these settings without a dialog. Save As keeps the original RAW file intact.
+  Open as Smart Object embeds the sensor file in the `.imagine` document. Double-click its thumbnail
+  to develop it again, even offline. Crop sets the four edges and angle. Save Settings writes a separate
+  XMP file including the crop. PSD and TIFF retain the developed image only.
 - 16-bit PNG; TIFF in 8, 16 and 32 bits (RGB, grayscale, CMYK, Lab); grayscale and CMYK JPEG; OpenEXR and Radiance HDR in
   32 bits
 - File › Open EXR Parts: the parts and channel groups of a multi-part or layered OpenEXR render open as layers (stereo
@@ -935,16 +990,31 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   artboard
 - File › Open As (format chosen in the dialog, whatever the extension) and File › Automate › Fit Image
 - File › Package (a folder with the document and its Links folder)
-- File › File Info (Basic: title, author, description, keywords, copyright; kept as XMP in PNG files)
+- **File › File Info** preserves the title, author, author’s position, description, keywords, copyright
+  status, copyright notice and URL. Imagine reads and writes these fields as XMP in PNG and JPEG files.
+  If a JPEG packet exceeds 65,504 bytes, Imagine reports the error before replacing the file.
+  **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
+  Image Processor keeps the copyright notice and status in JPEG files.
 - File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
+  When exporting multiple files, choose which layer and size to preview. Side by Side compares
+  the image before compression with the decoded file at the same dimensions. Scroll to zoom around
+  the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click
+  to fit. Navigating the preview does not change the exported files.
 - File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save
 - File › Export › Save for Web (Legacy): Original, Optimized, 2-Up and 4-Up previews with file size and download time; GIF, PNG-8, PNG-24, JPEG, WebP and WBMP; presets, colour table, matte, metadata, image size; slices with an HTML page
 - File › Export › Export Preferences (Quick Export format, quality, location in a `name-assets` folder, metadata)
 - Image › Variables (Define, Data Sets) and Image › Apply Data Set (with preview): a layer's visibility, text or pixels (method, alignment, clipping; a smart object gets the image as its contents) bound to sets of values; File › Import › Variable Data Sets (CSV or tab-separated, Automatic, ISO Latin 1, Mac OS Roman, UTF-8, UTF-16 encodings); File › Export › Data Sets as Files (one PSD per set, file naming tokens, Unix compatibility) (PhotoCraft's rules)
-- File › Export › Layers to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24; visible layers only, trim, JPEG quality, TIFF compression)
-- File › Export › Artboards to Files (BMP, JPEG, PDF, PSD, TIFF, PNG-24) and Artboards to PDF (one multi-page document or
+- Under **File › Export**, **Layers to Files**, **Layer Comps to Files** and **Artboards to Files** support
+  BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 and PNG-24. Each command remembers its own format settings.
+  - **PNG-8** writes a `.png` file with up to 256 palette entries. Interlacing and transparency are optional.
+    With transparency on, pixels below 50% opacity become transparent and the rest blend with white.
+    With transparency off, all pixels blend with white.
+  - **Targa** writes an sRGB `.tga` file without an ICC profile. Choose 32 bits to keep partial transparency
+    or 24 bits to flatten onto white.
+  - For layers, you can export only visible layers, trim each layer, adjust JPEG quality and select TIFF compression.
+- File › Export › Artboards to Files and Artboards to PDF (one multi-page document or
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
 - File › Export › Color Lookup Tables (.CUBE, from the adjustment layers)

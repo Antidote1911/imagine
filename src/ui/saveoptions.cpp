@@ -232,7 +232,7 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     (start.compression == img::TiffCompression::Lzw ? lzw : start.compression == img::TiffCompression::Deflate ? zip : none)->setChecked(true);
     column->addWidget(compression);
 
-    // Ordre des pixels et des octets : entrelacés, dans l'ordre du PC, les seuls que l'encodeur écrit (grisés)
+    // Entrelacé, ordre Macintosh pour les calques Photoshop et IBM PC pour une image à plat.
     auto* order = new QGroupBox(tr("Ordre des pixels"));
     auto* orderColumn = new QVBoxLayout(order);
     auto* orderGroup = new QButtonGroup(dlg.get());
@@ -242,8 +242,9 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     auto* bytes = new QGroupBox(tr("Ordre des octets"));
     auto* bytesColumn = new QVBoxLayout(bytes);
     auto* bytesGroup = new QButtonGroup(dlg.get());
-    radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn, false)->setChecked(true);
-    radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn, false);
+    auto* intel = radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn, false);
+    auto* mac = radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn, false);
+    (imageio::tiffCanKeepLayers(doc) ? mac : intel)->setChecked(true);
     column->addWidget(bytes);
 
     auto* pyramid = new QCheckBox(tr("Enregistrer la pyramide d'images"));
@@ -258,24 +259,26 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     transparency->setChecked(transparent && doc.channels.empty());
     column->addWidget(transparency);
 
-    // Compression des calques : Imagine n'écrit pas de TIFF à calques, les calques sont toujours supprimés (grisé)
-    if (doc.layerCount() > 1) {
+    QRadioButton *layerZip = nullptr, *discard = nullptr;
+    if (imageio::tiffCanKeepLayers(doc)) {
         auto* layers = new QGroupBox(tr("Compression des calques"));
         auto* layersColumn = new QVBoxLayout(layers);
         auto* layersGroup = new QButtonGroup(dlg.get());
-        radio(tr("RLE (enregistrement plus rapide, fichiers plus volumineux)"), "tiffLayersRle", layersGroup, layersColumn, false);
-        radio(tr("ZIP (enregistrement plus lent, fichiers plus petits)"), "tiffLayersZip", layersGroup, layersColumn, false);
-        auto* discard = new QRadioButton(tr("Supprimer les calques et enregistrer une copie"));
+        auto* rle = radio(tr("RLE (enregistrement plus rapide, fichiers plus volumineux)"), "tiffLayersRle", layersGroup, layersColumn);
+        layerZip = radio(tr("ZIP (enregistrement plus lent, fichiers plus petits)"), "tiffLayersZip", layersGroup, layersColumn);
+        discard = new QRadioButton(tr("Supprimer les calques et enregistrer une copie"));
         discard->setObjectName(QStringLiteral("tiffDiscardLayers"));
-        discard->setChecked(true);
-        discard->setEnabled(false);
+        (options.tiffLayerZip ? layerZip : rle)->setChecked(true);
         layersGroup->addButton(discard);
+        QObject::connect(discard, &QRadioButton::toggled, dlg.get(), [intel, mac](bool flat) { (flat ? intel : mac)->setChecked(true); });
         layersColumn->addWidget(discard);
         column->addWidget(layers);
     }
 
     if (!finish(dlg.get(), column)) return false;
     options.tiff = lzw->isChecked() ? img::TiffCompression::Lzw : zip->isChecked() ? img::TiffCompression::Deflate : img::TiffCompression::None;
+    options.tiffLayers = discard && !discard->isChecked();
+    options.tiffLayerZip = layerZip && layerZip->isChecked();
     options.tiffPyramid = pyramid->isChecked();
     options.tiffTransparency = transparent ? std::optional<bool>(transparency->isChecked()) : std::nullopt;
     tiffRemembered() = {options.tiff, options.tiffPyramid};

@@ -73,6 +73,13 @@ void tell(QStringList* notes, const std::vector<std::string>& warnings)
 
 } // namespace
 
+img::PsdReadOptions layerReadOptions()
+{
+    img::PsdReadOptions options;
+    options.openContents = openContents;
+    return options;
+}
+
 QStringList patterns() { return {QStringLiteral("*.psd"), QStringLiteral("*.psb"), QStringLiteral("*.psdt")}; }
 
 bool isSuffix(const QString& suffix) { return suffix == QLatin1String("psd") || suffix == QLatin1String("psb") || suffix == QLatin1String("psdt"); }
@@ -99,9 +106,8 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         error = file.errorString();
         return false;
     }
-    img::PsdReadOptions options;
+    auto options = layerReadOptions();
     options.keepMerged = modified == file.fileTime(QFileDevice::FileModificationTime) && metadata == file.fileTime(QFileDevice::FileMetadataChangeTime);
-    options.openContents = openContents;
     std::string why;
     std::vector<std::string> warnings;
     if (!img::readPsd({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())}, doc, why, &warnings, options)) {

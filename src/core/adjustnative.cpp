@@ -637,6 +637,9 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
             return o;
         };
         break;
+    case K::Light:
+    case K::ClarityDehaze:
+    case K::Grain: return; // NativeCompositor traite le rectangle en une seule passe.
     case K::ReplaceColor: fn = [adj](const Rgb& v) { return replaceColor(*adj, v); }; break;
     case K::GradientMap: {
         auto stops = bakeGradientColors(a.gradientStops, a.gradientMidpoints, a.gradientSmoothness, a.gradientMethod);

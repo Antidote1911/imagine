@@ -855,6 +855,7 @@ int replaceSmartContents(Document& doc, uint64_t contentsId, std::shared_ptr<con
             if (first) *first = snapped(*first * fit);
             else sm.steps.insert(sm.steps.begin(), fit);
         }
+        sm.raw.reset();
         sm.contents = c;
         l.smart = std::make_shared<const SmartObject>(std::move(sm));
         l.x = l.smart->originX;
@@ -894,6 +895,7 @@ int relinkSmartObjects(Document& doc, const std::string& path, std::shared_ptr<c
         if (!l.smart || l.smart->linkedPath != path) continue;
         doc.tagged(l);
         SmartObject sm = folded(l);
+        sm.raw.reset();
         sm.contents = c;
         sm.linkedStamp = stamp;
         l.smart = std::make_shared<const SmartObject>(std::move(sm));

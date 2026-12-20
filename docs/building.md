@@ -13,6 +13,9 @@ This page is for people who want to compile Imagine or change its code. To just 
 - C and C++ 20 compilers
 - Qt 6.5 or newer
 - zlib
+- LibRaw (camera raw input, `libraw-dev` on Ubuntu)
+- libheif with HEVC and AV1 decoders (`libheif-dev`, `libheif-plugin-libde265` and
+  `libheif-plugin-dav1d` on Ubuntu 24.04)
 - HarfBuzz 2.0 or newer (OpenType menus)
 - Little CMS 2 (ICC profiles); downloaded and built when the system does not have it
 
@@ -101,6 +104,8 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | zlib license |
+| libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
+| LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |
 | HarfBuzz | Old MIT ([text](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([text](../licenses/LICENSE-lcms2.txt)) |
 | Built-in ICC profiles, from PhotoCraft | CC0 (public domain) |

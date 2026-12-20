@@ -640,6 +640,35 @@ File parseFile(View data, ReadMode mode)
     return f;
 }
 
+void writeResources(Writer& w, const File& f)
+{
+    for (const Resource& x : f.resources) {
+        w.tag("8BIM");
+        w.u16(x.id);
+        const size_t n = std::min<size_t>(x.name.size(), 255);
+        w.u8(static_cast<uint8_t>(n));
+        w.bytes(View(x.name).first(n));
+        if (n % 2 == 0) w.u8(0);
+        w.length(x.data->size(), false);
+        w.bytes(*x.data);
+        if (x.data->size() % 2) w.u8(0);
+    }
+}
+
+// ImageSourceData du TIFF, dans l’ordre des octets du PSD.
+Bytes imageSourceData(const File& f)
+{
+    if (!f.hasLayers) return {};
+    Writer w;
+    const auto& h = f.header;
+    w.tag(h.big ? "Adobe Photoshop Document Data V0002" : "Adobe Photoshop Document Data Block");
+    w.u8(0);
+    const char* key = h.depth == 32 ? "Lr32" : h.depth == 16 ? "Lr16" : "Layr";
+    writeBlock(w, Block{"8BIM", key, share(layerInfo(f))}, h.big, 4);
+    for (const auto& b : f.blocks) writeBlock(w, b, h.big, 4);
+    return std::move(w.out);
+}
+
 Bytes writeFile(const File& f)
 {
     const Header& h = f.header;
@@ -656,17 +685,7 @@ Bytes writeFile(const File& f)
     w.bytes(f.colorModeData);
 
     const size_t res = w.begin();
-    for (const Resource& x : f.resources) {
-        w.tag("8BIM");
-        w.u16(x.id);
-        const size_t n = std::min<size_t>(x.name.size(), 255);
-        w.u8(static_cast<uint8_t>(n));
-        w.bytes(View(x.name).first(n));
-        if (n % 2 == 0) w.u8(0);
-        w.length(x.data->size(), false);
-        w.bytes(*x.data);
-        if (x.data->size() % 2) w.u8(0);
-    }
+    writeResources(w, f);
     w.end(res);
 
     const size_t section = w.begin(h.big);

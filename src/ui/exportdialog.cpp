@@ -16,6 +16,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -31,7 +32,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -41,6 +42,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <span>
 
 namespace {
 
@@ -119,7 +121,12 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         remove->setToolTip(tr("Supprimer cette taille"));
         remove->setAutoRaise(true);
         remove->setEnabled(rows_->count() > 0); // la première taille reste
-        connect(remove, &QToolButton::clicked, row, &QObject::deleteLater);
+        connect(remove, &QToolButton::clicked, this, [this, row] {
+            row->hide();
+            row->setParent(nullptr);
+            row->deleteLater();
+            updatePreview();
+        });
         l->addWidget(remove);
         rows_->addWidget(row);
         connect(size, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
@@ -141,25 +148,79 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
                 break;
             }
         addRow(next, QStringLiteral("@%1x").arg(next));
+        updatePreview();
     });
     left->addWidget(add, 0, Qt::AlignLeft);
     left->addStretch();
     main->addLayout(left);
 
-    // Aperçu
-    auto* middle = new QVBoxLayout;
-    auto* scroll = new QScrollArea;
-    preview_ = new QLabel;
-    preview_->setObjectName(QStringLiteral("exportPreview"));
-    preview_->setAlignment(Qt::AlignCenter);
-    scroll->setWidget(preview_);
-    scroll->setWidgetResizable(true);
-    scroll->setMinimumSize(420, 360);
-    middle->addWidget(scroll, 1);
+    // La navigation ne modifie ni les champs enregistrés dans une action ni les fichiers exportés.
+    auto* middle = new QWidget;
+    middle->setProperty("actionSkip", true);
+    middle->setMinimumSize(420, 360);
+    auto* column = new QVBoxLayout(middle);
+    column->setContentsMargins(0, 0, 0, 0);
+    auto* top = new QHBoxLayout;
+    previewLayer_ = new QComboBox;
+    previewLayer_->setObjectName(QStringLiteral("exportPreviewLayer"));
+    previewLayer_->setToolTip(tr("Calque à prévisualiser"));
+    previewLayer_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    for (const auto& asset : assets_) previewLayer_->addItem(asset.name);
+    previewLayer_->setVisible(assets_.size() > 1);
+    top->addWidget(previewLayer_, 1);
+    previewScale_ = new QComboBox;
+    previewScale_->setObjectName(QStringLiteral("exportPreviewScale"));
+    previewScale_->setToolTip(tr("Taille à prévisualiser"));
+    top->addWidget(previewScale_);
     info_ = new QLabel;
     info_->setObjectName(QStringLiteral("exportInfo"));
-    middle->addWidget(info_);
-    main->addLayout(middle, 1);
+    info_->setWordWrap(true);
+    info_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    top->addWidget(info_, 1);
+    column->addLayout(top);
+    auto* panes = new QHBoxLayout;
+    panes->setSpacing(4);
+    original_ = new exportui::Pane(view_, [this] { viewChanged(); });
+    original_->setObjectName(QStringLiteral("exportOriginal"));
+    original_->hide();
+    preview_ = new exportui::Pane(view_, [this] { viewChanged(); });
+    preview_->setObjectName(QStringLiteral("exportPreview"));
+    for (auto* p : {original_, preview_}) {
+        p->setToolTip(tr("Molette pour zoomer, glisser pour déplacer, double-clic pour ajuster."));
+        panes->addWidget(p, 1);
+    }
+    column->addLayout(panes, 1);
+    auto* bar = new QHBoxLayout;
+    auto* compare = new QCheckBox(tr("Côte à côte"));
+    compare->setObjectName(QStringLiteral("exportCompare"));
+    connect(compare, &QCheckBox::toggled, original_, &QWidget::setVisible);
+    bar->addWidget(compare);
+    bar->addStretch();
+    auto* fit = new QPushButton(tr("Ajuster"));
+    fit->setObjectName(QStringLiteral("exportFit"));
+    auto* actual = new QPushButton(tr("100 %"));
+    actual->setObjectName(QStringLiteral("exportActual"));
+    fit->setAutoDefault(false);
+    actual->setAutoDefault(false);
+    zoom_ = new QComboBox;
+    zoom_->setObjectName(QStringLiteral("exportZoom"));
+    zoom_->addItem(tr("Ajusté"), 0.);
+    for (double z : exportui::kZooms) zoom_->addItem(QStringLiteral("%1 %").arg(QLocale().toString(z * 100, 'g', 4)), z);
+    const auto setZoom = [this](double z) {
+        const auto size = preview_->output();
+        if (view_.fit) view_ = {false, 1., size.width() / 2., size.height() / 2.};
+        view_.fit = z <= 0;
+        view_.zoom = z;
+        viewChanged();
+    };
+    connect(fit, &QPushButton::clicked, this, [setZoom] { setZoom(0); });
+    connect(actual, &QPushButton::clicked, this, [setZoom] { setZoom(1); });
+    connect(zoom_, &QComboBox::currentIndexChanged, this, [this, setZoom] { setZoom(zoom_->currentData().toDouble()); });
+    bar->addWidget(fit);
+    bar->addWidget(zoom_);
+    bar->addWidget(actual);
+    column->addLayout(bar);
+    main->addWidget(middle, 1);
 
     // Paramètres
     auto* right = new QVBoxLayout;
@@ -266,6 +327,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     auto* meta = new QGroupBox(tr("Métadonnées"));
     auto* metaLayout = new QVBoxLayout(meta);
     auto* none = new QRadioButton(tr("Aucune"));
+    none->setObjectName(QStringLiteral("exportNoMetadata"));
     none->setChecked(true);
     copyright_ = new QRadioButton(tr("Copyright et coordonnées"));
     copyright_->setObjectName(QStringLiteral("exportCopyright"));
@@ -308,6 +370,9 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     connect(timer, &QTimer::timeout, this, &ExportAsDialog::updatePreview);
     const auto later = [timer] { timer->start(); };
     connect(format_, &QComboBox::currentIndexChanged, this, later);
+    connect(copyright_, &QRadioButton::toggled, this, later);
+    connect(previewLayer_, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
+    connect(previewScale_, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
     for (QCheckBox* c : {transparency_, smaller_, srgb_, embed_}) connect(c, &QCheckBox::toggled, this, later);
     connect(quality_, &QSpinBox::valueChanged, this, later);
     connect(resample_, &QComboBox::currentIndexChanged, this, later);
@@ -362,8 +427,9 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         }
         accept();
     });
-    connect(format_, &QComboBox::currentIndexChanged, this, [this] {
+    connect(format_, &QComboBox::currentIndexChanged, this, [this, meta] {
         const QString f = format_->currentData().toString();
+        meta->setEnabled(f != QLatin1String("gif"));
         pngOptions_->setVisible(f == QLatin1String("png") || f == QLatin1String("gif"));
         smaller_->setVisible(f == QLatin1String("png"));
         jpgOptions_->setVisible(f == QLatin1String("jpg"));
@@ -446,8 +512,10 @@ QImage ExportAsDialog::rendered(const QImage& source, double factor) const
     return out;
 }
 
-QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
+QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, QString* error)
 {
+    if (decoded) *decoded = {};
+    if (error) error->clear();
     const QString f = e.format;
     const bool transparent = f != QLatin1String("jpg") && e.transparency;
     if (!transparent && image.hasAlphaChannel()) { // sans transparence : sur du blanc
@@ -501,15 +569,28 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
                 for (uchar *p = image.scanLine(y), *end = p + image.width() * 4; p < end; p += 4)
                     if (!p[3]) p[0] = p[1] = p[2] = 255;
         }
+        // Seuls les champs choisis peuvent partir, même si les pixels viennent directement d’un fichier.
+        if (!image.textKeys().isEmpty()) {
+            const QImage pixels(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format());
+            QImage clean = pixels.copy();
+            if (image.format() == QImage::Format_Indexed8) clean.setColorTable(image.colorTable());
+            clean.setDotsPerMeterX(image.dotsPerMeterX());
+            clean.setDotsPerMeterY(image.dotsPerMeterY());
+            image = std::move(clean);
+        }
         image.setColorSpace(QColorSpace());
         if (e.embed) imageio::tag(image, profile ? profile : img::IccProfile::builtin("srgb"));
-        // Métadonnées : XMP dans un PNG, le copyright en commentaire dans un JPG
+        // Conserver aussi le commentaire de copyright pour les lecteurs JPEG sans XMP.
         const bool meta = !e.metadata.empty();
         if (meta && f != QLatin1String("png") && !e.metadata.copyright.empty())
             writer.setText(QStringLiteral("Copyright"), QString::fromStdString(e.metadata.copyright));
-        writer.write(image);
+        if (!writer.write(image)) {
+            if (error) *error = writer.errorString();
+            return {};
+        }
         buffer.close();
         if (meta && f == QLatin1String("png")) bytes = pngWithXmp(bytes, e.metadata);
+        if (meta && f == QLatin1String("jpg")) bytes = jpegWithXmp(std::move(bytes), fileInfoXmp(e.metadata).toUtf8(), error);
     }
     if (decoded) {
         QImage back;
@@ -535,7 +616,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded)
 
 QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const { return encodedFrom(source_, factor, decoded); }
 
-QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QImage* decoded) const
+QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QImage* decoded, QImage* original, QString* error) const
 {
     ExportEncoding e;
     e.layer = !assets_.empty();
@@ -547,27 +628,59 @@ QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QIma
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
     if (copyright_->isChecked()) e.metadata = copyrightAndContact(session_->doc().info); // « Copyright et coordonnées »
-    return encodeExport(rendered(source, factor), e, decoded);
+    const QImage image = rendered(source, factor);
+    if (original) *original = image;
+    return encodeExport(image, e, decoded, error);
+}
+
+void ExportAsDialog::viewChanged()
+{
+    const QSignalBlocker block(zoom_);
+    // Le déplacement à la molette peut produire un taux absent de la liste.
+    if (zoom_->count() > int(std::size(exportui::kZooms)) + 1) zoom_->removeItem(zoom_->count() - 1);
+    const double zoom = view_.fit ? 0 : view_.zoom;
+    int index = zoom_->findData(zoom);
+    if (index < 0) {
+        index = zoom_->count();
+        zoom_->addItem(QStringLiteral("%1 %").arg(QLocale().toString(zoom * 100, 'g', 4)), zoom);
+    }
+    zoom_->setCurrentIndex(index);
+    original_->update();
+    preview_->update();
 }
 
 void ExportAsDialog::updatePreview()
 {
     const auto sizes = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
-    const double factor = sizes.isEmpty() ? 1.0 : sizes.first()->currentData().toDouble();
-    QImage decoded;
-    const QByteArray bytes = encoded(factor, &decoded);
-    if (!decoded.isNull()) {
-        // Damier sous l'aperçu, comme Photoshop, et au plus 400 px
-        QImage shown = decoded.scaled(decoded.size().boundedTo(QSize(400, 400)), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        QPixmap board(shown.size());
-        QPainter p(&board);
-        for (int y = 0; y < board.height(); y += 8)
-            for (int x = 0; x < board.width(); x += 8) p.fillRect(x, y, 8, 8, ((x + y) / 8) % 2 ? QColor(204, 204, 204) : Qt::white);
-        p.drawImage(0, 0, shown);
-        p.end();
-        preview_->setPixmap(board);
+    const int choice = std::clamp(previewScale_->currentIndex(), 0, std::max(0, int(sizes.size()) - 1));
+    {
+        const QSignalBlocker block(previewScale_);
+        previewScale_->clear();
+        for (auto* box : sizes) previewScale_->addItem(box->currentText(), box->currentData());
+        previewScale_->setCurrentIndex(choice);
+        previewScale_->setVisible(sizes.size() > 1);
     }
-    info_->setText(tr("%1 × %2 px · %3").arg(decoded.width()).arg(decoded.height()).arg(QLocale().formattedDataSize(bytes.size())));
+    const double factor = sizes.isEmpty() ? 1.0 : sizes[choice]->currentData().toDouble();
+    const int layer = previewLayer_->currentIndex();
+    const QImage& source = layer < 0 ? source_ : assets_[size_t(layer)].image;
+    QImage decoded, before;
+    QString error;
+    const QByteArray bytes = encodedFrom(source, factor, &decoded, &before, &error);
+    const auto profile = imageio::shownProfile(session_->doc());
+    imageio::convertToSrgb(before, profile);
+    if (!decoded.isNull() && embed_->isChecked() && !srgb_->isChecked() && suffix() != QLatin1String("gif") && profile
+        && profile->space() == img::IccSpace::Rgb) imageio::convertToSrgb(decoded, profile);
+    const QSize old = preview_->output();
+    const QSize out = before.size();
+    if (!view_.fit && !old.isEmpty() && old != out) {
+        view_.cx *= double(out.width()) / old.width();
+        view_.cy *= double(out.height()) / old.height();
+    }
+    original_->setPicture(before, out);
+    original_->setCaption(tr("Original"), tr("Avant compression"));
+    preview_->setPicture(decoded, out);
+    preview_->setCaption(tr("Exportation"), decoded.isNull() ? tr("Aperçu indisponible") : format_->currentText());
+    info_->setText(!error.isEmpty() ? error : tr("%1 × %2 px · %3").arg(out.width()).arg(out.height()).arg(QLocale().formattedDataSize(bytes.size())));
 }
 
 bool ExportAsDialog::exportTo(const QString& target, QString* error)
@@ -582,16 +695,20 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
     settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
     const auto sizes = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-    const std::vector<Session::LayerAsset> sources = assets_.empty() ? std::vector<Session::LayerAsset>{{base_, source_}} : assets_;
+    const Session::LayerAsset document{base_, source_};
+    std::span<const Session::LayerAsset> sources(assets_);
+    if (sources.empty()) sources = {&document, 1};
     const bool folder = sizes.size() > 1 || sources.size() > 1;
     for (const Session::LayerAsset& source : sources)
         for (int i = 0; i < sizes.size(); ++i) {
             QString path = target;
             if (folder) path = QDir(target).filePath(source.name + suffixes.value(i)->text() + QLatin1Char('.') + suffix());
             else if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + suffix();
+            const QByteArray bytes = encodedFrom(source.image, sizes[i]->currentData().toDouble(), nullptr, nullptr, error);
+            if (bytes.isEmpty()) return false;
             if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
-            QFile out(path);
-            if (!out.open(QIODevice::WriteOnly) || out.write(encodedFrom(source.image, sizes[i]->currentData().toDouble())) < 0) {
+            QSaveFile out(path);
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
                 if (error) *error = tr("« %1 » n'a pas pu être écrit :\n%2").arg(QFileInfo(path).fileName(), out.errorString());
                 return false;
             }

@@ -1,5 +1,5 @@
 // Filtre › Filtre de développement RAW… (Maj+Ctrl+A) : l'espace de travail Développement RAW de PhotoCraft
-// (craft-imaging ui/raw_develop) : l'aperçu à gauche (une copie réduite à 900 pixels de côté, rayons gardés à l'échelle
+// (craft-imaging ui/raw_develop) : l'aperçu à gauche (aperçu rapide puis détail à la résolution
 // de l'image), à droite l'histogramme et les sections Lumière (Auto), Couleur, Effets, Courbe, Mélangeur de couleurs,
 // Étalonnage des couleurs, Détails et Étalonnage ; le menu des paramètres (Rétablir l'ouverture, Valeurs par défaut,
 // Charger et Enregistrer les paramètres en .xmp), Avant, OK et Annuler. Ctrl+Z et Ctrl+Maj+Z annulent et rétablissent.
@@ -9,6 +9,7 @@
 #include "filterdialogs.h"
 
 #include "core/cameraraw.h"
+#include "core/rawfile.h"
 
 #include <QDialog>
 #include <QByteArray>
@@ -35,6 +36,8 @@ public:
     ~CameraRawDialog() override;
 
     const img::CameraRaw& settings() const { return state_; }
+    void opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop = {}, bool edit = false);
+    const img::RawCrop& crop() const { return crop_; }
     void setSettings(const img::CameraRaw& s, bool record = true);
     void autoTone(); // le bouton Auto du panneau Lumière
     bool undo();
@@ -42,7 +45,7 @@ public:
     void resetToOpen();
     void resetToDefault();
     void setBefore(bool on);
-    const QImage& image() const { return shown_; }
+    const QImage& image() const;
     bool loadSettings(const QString& path, QString* error = nullptr);
     bool saveSettings(const QString& path, QString* error = nullptr) const;
     FilterFn filter() const; // ce que OK applique
@@ -66,19 +69,19 @@ private:
     void develop();
 
     Session* session_;
-    std::vector<float> proxy_; // la copie réduite, RVBA droit
-    int pw_ = 1, ph_ = 1;
-    float pixelScale_ = 1;
-    QImage before_, shown_;
     img::CameraRaw open_, state_;
-    std::vector<img::CameraRaw> history_;
+    struct Entry { img::CameraRaw settings; img::RawCrop crop; };
+    img::RawCrop crop_, initialCrop_;
+    QString suggestedXmp_;
+    std::array<class QDoubleSpinBox*, 5> framing_{};
+    std::vector<Entry> history_;
     size_t historyAt_ = 0;
     QString lastKey_;
     qint64 lastAt_ = 0;
     bool loading_ = false, pending_ = false;
     std::vector<Row> rows_;
     CameraRawPreview* view_ = nullptr;
-    CameraRawHistogram* histogram_ = nullptr;
+
     CurveEditor* curve_ = nullptr;
     QComboBox* vignetteStyle_ = nullptr;
     QStackedWidget* mixer_ = nullptr;
@@ -89,8 +92,8 @@ private:
 // Edition › Préférences › Paramètres RAW par défaut et Camera Raw .xmp (Charger et Enregistrer les paramètres) : les
 // réglages lus d'un fichier (par-dessus base, comme Charger les paramètres de Camera Raw) ; ignored : les réglages du
 // fichier qu'Imagine n'a pas (comme PhotoCraft). Vide en cas d'échec, avec la raison
-std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error);
-QByteArray saveCameraRawXmp(const img::CameraRaw& p);
+std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop = nullptr);
+QByteArray saveCameraRawXmp(const img::CameraRaw& p, const img::RawCrop& crop = {});
 
 std::optional<LastFilter> runCameraRawFilter(QWidget* parent, Session* session);
 CameraRawDialog* currentCameraRawDialog();

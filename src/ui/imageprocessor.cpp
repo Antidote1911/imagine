@@ -5,6 +5,17 @@
 #include "exportdialog.h"
 #include "imageio.h"
 #include "psdfiles.h"
+#include "rawopen.h"
+
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPlainTextEdit>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <type_traits>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -29,70 +40,93 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+// Un seul inventaire pour les préférences et les fichiers de configuration.
+template<class Settings, class Visit>
+void processorFields(Settings& s, Visit visit)
+{
+    visit("useOpen", s.useOpen);
+    visit("inputDir", s.inputDir);
+    visit("subfolders", s.subfolders);
+    visit("openFirst", s.openFirst);
+    visit("sameLocation", s.sameLocation);
+    visit("outputDir", s.outputDir);
+    visit("keepStructure", s.keepStructure);
+    visit("skipExisting", s.skipExisting);
+    visit("jpeg", s.jpeg);
+    visit("quality", s.quality);
+    visit("jpegResize", s.jpegResize);
+    visit("jpegWidth", s.jpegWidth);
+    visit("jpegHeight", s.jpegHeight);
+    visit("psd", s.psd);
+    visit("psdMaximize", s.psdMaximize);
+    visit("psdResize", s.psdResize);
+    visit("psdWidth", s.psdWidth);
+    visit("psdHeight", s.psdHeight);
+    visit("srgb", s.srgb);
+    visit("tiff", s.tiff);
+    visit("tiffLzw", s.tiffLzw);
+    visit("tiffResize", s.tiffResize);
+    visit("tiffWidth", s.tiffWidth);
+    visit("tiffHeight", s.tiffHeight);
+    visit("copyright", s.copyright);
+    visit("icc", s.icc);
+    visit("runAction", s.runAction);
+    visit("actionSet", s.actionSet);
+    visit("action", s.action);
+    visit("actionSetName", s.actionSetName);
+    visit("actionName", s.actionName);
+}
+} // namespace
+
 void ImageProcessorSettings::load()
 {
-    QSettings s;
-    s.beginGroup(QStringLiteral("imageProcessor"));
-    useOpen = s.value(QStringLiteral("useOpen"), useOpen).toBool();
-    inputDir = s.value(QStringLiteral("inputDir")).toString();
-    subfolders = s.value(QStringLiteral("subfolders"), subfolders).toBool();
-    sameLocation = s.value(QStringLiteral("sameLocation"), sameLocation).toBool();
-    outputDir = s.value(QStringLiteral("outputDir")).toString();
-    keepStructure = s.value(QStringLiteral("keepStructure"), keepStructure).toBool();
-    jpeg = s.value(QStringLiteral("jpeg"), jpeg).toBool();
-    quality = std::clamp(s.value(QStringLiteral("quality"), quality).toInt(), 0, 12);
-    jpegResize = s.value(QStringLiteral("jpegResize"), jpegResize).toBool();
-    jpegWidth = s.value(QStringLiteral("jpegWidth"), jpegWidth).toInt();
-    jpegHeight = s.value(QStringLiteral("jpegHeight"), jpegHeight).toInt();
-    psd = s.value(QStringLiteral("psd"), psd).toBool();
-    psdMaximize = s.value(QStringLiteral("psdMaximize"), psdMaximize).toBool();
-    psdResize = s.value(QStringLiteral("psdResize"), psdResize).toBool();
-    psdWidth = s.value(QStringLiteral("psdWidth"), psdWidth).toInt();
-    psdHeight = s.value(QStringLiteral("psdHeight"), psdHeight).toInt();
-    srgb = s.value(QStringLiteral("srgb"), srgb).toBool();
-    tiff = s.value(QStringLiteral("tiff"), tiff).toBool();
-    tiffLzw = s.value(QStringLiteral("tiffLzw"), tiffLzw).toBool();
-    tiffResize = s.value(QStringLiteral("tiffResize"), tiffResize).toBool();
-    tiffWidth = s.value(QStringLiteral("tiffWidth"), tiffWidth).toInt();
-    tiffHeight = s.value(QStringLiteral("tiffHeight"), tiffHeight).toInt();
-    copyright = s.value(QStringLiteral("copyright")).toString();
-    icc = s.value(QStringLiteral("icc"), icc).toBool();
-    runAction = s.value(QStringLiteral("runAction"), runAction).toBool();
-    actionSet = s.value(QStringLiteral("actionSet"), 0).toInt();
-    action = s.value(QStringLiteral("action"), 0).toInt();
+    QSettings prefs;
+    prefs.beginGroup("imageProcessor");
+    processorFields(*this, [&]<class T>(const char* key, T& value) {
+        const QVariant stored = prefs.value(QLatin1String(key), value);
+        value = stored.value<T>();
+    });
+    quality = std::clamp(quality, 0, 12);
 }
 
 void ImageProcessorSettings::save() const
 {
-    QSettings s;
-    s.beginGroup(QStringLiteral("imageProcessor"));
-    s.setValue(QStringLiteral("useOpen"), useOpen);
-    s.setValue(QStringLiteral("inputDir"), inputDir);
-    s.setValue(QStringLiteral("subfolders"), subfolders);
-    s.setValue(QStringLiteral("sameLocation"), sameLocation);
-    s.setValue(QStringLiteral("outputDir"), outputDir);
-    s.setValue(QStringLiteral("keepStructure"), keepStructure);
-    s.setValue(QStringLiteral("jpeg"), jpeg);
-    s.setValue(QStringLiteral("quality"), quality);
-    s.setValue(QStringLiteral("jpegResize"), jpegResize);
-    s.setValue(QStringLiteral("jpegWidth"), jpegWidth);
-    s.setValue(QStringLiteral("jpegHeight"), jpegHeight);
-    s.setValue(QStringLiteral("psd"), psd);
-    s.setValue(QStringLiteral("psdMaximize"), psdMaximize);
-    s.setValue(QStringLiteral("psdResize"), psdResize);
-    s.setValue(QStringLiteral("psdWidth"), psdWidth);
-    s.setValue(QStringLiteral("psdHeight"), psdHeight);
-    s.setValue(QStringLiteral("srgb"), srgb);
-    s.setValue(QStringLiteral("tiff"), tiff);
-    s.setValue(QStringLiteral("tiffLzw"), tiffLzw);
-    s.setValue(QStringLiteral("tiffResize"), tiffResize);
-    s.setValue(QStringLiteral("tiffWidth"), tiffWidth);
-    s.setValue(QStringLiteral("tiffHeight"), tiffHeight);
-    s.setValue(QStringLiteral("copyright"), copyright);
-    s.setValue(QStringLiteral("icc"), icc);
-    s.setValue(QStringLiteral("runAction"), runAction);
-    s.setValue(QStringLiteral("actionSet"), actionSet);
-    s.setValue(QStringLiteral("action"), action);
+    QSettings prefs;
+    prefs.beginGroup("imageProcessor");
+    processorFields(*this, [&](const char* key, const auto& value) { prefs.setValue(QLatin1String(key), value); });
+}
+
+QByteArray ImageProcessorSettings::encode() const
+{
+    QJsonObject data{{"format", "imagine.imageProcessor"}, {"version", 1}};
+    processorFields(*this, [&](const char* key, const auto& value) { data.insert(QLatin1String(key), value); });
+    return QJsonDocument(data).toJson();
+}
+
+std::optional<ImageProcessorSettings> ImageProcessorSettings::decode(const QByteArray& bytes)
+{
+    if (bytes.size() > 262144) return std::nullopt;
+    const auto data = QJsonDocument::fromJson(bytes).object();
+    if (data.value("format").toString() != "imagine.imageProcessor" || data.value("version").toInt() != 1) return std::nullopt;
+    ImageProcessorSettings out;
+    bool valid = true;
+    processorFields(out, [&]<class T>(const char* key, T& value) {
+        const auto v = data.value(QLatin1String(key));
+        if constexpr (std::is_same_v<T, int>) {
+            value = v.toInt(-2);
+            const bool index = &value == &out.actionSet || &value == &out.action;
+            if (value < (index ? -1 : 0) || value > (&value == &out.quality ? 12 : 300000)) valid = false;
+        } else if constexpr (std::is_same_v<T, bool>) {
+            if (!v.isBool()) valid = false;
+            value = v.toBool();
+        } else {
+            if (!v.isString() || v.toString().contains(QChar::Null)) valid = false;
+            value = v.toString();
+        }
+    });
+    if (!valid || (out.runAction && (out.actionSetName.isEmpty() || out.actionName.isEmpty()))) return std::nullopt;
+    return out;
 }
 
 int jpegQuality(int q)
@@ -108,93 +142,246 @@ QStringList processorFolderFiles(const QString& dir, bool subfolders)
     QStringList out;
     QDirIterator it(dir, patterns, QDir::Files, subfolders ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
     while (it.hasNext()) out << it.next();
-    std::sort(out.begin(), out.end(), [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+    std::sort(out.begin(), out.end(), [](const QString& a, const QString& b) {
+        const int cmp = a.compare(b, Qt::CaseInsensitive);
+        return cmp ? cmp < 0 : a < b;
+    });
     return out;
 }
 
-void processImages(const ImageProcessorSettings& st, const std::vector<ProcessorSource>& sources, QStringList& written, QStringList& errors,
-                   const std::function<bool(img::Document&, QString& error)>& runAction)
+QStringList processorInputFiles(const ImageProcessorSettings& st)
 {
-    if (!st.jpeg && !st.psd && !st.tiff) return;
-    for (const ProcessorSource& src : sources) {
+    const QDir root(st.inputDir);
+    const QString input = root.canonicalPath();
+    if (st.inputDir.isEmpty() || input.isEmpty()) return {};
+    const QString output = st.sameLocation ? input : QDir(st.outputDir).canonicalPath();
+    const QString rel = QDir(input).relativeFilePath(output);
+    const bool nested = !output.isEmpty() && output != input && rel != ".." && !rel.startsWith("../") && QDir::isRelativePath(rel);
+    QStringList out;
+    for (const auto& file : processorFolderFiles(st.inputDir, st.subfolders)) {
+        const QFileInfo f(file);
+        if (nested && f.canonicalFilePath().startsWith(output + '/')) continue;
+        // Au même emplacement, chaque dossier source peut avoir ses propres sous-dossiers de sortie.
+        if (st.subfolders && output == input) {
+            const QStringList parts = root.relativeFilePath(f.absolutePath()).split('/');
+            if (st.sameLocation || st.keepStructure || parts.size() == 1) {
+                const auto folder = parts.last();
+                const auto suffix = f.suffix().toLower();
+                if ((folder == "JPEG" && suffix == "jpg") || (folder == "PSD" && suffix == "psd") ||
+                    (folder == "TIFF" && suffix == "tif")) continue;
+            }
+        }
+        out << file;
+    }
+    return out;
+}
+
+QString ProcessorReport::summary() const
+{
+    if (cancelled) return QObject::tr("Traitement annulé avant l’écriture des fichiers.");
+    return QObject::tr("Images lues %1/%2 · Fichiers écrits %3 · Renommés %4 · Ignorés %5 · Erreurs %6")
+        .arg(loaded).arg(sources).arg(saved).arg(renamed).arg(skipped).arg(failures);
+}
+
+QString ProcessorReport::text() const
+{
+    return summary() + "\n\n" + details.join('\n') + '\n';
+}
+
+void showProcessorReport(QWidget* parent, const ProcessorReport& report)
+{
+    auto* dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("processorReport");
+    dialog->setWindowTitle(QObject::tr("Bilan du processeur d’images"));
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(new QLabel(report.summary()));
+    auto* lines = new QPlainTextEdit;
+    lines->setReadOnly(true);
+    lines->setPlainText(report.details.join('\n'));
+    layout->addWidget(lines);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    auto* save = buttons->addButton(QObject::tr("Enregistrer le bilan…"), QDialogButtonBox::ActionRole);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
+    QObject::connect(save, &QPushButton::clicked, dialog, [dialog, report] {
+        const auto path = QFileDialog::getSaveFileName(dialog, dialog->windowTitle(), "bilan.txt", QObject::tr("Texte (*.txt)"));
+        if (path.isEmpty()) return;
+        const auto bytes = report.text().toUtf8();
+        QSaveFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit())
+            QMessageBox::warning(dialog, dialog->windowTitle(), QObject::tr("Impossible d'écrire %1").arg(path));
+    });
+    layout->addWidget(buttons);
+    dialog->resize(760, 410);
+    dialog->show();
+}
+
+ProcessorReport processImages(const ImageProcessorSettings& st, const std::vector<ProcessorSource>& sources, QStringList& written, QStringList& errors,
+                              const std::function<bool(img::Document&, QString& error)>& runAction, QWidget* parent)
+{
+    ProcessorReport report;
+    report.sources = int(sources.size());
+    if (!st.jpeg && !st.psd && !st.tiff) return report;
+    if (sources.empty()) {
+        report.details << QObject::tr("Aucune image à traiter.");
+        return report;
+    }
+    const auto fail = [&](const QString& name, const QString& why) {
+        ++report.failures;
+        errors << QStringLiteral("%1 : %2").arg(name, why);
+        report.details << QObject::tr("Erreur — %1").arg(errors.last());
+    };
+    const auto note = [&](const QString& source, const QStringList& notes) {
+        for (const auto& message : notes) report.details << QObject::tr("Avertissement — %1 — %2").arg(source, message);
+    };
+    // Ouvrir le premier RAW lisible avant toute écriture, même si d’autres formats le précèdent.
+    std::optional<rawio::Recipe> recipe;
+    const auto raw = [&](const ProcessorSource& src, img::Document& doc, QString& error) {
+        QFile file(src.path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            error = file.errorString();
+            return false;
+        }
+        QStringList notes;
+        const bool ok = rawio::open(src.path, file.readAll(), doc, error, &notes, parent, false, &recipe);
+        note(src.path, notes);
+        return ok;
+    };
+    const bool series = !st.useOpen && st.openFirst;
+    size_t first = sources.size();
+    img::Document developed;
+    if (series) {
+        for (size_t i = 0; i < sources.size(); ++i) {
+            if (!sources[i].raw) continue;
+            QString error;
+            if (raw(sources[i], developed, error)) {
+                first = i;
+                report.details << QObject::tr("Réglages RAW — %1").arg(sources[i].path);
+                break;
+            }
+            if (error.isEmpty()) {
+                report.cancelled = true;
+                return report;
+            }
+            fail(sources[i].path, error);
+        }
+        if (!recipe) report.details << QObject::tr("Aucun RAW lisible. Les autres formats gardent leurs réglages.");
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto cursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const ProcessorSource& src = sources[i];
+        if (series && src.raw && i < first) continue; // erreur déjà signalée
+        const QString name = src.path.isEmpty() ? src.stem : src.path;
         QString base = st.sameLocation ? src.dir : st.outputDir;
         if (base.isEmpty()) {
-            errors << QObject::tr("%1 : le document n'a jamais été enregistré, choisissez un dossier de destination").arg(src.stem);
+            fail(name, QObject::tr("Le document n’a jamais été enregistré. Choisissez un dossier de destination."));
             continue;
         }
         if (!st.sameLocation && st.keepStructure && !src.relDir.isEmpty()) base = QDir(base).filePath(src.relDir);
         img::Document doc;
         QString error;
-        if (!src.load(doc, error)) {
-            errors << QStringLiteral("%1 : %2").arg(src.stem, error);
+        if (i == first) doc = std::move(developed);
+        else if (!(series && src.raw ? raw(src, doc, error) : src.load(doc, error))) {
+            fail(name, error.isEmpty() ? QObject::tr("lecture impossible") : error);
             continue;
         }
-        if (st.runAction && runAction && !runAction(doc, error)) {
-            errors << QStringLiteral("%1 : %2").arg(src.stem, error);
+        ++report.loaded;
+        if (st.runAction && (!runAction || !runAction(doc, error))) {
+            fail(name, error.isEmpty() ? QObject::tr("Action indisponible.") : error);
             continue;
         }
         if (!st.copyright.isEmpty()) {
             doc.info.copyright = st.copyright.toStdString();
             doc.info.copyrightStatus = 1;
         }
-        // Un fichier qui existe déjà n'est pas écrasé : « nom_1.jpg », « nom_2.jpg »…
-        const auto freePath = [&](const QString& kind, const QString& suffix) -> QString {
-            const QString folder = QDir(base).filePath(kind);
-            if (!QDir().mkpath(folder)) {
-                errors << QObject::tr("%1 : le dossier « %2 » n'a pas pu être créé").arg(src.stem, folder);
-                return {};
+        // Écrire dans le dossier cible, puis publier le fichier complet sans écraser un nom déjà pris.
+        const auto publish = [&](const QString& kind, const QString& suffix, const auto& encode) {
+            const QDir folder(QDir(base).filePath(kind));
+            if (!folder.mkpath(".")) {
+                fail(name, QObject::tr("Impossible de créer le dossier %1.").arg(folder.path()));
+                return;
             }
-            QString path = QDir(folder).filePath(src.stem + QLatin1Char('.') + suffix);
-            for (int n = 1; QFileInfo::exists(path); ++n) path = QDir(folder).filePath(QStringLiteral("%1_%2.%3").arg(src.stem).arg(n).arg(suffix));
-            return path;
-        };
-        const auto writeTo = [&](const QString& kind, const QString& suffix, const QByteArray& bytes, const QString& why) {
-            const QString path = freePath(kind, suffix);
-            if (path.isEmpty()) return;
-            QFile out(path);
-            if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) {
-                errors << QStringLiteral("%1 : %2").arg(src.stem, bytes.isEmpty() ? (why.isEmpty() ? QObject::tr("encodage impossible") : why) : out.errorString());
+            const auto target = [&](int n) {
+                const auto stem = n ? QStringLiteral("%1_%2").arg(src.stem).arg(n) : src.stem;
+                return folder.filePath(stem + '.' + suffix);
+            };
+            int n = 0;
+            QString path = target(n);
+            while (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) {
+                if (st.skipExisting) {
+                    ++report.skipped;
+                    report.details << QObject::tr("Ignoré — %1 → %2").arg(name, path);
+                    return;
+                }
+                path = target(++n);
+            }
+            QTemporaryDir staging(folder.filePath(".imagine-XXXXXX"));
+            if (!staging.isValid()) {
+                fail(path, staging.errorString());
+                return;
+            }
+            QFile temp(staging.filePath("export." + suffix));
+            QString why;
+            QStringList notes;
+            const bool ok = encode(temp, why, notes);
+            note(path, notes);
+            if (!ok) {
+                fail(name + " → " + path, why.isEmpty() ? QObject::tr("encodage impossible") : why);
+                return;
+            }
+            temp.close();
+            if (!temp.rename(path)) {
+                fail(name + " → " + path, temp.errorString());
                 return;
             }
             written << path;
+            ++report.saved;
+            if (n) ++report.renamed;
+            report.details << (n ? QObject::tr("Renommé — %1 → %2") : QObject::tr("Écrit — %1 → %2")).arg(name, path);
+        };
+        const auto bytesTo = [](QFile& file, const QByteArray& data, QString& why) {
+            if (data.isEmpty()) return false;
+            if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && file.write(data) == data.size() && file.flush()) return true;
+            why = file.errorString();
+            return false;
         };
         const auto fitted = [](img::Document d, bool on, int width, int height) {
             if (on && width > 0 && height > 0)
-                if (const auto [w, h] = img::fitSize(d.width(), d.height(), width, height, false); w != d.width() || h != d.height()) img::resizeDocument(d, w, h, img::Resample::Bicubic);
+                if (const auto [w, h] = img::fitSize(d.width(), d.height(), width, height, false); w != d.width() || h != d.height())
+                    img::resizeDocument(d, w, h, img::Resample::Bicubic);
             return d;
         };
-        if (st.psd) { // le document avec ses calques
-            const QString path = freePath(QStringLiteral("PSD"), QStringLiteral("psd"));
-            QString why;
-            if (!path.isEmpty()) {
-                if (psdfiles::write(path, fitted(doc, st.psdResize, st.psdWidth, st.psdHeight), why, nullptr, st.psdMaximize, st.icc)) written << path;
-                else errors << QStringLiteral("%1 : %2").arg(src.stem, why);
-            }
-        }
-        if (st.tiff) {
+        if (st.psd) publish("PSD", "psd", [&](QFile& file, QString& why, QStringList& notes) {
+            return psdfiles::write(file.fileName(), fitted(doc, st.psdResize, st.psdWidth, st.psdHeight), why, &notes, st.psdMaximize, st.icc);
+        });
+        if (st.tiff) publish("TIFF", "tif", [&](QFile& file, QString& why, QStringList& notes) {
             imageio::WriteOptions o;
             o.tiff = st.tiffLzw ? img::TiffCompression::Lzw : img::TiffCompression::None;
             o.embed = st.icc;
-            QString why;
-            // L'image fusionnée sur du blanc, sans couche alpha (PhotoCraft #13898)
-            img::Document flat = fitted(doc, st.tiffResize, st.tiffWidth, st.tiffHeight);
-            img::flattenNative(flat, QObject::tr("Arrière-plan").toStdString());
-            writeTo(QStringLiteral("TIFF"), QStringLiteral("tif"), imageio::write(flat, QStringLiteral("tif"), o, why), why);
-        }
-        if (!st.jpeg) continue;
-        doc = fitted(std::move(doc), st.jpegResize, st.jpegWidth, st.jpegHeight);
-        QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
-        doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
-        ExportEncoding e;
-        e.format = QStringLiteral("jpg");
-        e.quality = jpegQuality(st.quality);
-        e.transparency = false;
-        e.embed = st.icc;
-        e.srgb = st.srgb;
-        e.profile = imageio::shownProfile(doc);
-        e.metadata = doc.info;
-        writeTo(QStringLiteral("JPEG"), QStringLiteral("jpg"), encodeExport(image, e), {});
+            o.tiffTransparency = false;
+            const auto out = fitted(doc, st.tiffResize, st.tiffWidth, st.tiffHeight);
+            return bytesTo(file, imageio::write(out, "tif", o, why, &notes), why);
+        });
+        if (st.jpeg) publish("JPEG", "jpg", [&](QFile& file, QString& why, QStringList&) {
+            doc = fitted(std::move(doc), st.jpegResize, st.jpegWidth, st.jpegHeight);
+            QImage image(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied);
+            if (image.isNull()) return false;
+            doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
+            ExportEncoding e;
+            e.format = "jpg";
+            e.quality = jpegQuality(st.quality);
+            e.transparency = false;
+            e.embed = st.icc;
+            e.srgb = st.srgb;
+            e.profile = imageio::shownProfile(doc);
+            // Le processeur ne publie que le copyright dans les JPEG.
+            e.metadata.copyright = doc.info.copyright;
+            e.metadata.copyrightStatus = doc.info.copyrightStatus;
+            return bytesTo(file, encodeExport(image, e, nullptr, &why), why);
+        });
     }
+    return report;
 }
 
 namespace {
@@ -236,8 +423,6 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     setWindowTitle(tr("Processeur d'images"));
     ImageProcessorSettings st;
     st.load();
-    inputPath_ = st.inputDir;
-    outputPath_ = st.outputDir;
     auto* main = new QHBoxLayout(this);
     auto* left = new QVBoxLayout;
     main->addLayout(left, 1);
@@ -248,14 +433,15 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     useOpen_->setObjectName(QStringLiteral("ipUseOpen"));
     subfolders_ = new QCheckBox(tr("Inclure tous les sous-dossiers"));
     subfolders_->setObjectName(QStringLiteral("ipSubfolders"));
-    subfolders_->setChecked(st.subfolders);
     useFolder_ = new QRadioButton;
     auto* chooseIn = new QPushButton(tr("Sélectionner un dossier…"));
     chooseIn->setObjectName(QStringLiteral("ipChooseInput"));
     inputDir_ = new QLabel;
+    inputDir_->setTextFormat(Qt::PlainText);
     inputDir_->setObjectName(QStringLiteral("ipInputDir"));
-    auto* openFirst = new QCheckBox(tr("Ouvrir la première image pour appliquer les paramètres"));
-    openFirst->setEnabled(false);
+    openFirst_ = new QCheckBox(tr("Ouvrir la première image pour appliquer les paramètres"));
+    openFirst_->setObjectName("ipOpenFirst");
+    openFirst_->setToolTip(tr("Régler le premier RAW lisible dans Camera Raw et appliquer ses réglages et son cadrage aux autres RAW."));
     g1->addWidget(useOpen_, 0, 0, 1, 2);
     g1->addWidget(subfolders_, 0, 2);
     auto* inRow = new QHBoxLayout;
@@ -263,9 +449,8 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     inRow->addWidget(chooseIn);
     inRow->addWidget(inputDir_, 1);
     g1->addLayout(inRow, 1, 0, 1, 3);
-    g1->addWidget(openFirst, 2, 0, 1, 3);
+    g1->addWidget(openFirst_, 2, 0, 1, 3);
     left->addWidget(step(1, tr("Sélectionner les images à traiter"), g1));
-    (st.useOpen && hasOpen_ ? useOpen_ : useFolder_)->setChecked(true);
     useOpen_->setEnabled(hasOpen_);
 
     // 2 : l'emplacement d'enregistrement
@@ -274,12 +459,12 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     sameLocation_->setObjectName(QStringLiteral("ipSameLocation"));
     keepStructure_ = new QCheckBox(tr("Conserver la structure de dossiers"));
     keepStructure_->setObjectName(QStringLiteral("ipKeepStructure"));
-    keepStructure_->setChecked(st.keepStructure);
     otherFolder_ = new QRadioButton;
     otherFolder_->setObjectName(QStringLiteral("ipOtherFolder"));
     auto* chooseOut = new QPushButton(tr("Sélectionner un dossier…"));
     chooseOut->setObjectName(QStringLiteral("ipChooseOutput"));
     outputDir_ = new QLabel;
+    outputDir_->setTextFormat(Qt::PlainText);
     outputDir_->setObjectName(QStringLiteral("ipOutputDir"));
     g2->addWidget(sameLocation_, 0, 0, 1, 2);
     g2->addWidget(keepStructure_, 0, 2);
@@ -288,28 +473,25 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     outRow->addWidget(chooseOut);
     outRow->addWidget(outputDir_, 1);
     g2->addLayout(outRow, 1, 0, 1, 3);
+    skipExisting_ = new QCheckBox(tr("Ignorer les fichiers existants"));
+    skipExisting_->setObjectName("ipSkipExisting");
+    skipExisting_->setToolTip(tr("Si cette case est décochée, une copie numérotée est créée."));
+    g2->addWidget(skipExisting_, 2, 0, 1, 3);
     left->addWidget(step(2, tr("Sélectionner l'emplacement d'enregistrement des images traitées"), g2));
-    (st.sameLocation ? sameLocation_ : otherFolder_)->setChecked(true);
 
     // 3 : le type de fichier
     auto* g3 = new QGridLayout;
     jpeg_ = new QCheckBox(tr("Enregistrer au format JPEG"));
     jpeg_->setObjectName(QStringLiteral("ipJpeg"));
-    jpeg_->setChecked(st.jpeg);
     jpegResize_ = new QCheckBox(tr("Redimensionner"));
     jpegResize_->setObjectName(QStringLiteral("ipJpegResize"));
-    jpegResize_->setChecked(st.jpegResize);
     quality_ = new QSpinBox;
     quality_->setObjectName(QStringLiteral("ipQuality"));
     quality_->setRange(0, 12);
-    quality_->setValue(st.quality);
     jpegWidth_ = pixels(QStringLiteral("ipJpegWidth"));
-    jpegWidth_->setValue(st.jpegWidth);
     jpegHeight_ = pixels(QStringLiteral("ipJpegHeight"));
-    jpegHeight_->setValue(st.jpegHeight);
     srgb_ = new QCheckBox(tr("Convertir le profil en sRVB"));
     srgb_->setObjectName(QStringLiteral("ipSrgb"));
-    srgb_->setChecked(st.srgb);
     int r = 0;
     g3->addWidget(jpeg_, r, 0, 1, 2);
     g3->addWidget(jpegResize_, r++, 2, 1, 2);
@@ -323,17 +505,12 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     // PSD : le document avec ses calques
     psd_ = new QCheckBox(tr("Enregistrer au format PSD"));
     psd_->setObjectName(QStringLiteral("ipPsd"));
-    psd_->setChecked(st.psd);
     psdResize_ = new QCheckBox(tr("Redimensionner"));
     psdResize_->setObjectName(QStringLiteral("ipPsdResize"));
-    psdResize_->setChecked(st.psdResize);
     psdMaximize_ = new QCheckBox(tr("Maximiser la compatibilité"));
     psdMaximize_->setObjectName(QStringLiteral("ipPsdMaximize"));
-    psdMaximize_->setChecked(st.psdMaximize);
     psdWidth_ = pixels(QStringLiteral("ipPsdWidth"));
-    psdWidth_->setValue(st.psdWidth);
     psdHeight_ = pixels(QStringLiteral("ipPsdHeight"));
-    psdHeight_->setValue(st.psdHeight);
     g3->addWidget(psd_, r, 0, 1, 2);
     g3->addWidget(psdResize_, r++, 2, 1, 2);
     g3->addWidget(psdMaximize_, r, 0, 1, 2);
@@ -343,16 +520,11 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     g3->addWidget(psdHeight_, r++, 3);
     tiff_ = new QCheckBox(tr("Enregistrer au format TIFF"));
     tiff_->setObjectName(QStringLiteral("ipTiff"));
-    tiff_->setChecked(st.tiff);
     tiffResize_ = new QCheckBox(tr("Redimensionner"));
-    tiffResize_->setChecked(st.tiffResize);
     tiffLzw_ = new QCheckBox(tr("Compression LZW"));
     tiffLzw_->setObjectName(QStringLiteral("ipTiffLzw"));
-    tiffLzw_->setChecked(st.tiffLzw);
     tiffWidth_ = pixels(QStringLiteral("ipTiffWidth"));
-    tiffWidth_->setValue(st.tiffWidth);
     tiffHeight_ = pixels(QStringLiteral("ipTiffHeight"));
-    tiffHeight_->setValue(st.tiffHeight);
     g3->addWidget(tiff_, r, 0, 1, 2);
     g3->addWidget(tiffResize_, r++, 2, 1, 2);
     g3->addWidget(tiffLzw_, r, 0, 1, 2);
@@ -382,25 +554,21 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
         const int k = actionSet_->currentIndex();
         if (k >= 0 && k < static_cast<int>(names.size())) action_->addItems(names[static_cast<size_t>(k)]);
     };
-    actionSet_->setCurrentIndex(std::clamp(st.actionSet, 0, std::max(0, actionSet_->count() - 1)));
     fillActions();
-    action_->setCurrentIndex(std::clamp(st.action, 0, std::max(0, action_->count() - 1)));
     connect(actionSet_, &QComboBox::currentIndexChanged, this, [fillActions, this] {
         fillActions();
         updateState();
     });
-    runAction_->setChecked(st.runAction);
     connect(runAction_, &QCheckBox::toggled, this, [this] { updateState(); });
     g4->addWidget(runAction_, 0, 0);
     g4->addWidget(actionSet_, 0, 1);
     g4->addWidget(action_, 0, 2);
     g4->addWidget(new QLabel(tr("Informations de copyright :")), 1, 0);
-    copyright_ = new QLineEdit(st.copyright);
+    copyright_ = new QLineEdit;
     copyright_->setObjectName(QStringLiteral("ipCopyright"));
     g4->addWidget(copyright_, 1, 1, 1, 2);
     icc_ = new QCheckBox(tr("Inclure le profil ICC"));
     icc_->setObjectName(QStringLiteral("ipIcc"));
-    icc_->setChecked(st.icc);
     g4->addWidget(icc_, 2, 0, 1, 3);
     left->addWidget(step(4, tr("Préférences"), g4));
 
@@ -412,8 +580,23 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
     auto* cancel = new QPushButton(tr("Annuler"));
     auto* loadB = new QPushButton(tr("Charger…"));
     auto* saveB = new QPushButton(tr("Enregistrer…"));
-    loadB->setEnabled(false);
-    saveB->setEnabled(false);
+    loadB->setObjectName("ipLoad");
+    saveB->setObjectName("ipSave");
+    const auto types = tr("Configuration du processeur d’images (*.json)");
+    connect(loadB, &QPushButton::clicked, this, [this, types] {
+        const auto path = QFileDialog::getOpenFileName(this, tr("Charger la configuration"), {}, types);
+        if (path.isEmpty()) return;
+        QString error;
+        if (!loadPreset(path, error)) QMessageBox::warning(this, windowTitle(), error);
+    });
+    connect(saveB, &QPushButton::clicked, this, [this, types] {
+        QFileDialog chooser(this, tr("Enregistrer la configuration"), {}, types);
+        chooser.setAcceptMode(QFileDialog::AcceptSave);
+        chooser.setDefaultSuffix("json");
+        if (chooser.exec() != QDialog::Accepted) return;
+        QString error;
+        if (!savePreset(chooser.selectedFiles().first(), error)) QMessageBox::warning(this, windowTitle(), error);
+    });
     for (QPushButton* b : {run, cancel}) right->addWidget(b);
     right->addSpacing(12);
     for (QPushButton* b : {loadB, saveB}) right->addWidget(b);
@@ -438,7 +621,79 @@ ImageProcessorDialog::ImageProcessorDialog(QWidget* parent, bool hasOpenImages, 
         connect(b, &QAbstractButton::toggled, this, &ImageProcessorDialog::updateState);
     connect(run, &QPushButton::clicked, this, &ImageProcessorDialog::validate);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    applySettings(st);
+}
+
+void ImageProcessorDialog::applySettings(const ImageProcessorSettings& st)
+{
+    inputPath_ = st.inputDir;
+    outputPath_ = st.outputDir;
+    (st.useOpen && hasOpen_ ? useOpen_ : useFolder_)->setChecked(true);
+    subfolders_->setChecked(st.subfolders);
+    openFirst_->setChecked(st.openFirst);
+    (st.sameLocation ? sameLocation_ : otherFolder_)->setChecked(true);
+    keepStructure_->setChecked(st.keepStructure);
+    skipExisting_->setChecked(st.skipExisting);
+    jpeg_->setChecked(st.jpeg);
+    quality_->setValue(st.quality);
+    jpegResize_->setChecked(st.jpegResize);
+    jpegWidth_->setValue(st.jpegWidth);
+    jpegHeight_->setValue(st.jpegHeight);
+    srgb_->setChecked(st.srgb);
+    psd_->setChecked(st.psd);
+    psdMaximize_->setChecked(st.psdMaximize);
+    psdResize_->setChecked(st.psdResize);
+    psdWidth_->setValue(st.psdWidth);
+    psdHeight_->setValue(st.psdHeight);
+    tiff_->setChecked(st.tiff);
+    tiffLzw_->setChecked(st.tiffLzw);
+    tiffResize_->setChecked(st.tiffResize);
+    tiffWidth_->setValue(st.tiffWidth);
+    tiffHeight_->setValue(st.tiffHeight);
+    copyright_->setText(st.copyright);
+    icc_->setChecked(st.icc);
+    // Garder le nom même si le panneau Actions a été réorganisé. Ne jamais substituer une autre action.
+    const auto choose = [](QComboBox* box, const QString& name, int index) {
+        if (!name.isEmpty() && (index < 0 || index >= box->count() || box->itemText(index) != name))
+            index = box->findText(name);
+        box->setCurrentIndex(index >= 0 && index < box->count() ? index : 0);
+        return index >= 0 && index < box->count();
+    };
+    const bool setFound = choose(actionSet_, st.actionSetName, st.actionSet);
+    const bool actionFound = choose(action_, st.actionName, st.action);
+    runAction_->setChecked(st.runAction && setFound && actionFound);
     updateState();
+}
+
+bool ImageProcessorDialog::loadPreset(const QString& path, QString& error)
+{
+    error.clear();
+    QFile file(path);
+    const auto st = file.open(QIODevice::ReadOnly) ? ImageProcessorSettings::decode(file.read(262145)) : std::nullopt;
+    if (!st) {
+        error = tr("Configuration du processeur d’images illisible ou non prise en charge.");
+        return false;
+    }
+    const auto previous = settings();
+    applySettings(*st);
+    if (st->runAction && !runAction_->isChecked()) {
+        applySettings(previous);
+        error = tr("Action introuvable dans le panneau Actions (%1 / %2).").arg(st->actionSetName, st->actionName);
+        return false;
+    }
+    return true;
+}
+
+bool ImageProcessorDialog::savePreset(const QString& path, QString& error) const
+{
+    error.clear();
+    QSaveFile file(path);
+    const auto data = settings().encode();
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+        error = tr("Impossible d'écrire %1").arg(path);
+        return false;
+    }
+    return true;
 }
 
 void ImageProcessorDialog::updateState()
@@ -449,6 +704,7 @@ void ImageProcessorDialog::updateState()
     outputDir_->setText(fm.elidedText(outputPath_, Qt::ElideMiddle, 260));
     outputDir_->setToolTip(outputPath_);
     subfolders_->setEnabled(useFolder_->isChecked());
+    openFirst_->setEnabled(useFolder_->isChecked());
     keepStructure_->setEnabled(useFolder_->isChecked() && subfolders_->isChecked() && otherFolder_->isChecked());
     for (QWidget* w : std::initializer_list<QWidget*>{quality_, jpegResize_, srgb_}) w->setEnabled(jpeg_->isChecked());
     jpegWidth_->setEnabled(jpeg_->isChecked() && jpegResize_->isChecked());
@@ -495,6 +751,8 @@ ImageProcessorSettings ImageProcessorDialog::settings() const
     st.useOpen = useOpen_->isChecked();
     st.inputDir = inputPath_;
     st.subfolders = subfolders_->isChecked();
+    st.openFirst = openFirst_->isEnabled() && openFirst_->isChecked();
+    st.skipExisting = skipExisting_->isChecked();
     st.sameLocation = sameLocation_->isChecked();
     st.outputDir = outputPath_;
     st.keepStructure = keepStructure_->isEnabled() && keepStructure_->isChecked();
@@ -519,5 +777,7 @@ ImageProcessorSettings ImageProcessorDialog::settings() const
     st.runAction = runAction_->isChecked() && action_->count() > 0;
     st.actionSet = actionSet_->currentIndex();
     st.action = action_->currentIndex();
+    st.actionSetName = actionSet_->currentText();
+    st.actionName = action_->currentText();
     return st;
 }

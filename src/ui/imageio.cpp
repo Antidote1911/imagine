@@ -1,6 +1,11 @@
 #include "imageio.h"
+#include "rawopen.h"
+#include "psdfiles.h"
+#include "fileinfodialog.h"
 
 #include "core/gif.h"
+#include "core/heiffile.h"
+#include "core/tifflayers.h"
 #include "core/parallel.h"
 #include "core/rastercodecs.h"
 #include "session.h"
@@ -219,7 +224,9 @@ QStringList readableSuffixes()
 {
     QStringList out;
     for (const QByteArray& f : QImageReader::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
-    for (const char* s : {"tif", "tiff", "exr", "hdr"})
+    for (const char* s : {"tif", "tiff", "exr", "hdr", "heic", "heif", "avif"})
+        if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
+    for (const char* s : img::rawExtensions)
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     for (const char* s : kRasterSuffixes)
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
@@ -245,23 +252,35 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         return false;
     }
     const QByteArray data = file.readAll();
+    if (rawio::matches(path, wanted, data)) return rawio::open(path, data, doc, error, warnings, nullptr);
     const std::string background = Session::tr("Arrière-plan").toStdString(), layer = Session::tr("Calque 0").toStdString();
     const QByteArray format = wanted.toLower();
     img::FlatImage flat;
     const std::vector<uint8_t> head = bytesOf(data.first(std::min<qsizetype>(data.size(), 16)));
+    const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
+    if (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif") {
+        std::string why;
+        if (!img::decodeHeif(bytes, flat, why)) { error = QString::fromStdString(why); return false; }
+        if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
+        doc = img::documentFromFlat(flat, background, layer);
+        return true;
+    }
     const bool tiff = format.isEmpty() ? img::isTiff(head) : format == "tif" || format == "tiff";
     const bool exr = format.isEmpty() ? img::isExr(head) : format == "exr";
     const bool hdr = format.isEmpty() ? img::isHdr(head) : format == "hdr";
     if (tiff || exr || hdr) {
         std::string why;
         const std::vector<uint8_t> all = bytesOf(data);
-        if (!(tiff ? img::decodeTiff(all, flat, why) : exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
+        img::TiffLayers layers;
+        if (!(tiff ? img::decodeTiff(all, flat, why, &layers) : exr ? img::decodeExr(all, flat, why) : img::decodeHdr(all, flat, why))) {
             error = QString::fromStdString(why);
             return false;
         }
+        doc = img::documentFromFlat(flat, background, layer);
+        if (!layers.layers.empty() && img::restoreTiffLayers(layers, doc, flat.warnings, psdfiles::layerReadOptions()))
+            doc.info = fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)));
         if (warnings)
             for (const std::string& w : flat.warnings) *warnings << QString::fromStdString(w);
-        doc = img::documentFromFlat(flat, background, layer);
         return true;
     }
     // Targa, DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm (PhotoCraft) : d'après le contenu, sinon
@@ -393,6 +412,14 @@ QByteArray writeRaster(const img::Document& doc, img::RasterFormat format, const
 }
 } // namespace
 
+bool tiffCanKeepLayers(const img::Document& doc)
+{
+    const auto f = doc.color.format;
+    if (f.mode != img::ColorMode::Rgb && f.mode != img::ColorMode::Grayscale && f.mode != img::ColorMode::Cmyk && f.mode != img::ColorMode::Lab) return false;
+    if (f.sample == img::SampleType::F32 && f.mode == img::ColorMode::Lab) return false;
+    return doc.layerCount() > 1 || (doc.layerCount() == 1 && !doc.layer(0).background);
+}
+
 QByteArray write(const img::Document& doc, const QString& suffix, const WriteOptions& options, QString& error, QStringList* notes)
 {
     if (const img::RasterFormat raster = img::rasterFormatForSuffix(suffix.toStdString()); img::rasterWritable(raster)) return writeRaster(doc, raster, options.raster, error, notes);
@@ -416,7 +443,22 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         return {};
     }
     std::vector<uint8_t> bytes;
-    if (tiff) bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid);
+    if (tiff) {
+        img::TiffLayers layers;
+        const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
+        if (keep) {
+            std::string why;
+            std::vector<std::string> messages;
+            std::string xmp;
+            if (doc.info != fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)))) xmp = fileInfoXmp(doc.info).toStdString();
+            if (!img::tiffLayerData(doc, options.tiffLayerZip, flat.alpha, options.embed, layers, why, messages, xmp)) {
+                error = QString::fromStdString(why);
+                return {};
+            }
+            if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
+        }
+        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr);
+    }
     if (exr) bytes = img::encodeExr(flat);
     if (hdr) bytes = img::encodeHdr(flat);
     if (png && flat.format.colors() == 1 && flat.alpha) bytes = img::encodeGrayAlphaPng(flat);
@@ -469,7 +511,9 @@ QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, co
         doc.color.setProfile(profile);
         img::settle(doc, nullptr);
     }
-    return write(doc, suffix, options, error);
+    auto flat = options;
+    flat.tiffLayers = false;
+    return write(doc, suffix, flat, error);
 }
 
 QImage thumbnail(const img::Document& doc, int maxSide)
@@ -528,6 +572,19 @@ QImage filePreview(const img::Document& doc, int maxSide)
     QImage out = thumbnail(doc, maxSide);
     convertToSrgb(out, shownProfile(doc));
     return out;
+}
+
+std::vector<img::RgbaF> rgbaFloats(const QImage& image)
+{
+    const QImage im = image.convertToFormat(QImage::Format_RGBA8888);
+    std::vector<img::RgbaF> px(static_cast<size_t>(im.width()) * static_cast<size_t>(im.height()));
+    for (int y = 0; y < im.height(); ++y) {
+        const uchar* s = im.constScanLine(y);
+        for (int x = 0; x < im.width(); ++x)
+            px[static_cast<size_t>(y) * static_cast<size_t>(im.width()) + static_cast<size_t>(x)] = {s[x * 4] / 255.f, s[x * 4 + 1] / 255.f, s[x * 4 + 2] / 255.f,
+                                                                                                        s[x * 4 + 3] / 255.f};
+    }
+    return px;
 }
 
 img::IccProfilePtr shownProfile(const img::Document& doc)

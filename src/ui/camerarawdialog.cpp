@@ -1,6 +1,8 @@
 #include "camerarawdialog.h"
+#include "core/camerasettings.h"
 
 #include "curveeditor.h"
+#include "camerarawview.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -10,6 +12,10 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QSaveFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QFormLayout>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -116,137 +122,18 @@ private:
     bool busy_ = false;
 };
 
-// L'aperçu : l'image développée (ou celle d'avant), ajustée à la place
-class CameraRawPreview : public QWidget {
-public:
-    explicit CameraRawPreview(CameraRawDialog* dlg) : dlg_(dlg)
-    {
-        setObjectName(QStringLiteral("cameraRawView"));
-        setMinimumSize(480, 360);
-        setAttribute(Qt::WA_OpaquePaintEvent);
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), palette().color(QPalette::Window).darker(115));
-        const QImage& im = dlg_->image();
-        if (im.isNull()) return;
-        const double s = std::min({(width() - 20.0) / im.width(), (height() - 20.0) / im.height(), 4.0});
-        const QSizeF size(im.width() * s, im.height() * s);
-        const QRectF target(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
-        p.save();
-        p.setClipRect(target);
-        const int c = 8;
-        for (int y = static_cast<int>(target.top()); y < target.bottom(); y += c)
-            for (int x = static_cast<int>(target.left()); x < target.right(); x += c)
-                p.fillRect(x, y, c, c, ((x / c + y / c) & 1) ? QColor(204, 204, 204) : Qt::white);
-        p.restore();
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.drawImage(target, im);
-    }
-
-private:
-    CameraRawDialog* dlg_;
-};
-
-// L'histogramme RVB de l'image développée, en tête de la colonne des réglages
-class CameraRawHistogram : public QWidget {
-public:
-    CameraRawHistogram()
-    {
-        setObjectName(QStringLiteral("cameraRawHistogram"));
-        setFixedHeight(110);
-    }
-    void setImage(const QImage& im)
-    {
-        for (auto& h : hist_) h.fill(0);
-        for (int y = 0; y < im.height(); ++y) {
-            const uchar* line = im.constScanLine(y);
-            for (int x = 0; x < im.width(); ++x) {
-                const uchar a = line[x * 4 + 3];
-                if (a == 0) continue;
-                for (int c = 0; c < 3; ++c) ++hist_[c][std::min(255, line[x * 4 + c] * 255 / a)];
-            }
-        }
-        update();
-    }
-    const std::array<std::array<int, 256>, 3>& counts() const { return hist_; }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), QColor(30, 30, 30));
-        int top = 1;
-        for (const auto& h : hist_)
-            for (int i = 1; i < 255; ++i) top = std::max(top, h[i]); // les extrêmes écrêtés n'écrasent pas le reste
-        p.setCompositionMode(QPainter::CompositionMode_Plus);
-        const QColor colors[3] = {QColor(200, 40, 40), QColor(40, 180, 40), QColor(40, 80, 220)};
-        for (int c = 0; c < 3; ++c) {
-            QPainterPath path(QPointF(0, height()));
-            for (int i = 0; i < 256; ++i) {
-                const double x = i * (width() - 1) / 255.0, v = std::min(1.0, static_cast<double>(hist_[c][i]) / top);
-                path.lineTo(x, height() - v * (height() - 4));
-            }
-            path.lineTo(width(), height());
-            p.fillPath(path, colors[c]);
-        }
-    }
-
-private:
-    std::array<std::array<int, 256>, 3> hist_{};
-};
-
 CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(parent), session_(session)
 {
     gCurrent = this;
     setObjectName(QStringLiteral("cameraRawDialog"));
     const img::Layer* layer = session->doc().activeLayer();
     setWindowTitle(tr("Filtre de développement RAW (%1)").arg(layer ? QString::fromStdString(layer->name) : QString()));
-    // La copie réduite du calque : 900 pixels de côté au plus (PhotoCraft PROXY_SIDE), les rayons gardés à l'échelle
-    {
-        const img::Rect b = session->doc().bounds();
-        const img::Plane* target = session->paintTarget();
-        std::vector<uint8_t> full(static_cast<size_t>(b.w) * static_cast<size_t>(b.h) * 4);
-        target->pixels.readRect(b.translated(-target->x, -target->y), full.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-        const double scale = std::min(1.0, 900.0 / std::max({b.w, b.h, 1}));
-        pw_ = std::max(1, static_cast<int>(std::lround(b.w * scale)));
-        ph_ = std::max(1, static_cast<int>(std::lround(b.h * scale)));
-        pixelScale_ = static_cast<float>(static_cast<double>(pw_) / std::max(1, b.w));
-        proxy_.assign(static_cast<size_t>(pw_) * ph_ * 4, 0);
-        for (int y = 0; y < ph_; ++y) {
-            const int y0 = y * b.h / ph_, y1 = std::max(y0 + 1, (y + 1) * b.h / ph_);
-            for (int x = 0; x < pw_; ++x) {
-                const int x0 = x * b.w / pw_, x1 = std::max(x0 + 1, (x + 1) * b.w / pw_);
-                double acc[4] = {0, 0, 0, 0};
-                for (int yy = y0; yy < y1; ++yy)
-                    for (int xx = x0; xx < x1; ++xx)
-                        for (int c = 0; c < 4; ++c) acc[c] += full[(static_cast<size_t>(yy) * b.w + xx) * 4 + c];
-                const double n = static_cast<double>((y1 - y0) * (x1 - x0)), a = acc[3] / n / 255;
-                float* o = &proxy_[(static_cast<size_t>(y) * pw_ + x) * 4];
-                for (int c = 0; c < 3; ++c) o[c] = a > 0 ? static_cast<float>(std::min(acc[c] / n / 255 / a, 1.0)) : 0;
-                o[3] = static_cast<float>(a);
-            }
-        }
-        before_ = QImage(pw_, ph_, QImage::Format_RGBA8888_Premultiplied);
-        for (int y = 0; y < ph_; ++y) {
-            uchar* line = before_.scanLine(y);
-            for (int x = 0; x < pw_; ++x) {
-                const float* q = &proxy_[(static_cast<size_t>(y) * pw_ + x) * 4];
-                for (int c = 0; c < 3; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(std::clamp(q[c] * q[3], 0.0f, 1.0f) * 255));
-                line[x * 4 + 3] = static_cast<uchar>(std::lround(q[3] * 255));
-            }
-        }
-        shown_ = before_;
-    }
-
     auto* root = new QHBoxLayout(this);
     auto* left = new QVBoxLayout;
-    view_ = new CameraRawPreview(this);
-    left->addWidget(view_, 1);
     auto* bottom = new QHBoxLayout;
+    auto* side = new QVBoxLayout;
+    view_ = new CameraRawPreview(this, session, bottom, side);
+    left->addWidget(view_, 1);
     beforeBox_ = new QCheckBox(tr("Avant"));
     beforeBox_->setObjectName(QStringLiteral("crBefore"));
     bottom->addWidget(beforeBox_);
@@ -255,9 +142,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     root->addLayout(left, 1);
 
     // La colonne des réglages : histogramme, menu des paramètres, sections
-    auto* side = new QVBoxLayout;
-    histogram_ = new CameraRawHistogram;
-    side->addWidget(histogram_);
+
     auto* head = new QHBoxLayout;
     head->addWidget(new QLabel(tr("Paramètres")));
     head->addStretch();
@@ -276,7 +161,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
         if (!path.isEmpty() && !loadSettings(path, &error)) QMessageBox::warning(this, tr("Charger les paramètres"), error);
     });
     connect(menu->addAction(tr("Enregistrer les paramètres…")), &QAction::triggered, this, [this] {
-        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer les paramètres"), QString(), tr("Paramètres Camera Raw (*.xmp)"));
+        QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer les paramètres"), suggestedXmp_, tr("Paramètres Camera Raw (*.xmp)"));
         if (path.isEmpty()) return;
         if (!path.endsWith(QLatin1String(".xmp"), Qt::CaseInsensitive)) path += QStringLiteral(".xmp");
         QString error;
@@ -443,6 +328,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
                    [i](CR& p, float v) { p.calibrationSat[i] = v; });
         }
     }
+    column->setObjectName("crColumn");
     cl->addStretch();
     // Tous les réglages en texte, en dernier : les actions et les filtres dynamiques le retiennent et le reposent
     encoded_ = new QLineEdit;
@@ -472,7 +358,7 @@ CameraRawDialog::CameraRawDialog(QWidget* parent, Session* session) : QDialog(pa
     auto* redoKey = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Z")), this);
     connect(redoKey, &QShortcut::activated, this, [this] { redo(); });
 
-    history_ = {state_};
+    history_ = {{state_, crop_}};
     syncWidgets();
     resize(1200, 800);
     develop();
@@ -524,6 +410,14 @@ void CameraRawDialog::addRow(QVBoxLayout* into, const QString& key, const QStrin
         set(p, static_cast<float>(v));
         changed(key, p);
     });
+    const int diagnostic = key == "blacks" || key == "shadows" ? -1 : key == "exposure" || key == "highlights" || key == "whites" ? 1 : 0;
+    if (diagnostic) {
+        auto* bar = slider->findChild<QSlider*>();
+        connect(bar, &QSlider::sliderPressed, this, [this, diagnostic] {
+            if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) view_->diagnostic(diagnostic);
+        });
+        connect(bar, &QSlider::sliderReleased, this, [this] { view_->diagnostic(0); });
+    }
     into->addWidget(slider);
     rows_.push_back({std::move(get), std::move(set), slider});
 }
@@ -535,10 +429,10 @@ void CameraRawDialog::changed(const QString& key, const img::CameraRaw& s)
     // Les pas d'un même réglage qui se suivent font un seul état d'historique
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (key == lastKey_ && now - lastAt_ < 800 && historyAt_ > 0 && historyAt_ + 1 == history_.size()) {
-        history_.back() = state_;
+        history_.back() = {state_, crop_};
     } else {
         history_.resize(historyAt_ + 1);
-        history_.push_back(state_);
+        history_.push_back({state_, crop_});
         historyAt_ = history_.size() - 1;
     }
     lastKey_ = key;
@@ -549,15 +443,72 @@ void CameraRawDialog::changed(const QString& key, const img::CameraRaw& s)
     schedule();
 }
 
+void CameraRawDialog::opening(const QString& path, const img::CameraRaw& initial, img::RawCrop crop, bool edit)
+{
+    const QFileInfo file(path);
+    setWindowTitle(tr("Camera Raw (%1)").arg(file.fileName()));
+    if (!edit) findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->setText(tr("Ouvrir"));
+    suggestedXmp_ = file.completeBaseName() + ".xmp";
+    if (!edit) {
+        suggestedXmp_ = file.absoluteDir().filePath(suggestedXmp_);
+        if (!QFileInfo::exists(suggestedXmp_) && QFileInfo::exists(suggestedXmp_.chopped(3) + "XMP"))
+            suggestedXmp_ = suggestedXmp_.chopped(3) + "XMP";
+    }
+    crop_ = initialCrop_ = crop;
+    auto* column = static_cast<QVBoxLayout*>(findChild<QWidget*>("crColumn")->layout());
+    auto* body = section(column, "crop", tr("Recadrage"), crop_ != img::RawCrop{});
+    for (int i = 0; i < column->count(); ++i)
+        if (column->itemAt(i)->spacerItem()) { column->addItem(column->takeAt(i)); break; }
+    auto* form = new QFormLayout;
+    body->addLayout(form);
+    const QStringList labels{tr("Gauche"), tr("Haut"), tr("Droite"), tr("Bas"), tr("Angle")};
+    const char* names[] = {"Left", "Top", "Right", "Bottom", "Angle"};
+    for (int i = 0; i < 5; ++i) {
+        auto* spin = framing_[i] = new QDoubleSpinBox;
+        spin->setObjectName(QStringLiteral("crCrop") + names[i]);
+        spin->setRange(i == 4 ? -45 : 0, i == 4 ? 45 : 100);
+        spin->setDecimals(3);
+        spin->setSingleStep(i == 4 ? .1 : 1);
+        spin->setSuffix(i == 4 ? QStringLiteral("°") : QStringLiteral(" %"));
+        spin->setKeyboardTracking(false);
+        form->addRow(labels[i], spin);
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, i](double value) {
+            if (loading_) return;
+            auto next = crop_;
+            double* fields[] = {&next.left, &next.top, &next.right, &next.bottom, &next.angle};
+            *fields[i] = i == 4 ? value : value * .01;
+            if (next.valid()) {
+                crop_ = next;
+                setSettings(state_);
+            } else syncWidgets();
+        });
+    }
+    auto* clear = new QPushButton(tr("Réinitialiser le cadrage"));
+    clear->setAutoDefault(false);
+    body->addWidget(clear);
+    connect(clear, &QPushButton::clicked, this, [this] { crop_ = {}; setSettings(state_); });
+    open_ = state_ = initial;
+    history_ = {{state_, crop_}};
+    historyAt_ = 0;
+    view_->setGamma(1.8f);
+    syncWidgets();
+    develop();
+}
+
 void CameraRawDialog::setSettings(const img::CameraRaw& s, bool record)
 {
     state_ = s;
     if (record) {
         history_.resize(historyAt_ + 1);
-        history_.push_back(state_);
+        history_.push_back({state_, crop_});
         historyAt_ = history_.size() - 1;
-        lastKey_.clear();
+    } else {
+        // À la réouverture d’un filtre dynamique, Rétablir et Annuler partent de ses réglages enregistrés.
+        open_ = state_;
+        history_ = {{state_, crop_}};
+        historyAt_ = 0;
     }
+    lastKey_.clear();
     syncWidgets();
     schedule();
 }
@@ -565,6 +516,11 @@ void CameraRawDialog::setSettings(const img::CameraRaw& s, bool record)
 void CameraRawDialog::syncWidgets()
 {
     loading_ = true;
+    if (framing_[0]) {
+        const double values[] = {100 * crop_.left, 100 * crop_.top, 100 * crop_.right, 100 * crop_.bottom, crop_.angle};
+        for (int i = 0; i < 5; ++i) framing_[i]->setValue(values[i]);
+        view_->update();
+    }
     for (const Row& r : rows_) r.slider->setValue(r.get(state_));
     vignetteStyle_->setCurrentIndex(static_cast<int>(state_.vignetteStyle));
     img::CurvePoints pts;
@@ -577,7 +533,8 @@ void CameraRawDialog::syncWidgets()
 bool CameraRawDialog::undo()
 {
     if (historyAt_ == 0) return false;
-    state_ = history_[--historyAt_];
+    state_ = history_[--historyAt_].settings;
+    crop_ = history_[historyAt_].crop;
     lastKey_.clear();
     syncWidgets();
     schedule();
@@ -587,22 +544,23 @@ bool CameraRawDialog::undo()
 bool CameraRawDialog::redo()
 {
     if (historyAt_ + 1 >= history_.size()) return false;
-    state_ = history_[++historyAt_];
+    state_ = history_[++historyAt_].settings;
+    crop_ = history_[historyAt_].crop;
     lastKey_.clear();
     syncWidgets();
     schedule();
     return true;
 }
 
-void CameraRawDialog::resetToOpen() { setSettings(open_); }
-void CameraRawDialog::resetToDefault() { setSettings(img::CameraRaw{}); }
+void CameraRawDialog::resetToOpen() { crop_ = initialCrop_; setSettings(open_); }
+void CameraRawDialog::resetToDefault() { crop_ = {}; setSettings(img::CameraRaw{}); }
 void CameraRawDialog::setBefore(bool on) { beforeBox_->setChecked(on); }
 
 void CameraRawDialog::autoTone()
 {
     // Auto d'après l'image d'avant (PhotoCraft : auto_tone sur les pixels du document)
     img::CameraRaw p = state_;
-    img::cameraRawAutoTone(proxy_, p);
+    img::cameraRawAutoTone(view_->original(), p);
     setSettings(p);
 }
 
@@ -616,29 +574,11 @@ void CameraRawDialog::schedule()
     });
 }
 
+const QImage& CameraRawDialog::image() const { return view_->image(); }
+
 void CameraRawDialog::develop()
 {
-    if (beforeBox_->isChecked()) {
-        shown_ = before_;
-    } else {
-        std::vector<float> px = proxy_;
-        img::CrInputs in;
-        in.pixelScale = pixelScale_;
-        img::cameraRawDevelop(px, pw_, ph_, state_, in, session_->doc().color.format.sample == img::SampleType::F32);
-        QImage im(pw_, ph_, QImage::Format_RGBA8888_Premultiplied);
-        for (int y = 0; y < ph_; ++y) {
-            uchar* line = im.scanLine(y);
-            for (int x = 0; x < pw_; ++x) {
-                const float* q = &px[(static_cast<size_t>(y) * pw_ + x) * 4];
-                const float a = std::clamp(proxy_[(static_cast<size_t>(y) * pw_ + x) * 4 + 3], 0.0f, 1.0f); // l'alpha ne change pas
-                for (int c = 0; c < 3; ++c) line[x * 4 + c] = static_cast<uchar>(std::lround(std::clamp(q[c], 0.0f, 1.0f) * a * 255));
-                line[x * 4 + 3] = static_cast<uchar>(std::lround(a * 255));
-            }
-        }
-        shown_ = im;
-    }
-    histogram_->setImage(shown_);
-    view_->update();
+    view_->develop(state_, beforeBox_->isChecked());
 }
 
 FilterFn CameraRawDialog::filter() const { return cameraRawFilter(state_); }
@@ -651,123 +591,28 @@ bool CameraRawDialog::loadSettings(const QString& path, QString* error)
         return false;
     }
     QStringList ignored;
-    const auto p = loadCameraRawXmp(f.read(4 * 1024 * 1024 + 1), state_, &ignored, error);
+    img::RawCrop crop;
+    const auto p = loadCameraRawXmp(f.read(4 * 1024 * 1024 + 1), state_, &ignored, error, framing_[0] ? &crop : nullptr);
     if (!p) return false;
+    if (framing_[0] && !ignored.contains("Crop")) crop_ = crop;
     setSettings(*p);
     return true;
 }
 
 bool CameraRawDialog::saveSettings(const QString& path, QString* error) const
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(saveCameraRawXmp(state_)) < 0) {
+    QSaveFile f(path);
+    const auto bytes = saveCameraRawXmp(state_, crop_);
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
         if (error) *error = tr("Impossible d'écrire %1").arg(path);
         return false;
     }
     return true;
 }
 
-// Les réglages en texte : « nom=valeur » séparés par « ; », les courbes « x,y x,y … », les valeurs par défaut omises
-namespace {
-std::vector<std::pair<QString, float*>> scalarFields(img::CameraRaw& p)
-{
-    std::vector<std::pair<QString, float*>> out{
-        {QStringLiteral("temperature"), &p.temperature}, {QStringLiteral("tint"), &p.tint}, {QStringLiteral("exposure"), &p.exposure},
-        {QStringLiteral("contrast"), &p.contrast}, {QStringLiteral("highlights"), &p.highlights}, {QStringLiteral("shadows"), &p.shadows},
-        {QStringLiteral("whites"), &p.whites}, {QStringLiteral("blacks"), &p.blacks}, {QStringLiteral("texture"), &p.texture},
-        {QStringLiteral("clarity"), &p.clarity}, {QStringLiteral("dehaze"), &p.dehaze}, {QStringLiteral("vibrance"), &p.vibrance},
-        {QStringLiteral("saturation"), &p.saturation}, {QStringLiteral("curveHighlights"), &p.curveHighlights},
-        {QStringLiteral("curveLights"), &p.curveLights}, {QStringLiteral("curveDarks"), &p.curveDarks}, {QStringLiteral("curveShadows"), &p.curveShadows},
-        {QStringLiteral("gradeBlending"), &p.gradeBlending}, {QStringLiteral("gradeBalance"), &p.gradeBalance},
-        {QStringLiteral("sharpenAmount"), &p.sharpenAmount}, {QStringLiteral("sharpenRadius"), &p.sharpenRadius},
-        {QStringLiteral("sharpenDetail"), &p.sharpenDetail}, {QStringLiteral("sharpenMasking"), &p.sharpenMasking},
-        {QStringLiteral("noiseLuminance"), &p.noiseLuminance}, {QStringLiteral("noiseLuminanceDetail"), &p.noiseLuminanceDetail},
-        {QStringLiteral("noiseColor"), &p.noiseColor}, {QStringLiteral("noiseColorDetail"), &p.noiseColorDetail},
-        {QStringLiteral("grainAmount"), &p.grainAmount}, {QStringLiteral("grainSize"), &p.grainSize}, {QStringLiteral("grainRoughness"), &p.grainRoughness},
-        {QStringLiteral("vignetteAmount"), &p.vignetteAmount}, {QStringLiteral("vignetteMidpoint"), &p.vignetteMidpoint},
-        {QStringLiteral("vignetteRoundness"), &p.vignetteRoundness}, {QStringLiteral("vignetteFeather"), &p.vignetteFeather},
-        {QStringLiteral("vignetteHighlights"), &p.vignetteHighlights}, {QStringLiteral("shadowTint"), &p.shadowTint},
-    };
-    for (int i = 0; i < 3; ++i) {
-        out.emplace_back(QStringLiteral("curveSplit%1").arg(i), &p.curveSplits[i]);
-        out.emplace_back(QStringLiteral("calibrationHue%1").arg(i), &p.calibrationHue[i]);
-        out.emplace_back(QStringLiteral("calibrationSat%1").arg(i), &p.calibrationSat[i]);
-    }
-    for (int k = 0; k < 8; ++k) {
-        out.emplace_back(QStringLiteral("hslHue%1").arg(k), &p.hslHue[k]);
-        out.emplace_back(QStringLiteral("hslSat%1").arg(k), &p.hslSat[k]);
-        out.emplace_back(QStringLiteral("hslLum%1").arg(k), &p.hslLum[k]);
-    }
-    const std::pair<const char*, img::CrWheel*> wheels[4] = {{"gradeShadows", &p.gradeShadows}, {"gradeMidtones", &p.gradeMidtones},
-                                                             {"gradeHighlights", &p.gradeHighlights}, {"gradeGlobal", &p.gradeGlobal}};
-    for (const auto& [name, w] : wheels) {
-        out.emplace_back(QLatin1String(name) + QStringLiteral("Hue"), &w->hue);
-        out.emplace_back(QLatin1String(name) + QStringLiteral("Sat"), &w->sat);
-        out.emplace_back(QLatin1String(name) + QStringLiteral("Lum"), &w->lum);
-    }
-    return out;
-}
-std::vector<std::pair<QString, std::vector<std::array<float, 2>>*>> curveFields(img::CameraRaw& p)
-{
-    return {{QStringLiteral("pointCurve"), &p.pointCurve},
-            {QStringLiteral("pointCurveRed"), &p.pointCurveRed},
-            {QStringLiteral("pointCurveGreen"), &p.pointCurveGreen},
-            {QStringLiteral("pointCurveBlue"), &p.pointCurveBlue}};
-}
-} // namespace
+QString CameraRawDialog::encode(const img::CameraRaw& s) { return QString::fromStdString(img::crEncode(s)); }
 
-QString CameraRawDialog::encode(const img::CameraRaw& s)
-{
-    img::CameraRaw p = s, d;
-    const auto fp = scalarFields(p), fd = scalarFields(d);
-    QStringList parts;
-    for (size_t i = 0; i < fp.size(); ++i)
-        if (*fp[i].second != *fd[i].second) parts << fp[i].first + QLatin1Char('=') + QString::number(*fp[i].second, 'g', 9);
-    if (p.vignetteStyle != d.vignetteStyle) parts << QStringLiteral("vignetteStyle=%1").arg(static_cast<int>(p.vignetteStyle));
-    for (const auto& [name, curve] : curveFields(p)) {
-        if (curve->empty()) continue;
-        QStringList pts;
-        for (const auto& q : *curve) pts << QString::number(q[0], 'g', 9) + QLatin1Char(',') + QString::number(q[1], 'g', 9);
-        parts << name + QLatin1Char('=') + pts.join(QLatin1Char(' '));
-    }
-    return parts.join(QLatin1Char(';'));
-}
-
-img::CameraRaw CameraRawDialog::decode(const QString& text)
-{
-    img::CameraRaw p;
-    const auto fields = scalarFields(p);
-    const auto curves = curveFields(p);
-    for (const QString& part : text.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-        const qsizetype eq = part.indexOf(QLatin1Char('='));
-        if (eq < 0) continue;
-        const QString name = part.left(eq), value = part.mid(eq + 1);
-        if (name == QLatin1String("vignetteStyle")) {
-            p.vignetteStyle = static_cast<img::CrVignetteStyle>(std::clamp(value.toInt(), 0, 2));
-            continue;
-        }
-        bool done = false;
-        for (const auto& [n, f] : fields)
-            if (n == name) {
-                bool ok = false;
-                const float v = value.toFloat(&ok);
-                if (ok && std::isfinite(v)) *f = v;
-                done = true;
-                break;
-            }
-        if (done) continue;
-        for (const auto& [n, c] : curves)
-            if (n == name) {
-                std::vector<std::array<float, 2>> pts;
-                for (const QString& q : value.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-                    const QStringList xy = q.split(QLatin1Char(','));
-                    if (xy.size() == 2) pts.push_back({xy[0].toFloat(), xy[1].toFloat()});
-                }
-                if (img::crValidateCurve(pts).empty()) *c = pts;
-            }
-    }
-    return p;
-}
+img::CameraRaw CameraRawDialog::decode(const QString& text) { return img::crDecode(text.toStdString()).value_or(img::CameraRaw{}); }
 
 // Camera Raw .xmp (PhotoCraft crates/io/src/camera_raw_xmp.rs) : l'espace crs: sur un rdf:Description, en attributs ou
 // en éléments
@@ -863,7 +708,7 @@ bool neutralSetting(const QString& name, const QString& value)
 }
 } // namespace
 
-std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error)
+std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const img::CameraRaw& base, QStringList* ignored, QString* error, img::RawCrop* crop)
 {
     const auto fail = [&](const QString& why) -> std::optional<img::CameraRaw> {
         if (error) *error = why;
@@ -964,16 +809,39 @@ std::optional<img::CameraRaw> loadCameraRawXmp(const QByteArray& bytes, const im
             skipped << name;
         }
     }
+    if (crop) {
+        *crop = {};
+        const auto textOf = [&](const char* key) {
+            const auto it = entries.find(QLatin1String(key));
+            const auto* v = it == entries.end() ? nullptr : std::get_if<QString>(&it->second);
+            return v ? *v : QString();
+        };
+        if (textOf("HasCrop").toLower() != "false" && !textOf("CropLeft").isEmpty()) {
+            const auto x = crNumber(textOf("CropLeft")), y = crNumber(textOf("CropTop")), r = crNumber(textOf("CropRight")), b = crNumber(textOf("CropBottom"));
+            const auto angle = crNumber(textOf("CropAngle").isEmpty() ? QStringLiteral("0") : textOf("CropAngle"));
+            if (x && y && r && b && angle && img::RawCrop{*x, *y, *r, *b, *angle}.valid())
+                *crop = {*x, *y, *r, *b, *angle};
+            else skipped << QStringLiteral("Crop");
+        }
+    }
     if (ignored) *ignored = skipped;
     return next;
 }
 
-QByteArray saveCameraRawXmp(const img::CameraRaw& params)
+QByteArray saveCameraRawXmp(const img::CameraRaw& params, const img::RawCrop& crop)
 {
     img::CameraRaw p = params;
     // Les réglages par nom, dans l'ordre alphabétique (PhotoCraft : BTreeMap)
     std::map<QString, QString> texts;
     std::map<QString, QStringList> seqs;
+    if (crop.valid() && crop != img::RawCrop{}) {
+        texts["HasCrop"] = "True";
+        texts["CropLeft"] = QString::number(crop.left, 'g', 12);
+        texts["CropTop"] = QString::number(crop.top, 'g', 12);
+        texts["CropRight"] = QString::number(crop.right, 'g', 12);
+        texts["CropBottom"] = QString::number(crop.bottom, 'g', 12);
+        texts["CropAngle"] = QString::number(crop.angle, 'g', 12);
+    }
     texts[QStringLiteral("Version")] = QStringLiteral("18.4");
     texts[QStringLiteral("ProcessVersion")] = QStringLiteral("15.4");
     texts[QStringLiteral("WhiteBalance")] = p.temperature != 0 || p.tint != 0 ? QStringLiteral("Custom") : QStringLiteral("As Shot");

@@ -1532,6 +1532,33 @@ img::Mask SelectMaskDialog::PreviewWorker::baseFor()
     return img::applyEdits(cachedBase, {*liveEdit}, source.width(), source.height(), samplerFor);
 }
 
+void SelectMaskDialog::maskPreviewLayers(img::Document& shown, const img::Mask& coverage, View view, double opacity)
+{
+    const int pw = shown.width(), ph = shown.height();
+    // Pelure d'oignon : seul le calque masqué (avec ses groupes et son contenu) reste visible, masqué par
+    // c + (1 − c)(1 − o) ; Sur les calques : masqué par c
+    const int a = shown.activeOrNone();
+    if (a >= 0 && (view == View::OnionSkin || view == View::OnLayers)) {
+        if (view == View::OnionSkin) {
+            std::vector<bool> keep(static_cast<size_t>(shown.layerCount()), false);
+            for (int i = shown.subtreeStart(a); i <= a; ++i) keep[static_cast<size_t>(i)] = true;
+            for (int p = shown.parentOf(a); p >= 0; p = shown.parentOf(p)) keep[static_cast<size_t>(p)] = true;
+            for (int i = 0; i < shown.layerCount(); ++i)
+                if (!keep[static_cast<size_t>(i)]) shown.layer(i).visible = false;
+        }
+        const double floor = view == View::OnionSkin ? 1 - opacity : 0;
+        std::vector<uint8_t> v(static_cast<size_t>(pw) * ph);
+        for (int y = 0; y < ph; ++y) {
+            uint8_t* row = v.data() + static_cast<size_t>(y) * pw;
+            coverage.readRow(y, 0, pw, row);
+            for (int x = 0; x < pw; ++x) row[x] = static_cast<uint8_t>(std::lround(row[x] + (255 - row[x]) * floor));
+        }
+        img::Layer& l = shown.layer(a);
+        l.background = false; // l'arrière-plan n'a pas de masque : dans l'aperçu, il en prend un
+        l.mask = img::maskFromSelection(img::Mask::fromBytes(pw, ph, v.data(), pw), true);
+    }
+}
+
 void SelectMaskDialog::PreviewWorker::render(const QPromise<void>& job)
 {
     if (job.isCanceled()) return;
@@ -1567,28 +1594,7 @@ void SelectMaskDialog::PreviewWorker::render(const QPromise<void>& job)
             coverage = img::refineMask(smartSampler(proxy, sampleAll), sel, p, brush ? &*brush : nullptr);
         }
         if (job.isCanceled()) return;
-        // Pelure d'oignon : seul le calque masqué (avec ses groupes et son contenu) reste visible, masqué par
-        // c + (1 − c)(1 − o) ; Sur les calques : masqué par c
-        const int a = shown.activeOrNone();
-        if (a >= 0 && (view == View::OnionSkin || view == View::OnLayers)) {
-            if (view == View::OnionSkin) {
-                std::vector<bool> keep(static_cast<size_t>(shown.layerCount()), false);
-                for (int i = shown.subtreeStart(a); i <= a; ++i) keep[static_cast<size_t>(i)] = true;
-                for (int p = shown.parentOf(a); p >= 0; p = shown.parentOf(p)) keep[static_cast<size_t>(p)] = true;
-                for (int i = 0; i < shown.layerCount(); ++i)
-                    if (!keep[static_cast<size_t>(i)]) shown.layer(i).visible = false;
-            }
-            const double floor = view == View::OnionSkin ? 1 - opacity : 0;
-            std::vector<uint8_t> v(static_cast<size_t>(pw) * ph);
-            for (int y = 0; y < ph; ++y) {
-                uint8_t* row = v.data() + static_cast<size_t>(y) * pw;
-                coverage.readRow(y, 0, pw, row);
-                for (int x = 0; x < pw; ++x) row[x] = static_cast<uint8_t>(std::lround(row[x] + (255 - row[x]) * floor));
-            }
-            img::Layer& l = shown.layer(a);
-            l.background = false; // l'arrière-plan n'a pas de masque : dans l'aperçu, il en prend un
-            l.mask = img::maskFromSelection(img::Mask::fromBytes(pw, ph, v.data(), pw), true);
-        }
+        maskPreviewLayers(shown, coverage, view, opacity);
         if (view == View::MarchingAnts) ants = img::outline(coverage);
     }
     if (job.isCanceled()) return;

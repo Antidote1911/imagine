@@ -1,4 +1,6 @@
 #include "lensbatch.h"
+#include "lensprofile.h"
+#include <QMessageBox>
 
 #include "imageprocessor.h"
 #include "session.h"
@@ -15,6 +17,8 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
+#include <QSet>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -63,6 +67,8 @@ void LensBatchSettings::load()
     input = s.value(QStringLiteral("lensBatch/input")).toString();
     output = s.value(QStringLiteral("lensBatch/output")).toString();
     format = s.value(QStringLiteral("lensBatch/format"), format).toString();
+    profilePath = s.value(QStringLiteral("lensBatch/profilePath")).toString();
+    recursive = s.value("lensBatch/recursive", false).toBool();
     matchBest = s.value(QStringLiteral("lensBatch/matchBest"), matchBest).toBool();
     distortion = s.value(QStringLiteral("lensBatch/distortion"), distortion).toBool();
     ca = s.value(QStringLiteral("lensBatch/ca"), ca).toBool();
@@ -77,6 +83,8 @@ void LensBatchSettings::save() const
     s.setValue(QStringLiteral("lensBatch/input"), input);
     s.setValue(QStringLiteral("lensBatch/output"), output);
     s.setValue(QStringLiteral("lensBatch/format"), format);
+    s.setValue(QStringLiteral("lensBatch/profilePath"), profilePath);
+    s.setValue("lensBatch/recursive", recursive);
     s.setValue(QStringLiteral("lensBatch/matchBest"), matchBest);
     s.setValue(QStringLiteral("lensBatch/distortion"), distortion);
     s.setValue(QStringLiteral("lensBatch/ca"), ca);
@@ -87,13 +95,30 @@ void LensBatchSettings::save() const
 
 void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList& errors)
 {
-    if (!QDir().mkpath(st.output)) {
+    if (st.input.isEmpty() || st.output.isEmpty() || !QDir(st.input).exists() || !QDir().mkpath(st.output)) {
         errors << QObject::tr("le dossier « %1 » n'a pas pu être créé").arg(st.output);
         return;
     }
-    for (const QString& path : processorFolderFiles(st.input, false)) {
+    img::LensCalibrations custom;
+    if (!st.matchBest && !st.profilePath.isEmpty()) {
+        custom = readLensCalibrations(lensProfileBytes(st.profilePath));
+        if (custom.empty()) { errors << QObject::tr("Profil LCP non pris en charge ou illisible."); return; }
+    }
+    const QDir input(QDir(st.input).canonicalPath()), output(QDir(st.output).canonicalPath());
+    const bool outputInside = output.path().startsWith(input.path() + '/');
+    QSet<QString> targets;
+    for (const QString& path : processorFolderFiles(input.path(), st.recursive)) {
         const QFileInfo info(path);
+        if (outputInside && info.canonicalFilePath().startsWith(output.path() + '/')) continue;
         const QString stem = info.completeBaseName();
+        QDir folder(output.filePath(input.relativeFilePath(info.absolutePath())));
+        const QString target = folder.absoluteFilePath(stem + '.' + st.format);
+        if (!folder.mkpath(".") || targets.contains(target) || QFileInfo(target) == info ||
+            (QFileInfo::exists(target) && QFileInfo(target).canonicalFilePath().startsWith(input.path() + '/') && !outputInside)) {
+            errors << QObject::tr("Destination indisponible ou en conflit avec une source (%1).").arg(target);
+            continue;
+        }
+        targets.insert(target);
         QString error;
         const QImage source = loadFlat(path, error);
         if (source.isNull()) {
@@ -103,12 +128,11 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         // Le profil d'après la focale du fichier (sans focale : aucun profil)
         img::LensCorrection lc;
         if (st.matchBest) {
-            QFile f(path);
-            if (f.open(QIODevice::ReadOnly)) {
-                const QByteArray bytes = f.read(256 * 1024); // l'EXIF est en tête du fichier
-                const img::CameraInfo cam = img::readCameraInfo(reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
-                if (cam.bestFocal() > 0) lc.profile = img::genericLensProfile(cam.bestFocal());
-            }
+            const auto cam = cameraInfoForFile(path);
+            if (cam.bestFocal() > 0) lc.profile = img::genericLensProfile(cam.bestFocal());
+        } else if (!custom.empty()) {
+            const auto cam = cameraInfoForFile(path);
+            lc.profile = img::interpolateLens(custom, cam.focal > 0 ? cam.focal : cam.focal35, cam.fNumber);
         }
         lc.correctDistortion = st.distortion;
         lc.correctCa = st.ca;
@@ -125,7 +149,6 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
             for (int y = 0; y < h; ++y) std::memcpy(out.scanLine(y), res.data() + static_cast<size_t>(y) * w * 4, static_cast<size_t>(w) * 4);
         }
         QString ext = st.format;
-        const QString target = QDir(st.output).filePath(stem + QLatin1Char('.') + ext);
         // Le profil d'origine ; l'image corrigée est en 8 bits par couche
         const std::vector<uint8_t> profile = [&] {
             const QByteArray b = source.colorSpace().iccProfile();
@@ -142,8 +165,8 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         w2.quality = jpegQuality(12);
         w2.embed = !profile.empty(); // une image sans profil le reste
         const QByteArray bytes = imageio::writeImage(out, profile.empty() ? nullptr : img::IccProfile::parse(profile), ext, w2, error);
-        QFile file(target);
-        if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        QSaveFile file(target);
+        if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
             errors << QStringLiteral("%1 : %2").arg(info.fileName(), bytes.isEmpty() ? error : file.errorString());
             continue;
         }
@@ -181,6 +204,10 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     auto* sources = new QGroupBox(QObject::tr("Fichiers sources"));
     auto* sourcesLayout = new QVBoxLayout(sources);
     sourcesLayout->addLayout(folderRow(QStringLiteral("lensBatchInput"), st.input, QObject::tr("Choisir le dossier source")));
+    auto* recursive = new QCheckBox(QObject::tr("Inclure tous les sous-dossiers"));
+    recursive->setObjectName("lensBatchRecursive");
+    recursive->setChecked(st.recursive);
+    sourcesLayout->addWidget(recursive);
     root->addWidget(sources);
 
     auto* dest = new QGroupBox(QObject::tr("Dossier de destination"));
@@ -206,7 +233,16 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     match->setObjectName(QStringLiteral("lensBatchMatchBest"));
     match->setChecked(st.matchBest);
     auto* lcp = new QPushButton(QObject::tr("Choisir..."));
-    lcp->setEnabled(false); // profils LCP : pas encore lus
+    lcp->setObjectName("lensBatchProfile");
+    if (!st.profilePath.isEmpty()) lcp->setText(QFileInfo(st.profilePath).fileName());
+    QObject::connect(lcp, &QPushButton::clicked, &dlg, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Choisir un profil d’objectif"), st.profilePath, QObject::tr("Profils d’objectif (*.lcp *.LCP)"));
+        if (path.isEmpty()) return;
+        if (!loadLensProfile(path)) { QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Profil LCP non pris en charge ou illisible.")); return; }
+        st.profilePath = path;
+        lcp->setText(QFileInfo(path).fileName());
+        match->setChecked(false);
+    });
     profileLayout->addWidget(match);
     profileLayout->addWidget(lcp);
     profileLayout->addStretch();
@@ -247,6 +283,7 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     root->addWidget(buttons);
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     st.format = type->currentData().toString();
+    st.recursive = recursive->isChecked();
     st.matchBest = match->isChecked();
     st.distortion = distortion->isChecked();
     st.ca = ca->isChecked();

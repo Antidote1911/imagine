@@ -7,6 +7,7 @@
 #include "document.h"
 
 #include "adjustnative.h"
+#include "cameraraw.h"
 #include "blendnative.h"
 #include "layermask.h"
 #include "parallel.h"
@@ -197,6 +198,18 @@ public:
     Buf run(Rect r, int margin = 0)
     {
         const Rect area = input(r, margin);
+        if (planes_ == Planes::None && margin > 0 && area == doc_.bounds() && margin >= std::max(area.w, area.h) &&
+            std::ranges::any_of(doc_.layers(), [](const Layer& l) { return l.adjustment && l.adjustment->needsFullFrame(); })) {
+            const auto pixels = doc_.spatialComposite([&] {
+                Buf full(area);
+                stack(doc_.childrenOf(-1), full, {true, false});
+                return std::move(full.px);
+            });
+            Buf out(r);
+            for (int y = 0; y < r.h; ++y)
+                std::copy_n(pixels->data() + size_t(r.y + y) * area.w + r.x, r.w, out.row(y));
+            return out;
+        }
         Buf b(area);
         stack(doc_.childrenOf(-1), b, {true, false});
         if (r == area) return b;
@@ -553,6 +566,40 @@ private:
 
     void adjust(const Layer& l, Buf& b) const
     {
+        if (l.adjustment->spatial()) {
+            const auto& a = *l.adjustment;
+            CameraRaw settings;
+            if (a.kind == Adjustment::Kind::Grain) {
+                settings.grainAmount = a.grainAmount;
+                settings.grainSize = a.grainSize;
+                settings.grainRoughness = a.grainRoughness;
+            } else if (a.kind == Adjustment::Kind::Light) {
+                settings.exposure = a.exposure;
+                settings.contrast = a.contrast;
+                settings.highlights = a.highlights;
+                settings.shadows = a.shadows;
+                settings.whites = a.whites;
+                settings.blacks = a.blacks;
+            } else if (a.kind == Adjustment::Kind::Vibrance) {
+                settings.temperature = a.temperature;
+                settings.tint = a.tint;
+            } else {
+                settings.clarity = a.clarity;
+                settings.dehaze = a.dehaze;
+            }
+            if (settings.isIdentity()) return;
+            static_assert(sizeof(PxF) == sizeof(float) * 4);
+            std::vector<float> rgba(b.px.size() * 4);
+            std::memcpy(rgba.data(), b.px.data(), b.px.size() * sizeof(PxF));
+            CrInputs inputs;
+            inputs.seed = static_cast<uint32_t>(a.grainSeed);
+            inputs.originX = b.rect.x;
+            inputs.originY = b.rect.y;
+            cameraRawDevelop(rgba, b.rect.w, b.rect.h, settings, inputs, c_.format.sample == SampleType::F32);
+            std::memcpy(b.px.data(), rgba.data(), b.px.size() * sizeof(PxF));
+            // Après la balance des blancs, appliquer la Vibrance historique du calque.
+            if (a.kind != Adjustment::Kind::Vibrance || (a.vibrance == 0 && a.vibranceSaturation == 0)) return;
+        }
         const auto a = preparedAdjustment(l.adjustment, c_, planes_ == Planes::None ? NativeAdjustment::Use::Layer : NativeAdjustment::Use::InkPlanes);
         for (int y = 0; y < b.rect.h; ++y) a->rgba(b.row(y)->data(), b.rect.w, b.rect.x, b.rect.y + y);
     }
@@ -979,7 +1026,7 @@ private:
             }
             if (l.blend != BlendMode::Normal || (l.mask && l.mask->enabled && l.mask->feather > 0)) return false;
             // Un texte, une forme ou un objet dynamique passe par le compositeur, comme dans PhotoCraft
-            if (l.filterLayer || l.fill || l.text || l.smart || (l.adjustment && (!adjustments || !preparedAdjustment(l.adjustment, doc_.color, NativeAdjustment::Use::Layer)->onChannels())))
+            if (l.filterLayer || l.fill || l.text || l.smart || (l.adjustment && (l.adjustment->spatial() || !adjustments || !preparedAdjustment(l.adjustment, doc_.color, NativeAdjustment::Use::Layer)->onChannels())))
                 return false;
             items_.push_back(i);
         }

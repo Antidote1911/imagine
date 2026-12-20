@@ -13,6 +13,9 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - des compilateurs C et C++ 20
 - Qt 6.5 ou plus récent
 - zlib
+- LibRaw (lecture des RAW, paquet `libraw-dev` sous Ubuntu)
+- libheif et ses décodeurs HEVC et AV1 (sous Ubuntu 24.04, `libheif-dev`, `libheif-plugin-libde265`
+  et `libheif-plugin-dav1d`)
 - HarfBuzz 2.0 ou plus récent (menus OpenType)
 - Little CMS 2 (profils ICC) ; téléchargé et construit si le système ne l'a pas
 
@@ -105,6 +108,8 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | Qt | LGPL 3 |
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | licence zlib |
+| libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
+| LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |
 | HarfBuzz | Old MIT ([texte](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([texte](../licenses/LICENSE-lcms2.txt)) |
 | Profils ICC intégrés, de PhotoCraft | CC0 (domaine public) |

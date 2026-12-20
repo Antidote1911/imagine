@@ -2,14 +2,14 @@
 # Qt Advanced Docking System (corrigé dans prepare()), WAMR et PDFium (bibliothèque toute faite, empreinte fixée) sont
 # téléchargés comme sources : la construction n'accède pas au réseau.
 pkgname=imagine-git
-pkgver=0.23.0
+pkgver=0.24.0
 pkgrel=1
 pkgdesc="Layered image editor in C++ 20 and Qt 6, laid out like Photoshop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Antidote1911/imagine"
 license=('MIT OR Apache-2.0' 'LGPL-2.1-only')
-depends=('qt6-base' 'qt6-svg' 'harfbuzz' 'zlib' 'lcms2' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
-makedepends=('git' 'cmake' 'ninja')
+depends=('qt6-base' 'qt6-svg' 'harfbuzz' 'zlib' 'lcms2' 'libraw' 'libheif' 'hicolor-icon-theme' 'shared-mime-info' 'desktop-file-utils')
+makedepends=('git' 'cmake' 'ninja' 'qt6-tools')
 checkdepends=('qt6-base')
 provides=('imagine')
 conflicts=('imagine')

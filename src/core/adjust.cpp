@@ -625,6 +625,9 @@ struct Prepared {
             sampleLut(*a.lut, a.lutSize, c, a.tetrahedral, o);
             return {toByte(o[0]), toByte(o[1]), toByte(o[2]), p.a};
         }
+        case K::Light:
+        case K::ClarityDehaze:
+        case K::Grain: return p; // calcul sur le composite, dans NativeCompositor::adjust
         case K::ReplaceColor: {
             // Plage de couleurs autour de la couleur choisie (tolérance en niveaux), puis le déplacement TSL dosé
             float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
@@ -733,6 +736,65 @@ HueRange HueRange::neutral(int i)
     HueRange r;
     r.bounds = {c - 45, c - 15, c + 15, c + 45};
     return r;
+}
+
+// Teinte ramenée dans un tour et bornes rangées : les rouges passent par zéro.
+std::array<float, 4> canonicalHueBounds(const std::array<float, 4>& b)
+{
+    const auto turn = [](float v) { return v - 360 * std::floor(v / 360); };
+    std::array<float, 4> out{b[0], b[0], b[0], b[0]};
+    for (size_t k = 1; k < 4; ++k) out[k] = std::min(out[k - 1] + turn(b[k] - out[k - 1]), out[0] + 359);
+    const float centre = (out[1] + out[2]) / 2, shift = turn(centre + 30) - 30 - centre;
+    for (float& v : out) v += shift;
+    return out;
+}
+
+void HueRange::slide(int handle, float delta)
+{
+    if (!std::isfinite(delta) || handle < -1 || handle > 3) return;
+    auto b = canonicalHueBounds(bounds);
+    if (handle == -1) {
+        for (auto& v : b) v += std::fmod(delta, 360.f);
+    } else {
+        const float lo = handle ? b[handle - 1] : b[3] - 359;
+        const float hi = handle < 3 ? b[handle + 1] : b[0] + 359;
+        b[handle] = std::clamp(b[handle] + delta, lo, hi);
+    }
+    bounds = canonicalHueBounds(b);
+}
+
+void HueRange::sample(float degrees, Pick mode)
+{
+    if (!std::isfinite(degrees)) return;
+    auto b = canonicalHueBounds(bounds);
+    const float centre = (b[1] + b[2]) / 2;
+    const float delta = wrap(degrees - centre + 180, 360.f) - 180;
+    if (mode == Pick::Center) return slide(-1, delta);
+    if (mode == Pick::Add) {
+        // Étendre la pleine prise par le chemin le plus court, en conservant la largeur du fondu.
+        const float h = centre + delta;
+        if (h < b[1]) {
+            b[3] = std::min(b[3], h + 359);
+            b[0] = std::max(b[3] - 359, b[0] + h - b[1]);
+            b[1] = h;
+        } else if (h > b[2]) {
+            b[0] = std::max(b[0], h - 359);
+            b[3] = std::min(b[0] + 359, b[3] + h - b[2]);
+            b[2] = h;
+        }
+    } else {
+        // Ramener le bord extérieur du côté prélevé jusqu'à la couleur à exclure.
+        const float h = b[0] + wrap(degrees - b[0], 360.f);
+        if (h > b[3]) return;
+        if (h <= centre) {
+            b[1] = std::min(b[2], h + std::max(1.f, b[1] - b[0]));
+            b[0] = h;
+        } else {
+            b[2] = std::max(b[1], h - std::max(1.f, b[3] - b[2]));
+            b[3] = h;
+        }
+    }
+    bounds = canonicalHueBounds(b);
 }
 
 float HueRange::weight(float deg) const
@@ -1218,8 +1280,11 @@ Adjustment adjustmentBrushStart(Adjustment::Kind kind)
     switch (kind) {
     case K::Levels: a.levelsMaster = {20 / 255.0f, 220 / 255.0f, 1, 0, 1}; break;
     case K::Curves: a.curveMaster = {{0.0f, 0.0f}, {127 / 255.0f, 191 / 255.0f}, {1.0f, 1.0f}}; break;
+    case K::Light:
     case K::Exposure: a.exposure = 1; break;
     case K::Vibrance: a.vibrance = 100; break;
+    case K::ClarityDehaze: a.clarity = 50; break;
+    case K::Grain: a.grainAmount = 25; break;
     case K::HueSaturation: a.saturation = 30; break;
     case K::ColorBalance: a.balance[1] = {20, -15, 15}; break; // tons moyens
     case K::ChannelMixer: a.mixer[0] = {0.8f, 0.1f, 0.1f, 0.05f}; break;
@@ -2076,6 +2141,20 @@ template <class IO, class A> void fields(IO& io, A& a)
     io.flag(a.tetrahedral);
     for (auto& v : a.replaceColor) io.num(v);
     io.num(a.fuzziness);
+    if (a.kind == Adjustment::Kind::ClarityDehaze) {
+        io.num(a.clarity);
+        io.num(a.dehaze);
+    } else if (a.kind == Adjustment::Kind::Grain) {
+        io.num(a.grainAmount);
+        io.num(a.grainSize);
+        io.num(a.grainRoughness);
+        io.num(a.grainSeed);
+    } else if (a.kind == Adjustment::Kind::Light) {
+        io.num(a.highlights);
+        io.num(a.shadows);
+        io.num(a.whites);
+        io.num(a.blacks);
+    }
 }
 
 struct Out {
@@ -2199,6 +2278,12 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
     o.w.u32(adj.hueHidden ? 1 : 0);
     if (adj.hueHidden)
         for (float v : *adj.hueHidden) o.w.f(v);
+    // Extension facultative de Vibrance. Les anciennes versions ne lisent que les deux curseurs historiques.
+    if (adj.kind == Adjustment::Kind::Vibrance && (adj.temperature != 0 || adj.tint != 0)) {
+        o.w.u32(0x5742414C); // WBAL
+        o.w.f(adj.temperature);
+        o.w.f(adj.tint);
+    }
     // Puis le fichier de la table de Correspondance de couleurs, tel qu'il a été chargé (marque « LUTF »)
     if (adj.lutSource) {
         o.w.u32(0x4C555446);
@@ -2214,11 +2299,18 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
     In in{Unbytes{data, data + size}};
     if (in.r.u32() != kAdjustmentVersion) return std::nullopt;
     const uint32_t kind = in.r.u32();
-    if (kind > static_cast<uint32_t>(Adjustment::Kind::ReplaceColor)) return std::nullopt;
+    if (kind > static_cast<uint32_t>(Adjustment::Kind::Light)) return std::nullopt;
     Adjustment a;
     a.kind = static_cast<Adjustment::Kind>(kind);
     fields(in, a);
-    if (!in.r.ok) return std::nullopt;
+    if (!in.r.ok || !(std::abs(a.clarity) <= 100 && std::abs(a.dehaze) <= 100)) return std::nullopt;
+    if (a.kind == Adjustment::Kind::Light) {
+        if (!(std::abs(a.exposure) <= 5)) return std::nullopt;
+        for (float v : {a.contrast, a.highlights, a.shadows, a.whites, a.blacks})
+            if (!(std::abs(v) <= 100)) return std::nullopt;
+    }
+    for (float v : {a.grainAmount, a.grainSize, a.grainRoughness})
+        if (!(v >= 0 && v <= 100)) return std::nullopt;
     if (in.r.end - in.r.p >= 4) {
         const uint32_t n = in.r.u32();
         if (n <= 4096 && static_cast<size_t>(in.r.end - in.r.p) >= n) {
@@ -2240,11 +2332,17 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                 a.gradientMidpoints = std::move(mids);
                 in.r = r;
                 if (in.r.end - in.r.p >= 4) a.curvePencil = in.r.u32() == 1;
-                if (in.r.end - in.r.p >= 16 && in.r.u32() == 1) {
+                if (in.r.end - in.r.p >= 4 && in.r.u32() == 1) {
+                    if (in.r.end - in.r.p < 12) return std::nullopt;
                     const float h = in.r.f(), s = in.r.f(), l = in.r.f();
                     if (in.r.ok) a.hueHidden = std::array<float, 3>{h, s, l};
                 }
-                if (in.r.ok && in.r.end - in.r.p >= 12 && in.r.u32() == 0x4C555446) {
+                const auto tag = in.r.ok && in.r.end - in.r.p >= 4 ? in.r.u32() : 0;
+                if (tag == 0x5742414C && a.kind == Adjustment::Kind::Vibrance) {
+                    a.temperature = in.r.f();
+                    a.tint = in.r.f();
+                    if (!in.r.ok || !(std::abs(a.temperature) <= 100 && std::abs(a.tint) <= 100)) return std::nullopt;
+                } else if (tag == 0x4C555446 && in.r.end - in.r.p >= 8) {
                     const uint32_t format = in.r.u32(), n = in.r.u32();
                     if (in.r.ok && format <= static_cast<uint32_t>(LutFormat::Look) && static_cast<size_t>(in.r.end - in.r.p) >= n) {
                         a.lutFormat = static_cast<LutFormat>(format);

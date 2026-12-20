@@ -170,3 +170,16 @@ and the state you reached.
 |---|---|
 | Ctrl+Alt+P, Ctrl+Alt+S, F12 | close the other documents, save a copy, revert to the saved file |
 | Ctrl+K, Ctrl+Shift+K, Ctrl+Alt+Shift+K | preferences, color settings, keyboard shortcuts |
+
+## RAW Develop Filter
+
+| Key | Action |
+|---|---|
+| Z, H | Zoom, Hand |
+| Space + drag, middle mouse button | Pan |
+| Ctrl + drag, Alt + wheel | Zoom to a rectangle, zoom around the pointer |
+| Ctrl + 0, Ctrl + Alt + 0 | Fit in view, actual size |
+| Ctrl + plus or minus | Zoom in or out |
+| U, O | Shadow and highlight clipping |
+| S, then click or drag | Place or move one of nine color samplers |
+| Alt + click a sampler | Remove the sampler |

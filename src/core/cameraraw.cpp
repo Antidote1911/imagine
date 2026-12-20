@@ -17,6 +17,38 @@
 
 namespace img {
 
+uint8_t crClipping(const float* p)
+{
+    if (!(p[3] > 0) || !std::isfinite(p[3])) return 0;
+    unsigned bits = 0;
+    for (int c = 0; c < 3; ++c) {
+        if (!std::isfinite(p[c])) return 0;
+        if (p[c] <= 0) bits |= 1u << c;
+        if (p[c] >= 1) bits |= 8u << c;
+    }
+    return static_cast<uint8_t>(bits);
+}
+
+void CrHistogram::count(const std::vector<float>& pixels)
+{
+    *this = {};
+    for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+        const float* p = &pixels[i];
+        if (!(p[3] > 0) || !std::all_of(p, p + 4, [](float x) { return std::isfinite(x); })) continue;
+        clipped |= crClipping(p);
+        for (int c = 0; c < 3; ++c) ++bins[c][size_t(std::clamp(p[c], 0.f, 1.f) * 255.f + .5f)];
+    }
+}
+
+int crVectorBin(float r, float g, float b)
+{
+    const float hi = std::max({r, g, b}), delta = hi - std::min({r, g, b});
+    if (delta <= std::numeric_limits<float>::epsilon() || hi <= 0 || !std::isfinite(delta)) return 0;
+    float h = (hi == r ? (g - b) / delta : hi == g ? 2 + (b - r) / delta : 4 + (r - g) / delta) / 6;
+    h -= std::floor(h);
+    return std::min(127, int(h * 128)) * 64 + int(std::round(std::clamp(delta / hi, 0.f, 1.f) * 63));
+}
+
 namespace {
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1558,7 +1590,7 @@ struct Grain {
     float cell, roughness, amount;
     uint64_t seed;
     float scale;
-    float coordinate(size_t at) const { return static_cast<float>(at) * scale / cell; }
+    float coordinate(int64_t at) const { return static_cast<float>(at) * scale / cell; }
 };
 
 float valueNoise(float x, float y, uint64_t seed)
@@ -1770,7 +1802,7 @@ void cameraRawDevelop(std::vector<float>& px, int width, int height, const Camer
             for (size_t x = 0; x < w; ++x) {
                 float* q = &px[(y * w + x) * 4];
                 // Échantillonné en coordonnées de la pleine taille, pour qu'un aperçu ressemble au résultat
-                const float fx = g.coordinate(x), fy = g.coordinate(y);
+                const float fx = g.coordinate(int64_t(x) + in.originX), fy = g.coordinate(int64_t(y) + in.originY);
                 const float n = valueNoise(fx, fy, g.seed) * (1.0f - g.roughness)
                                 + valueNoise(fx * kGrainFineOctave, fy * kGrainFineOctave, g.seed + 7) * g.roughness;
                 const float l = clampR(luma(q), 0.0f, 1.0f);

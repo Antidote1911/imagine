@@ -16,6 +16,7 @@ QStringList patterns();
 bool isSuffix(const QString& suffix); // en minuscules
 // Le contenu d'abord : un PSD mal nommé s'ouvre, une image nommée .psd aussi (par Qt)
 bool matches(const QString& path);
+img::PsdReadOptions layerReadOptions(); // contenu des objets dynamiques dans un PSD ou un TIFF à calques
 bool read(const QString& path, img::Document& doc, QString& error, QStringList* notes = nullptr);
 // Écrit dans un fichier temporaire puis remplace. PSB si le nom finit par .psb ; maximize : image fusionnée véritable
 // (Préférences › Gestion des fichiers, si rien n'est demandé)

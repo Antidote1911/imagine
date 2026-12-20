@@ -1,4 +1,5 @@
 #include "lens.h"
+#include <map>
 
 #include "nativepixels.h"
 #include "parallel.h"
@@ -48,8 +49,92 @@ LensProfile genericLensProfile(double focal)
     return p;
 }
 
+double LensModel::radiusSquared(std::array<double, 2> p, Rect f) const
+{
+    const double d = std::max({1, f.w, f.h});
+    const double x = (p[0] - f.x - center[0] * f.w) / (d * focal[0]);
+    const double y = (p[1] - f.y - center[1] * f.h) / (d * focal[1]);
+    return x * x + y * y;
+}
+
+std::array<double, 2> LensModel::map(std::array<double, 2> p, Rect f) const
+{
+    const double d = std::max({1, f.w, f.h});
+    const double cx = f.x + center[0] * f.w, cy = f.y + center[1] * f.h;
+    const double x = (p[0] - cx) / (d * focal[0]), y = (p[1] - cy) / (d * focal[1]);
+    if (fisheye) {
+        const double dx = p[0] - cx, dy = p[1] - cy, r = std::hypot(dx, dy);
+        if (!r) return {cx, cy};
+        const double theta = std::atan2(r, d * std::sqrt(focal[0] * focal[1]));
+        const double t = theta * theta;
+        const double radius = theta * (1 + t * (radial[0] + t * (radial[1] + t * radial[2])));
+        const double factor = d * scale * radius / r;
+        return {cx + dx * focal[0] * factor, cy + dy * focal[1] * factor};
+    }
+    const double r2 = x * x + y * y;
+    const double k = 1 + r2 * (radial[0] + r2 * (radial[1] + r2 * radial[2]));
+    const auto [a, b] = tangential;
+    return {cx + d * focal[0] * scale * (x * k + 2 * a * x * y + b * (r2 + 2 * x * x)),
+            cy + d * focal[1] * scale * (y * k + 2 * b * x * y + a * (r2 + 2 * y * y))};
+}
+
+namespace {
+LensModel blendModels(const LensModel& a, const LensModel& b, double t)
+{
+    LensModel out = a;
+    auto mix = [t](auto& dst, const auto& src) {
+        for (size_t i = 0; i < dst.size(); ++i) dst[i] = std::lerp(dst[i], src[i], t);
+    };
+    mix(out.focal, b.focal);
+    mix(out.center, b.center);
+    mix(out.radial, b.radial);
+    mix(out.tangential, b.tangential);
+    out.scale = std::lerp(a.scale, b.scale, t);
+    return out;
+}
+
+template<class T, class Get>
+LensModel interpolateAxis(const std::map<double, T>& samples, double query, Get get)
+{
+    auto hi = samples.lower_bound(query);
+    if (hi == samples.end()) return get(samples.rbegin()->second);
+    if (hi == samples.begin() || hi->first == query) return get(hi->second);
+    const auto lo = std::prev(hi);
+    return blendModels(get(lo->second), get(hi->second), (query - lo->first) / (hi->first - lo->first));
+}
+} // namespace
+
+std::optional<LensProfile> interpolateLens(const LensCalibrations& data, double focal, double fNumber)
+{
+    if (data.empty()) return {};
+    LensProfile out;
+    out.name = data.front().profile.name;
+    // La grille d’un profil peut être irrégulière. Chaque modèle utilise ses propres mesures,
+    // notamment le vignetage, souvent renseigné pour davantage d’ouvertures que la géométrie.
+    for (size_t k = 0; k < LensModelCount; ++k) {
+        using Stops = std::map<double, const LensCalibration*>;
+        std::map<double, Stops> zoom;
+        for (const auto& c : data) {
+            if (!c.profile.models[k]) continue;
+            const double axis = c.focal > 0 ? std::log(c.focal) : 0.;
+            auto& current = zoom[axis][c.aperture.value_or(0.)];
+            // À focale et ouverture égales, préférer la mesure à la plus grande distance.
+            if (!current || c.distance > current->distance) current = &c;
+        }
+        if (zoom.empty()) continue;
+        out.models[k] = interpolateAxis(zoom, focal > 0 ? std::log(focal) : zoom.begin()->first, [&](const Stops& stops) {
+            return interpolateAxis(stops, fNumber > 0 ? 2 * std::log2(fNumber) : stops.begin()->first,
+                                   [k](const LensCalibration* c) { return *c->profile.models[k]; });
+        });
+    }
+    return out.models[GeometryModel] ? std::optional(out) : std::nullopt;
+}
+
 bool LensCorrection::identity() const
 {
+    if (profile && ((correctDistortion && profile->models[GeometryModel]) ||
+                    (correctCa && (profile->models[RedModel] || profile->models[BlueModel])) ||
+                    (correctVignette && profile->models[VignetteModel]))) return false;
     const bool profiled = profile && ((correctDistortion && (profile->k1 || profile->k2 || profile->p1 || profile->p2)) ||
                                       (correctCa && (profile->caRed || profile->caBlue)) ||
                                       (correctVignette && (profile->vignette[0] || profile->vignette[1] || profile->vignette[2])));
@@ -62,7 +147,13 @@ LensMap::LensMap(const LensCorrection& lc, Rect frame)
     c_ = {frame.x + frame.w / 2.0, frame.y + frame.h / 2.0};
     r_ = std::max(std::hypot(static_cast<double>(frame.w), static_cast<double>(frame.h)), 2.0) / 2;
     const LensProfile prof = lc.profile.value_or(LensProfile{});
+    frame_ = frame;
+    models_ = prof.models;
     const bool d = lc.correctDistortion;
+    if (lc.correctCa && models_[GreenModel]) models_[GeometryModel] = models_[GreenModel];
+    if (!d) models_[GeometryModel].reset();
+    if (!lc.correctCa) { models_[RedModel].reset(); models_[BlueModel].reset(); }
+    if (!lc.correctVignette) models_[VignetteModel].reset();
     // Trapèze x' = x / (1 + h x + g y), y' = y / (1 + h x + g y), en coordonnées normalisées par r
     g_ = -lc.vertical / 100 * 0.5;
     h_ = -lc.horizontal / 100 * 0.5;
@@ -105,7 +196,22 @@ std::optional<LensSample> LensMap::sample(double x, double y) const
     const double t = std::clamp((std::sqrt(rs2) - start) / (1 - start + 1e-9), 0.0, 1.0);
     const double ramp = t * t * (3 - 2 * t);
     const double gain = std::pow(2.0, vigAmount_ * 1.5 * ramp) / falloff;
-    return LensSample{toPx(1), toPx(1 + caR_), toPx(1 + caB_), static_cast<float>(gain)};
+    LensSample s{toPx(1), toPx(1 + caR_), toPx(1 + caB_), static_cast<float>(gain)};
+    if (const auto& m = models_[GeometryModel]) {
+        s.p = m->map(s.p, frame_);
+        s.pr = m->map(s.pr, frame_);
+        s.pb = m->map(s.pb, frame_);
+    }
+    if (const auto& m = models_[RedModel]) s.pr = m->map(s.pr, frame_);
+    if (const auto& m = models_[BlueModel]) s.pb = m->map(s.pb, frame_);
+    if (const auto& m = models_[VignetteModel]) {
+        const double q = m->radiusSquared(s.p, frame_);
+        const auto [a, b, c] = m->radial;
+        s.gain /= static_cast<float>(std::max(.05, 1 + q * (a + q * (b + q * c))));
+    }
+    for (double v : {s.p[0], s.p[1], s.pr[0], s.pr[1], s.pb[0], s.pb[1]})
+        if (!std::isfinite(v) || std::abs(v) > 1e9) return std::nullopt;
+    return s;
 }
 
 double lensAutoScale(const LensCorrection& lc, Rect frame)

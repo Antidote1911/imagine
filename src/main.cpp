@@ -4,6 +4,8 @@
 #include "theme.h"
 
 #include <QIcon>
+#include <QDir>
+#include <QFile>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QImageReader>
@@ -20,6 +22,16 @@ int main(int argc, char** argv)
     format.setBlueBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
+    // Dans les distributions portables, les décodeurs libheif accompagnent le programme.
+    if (!qEnvironmentVariableIsSet("LIBHEIF_PLUGIN_PATH")) {
+        const QDir bin(QCoreApplication::applicationDirPath());
+        for (const auto& relative : {QStringLiteral("../lib/libheif"), QStringLiteral("libheif")}) {
+            const QDir codecs(bin.absoluteFilePath(relative));
+            if (!codecs.exists()) continue;
+            qputenv("LIBHEIF_PLUGIN_PATH", QFile::encodeName(codecs.canonicalPath()));
+            break;
+        }
+    }
     QApplication::setOrganizationName(QStringLiteral("Imagine"));
     QApplication::setApplicationName(QStringLiteral("Imagine"));
     QApplication::setApplicationVersion(QStringLiteral(IMAGINE_VERSION));

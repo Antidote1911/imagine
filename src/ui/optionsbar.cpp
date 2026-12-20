@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "contexttaskbar.h"
 #include "preferences.h"
 #include "session.h"
 #include "valuescrub.h"
@@ -4312,6 +4313,45 @@ void OptionsBar::refreshFramePage()
 
 // Pinceau de réglage, dans l'ordre de Photoshop (relevé par PhotoCraft) : Réglage, Soustraire et Ajouter, forme,
 // pression pour la taille, « Choisir un objet », Incrustation, Opacité, pression pour l'opacité, Flux, aérographe
+// Les deux barres partagent la liste et les commandes, y compris les couleurs d’ajout et de soustraction.
+void OptionsBar::addAdjustmentBrushControls(CommandTaskBar* bar)
+{
+    auto* kind = new QComboBox;
+    kind->setObjectName("adjustmentTaskKind");
+    kind->setAccessibleName(tr("Réglage :"));
+    kind->setModel(adjBrushKind_->model());
+    kind->setMaximumWidth(195);
+    bar->addWidget(kind);
+    connect(kind, &QComboBox::currentIndexChanged, adjBrushKind_, &QComboBox::setCurrentIndex);
+    const auto button = [bar](const char* name, const char* icon, QAbstractButton* original) {
+        auto* b = bar->addText({}, QLatin1String(name), icon);
+        b->setAccessibleName(original->toolTip());
+        b->setToolTip(original->toolTip());
+        b->setCheckable(true);
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        b->setFixedWidth(28);
+        connect(b, &QToolButton::clicked, original, &QAbstractButton::click);
+        return b;
+    };
+    auto* sub = button("adjustmentTaskSubtract", "minus", adjBrushOps_[0]);
+    auto* add = button("adjustmentTaskAdd", "plus", adjBrushOps_[1]);
+    auto* object = button("adjustmentTaskObject", "square-dashed-mouse-pointer", adjBrushChoose_);
+    auto* overlay = button("adjustmentTaskOverlay", "eye", adjBrushOverlay_);
+    const auto sync = [this, kind, sub, add, object, overlay] {
+        const QSignalBlocker block(kind);
+        kind->setCurrentIndex(adjBrushKind_->currentIndex());
+        sub->setChecked(tools_->adjustmentBrush.subtract);
+        add->setChecked(!tools_->adjustmentBrush.subtract);
+        object->setChecked(tools_->adjustmentBrush.chooseObject);
+        overlay->setChecked(tools_->adjustmentBrush.overlay);
+    };
+    connect(this, &OptionsBar::changed, bar, sync);
+    connect(this, &OptionsBar::adjustmentBrushRefreshed, bar, sync);
+    connect(add, &QToolButton::clicked, bar, sync);
+    connect(sub, &QToolButton::clicked, bar, sync);
+    sync();
+}
+
 QWidget* OptionsBar::adjustmentBrushPage()
 {
     auto* w = new QWidget;
@@ -5244,6 +5284,7 @@ void OptionsBar::refresh()
         adjBrushOverlay_->setChecked(ab.overlay);
         adjBrushOpacity_->setValue(static_cast<int>(std::lround(ab.brush.opacity * 100)));
         adjBrushFlow_->setValue(static_cast<int>(std::lround(ab.brush.flow * 100)));
+        emit adjustmentBrushRefreshed();
     }
     if (selectionBrush_) {
         const QSignalBlocker b1(selBrushSize_), b2(selBrushHardness_), b3(selBrushOpacity_);
