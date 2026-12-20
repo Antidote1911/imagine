@@ -47,6 +47,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Pastels et Sous-couche utilisent les quatre reliefs de Placage de texture. Pastels dépose les
       traits sur une seule face du grain. Sous-couche préserve les aplats et montre davantage de
       texture dans les régions contrastées.
+- [x] Contour accentué, Croisillons et Couteau à palette. Sur les quatre mires de la série 10,
+      les 436 rendus coïncident avec les PNG de Photoshop 28.1. Les essais couvrent les teintes
+      saturées, les tailles paires et les passages successifs au bord du document.
 
 ### Version 0.28.0
 
@@ -2020,11 +2023,42 @@ Après rétablissement des réglages dans Photoshop, les cinq aperçus et les ci
 retrouvent les pixels de départ. Voir `comparaisons-final.csv`, `aller-retour.log` et
 `validation.log` dans `build/photocraft-1220/serie9`.
 
+**Série 10.** Le banc local `mesures/pinceaux` compare 38 réglages de Contour accentué,
+36 de Croisillons, 35 de Couteau à palette, 37 de Barbouillage et 38 de Verre.
+
+```bash
+pinceaux="$outil/mesures/pinceaux"
+"$pinceaux/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/pinceaux-rvb"
+"$pinceaux/banc" galerie "$outil/mesures/transitions.png" "$sortie/pinceaux-transitions"
+"$pinceaux/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/pinceaux-textures"
+"$pinceaux/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/pinceaux-rampe"
+for mire in rvb transitions textures rampe
+do
+    "$pinceaux/mesurer" "$sortie/pinceaux-$mire" > "$sortie/pinceaux-$mire.csv" || break
+done
+```
+
+Le 20 décembre 2026, sur la mire couleur en RVB 8 bits au réglage initial, l’écart moyen
+par rapport à Photoshop passe de 7,05 à 0 pour Contour accentué, de 10,69 à 0 pour Croisillons
+et de 9,87 à 0 pour Couteau à palette par rapport à `b5fcee2`. Les 152, 144 et 140 comparaisons
+respectives donnent les mêmes pixels, y compris au bord du document. Contour accentué et
+Couteau à palette tiennent compte de l’arrondi de la teinte et de la saturation de la galerie.
+Croisillons accentue chaque passage avant de tracer le suivant. Couteau à palette tranche
+les égalités de fréquence en faveur du ton le plus sombre.
+
+Les trois filtres sont restés éditables après modification dans Imagine et relecture en PSD et
+PSB. Après rétablissement des réglages dans Photoshop, les trois aperçus et les trois images
+fusionnées concordent au pixel près. Voir `traits.log` et `controle-traits.log`.
+
+Dans `build/photocraft-1220/serie10`, les quatre séries complètes commencent par `images-`.
+Le premier essai sous Wine s’est interrompu pendant la mire des transitions. Écarter les
+dossiers `refs-` de cet essai. La seconde exécution a terminé les quatre mires avec les
+six codes de pinceau explicites. Vérifier `Succes` et les 185 PNG, original compris.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par
-      Barbouillage (10,86 sur 255), Croisillons (10,69), Verre (10,36), Couteau à palette (9,87)
-      et Contour accentué (7,05).
+      Barbouillage (10,86 sur 255) et Verre (10,36).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.

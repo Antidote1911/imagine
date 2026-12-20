@@ -833,7 +833,7 @@ inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 
 inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
 
-template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0)
+template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
 {
     constexpr bool mono = std::is_same_v<T, float>;
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
@@ -846,15 +846,11 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         const auto update = [&](int offset, int delta) {
             const int xx = win.x0 - margin + x + offset * direction - (direction < 0 && length % 2 == 0 ? 1 : 0);
             const int yy = win.y0 - margin + y + offset;
-            const auto a = win.at(xx - 1, yy), b = win.at(xx, yy);
-            if constexpr (mono) {
-                hist[0].add(strokeValue(a), delta);
-                hist[0].add(strokeValue(b), delta);
-            } else {
-                for (size_t c = 0; c < 3; ++c) {
-                    hist[c].add(strokeByte(a[c]), delta);
-                    hist[c].add(strokeByte(b[c]), delta);
-                }
+            for (int col = 0; col < columns; ++col) {
+                const auto p = win.at(xx - col, yy);
+                if constexpr (mono) hist[0].add(strokeValue(p), delta);
+                else
+                    for (size_t c = 0; c < 3; ++c) hist[c].add(strokeByte(p[c]), delta);
             }
         };
         const int begin = -length / 2;
@@ -872,6 +868,62 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         }
     });
     return result;
+}
+
+// L'accentuation en croix lit un pixel supplémentaire autour des traits.
+// Les valeurs arrivent sur 255 et la division entière garde le quart
+// de niveau observé pour les nettetés impaires.
+void sharpenStrokes(Win& win, const std::vector<Px>& source, int sharp)
+{
+    const int w = win.w + 2;
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + 1) * w + (x - win.x0 + 1);
+        for (size_t c = 0; c < 3; ++c) {
+            const float p = source[j][c];
+            const float d = 4 * p - source[j - 1][c] - source[j + 1][c] - source[j - w][c] - source[j + w][c];
+            win.c[i][c] = clamp01(std::floor(p + (static_cast<float>(sharp) * d + 1) / 4) / 255);
+        }
+    });
+}
+
+void crosshatch(Win& win, const Effect& e)
+{
+    const int length = toInt(std::round(e.get("strokeLength")));
+    const int sharp = 2 * toInt(std::round(e.get("sharpness")));
+    const int passes = toInt(std::round(e.get("strength")));
+    const int radius = length / 2 + 2;
+    const int rank = length / 2 - 1;
+    const int x0 = win.x0, y0 = win.y0, width = win.w, height = win.h;
+    // Le premier passage déborde de la marge que reliront les suivants.
+    // Ne jamais recopier un bord déjà accentué pour remplir cette marge.
+    for (int pass = 0; pass < passes; ++pass) {
+        const int border = (passes - pass - 1) * radius;
+        const int margin = border + 2 - (x0 - win.x0);
+        const int w = width + 2 * border + 4, h = height + 2 * border + 4;
+        auto down = diagonalRank<Px>(win, length, rank, 1, margin, 1);
+        auto up = diagonalRank<Px>(win, length, rank, -1, margin, 1);
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (size_t i = y * w; i < (y + 1) * w; ++i)
+                for (size_t c = 0; c < 3; ++c)
+                    down[i][c] = static_cast<float>((strokeByte(down[i][c]) + strokeByte(up[i][c])) / 2);
+        });
+        // Le mélange des diagonales précède la moyenne sur 2 × 2.
+        parallelFor(static_cast<size_t>(h - 2), [&](size_t y) {
+            for (int x = 0; x < w - 2; ++x) {
+                const size_t i = (y + 1) * w + x + 1;
+                for (size_t c = 0; c < 3; ++c) {
+                    const float sum = down[i][c] + down[i - 1][c] + down[i - w][c] + down[i - w - 1][c];
+                    up[y * (w - 2) + x][c] = std::floor(sum / 4);
+                }
+            }
+        });
+        win.x0 = x0 - border;
+        win.y0 = y0 - border;
+        win.w = w - 4;
+        win.h = h - 4;
+        win.c.resize(static_cast<size_t>(win.w) * win.h);
+        sharpenStrokes(win, up, sharp);
+    }
 }
 
 // La balance affecte les tons sombres à la diagonale montante. Le masque
@@ -911,14 +963,7 @@ void angledStrokes(Win& win, const Effect& e)
             }
         });
     }
-    each(win, [&](size_t i, int x, int y) {
-        const size_t j = static_cast<size_t>(y - win.y0 + 1) * w + (x - win.x0 + 1);
-        for (size_t c = 0; c < 3; ++c) {
-            const float p = down[j][c];
-            const float d = 4 * p - down[j - 1][c] - down[j + 1][c] - down[j - w][c] - down[j + w][c];
-            win.c[i][c] = clamp01(std::floor(p + (static_cast<float>(sharp) * d + 1) / 4) / 255);
-        }
-    });
+    sharpenStrokes(win, down, sharp);
 }
 
 // La médiane s'applique à la source prolongée. Prolonger la médiane
@@ -951,18 +996,127 @@ std::vector<uint8_t> medianPlane(const Win& win, size_t channel, int side, int m
     return result;
 }
 
-void glowingEdges(Win& win, const Effect& e)
+// Sur les mires de la galerie, le passage par TSV arrondit la saturation
+// à l'octet et découpe la teinte en secteurs de 43 unités. Même à valeur
+// inchangée, les primaires peuvent bouger de quelques niveaux.
+Px galleryTint(const Px& p, int value)
+{
+    const int r = strokeByte(p[0]), g = strokeByte(p[1]), b = strokeByte(p[2]);
+    const int peak = std::max({r, g, b}), delta = peak - std::min({r, g, b});
+    const int level = std::clamp(value, 0, 255);
+    const float v = static_cast<float>(level);
+    if (delta == 0) return grey(v / 255);
+    const int saturation = (255 * delta + peak / 2) / peak;
+    int hue = peak == r ? 43 * (g - b) / delta
+            : peak == g ? 85 + 43 * (b - r) / delta
+                        : 170 + 43 * (r - g) / delta;
+    if (hue < 0) hue += 256;
+    const int offset = (hue % 43) * 6;
+    const float low = static_cast<float>((level * (255 - saturation)) >> 8);
+    const float down = static_cast<float>((level * (65535 - saturation * offset)) >> 16);
+    const float up = static_cast<float>((level * (65535 - saturation * (255 - offset))) >> 16);
+    Px rgb;
+    switch (hue / 43) {
+    case 0: rgb = {v, up, low}; break;
+    case 1: rgb = {down, v, low}; break;
+    case 2: rgb = {low, v, up}; break;
+    case 3: rgb = {low, down, v}; break;
+    case 4: rgb = {up, low, v}; break;
+    default: rgb = {v, low, down}; break;
+    }
+    return map(rgb, [](float c) { return c / 255; });
+}
+
+// Niveau le plus fréquent dans un carré. En cas d'égalité, garder le
+// premier niveau (le plus sombre). La source comprend déjà la marge
+// nécessaire, qui est consommée à chaque passage.
+std::vector<uint8_t> localMode(const std::vector<uint8_t>& src, int w, int h, int side)
+{
+    const int stride = w + 2 * (side / 2);
+    std::vector<uint8_t> out(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        std::array<int, 256> counts{};
+        for (int j = 0; j < side; ++j)
+            for (int x = 0; x < side; ++x) ++counts[src[(y + j) * stride + x]];
+        int best = 0;
+        bool search = true;
+        for (int x = 0; x < w; ++x) {
+            if (x != 0) {
+                for (int j = 0; j < side; ++j) {
+                    const auto* row = src.data() + (y + j) * stride + x - 1;
+                    const int a = row[0], b = row[side];
+                    if (a == b) continue;
+                    --counts[a];
+                    ++counts[b];
+                    if (a == best) search = true;
+                    if (counts[b] > counts[best] || (counts[b] == counts[best] && b < best)) best = b;
+                }
+            }
+            if (search) {
+                best = static_cast<int>(std::max_element(counts.begin(), counts.end()) - counts.begin());
+                search = false;
+            }
+            out[y * w + x] = static_cast<uint8_t>(best);
+        }
+    });
+    return out;
+}
+
+void paletteKnife(Win& win, const Effect& e)
+{
+    const int size = toInt(std::round(e.get("strokeSize")));
+    const int passes = 4 - toInt(std::round(e.get("strokeDetail")));
+    const int softness = toInt(std::round(e.get("softness")));
+    const int margin = softness > 0 ? 1 : 0;
+    int pad = passes * (size / 2) + margin;
+    int w = win.w + 2 * pad, h = win.h + 2 * pad;
+    std::vector<uint8_t> value(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x)
+            value[y * w + x] = static_cast<uint8_t>(strokeValue(win.at(win.x0 + x - pad, win.y0 + static_cast<int>(y) - pad)));
+    });
+    for (int pass = 0; pass < passes && size > 1; ++pass) {
+        pad -= size / 2;
+        w = win.w + 2 * pad;
+        h = win.h + 2 * pad;
+        value = localMode(value, w, h, size);
+    }
+    // La couleur provient d'une seule moyenne des canaux de la source,
+    // quel que soit le nombre de passages sur la valeur.
+    Win color{win.x0 - margin, win.y0 - margin, w, h, std::vector<Px>(value.size())};
+    std::vector<float> channel(value.size());
+    for (size_t c = 0; c < 3; ++c) {
+        each(color, [&](size_t i, int x, int y) {
+            channel[i] = static_cast<float>(strokeByte(win.at(x, y)[c]));
+        });
+        squareAverage(channel, w, h, size, 1);
+        for (size_t i = 0; i < channel.size(); ++i) color.c[i][c] = channel[i] / 255;
+    }
+    each(color, [&](size_t i, int, int) { color.c[i] = galleryTint(color.c[i], value[i]); });
+    if (softness == 0) {
+        win.c.swap(color.c);
+        return;
+    }
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - color.y0) * w + (x - color.x0);
+        for (size_t c = 0; c < 3; ++c) {
+            const auto v = [&](size_t k) { return strokeByte(color.c[k][c]); };
+            const int sum = (11 - softness) * v(j) + v(j - 1) + v(j + 1) + v(j - w) + v(j + w);
+            win.c[i][c] = static_cast<float>(sum / (15 - softness)) / 255;
+        }
+    });
+}
+
+void galleryEdges(Win& win, const Effect& e)
 {
     const int width = toInt(std::round(e.get("edgeWidth")));
     const int side = toInt(std::round(e.get("smoothness")));
     const int brightness = toInt(std::round(e.get("edgeBrightness")));
     const int margin = (width + 1) / 2, w = win.w + 2 * margin, h = win.h + 2 * margin;
-    // Le contour mesure l'étendue locale de chaque canal. Séparer les
-    // deux axes évite de relire tout le carré à chaque pixel.
+    // Séparer les axes évite de relire tout le carré à chaque pixel.
     struct Range { uint8_t low, high; };
     std::vector<Range> rows(static_cast<size_t>(win.w) * h);
-    for (size_t c = 0; c < 3; ++c) {
-        const auto plane = medianPlane(win, c, side, margin);
+    const auto ranges = [&](const std::vector<uint8_t>& plane, auto write) {
         parallelFor(static_cast<size_t>(h), [&](size_t y) {
             for (int x = 0; x < win.w; ++x) {
                 const auto* p = plane.data() + y * w + x;
@@ -977,7 +1131,32 @@ void glowingEdges(Win& win, const Effect& e)
                 low = std::min(low, row.low);
                 high = std::max(high, row.high);
             }
-            win.c[i][c] = static_cast<float>(std::min(255, ((high - low) * brightness + 1) / 2)) / 255;
+            write(i, high - low);
+        });
+    };
+    // Contour lumineux mesure l'étendue de chaque canal. Contour accentué
+    // mesure celle de la valeur après avoir lissé les canaux séparément.
+    std::vector<uint8_t> tone;
+    for (size_t c = 0; c < 3; ++c) {
+        auto plane = medianPlane(win, c, side, margin);
+        if (e.filter == GlowingEdges) {
+            ranges(plane, [&](size_t i, int range) {
+                win.c[i][c] = static_cast<float>(std::min(255, (range * brightness + 1) / 2)) / 255;
+            });
+            continue;
+        }
+        each(win, [&](size_t i, int x, int y) {
+            const size_t j = static_cast<size_t>(y - win.y0 + margin) * w + (x - win.x0 + margin);
+            win.c[i][c] = static_cast<float>(plane[j]) / 255;
+        });
+        if (c == 0) tone.swap(plane);
+        else
+            for (size_t i = 0; i < tone.size(); ++i) tone[i] = std::max(tone[i], plane[i]);
+    }
+    if (e.filter == AccentedEdges) {
+        ranges(tone, [&](size_t i, int range) {
+            const int change = (range * std::abs(brightness - 25) + 2) / 4;
+            win.c[i] = galleryTint(win.c[i], strokeValue(win.c[i]) + (brightness < 25 ? -change : change));
         });
     }
 }
@@ -1634,16 +1813,17 @@ int reach(const std::vector<Effect>& effects)
             break;
         }
         case PaintDaubs: r = kuwaharaReach(daubsRadius(e)) + gs(1.5f) + 1; break;
-        case PaletteKnife: r = kuwaharaReach(toSize(std::max(g("strokeSize") / 3, 1.0f))) + gs(g("softness") * 0.5f); break;
+        case PaletteKnife:
+            r = (toInt(std::round(g("strokeSize"))) / 2) * (4 - toInt(std::round(g("strokeDetail")))) + (g("softness") >= 0.5f ? 1 : 0);
+            break;
         case PosterEdges: return 1 << 20; // seuil des contours sur toute l'image
         case SmudgeStick: r = toInt(g("strokeLength") * 1.5f) + 2; break;
         case Sponge: r = kuwaharaReach(1 + toSize(g("brushSize"))); break;
         case Underpainting: r = std::max(7, coverageRadius(e)); break;
         case Fresco:
         case Watercolor: return 1 << 20; // contraste sur toute l'image
-        case AccentedEdges: r = gs(0.4f + g("smoothness") * 0.3f) + gs(g("edgeWidth") * 0.5f) + 2; break;
         case AngledStrokes: r = toInt(std::round(g("strokeLength"))) / 2 + 2; break;
-        case Crosshatch: r = toInt(g("strokeLength") / 3) + gs(1.0f) + 2; break;
+        case Crosshatch: r = (toInt(std::round(g("strokeLength"))) / 2 + 2) * toInt(std::round(g("strength"))); break;
         case DarkStrokes:
         case SumiE:
         case InkOutlines: return 1 << 20; // histogramme sur toute l'image
@@ -1662,6 +1842,7 @@ int reach(const std::vector<Effect>& effects)
         case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
+        case AccentedEdges:
         case GlowingEdges: r = toInt(std::round(g("smoothness"))) / 2 + (toInt(std::round(g("edgeWidth"))) + 1) / 2; break;
         case Patchwork: r = toInt(std::ceil(patchSize(e))) + 2; break;
         case StainedGlass: r = toInt(std::ceil(glassCell(e) * 2.5f)) + 2; break;
@@ -1727,13 +1908,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         }
         break;
     }
-    case PaletteKnife: {
-        kuwahara(win, toSize(std::max(g("strokeSize") / 3, 1.0f)));
-        const float levels = 2 + g("strokeDetail") * 3;
-        for (Px& p : win.c) p = map(p, [levels](float v) { return posterize(v, levels) * 0.5f + v * 0.5f; });
-        blur3(win.c, w, h, g("softness") * 0.5f);
-        break;
-    }
+    case PaletteKnife: paletteKnife(win, e); break;
     case PlasticWrap: plasticWrap(win, e, bounds); break;
     case PosterEdges: posterEdges(win, e); break;
     case RoughPastels: roughPastels(win, e); break;
@@ -1760,34 +1935,10 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     case Fresco:
     case Watercolor: paintStrokes(win, e); break;
     // ---- Contours
-    case AccentedEdges: {
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 0.4f + g("smoothness") * 0.3f);
-        std::vector<float> edge = gradMag(l, w, h);
-        blur1(edge, w, h, g("edgeWidth") * 0.5f);
-        const float eb = g("edgeBrightness") / 50;
-        each(win, [&](size_t i, int, int) {
-            const float k = clamp01(edge[i] * 6);
-            win.c[i] = eb >= 0.5f ? map(win.c[i], [&](float v) { return v + (1 - v) * k * (eb - 0.5f) * 2; })
-                                  : map(win.c[i], [&](float v) { return v * (1 - k * (0.5f - eb) * 2); });
-        });
-        break;
-    }
+    case AccentedEdges:
+    case GlowingEdges: galleryEdges(win, e); break;
     case AngledStrokes: angledStrokes(win, e); break;
-    case Crosshatch: {
-        const size_t r = toSize(g("strokeLength") / 3);
-        const float st = g("strength");
-        each(win, [&](size_t i, int x, int y) {
-            const float n = (hash01(x, y, 0, 81) - 0.5f) * 0.12f * st;
-            win.c[i] = map(win.c[i], [n](float v) { return v + n; });
-        });
-        std::vector<Px> a = win.c;
-        lineBlur3(a, w, h, {1, 1}, r);
-        lineBlur3(win.c, w, h, {1, -1}, r);
-        for (size_t i = 0; i < count; ++i) win.c[i] = mix(a[i], win.c[i], 0.5f);
-        unsharp(win, 1.0f, g("sharpness") / 20 * 3);
-        break;
-    }
+    case Crosshatch: crosshatch(win, e); break;
     case DarkStrokes: darkStrokes(win, e); break;
     case InkOutlines: inkOutlines(win, e); break;
     case Spatter: {
@@ -1933,7 +2084,6 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     // ---- Esthétiques et Textures
-    case GlowingEdges: glowingEdges(win, e); break;
     case Craquelure: {
         const float sp = g("crackSpacing"), dep = g("crackDepth") / 10, bri = g("crackBrightness") / 10;
         const float cell = sp * 1.3f + 1, width = 0.8f + dep * 0.8f;

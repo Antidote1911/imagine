@@ -21771,6 +21771,88 @@ void testFilterGallery()
         e.set("directionBalance", 0);
         CHECK((corner() == std::array<int, 6>{}));
     }
+    // Couteau à palette. Avec dix échantillons, cinq de chaque
+    // côté, la valeur la plus sombre gagne. Le mélange des teintes
+    // reste le même quand le détail impose plusieurs passages.
+    {
+        auto e = g::makeEffect(g::find("paletteKnife"));
+        const auto step = [&](bool color) {
+            img::FloatImage p(96 * 4, 1);
+            for (int x = 0; x < 96; ++x) {
+                if (color) p[4 * x + (x < 48 ? 1 : 0)] = p[4 * x + 2] = 0;
+                else std::fill_n(&p[4 * x], 3, (x < 48 ? 119.f : 136.f) / 255);
+            }
+            g::apply({e}, p, 96, 1, 0, 0, {0, 0, 96, 1});
+            std::array<int, 6> out{};
+            for (size_t j = 0; j < out.size(); ++j)
+                out[j] = int(std::lround(255 * p[4 * (47 + j / 3) + j % 3]));
+            return out;
+        };
+        CHECK((step(true) == std::array{255, 234, 0, 237, 255, 0}));
+        e.set("strokeDetail", 1);
+        CHECK(g::reach({e}) == 36);
+        CHECK((step(true) == std::array{255, 234, 0, 237, 255, 0}));
+        e.set("strokeDetail", 3);
+        e.set("softness", 10);
+        CHECK((step(false) == std::array{122, 122, 122, 132, 132, 132}));
+        e.set("softness", 0);
+        e.set("strokeSize", 10);
+        CHECK((step(false) == std::array{119, 119, 119, 119, 119, 119}));
+    }
+    // Croisillons sur le même damier. Chaque passage reprend le trait
+    // accentué du précédent, jusque dans la marge à gauche du document.
+    {
+        auto e = g::makeEffect(g::find("crosshatch"));
+        const auto left = [&](int strength) {
+            e.set("strength", float(strength));
+            img::FloatImage p(32 * 32 * 4, 1);
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 32; ++x)
+                    std::fill_n(&p[4 * (y * 32 + x)], 3, (x / 8 + y / 8) % 2 ? 1.f : 0.f);
+            g::apply({e}, p, 32, 32, -4, 7, {-4, 7, 32, 32});
+            std::array<int, 8> out{};
+            for (size_t j = 0; j < out.size(); ++j) out[j] = int(std::lround(255 * p[4 * (9 * 32 + j)]));
+            return out;
+        };
+        CHECK((left(1) == std::array{124, 124, 124, 124, 127, 127, 127, 127}));
+        CHECK((left(2) == std::array{0, 0, 0, 0, 0, 255, 255, 0}));
+        e.set("strokeLength", 8);
+        CHECK((left(1) == std::array{124, 124, 124, 124, 124, 127, 127, 127}));
+        e.set("strokeLength", 9);
+        e.set("sharpness", 0);
+        CHECK((left(3) == std::array{0, 0, 0, 0, 2, 11, 25, 38}));
+        CHECK(g::reach({e}) == 18);
+    }
+    // Contour accentué applique la médiane avant de calculer la valeur TSV.
+    // Les arrondis de la galerie sont visibles même à luminosité neutre.
+    {
+        auto e = g::makeEffect(g::find("accentedEdges"));
+        e.set("edgeBrightness", 25);
+        const auto color = [&](int red, int green, int blue) {
+            img::FloatImage p{float(red) / 255, float(green) / 255, float(blue) / 255, 0.3f};
+            g::apply({e}, p, 1, 1, -3, 5, {-3, 5, 1, 1});
+            CHECK(p[3] == 0.3f);
+            return std::array<int, 3>{int(std::lround(255 * p[0])), int(std::lround(255 * p[1])), int(std::lround(255 * p[2]))};
+        };
+        CHECK((color(255, 0, 0) == std::array{255, 1, 0}));
+        CHECK((color(0, 255, 0) == std::array{4, 255, 0}));
+        CHECK((color(0, 0, 255) == std::array{0, 10, 255}));
+        CHECK((color(255, 0, 255) == std::array{246, 0, 255}));
+        CHECK((color(19, 88, 127) == std::array{18, 91, 127}));
+        CHECK((color(0, 0, 0) == std::array{0, 0, 0}));
+        const auto step = [&](int brightness) {
+            e.set("edgeBrightness", float(brightness));
+            img::FloatImage p(32 * 4, 1.f);
+            for (int x = 0; x < 32; ++x) std::fill_n(&p[4 * x], 3, (x < 16 ? 119.f : 136.f) / 255);
+            g::apply({e}, p, 32, 1, 0, 0, {0, 0, 32, 1});
+            CHECK(p[14 * 4] == 119.f / 255 && p[17 * 4] == 136.f / 255);
+            return std::array{int(std::lround(p[15 * 4] * 255)), int(std::lround(p[16 * 4] * 255))};
+        };
+        CHECK((step(0) == std::array{13, 30}));
+        CHECK((step(25) == std::array{119, 136}));
+        CHECK((step(38) == std::array{174, 191}));
+        CHECK((step(50) == std::array{225, 242}));
+    }
     // Contour lumineux, marche de 17 niveaux sur un seul canal. Une
     // médiane paire décale la marche, une largeur impaire étend le trait.
     {
@@ -22037,7 +22119,7 @@ void testFilterGallery()
     }
     // Même éclairage et mêmes traits sur une tuile avec sa marge et sur
     // l'image entière, y compris pour un noyau de taille paire.
-    for (const char* key : {"plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

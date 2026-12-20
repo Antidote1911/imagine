@@ -935,6 +935,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
   couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
   sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.
+  Contour accentué assombrit les bords sous 25 et les éclaircit au-dessus. À 25, il reste
+  le lissage médian. Croisillons superpose jusqu’à trois passages de traits en diagonale.
+  Couteau à palette reprend la valeur la plus fréquente dans le voisinage. La taille du trait
+  détermine aussi la zone où les couleurs se mélangent.
   Dans Diagonales, la balance répartit les traits montants et descendants selon les tons de
   l’image. La netteté accentue le résultat. Contour lumineux lisse chaque canal par une médiane,
   puis éclaire les écarts locaux selon la largeur et la luminosité choisies.

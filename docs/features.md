@@ -852,6 +852,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Photocopy fills flat areas with the background color and draws edges in the foreground color.
   In Poster Edges, posterization adjusts the number of tones while preserving hue.
   Edge intensity controls the proportion of edges that turn black.
+  Accented Edges darkens edges below 25 and lightens them above 25. At 25, median smoothing
+  still applies. Crosshatch builds up to three passes of diagonal strokes. Palette Knife uses
+  the most frequent local brightness value. Stroke size also controls the area used to blend colors.
   In Angled Strokes, Direction Balance assigns rising and falling strokes according to image
   tones. Sharpness then accentuates the result. Glowing Edges applies a median filter to each
   channel and highlights local differences using the selected edge width and brightness.
