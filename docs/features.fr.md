@@ -935,6 +935,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
   couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
   sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.
+  Dans Diagonales, la balance répartit les traits montants et descendants selon les tons de
+  l’image. La netteté accentue le résultat. Contour lumineux lisse chaque canal par une médiane,
+  puis éclaire les écarts locaux selon la largeur et la luminosité choisies.
   Fresque et Aquarelle renforcent les ombres dans les détails fins. Le contraste tient compte
   de toute l’image, même quand elle ne contient ni noir ni blanc. Placage de texture et Crayon
   Conté partagent quatre reliefs calculés par Imagine. Leur grain peut différer de celui de Photoshop.

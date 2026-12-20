@@ -889,18 +889,19 @@ inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 
 inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
 
-template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction)
+template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0)
 {
     constexpr bool mono = std::is_same_v<T, float>;
-    std::vector<T> result(win.c.size());
-    parallelFor(static_cast<size_t>(win.w + win.h - 1), [&](size_t line) {
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    std::vector<T> result(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(w + h - 1), [&](size_t line) {
         const int start = static_cast<int>(line);
-        int x = start < win.w ? start : (direction > 0 ? 0 : win.w - 1);
-        int y = std::max(0, start - win.w + 1);
+        int x = start < w ? start : (direction > 0 ? 0 : w - 1);
+        int y = std::max(0, start - w + 1);
         std::array<StrokeHistogram, mono ? 1 : 3> hist;
         const auto update = [&](int offset, int delta) {
-            const int xx = win.x0 + x + offset * direction;
-            const int yy = win.y0 + y + offset;
+            const int xx = win.x0 - margin + x + offset * direction - (direction < 0 && length % 2 == 0 ? 1 : 0);
+            const int yy = win.y0 - margin + y + offset;
             const auto a = win.at(xx - 1, yy), b = win.at(xx, yy);
             if constexpr (mono) {
                 hist[0].add(strokeValue(a), delta);
@@ -915,11 +916,11 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         const int begin = -length / 2;
         for (int j = 0; j < length; ++j) update(begin + j, 1);
         for (;;) {
-            auto& out = result[static_cast<size_t>(y) * win.w + x];
+            auto& out = result[static_cast<size_t>(y) * w + x];
             if constexpr (mono) out = static_cast<float>(hist[0].select(rank)) / 255;
             else
                 for (size_t c = 0; c < 3; ++c) out[c] = static_cast<float>(hist[c].select(rank)) / 255;
-            if (y + 1 == win.h || x + direction < 0 || x + direction == win.w) break;
+            if (y + 1 == h || x + direction < 0 || x + direction == w) break;
             update(begin, -1);
             update(begin + length, 1);
             x += direction;
@@ -927,6 +928,114 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         }
     });
     return result;
+}
+
+// La balance affecte les tons sombres à la diagonale montante. Le masque
+// de direction est lissé sur 3 × 3, puis les deux contributions sont
+// arrondies séparément avant l'accentuation en croix.
+void angledStrokes(Win& win, const Effect& e)
+{
+    const int length = toInt(std::round(e.get("strokeLength")));
+    // À 100 %, les deux derniers gris restent sur la diagonale descendante.
+    const int threshold = 3 * (std::min(254, toInt(e.get("directionBalance") * 255 / 100)) - 1);
+    const int sharp = toInt(std::round(e.get("sharpness")));
+    const int w = win.w + 2, h = win.h + 2;
+    auto down = diagonalRank<Px>(win, length, length - 1, 1, 1);
+    {
+        const auto up = diagonalRank<Px>(win, length, length - 1, -1, 1);
+        std::vector<uint8_t> dark(static_cast<size_t>(w + 2) * (h + 2));
+        parallelFor(static_cast<size_t>(h + 2), [&](size_t row) {
+            for (int x = 0; x < w + 2; ++x) {
+                const auto p = win.at(win.x0 + x - 2, win.y0 + static_cast<int>(row) - 2);
+                dark[row * (w + 2) + x] = strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) <= threshold;
+            }
+        });
+        parallelFor(static_cast<size_t>(h), [&](size_t row) {
+            for (int x = 0; x < w; ++x) {
+                int count = 0;
+                for (int j = 0; j < 3; ++j) {
+                    const auto* p = dark.data() + (row + j) * (w + 2) + x;
+                    count += p[0] + p[1] + p[2];
+                }
+                const int weight = (255 * count + 8) / 9;
+                const size_t i = row * w + x;
+                for (size_t c = 0; c < 3; ++c) {
+                    const int a = (strokeByte(up[i][c]) * weight + 127) / 255;
+                    const int b = (strokeByte(down[i][c]) * (255 - weight) + 127) / 255;
+                    down[i][c] = static_cast<float>(a + b);
+                }
+            }
+        });
+    }
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + 1) * w + (x - win.x0 + 1);
+        for (size_t c = 0; c < 3; ++c) {
+            const float p = down[j][c];
+            const float d = 4 * p - down[j - 1][c] - down[j + 1][c] - down[j - w][c] - down[j + w][c];
+            win.c[i][c] = clamp01(std::floor(p + (static_cast<float>(sharp) * d + 1) / 4) / 255);
+        }
+    });
+}
+
+// La médiane s'applique à la source prolongée. Prolonger la médiane
+// elle-même changerait les contours qui touchent un bord de l'image.
+std::vector<uint8_t> medianPlane(const Win& win, size_t channel, int side, int margin)
+{
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    const int stride = w + side - 1;
+    const int pad = margin + side / 2;
+    std::vector<uint8_t> src(static_cast<size_t>(stride) * (h + side - 1));
+    parallelFor(static_cast<size_t>(h + side - 1), [&](size_t y) {
+        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < stride; ++x) src[y * stride + x] = static_cast<uint8_t>(strokeByte(row[std::clamp(x - pad, 0, win.w - 1)][channel]));
+    });
+    if (side == 1) return src;
+    std::vector<uint8_t> result(static_cast<size_t>(w) * h);
+    const int rank = (side * side - 1) / 2;
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        StrokeHistogram hist;
+        const auto update = [&](int x, int delta) {
+            for (int j = 0; j < side; ++j) hist.add(src[(y + j) * stride + x], delta);
+        };
+        for (int x = 0; x < side - 1; ++x) update(x, 1);
+        for (int x = 0; x < w; ++x) {
+            update(x + side - 1, 1);
+            result[y * w + x] = static_cast<uint8_t>(hist.select(rank));
+            update(x, -1);
+        }
+    });
+    return result;
+}
+
+void glowingEdges(Win& win, const Effect& e)
+{
+    const int width = toInt(std::round(e.get("edgeWidth")));
+    const int side = toInt(std::round(e.get("smoothness")));
+    const int brightness = toInt(std::round(e.get("edgeBrightness")));
+    const int margin = (width + 1) / 2, w = win.w + 2 * margin, h = win.h + 2 * margin;
+    // Le contour mesure l'étendue locale de chaque canal. Séparer les
+    // deux axes évite de relire tout le carré à chaque pixel.
+    struct Range { uint8_t low, high; };
+    std::vector<Range> rows(static_cast<size_t>(win.w) * h);
+    for (size_t c = 0; c < 3; ++c) {
+        const auto plane = medianPlane(win, c, side, margin);
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (int x = 0; x < win.w; ++x) {
+                const auto* p = plane.data() + y * w + x;
+                const auto [low, high] = std::minmax_element(p, p + width + 1);
+                rows[y * win.w + x] = {*low, *high};
+            }
+        });
+        each(win, [&](size_t i, int, int) {
+            auto [low, high] = rows[i];
+            for (int j = 1; j <= width; ++j) {
+                const auto& row = rows[i + static_cast<size_t>(j) * win.w];
+                low = std::min(low, row.low);
+                high = std::max(high, row.high);
+            }
+            win.c[i][c] = static_cast<float>(std::min(255, ((high - low) * brightness + 1) / 2)) / 255;
+        });
+    }
 }
 
 // Le contraste porte sur la valeur TSV après le tracé. Même à intensité
@@ -1472,7 +1581,7 @@ int reach(const std::vector<Effect>& effects)
         case Fresco:
         case Watercolor: return 1 << 20; // contraste sur toute l'image
         case AccentedEdges: r = gs(0.4f + g("smoothness") * 0.3f) + gs(g("edgeWidth") * 0.5f) + 2; break;
-        case AngledStrokes: r = gs(0.8f) + toInt(std::max(g("strokeLength"), 3.0f) / 2) + gs(1.0f) + 3; break;
+        case AngledStrokes: r = toInt(std::round(g("strokeLength"))) / 2 + 2; break;
         case Crosshatch: r = toInt(g("strokeLength") / 3) + gs(1.0f) + 2; break;
         case DarkStrokes:
         case SumiE:
@@ -1491,7 +1600,7 @@ int reach(const std::vector<Effect>& effects)
         case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
-        case GlowingEdges: r = gs(0.3f + g("smoothness") * 0.25f) + gs(g("edgeWidth") * 0.4f) + 2; break;
+        case GlowingEdges: r = toInt(std::round(g("smoothness"))) / 2 + (toInt(std::round(g("edgeWidth"))) + 1) / 2; break;
         case Patchwork: r = toInt(std::ceil(patchSize(e))) + 2; break;
         case StainedGlass: r = toInt(std::ceil(glassCell(e) * 2.5f)) + 2; break;
         default: break;
@@ -1640,21 +1749,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case AngledStrokes: {
-        const float len = std::max(g("strokeLength"), 3.0f), bal = g("directionBalance") / 100;
-        Win src{win.x0, win.y0, w, h, win.c};
-        blur3(src.c, w, h, 0.8f);
-        const std::vector<float> l = src.lum();
-        each(win, [&](size_t i, int x, int y) {
-            const float k = smoothstep(1 - bal - 0.05f, 1 - bal + 0.05f, l[i]);
-            const Px down = paintStroke(src, x, y, {1, 1}, len, 2, 83).first;
-            const Px up = paintStroke(src, x, y, {1, -1}, len, 2, 84).first;
-            const float n = (strokes(x, y, {1, 1}, len * 0.5f, 0.7f, 85) - 0.5f) * (1 - k) + (strokes(x, y, {1, -1}, len * 0.5f, 0.7f, 86) - 0.5f) * k;
-            win.c[i] = map(mix(down, up, k), [n](float v) { return v + n * 0.1f; });
-        });
-        unsharp(win, 1.0f, 0.2f + g("sharpness") / 10 * 2.3f);
-        break;
-    }
+    case AngledStrokes: angledStrokes(win, e); break;
     case Crosshatch: {
         const size_t r = toSize(g("strokeLength") / 3);
         const float st = g("strength");
@@ -1814,20 +1909,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     // ---- Esthétiques et Textures
-    case GlowingEdges: {
-        blur3(win.c, w, h, 0.3f + g("smoothness") * 0.25f);
-        std::vector<Px> e3(count, Px{0, 0, 0});
-        for (size_t c = 0; c < 3; ++c) {
-            std::vector<float> plane(count);
-            for (size_t i = 0; i < count; ++i) plane[i] = win.c[i][c];
-            const std::vector<float> m = gradMag(plane, w, h);
-            for (size_t i = 0; i < count; ++i) e3[i][c] = m[i];
-        }
-        blur3(e3, w, h, g("edgeWidth") * 0.4f);
-        const float k = 2 + g("edgeBrightness") * 1.2f;
-        for (size_t i = 0; i < count; ++i) win.c[i] = map(e3[i], [k](float v) { return clamp01(v * k); });
-        break;
-    }
+    case GlowingEdges: glowingEdges(win, e); break;
     case Craquelure: {
         const float sp = g("crackSpacing"), dep = g("crackDepth") / 10, bri = g("crackBrightness") / 10;
         const float cell = sp * 1.3f + 1, width = 0.8f + dep * 0.8f;

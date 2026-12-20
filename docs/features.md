@@ -852,6 +852,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Photocopy fills flat areas with the background color and draws edges in the foreground color.
   In Poster Edges, posterization adjusts the number of tones while preserving hue.
   Edge intensity controls the proportion of edges that turn black.
+  In Angled Strokes, Direction Balance assigns rising and falling strokes according to image
+  tones. Sharpness then accentuates the result. Glowing Edges applies a median filter to each
+  channel and highlights local differences using the selected edge width and brightness.
   Fresco and Watercolor deepen shadows in fine details. They set contrast across the entire image,
   even when it contains no pure black or white. Texturizer and Conté Crayon share four procedural
   textures. Their grain can differ from Photoshop’s.

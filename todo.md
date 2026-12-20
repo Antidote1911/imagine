@@ -39,6 +39,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Placage de texture et Crayon Conté partagent le même relief de toile, de brique, de toile de
       jute ou de grès. L’échelle agit sur le pas de la texture et la pente des reliefs. Le grès
       retrouve un contraste proche de Photoshop, avec un grain placé différemment.
+- [x] Diagonales et Contour lumineux. La balance des directions mélange les deux traits autour
+      des changements de ton. Le contour compare les extrêmes locaux de chaque canal après lissage
+      médian. Sur les quatre mires, les 260 rendus correspondent à Photoshop 28.1 au pixel près.
 
 ### Version 0.28.0
 
@@ -1974,11 +1977,35 @@ noir ni blanc vérifie la mise à l’échelle des tons. Dans `build/photocraft-
 dix PSD dynamiques modifiés dans Imagine, relus en PSD et PSB et rétablis dans Photoshop.
 Les dix aperçus et les dix images fusionnées retrouvent les pixels d’origine après rétablissement.
 
+**Série 9.** Le banc local `mesures/traits` couvre 33 réglages de Diagonales, 32 de Contour
+lumineux, 36 de Pastels, 28 d’Emballage plastique et 36 de Sous-couche.
+
+```bash
+traits="$outil/mesures/traits"
+"$traits/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/traits-rvb"
+"$traits/banc" galerie "$outil/mesures/transitions.png" "$sortie/traits-transitions"
+"$traits/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/traits-textures"
+"$traits/banc" galerie "$traits/seuils.png" "$sortie/traits-rampe"
+for mire in rvb transitions textures rampe
+do
+    "$traits/mesurer" "$sortie/traits-$mire" > "$sortie/traits-$mire.csv" || break
+done
+```
+
+Le 20 décembre 2026, par rapport à `cb26840`, l’écart RVB moyen au réglage initial sur la mire
+couleur passe de 16,15 à 0 pour Diagonales et de 15,26 à 0 pour Contour lumineux. Les 132 rendus
+de Diagonales et les 128 de Contour lumineux sont identiques aux PNG de référence, y compris
+aux bords. Ce résultat porte sur les mires RVB opaques en 8 bits. Les essais incluent les
+longueurs paires, les deux extrêmes de la balance des directions et les deux parités du lissage.
+
+Les PSD dynamiques de ces deux effets ont été réouverts et modifiés dans Imagine. Après
+rétablissement des réglages dans Photoshop, les aperçus et les images fusionnées retrouvent les
+pixels de départ. Voir `paire.log` et `controle-paire.log` dans `build/photocraft-1220/serie9`.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Prochains effets stables à rapprocher de Photoshop sur la mire RVB. Commencer par Pastels
-      (21,73 sur 255), Emballage plastique (16,83), Diagonales (16,15), Contour lumineux (15,26)
-      et Sous-couche (12,20).
+      (21,73 sur 255), Emballage plastique (16,83) et Sous-couche (12,20).
       Pour les 18 effets variables, comparer aussi les distributions de tons et les textures.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
       et le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de Fresque et

@@ -21744,6 +21744,61 @@ void testFilterGallery()
             CHECK(pixel[0] == 1 && pixel[1] == 1 && pixel[2] == 1 && pixel[3] == 0.25f);
         }
     }
+    // Diagonales, damier noir et blanc de pas 8. La balance des directions
+    // se mélange aux intersections, même avec la netteté à zéro.
+    {
+        auto e = g::makeEffect(g::find("angledStrokes"));
+        const auto corner = [&] {
+            img::FloatImage p(32 * 32 * 4, 0.25f);
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 32; ++x)
+                    std::fill_n(&p[4 * (y * 32 + x)], 3, (x / 8 + y / 8) % 2 ? 1.f : 0.f);
+            g::apply({e}, p, 32, 32, -4, 7, {-4, 7, 32, 32});
+            std::array<int, 6> out{};
+            for (size_t j = 0; j < out.size(); ++j) {
+                const size_t i = 4 * (8 * 32 + 5 + j);
+                out[j] = int(std::lround(255 * p[i]));
+                CHECK(p[i + 3] == 0.25f);
+            }
+            return out;
+        };
+        CHECK((corner() == std::array<int, 6>{85, 63, 115, 142, 191, 170}));
+        e.set("strokeLength", 4);
+        CHECK((corner() == std::array<int, 6>{0, 0, 158, 142, 191, 255}));
+        e.set("strokeLength", 15);
+        e.set("sharpness", 0);
+        CHECK((corner() == std::array<int, 6>{85, 85, 114, 142, 170, 170}));
+        e.set("directionBalance", 0);
+        CHECK((corner() == std::array<int, 6>{}));
+    }
+    // Contour lumineux, marche de 17 niveaux sur un seul canal. Une
+    // médiane paire décale la marche, une largeur impaire étend le trait.
+    {
+        auto e = g::makeEffect(g::find("glowingEdges"));
+        const auto step = [&] {
+            img::FloatImage p(32 * 4, 0.5f);
+            for (int x = 0; x < 32; ++x) p[x * 4] = (x < 16 ? 119.f : 136.f) / 255;
+            g::apply({e}, p, 32, 1, 0, 0, {0, 0, 32, 1});
+            std::array<int, 5> out{};
+            for (size_t j = 0; j < out.size(); ++j) {
+                const size_t i = 4 * (14 + j);
+                out[j] = int(std::lround(255 * p[i]));
+                CHECK(p[i + 1] == 0 && p[i + 2] == 0 && p[i + 3] == 0.5f);
+            }
+            return out;
+        };
+        CHECK((step() == std::array<int, 5>{0, 51, 51, 0, 0}));
+        e.set("smoothness", 2);
+        CHECK((step() == std::array<int, 5>{0, 0, 51, 51, 0}));
+        e.set("smoothness", 5);
+        e.set("edgeWidth", 3);
+        CHECK((step() == std::array<int, 5>{0, 51, 51, 51, 0}));
+        e.set("edgeWidth", 1);
+        e.set("edgeBrightness", 1);
+        CHECK((step() == std::array<int, 5>{0, 0, 9, 0, 0}));
+        e.set("edgeBrightness", 0);
+        CHECK((step() == std::array<int, 5>{}));
+    }
     // Crayon Conté pose deux pigments sur un papier gris indépendant des
     // couleurs de la palette. Sans relief, la rampe est reproductible.
     {
@@ -22105,8 +22160,8 @@ void testFilterGallery()
     }
     // Le résultat dépend de la position dans le document, pas de la fenêtre calculée : une partie, avec sa portée
     // autour, donne les mêmes pixels que l'image entière
-    {
-        const std::vector<g::Effect> stack{g::makeEffect(g::find("spatter")), g::makeEffect(g::find("craquelure"))};
+    for (const auto& stack : {std::vector{g::makeEffect(g::find("spatter")), g::makeEffect(g::find("craquelure"))},
+                              std::vector{g::makeEffect(g::find("angledStrokes")), g::makeEffect(g::find("glowingEdges"))}}) {
         const int r = g::reach(stack);
         CHECK(r > 0 && r < 40);
         img::FloatImage whole = src;
