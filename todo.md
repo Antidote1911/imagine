@@ -73,6 +73,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       la texture règlent le choix des couleurs. Les 218 comparaisons de la série 12 donnent
       les mêmes pixels que Photoshop 28.1 sur les mires opaques en RVB 8 bits.
 
+- [x] Papier gaufré. La balance sépare deux hauteurs de papier. Le grain modifie le relief
+      avant la mise en couleur. Sur les cinq mires de la série 14, les 140 rendus sans grain
+      reproduisent les pixels de Photoshop. Avec grain, l’écart moyen des histogrammes descend
+      à 0,09 sur 255. Le placement des grains diffère entre deux passages de Photoshop.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2200,6 +2205,44 @@ rendus Photoshop aux tailles 1, 2, 4, 10, 19, 32, 49 et 50 reproduisent ceux de 
 sous Wine. Sur ces essais, l’écart moyen d’Imagine passe de 24,83 à 16,18. Seule la mire des
 textures à la taille 49 se dégrade de 0,09. Les tests de tuiles couvrent les six brosses.
 
+**Série 14.** Papier gaufré, le 21 décembre 2026. Le banc principal compare 75 réglages
+sur les mêmes cinq mires que la série 13. Le comparateur local ajoute aux écarts par pixel
+la distance entre les histogrammes et les trois écarts de contraste du mode `--textures`
+de la série 5. Chaque variante dispose ici d’une seule référence.
+
+```bash
+papier="$outil/mesures/papier"
+rampe="$outil/mesures/traits/seuils.png"
+"$papier/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/papier-rvb"
+"$papier/banc" galerie "$outil/mesures/transitions.png" "$sortie/papier-transitions"
+"$papier/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/papier-textures"
+"$papier/banc" galerie "$rampe" "$sortie/papier-rampe"
+"$papier/banc" galerie "$outil/mesures/decoupage/coins.png" "$sortie/papier-coins"
+"$papier/gamme/banc" galerie "$rampe" "$sortie/papier-gamme"
+"$papier/grains/banc" galerie "$rampe" "$sortie/papier-grains"
+"$papier/couleurs/banc" galerie "$rampe" "$sortie/papier-couleurs"
+for mire in rvb transitions textures rampe coins gamme grains
+do
+    "$papier/mesurer" "$sortie/papier-$mire" > "$sortie/papier-$mire.csv" || break
+done
+"$papier/mesurer-couleurs" "$sortie/papier-couleurs" > "$sortie/papier-couleurs.csv"
+```
+
+Par rapport à `ead0882`, les 375 essais des cinq mires passent de 103,83 à 18,47 sur 255 en
+écart RVB moyen. Les 140 essais sans grain sont exacts. Sur les 235 essais avec grain, l’écart
+des histogrammes passe de 90,59 à 0,09. Les écarts de contraste tombent à 0,08, 0,11 et 0,09
+aux pas de 1, 4 et 16 pixels. Ces quatre mesures progressent sur les 375 essais. L’écart par
+pixel augmente sur la mire couleur à la balance 0 ou 5 et sur les transitions à grain 20 et
+relief 25. À la valeur initiale, l’écart avec Photoshop sur la mire couleur est de 23,00 contre
+23,03 entre les deux passages de Photoshop.
+
+Sur la rampe, la gamme et les grains complètent les 51 positions de balance, les 26 de relief
+et les 21 de grain. Les 67 essais complémentaires sans grain et les cinq essais sans grain
+en couleur reproduisent les PNG de Photoshop. Le filtre dynamique passe du grain 0 à 10 dans
+Imagine, puis revient à 0 dans Photoshop. Le format natif, le PSD et le PSB conservent les
+réglages et les pixels après chaque sauvegarde dans Imagine. Le PNG et le composite PSD après
+réinitialisation dans Photoshop sont identiques au départ.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2210,7 +2253,7 @@ textures à la taille 49 se dégrade de 0,09. Les tests de tuiles couvrent les s
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
-- [ ] Affiner les tons de Papier gaufré, Réticulation, Vitrail et Effet mosaïque. Contrôler le
+- [ ] Affiner les tons de Réticulation, Vitrail et Effet mosaïque. Contrôler le
       contraste des traits fins de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.

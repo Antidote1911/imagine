@@ -1308,6 +1308,41 @@ Px galleryTint(const Px& p, int value)
     return map(rgb, [](float c) { return c / 255; });
 }
 
+// Papier gaufré. La balance sépare deux hauteurs de papier. Le grain
+// intervient avant le relief, qui compare les lignes du dessus et du dessous.
+void notePaper(Win& win, const Effect& e)
+{
+    const int threshold = std::min(254, toInt(std::round(e.get("imageBalance"))) * 255 / 50);
+    const int grain = toInt(std::round(e.get("graininess")));
+    // Gains mesurés en dixièmes sur des marches horizontales, relief 0 à 25.
+    static constexpr int gains[] = {0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100};
+    const int gain = gains[toInt(std::round(e.get("relief")))];
+    struct Paper { uint8_t height; bool ink; };
+    std::vector<Paper> sheet(win.c.size());
+    each(win, [&](size_t i, int x, int y) {
+        const auto& p = win.c[i];
+        const bool ink = (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3 < threshold;
+        const int base = ink ? 179 : 255;
+        const int noise = grain ? toInt(256 * hash01(x, y, 0, 161)) : 0;
+        const int height = base - (base * grain + 50) / 100 + (noise * grain + 50) / 100;
+        sheet[i] = {static_cast<uint8_t>(height), ink};
+    });
+    each(win, [&](size_t i, int x, int y) {
+        int value = sheet[i].height;
+        if (gain) {
+            const int col = x - win.x0, row = y - win.y0;
+            // Arrondir les deux sommes séparément avant la soustraction.
+            const auto strip = [&](int line) {
+                const auto* p = sheet.data() + static_cast<size_t>(line) * win.w;
+                const int sum = p[std::max(0, col - 1)].height + p[col].height + p[std::min(win.w - 1, col + 1)].height;
+                return (sum * gain + 5) / 10;
+            };
+            value += strip(std::min(win.h - 1, row + 1)) - strip(std::max(0, row - 1));
+        }
+        win.c[i] = galleryTint(sheet[i].ink ? e.foreground : e.background, value);
+    });
+}
+
 // Niveau le plus fréquent dans un carré. En cas d'égalité, garder le
 // premier niveau (le plus sombre). La source comprend déjà la marge
 // nécessaire, qui est consommée à chaque passage.
@@ -2106,7 +2141,7 @@ int reach(const std::vector<Effect>& effects)
         case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
         case HalftonePattern: return 1 << 20; // histogramme sur toute l'image
-        case NotePaper: r = gs(1.0f) + gs(1.2f) + 2; break;
+        case NotePaper: r = g("relief") > 0 ? 1 : 0; break;
         case Photocopy: r = 2 * toInt(std::round(g("detail"))); break;
         case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + gs(3.8f) + 1 + gs(1.05f); break;
         case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
@@ -2260,22 +2295,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         break;
     }
     case HalftonePattern: halftone(win, e, bounds); break;
-    case NotePaper: {
-        const float bal = g("imageBalance") / 50, gr = g("graininess") / 20, rel = g("relief") / 25;
-        std::vector<float> l = win.lum();
-        blur1(l, w, h, 1.0f);
-        std::vector<float> m(count);
-        for (size_t i = 0; i < count; ++i) m[i] = smoothstep(bal - 0.05f, bal + 0.05f, l[i]);
-        blur1(m, w, h, 1.2f);
-        std::vector<float> gx, gy;
-        sobel(m, w, h, gx, gy);
-        each(win, [&](size_t i, int x, int y) {
-            const float n = (hash01(x, y, 0, 161) - 0.5f) * gr * 0.3f;
-            const float f = std::clamp(shade(gx[i], gy[i], lightDir("topLeft"), rel * 6), 0.0f, 2.0f);
-            win.c[i] = map(mix(fg, bg, m[i]), [&](float v) { return (v + n) * f; });
-        });
-        break;
-    }
+    case NotePaper: notePaper(win, e); break;
     case Photocopy: photocopy(win, e); break;
     case Plaster: plaster(win, e, bounds); break;
     case Reticulation: {

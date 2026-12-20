@@ -944,6 +944,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
   entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
   les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Dans Papier gaufré, la balance répartit l’image entre les teintes de premier plan et
+  d’arrière-plan. Le relief accentue les variations de hauteur du papier et de son grain.
+  À grain nul, il souligne les bords horizontaux. Les grains restent fixes entre l’aperçu
+  et le rendu, mais leur position peut différer de celle de Photoshop.
   Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
   couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
   sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.

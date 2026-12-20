@@ -859,6 +859,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   circles at its center. Contrast uses the histogram of the entire pattern.
   Charcoal and Colored Pencil leave the paper visible in flat areas. Paper Brightness in Colored
   Pencil ranges from black to white. Stamp retains a dark line along contrasting edges.
+  In Note Paper, Image Balance divides the image between the foreground and background hues.
+  Relief emphasizes changes in the height of the paper and its grain. With Graininess at zero,
+  it brings out horizontal edges. Grain stays in place between preview and final rendering,
+  but its position may differ from Photoshop.
   Photocopy fills flat areas with the background color and draws edges in the foreground color.
   In Poster Edges, posterization adjusts the number of tones while preserving hue.
   Edge intensity controls the proportion of edges that turn black.

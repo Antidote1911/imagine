@@ -21884,6 +21884,33 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Papier gaufré. À la balance 25, le gris 127 passe sur la
+    // feuille claire. Seules les marches horizontales portent une ombre.
+    {
+        auto e = g::makeEffect(g::find("notePaper"));
+        e.set("graininess", 0);
+        e.set("relief", 1);
+        const auto step = [&](int w, int h) {
+            img::FloatImage p(4 * 4, 0.75f);
+            for (int i = 0; i < 4; ++i) std::fill_n(&p[i * 4], 3, (i < 2 ? 127.f : 126.f) / 255);
+            g::apply({e}, p, w, h, -3, 5, {-3, 5, w, h});
+            std::array<int, 4> red{};
+            for (int j = 0; j < 4; ++j) {
+                red[j] = int(std::lround(255 * p[4 * j]));
+                CHECK(p[4 * j + 3] == 0.75f);
+            }
+            return red;
+        };
+        CHECK((step(4, 1) == std::array{255, 255, 179, 179}));
+        CHECK((step(1, 4) == std::array{255, 209, 133, 179}));
+        e.set("relief", 25);
+        CHECK((step(1, 4) == std::array{255, 0, 0, 179}));
+        e.set("relief", 0);
+        CHECK(g::reach({e}) == 0);
+        e.foreground = {240.f / 255, 32.f / 255, 100.f / 255};
+        e.background = {20.f / 255, 180.f / 255, 210.f / 255};
+        CHECK((step(1, 4) == std::array{23, 23, 179, 179}));
+    }
     // Pinceau à sec. Sur 25 gris croissants, la médiane égale la
     // moyenne. Abaisser un gris entier fait basculer les trois canaux.
     {
@@ -22311,7 +22338,7 @@ void testFilterGallery()
         for (int c = 0; c < 4; ++c)
             CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
     };
-    for (const char* key : {"glass", "dryBrush", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);
