@@ -38,6 +38,7 @@
 
 #include <map>
 #include <optional>
+#include <utility>
 
 #include <vector>
 
@@ -306,6 +307,7 @@ struct ObjectSelectSettings {
 struct CropLength {
     double value = 0; // 0 : champ vide
     int unit = 0;     // px, in, cm, mm, pt, pc (Preferences::unitPixels)
+    std::pair<double, double> limits() const; // bornes de saisie dans l'unité du champ
     bool operator==(const CropLength&) const = default;
 };
 struct CropSettings {
@@ -324,6 +326,7 @@ struct CropSettings {
     img::CropGuide guide = img::CropGuide::Thirds;
     Show guideShow = ShowAlways;
     int orientation = 0; // 0 à 7, partagé par le Triangle et la Spirale d'or
+    bool classic = false, autoCenter = true;
     bool showCropped = true, shield = true, autoOpacity = true;
     QColor shieldColor; // non valide : la couleur de la zone de travail
     int shieldOpacity = 75;
@@ -337,7 +340,7 @@ struct CropSettings {
     bool swap(QSize document);  // touche X ; faux sans proportions
     void frontImage(QSize document, double dpi);
     QString presetName() const; // « 4 x 5 in 300 ppp », « 2 : 3 » ; vide s'il n'y a rien à garder
-    static CropLength parseLength(const QString& text, int unit);
+    static CropLength parseLength(const QString& text, int unit, bool* clipped = nullptr);
     static QString unitSuffix(int unit);
     static QString lengthText(const CropLength& length);
     QStringList save() const; // réglage prédéfini : proportions et champs

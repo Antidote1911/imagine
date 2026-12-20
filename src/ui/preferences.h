@@ -57,6 +57,7 @@ struct Preferences {
     QString quickSuffix() const { return quickFormat == 1 ? QStringLiteral("jpg") : quickFormat == 2 ? QStringLiteral("gif") : QStringLiteral("png"); }
     // Performances
     int historyStates = 50;
+    int cacheLevels = 4;
     bool useGpu = true; // prend effet au prochain lancement
     // Interface : langue « fr » ou « en » (prend effet au prochain lancement)
     QString language;

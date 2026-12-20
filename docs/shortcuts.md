@@ -46,6 +46,11 @@ in the menus. You can change them in Edit › Keyboard Shortcuts… (Ctrl+Alt+Sh
 | Space or middle button | pan the view |
 | Wheel | scroll; with Ctrl: horizontal; with Alt: zoom |
 | Ctrl+Space, Alt+Space (click or drag) | zoom in, zoom out, whatever the tool |
+| Ctrl-drag in the Navigator thumbnail | fit the outlined area on release, Esc to cancel |
+| Ctrl-click in the Navigator thumbnail | zoom in one step and center the view on the chosen point |
+| Drag across the Histogram graph | keep a range of levels selected, click or press Esc to clear it |
+| ← or → in the Histogram | adjust the upper end of the range, hold Shift to adjust the lower end |
+| Double-click the Histogram graph | count every pixel without using the cache |
 | Ctrl+Alt+=, Ctrl+Alt+- | zoom in, zoom out, with Zoom Resizes Windows inverted for that zoom |
 | R; Shift (drag), Esc | rotate view; 15° steps, reset |
 | Ctrl+Y, Ctrl+Shift+Y | proof colors, gamut warning |
@@ -116,8 +121,10 @@ and the state you reached.
 | Arrows (Perspective Warp) | move a corner or, in Layout mode, the selected edge or plane by 1 px (10 with Shift) |
 | Shift-click, Esc (Perspective Warp) | straighten an edge in Warp mode, cancel the current drag or exit without applying |
 | C; Enter or double-click, Esc (crop) | crop tool; commit, cancel |
+| P (crop in progress) | switch between moving the photo and moving the box in Classic Mode |
+| Arrows, Shift+arrows (crop) | move the photo or box by 1 or 10 pixels in the direction shown on screen |
 | Page Down / Page Up, arrows (Perspective Crop) | select the box, a corner or an edge, then move it by 1 pixel or 10 with Shift |
-| O, Shift+O, X, H (crop box) | next overlay, its orientation; swap width and height; show or hide the cropped area |
+| O, Shift+O, X, H (crop box) | cycle overlays or orientations, swap width and height, show or hide the cropped area (H in default mode) |
 
 ## Type and paths
 

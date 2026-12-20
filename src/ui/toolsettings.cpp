@@ -459,7 +459,8 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     settings.setValue(QStringLiteral("cropDelete"), t.cropDelete);
     settings.setValue(QStringLiteral("cropPreset"), t.crop.save());
     settings.setValue(QStringLiteral("cropView"), QVariant::fromValue(QList<int>{static_cast<int>(t.crop.guide), t.crop.guideShow, t.crop.orientation, t.crop.showCropped,
-                                                                                 t.crop.shield, t.crop.autoOpacity, t.crop.shieldOpacity, t.crop.contentAware}));
+                                                                                 t.crop.shield, t.crop.autoOpacity, t.crop.shieldOpacity, t.crop.contentAware,
+                                                                                 t.crop.classic, t.crop.autoCenter}));
     settings.setValue(QStringLiteral("cropShieldColor"), t.crop.shieldColor.isValid() ? t.crop.shieldColor.name() : QString());
     settings.setValue(QStringLiteral("zoomScrubby"), t.zoomScrubby);
     settings.setValue(QStringLiteral("zoomAllWindows"), t.zoomAllWindows);
@@ -526,13 +527,15 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     // Une ancienne forme ne doit pas activer la pression à l’insu du bouton de l’outil Retirer.
     t.remove.brush.shapeDynamics.size.control = img::BrushControl::Off;
     t.crop.load(value("cropPreset").toStringList());
-    if (const QList<int> o = value("cropView").value<QList<int>>(); o.size() == 8) {
+    if (const QList<int> o = value("cropView").value<QList<int>>(); o.size() >= 8) {
         t.crop.guide = static_cast<img::CropGuide>(std::clamp(o[0], 0, 5));
         t.crop.guideShow = static_cast<CropSettings::Show>(std::clamp(o[1], 0, 2));
         t.crop.orientation = std::clamp(o[2], 0, 7);
         t.crop.showCropped = o[3], t.crop.shield = o[4], t.crop.autoOpacity = o[5];
         t.crop.shieldOpacity = std::clamp(o[6], 0, 100);
         t.crop.contentAware = o[7];
+        t.crop.classic = o.size() >= 10 && o[8];
+        t.crop.autoCenter = o.size() < 10 || o[9];
     }
     t.crop.shieldColor = QColor(value("cropShieldColor").toString());
 }

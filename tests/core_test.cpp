@@ -9868,6 +9868,129 @@ static void testHistogram()
     CHECK(light.bins[1][102] == 1 && light.bins[2][255] == 1 && light.bins[3][0] == 1);
 }
 
+static void testHistogramCache()
+{
+    using img::HistSource;
+    img::Document d(6000, 3000);
+    d.addLayer("Blanc");
+    d.layer(0).pixels.fillRect({3, 5, 6000, 3000}, {255, 255, 255, 255});
+    CHECK(img::histogramCacheLevel(d, 0) == 1 && img::histogramCacheLevel(d, 2) == 2);
+    CHECK(img::histogramCacheLevel(d, 8) == 4);
+    CHECK(img::histogramCacheLevel(img::Document(4096, 4096), 8) == 1);
+    CHECK(img::histogramCacheLevel(img::Document(200000, 200000), 99) == 8);
+    // 6000 / 768 donne un pas de 7. Le dernier échantillon de chaque axe reste dans l'image.
+    d.layer(0).x = -3;
+    d.layer(0).y = -5;
+    for (const auto& [x, y] : {std::pair{0, 0}, {252, 252}, {259, 259}, {5999, 2996}, {1, 1}})
+        d.layer(0).pixels.fillRect({x + 3, y + 5, 1, 1}, {0, 0, 0, 255});
+    const auto reduced = img::computeHistogram(d);
+    CHECK(reduced.cacheLevel == 4 && reduced.pixels == 858 * 429);
+    CHECK(reduced.bins[0][0] == 4 && reduced.bins[0][255] == reduced.pixels - 4);
+    const auto capped = img::computeHistogram(d, HistSource::EntireImage, 3);
+    CHECK(capped.cacheLevel == 3 && capped.pixels == 1500 * 750 && capped.bins[0][0] == 2);
+    const auto whole = img::computeHistogram(d, HistSource::EntireImage, 1);
+    CHECK(whole.cacheLevel == 1 && whole.pixels == 18000000 && whole.bins[0][0] == 5);
+    CHECK(d.width() == 6000 && d.layer(0).x == -3 && d.layer(0).y == -5);
+    d.setSelection(img::Mask::rect(6000, 3000, {0, 0, 3, 5}));
+    const auto selected = img::computeHistogram(d);
+    CHECK(selected.cacheLevel == 1 && selected.pixels == 15 && selected.bins[0][0] == 2);
+    d.clearSelection();
+    const int a = d.addLayer("Inversion masquée");
+    d.layer(a).adjustment = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+    d.layer(a).mask = img::LayerMask(0);
+    d.layer(a).mask->x = 7;
+    d.layer(a).mask->pixels.fillRect({0, 0, 1, 1}, {255, 255, 255, 255});
+    const int top = d.addLayer("Filtre", std::make_shared<const img::FilterLayer>());
+    CHECK(img::histogramCacheLevel(d, 8) == 1);
+    d.setActive(a);
+    const auto adjusted = img::computeHistogram(d, HistSource::AdjustmentComposite);
+    CHECK(adjusted.cacheLevel == 4 && adjusted.bins[0][0] == 5);
+    d.layer(top).visible = false;
+    d.layer(a).vmask.emplace();
+    CHECK(img::histogramCacheLevel(d, 8) == 4);
+    d.layer(a).vmask->path.subpaths.push_back({true, {img::Knot::corner(0, 0), img::Knot::corner(5, 10), img::Knot::corner(10, 0)}});
+    CHECK(img::histogramCacheLevel(d, 8) == 1);
+    d.layer(a).vmask->enabled = false;
+    CHECK(img::histogramCacheLevel(d, 8) == 4);
+
+    // Le cache doit garder les encres natives, y compris les noirs impossibles à déduire du RVB.
+    img::Document ink(6000, 3000);
+    ink.color.format = {img::ColorMode::Cmyk, img::SampleType::U16};
+    ink.addLayer("Encres");
+    const float px[] = {0.2f, 0.4f, 0.6f, 0.8f, 1};
+    img::writeNative(ink.layer(0).pixels, ink.color, {259, 252, 1, 1}, px);
+    const auto exactInk = img::computeHistogram(ink);
+    CHECK(exactInk.cacheLevel == 4 && exactInk.bins[5][51] == 1 && exactInk.bins[1][204] == 1);
+}
+
+static void testHistogramSources()
+{
+    using img::HistSource;
+    const auto invert = std::make_shared<const img::Adjustment>(img::Adjustment{.kind = img::Adjustment::Kind::Invert});
+    // Deux groupes imbriqués. Un calque opaque au-dessus du réglage à chacun des trois niveaux.
+    img::Document d(4, 193);
+    d.addLayer("Fond");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    CHECK(img::resolveHistSource(d, HistSource::SelectedLayer) == HistSource::EntireImage);
+    const int a = d.addLayer("Négatif");
+    d.layer(a).adjustment = invert;
+    d.layer(a).mask = img::LayerMask(255);
+    d.layer(a).mask->pixels.fillRect({2, 0, 2, 193}, {0, 0, 0, 255});
+    for (uint8_t v : {32, 64, 128}) {
+        const int i = d.addLayer("Gris");
+        d.layer(i).pixels.fillRect(d.bounds(), {v, v, v, 255});
+    }
+    CHECK(d.groupLayers(0, 2, "Intérieur") == 3);
+    CHECK(d.groupLayers(0, 4, "Extérieur") == 5);
+    d.setActive(a);
+    CHECK(img::computeHistogram(d).bins[0][128] == 772);
+    const auto composite = [&] { return img::computeHistogram(d, HistSource::AdjustmentComposite); };
+    const auto h = composite();
+    CHECK(h.pixels == 772 && h.bins[0][0] == 386 && h.bins[0][255] == 386);
+    CHECK(d.active() == a && d.layer(2).visible && d.layer(4).visible && d.layer(6).visible);
+    // Ni le réglage masqué ni un parent masqué ne doivent être rendus visibles par le calcul.
+    d.layer(a).visible = false;
+    CHECK(composite().bins[0][255] == 772);
+    d.layer(a).visible = true;
+    d.layer(5).visible = false;
+    const auto hidden = composite();
+    CHECK(hidden.pixels == 772 && hidden.bins[0] == img::Histogram{}.bins[0]);
+    d.layer(5).visible = true;
+    d.layer(a).opacity = 128;
+    CHECK(composite().bins[0][127] == 386);
+    d.layer(a).opacity = 255;
+    d.setSelection(img::Mask::rect(4, 193, {0, 63, 1, 100}));
+    CHECK(composite().pixels == 100 && composite().bins[0][0] == 100);
+    d.clearSelection();
+    // Un groupe sélectionné garde ses enfants visibles et ses masques, même si le groupe est masqué.
+    d.setActive(3);
+    d.layer(3).visible = false;
+    d.layer(2).visible = false;
+    const auto group = img::computeHistogram(d, HistSource::SelectedLayer);
+    CHECK(group.bins[0] == h.bins[0] && !d.layer(3).visible && !d.layer(2).visible);
+    CHECK(composite().bins[0][128] == 772);
+    d.deselectLayers();
+    CHECK(img::computeHistogram(d, HistSource::SelectedLayer).bins[0][128] == 772);
+
+    // Le seuil de sélection vaut 50 % en RVB 8 bits et dans la voie native 16 bits.
+    for (auto sample : {img::SampleType::U8, img::SampleType::U16}) {
+        img::Document native(3, 1);
+        native.color.format = {img::ColorMode::Rgb, sample};
+        native.addLayer("Blanc");
+        native.layer(0).pixels.fillRect(native.bounds(), {255, 255, 255, 255});
+        native.addLayer("Négatif");
+        native.layer(1).adjustment = invert;
+        native.addLayer("Dessus");
+        native.layer(2).pixels.fillRect(native.bounds(), {0, 255, 0, 255});
+        native.setActive(1);
+        const uint8_t coverage[] = {127, 128, 255};
+        native.setSelection(img::Mask::fromBytes(3, 1, coverage, 3));
+        const auto result = img::computeHistogram(native, HistSource::AdjustmentComposite);
+        CHECK(result.pixels == 2 && result.bins[0][0] == 2);
+        CHECK(img::computeHistogram(native).bins[2][255] == 2);
+    }
+}
+
 // Valeurs montrées par les panneaux Informations et Couleur, alertes du sélecteur
 static void testReadout()
 {
@@ -16955,6 +17078,100 @@ static void testExactMerge()
     CHECK(!d.layer(0).fill && near(exactAt(d.layer(0), d.color, 3, 3)[0], srgbToLinear(188 / 255.f), 1e-4f));
 }
 
+static void testNonLinearHistory()
+{
+    Document d(8, 8);
+    d.addLayer("Fond");
+    History h;
+    h.reset(d, "Ouverture");
+    const auto paint = [&](int red) {
+        d.layer(0).pixels.fillRect(d.bounds(), {static_cast<uint8_t>(red), 0, 0, 255});
+        h.push(d, std::to_string(red), History::Change::PixelEdit);
+    };
+    const auto red = [&] { return d.layer(0).pixelAt(0, 0).r; };
+    paint(10);
+    paint(20);
+    paint(30);
+    CHECK(h.jumpTo(1, d) && !h.canDrop(2) && !h.dropFrom(2, d));
+    CHECK(h.setSourceState(2));
+    const auto source = h.stateId(2);
+    History::nonLinear = true;
+    paint(40);
+    CHECK(h.count() == 5 && h.index() == 4 && h.origin(4) == 1 && !h.canRedo());
+    CHECK(h.sourceStateIndex() == 2 && h.stateId(2) == source && !h.isKeptSource(2));
+    CHECK(h.undo(d) && red() == 30 && h.undo(d) && red() == 20 && h.redo(d) && red() == 30);
+    CHECK(!h.dropFrom(0, d) && !h.dropFrom(5, d));
+    CHECK(h.dropFrom(2, d) && !h.hasSource() && h.index() == 2 && red() == 30);
+    CHECK(h.dropFrom(2, d) && h.index() == 1 && red() == 10 && h.canRedo());
+    CHECK(h.redo(d) && red() == 40 && h.origin(2) == 1);
+    CHECK(h.jumpTo(0, d) && h.canDrop(1) && h.dropFrom(1, d) && h.index() == 0);
+    CHECK(h.redo(d) && red() == 40 && h.origin(1) == -1);
+    History::nonLinear = false;
+    CHECK(h.setSourceState(1) && h.undo(d));
+    paint(50);
+    CHECK(h.isKeptSource(2) && !h.canRedo());
+    // Une source auparavant retenue seule redevient une ligne ordinaire (#12844).
+    History::nonLinear = true;
+    paint(60);
+    CHECK(h.sourceStateIndex() == 2 && !h.isKeptSource(2) && h.index() == 3);
+    CHECK(h.purgeAll(true) && h.undo(d) && h.sourceStateIndex() == 2);
+    CHECK(h.jumpTo(1, d) && h.redo(d) && red() == 40 && h.redo(d) && red() == 60);
+    CHECK(h.undo(d));
+    h.setLimit(3);
+    paint(70);
+    CHECK(h.count() == 3 && h.sourceStateIndex() == 0 && h.origin(2) == 0);
+    CHECK(h.stepLegacy(d, true) && red() == 60 && h.toggleLegacy(d) && red() == 70);
+    CHECK(h.toggleLegacy(d) && red() == 60);
+    History::nonLinear = false;
+    paint(80);
+    CHECK(!h.canRedo() && h.count() == 3 && h.origin(2) == 1);
+}
+
+static void testHistoryVisibility()
+{
+    Document d(8, 8);
+    d.addLayer("Fond");
+    d.addLayer("Retouche");
+    History h;
+    h.reset(d, "Ouverture");
+    const auto eye = [&](int layer, bool visible) {
+        d.layer(layer).visible = visible;
+        h.push(d, "Œil", History::Change::Visibility);
+    };
+    eye(0, false);
+    CHECK(h.count() == 2 && h.undo(d) && d.layer(0).visible);
+    History::visibilityUndoable = false;
+    eye(1, false);
+    CHECK(h.count() == 2 && h.canRedo() && h.redo(d));
+    CHECK(!d.layer(0).visible && !d.layer(1).visible);
+    CHECK(h.undo(d) && d.layer(0).visible && !d.layer(1).visible);
+    h.push(d, "Retouche");
+    d.layer(1).visible = true;
+    h.push(d, "Composition");
+    h.push(d, "Suite");
+    eye(0, false);
+    CHECK(h.count() == 4 && h.jumpTo(0, d) && !d.layer(0).visible && !d.layer(1).visible);
+    CHECK(h.jumpTo(3, d) && !d.layer(0).visible && d.layer(1).visible);
+    History::nonLinear = true;
+    CHECK(h.dropFrom(2, d) && d.layer(1).visible);
+    CHECK(h.undo(d) && !d.layer(1).visible && !d.layer(0).visible);
+    h.push(d, "Autre essai");
+    CHECK(h.toggleLegacy(d) && d.layer(1).visible && !d.layer(0).visible);
+    CHECK(h.toggleLegacy(d) && !d.layer(1).visible && !d.layer(0).visible);
+    CHECK(h.purgeAll(true));
+    eye(0, true);
+    CHECK(h.isCleared() && h.undo(d) && d.layer(0).visible && h.count() == 4);
+    CHECK(h.restoreSnapshot(0, d));
+    h.push(d, "Instantané");
+    CHECK(h.undo(d) && !d.layer(1).visible && h.redo(d) && d.layer(1).visible);
+    CHECK(h.dropFrom(h.index(), d) && !d.layer(1).visible);
+    eye(0, false);
+    h.revert(d);
+    CHECK(!d.layer(0).visible && !d.layer(1).visible);
+    History::nonLinear = false;
+    History::visibilityUndoable = true;
+}
+
 static void testHistoryDropFrom()
 {
     // Supprimer un état : lui et les suivants disparaissent, le document revient à l'état d'avant
@@ -19696,6 +19913,14 @@ void testCropFrame()
         CHECK(!inside(CropFrame{100 - f.width() * 0.505, 50 - f.height() * 0.505, 100 + f.width() * 0.505, 50 + f.height() * 0.505, deg}));
     }
     CHECK(is(*fittedCrop({10, 10, 110, 110}, 200, 100, 0), 50, 0, 150, 100) && !fittedCrop({1, 1, 1, 5}, 200, 100, 0));
+    // En tournant l'image, un petit cadre reste à sa place ou glisse juste ce qu'il faut.
+    const CropFrame small{10, 10, 50, 30, 90};
+    CHECK(cropKeptInside(small, 200, 100) == small);
+    CHECK(is(cropKeptInside({0, 0, 40, 20, 90}, 200, 100), 0, 10, 40, 30));
+    const CropFrame quarterTurn = cropKeptInside({0, 0, 200, 100, -90}, 200, 100);
+    CHECK(is(quarterTurn, 50, 25, 150, 75) && quarterTurn.angle == -90);
+    const CropFrame halfTurn{0, 0, 200, 100, 180};
+    CHECK(cropKeptInside(halfTurn, 200, 100) == halfTurn);
 
     const auto lines = cropGuideLines(CropGuide::Grid, 0, 200, 100, 48);
     CHECK(lines.size() == 8 && std::abs(lines[0][0].x * 200 - 4) < 1e-9 && std::abs(lines[4][0].x * 200 - 196) < 1e-9 && std::abs(lines[5][0].y * 100 - 2) < 1e-9);
@@ -23559,6 +23784,8 @@ int main()
     testShapesInFrench();
     testFitSize();
     testHistoryDropFrom();
+    testNonLinearHistory();
+    testHistoryVisibility();
     testBakePath();
     testRenderArt();
     testPatternStampOptions();
@@ -23659,6 +23886,8 @@ int main()
     testContentMove();
     testScripts();
     testHistogram();
+    testHistogramCache();
+    testHistogramSources();
     testReadout();
     testGradientPresets();
     testPatterns();

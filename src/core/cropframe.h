@@ -47,6 +47,9 @@ CropFrame cropAtRatio(const CropFrame& f, double ratio);
 std::optional<double> levelAngle(PointD a, PointD b);
 // Le plus grand cadre aux mêmes proportions qui tient dans une image w × h à cet angle, centré dessus
 std::optional<CropFrame> fittedCrop(const CropFrame& f, double w, double h, double angle);
+// Pendant une rotation de l'image, ramène le cadre dans le document en le déplaçant au minimum.
+// Il ne rétrécit que si le déplacement ne suffit pas, et garde ses proportions.
+CropFrame cropKeptInside(const CropFrame& f, double w, double h);
 
 // Lignes de composition, dans l'ordre du menu. L'orientation (Maj+O) est un compteur de 0 à 7 partagé par le Triangle (2) et
 // la Spirale d'or (8).

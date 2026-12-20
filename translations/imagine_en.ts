@@ -2546,6 +2546,10 @@
         <translation>The requested size exceeds 300000 pixels.</translation>
     </message>
     <message>
+        <source>La résolution du recadrage doit être comprise entre 1 et 10 000 pixels par pouce.</source>
+        <translation>Crop resolution must be between 1 and 10,000 pixels per inch.</translation>
+    </message>
+    <message>
         <source>La boîte est trop déformée pour conserver la grille. Déplacez un coin.</source>
         <translation>The transform box is too distorted to preserve the grid. Move a corner.</translation>
     </message>
@@ -2656,6 +2660,102 @@
     <message>
         <source>Contour du tracé</source>
         <translation>Stroke Path</translation>
+    </message>
+    <message>
+        <source>Faites glisser le calque ou la sélection. Maj et Alt modifient les options de déplacement.</source>
+        <translation>Drag to move the layer or selection. Shift and Alt change the move options.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour peindre avec la couleur de premier plan. Maj, Alt et Ctrl modifient les options du pinceau.</source>
+        <translation>Drag to paint with the foreground color. Shift, Alt and Ctrl change the brush options.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour choisir une nouvelle couleur de premier plan.</source>
+        <translation>Click to choose a new foreground color.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour appliquer un dégradé.</source>
+        <translation>Drag to apply a gradient.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour faire pivoter la vue. Maintenez Alt ou Ctrl pour accéder à d’autres options.</source>
+        <translation>Drag to rotate the view. Hold Alt or Ctrl for more options.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déplacer l’échantillon de couleur.</source>
+        <translation>Drag to move the color sampler.</translation>
+    </message>
+    <message>
+        <source>Faites glisser le calque ou la sélection par pas de 45°.</source>
+        <translation>Drag to move the layer or selection in 45° increments.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour supprimer l’échantillon de couleur.</source>
+        <translation>Click to delete the color sampler.</translation>
+    </message>
+    <message>
+        <source>Faites glisser l’échantillon pour le déplacer. Alt permet de le supprimer.</source>
+        <translation>Drag to move the color sampler. Alt-click to delete it.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour placer un nouvel échantillon de couleur.</source>
+        <translation>Click to place a new color sampler.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour choisir une nouvelle couleur d’arrière-plan.</source>
+        <translation>Click to choose a new background color.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour choisir une nouvelle couleur de premier plan. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to choose a new foreground color. Shift, Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour placer les points de la sélection. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to place points along the selection. Shift, Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Maj ajoute à la sélection. Une fois le bouton relâché, Maj contraint le segment droit.</source>
+        <translation>Shift adds to the selection. With the mouse button up, Shift constrains a straight segment.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour poser le premier point d’ancrage. Maj, Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to place the first fastening point. Shift, Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Faites glisser pour déplacer la vue dans toutes les directions.</source>
+        <translation>Drag to pan the view in any direction.</translation>
+    </message>
+    <message>
+        <source>Cliquez ou faites glisser sur l’image pour l’agrandir. Choisissez le sens du zoom dans la barre d’options.</source>
+        <translation>Click or drag on the image to enlarge it. Set the zoom direction in the options bar.</translation>
+    </message>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom Out</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom In</translation>
+    </message>
+    <message>
+        <source>Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to zoom out. Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.</source>
+        <translation>Click to zoom in, or drag a rectangle to zoom in on that area. Alt and Ctrl give more options.</translation>
+    </message>
+    <message>
+        <source>Cliquez hors du texte ou appuyez sur Échap pour valider. Ctrl + . annule la saisie.</source>
+        <translation>Click outside the text or press Escape to apply your changes. Press Ctrl + . to cancel.</translation>
+    </message>
+    <message>
+        <source>Cliquez hors du texte pour valider. Échap ou Ctrl + . annule la saisie.</source>
+        <translation>Click outside the text to apply your changes. Press Escape or Ctrl + . to cancel.</translation>
+    </message>
+    <message>
+        <source>La barre d’espace donne accès aux outils de navigation.</source>
+        <translation>Hold the spacebar to use the navigation tools.</translation>
     </message>
 </context>
 <context>
@@ -6401,6 +6501,14 @@ or drop a file in the window.</translation>
 <context>
     <name>HistogramPanel</name>
     <message>
+        <source>Histogramme</source>
+        <translation>Histogram</translation>
+    </message>
+    <message>
+        <source>Affichage approximatif ou en attente. Cliquer pour compter tous les pixels.</source>
+        <translation>Approximate or pending histogram. Click to count every pixel.</translation>
+    </message>
+    <message>
         <source>Couche :</source>
         <translation>Channel:</translation>
     </message>
@@ -7541,6 +7649,10 @@ or drop a file in the window.</translation>
     <message>
         <source>Supprimer</source>
         <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Unités des règles</source>
+        <translation>Ruler Units</translation>
     </message>
 </context>
 <context>
@@ -12456,7 +12568,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Options de panneau…</source>
-        <translation type="unfinished">Panel Options...</translation>
+        <translation>Panel Options...</translation>
     </message>
     <message>
         <source>Symétrie axe horizontal</source>
@@ -13054,6 +13166,34 @@ Do you want to continue?</translation>
         <source>Récupérer la sélection</source>
         <translation>Load Selection</translation>
     </message>
+    <message>
+        <source>Options du panneau Informations</source>
+        <translation>Info Panel Options</translation>
+    </message>
+    <message>
+        <source>Seconde lecture de couleur</source>
+        <translation>Second Color Readout</translation>
+    </message>
+    <message>
+        <source>Première lecture de couleur</source>
+        <translation>First Color Readout</translation>
+    </message>
+    <message>
+        <source>Échelle des valeurs</source>
+        <translation>Readout Depth</translation>
+    </message>
+    <message>
+        <source>Unités des règles</source>
+        <translation>Ruler Units</translation>
+    </message>
+    <message>
+        <source>Informations d’état</source>
+        <translation>Status Information</translation>
+    </message>
+    <message>
+        <source>Afficher les astuces sur les outils</source>
+        <translation>Show Tool Hints</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>
@@ -13241,6 +13381,62 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>NavigatorPanel</name>
+    <message>
+        <source>Glisser pour déplacer la vue. Ctrl + glisser pour agrandir une zone.</source>
+        <translation>Drag to pan. Ctrl-drag to zoom in on an area.</translation>
+    </message>
+    <message>
+        <source>Options de panneau…</source>
+        <translation>Panel Options…</translation>
+    </message>
+    <message>
+        <source>Options du panneau Navigation</source>
+        <translation>Navigator Panel Options</translation>
+    </message>
+    <message>
+        <source>Par défaut</source>
+        <translation>Default</translation>
+    </message>
+    <message>
+        <source>Rouge</source>
+        <translation>Red</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Jaune</source>
+        <translation>Yellow</translation>
+    </message>
+    <message>
+        <source>Vert</source>
+        <translation>Green</translation>
+    </message>
+    <message>
+        <source>Bleu</source>
+        <translation>Blue</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation>Violet</translation>
+    </message>
+    <message>
+        <source>Gris</source>
+        <translation>Gray</translation>
+    </message>
+    <message>
+        <source>Personnalisée…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
+        <source>Couleur</source>
+        <translation>Color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du cadre)</source>
+        <translation>Color Picker (Proxy Color)</translation>
+    </message>
     <message>
         <source>Zoom arrière</source>
         <translation>Zoom Out</translation>
@@ -13913,6 +14109,14 @@ Do you want to continue?</translation>
     <message>
         <source>Un entier compris entre %1 et %2 est requis. La valeur la plus proche a été insérée.</source>
         <translation>An integer between %1 and %2 is required. Closest value inserted.</translation>
+    </message>
+    <message>
+        <source>Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.</source>
+        <translation>A value between %1 and %2 is required. Closest value inserted.</translation>
+    </message>
+    <message>
+        <source>Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
+        <translation>Invalid numeric entry. A number between %1 and %2 is required. Last valid value restored.</translation>
     </message>
     <message>
         <source>Saisie numérique incorrecte. Un entier compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.</source>
@@ -15319,6 +15523,14 @@ Do you want to continue?</translation>
         <translation>Cycle Orientation</translation>
     </message>
     <message>
+        <source>Utiliser le mode classique</source>
+        <translation>Use Classic Mode</translation>
+    </message>
+    <message>
+        <source>Centrer l&apos;aperçu</source>
+        <translation>Auto Center Preview</translation>
+    </message>
+    <message>
         <source>Afficher la zone recadrée</source>
         <translation>Show Cropped Area</translation>
     </message>
@@ -16669,6 +16881,10 @@ Do you want to continue?</translation>
     <message>
         <source>États d&apos;historique :</source>
         <translation>History States:</translation>
+    </message>
+    <message>
+        <source>Niveaux de cache :</source>
+        <translation>Cache Levels:</translation>
     </message>
     <message>
         <source>Utiliser le processeur graphique</source>

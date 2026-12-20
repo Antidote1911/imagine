@@ -1,5 +1,5 @@
 // Panneau Infos, comme celui de Photoshop : couleur sous le pointeur (RVB et CMJN), position, taille de la
-// sélection, taille du document, et les points de l'outil Échantillonnage de couleur.
+// sélection ou du cadre de recadrage, taille du document et points de l'outil Échantillonnage de couleur.
 #pragma once
 
 #include "core/readout.h"
@@ -29,7 +29,9 @@ public:
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
     void showColorHint(bool visible);
-    void setSelectionSize(std::optional<QSizeF> size);
+    void setToolHint(const QString& text);
+    void setStatusRows(bool sizes, bool profile, const QStringList& extra);
+    void setAreaSize(std::optional<QSizeF> size); // L et H de la sélection ou du cadre, en pixels du document
     // Mesure de l'outil Règle (PhotoCraft #11991) : angle et distance (un rapporteur : angle et les deux distances),
     // et le point et la taille que X/Y et L/H montrent à la place du pointeur et de la sélection. Pixels du document
     struct Measure {
@@ -65,6 +67,7 @@ public:
     void setSamplers(const std::vector<std::optional<img::Readout>>& colors, const std::vector<int>& modes = {});
 
 signals:
+    void rulerUnitsRequested(QPoint global);
     void samplerModeChanged(int index, int mode); // menu du clic droit sur « #n »
     void samplerDeleteRequested(int index);
 
@@ -86,7 +89,8 @@ private:
     int unit_ = 0;
     QSizeF document_{1, 1};
     double dpi_ = 72;
-    QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_, *colorHint_;
+    QLabel *x_, *yPos_, *w_, *h_, *doc_, *color_, *status_, *colorHint_, *toolHint_;
+    QWidget* hintRule_ = nullptr;
     QWidget* measure_ = nullptr;
     QLabel *angle_ = nullptr, *length1_ = nullptr, *length2_ = nullptr, *length2Name_ = nullptr, *length1Name_ = nullptr;
     std::optional<Measure> measured_;

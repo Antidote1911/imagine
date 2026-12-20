@@ -676,6 +676,26 @@ bool Document::shown(int i) const
     return true;
 }
 
+void Document::hideLayersAbove(int i)
+{
+    if (i < 0 || i >= layerCount()) return;
+    // Dans la pile à plat, chaque groupe vient après ses enfants. Sauter ses parents
+    // successifs pour conserver notamment leur opacité, leur masque et leur mode de fusion.
+    int parent = parentOf(i);
+    for (int k = i + 1; k < layerCount(); ++k) {
+        if (k == parent) parent = parentOf(k);
+        else layers_[static_cast<size_t>(k)].visible = false;
+    }
+}
+
+void Document::isolateLayer(int i)
+{
+    if (i < 0 || i >= layerCount()) return;
+    hideLayersAbove(i);
+    for (int k = subtreeStart(i) - 1; k >= 0; --k) layers_[static_cast<size_t>(k)].visible = false;
+    for (int k = i; k >= 0; k = parentOf(k)) layers_[static_cast<size_t>(k)].visible = true;
+}
+
 int Document::groupLayers(int lo, int hi, std::string name)
 {
     if (lo < 0 || hi >= layerCount() || lo > hi) return -1;

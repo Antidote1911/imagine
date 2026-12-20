@@ -75,6 +75,8 @@ Session::Session(img::Document doc, const QString& firstStateLabel, QObject* par
     connect(this, &Session::pixelsChanged, this, &Session::clearLayerDrop);
     connect(this, &Session::historyChanged, this, &Session::clearLayerDrop);
     img::History::autoFirstSnapshot = historyOption(HistoryOption::FirstSnapshot);
+    img::History::nonLinear = historyOption(HistoryOption::NonLinear);
+    img::History::visibilityUndoable = historyOption(HistoryOption::VisibilityUndoable);
     history_.reset(doc_, firstStateLabel.toStdString());
     for (const auto& p : doc_.samplers)
         if (samplers_.size() < static_cast<size_t>(kMaxSamplers)) {
@@ -182,9 +184,9 @@ bool Session::historyOption(HistoryOption o)
     switch (o) {
     case HistoryOption::FirstSnapshot: return QSettings().value(QStringLiteral("history/autoFirstSnapshot"), true).toBool();
     case HistoryOption::SnapshotOnSave: return QSettings().value(QStringLiteral("history/snapshotOnSave"), false).toBool();
-    case HistoryOption::NonLinear: return false; // pas encore fait
+    case HistoryOption::NonLinear: return QSettings().value(QStringLiteral("history/nonLinear"), false).toBool();
     case HistoryOption::NewSnapshotDialog: return QSettings().value(QStringLiteral("history/newSnapshotDialog"), false).toBool();
-    case HistoryOption::VisibilityUndoable: return true; // toujours (la case est grisée)
+    case HistoryOption::VisibilityUndoable: return QSettings().value(QStringLiteral("history/visibilityUndoable"), true).toBool();
     }
     return false;
 }
@@ -195,7 +197,14 @@ void Session::setHistoryOption(HistoryOption o, bool on)
     case HistoryOption::FirstSnapshot: QSettings().setValue(QStringLiteral("history/autoFirstSnapshot"), on); break;
     case HistoryOption::SnapshotOnSave: QSettings().setValue(QStringLiteral("history/snapshotOnSave"), on); break;
     case HistoryOption::NewSnapshotDialog: QSettings().setValue(QStringLiteral("history/newSnapshotDialog"), on); break;
-    default: break;
+    case HistoryOption::NonLinear:
+        QSettings().setValue(QStringLiteral("history/nonLinear"), on);
+        img::History::nonLinear = on;
+        break;
+    case HistoryOption::VisibilityUndoable:
+        QSettings().setValue(QStringLiteral("history/visibilityUndoable"), on);
+        img::History::visibilityUndoable = on;
+        break;
     }
 }
 
@@ -357,16 +366,7 @@ QImage Session::renderLayerAlone(int layer, bool trim, QPoint* corner) const
 {
     if (layer < 0 || layer >= doc_.layerCount()) return {};
     img::Document solo = doc_;
-    const int active = layer;
-    // Seuls le calque actif, son contenu (groupe) et ses groupes parents restent visibles
-    const int start = solo.subtreeStart(active);
-    for (int i = 0; i < solo.layerCount(); ++i) {
-        bool keep = i >= start && i <= active;
-        for (int p = solo.parentOf(active); p >= 0 && !keep; p = solo.parentOf(p)) keep = i == p;
-        if (!keep) solo.layer(i).visible = false;
-    }
-    solo.layer(active).visible = true;
-    for (int p = solo.parentOf(active); p >= 0; p = solo.parentOf(p)) solo.layer(p).visible = true;
+    solo.isolateLayer(layer);
     solo.clearSelection();
     QImage out(solo.width(), solo.height(), QImage::Format_RGBA8888_Premultiplied);
     out.fill(Qt::transparent);
@@ -438,10 +438,8 @@ std::optional<QColor> Session::sampleBeforeAdjustment(QPoint p, int size, int in
     if (!docRect().contains(p)) return std::nullopt;
     img::Document d = doc_;
     if (index >= 0 && index < d.layerCount()) {
-        std::vector<int> ancestors;
-        for (int a = d.parentOf(index); a >= 0; a = d.parentOf(a)) ancestors.push_back(a);
-        for (int j = index; j < d.layerCount(); ++j)
-            if (std::find(ancestors.begin(), ancestors.end(), j) == ancestors.end()) d.layer(j).visible = false;
+        d.hideLayersAbove(index);
+        d.layer(index).visible = false;
     } else if (preview_ && !editingMask_ && d.activeLayer()) {
         d.activeLayer()->pixels = preview_->pixels;
     }
@@ -813,7 +811,7 @@ bool Session::purgeUndo()
 {
     if (isTransforming() || !history_.purgeUndo()) return false;
     toggledFrom_ = -1;
-    purged_ = true;
+    fadeBlocked_ = true;
     emit historyChanged();
     return true;
 }
@@ -821,16 +819,13 @@ bool Session::purgeUndo()
 bool Session::deleteHistoryFrom(int index)
 {
     if (isTransforming()) return false;
-    const int before = history_.index();
+    const auto current = history_.stateId(history_.index());
+    const QSize before = docRect().size();
     if (!history_.dropFrom(index, doc_)) return false;
     toggledFrom_ = -1;
-    if (history_.index() != before) { // le document a changé d'état
-        emit sizeChanged();
-        emit pixelsChanged(docRect());
-        emit layersChanged();
-        emit selectionChanged();
-    }
-    emit historyChanged();
+    // Supprimer une ligne antérieure en mode non linéaire décale le rang du document sans le modifier.
+    if (history_.stateId(history_.index()) != current) afterRestore(before);
+    else emit historyChanged();
     return true;
 }
 
@@ -838,7 +833,7 @@ bool Session::purgeHistory(bool panel)
 {
     if (isTransforming() || !history_.purgeAll(panel)) return false;
     toggledFrom_ = -1;
-    purged_ = true;
+    fadeBlocked_ = true;
     emit historyChanged();
     return true;
 }
@@ -860,7 +855,16 @@ void Session::commit(const QString& label, img::History::Change change)
     syncFilterMask();
     toggledFrom_ = -1;
     fresh_ = false;
-    purged_ = false;
+    if (change == img::History::Change::Visibility && !img::History::visibilityUndoable) {
+        // Le même état a changé depuis le dernier enregistrement. L'œil d'un autre calque
+        // laisse Atténuer disponible, mais masquer la cible interrompt la retouche (#13805).
+        saveSnapshot_.reset();
+        const auto* active = doc_.activeLayer();
+        const auto* before = active ? history_.currentLayer(active->uid) : nullptr;
+        if (alphaTarget() >= 0 || !before || before->visible != active->visible) fadeBlocked_ = true;
+    } else {
+        fadeBlocked_ = false;
+    }
     // Couches de couleur ciblées (panneau Couches) : les autres reprennent leurs valeurs d'avant
     // (sur les valeurs exactes, donc après settle, dans un document qui n'est pas en RVB 8 bits)
     const auto keepOthers = [this] {
@@ -1343,25 +1347,27 @@ bool Session::stroke(int width, int location, img::Rgba8 color, const img::FillO
 std::optional<Session::FadeSource> Session::fadeSource() const
 {
     using Change = img::History::Change;
-    if (isTransforming() || purged_ || editingFilterMask()) return std::nullopt;
+    if (isTransforming() || fadeBlocked_ || editingFilterMask()) return std::nullopt;
     int i = history_.index();
     const int channel = alphaTarget();
     const img::Layer* active = doc_.activeLayer();
-    if (history_.change(i) == Change::Fade) --i;
+    // En mode non linéaire, la ligne précédente peut appartenir à un autre essai.
+    if (history_.change(i) == Change::Fade) i = history_.origin(i);
     while (history_.change(i) == Change::Visibility) {
         // L'œil d'un autre calque ne coupe pas Atténuer (#13805).
         if (channel >= 0 || !active) return std::nullopt;
-        const auto* old = history_.layerAt(i - 1, active->uid);
+        i = history_.origin(i);
+        const auto* old = history_.layerAt(i, active->uid);
         if (!old || old->visible != active->visible) return std::nullopt;
-        --i;
     }
-    if (i < 1 || history_.change(i) != Change::PixelEdit || history_.widthAt(i - 1) != history_.widthAt(i) ||
-        history_.heightAt(i - 1) != history_.heightAt(i)) return std::nullopt;
+    const int before = history_.origin(i);
+    if (before < 0 || history_.change(i) != Change::PixelEdit || history_.widthAt(before) != history_.widthAt(i) ||
+        history_.heightAt(before) != history_.heightAt(i)) return std::nullopt;
     const auto changed = [](const img::Plane& a, const img::Plane& b) {
         return a.x != b.x || a.y != b.y || a.pixels.fillValue() != b.pixels.fillValue() || !a.pixels.sameTiles(b.pixels);
     };
     if (channel >= 0) {
-        const auto *was = history_.channelsAt(i - 1), *now = history_.channelsAt(i);
+        const auto *was = history_.channelsAt(before), *now = history_.channelsAt(i);
         const auto k = static_cast<size_t>(channel);
         if (!was || !now || was->size() != now->size() || k >= now->size()) return std::nullopt;
         const auto &a = (*was)[k], &b = (*now)[k];
@@ -1369,7 +1375,7 @@ std::optional<Session::FadeSource> Session::fadeSource() const
         return FadeSource{i, &a.plane, &b.plane};
     }
     if (!active) return std::nullopt;
-    const auto *was = history_.layersAt(i - 1), *now = history_.layersAt(i);
+    const auto *was = history_.layersAt(before), *now = history_.layersAt(i);
     if (!was || !now || was->size() != now->size()) return std::nullopt;
     std::optional<FadeSource> source;
     for (size_t k = 0; k < now->size(); ++k) {
@@ -3786,9 +3792,24 @@ QString Session::contentAwareCropRefusal() const
 void Session::cropFrame(const img::CropFrame& frame, const CropOptions& o)
 {
     const QSize before = docRect().size();
+    // Seul un plan unique couvrant le canevas entier suit le cadre, même incliné (PhotoCraft #8111).
+    // Les autres gardent la géométrie calculée par la rotation et le déplacement de l'origine.
+    int board = -1;
+    if (o.fitArtboard) {
+        for (int i = 0; i < doc_.layerCount(); ++i) {
+            const auto& b = doc_.layer(i).artboard;
+            if (!b) continue;
+            if (board >= 0 || b->rect != doc_.bounds()) {
+                board = -1;
+                break;
+            }
+            board = i;
+        }
+    }
     // Avec le remplissage, l'arrière-plan reste l'arrière-plan (PhotoCraft)
     if (!o.deletePixels && !o.contentAware && doc_.hasBackground()) unlockBackground(doc_.layer(0));
     const img::CropResult done = img::cropToFrame(doc_, frame, o.deletePixels, o.contentAware);
+    if (board >= 0) doc_.layer(board).artboard->rect = doc_.bounds();
     if (doc_.hasBackground()) img::fillBehind(doc_.layer(0), doc_.bounds(), o.fill);
     const QSize cut = docRect().size(), size = o.target.isEmpty() ? cut : o.target;
     if (size != cut) img::resizeDocument(doc_, size.width(), size.height(), img::Resample::BicubicAutomatic);

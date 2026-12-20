@@ -1,9 +1,10 @@
 // Panneau Histogramme, vue étendue de Photoshop : couche (RVB, Rouge, Vert, Bleu, Luminosité, Couleurs), source
-// (Image entière, Calque sélectionné), graphique, puis les statistiques ; le survol d'un niveau ou le glisser
+// (Image entière, Calque sélectionné, Composite de réglage), graphique, puis les statistiques. Le survol d'un niveau ou le glisser
 // d'une plage donne Niveau, Nombre et Pourcentage. La sélection limite les pixels comptés.
 #pragma once
 
 #include "core/histogram.h"
+#include "core/readout.h"
 
 #include <QPointer>
 #include <QWidget>
@@ -15,6 +16,7 @@ class QComboBox;
 class QMenu;
 class QLabel;
 class QTimer;
+class QToolButton;
 class Session;
 
 class HistogramPanel : public QWidget {
@@ -22,6 +24,10 @@ class HistogramPanel : public QWidget {
 public:
     explicit HistogramPanel(QWidget* parent = nullptr);
     void setSession(Session* session);
+    void setCacheLevels(int levels);
+    void setSamplers(const std::vector<std::optional<img::Readout>>& colors);
+    void uncachedRefresh();
+    bool hasOriginal() const { return original_.has_value(); }
     const img::Histogram& histogram() const { return hist_; }
     // Pour les tests : recalcule tout de suite, choisit la couche et la source, survole un niveau
     void refreshNow();
@@ -45,11 +51,15 @@ protected:
 
 private:
     bool stale_ = false; // compte à refaire quand le panneau se montrera
+    void invalidate();
+    void updatePlot();
     void updateStats();
+    void clearRange();
     int levelAt(double x) const;
     void listChannels(img::ColorMode mode); // entrées du menu Couche d'un mode
     const std::array<uint32_t, 256>& shownBins() const;
     void applyView();
+    void syncSources();
     void paintBins(QWidget* w, int channel, bool colored);
     View view_ = View::Compact;
     bool showStats_ = true, inColor_ = false;
@@ -58,6 +68,14 @@ private:
 
     QPointer<Session> session_;
     img::Histogram hist_;
+    std::optional<img::Histogram> original_;
+    std::vector<std::optional<img::Readout>> samplers_;
+    int cacheLevels_ = 4;
+    bool exact_ = false, running_ = false, pending_ = false;
+    uint64_t generation_ = 0;
+    QToolButton* warning_;
+    QString preferredChannel_;
+    img::HistSource preferredSource_ = img::HistSource::EntireImage;
     std::vector<int> entries_; // couche de l'histogramme de chaque entrée ; −1 : Couleurs
     img::ColorMode mode_ = img::ColorMode::Rgb;
     QComboBox *channel_, *source_;
@@ -66,4 +84,5 @@ private:
     QTimer* timer_;
     std::optional<std::pair<int, int>> range_; // niveaux survolés ou glissés
     int dragStart_ = -1;
+    bool rangeSelected_ = false;
 };

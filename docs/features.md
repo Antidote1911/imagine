@@ -106,10 +106,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   letters in its own named sets. Cancel the dialog after exporting to keep your current shortcuts.
 - History (50 states by default); History panel snapshots (the document as opened, New Snapshot from the full document,
   merged layers or the current layer, rename, delete) and History Options
+- In **History Options**, enable **Allow Non-Linear History** to try several edits from the same
+  state. When you step back and make a new edit, it goes at the end of the list and keeps your
+  previous edits available. Right-click a state and choose **Delete** to remove just that state.
+  The first state is protected.
+- To compare layers without adding a step for each click on the eye icon, turn off **Make Layer
+  Visibility Changes Undoable**. Undo and Redo then preserve your choice. Undoing a layer comp or
+  snapshot still restores any visibility changes it made.
 - Each snapshot in the History panel has a thumbnail of the saved image. The left column still
   selects the History Brush source. Click the thumbnail or name to restore the snapshot.
 - After **Clear History** in the History panel, **Undo** restores the list of states and the History
-  Brush source without changing the image. A new edit or a purge permanently discards those states.
+  Brush source without changing the image. A new history step or a purge permanently discards those states.
 - In the History panel, New Document opens an independent copy at the state you choose. You can also
   right-click a snapshot to copy it. The original document keeps its full history.
 - Edit › Purge (Undo, Clipboard, Histories, All)
@@ -140,7 +147,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
-- Navigator panel: thumbnail with the view frame, zoom field and slider
+- In **Window › Navigator**, click or drag in the thumbnail to pan the view. Use the field or slider to set
+  the zoom level. Hold **Ctrl** and drag a rectangle to fit the selected area in the window on release.
+  **Esc** cancels the rectangle. **Ctrl-click** zooms in one step and centers the view on that point.
+  To change the frame color, choose **Panel Options…** from the panel menu or right-click the thumbnail.
+  Imagine remembers your choice of seven preset colors or a **Custom…** color.
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
@@ -167,11 +178,33 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
+- Open **Panel Options** in the **Info** panel menu to choose both color readouts, their depth (8, 16 or 32 bits)
+  and the status rows. For example, show dimensions, profile and layer count together. The status bar keeps its
+  own setting. The ruler icon next to X and Y changes the units in the panel and on the document rulers.
+- **Show Tool Hints** follows the gesture, pointer and modifier keys for the Brush, Gradient, Eyedropper,
+  Polygonal Lasso, Magnetic Lasso, Horizontal Type, Rotate View and Zoom tools. With the Eyedropper,
+  Ctrl-drag a color sampler to move it. In the foreground or background Color Picker, click the photo to
+  sample a color. Click OK to apply it or Cancel to keep the original color.
+- With **Crop** active, **W** and **H** in the Info panel show the crop box dimensions on the photo in ruler
+  units. They update as you drag and measure the sides of the box even when you rotate it. The output size
+  you choose takes effect when you apply the crop.
 - In painting tools that use Alt for the eyedropper, Shift + Alt + click adds a sampler or removes the one under
   the pointer. In the Color Sampler tool, Shift constrains the drag to one axis even when the pointer leaves
   the image. Halfway between two color levels, 8-bit and 16-bit averages round to the even level. In 32-bit
   images, the average preserves fractional levels and highlights.
-- Histogram panel: channels, source, statistics, level under the pointer
+- In **Window › Histogram**, hover over a level or drag across a range to see its statistics.
+  Right-click the graph to choose a view. **Compact View** shows the entire image. In a multilayer
+  document, **Expanded View** and **All Channels View** also offer **Selected Layer**.
+  When an adjustment layer is active, choose **Adjustment Composite** to see the result up to and
+  including that adjustment, without the layers above it. The panel restores your choice when it
+  becomes available again. With a selection, only pixels with at least 50% coverage count.
+  During an adjustment preview, the outline of the original histogram lets you compare the two states.
+  Numbered markers correspond to the color samplers in the Info panel.
+- For images larger than 16,777,216 pixels, **Histogram** can sample the image. **Pixels** then shows
+  how many points it examined. An active selection, layer style, filter or vector mask that requires
+  a full render keeps the count exact. Click the warning triangle, double-click the graph or choose
+  **Uncached Refresh** to count every pixel until the next edit. In **Preferences › Performance**,
+  set **Cache Levels** from 1 to 8 (default 4). Choose 1 to always count every pixel.
 - Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
   perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel with
@@ -614,9 +647,21 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Repeating Fade replaces the previous Fade step in History.
   After changing opacity, Alt-click Cancel to restore the values the dialog opened with.
   If only the mode changed, this restores Normal at 100%.
-- Crop tool: ratio and size presets (and your own), W x H x Resolution, rotated box, straightening by drawing a line,
-  overlays (thirds, grid, diagonals, triangle, golden ratio, golden spiral), adjustable shield, corners filled by
-  content-aware fill; Undo steps back through the box before committing
+- With **Crop** (`C`), draw a box, then drag inside to move the photo or outside to rotate it. The box stays
+  upright. Arrow keys move the photo by one pixel, or ten with Shift. Open the gear menu to turn off
+  **Auto Center Preview**. To move and rotate the box over a stationary photo, select **Use Classic Mode**
+  or press `P` while a crop is in progress.
+- The default preview shows pixels retained outside the canvas. A single artboard covering the whole canvas
+  resizes to the box when you apply the crop. Before applying, use Undo to step back through individual adjustments.
+- With a selection active and the aspect ratio unconstrained, **Selection** appears first in the preset list
+  on both the options bar and the Contextual Task Bar. Choose it to fit the crop box to the selection bounds.
+  You can adjust the box or undo this step before pressing Enter to apply the crop.
+- Choose a ratio or size preset, save your own, or enter W x H x Resolution. You can also draw a line to straighten
+  the photo, adjust the shield, fill edges with Content-Aware Fill and choose an overlay from thirds, grid,
+  diagonals, triangle, golden ratio and golden spiral.
+- If you enter a number outside a field’s range, Imagine warns you and uses the nearest allowed value.
+  After conversion, the output can be up to 300,000 pixels per side. If you specify a resolution, it must be
+  between 1 and 10,000 pixels per inch. The crop box stays editable if the result falls outside these limits.
 - Image size, canvas size, trim, reveal all, rotation and flip of the image or of a layer
 - Perspective Crop (`C`). Drag a box or click four corners. Side handles follow the perspective lines and snap to
   the document edges within eight screen pixels. Hold Shift to maintain proportions, Alt to also move the opposite

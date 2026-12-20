@@ -148,6 +148,17 @@ img::PointF toPointF(QPointF p)
 }
 
 constexpr double kCloseDistance = 7; // en pixels de la vue : clic assez près du premier point pour fermer le lasso
+
+QPointF cropCenter(const img::CropFrame& f)
+{
+    return {f.center().x, f.center().y};
+}
+
+QPointF cropPreviewPoint(const img::CropFrame& frame, QPointF shift, QPointF point)
+{
+    const QPointF center = cropCenter(frame);
+    return center + shift + QTransform().rotate(-frame.angle).map(point - center);
+}
 } // namespace
 
 CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
@@ -327,9 +338,21 @@ QPolygonF CanvasWidget::visibleDocArea() const
 
 void CanvasWidget::centerOn(QPointF docPoint)
 {
-    offset_ = QPointF(rect().center()) - docPoint * zoom_;
+    if (cropPending() && !tools_->crop.classic) docPoint = cropPreviewPoint(crop_, cropShift_, docPoint);
+    offset_ = QRectF(rect()).center() - docPoint * zoom_;
     update();
     emit viewChanged();
+}
+
+void CanvasWidget::zoomToRect(const QRectF& box)
+{
+    // L'encombrement à l'écran tient compte de la rotation et du format des pixels.
+    const QSizeF extent = viewRotation().mapRect(box).size();
+    const double before = zoom_;
+    if (box.isEmpty() || size().isEmpty()) zoom_ = nextZoomStop(zoom_, true);
+    else zoom_ = std::clamp(std::min(width() / extent.width(), height() / extent.height()), kMinZoom, kMaxZoom);
+    centerOn(box.center());
+    if (zoom_ != before) emit zoomChanged(zoom_);
 }
 
 void CanvasWidget::keepInEdges()
@@ -347,8 +370,14 @@ QTransform CanvasWidget::viewRotation() const
     // Rotation de l'affichage et correction du format des pixels (pixels étirés en largeur), autour du centre
     if (!viewTransformed()) return {};
     const QPointF c = QRectF(rect()).center();
-    // La symétrie s'applique à l'écran, après la rotation
-    return QTransform::fromTranslate(c.x(), c.y()).scale(viewFlipped_ ? -1 : 1, 1).rotate(viewAngle_).scale(viewStretch(), 1).translate(-c.x(), -c.y());
+    // L'aperçu redresse le cadre avant la correction du format des pixels et la symétrie.
+    // La rotation temporaire ne fait pas partie de celle que les fenêtres peuvent partager.
+    QTransform view = QTransform::fromTranslate(c.x(), c.y()).scale(viewFlipped_ ? -1 : 1, 1).rotate(viewAngle_).scale(viewStretch(), 1).translate(-c.x(), -c.y());
+    if (cropPending() && !tools_->crop.classic) {
+        const QPointF pivot = fromDoc(cropCenter(crop_)), at = pivot + cropShift_ * zoom_;
+        view = QTransform::fromTranslate(at.x(), at.y()).rotate(-crop_.angle).translate(-pivot.x(), -pivot.y()) * view;
+    }
+    return view;
 }
 
 void CanvasWidget::setViewFlipped(bool on)
@@ -401,6 +430,7 @@ void CanvasWidget::refreshDisplay()
     const bool same = shownColor_.format == c.format && shownColor_.profile == c.profile && shownColor_.duotone == c.duotone && shownView_ == viewColor_ &&
                       shownSettings_ == set;
     if (same) return;
+    cropOutside_.reset();
     // L'engraissement des tons directs change l'image même, pas le filtre
     if (shownSettings_.spotDotGain != set.spotDotGain) pyramid_.invalidate(pyramid_.extent(0));
     shownColor_ = c;
@@ -487,6 +517,7 @@ void CanvasWidget::update(const QRect& r)
 
 void CanvasWidget::onPixelsChanged(const QRect& changed)
 {
+    cropOutside_.reset();
     syncObjectFinder(true);
     clearTransformPreview();
     warpPreviewOf_.reset();
@@ -537,6 +568,26 @@ const img::Document& CanvasWidget::displayDocument()
     return *p.shown;
 }
 
+static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img::Document& doc, int level, double scale, QPointF origin, QRectF visible)
+{
+    const img::Rect extent = pyramid.extent(level);
+    const QRectF inLevel((visible.topLeft() - origin) / scale, visible.size() / scale);
+    const img::Rect wanted = toRect(inLevel.toAlignedRect()).intersected(extent);
+    if (wanted.empty()) return;
+    pyramid.prepare(doc, level, wanted);
+
+    for (int ty = wanted.y / img::kTile; ty <= (wanted.bottom() - 1) / img::kTile; ++ty) {
+        for (int tx = wanted.x / img::kTile; tx <= (wanted.right() - 1) / img::kTile; ++tx) {
+            const img::Pyramid::Slot* slot = pyramid.slot(level, tx, ty);
+            if (!slot || !slot->tile) continue; // tuile transparente : le damier suffit
+            const img::Rect part = img::Rect{tx * img::kTile, ty * img::kTile, img::kTile, img::kTile}.intersected(extent);
+            f.tiles.push_back({slot->tile.get(), (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
+                               slot->version, QRectF(0, 0, part.w, part.h),
+                               QRectF(origin.x() + part.x * scale, origin.y() + part.y * scale, part.w * scale, part.h * scale)});
+        }
+    }
+}
+
 CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
 {
     Frame f;
@@ -576,25 +627,9 @@ CanvasWidget::Frame CanvasWidget::frame(const QRect& exposed)
     const int level = pyramid_.levelFor(zoom_);
     const double scale = zoom_ * (1 << level);
     f.smooth = !pixelArt_ && (!(scale == 1.0 || scale >= 2.0) || viewTransformed());
-    const img::Rect extent = pyramid_.extent(level);
     for (const QPointF& origin : origins) {
         const QRectF visible = QRectF(origin, QSizeF(W, H)).intersected(shown);
-        if (visible.isEmpty()) continue;
-        const QRectF inLevel((visible.topLeft() - origin) / scale, visible.size() / scale);
-        const img::Rect wanted = toRect(inLevel.toAlignedRect()).intersected(extent);
-        if (wanted.empty()) continue;
-        pyramid_.prepare(channels ? *channels : doc, level, wanted);
-
-        for (int ty = wanted.y / img::kTile; ty <= (wanted.bottom() - 1) / img::kTile; ++ty) {
-            for (int tx = wanted.x / img::kTile; tx <= (wanted.right() - 1) / img::kTile; ++tx) {
-                const img::Pyramid::Slot* slot = pyramid_.slot(level, tx, ty);
-                if (!slot || !slot->tile) continue; // tuile transparente : le damier suffit
-                const img::Rect part = img::Rect{tx * img::kTile, ty * img::kTile, img::kTile, img::kTile}.intersected(extent);
-                f.tiles.push_back({slot->tile.get(), (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
-                                   slot->version, QRectF(0, 0, part.w, part.h),
-                                   QRectF(origin.x() + part.x * scale, origin.y() + part.y * scale, part.w * scale, part.h * scale)});
-            }
-        }
+        if (!visible.isEmpty()) appendTiles(f, pyramid_, channels ? *channels : doc, level, scale, origin, visible);
     }
     return f;
 }
@@ -646,6 +681,18 @@ void CanvasWidget::refreshGl()
     if (gl_) gl_->update();
 }
 
+static void paintTiles(QPainter& p, const CanvasWidget::Frame& f)
+{
+    p.setRenderHint(QPainter::SmoothPixmapTransform, f.smooth);
+    for (const CanvasWidget::TileQuad& q : f.tiles) {
+        const QImage image(q.tile->px.data(), img::kTile, img::kTile, img::kTile * 4, QImage::Format_RGBA8888_Premultiplied);
+        // Bords arrondis au pixel de l'écran : deux tuiles voisines se touchent sans trou ni recouvrement
+        const QRectF t(QPointF(std::round(q.target.left()), std::round(q.target.top())),
+                       QPointF(std::round(q.target.right()), std::round(q.target.bottom())));
+        p.drawImage(t, image, q.source);
+    }
+}
+
 void CanvasWidget::paintEvent(QPaintEvent* e)
 {
     if (gl_) return; // la vue OpenGL recouvre tout et dessine elle-même
@@ -663,14 +710,7 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
         // Damier de transparence, aligné sur le document
         p.setBrushOrigin(offset_);
         p.fillRect(visible, checkerBrush());
-        p.setRenderHint(QPainter::SmoothPixmapTransform, f.smooth);
-        for (const TileQuad& q : f.tiles) {
-            const QImage image(q.tile->px.data(), img::kTile, img::kTile, img::kTile * 4, QImage::Format_RGBA8888_Premultiplied);
-            // Bords arrondis au pixel de l'écran : deux tuiles voisines se touchent sans trou ni recouvrement
-            const QRectF t(QPointF(std::round(q.target.left()), std::round(q.target.top())),
-                           QPointF(std::round(q.target.right()), std::round(q.target.bottom())));
-            p.drawImage(t, image, q.source);
-        }
+        paintTiles(p, f);
     }
     p.restore();
     paintOverlay(p, exposed);
@@ -1331,6 +1371,75 @@ static bool altPicks(Tool t, Qt::KeyboardModifiers mods)
            t == Tool::BackgroundEraser || t == Tool::MagicEraser;
 }
 
+// Aides du panneau Informations relevées dans PhotoCraft (panels/info.rs). Une aide vide
+// laisse la place aux mesures. Le Zoom garde l'indication de l'appui pendant tout le geste.
+QString CanvasWidget::infoHint() const
+{
+    const Tool tool = tools_->tool;
+    const bool shift = hintMods_.testFlag(Qt::ShiftModifier);
+    const bool alt = hintMods_.testFlag(Qt::AltModifier);
+    const bool ctrl = hintMods_.testFlag(Qt::ControlModifier);
+    const bool overImage = hover_ && QRectF(session_->docRect()).contains(toDoc(lastPos_));
+    const auto move = [this] {
+        return tr("Faites glisser le calque ou la sélection. Maj et Alt modifient les options de déplacement.");
+    };
+    switch (tool) {
+    case Tool::Brush:
+        if (!hintMods_) return tr("Faites glisser pour peindre avec la couleur de premier plan. Maj, Alt et Ctrl modifient les options du pinceau.");
+        if (alt && !ctrl && !shift) return tr("Cliquez pour choisir une nouvelle couleur de premier plan.");
+        break;
+    case Tool::Gradient:
+        if (ctrl) return move();
+        if (!hintMods_) return tr("Faites glisser pour appliquer un dégradé.");
+        break;
+    case Tool::RotateView:
+        if (overImage && !alt && !ctrl && !spaceDown_ && drag_ != Drag::Pan)
+            return tr("Faites glisser pour faire pivoter la vue. Maintenez Alt ou Ctrl pour accéder à d’autres options.");
+        break;
+    case Tool::Eyedropper: {
+        const bool point = hover_ && samplerAt(lastPos_) >= 0;
+        if ((drag_ == Drag::Sampler && pressMods_ == Qt::ControlModifier) || (point && hintMods_ == Qt::ControlModifier))
+            return tr("Faites glisser pour déplacer l’échantillon de couleur.");
+        if (ctrl) {
+            if (shift && !alt) return tr("Faites glisser le calque ou la sélection par pas de 45°.");
+            return move();
+        }
+        if (shift) {
+            if (alt && point) return tr("Cliquez pour supprimer l’échantillon de couleur.");
+            if (!alt && (point || drag_ == Drag::Sampler)) return tr("Faites glisser l’échantillon pour le déplacer. Alt permet de le supprimer.");
+            return tr("Cliquez pour placer un nouvel échantillon de couleur.");
+        }
+        if (alt) return tr("Cliquez pour choisir une nouvelle couleur d’arrière-plan.");
+        return tr("Cliquez pour choisir une nouvelle couleur de premier plan. Maj, Alt et Ctrl donnent accès à d’autres options.");
+    }
+    case Tool::PolygonLasso:
+        return tr("Cliquez pour placer les points de la sélection. Maj, Alt et Ctrl donnent accès à d’autres options.");
+    case Tool::MagneticLasso:
+        if (ctrl && !magnetic_) return move();
+        if (shift && !alt && !ctrl) return tr("Maj ajoute à la sélection. Une fois le bouton relâché, Maj contraint le segment droit.");
+        return tr("Cliquez pour poser le premier point d’ancrage. Maj, Alt et Ctrl donnent accès à d’autres options.");
+    case Tool::Zoom: {
+        if (drag_ == Drag::Zoom || drag_ == Drag::Pan) return zoomPressHint_;
+        if (ctrl && (!spaceDown_ || alt)) return {};
+        const bool out = spaceDown_ ? alt : tools_->zoomOut != alt;
+        if (overImage && spaceDown_ && !ctrl && !alt) return tr("Faites glisser pour déplacer la vue dans toutes les directions.");
+        if (!overImage || (out ? zoom_ <= kMinZoom : zoom_ >= kMaxZoom))
+            return tr("Cliquez ou faites glisser sur l’image pour l’agrandir. Choisissez le sens du zoom dans la barre d’options.");
+        if (alt) return out ? tr("Zoom arrière") : tr("Zoom avant");
+        if (out) return tr("Cliquez pour réduire l’affichage. Alt et Ctrl donnent accès à d’autres options.");
+        return tr("Cliquez pour agrandir l’affichage ou tracez un rectangle pour agrandir cette zone. Alt et Ctrl donnent accès à d’autres options.");
+    }
+    case Tool::Type:
+        if (text_) {
+            if (tools_->textPrefs.escCommits) return tr("Cliquez hors du texte ou appuyez sur Échap pour valider. Ctrl + . annule la saisie.");
+            return tr("Cliquez hors du texte pour valider. Échap ou Ctrl + . annule la saisie.");
+        }
+        return tr("La barre d’espace donne accès aux outils de navigation.");
+    default: break;
+    }
+    return {};
+}
+
 // Même flèche et même point actif pour les trois actions de l'outil Comptage.
 static QCursor countCursor(bool hit, bool alt)
 {
@@ -1388,7 +1497,10 @@ void CanvasWidget::updateCursorShape()
         const bool line = tools_->crop.straighten || (held & Qt::ControlModifier);
         if (part == CropTurn && !line) setCursor(QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10));
         else if (line || part >= 8) setCursor(part == CropMove && !line ? Qt::SizeAllCursor : Qt::CrossCursor);
-        else setCursor(shapes[(part + static_cast<int>(std::lround(cropFrame().angle / 45)) + 16) % 8]);
+        else {
+            const int turn = tools_->crop.classic ? static_cast<int>(std::lround(cropFrame().angle / 45)) : 0;
+            setCursor(shapes[(part + turn + 16) % 8]);
+        }
     } else if (tools_->tool == Tool::Crop) {
         // pendant le glissement, le curseur ne change pas
     }
@@ -1418,6 +1530,7 @@ void CanvasWidget::updateCursorShape()
 
 void CanvasWidget::toolChanged()
 {
+    emit infoHintChanged();
     if (drag_ == Drag::SelectBrush && tools_->tool != Tool::SelectionBrush) {
         selectBrushStroke_.reset();
         path_.clear();
@@ -1434,9 +1547,13 @@ void CanvasWidget::toolChanged()
     removeLive();
     session_->setMaskTint(tools_->tool == Tool::AdjustmentBrush && tools_->adjustmentBrush.overlay);
     if (tools_->tool != Tool::Crop) {
+        cropOutside_.reset();
         cropEdited_ = false; // la fenêtre a déjà appliqué le cadre en cours
         cropSteps_ = {std::nullopt}, cropStep_ = 0;
         tools_->crop.straighten = false;
+    } else {
+        setViewAngle(0);
+        emit cropMoved(); // la roue dentée peut avoir changé de mode
     }
     if (tools_->tool != Tool::PerspectiveCrop) {
         pquad_.reset();
@@ -1460,9 +1577,12 @@ void CanvasWidget::zoomTo(double zoom, QPointF anchor)
 {
     zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
     if (qFuzzyCompare(zoom, zoom_)) return;
+    // Le décalage d'aperçu grandit lui aussi avec le zoom. Garder sous le pointeur
+    // le point de l'image déjà redressée, comme pour le document sans recadrage.
     const QPointF docPoint = toDoc(anchor);
+    if (cropPending() && !tools_->crop.classic) offset_ += cropPreviewPoint(crop_, cropShift_, docPoint) * (zoom_ - zoom);
+    else offset_ = anchor - docPoint * zoom;
     zoom_ = zoom;
-    offset_ = anchor - docPoint * zoom_;
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
@@ -1511,7 +1631,10 @@ void CanvasWidget::fillScreen()
 void CanvasWidget::panBy(QPointF screenDelta)
 {
     const QPointF c = QRectF(rect()).center();
-    offset_ += unrotate(c + screenDelta) - unrotate(c);
+    QPointF delta = unrotate(c + screenDelta) - unrotate(c);
+    // Le déplacement de la vue emporte le pivot du recadrage avec l'image.
+    if (cropPending() && !tools_->crop.classic) delta = QTransform().rotate(-crop_.angle).map(delta);
+    offset_ += delta;
     update();
     emit viewChanged();
 }
@@ -1580,9 +1703,7 @@ void CanvasWidget::zoomRelease()
         // La zone tracée remplit la vue
         const QRectF r = QRectF(zoomStartDoc_, zoomEndDoc_).normalized();
         if (r.width() > 0 && r.height() > 0) {
-            zoom_ = std::clamp(std::min(width() / r.width(), height() / r.height()), kMinZoom, kMaxZoom);
-            centerOn(r.center());
-            emit zoomChanged(zoom_);
+            zoomToRect(r);
             emit zoomToolUsed();
         }
         update();
@@ -1665,9 +1786,7 @@ void CanvasWidget::wheelEvent(QWheelEvent* e)
     } else {
         // Défilement selon les axes de l'écran, même quand l'affichage est tourné
         const QPointF screen = (e->modifiers() & Qt::ControlModifier) ? QPointF(steps, 0) : QPointF(d.x(), d.y());
-        offset_ += unrotate(QPointF(rect().center()) + screen) - unrotate(QPointF(rect().center()));
-        update();
-        emit viewChanged();
+        panBy(screen);
     }
     e->accept();
 }
@@ -1855,6 +1974,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     session_->endNudges();
     if (drag_ != Drag::None) return;
     lastPos_ = pos;
+    if (tools_->tool == Tool::Zoom) zoomPressHint_ = infoHint();
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Début d'un trait éventuel : le lissage part de ce point
     smoother_.reset();
@@ -1904,7 +2024,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
 
     if (!text_ && guidePress(pos, mods)) return;
-    if (moveStandIn(mods)) {
+    // Avec la Pipette, Ctrl sur une cible déplace ce point, comme l'indique l'aide (#11749).
+    const bool carrySampler = tools_->tool == Tool::Eyedropper && mods == Qt::ControlModifier && samplerAt(pos) >= 0;
+    if (!carrySampler && moveStandIn(mods)) {
         pressDoc_ = currentDoc_ = toDoc(pos);
         pressMods_ = mods_ = mods & ~Qt::ControlModifier;
         movePress(pos, pressure, button, mods & ~Qt::ControlModifier, true);
@@ -1920,7 +2042,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
     const bool paintSampler = altPicks(tools_->tool, mods) && (mods & Qt::ShiftModifier);
-    if (paintSampler || tools_->tool == Tool::ColorSampler || (tools_->tool == Tool::Eyedropper && (mods & Qt::ShiftModifier))) {
+    if (carrySampler || paintSampler || tools_->tool == Tool::ColorSampler || (tools_->tool == Tool::Eyedropper && (mods & Qt::ShiftModifier))) {
         // Maj avec la Pipette, Maj + Alt avec la pipette temporaire des outils de peinture.
         // Échantillonnage de couleur : un clic pose un point (dix au plus) ; sur un point, on le déplace, et avec
         // Alt on le supprime
@@ -1953,6 +2075,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             return;
         }
         samplerPress_ = d;
+        pressMods_ = mods;
         samplerAnchor_ = session_->samplers()[static_cast<size_t>(samplerDrag_)];
         drag_ = Drag::Sampler;
         update();
@@ -2150,6 +2273,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         cropPart_ = tools_->crop.straighten || (mods & Qt::ControlModifier) ? static_cast<int>(CropLine) : cropPartAt(pos);
         cropStart_ = cropFrame();
         cropStartEdited_ = cropEdited_;
+        cropStartShift_ = cropEdited_ && !tools_->crop.classic ? cropShift_ : QPointF();
+        cropPressInverse_ = viewRotation().inverted();
         cropPress_ = cropTo_ = cropPart_ == CropLine ? snapPoint(docPos) : docPos;
         drag_ = Drag::Crop;
         return;
@@ -3149,10 +3274,9 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     case Drag::Pan: {
-        const QPointF screenDelta = viewRotation().map(pos) - viewRotation().map(lastPos_);
-        offset_ += pos - lastPos_;
-        update();
-        emit viewChanged();
+        const QPointF screen = viewRotation().map(pos), screenDelta = screen - viewRotation().map(lastPos_);
+        panBy(screenDelta);
+        pos = unrotate(screen);
         // « Défilement de toutes les fenêtres », ou Maj : les autres documents défilent d'autant
         if ((tools_->tool == Tool::Hand || spaceDown_) && (tools_->handScrollAll || (mods & Qt::ShiftModifier))) emit panned(screenDelta);
         break;
@@ -3223,9 +3347,13 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         currentDoc_ = toDoc(pos);
         update();
         break;
-    case Drag::Crop:
-        dragCrop(toDoc(pos), mods);
+    case Drag::Crop: {
+        // Toujours mesurer le trajet dans la vue de départ, même après plusieurs déplacements de l'image.
+        const QPointF screen = viewRotation().map(pos);
+        dragCrop(toDoc(cropPressInverse_.map(screen)), mods);
+        pos = unrotate(screen);
         break;
+    }
     case Drag::Perspective:
         dragPerspective(toDoc(pos), mods);
         break;
@@ -3411,6 +3539,10 @@ QPointF CanvasWidget::edgeDepth(QPointF screen) const
 bool CanvasWidget::scrollsAtEdge() const
 {
     switch (drag_) {
+    case Drag::Crop:
+        return cropPart_ == CropNew || cropPart_ == CropLine ||
+               (cropPart_ == CropMove && tools_->crop.classic) ||
+               (cropPart_ < CropMove && (tools_->crop.classic || !tools_->crop.autoCenter));
     case Drag::Pan:
     case Drag::Zoom:
     case Drag::Rotate:
@@ -4193,6 +4325,7 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
     const img::Document& d = session_->doc();
     const double ratio = tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution);
     const bool shift = mods & Qt::ShiftModifier, alt = mods & Qt::AltModifier;
+    const bool image = !tools_->crop.classic, centered = image && tools_->crop.autoCenter;
     img::CropFrame next = cropStart_;
     bool whole = cropStart_.angle == 0 && ratio <= 0; // un cadre droit et libre reste sur des pixels entiers
     const auto near = [](QPointF p) { return QPointF(std::round(p.x()), std::round(p.y())); };
@@ -4204,7 +4337,8 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
     }
     if (cropPart_ == CropMove) {
         const QPointF corner(cropStart_.x0, cropStart_.y0);
-        const QPointF to = (cropStart_.angle == 0 ? near(snapPoint(corner + by)) : corner + by) - corner;
+        const QPointF moved = image ? corner - by : corner + by;
+        const QPointF to = (cropStart_.angle == 0 ? near(snapPoint(moved)) : moved) - corner;
         next = cropStart_.moved(to.x(), to.y());
         whole = false;
     } else if (cropPart_ == CropNew) {
@@ -4217,15 +4351,35 @@ void CanvasWidget::dragCrop(QPointF docPos, Qt::KeyboardModifiers mods)
             next = cut;
         }
     } else if (cropPart_ == CropTurn) {
-        next = img::turnedCrop(cropStart_, {cropPress_.x(), cropPress_.y()}, {docPos.x(), docPos.y()}, shift ? 15 : 0);
+        const img::PointD a{cropPress_.x(), cropPress_.y()}, b{docPos.x(), docPos.y()};
+        next = img::turnedCrop(cropStart_, image ? b : a, image ? a : b, shift ? 15 : 0);
+        // Tourner l'image ne découvre pas les coins, sauf si le cadre débordait déjà,
+        // si le remplissage est prévu ou si Ctrl est enfoncé en cours de geste (#10869).
+        if (image && tools_->cropDelete && !tools_->crop.contentAware && !(mods & Qt::ControlModifier) &&
+            img::cropKeptInside(cropStart_, d.width(), d.height()) == cropStart_)
+            next = img::cropKeptInside(next, d.width(), d.height());
         whole = false;
     } else {
-        const img::PointD h = cropStart_.corner(cropPart_);
-        const QPointF to = snapPoint(QPointF(h.x, h.y) + by) - QPointF(h.x, h.y);
-        next = img::resizedCrop(cropStart_, cropPart_, to.x(), to.y(), ratio, shift, alt);
+        // Avec le centrage, les deux bords suivent le pointeur en sens opposés à l'écran.
+        // Dans le document, le bord opposé reste fixe, sauf avec Alt.
+        const QPointF travel = by * (centered && !alt ? 2 : 1);
+        const auto resized = [&](QPointF delta) {
+            return img::resizedCrop(cropStart_, cropPart_, delta.x(), delta.y(), ratio, shift, alt);
+        };
+        next = resized(travel);
+        const auto h = next.corner(cropPart_);
+        const QPointF handle(h.x, h.y), correction = snapPoint(handle) - handle;
+        if (!correction.isNull()) next = resized(travel + correction);
     }
     if (whole) next = {std::round(next.x0), std::round(next.y0), std::round(next.x1), std::round(next.y1), 0};
     if (next.width() < 1 || next.height() < 1) return; // pas de cadre vide
+    cropShift_ = cropStartShift_;
+    if (image && cropPart_ != CropNew) {
+        const QPointF delta = cropCenter(next) - cropCenter(cropStart_);
+        cropShift_ -= delta;
+        // Sans centrage, la poignée seule se déplace sur l'image, même après une rotation.
+        if (cropPart_ < CropMove && !centered) cropShift_ += QTransform().rotate(-next.angle).map(delta);
+    }
     crop_ = next;
     cropEdited_ = true;
     update();
@@ -4245,19 +4399,23 @@ void CanvasWidget::endCropDrag()
             next.angle = *angle;
             // Avec le bouton, le cadre prend aussi la plus grande place qui tient dans l'image ; Ctrl ne fait que l'incliner
             if (armed) next = img::fittedCrop(cropStart_, session_->doc().width(), session_->doc().height(), *angle).value_or(next);
-            setCrop(next);
+            setCrop(next, cropStartShift_);
         }
         emit toolOptionsChanged();
     } else if (cropEdited_ && !(cropStartEdited_ && crop_ == cropStart_)) {
-        setCrop(crop_);
+        if (cropPart_ == CropNew && !tools_->crop.classic && tools_->crop.autoCenter)
+            cropShift_ = toDoc(QRectF(rect()).center()) - cropCenter(crop_);
+        setCrop(crop_, cropShift_);
     }
     update();
 }
 
-void CanvasWidget::setCrop(std::optional<img::CropFrame> frame)
+void CanvasWidget::setCrop(std::optional<img::CropFrame> frame, QPointF shift)
 {
     cropSteps_.resize(cropStep_ + 1);
-    cropSteps_.push_back(frame);
+    cropShift_ = tools_->crop.classic ? QPointF() : shift;
+    if (frame) cropSteps_.push_back(CropStep{*frame, cropShift_});
+    else cropSteps_.push_back(std::nullopt);
     ++cropStep_;
     cropEdited_ = frame.has_value();
     if (frame) crop_ = *frame;
@@ -4274,11 +4432,22 @@ bool CanvasWidget::stepCrop(int delta)
 {
     if (!canStepCrop(delta) || drag_ == Drag::Crop) return false;
     cropStep_ += static_cast<size_t>(delta);
-    cropEdited_ = cropSteps_[cropStep_].has_value();
-    if (cropEdited_) crop_ = *cropSteps_[cropStep_];
+    const auto& step = cropSteps_[cropStep_];
+    cropEdited_ = step.has_value();
+    if (step) crop_ = step->frame;
+    cropShift_ = step ? step->shift : QPointF();
     emit transformChanged();
     update();
     return true;
+}
+
+void CanvasWidget::takeCropSelection()
+{
+    const auto& d = session_->doc();
+    if (tools_->tool != Tool::Crop || drag_ != Drag::None || cropEdited_ || tools_->crop.ratio != CropSettings::Free ||
+        !d.hasSelection() || d.selection().bounds().intersected(d.bounds()).empty()) return;
+    tools_->crop.clear();
+    setCrop(cropFrame());
 }
 
 void CanvasWidget::refitCrop()
@@ -4289,8 +4458,8 @@ void CanvasWidget::refitCrop()
     // Le cadre de départ suit seul ; L x H x Résolution en fait un recadrage en attente
     if (cropEdited_ || sized) {
         const img::CropFrame next = img::cropAtRatio(cropFrame(), tools_->crop.ratioOf(QSize(d.width(), d.height()), d.resolution));
-        if (!cropEdited_ || !(next == crop_)) setCrop(next);
-    }
+        if (!cropEdited_ || !(next == crop_)) setCrop(next, cropEdited_ ? cropShift_ : QPointF());
+    } else emit cropMoved();
     updateCursorShape();
     update();
 }
@@ -4300,7 +4469,8 @@ void CanvasWidget::swapCrop()
     const QSize size = session_->docRect().size();
     const img::CropFrame turned = cropFrame().swapped();
     tools_->crop.swap(size);
-    if (cropEdited_) setCrop(turned);
+    if (cropEdited_) setCrop(turned, cropShift_);
+    else emit cropMoved();
     emit toolOptionsChanged();
     update();
 }
@@ -4309,24 +4479,41 @@ void CanvasWidget::resetCrop()
 {
     tools_->crop.straighten = false;
     if (cropEdited_) setCrop(std::nullopt);
+    else emit cropMoved();
     update();
 }
 
-// Touches d'un recadrage en attente (PhotoCraft) : I image de premier plan, X permuter, O incrustation, Maj+O son
-// orientation, H zone recadrée. Sur le cadre de départ, elles gardent leur sens habituel.
+static QPoint arrowDelta(const QKeyEvent* e);
+
+// Les flèches fonctionnent dès le cadre de départ. Les lettres ne sont prises que pendant un recadrage.
 bool CanvasWidget::cropKey(QKeyEvent* e)
 {
     if (tools_->tool == Tool::PerspectiveCrop) return perspectiveKey(e);
-    if (!cropPending() || drag_ != Drag::None || (e->modifiers() & ~Qt::ShiftModifier)) return false;
+    if (drag_ != Drag::None || (e->modifiers() & ~Qt::ShiftModifier)) return false;
     CropSettings& c = tools_->crop;
     const bool shift = e->modifiers() & Qt::ShiftModifier, run = e->type() == QEvent::KeyPress;
+    if (const QPoint arrow = arrowDelta(e); !arrow.isNull()) {
+        if (run) {
+            const QPointF by = nudgeInView(arrow) * (c.classic ? 1 : -1);
+            const QPointF was = cropEdited_ ? cropShift_ : QPointF();
+            setCrop(cropFrame().moved(by.x(), by.y()), was - by);
+        }
+        return true;
+    }
+    if (!cropPending()) return false;
     if (e->key() == Qt::Key_O) {
         if (run && shift && img::cropGuideOrientations(c.guide) > 1) c.orientation = (c.orientation + 1) % 8;
         else if (run && !shift) c.guide = static_cast<img::CropGuide>((static_cast<int>(c.guide) + 1) % 6);
     } else if (shift) {
         return false;
     } else if (e->key() == Qt::Key_H) {
-        if (run) c.showCropped = !c.showCropped;
+        if (run && !c.classic) c.showCropped = !c.showCropped;
+    } else if (e->key() == Qt::Key_P) {
+        if (run) {
+            c.classic = !c.classic;
+            updateCursorShape();
+            emit cropMoved();
+        }
     } else if (e->key() == Qt::Key_X) {
         if (run) swapCrop();
     } else if (e->key() == Qt::Key_I) {
@@ -4389,12 +4576,18 @@ void CanvasWidget::commitCrop()
     o.fill = session_->docColor(toRgba8(tools_->background));
     o.contentAware = tools_->crop.contentAware && session_->contentAwareCropRefusal().isEmpty();
     if (target) {
-        o.target = QSize(std::max(1, static_cast<int>(std::lround(target->width))), std::max(1, static_cast<int>(std::lround(target->height))));
-        o.resolution = target->resolution;
-        if (std::max(o.target.width(), o.target.height()) > 300000) {
+        // Les champs acceptent des mesures que la conversion en pixels peut rendre trop grandes,
+        // même pour un entier. Vérifier la taille de sortie avant de la convertir.
+        if (!(std::round(target->width) <= 300000 && std::round(target->height) <= 300000)) {
             emit message(tr("La taille demandée dépasse 300000 pixels."));
             return;
         }
+        if (target->resolution != 0 && !(target->resolution >= 1 && target->resolution <= 10000)) {
+            emit message(tr("La résolution du recadrage doit être comprise entre 1 et 10 000 pixels par pouce."));
+            return;
+        }
+        o.target = QSize(std::max(1, static_cast<int>(std::lround(target->width))), std::max(1, static_cast<int>(std::lround(target->height))));
+        o.resolution = target->resolution;
     }
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;
@@ -4408,6 +4601,7 @@ void CanvasWidget::commitCrop()
 void CanvasWidget::cancelCrop()
 {
     ++cropEnds_;
+    cropOutside_.reset();
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;
     if (tools_->crop.straighten) {
@@ -4420,6 +4614,66 @@ void CanvasWidget::cancelCrop()
     update();
 }
 
+// En mode image, on voit aussi les pixels conservés hors du canevas (#16185). Le document
+// d'aperçu partage les tuiles des calques et ne fusionne que les bandes visibles à l'extérieur.
+void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
+{
+    const auto& d = session_->doc();
+    const QRectF canvas(offset_, QSizeF(d.width() * zoom_, d.height() * zoom_));
+    const QRectF visible = viewRotation().inverted().mapRect(QRectF(rect()));
+    if (canvas.contains(visible)) return;
+    p.save();
+    QPainterPath outside;
+    outside.addRect(visible);
+    outside.addRect(visible.intersected(canvas));
+    p.setClipPath(outside, Qt::IntersectClip);
+    // L'aire ajoutée montre le fond prévu à la validation, ou le damier de transparence.
+    const bool fill = tools_->cropDelete && !tools_->crop.contentAware && d.hasBackground() && d.layer(0).visible;
+    p.setBrushOrigin(offset_);
+    QPainterPath added;
+    added.addPolygon(frame);
+    p.fillPath(added, fill ? QBrush(tools_->background) : checkerBrush());
+
+    refreshDisplay();
+    if (!cropOutside_) {
+        cropOutside_ = std::make_unique<CropOutside>();
+        img::Rect area = d.bounds();
+        for (const auto& layer : d.layers()) {
+            if (!layer.visible || !layer.hasPixels() || layer.background) continue;
+            const auto bounds = layer.bounds();
+            if (bounds.intersected(d.bounds()) != bounds) area = area.united(img::contentBounds(layer));
+        }
+        if (area != d.bounds()) {
+            auto& cache = *cropOutside_;
+            cache.document = d;
+            cache.document.setSelection({}); // inutile de redimensionner le masque pour l'aperçu
+            img::cropDocument(cache.document, area, false);
+            cache.origin = {area.x, area.y};
+            cache.tiles.reset(area.w, area.h);
+            if (filtered_) cache.tiles.setDisplayFilter(filter_);
+        }
+    }
+    auto& cache = *cropOutside_;
+    if (cache.tiles.levels() > 0) {
+        const int level = cache.tiles.levelFor(zoom_);
+        const double scale = zoom_ * (1 << level);
+        const QPointF origin = fromDoc(cache.origin);
+        // Une tuile peut déborder sur deux bandes. La découpe de chaque bande évite de la peindre deux fois.
+        const QRegion bands = QRegion(visible.toAlignedRect()).subtracted(QRegion(canvas.toRect()));
+        for (const QRect& band : bands) {
+            Frame tiles;
+            tiles.smooth = !pixelArt_ && (scale < 1 || viewTransformed());
+            appendTiles(tiles, cache.tiles, cache.document, level, scale, origin, band);
+            if (tiles.tiles.empty()) continue;
+            p.save();
+            p.setClipRect(band, Qt::IntersectClip);
+            paintTiles(p, tiles);
+            p.restore();
+        }
+    }
+    p.restore();
+}
+
 // Cadre de recadrage : extérieur masqué, incrustation, bordure et huit poignées ; la ligne de redressement par-dessus.
 void CanvasWidget::paintCrop(QPainter& p)
 {
@@ -4428,26 +4682,29 @@ void CanvasWidget::paintCrop(QPainter& p)
     const bool dragging = drag_ == Drag::Crop;
     const double w = f.width() * zoom_, h = f.height() * zoom_;
     p.save();
-    const QPointF middle = fromDoc(QPointF(f.center().x, f.center().y));
+    const QPointF middle = fromDoc(cropCenter(f));
     QTransform frame; // du cadre droit, en pixels de la vue, à sa place
     frame.translate(middle.x(), middle.y());
     frame.rotate(f.angle);
     frame.translate(-w / 2, -h / 2);
+    const QPolygonF quad = frame.map(QPolygonF(QRectF(0, 0, w, h)));
+    if (!c.classic && cropEdited_) paintCropOutside(p, quad);
     QPainterPath shade;
-    shade.addRect(rect());
-    if (viewAngle() != 0) shade = QPainterPath(), shade.addRect(QRectF(rect()).adjusted(-width() - height(), -width() - height(), width() + height(), width() + height()));
-    shade.addPolygon(frame.map(QPolygonF(QRectF(0, 0, w, h))));
-    QColor cover = c.showCropped && c.shieldColor.isValid() ? c.shieldColor : pasteboard_;
-    if (c.showCropped) cover.setAlphaF(c.shield ? c.shieldOpacity / 100.0f * (c.autoOpacity && dragging ? 0.5f : 1.0f) : 0.0f);
+    shade.addRect(viewRotation().inverted().mapRect(QRectF(rect())).adjusted(-1, -1, 1, 1));
+    shade.addPolygon(quad);
+    const bool show = c.classic || c.showCropped;
+    QColor cover = show && c.shieldColor.isValid() ? c.shieldColor : pasteboard_;
+    if (show) cover.setAlphaF(c.shield ? c.shieldOpacity / 100.0f * (c.autoOpacity && dragging ? 0.5f : 1.0f) : 0.0f);
     p.setRenderHint(QPainter::Antialiasing, f.angle != 0);
     p.fillPath(shade, cover); // pair-impair : tout sauf le cadre
     const bool guides = c.guideShow == CropSettings::ShowAlways || (c.guideShow == CropSettings::ShowAuto && dragging);
     if (guides) {
         p.save();
         p.setTransform(frame, true);
-        p.setRenderHint(QPainter::Antialiasing, f.angle != 0 || (c.guide != img::CropGuide::Thirds && c.guide != img::CropGuide::Grid && c.guide != img::CropGuide::GoldenRatio));
+        const auto guide = !c.classic && dragging && cropPart_ == CropTurn ? img::CropGuide::Grid : c.guide;
+        p.setRenderHint(QPainter::Antialiasing, (c.classic && f.angle != 0) || (guide != img::CropGuide::Thirds && guide != img::CropGuide::Grid && guide != img::CropGuide::GoldenRatio));
         p.setPen(QPen(QColor(255, 255, 255, 110), 1));
-        for (const auto& line : img::cropGuideLines(c.guide, c.orientation, w, h)) {
+        for (const auto& line : img::cropGuideLines(guide, c.orientation, w, h)) {
             QPolygonF poly;
             for (const img::PointD& q : line) poly << QPointF(q.x * w, q.y * h);
             p.drawPolyline(poly);
@@ -4477,6 +4734,7 @@ void CanvasWidget::paintCrop(QPainter& p)
 
 void CanvasWidget::onSizeChanged()
 {
+    cropOutside_.reset();
     pyramid_.reset(session_->doc().width(), session_->doc().height());
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;
@@ -5428,7 +5686,14 @@ static bool componentArrow(const QKeyEvent* e)
 
 bool CanvasWidget::event(QEvent* e)
 {
-    if (e->type() == QEvent::FocusOut) session_->endNudges();
+    if (e->type() == QEvent::FocusOut) {
+        session_->endNudges();
+        if (hintMods_) {
+            hintMods_ = {};
+            // La perte du focus peut survenir pendant la destruction de la fenêtre.
+            QTimer::singleShot(0, this, &CanvasWidget::infoHintChanged);
+        }
+    }
     if (e->type() == QEvent::Show || e->type() == QEvent::Hide) syncObjectFinder();
     if (e->type() == QEvent::ShortcutOverride && textOverride(static_cast<QKeyEvent*>(e))) {
         e->accept();
@@ -5499,7 +5764,34 @@ bool CanvasWidget::event(QEvent* e)
         default: break;
         }
     }
-    return QWidget::event(e);
+    // Suivre les touches sans attendre le prochain déplacement du pointeur. mods_ appartient
+    // au geste de dessin et peut masquer Ctrl pendant un déplacement temporaire.
+    switch (e->type()) {
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease: {
+        const auto* key = static_cast<QKeyEvent*>(e);
+        hintMods_ = key->modifiers();
+        const bool down = e->type() == QEvent::KeyPress;
+        if (key->key() == Qt::Key_Shift) hintMods_.setFlag(Qt::ShiftModifier, down);
+        if (key->key() == Qt::Key_Alt) hintMods_.setFlag(Qt::AltModifier, down);
+        if (key->key() == Qt::Key_Control) hintMods_.setFlag(Qt::ControlModifier, down);
+        break;
+    }
+    case QEvent::Enter:
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::TabletPress:
+    case QEvent::TabletMove:
+    case QEvent::TabletRelease:
+        hintMods_ = static_cast<QInputEvent*>(e)->modifiers();
+        break;
+    case QEvent::Leave: break;
+    default: return QWidget::event(e);
+    }
+    const bool handled = QWidget::event(e);
+    emit infoHintChanged();
+    return handled;
 }
 
 // La flèche noire déplace des composants entiers. Un point resté choisi avec la flèche blanche
@@ -6064,6 +6356,16 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             emit transformChanged();
             return;
         }
+    }
+    if (drag_ == Drag::Crop && e->key() == Qt::Key_Escape) {
+        crop_ = cropStart_;
+        cropEdited_ = cropStartEdited_;
+        cropShift_ = cropStartShift_;
+        drag_ = Drag::None;
+        updateCursorShape();
+        update();
+        emit transformChanged();
+        return;
     }
     if (drag_ == Drag::Perspective && e->key() == Qt::Key_Escape) {
         if (pquadPart_ >= 0) pquad_ = pquadStart_;

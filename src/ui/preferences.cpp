@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "core/histogram.h"
 
 #include "icons.h"
 #include "theme.h"
@@ -208,6 +209,7 @@ Preferences Preferences::load()
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
+    p.cacheLevels = std::clamp(s.value(QStringLiteral("prefs/cacheLevels"), p.cacheLevels).toInt(), 1, img::kMaxHistogramLevel);
     p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
     p.quickTransparency = s.value(QStringLiteral("prefs/quickTransparency"), p.quickTransparency).toBool();
     p.quickSmaller = s.value(QStringLiteral("prefs/quickSmaller"), p.quickSmaller).toBool();
@@ -286,6 +288,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/pdfFirstPage"), pdfFirstPage);
     s.setValue(QStringLiteral("prefs/pdfLastPage"), pdfLastPage);
     s.setValue(QStringLiteral("prefs/historyStates"), historyStates);
+    s.setValue(QStringLiteral("prefs/cacheLevels"), cacheLevels);
     s.setValue(QStringLiteral("prefs/quickFormat"), quickFormat);
     s.setValue(QStringLiteral("prefs/quickTransparency"), quickTransparency);
     s.setValue(QStringLiteral("prefs/quickSmaller"), quickSmaller);
@@ -674,6 +677,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* history = spin(1, 1000, prefs.historyStates);
     auto* cache = new QFormLayout;
     cache->addRow(QCoreApplication::translate("Preferences", "États d'historique :"), history);
+    auto* cacheLevels = spin(1, img::kMaxHistogramLevel, prefs.cacheLevels);
+    cacheLevels->setObjectName(QStringLiteral("cacheLevels"));
+    cache->addRow(QCoreApplication::translate("Preferences", "Niveaux de cache :"), cacheLevels);
     auto* gpu = check(QCoreApplication::translate("Preferences", "Utiliser le processeur graphique"), prefs.useGpu);
     auto* gpuBox = new QVBoxLayout;
     gpuBox->addWidget(gpu);
@@ -1215,6 +1221,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.pdfFirstPage = pdfFirst->value();
     prefs.pdfLastPage = pdfLast->value();
     prefs.historyStates = history->value();
+    prefs.cacheLevels = cacheLevels->value();
     prefs.quickFormat = std::min(quickFormat->currentIndex(), 2);
     prefs.quickTransparency = quickTransparency->isChecked();
     prefs.quickSmaller = quickSmaller->isChecked();

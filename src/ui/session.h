@@ -921,6 +921,7 @@ public:
     // et résolution finales. La sélection disparaît ; sans « Supprimer les pixels rognés », l'arrière-plan devient un calque
     struct CropOptions {
         bool deletePixels = true, contentAware = false;
+        bool fitArtboard = true; // l'outil adapte le plan de travail unique, Image › Recadrer garde sa taille
         QSize target;          // vide : pas de rééchantillonnage
         double resolution = 0; // 0 : inchangée
         img::Rgba8 fill{255, 255, 255, 255};
@@ -1135,7 +1136,7 @@ private:
     void afterRestore(QSize before);
     bool legacyUndo_ = false;
     int toggledFrom_ = -1; // état quitté par « Basculer vers le dernier état »
-    bool purged_ = false;  // Purger : l'état d'avant n'est plus celui de la dernière action (pas d'Atténuer)
+    bool fadeBlocked_ = false; // Purge ou changement de visibilité de la cible hors historique
     void geometryChanged(QSize before, const QString& label);
     void setModified(bool m);
     void setSelection(img::Mask mask, const QString& label);

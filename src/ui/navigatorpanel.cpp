@@ -1,24 +1,45 @@
 #include "navigatorpanel.h"
 
+#include "adjustdialogs.h"
 #include "canvaswidget.h"
+#include "colorpicker.h"
 #include "icons.h"
 #include "session.h"
 
+#include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSettings>
 #include <QSlider>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
 constexpr double kMinZoom = 0.01, kMaxZoom = 64; // ceux de la vue
 constexpr int kSliderMax = 1000;
 constexpr int kThumbSide = 256;
+// « Par défaut » et « Rouge » ont la même teinte, mais restent deux choix distincts.
+const QColor kColors[] = {{255, 84, 84}, {255, 84, 84}, {255, 160, 60}, {255, 214, 64},
+                          {92, 214, 110}, {84, 160, 255}, {176, 124, 255}, {200, 200, 200}};
+constexpr int kCustom = std::size(kColors);
+
+QIcon colorIcon(const QColor& color)
+{
+    QPixmap swatch(16, 16);
+    swatch.fill(color);
+    return QIcon(swatch);
+}
 } // namespace
 
 int NavigatorPanel::sliderFromZoom(double zoom)
@@ -34,12 +55,26 @@ double NavigatorPanel::zoomFromSlider(int value)
 
 NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
 {
+    QSettings settings;
+    frameIndex_ = settings.value(QStringLiteral("navigator/frame"), 0).toInt();
+    if (frameIndex_ == kCustom) frameColor_ = settings.value(QStringLiteral("navigator/custom")).value<QColor>();
+    if (frameIndex_ < 0 || frameIndex_ > kCustom || (frameIndex_ == kCustom && !frameColor_.isValid())) frameIndex_ = 0;
+    if (frameIndex_ != kCustom) frameColor_ = kColors[frameIndex_];
+
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(6, 6, 6, 6);
     proxy_ = new QWidget;
+    proxy_->setObjectName(QStringLiteral("navigatorPreview"));
+    proxy_->setToolTip(tr("Glisser pour déplacer la vue. Ctrl + glisser pour agrandir une zone."));
     proxy_->setMinimumHeight(150);
     proxy_->installEventFilter(this);
-    proxy_->setMouseTracking(false);
+    proxy_->setMouseTracking(true);
+    proxy_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(proxy_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        QMenu menu(proxy_);
+        fillMenu(menu);
+        menu.exec(proxy_->mapToGlobal(pos));
+    });
     v->addWidget(proxy_, 1);
     auto* row = new QHBoxLayout;
     field_ = new QDoubleSpinBox;
@@ -92,11 +127,76 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     setEnabled(false);
 }
 
+void NavigatorPanel::fillMenu(QMenu& menu)
+{
+    menu.addAction(tr("Options de panneau…"), this, &NavigatorPanel::editOptions);
+}
+
+void NavigatorPanel::editOptions()
+{
+    QDialog dialog(window());
+    dialog.setWindowTitle(tr("Options du panneau Navigation"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* combo = new QComboBox;
+    combo->setMinimumContentsLength(16);
+    const QStringList names = {tr("Par défaut"), tr("Rouge"), tr("Orange"), tr("Jaune"), tr("Vert"), tr("Bleu"), tr("Violet"), tr("Gris")};
+    for (int i = 0; i < kCustom; ++i) combo->addItem(colorIcon(kColors[i]), names[i]);
+    combo->addItem(tr("Personnalisée…"));
+    layout->addRow(tr("Couleur"), combo);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addRow(buttons);
+
+    const QColor initial = frameColor_;
+    int previous = frameIndex_;
+    const auto reset = [&] {
+        previous = frameIndex_;
+        frameColor_ = initial;
+        combo->setItemIcon(kCustom, frameIndex_ == kCustom ? colorIcon(initial) : QIcon());
+        combo->setCurrentIndex(frameIndex_);
+        proxy_->update();
+    };
+    reset();
+    connect(combo, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
+        if (index >= 0 && index < kCustom) {
+            previous = index;
+            frameColor_ = kColors[index];
+            proxy_->update();
+        }
+    });
+    // « Personnalisée… » rouvre le sélecteur même si la couleur est déjà personnalisée.
+    connect(combo, &QComboBox::activated, &dialog, [&](int index) {
+        if (index == kCustom) {
+            const QColor chosen = ColorPickerDialog::getColor(frameColor_, &dialog, tr("Sélecteur de couleurs (couleur du cadre)"));
+            if (!chosen.isValid()) {
+                combo->setCurrentIndex(previous);
+                return;
+            }
+            frameColor_ = chosen;
+            combo->setItemIcon(kCustom, colorIcon(chosen));
+            proxy_->update();
+        }
+        previous = index;
+    });
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    bindResetButton(&dialog, buttons->button(QDialogButtonBox::Cancel), reset);
+    if (dialog.exec() != QDialog::Accepted) {
+        reset();
+        return;
+    }
+    frameIndex_ = combo->currentIndex();
+    QSettings settings;
+    settings.setValue(QStringLiteral("navigator/frame"), frameIndex_);
+    if (frameIndex_ == kCustom) settings.setValue(QStringLiteral("navigator/custom"), frameColor_);
+}
+
 void NavigatorPanel::setCanvas(CanvasWidget* canvas)
 {
     if (canvas_ == canvas) return;
+    cancelDrag();
+    timer_->stop();
     if (canvas_) {
         disconnect(canvas_, nullptr, this, nullptr);
+        disconnect(canvas_->session(), nullptr, timer_, nullptr);
         disconnect(canvas_->session(), nullptr, this, nullptr);
     }
     canvas_ = canvas;
@@ -108,6 +208,7 @@ void NavigatorPanel::setCanvas(CanvasWidget* canvas)
             proxy_->update();
         });
         connect(canvas->session(), &Session::pixelsChanged, timer_, qOverload<>(&QTimer::start));
+        connect(canvas->session(), &Session::sizeChanged, this, &NavigatorPanel::cancelDrag);
         connect(canvas->session(), &Session::sizeChanged, timer_, qOverload<>(&QTimer::start));
         refreshThumbnail();
     }
@@ -154,15 +255,46 @@ QRectF NavigatorPanel::thumbnailRect() const
 
 void NavigatorPanel::clickThumbnail(QPointF pos)
 {
-    if (!canvas_) return;
     const QRectF t = thumbnailRect();
     if (t.isEmpty()) return;
+    pos.setX(std::clamp(pos.x(), t.left(), t.right()));
+    pos.setY(std::clamp(pos.y(), t.top(), t.bottom()));
     const double s = t.width() / canvas_->session()->doc().width();
     canvas_->centerOn((pos - t.topLeft()) / s);
 }
 
+std::optional<QRectF> NavigatorPanel::zoomBox() const
+{
+    const QRectF t = thumbnailRect();
+    if (t.isEmpty()) return {};
+    // QRectF::intersected perdrait la position d'un simple Ctrl + clic (largeur et hauteur nulles).
+    const QRectF r = QRectF(start_, current_).normalized();
+    const QRectF clipped(QPointF(std::max(t.left(), r.left()), std::max(t.top(), r.top())),
+                         QPointF(std::min(t.right(), r.right()), std::min(t.bottom(), r.bottom())));
+    if (clipped.width() < 0 || clipped.height() < 0) return {};
+    return clipped;
+}
+
+void NavigatorPanel::cancelDrag()
+{
+    if (drag_ == Drag::None) return;
+    if (drag_ == Drag::Zoom) {
+        qApp->removeEventFilter(this);
+        proxy_->installEventFilter(this);
+    }
+    drag_ = Drag::None;
+    proxy_->unsetCursor();
+    proxy_->update();
+}
+
 bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (drag_ == Drag::Zoom && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+        && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        event->accept();
+        if (event->type() == QEvent::KeyPress) cancelDrag();
+        return true;
+    }
     if (watched != proxy_) return QWidget::eventFilter(watched, event);
     switch (event->type()) {
     case QEvent::Paint: {
@@ -170,7 +302,7 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
         p.fillRect(proxy_->rect(), palette().color(QPalette::Base).darker(115));
         if (!canvas_) return true;
         const QRectF t = thumbnailRect();
-        // Damier sous la vignette, puis l'image, puis le cadre rouge de la partie affichée
+        // Damier sous la vignette, puis l'image et le cadre de la partie affichée
         p.fillRect(t, QColor(255, 255, 255));
         const double cell = 4;
         for (double y = t.top(); y < t.bottom(); y += cell)
@@ -182,19 +314,79 @@ bool NavigatorPanel::eventFilter(QObject* watched, QEvent* event)
         QPolygonF view = canvas_->visibleDocArea();
         for (QPointF& q : view) q = t.topLeft() + q * s;
         p.setRenderHint(QPainter::Antialiasing);
-        p.setClipRect(proxy_->rect());
-        p.setPen(QPen(QColor(255, 0, 0), 2));
+        p.setClipRect(t);
+        p.setPen(QPen(frameColor_, 2));
         p.setBrush(Qt::NoBrush);
-        p.drawPolygon(view);
+        // À chaque quart de tour, le cadre suit les bords de la vignette même en vue ajustée.
+        const QTransform transform = canvas_->viewRotation();
+        if (transform.type() <= QTransform::TxScale || (qFuzzyIsNull(transform.m11()) && qFuzzyIsNull(transform.m22()))) {
+            const QRectF frame = view.boundingRect().intersected(t);
+            if (frame.width() > 2 && frame.height() > 2) p.drawRect(frame.adjusted(1, 1, -1, -1));
+            else if (!frame.isEmpty()) p.fillRect(frame, frameColor_);
+        } else p.drawPolygon(view);
+        if (drag_ == Drag::Zoom) {
+            if (const auto box = zoomBox(); box && !box->isEmpty()) {
+                p.setRenderHint(QPainter::Antialiasing, false);
+                p.setPen(QPen(Qt::white, 1));
+                p.drawRect(*box);
+                p.setPen(QPen(Qt::black, 1, Qt::DashLine));
+                p.drawRect(*box);
+            }
+        }
         return true;
     }
-    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonPress: {
+        const auto* e = static_cast<QMouseEvent*>(event);
+        if (!canvas_ || e->button() != Qt::LeftButton) return false;
+        // Le choix du geste se fait à l'appui, même si Ctrl est relâchée avant la souris.
+        start_ = current_ = e->position();
+        drag_ = e->modifiers().testFlag(Qt::ControlModifier) ? Drag::Zoom : Drag::Pan;
+        if (drag_ == Drag::Pan) {
+            proxy_->setCursor(Qt::ClosedHandCursor);
+            clickThumbnail(start_);
+        } else {
+            // Pendant le tracé seulement, intercepter Échap avant le volet et l'outil qui garde le clavier.
+            proxy_->removeEventFilter(this);
+            qApp->installEventFilter(this);
+            proxy_->setCursor(Qt::CrossCursor);
+        }
+        return true;
+    }
     case QEvent::MouseMove: {
-        auto* e = static_cast<QMouseEvent*>(event);
-        if (event->type() == QEvent::MouseMove && !(e->buttons() & Qt::LeftButton)) return false;
-        clickThumbnail(e->position());
+        const auto* e = static_cast<QMouseEvent*>(event);
+        if (drag_ == Drag::None || !(e->buttons() & Qt::LeftButton)) {
+            if (e->modifiers().testFlag(Qt::ControlModifier)) {
+                static const QCursor zoom(icons::pixmap(QStringLiteral("zoom-in"), 22, Qt::white), 9, 9);
+                proxy_->setCursor(zoom);
+            } else proxy_->setCursor(Qt::OpenHandCursor);
+            return false;
+        }
+        current_ = e->position();
+        if (drag_ == Drag::Zoom) proxy_->update();
+        else clickThumbnail(current_);
         return true;
     }
+    case QEvent::MouseButtonRelease: {
+        const auto* e = static_cast<QMouseEvent*>(event);
+        if (e->button() != Qt::LeftButton || drag_ == Drag::None) return false;
+        current_ = e->position();
+        if (drag_ == Drag::Zoom) {
+            if (const auto box = zoomBox()) {
+                const QRectF t = thumbnailRect();
+                const double s = t.width() / canvas_->session()->doc().width();
+                QRectF doc((box->topLeft() - t.topLeft()) / s, box->size() / s);
+                if (doc.width() < 2 || doc.height() < 2) doc = QRectF(doc.center(), QSizeF(0, 0));
+                canvas_->zoomToRect(doc);
+            }
+        } else clickThumbnail(current_);
+        cancelDrag();
+        return true;
+    }
+    case QEvent::Hide:
+    case QEvent::Resize:
+    case QEvent::WindowDeactivate:
+        cancelDrag();
+        return false;
     default:
         return QWidget::eventFilter(watched, event);
     }

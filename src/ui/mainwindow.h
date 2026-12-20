@@ -458,6 +458,12 @@ public:
 private:
     std::vector<QToolButton*> adjustmentButtons_;
     void updateInfo();
+    void updateInfoSize(); // L et H du panneau Informations, y compris pendant un glissement
+    void editInfoOptions();
+    void updateInfoStatus();
+    void updateInfoHint();
+    bool infoHints_ = true;
+    int infoRows_ = 3; // un bit par StatusInfo, tailles et profil par défaut
     void updateInfoMeasure(); // angle et distances de l'outil Règle dans le panneau Informations
     bool infoMeasured_ = false; // panneau Infos : tout sauf le pointeur
     void updateInfoPointer(std::optional<QPointF> docPos);
@@ -736,6 +742,8 @@ private:
     class QLineEdit* zoomField_ = nullptr;
     class QToolButton* infoButton_ = nullptr;
     StatusInfo statusInfo_ = StatusInfo::DocumentSizes;
+    QString statusInfoText(StatusInfo info) const;
+    bool infoRow(StatusInfo info) const { return infoRows_ & (1 << static_cast<int>(info)); }
     double lastDuration_ = -1; // durée de la dernière commande, en secondes (Durée)
     QHash<QString, QAction*> commands_;
     QHash<QString, QStringList> alternateKeys_;

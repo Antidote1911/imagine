@@ -220,6 +220,9 @@ public:
     int subtreeStart(int i) const;     // index le plus bas du bloc du calque i
     std::vector<int> childrenOf(int group) const; // enfants directs, du bas vers le haut ; -1 : niveau supérieur
     bool shown(int i) const;           // le calque et tous ses groupes sont visibles
+    // Pour le rendu d'une copie du document, sans toucher à la pile d'origine.
+    void hideLayersAbove(int i); // garde la visibilité du calque et des groupes qui le contiennent
+    void isolateLayer(int i);    // montre le calque seul, avec son contenu et ses groupes parents
     int groupLayers(int lo, int hi, std::string name); // regroupe les blocs frères [lo, hi] ; renvoie le groupe
     bool ungroup(int group);
     bool validTree() const; // imbrication des groupes, et arrière-plan seulement en bas de la pile

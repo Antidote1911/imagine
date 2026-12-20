@@ -62,7 +62,10 @@ public:
     void setPixelAspect(double ratio, bool correction);
     double pixelAspect() const { return pixelAspect_; }
     double viewStretch() const { return aspectCorrection_ ? pixelAspect_ : 1.0; }
-    bool viewTransformed() const { return viewAngle_ != 0 || viewStretch() != 1.0 || viewFlipped_; }
+    bool viewTransformed() const {
+        return viewAngle_ != 0 || viewStretch() != 1.0 || viewFlipped_ ||
+               (cropPending() && !tools_->crop.classic && (crop_.angle != 0 || !cropShift_.isNull()));
+    }
     // Affichage › Symétrie axe horizontal : la vue en miroir (gauche-droite), les pixels ne changent pas
     bool viewFlipped() const { return viewFlipped_; }
     void setViewFlipped(bool on);
@@ -84,6 +87,7 @@ public:
     // Partie du document visible dans la vue (quatre coins, en pixels du document) ; panneau Navigation
     QPolygonF visibleDocArea() const;
     void centerOn(QPointF docPoint);
+    void zoomToRect(const QRectF& box); // zone du document sans marge, ou un cran de plus pour un point
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
@@ -113,6 +117,7 @@ public:
     bool cropPending() const { return tools_->tool == Tool::Crop && cropEdited_; }
     int cropEnds() const { return cropEnds_; } // recadrages appliqués ou abandonnés (contexte de la barre des tâches)
     void refitCrop();          // les proportions ou L x H x Résolution ont changé
+    void takeCropSelection();  // rend le cadre de la sélection modifiable en un pas
     bool stepCrop(int delta);  // Annuler (-1) et Rétablir (1) portent sur le cadre en cours
     bool canStepCrop(int delta) const;
     void swapCrop();           // touche X et bouton : largeur et hauteur permutées
@@ -143,6 +148,7 @@ public:
     QSize perspectiveSize() const;
     // Outils Texte : saisie en cours, dans un calque de texte ou pour un masque de texte
     bool isEditingText() const { return text_.has_value(); }
+    QString infoHint() const; // aide de l'outil actif dans le panneau Informations
     QRectF textEditRect() const;  // étendue du texte en cours de saisie, dans la vue (vide sans saisie)
     std::pair<const void*, int> textEditContext() const; // le calque de texte saisi : un changement replace la barre des tâches
     void newParagraph(const QRectF& box) { newText(box); }
@@ -386,6 +392,7 @@ signals:
     void textCaretMoved();    // le point d'insertion ou la sélection du texte a bougé, ou les réglages montrés
     void textLayoutChanged(); // le texte en cours de saisie a changé de forme (la barre des tâches le suit)
     void hoverChanged(std::optional<QPointF> docPos); // position du pointeur dans le document (vide : hors de la vue)
+    void infoHintChanged();
     void colorPicked(const QColor& color, bool background);
     void message(const QString& text);
     void objectLayerHint(bool show);
@@ -397,7 +404,7 @@ signals:
     void gradientPickerRequested(QPoint globalPos);
     void selectionBrushOpacityRequested();
     void showCountsRequested();
-    void cropMoved(); // le cadre de recadrage bouge pendant un glisser
+    void cropMoved(); // le cadre change pendant un glisser ou un réglage du cadre de départ
     void rulerChanged();
     void removeWaitingChanged(int strokes);
     void contentMoveBoxChanged(bool up); // boîte de Transformer en cas de dépôt posée ou retirée
@@ -810,7 +817,7 @@ private:
     int cropPartAt(QPointF pos) const;
     void dragCrop(QPointF docPos, Qt::KeyboardModifiers mods);
     void endCropDrag();
-    void setCrop(std::optional<img::CropFrame> frame); // un pas de plus dans l'historique du cadre
+    void setCrop(std::optional<img::CropFrame> frame, QPointF shift = {}); // un pas de plus dans l'historique du cadre
     bool cropKey(QKeyEvent* e);
     // Coins 0 à 3 puis intérieur, poignées des quatre côtés et extérieur du quadrilatère.
     enum PerspectivePart { PerspectiveMove = 4, PerspectiveEdge = 5, PerspectiveTurn = 9 };
@@ -820,6 +827,7 @@ private:
     bool perspectiveKey(QKeyEvent* e);
     void paintPerspective(QPainter& p);
     void paintCrop(QPainter& p);
+    void paintCropOutside(QPainter& p, const QPolygonF& frame);
     void onSizeChanged();
 
     // Transformation : 0 à 7 poignées (même ordre que le recadrage), puis intérieur et extérieur de la boîte
@@ -982,6 +990,8 @@ private:
     Drag drag_ = Drag::None;
     QPointF lastPos_;
     bool spaceDown_ = false, hover_ = false;
+    Qt::KeyboardModifiers hintMods_;
+    QString zoomPressHint_;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
@@ -1109,7 +1119,21 @@ private:
     img::CropFrame crop_, cropStart_;    // cadre de recadrage (document) et son état au début du glissement
     bool cropStartEdited_ = false;
     QPointF cropPress_, cropTo_;         // appui et pointeur (document) ; ligne de redressement
-    std::vector<std::optional<img::CropFrame>> cropSteps_{std::nullopt}; // états du cadre ; vide : celui de départ
+    // Le décalage d'aperçu (pixels du document avant rotation de la vue) ne modifie ni le document ni son défilement.
+    QPointF cropShift_, cropStartShift_;
+    QTransform cropPressInverse_; // la vue à l'appui reste la référence pendant que l'image bouge
+    // Pixels conservés au-delà du canevas par un recadrage précédent, calculés à la demande.
+    struct CropOutside {
+        img::Document document;
+        img::Pyramid tiles;
+        QPoint origin;
+    };
+    std::unique_ptr<CropOutside> cropOutside_;
+    struct CropStep {
+        img::CropFrame frame;
+        QPointF shift;
+    };
+    std::vector<std::optional<CropStep>> cropSteps_{std::nullopt}; // vide : cadre de départ
     size_t cropStep_ = 0;
     bool cropEdited_ = false;
     // Correction de perspective : quadrilatère (haut gauche, haut droit, bas droit, bas gauche, dans le document),

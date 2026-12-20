@@ -46,6 +46,11 @@ commande dans les menus. Ils se changent dans Edition › Raccourcis clavier… 
 | Espace ou bouton du milieu | déplacer la vue |
 | Molette | défilement ; avec Ctrl : horizontal ; avec Alt : zoom |
 | Ctrl + Espace, Alt + Espace (clic ou glisser) | zoom avant, zoom arrière, quel que soit l'outil |
+| Ctrl + glisser dans la vignette de Navigation | afficher la zone tracée au relâchement, Échap pour annuler |
+| Ctrl + clic dans la vignette de Navigation | agrandir d’un cran et centrer la vue sur le point choisi |
+| Glisser sur le graphique de l’Histogramme | conserver une plage de niveaux, clic ou Échap pour l’effacer |
+| ← ou → dans l’Histogramme | ajuster la borne supérieure de la plage, avec Maj la borne inférieure |
+| Double-clic sur le graphique de l’Histogramme | recompter tous les pixels sans cache |
 | Ctrl + Alt + =, Ctrl + Alt + - | zoom avant, zoom arrière, « Le zoom redimensionne les fenêtres » inversé pour ce zoom |
 | R ; Maj (glisser), Échap | rotation de l'affichage ; par pas de 15°, retour à l'affichage droit |
 | Ctrl+Y, Ctrl+Maj+Y | couleurs d'épreuve, couleurs non imprimables |
@@ -117,8 +122,10 @@ Ctrl+Z alterne entre l’état de départ et l’état atteint.
 | Flèches (déformation de perspective) | déplacer le coin choisi ou, en mode Disposition, l'arête ou le plan choisi de 1 px (10 avec Maj) |
 | Maj + clic, Échap (déformation de perspective) | redresser une arête en mode Déformation, annuler le geste en cours ou quitter sans appliquer |
 | C ; Entrée ou double-clic, Échap (recadrage) | outil Recadrage ; valider, annuler |
+| P (recadrage en cours) | basculer entre le déplacement de la photo et celui du cadre en mode classique |
+| Flèches, Maj + flèches (recadrage) | déplacer la photo ou le cadre de 1 ou 10 pixels dans la direction indiquée à l’écran |
 | Page suivante / précédente, flèches (recadrage en perspective) | choisir le cadre, un coin ou un côté, puis le déplacer de 1 pixel ou de 10 avec Maj |
-| O, Maj+O, X, H (cadre de recadrage) | superposition suivante, son orientation ; permuter largeur et hauteur ; montrer ou cacher la zone recadrée |
+| O, Maj+O, X, H (cadre de recadrage) | changer de superposition ou d’orientation, permuter largeur et hauteur, afficher ou masquer la zone recadrée (H en mode par défaut) |
 
 ## Texte et tracés
 

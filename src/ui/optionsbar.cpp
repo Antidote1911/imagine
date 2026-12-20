@@ -2325,6 +2325,19 @@ QWidget* OptionsBar::movePage()
     return w;
 }
 
+namespace {
+QString cropFieldWarning(bool valid, double low, double high, const QString& suffix = {})
+{
+    QLocale locale;
+    locale.setNumberOptions(QLocale::OmitGroupSeparator);
+    const auto number = [&](double value) { return locale.toString(value, 'g', 12) + suffix; };
+    const auto message = valid
+        ? QCoreApplication::translate("OptionsBar", "Une valeur comprise entre %1 et %2 est requise. La valeur la plus proche a été insérée.")
+        : QCoreApplication::translate("OptionsBar", "Saisie numérique incorrecte. Un nombre compris entre %1 et %2 est requis. La dernière valeur valide a été rétablie.");
+    return message.arg(number(low), number(high));
+}
+} // namespace
+
 QWidget* OptionsBar::cropPage()
 {
     auto* w = new QWidget;
@@ -2337,38 +2350,60 @@ QWidget* OptionsBar::cropPage()
     cropPreset_->view()->setMinimumWidth(240);
     l->addWidget(cropPreset_);
     connect(cropPreset_, &QComboBox::activated, this, &OptionsBar::cropPresetChosen);
-    const auto field = [&](const char* name, const QString& tip, int width, auto edited) {
+    const auto field = [&](const char* name, const QString& tip, int width) {
         auto* f = new QLineEdit;
         f->setObjectName(QLatin1String(name));
         f->setToolTip(tip);
         f->setFixedWidth(width);
-        connect(f, &QLineEdit::editingFinished, this, [this, f, edited] {
+        connect(f, &QLineEdit::editingFinished, this, [this, f] {
             if (syncing_ || !f->isModified()) return;
-            const CropSettings before = tools_->crop;
-            edited(f->text());
-            f->setModified(false);
+            f->setModified(false); // la perte du focus à l'ouverture de l'alerte ne valide pas deux fois
+            const QString text = f->text().trimmed();
+            const bool resolution = f == cropResolution_;
+            CropSettings& c = tools_->crop;
+            const CropSettings before = c;
+            QString warning;
+            if (!resolution && c.ratio == CropSettings::Size) {
+                CropLength& target = f == cropWidth_ ? c.width : c.height;
+                bool clipped = false;
+                const CropLength typed = CropSettings::parseLength(text, target.unit, &clipped);
+                const bool valid = typed.value > 0 || text.isEmpty();
+                if (valid) target = typed;
+                if (!valid || clipped) {
+                    const auto [low, high] = target.limits();
+                    warning = cropFieldWarning(valid, low, high, CropSettings::unitSuffix(target.unit));
+                }
+            } else {
+                const double low = resolution ? 0 : 1, high = resolution ? 1e9 : 300000;
+                bool ok = false;
+                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+                const bool valid = text.isEmpty() || (ok && std::isfinite(v));
+                if (valid) {
+                    const double value = text.isEmpty() ? 0 : std::clamp(v, low, high);
+                    if (resolution) c.resolution = std::round(value * 100) / 100;
+                    else {
+                        if (c.ratio == CropSettings::Original && cropDocument) {
+                            const QSize size = cropDocument().first;
+                            c.sideWidth = size.width(), c.sideHeight = size.height();
+                        }
+                        c.setSide(f == cropWidth_ ? 0 : 1, value);
+                    }
+                }
+                if (!valid || (!text.isEmpty() && (v < low || v > high)))
+                    warning = cropFieldWarning(valid, low, high, resolution ? QStringLiteral(" ") + cropUnit_->currentText() : QString());
+            }
             syncCrop();
-            if (!before.samePreset(tools_->crop) || before.ratio != tools_->crop.ratio) emit cropRefitRequested();
+            if (!before.samePreset(c)) emit cropRefitRequested();
+            if (!warning.isEmpty()) {
+                QMessageBox box(QMessageBox::Warning, QStringLiteral("Imagine"), warning, QMessageBox::Ok, this);
+                box.setObjectName(QStringLiteral("cropFieldWarning"));
+                box.exec();
+            }
         });
         l->addWidget(f);
         return f;
     };
-    const auto side = [this](int i) {
-        return [this, i](const QString& text) {
-            CropSettings& c = tools_->crop;
-            if (c.ratio == CropSettings::Size) {
-                CropLength& target = i == 0 ? c.width : c.height;
-                const CropLength typed = CropSettings::parseLength(text, target.unit);
-                if (typed.value > 0 || text.trimmed().isEmpty()) target = typed;
-            } else {
-                if (c.ratio == CropSettings::Original && cropDocument) c.sideWidth = cropDocument().first.width(), c.sideHeight = cropDocument().first.height();
-                bool ok = false;
-                const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-                if (ok || text.trimmed().isEmpty()) c.setSide(i, v);
-            }
-        };
-    };
-    cropWidth_ = field("cropWidth", tr("Largeur"), 64, side(0));
+    cropWidth_ = field("cropWidth", tr("Largeur"), 64);
     QToolButton* swap = iconButton("arrow-left-right", tr("Permute la hauteur et la largeur"), true);
     swap->setObjectName(QStringLiteral("cropSwap"));
     l->addWidget(swap);
@@ -2377,13 +2412,8 @@ QWidget* OptionsBar::cropPage()
         syncCrop();
         emit cropRefitRequested();
     });
-    cropHeight_ = field("cropHeight", tr("Hauteur"), 64, side(1));
-    cropResolution_ = field("cropResolution", tr("Résolution"), 48, [this](const QString& text) {
-        bool ok = false;
-        const double v = QString(text).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-        if (text.trimmed().isEmpty()) tools_->crop.resolution = 0;
-        else if (ok && v > 0 && v <= 10000) tools_->crop.resolution = std::round(v * 100) / 100;
-    });
+    cropHeight_ = field("cropHeight", tr("Hauteur"), 64);
+    cropResolution_ = field("cropResolution", tr("Résolution"), 48);
     cropUnit_ = new QComboBox;
     cropUnit_->setObjectName(QStringLiteral("cropUnit"));
     cropUnit_->setToolTip(tr("Unité de résolution"));
@@ -2451,10 +2481,10 @@ QWidget* OptionsBar::cropPage()
     gear->setMenu(options);
     connect(options, &QMenu::aboutToShow, this, [this, options] {
         options->clear();
-        const auto check = [&](const QString& label, bool CropSettings::* flag, bool enabled) {
+        const auto check = [&](const QString& label, bool CropSettings::* flag, bool enabled, bool forced = false) {
             QAction* a = options->addAction(label);
             a->setCheckable(true);
-            a->setChecked(tools_->crop.*flag);
+            a->setChecked(forced || tools_->crop.*flag);
             a->setEnabled(enabled);
             connect(a, &QAction::toggled, this, [this, flag](bool on) {
                 tools_->crop.*flag = on;
@@ -2462,7 +2492,10 @@ QWidget* OptionsBar::cropPage()
             });
         };
         const bool on = tools_->crop.shield, custom = tools_->crop.shieldColor.isValid();
-        check(tr("Afficher la zone recadrée"), &CropSettings::showCropped, true);
+        const bool classic = tools_->crop.classic;
+        check(tr("Utiliser le mode classique") + QStringLiteral("\tP"), &CropSettings::classic, true);
+        check(tr("Afficher la zone recadrée") + QStringLiteral("\tH"), &CropSettings::showCropped, !classic, classic);
+        check(tr("Centrer l'aperçu"), &CropSettings::autoCenter, !classic);
         options->addSeparator();
         check(tr("Activer le masque de recadrage"), &CropSettings::shield, true);
         QAction* match = options->addAction(tr("Couleur : identique à la zone de travail"));
@@ -2539,7 +2572,7 @@ QList<QStringList> OptionsBar::cropUserPresets() const
     return out;
 }
 
-// Ordre de PhotoCraft : Proportions, L x H x Résolution, les proportions, les tailles, les réglages gardés, Image de premier
+// Ordre de PhotoCraft : Sélection si disponible, Proportions, L x H x Résolution, les proportions, les tailles, les réglages gardés, Image de premier
 // plan, puis Nouveau et Supprimer. Chaque ligne porte son numéro en donnée (100 + i : réglage gardé i).
 void OptionsBar::syncCrop()
 {
@@ -2550,6 +2583,8 @@ void OptionsBar::syncCrop()
     const QList<QStringList> saved = cropUserPresets();
     cropPreset_->clear();
     const auto line = [&](const QString& text, int id) { cropPreset_->addItem(text, id); };
+    const bool selection = cropSelection_ && c.ratio == CropSettings::Free;
+    if (selection) line(tr("Sélection"), 51);
     line(tr("Proportions"), 0);
     line(tr("L x H x Résolution"), 50);
     const QString ratios[6] = {tr("Proportions d'origine"), tr("1 : 1 (carré)"), tr("4 : 5 (8 : 10)"), tr("5 : 7"), tr("2 : 3 (4 : 6)"), tr("16 : 9")};
@@ -2569,7 +2604,7 @@ void OptionsBar::syncCrop()
         p.load(saved[i].mid(1));
         if (c.samePreset(p)) chosen = 100 + static_cast<int>(i);
     }
-    cropPreset_->setCurrentIndex(cropPreset_->findData(chosen));
+    cropPreset_->setCurrentIndex(cropPreset_->findData(selection ? 51 : chosen));
     const bool sized = c.ratio == CropSettings::Size;
     const auto number = [](double v) { return v > 0 ? QString::number(v, 'g', 9) : QString(); };
     QSizeF sides(c.sideWidth, c.sideHeight);
@@ -2589,11 +2624,12 @@ void OptionsBar::syncCrop()
     syncing_ = was;
 }
 
-void OptionsBar::setCropState(bool background, const QString& refusal)
+void OptionsBar::setCropState(bool background, const QString& refusal, bool selectionFrame)
 {
-    if (background == cropBackground_ && refusal == cropRefusal_) return;
+    if (background == cropBackground_ && refusal == cropRefusal_ && selectionFrame == cropSelection_) return;
     cropBackground_ = background;
     cropRefusal_ = refusal;
+    cropSelection_ = selectionFrame;
     if (cropPreset_) syncCrop();
 }
 
@@ -2610,6 +2646,9 @@ void OptionsBar::cropPresetChosen(int index)
     };
     if (id == 50) {
         c.ratio = CropSettings::Size;
+    } else if (id == 51) {
+        emit cropSelectionRequested();
+        return;
     } else if (id == 60) {
         if (cropDocument) c.frontImage(cropDocument().first, cropDocument().second);
     } else if (id == 61) {

@@ -5,11 +5,13 @@
 
 #include "core/adjust.h"
 
+#include <QAccessible>
 #include <QMenu>
 #include <QFrame>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLocale>
+#include <QScrollArea>
 #include <QSettings>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -21,6 +23,18 @@
 namespace {
 
 const QString kDash = QStringLiteral("–");
+
+// Le volet se dimensionne à l'ouverture. Prévoir la hauteur du texte une fois replié à la
+// largeur du panneau, avec de la place pour l'aide même si l'outil courant n'en a pas.
+class InfoScroll final : public QScrollArea {
+public:
+    QSize sizeHint() const override
+    {
+        if (!widget()) return QScrollArea::sizeHint();
+        const int width = std::max(276, widget()->minimumSizeHint().width());
+        return {width, std::max({340, widget()->sizeHint().height(), widget()->heightForWidth(width)})};
+    }
+};
 
 QFrame* rule()
 {
@@ -34,7 +48,16 @@ QFrame* rule()
 
 InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
 {
-    auto* v = new QVBoxLayout(this);
+    // Les lignes d'état, les dix points et l'aide peuvent dépasser la hauteur du volet.
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* scroll = new InfoScroll;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    auto* content = new QWidget;
+    auto* v = new QVBoxLayout(content);
+    scroll->setWidget(content);
+    outer->addWidget(scroll);
     v->setContentsMargins(10, 8, 10, 8);
     v->setSpacing(6);
     // Deux moitiés : RVB à gauche, CMJN à droite ; puis X, Y à gauche, L, H à droite
@@ -101,21 +124,38 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     auto* where = new QGridLayout;
     where->setHorizontalSpacing(8);
     where->setVerticalSpacing(1);
-    x_ = cell(where, 0, 0, tr("X :"));
-    yPos_ = cell(where, 1, 0, tr("Y :"));
-    w_ = cell(where, 0, 2, tr("L :"));
-    h_ = cell(where, 1, 2, tr("H :"));
-    where->setColumnStretch(1, 1);
-    where->setColumnStretch(3, 1);
+    auto* units = new QToolButton;
+    units->setObjectName(QStringLiteral("infoRulerUnits"));
+    units->setAutoRaise(true);
+    units->setIcon(icons::get(QStringLiteral("ruler")));
+    units->setIconSize({14, 14});
+    units->setToolTip(tr("Unités des règles"));
+    connect(units, &QToolButton::clicked, this, [this, units] {
+        emit rulerUnitsRequested(units->mapToGlobal(QPoint(0, units->height())));
+    });
+    where->addWidget(units, 0, 0, 2, 1, Qt::AlignTop);
+    x_ = cell(where, 0, 1, tr("X :"));
+    yPos_ = cell(where, 1, 1, tr("Y :"));
+    w_ = cell(where, 0, 3, tr("L :"));
+    h_ = cell(where, 1, 3, tr("H :"));
+    where->setColumnStretch(2, 1);
+    where->setColumnStretch(4, 1);
     v->addLayout(where);
     v->addWidget(rule());
     doc_ = new QLabel;
+    doc_->setObjectName(QStringLiteral("infoDocumentSizes"));
     v->addWidget(doc_);
     color_ = new QLabel;
     color_->setObjectName(QStringLiteral("infoColor"));
     color_->setWordWrap(true);
     color_->hide();
     v->addWidget(color_);
+    status_ = new QLabel;
+    status_->setObjectName(QStringLiteral("infoStatus"));
+    status_->setWordWrap(true);
+    status_->setTextFormat(Qt::PlainText);
+    status_->hide();
+    v->addWidget(status_);
     samplers_ = new QWidget;
     auto* sv = new QVBoxLayout(samplers_);
     sv->setContentsMargins(0, 0, 0, 0);
@@ -126,18 +166,53 @@ InfoPanel::InfoPanel(QWidget* parent) : QWidget(parent)
     sv->addLayout(samplerGrid_);
     samplers_->hide();
     v->addWidget(samplers_);
+    hintRule_ = rule();
+    hintRule_->hide();
+    v->addWidget(hintRule_);
     colorHint_ = new QLabel(tr("Cliquez sur l’image pour choisir une nouvelle couleur"));
     colorHint_->setObjectName(QStringLiteral("infoColorHint"));
     colorHint_->setWordWrap(true);
     colorHint_->hide();
     v->addWidget(colorHint_);
+    toolHint_ = new QLabel;
+    toolHint_->setObjectName(QStringLiteral("infoToolHint"));
+    toolHint_->setWordWrap(true);
+    toolHint_->setTextFormat(Qt::PlainText);
+    toolHint_->hide();
+    v->addWidget(toolHint_);
     v->addStretch();
     setPointer({});
-    setSelectionSize({});
+    setAreaSize({});
     setDocumentSizes({});
 }
 
-void InfoPanel::showColorHint(bool visible) { colorHint_->setVisible(visible); }
+void InfoPanel::showColorHint(bool visible)
+{
+    colorHint_->setVisible(visible);
+    toolHint_->setVisible(!visible && !toolHint_->text().isEmpty());
+    hintRule_->setVisible(visible || !toolHint_->text().isEmpty());
+}
+
+void InfoPanel::setToolHint(const QString& text)
+{
+    if (toolHint_->text() == text) return;
+    toolHint_->setText(text);
+    showColorHint(!colorHint_->isHidden());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && QT_CONFIG(accessibility)
+    if (toolHint_->isVisible() && QAccessible::isActive()) {
+        QAccessibleAnnouncementEvent message(toolHint_, text);
+        QAccessible::updateAccessibility(&message);
+    }
+#endif
+}
+
+void InfoPanel::setStatusRows(bool sizes, bool profile, const QStringList& extra)
+{
+    doc_->setVisible(sizes);
+    color_->setVisible(profile && !color_->text().isEmpty());
+    status_->setText(extra.join(QLatin1Char('\n')));
+    status_->setVisible(!extra.isEmpty());
+}
 
 QLabel* InfoPanel::cell(QGridLayout* g, int row, int col, const QString& name)
 {
@@ -197,7 +272,6 @@ void InfoPanel::addDepths(QMenu& menu)
 // « sRGB IEC61966-2.1 (RVB/8 bits) », comme la barre d'état de Photoshop
 void InfoPanel::setDocumentColor(const img::DocumentColor* color)
 {
-    color_->setVisible(color);
     if (!color) return color_->clear();
     const auto name = [](img::ColorMode m) {
         switch (m) {
@@ -306,7 +380,7 @@ void InfoPanel::setMeasure(const std::optional<Measure>& m)
     }
 }
 
-void InfoPanel::setSelectionSize(std::optional<QSizeF> size)
+void InfoPanel::setAreaSize(std::optional<QSizeF> size)
 {
     if (measured_ && measured_->size) return; // L et H montrent la règle
     w_->setText(size ? lengthText(size->width(), document_.width(), false) : kDash);

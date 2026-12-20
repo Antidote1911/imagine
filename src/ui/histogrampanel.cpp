@@ -1,30 +1,98 @@
 #include "histogrampanel.h"
 
-#include "core/imagefile.h"
-#include "core/parallel.h"
-
+#include "icons.h"
 #include "session.h"
 
 #include <QActionGroup>
 #include <QComboBox>
+#include <QFutureWatcher>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QSettings>
-#include <QStandardItemModel>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPromise>
+#include <QThreadPool>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <vector>
+#include <cmath>
+#include <memory>
 
 namespace {
 constexpr int kGraphHeight = 100;
 const QString kDash = QStringLiteral("–");
+
+QString channelKey(img::ColorMode mode, int channel)
+{
+    if (channel == 0) return QStringLiteral("composite");
+    if (channel == -1) return QStringLiteral("colors");
+    if (channel == 4) return QStringLiteral("luminosity");
+    if (mode == img::ColorMode::Lab) return channel == 1 ? QStringLiteral("a") : QStringLiteral("b");
+    if (mode == img::ColorMode::Cmyk) {
+        if (channel == 5) return QStringLiteral("black");
+        return channel == 1 ? QStringLiteral("cyan") : channel == 2 ? QStringLiteral("magenta") : QStringLiteral("yellow");
+    }
+    return channel == 1 ? QStringLiteral("red") : channel == 2 ? QStringLiteral("green") : QStringLiteral("blue");
+}
+
+int markerLevel(const img::Readout& color, int channel)
+{
+    const auto bin = [](float v) { return qRound(std::clamp(v, 0.f, 1.f) * 255); };
+    const auto& rgb = color.rgb;
+    if (channel == 4) return bin(0.30f * rgb[0] + 0.59f * rgb[1] + 0.11f * rgb[2]);
+    if (color.format.mode == img::ColorMode::Cmyk) {
+        const auto& ink = color.cmyk;
+        if (channel > 0) return bin(1 - ink[channel == 5 ? 3 : channel - 1]);
+        return bin(1 - (ink[0] + ink[1] + ink[2] + ink[3]) / 4);
+    }
+    if (color.format.mode == img::ColorMode::Lab)
+        return channel == 1 || channel == 2 ? bin((color.lab[channel] + 128) / 255) : bin(color.lab[0] / 100);
+    if (channel >= 1 && channel <= 3) return bin(rgb[channel - 1]);
+    return (bin(rgb[0]) + bin(rgb[1]) + bin(rgb[2])) / 3;
+}
+
+struct Counts {
+    img::Histogram current;
+    std::optional<img::Histogram> original;
+};
+
+// Conserver la pile et la sélection courantes, en remettant seulement la cible du réglage à son état initial.
+std::optional<img::Document> beforePreview(Session& session)
+{
+    const auto& doc = session.doc();
+    const auto* active = doc.activeLayer();
+    if (!active) return {};
+    if (session.previewing()) {
+        img::Document before = doc;
+        if (const auto plane = session.paintTargetBeforePreview()) {
+            auto& target = before.layer(doc.active());
+            if (session.editingMask() && target.mask) target.mask->pixels = plane->pixels;
+            else target.pixels = plane->pixels;
+        } else session.history().revert(before);
+        return before;
+    }
+    if (!active->adjustment) return {};
+    img::Document saved = doc;
+    session.history().revert(saved);
+    for (const auto& layer : saved.layers()) {
+        if (layer.uid != active->uid || !layer.adjustment || layer.adjustment == active->adjustment) continue;
+        if (img::encodeAdjustment(*layer.adjustment) == img::encodeAdjustment(*active->adjustment)) return {};
+        img::Document before = doc;
+        before.layer(doc.active()).adjustment = layer.adjustment;
+        return before;
+    }
+    return {};
+}
 } // namespace
 
 HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
@@ -36,22 +104,50 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
     top->setContentsMargins(0, 0, 0, 0);
     top->addWidget(new QLabel(tr("Couche :")));
     channel_ = new QComboBox;
-    listChannels(mode_);
+    channel_->setObjectName(QStringLiteral("histogramChannel"));
     top->addWidget(channel_, 1);
+    const auto refreshButton = [this](QWidget* parent, const QString& icon, const QString& name) {
+        auto* button = new QToolButton(parent);
+        button->setObjectName(name);
+        button->setAutoRaise(true);
+        button->setIcon(icons::get(icon));
+        button->setToolTip(tr("Actualisation sans cache"));
+        button->setAccessibleName(button->toolTip());
+        connect(button, &QToolButton::clicked, this, &HistogramPanel::uncachedRefresh);
+        return button;
+    };
+    top->addWidget(refreshButton(channelRow_, QStringLiteral("refresh-cw"), QStringLiteral("histogramRefresh")));
     v->addWidget(channelRow_);
     graph_ = new QWidget;
+    graph_->setObjectName(QStringLiteral("histogramGraph"));
     graph_->setFixedHeight(kGraphHeight + 2);
     graph_->setMinimumWidth(258);
+    graph_->setFocusPolicy(Qt::StrongFocus);
+    graph_->setAccessibleName(tr("Histogramme"));
+    auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), graph_);
+    escape->setContext(Qt::WidgetShortcut);
+    connect(escape, &QShortcut::activated, this, &HistogramPanel::clearRange);
+    warning_ = refreshButton(graph_, QStringLiteral("triangle-alert"), QStringLiteral("histogramWarning"));
+    warning_->setFixedSize(22, 22);
+    warning_->setToolTip(tr("Affichage approximatif ou en attente. Cliquer pour compter tous les pixels."));
+    warning_->hide();
     graph_->setMouseTracking(true);
     graph_->installEventFilter(this);
+    // Le volet de la colonne d'icônes n'a pas le bouton de menu des panneaux ancrés.
+    graph_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(graph_, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        QMenu menu(graph_);
+        fillMenu(menu);
+        menu.exec(graph_->mapToGlobal(pos));
+    });
     v->addWidget(graph_);
     sourceRow_ = new QWidget;
     auto* src = new QHBoxLayout(sourceRow_);
     src->setContentsMargins(0, 0, 0, 0);
     src->addWidget(new QLabel(tr("Source :")));
     source_ = new QComboBox;
-    source_->addItems({tr("Image entière"), tr("Calque sélectionné"), tr("Composite de réglage")});
-    if (auto* model = qobject_cast<QStandardItemModel*>(source_->model())) model->item(2)->setEnabled(false); // pas encore fait
+    source_->setObjectName(QStringLiteral("histogramSource"));
+    source_->addItems({tr("Image entière"), tr("Calque sélectionné")});
     src->addWidget(source_, 1);
     v->addWidget(sourceRow_);
     statsBox_ = new QWidget;
@@ -84,7 +180,10 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
     v->addWidget(allBox_);
     v->addStretch();
     const QSettings settings;
+    cacheLevels_ = std::clamp(settings.value(QStringLiteral("prefs/cacheLevels"), 4).toInt(), 1, img::kMaxHistogramLevel);
+    preferredChannel_ = settings.value(QStringLiteral("histogram/channel")).toString();
     view_ = static_cast<View>(std::clamp(settings.value(QStringLiteral("histogram/view"), 0).toInt(), 0, 2));
+    preferredSource_ = static_cast<img::HistSource>(std::clamp(settings.value(QStringLiteral("histogram/source"), 0).toInt(), 0, 2));
     showStats_ = settings.value(QStringLiteral("histogram/statistics"), true).toBool();
     inColor_ = settings.value(QStringLiteral("histogram/inColor"), false).toBool();
     timer_ = new QTimer(this);
@@ -96,10 +195,16 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
         else refreshNow();
     });
     connect(channel_, &QComboBox::currentIndexChanged, this, [this] {
+        preferredChannel_ = channel_->currentData().toString();
+        QSettings().setValue(QStringLiteral("histogram/channel"), preferredChannel_);
         updateStats();
         graph_->update();
     });
-    connect(source_, &QComboBox::currentIndexChanged, this, &HistogramPanel::refreshNow);
+    connect(source_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        preferredSource_ = static_cast<img::HistSource>(index);
+        QSettings().setValue(QStringLiteral("histogram/source"), index);
+        refreshNow();
+    });
     listChannels(mode_); // petits graphiques
     applyView();
     setSession(nullptr);
@@ -107,16 +212,29 @@ HistogramPanel::HistogramPanel(QWidget* parent) : QWidget(parent)
 
 void HistogramPanel::setSession(Session* session)
 {
+    if (session_ != session) {
+        exact_ = false;
+        hist_ = {};
+        original_.reset();
+        range_.reset();
+        rangeSelected_ = false;
+        dragStart_ = -1;
+    }
     if (session_) disconnect(session_, nullptr, this, nullptr);
     session_ = session;
     setEnabled(session != nullptr);
     if (session) {
-        connect(session, &Session::pixelsChanged, timer_, qOverload<>(&QTimer::start));
-        connect(session, &Session::selectionChanged, timer_, qOverload<>(&QTimer::start));
-        connect(session, &Session::layersChanged, timer_, qOverload<>(&QTimer::start));
-        connect(session, &Session::sizeChanged, timer_, qOverload<>(&QTimer::start));
+        connect(session, &Session::pixelsChanged, this, &HistogramPanel::invalidate);
+        connect(session, &Session::selectionChanged, this, &HistogramPanel::invalidate);
+        connect(session, &Session::historyChanged, this, &HistogramPanel::invalidate);
+        connect(session, &Session::layersChanged, this, [this] {
+            syncSources();
+            invalidate();
+        });
+        connect(session, &Session::sizeChanged, this, &HistogramPanel::invalidate);
     }
-    refreshNow();
+    if (session && !isVisible() && int64_t(session->doc().width()) * session->doc().height() > (1 << 20)) invalidate();
+    else refreshNow();
 }
 
 void HistogramPanel::showEvent(QShowEvent* e)
@@ -144,9 +262,10 @@ void HistogramPanel::listChannels(img::ColorMode mode)
     channel_->clear();
     entries_.clear();
     for (const auto& [name, bins] : items) {
-        channel_->addItem(name);
+        channel_->addItem(name, channelKey(mode, bins));
         entries_.push_back(bins);
     }
+    channel_->setCurrentIndex(std::max(0, channel_->findData(preferredChannel_)));
     if (!allBox_) return;
     // Couches de couleur de la vue de toutes les couches : celles du mode, sans composite ni Luminosité
     for (auto& [w, c] : small_) delete w;
@@ -173,65 +292,144 @@ const std::array<uint32_t, 256>& HistogramPanel::shownBins() const
 
 void HistogramPanel::setChannel(int index)
 {
-    channel_->setCurrentIndex(index);
+    if (index >= 0 && index < channel_->count()) channel_->setCurrentIndex(index);
 }
 
 void HistogramPanel::setSource(int index)
 {
-    source_->setCurrentIndex(index);
+    if (index >= 0 && index < source_->count()) source_->setCurrentIndex(index);
+}
+
+void HistogramPanel::syncSources()
+{
+    // Un changement de calque ou de vue peut rendre la source indisponible sans effacer le choix.
+    const QSignalBlocker quiet(source_);
+    const img::Document* doc = session_ ? &session_->doc() : nullptr;
+    const bool multiple = doc && doc->layerCount() > 1;
+    const bool adjustment = multiple && doc->activeLayer() && doc->activeLayer()->isAdjustment();
+    if (adjustment && source_->count() == 2) source_->addItem(tr("Composite de réglage"));
+    else if (!adjustment && source_->count() == 3) source_->removeItem(2);
+    const bool visible = multiple && view_ != View::Compact;
+    sourceRow_->setVisible(visible);
+    const auto source = visible ? img::resolveHistSource(*doc, preferredSource_) : img::HistSource::EntireImage;
+    source_->setCurrentIndex(static_cast<int>(source));
+}
+
+void HistogramPanel::setSamplers(const std::vector<std::optional<img::Readout>>& colors)
+{
+    if (colors.empty() && samplers_.empty()) return;
+    samplers_ = colors;
+    graph_->update();
+}
+
+void HistogramPanel::setCacheLevels(int levels)
+{
+    levels = std::clamp(levels, 1, img::kMaxHistogramLevel);
+    if (levels == cacheLevels_) return;
+    cacheLevels_ = levels;
+    if (session_) invalidate();
+}
+
+void HistogramPanel::uncachedRefresh()
+{
+    exact_ = true;
+    refreshNow();
+}
+
+void HistogramPanel::invalidate()
+{
+    ++generation_;
+    exact_ = false;
+    stale_ = true;
+    warning_->show();
+    if (isVisible() && !timer_->isActive()) timer_->start();
 }
 
 void HistogramPanel::refreshNow()
 {
     timer_->stop();
-    stale_ = false;
-    hist_ = {};
-    if (session_) {
-        const img::Document& doc = session_->doc();
-        if (doc.color.format.mode != mode_) {
-            listChannels(doc.color.format.mode);
-            applyView();
-        }
-        const bool plain = doc.color.format.plainRgb8();
-        const img::Layer* layer = doc.activeLayer();
-        const bool layerOnly = source_->currentIndex() == 1 && layer && layer->hasPixels();
-        // « Composite de réglage » (pas encore fait) compte comme l'image entière
-        const bool masked = doc.hasSelection();
-        const img::Rect area = masked ? doc.selection().bounds().intersected(doc.bounds()) : doc.bounds();
-        // Bandes de 64 lignes comptées en parallèle, puis réunies
-        const int band = 64;
-        const int bands = area.h > 0 ? (area.h + band - 1) / band : 0;
-        std::vector<img::Histogram> parts(static_cast<size_t>(bands));
-        img::parallelFor(static_cast<size_t>(bands), [&](size_t k) {
-            const int y0 = area.y + static_cast<int>(k) * band;
-            const int bh = std::min(band, area.bottom() - y0);
-            std::vector<uint8_t> rows(plain ? static_cast<size_t>(std::max(area.w, 1)) * bh * 4 : 0), cover(static_cast<size_t>(std::max(area.w, 1)));
-            const img::Rect r{area.x, y0, area.w, bh};
-            const auto channels = static_cast<size_t>(doc.color.format.channels());
-            std::vector<float> exact(plain ? 0 : static_cast<size_t>(std::max(area.w, 1)) * static_cast<size_t>(bh) * channels);
-            if (!plain && layerOnly) img::readNative(layer->pixels, doc.color, r.translated(-layer->x, -layer->y), exact.data());
-            else if (!plain) img::mergedNative(doc, r, exact.data());
-            else if (layerOnly) layer->pixels.readRect(r.translated(-layer->x, -layer->y), rows.data(), area.w * 4);
-            else doc.composite(r, rows.data(), area.w * 4);
-            for (int y = 0; y < bh; ++y) {
-                if (masked) doc.selection().readRow(y0 + y, area.x, area.w, cover.data());
-                if (!plain) img::addToHistogram(parts[k], doc.color, &exact[static_cast<size_t>(y) * static_cast<size_t>(area.w) * channels], area.w, masked ? cover.data() : nullptr);
-                else img::addToHistogram(parts[k], &rows[static_cast<size_t>(y) * area.w * 4], area.w, masked ? cover.data() : nullptr);
-            }
-        });
-        for (const img::Histogram& h : parts) {
-            for (size_t c = 0; c < h.bins.size(); ++c)
-                for (size_t b = 0; b < 256; ++b) hist_.bins[c][b] += h.bins[c][b];
-            hist_.pixels += h.pixels;
-        }
+    const uint64_t generation = ++generation_;
+    syncSources();
+    if (session_ && session_->doc().color.format.mode != mode_) {
+        listChannels(session_->doc().color.format.mode);
+        applyView();
     }
+    pending_ = false;
+    if (!session_) {
+        stale_ = false;
+        hist_ = {};
+        original_.reset();
+        return updatePlot();
+    }
+    const auto& doc = session_->doc();
+    const int limit = exact_ ? 1 : cacheLevels_;
+    const auto source = static_cast<img::HistSource>(source_->currentIndex());
+    if (int64_t(doc.width()) * doc.height() <= (1 << 20)) {
+        hist_ = img::computeHistogram(doc, source, limit);
+        original_.reset();
+        if (const auto before = beforePreview(*session_)) original_ = img::computeHistogram(*before, source, limit);
+        stale_ = false;
+        return updatePlot();
+    }
+    // Une seule tâche à la fois. Les tuiles en lecture sont partagées avec le document par copie à l'écriture.
+    stale_ = true;
+    updatePlot();
+    if (running_) {
+        pending_ = true;
+        return;
+    }
+    running_ = true;
+    auto* watcher = new QFutureWatcher<Counts>(this);
+    auto job = std::make_shared<QPromise<Counts>>();
+    job->start();
+    connect(watcher, &QFutureWatcher<Counts>::finished, this, [this, watcher, generation] {
+        watcher->deleteLater();
+        running_ = false;
+        if (session_ && generation == generation_ && watcher->future().resultCount()) {
+            const auto counts = watcher->result();
+            hist_ = counts.current;
+            original_ = counts.original;
+            stale_ = false;
+            updatePlot();
+        }
+        if (pending_ && !timer_->isActive()) refreshNow();
+    });
+    watcher->setFuture(job->future());
+    QThreadPool::globalInstance()->start([job, input = img::Document(doc), before = beforePreview(*session_), source, limit] {
+        try {
+            Counts counts;
+            counts.current = img::computeHistogram(input, source, limit);
+            if (before) counts.original = img::computeHistogram(*before, source, limit);
+            job->addResult(std::move(counts));
+        } catch (const std::bad_alloc&) {
+            // Garder le dernier graphique et le bouton de recalcul si la mémoire manque.
+        }
+        job->finish();
+    });
+}
+
+void HistogramPanel::updatePlot()
+{
+    warning_->setVisible(session_ && (stale_ || hist_.cacheLevel > 1));
     updateStats();
     graph_->update();
+    for (const auto& [w, c] : small_) w->update();
 }
 
 void HistogramPanel::inspect(int lo, int hi)
 {
+    lo = std::clamp(lo, 0, 255);
+    hi = std::clamp(hi, 0, 255);
     range_ = std::make_pair(std::min(lo, hi), std::max(lo, hi));
+    updateStats();
+    graph_->update();
+}
+
+void HistogramPanel::clearRange()
+{
+    rangeSelected_ = false;
+    dragStart_ = -1;
+    range_.reset();
     updateStats();
     graph_->update();
 }
@@ -251,7 +449,7 @@ void HistogramPanel::updateStats()
     dev_->setText(loc.toString(s.stdDev, 'f', 2));
     median_->setText(QString::number(s.median));
     pixels_->setText(loc.toString(static_cast<qulonglong>(hist_.pixels)));
-    cache_->setText(QStringLiteral("1"));
+    cache_->setText(QString::number(hist_.cacheLevel));
     if (range_) {
         level_->setText(range_->first == range_->second ? QString::number(range_->first) : QStringLiteral("%1..%2").arg(range_->first).arg(range_->second));
         count_->setText(loc.toString(static_cast<qulonglong>(s.count)));
@@ -314,6 +512,44 @@ void HistogramPanel::paintBins(QWidget* w, int ch, bool colored)
         // Hors de la vue compacte, une couche est grise sauf avec « Afficher les couches en couleur »
         draw(bins, !colored || lab ? gray : cmyk ? inks[ch] : lights[ch], peak(bins));
     }
+    // L'aperçu reste en plein, le tracé fin montre les niveaux d'avant le réglage.
+    if (original_) {
+        const auto& before = original_->bins[std::max(0, ch)];
+        const auto scale = ch < 0 ? peak(before) : std::max(1u, peak(hist_.bins[ch]));
+        if (scale) {
+            QPainterPath outline;
+            outline.moveTo(r.bottomLeft());
+            for (int i = 0; i < 256; ++i) {
+                const double height = std::min(1., double(before[i]) / scale) * (r.height() - 1);
+                outline.lineTo(r.left() + (i + 0.5) * r.width() / 256, r.bottom() - height);
+            }
+            p.setPen(QColor(246, 246, 246, 210));
+            p.drawPath(outline);
+        }
+    }
+    if (w != graph_) return;
+    if (rangeSelected_ && range_) {
+        p.setPen(palette().color(QPalette::Highlight));
+        for (int level : {range_->first, range_->second + 1}) {
+            const int x = std::min(r.right(), r.left() + level * r.width() / 256);
+            p.drawLine(x, r.top(), x, r.bottom());
+        }
+    }
+    QFont font = p.font();
+    font.setPixelSize(11);
+    p.setFont(font);
+    for (size_t i = 0; i < samplers_.size(); ++i) {
+        if (!samplers_[i]) continue;
+        const int x = r.left() + markerLevel(*samplers_[i], ch) * (r.width() - 1) / 255;
+        const int y = r.bottom() - 15;
+        const QString label = QString::number(i + 1);
+        const int width = p.fontMetrics().horizontalAdvance(label) + 4;
+        const QRect badge(x + width + 2 <= r.right() ? x + 2 : x - width - 2, y - 7, width, 14);
+        p.fillRect(badge, QColor(22, 22, 22, 210));
+        p.setPen(Qt::white);
+        p.drawLine(x, y, x, r.bottom());
+        p.drawText(badge, Qt::AlignCenter, label);
+    }
 }
 
 bool HistogramPanel::eventFilter(QObject* watched, QEvent* event)
@@ -326,11 +562,35 @@ bool HistogramPanel::eventFilter(QObject* watched, QEvent* event)
             }
     if (watched != graph_) return QWidget::eventFilter(watched, event);
     switch (event->type()) {
+    case QEvent::Resize:
+        warning_->move(graph_->width() - warning_->width() - 3, 3);
+        return false;
+    case QEvent::ShortcutOverride:
+    case QEvent::KeyPress: {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() != Qt::Key_Left && key->key() != Qt::Key_Right) return false;
+        event->accept();
+        if (event->type() == QEvent::ShortcutOverride) return true;
+        const int step = key->key() == Qt::Key_Left ? -1 : 1;
+        auto [lo, hi] = rangeSelected_ && range_ ? *range_ : std::pair{128, 128};
+        if (key->modifiers().testFlag(Qt::ShiftModifier)) lo = std::clamp(lo + step, 0, hi);
+        else hi = std::clamp(hi + step, lo, 255);
+        rangeSelected_ = true;
+        inspect(lo, hi);
+        return true;
+    }
+    case QEvent::MouseButtonDblClick:
+        if (static_cast<QMouseEvent*>(event)->button() != Qt::LeftButton) return false;
+        clearRange();
+        uncachedRefresh();
+        return true;
     case QEvent::Paint:
         paintBins(graph_, entries_[static_cast<size_t>(std::max(channel_->currentIndex(), 0))], view_ == View::Compact || inColor_);
         return true;
     case QEvent::MouseButtonPress: {
         auto* e = static_cast<QMouseEvent*>(event);
+        if (e->button() != Qt::LeftButton) return false;
+        rangeSelected_ = false;
         dragStart_ = levelAt(e->position().x());
         inspect(dragStart_, dragStart_);
         return true;
@@ -338,18 +598,23 @@ bool HistogramPanel::eventFilter(QObject* watched, QEvent* event)
     case QEvent::MouseMove: {
         auto* e = static_cast<QMouseEvent*>(event);
         const int level = levelAt(e->position().x());
-        inspect((e->buttons() & Qt::LeftButton) && dragStart_ >= 0 ? dragStart_ : level, level);
+        if ((e->buttons() & Qt::LeftButton) && dragStart_ >= 0) {
+            rangeSelected_ = dragStart_ != level;
+            inspect(dragStart_, level);
+        } else if (!rangeSelected_) inspect(level, level);
         return true;
     }
-    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonRelease: {
+        const auto* e = static_cast<QMouseEvent*>(event);
+        if (e->button() != Qt::LeftButton || dragStart_ < 0) return false;
+        const int end = levelAt(e->position().x());
+        rangeSelected_ = dragStart_ != end;
+        inspect(dragStart_, end);
         dragStart_ = -1;
         return true;
+    }
     case QEvent::Leave:
-        if (dragStart_ < 0) {
-            range_.reset();
-            updateStats();
-            graph_->update();
-        }
+        if (dragStart_ < 0 && !rangeSelected_) clearRange();
         return false;
     default:
         return QWidget::eventFilter(watched, event);
@@ -360,7 +625,6 @@ void HistogramPanel::applyView()
 {
     const bool expanded = view_ != View::Compact;
     channelRow_->setVisible(expanded);
-    sourceRow_->setVisible(expanded);
     statsBox_->setVisible(expanded && showStats_);
     allBox_->setVisible(view_ == View::AllChannels && !small_.empty());
     graph_->update();
@@ -369,9 +633,11 @@ void HistogramPanel::applyView()
 
 void HistogramPanel::setView(View v)
 {
+    const bool changeSource = (view_ == View::Compact) != (v == View::Compact);
     view_ = v;
     QSettings().setValue(QStringLiteral("histogram/view"), static_cast<int>(v));
     applyView();
+    if (changeSource) refreshNow();
 }
 
 void HistogramPanel::setShowStatistics(bool on)
@@ -391,7 +657,7 @@ void HistogramPanel::setChannelsInColor(bool on)
 // Menu du panneau, dans l'ordre de PhotoCraft (ScopePanel::panel_rows)
 void HistogramPanel::fillMenu(QMenu& menu)
 {
-    menu.addAction(tr("Actualisation sans cache"), this, &HistogramPanel::refreshNow)->setEnabled(session_ != nullptr);
+    menu.addAction(tr("Actualisation sans cache"), this, &HistogramPanel::uncachedRefresh)->setEnabled(session_ != nullptr);
     menu.addSeparator();
     auto* views = new QActionGroup(&menu);
     const std::pair<View, QString> rows[] = {{View::Compact, tr("Vue compacte")}, {View::Expanded, tr("Vue étendue")},

@@ -119,11 +119,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   toutes. Vous pouvez annuler la boîte après l'export pour garder vos raccourcis actuels.
 - Historique (50 états par défaut) ; instantanés du panneau Historique (le document tel qu'ouvert, Nouvel instantané du
   document entier, des calques fusionnés ou du calque actif, renommer, supprimer) et Options d'historique
+- Dans **Options d'historique**, cochez **Autoriser l'historique non linéaire** pour essayer plusieurs
+  retouches à partir du même état. Après un retour en arrière, la nouvelle retouche s’ajoute à la fin
+  de la liste sans effacer les essais précédents. Un clic droit sur un état puis **Supprimer** retire
+  uniquement cet état. Le premier état est protégé.
+- Pour comparer des calques sans ajouter d’étape à chaque clic sur l’œil, décochez **Rendre les
+  modifications de visibilité des calques annulables**. Annuler et Rétablir conservent alors votre choix.
+  Une composition ou un instantané qui modifie la visibilité reste annulable en entier.
 - Dans le panneau Historique, chaque instantané affiche une vignette de l’image mémorisée.
   Cliquez dans la colonne de gauche pour choisir la source de la Forme d’historique ou sur la
   vignette ou le nom pour restaurer l’instantané.
 - Après **Effacer l’historique** dans le panneau Historique, **Annuler** restaure la liste des états
-  et la source de la Forme d’historique sans modifier l’image. Une nouvelle modification ou une
+  et la source de la Forme d’historique sans modifier l’image. Une nouvelle étape d’historique ou une
   purge supprime définitivement les états effacés.
 - Dans le panneau Historique, Nouveau document ouvre une copie indépendante à l'état choisi. Le menu du clic
   droit permet aussi de copier un instantané. Le document d'origine garde toutes ses étapes d'historique.
@@ -158,7 +165,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
-- Panneau Navigation : vignette et cadre de la vue, champ et curseur du zoom
+- Dans **Fenêtre › Navigation**, cliquez ou faites glisser la souris dans la vignette pour déplacer la vue.
+  Le champ et le curseur règlent le zoom. Maintenez **Ctrl** et tracez un rectangle pour afficher toute
+  la zone au relâchement. **Échap** annule le tracé et **Ctrl + clic** agrandit d’un cran autour du point choisi.
+  Pour changer la couleur du cadre, ouvrez **Options de panneau…** dans le menu du panneau ou par clic droit
+  sur la vignette. Imagine mémorise la couleur choisie parmi les sept teintes proposées ou avec **Personnalisée…**.
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
@@ -187,11 +198,38 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
+- Dans le menu du panneau **Informations**, ouvrez **Options de panneau…** pour choisir les deux lectures
+  de couleur, leur échelle (8, 16 ou 32 bits) et les lignes d’état. Vous pouvez afficher ensemble les dimensions,
+  le profil et le nombre de calques, par exemple. Le choix reste indépendant de la barre d’état. L’icône de
+  règle près de X et Y change l’unité des mesures dans le panneau et sur les règles du document.
+- **Afficher les astuces sur les outils** adapte l’aide au geste, au pointeur et aux touches maintenues
+  pour le Pinceau, le Dégradé, la Pipette, les lassos polygonal et magnétique, le Texte horizontal,
+  la Rotation de l’affichage et le Zoom. Avec la Pipette, Ctrl + glisser sur un échantillon déplace ce point.
+  Dans le sélecteur de couleur de premier plan ou d’arrière-plan, cliquez sur la photo pour prélever une
+  couleur. Validez avec OK ou choisissez Annuler pour garder la couleur de départ.
+- Avec **Recadrage**, les champs **L** et **H** du panneau Informations indiquent en direct les dimensions
+  du cadre sur la photo, dans l’unité des règles. Même si vous inclinez le cadre, ils mesurent ses côtés.
+  La taille de sortie choisie prend effet à la validation.
 - Avec les outils de peinture qui utilisent Alt pour la pipette, Maj + Alt + clic pose un échantillon ou supprime
   celui sous le pointeur. Avec l’outil Échantillonnage de couleur, Maj contraint le déplacement à un axe,
   même si le pointeur sort de l’image. À mi-chemin entre deux niveaux de couleur, la moyenne choisit le niveau
   pair en 8 et 16 bits. En 32 bits, elle conserve les fractions et les hautes lumières.
-- Panneau Histogramme : couches, source, statistiques, niveau sous le pointeur
+- Dans **Fenêtre › Histogramme**, survolez un niveau ou faites glisser la souris sur une plage pour
+  en lire les statistiques. Un clic droit sur le graphique ouvre le menu des vues.
+  La **Vue compacte** montre l’image entière. Avec plusieurs calques, la **Vue étendue** et la
+  **Vue de toutes les couches** permettent aussi de choisir **Calque sélectionné**.
+  Quand un calque de réglage est actif, **Composite de réglage** montre le résultat jusqu’à ce
+  réglage inclus, sans les calques du dessus. Le panneau retrouve ce choix dès qu’il redevient disponible.
+  Si une sélection est active, seuls les pixels sélectionnés à 50 % ou plus sont comptés.
+  Pendant l’aperçu d’un réglage, le contour du graphique d’origine permet de comparer les deux états.
+  Les repères numérotés correspondent aux échantillons de couleur du panneau Informations.
+- Au-delà de 16 777 216 pixels, **Histogramme** peut travailler sur un échantillon de l’image.
+  **Pixels** indique alors le nombre de points examinés. Une sélection active, un style de calque,
+  un filtre ou un masque vectoriel nécessitant le rendu complet conserve le calcul exact.
+  Cliquez sur le triangle d’avertissement, double-cliquez sur le graphique ou choisissez
+  **Actualisation sans cache** pour compter tous les pixels jusqu’à la prochaine modification.
+  Dans **Préférences › Performances**, réglez **Niveaux de cache** de 1 à 8 (4 par défaut).
+  Choisissez 1 pour toujours compter tous les pixels.
 - Règle : ligne de mesure et rapporteur (Alt), gardés avec le document, valeurs dans la barre d'options et le panneau Informations (angle, longueurs ; en pixels ou dans les unités de
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
@@ -667,9 +705,22 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si vous la répétez, la nouvelle atténuation remplace la précédente dans l’historique.
   Après un changement d’opacité, Alt + Annuler rétablit les valeurs d’ouverture de la boîte.
   Si seul le mode a changé, ce raccourci rétablit le mode Normal à 100 %.
-- Outil Recadrage : proportions et tailles prédéfinies (et les vôtres), L x H x Résolution, cadre incliné, redressement par
-  une ligne tracée, superpositions (tiers, grille, diagonales, triangle, nombre d'or, spirale d'or), masque réglable, bords
-  remplis d'après le contenu ; Annuler reprend les pas du cadre avant la validation
+- Avec **Recadrage** (`C`), tracez un cadre, puis faites glisser la photo à l’intérieur ou faites-la pivoter en
+  glissant à l’extérieur. Le cadre reste droit. Les flèches déplacent la photo d’un pixel, ou de dix avec Maj.
+  La roue dentée permet de désactiver **Centrer l’aperçu**. Pour déplacer et incliner le cadre sur la photo fixe,
+  activez **Utiliser le mode classique** ou appuyez sur `P` pendant le recadrage.
+- Les pixels conservés hors de l’image réapparaissent dans l’aperçu du mode par défaut. Un plan de travail
+  unique couvrant toute l’image prend les dimensions du cadre à la validation. Annuler permet de revenir
+  sur chaque geste avant de valider.
+- Si une sélection est active et les proportions sont libres, **Sélection** apparaît en tête des préréglages
+  dans la barre d’options et la barre des tâches contextuelle. Choisissez cette entrée pour ajuster le cadre
+  aux limites de la sélection. Vous pouvez encore le modifier ou annuler cette étape avant de valider avec Entrée.
+- Choisissez des proportions ou une taille prédéfinie, enregistrez les vôtres ou indiquez L x H x Résolution.
+  Vous pouvez aussi redresser la photo en traçant une ligne, régler le masque, remplir les bords d’après le
+  contenu et afficher les tiers, la grille, les diagonales, le triangle, le nombre d’or ou la spirale d’or.
+- Si un nombre dépasse les limites du champ, Imagine vous avertit et le ramène à la limite la plus proche.
+  Après conversion, l’image ne peut pas dépasser 300 000 pixels par côté. Si vous indiquez une résolution,
+  elle doit être comprise entre 1 et 10 000 pixels par pouce. En cas de dépassement, le cadre reste modifiable.
 - Taille de l'image, taille de la zone de travail, rogner, tout faire apparaître, rotation et
   symétrie de l'image ou d'un calque
 - Correction de perspective par recadrage (`C`). Tracez un cadre ou cliquez ses quatre coins. Les poignées de côté

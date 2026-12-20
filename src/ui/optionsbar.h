@@ -83,7 +83,7 @@ public:
     void pickNoteColor(const QColor& color);
     void setNotesPanelVisible(bool visible);
     std::function<std::pair<QSize, double>()> cropDocument; // taille et résolution du document actif
-    void setCropState(bool background, const QString& contentAwareRefusal);
+    void setCropState(bool background, const QString& contentAwareRefusal, bool selectionFrame);
     std::function<bool()> componentsChosen; // outil Sélection de tracé : des composants sont-ils choisis ?
     void showCount(const img::Document* doc); // outil Comptage : groupes et nombre du document actif
 
@@ -111,6 +111,7 @@ signals:
     void cropCommitRequested();
     void cropCancelRequested();
     void cropRefitRequested();  // les proportions ou L x H x Résolution ont changé
+    void cropSelectionRequested();
     void cropSwapRequested();
     void cropResetRequested();
     void frontImageRequested(); // « Image de premier plan » (correction de perspective)
@@ -426,6 +427,7 @@ private:
     QLineEdit *cropWidth_ = nullptr, *cropHeight_ = nullptr, *cropResolution_ = nullptr;
     QToolButton *cropStraighten_ = nullptr, *cropGuides_ = nullptr;
     bool cropBackground_ = true; // le document a un arrière-plan
+    bool cropSelection_ = false; // cadre de départ fourni par la sélection
     QString cropRefusal_;        // pourquoi le remplissage d'après le contenu est grisé
     void syncCrop();
     void cropPresetChosen(int index);

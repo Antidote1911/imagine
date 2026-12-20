@@ -184,6 +184,24 @@ std::optional<CropFrame> fittedCrop(const CropFrame& f, double w, double h, doub
     return CropFrame{w / 2 - fw * k / 2, h / 2 - fh * k / 2, w / 2 + fw * k / 2, h / 2 + fh * k / 2, normalizedAngle(angle)};
 }
 
+CropFrame cropKeptInside(const CropFrame& f, double w, double h)
+{
+    const double r = f.angle * kPi / 180, s = std::abs(std::sin(r)), c = std::abs(std::cos(r));
+    const double ex = (f.width() * c + f.height() * s) / 2, ey = (f.width() * s + f.height() * c) / 2;
+    const PointD m = f.center();
+    // Une erreur d'arrondi à 90° ou 180° ne doit pas faire passer un cadre pour débordant.
+    constexpr double eps = 1e-7;
+    if (m.x - ex >= -eps && m.x + ex <= w + eps && m.y - ey >= -eps && m.y + ey <= h + eps) return f;
+    if (!(ex > 0 && ey > 0 && w > 0 && h > 0)) return f;
+    const double fit = std::min(w / (2 * ex), h / (2 * ey));
+    const double k = fit >= 1 - 1e-9 ? 1 : fit;
+    const auto along = [](double v, double e, double size) { return 2 * e >= size ? size / 2 : std::clamp(v, e, size - e); };
+    const double x = along(m.x, ex * k, w), y = along(m.y, ey * k, h);
+    if (k == 1) return f.moved(x - m.x, y - m.y);
+    const double hw = f.width() * k / 2, hh = f.height() * k / 2;
+    return {x - hw, y - hh, x + hw, y + hh, f.angle};
+}
+
 int cropGuideOrientations(CropGuide guide) { return guide == CropGuide::Triangle ? 2 : guide == CropGuide::GoldenSpiral ? 8 : 1; }
 
 std::vector<std::vector<PointD>> cropGuideLines(CropGuide guide, int orientation, double w, double h, double gridStep)

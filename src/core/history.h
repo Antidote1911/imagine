@@ -20,10 +20,14 @@ public:
     // Vide l'historique et pose l'état initial.
     // snapshotName : nom de l'instantané d'ouverture (le libellé de l'état s'il est vide), pris si autoFirstSnapshot
     void reset(const Document& doc, std::string label, std::string snapshotName = {});
-    // Enregistre l'état actuel après une modification ; les états rétablissables sont abandonnés.
+    // Options du panneau communes aux documents ouverts, comme le premier instantané.
+    static inline bool nonLinear = false;
+    static inline bool visibilityUndoable = true;
+    // En mode non linéaire, la nouvelle étape suit les états rétablissables sans les effacer.
     enum class Change { Other, PixelEdit, Visibility, Fade };
     void push(const Document& doc, std::string label, Change change = Change::Other);
     Change change(int i) const { return i >= 0 && i < count() ? states_[static_cast<size_t>(i)].change : Change::Other; }
+    int origin(int i) const; // état d'où la retouche est partie (Atténuer), ou −1 s'il a disparu
     // Remplace l'état courant par le document (même libellé) : une retouche qui fait partie de la même action
     void amend(const Document& doc);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
@@ -50,8 +54,8 @@ public:
     // garde la liste et sa source jusqu'à la prochaine modification pour pouvoir les restituer.
     bool purgeUndo();
     bool purgeAll(bool panel = false);
-    // Panneau Historique › Supprimer (historique linéaire de Photoshop) : l'état index et tous ceux qui le suivent
-    // disparaissent ; le document revient à l'état d'avant s'il était sur l'un d'eux
+    // En mode linéaire, Supprimer emporte aussi les états suivants. Le premier reste toujours.
+    bool canDrop(int index) const { return index > 0 && index < count() && (nonLinear || index <= index_); }
     bool dropFrom(int index, Document& doc);
     // Rend au document l'état courant (abandonne ce qui n'a pas été gardé)
     void revert(Document& doc) const;
@@ -147,6 +151,8 @@ private:
         DocumentColor color;
         Variables variables;
         Change change = Change::Other; // nature de l’action, indépendante du libellé traduit
+        std::optional<uint64_t> origin = {};
+        std::vector<uint64_t> visibility = {}; // yeux modifiés par une étape enregistrée depuis la ligne précédente
     };
     struct Snapshot {
         uint64_t id = 0;
@@ -160,7 +166,9 @@ private:
     };
     static State capture(const Document& doc);
     static void apply(const State& s, Document& doc);
-    void record(const Document& doc, std::string label, uint64_t id, Change change = Change::Other);
+    void discardLater();
+    void moveTo(int index, Document& doc);
+    void mergeVisibility(int first, int last, State& target) const;
     void trim();
     void endLegacy();
     int rowOf(std::optional<uint64_t> id) const;

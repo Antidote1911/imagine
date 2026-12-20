@@ -291,45 +291,119 @@ const std::vector<Layer>* History::layersAt(int index) const
     return index < 0 || index >= count() ? nullptr : &states_[static_cast<size_t>(index)].layers;
 }
 
-void History::record(const Document& doc, std::string label, uint64_t id, Change change)
+namespace {
+
+// Les calques peuvent changer de place ou de groupe entre deux états.
+std::unordered_map<uint64_t, bool> visibilityOf(const std::vector<Layer>& layers)
 {
-    endLegacy();
-    cleared_.reset();
-    // Les états rétablissables partent, sauf celui qui est la source (#12844) : il reste après le nouvel état
-    std::optional<State> kept;
-    if (sourceState_)
-        for (size_t k = static_cast<size_t>(index_ + 1); k < states_.size(); ++k)
-            if (states_[k].id == *sourceState_) kept = std::move(states_[k]);
-    states_.resize(static_cast<size_t>(index_ + 1));
-    states_.push_back(capture(doc));
-    states_.back().label = std::move(label);
-    states_.back().id = id;
-    states_.back().change = change;
-    index_ = count() - 1;
-    keptSource_.reset();
-    if (kept) {
-        keptSource_ = kept->id;
-        states_.push_back(std::move(*kept));
+    std::unordered_map<uint64_t, bool> result;
+    result.reserve(layers.size());
+    for (const auto& layer : layers) result.emplace(layer.uid, layer.visible);
+    return result;
+}
+
+void noteVisibility(const std::vector<Layer>& before, const std::vector<Layer>& after, std::vector<uint64_t>& changed)
+{
+    // La plupart des étapes gardent exactement la même pile.
+    const bool same = before.size() == after.size() && std::equal(before.begin(), before.end(), after.begin(),
+        [](const Layer& a, const Layer& b) { return a.uid == b.uid; });
+    if (same) {
+        for (size_t i = 0; i < before.size(); ++i)
+            if (before[i].visible != after[i].visible) changed.push_back(before[i].uid);
+    } else {
+        const auto visible = visibilityOf(before);
+        for (const auto& layer : after)
+            if (auto it = visible.find(layer.uid); it != visible.end() && it->second != layer.visible) changed.push_back(layer.uid);
     }
-    trim();
+}
+
+} // namespace
+
+int History::origin(int i) const
+{
+    if (i <= 0 || i >= count()) return -1;
+    const auto id = states_[static_cast<size_t>(i)].origin;
+    return id == stateId(i - 1) ? i - 1 : rowOf(id);
+}
+
+// Lorsqu'une ligne disparaît, l'étape qui la suit franchit aussi ses changements de visibilité.
+void History::mergeVisibility(int first, int last, State& target) const
+{
+    const size_t old = target.visibility.size();
+    for (int i = first; i < last; ++i) {
+        const auto& ids = states_[static_cast<size_t>(i)].visibility;
+        target.visibility.insert(target.visibility.end(), ids.begin(), ids.end());
+    }
+    if (target.visibility.size() == old) return;
+    std::sort(target.visibility.begin(), target.visibility.end());
+    target.visibility.erase(std::unique(target.visibility.begin(), target.visibility.end()), target.visibility.end());
+}
+
+void History::discardLater()
+{
+    // La source de la Forme d'historique reste la dernière ligne, hors de Rétablir (#12844).
+    const int source = rowOf(sourceState_);
+    keptSource_.reset();
+    if (source > index_) {
+        auto& kept = states_[static_cast<size_t>(source)];
+        mergeVisibility(index_ + 1, source, kept);
+        keptSource_ = kept.id;
+        states_.resize(static_cast<size_t>(source + 1));
+        states_.erase(states_.begin() + index_ + 1, states_.begin() + source);
+    } else {
+        states_.resize(static_cast<size_t>(index_ + 1));
+    }
 }
 
 void History::push(const Document& doc, std::string label, Change change)
 {
-    record(doc, std::move(label), nextId_++, change);
+    if (change == Change::Visibility && !visibilityUndoable && index_ >= 0) {
+        // Un clic sur l'œil change le document courant, sans consommer Rétablir ni créer d'étape.
+        auto& state = states_[static_cast<size_t>(index_)];
+        const auto visible = visibilityOf(doc.layers());
+        for (auto& layer : state.layers)
+            if (auto it = visible.find(layer.uid); it != visible.end()) layer.visible = it->second;
+        return;
+    }
+    endLegacy();
+    cleared_.reset();
+    State next = capture(doc);
+    next.label = std::move(label);
+    next.id = nextId_++;
+    next.change = change;
+    if (index_ >= 0) {
+        next.origin = stateId(index_);
+        noteVisibility(states_[static_cast<size_t>(index_)].layers, next.layers, next.visibility);
+    }
+    if (nonLinear) {
+        // L'ancienne source retenue redevient une étape ordinaire. Annuler rejoint la dernière
+        // ligne conservée, même si la retouche est partie d'une ligne antérieure.
+        mergeVisibility(index_ + 1, count(), next);
+        keptSource_.reset();
+        index_ = count() - 1;
+    } else if (index_ + 1 < count()) {
+        discardLater();
+    }
+    ++index_;
+    states_.insert(states_.begin() + index_, std::move(next));
+    trim();
 }
 
 void History::amend(const Document& doc)
 {
     if (index_ < 0 || index_ >= count()) return;
-    // Le même état (libellé et identifiant : une source le reste) ; les états rétablissables partent
+    endLegacy();
+    cleared_.reset();
+    if (!nonLinear && index_ + 1 < count()) discardLater();
     State& current = states_[static_cast<size_t>(index_)];
-    std::string label = std::move(current.label);
-    const uint64_t id = current.id;
-    const Change change = current.change;
-    states_.erase(states_.begin() + index_);
-    --index_;
-    record(doc, std::move(label), id, change);
+    State next = capture(doc);
+    next.label = std::move(current.label);
+    next.id = current.id;
+    next.change = current.change;
+    next.origin = current.origin;
+    next.visibility = std::move(current.visibility);
+    noteVisibility(current.layers, next.layers, next.visibility);
+    current = std::move(next);
 }
 
 void History::updateGroupView(const Document& doc)
@@ -363,6 +437,7 @@ bool History::purgeUndo()
     }
     if (index_ <= 0) return false;
     states_.erase(states_.begin() + index_ + 1, states_.end());
+    mergeVisibility(index_ - 1, index_, states_[static_cast<size_t>(index_)]);
     states_.erase(states_.begin() + index_ - 1);
     --index_;
     keptSource_.reset();
@@ -371,11 +446,19 @@ bool History::purgeUndo()
 
 bool History::dropFrom(int index, Document& doc)
 {
-    if (index <= 0 || index >= count()) return false;
-    if (index_ >= index && !jumpTo(index - 1, doc)) return false;
+    if (!canDrop(index)) return false;
     endLegacy();
-    states_.erase(states_.begin() + index, states_.end()); // l'état gardé comme source, toujours le dernier, aussi
-    keptSource_.reset();
+    if (!nonLinear) {
+        moveTo(index - 1, doc);
+        states_.resize(static_cast<size_t>(index));
+        keptSource_.reset();
+    } else {
+        if (index == index_) moveTo(index - 1, doc);
+        if (isKeptSource(index)) keptSource_.reset();
+        if (index + 1 < count()) mergeVisibility(index, index + 1, states_[static_cast<size_t>(index + 1)]);
+        states_.erase(states_.begin() + index);
+        if (index < index_) --index_;
+    }
     return true;
 }
 
@@ -464,19 +547,17 @@ bool History::toggleLegacy(Document& doc)
     case LegacyToggle::Hold:
         // L'état retiré n'est pas une ligne grisée. Un éventuel état gardé uniquement
         // comme source reste le dernier de la liste.
-        held_ = std::move(states_[static_cast<size_t>(index_)]);
-        states_.erase(states_.begin() + index_);
-        --index_;
+        moveTo(index_ - 1, doc);
+        held_ = std::move(states_[static_cast<size_t>(index_ + 1)]);
+        states_.erase(states_.begin() + index_ + 1);
         stepAnchor_.reset();
         stepReturn_.reset();
-        apply(states_[static_cast<size_t>(index_)], doc);
         return true;
     case LegacyToggle::Restore:
         states_.insert(states_.begin() + index_ + 1, std::move(*held_));
-        ++index_;
+        moveTo(index_ + 1, doc);
         endLegacy();
         trim();
-        apply(states_[static_cast<size_t>(index_)], doc);
         return true;
     case LegacyToggle::Revert:
     case LegacyToggle::Resume: {
@@ -502,6 +583,7 @@ void History::trim()
     const int from = pinned ? 1 : 0;
     const int extra = std::min(listed - limit_, index_ - from);
     if (extra <= 0) return;
+    if (pinned) mergeVisibility(from, from + extra, states_[static_cast<size_t>(from + extra)]);
     states_.erase(states_.begin() + from, states_.begin() + from + extra);
     index_ -= extra;
 }
@@ -518,9 +600,25 @@ bool History::jumpTo(int index, Document& doc)
     endLegacy();
     // Aller sur l'état gardé comme source en fait l'état courant : il cesse d'être gardé
     if (keptSource_ && states_[static_cast<size_t>(index)].id == *keptSource_) keptSource_.reset();
-    index_ = index;
-    apply(states_[static_cast<size_t>(index)], doc);
+    moveTo(index, doc);
     return true;
+}
+
+void History::moveTo(int index, Document& doc)
+{
+    // Comme autant de pas Annuler/Rétablir, mais une seule restauration des pixels. L'œil
+    // suit le calque sauf quand une étape (composition, instantané…) l'a elle-même changé.
+    if (!visibilityUndoable) {
+        const int step = index > index_ ? 1 : -1;
+        for (int i = index_; i != index; i += step) {
+            auto visible = visibilityOf(states_[static_cast<size_t>(i)].layers);
+            for (auto id : states_[static_cast<size_t>(std::max(i, i + step))].visibility) visible.erase(id);
+            for (auto& layer : states_[static_cast<size_t>(i + step)].layers)
+                if (auto it = visible.find(layer.uid); it != visible.end()) layer.visible = it->second;
+        }
+    }
+    index_ = index;
+    apply(states_[static_cast<size_t>(index_)], doc);
 }
 
 } // namespace img

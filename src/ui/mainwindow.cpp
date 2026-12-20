@@ -485,10 +485,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         statusInfo_ = static_cast<StatusInfo>(std::clamp(QSettings().value(QStringLiteral("status/info"), 0).toInt(), 0, 11));
         for (const auto& [info, label] : items) {
             QAction* a = menu->addAction(label);
+            a->setData(static_cast<int>(info));
             a->setCheckable(true);
             a->setChecked(info == statusInfo_);
             a->setActionGroup(group);
-            // Pas de profondeur 32 bits dans Imagine
+            // L'exposition d'aperçu 32 bits n'a pas encore de commande.
             a->setEnabled(info != StatusInfo::Exposure32);
             connect(a, &QAction::triggered, this, [this, info] { setStatusInfo(info); });
         }
@@ -814,6 +815,9 @@ void MainWindow::createBars()
     };
     connect(optionsBar_, &OptionsBar::cropRefitRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->refitCrop();
+    });
+    connect(optionsBar_, &OptionsBar::cropSelectionRequested, this, [this] {
+        if (CanvasWidget* c = currentCanvas()) c->takeCropSelection();
     });
     connect(optionsBar_, &OptionsBar::cropSwapRequested, this, [this] {
         if (CanvasWidget* c = currentCanvas()) c->swapCrop();
@@ -1238,13 +1242,30 @@ void MainWindow::createDocks()
     channelsPanel_ = new ChannelsPanel;
     channelsPanel_->setObjectName(QStringLiteral("channelsPanel"));
     connect(channelsPanel_, &ChannelsPanel::maskOptionsRequested, this, &MainWindow::maskDisplayOptions);
-    // Menu de « #n » du panneau Informations : mode d'affichage du point, ou Supprimer
+    infoRows_ = QSettings().value(QStringLiteral("info/statusRows"), 3).toInt();
+    infoHints_ = QSettings().value(QStringLiteral("info/toolHints"), true).toBool();
+    // Le sélecteur des deux carrés de couleur peut aussi prélever sur l'image (#19717).
+    for (auto* well : {toolBox_->colorWell(), colorPanel_->findChild<ColorWell*>()}) {
+        well->preparePicker = [this](ColorPickerDialog& picker) {
+            Session* s = currentSession();
+            if (!s) return;
+            imagepick::attachPick(&picker, [s, &picker](QPoint p, Qt::KeyboardModifiers) {
+                if (const auto color = s->sampleColor(p, imagepick::sampleSize())) picker.setColor(*color);
+            });
+            infoPanel_->showColorHint(infoHints_);
+            connect(&picker, &QDialog::finished, infoPanel_, [this] { infoPanel_->showColorHint(false); });
+        };
+    }
     infoPanel_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(infoPanel_, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+        emit infoPanel_->rulerUnitsRequested(infoPanel_->mapToGlobal(at));
+    });
+    connect(infoPanel_, &InfoPanel::rulerUnitsRequested, this, [this](QPoint global) {
         QMenu menu(this);
         addRulerUnits(&menu);
-        menu.exec(infoPanel_->mapToGlobal(at));
+        menu.exec(global);
     });
+    // Menu de « #n » du panneau Informations : mode d'affichage du point, ou Supprimer
     connect(infoPanel_, &InfoPanel::samplerModeChanged, this, [this](int i, int mode) {
         if (Session* s = currentSession()) s->setSamplerMode(i, mode);
     });
@@ -1321,6 +1342,7 @@ void MainWindow::createDocks()
     panelRows_.insert(QStringLiteral("toolPresets"), [this](QMenu& m) { toolPresetsPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("channels"), [this](QMenu& m) { channelsPanel_->fillPanelMenu(m); });
     // Tracés : pas de lignes dans PhotoCraft (son menu du clic droit reste dans le panneau)
+    panelRows_.insert(QStringLiteral("navigator"), [this](QMenu& m) { navigatorPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("histogram"), [this](QMenu& m) { histogramPanel_->fillMenu(m); });
     panelRows_.insert(QStringLiteral("info"), [this](QMenu& m) {
         // Échantillonnages de couleur : coché et grisé sans point ; décoché, les points se cachent
@@ -1334,6 +1356,8 @@ void MainWindow::createDocks()
         a->setCheckable(true);
         a->setChecked(!available || !tools_.hideColorSamplers);
         a->setEnabled(available);
+        m.addSeparator();
+        m.addAction(tr("Options de panneau…"), this, &MainWindow::editInfoOptions);
     });
     panelRows_.insert(QStringLiteral("layers"), [this](QMenu& m) {
         addContextItems(m, layersPanelItems());
@@ -4238,6 +4262,7 @@ void MainWindow::createMenus()
             else run();
             lastDuration_ = timer.nsecsElapsed() / 1e9; // pour « Durée » de la barre d'état
             if (statusInfo_ == StatusInfo::Timing) updateStatus();
+            if (infoRow(StatusInfo::Timing)) updateInfoStatus();
         });
         if (h->needsDocument) documentActions_ << a;
     }
@@ -4511,16 +4536,19 @@ void MainWindow::setTool(Tool tool)
         tools_.object.showAll = false;
     }
     if (tool != Tool::AdjustmentBrush) tools_.adjustmentBrush.chooseObject = false; // « Choisir un objet » finit avec l'outil (PhotoCraft #20043)
-    if (CanvasWidget* c = currentCanvas(); c && tool != Tool::Crop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
+    const bool leavingCrop = tools_.tool == Tool::Crop && tool != Tool::Crop;
+    if (CanvasWidget* c = currentCanvas(); c && leavingCrop && c->cropPending()) c->commitCrop(); // et le cadre de recadrage
     const bool pathToolChanged = (tools_.tool == Tool::PathSelection) != (tool == Tool::PathSelection);
     tools_.tool = tool;
     toolBox_->setCurrent(tool);
     if (toolPresetsPanel_ && toolPresetsPanel_->currentOnly()->isChecked()) toolPresetsPanel_->refresh();
     if (statusInfo_ == StatusInfo::CurrentTool) updateStatus();
+    if (infoRow(StatusInfo::CurrentTool)) updateInfoStatus();
     if (CanvasWidget* c = currentCanvas()) c->toolChanged();
     if (pathToolChanged) updateProperties();
     updateDefineShape();
     rulerChanged();
+    if (leavingCrop) updateInfoSize();
     syncTextOptions();
     syncShapeOptions();
     optionsBar_->refresh();
@@ -5435,6 +5463,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::textEditChanged, this, [this, canvas] {
         if (canvas != currentCanvas()) return;
+        updateInfoHint();
         syncTextOptions();
         optionsBar_->setTextEditing(canvas->isEditingText());
         propertiesPanel_->refreshText(canvas->isEditingText());
@@ -5669,6 +5698,12 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     });
     connect(canvas, &CanvasWidget::hoverChanged, this, [this, canvas](std::optional<QPointF> at) {
         if (canvas == currentCanvas()) updateInfoPointer(at);
+    });
+    connect(canvas, &CanvasWidget::cropMoved, this, [this, canvas] {
+        if (canvas == currentCanvas()) updateInfoSize();
+    });
+    connect(canvas, &CanvasWidget::infoHintChanged, this, [this, canvas] {
+        if (canvas == currentCanvas()) updateInfoHint();
     });
     connect(session, &Session::samplersChanged, this, [this] { updateInfo(); });
     connect(session, &Session::selectionChanged, this, [this] { updateInfo(); });
@@ -7951,7 +7986,7 @@ void MainWindow::fillDialog()
             colorsChanged();
         }
     });
-    infoPanel_->showColorHint(true);
+    infoPanel_->showColorHint(infoHints_);
     const int answer = dlg.exec();
     infoPanel_->showColorHint(false);
     if (answer != QDialog::Accepted) return;
@@ -8869,6 +8904,8 @@ void MainWindow::currentChanged()
     if (familyCanvas_) familyCanvas_->previewTextFamily({});
     familyCanvas_ = nullptr;
     if (!settleTransforms(currentCanvas())) return; // la transformation d'un autre document est validée
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto* c = canvasAt(i); c && c != currentCanvas() && c->cropPending()) c->cancelCrop();
     Session* s = currentSession();
     if (s && s->hasPendingPlaces()) QTimer::singleShot(0, this, &MainWindow::placeNextFile);
     layersPanel_->setSession(s);
@@ -10683,8 +10720,95 @@ void MainWindow::cropToSelection()
     if (!s || !s->doc().hasSelection()) return;
     const img::Rect b = s->doc().selection().bounds();
     Session::CropOptions o;
+    o.fitArtboard = false;
     o.fill = s->docColor(toRgba8(tools_.background));
     s->cropFrame({double(b.x), double(b.y), double(b.right()), double(b.bottom())}, o);
+}
+
+void MainWindow::editInfoOptions()
+{
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("infoOptions"));
+    dialog.setWindowTitle(tr("Options du panneau Informations"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* readings = new QFormLayout;
+    std::array<QComboBox*, 2> modes;
+    for (int k = 0; k < 2; ++k) {
+        auto* combo = modes[k] = new QComboBox;
+        combo->setObjectName(QStringLiteral("infoReadout%1").arg(k + 1));
+        for (int i = 0; i < InfoPanel::ReadoutCount; ++i) combo->addItem(InfoPanel::readoutName(i));
+        combo->setCurrentIndex(infoPanel_->readoutMode(k));
+        readings->addRow(k ? tr("Seconde lecture de couleur") : tr("Première lecture de couleur"), combo);
+    }
+    auto* depth = new QComboBox;
+    depth->setObjectName(QStringLiteral("infoDepth"));
+    for (int i = 0; i < InfoPanel::DepthCount; ++i) depth->addItem(InfoPanel::depthName(i));
+    depth->setCurrentIndex(infoPanel_->depth());
+    readings->addRow(tr("Échelle des valeurs"), depth);
+    auto* unit = new QComboBox;
+    unit->setObjectName(QStringLiteral("infoUnit"));
+    unit->addItems(Preferences::unitNames());
+    unit->setCurrentIndex(prefs_.rulerUnit);
+    readings->addRow(tr("Unités des règles"), unit);
+    layout->addLayout(readings);
+
+    // Même liste que la barre d'état, mais plusieurs lignes peuvent être visibles ensemble.
+    auto* group = new QGroupBox(tr("Informations d’état"));
+    auto* rows = new QGridLayout(group);
+    const auto actions = infoButton_->menu()->actions();
+    const int height = (static_cast<int>(actions.size()) + 1) / 2;
+    std::vector<std::pair<StatusInfo, QCheckBox*>> boxes;
+    for (QAction* action : actions) {
+        const auto info = static_cast<StatusInfo>(action->data().toInt());
+        auto* box = new QCheckBox(action->text());
+        box->setObjectName(QStringLiteral("infoRow%1").arg(static_cast<int>(info)));
+        box->setEnabled(action->isEnabled());
+        box->setChecked(box->isEnabled() && infoRow(info));
+        const int i = static_cast<int>(boxes.size());
+        rows->addWidget(box, i % height, i / height);
+        boxes.emplace_back(info, box);
+    }
+    layout->addWidget(group);
+    auto* hints = new QCheckBox(tr("Afficher les astuces sur les outils"));
+    hints->setObjectName(QStringLiteral("infoToolHints"));
+    hints->setChecked(infoHints_);
+    layout->addWidget(hints);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+
+    for (int k = 0; k < 2; ++k) infoPanel_->setReadoutMode(k, modes[k]->currentIndex());
+    infoPanel_->setDepth(depth->currentIndex());
+    infoHints_ = hints->isChecked();
+    infoRows_ = 0;
+    for (const auto& [info, box] : boxes)
+        if (box->isChecked()) infoRows_ |= 1 << static_cast<int>(info);
+    QSettings settings;
+    settings.setValue(QStringLiteral("info/toolHints"), infoHints_);
+    settings.setValue(QStringLiteral("info/statusRows"), infoRows_);
+    if (prefs_.rulerUnit != unit->currentIndex()) setRulerUnit(unit->currentIndex());
+    else updateInfo();
+}
+
+void MainWindow::updateInfoStatus()
+{
+    QStringList lines;
+    if (currentCanvas() && infoButton_) {
+        for (const auto* action : infoButton_->menu()->actions()) {
+            const auto info = static_cast<StatusInfo>(action->data().toInt());
+            if (info == StatusInfo::DocumentSizes || info == StatusInfo::DocumentProfile || !infoRow(info) || !action->isEnabled()) continue;
+            lines << statusInfoText(info);
+        }
+    }
+    infoPanel_->setStatusRows(infoRow(StatusInfo::DocumentSizes), infoRow(StatusInfo::DocumentProfile), lines);
+}
+
+void MainWindow::updateInfoHint()
+{
+    const auto* c = currentCanvas();
+    infoPanel_->setToolHint(infoHints_ && c ? c->infoHint() : QString());
 }
 
 void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
@@ -10730,34 +10854,50 @@ void MainWindow::updateInfoMeasure()
     if (had && !infoMeasured_) updateInfo(); // la position et la taille reviennent au pointeur et à la sélection
 }
 
+// Pendant un glissement, seules L et H changent. Inutile de recalculer la taille du document
+// et les échantillons de couleur. Le cadre se mesure sur ses deux côtés avant rotation (#3145).
+void MainWindow::updateInfoSize()
+{
+    const Session* s = currentSession();
+    const CanvasWidget* c = currentCanvas();
+    std::optional<QSizeF> size;
+    if (tools_.tool == Tool::Crop && c && c->session() == s) {
+        size = c->cropRect().size();
+    } else if (s && s->doc().hasSelection()) {
+        const img::Rect b = s->doc().selection().bounds();
+        size = QSizeF(b.w, b.h);
+    }
+    infoPanel_->setAreaSize(size);
+}
+
 void MainWindow::updateInfo()
 {
     Session* s = currentSession();
+    updateInfoHint();
     // Panneau Couleur et sélecteur : les encres du document, et le curseur N pour une couche alpha
     const std::shared_ptr<const img::CmykSpace> space = s && s->doc().color.format.mode == img::ColorMode::Cmyk ? s->doc().color.cmyk : nullptr;
     ColorPickerDialog::setCmyk(space);
     colorPanel_->setDocument(space, s && s->alphaTarget() >= 0 && !s->spotTarget());
     if (!s) {
         infoPanel_->setPointer({});
-        infoPanel_->setSelectionSize({});
+        infoPanel_->setAreaSize({});
         infoPanel_->setDocumentSizes({});
         infoPanel_->setSamplers({});
+        histogramPanel_->setSamplers({});
         infoPanel_->setDocumentColor(nullptr);
+        updateInfoStatus();
         return;
     }
     infoPanel_->setUnit(prefs_.rulerUnit, QSizeF(s->doc().width(), s->doc().height()), s->doc().resolution);
-    if (s->doc().hasSelection()) {
-        const img::Rect b = s->doc().selection().bounds();
-        infoPanel_->setSelectionSize(QSizeF(b.w, b.h));
-    } else {
-        infoPanel_->setSelectionSize({});
-    }
+    updateInfoSize();
     infoPanel_->setDocumentSizes(s->documentSizes());
     infoPanel_->setDocumentColor(&s->doc().color);
+    updateInfoStatus();
     std::vector<std::optional<img::Readout>> colors;
     if (!tools_.hideColorSamplers)
         for (const QPoint& p : s->samplers()) colors.push_back(s->sampleValues(p, tools_.wand.sampleSize));
     infoPanel_->setSamplers(colors, tools_.hideColorSamplers ? std::vector<int>{} : s->samplerModes());
+    histogramPanel_->setSamplers(colors);
     if (infoMeasured_ || (tools_.tool == Tool::Ruler && s->doc().ruler)) updateInfoMeasure();
 }
 
@@ -10804,7 +10944,9 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("edit.undo")]->setEnabled(c->canStepCrop(-1) || s->history().canUndo());
         commands_[QStringLiteral("edit.redo")]->setEnabled(c->canStepCrop(1) || s->history().canRedo());
     }
-    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString());
+    const auto* canvas = currentCanvas();
+    const bool selectionFrame = canvas && canvas->session() == s && s->doc().hasSelection() && !canvas->cropPending();
+    optionsBar_->setCropState(s && s->doc().hasBackground(), s ? s->contentAwareCropRefusal() : QString(), selectionFrame);
     // Déformation de la marionnette : Annuler et Rétablir portent sur les épingles
     if (CanvasWidget* c = currentCanvas(); c && (c->canStepWarp(-1) || c->canStepWarp(1))) {
         commands_[QStringLiteral("edit.undo")]->setEnabled(true);
@@ -11496,21 +11638,28 @@ double availableMemory()
 
 QString MainWindow::statusInfoText() const
 {
+    return statusInfoText(statusInfo_);
+}
+
+QString MainWindow::statusInfoText(StatusInfo info) const
+{
     CanvasWidget* c = currentCanvas();
     if (!c) return QString();
     const img::Document& d = c->session()->doc();
-    const double sample = img::sampleBytes(d.color.format.sample), colors = d.color.format.mode == img::ColorMode::Indexed ? 1 : d.color.format.colors();
-    const double flat = static_cast<double>(d.width()) * d.height() * colors * sample; // aplati
-    double layered = 0;
-    // Avec les calques : le contenu de chacun dans le document (RVB pour l'arrière-plan, RVBA sinon) et ses masques
-    for (int i = 0; i < d.layerCount(); ++i) {
-        const img::Layer& l = d.layer(i);
-        const img::Rect b = l.bounds().intersected(d.bounds()); // les tuiles du calque (sans parcourir ses pixels)
-        layered += static_cast<double>(b.w) * b.h * (l.background ? colors : colors + 1) * sample;
-        if (l.mask) layered += static_cast<double>(d.width()) * d.height();
+    switch (info) {
+    case StatusInfo::DocumentSizes: {
+        const double sample = img::sampleBytes(d.color.format.sample), colors = d.color.format.mode == img::ColorMode::Indexed ? 1 : d.color.format.colors();
+        const double flat = static_cast<double>(d.width()) * d.height() * colors * sample; // aplati
+        double layered = 0;
+        // Avec les calques : le contenu de chacun dans le document (RVB pour l'arrière-plan, RVBA sinon) et ses masques
+        for (int i = 0; i < d.layerCount(); ++i) {
+            const img::Layer& l = d.layer(i);
+            const img::Rect b = l.bounds().intersected(d.bounds());
+            layered += static_cast<double>(b.w) * b.h * (l.background ? colors : colors + 1) * sample;
+            if (l.mask) layered += static_cast<double>(d.width()) * d.height();
+        }
+        return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
     }
-    switch (statusInfo_) {
-    case StatusInfo::DocumentSizes: return tr("Doc : %1/%2").arg(psBytes(flat), psBytes(std::max(flat, layered)));
     case StatusInfo::DocumentProfile: return QStringLiteral("%1 (%2)").arg(d.color.profile ? QString::fromStdString(d.color.profile->description()) : tr("Non marqué"), colorui::modeAndDepth(d.color));
     case StatusInfo::DocumentDimensions:
         return tr("%1 px x %2 px (%3 ppp)").arg(d.width()).arg(d.height()).arg(QLocale().toString(d.resolution, 'f', d.resolution == std::floor(d.resolution) ? 0 : 2));
@@ -13399,6 +13548,7 @@ public:
 void MainWindow::applyPreferences()
 {
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
+    if (histogramPanel_) histogramPanel_->setCacheLevels(prefs_.cacheLevels);
     img::History::defaultLimit = prefs_.historyStates;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto* c = canvasAt(i)) c->session()->setHistoryLimit(prefs_.historyStates);

@@ -1,13 +1,15 @@
-// Panneau Navigation, comme celui de Photoshop : vignette de l'image avec le cadre rouge de la partie affichée
-// (cliquer ou glisser déplace la vue), puis le champ du zoom, les boutons zoom arrière et avant, et le curseur.
+// Panneau Navigation. Dans la vignette, glisser déplace la vue et Ctrl + glisser délimite la zone à afficher.
 #pragma once
 
 #include <QImage>
 #include <QPointer>
 #include <QWidget>
 
+#include <optional>
+
 class CanvasWidget;
 class QDoubleSpinBox;
+class QMenu;
 class QSlider;
 class QTimer;
 
@@ -16,6 +18,7 @@ class NavigatorPanel : public QWidget {
 public:
     explicit NavigatorPanel(QWidget* parent = nullptr);
     void setCanvas(CanvasWidget* canvas);
+    void fillMenu(QMenu& menu);
     // Pour les tests : rectangle de la vignette dans le panneau, et clic dedans (position dans la vignette)
     QRectF thumbnailRect() const;
     void clickThumbnail(QPointF pos);
@@ -33,6 +36,9 @@ private:
     bool stale_ = false; // vignette à refaire quand le panneau se montrera
     void refreshThumbnail();
     void syncZoom();
+    void editOptions();
+    std::optional<QRectF> zoomBox() const;
+    void cancelDrag();
 
     QPointer<CanvasWidget> canvas_;
     QWidget* proxy_;
@@ -41,4 +47,9 @@ private:
     QSlider* slider_;
     QTimer* timer_;
     bool syncing_ = false;
+    int frameIndex_ = 0;
+    QColor frameColor_;
+    enum class Drag { None, Pan, Zoom };
+    Drag drag_ = Drag::None;
+    QPointF start_, current_;
 };

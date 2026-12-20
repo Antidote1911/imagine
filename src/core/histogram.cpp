@@ -1,14 +1,166 @@
 #include "histogram.h"
 
+#include "document.h"
+#include "imagefile.h"
+#include "parallel.h"
+
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
 
 namespace img {
+
+HistSource resolveHistSource(const Document& doc, HistSource requested)
+{
+    const Layer* active = doc.activeLayer();
+    if (doc.layerCount() < 2 || !active) return HistSource::EntireImage;
+    if (requested == HistSource::AdjustmentComposite && !active->isAdjustment()) return HistSource::EntireImage;
+    return requested;
+}
+
+int histogramCacheLevel(const Document& doc, int maxLevel)
+{
+    // PhotoCraft, tone::cache_level. Le plafond fixe un maximum et non une réduction obligatoire.
+    const int k = std::max(doc.width(), doc.height()) / 768;
+    if (maxLevel <= 1 || k < 2 || doc.hasSelection() || int64_t(doc.width()) * doc.height() <= (16LL << 20)) return 1;
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        const Layer& layer = doc.layer(i);
+        if (!doc.shown(i)) continue;
+        if ((layer.style && layer.style->active()) || layer.filterLayer ||
+            (layer.vmask && layer.vmask->enabled && !layer.vmask->path.empty())) return 1;
+    }
+    return std::min({maxLevel, kMaxHistogramLevel, 1 + int(std::bit_width(unsigned(k - 1)))});
+}
+
+namespace {
+// Les deux bords d'une plage semi-ouverte s'arrondissent vers le haut, y compris à gauche du canevas.
+int reducedEdge(int64_t x, int k)
+{
+    return static_cast<int>(x / k + (x % k > 0));
+}
+
+// Un échantillon en (x, y) vient exactement de (kx, ky) dans le document. Moyenner les
+// couleurs ajouterait des niveaux inexistants. Ne parcourir que les tuiles présentes.
+void reducePlane(Plane& plane, int k, Rect area)
+{
+    const TileBuffer& src = plane.pixels;
+    TileBuffer out;
+    out.setFillValue(src.fillValue());
+    out.setColor(src.color());
+    const auto& color = src.color();
+    std::unordered_map<uint64_t, std::shared_ptr<NativePixels>> native;
+    for (const auto& [key, tile] : src.tiles()) {
+        const int64_t x0 = int64_t(tileKeyX(key)) * kTile + plane.x;
+        const int64_t y0 = int64_t(tileKeyY(key)) * kTile + plane.y;
+        const int left = std::max(0, reducedEdge(x0, k)), top = std::max(0, reducedEdge(y0, k));
+        const int right = std::min(area.w, reducedEdge(x0 + kTile, k)), bottom = std::min(area.h, reducedEdge(y0 + kTile, k));
+        if (right <= left || bottom <= top) continue;
+        const auto exact = color ? nativeOf(tile.get(), *color) : nullptr;
+        for (int ty = top / kTile; ty <= (bottom - 1) / kTile; ++ty) {
+            for (int tx = left / kTile; tx <= (right - 1) / kTile; ++tx) {
+                Tile* rgba = nullptr;
+                NativePixels* values = nullptr;
+                if (exact) {
+                    auto& dst = native[tileKey(tx, ty)];
+                    if (!dst) {
+                        const auto fill = nativeOf(out, tx, ty, *color);
+                        dst = fill ? std::make_shared<NativePixels>(*fill) : std::make_shared<NativePixels>(color->format);
+                    }
+                    values = dst.get();
+                } else rgba = &out.writable(tx, ty);
+                for (int y = std::max(top, ty * kTile); y < std::min(bottom, (ty + 1) * kTile); ++y) {
+                    const int sy = static_cast<int>(y * k - y0);
+                    for (int x = std::max(left, tx * kTile); x < std::min(right, (tx + 1) * kTile); ++x) {
+                        const int sx = static_cast<int>(x * k - x0);
+                        if (values) std::memcpy(values->at(x % kTile, y % kTile), exact->at(sx, sy), color->format.pixelBytes());
+                        else std::memcpy(rgba->at(x % kTile, y % kTile), tile->at(sx, sy), 4);
+                    }
+                }
+            }
+        }
+    }
+    for (auto& [key, values] : native) out.setTile(tileKeyX(key), tileKeyY(key), tileFromNative(std::move(values), *color));
+    plane.pixels = std::move(out);
+    plane.x = plane.y = 0;
+}
+
+void reduceDocument(Document& doc, int level)
+{
+    const int k = std::min(std::max(doc.width(), doc.height()) / 768, 1 << (level - 1));
+    doc.setSize(reducedEdge(doc.width(), k), reducedEdge(doc.height(), k));
+    for (int i = 0; i < doc.layerCount(); ++i) {
+        if (!doc.shown(i)) continue;
+        Layer& layer = doc.layer(i);
+        if (layer.hasPixels()) reducePlane(layer, k, doc.bounds());
+        if (layer.mask && layer.mask->enabled) reducePlane(*layer.mask, k, doc.bounds());
+        if (layer.artboard) {
+            Rect& r = layer.artboard->rect;
+            const int x = reducedEdge(r.x, k), y = reducedEdge(r.y, k);
+            r = {x, y, reducedEdge(r.right(), k) - x, reducedEdge(r.bottom(), k) - y};
+        }
+    }
+    if (doc.color.format.mode == ColorMode::Multichannel)
+        for (auto& channel : doc.channels) reducePlane(channel.plane, k, doc.bounds());
+}
+
+Histogram countHistogram(const Document& doc)
+{
+    const bool masked = doc.hasSelection();
+    const Rect area = masked ? doc.selection().bounds().intersected(doc.bounds()) : doc.bounds();
+    if (area.empty()) return {};
+    const bool plain = doc.color.format.plainRgb8();
+    const auto channels = static_cast<size_t>(doc.color.format.channels());
+    // Compter les bandes en parallèle, dans le format du document, puis réunir les résultats.
+    constexpr int band = 64;
+    std::vector<Histogram> parts(static_cast<size_t>((area.h + band - 1) / band));
+    parallelFor(parts.size(), [&](size_t k) {
+        const int y0 = area.y + static_cast<int>(k) * band;
+        const Rect r{area.x, y0, area.w, std::min(band, area.bottom() - y0)};
+        const auto w = static_cast<size_t>(r.w);
+        std::vector<uint8_t> cover(masked ? w : 0);
+        std::vector<uint8_t> rgba(plain ? w * r.h * 4 : 0);
+        std::vector<float> native(plain ? 0 : w * r.h * channels);
+        if (plain) doc.composite(r, rgba.data(), r.w * 4);
+        else mergedNative(doc, r, native.data());
+        for (int y = 0; y < r.h; ++y) {
+            if (masked) doc.selection().readRow(y0 + y, r.x, r.w, cover.data());
+            const auto* mask = masked ? cover.data() : nullptr;
+            if (plain) addToHistogram(parts[k], rgba.data() + y * w * 4, r.w, mask);
+            else addToHistogram(parts[k], doc.color, native.data() + y * w * channels, r.w, mask);
+        }
+    });
+    Histogram result;
+    for (const Histogram& part : parts) {
+        for (size_t c = 0; c < part.bins.size(); ++c)
+            for (size_t b = 0; b < part.bins[c].size(); ++b) result.bins[c][b] += part.bins[c][b];
+        result.pixels += part.pixels;
+    }
+    return result;
+}
+} // namespace
+
+Histogram computeHistogram(const Document& doc, HistSource source, int maxLevel)
+{
+    source = resolveHistSource(doc, source);
+    if (source == HistSource::EntireImage && histogramCacheLevel(doc, maxLevel) == 1) return countHistogram(doc);
+    // Comme dans PhotoCraft (tone::composite_bins), seule la copie change de visibilité.
+    Document input = doc;
+    if (source == HistSource::SelectedLayer) input.isolateLayer(doc.active());
+    else if (source == HistSource::AdjustmentComposite) input.hideLayersAbove(doc.active());
+    const int level = histogramCacheLevel(input, maxLevel);
+    if (level > 1) reduceDocument(input, level);
+    auto result = countHistogram(input);
+    result.cacheLevel = level;
+    return result;
+}
 
 void addToHistogram(Histogram& h, const uint8_t* rgba, int n, const uint8_t* cover)
 {
     for (int i = 0; i < n; ++i) {
-        if (cover && cover[i] == 0) continue;
+        if (cover && cover[i] < 128) continue;
         ++h.pixels;
         const uint8_t* p = rgba + static_cast<size_t>(i) * 4;
         if (p[3] == 0) continue; // seuls les pixels visibles sont dans les couches
@@ -31,7 +183,7 @@ void addToHistogram(Histogram& h, const DocumentColor& c, const float* px, int n
     const float* last = nullptr;
     size_t level[6] = {};
     for (int i = 0; i < n; ++i) {
-        if (cover && cover[i] == 0) continue;
+        if (cover && cover[i] < 128) continue;
         ++h.pixels;
         const float* p = px + static_cast<size_t>(i) * channels;
         if (!(p[colors] > 0)) continue;

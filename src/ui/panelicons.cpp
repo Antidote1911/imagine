@@ -107,6 +107,7 @@ void PanelIcons::open(const QString& id)
             if (const Entry* e = find(tabId)) {
                 stack_->setCurrentWidget(e->panel.content);
                 open_ = tabId;
+                place();
                 for (const Entry& other : entries_) other.button->setChecked(other.panel.id == tabId);
                 emit openChanged(tabId);
             }
@@ -142,8 +143,9 @@ void PanelIcons::place()
     const QSize hint = entry->panel.content->sizeHint().expandedTo(entry->panel.content->minimumSize()); // un panneau peut demander plus
     int tabsWidth = 0; // tous les onglets visibles, sans flèches de défilement
     for (int i = 0; i < tabs_->count(); ++i) tabsWidth += tabs_->tabRect(i).width();
-    const int width = std::max({260, hint.width() + 2, tabsWidth + 4});
-    const int height = std::clamp(hint.height() + tabs_->sizeHint().height() + 2, 240, std::max(240, w->height() - 40));
+    const int margin = 2 + 2 * flyout_->frameWidth();
+    const int width = std::max({260, hint.width() + margin, tabsWidth + margin});
+    const int height = std::clamp(hint.height() + tabs_->sizeHint().height() + margin, 240, std::max(240, w->height() - 40));
     const QPoint column = mapTo(w, QPoint(0, 0));
     int top = entry->button->mapTo(w, QPoint(0, 0)).y();
     top = std::max(0, std::min(top, w->height() - height - 4));
@@ -306,10 +308,13 @@ bool PanelIcons::eventFilter(QObject* watched, QEvent* event)
         auto* w = static_cast<QWidget*>(watched);
         const bool inside = w == flyout_ || w == this || (flyout_ && flyout_->isAncestorOf(w)) || isAncestorOf(w);
         if (autoCollapse_ && !inside && w->window() == window()) close();
-    } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()) {
+    } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && flyout()
+               && watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == window()) {
         close();
         return true;
-    } else if (event->type() == QEvent::Resize && watched == window()) {
+    } else if ((event->type() == QEvent::Resize && watched == window()) ||
+               (event->type() == QEvent::LayoutRequest && stack_ && watched == stack_->currentWidget())) {
+        // Le contenu peut grandir une fois ouvert, par exemple en vue étendue de l'histogramme.
         place();
     }
     return QWidget::eventFilter(watched, event);

@@ -208,7 +208,7 @@ void transferCrop(Fields& o)
             crop.width = CropSettings::parseLength(o.file.value("crop_width").toString(), 0);
             crop.height = CropSettings::parseLength(o.file.value("crop_height").toString(), 0);
             crop.resolution = o.file.value("crop_resolution").toString().replace(',', '.').toDouble();
-            if (!std::isfinite(crop.resolution) || crop.resolution < 0 || crop.resolution > 10000) o.valid = false;
+            if (!std::isfinite(crop.resolution) || crop.resolution < 0 || crop.resolution > 1e9) o.valid = false;
             crop.perCentimeter = o.file.value("crop_resolution_unit").toString() == "px/cm";
         } else if (ratio == "original") crop.ratio = CropSettings::Original;
         else if (ratio.contains(':')) {

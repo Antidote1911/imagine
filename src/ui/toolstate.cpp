@@ -826,6 +826,11 @@ double lengthPixels(const CropLength& l, double dpi)
     const double perUnit[6] = {1, dpi, dpi / 2.54, dpi / 25.4, dpi / 72, dpi / 6};
     return l.value * perUnit[std::clamp(l.unit, 0, 5)];
 }
+QString lengthNumber(const CropLength& l)
+{
+    // La borne de 0,003 pouce vaut 0,00762 cm ou 0,0762 mm.
+    return trimmed(l.value, l.unit == 2 ? 5 : l.unit == 3 ? 4 : 3);
+}
 double side3(double v) { return std::round(v * 1000) / 1000; }
 } // namespace
 
@@ -881,8 +886,20 @@ void CropSettings::frontImage(QSize document, double dpi)
     resolution = std::round((perCentimeter ? dpi / 2.54 : dpi) * 100) / 100;
 }
 
-CropLength CropSettings::parseLength(const QString& text, int unit)
+std::pair<double, double> CropLength::limits() const
 {
+    if (unit == 0) return {0.01, 1e9};
+    // De 0,003 à 1 000 pouces, dans l'unité de la saisie (#19770).
+    const double perInch = 1 / lengthPixels({1, unit}, 1);
+    // Cinq décimales suffisent dans toutes les unités. Éviter qu'un arrondi binaire
+    // place la valeur affichée (par exemple 0,018 pc) juste sous la borne.
+    const double low = std::round(0.003 * perInch * 1e5) / 1e5;
+    return {low, 1000 * perInch};
+}
+
+CropLength CropSettings::parseLength(const QString& text, int unit, bool* clipped)
+{
+    if (clipped) *clipped = false;
     QString t = text.trimmed().toLower();
     if (t.endsWith(QLatin1String("po"))) t = t.chopped(2) + QLatin1String("in");
     for (int u = 0; u < 6; ++u)
@@ -893,8 +910,12 @@ CropLength CropSettings::parseLength(const QString& text, int unit)
         }
     bool ok = false;
     const double v = t.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
-    if (!ok || !std::isfinite(v) || v > 1e9) return {};
-    return {std::max(v, 0.01), unit};
+    if (!ok || !std::isfinite(v)) return {};
+    CropLength length{v, unit};
+    const auto [low, high] = length.limits();
+    length.value = std::clamp(v, low, high);
+    if (clipped) *clipped = v != length.value;
+    return length;
 }
 
 QString CropSettings::unitSuffix(int unit)
@@ -904,14 +925,14 @@ QString CropSettings::unitSuffix(int unit)
 
 QString CropSettings::lengthText(const CropLength& l)
 {
-    return l.value > 0 ? trimmed(l.value, 3) + unitSuffix(l.unit) : QString();
+    return l.value > 0 ? lengthNumber(l) + unitSuffix(l.unit) : QString();
 }
 
 QString CropSettings::presetName() const
 {
     if (ratio == Sides) return trimmed(sideWidth, 3) + QStringLiteral(" : ") + trimmed(sideHeight, 3);
     if (ratio != Size || width.value <= 0 || height.value <= 0) return {};
-    QString name = (width.unit == height.unit ? trimmed(width.value, 3) : lengthText(width)) + QStringLiteral(" x ") + lengthText(height);
+    QString name = (width.unit == height.unit ? lengthNumber(width) : lengthText(width)) + QStringLiteral(" x ") + lengthText(height);
     if (resolution > 0) name += QLatin1Char(' ') + trimmed(resolution, 2) + (perCentimeter ? QStringLiteral(" px/cm") : QLatin1Char(' ') + QCoreApplication::translate("CropSettings", "ppp"));
     return name;
 }

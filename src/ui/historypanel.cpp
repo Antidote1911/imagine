@@ -210,6 +210,8 @@ bool HistoryPanel::eventFilter(QObject* watched, QEvent* event)
     // Clic dans la colonne de gauche : la ligne devient la source, sans changer d'état
     if (watched == list_->viewport() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
         const auto* e = static_cast<QMouseEvent*>(event);
+        // Le menu vise la ligne sous le pointeur sans l'activer (notamment une étape rétablissable).
+        if (e->button() == Qt::RightButton) return true;
         const QPoint at = e->position().toPoint();
         const QModelIndex index = list_->indexAt(at);
         if (e->button() == Qt::LeftButton && index.isValid() && at.x() - list_->visualRect(index).left() < kSourceWidth) {
@@ -230,7 +232,7 @@ void HistoryPanel::newSnapshotClicked(bool alt)
 void HistoryPanel::deleteClicked()
 {
     if (!session_) return;
-    // Un instantané choisi part ; sinon l'état actuel (jamais le plus ancien) et ceux qui le suivent
+    // Un instantané choisi part, sinon l'état actuel (jamais le plus ancien).
     if (const int snap = selectedSnapshot(); snap >= 0) {
         picked_.on = false;
         session_->deleteSnapshot(snap);
@@ -310,8 +312,6 @@ bool HistoryPanel::historyOptionsDialog()
     for (const auto& [o, text] : rows) {
         auto* box = new QCheckBox(text);
         box->setChecked(Session::historyOption(o));
-        // Pas encore faits : l'historique non linéaire, et la visibilité des calques toujours annulable
-        box->setEnabled(o != O::NonLinear && o != O::VisibilityUndoable);
         root->addWidget(box);
         boxes.emplace_back(o, box);
     }
@@ -320,8 +320,7 @@ bool HistoryPanel::historyOptionsDialog()
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return false;
-    for (const auto& [o, box] : boxes)
-        if (box->isEnabled()) Session::setHistoryOption(o, box->isChecked());
+    for (const auto& [o, box] : boxes) Session::setHistoryOption(o, box->isChecked());
     return true;
 }
 
@@ -352,12 +351,12 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     menu.addSeparator();
     menu.addAction(tr("Nouveau document"), this, [this, row, snapshot] { emit copyRequested(indexOfRow(row), snapshot); });
     menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
-    // Sur un instantané : il part ; sur un état : lui et ceux qui le suivent (jamais le plus ancien)
+    // Seul le mode non linéaire autorise à supprimer une ligne grisée.
     const int index = indexOfRow(row);
     menu.addAction(tr("Supprimer"), this, [this, snapshot, index] {
             if (snapshot) session_->deleteSnapshot(index);
             else session_->deleteHistoryFrom(index);
-        })->setEnabled(snapshot || index > 0);
+        })->setEnabled(snapshot || h.canDrop(index));
     menu.addAction(tr("Effacer l'historique"), this, [this] { session_->purgeHistory(true); })->setEnabled(h.count() > 1);
 }
 
