@@ -24,11 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Dernier filtre.**
+**Prochain point photo — Corrections automatiques.**
 
-- [ ] Rouvrir le dernier filtre avec ses réglages et garder la répétition immédiate au clavier.
+- [ ] Reprendre les valeurs par défaut de Niveaux et Courbes pour les trois commandes
+      automatiques du menu Image.
 
 ### Depuis la version 0.32.0
+
+- [x] Dernier filtre. Alt + clic rouvre les réglages mémorisés quand le nom
+      du filtre se termine par « … ». Vérifications en série 99.
 
 - [x] Demi-teintes couleur. Régler la trame de chaque encre CMJN séparément
       et identifier les couches actives. Vérifications en série 98.
@@ -677,8 +681,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
-      Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
-      répètent les pixels du bord du document
+      Les filtres de voisinage répètent les pixels du bord du document.
+      Dernier filtre ne rouvre pas les modules externes, les filtres sans réglages
+      mémorisés ni les cartes de déplacement.
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -4524,6 +4529,18 @@ chaque point dans la tuile et conserve l’origine de la trame.
   extrêmes et aux rayons de 4 et 127 pixels.
 - Dix rendus CMJN dans Photoshop 28.1 confirment l’ordre des quatre angles.
   La phase et le lissage des points peuvent différer de ceux de Photoshop.
+
+**Série 99.** Filtre › Dernier filtre. La première ligne du menu reprend
+le nom du filtre validé. Ctrl + Alt + F et le clic simple répètent le calcul.
+Alt fait apparaître des points de suspension si la boîte peut reprendre
+ses réglages. Un clic ouvre alors cette boîte. Annuler conserve le filtre
+précédent. Sur un objet dynamique, valider en ajoute un nouveau.
+
+- Essai avec un rayon de flou gaussien de 2,4 pixels et une préférence de
+  14,5 pixels. Après annulation, la boîte propose encore 2,4 pixels. Modification
+  à 6 pixels puis répétition au clavier, par le menu et par une action enregistrée.
+- Fibres réutilise le motif et les couleurs validés et rend aux outils leurs
+  couleurs courantes. Les filtres sans réglages restent à application immédiate.
 
 ### PSD et PSB, ce qui reste
 

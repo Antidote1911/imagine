@@ -9529,6 +9529,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Alt + clic pour modifier les réglages du dernier filtre.</source>
+        <translation>Alt-click to edit the last filter settings.</translation>
+    </message>
+    <message>
         <source>Mesures</source>
         <translation>Measurements</translation>
     </message>

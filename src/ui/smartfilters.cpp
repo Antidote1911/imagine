@@ -34,6 +34,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -117,6 +118,20 @@ std::optional<uint32_t> storedSeed(const std::vector<std::string>& values)
     const auto value = fromStd(*text).toUInt(&ok);
     if (!ok) return {};
     return value;
+}
+
+// Les couleurs des outils et le motif font partie du filtre, même quand sa boîte vient d'un autre document.
+auto useFilterInputs(ToolState& tools, const std::vector<std::string>& values)
+{
+    const QColor fg = tools.foreground, bg = tools.background;
+    if (const auto c = extra(values, kForeground)) tools.foreground = QColor(fromStd(*c));
+    if (const auto c = extra(values, kBackground)) tools.background = QColor(fromStd(*c));
+    if (const auto seed = storedSeed(values)) setFilterSeedOverride(seed);
+    return qScopeGuard([&tools, fg, bg] {
+        setFilterSeedOverride(std::nullopt);
+        tools.foreground = fg;
+        tools.background = bg;
+    });
 }
 
 QString cacheKey(const img::SmartFilter& f)
@@ -229,10 +244,7 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
     const auto run = commandRuns_.value(id);
     if (!s || !run) return;
     // Réglages hors de la boîte (couleurs, graine) repris quand on modifie un filtre
-    const QColor fg = tools_.foreground, bg = tools_.background;
-    if (const auto c = extra(values, kForeground)) tools_.foreground = QColor(fromStd(*c));
-    if (const auto c = extra(values, kBackground)) tools_.background = QColor(fromStd(*c));
-    if (const auto seed = storedSeed(values)) setFilterSeedOverride(seed);
+    const auto inputs = useFilterInputs(tools_, values);
     const int before = s->history().index();
     clearFilterSeed();
     // Un accès direct à la galerie prend le nom de l'effet finalement
@@ -256,7 +268,6 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
         run();
     }
     s->endSmartFilter();
-    setFilterSeedOverride(std::nullopt);
     // Une annulation laisse Dernier filtre intact. Après modification, reprendre le motif validé
     // et ses couleurs avant de rendre à l’utilisateur les couleurs courantes de ses outils.
     if (s->history().index() != before && lastFilter_ && id.startsWith(QLatin1String("filter."))) {
@@ -266,8 +277,6 @@ void MainWindow::runSmartFilter(const QString& id, int replace, const std::vecto
         const auto more = smartFilterExtras();
         lastFilterValues_.insert(lastFilterValues_.end(), more.begin(), more.end());
     }
-    tools_.foreground = fg;
-    tools_.background = bg;
     updateActions();
 }
 
@@ -304,10 +313,7 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     QHash<QString, QVariant> saved;
     for (const QString& k : settings.allKeys()) saved.insert(k, settings.value(k));
     const auto last = lastFilter_;
-    const QColor fg = tools_.foreground, bg = tools_.background;
-    if (const auto c = extra(f.values, kForeground)) tools_.foreground = QColor(fromStd(*c));
-    if (const auto c = extra(f.values, kBackground)) tools_.background = QColor(fromStd(*c));
-    if (const auto seed = storedSeed(f.values)) setFilterSeedOverride(seed);
+    const auto inputs = useFilterInputs(tools_, f.values);
     Session* forced = forcedSession_;
     forcedSession_ = s;
     const int active = s->doc().active();
@@ -321,9 +327,6 @@ Session::Filter MainWindow::rebuildSmartFilter(Session* s, int layer, const img:
     s->setCapturingFilter(false);
     if (active != layer) s->setActiveLayer(active);
     forcedSession_ = forced;
-    setFilterSeedOverride(std::nullopt);
-    tools_.foreground = fg;
-    tools_.background = bg;
     lastFilter_ = last;
     settings.remove(QString());
     for (auto it = saved.cbegin(); it != saved.cend(); ++it) settings.setValue(it.key(), it.value());
@@ -399,19 +402,31 @@ void MainWindow::editSmartFilter(int layer, int index)
     else runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : f.values);
 }
 
-void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run)
+bool MainWindow::canEditLastFilter() const
+{
+    if (!lastFilter_ || lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
+    // Décalage mémorise une carte, le numéro du document qui la fournissait peut désigner une autre image.
+    if (lastFilterCommand_ == QLatin1String("filter.distort.displace")) return false;
+    const auto* command = commands_.value(lastFilterCommand_);
+    // Les filtres sans boîte ont seulement des valeurs auxiliaires (graine ou couleurs).
+    return command && command->isEnabled() && std::any_of(lastFilterValues_.begin(), lastFilterValues_.end(),
+                                                         [](const std::string& field) { return !field.starts_with("x:"); });
+}
+
+void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values)
 {
     Session* s = idleSession();
     if (s && s->smartFilterTarget() && smartFilterAllowed(id)) {
-        runSmartFilter(id, -1, {});
+        runSmartFilter(id, -1, values);
         return;
     }
+    const auto inputs = useFilterInputs(tools_, values);
     // Filtre ordinaire : sa commande et ses réglages gardés, pour Filtre › Dernier filtre sur un objet dynamique
     const int before = s ? s->history().index() : -1;
     clearFilterSeed();
     std::vector<std::string> fields;
     {
-        FilterDialogWatcher watcher({}, false, [&fields](const std::vector<std::string>& v) { fields = v; });
+        FilterDialogWatcher watcher(values, false, [&fields](const std::vector<std::string>& v) { fields = v; });
         run();
     }
     if (!s || s != idleSession() || s->history().index() == before || !lastFilter_) return;

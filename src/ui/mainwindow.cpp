@@ -363,6 +363,37 @@ QString actionLabel(const QAction* a)
     return t.trimmed();
 }
 
+// QMenu ferme le menu dès l'appui sur Alt. Dans Filtre, on doit pouvoir appuyer sur Alt après
+// l'ouverture, viser la première ligne et relâcher la touche pour revenir à la répétition directe.
+class LastFilterMenu : public QObject {
+public:
+    LastFilterMenu(QMenu* menu, QAction* action) : QObject(menu), action_(action) { menu->installEventFilter(this); }
+
+    void prepare(QString name, bool editable)
+    {
+        name_ = name.replace(QLatin1Char('&'), QLatin1String("&&"));
+        editable_ = editable;
+        action_->setText(name_);
+    }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (name_.isEmpty() || !action_ || !action_->isEnabled()) return false;
+        if (e->type() == QEvent::Hide) action_->setText(name_);
+        if (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease) return false;
+        if (static_cast<QKeyEvent*>(e)->key() != Qt::Key_Alt) return false;
+        if (editable_) action_->setText(e->type() == QEvent::KeyPress ? name_ + QChar(0x2026) : name_);
+        e->accept();
+        return true;
+    }
+
+private:
+    QPointer<QAction> action_;
+    QString name_;
+    bool editable_ = false;
+};
+
 // Fenêtres flottantes d'ADS rattachées à la fenêtre principale (fenêtre parente : xdg_toplevel.set_parent
 // sous Wayland, WM_TRANSIENT_FOR sous X11), comme les panneaux flottants de Photoshop : elles restent devant
 // elle, sans entrée dans la barre des tâches. ADS les crée sans parent (cmake/patch-qtads.cmake) et ne les
@@ -4220,8 +4251,11 @@ void MainWindow::createMenus()
             });
             if (home_ && home_->isVisible() && documentActions_.contains(a)) setHomeVisible(false);
             // Panneau Actions : la commande est enregistrée (ou seulement relevée par Insérer une commande de menu…)
+            // Alt + clic reprend la commande d'origine. Une action enregistre alors ce filtre et ses nouveaux réglages.
+            const bool editLast = id == QLatin1String("filter.lastFilter") && QApplication::keyboardModifiers() == Qt::AltModifier && canEditLastFilter();
+            const QString commandId = editLast ? lastFilterCommand_ : id;
             const bool announced = recordable && actionsPanel_;
-            if (announced && !actionsPanel_->beginCommand(id, actionLabel(a))) return;
+            if (announced && !actionsPanel_->beginCommand(commandId, actionLabel(editLast ? commands_.value(commandId) : a))) return;
             const struct End {
                 ActionsPanel* panel;
                 ~End()
@@ -4278,7 +4312,8 @@ void MainWindow::createMenus()
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
             QElapsedTimer timer;
             timer.start();
-            if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
+            if (editLast) runFilterCommand(commandId, commandRuns_.value(commandId), lastFilterValues_);
+            else if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
             else if (Session* s = idleSession(); s && id.startsWith(QLatin1String("image.adjustments.")) && s->smartFilterTarget() && smartFilterAllowed(id))
                 runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
             else run();
@@ -4342,7 +4377,17 @@ void MainWindow::createMenus()
     if (QAction* last = commands_.value(QStringLiteral("filter.lastFilter")))
         for (QObject* o : last->associatedObjects())
             if (auto* m = qobject_cast<QMenu*>(o)) filterMenu_ = m;
-    if (filterMenu_) connect(filterMenu_, &QMenu::aboutToShow, this, &MainWindow::fillPluginMenu);
+    if (filterMenu_) {
+        connect(filterMenu_, &QMenu::aboutToShow, this, &MainWindow::fillPluginMenu);
+        auto* last = commands_.value(QStringLiteral("filter.lastFilter"));
+        auto* keys = new LastFilterMenu(filterMenu_, last);
+        connect(filterMenu_, &QMenu::aboutToShow, this, [this, keys, last] {
+            if (!lastFilter_) return;
+            const bool editable = canEditLastFilter();
+            keys->prepare(lastFilter_->name, editable);
+            last->setStatusTip(editable ? tr("Alt + clic pour modifier les réglages du dernier filtre.") : QString());
+        });
+    }
 
     // Fichier › Ouvrir les fichiers récents : rempli à l'ouverture du sous-menu
     if (QAction* clear = commands_.value(QStringLiteral("file.openRecent.clear")))

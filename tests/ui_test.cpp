@@ -39260,6 +39260,161 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(33, 32), before.pixel(33, 32));
     }
 
+    void editLastFilter()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(60, 40, false)->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 30, 40}, {0, 0, 0, 255});
+        s->doc().layer(0).pixels.fillRect({30, 0, 30, 40}, {255, 255, 255, 255});
+        s->pixelsChanged(QRect(0, 0, 60, 40));
+        s->commit(QStringLiteral("Test"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        QAction* last = cmd("filter.lastFilter");
+        QMenu* menu = nullptr;
+        for (auto* object : last->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(object)) menu = m;
+        QVERIFY(menu);
+        const auto click = [&](Qt::KeyboardModifiers mods) {
+            menu->popup(w.mapToGlobal(QPoint(50, 50)));
+            QCoreApplication::processEvents();
+            const auto pt = menu->actionGeometry(last).center();
+            QCOMPARE(menu->actionAt(pt), last);
+            menu->setActiveAction(last);
+            const auto name = last->text();
+            if (mods.testFlag(Qt::AltModifier)) {
+                QTest::keyPress(menu, Qt::Key_Alt);
+                QVERIFY(menu->isVisible());
+                QCOMPARE(last->text(), last->statusTip().isEmpty() ? name : name + QChar(0x2026));
+            }
+            QTest::mouseClick(menu, Qt::LeftButton, mods, pt);
+            if (mods.testFlag(Qt::AltModifier)) QTest::keyRelease(menu, Qt::Key_Alt);
+            QCOMPARE(last->text(), name);
+        };
+        bool opened = false;
+        const auto dialog = [&](double expect, double radius, bool accept) {
+            opened = false;
+            auto* timer = new QTimer(&w);
+            connect(timer, &QTimer::timeout, &w, [&, timer, expect, radius, accept] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!d) return;
+                timer->stop();
+                timer->deleteLater();
+                auto* field = d->findChild<QDoubleSpinBox*>();
+                opened = d->windowTitle() == QStringLiteral("Flou gaussien") && field;
+                const double initial = field ? field->value() : -1;
+                if (field) field->setValue(radius);
+                if (accept && opened) d->accept();
+                else d->reject();
+                if (expect > 0) QCOMPARE(initial, expect);
+            });
+            timer->start(5);
+        };
+        dialog(-1, 2.4, true);
+        cmd("filter.blur.gaussianBlur")->trigger();
+        QVERIFY(opened);
+        const auto blurred = s->render();
+        const int before = s->history().index();
+        // La préférence courante peut différer des valeurs réellement validées.
+        QSettings().setValue(QStringLiteral("filter/gaussianRadius"), 14.5);
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        auto sets = ActionsPanel::defaultSets();
+        sets[0].actions.push_back(img::Action{.name = "Dernier"});
+        panel->setSets(std::move(sets));
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QVERIFY(panel->recording());
+        dialog(2.4, 18, false);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(last->text(), QStringLiteral("Flou gaussien"));
+        QVERIFY(!last->statusTip().isEmpty());
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(s->render(), blurred);
+        dialog(2.4, 6, true);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(s->history().index(), before + 1);
+        panel->stop();
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(1));
+        QCOMPARE(steps[0].command, std::string("filter.blur.gaussianBlur"));
+        QVERIFY(steps[0].hasDialog && !steps[0].values.empty());
+        const auto changed = s->render();
+        QVERIFY(changed != blurred);
+        s->undo();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        QTest::keyClick(&w, Qt::Key_F, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->render(), changed);
+        s->undo();
+        click(Qt::NoModifier);
+        QCOMPARE(s->render(), changed);
+        s->undo();
+        panel->select({0, 0, -1});
+        panel->play();
+        QCOMPARE(s->render(), changed);
+        s->undo();
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const auto filters = [&] { return s->doc().activeLayer()->smart->filters.size(); };
+        QVERIFY(s->doc().activeLayer()->smart);
+        QCOMPARE(filters(), size_t(0));
+        dialog(6, 9.5, true);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(filters(), size_t(1));
+        const int smartBefore = s->history().index();
+        const auto first = s->render();
+        dialog(9.5, 2, false);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(filters(), size_t(1));
+        QCOMPARE(s->history().index(), smartBefore);
+        QCOMPARE(s->render(), first);
+        click(Qt::NoModifier);
+        QCOMPARE(filters(), size_t(2));
+        const auto& applied = s->doc().activeLayer()->smart->filters;
+        QVERIFY(applied[0].values == applied[1].values);
+        // Un filtre sans réglage conserve l'application directe.
+        cmd("filter.blur.blur")->trigger();
+        click(Qt::AltModifier);
+        QCOMPARE(filters(), size_t(4));
+        QCOMPARE(last->text(), QStringLiteral("Flou"));
+        QVERIFY(last->statusTip().isEmpty());
+        // Fibres reprend son motif et ses couleurs sans changer les couleurs des outils.
+        const auto fibers = [&] {
+            auto* timer = new QTimer(&w);
+            connect(timer, &QTimer::timeout, &w, [timer] {
+                if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    timer->stop();
+                    timer->deleteLater();
+                    d->accept();
+                }
+            });
+            timer->start(5);
+        };
+        w.tools().foreground = Qt::green;
+        w.tools().background = Qt::black;
+        fibers();
+        cmd("filter.render.fibers")->trigger();
+        QCOMPARE(filters(), size_t(5));
+        QCOMPARE(s->doc().activeLayer()->smart->filters.back().command, std::string("filter.render.fibers"));
+        const auto fiberValues = s->doc().activeLayer()->smart->filters.back().values;
+        const auto pattern = s->render();
+        w.tools().foreground = Qt::red;
+        w.tools().background = Qt::blue;
+        fibers();
+        click(Qt::AltModifier);
+        QCOMPARE(filters(), size_t(6));
+        QVERIFY(s->doc().activeLayer()->smart->filters.back().values == fiberValues);
+        QCOMPARE(s->render(), pattern);
+        QCOMPARE(w.tools().foreground, QColor(Qt::red));
+        QCOMPARE(w.tools().background, QColor(Qt::blue));
+    }
+
     void filters()
     {
         MainWindow w;

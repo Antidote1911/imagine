@@ -891,6 +891,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
   the lights again.
+- The first item in the **Filter** menu shows the name of the last filter you applied.
+  Click it or press **Ctrl + Alt + F** to repeat the effect. To edit its settings,
+  open the menu and hold **Alt**. If an ellipsis appears after the name, click
+  to reopen the filter with its last confirmed settings. On a Smart Object, clicking
+  OK adds a filter. Cancel leaves the previous filter and its settings intact.
 - In **Filter › Pixelate › Color Halftone**, choose a maximum radius of 4 to 127 pixels
   and set the screen angle for each channel. In CMYK, the fourth angle affects only
   the black plate. On a mask or a grayscale image, only the first angle is active.

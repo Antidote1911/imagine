@@ -700,7 +700,8 @@ private:
     Session* forcedSession_ = nullptr; // reconstruction d'un filtre dynamique : la session visée
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;
-    void runFilterCommand(const QString& id, const std::function<void()>& run);
+    bool canEditLastFilter() const;
+    void runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values = {});
     QString filterLabel(const QString& id) const;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);
     bool repeatSmartFilter();
