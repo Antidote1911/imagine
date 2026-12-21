@@ -805,6 +805,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.
+- In Shadows/Highlights, use **Save…** and **Load…** to exchange all ten settings as
+  JSON with PhotoCraft’s `image.adjustments.shadowsHighlights` command. Select
+  **Show More Options**, then **Save as Defaults** to reuse the current settings
+  next time, even if you cancel the image adjustment. Hold **Alt** and click
+  **Reset** to restore the original values.
 - In Curves, use the gear menu to load and save PhotoCraft presets (`.pcrv`). Each channel
   retains its point or pencil curve. Imagine warns when a file changes a channel that is unavailable.
   The preset list keeps the curves you save and load. Deleting a preset from the list leaves

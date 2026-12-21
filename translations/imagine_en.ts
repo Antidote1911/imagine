@@ -18890,6 +18890,14 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Réglages Tons foncés/Tons clairs (*.json)</source>
+        <translation>Shadows/Highlights settings (*.json)</translation>
+    </message>
+    <message>
+        <source>Ce fichier de réglages Tons foncés/Tons clairs est invalide.</source>
+        <translation>This Shadows/Highlights settings file is invalid.</translation>
+    </message>
+    <message>
         <source>Paramètres prédéfinis de Courbes</source>
         <translation>Curves Presets</translation>
     </message>

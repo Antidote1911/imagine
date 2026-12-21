@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Tons foncés/Tons clairs.**
+**Prochain point photo — Correspondance de couleurs.**
 
-- [ ] Enregistrer les valeurs par défaut et les retrouver à la prochaine ouverture.
+- [ ] Choisir l’ordre des données et de la table d’un fichier `.cube`.
 
 ### Depuis la version 0.31.0
+
+- [x] Tons foncés/Tons clairs. Charger et enregistrer les réglages au format
+      JSON et mémoriser les valeurs par défaut. Vérifications en série 84.
 
 - [x] Courbes. Charger et enregistrer les paramètres prédéfinis de PhotoCraft
       (`.pcrv`) et les retrouver dans la liste. Vérifications en série 83.
@@ -639,8 +642,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
       spline d'Imagine). Bouton Auto de Noir et blanc : recherche de
-      PhotoCraft (l'entropie des gris), pas celle de Photoshop ; Tons foncés/Tons clairs : Charger…, Enregistrer… et
-      « Enregistrer par défaut » grisés ; Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
+      PhotoCraft (l'entropie des gris), pas celle de Photoshop ;
+      Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
       charge mais ne sait pas les appliquer) ; pas d'Ordre des données ni d'Ordre de la table pour un .cube (#14423) ;
       un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
@@ -4277,6 +4280,16 @@ est limitée à 1 000 entrées et chaque fichier à 1 Mio.
 - Les tests couvrent les courbes RVB, CMJN et Lab, les valeurs fractionnaires,
   les couches absentes et les courbes au crayon. Un essai dans la boîte
   charge, enregistre, supprime et rappelle un paramètre après réouverture.
+
+**Série 84.** Tons foncés/Tons clairs. Les dix valeurs de la boîte sont
+enregistrées dans un fichier JSON ou comme valeurs par défaut. Seuls les
+réglages explicitement mémorisés persistent après annulation. Le fichier
+utilise les paramètres de `image.adjustments.shadowsHighlights` de PhotoCraft.
+
+- PhotoCraft 0.24.6 a appliqué le fichier enregistré par Imagine à une image
+  RVB de 128 × 96 pixels, avec un écrêtage des blancs de 0,125 %.
+- Tests avec et sans contrôle mémoire. Enregistrement, chargement, refus
+  d’une valeur hors plage sans modification, réouverture et réinitialisation.
 
 ### PSD et PSB, ce qui reste
 

@@ -40005,6 +40005,100 @@ private slots:
         QCOMPARE(int(d.layer(2).opacity), 255);
     }
 
+    void shadowsHighlightsSettings()
+    {
+        const auto key = QStringLiteral("adjustments/shadowsHighlights");
+        QSettings settings;
+        const auto saved = settings.value(key);
+        settings.setValue(key, QByteArray(R"({"shadowAmount":82,"whiteClip":1000})"));
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto cleanup = qScopeGuard([&] {
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+            if (saved.isValid()) settings.setValue(key, saved);
+            else settings.remove(key);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Forêt.json"));
+        MainWindow w;
+        w.show();
+        auto* session = w.newDocument(60, 40, false)->session();
+        const int before = session->history().count();
+        const auto choose = [&] {
+            QTimer::singleShot(0, &w, [path] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* field = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(field);
+                field->setText(path);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        auto* cmd = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* amount = dialog->findChild<QDoubleSpinBox*>("shadowAmount");
+            auto* clip = dialog->findChild<QDoubleSpinBox*>("whiteClip");
+            auto* radius = dialog->findChild<QDoubleSpinBox*>("highlightRadius");
+            auto* defaults = dialog->findChild<QPushButton*>("shadowsMakeDefault");
+            QVERIFY(amount && clip && radius && defaults);
+            QCOMPARE(amount->value(), 35.);
+            QCOMPARE(clip->value(), .01);
+            QVERIFY(defaults->isHidden());
+            dialog->findChild<QCheckBox*>("more")->setChecked(true);
+            QVERIFY(defaults->isEnabled() && !defaults->isHidden());
+            amount->setValue(61);
+            clip->setValue(.125);
+            radius->setValue(258);
+            defaults->click();
+            choose();
+            dialog->findChild<QPushButton*>("shadowsSave")->click();
+            QVERIFY(QFileInfo::exists(path));
+            amount->setValue(5);
+            radius->setValue(300);
+            clip->setValue(2.5);
+            choose();
+            dialog->findChild<QPushButton*>("shadowsLoad")->click();
+            QCOMPARE(amount->value(), 61.);
+            QCOMPARE(clip->value(), .125);
+            QCOMPARE(radius->value(), 258.);
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                dialog->grab().save(out + QStringLiteral("/tons-reglages.png"));
+        });
+        cmd->trigger();
+        QCOMPARE(session->history().count(), before);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto bytes = file.readAll();
+        const auto params = QJsonDocument::fromJson(bytes).object();
+        QCOMPARE(params.size(), 10);
+        QCOMPARE(params.value("whiteClip").toDouble(), .125);
+        if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+            file.copy(out + QStringLiteral("/tons-reglages.json"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("shadowAmount")->value(), 61.);
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("whiteClip")->value(), .125);
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("highlightRadius")->value(), 258.);
+            auto* cancel = dialog->findChild<QPushButton*>("adjustCancel");
+            QVERIFY(cancel);
+            QTest::keyPress(dialog, Qt::Key_Alt);
+            cancel->click();
+            QTest::keyRelease(dialog, Qt::Key_Alt);
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("shadowAmount")->value(), 35.);
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("whiteClip")->value(), .01);
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>("highlightRadius")->value(), 30.);
+        });
+        cmd->trigger();
+        QCOMPARE(session->history().count(), before);
+    }
+
     void adjustments()
     {
         MainWindow w;

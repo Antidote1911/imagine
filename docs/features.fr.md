@@ -885,6 +885,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.
+- Dans Tons foncés/Tons clairs, **Enregistrer…** et **Charger…** échangent les dix
+  réglages au format JSON avec la commande `image.adjustments.shadowsHighlights` de
+  PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour
+  les retrouver dès la prochaine ouverture, même si vous annulez le réglage de l’image.
+  Pour retrouver les valeurs d’origine, maintenez **Alt** et cliquez sur **Réinitialiser**.
 - Dans Courbes, le menu de la roue dentée charge et enregistre les paramètres prédéfinis
   PhotoCraft (`.pcrv`). Les courbes par points ou au crayon sont conservées par couche.
   Si le fichier modifie une couche indisponible, Imagine signale l’incompatibilité.

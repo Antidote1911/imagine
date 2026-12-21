@@ -29,6 +29,9 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QMessageBox>
 #include <QImage>
 #include <QGridLayout>
@@ -2503,8 +2506,45 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
     QDoubleSpinBox* midtone = slider(settings, QObject::tr("Ton moyen :"), -100, 100, defaults.midtone, QString(), 0, true);
     QDoubleSpinBox* blackClip = slider(settings, QObject::tr("Écrêtage des noirs :"), 0, 50, defaults.blackClip, pct, 3, true);
     QDoubleSpinBox* whiteClip = slider(settings, QObject::tr("Écrêtage des blancs :"), 0, 50, defaults.whiteClip, pct, 3, true);
+    // Noms et plages de la commande image.adjustments.shadowsHighlights de PhotoCraft.
+    const std::array<std::pair<QString, QDoubleSpinBox*>, 10> fields{{
+        {QStringLiteral("shadowAmount"), sAmount}, {QStringLiteral("shadowTone"), sTone}, {QStringLiteral("shadowRadius"), sRadius},
+        {QStringLiteral("highlightAmount"), hAmount}, {QStringLiteral("highlightTone"), hTone}, {QStringLiteral("highlightRadius"), hRadius},
+        {QStringLiteral("color"), color}, {QStringLiteral("midtone"), midtone},
+        {QStringLiteral("blackClip"), blackClip}, {QStringLiteral("whiteClip"), whiteClip},
+    }};
+    for (const auto& [key, field] : fields) field->setObjectName(key);
+    const auto values = [fields] {
+        QJsonObject data;
+        for (const auto& [key, field] : fields) data.insert(key, field->value());
+        return data;
+    };
+    const auto factory = values();
+    const auto restore = [fields, factory](const QJsonObject& data) {
+        if (data.isEmpty()) return false;
+        // Vérifier tout le fichier avant de modifier le premier curseur.
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            if (!factory.contains(it.key()) || !it.value().isDouble()) return false;
+        }
+        for (const auto& [key, field] : fields) {
+            if (!data.contains(key)) continue;
+            const double n = data.value(key).toDouble();
+            if (!std::isfinite(n) || n < field->minimum() || n > field->maximum()) return false;
+        }
+        for (const auto& [key, field] : fields)
+            field->setValue(data.value(key).toDouble(factory.value(key).toDouble()));
+        return true;
+    };
+    const auto defaultsKey = QStringLiteral("adjustments/shadowsHighlights");
+    restore(QJsonDocument::fromJson(QSettings().value(defaultsKey).toByteArray()).object());
+    dlg.setReset([=] { restore(factory); });
     auto* saveDefaults = new QPushButton(QObject::tr("Enregistrer par défaut"));
-    saveDefaults->setEnabled(false); // pas encore fait
+    saveDefaults->setObjectName(QStringLiteral("shadowsMakeDefault"));
+    QObject::connect(saveDefaults, &QPushButton::clicked, &dlg, [=] {
+        const auto data = values();
+        if (data == factory) QSettings().remove(defaultsKey);
+        else QSettings().setValue(defaultsKey, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    });
     more.push_back(saveDefaults);
     dlg.addRow(saveDefaults);
     auto* showMore = new QCheckBox(QObject::tr("Afficher plus d'options"));
@@ -2516,11 +2556,33 @@ bool runShadowsHighlights(QWidget* parent, Session* session)
     };
     apply(false);
     QObject::connect(showMore, &QCheckBox::toggled, &dlg, apply);
-    for (const QString& extra : {QObject::tr("Charger…"), QObject::tr("Enregistrer…")}) {
-        auto* b = new QPushButton(extra);
-        b->setEnabled(false); // pas encore fait
-        dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, b);
-    }
+    auto* load = new QPushButton(QObject::tr("Charger…"));
+    load->setObjectName(QStringLiteral("shadowsLoad"));
+    auto* save = new QPushButton(QObject::tr("Enregistrer…"));
+    save->setObjectName(QStringLiteral("shadowsSave"));
+    for (auto* b : {load, save}) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, b);
+    const auto filter = QObject::tr("Réglages Tons foncés/Tons clairs (*.json)");
+    QObject::connect(load, &QPushButton::clicked, &dlg, [=, &dlg] {
+        const QString path = QFileDialog::getOpenFileName(&dlg, load->text(), {}, filter);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
+            return;
+        }
+        constexpr int limit = 64 * 1024;
+        const auto bytes = file.read(limit + 1);
+        if (bytes.size() > limit || !restore(QJsonDocument::fromJson(bytes).object()))
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Ce fichier de réglages Tons foncés/Tons clairs est invalide."));
+    });
+    QObject::connect(save, &QPushButton::clicked, &dlg, [=, &dlg] {
+        const QString path = QFileDialog::getSaveFileName(&dlg, save->text(), QStringLiteral("Tons.json"), filter);
+        if (path.isEmpty()) return;
+        QSaveFile file(path);
+        const QByteArray bytes = QJsonDocument(values()).toJson();
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
+    });
     dlg.setFilter([=]() -> Session::Filter {
         img::ShadowsHighlights p;
         p.shadowAmount = static_cast<float>(sAmount->value());
