@@ -1649,35 +1649,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     return r;
 }
 
-std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
-                                      const std::function<bool(img::Document&)>& choose)
-{
-    if (sources.empty()) return std::nullopt;
-    // La boîte de Photoshop : Echelle horizontale et verticale, Carte de déplacement (Adapter, Juxtaposer),
-    // Zones non définies (Boucler, Répéter les pixels de bord)
-    AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
-    QDoubleSpinBox* sx = dlg.addSlider(QObject::tr("Echelle horizontale (%) :"), -999, 999, remembered(QStringLiteral("displaceX"), 10), 0);
-    QDoubleSpinBox* sy = dlg.addSlider(QObject::tr("Echelle verticale (%) :"), -999, 999, remembered(QStringLiteral("displaceY"), 10), 0);
-    const Choice fit = addChoice(dlg, QObject::tr("Carte de déplacement"), {QObject::tr("Adapter"), QObject::tr("Juxtaposer")},
-                                 static_cast<int>(remembered(QStringLiteral("displaceTile"), 0)));
-    const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
-                                       static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
-    auto* source = new QComboBox;
-    source->setObjectName(QStringLiteral("displaceSource"));
-    const auto settings = session->editedDisplacement();
-    const auto stored = settings && settings->map ? settings : std::nullopt;
-    const bool smart = session->smartFilterPending();
-    if (stored) source->addItem(QObject::tr("Carte incorporée"));
-    if (settings) {
-        sx->setValue(settings->horizontal);
-        sy->setValue(settings->vertical);
-        fit.buttons[settings->stretch ? 0 : 1]->setChecked(true);
-        undefined.buttons[settings->wrap ? 0 : 1]->setChecked(true);
-    }
-    for (const auto& entry : sources) source->addItem(entry.name);
-    dlg.addRow(QObject::tr("Document de déplacement :"), source);
-    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
-
+struct LastDisplacement {
     // Les filtres dynamiques ne gardent que les couches de déplacement. Sur un calque ordinaire,
     // le calcul garde toute la précision, y compris avec une carte de 16 ou 32 bits.
     struct Map {
@@ -1715,8 +1687,46 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
             embedded = std::move(data);
         }
     };
+    std::shared_ptr<const Map> map;
+    img::Displacement settings;
+};
+
+std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
+                                      const std::function<bool(img::Document&)>& choose, std::shared_ptr<const LastDisplacement> previous)
+{
+    if (sources.empty()) return std::nullopt;
+    // La boîte de Photoshop : Echelle horizontale et verticale, Carte de déplacement (Adapter, Juxtaposer),
+    // Zones non définies (Boucler, Répéter les pixels de bord)
+    AdjustDialog dlg(parent, session, QObject::tr("Dispersion"));
+    QDoubleSpinBox* sx = dlg.addSlider(QObject::tr("Echelle horizontale (%) :"), -999, 999, remembered(QStringLiteral("displaceX"), 10), 0);
+    QDoubleSpinBox* sy = dlg.addSlider(QObject::tr("Echelle verticale (%) :"), -999, 999, remembered(QStringLiteral("displaceY"), 10), 0);
+    const Choice fit = addChoice(dlg, QObject::tr("Carte de déplacement"), {QObject::tr("Adapter"), QObject::tr("Juxtaposer")},
+                                 static_cast<int>(remembered(QStringLiteral("displaceTile"), 0)));
+    const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
+                                       static_cast<int>(remembered(QStringLiteral("displaceRepeat"), 1)));
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("displaceSource"));
+    const auto settings = previous ? std::optional(previous->settings) : session->editedDisplacement();
+    const auto stored = settings && settings->map ? settings : std::nullopt;
+    const bool smart = session->smartFilterPending();
+    if (previous) source->addItem(QObject::tr("Carte précédente"));
+    else if (stored) source->addItem(QObject::tr("Carte incorporée"));
+    if (settings) {
+        sx->setValue(settings->horizontal);
+        sy->setValue(settings->vertical);
+        fit.buttons[settings->stretch ? 0 : 1]->setChecked(true);
+        undefined.buttons[settings->wrap ? 0 : 1]->setChecked(true);
+    }
+    for (const auto& entry : sources) source->addItem(entry.name);
+    dlg.addRow(QObject::tr("Document de déplacement :"), source);
+    QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
+
+    using Map = LastDisplacement::Map;
+    const auto parameters = [&](const Map& map) {
+        return img::Displacement{map.embedded, int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0};
+    };
     const auto filter = [&](std::shared_ptr<const Map> map) {
-        const img::Displacement settings{map->embedded, int(sx->value()), int(sy->value()), fit.index() == 0, undefined.index() == 0};
+        const auto settings = parameters(*map);
         const auto render = [=](img::Rect frame, img::FloatImage& px, int w, int h, int x0, int y0) {
             const img::Rect over = frame.empty() ? img::Rect{0, 0, w, h} : frame.translated(-x0, -y0);
             if (map->pixels.empty()) img::displace(px, w, h, over, settings);
@@ -1737,9 +1747,13 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         if (loaded == i) return;
         // La cible elle-même peut servir de carte. Repartir des pixels d'origine.
         session->hidePreview();
-        if (stored && i == 0) map = std::make_shared<Map>(stored->map);
+        if (previous && i == 0) {
+            map = previous->map;
+            // Une cible dynamique emploie les deux couches incorporées, comme à la réouverture du PSD.
+            if (smart && map->embedded && !map->pixels.empty()) map = std::make_shared<Map>(map->embedded);
+        } else if (stored && i == 0) map = std::make_shared<Map>(stored->map);
         else {
-            const auto* doc = sources.at(size_t(i - (stored ? 1 : 0))).doc;
+            const auto* doc = sources.at(size_t(i - (stored || previous ? 1 : 0))).doc;
             map = doc ? std::make_shared<Map>(*doc, smart) : nullptr;
         }
         loaded = i;
@@ -1771,7 +1785,9 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
     remember(QStringLiteral("displaceY"), sy->value());
     remember(QStringLiteral("displaceTile"), fit.index());
     remember(QStringLiteral("displaceRepeat"), undefined.index());
-    return LastFilter{label, fn};
+    LastFilter last{label, fn};
+    last.displacement = std::make_shared<LastDisplacement>(map, parameters(*map));
+    return last;
 }
 
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session)

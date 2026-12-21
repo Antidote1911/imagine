@@ -22733,6 +22733,10 @@ Do you want to continue?</translation>
         <translation>Custom Shape</translation>
     </message>
     <message>
+        <source>Carte précédente</source>
+        <translation>Previous Map</translation>
+    </message>
+    <message>
         <source>Carte incorporée</source>
         <translation>Embedded Map</translation>
     </message>

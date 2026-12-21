@@ -1067,6 +1067,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans Dispersion, réglez les échelles horizontale et verticale, l’ajustement de la carte et les bords.
   Cliquez sur OK pour choisir un fichier de 512 Mo maximum, y compris au format PSD ou PSB. Pour voir
   l’effet en direct, choisissez un document ouvert comme carte. Dernier filtre conserve une copie de la carte.
+  Maintenez **Alt** et cliquez sur **Dispersion…** en tête du menu Filtre pour reprendre les
+  réglages avec **Carte précédente**, même après fermeture de la source. Vous pouvez aussi
+  choisir une autre carte. Annuler conserve celle utilisée lors de la dernière validation.
   Sur un objet dynamique, le fichier Imagine conserve la carte. Double-cliquez sur Dispersion et
   gardez « Carte incorporée » pour régler l’effet, ou choisissez une autre carte. L’incorporation
   utilise deux couches de 8 bits et accepte jusqu’à 16 777 216 pixels.

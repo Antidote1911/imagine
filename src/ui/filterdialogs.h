@@ -49,6 +49,8 @@ struct FilterFn {
 Session::Filter makeFilter(bool keepAlpha, FilterFn fn);
 inline Session::Filter makeFilter(Session* session, FilterFn fn) { return makeFilter(session->filterKeepsAlpha(), std::move(fn)); }
 
+struct LastDisplacement;
+
 // Dernier filtre appliqué (Filtre › Dernier filtre) : son nom et son calcul
 struct LastFilter {
     QString name;
@@ -57,6 +59,7 @@ struct LastFilter {
     std::shared_ptr<std::optional<img::plugin::Error>> pluginError{};
     bool layerCopy = false;
     int overlap = -1; // module externe : contexte utile autour de la sélection (-1 : toute l'image)
+    std::shared_ptr<const LastDisplacement> displacement{}; // carte originale pour Alt + clic, même après fermeture de la source
 };
 
 // Module externe WebAssembly : son calcul avec ces paramètres (canvas : taille du document) ; une erreur est
@@ -120,7 +123,7 @@ struct DisplaceSource {
     const img::Document* doc = nullptr;
 };
 std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const std::vector<DisplaceSource>& sources,
-                                      const std::function<bool(img::Document&)>& choose);
+                                      const std::function<bool(img::Document&)>& choose, std::shared_ptr<const LastDisplacement> previous = {});
 std::optional<LastFilter> runDeinterlace(QWidget* parent, Session* session);
 std::optional<LastFilter> runCustom(QWidget* parent, Session* session);
 std::optional<LastFilter> runHsbHsl(QWidget* parent, Session* session);

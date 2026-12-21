@@ -25,11 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Dernier filtre et Dispersion.**
+**Prochain point photo — Format des pixels.**
 
-- [ ] Rouvrir Dispersion avec sa carte et ses réglages, même après fermeture de la source.
+- [ ] Conserver le rapport largeur sur hauteur des pixels dans les fichiers Imagine, PSD et PSB.
 
 ### Depuis la version 0.33.0
+
+- [x] Dernier filtre. Alt + clic rouvre Dispersion avec sa carte et ses réglages
+      après fermeture de la source. Vérifications en série 109.
 
 - [x] Noir et blanc. Douze préréglages et échange de fichiers Photoshop `.blw`.
       Vérifications en série 108.
@@ -710,8 +713,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
       Les filtres de voisinage répètent les pixels du bord du document.
-      Dernier filtre ne rouvre pas les modules externes, les filtres sans réglages
-      mémorisés ni les cartes de déplacement.
+      Dernier filtre ne rouvre pas les modules externes ni les filtres sans réglages mémorisés.
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -4678,6 +4680,17 @@ Dans les autres cas, la première est la table composite.
   contrôle conservent leurs coefficients et leur teinte à la précision des
   flottants. Photoshop a rechargé puis réenregistré le réglage de contrôle.
   Seuls le type de préréglage et le nom du fichier changent dans le descripteur.
+
+**Série 109.** Filtre › Dernier filtre › Dispersion.
+
+- Alt + clic propose « Carte précédente » avant les documents ouverts et
+  la commande de choix du fichier. La copie de la carte est indépendante du
+  numéro d’onglet et conserve la précision des pixels sur un calque ordinaire.
+  Un objet dynamique reprend les deux couches incorporées à son filtre.
+- Essai après fermeture du document de déplacement. Une annulation et un
+  clic simple conservent le décalage initial de deux pixels. Le passage de
+  10 à 20 % le porte à quatre pixels. Sur un objet dynamique, 15 % déplace
+  le contenu de trois pixels et une annulation n’ajoute aucun filtre.
 
 ### PSD et PSB, ce qui reste
 

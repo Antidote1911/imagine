@@ -4312,7 +4312,11 @@ void MainWindow::createMenus()
             if (refusesEmptyLayer(id) || (filterTakesText(id) && !prepareTextFilter(id))) return;
             QElapsedTimer timer;
             timer.start();
-            if (editLast) runFilterCommand(commandId, commandRuns_.value(commandId), lastFilterValues_);
+            if (editLast && lastFilter_->displacement) {
+                // L’indice du document dans la liste peut maintenant désigner une autre image.
+                const QScopedValueRollback restore(initialDisplacement_, lastFilter_->displacement);
+                runFilterCommand(commandId, commandRuns_.value(commandId));
+            } else if (editLast) runFilterCommand(commandId, commandRuns_.value(commandId), lastFilterValues_);
             else if (filterCommand) runFilterCommand(id, run); // sur un objet dynamique : un filtre dynamique
             else if (Session* s = idleSession(); s && id.startsWith(QLatin1String("image.adjustments.")) && s->smartFilterTarget() && smartFilterAllowed(id))
                 runSmartFilter(id, -1, {}); // un réglage aussi (PhotoCraft)
@@ -9785,7 +9789,7 @@ bool MainWindow::displaceWith(const QString& mapPath)
         const QString path = QFileDialog::getOpenFileName(this, tr("Choisir une carte de déplacement"), QString(),
                                                          tr("Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.psd *.psb)"));
         return load(path, doc);
-    });
+    }, initialDisplacement_);
     if (!done) return false;
     lastFilter_ = std::move(done);
     updateActions();
@@ -9823,17 +9827,23 @@ void MainWindow::filterDialog(const std::function<std::optional<LastFilter>(QWid
 void MainWindow::quickFilter(const QString& name, FilterFn fn,
                              std::shared_ptr<std::optional<img::plugin::Error>> pluginError, bool layerCopy, int overlap)
 {
+    applyQuickFilter(LastFilter{name, std::move(fn), std::move(pluginError), layerCopy, overlap});
+}
+
+void MainWindow::applyQuickFilter(LastFilter filter)
+{
     Session* s = idleSession();
-    if (!s || !s->canAdjust(layerCopy)) return;
+    if (!s || !s->canAdjust(filter.layerCopy)) return;
     const int before = s->history().index();
     // Filtre dynamique sans boîte : ses réglages hors champs (graine, couleurs) gardés avec lui
     if (s->smartFilterPending() && !repeatingSmart_) s->setSmartFilterValues(smartFilterExtras());
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = s->applyFilterNow(pluginError ? makePluginFilter(s, fn, pluginError, layerCopy, overlap) : makeFilter(s, fn), name, layerCopy, fn.displacement);
+    const auto apply = filter.pluginError ? makePluginFilter(s, filter.fn, filter.pluginError, filter.layerCopy, filter.overlap) : makeFilter(s, filter.fn);
+    const bool ok = s->applyFilterNow(apply, filter.name, filter.layerCopy, filter.fn.displacement);
     QApplication::restoreOverrideCursor();
-    if (pluginError && pluginFailed(s, before, pluginError)) return;
+    if (filter.pluginError && pluginFailed(s, before, filter.pluginError)) return;
     if (ok) {
-        lastFilter_ = LastFilter{name, std::move(fn), pluginError, layerCopy, overlap};
+        lastFilter_ = std::move(filter);
         updateActions();
     }
 }
@@ -10211,8 +10221,7 @@ void MainWindow::repeatFilter()
         repeatSmartFilter();
         return;
     }
-    const LastFilter last = *lastFilter_;
-    quickFilter(last.name, last.fn, last.pluginError, last.layerCopy, last.overlap);
+    applyQuickFilter(*lastFilter_);
 }
 
 namespace {

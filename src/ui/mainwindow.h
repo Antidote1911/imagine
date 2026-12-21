@@ -657,6 +657,7 @@ private:
 public:
 
 private:
+    void applyQuickFilter(LastFilter filter);
     void quickFilter(const QString& name, FilterFn fn,
                      std::shared_ptr<std::optional<img::plugin::Error>> pluginError = nullptr, bool layerCopy = false,
                      int overlap = -1);
@@ -693,6 +694,7 @@ private:
     void repeatFilter();
     void renderClouds(bool difference);
     std::optional<LastFilter> lastFilter_;
+    std::shared_ptr<const LastDisplacement> initialDisplacement_;
     // Commandes de menu faites, par identifiant ; la commande du menu Filtre en cours et la dernière (avec ses réglages)
     QHash<QString, std::function<void()>> commandRuns_;
     QString lastFilterCommand_, lastFilterName_;

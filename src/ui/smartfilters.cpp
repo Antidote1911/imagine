@@ -405,12 +405,12 @@ void MainWindow::editSmartFilter(int layer, int index)
 bool MainWindow::canEditLastFilter() const
 {
     if (!lastFilter_ || lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
-    // Décalage mémorise une carte, le numéro du document qui la fournissait peut désigner une autre image.
-    if (lastFilterCommand_ == QLatin1String("filter.distort.displace")) return false;
     const auto* command = commands_.value(lastFilterCommand_);
+    if (!command || !command->isEnabled()) return false;
+    if (lastFilterCommand_ == QLatin1String("filter.distort.displace")) return lastFilter_->displacement != nullptr;
     // Les filtres sans boîte ont seulement des valeurs auxiliaires (graine ou couleurs).
-    return command && command->isEnabled() && std::any_of(lastFilterValues_.begin(), lastFilterValues_.end(),
-                                                         [](const std::string& field) { return !field.starts_with("x:"); });
+    return std::any_of(lastFilterValues_.begin(), lastFilterValues_.end(),
+                       [](const std::string& field) { return !field.starts_with("x:"); });
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values)
@@ -442,15 +442,14 @@ bool MainWindow::repeatSmartFilter()
     Session* s = idleSession();
     if (!s || !s->smartFilterTarget() || !lastFilter_) return false;
     if (lastFilter_->name != lastFilterName_ || !smartFilterAllowed(lastFilterCommand_)) return false;
-    const LastFilter last = *lastFilter_;
-    if (lastFilterCommand_ == QLatin1String("filter.distort.displace") && !last.fn.displacement) {
+    if (lastFilterCommand_ == QLatin1String("filter.distort.displace") && !lastFilter_->fn.displacement) {
         QMessageBox::warning(this, tr("Imagine"), QObject::tr("La carte de déplacement dépasse la limite de 16 777 216 pixels des filtres dynamiques."));
         return false;
     }
     s->beginSmartFilter(lastFilterCommand_);
     s->setSmartFilterValues(lastFilterValues_);
     repeatingSmart_ = true;
-    quickFilter(last.name, last.fn);
+    applyQuickFilter(*lastFilter_);
     repeatingSmart_ = false;
     s->endSmartFilter();
     return true;

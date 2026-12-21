@@ -39263,6 +39263,126 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(33, 32), before.pixel(33, 32));
     }
 
+    void editLastDisplacement()
+    {
+        MainWindow w;
+        w.resize(1350, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* map = w.newDocument(8, 8, false);
+        map->session()->doc().layer(0).pixels.fillRect({0, 0, 8, 8}, {148, 128, 0, 255});
+        map->session()->pixelsChanged(map->session()->docRect());
+        const auto title = map->session()->title();
+        auto* canvas = w.newDocument(64, 40, true);
+        auto* s = canvas->session();
+        s->editLayers([](img::Document& d) {
+            const int layer = d.addLayer("Rouge");
+            d.layer(layer).pixels.fillRect({25, 10, 15, 20}, {255, 0, 0, 255});
+            return true;
+        }, QStringLiteral("Rouge"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        QAction* last = cmd("filter.lastFilter");
+        QMenu* menu = nullptr;
+        for (auto* object : last->associatedObjects())
+            if (auto* m = qobject_cast<QMenu*>(object)) menu = m;
+        QVERIFY(menu);
+        const auto click = [&](Qt::KeyboardModifiers mods) {
+            menu->popup(w.mapToGlobal(QPoint(50, 50)));
+            QCoreApplication::processEvents();
+            const auto pt = menu->actionGeometry(last).center();
+            QCOMPARE(menu->actionAt(pt), last);
+            menu->setActiveAction(last);
+            const auto name = last->text();
+            if (mods.testFlag(Qt::AltModifier)) {
+                QTest::keyPress(menu, Qt::Key_Alt);
+                QVERIFY(menu->isVisible());
+                QCOMPARE(last->text(), last->statusTip().isEmpty() ? name : name + QChar(0x2026));
+            }
+            QTest::mouseClick(menu, Qt::LeftButton, mods, pt);
+            if (mods.testFlag(Qt::AltModifier)) QTest::keyRelease(menu, Qt::Key_Alt);
+            QCOMPARE(last->text(), name);
+        };
+        const auto bounds = [&] { return img::contentBounds(*s->doc().activeLayer()); };
+        const auto initial = s->render();
+        bool opened = false;
+        const auto edit = [&](int expected, int horizontal, bool accept) {
+            opened = false;
+            auto* timer = new QTimer(&w);
+            connect(timer, &QTimer::timeout, &w, [&, timer, expected, horizontal, accept] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                timer->stop();
+                timer->deleteLater();
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* source = dlg->findChild<QComboBox*>("displaceSource");
+                auto fields = dlg->findChildren<QDoubleSpinBox*>();
+                QVERIFY(source && fields.size() >= 2);
+                opened = true;
+                if (expected) {
+                    QCOMPARE(source->currentIndex(), 0);
+                    QCOMPARE(source->currentText(), QObject::tr("Carte précédente"));
+                    QCOMPARE(fields[0]->value(), double(expected));
+                    QCOMPARE(fields[1]->value(), 0.);
+                    QTRY_VERIFY(dlg->findChild<QCheckBox*>("preview")->isEnabled());
+                    if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
+                        dlg->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/dispersion-reprise.png"));
+                } else {
+                    const int index = source->findText(title);
+                    QVERIFY(index > 0);
+                    source->setCurrentIndex(index);
+                }
+                fields[0]->setValue(horizontal);
+                fields[1]->setValue(0);
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            timer->start(5);
+        };
+        edit(0, 10, true);
+        cmd("filter.distort.displace")->trigger();
+        QVERIFY(opened);
+        QCOMPARE(bounds().x, 23);
+        const auto moved = s->render();
+        s->undo();
+        QVERIFY(w.closeDocumentView(map));
+        QCOMPARE(w.currentSession(), s);
+        const int before = s->history().index();
+        QSettings().setValue(QStringLiteral("filter/displaceX"), 81);
+        edit(10, 35, false);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(s->history().index(), before);
+        QCOMPARE(s->render(), initial);
+        click(Qt::NoModifier);
+        QCOMPARE(s->render(), moved);
+        s->undo();
+        edit(10, 20, true);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(bounds().x, 21);
+        const auto changed = s->render();
+        s->undo();
+        click(Qt::NoModifier);
+        QCOMPARE(s->render(), changed);
+        s->undo();
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        edit(20, 15, true);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        const auto& active = *s->doc().activeLayer();
+        QVERIFY(active.smart && active.smart->filters.size() == 1);
+        const auto& f = active.smart->filters.front();
+        QVERIFY(f.displacement && f.displacement->map);
+        QCOMPARE(f.displacement->horizontal, 15);
+        QCOMPARE(f.displacement->map->planes[0][0], uint8_t(148));
+        QCOMPARE(bounds().x, 22);
+        edit(15, 5, false);
+        click(Qt::AltModifier);
+        QVERIFY(opened);
+        QCOMPARE(s->doc().activeLayer()->smart->filters.size(), size_t(1));
+        QCOMPARE(bounds().x, 22);
+    }
+
     void editLastFilter()
     {
         MainWindow w;
