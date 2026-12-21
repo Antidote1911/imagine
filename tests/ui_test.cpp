@@ -10909,6 +10909,55 @@ private slots:
         release(at(90, 210));
     }
 
+    void pathSmartGuides()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 200);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        auto* s = c->session();
+        const int path = s->newPath(QStringLiteral("Deux carrés"));
+        const auto square = [](int x, int y) {
+            img::Subpath sp;
+            sp.closed = true;
+            sp.knots = {img::Knot::corner(x, y), img::Knot::corner(x + 40, y),
+                        img::Knot::corner(x + 40, y + 40), img::Knot::corner(x, y + 40)};
+            return sp;
+        };
+        s->pathAt(path)->subpaths = {square(50, 50), square(230, 160)};
+        s->pathEdited(QStringLiteral("Carrés"));
+        const auto at = [&](int x, int y) { return c->fromDoc({double(x), double(y)}).toPoint(); };
+        const auto vertical = [&](int x) {
+            for (const auto& line : c->smartGuides())
+                if (line.x1() == x && line.x2() == x && line.y1() <= 50 && line.y2() >= 160) return true;
+            return false;
+        };
+        w.setTool(Tool::PathSelection);
+        QTest::mousePress(c, Qt::LeftButton, {}, at(250, 180));
+        QTest::mouseMove(c, at(70, 180));
+        QVERIFY(vertical(50));
+        QVERIFY(vertical(70));
+        QTest::mouseMove(c, at(77, 180));
+        QVERIFY(!vertical(50));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(77, 180));
+        QVERIFY(c->smartGuides().empty());
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(c->selectedComponents().empty());
+        s->undo();
+        s->setActivePath(path);
+        w.setTool(Tool::DirectSelection);
+        QTest::mousePress(c, Qt::LeftButton, {}, at(230, 160));
+        QTest::mouseMove(c, at(90, 160));
+        QVERIFY(vertical(90));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(90, 160));
+        QVERIFY(c->smartGuides().empty());
+        QCOMPARE(s->pathAt(path)->subpaths[1].knots[0].anchor.x, 90.);
+        QCOMPARE(s->pathAt(path)->subpaths[1].knots[1].anchor.x, 270.);
+    }
+
     void pixelAspectFiles()
     {
         MainWindow w;

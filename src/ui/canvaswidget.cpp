@@ -3629,7 +3629,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (spaceDown_) shapeStart_ += snapPoint(toDoc(pos)) - shapeEnd_; // la forme entière se déplace
         shapeEnd_ = snapPoint(toDoc(pos));
         shapeMods_ = mods;
-        shapeAlignmentGuides();
+        if (extras_.smartGuides) pathAlignmentGuides(draggedShape(), false);
         update();
         break;
     case Drag::Patch: {
@@ -3818,6 +3818,10 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
+    if (!smartGuides_.empty()) {
+        smartGuides_.clear();
+        update();
+    }
     if (drag_ == Drag::EditBox) {
         drag_ = Drag::None;
         if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);
@@ -3937,10 +3941,6 @@ void CanvasWidget::pointerRelease()
     }
     const Drag was = drag_;
     drag_ = Drag::None;
-    if (!smartGuides_.empty()) {
-        smartGuides_.clear();
-        update();
-    }
     if (was == Drag::Artboard) {
         artboardRelease();
         return;
@@ -7474,6 +7474,8 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
             m.in = shift(w.in);
             m.out = shift(w.out);
         }
+        if (extras_.smartGuides && (tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection))
+            pathAlignmentGuides(*p, true);
         if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0) updateCurvature(s);
     }
     session_->pathEdited(pathLabel_, false);

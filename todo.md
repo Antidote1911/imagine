@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Repères commentés et tracés.**
+**Prochain point photo — Intervalles égaux.**
 
-- [ ] Aligner les composants et les points d’ancrage déplacés avec les flèches noire et blanche.
+- [ ] Aligner un calque sur l’espacement de ses voisins et indiquer les deux distances.
 
 ### Depuis la version 0.33.0
 
+- [x] Repères commentés. Composants d’un tracé et points d’ancrage.
+      Vérifications en série 115.
 - [x] Repères commentés. Formes, sélections rectangulaires et elliptiques,
       déplacement du contour ou des pixels. Vérifications en série 114.
 - [x] Source de duplication. L’incrustation suit les retouches, y compris
@@ -750,7 +752,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Les options Raccourcis clavier, Menus et Barre d’outils restent grisées.
 - [x] Repères commentés. Bords et centres des formes et des sélections géométriques,
       déplacement des calques, des pixels sélectionnés et du contour de sélection.
-- [ ] Repères commentés. Déplacement des tracés, mesures de distance et intervalles égaux.
+- [x] Repères commentés. Déplacement des composants et des ancrages d’un tracé.
+- [ ] Repères commentés. Mesures de distance et intervalles égaux.
 - [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
       sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
@@ -4766,6 +4769,16 @@ Dans les autres cas, la première est la table composite.
 - Essai sur deux carrés. Vérification des verticales à 50 et 90 pixels
   pendant les gestes, de leur disparition au relâchement et de la commande
   qui les masque. Le test vérifie aussi la position des pixels déplacés.
+
+**Série 115.** Repères commentés des tracés.
+
+- La flèche noire utilise le cadre des courbes sélectionnées. La flèche
+  blanche suit les points d’ancrage choisis, sans étendre le cadre à leurs
+  tangentes. Les composants immobiles du même tracé servent aussi de cibles.
+- Essai sur deux carrés. Le déplacement du second fait apparaître les
+  repères de bord et de centre aux abscisses 50 et 70. Après annulation,
+  le déplacement d’un seul point sur la verticale 90 laisse son voisin
+  en 270. Les traits disparaissent au relâchement.
 
 ### PSD et PSB, ce qui reste
 

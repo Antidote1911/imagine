@@ -259,27 +259,44 @@ void CanvasWidget::updateSmartGuides(QPointF delta)
     showAlignmentGuides(moved, drag_ != Drag::MoveOutline);
 }
 
-void CanvasWidget::shapeAlignmentGuides()
+void CanvasWidget::pathAlignmentGuides(const img::Path& path, bool editing)
 {
-    if (!extras_.smartGuides) return;
-    // Le tracé tient compte de Maj, Alt, de la taille fixe et des proportions de l’outil.
-    QRectF bounds;
-    for (const auto& sub : draggedShape().subpaths) {
+    // Les composants entiers suivent les limites des courbes. Avec la flèche blanche,
+    // les points sélectionnés se déplacent indépendamment de leurs tangentes.
+    std::optional<QRectF> bounds;
+    const auto include = [&](QRectF r) {
+        if (!bounds) bounds = r;
+        else bounds = QRectF(QPointF(std::min(bounds->left(), r.left()), std::min(bounds->top(), r.top())),
+                             QPointF(std::max(bounds->right(), r.right()), std::max(bounds->bottom(), r.bottom())));
+    };
+    std::vector<QRectF> targets;
+    for (int i = 0; i < int(path.subpaths.size()); ++i) {
+        const auto& sub = path.subpaths[size_t(i)];
         if (sub.knots.empty()) continue;
         const auto [x0, y0, x1, y1] = img::subpathBounds(sub);
-        bounds |= QRectF(x0, y0, x1 - x0, y1 - y0);
+        const QRectF box(x0, y0, x1 - x0, y1 - y0);
+        const auto selected = pathSel_.lower_bound({i, 0});
+        if (editing && (selected == pathSel_.end() || selected->first != i)) targets.push_back(box);
+        else if (editing && tools_->tool == Tool::DirectSelection) {
+            for (auto it = selected; it != pathSel_.end() && it->first == i; ++it) {
+                if (size_t(it->second) >= sub.knots.size()) continue;
+                const auto& point = sub.knots[size_t(it->second)].anchor;
+                include({point.x, point.y, 0, 0});
+            }
+        } else include(box);
     }
-    showAlignmentGuides(bounds, false);
+    if (bounds) showAlignmentGuides(*bounds, editing && session_->activePath() == Session::kLayerPath, std::move(targets));
+    else smartGuides_.clear();
 }
 
-void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer)
+void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<QRectF> targets)
 {
     // Repeindre aussi l’ancien trait hors de la zone de pixels modifiée.
     if (!smartGuides_.empty()) update();
     smartGuides_.clear();
-    if (!extras_.smartGuides || m.isNull()) return;
+    if (!extras_.smartGuides || (m.isNull() && drag_ != Drag::PathEdit)) return;
     const img::Document& doc = session_->doc();
-    std::vector<QRectF> targets{QRectF(0, 0, doc.width(), doc.height())};
+    targets.emplace_back(0, 0, doc.width(), doc.height());
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (doc.layer(i).group || !doc.shown(i)) continue;
@@ -291,8 +308,9 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer)
         for (const bool vertical : {true, false}) {
             const double ms[3] = {vertical ? m.left() : m.top(), vertical ? m.center().x() : m.center().y(), vertical ? m.right() : m.bottom()};
             const double ts[3] = {vertical ? t.left() : t.top(), vertical ? t.center().x() : t.center().y(), vertical ? t.right() : t.bottom()};
-            for (double a : ms)
-                for (double b : ts) {
+            for (int i = 0; i < (ms[0] == ms[2] ? 1 : 3); ++i)
+                for (int j = 0; j < (ts[0] == ts[2] ? 1 : 3); ++j) {
+                    const double a = ms[i], b = ts[j];
                     if (std::abs(a - b) > 0.25) continue;
                     // Trait le long de l'autre axe, des deux objets réunis
                     const double lo = vertical ? std::min(m.top(), t.top()) : std::min(m.left(), t.left());

@@ -203,6 +203,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices and document bounds
 - **View › Show › Smart Guides** highlights matching edges and centres as you draw shapes,
   rectangular or elliptical selections, or move a layer, selected pixels or a selection outline.
+  With the Path Selection tool, guides follow entire path components. With Direct Selection,
+  they follow the selected anchor points.
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)

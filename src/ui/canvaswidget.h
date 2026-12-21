@@ -501,8 +501,8 @@ private:
     QPointF snapMove(QPointF delta) const;
     // Repères commentés : alignement des bords et du centre avec les calques visibles et le document
     void updateSmartGuides(QPointF delta);
-    void showAlignmentGuides(QRectF bounds, bool movingLayer);
-    void shapeAlignmentGuides();
+    void showAlignmentGuides(QRectF bounds, bool movingLayer, std::vector<QRectF> targets = {});
+    void pathAlignmentGuides(const img::Path& path, bool editing);
     void paintSmartGuides(QPainter& p);
     std::vector<QLineF> smartGuides_; // en pixels du document
     void paintGrid(QPainter& p, const QRect& exposed);

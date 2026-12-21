@@ -228,6 +228,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Affichage › Afficher › Repères commentés** signale les alignements des bords et des centres
   pendant le dessin d’une forme ou d’une sélection rectangulaire ou elliptique. Ces repères
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
+  Avec la flèche noire, les repères suivent les composants entiers du tracé. Avec la flèche
+  blanche, ils suivent les points d’ancrage sélectionnés.
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
