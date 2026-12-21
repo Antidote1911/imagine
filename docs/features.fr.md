@@ -261,7 +261,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   l'échelle de mesure), « Redresser le calque » (Alt : sans recadrer)
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
   Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 4-connexe ;
-  règle : longueur et angle ; comptage), panneau Journal des mesures avec export CSV, Placer le marqueur d'échelle
+  règle : longueur et angle ; comptage), panneau Journal des mesures, Placer le marqueur d'échelle
+- Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour
+  exporter le journal entier. Choisissez le texte séparé par des tabulations (`.txt`, `.tsv`) ou le CSV
+  (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.
 - Dans le Journal des mesures, le blanc vaut 255 en 8 bits, 32 768 en 16 bits et 1 en 32 bits. Les mesures
   en 32 bits conservent les valeurs supérieures à 1.
 - L'outil Compteur (`I`) pose des repères numérotés par groupe au centre des pixels. Glissez un repère

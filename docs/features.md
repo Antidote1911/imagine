@@ -231,8 +231,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   set **Cache Levels** from 1 to 8 (default 4). Choose 1 to always count every pixel.
 - Ruler: measure line and protractor (Alt), saved with the document, values in the options bar and the Info panel (angle, lengths; in pixels or in the measurement scale's units), Straighten Layer (Alt: no crop)
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
-  perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel with
-  CSV export, Place Scale Marker
+  perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel,
+  Place Scale Marker
+- In the Measurement Log, select the rows to export or leave them all unselected to export the entire log.
+  Choose tab-delimited text (`.txt`, `.tsv`) or CSV (`.csv`). Both formats include the columns used by the exported rows.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit
   documents. Measurements in 32-bit documents keep values above 1.
 - Use the Count tool (`I`) to place numbered markers in groups. Markers snap to pixel centers. Drag a marker

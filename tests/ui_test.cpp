@@ -12054,6 +12054,16 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readLine().startsWith("Étiquette,Date et heure"));
         QVERIFY(f.readLine().contains(",50 pixels = 2.0000 cm,cm,25,")); // point décimal, quelle que soit la langue
+        for (const auto& file : {QStringLiteral("mesures.txt"), QStringLiteral("sélection.TSV")}) {
+            const QString path = dir.filePath(file);
+            const auto& chosen = log.rows.back();
+            QVERIFY(w.exportMeasurements(path, {chosen.id}));
+            QFile tab(path);
+            QVERIFY(tab.open(QIODevice::ReadOnly));
+            QVERIFY(tab.readLine().startsWith("Étiquette\tDate et heure"));
+            QVERIFY(tab.readLine().contains("\t50 pixels = 2.0000 cm\tcm\t25\t"));
+            QVERIFY(tab.atEnd());
+        }
         // Marqueur d'échelle : un groupe avec la barre et le texte, en un état d'historique
         s->doc().setSelection(img::Mask{});
         QTimer::singleShot(0, [] {

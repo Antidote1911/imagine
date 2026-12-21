@@ -22,11 +22,14 @@ correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La versio
 est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Journal des mesures.**
+**Prochain point photo — Analyse.**
 
-- [ ] Exporter les mesures en texte séparé par des tabulations.
+- [ ] Enregistrer et retrouver les paramètres prédéfinis d’échelle et de points de données.
 
 ### Depuis la version 0.31.0
+
+- [x] Journal des mesures. Export en texte séparé par des tabulations ou en CSV.
+      Vérifications en série 79.
 
 - [x] Avec l’outil Déplacement, Ctrl + clic ajoute un repère à la sélection
       ou l’en retire. Vérifications en série 78.
@@ -596,9 +599,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Le sens positif est horaire en vue normale. À confirmer sur pavé tactile physique.
 - [ ] Analyse (règles de PhotoCraft) : Échelle de mesure sans mesure de la longueur en pixels à la règle pendant que
       la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ;
-      le journal ne garde ses lignes que jusqu'à la fermeture d'Imagine ; export en CSV (Photoshop :
-      texte séparé par des tabulations) ; la taille du texte du marqueur d'échelle est convertie en pixels à la
-      résolution du document, puis gardée telle quelle dans le calque de texte
+      le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
+      d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
+- [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
 
 #### Filtres et réglages
 
@@ -4210,6 +4213,15 @@ sans créer d’état d’historique. Ctrl + glisser conserve le déplacement.
 - Le test sélectionne des repères avec Ctrl et Maj, en efface deux d’un coup,
   annule la suppression et déplace un repère avec Ctrl depuis Déplacement et
   Rectangle de sélection.
+
+**Série 79.** Journal des mesures. Le texte tabulé (`.txt`, `.tsv`) et le CSV
+partagent l’ordre des colonnes et le traitement des cellules destinées aux
+tableurs. Imagine vérifie l’écriture avant de remplacer le fichier.
+
+- Les tests couvrent les virgules, guillemets, retours à la ligne, tabulations,
+  noms accentués et textes pouvant être interprétés comme des formules.
+- Dans l’interface, l’export du journal complet en CSV puis d’une seule mesure
+  en `.txt` et `.TSV` conserve le facteur et les unités de l’échelle.
 
 ### PSD et PSB, ce qui reste
 

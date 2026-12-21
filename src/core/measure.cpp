@@ -543,9 +543,9 @@ std::string formatMeasure(const MeasureValue& v)
     return out;
 }
 
-std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
+static std::string delimitedRows(const std::vector<LogRow>& rows, const std::vector<uint64_t>& ids, char separator)
 {
-    const auto field = [](const MeasureValue& v) {
+    const auto field = [separator](const MeasureValue& v) {
         std::string s = formatMeasure(v);
         if (std::holds_alternative<std::string>(v)) {
             // Un texte qu'un tableur lirait comme une formule reçoit une apostrophe (injection CSV, règle de PhotoCraft)
@@ -559,7 +559,7 @@ std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
             }
             if (formula) s = "'" + s;
         }
-        if (s.find_first_of(",\"\n\r") != std::string::npos) {
+        if (s.find(separator) != std::string::npos || s.find_first_of("\"\n\r") != std::string::npos) {
             std::string q = "\"";
             for (char c : s) q += c == '"' ? std::string("\"\"") : std::string(1, c);
             return q + "\"";
@@ -575,17 +575,30 @@ std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
         if (std::any_of(chosen.begin(), chosen.end(), [&](const LogRow* r) { return r->values.contains(p); })) cols.push_back(p);
     }
     std::string out;
-    for (size_t i = 0; i < cols.size(); ++i) out += (i ? "," : "") + field(dataPointName(cols[i]));
+    for (size_t i = 0; i < cols.size(); ++i) {
+        if (i) out += separator;
+        out += field(dataPointName(cols[i]));
+    }
     out += '\n';
     for (const LogRow* r : chosen) {
         for (size_t i = 0; i < cols.size(); ++i) {
-            if (i) out += ',';
+            if (i) out += separator;
             const auto it = r->values.find(cols[i]);
             if (it != r->values.end()) out += field(it->second);
         }
         out += '\n';
     }
     return out;
+}
+
+std::string MeasurementLog::csv(const std::vector<uint64_t>& ids) const
+{
+    return delimitedRows(rows, ids, ',');
+}
+
+std::string MeasurementLog::tsv(const std::vector<uint64_t>& ids) const
+{
+    return delimitedRows(rows, ids, '\t');
 }
 
 double niceScaleLength(const Document& doc)

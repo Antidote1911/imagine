@@ -107,8 +107,9 @@ struct MeasurementLog {
     // Colonnes qu'a au moins une ligne, dans l'ordre de Photoshop
     std::vector<DataPoint> columns() const;
     void remove(const std::vector<uint64_t>& ids);
-    // Les lignes (toutes si ids est vide) en CSV, titres de Photoshop ; protection contre l'injection de formules
+    // Les lignes choisies (toutes si ids est vide), avec titres et protection contre les formules de tableur.
     std::string csv(const std::vector<uint64_t>& ids = {}) const;
+    std::string tsv(const std::vector<uint64_t>& ids = {}) const;
 };
 
 std::string formatMeasure(const MeasureValue& v); // nombre à 4 décimales au plus (point décimal), texte, histogramme

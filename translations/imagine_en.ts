@@ -9529,6 +9529,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Mesures</source>
+        <translation>Measurements</translation>
+    </message>
+    <message>
         <source>Texture %1</source>
         <translation>Texture %1</translation>
     </message>
@@ -9789,8 +9793,8 @@ or drop a file in the window.</translation>
         <translation>Export Measurements</translation>
     </message>
     <message>
-        <source>Mesures.csv</source>
-        <translation>Measurements.csv</translation>
+        <source>Texte séparé par des tabulations (*.txt *.tsv)</source>
+        <translation>Tab-delimited text (*.txt *.tsv)</translation>
     </message>
     <message>
         <source>Texte séparé par des virgules (*.csv)</source>

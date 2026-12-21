@@ -18979,6 +18979,11 @@ static void testMeasurementLog()
     neg.dataPoints[size_t(DataPoint::Document)] = true;
     CHECK(neg.record(doc, "-12.5", "t", {}, MeasureSource::Selection).empty() && neg.csv() == "Document\n-12.5\n");
     CHECK(neg.record(doc, "a,b", "t", {}, MeasureSource::Selection).empty() && neg.csv({neg.rows.back().id}) == "Document\n\"a,b\"\n");
+    // Le texte tabulé conserve les virgules et protège les tabulations, les guillemets et les sauts de ligne.
+    CHECK(evil.tsv() == "Document\tNombre\n'=SUM(A1)\t1\n");
+    CHECK(neg.tsv({neg.rows.back().id}) == "Document\na,b\n");
+    CHECK(neg.record(doc, "été\t\"A\"\nB", "t", {}, MeasureSource::Selection).empty());
+    CHECK(neg.tsv({neg.rows.back().id}) == "Document\n\"été\t\"\"A\"\"\nB\"\n");
     // Supprimer
     log.remove({log.rows[0].id});
     CHECK(log.rows.size() == 5);

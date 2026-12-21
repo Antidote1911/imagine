@@ -1491,8 +1491,16 @@ void MainWindow::createDocks()
         measureLogPanel_->refresh();
     });
     connect(measureLogPanel_, &MeasurementLogPanel::exportRequested, this, [this](const std::vector<uint64_t>& ids) {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Exporter les mesures"), tr("Mesures.csv"), tr("Texte séparé par des virgules (*.csv)"));
-        if (!path.isEmpty()) exportMeasurements(path, ids);
+        QFileDialog dialog(this, tr("Exporter les mesures"));
+        dialog.setAcceptMode(QFileDialog::AcceptSave);
+        const auto csv = tr("Texte séparé par des virgules (*.csv)");
+        dialog.setNameFilters({tr("Texte séparé par des tabulations (*.txt *.tsv)"), csv});
+        dialog.setDefaultSuffix(QStringLiteral("txt"));
+        dialog.selectFile(tr("Mesures"));
+        connect(&dialog, &QFileDialog::filterSelected, &dialog, [&dialog, csv](const QString& filter) {
+            dialog.setDefaultSuffix(filter == csv ? QStringLiteral("csv") : QStringLiteral("txt"));
+        });
+        if (dialog.exec() == QDialog::Accepted && !dialog.selectedFiles().isEmpty()) exportMeasurements(dialog.selectedFiles().front(), ids);
     });
     ads::CDockWidget* logDock = dock("measurementLog", tr("Journal des mesures"), measureLogPanel_);
     dm_->addDockWidgetFloating(logDock);
@@ -14236,13 +14244,15 @@ bool MainWindow::recordMeasurements()
 
 bool MainWindow::exportMeasurements(const QString& path, const std::vector<uint64_t>& ids)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    const auto suffix = QFileInfo(path).suffix().toLower();
+    const bool tabs = suffix == QStringLiteral("txt") || suffix == QStringLiteral("tsv");
+    const std::string text = tabs ? measureLog_.tsv(ids) : measureLog_.csv(ids);
+    QSaveFile f(path);
+    const auto size = static_cast<qint64>(text.size());
+    if (!f.open(QIODevice::WriteOnly) || f.write(text.data(), size) != size || !f.commit()) {
         QMessageBox::warning(this, tr("Exporter les mesures"), tr("Impossible d'écrire « %1 ».").arg(path));
         return false;
     }
-    const std::string csv = measureLog_.csv(ids);
-    f.write(csv.data(), static_cast<qint64>(csv.size()));
     return true;
 }
 
