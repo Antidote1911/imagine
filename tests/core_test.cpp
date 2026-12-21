@@ -18774,7 +18774,7 @@ static void testLayeredTiff()
         TiffLayers intel;
         auto& b = intel.layers;
         auto ascii = [&](std::string_view text) { b.insert(b.end(), text.begin(), text.end()); };
-        auto le = [&](unsigned v, int bytes = 4) {
+        auto le = [&](uint64_t v, int bytes = 4) {
             for (int i = 0; i < bytes; ++i) b.push_back(uint8_t(v >> (8 * i)));
         };
         ascii("Adobe Photoshop Document Data Block");
@@ -18831,6 +18831,62 @@ static void testLayeredTiff()
         b[length] -= 2; // la fin du descripteur empiéterait sur le bloc suivant
         CHECK(!restoreTiffLayers(intel, flat, notes) && !notes.empty());
         CHECK(encodeDocument(flat) == native);
+        b[length] += 2;
+        // Deux sources liées. Photoshop 28 conserve la date et la taille du fichier
+        // même si la source manque. Les anciens liens d'Imagine contiennent une copie.
+        auto descriptor = [&] { le(16); le(1); le(0, 2); le(0); ascii("llun"); le(0); };
+        ascii("MIB8DplT"); le(22); descriptor(); le(0, 2);
+        ascii("MIB8Eknl");
+        auto links = b.size();
+        le(0);
+        auto record = [&](int version) {
+            auto at = b.size();
+            le(0, 8);
+            ascii("EFil"); le(version); le(1, 1); ascii("i");
+            le(2); le(0xe9, 2); le(0, 2);
+            ascii("SPB8MIB8"); le(0, 8); le(1, 1);
+            descriptor(); descriptor();
+            if (version == 8) {
+                le(2026); ascii("abcd"); le(std::bit_cast<uint64_t>(17.5), 8);
+                le(0x123456789ULL, 8);
+                le(0); le(0, 8); le(0, 1); descriptor();
+            } else {
+                le(5, 8); ascii("8BPS!");
+            }
+            b[at] = uint8_t(b.size() - at - 8);
+            while (b.size() % 4) le(0, 1);
+            return at;
+        };
+        record(8);
+        auto second = record(2);
+        for (int j = 0; j < 4; ++j) b[links + j] = uint8_t((b.size() - links - 4) >> (8 * j));
+        CHECK(restoreTiffLayers(intel, flat, notes));
+        const auto* files = flat.psd ? psd::findBlock(flat.psd->blocks, "lnkE") : nullptr;
+        CHECK(files && files->data);
+        if (files && files->data) {
+            psd::Reader records(*files->data);
+            for (int version : {8, 2}) {
+                const auto size = records.u64();
+                psd::Reader item(records.bytes(size));
+                CHECK(item.tag() == "liFE" && item.u32() == unsigned(version));
+                item.skip(2);
+                CHECK(psd::readUnicode(item) == "é" && item.tag() == "8BPS" && item.tag() == "8BIM");
+                CHECK(item.u64() == 0 && item.u8() == 1);
+                psd::readVersioned(item);
+                psd::readVersioned(item);
+                if (version == 8) {
+                    CHECK(item.u32() == 2026 && item.tag() == "abcd" && item.f64() == 17.5 && item.u64() == 0x123456789ULL);
+                    item.skip(13);
+                    psd::readVersioned(item);
+                } else CHECK(item.u64() == 5 && item.tag() == "8BPS" && item.u8() == '!');
+                CHECK(item.atEnd());
+                records.skip((4 - size % 4) % 4);
+            }
+            CHECK(records.atEnd());
+        }
+        const auto unchanged = encodeDocument(flat);
+        b[second + 7] = 1;
+        CHECK(!restoreTiffLayers(intel, flat, notes) && encodeDocument(flat) == unchanged);
     }
     // Un bloc de calque Intel fabriqué sans l'encodeur TIFF. Le texte entre la matrice
     // et la déformation est, lui, un descripteur Macintosh.

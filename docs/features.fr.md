@@ -1278,6 +1278,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L’ouverture des TIFF Photoshop en ordre Intel conserve aussi les textes, les plans de travail,
   les formes, les cadres, les styles, les objets dynamiques incorporés et les filtres de la galerie
   en compression RLE ou ZIP. Les réglages tels que Niveaux, Courbes et Teinte/Saturation restent modifiables.
+  Imagine conserve les références des objets liés sans consulter les fichiers externes. Si la source
+  manque, l’aperçu reste visible. Une modification de ses pixels ou de sa position peut rompre le lien.
   Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.

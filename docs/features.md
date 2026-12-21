@@ -1168,6 +1168,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Image Processor also keeps layers. Photoshop TIFFs with Intel byte order and RLE or ZIP compression
   also retain type layers, artboards, shapes, frames, styles, embedded Smart Objects and Filter Gallery
   effects. Adjustments such as Levels, Curves and Hue/Saturation remain editable.
+  Imagine keeps linked Smart Object references without accessing external files. When the source is
+  missing, the preview stays visible. Editing or moving its pixels can break the link.
   If the stack is unreadable, Imagine opens the composite and shows a warning.
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.

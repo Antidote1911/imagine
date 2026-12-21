@@ -86,7 +86,7 @@ struct Intel {
             auto id = key();
             take(4);
             auto item = part();
-            require(id == "cust" || id == "cmls" || id == "mlst" || id == "mdyn");
+            require(id == "cust" || id == "cmls" || id == "mlst" || id == "mdyn" || id == "caiM");
             item.descriptor();
             item.padding();
         }
@@ -186,19 +186,32 @@ struct Intel {
         }
         padding();
     }
-    void embedded()
+    void linkedFiles()
     {
         while (left() >= 8) {
             auto item = part(true);
-            require(item.key() == "liFD");
+            const auto kind = item.key();
+            require(kind == "liFD" || kind == "liFE");
             auto version = item.number(4);
             require(version >= 1 && version <= 8);
             item.take(size_t(item.number(1)));
             item.unicode();
             item.fields(2, 4); // type, créateur
-            const auto size = item.number(8);
+            auto size = item.number(8);
             if (item.number(1)) item.descriptor();
-            // Le contenu incorporé a son propre ordre d'octets, indépendant de celui du TIFF.
+            if (kind == "liFE") {
+                item.descriptor(); // référence externe, sans accès à la source
+                if (version >= 4) {
+                    item.number(4); // année
+                    item.take(4);   // mois, jour, heure et minute
+                    item.number(8); // secondes
+                }
+                const auto fileSize = item.number(8);
+                // La version 2 d'Imagine range la copie du fichier après sa taille.
+                // En version 8, Photoshop donne la taille du fichier distant même sans copie.
+                if (version == 2 && item.left() >= fileSize) size = fileSize;
+            }
+            // Le contenu incorporé ou mis en cache garde son propre ordre d'octets.
             require(size <= item.left());
             item.take(size_t(size));
             if (version >= 5) item.unicode();
@@ -379,14 +392,14 @@ struct Intel {
                 body.number(4);
                 body.descriptor();
                 body.padding();
-            } else if (id == "lnk2" || id == "lnk3" || id == "lnkD") body.embedded();
+            } else if (id == "lnk2" || id == "lnk3" || id == "lnkD" || id == "lnkE") body.linkedFiles();
             else if (id == "Patt" || id == "Pat2" || id == "Pat3") body.patterns();
             else if (id == "LMsk" || id == "FMsk") {
                 body.fields(6, 2);
                 if (id == "LMsk") body.take(2);
                 body.padding();
             } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
-                       id == "artb" || id == "artd" || id == "abdd" || id == "CgEd" || id == "vibA" || id == "blwh") {
+                       id == "artb" || id == "artd" || id == "abdd" || id == "TlpD" || id == "CgEd" || id == "vibA" || id == "blwh") {
                 body.descriptor();
                 body.padding();
             } else if (id == "CAI ") {

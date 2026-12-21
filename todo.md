@@ -15,6 +15,11 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Depuis la version 0.29.0
+
+- [x] TIFF à calques. Les références aux objets liés ne forcent plus l’ouverture de la seule
+      image fusionnée en ordre Intel. Les sources ne sont jamais consultées à l’ouverture.
+
 ### Version 0.29.0
 
 - [x] Néon. La taille négative inverse les tons. Deux flous règlent la part du papier et
@@ -3605,6 +3610,29 @@ autres. L’écart maximal sur la mire RVB est de 1 sur 255, avec ou sans tramag
 Les six tables survivent aussi aux quatre TIFF Intel et Macintosh, RLE et ZIP.
 La grille ICC est limitée à 255³, la table originale à 256³ reste incorporée.
 
+**Série 46.** Objets liés dans les TIFF Intel. Photoshop 28.1 a placé un PSD et
+un PNG liés puis un PNG incorporé dans chaque mire. Le nom du PSD contient un accent.
+Les fichiers sources sont absents à la relecture. Le bloc `lnkE` garde la date et
+la taille de la source, indépendamment de la présence d’une copie. Les descripteurs
+de provenance des calques et celui de l’enregistrement accéléré sont aussi convertis.
+
+```bash
+banc="$outil/mesures/tiff-liens"
+serie="$sortie/tiff-liens"
+"$outil/mesures/tiff-reglages/generer" "$serie/mires"
+for bits in '' 16 32
+do
+    "$banc/photoshop$bits/banc" retour "$serie/mires/texte.psd" "$serie/liens$bits" || break
+done
+"$banc/mesurer" "$serie"/liens{,16,32}
+"$banc/verifier" "$serie"/liens{,16,32}
+```
+
+Les six paires Intel et Macintosh, en 8, 16 et 32 bits avec les deux compressions,
+donnent des blocs de calques et des pixels identiques après conversion. Les douze
+fichiers gardent leurs deux liens et le même rendu après passage par `.imagine`,
+PSD et PSB. Avec une longueur invalide, le document initial reste intact.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3657,7 +3685,8 @@ La grille ICC est limitée à 255³, la table originale à 256³ reste incorpor�
 - [x] TIFF Intel. Formes, cadres, masques, styles, objets incorporés et filtres dynamiques vérifiés en série 43.
 - [x] TIFF Intel. Textes, plans de travail et quinze réglages vérifiés en série 44.
 - [x] Correspondance de couleurs. Réouverture et rendu des tables 3D vérifiés en série 45.
-- [ ] TIFF Intel. Étendre la lecture aux liens externes et aux autres blocs complexes.
+- [x] TIFF Intel. Objets liés aux fichiers externes vérifiés en série 46.
+- [ ] TIFF Intel. Étendre la lecture aux autres blocs complexes.
       L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
