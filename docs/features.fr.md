@@ -1307,7 +1307,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fichier › Automatisation › Fusion HDR Pro : au moins deux expositions (fichiers, dossier ou documents ouverts) fusionnées
   en une image à grande gamme dynamique : expositions d'après l'EXIF (ou données à la main), alignement automatique,
   suppression des fantômes, et un résultat 32 bits ou 16/8 bits par Adaptation locale, Égaliser l'histogramme, Exposition
-  et gamma ou Compression des tons clairs
+  et gamma ou Compression des tons clairs.
+  L’aperçu réagit aux réglages de tonalité et à la suppression des fantômes. Il utilise les sources
+  alignées, réduites si nécessaire. Sur les grandes images, les détails peuvent différer du résultat final.
+  En 32 bits, l’aperçu affiche la radiance sans appliquer de réglage de tonalité.
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP ou Lensfun pour tout le dossier.

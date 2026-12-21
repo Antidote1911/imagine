@@ -26,9 +26,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Fusion HDR Pro.**
 
-- [ ] Prévisualiser la fusion pendant le réglage de la tonalité.
+- [ ] Régler la courbe de tonalité et le lissage des contours pendant la fusion.
 
 ### Depuis la version 0.31.0
+
+- [x] Fusion HDR Pro. Prévisualiser le résultat des réglages et de la
+      suppression des fantômes sur les sources alignées. Vérifications en série 91.
 
 - [x] Analyse. Appliquer une échelle ou un choix de points de données
       enregistré directement depuis son sous-menu. Vérifications en série 90.
@@ -1135,8 +1138,8 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Adapter l'image…
 - [x] Correction de l'objectif…
 - [x] Fusion HDR Pro… (PhotoCraft : sources, IL d'après l'EXIF ou Définir l'IL manuellement, alignement de Ward,
-      courbe de réponse de Debevec et Malik, suppression des fantômes, 32/16/8 bits et les quatre méthodes ; sans
-      aperçu en direct ni courbe de tonalité dans la boîte, comme le formulaire de PhotoCraft)
+      courbe de réponse de Debevec et Malik, suppression des fantômes, 32/16/8 bits et les quatre méthodes.
+      Aperçu en direct dans Imagine, courbe de tonalité à ajouter)
 - [x] Photomerge…
 
 **Scripts**
@@ -4389,6 +4392,19 @@ des commandes fixes. Les boîtes et les sous-menus relisent les mêmes valeurs.
   une barre oblique, ouvertures répétées et suppression. Une seule étape
   d’historique pour l’échelle, annulable. Le choix de points de données
   reste actif à la réouverture de la boîte.
+
+**Série 91.** Fusion HDR Pro. L’aperçu utilise les mêmes expositions et
+le même alignement que le document final. Pour les grandes images, il réduit
+les sources à 512 × 384 pixels au plus et adapte le rayon à cette échelle.
+Il garde en mémoire la radiance des deux variantes, avec et sans suppression
+des fantômes. Les changements de tonalité réutilisent cette radiance.
+
+- Mire de trois expositions à −2, 0 et +2 IL. Sur les 3 072 pixels, l’écart
+  entre l’aperçu à taille réelle et le composite 16 bits affiché ne dépasse
+  pas un niveau sur 255. En 32 bits, l’image linéaire reste indépendante
+  des réglages de tonalité.
+- Essais de la boîte avec changements d’exposition et de profondeur.
+  Annuler conserve le document actif et les réglages précédents.
 
 ### PSD et PSB, ce qui reste
 

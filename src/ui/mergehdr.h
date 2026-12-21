@@ -7,7 +7,7 @@
 // 3. Réglages : Supprimer les fantômes, Mode (32, 16 ou 8 bits), Méthode et ses réglages.
 #pragma once
 
-#include "core/adjust.h"
+#include "core/hdrmerge.h"
 
 #include <QDialog>
 #include <QImage>
@@ -41,6 +41,22 @@ struct Settings {
     }
     void save() const;
     static Settings load();
+};
+
+// La fusion de travail est calculée sur des sources déjà alignées. On ne la
+// refait que lors du premier passage avec ou sans suppression des fantômes.
+class Preview {
+public:
+    using Pixels = std::vector<img::hdr::Px>;
+    Preview(int w, int h, const std::vector<const Pixels*>& images, const std::vector<double>& exposures);
+    QImage render(const Settings& settings);
+
+private:
+    QSize size_;
+    float scale_ = 1;
+    std::vector<double> exposures_;
+    std::vector<Pixels> images_;
+    Pixels merged_[2];
 };
 
 // IL d'une durée d'exposition (s), d'une ouverture et d'une sensibilité ISO ; vide si l'une est invalide
@@ -109,7 +125,7 @@ private:
 class MergeHdrSettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial);
+    MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial, mergehdr::Preview* preview = nullptr);
     mergehdr::Settings settings() const;
 
 private:

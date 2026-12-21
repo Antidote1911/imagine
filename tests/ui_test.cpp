@@ -41905,6 +41905,7 @@ private slots:
         QCOMPARE(error, QStringLiteral("Les images à fusionner doivent avoir la même taille"));
         // La commande, sans boîte : IL -2, 0, 2 ; réglages enregistrés par défaut (16 bits, Adaptation locale)
         QSettings().remove(QStringLiteral("mergeHdr"));
+        QSettings().setValue(QStringLiteral("mergeHdr/align"), false); // exactement le même cadrage que l’aperçu ci-dessous
         w.mergeHdrPaths_ = paths;
         w.mergeHdrEvs_ = std::vector<double>{-2, 0, 2};
         QVERIFY(!w.currentCanvas());
@@ -41931,6 +41932,54 @@ private slots:
         QSettings().remove(QStringLiteral("mergeHdr"));
         w.mergeHdrPaths_.clear();
         w.mergeHdrEvs_.reset();
+
+        // Les réglages de la fusion voient la radiance des fichiers, avant de créer le document.
+        QVERIFY(w.loadHdrSources(paths, sources, error));
+        std::vector<const mergehdr::Preview::Pixels*> refs;
+        for (const auto& source : sources) refs.push_back(&source.px);
+        mergehdr::Preview preview(64, 48, refs, {0.25, 1, 4});
+        const QImage local = preview.render({});
+        QCOMPARE(local.size(), QSize(64, 48));
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x)
+                QVERIFY(std::abs(qRed(local.pixel(x, y)) - out[(y * 64 + x) * 4]) <= 1);
+        mergehdr::Settings radiance;
+        radiance.mode = 32;
+        const QImage linear = preview.render(radiance);
+        QVERIFY(local != linear);
+        radiance.tone.exposure = 4;
+        QCOMPARE(preview.render(radiance), linear);
+        radiance.removeGhosts = true;
+        QVERIFY(!preview.render(radiance).isNull());
+        QCOMPARE(preview.render({}), local);
+        const auto* original = w.currentSession();
+        const auto oldSettings = QSettings().value(QStringLiteral("mergeHdr/mode"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<MergeHdrSettingsDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* label = dlg->findChild<QLabel*>("hdrPreview");
+            QVERIFY(label);
+            QTRY_VERIFY(!label->pixmap().isNull());
+            const QImage start = label->pixmap().toImage();
+            dlg->findChild<QDoubleSpinBox*>("hdrExposure")->setValue(2);
+            QTRY_VERIFY(label->pixmap().toImage() != start);
+            const QString dest = qEnvironmentVariable("IMAGINE_CAPTURES");
+            if (!dest.isEmpty()) dlg->grab().save(dest + QStringLiteral("/fusion-hdr.png"));
+            dlg->findChild<QComboBox*>("hdrMode")->setCurrentIndex(0);
+            QTRY_COMPARE(label->pixmap().toImage(), linear.scaled(label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            dlg->findChild<QComboBox*>("hdrMode")->setCurrentIndex(1);
+            dlg->findChild<QDoubleSpinBox*>("hdrExposure")->setValue(0);
+            QTRY_COMPARE(label->pixmap().toImage(), start);
+        });
+        QVERIFY(!w.mergeToHdr(sources, false, std::vector<double>{-2, 0, 2}, {}, error, true));
+        QVERIFY(error.isEmpty());
+        QCOMPARE(w.currentSession(), original);
+        QCOMPARE(QSettings().value(QStringLiteral("mergeHdr/mode")), oldSettings);
+        QVERIFY(!QApplication::overrideCursor());
+        std::vector<img::hdr::Px> wide(1024 * 3, {.5f, .4f, .3f, 1.f});
+        mergehdr::Preview reduced(1024, 3, {&wide, &wide}, {1, 2});
+        QCOMPARE(reduced.render({}).size(), QSize(512, 1));
 
         // Boîte des sources : OK et l'alignement attendent deux fichiers ; pas de doublon
         HdrSourcesDialog src(&w, false, {});

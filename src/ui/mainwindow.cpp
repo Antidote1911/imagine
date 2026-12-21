@@ -14528,7 +14528,7 @@ bool MainWindow::loadHdrSources(const QStringList& paths, std::vector<HdrSourceI
 }
 
 CanvasWidget* MainWindow::mergeToHdr(std::vector<HdrSourceImage> sources, bool align, const std::optional<std::vector<double>>& manual,
-                                     const mergehdr::Settings& settings, QString& error)
+                                     const mergehdr::Settings& initial, QString& error, bool interactive)
 {
     namespace hdr = img::hdr;
     if (sources.size() < 2) {
@@ -14555,6 +14555,8 @@ CanvasWidget* MainWindow::mergeToHdr(std::vector<HdrSourceImage> sources, bool a
         error = tr("Les expositions doivent être positives.");
         return nullptr;
     }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto restoreCursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
     // Alignement (bitmaps à seuil médian de Ward) sur l'exposition du milieu, d'après une copie grise réduite
     std::vector<size_t> order(sources.size());
     std::iota(order.begin(), order.end(), 0);
@@ -14579,6 +14581,20 @@ CanvasWidget* MainWindow::mergeToHdr(std::vector<HdrSourceImage> sources, bool a
             const auto [dx, dy] = hdr::mtbOffset(sw, sh, ref, grey(sources[i].px), 5);
             if (dx != 0 || dy != 0) sources[i].px = hdr::shift(sources[i].px, w, h, dx * k, dy * k);
         }
+    }
+    auto settings = initial;
+    if (interactive) {
+        mergehdr::Preview preview(w, h, refs, exposures);
+        QApplication::restoreOverrideCursor();
+        MergeHdrSettingsDialog dlg(this, settings, &preview);
+        const int result = dlg.exec();
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        if (result != QDialog::Accepted) {
+            error.clear();
+            return nullptr;
+        }
+        settings = dlg.settings();
+        settings.save();
     }
     hdr::MergeOptions options;
     options.exposures = exposures;
@@ -14653,16 +14669,8 @@ void MainWindow::mergeToHdrPro()
         if (dlg.exec() != QDialog::Accepted) return;
         evs = dlg.evs();
     }
-    // 3. Les réglages
-    mergehdr::Settings settings = mergehdr::Settings::load();
-    if (mergeHdrPaths_.isEmpty()) {
-        MergeHdrSettingsDialog dlg(this, settings);
-        if (dlg.exec() != QDialog::Accepted) return;
-        settings = dlg.settings();
-        settings.save();
-    }
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    CanvasWidget* made = mergeToHdr(std::move(sources), align, evs, settings, error);
-    QApplication::restoreOverrideCursor();
-    if (!made) QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
+    // 3. L'aperçu et le document final utilisent les mêmes expositions et le même alignement.
+    const auto settings = mergehdr::Settings::load();
+    CanvasWidget* made = mergeToHdr(std::move(sources), align, evs, settings, error, mergeHdrPaths_.isEmpty());
+    if (!made && !error.isEmpty()) QMessageBox::warning(this, tr("Fusion HDR Pro"), error);
 }

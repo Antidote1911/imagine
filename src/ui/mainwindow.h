@@ -123,7 +123,7 @@ public:
     };
     bool loadHdrSources(const QStringList& paths, std::vector<HdrSourceImage>& out, QString& error);
     CanvasWidget* mergeToHdr(std::vector<HdrSourceImage> sources, bool align, const std::optional<std::vector<double>>& manual,
-                             const struct mergehdr::Settings& settings, QString& error);
+                             const struct mergehdr::Settings& settings, QString& error, bool interactive = false);
     void mergeToHdrPro(); // les trois boîtes
     QStringList mergeHdrPaths_; // tests : la liste de la première boîte, sans la montrer
     std::optional<std::vector<double>> mergeHdrEvs_; // tests : les IL de la deuxième boîte

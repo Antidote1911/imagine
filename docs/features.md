@@ -1190,7 +1190,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   manage overlaps and the initial snapshot keeps the unmasked sources. Edge filling requires alignment.
 - File › Automate › Merge to HDR Pro: two or more exposures (files, a folder or the open documents) merged into a high
   dynamic range image: exposures from EXIF (or set by hand), automatic alignment, ghost removal, and a 32-bit result or a
-  16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression
+  16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression.
+  The preview responds to tone mapping and ghost removal. It uses the aligned sources, scaled down
+  if necessary. Fine details in large images may differ from the final result. In 32-bit mode, the preview
+  shows the radiance without applying tone mapping.
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP or Lensfun profile for the folder.

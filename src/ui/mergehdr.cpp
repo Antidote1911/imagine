@@ -1,5 +1,6 @@
 #include "mergehdr.h"
 
+#include "core/color.h"
 #include "imageio.h"
 #include "psdfiles.h"
 
@@ -21,6 +22,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -107,6 +109,78 @@ Settings Settings::load()
     r.tone.vibrance = f("vibrance", r.tone.vibrance, -100, 100);
     r.tone.saturation = f("saturation", r.tone.saturation, -100, 100);
     return r;
+}
+
+Preview::Preview(int w, int h, const std::vector<const Pixels*>& images, const std::vector<double>& exposures)
+    : exposures_(exposures)
+{
+    if (w <= 0 || h <= 0 || images.size() < 2 || images.size() != exposures.size()) return;
+    if (std::ranges::any_of(images, [=](const auto* p) { return !p || p->size() != static_cast<size_t>(w) * h; })) return;
+    size_ = QSize(w, h);
+    if (w > 512 || h > 384) size_.scale(512, 384, Qt::KeepAspectRatio);
+    size_ = size_.expandedTo(QSize(1, 1));
+    scale_ = std::min(float(size_.width()) / w, float(size_.height()) / h);
+    const int pw = size_.width(), ph = size_.height();
+    for (const auto* source : images) {
+        if (w == pw && h == ph) {
+            images_.push_back(*source);
+            continue;
+        }
+        // Moyenne pondérée par l'alpha, y compris au bord transparent créé par l'alignement.
+        Pixels& small = images_.emplace_back(static_cast<size_t>(pw) * ph);
+        for (int y = 0; y < ph; ++y) {
+            const int y0 = int(int64_t(y) * h / ph), y1 = int(int64_t(y + 1) * h / ph);
+            for (int x = 0; x < pw; ++x) {
+                const int x0 = int(int64_t(x) * w / pw), x1 = int(int64_t(x + 1) * w / pw);
+                auto& out = small[static_cast<size_t>(y) * pw + x];
+                for (int sy = y0; sy < y1; ++sy)
+                    for (int sx = x0; sx < x1; ++sx) {
+                        const auto& p = (*source)[static_cast<size_t>(sy) * w + sx];
+                        for (int c = 0; c < 3; ++c) out[c] += p[c] * p[3];
+                        out[3] += p[3];
+                    }
+                if (out[3] > 0)
+                    for (int c = 0; c < 3; ++c) out[c] /= out[3];
+                out[3] /= float(x1 - x0) * (y1 - y0);
+            }
+        }
+    }
+}
+
+QImage Preview::render(const Settings& settings)
+{
+    if (images_.empty()) return {};
+    const int w = size_.width(), h = size_.height();
+    auto& merged = merged_[settings.removeGhosts ? 1 : 0];
+    if (merged.empty()) {
+        std::vector<const Pixels*> refs;
+        for (const auto& source : images_) refs.push_back(&source);
+        img::hdr::MergeOptions options;
+        options.exposures = exposures_;
+        options.removeGhosts = settings.removeGhosts;
+        merged = img::hdr::merge(w, h, refs, options).px;
+    }
+    auto px = merged;
+    if (settings.mode != 32) {
+        auto tone = settings.tone;
+        tone.radius = std::max(1.f, tone.radius * scale_);
+        img::hdr::toneMap(px, w, h, tone);
+    }
+    QImage image(size_, QImage::Format_RGB32);
+    const auto channel = [&](float v) {
+        if (!std::isfinite(v)) return 0;
+        v = std::clamp(v, 0.f, 1.f);
+        if (settings.mode == 32) v = img::linearToSrgb(v);
+        return static_cast<int>(std::lround(255 * v));
+    };
+    for (int y = 0; y < h; ++y) {
+        auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const auto& p = px[static_cast<size_t>(y) * w + x];
+            line[x] = qRgb(channel(p[0]), channel(p[1]), channel(p[2]));
+        }
+    }
+    return image;
 }
 
 } // namespace mergehdr
@@ -425,11 +499,14 @@ std::vector<double> HdrManualEvDialog::evs() const
 
 // ---------------------------------------------------------------- réglages
 
-MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial) : QDialog(parent)
+MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::Settings& initial, mergehdr::Preview* preview)
+    : QDialog(parent)
 {
     setObjectName(QStringLiteral("mergeHdrSettings"));
     setWindowTitle(tr("Fusion HDR Pro"));
-    auto* form = new QFormLayout(this);
+    auto* row = new QHBoxLayout(this);
+    auto* form = new QFormLayout;
+    row->addLayout(form);
     ghosts_ = new QCheckBox(tr("Supprimer les fantômes"));
     ghosts_->setObjectName(QStringLiteral("hdrRemoveGhosts"));
     ghosts_->setChecked(initial.removeGhosts);
@@ -476,6 +553,28 @@ MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(mode_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
     connect(method_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
+    if (preview) {
+        auto* image = new QLabel;
+        image->setObjectName(QStringLiteral("hdrPreview"));
+        image->setAlignment(Qt::AlignCenter);
+        image->setFixedSize(512, 384);
+        image->setBackgroundRole(QPalette::Dark);
+        image->setAutoFillBackground(true);
+        row->insertWidget(0, image);
+        auto* timer = new QTimer(this);
+        timer->setSingleShot(true);
+        timer->setInterval(55);
+        connect(timer, &QTimer::timeout, this, [this, preview, image] {
+            const QImage result = preview->render(settings());
+            image->setPixmap(QPixmap::fromImage(result.scaled(image->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        });
+        const auto refreshImage = [timer] { timer->start(); };
+        for (auto* field : {radius_, strength_, gamma_, exposure_, detail_, shadow_, highlight_, vibrance_, saturation_})
+            connect(field, &QDoubleSpinBox::valueChanged, this, refreshImage);
+        for (auto* combo : {mode_, method_}) connect(combo, &QComboBox::currentIndexChanged, this, refreshImage);
+        connect(ghosts_, &QCheckBox::toggled, this, refreshImage);
+        timer->start();
+    }
     refresh();
 }
 
