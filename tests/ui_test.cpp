@@ -49067,6 +49067,78 @@ private slots:
         QCOMPARE(QSettings().value(QStringLiteral("exportAs/format")).toString(), QStringLiteral("png"));
     }
 
+    void exportIndexed()
+    {
+        QImage source(80, 8, QImage::Format_RGBA8888);
+        source.fill(QColor(64, 128, 255));
+        source.setText("Title", "Privé");
+        source.setPixelColor(2, 0, QColor(0, 0, 0, 0));
+        source.setPixelColor(3, 0, QColor(0, 255, 0, 127));
+        source.setPixelColor(4, 0, QColor(0, 160, 0, 128));
+        source.setPixelColor(5, 0, QColor(140, 80, 40));
+        ExportEncoding options;
+        options.smaller = true;
+        options.embed = true;
+        options.metadata.copyright = "Atelier";
+        for (const auto& format : {QString("gif"), QString("png")}) {
+            const bool gif = format == "gif";
+            options.format = format;
+            options.transparency = true;
+            QString error;
+            QImage preview;
+            const auto bytes = encodeExport(source, options, &preview, &error);
+            QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+            QCOMPARE(preview.size(), source.size());
+            QCOMPARE(preview.pixelColor(0, 0), QColor(64, 128, 255));
+            QCOMPARE(preview.pixelColor(2, 0).alpha(), 0);
+            QCOMPARE(preview.pixelColor(3, 0).alpha(), 0);
+            QCOMPARE(preview.pixelColor(4, 0), gif ? QColor(127, 207, 127) : QColor(0, 160, 0));
+            QCOMPARE(preview.pixelColor(5, 0), QColor(140, 80, 40));
+            QVERIFY(!bytes.contains("Privé"));
+            if (gif) {
+                QVERIFY(bytes.startsWith("GIF89a"));
+                int width = 0, height = 0, clear = -1;
+                std::vector<uint8_t> indices;
+                std::vector<img::Rgba8> palette;
+                QVERIFY(img::decodeGif({bytes.begin(), bytes.end()}, width, height, indices, palette, clear));
+                QVERIFY(clear >= 0);
+                QCOMPARE(int(indices[2]), clear);
+                QCOMPARE(int(indices[3]), clear);
+                QVERIFY(int(indices[4]) != clear);
+            } else {
+                QCOMPARE(uchar(bytes[25]), 3); // PNG indexé
+                QVERIFY(bytes.contains("tRNS") && bytes.contains("iCCP") && bytes.contains("Atelier"));
+                QVERIFY(preview.colorSpace().isValid());
+            }
+            options.transparency = false;
+            QVERIFY(!encodeExport(source, options, &preview, &error).isEmpty());
+            QCOMPARE(preview.pixelColor(2, 0), QColor(Qt::white));
+            QCOMPARE(preview.pixelColor(4, 0), QColor(127, 207, 127));
+            QImage empty(13, 9, QImage::Format_RGBA8888);
+            empty.fill(Qt::transparent);
+            options.transparency = true;
+            QVERIFY(!encodeExport(empty, options, &preview, &error).isEmpty());
+            QCOMPARE(preview.pixelColor(7, 3).alpha(), 0);
+        }
+        options.format = "gif";
+        // Premier écart de diffusion si la fusion normale ne garde pas les arrondis
+        // flottants de PhotoCraft. La palette seule est identique dans les deux cas.
+        QImage gradient(320, 256, QImage::Format_RGBA8888);
+        for (int y = 0; y < gradient.height(); ++y)
+            for (int x = 0; x < gradient.width(); ++x) {
+                const int alpha = x * 255 / 319;
+                gradient.setPixelColor(x, y, QColor(alpha, y, (x + y) / 3, alpha));
+            }
+        QImage gif;
+        QVERIFY(!encodeExport(gradient, options, &gif).isEmpty());
+        QCOMPARE(gif.pixelColor(197, 101), QColor(204, 153, 153));
+        QImage wide(65536, 1, QImage::Format_RGB32);
+        wide.fill(Qt::red);
+        QString error;
+        QVERIFY(encodeExport(wide, options, nullptr, &error).isEmpty());
+        QVERIFY(error.contains("65 535"));
+    }
+
     void exportSvg()
     {
         QSettings().remove("exportAs");

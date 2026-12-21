@@ -336,12 +336,11 @@ const char* extension(Format f)
     return "png";
 }
 
-Indexed reduce(const std::vector<RgbaF>& source, int width, const Settings& s, const std::vector<Rgb8>& fixed, const std::vector<std::pair<int, Rgb8>>& edits,
+Indexed reduce(std::vector<RgbaF> px, int width, const Settings& s, const std::vector<Rgb8>& fixed, const std::vector<std::pair<int, Rgb8>>& edits,
                std::string* error)
 {
     Indexed r;
     const size_t w = static_cast<size_t>(std::max(width, 1));
-    std::vector<RgbaF> px = source;
     if (s.transparency && s.transparencyDither != DitherKind::None) ditherAlpha(px, w, s.transparencyDither, s.transparencyAmount / 100.f);
     const bool transparent = s.transparency && std::any_of(px.begin(), px.end(), [](const RgbaF& p) { return p[3] < 0.5f; });
     const Rgb8 m8 = s.matte.value_or(Rgb8{255, 255, 255});
@@ -379,7 +378,7 @@ Indexed reduce(const std::vector<RgbaF>& source, int width, const Settings& s, c
         size_t k = 0;
         for (const RgbaF& p : px)
             if (p[3] >= 0.5f && k++ % step == 0) sample.push_back(p);
-        if (sample.empty()) sample = px;
+        if (sample.empty() && !px.empty()) sample.push_back(px.front()); // image entièrement transparente
         static constexpr PaletteKind kinds[] = {PaletteKind::Perceptual, PaletteKind::Selective, PaletteKind::Adaptive, PaletteKind::Web, PaletteKind::Exact};
         pal = buildPalette(sample, kinds[static_cast<int>(s.table)], room, ForcedColors::None, error);
         if (pal.empty()) return {};

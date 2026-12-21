@@ -1576,6 +1576,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
   pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
   Un double-clic ajuste l’image à la vue. Ces commandes ne modifient pas l’exportation.
+- En **GIF** et en **PNG** avec **Fichier plus petit (8 bits)**, Imagine calcule
+  une palette de 256 couleurs au maximum. Avec **Transparence**, les pixels à moins
+  de 50 % d’opacité deviennent transparents. Les autres deviennent opaques sur
+  un fond blanc en GIF et conservent leur couleur en PNG-8.
 - Choisissez **SVG** pour obtenir un fichier autonome en sRVB. Dans un document RVB
   en sRVB, les formes unies à un seul tracé en haut de la pile restent modifiables,
   y compris avec un contour centré continu. Les calques sous ces formes, les photos

@@ -55,7 +55,7 @@ struct Indexed {
 };
 // px : RVBA droits de 0 à 1, w de large. table : palette imposée (vide : calculée). edits : couleurs remplacées après la
 // réduction (index de la table, nouvelle couleur). Vide, avec error, si la palette ne peut pas être faite.
-Indexed reduce(const std::vector<RgbaF>& px, int w, const Settings& s, const std::vector<Rgb8>& table = {},
+Indexed reduce(std::vector<RgbaF> px, int w, const Settings& s, const std::vector<Rgb8>& table = {},
                const std::vector<std::pair<int, Rgb8>>& edits = {}, std::string* error = nullptr);
 
 // WBMP (format 0) : blanc là où white est vrai ; et le passage au noir et blanc de PhotoCraft (gris 0,299/0,587/0,114 sur

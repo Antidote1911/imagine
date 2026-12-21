@@ -24,13 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Palettes GIF et PNG-8.**
+**Prochain point photo — Exportation rapide en WebP et OpenEXR.**
 
-- [ ] Aligner les couleurs et la transparence d’Exporter sous et d’Exportation
-      rapide sur celles de PhotoCraft.
+- [ ] Ajouter le WebP et l’OpenEXR de PhotoCraft aux préférences d’exportation
+      rapide et respecter le format indiqué par le nom du fichier.
 
 ### Depuis la version 0.33.0
 
+- [x] Exporter sous et Exportation rapide. Palette sélective et tramage du GIF
+      et du PNG-8. Vérifications en série 122.
 - [x] Exportation rapide du document en SVG. Vérifications en série 121.
 - [x] Fichier et Calque › Exporter sous. SVG autonome avec tracés et images
       intégrées. Vérifications en série 120.
@@ -852,7 +854,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Exporter sous. Zoom, déplacement et comparaison synchronisée de l’original à la taille de sortie
       et du fichier relu. Choix de la taille et du calque prévisualisés. La conversion en sRVB est active.
 - [x] Exporter sous. SVG autonome, avec aperçu du fichier relu.
-- [ ] Exporter sous. Le GIF est réduit à 256 couleurs par la palette de Qt.
+- [x] Exporter sous et Exportation rapide. La palette du GIF et du PNG-8
+      est calculée sur l’image selon les réglages de PhotoCraft.
 - [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
       point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
@@ -4870,6 +4873,21 @@ Dans les autres cas, la première est la table composite.
   du fichier créé dans le dossier de ressources, du fond blanc demandé et
   de l’absence de description privée. Les deux commandes produisent le même
   SVG octet pour octet. La commande rapide du menu Calque reste en PNG.
+
+**Série 122.** Palettes GIF et PNG-8.
+
+- Palette sélective jusqu’à 256 couleurs, tramage par diffusion à 88 %.
+  Les pixels d’opacité inférieure à 50 % prennent l’entrée transparente.
+  Les autres sont posés sur blanc en GIF et gardent leur couleur en PNG-8.
+  Le PNG-8 conserve le profil et les champs XMP demandés.
+- Comparaison avec PhotoCraft 0.24.6 sur dix mires dont des aplats, du bruit,
+  un dégradé d’opacité et une image entièrement transparente. À pixels source
+  identiques, les 437 546 pixels de chaque format concordent après décodage.
+  Même contrôle en passant aux deux logiciels les valeurs issues du rendu
+  prémultiplié d’Imagine. L’arrondi de ce rendu peut déjà modifier les couleurs
+  des pixels semi-transparents de l’original.
+- Contrôle du seuil à 127 et 128 sur 255, du cache, du profil, de la taille
+  limite du GIF et du premier écart de diffusion observé sur le dégradé.
 
 ### PSD et PSB, ce qui reste
 

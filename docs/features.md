@@ -1436,6 +1436,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
   the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click
   to fit. Navigating the preview does not change the exported files.
+- For **GIF** and **PNG** with **Smaller File (8-bit)**, Imagine chooses up to
+  256 colours from the image. With **Transparency** on, pixels below 50% opacity
+  become transparent. The remaining pixels become opaque, blended over white in GIF
+  or keeping their own colour in PNG-8.
 - Choose **SVG** for a self-contained sRGB file. In an sRGB document, solid shapes
   with a single path at the top of the layer stack stay editable, including solid
   centred strokes. Layers below these shapes, photos and complex effects are embedded

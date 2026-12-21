@@ -4,6 +4,7 @@
 #include "core/document.h"
 #include "core/geometry.h"
 #include "core/gif.h"
+#include "core/webexport.h"
 #include "exportsvg.h"
 #include "fileinfodialog.h"
 #include "icons.h"
@@ -517,6 +518,56 @@ QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas,
     return out;
 }
 
+namespace {
+
+QByteArray encodeIndexed(const QImage& image, const ExportEncoding& e, const img::IccProfilePtr& profile, QString* error)
+{
+    const bool gif = e.format == QLatin1String("gif");
+    if (gif && (image.width() > 65535 || image.height() > 65535)) {
+        if (error) *error = QObject::tr("Les dimensions d’un GIF ne peuvent pas dépasser 65 535 pixels.");
+        return {};
+    }
+    img::web::Settings settings;
+    settings.format = gif ? img::web::Format::Gif : img::web::Format::Png8;
+    settings.transparency = e.transparency;
+    // Cache blanc du GIF. En PNG-8, les pixels retenus conservent leur propre couleur.
+    if (!gif) settings.matte.reset();
+    auto pixels = imageio::rgbaFloats(image);
+    // Ordre des calculs de la fusion normale de PhotoCraft sur fond transparent.
+    // Un écart d’un seul bit en flottant se propage par diffusion du tramage.
+    if (settings.transparency && image.hasAlphaChannel()) {
+        for (auto& pixel : pixels) {
+            const float alpha = pixel[3];
+            if (alpha <= 0 || alpha >= 1) continue;
+            const float inverse = 1.f / alpha;
+            for (size_t c = 0; c < 3; ++c) pixel[c] = (pixel[c] * alpha) * inverse;
+        }
+    }
+    std::string why;
+    const auto indexed = img::web::reduce(std::move(pixels), image.width(), settings, {}, {}, &why);
+    if (indexed.palette.empty()) {
+        if (error) *error = why.empty() ? QObject::tr("Image trop grande.") : QString::fromStdString(why);
+        return {};
+    }
+    std::vector<uint8_t> data;
+    if (gif) {
+        std::vector<img::Rgba8> palette;
+        palette.reserve(indexed.palette.size());
+        for (const auto& c : indexed.palette) palette.push_back({c[0], c[1], c[2], 255});
+        data = img::encodeGif(image.width(), image.height(), indexed.indices, palette, indexed.transparent);
+    } else {
+        img::web::PngExtras extras;
+        if (e.embed) extras.icc = (profile ? profile : img::IccProfile::builtin("srgb"))->bytes();
+        if (!e.metadata.empty()) extras.xmp = fileInfoXmp(e.metadata).toStdString();
+        extras.dpi = image.dotsPerMeterX() * 0.0254;
+        data = img::web::encodeIndexedPng(image.width(), image.height(), indexed.indices, indexed.palette, indexed.transparent, false, extras);
+    }
+    if (data.empty() && error) *error = QObject::tr("Impossible d’encoder les couleurs indexées.");
+    return QByteArray(reinterpret_cast<const char*>(data.data()), qsizetype(data.size()));
+}
+
+} // namespace
+
 QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, QString* error)
 {
     if (decoded) *decoded = {};
@@ -529,36 +580,17 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         QPainter(&opaque).drawImage(0, 0, image);
         image = opaque;
     }
+    const bool indexed = f == QLatin1String("gif") || (f == QLatin1String("png") && e.smaller);
     img::IccProfilePtr profile = e.profile;
-    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && image.hasAlphaChannel()))) { // pas de gris avec transparence ici
+    // La palette est en RVB, même pour une image en niveaux de gris.
+    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || image.hasAlphaChannel())))) {
         imageio::convertToSrgb(image, profile);
         profile = nullptr;
     }
     const bool gray = profile && profile->space() == img::IccSpace::Gray;
     QByteArray bytes;
-    if (f == QLatin1String("gif")) {
-        // 256 couleurs ; les pixels à moins de 50 % d'opacité prennent la couleur transparente
-        const QImage idx = image.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
-        const QList<QRgb> table = idx.colorTable();
-        std::vector<img::Rgba8> palette;
-        int clear = -1;
-        for (int i = 0; i < table.size(); ++i) {
-            palette.push_back({static_cast<uint8_t>(qRed(table[i])), static_cast<uint8_t>(qGreen(table[i])), static_cast<uint8_t>(qBlue(table[i])), 255});
-            if (transparent && clear < 0 && qAlpha(table[i]) < 128) clear = i;
-        }
-        if (transparent && clear < 0 && palette.size() < 256) {
-            clear = static_cast<int>(palette.size());
-            palette.push_back({0, 0, 0, 255});
-        }
-        std::vector<uint8_t> indices(static_cast<size_t>(idx.width()) * static_cast<size_t>(idx.height()));
-        for (int y = 0; y < idx.height(); ++y)
-            for (int x = 0; x < idx.width(); ++x) {
-                uint8_t v = idx.constScanLine(y)[x];
-                if (transparent && clear >= 0 && qAlpha(table.value(v)) < 128) v = static_cast<uint8_t>(clear);
-                indices[static_cast<size_t>(y) * static_cast<size_t>(idx.width()) + static_cast<size_t>(x)] = v;
-            }
-        const std::vector<uint8_t> data = img::encodeGif(idx.width(), idx.height(), indices, palette, transparent ? clear : -1);
-        bytes = QByteArray(reinterpret_cast<const char*>(data.data()), static_cast<qsizetype>(data.size()));
+    if (indexed) {
+        bytes = encodeIndexed(image, e, profile, error);
     } else {
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::WriteOnly);
@@ -566,8 +598,6 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         if (f == QLatin1String("jpg")) {
             image = image.convertToFormat(gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
             writer.setQuality(e.quality);
-        } else if (e.smaller) {
-            image = image.convertToFormat(transparent ? QImage::Format_ARGB32 : QImage::Format_RGB32).convertToFormat(QImage::Format_Indexed8, Qt::DiffuseDither);
         } else {
             image = image.convertToFormat(transparent ? QImage::Format_RGBA8888 : gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
             for (int y = 0; e.layer && transparent && y < image.height(); ++y)
@@ -578,7 +608,6 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         if (!image.textKeys().isEmpty()) {
             const QImage pixels(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format());
             QImage clean = pixels.copy();
-            if (image.format() == QImage::Format_Indexed8) clean.setColorTable(image.colorTable());
             clean.setDotsPerMeterX(image.dotsPerMeterX());
             clean.setDotsPerMeterY(image.dotsPerMeterY());
             image = std::move(clean);

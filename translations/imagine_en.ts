@@ -18922,6 +18922,14 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Les dimensions d’un GIF ne peuvent pas dépasser 65 535 pixels.</source>
+        <translation>GIF dimensions cannot exceed 65,535 pixels.</translation>
+    </message>
+    <message>
+        <source>Impossible d’encoder les couleurs indexées.</source>
+        <translation>Could not encode the indexed colours.</translation>
+    </message>
+    <message>
         <source>Impossible de lire l’aperçu SVG.</source>
         <translation>Could not read the SVG preview.</translation>
     </message>
