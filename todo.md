@@ -71,9 +71,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Galerie de filtres » affiche les 47 effets dans le menu Filtre. Chaque accès direct
       mémorise le réglage de son effet sans remplacer la pile de la galerie.
 
-- [x] Découpage. Les seuils de gris répartissent les aplats par bandes de largeur entière.
-      Le tracé relie les plages qui se touchent en diagonale et adoucit les bords droits.
-      Sur les quatre mires, 114 comparaisons progressent, 9 sont inchangées et 17 régressent.
+- [x] Découpage. Le tracé suit séparément chaque seuil de gris. La simplicité espace les
+      sommets et élimine les petits contours. La fidélité préserve les angles. Les 140 réglages
+      de la série 12 progressent, y compris les 17 en retrait. Écart moyen de 0,67 sur 255.
 - [x] Pinceau à sec. La taille détermine le côté clair ou sombre de la touche. Le détail et
       la texture règlent le choix des couleurs. Les 218 comparaisons de la série 12 donnent
       les mêmes pixels que Photoshop 28.1 sur les mires opaques en RVB 8 bits.
@@ -3186,14 +3186,58 @@ Après le bord, une seule période du déplacement suffit. Sur une image de
 4 096 × 3 072 px avec texture chargée, le pic mémoire du processus de mesure
 passe de 598 640 à 500 328 Kio. Les quatre canaux restent identiques bit à bit.
 
+**Série 33.** Découpage. Reprendre les cinq premières mires et les rendus de la série 12.
+Sur trois d’entre elles, croiser les niveaux 2, 4 et 8 avec les onze valeurs de simplicité
+et les trois fidélités. Les mires géométriques complémentaires isolent la taille des formes,
+les angles, les trous, les diagonales et les seuils de luminosité.
+
+```bash
+banc="$outil/mesures/contours-decoupage"
+for mire in rvb transitions textures rampe coins
+do
+    "$banc/mesurer" "$sortie/decoupage-$mire" > "$sortie/reprise-$mire.csv" || break
+done
+for mire in rvb transitions textures
+do
+    "$banc/diffuse/banc" galerie "$sortie/decoupage-$mire/original.png" "$sortie/contours-$mire" || break
+    "$banc/mesurer" "$sortie/contours-$mire" > "$sortie/contours-$mire.csv" || break
+done
+for mire in carres1 carres2 rectangles ilots isole bord courbes disque jonction bandes pente damier angles-fins
+do
+    case "$mire" in
+        rectangles) lot=largeur ;;
+        bandes|isole) lot="$mire" ;;
+        pente|damier) lot=diffuse ;;
+        *) lot=seuils ;;
+    esac
+    "$banc/$lot/banc" galerie "$banc/$mire.png" "$sortie/contours-$mire" || break
+    "$banc/mesurer" "$sortie/contours-$mire" > "$sortie/contours-$mire.csv" || break
+done
+```
+
+À simplicité 4, un rectangle de 2 × 17 px subsiste et un carré de 9 × 9 px disparaît.
+La longueur du contour détermine ce seuil. La fidélité garde les changements de direction
+les plus marqués, même entre deux sommets régulièrement espacés. Les aplats prennent la
+couleur moyenne des pixels couverts après simplification, puis un lissage sur les quatre
+voisins directs adoucit les bords.
+
+Par rapport à `da5f4f2`, les 175 comparaisons de la série 12 progressent. L’écart RVB moyen
+sur 255 passe de 11,98 à 0,67 sur les quatre premières mires, de 21,40 à 0,67 sur les 17 cas
+auparavant en retrait et de 14,43 à 3,58 sur la mire de coins. Les 297 rendus de la nouvelle
+grille progressent aussi, de 14,91 à 0,67 en moyenne. Certains réglages sont communs aux deux
+séries. Des différences persistent aux jonctions des traits fins et sur les textures.
+Le filtre dynamique reste modifiable dans le document Imagine, le PSD et le PSB. Photoshop
+28.1 relit les 7 niveaux et retrouve son PNG et son composite PSD initiaux au pixel près
+au retour à 4 niveaux avec le mode `dynamique` du banc de contrôle.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
 - [x] Texture incorporée. Les 35 échelles intermédiaires sont vérifiées en série 29.
 - [x] Verre. La déformation avec une texture incorporée est vérifiée en série 30.
 - [x] Verre. Les bords à forte déformation et le grain de Givré et de Toile sont mesurés en série 32.
-- [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
-      fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
+- [x] Découpage. Les textures à deux niveaux, la faible fidélité et les 17 cas en retrait
+      de la série 12 sont vérifiés en série 33.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
 - [x] Réticulation. Les contours à densité nulle sont vérifiés en série 26.

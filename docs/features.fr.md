@@ -972,8 +972,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le lissage médian. Croisillons superpose jusqu’à trois passages de traits en diagonale.
   Couteau à palette reprend la valeur la plus fréquente dans le voisinage. La taille du trait
   détermine aussi la zone où les couleurs se mélangent.
-  Découpage regroupe les tons en aplats et adoucit leurs bords droits. Le tracé des diagonales
-  peut différer de Photoshop, surtout dans les textures fines ou avec peu de niveaux.
+  Découpage dessine les aplats de couleur en suivant chaque seuil de gris. Les raccords de
+  traits fins et certaines textures peuvent encore différer de Photoshop.
   Dans Pinceau à sec, la taille du pinceau règle la zone qui détermine si la touche est claire
   ou sombre. Augmenter le détail conserve les petits motifs. La texture renforce le contraste
   des touches en puisant les couleurs dans les tons extrêmes du voisinage.
@@ -1053,9 +1053,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine relit aussi la direction de Bas-relief des anciens PSD et PSB créés avec Imagine.
   Après modification d’un filtre dynamique, le rendu peut différer de celui de Photoshop, surtout
   sur les textures fines et les contours très contrastés.
-  Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité
-  des contours règle la taille des formes conservées et le nombre de segments. La fidélité des contours
-  règle la précision du tracé dans les détails.
+  Découpage suit les contours à chaque niveau de gris, puis calcule la couleur moyenne de
+  chaque forme. Augmenter la simplicité des contours espace les sommets et supprime les
+  petits contours. Augmenter la fidélité des contours conserve davantage d’angles.
 - Dans les fichiers PSD et PSB, Négatif, Niveaux, Courbes et Teinte/Saturation restent modifiables
   et se recalculent quand le contenu de l'objet change. Tons foncés/Tons clairs conserve aussi les valeurs
   personnalisées, y compris les rayons, la correction colorimétrique et l’écrêtage.

@@ -3007,7 +3007,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         if (sample == SampleType::U8) coloredPencil<uint8_t>(win, e);
         else coloredPencil<float>(win, e);
         break;
-    case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
+    case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity"), sample); break;
     case DryBrush: dryBrush(win, e); break;
     case FilmGrain: filmGrain(win, e, bounds); break;
     case NeonGlow: neonGlow(win, e); break;

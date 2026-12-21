@@ -23339,31 +23339,28 @@ void testFilterGallery()
         // Découpage lit toute l'image
         CHECK(g::reach({g::makeEffect(g::find("cutout"))}) >= 1 << 20);
     }
-    // Découpage : un carré de 6 pixels reste à Simplicité 0 et se fond dans le fond à 10 ; le fond prend sa couleur
-    // moyenne
+    // Les mires de la série 33 mesurent la longueur du contour. Un
+    // rectangle étroit peut subsister quand un carré plus grand disparaît.
     {
-        const int s = 32;
-        img::FloatImage px(static_cast<size_t>(s * s * 4));
-        for (int i = 0; i < s * s; ++i) {
-            const int x = i % s, y = i / s;
-            const bool square = x >= 11 && x < 17 && y >= 11 && y < 17;
-            const float v = square ? 0.9f : 0.2f + ((x * 7 + y * 13) % 5) * 0.01f;
-            for (int c = 0; c < 3; ++c) px[static_cast<size_t>(i * 4 + c)] = v;
-            px[static_cast<size_t>(i * 4 + 3)] = 1;
-        }
-        const auto cut = [&](float simplicity) {
-            img::FloatImage out = px;
-            g::Effect e = g::makeEffect(g::find("cutout"));
-            e.set("numberOfLevels", 6);
-            e.set("edgeSimplicity", simplicity);
-            g::apply({e}, out, s, s, 0, 0, {0, 0, s, s});
-            return out;
+        const auto island = [&](int width, int height, int simplicity) {
+            constexpr int side = 48;
+            img::FloatImage px(side * side * 4, 0.625f);
+            for (int y = 0; y < side; ++y)
+                for (int x = 0; x < side; ++x)
+                    std::fill_n(&px[4 * (y * side + x)], 3, x >= 8 && x < 8 + width && y >= 8 && y < 8 + height ? 1.f : 0.f);
+            auto e = g::makeEffect(g::find("cutout"));
+            e.set("numberOfLevels", 2);
+            e.set("edgeSimplicity", float(simplicity));
+            g::apply({e}, px, side, side, 0, 0, {0, 0, side, side});
+            const int center = 4 * ((8 + height / 2) * side + 8 + width / 2);
+            CHECK(px[center + 3] == 0.625f);
+            return px[center] - px[0];
         };
-        const img::FloatImage kept = cut(0), merged = cut(10);
-        CHECK(kept[static_cast<size_t>((14 * s + 14) * 4)] > 0.8f);
-        CHECK(merged[static_cast<size_t>((14 * s + 14) * 4)] < 0.4f);
-        // Le fond, de tons voisins, devient uni
-        CHECK(std::abs(kept[0] - kept[static_cast<size_t>((s * s - 1) * 4)]) < 1e-5f);
+        CHECK(island(6, 6, 0) == 0 && island(7, 7, 0) > 0.9f);
+        CHECK(island(9, 9, 4) == 0 && island(10, 10, 4) > 0.9f);
+        CHECK(island(2, 16, 4) == 0 && island(2, 17, 4) > 0.75f);
+        CHECK(island(17, 17, 5) == 0 && island(18, 18, 5) > 0.9f);
+        CHECK(island(34, 34, 6) > 0.9f && island(34, 34, 10) == 0);
     }
     // Découpage. À sept bandes, 36 reste dans la première et 37 passe
     // dans la suivante. Vérifier aussi les deux bords d'une marche franche.
@@ -23378,22 +23375,23 @@ void testFilterGallery()
         }
         g::apply({e}, p, 64, 24, 0, 0, {0, 0, 64, 24});
         const auto tone = [&](int x) { return std::lround(255 * p[4 * (12 * 64 + x)]); };
-        CHECK(tone(8) == 18 && tone(24) == 18 && tone(40) == 37);
-        CHECK(tone(46) == 37 && tone(47) == 73 && tone(48) == 219 && tone(49) == 255);
+        // La dernière ligne rejoint le fond sous les deux polygones clairs.
+        CHECK(tone(8) == 23 && tone(24) == 23 && tone(40) == 37);
+        CHECK(tone(46) == 37 && tone(47) == 73 && tone(48) == 218 && tone(49) == 255);
         e.set("numberOfLevels", 2);
         for (bool mirror : {false, true}) {
             const auto corner = [&](int i) {
                 return (i / 64 >= 12 ? 2 : 0) + (((i % 64 >= 32) != mirror) ? 1 : 0);
             };
             for (int i = 0; i < 64 * 24; ++i)
-                std::fill_n(&p[i * 4], 3, std::array{0.1f, 0.6f, 0.8f, 0.3f}[corner(i)]);
+                std::fill_n(&p[i * 4], 3, std::array{26.f, 153.f, 204.f, 77.f}[corner(i)] / 255);
             g::apply({e}, p, 64, 24, -23, 3, {-23, 3, 64, 24});
             for (int i : {6 * 64 + 12, 6 * 64 + 50, 18 * 64 + 12, 18 * 64 + 50})
-                CHECK(std::abs(p[4 * i] - std::array{0.2f, 0.6f, 0.8f, 0.2f}[corner(i)]) < 1e-5f);
+                CHECK((std::lround(255 * p[4 * i]) == std::array{61, 178, 178, 61}[corner(i)]));
         }
     }
-    // Découpage de PhotoCraft. Sur un disque, les sommets du polygone et les fractions de
-    // pixel au bord changent avec la fidélité, sans modifier la transparence.
+    // Sur le disque, aucun angle supplémentaire aux trois fidélités.
+    // Les quatre voisins directs contribuent au bord, sans toucher à l'alpha.
     {
         constexpr int cw = 112, ch = 96;
         img::FloatImage disk(size_t(cw * ch * 4), 1.f);
@@ -23404,7 +23402,6 @@ void testFilterGallery()
                 disk[i] = disk[i + 1] = disk[i + 2] = on ? 1.f : 0.f;
                 disk[i + 3] = float(x) / cw;
             }
-        const float top[]{0.22303f, 0.75f, 0.5f}, side[]{0.08891f, 0.625f, 0.125f};
         for (int f = 1; f <= 3; ++f) {
             auto out = disk;
             auto cut = g::makeEffect(g::find("cutout"));
@@ -23412,31 +23409,48 @@ void testFilterGallery()
             cut.set("edgeSimplicity", 2);
             cut.set("edgeFidelity", float(f));
             g::apply({cut}, out, cw, ch, -40, 35, {-40, 35, cw, ch});
-            CHECK(std::abs(out[(19 * cw + 52) * 4] - top[f - 1]) < 1e-4f);
-            CHECK(std::abs(out[(29 * cw + 31) * 4] - side[f - 1]) < 1e-4f);
-            CHECK(out[(46 * cw + 52) * 4] == 1 && out[0] == 0);
+            CHECK(out[(19 * cw + 52) * 4] == 210.f / 255);
+            CHECK(out[(29 * cw + 31) * 4] == 252.f / 255);
+            CHECK(out[(46 * cw + 52) * 4] == 252.f / 255 && out[0] == 1.f / 255);
             for (size_t i = 3; i < out.size(); i += 4) CHECK(out[i] == disk[i]);
         }
     }
     // Une oblique qui longe le bord gauche de sa zone jusqu'à la dernière ligne contribue
-    // encore au pixel précédent. Valeurs obtenues avec cutout::trace et render de PhotoCraft.
+    // encore au pixel précédent. Mire RVB 8 bits réenregistrée dans Photoshop 28.1.
     {
         constexpr int cw = 257, ch = 223;
         img::FloatImage ramp(size_t(cw * ch * 4), 1.f);
         for (int y = 0; y < ch; ++y)
             for (int x = 0; x < cw; ++x) {
                 const size_t i = size_t((y * cw + x) * 4);
-                ramp[i] = float(x) / cw;
-                ramp[i + 1] = float(y) / ch;
-                ramp[i + 2] = float(x + y) / (cw + ch);
+                ramp[i] = std::round(255.f * x / cw) / 255;
+                ramp[i + 1] = std::round(255.f * y / ch) / 255;
+                ramp[i + 2] = std::round(255.f * (x + y) / (cw + ch)) / 255;
             }
         auto cut = g::makeEffect(g::find("cutout"));
+        // À forte simplification, la fidélité rétablit d'abord le coin
+        // supérieur, puis l'inflexion plus douce de la diagonale.
+        cut.set("numberOfLevels", 2);
+        cut.set("edgeSimplicity", 7);
+        for (int f = 1; f <= 3; ++f) {
+            auto out = ramp;
+            cut.set("edgeFidelity", float(f));
+            g::apply({cut}, out, cw, ch, 0, 0, {0, 0, cw, ch});
+            CHECK(out[253 * 4] == (f == 1 ? 253.f : 171.f) / 255);
+            CHECK((out[(6 * cw + 244) * 4] == std::array{172.f, 171.f, 141.f}[f - 1] / 255));
+        }
         cut.set("numberOfLevels", 4);
         cut.set("edgeSimplicity", 3);
         cut.set("edgeFidelity", 1);
         g::apply({cut}, ramp, cw, ch, 0, 0, {0, 0, cw, ch});
         const size_t i = ((ch - 1) * cw + 8) * 4;
-        CHECK(std::abs(ramp[i] - 0.48996192f) < 1e-5f && std::abs(ramp[i + 2] - 0.4904449f) < 1e-5f);
+        CHECK(ramp[i] == 121.f / 255 && ramp[i + 1] == 228.f / 255 && ramp[i + 2] == 171.f / 255);
+        for (auto depth : {img::SampleType::U16, img::SampleType::F32}) {
+            img::FloatImage swatch{0.33f, 0.331f, 0.332f, 0.75f};
+            g::apply({cut}, swatch, 1, 1, 0, 0, {0, 0, 1, 1}, depth);
+            CHECK(std::abs(swatch[1] - 0.331f) < 1e-6f && swatch[0] < swatch[1] && swatch[1] < swatch[2]);
+            CHECK(swatch[3] == 0.75f);
+        }
     }
     // Jonctions de quatre zones et bords de l'image. Le bleu constant ne doit présenter
     // aucune couture et une valeur non finie ne doit pas contaminer une zone entière.

@@ -890,8 +890,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Accented Edges darkens edges below 25 and lightens them above 25. At 25, median smoothing
   still applies. Crosshatch builds up to three passes of diagonal strokes. Palette Knife uses
   the most frequent local brightness value. Stroke size also controls the area used to blend colors.
-  Cutout groups tones into flat shapes and softens straight edges. Diagonal outlines may
-  differ from Photoshop, especially on fine textures or at low level counts.
+  Cutout traces each tonal threshold to form areas of flat color. Intersections of fine
+  lines and some textures can still differ from Photoshop.
   In Dry Brush, Brush Size sets the area used to decide whether a stroke is light or dark.
   Increasing Brush Detail preserves smaller features. Higher Texture settings increase stroke
   contrast by drawing on the lightest and darkest colors nearby.
@@ -963,8 +963,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine also reads the Bas Relief light direction in older PSD and PSB files created with Imagine.
   After you edit a smart filter, the result may differ from Photoshop, especially in fine textures
   and along high-contrast edges.
-  Cutout turns tonal regions into polygons that share their edges. Edge Simplicity controls the size of
-  retained shapes and the number of segments. Edge Fidelity controls how closely they follow fine detail.
+  Cutout traces outlines at each tonal threshold, then fills each shape with its average
+  color. Higher Edge Simplicity spaces vertices farther apart and removes small outlines.
+  Higher Edge Fidelity retains more corners.
 - In PSD and PSB files, Invert, Levels, Curves and Hue/Saturation stay editable and are recalculated
   when the object's contents change. Shadows/Highlights also retains custom settings, including
   radii, color correction and clipping.
