@@ -1694,7 +1694,49 @@ static void testRasterDicom()
     auto shortFrame = dicomFixture(evr, true, 0, 1, 2, 1, 8, "MONOCHROME2", {0, 1}, "2");
     shortFrame.insert(shortFrame.end(), {0xfc, 0xff, 0xfc, 0xff, 'O', 'B', 0, 0, 0, 0, 0, 0});
     CHECK(!decodeDicom(shortFrame, t, err));
-    // Syntaxe compressée (JPEG…) refusée, comme dans PhotoCraft ; fichier tronqué
+    // Deux images RLE de quatre pixels 16 bits. Le premier plan donne le poids fort.
+    const std::string rle = "1.2.840.10008.1.2.5";
+    std::vector<uint8_t> first(64);
+    first[0] = 2;
+    first[4] = 64;
+    first[8] = 66;
+    first.insert(first.end(), {253, 0x12, 3, 0x34, 0x45, 0x56, 0x67, 0});
+    auto second = first;
+    second[65] = 0xab;
+    const auto packed = [&](const std::vector<uint8_t>& stream, std::string count = "2") {
+        return dicomFixture(rle, true, 0, 1, 4, 1, 16, "MONOCHROME2", stream, count, true);
+    };
+    for (bool offsets : {false, true}) {
+        const auto stream = dicomFragments({first, second}, offsets);
+        size_t seen = 0;
+        CHECK(decodeDicom(packed(stream), t, err, [&](size_t i, size_t count) {
+            CHECK(count == 2 && i == seen);
+            CHECK(t.u16(0) == (i ? 0xab34 : 0x1234) && t.u16(3) == (i ? 0xab67 : 0x1267));
+            ++seen;
+            return true;
+        }));
+        CHECK(seen == 2);
+        CHECK(!decodeDicom(packed(stream, "1"), t, err));
+        auto truncated = stream;
+        truncated.pop_back();
+        CHECK(!decodeDicom(packed(truncated), t, err));
+    }
+    auto badTable = dicomFragments({first, second}, true);
+    ++badTable[12];
+    CHECK(!decodeDicom(packed(badTable), t, err));
+    for (size_t pos : {size_t(0), size_t(4), size_t(8), size_t(64), size_t(66)}) {
+        auto broken = first;
+        broken[pos] = 254;
+        CHECK(!decodeDicom(packed(dicomFragments({broken}, false), "1"), t, err));
+    }
+    // Une ligne par plan de couleur, indépendamment du rangement déclaré des pixels.
+    std::vector<uint8_t> color(64);
+    color[0] = 3;
+    color[4] = 64; color[8] = 66; color[12] = 68;
+    color.insert(color.end(), {255, 24, 255, 57, 255, 98});
+    CHECK(decodeDicom(dicomFixture(rle, true, 1, 1, 2, 3, 8, "RGB", dicomFragments({color}, false), "", true), t, err));
+    CHECK(t.data == (std::vector<uint8_t>{24, 57, 98, 24, 57, 98}));
+    // Syntaxe inconnue et fichier tronqué.
     CHECK(!decodeDicom(dicomFixture("1.2.840.10008.1.2.4", true, 0, 1, 1, 1, 8, "MONOCHROME2", {0}), t, err) && err.find("1.2.840.10008.1.2.4") != std::string::npos);
     for (size_t cut : {size_t(0), size_t(128), size_t(140), mono.size() - 1}) CHECK(!decodeDicom(std::vector<uint8_t>(mono.begin(), mono.begin() + static_cast<std::ptrdiff_t>(cut)), t, err));
 }

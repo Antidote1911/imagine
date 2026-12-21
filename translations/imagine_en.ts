@@ -27003,6 +27003,22 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>DICOM : fragments de pixels illisibles.</source>
+        <translation>DICOM: cannot read the pixel fragments.</translation>
+    </message>
+    <message>
+        <source>DICOM : données de pixels absentes ou incompatibles avec la compression.</source>
+        <translation>DICOM: pixel data is missing or incompatible with the compression.</translation>
+    </message>
+    <message>
+        <source>DICOM : le nombre de fragments RLE ne correspond pas au nombre d’images.</source>
+        <translation>DICOM: the number of RLE fragments does not match the frame count.</translation>
+    </message>
+    <message>
+        <source>DICOM : segment RLE illisible.</source>
+        <translation>DICOM: cannot read an RLE segment.</translation>
+    </message>
+    <message>
         <source>DICOM : nombre d’images invalide.</source>
         <translation>DICOM: invalid number of frames.</translation>
     </message>

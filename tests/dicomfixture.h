@@ -5,7 +5,7 @@
 #include <vector>
 
 // Le fichier de PhotoCraft (codecs/dicom.rs synth) : méta en VR explicite, puis les éléments du groupe 0028 et les pixels
-inline std::vector<uint8_t> dicomFixture(const std::string& ts, bool explicitVr, uint16_t planar, uint16_t rows, uint16_t cols, uint16_t samples, uint16_t bits, std::string photometric, const std::vector<uint8_t>& pixels, std::string frames = {})
+inline std::vector<uint8_t> dicomFixture(const std::string& ts, bool explicitVr, uint16_t planar, uint16_t rows, uint16_t cols, uint16_t samples, uint16_t bits, std::string photometric, const std::vector<uint8_t>& pixels, std::string frames = {}, bool encapsulated = false)
 {
     std::vector<uint8_t> b(128, 0);
     b.insert(b.end(), {'D', 'I', 'C', 'M'});
@@ -36,7 +36,34 @@ inline std::vector<uint8_t> dicomFixture(const std::string& ts, bool explicitVr,
     }
     le16(0x7fe0), le16(0x10);
     if (explicitVr) b.insert(b.end(), {'O', 'B'}), le16(0);
-    le32(static_cast<uint32_t>(pixels.size()));
+    le32(encapsulated ? 0xffffffffu : static_cast<uint32_t>(pixels.size()));
     b.insert(b.end(), pixels.begin(), pixels.end());
+    return b;
+}
+
+// Un fragment par image, avec ou sans table de décalages de base.
+inline std::vector<uint8_t> dicomFragments(const std::vector<std::vector<uint8_t>>& frames, bool offsets)
+{
+    std::vector<uint8_t> b;
+    const auto le32 = [&](uint32_t v) {
+        for (int k = 0; k < 4; ++k) b.push_back(uint8_t(v >> (8 * k)));
+    };
+    le32(0xe000fffe);
+    le32(offsets ? uint32_t(frames.size() * 4) : 0);
+    uint32_t pos = 0;
+    if (offsets) {
+        for (const auto& frame : frames) {
+            le32(pos);
+            pos += 8 + uint32_t(frame.size() + frame.size() % 2);
+        }
+    }
+    for (const auto& frame : frames) {
+        le32(0xe000fffe);
+        le32(uint32_t(frame.size() + frame.size() % 2));
+        b.insert(b.end(), frame.begin(), frame.end());
+        if (b.size() % 2) b.push_back(0);
+    }
+    le32(0xe0ddfffe);
+    le32(0);
     return b;
 }

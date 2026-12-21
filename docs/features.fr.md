@@ -1200,7 +1200,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     dans JPEG, les PSD dans PSD et les TIF dans TIFF. Le bilan par fichier s’enregistre au format texte.
 - Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
 - **Fichier › Scripts › Chargement de plusieurs fichiers DICOM…** crée un document à partir des fichiers
-  non compressés du dossier choisi, sans parcourir les sous-dossiers. Les fichiers `.dcm`, `.dc3`, `.dic`,
+  non compressés ou compressés en RLE sans perte du dossier choisi, sans parcourir les sous-dossiers.
+  Les fichiers `.dcm`, `.dc3`, `.dic`,
   `.dicom` et les fichiers sans extension signés DICM sont triés par nom, en tenant compte des nombres.
   Chaque image devient un calque numéroté, la première en haut. Un fichier à plusieurs images s’ouvre
   aussi de cette façon depuis **Fichier › Ouvrir**. La pile conserve les gris ou passe en RVB si elle
@@ -1347,7 +1348,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine réutilise cette valeur sans l'arrondir au cran affiché. Le document `.imagine` la conserve même
   si vous déplacez ou remplacez le JPEG d'origine.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm (PBM, PGM, PPM, PAM, PFM) : ouverts et enregistrés (image aplatie) ;
-  QOI, PCX et DICOM (non compressé) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
+  QOI, PCX et DICOM (sans compression ou RLE sans perte) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
   seule couche alpha est enregistrée comme alpha du Targa 32 bits. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
   32 bits ; DPX : 8 à 16 bits
 - FITS conserve les informations d'observation, notamment l'objet, le télescope, le temps de pose et les
