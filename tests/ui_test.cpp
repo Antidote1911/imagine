@@ -40368,6 +40368,74 @@ private slots:
         QCOMPARE(d.layer(0).pixels.pixel(30, 5), before.pixel(30, 5));
     }
 
+    void autoImageDefaults()
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("adjust"));
+        const auto clear = [&] {
+            for (const char* k : {"autoAlgorithm", "autoSnapNeutral", "autoShadowClip", "autoHighlightClip", "autoShadow", "autoMidtone", "autoHighlight"})
+                settings.remove(QLatin1String(k));
+        };
+        clear();
+        const auto cleanup = qScopeGuard([&] { clear(); });
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(200, 30, false)->session();
+        const auto band = [&](int x, int w, img::Rgba8 color) { s->doc().layer(0).pixels.fillRect({x, 0, w, 30}, color); };
+        band(0, 2, {0, 0, 0, 255});
+        band(2, 44, {42, 60, 75, 255});
+        band(46, 108, {90, 130, 180, 255});
+        band(154, 42, {166, 192, 230, 255});
+        band(196, 4, {255, 255, 255, 255});
+        s->pixelsChanged(QRect(0, 0, 200, 30));
+        s->commit(QStringLiteral("Test"));
+        const auto original = s->render();
+        const auto apply = [&](const char* id) {
+            w.command(QLatin1String(id))->trigger();
+            const auto result = s->render();
+            s->undo();
+            return result;
+        };
+        const auto factory = apply("image.autoColor");
+        QVERIFY(factory != original);
+        QCOMPARE(s->render(), original);
+        // Une autre méthode est enregistrée pour le bouton Auto. Chaque commande conserve la sienne.
+        settings.setValue(QStringLiteral("autoAlgorithm"), int(img::AutoLevels::Contrast));
+        settings.setValue(QStringLiteral("autoShadow"), QStringLiteral("#0c1722"));
+        settings.setValue(QStringLiteral("autoHighlight"), QStringLiteral("#dee9f4"));
+        settings.setValue(QStringLiteral("autoMidtone"), QStringLiteral("#bf8060"));
+        settings.setValue(QStringLiteral("autoShadowClip"), 1.5);
+        settings.setValue(QStringLiteral("autoHighlightClip"), 2.5);
+        settings.setValue(QStringLiteral("autoSnapNeutral"), false);
+        const auto tone = apply("image.autoTone");
+        const auto contrast = apply("image.autoContrast");
+        QCOMPARE(tone.pixelColor(10, 10), QColor(12, 23, 34));
+        QCOMPARE(tone.pixelColor(160, 10), QColor(222, 233, 244));
+        QCOMPARE(contrast.pixelColor(10, 10).red(), 12);
+        QVERIFY(contrast.pixelColor(10, 10).green() > 23);
+        QCOMPARE(contrast.pixelColor(160, 10).blue(), 244);
+        QVERIFY(contrast != tone);
+        QCOMPARE(apply("image.autoColor"), tone);
+        settings.setValue(QStringLiteral("autoAlgorithm"), int(img::AutoLevels::Color));
+        settings.setValue(QStringLiteral("autoSnapNeutral"), true);
+        QCOMPARE(apply("image.autoTone"), tone);
+        QCOMPARE(apply("image.autoContrast"), contrast);
+        const auto color = apply("image.autoColor");
+        QVERIFY(color.pixelColor(100, 10) != tone.pixelColor(100, 10));
+        settings.setValue(QStringLiteral("autoMidtone"), QStringLiteral("#808080"));
+        QVERIFY(color != apply("image.autoColor"));
+        // Un écrêtage de 1,5 % doit préserver les hautes lumières qui occupent 2 % de la mire.
+        settings.setValue(QStringLiteral("autoHighlightClip"), 1.5);
+        const auto less = apply("image.autoTone");
+        QCOMPARE(less.pixelColor(10, 10), tone.pixelColor(10, 10));
+        QVERIFY(less.pixelColor(160, 10).red() < 222);
+        QCOMPARE(s->render(), original);
+        clear();
+        QCOMPARE(apply("image.autoColor"), factory);
+    }
+
     // Niveaux et Courbes › Auto et Options… (options de correction automatique des couleurs)
     void autoOptions()
     {
@@ -40410,7 +40478,7 @@ private slots:
                 QTRY_VERIFY(left().g > 20);
                 options->reject();
             });
-            dlg->findChild<QPushButton*>(QStringLiteral("levelsAutoOptions"))->click();
+            QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("levelsAuto")), Qt::LeftButton, Qt::AltModifier);
             QTRY_COMPARE(left(), (img::Rgba8{0, 0, 0, 255}));
             // Options… : cible des ombres gris 40, enregistrée par défaut
             QTimer::singleShot(0, [&] {
@@ -40437,13 +40505,23 @@ private slots:
             const auto closeAnyway = qScopeGuard([dlg] {
                 if (dlg->isVisible()) dlg->reject();
             });
-            dlg->findChild<QPushButton*>(QStringLiteral("curvesAuto"))->click();
+            QTimer::singleShot(0, dlg, [&] {
+                auto* options = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(options && options->objectName() == QStringLiteral("autoOptions"));
+                options->reject();
+            });
+            QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("curvesAuto")), Qt::LeftButton, Qt::AltModifier);
+            QTest::mouseClick(dlg->findChild<QPushButton*>(QStringLiteral("curvesAuto")), Qt::LeftButton);
             QTRY_COMPARE(left(), (img::Rgba8{40, 40, 40, 255}));
             QCOMPARE(right(), (img::Rgba8{255, 255, 255, 255}));
             dlg->accept();
         });
         w.command(QStringLiteral("image.adjustments.curves"))->trigger();
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Courbes"));
+        s->undo();
+        w.command(QStringLiteral("image.autoTone"))->trigger();
+        QCOMPARE(left(), (img::Rgba8{40, 40, 40, 255}));
+        QCOMPARE(right(), (img::Rgba8{255, 255, 255, 255}));
         for (const char* k : {"autoAlgorithm", "autoSnapNeutral", "autoShadowClip", "autoHighlightClip", "autoShadow", "autoMidtone", "autoHighlight"})
             QSettings().remove(QStringLiteral("adjust/") + QLatin1String(k));
     }

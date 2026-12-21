@@ -1,4 +1,5 @@
 #include "adjustdialogs.h"
+#include "autooptions.h"
 #include "curveeditor.h"
 #include "curvepresets.h"
 #include "hdrpresets.h"
@@ -1301,35 +1302,6 @@ QSpinBox* levelField(int min, int max, int value)
 
 namespace {
 
-// « Options de correction automatique des couleurs » enregistrées (« Enregistrer comme valeurs par défaut »)
-img::AutoOptions savedAutoOptions()
-{
-    img::AutoOptions o;
-    o.algorithm = static_cast<img::AutoLevels>(std::clamp(remembered(QStringLiteral("autoAlgorithm"), static_cast<int>(o.algorithm)).toInt(), 0, 2));
-    o.snapNeutral = remembered(QStringLiteral("autoSnapNeutral"), o.snapNeutral).toBool();
-    o.shadowClip = remembered(QStringLiteral("autoShadowClip"), o.shadowClip).toFloat();
-    o.highlightClip = remembered(QStringLiteral("autoHighlightClip"), o.highlightClip).toFloat();
-    const auto color = [](const QString& key, const std::array<float, 3>& fallback) {
-        const QColor c(remembered(key, QColor::fromRgbF(fallback[0], fallback[1], fallback[2]).name()).toString());
-        return c.isValid() ? std::array<float, 3>{static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())} : fallback;
-    };
-    o.shadow = color(QStringLiteral("autoShadow"), o.shadow);
-    o.midtone = color(QStringLiteral("autoMidtone"), o.midtone);
-    o.highlight = color(QStringLiteral("autoHighlight"), o.highlight);
-    return o;
-}
-
-void saveAutoOptions(const img::AutoOptions& o)
-{
-    remember(QStringLiteral("autoAlgorithm"), static_cast<int>(o.algorithm));
-    remember(QStringLiteral("autoSnapNeutral"), o.snapNeutral);
-    remember(QStringLiteral("autoShadowClip"), o.shadowClip);
-    remember(QStringLiteral("autoHighlightClip"), o.highlightClip);
-    remember(QStringLiteral("autoShadow"), QColor::fromRgbF(o.shadow[0], o.shadow[1], o.shadow[2]).name());
-    remember(QStringLiteral("autoMidtone"), QColor::fromRgbF(o.midtone[0], o.midtone[1], o.midtone[2]).name());
-    remember(QStringLiteral("autoHighlight"), QColor::fromRgbF(o.highlight[0], o.highlight[1], o.highlight[2]).name());
-}
-
 // Les histogrammes que lit Auto : l'image sous le calque de réglage, ou le calque (dans le cadre de la sélection)
 img::ChannelHistograms autoHistograms(AdjustDialog& dlg, Session* s)
 {
@@ -1555,10 +1527,13 @@ bool runLevels(QWidget* parent, Session* session)
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
     autoButton->setObjectName(QStringLiteral("levelsAuto"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, autoButton);
-    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] { applyAuto(savedAutoOptions()); });
     auto* optionsButton = new QPushButton(QObject::tr("Options…"));
     optionsButton->setObjectName(QStringLiteral("levelsAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
+    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] {
+        if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
+        else applyAuto(savedAutoOptions());
+    });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
         if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
@@ -1736,10 +1711,13 @@ bool runCurves(QWidget* parent, Session* session)
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
     autoButton->setObjectName(QStringLiteral("curvesAuto"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, autoButton);
-    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] { applyAuto(savedAutoOptions()); });
     auto* optionsButton = new QPushButton(QObject::tr("Options…"));
     optionsButton->setObjectName(QStringLiteral("curvesAutoOptions"));
     dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, optionsButton);
+    QObject::connect(autoButton, &QPushButton::clicked, &dlg, [=] {
+        if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) optionsButton->click();
+        else applyAuto(savedAutoOptions());
+    });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
         if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {

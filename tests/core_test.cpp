@@ -18391,6 +18391,14 @@ static void testAutoLevels()
     CHECK(std::abs(contrast.levelsChannels[0].inBlack - 50 / 255.0f) < 0.01f && std::abs(contrast.levelsChannels[0].inWhite - 230 / 255.0f) < 0.01f);
     const img::Adjustment color = img::autoLevels(d.layer(0), d.bounds(), img::AutoLevels::Color);
     CHECK(color.levelsChannels[0].gamma != 1.0f || color.levelsChannels[1].gamma != 1.0f);
+    // L'option explicite du photographe prime même avec l'algorithme de Couleur automatique.
+    const auto h = img::layerHistograms(d.layer(0), d.bounds());
+    img::AutoOptions options{.algorithm = img::AutoLevels::Color};
+    const auto unsnapped = img::autoLevels(h, options);
+    for (const auto& channel : unsnapped.levelsChannels) CHECK(channel.gamma == 1.f);
+    options.snapNeutral = true;
+    const auto snapped = img::autoLevels(h, options);
+    for (size_t i = 0; i < 3; ++i) CHECK(snapped.levelsChannels[i].gamma == color.levelsChannels[i].gamma);
 }
 
 static void testMergeVisible()

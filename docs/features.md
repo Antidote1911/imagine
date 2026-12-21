@@ -859,6 +859,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   ones adjust its falloff. Drag the middle to move the entire range. Left and Right move it by 1°
   or 10° with Shift. Double-click to restore the family's default bounds. The same controls are
   available in Properties. Imagine presets increase or reduce saturation or apply sepia or cyanotype toning.
+- In **Levels** and **Curves**, click **Options…** or **Alt-click Auto** to set
+  the target colors and clipping percentages for shadows and highlights.
+  Select **Save as Defaults** to reuse them in the **Image** menu.
+  **Auto Tone** stretches each channel separately. **Auto Contrast** uses the
+  same black and white points for every channel. Only **Auto Color** also
+  uses the saved **Snap Neutral Midtones** setting.
 - Auto Tone, Auto Contrast and Auto Color; Merge Visible; Select › All Layers, Deselect Layers (also by clicking the empty
   space of the Layers panel or the pasteboard with the Move tool: no layer is active, new layers go to the top)
 

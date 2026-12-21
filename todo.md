@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Corrections automatiques.**
+**Prochain point photo — Niveaux.**
 
-- [ ] Reprendre les valeurs par défaut de Niveaux et Courbes pour les trois commandes
-      automatiques du menu Image.
+- [ ] Choisir un préréglage de Niveaux et échanger les fichiers `.alv` avec Photoshop.
 
 ### Depuis la version 0.32.0
+
+- [x] Corrections automatiques. Utiliser les couleurs cibles et les écrêtages
+      enregistrés pour Ton, Contraste et Couleur automatiques. Vérifications en série 100.
 
 - [x] Dernier filtre. Alt + clic rouvre les réglages mémorisés quand le nom
       du filtre se termine par « … ». Vérifications en série 99.
@@ -689,8 +691,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
       Niveaux et Courbes : « Améliorer la luminosité et le contraste »
       (algorithme par défaut d'Auto dans Photoshop, méthode inconnue) grisé, Auto part du contraste par couche ;
-      « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches) ; les
-      options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
+      « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches).
+      Courbes au crayon :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
       spline d'Imagine). Bouton Auto de Noir et blanc : recherche de
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ;
@@ -4541,6 +4543,19 @@ précédent. Sur un objet dynamique, valider en ajoute un nouveau.
   à 6 pixels puis répétition au clavier, par le menu et par une action enregistrée.
 - Fibres réutilise le motif et les couleurs validés et rend aux outils leurs
   couleurs courantes. Les filtres sans réglages restent à application immédiate.
+
+**Série 100.** Image › Ton, Contraste et Couleur automatiques. Les trois
+commandes reprennent les seuils et les couleurs cibles enregistrés dans
+Niveaux ou Courbes. Chacune garde son algorithme. Seule Couleur automatique
+reprend l’option « Aligner les tons moyens neutres », conformément au
+[guide Adobe](https://helpx.adobe.com/lt/photoshop/using/making-quick-tonal-adjustments.html).
+Alt + clic sur Auto ouvre les options dans les deux boîtes.
+
+- Vérification sur une mire dont les ombres extrêmes représentent 1 % des
+  pixels et les hautes lumières 2 %. Essais avec des seuils différents,
+  des cibles colorées et l’alignement des tons moyens activé puis désactivé.
+- Sans préférence enregistrée, les commandes conservent leur comportement
+  initial. La méthode de calcul des tons moyens repose sur les médianes.
 
 ### PSD et PSB, ce qui reste
 

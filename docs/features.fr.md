@@ -950,6 +950,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les flèches gauche et droite la décalent de 1° ou de 10° avec Maj. Un double-clic rétablit les
   bornes de la famille. Ces commandes sont aussi dans Propriétés. Les préréglages Imagine renforcent
   ou réduisent la saturation, ou appliquent un virage sépia ou cyanotype.
+- Dans **Niveaux** et **Courbes**, cliquez sur **Options…** ou faites **Alt + clic**
+  sur **Auto** pour choisir les couleurs cibles et les seuils d’écrêtage des ombres
+  et des tons clairs. Cochez **Enregistrer comme valeurs par défaut** pour les
+  réutiliser dans le menu **Image**. **Ton automatique** étire les couches séparément,
+  **Contraste automatique** utilise les mêmes points noir et blanc pour toutes les
+  couches. Seule **Couleur automatique** reprend aussi **Aligner les tons moyens neutres**.
 - Ton, Contraste et Couleur automatiques ; Fusionner les calques visibles ; Sélection › Tous les calques, Désélectionner les calques
   (aussi par un clic dans l'espace vide du panneau Calques ou sur le plan de travail avec l'outil Déplacement : aucun calque
   n'est actif, un nouveau calque va en haut de la pile)

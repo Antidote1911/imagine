@@ -1,6 +1,7 @@
 #include "core/psd/psdmap.h"
 #include "toolstate.h"
 #include "session.h"
+#include "autooptions.h"
 #include "diagnostics.h"
 
 #include "core/mockup.h"
@@ -1330,7 +1331,7 @@ bool Session::autoAdjust(img::AutoLevels kind)
     if (!target || !canAdjust()) return false;
     img::Rect area = doc_.hasSelection() ? doc_.selection().bounds() : doc_.bounds();
     area = area.intersected(doc_.bounds());
-    const img::Adjustment adj = img::autoLevels(*target, area, kind);
+    const img::Adjustment adj = img::autoLevels(img::layerHistograms(*target, area), savedAutoOptions(kind));
     return adjust(adj, kind == img::AutoLevels::Tone       ? tr("Ton automatique")
                        : kind == img::AutoLevels::Contrast ? tr("Contraste automatique")
                                                            : tr("Couleur automatique"));

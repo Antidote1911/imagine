@@ -1271,7 +1271,7 @@ Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
         adj.levelsChannels[c].outBlack = std::clamp(o.shadow[c], 0.0f, 1.0f);
         adj.levelsChannels[c].outWhite = std::clamp(o.highlight[c], 0.0f, 1.0f);
     }
-    if (o.snapNeutral || o.algorithm == AutoLevels::Color) {
+    if (o.snapNeutral) {
         // Tons moyens neutres : la médiane de chaque couche vient sur la médiane moyenne (sortie = t^(1/g)), décalée
         // vers la couleur cible des tons moyens (gris 128 : pas de décalage)
         const float med[3] = {medianOf(h[0]), medianOf(h[1]), medianOf(h[2])};
@@ -1291,7 +1291,7 @@ Adjustment autoLevels(const ChannelHistograms& h, const AutoOptions& o)
 Adjustment autoLevels(const Plane& layer, const Rect& area, AutoLevels kind)
 {
     // Image › Ton, Contraste et Couleur automatiques : écrêtage de 0,1 %, couleurs cibles noir, gris, blanc
-    return autoLevels(layerHistograms(layer, area), AutoOptions{.algorithm = kind});
+    return autoLevels(layerHistograms(layer, area), AutoOptions{.algorithm = kind, .snapNeutral = kind == AutoLevels::Color});
 }
 
 Adjustment adjustmentBrushStart(Adjustment::Kind kind)
