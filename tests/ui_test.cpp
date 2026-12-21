@@ -11,6 +11,7 @@
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
 #include "core/lutexport.h"
+#include "core/acv.h"
 #include "core/alv.h"
 #include "core/hdt.h"
 #include "core/heiffile.h"
@@ -40797,6 +40798,59 @@ private slots:
         });
         curves->trigger();
         QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 200);
+        session->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+
+        // Le fichier de Photoshop 28.1 est en version 5. Les coordonnées sont les mêmes qu'en version 4.
+        img::CurveRecords channels{};
+        channels[1] = {{0, 0}, {128 / 255.f, 182 / 255.f}, {1, 1}};
+        channels[2] = {{0, 0}, {128 / 255.f, 86 / 255.f}, {1, 1}};
+        channels[3] = {{0, 1}, {1, 0}};
+        const auto acv = img::writeAcv(channels);
+        QByteArray data(reinterpret_cast<const char*>(acv.data()), qsizetype(acv.size()));
+        QVERIFY(!data.isEmpty());
+        data[1] = 5;
+        const auto v5 = dir.filePath(QStringLiteral("Croisé.ACV"));
+        const auto v4 = dir.filePath(QStringLiteral("Retour.acv"));
+        QFile input(v5);
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        QCOMPARE(input.write(data), data.size());
+        input.close();
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        auto sets = ActionsPanel::defaultSets();
+        sets[0].actions.push_back(img::Action{.name = "Courbes"});
+        panel->setSets(std::move(sets));
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* names = dialog->findChild<QComboBox*>("curvePreset");
+            choose(v5);
+            dialog->findChild<QAction*>("curvePresetLoad")->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Croisé"));
+            dialog->findChild<QComboBox*>("channel")->setCurrentIndex(1);
+            QTRY_COMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{182, 86, 127, 255}));
+            choose(v4);
+            dialog->findChild<QAction*>("curvePresetSave")->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Retour"));
+            dialog->accept();
+        });
+        curves->trigger();
+        panel->stop();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{182, 86, 127, 255}));
+        QFile output(v4);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        data[1] = 4;
+        QCOMPARE(output.readAll(), data);
+        QCOMPARE(settings.value(key).toList().size(), 3);
+        session->undo();
+        settings.remove(key);
+        panel->select({0, 0, -1});
+        panel->play();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{182, 86, 127, 255}));
         session->undo();
         QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
     }

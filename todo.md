@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Courbes.**
+**Prochain point photo — Courbes au crayon.**
 
-- [ ] Échanger les courbes par points avec Photoshop au format `.acv` et conserver
-      le format PhotoCraft pour les courbes au crayon.
+- [ ] Échanger les tracés au crayon avec Photoshop au format `.amp`.
 
 ### Depuis la version 0.32.0
+
+- [x] Courbes. Échanger les courbes par points au format Photoshop `.acv`.
+      Vérifications en série 102.
 
 - [x] Niveaux. Huit préréglages et échange de fichiers Photoshop `.alv`.
       Vérifications en série 101.
@@ -4574,6 +4576,20 @@ a été retiré de la liste.
   Photoshop a chargé puis réenregistré à l’identique les 630 octets d’un
   fichier d’Imagine comportant une composite et trois réglages RVB distincts,
   dont une sortie bleue inversée.
+
+**Série 102.** Image › Réglages › Courbes. Les fichiers Photoshop `.acv`
+complètent les fichiers PhotoCraft `.pcrv`. La liste les garde dans son
+format interne. Les actions retrouvent aussi les courbes des couches qui
+n’étaient pas affichées pendant l’enregistrement.
+
+- Lecture des versions 1 (masque et extension `Crv `), 4 et 5. Écriture
+  en version 4. Entre 2 et 19 points par couche, de 0 à 255. Les entrées
+  doivent rester distinctes après arrondi. Sur une seule couche active,
+  la première courbe du fichier fait foi.
+- Les neuf fichiers de Photoshop 28.1 se réécrivent à l’octet près.
+  Photoshop a chargé puis réenregistré une courbe d’Imagine de 78 octets.
+  Seul le numéro de version a changé de 4 à 5. Relecture de la version 5,
+  export en version 4 et répétition de l’action sur les trois couches RVB.
 
 ### PSD et PSB, ce qui reste
 

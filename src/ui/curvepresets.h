@@ -1,4 +1,4 @@
-// Paramètres prédéfinis de Courbes au format de PhotoCraft (.pcrv).
+// Paramètres prédéfinis de Courbes PhotoCraft (.pcrv) et Photoshop (.acv).
 #pragma once
 
 #include "core/adjust.h"

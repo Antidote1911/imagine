@@ -1614,9 +1614,21 @@ bool runCurves(QWidget* parent, Session* session)
         const int k = channel->currentData().toInt();
         return k == 0 ? state->curveMaster : k == 4 ? state->curveBlack : state->curveChannels[static_cast<size_t>(k - 1)];
     };
+    // Une action doit reproduire aussi les autres couches, même si la liste des préréglages a changé.
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->setObjectName(QStringLiteral("curvesRecorded"));
+    recorded->hide();
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto edited = [=] {
+        curvepresets::edited(presets);
+        record();
+    };
     editor = new CurveEditor([=, &dlg] {
         current() = editor->points();
-        curvepresets::edited(presets);
+        edited();
         dlg.changed();
     });
     // Sortie et Entrée montrent le point choisi
@@ -1706,7 +1718,7 @@ bool runCurves(QWidget* parent, Session* session)
         if (c.size() != 256) c = img::curveToMap({{0, 0}, {1, 1}});
         img::smoothCurveMap(c);
         editor->setPoints(c);
-        curvepresets::edited(presets);
+        edited();
         dlg.changed();
     });
     // Passer d'un mode à l'autre convertit toutes les courbes (PhotoCraft)
@@ -1716,7 +1728,7 @@ bool runCurves(QWidget* parent, Session* session)
         editor->setPencil(pencil);
         smooth->setEnabled(pencil);
         channel->currentIndexChanged(channel->currentIndex());
-        curvepresets::edited(presets);
+        edited();
         dlg.changed();
     };
     QObject::connect(pointsMode, &QToolButton::toggled, &dlg, [=](bool on) {
@@ -1739,7 +1751,7 @@ bool runCurves(QWidget* parent, Session* session)
         state->curvePencil = false;
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
-        curvepresets::edited(presets);
+        edited();
         dlg.changed();
     };
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
@@ -1757,7 +1769,7 @@ bool runCurves(QWidget* parent, Session* session)
         if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
             *state = before;
             channel->currentIndexChanged(channel->currentIndex());
-            curvepresets::edited(presets);
+            edited();
             dlg.changed();
         }
     });
@@ -1769,24 +1781,34 @@ bool runCurves(QWidget* parent, Session* session)
         img::curvesEyedropper(*state, picker, c);
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
-        curvepresets::edited(presets);
+        edited();
         dlg.changed();
     }));
-    curvepresets::populate(presets, channel, [state] { return *state; }, [=, &dlg](const Adjustment& a) {
+    const auto applyPreset = [=, &dlg](const Adjustment& a) {
         *state = a;
         const QSignalBlocker stopPoints(pointsMode), stopPencil(pencilMode);
         (a.curvePencil ? pencilMode : pointsMode)->setChecked(true);
         editor->setPencil(a.curvePencil);
         smooth->setEnabled(a.curvePencil);
         channel->currentIndexChanged(channel->currentIndex());
+        record();
         dlg.changed();
+    };
+    curvepresets::populate(presets, channel, [state] { return *state; }, applyPreset);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::Curves || a->toneSpace != state->toneSpace) return;
+        curvepresets::edited(presets);
+        applyPreset(*a);
     });
+    record();
     dlg.setReset([=] {
         presets->findChild<QComboBox*>(QStringLiteral("curvePreset"))->setCurrentIndex(0);
         showPoints();
         *state = Adjustment{.kind = Adjustment::Kind::Curves, .toneSpace = state->toneSpace};
         if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
         else channel->setCurrentIndex(0);
+        record();
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Courbes"));

@@ -926,8 +926,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Photoshop (`.alv`). Sur une couche isolée, Imagine utilise le réglage de la composite
   du fichier. Les réglages personnels restent disponibles à la prochaine ouverture.
   Les supprimer de la liste conserve leurs fichiers.
-- Dans Courbes, le menu de la roue dentée charge et enregistre les paramètres prédéfinis
-  PhotoCraft (`.pcrv`). Les courbes par points ou au crayon sont conservées par couche.
+- Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
+  PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
+  utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.
+  Pour conserver les 256 valeurs d’un tracé au crayon, choisissez le format PhotoCraft.
   Si le fichier modifie une couche indisponible, Imagine signale l’incompatibilité.
   Le menu déroulant retrouve les courbes enregistrées et chargées. Supprimer un paramètre
   prédéfini de la liste conserve son fichier sur le disque.

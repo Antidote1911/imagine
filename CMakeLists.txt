@@ -139,6 +139,7 @@ add_library(imagine_core STATIC
     src/core/selectmodify.h src/core/selectmodify.cpp
     src/core/selectioncoverage.h
     src/core/adjust.h src/core/adjust.cpp
+    src/core/acv.h src/core/acv.cpp
     src/core/alv.h src/core/alv.cpp
     src/core/hdt.h src/core/hdt.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp

@@ -7,6 +7,7 @@
 #include "core/variables.h"
 #include "core/webexport.h"
 #include "core/hdrmerge.h"
+#include "core/acv.h"
 #include "core/alv.h"
 #include "core/hdt.h"
 #include "core/wideangle.h"
@@ -18376,6 +18377,43 @@ static void testStrokeBand()
     CHECK(frame.at(0, 30) == 255 && frame.at(1, 30) == 255 && frame.at(2, 30) == 0 && frame.at(30, 30) == 0);
 }
 
+static void testCurveFiles()
+{
+    img::CurveRecords channels{};
+    channels[0] = {{0, 0}, {56 / 255.f, 33 / 255.f}, {102 / 255.f, 89 / 255.f}, {179 / 255.f, 204 / 255.f}, {1, 1}};
+    channels[1] = {{0, .2f}, {.42f, .31f}, {1, .82f}};
+    channels[2] = {{0, 0}, {.35f, .48f}, {1, 1}};
+    channels[3] = {{0, 1}, {.8f, .3f}, {1, 0}};
+    auto data = img::writeAcv(channels);
+    CHECK(data.size() == 78);
+    if (data.size() != 78) return;
+    CHECK(data[1] == 4 && data[3] == 5 && data[5] == 5 && data[11] == 33 && data[13] == 56);
+    const auto parsed = img::readAcv(data);
+    CHECK(parsed && (*parsed)[0] == channels[0] && (*parsed)[4].empty() && img::writeAcv(*parsed) == data);
+    // Photoshop 28.1 conserve toutes les coordonnées et passe le numéro de version à 5.
+    data[1] = 5;
+    CHECK(img::readAcv(data) == parsed);
+    for (size_t size = 0; size < data.size(); ++size) CHECK(!img::readAcv(std::span(data).first(size)));
+    for (const auto& [pos, value] : std::array<std::pair<int, int>, 7>{{{1, 2}, {3, 0}, {3, 63}, {5, 1}, {5, 20}, {10, 1}, {13, 0}}}) {
+        auto wrong = data;
+        wrong[pos] = static_cast<uint8_t>(value);
+        CHECK(!img::readAcv(wrong));
+    }
+    // Version 1 : la composite et le vert dans le masque, le noir dans l'extension.
+    std::vector<uint8_t> legacy{0, 1, 0, 5, 0, 2, 0, 0, 0, 0, 0, 255, 0, 255, 0, 2, 0, 9, 0, 0, 0, 210, 0, 255};
+    const auto green = img::readAcv(legacy);
+    CHECK(green && (*green)[1].empty() && (*green)[2].size() == 2 && (*green)[2][0].second == 9 / 255.f);
+    legacy.insert(legacy.end(), {'C', 'r', 'v', ' ', 0, 4, 0, 0, 0, 1, 0, 4, 0, 2, 0, 77, 0, 0, 0, 222, 0, 255});
+    const auto ink = img::readAcv(legacy);
+    CHECK(ink && (*ink)[4].size() == 2 && (*ink)[4][0].second == 77 / 255.f);
+    legacy[35] = 63;
+    CHECK(!img::readAcv(legacy));
+    channels[4] = {{0, 0}, {.5f, 1}, {.5001f, 0}, {1, 1}};
+    CHECK(img::writeAcv(channels).empty()); // entrées confondues à la précision du fichier
+    channels[4] = {{0, 0}, {1, std::numeric_limits<float>::quiet_NaN()}};
+    CHECK(img::writeAcv(channels).empty());
+}
+
 static void testLevelsFiles()
 {
     img::LevelRecords levels{};
@@ -18403,7 +18441,7 @@ static void testLevelsFiles()
         CHECK(!img::readAlv(wrong));
     }
     auto reserved = data;
-    std::fill(reserved.begin() + 272, reserved.begin() + 292, 0);
+    for (size_t i = 272; i < 292; ++i) reserved.at(i) = 0;
     CHECK(img::readAlv(reserved));
     levels[2].gamma = std::numeric_limits<float>::quiet_NaN();
     CHECK(img::writeAlv(levels).empty());
@@ -28374,6 +28412,7 @@ int main()
     testStackStats();
     testMergeVisible();
     testExactMerge();
+    testCurveFiles();
     testLevelsFiles();
     testAutoLevels();
     testStrokeBand();
