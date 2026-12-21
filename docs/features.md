@@ -857,8 +857,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In Chrome, Detail and Smoothness control the position and width of reflections along changes
   in gray levels. Halftone Pattern aligns dots and lines to the document and places concentric
   circles at its center. Contrast uses the histogram of the entire pattern.
-  Charcoal and Colored Pencil leave the paper visible in flat areas. Paper Brightness in Colored
-  Pencil ranges from black to white. Stamp reinforces the shadow side of edges and removes
+  Charcoal and Colored Pencil apply pigment along diagonals and leave the paper visible in flat areas.
+  In Charcoal, Light/Dark Balance shifts the black point and Detail sets the range of grays between
+  the two colors. In Colored Pencil, Paper Brightness ranges from black to white. At zero pressure,
+  only the paper remains visible. In 16-bit and 32-bit documents, both filters preserve shades
+  between 8-bit values when blending and sharpening the strokes.
+  Stamp reinforces the shadow side of edges and removes
   isolated dots. Smoothing rounds the marks before applying the foreground and background colors.
   In Note Paper, Image Balance divides the image between the foreground and background hues.
   Relief emphasizes changes in the height of the paper and its grain. With Graininess at zero,

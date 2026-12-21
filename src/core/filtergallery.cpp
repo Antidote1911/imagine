@@ -328,7 +328,6 @@ void gaussBlurN(float* buf, size_t w, size_t h, size_t n, float sigma)
 }
 
 void blur1(std::vector<float>& p, int w, int h, float sigma) { gaussBlurN(p.data(), static_cast<size_t>(w), static_cast<size_t>(h), 1, sigma); }
-void blur3(std::vector<Px>& c, int w, int h, float sigma) { gaussBlurN(c.data()->data(), static_cast<size_t>(w), static_cast<size_t>(h), 3, sigma); }
 
 // Moyenne glissante de rayon r pas le long de la direction d ((1,0), (0,1), (1,1) ou (1,-1)), n couches
 void lineBlur(float* buf, size_t n, int w, int h, std::pair<int, int> d, size_t r)
@@ -990,10 +989,10 @@ struct StrokeHistogram {
 
 inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
 
-template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
+template <class T, class Sample>
+std::vector<T> diagonalRank(int w, int h, int length, int rank, int direction, int columns, Sample sample)
 {
     constexpr bool mono = std::is_same_v<T, uint8_t>;
-    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     std::vector<T> result(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(w + h - 1), [&](size_t line) {
         const int start = static_cast<int>(line);
@@ -1001,11 +1000,11 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         int y = std::max(0, start - w + 1);
         std::array<StrokeHistogram, mono ? 1 : 3> hist;
         const auto update = [&](int offset, int delta) {
-            const int xx = win.x0 - margin + x + offset * direction - (direction < 0 && length % 2 == 0 ? 1 : 0);
-            const int yy = win.y0 - margin + y + offset;
+            const int xx = x + offset * direction - (direction < 0 && length % 2 == 0 ? 1 : 0);
+            const int yy = y + offset;
             for (int col = 0; col < columns; ++col) {
-                const auto p = win.at(xx - col, yy);
-                if constexpr (mono) hist[0].add(strokeValue(p), delta);
+                const auto p = sample(xx - col, yy);
+                if constexpr (mono) hist[0].add(p, delta);
                 else
                     for (size_t c = 0; c < 3; ++c) hist[c].add(strokeByte(p[c]), delta);
             }
@@ -1025,6 +1024,16 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         }
     });
     return result;
+}
+
+template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
+{
+    const auto sample = [&](int x, int y) {
+        const auto p = win.at(win.x0 - margin + x, win.y0 - margin + y);
+        if constexpr (std::is_same_v<T, uint8_t>) return strokeValue(p);
+        else return p;
+    };
+    return diagonalRank<T>(win.w + 2 * margin, win.h + 2 * margin, length, rank, direction, columns, sample);
 }
 
 // L'accentuation en croix lit un pixel supplémentaire autour des traits.
@@ -1551,14 +1560,18 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
 
 // Dans la galerie, les deux contributions sont arrondies séparément.
 // Cette différence apparaît avec une encre ou un papier colorés.
+uint8_t galleryMixByte(int a, int b, int amount)
+{
+    const int first = (a * (255 - amount) + 127) / 255;
+    const int second = (b * amount + 127) / 255;
+    return static_cast<uint8_t>(first + second);
+}
+
 Px galleryMix(const Px& a, const Px& b, int amount)
 {
     Px out;
-    for (size_t c = 0; c < 3; ++c) {
-        const int first = (strokeByte(a[c]) * (255 - amount) + 127) / 255;
-        const int second = (strokeByte(b[c]) * amount + 127) / 255;
-        out[c] = static_cast<float>(first + second) / 255;
-    }
+    for (size_t c = 0; c < 3; ++c)
+        out[c] = static_cast<float>(galleryMixByte(strokeByte(a[c]), strokeByte(b[c]), amount)) / 255;
     return out;
 }
 
@@ -1973,13 +1986,17 @@ int sumiReturn(const float* center, int stride)
     return toInt(second);
 }
 
+// Les marches de gris montrent deux changements de pente, à 5 et 7.
+int strokeGain(int pressure)
+{
+    return std::max({5 * pressure, 10 * pressure - 25, 20 * pressure - 95});
+}
+
 void sumiE(Win& win, const Effect& e)
 {
     const int width = toInt(std::round(e.get("strokeWidth")));
-    const int pressure = toInt(std::round(e.get("strokePressure")));
+    const int gain = strokeGain(toInt(std::round(e.get("strokePressure"))));
     const float contrast = e.get("contrast");
-    // Les marches de gris montrent deux changements de pente, à 5 et 7.
-    const int gain = std::max({5 * pressure, 10 * pressure - 25, 20 * pressure - 95});
     // Le retour lit deux pixels à gauche, après un lissage de rayon un.
     constexpr int pad = 3;
     const int w = win.w + 2 * pad, h = win.h + 2 * pad;
@@ -2412,74 +2429,151 @@ void stamp(Win& win, const Effect& e)
     });
 }
 
-// Sur les mires à gradins, Fusain et Crayon de couleur laissent le papier
-// intact dans les aplats et sur les rampes régulières. Une rupture de pente
-// isolée n'apparaît qu'avec un trait assez large. Les détails rapprochés
-// (grain et croisements de traits) sont visibles dès la première largeur.
-int markRadius(const Effect& e)
+// L'accentuation en croix prend un pixel, le trait sur quinze lignes
+// en prend huit à gauche, puis le lissage 3 × 3 en prend un de plus.
+// Le premier trait de pression porte sur neuf lignes et trois colonnes.
+constexpr int pencilMargin = 1 + 8 + 1;
+constexpr int pressureMargin = 4 + 1;
+
+int pencilWidth(const Effect& e)
 {
-    const float width = e.filter == Charcoal ? e.get("charcoalThickness") : e.get("pencilWidth");
-    return std::max(2, toInt(std::round(width * 0.75f)));
+    return toInt(std::round(e.get(e.filter == Charcoal ? "charcoalThickness" : "pencilWidth")));
 }
 
-void sketchMarks(Win& win, const Effect& e)
+std::vector<uint8_t> pencilPressure(const Win& win, int width, int margin, int gain)
 {
-    const bool charcoal = e.filter == Charcoal;
-    const float width = charcoal ? e.get("charcoalThickness") : e.get("pencilWidth");
-    const float detail = charcoal ? e.get("detail") / 5 : 1;
-    const int radius = markRadius(e);
-    const auto grey = sketchGrey(win);
-    const size_t w = static_cast<size_t>(win.w), h = static_cast<size_t>(win.h);
-    std::vector<float> marks(grey.size());
-    // Distinguer une marche isolée d'une texture. Le rayon du trait varie
-    // avec sa largeur, celui de l'analyse du grain reste fixé à deux pixels.
-    std::vector<Px> texture(grey.size());
-    auto local = grey;
-    if (charcoal) {
-        blur1(local, win.w, win.h, 1.5f);
-    } else {
-        blur3(win.c, win.w, win.h, 1.5f);
-        for (size_t i = 0; i < local.size(); ++i) local[i] = 85 * (win.c[i][0] + win.c[i][1] + win.c[i][2]);
-    }
-    const float cutoff = 2 + 5 * (1 - detail);
-    const float limit = 12 * width + 6;
-    const float fine = 1 - smoothstep(4, 6, width);
-    each(win, [&](size_t i, int x, int y) {
-        const size_t left = x == win.x0 ? i : i - 1, right = x == win.x0 + win.w - 1 ? i : i + 1;
-        const size_t top = y == win.y0 ? i : i - w, bottom = y == win.y0 + win.h - 1 ? i : i + w;
-        const float change = std::abs(grey[left] + grey[right] - 2 * grey[i]) + std::abs(grey[top] + grey[bottom] - 2 * grey[i]);
-        const float slope = 0.5f * std::hypot(local[right] - local[left], local[bottom] - local[top]);
-        texture[i] = {smoothstep(2, 10, change), std::abs(grey[i] - local[i]), slope};
-        // Un trait fin dépose moins de matière sur les grands écarts de ton.
-        const float hard = smoothstep(limit, 2 * limit, change);
-        marks[i] = smoothstep(cutoff, cutoff + 8, change) * (1 - 0.55f * fine * hard);
-    });
-    boxBlurN(marks, w, h, 1, static_cast<size_t>(radius));
-    boxRows(texture.data()->data(), w, h, 3, 2);
-    boxCols(texture.data()->data(), w, h, 3, 2);
-    const float narrow = 1 - smoothstep(1, charcoal ? 3.f : 3.5f, width);
-    const float band = 2 / static_cast<float>(2 * radius + 1);
-    const float balance = charcoal ? e.get("lightDarkBalance") / 100 : 0;
-    const float pressure = charcoal ? 0 : e.get("strokePressure") / 8;
-    const float paper = charcoal ? 0 : std::round(e.get("paperBrightness") * 255 / 50) / 255;
-    const float mid = 64 + 24 * detail + 47 * balance;
-    const float broad = charcoal ? smoothstep(2, 5, width) * smoothstep(0.1f, 0.6f, balance + width * 0.02f) : smoothstep(2, 6, width);
-    const float threshold = std::lerp(0.35f * band, 0.41f, narrow);
-    const float full = std::lerp(1.35f * band, 0.78f, narrow);
-    each(win, [&](size_t i, int, int) {
-        const auto [grain, deviation, slope] = texture[i];
-        const float coverage = std::max({smoothstep(threshold, full, marks[i]), smoothstep(0.66f, 0.93f, grain),
-                                         broad * smoothstep(1.3f, 5, slope), 0.8f * (1 - narrow) * smoothstep(6, 14, deviation)});
-        if (charcoal) {
-            const float tone = smoothstep(mid - 36, mid + 36, 0.8f * local[i] + 0.2f * grey[i]);
-            const float light = std::lerp(tone, 0.5f + 0.35f * (local[i] - 128) / 128 - 0.2f * (balance - 0.5f), smoothstep(30, 55, deviation));
-            win.c[i] = mix(e.background, e.foreground, coverage * (1 - light));
-        } else {
-            // Le réglage du papier est un gris absolu. La pression rapproche
-            // progressivement le trait de la couleur du dessin.
-            const float amount = coverage * std::min(1.f, pressure * (0.6f + 1.1f * marks[i]));
-            win.c[i] = map(win.c[i], [&](float v) { return clamp01(std::lerp(paper, v, amount)); });
+    const int pad = margin + pressureMargin + width;
+    const int w = win.w + 2 * pad, h = win.h + 2 * pad;
+    auto tone = sketchGrey(win, pad);
+    squareAverage(tone, w, h, 2 * width + 1, 1);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < w; ++x) {
+            const int value = sketchTone(row[std::clamp(x - pad, 0, win.w - 1)]);
+            float& v = tone[y * w + x];
+            v = static_cast<float>(std::clamp((toInt(v) - value) * gain, 0, 255));
         }
+    });
+    // Le huitième dépôt le plus fort parmi 27 échantillons fixe la
+    // pression. La colonne du milieu passe par le pixel courant.
+    const int offset = pressureMargin + width;
+    return diagonalRank<uint8_t>(win.w + 2 * margin, win.h + 2 * margin, 9, 19, -1, 3, [&](int x, int y) {
+        return toInt(tone[static_cast<size_t>(y + offset) * w + (x + offset + 1)]);
+    });
+}
+
+// Le fusain utilise le gris de la source. Pour le crayon de couleur,
+// traiter un canal à la fois limite la mémoire des deux diagonales.
+template <class T> std::vector<T> pencilMarks(const Win& win, const std::vector<uint8_t>& pressure, T paper, int channel)
+{
+    const bool charcoal = channel < 0;
+    const int w = win.w + (charcoal ? 2 : 0), h = win.h + (charcoal ? 2 : 0);
+    const int stride = w + 2 * pencilMargin, rows = h + 2 * pencilMargin;
+    std::vector<T> pigment(pressure.size());
+    const int pad = pencilMargin + (charcoal ? 1 : 0);
+    parallelFor(static_cast<size_t>(rows), [&](size_t y) {
+        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < stride; ++x) {
+            const auto& p = row[std::clamp(x - pad, 0, win.w - 1)];
+            const size_t i = y * stride + x;
+            if constexpr (std::is_same_v<T, float>) {
+                const float source = charcoal ? 85 * (p[0] + p[1] + p[2]) : 255 * p[channel];
+                pigment[i] = std::lerp(paper, std::isfinite(source) ? source : 0.f, static_cast<float>(pressure[i]) / 255);
+            } else {
+                pigment[i] = galleryMixByte(paper, charcoal ? sketchTone(p) : strokeByte(p[channel]), pressure[i]);
+            }
+        }
+    });
+    // En 8 bits, le crayon arrondit la moyenne et le fusain la tronque.
+    const int pitch = stride - 2;
+    std::vector<T> smooth(static_cast<size_t>(pitch) * (rows - 2));
+    parallelFor(static_cast<size_t>(rows - 2), [&](size_t y) {
+        const auto col = [&](int x) {
+            const size_t i = y * stride + x;
+            return pigment[i] + pigment[i + stride] + pigment[i + 2 * stride];
+        };
+        auto a = col(0), b = col(1);
+        for (int x = 0; x < pitch; ++x) {
+            const auto c = col(x + 2);
+            if constexpr (std::is_same_v<T, float>) smooth[y * pitch + x] = (a + b + c) / 9;
+            else smooth[y * pitch + x] = static_cast<uint8_t>((a + b + c + (charcoal ? 0 : 4)) / 9);
+            a = b;
+            b = c;
+        }
+    });
+    const auto sample = [&](int x, int y) { return smooth[static_cast<size_t>(y + 8) * pitch + (x + 8)]; };
+    const auto strokes = [&](int direction) {
+        if constexpr (std::is_same_v<T, uint8_t>) {
+            return diagonalRank<uint8_t>(w + 2, h + 2, 15, 15, direction, 2, sample);
+        } else {
+            // Le classement sur 256 cases perdrait les nuances d'un
+            // document 16 ou 32 bits. Sélectionner le même rang en flottants.
+            std::vector<float> out(static_cast<size_t>(w + 2) * (h + 2));
+            parallelFor(static_cast<size_t>(h + 2), [&](size_t y) {
+                std::array<float, 30> values;
+                for (int x = 0; x < w + 2; ++x) {
+                    auto next = values.begin();
+                    for (int j = -7; j <= 7; ++j) {
+                        *next++ = sample(x + direction * j, static_cast<int>(y) + j);
+                        *next++ = sample(x + direction * j - 1, static_cast<int>(y) + j);
+                    }
+                    std::nth_element(values.begin(), values.begin() + 15, values.end());
+                    out[y * (w + 2) + x] = values[15];
+                }
+            });
+            return out;
+        }
+    };
+    auto down = strokes(1);
+    const auto up = strokes(-1);
+    for (size_t i = 0; i < down.size(); ++i) down[i] = static_cast<T>((down[i] + up[i]) / 2);
+    pigment.resize(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t j = (y + 1) * (w + 2) + x + 1;
+            const auto neighbors = down[j - 1] + down[j + 1] + down[j - (w + 2)] + down[j + (w + 2)];
+            const auto v = 9 * down[j] - 2 * neighbors;
+            pigment[y * w + x] = static_cast<T>(std::clamp<decltype(+v)>(v, 0, 255));
+        }
+    });
+    return pigment;
+}
+
+template <class T> void coloredPencil(Win& win, const Effect& e)
+{
+    const int gain = strokeGain(toInt(std::round(e.get("strokePressure"))));
+    const float brightness = e.get("paperBrightness") * 255 / 50;
+    const T paper = static_cast<T>(std::is_same_v<T, float> ? brightness : std::round(brightness));
+    if (gain == 0) {
+        std::fill(win.c.begin(), win.c.end(), grey(static_cast<float>(paper) / 255));
+        return;
+    }
+    const auto pressure = pencilPressure(win, pencilWidth(e), pencilMargin, gain);
+    for (int c = 0; c < 3; ++c) {
+        const auto marks = pencilMarks(win, pressure, paper, c);
+        each(win, [&](size_t i, int, int) { win.c[i][c] = static_cast<float>(marks[i]) / 255; });
+    }
+}
+
+template <class T> void charcoal(Win& win, const Effect& e)
+{
+    const auto pressure = pencilPressure(win, pencilWidth(e), pencilMargin + 1, strokeGain(8));
+    auto marks = pencilMarks(win, pressure, T(128), -1);
+    // La balance déplace le noir. Le détail élargit la plage de gris
+    // jusqu'à la valeur du papier. Le lissage 2 × 2 vient en dernier.
+    const int low = 50 + 73 * toInt(std::round(e.get("lightDarkBalance"))) / 100;
+    constexpr int ranges[] = {5, 15, 25, 35, 50, 65};
+    const int span = std::min(128 - low, ranges[toInt(std::round(e.get("detail")))]);
+    for (auto& v : marks) {
+        if constexpr (std::is_same_v<T, float>) v = clamp01((v - static_cast<float>(low)) / static_cast<float>(span));
+        else v = static_cast<uint8_t>(std::clamp((v - low) * 255 / span, 0, 255));
+    }
+    const int w = win.w + 2;
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + 1) * w + (x - win.x0 + 1);
+        const auto level = (marks[j] + marks[j - 1] + marks[j - w] + marks[j - w - 1]) / 4;
+        if constexpr (std::is_same_v<T, float>) win.c[i] = mix(e.foreground, e.background, level);
+        else win.c[i] = galleryMix(e.foreground, e.background, level);
     });
 }
 
@@ -2671,7 +2765,7 @@ int reach(const std::vector<Effect>& effects)
         int r = 0;
         switch (e.filter) {
         case ColoredPencil:
-        case Charcoal: r = std::max(markRadius(e) + 1, gs(1.5f) + 3); break;
+        case Charcoal: r = pencilWidth(e) + pressureMargin + pencilMargin + (e.filter == Charcoal ? 1 : 0); break;
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
         case DryBrush: r = std::max(5 + toInt(std::round(g("brushSize"))), 15 - toInt(std::round(g("brushDetail")))) / 2; break;
         case FilmGrain: r = g("intensity") >= 0.5f ? 1 << 20 : 0; break;
@@ -2739,7 +2833,7 @@ int reach(const std::vector<Effect>& effects)
 
 namespace {
 
-void applyEffect(const Effect& e, Win& win, const Rect& bounds)
+void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sample)
 {
     const auto g = [&](const char* k) { return e.get(k); };
     const int w = win.w, h = win.h;
@@ -2747,7 +2841,10 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     const size_t count = win.c.size();
     switch (e.filter) {
     // ---- Artistiques
-    case ColoredPencil: sketchMarks(win, e); break;
+    case ColoredPencil:
+        if (sample == SampleType::U8) coloredPencil<uint8_t>(win, e);
+        else coloredPencil<float>(win, e);
+        break;
     case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
     case DryBrush: dryBrush(win, e); break;
     case FilmGrain: filmGrain(win, e, bounds); break;
@@ -2825,7 +2922,10 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     // ---- Esquisse (premier plan : encre ; arrière-plan : papier)
     case BasRelief: basRelief(win, e, bounds); break;
     case ChalkCharcoal: chalkCharcoal(win, e, bounds); break;
-    case Charcoal: sketchMarks(win, e); break;
+    case Charcoal:
+        if (sample == SampleType::U8) charcoal<uint8_t>(win, e);
+        else charcoal<float>(win, e);
+        break;
     case Chrome: chrome(win, e); break;
     case ConteCrayon: conteCrayon(win, e); break;
     case GraphicPen: {
@@ -2922,14 +3022,14 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
 
 } // namespace
 
-void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int x0, int y0, const Rect& bounds)
+void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int x0, int y0, const Rect& bounds, SampleType sample)
 {
     if (w <= 0 || h <= 0) return;
     if (std::none_of(effects.begin(), effects.end(), [](const Effect& e) { return e.visible; })) return;
     Win win{x0, y0, w, h, std::vector<Px>(static_cast<size_t>(w) * static_cast<size_t>(h))};
     for (size_t i = 0; i < win.c.size(); ++i) win.c[i] = {px[4 * i], px[4 * i + 1], px[4 * i + 2]};
     for (const Effect& e : effects)
-        if (e.visible) applyEffect(e, win, bounds);
+        if (e.visible) applyEffect(e, win, bounds, sample);
     for (size_t i = 0; i < win.c.size(); ++i)
         for (size_t c = 0; c < 3; ++c) {
             const float v = win.c[i][c];

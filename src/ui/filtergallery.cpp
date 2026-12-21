@@ -346,7 +346,7 @@ FilterFn galleryRender(const std::vector<g::Effect>& stack, img::Rect docBounds)
             e.background = img::documentRgb(&c, e.background);
             e.color = img::documentRgb(&c, e.color);
         }
-        g::apply(effects, px, w, h, x0, y0, docBounds);
+        g::apply(effects, px, w, h, x0, y0, docBounds, c.format.sample);
     };
     return {render, reach, {img::FilterSamples::Rgb, exact, {}}};
 }
@@ -394,9 +394,9 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
 
     // ---- Aperçu
     PluginPreview::Process process;
-    process.apply = [docBounds](img::FloatImage& px, const img::Rect& context, const img::json::Value& params) {
+    process.apply = [docBounds, sample = session->doc().color.format.sample](img::FloatImage& px, const img::Rect& context, const img::json::Value& params) {
         State s;
-        if (decodeState(QString::fromStdString(params.toString()), s)) g::apply(s.stack, px, context.w, context.h, context.x, context.y, docBounds);
+        if (decodeState(QString::fromStdString(params.toString()), s)) g::apply(s.stack, px, context.w, context.h, context.x, context.y, docBounds, sample);
     };
     process.overlap = [](const img::json::Value& params) {
         State s;

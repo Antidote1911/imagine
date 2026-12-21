@@ -129,6 +129,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Bas-relief et Emballage plastique. La projection des pentes et l’arrondi du reflet
       reproduisent les 934 rendus de référence de la série 21 au pixel près.
 
+- [x] Fusain et Crayon de couleur. La pression dépend des ruptures de ton sur une diagonale.
+      Les 1 282 comparaisons de la série 22 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2653,6 +2656,63 @@ et l’intensité du reflet de 15 à 6. Les réglages et le rendu sont conservé
 PSD et PSB. Photoshop relit les changements. Après réinitialisation, les deux PNG sont
 identiques aux originaux et aux composites des PSD réenregistrés.
 
+**Série 22.** Fusain et Crayon de couleur. Les cinq grandes mires de la série 17 reçoivent
+60 réglages de Fusain et 70 de Crayon de couleur. Les sept mires complémentaires couvrent
+les diagonales, les croisements, les petites images, le bruit et des marches d’un seul niveau.
+La mire de bandes alterne des traits clairs et sombres à différentes fréquences.
+
+```bash
+banc="$outil/mesures/crayons"
+for test in rvb transitions textures rampe coins gris seuils obliques temoin carre biseau encrage \
+            pression-gris pression-seuils pression-encrage pression-transitions pression-bandes gamme couleurs
+do
+    mire=${test#pression-}
+    mesure="$banc/mesurer"
+    case "$mire" in
+        rvb|transitions|textures|rampe|coins) source="$sortie/craie-$mire/original.png" ;;
+        biseau|encrage) source="$outil/mesures/biseaux/$mire.png" ;;
+        bandes) source="$banc/bandes.png" ;;
+        gamme|couleurs) source="$sortie/craie-textures/original.png" ;;
+        *) source="$outil/mesures/encres/$mire.png" ;;
+    esac
+    case "$test" in
+        rvb|transitions|textures|rampe|coins) lanceur="$banc/banc" ;;
+        pression-*) lanceur="$banc/humidite/banc" ;;
+        gamme) lanceur="$banc/gamme/banc" ;;
+        couleurs) lanceur="$banc/couleurs/banc"
+            mesure="$banc/mesurer-couleurs" ;;
+        *) lanceur="$banc/mottes/banc" ;;
+    esac
+    cible="$sortie/crayons-$test"
+    "$lanceur" galerie "$source" "$cible" || break
+    "$mesure" "$cible" > "$cible.csv" || break
+done
+```
+
+Par rapport à `1e55f93`, l’écart moyen par canal sur les cinq grandes mires passe de
+14,70 à zéro pour Fusain et de 16,95 à zéro pour Crayon de couleur. Les 600 rendus
+de Fusain et les 682 de Crayon de couleur sont identiques au pixel près. Ces nombres
+incluent les 101 positions de la balance, 50 combinaisons supplémentaires de détail
+et de balance, 16 essais en couleur et 220 comparaisons de pression sur cinq mires.
+Les 505 contrôles de Contour encré et de Sumi-e sur les cinq grandes mires restent exacts.
+
+Les références Photoshop sont en RVB 8 bits. Dans Imagine, les documents 16 et 32 bits
+gardent les nuances du pigment pendant le mélange, le lissage, le classement des deux
+diagonales et l’accentuation. Deux damiers séparés d’un quart de niveau sur 255 donnent
+le même rendu en 8 bits et restent distincts en profondeur native. Le test d’interface
+couvre aussi le CMJN, Lab et les niveaux de gris en 16 bits.
+
+Le huitième dépôt le plus fort d’une diagonale de 9 × 3 pixels fixe la pression.
+Le mélange du papier et du pigment précède le lissage sur 3 × 3 et les deux traits
+de quinze lignes. Le crayon arrondit le lissage et le fusain le tronque. Pour Fusain,
+le noir passe de 50 à 123 selon la balance. Les six niveaux de détail étendent la
+plage de gris de 5, 15, 25, 35, 50 ou 65 niveaux, sans dépasser le gris 128 du papier.
+
+Sur les objets dynamiques de la série 6, l’épaisseur du fusain passe de 3 à 5 et la
+largeur du crayon de 4 à 8. Les réglages et le rendu sont conservés en .imagine, PSD
+et PSB. Photoshop relit les changements. Après retour aux réglages initiaux, le rendu
+est identique au PNG d’origine et au composite du PSD réenregistré pour les deux filtres.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2673,7 +2733,7 @@ identiques aux originaux et aux composites des PSD réenregistrés.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de
       Fresque et d’Aquarelle sur les détails fins.
 - [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
-- [ ] Affiner le grain de Fusain et de Crayon de couleur sur les textures.
+- [x] Fusain et Crayon de couleur. Le grain et la pression sont vérifiés en série 22.
 - [x] Tampon. Les bords à fort contraste et les seuils de la balance sont vérifiés en série 20.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
       Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,

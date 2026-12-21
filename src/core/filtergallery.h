@@ -82,7 +82,9 @@ int reach(const std::vector<Effect>& effects);
 
 // Applique les effets visibles, dans l'ordre, à px (RVBA non prémultiplié, w × h, coin (x0, y0) dans le document).
 // bounds : limites du document pour centrer les motifs, les éclairages et les reflets.
-void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int x0, int y0, const Rect& bounds);
+// sample indique la profondeur du document pour les traits calculés en précision native.
+void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int x0, int y0, const Rect& bounds,
+           SampleType sample = SampleType::U8);
 
 // Pile en texte (réglages gardés d'une ouverture à l'autre, filtres dynamiques, actions)
 std::string encode(const std::vector<Effect>& effects);

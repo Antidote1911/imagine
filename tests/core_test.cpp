@@ -21732,6 +21732,48 @@ void testFilterGallery()
         crayon.set("strokePressure", 15);
         CHECK(first(crayon) < pale);
     }
+    // Premier gradin de la mire Photoshop. Un gris de 17 suit un aplat noir.
+    // Les deux diagonales débordent de part et d'autre de la marche.
+    {
+        const auto stroke = [](const g::Effect& e) {
+            img::FloatImage pixels(64 * 4, 1);
+            for (int x = 0; x < 64; ++x) std::fill_n(&pixels[4 * x], 3, x < 32 ? 0.f : 17.f / 255);
+            g::apply({e}, pixels, 64, 1, 0, 0, {0, 0, 64, 1});
+            std::array<int, 11> out{};
+            for (int x = 0; x < 11; ++x) out[x] = int(std::lround(255 * pixels[4 * (25 + x)]));
+            return out;
+        };
+        auto e = g::makeEffect(g::find("coloredPencil"));
+        CHECK((stroke(e) == std::array{150, 161, 18, 84, 84, 84, 84, 84, 52, 76, 184}));
+        e.set("strokePressure", 1);
+        CHECK((stroke(e) == std::array{130, 131, 118, 124, 124, 124, 124, 124, 120, 126, 132}));
+        e.set("strokePressure", 15);
+        CHECK((stroke(e) == std::array{196, 106, 0, 54, 54, 54, 54, 54, 0, 91, 202}));
+        e = g::makeEffect(g::find("charcoal"));
+        e.set("charcoalThickness", 4);
+        CHECK((stroke(e) == std::array{255, 255, 127, 0, 0, 0, 0, 0, 0, 0, 127}));
+        e.set("lightDarkBalance", 0);
+        CHECK((stroke(e) == std::array{255, 255, 127, 66, 133, 133, 133, 133, 74, 48, 168}));
+        e.set("detail", 4);
+        CHECK((stroke(e) == std::array{255, 255, 127, 86, 173, 173, 173, 173, 96, 63, 181}));
+    }
+    // Deux damiers identiques en 8 bits diffèrent d'un quart de niveau.
+    // La sélection du rang doit préserver cet écart en profondeur native.
+    for (const char* key : {"coloredPencil", "charcoal"}) {
+        const auto e = g::makeEffect(g::find(key));
+        const auto shade = [&](img::SampleType depth, float offset) {
+            img::FloatImage board(48 * 48 * 4, 1);
+            for (int i = 0; i < 48 * 48; ++i) {
+                const float v = ((i + i / 48) % 2 ? 24.f : 164.f) + offset;
+                std::fill_n(&board[4 * i], 3, v / 255);
+            }
+            g::apply({e}, board, 48, 48, 0, 0, {0, 0, 48, 48}, depth);
+            return board[4 * (24 * 48 + 24)];
+        };
+        CHECK(shade(img::SampleType::U8, 0) == shade(img::SampleType::U8, 0.25f));
+        for (auto depth : {img::SampleType::U16, img::SampleType::F32})
+            CHECK(shade(depth, 0.25f) - shade(depth, 0) > 0.2f / 255);
+    }
     // Néon, marche noir-blanc de la mire Photoshop 28.1. La lueur
     // se prolonge au-delà du premier flou. Une taille négative inverse la source.
     {

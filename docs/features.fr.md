@@ -1010,8 +1010,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   sur la diagonale opposée. La largeur règle l’étendue du dépôt d’encre. À pression nulle,
   elle ne change pas le rendu. Crayon Conté dépose deux couleurs sur un papier gris.
   Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
-  Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
-  de Crayon de couleur va du noir au blanc. Le filtre Tampon renforce le côté sombre des contours
+  Fusain et Crayon de couleur déposent le pigment le long des diagonales et laissent le papier
+  apparent dans les aplats. Dans Fusain, la balance déplace le seuil du noir et le détail règle
+  la plage de gris entre les deux couleurs. Dans Crayon de couleur, la luminosité du papier va
+  du noir au blanc. À pression nulle, seul le papier reste visible. En 16 et 32 bits, les deux
+  filtres conservent les nuances du pigment entre les niveaux 8 bits.
+  Le filtre Tampon renforce le côté sombre des contours
   et élimine les points isolés. Le lissage arrondit les traits avant l’application des couleurs
   de premier plan et d’arrière-plan.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le
