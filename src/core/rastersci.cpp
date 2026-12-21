@@ -1,8 +1,10 @@
 // FITS et DICOM, les formats scientifiques et médicaux (craft image-codecs : codecs/fits.rs et codecs/dicom.rs)
 #include "rastercodecs.h"
 #include "number.h"
+#include "translate.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -588,7 +590,8 @@ std::vector<uint8_t> encodeFits(const RasterImage& img, std::string& error)
 
 // ---------------------------------------------------------------- DICOM
 
-bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& error)
+bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& error,
+                 const std::function<bool(size_t, size_t)>& frame)
 {
     if (b.size() < kPreamble || std::memcmp(b.data() + 128, "DICM", 4) != 0) return fail(error, "DICOM : ce n'est pas un fichier DICOM (pas de signature DICM).");
     // Le groupe méta est toujours en VR explicite petit-boutiste ; la syntaxe de transfert dit la suite
@@ -664,8 +667,20 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     const RasterImage::Sample sample = bits == 8 ? RasterImage::Sample::U8 : RasterImage::Sample::U16;
     if (!rasterSizeOk(static_cast<int64_t>(cols), static_cast<int64_t>(rows), RasterImage::channels(layout) * RasterImage::sampleBytes(sample), error)) return false;
     const size_t pixels = cols * rows, n = pixels * samples, bytesPer = bits == 16 ? 2 : 1;
-    if (b.size() - pixel->second.start < n * bytesPer) return fail(error, "DICOM : pixels tronqués.");
-    const uint8_t* data = &b[pixel->second.start];
+    size_t frames = 1;
+    if (const auto it = tags.find({0x0028, 0x0008}); it != tags.end()) {
+        const auto text = dicomText(b, it->second.start, it->second.len);
+        const auto first = text.find_first_not_of(' ');
+        if (first == std::string::npos) return fail(error, translate("core", "DICOM : nombre d’images invalide."));
+        const char* end = text.data() + text.size();
+        const auto result = std::from_chars(text.data() + first + (text[first] == '+'), end, frames);
+        if (result.ec != std::errc{} || result.ptr != end || !frames) return fail(error, translate("core", "DICOM : nombre d’images invalide."));
+    }
+    // Les images se suivent sans remplissage intermédiaire. Ne pas lire les balises
+    // suivantes comme des pixels si la longueur de Pixel Data est insuffisante.
+    const size_t frameBytes = n * bytesPer;
+    if (frames > pixel->second.len / frameBytes) return fail(error, translate("core", "DICOM : pixels tronqués."));
+    const uint8_t* data = b.data() + pixel->second.start;
     if (!out.allocate(static_cast<int>(cols), static_cast<int>(rows), layout, sample)) return fail(error, "Image trop grande.");
     const auto sampleAt = [&](size_t p, size_t ch) -> uint32_t {
         const size_t idx = planar == 1 ? ch * pixels + p : p * samples + ch;
@@ -688,17 +703,23 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
         if (bits == 8) out.data[at++] = static_cast<uint8_t>(std::lround(x * 255.0));
         else out.setU16(at++, static_cast<uint16_t>(std::lround(x * 65535.0)));
     };
-    for (size_t p = 0; p < pixels; ++p) {
-        if (mono) {
-            const double x = norm(sampleAt(p, 0));
-            push(photometric == "MONOCHROME1" ? 1.0 - x : x);
-        } else if (rgb) {
-            for (size_t ch = 0; ch < 3; ++ch) push(norm(sampleAt(p, ch)));
-        } else {
-            // YBR_FULL (8 bits) : BT.601 en pleine étendue vers RVB
-            const double y = sampleAt(p, 0), cb = sampleAt(p, 1) - 128.0, cr = sampleAt(p, 2) - 128.0;
-            for (double v : {y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb}) push(std::clamp(v, 0.0, 255.0) / 255.0);
+    for (size_t i = 0; i < frames; ++i) {
+        at = 0;
+        for (size_t p = 0; p < pixels; ++p) {
+            if (mono) {
+                const double x = norm(sampleAt(p, 0));
+                push(photometric == "MONOCHROME1" ? 1.0 - x : x);
+            } else if (rgb) {
+                for (size_t ch = 0; ch < 3; ++ch) push(norm(sampleAt(p, ch)));
+            } else {
+                // YBR_FULL (8 bits) : BT.601 en pleine étendue vers RVB
+                const double y = sampleAt(p, 0), cb = sampleAt(p, 1) - 128.0, cr = sampleAt(p, 2) - 128.0;
+                for (double v : {y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb}) push(std::clamp(v, 0.0, 255.0) / 255.0);
+            }
         }
+        if (!frame) break;
+        if (!frame(i, frames)) return false;
+        data += frameBytes;
     }
     return true;
 }

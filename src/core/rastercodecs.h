@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -113,7 +114,10 @@ bool decodePcx(const std::vector<uint8_t>& file, RasterImage& out, std::string& 
 bool decodePnm(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 bool decodeIff(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 bool decodeFits(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
-bool decodeDicom(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
+// Sans rappel, lit la première image. Sinon, le rappel reçoit l'indice à partir de zéro
+// et le nombre d'images. Il peut consulter out jusqu'au prochain appel et interrompre la lecture.
+bool decodeDicom(const std::vector<uint8_t>& file, RasterImage& out, std::string& error,
+                 const std::function<bool(size_t, size_t)>& frame = {});
 bool decodeDds(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 bool decodeDpx(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 bool decodeCineon(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
@@ -138,6 +142,7 @@ std::vector<uint8_t> encodeCineon(const RasterImage& image, std::string& error);
 // ---------------------------------------------------------------- fichiers
 // Le fichier en image à plat : un Targa RVBA s'ouvre opaque avec sa couche « Alpha 1 » (Photoshop, PhotoCraft
 // tga_alpha_to_channel)
+bool rasterToFlat(RasterFormat format, RasterImage& raster, FlatImage& out, std::string& error);
 bool decodeRasterFile(RasterFormat format, const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
 // Une image préparée par forFile (8 ou 16 bits encodés, ou 32 bits en lumière linéaire), extras : ses couches alpha
 // (hors tons directs). Targa et DDS prennent la couche alpha s'il n'y en a qu'une (PhotoCraft tga_image, dds_image).

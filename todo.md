@@ -7,7 +7,7 @@ Imagine porte PhotoCraft 0.24.6 en C++ 20 et Qt 6. PhotoCraft reste la référen
 réglages, les calculs et l’organisation de l’interface. Voir le [guide de contribution](CONTRIBUTING.md)
 et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
-- Avancement : menus 695/715, outils 72/72.
+- Avancement : menus 696/715, outils 72/72.
 - Les sections 0 et 1 détaillent les écarts de l’interface et du moteur. Les sections 2 et 3
   conservent le catalogue complet, avec `[x]` pour les fonctions disponibles et `[ ]` pour celles à faire.
 - Les sections 4 à 7 couvrent les formats, les autres chantiers et les écarts avec PhotoCraft.
@@ -17,18 +17,21 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. La version 0.30.0
-regroupe les séries 46 à 57. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
+La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 61
+sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Fichier › Scripts › Chargement de plusieurs fichiers DICOM.**
+**Prochain point photo — DICOM à compression RLE.**
 
-- [ ] Importer les images DICOM non compressées d’un dossier en calques. Contrôler les
-      fichiers à plusieurs images, la profondeur des gris et les erreurs de lecture.
+- [ ] Lire les images DICOM en RLE sans perte, y compris les séries en gris ou en RVB
+      de 8 et 16 bits. Comparer les résultats à un lecteur indépendant.
 
 ### Depuis la version 0.30.0
 
+- [x] Fichier › Scripts › Chargement de plusieurs fichiers DICOM. Un calque par image
+      dans l’ordre numérique des fichiers. Les fichiers à plusieurs images s’ouvrent aussi
+      en calques depuis Fichier › Ouvrir. Vérifications en série 61.
 - [x] Options TIFF. L’ordre IBM PC est disponible avec les calques, y compris les groupes,
       masques, textes, réglages et objets dynamiques. Vérifications en série 60.
 - [x] Calques vers fichiers. Exporter un TIFF compressé en JPEG par calque sur fond
@@ -37,6 +40,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       à une qualité de 0 à 12. Les calques gardent leur compression RLE ou ZIP. Série 58.
 
 ### Version 0.30.0
+
+- [x] [Publication du 21 décembre 2026](https://github.com/Antidote1911/imagine/actions/runs/50770824415).
+      Les empreintes des six téléchargements correspondent à celles de GitHub et les
+      symboles de débogage aux exécutables. Ouverture d’un WebP de 1024 × 1024 pixels
+      dans l’AppImage Linux et dans la version portable Windows sous Wine.
 
 - [x] TIFF compressés en JPEG. Ouverture des bandes et tuiles en gris, RVB et CMJN
       8 bits, y compris avec tables JPEG partagées. Comparaisons en série 57.
@@ -1048,7 +1056,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Gestionnaire d'événements de script… (PhotoCraft : huit événements, script ou action du panneau Actions, case
       d'activation ; la boîte suit la disposition de Photoshop)
 - [x] Chargement des fichiers dans une pile…
-- [ ] Chargement de plusieurs fichiers DICOM… (grisé : PhotoCraft ne le fait pas, sa commande renvoie toujours une erreur)
+- [x] Chargement de plusieurs fichiers DICOM… (images non compressées, un calque par image)
 - [x] Statistiques…
 - [x] Parcourir… (PhotoCraft : JSON ou une commande par ligne, ExtendScript refusé, une étape d'action qui nomme le
       fichier. Écart : les réglages d'une étape sont ceux des actions d'Imagine (liste des champs de la boîte), pas les
@@ -1947,7 +1955,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
 | Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
 | Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
-| QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM non compressé (8 et 16 bits, MONOCHROME1/2, RVB, YBR_FULL) |
+| QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM non compressé (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers) |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
 | EPS, `.ai` PostScript | lecture | à faire |
@@ -3947,6 +3955,22 @@ Un bloc non reconnu interrompt la conversion et propose de choisir Macintosh.
 - Les tests automatiques vérifient les deux ordres, le choix par défaut, le refus d’un
   bloc inconnu, les groupes, le masque, l’opacité, le mode de fusion et une image
   fusionnée compressée en JPEG avec calques ZIP.
+
+**Série 61.** Fichier › Scripts › Chargement de plusieurs fichiers DICOM. Le dossier
+est lu sans parcourir les sous-dossiers. Les fichiers signés DICM sans extension, DCM,
+DC3, DIC et DICOM sont classés par nom, en tenant compte des nombres. Les images du
+premier fichier sont en haut. Les calques numérotés ne reprennent pas les noms des
+fichiers. L’annulation et les erreurs laissent les documents ouverts intacts.
+
+- Comparaison avec pydicom 3.0.2 sur 30 mires synthétiques de trois images chacune.
+  VR explicite dans les deux ordres d’octets et VR implicite en ordre Intel. Gris
+  MONOCHROME1 et MONOCHROME2 en 8, 16 et 12 bits signés sur 16, RVB entrelacé et
+  par couche en 8 et 16 bits. Les 90 images concordent au pixel près. Le chargement
+  du dossier produit une pile de 90 calques.
+- Le test d’interface ouvre le sélecteur de dossier par la commande du menu et charge
+  six calques de tailles, modes et profondeurs différents. Le test du moteur rejette
+  les nombres d’images invalides et les données de pixels tronquées, même lorsqu’une
+  autre balise suit les pixels.
 
 ### PSD et PSB, ce qui reste
 

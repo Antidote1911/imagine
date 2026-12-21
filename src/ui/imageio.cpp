@@ -1,4 +1,5 @@
 #include "imageio.h"
+#include "dicom.h"
 #include "webpformat.h"
 #include "jpegreader.h"
 #include "jpegwriter.h"
@@ -222,7 +223,7 @@ QImage imageOf(const img::FlatImage& f)
 } // namespace
 
 // Extensions des petits formats de PhotoCraft (core/rastercodecs.h), dans l'ordre des types de son Ouvrir
-constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "dicom", "dc3", "dpx", "cin", "fits", "fit", "fts", "pcx",
+constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "dicom", "dc3", "dic", "dpx", "cin", "fits", "fit", "fts", "pcx",
                                            "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "qoi", "tga", "icb", "vda", "vst"};
 
 QStringList readableSuffixes()
@@ -307,6 +308,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             raster = img::rasterFormatOf(all);
             if (raster == img::RasterFormat::None) raster = img::rasterFormatForSuffix(QFileInfo(path).suffix().toLower().toStdString());
         }
+        if (raster == img::RasterFormat::Dicom) return dicom::read(all, doc, error);
         if (raster != img::RasterFormat::None) {
             std::string why;
             if (!img::decodeRasterFile(raster, all, flat, why)) {

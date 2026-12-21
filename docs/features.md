@@ -1099,6 +1099,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     folder is excluded. When saving in place, the scan ignores JPG files in JPEG, PSD files in PSD and
     TIF files in TIFF. Save the per-file report as a text file.
 - File › Scripts › Load Files into Stack (one layer per file, first file on top)
+- **File › Scripts › Load Multiple DICOM Files…** creates a document from the uncompressed images in one
+  folder, excluding subfolders. Imagine sorts `.dcm`, `.dc3`, `.dic`, `.dicom` and extensionless files with
+  a DICM signature by name in natural numeric order. Each frame becomes a numbered layer with the first
+  frame on top. **File › Open** also loads all frames from a single file. The stack stays grayscale unless
+  a color image requires RGB. Any 16-bit image makes the stack 16-bit. Canceling or encountering a read
+  error leaves the workspace unchanged.
 - File › Import › Video Frames to Layers: the images of a folder (and the frames of an animated GIF or WebP, the pages of
   a TIFF) become layers of the active document
 - File › Scripts › Statistics (median, mean, maximum… of a stack of images)

@@ -132,6 +132,7 @@
 #include "toolbox.h"
 #include "icons.h"
 #include "imageio.h"
+#include "dicom.h"
 #include "webpformat.h"
 #include "jpegreader.h"
 
@@ -2196,6 +2197,28 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (!errors.isEmpty())
                  QMessageBox::warning(this, tr("Correction de l'objectif"), tr("Certaines images n'ont pas été traitées :\n%1").arg(errors.join(QLatin1Char('\n'))));
              statusBar()->showMessage(tr("Correction de l'objectif : %n fichier(s) écrit(s).", nullptr, int(written.size())), 6000);
+         }, false}},
+        {QStringLiteral("file.scripts.loadMultipleDicomFiles"), {[this] {
+             if (currentCanvas() && !idleSession()) return;
+             const QString folder = QFileDialog::getExistingDirectory(this, tr("Sélectionnez le dossier des fichiers DICOM à importer"));
+             if (folder.isEmpty()) return;
+             QProgressDialog wait(tr("Chargement des images DICOM…"), tr("Annuler"), 0, 1000, this);
+             wait.setWindowModality(Qt::WindowModal);
+             wait.setMinimumDuration(500);
+             img::Document doc;
+             QString error;
+             const bool ok = dicom::readFolder(folder, doc, error, [&wait](double fraction) {
+                 wait.setValue(std::min(999, int(1000 * fraction)));
+                 return !wait.wasCanceled();
+             });
+             wait.reset();
+             if (!ok) {
+                 if (!error.isEmpty()) QMessageBox::warning(this, tr("Ouverture impossible"), error);
+                 return;
+             }
+             auto* session = new Session(std::move(doc), tr("Chargement des fichiers DICOM"));
+             session->setUntitledName(tr("Fichiers DICOM %1").arg(++untitledCounter_));
+             addCanvas(session);
          }, false}},
         {QStringLiteral("file.scripts.loadFilesIntoStack"), {[this] {
              if (idleSession() || !currentCanvas()) loadFilesIntoStackDialog();

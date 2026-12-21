@@ -48,6 +48,8 @@
 #include "core/mockup.h"
 #include "exportdialog.h"
 #include "imageio.h"
+#include "dicom.h"
+#include "dicomfixture.h"
 #include "jpegreader.h"
 #include "core/rastercodecs.h"
 #include <QColorSpace>
@@ -44060,6 +44062,87 @@ private slots:
         choice.folder = dir.filePath(QStringLiteral("rien"));
         QString error;
         QVERIFY(!w.photomerge(choice, error) && !error.isEmpty());
+    }
+
+    void loadDicomFiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto put = [&](const QString& name, const std::vector<uint8_t>& data) {
+            QFile f(dir.filePath(name));
+            return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(data.data()), qint64(data.size())) == qint64(data.size());
+        };
+        const std::string evr = "1.2.840.10008.1.2.1";
+        const auto mono = [&](int value) {
+            return dicomFixture(evr, true, 0, 1, 2, 1, 8, "MONOCHROME2", {uint8_t(value), 255});
+        };
+        img::Document doc(17, 13);
+        QString error;
+        QVERIFY(put("README", {1, 2, 3}));
+        QVERIFY(put("ignore.txt", mono(55)));
+        QVERIFY(put("DICOMDIR", mono(77)));
+        QVERIFY(!dicom::readFolder(dir.path(), doc, error) && !error.isEmpty());
+        QCOMPARE(doc.width(), 17);
+        QVERIFY(put("slice10.DCM", mono(160)));
+        QVERIFY(put("slice2.dic", dicomFixture(evr, true, 0, 1, 2, 1, 8, "MONOCHROME2", {20, 40, 60, 80}, "2")));
+        QVERIFY(put("slice11", mono(200)));
+        QVERIFY(imageio::readableSuffixes().contains("dic"));
+        QVERIFY2(imageio::read(dir.filePath("slice2.dic"), {}, doc, error), qPrintable(error));
+        QCOMPARE(doc.layerCount(), 2);
+        QCOMPARE(doc.layer(1).pixelAt(0, 0).r, 20);
+        QCOMPARE(doc.layer(0).pixelAt(0, 0).r, 60);
+        QVERIFY2(dicom::readFolder(dir.path(), doc, error), qPrintable(error));
+        QCOMPARE(doc.layerCount(), 4);
+        QCOMPARE(doc.color.format.mode, img::ColorMode::Grayscale);
+        QCOMPARE(doc.layer(3).pixelAt(0, 0).r, 20);
+        QCOMPARE(doc.layer(2).pixelAt(0, 0).r, 60);
+        QCOMPARE(doc.layer(1).pixelAt(0, 0).r, 160);
+        QCOMPARE(doc.layer(0).pixelAt(0, 0).r, 200);
+        for (int i = 0; i < doc.layerCount(); ++i) {
+            QVERIFY(!doc.layer(i).background);
+            QCOMPARE(QString::fromStdString(doc.layer(i).name), QStringLiteral("Image %1").arg(4 - i));
+        }
+        // Un lot interrompu ou invalide ne doit pas laisser une pile partielle.
+        QVERIFY(!dicom::readFolder(dir.path(), doc, error, [](double f) { return f < 0.6; }));
+        QVERIFY(error.isEmpty() && doc.layerCount() == 4);
+        QVERIFY(put("slice12.dc3", {0, 1}));
+        QVERIFY(!dicom::readFolder(dir.path(), doc, error) && error.contains("slice12.dc3"));
+        QCOMPARE(doc.layerCount(), 4);
+        QVERIFY(put("slice12.dc3", dicomFixture(evr, true, 0, 2, 1, 1, 16, "MONOCHROME2", {0x39, 0x30, 0xff, 0xff})));
+        QVERIFY2(dicom::readFolder(dir.path(), doc, error), qPrintable(error));
+        QCOMPARE(doc.layerCount(), 5);
+        QCOMPARE(doc.width(), 2);
+        QCOMPARE(doc.height(), 2);
+        QCOMPARE(doc.color.format.sample, img::SampleType::U16);
+        QCOMPARE(doc.layer(0).pixelAt(1, 0).a, 0);
+        QVERIFY(put("slice13.dicom", dicomFixture(evr, true, 0, 1, 1, 3, 8, "RGB", {251, 15, 5})));
+
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto reset = qScopeGuard([previous] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* action = w.command("file.scripts.loadMultipleDicomFiles");
+        QVERIFY(action && action->isEnabled());
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QTimer::singleShot(3000, dialog, &QDialog::reject);
+            auto* edit = dialog->findChild<QLineEdit*>("fileNameEdit");
+            QVERIFY(edit);
+            edit->setText(dir.path());
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        action->trigger();
+        QVERIFY(w.currentCanvas());
+        const auto* session = w.currentCanvas()->session();
+        QVERIFY(session->path().isEmpty());
+        const auto& stack = session->doc();
+        QCOMPARE(stack.layerCount(), 6);
+        QCOMPARE(stack.color.format.sample, img::SampleType::U16);
+        QCOMPARE(stack.color.format.mode, img::ColorMode::Rgb);
+        QVERIFY(stack.layer(0).pixelAt(0, 0).r >= 249 && stack.layer(0).pixelAt(0, 0).b <= 7);
     }
 
     void loadFilesIntoStack()

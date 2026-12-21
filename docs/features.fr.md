@@ -1199,6 +1199,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     La recherche exclut la destination située sous la source. Au même emplacement, elle ignore les JPG
     dans JPEG, les PSD dans PSD et les TIF dans TIFF. Le bilan par fichier s’enregistre au format texte.
 - Fichier › Scripts › Chargement des fichiers dans une pile (un calque par fichier, le premier en haut)
+- **Fichier › Scripts › Chargement de plusieurs fichiers DICOM…** crée un document à partir des fichiers
+  non compressés du dossier choisi, sans parcourir les sous-dossiers. Les fichiers `.dcm`, `.dc3`, `.dic`,
+  `.dicom` et les fichiers sans extension signés DICM sont triés par nom, en tenant compte des nombres.
+  Chaque image devient un calque numéroté, la première en haut. Un fichier à plusieurs images s’ouvre
+  aussi de cette façon depuis **Fichier › Ouvrir**. La pile conserve les gris ou passe en RVB si elle
+  contient une image couleur, et passe en 16 bits dès qu’une image est en 16 bits. Une erreur de lecture
+  ou une annulation interrompt l’import sans créer de document partiel.
 - Fichier › Importation › Images vidéo dans des calques : les images d'un dossier (et celles d'un GIF ou d'un WebP
   animé, les pages d'un TIFF) deviennent des calques du document actif
 - Fichier › Scripts › Statistiques (médiane, moyenne, maximum… d'une pile d'images)

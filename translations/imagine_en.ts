@@ -9474,6 +9474,22 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Sélectionnez le dossier des fichiers DICOM à importer</source>
+        <translation>Select the folder of DICOM files to import</translation>
+    </message>
+    <message>
+        <source>Chargement des images DICOM…</source>
+        <translation>Loading DICOM images…</translation>
+    </message>
+    <message>
+        <source>Chargement des fichiers DICOM</source>
+        <translation>Load DICOM Files</translation>
+    </message>
+    <message>
+        <source>Fichiers DICOM %1</source>
+        <translation>DICOM Files %1</translation>
+    </message>
+    <message>
         <source>JPEG (fond blanc)</source>
         <translation>JPEG (white background)</translation>
     </message>
@@ -26987,6 +27003,14 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>DICOM : nombre d’images invalide.</source>
+        <translation>DICOM: invalid number of frames.</translation>
+    </message>
+    <message>
+        <source>DICOM : pixels tronqués.</source>
+        <translation>DICOM: truncated pixel data.</translation>
+    </message>
+    <message>
         <source>Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.</source>
         <translation>Cannot convert the TIFF layers to this byte order. Choose Macintosh byte order.</translation>
     </message>
@@ -31362,6 +31386,35 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Copier le JSON</source>
         <translation>Copy JSON</translation>
+    </message>
+</context>
+<context>
+    <name>dicom</name>
+    <message>
+        <source>La série DICOM est trop volumineuse pour un seul document.</source>
+        <translation>The DICOM series is too large for a single document.</translation>
+    </message>
+    <message>
+        <source>Ce dossier ne contient aucune image DICOM.</source>
+        <translation>This folder contains no DICOM images.</translation>
+    </message>
+    <message>
+        <source>Image %1</source>
+        <translation>Image %1</translation>
+    </message>
+    <message>
+        <source>Impossible de lire le dossier DICOM.</source>
+        <translation>Cannot read the DICOM folder.</translation>
+    </message>
+    <message>
+        <source>Impossible de lire « %1 ».
+%2</source>
+        <translation>Cannot read “%1”.
+%2</translation>
+    </message>
+    <message>
+        <source>Taille de fichier DICOM invalide.</source>
+        <translation>Invalid DICOM file size.</translation>
     </message>
 </context>
 </TS>

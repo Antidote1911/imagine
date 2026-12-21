@@ -1,5 +1,6 @@
 // Tests du cœur (sans Qt) : tuiles, fusion, pinceau, historique, calques déplacés, sélection, format de fichier, remplissages, pyramide
 // d'affichage, géométrie.
+#include "dicomfixture.h"
 #include "core/adjustnative.h"
 #include "core/channelshortcuts.h"
 #include "core/matchfont.h"
@@ -1670,44 +1671,31 @@ static void testRasterDicom()
     using L = RasterImage::Layout;
     std::string err;
     RasterImage t;
-    // Le fichier de PhotoCraft (codecs/dicom.rs synth) : méta en VR explicite, puis les éléments du groupe 0028 et les pixels
-    const auto synth = [](const std::string& ts, bool explicitVr, uint16_t planar, uint16_t rows, uint16_t cols, uint16_t samples, uint16_t bits, std::string photometric, const std::vector<uint8_t>& pixels) {
-        std::vector<uint8_t> b(128, 0);
-        b.insert(b.end(), {'D', 'I', 'C', 'M'});
-        const auto le16 = [&](uint16_t v) { b.insert(b.end(), {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8)}); };
-        const auto le32 = [&](uint32_t v) { le16(static_cast<uint16_t>(v)), le16(static_cast<uint16_t>(v >> 16)); };
-        std::string uid = ts;
-        if (uid.size() % 2) uid.push_back('\0');
-        le16(2), le16(0x10), b.insert(b.end(), {'U', 'I'}), le16(static_cast<uint16_t>(uid.size())), b.insert(b.end(), uid.begin(), uid.end());
-        const auto us = [&](uint16_t e, uint16_t v) {
-            le16(0x28), le16(e);
-            if (explicitVr) b.insert(b.end(), {'U', 'S'}), le16(2);
-            else le32(2);
-            le16(v);
-        };
-        us(0x10, rows), us(0x11, cols), us(0x02, samples), us(0x06, planar);
-        if (photometric.size() % 2) photometric.push_back('\0');
-        le16(0x28), le16(0x04);
-        if (explicitVr) b.insert(b.end(), {'C', 'S'}), le16(static_cast<uint16_t>(photometric.size()));
-        else le32(static_cast<uint32_t>(photometric.size()));
-        b.insert(b.end(), photometric.begin(), photometric.end());
-        us(0x100, bits), us(0x101, bits), us(0x102, static_cast<uint16_t>(bits - 1)), us(0x103, 0);
-        le16(0x7fe0), le16(0x10);
-        if (explicitVr) b.insert(b.end(), {'O', 'B'}), le16(0);
-        le32(static_cast<uint32_t>(pixels.size()));
-        b.insert(b.end(), pixels.begin(), pixels.end());
-        return b;
-    };
     const std::string evr = "1.2.840.10008.1.2.1";
-    std::vector<uint8_t> mono = synth(evr, true, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255});
+    std::vector<uint8_t> mono = dicomFixture(evr, true, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255});
     CHECK(rasterFormatOf(mono) == RasterFormat::Dicom && decodeDicom(mono, t, err) && t.layout == L::Gray && t.data == (std::vector<uint8_t>{0, 51, 102, 255}));
-    CHECK(decodeDicom(synth(evr, true, 0, 3, 1, 1, 16, "MONOCHROME2", {0, 0, 0, 0x80, 0xff, 0xff}), t, err) && t.sample == RasterImage::Sample::U16 && t.u16(0) == 0 && t.u16(2) == 65535);
-    CHECK(decodeDicom(synth(evr, true, 0, 2, 1, 1, 8, "MONOCHROME1", {0, 255}), t, err) && t.data == (std::vector<uint8_t>{255, 0}));
-    CHECK(decodeDicom(synth(evr, true, 1, 1, 2, 3, 8, "RGB", {10, 40, 20, 50, 30, 60}), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30, 40, 50, 60}));
-    CHECK(decodeDicom(synth(evr, true, 0, 1, 1, 3, 8, "YBR_FULL", {128, 128, 128}), t, err) && std::abs(t.data[0] - t.data[1]) <= 1 && std::abs(t.data[1] - t.data[2]) <= 1);
-    CHECK(decodeDicom(synth("1.2.840.10008.1.2", false, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255}), t, err) && t.data == (std::vector<uint8_t>{0, 51, 102, 255}));
+    CHECK(decodeDicom(dicomFixture(evr, true, 0, 3, 1, 1, 16, "MONOCHROME2", {0, 0, 0, 0x80, 0xff, 0xff}), t, err) && t.sample == RasterImage::Sample::U16 && t.u16(0) == 0 && t.u16(2) == 65535);
+    CHECK(decodeDicom(dicomFixture(evr, true, 0, 2, 1, 1, 8, "MONOCHROME1", {0, 255}), t, err) && t.data == (std::vector<uint8_t>{255, 0}));
+    CHECK(decodeDicom(dicomFixture(evr, true, 1, 1, 2, 3, 8, "RGB", {10, 40, 20, 50, 30, 60}), t, err) && t.layout == L::Rgb && t.data == (std::vector<uint8_t>{10, 20, 30, 40, 50, 60}));
+    CHECK(decodeDicom(dicomFixture(evr, true, 0, 1, 1, 3, 8, "YBR_FULL", {128, 128, 128}), t, err) && std::abs(t.data[0] - t.data[1]) <= 1 && std::abs(t.data[1] - t.data[2]) <= 1);
+    CHECK(decodeDicom(dicomFixture("1.2.840.10008.1.2", false, 0, 2, 2, 1, 8, "MONOCHROME2", {0, 51, 102, 255}), t, err) && t.data == (std::vector<uint8_t>{0, 51, 102, 255}));
+    const auto multi = dicomFixture(evr, true, 1, 1, 2, 3, 8, "RGB", {10, 40, 20, 50, 30, 60, 2, 5, 3, 6, 4, 7}, "+2");
+    std::vector<std::vector<uint8_t>> frames;
+    CHECK(decodeDicom(multi, t, err, [&](size_t i, size_t count) {
+        CHECK(count == 2 && i == frames.size());
+        frames.push_back(t.data);
+        return true;
+    }));
+    CHECK(frames == (std::vector<std::vector<uint8_t>>{{10, 20, 30, 40, 50, 60}, {2, 3, 4, 5, 6, 7}}));
+    CHECK(decodeDicom(multi, t, err) && !frames.empty() && t.data == frames.front());
+    for (const char* n : {"0", "-1", "2x", "  ", "9999999999999999999999999"})
+        CHECK(!decodeDicom(dicomFixture(evr, true, 0, 1, 1, 1, 8, "MONOCHROME2", {0, 1}, n), t, err));
+    // Une balise suivant les pixels ne fait pas partie de la deuxième image.
+    auto shortFrame = dicomFixture(evr, true, 0, 1, 2, 1, 8, "MONOCHROME2", {0, 1}, "2");
+    shortFrame.insert(shortFrame.end(), {0xfc, 0xff, 0xfc, 0xff, 'O', 'B', 0, 0, 0, 0, 0, 0});
+    CHECK(!decodeDicom(shortFrame, t, err));
     // Syntaxe compressée (JPEG…) refusée, comme dans PhotoCraft ; fichier tronqué
-    CHECK(!decodeDicom(synth("1.2.840.10008.1.2.4", true, 0, 1, 1, 1, 8, "MONOCHROME2", {0}), t, err) && err.find("1.2.840.10008.1.2.4") != std::string::npos);
+    CHECK(!decodeDicom(dicomFixture("1.2.840.10008.1.2.4", true, 0, 1, 1, 1, 8, "MONOCHROME2", {0}), t, err) && err.find("1.2.840.10008.1.2.4") != std::string::npos);
     for (size_t cut : {size_t(0), size_t(128), size_t(140), mono.size() - 1}) CHECK(!decodeDicom(std::vector<uint8_t>(mono.begin(), mono.begin() + static_cast<std::ptrdiff_t>(cut)), t, err));
 }
 

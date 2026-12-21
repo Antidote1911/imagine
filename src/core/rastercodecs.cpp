@@ -334,7 +334,7 @@ RasterFormat rasterFormatForSuffix(const std::string& s)
     if (s == "dds") return RasterFormat::Dds;
     if (s == "qoi") return RasterFormat::Qoi;
     if (s == "fits" || s == "fit" || s == "fts") return RasterFormat::Fits;
-    if (s == "dcm" || s == "dicom" || s == "dc3") return RasterFormat::Dicom;
+    if (s == "dcm" || s == "dicom" || s == "dc3" || s == "dic") return RasterFormat::Dicom;
     if (s == "dpx") return RasterFormat::Dpx;
     if (s == "cin") return RasterFormat::Cineon;
     if (s == "iff" || s == "lbm" || s == "ilbm") return RasterFormat::Iff;
@@ -954,7 +954,11 @@ void setRasterValue(RasterImage& r, size_t i, float v)
 bool decodeRasterFile(RasterFormat format, const std::vector<uint8_t>& file, FlatImage& out, std::string& error)
 {
     RasterImage r;
-    if (!decodeAny(format, file, r, error)) return false;
+    return decodeAny(format, file, r, error) && rasterToFlat(format, r, out, error);
+}
+
+bool rasterToFlat(RasterFormat format, RasterImage& r, FlatImage& out, std::string& error)
+{
     using L = RasterImage::Layout;
     const int colors = r.layout == L::Gray || r.layout == L::GrayA ? 1 : r.layout == L::Cmyk || r.layout == L::CmykA ? 4 : 3;
     const ColorMode mode = colors == 1 ? ColorMode::Grayscale : colors == 4 ? ColorMode::Cmyk : ColorMode::Rgb;
