@@ -91,6 +91,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       des cellules et le bord du document. La taille des morceaux augmente plus rapidement
       au-delà de 40. Sur 285 comparaisons, 265 progressent pour les histogrammes.
 
+- [x] Patchwork. Les carrés de 5 à 15 pixels prennent la couleur moyenne de la zone couverte.
+      Le relief éclaire les coutures et les changements de ton. Les 280 essais de la série 16
+      progressent à la fois pour les histogrammes et pour l’écart par pixel.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2350,6 +2354,13 @@ mire couleur, l’écart des histogrammes passe de 40,81 à 2,66. Sur les 108 va
 blanc sans éclairage, il passe de 42,49 à 2,12. Les 35 essais complémentaires couvrent les
 20 épaisseurs de joint et les 15 dernières tailles de cellule.
 
+Patchwork, par rapport à `0af71f3`. Sur les cinq mires et les 56 réglages, l’écart par pixel
+passe de 57,21 à 16,24 et celui des histogrammes de 33,20 à 2,35 sur 255. Les 280 résultats
+progressent pour ces deux mesures. Aux distances de 1, 4 et 16 pixels, les écarts de contraste
+passent de 9,63, 20,45 et 14,76 à 2,33, 3,71 et 2,05. Ils augmentent respectivement dans 14,
+8 et 5 cas. La plus petite taille garde le plus d’écart. La variation de hauteur des carrés
+est calculée par Imagine et reste stable quand on se déplace dans l’image.
+
 Les trois filtres dynamiques ont été relus et modifiés dans Imagine. Les contrôles portent
 sur la taille de Vitrail (10 à 5), de Patchwork (4 à 8) et d’Effet mosaïque (12 à 20).
 Photoshop a confirmé les trois nouvelles valeurs dans les PSD. Après réinitialisation, chaque
@@ -2366,7 +2377,7 @@ PNG correspond à son propre composite PSD. La position des motifs varie au reca
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
-- [ ] Affiner les tons de Patchwork et d’Effet mosaïque et le contraste des traits de Craie/Fusain.
+- [ ] Affiner les tons d’Effet mosaïque et le contraste des traits de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

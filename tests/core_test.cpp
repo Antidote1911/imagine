@@ -21923,6 +21923,31 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Patchwork. À la taille 4 les coutures se répètent tous les neuf
+    // pixels et le relief éclaire leur bord inférieur.
+    {
+        auto e = g::makeEffect(g::find("patchwork"));
+        constexpr int w = 36;
+        const Rect area{-30, 7, w, w};
+        const auto paper = [&](int relief, int offset) {
+            e.set("relief", float(relief));
+            img::FloatImage p(4 * w * w, 1.f);
+            for (int j = 0; j < w * w; ++j) {
+                if (offset >= 0 && j % 9 == offset) std::fill_n(&p[j * 4], 3, 0.f);
+                p[j * 4 + 3] = 0.75f;
+            }
+            g::apply({e}, p, w, w, area.x, area.y, area);
+            CHECK(p[4 * (10 * w + 5) + 3] == 0.75f);
+            return p;
+        };
+        auto p = paper(0, -1);
+        const auto level = [&](int row) { return std::lround(255 * p[4 * (row * w + 5)]); };
+        CHECK(level(8) == 255 && level(9) == 227 && level(10) == 227 && level(11) == 255);
+        CHECK(level(9) == level(18));
+        p = paper(8, -1);
+        CHECK(level(8) < level(9) + 30 && level(9) < 160 && level(10) == 255);
+        CHECK(paper(8, 0) == paper(8, 4));
+    }
     // Vitrail. La lumière centrale éclaire aussi le verre noir.
     // À la taille maximale, cette petite image tient dans une seule cellule.
     {
@@ -22442,7 +22467,7 @@ void testFilterGallery()
         for (int c = 0; c < 4; ++c)
             CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
     };
-    for (const char* key : {"glass", "stainedGlass", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "stainedGlass", "patchwork", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);
@@ -22451,6 +22476,12 @@ void testFilterGallery()
         }
         if (e.filter == g::find("stainedGlass")) e.set("cellSize", 2);
         checkTile(e);
+        if (e.filter == g::find("patchwork")) {
+            for (int size = 0; size <= 10; ++size) {
+                e.set("squareSize", float(size));
+                checkTile(e);
+            }
+        }
         if (e.filter == g::find("paintDaubs")) {
             for (int type = 1; type <= 5; ++type) {
                 e.set("brushType", float(type));

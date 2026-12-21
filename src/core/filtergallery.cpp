@@ -1292,15 +1292,33 @@ Px galleryTint(const Px& p, int value)
     return map(rgb, [](float c) { return c / 255; });
 }
 
+// Gains mesurés en dixièmes sur des marches horizontales, relief 0 à 25.
+int paperGain(const Effect& e)
+{
+    static constexpr int gains[] = {0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100};
+    return gains[toInt(std::round(e.get("relief")))];
+}
+
+template <class Height> int paperShade(const Win& win, int x, int y, int gain, Height height)
+{
+    if (!gain) return 0;
+    const int col = x - win.x0, row = y - win.y0;
+    // Arrondir les deux sommes séparément avant la soustraction.
+    const auto strip = [&](int line) {
+        const size_t start = static_cast<size_t>(line) * win.w;
+        const int sum = height(start + std::max(0, col - 1)) + height(start + col) + height(start + std::min(win.w - 1, col + 1));
+        return (sum * gain + 5) / 10;
+    };
+    return strip(std::min(win.h - 1, row + 1)) - strip(std::max(0, row - 1));
+}
+
 // Papier gaufré. La balance sépare deux hauteurs de papier. Le grain
 // intervient avant le relief, qui compare les lignes du dessus et du dessous.
 void notePaper(Win& win, const Effect& e)
 {
     const int threshold = std::min(254, toInt(std::round(e.get("imageBalance"))) * 255 / 50);
     const int grain = toInt(std::round(e.get("graininess")));
-    // Gains mesurés en dixièmes sur des marches horizontales, relief 0 à 25.
-    static constexpr int gains[] = {0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100};
-    const int gain = gains[toInt(std::round(e.get("relief")))];
+    const int gain = paperGain(e);
     struct Paper { uint8_t height; bool ink; };
     std::vector<Paper> sheet(win.c.size());
     each(win, [&](size_t i, int x, int y) {
@@ -1311,17 +1329,7 @@ void notePaper(Win& win, const Effect& e)
         sheet[i] = {static_cast<uint8_t>(height), ink};
     });
     each(win, [&](size_t i, int x, int y) {
-        int value = sheet[i].height;
-        if (gain) {
-            const int col = x - win.x0, row = y - win.y0;
-            // Arrondir les deux sommes séparément avant la soustraction.
-            const auto strip = [&](int line) {
-                const auto* p = sheet.data() + static_cast<size_t>(line) * win.w;
-                const int sum = p[std::max(0, col - 1)].height + p[col].height + p[std::min(win.w - 1, col + 1)].height;
-                return (sum * gain + 5) / 10;
-            };
-            value += strip(std::min(win.h - 1, row + 1)) - strip(std::max(0, row - 1));
-        }
+        const int value = sheet[i].height + paperShade(win, x, y, gain, [&](size_t k) { return sheet[k].height; });
         win.c[i] = galleryTint(sheet[i].ink ? e.foreground : e.background, value);
     });
 }
@@ -2164,7 +2172,70 @@ void sketchMarks(Win& win, const Effect& e)
     });
 }
 
-float patchSize(const Effect& e) { return 3 + e.get("squareSize") * 1.5f; }
+int patchSize(const Effect& e) { return 5 + toInt(std::round(e.get("squareSize"))); }
+
+// Patchwork. Chaque carré prend la couleur moyenne de sa surface. Les
+// coutures restent alignées sur le document, même sur une tuile d'aperçu.
+void patchwork(Win& win, const Effect& e, const Rect& bounds)
+{
+    const int side = patchSize(e), blur = side / 3;
+    const auto phase = [side](int offset) { return (offset % side + side) % side; };
+    const int ox = phase(win.x0 - bounds.x), oy = phase(win.y0 - bounds.y);
+    const int cols = (win.w + ox + side - 1) / side, rows = (win.h + oy + side - 1) / side;
+    std::vector<float> height(win.c.size());
+    parallelFor(static_cast<size_t>(rows), [&](size_t row) {
+        const int y = static_cast<int>(row) * side - oy;
+        const int top = std::max(y, 0), bottom = std::min(y + side, win.h);
+        for (int col = 0; col < cols; ++col) {
+            const int x = col * side - ox;
+            const int left = std::max(x, 0), right = std::min(x + side, win.w);
+            Px sum{};
+            for (int j = top; j < bottom; ++j) {
+                const auto* line = win.c.data() + static_cast<size_t>(j) * win.w;
+                for (int k = left; k < right; ++k)
+                    for (int c = 0; c < 3; ++c) sum[c] += clamp01(line[k][c]);
+            }
+            const float area = static_cast<float>((right - left) * (bottom - top));
+            const Px color = map(sum, [area](float v) { return v / area; });
+            const float noise = hash01(win.x0 - bounds.x + x, win.y0 - bounds.y + y, 0, 231) - 0.5f;
+            const float v = float(strokeValue(color));
+            const float lift = blur == 1 ? 26.f : std::max(0.f, 8.f + 15.f / blur - v * 0.4f);
+            const float level = std::round(v + (v + lift + noise * 70 / blur) * (1 - v / 255));
+            for (int j = top; j < bottom; ++j) {
+                const size_t start = static_cast<size_t>(j) * win.w;
+                std::fill_n(win.c.data() + start + left, right - left, color);
+                std::fill_n(height.data() + start + left, right - left, level);
+            }
+        }
+    });
+    // Profils de couture mesurés sur une feuille blanche. Les carrés
+    // de 5 et 8 pixels se touchent sans creux. Les autres s'assombrissent
+    // sur une à cinq colonnes, avec le même profil dans les deux axes.
+    static constexpr int stitches[11][5] = {
+        {}, {0, 0, 1}, {0, 0, 1}, {}, {1, 1}, {0, 1, 1}, {0, 1, 1},
+        {0, 1, 3, 1}, {0, 1, 3, 1}, {0, 0, 1, 1}, {1, 3, 6, 3, 1}
+    };
+    float profile[15];
+    for (int i = 0; i < side; ++i)
+        profile[i] = i < 5 ? 1.f - float(stitches[side - 5][i]) / (blur * blur) : 1.f;
+    squareAverage(height, win.w, win.h, blur, 2);
+    std::vector<float> channel(win.c.size());
+    for (size_t c = 0; c < 3; ++c) {
+        for (size_t i = 0; i < win.c.size(); ++i) channel[i] = float(strokeByte(win.c[i][c]));
+        squareAverage(channel, win.w, win.h, blur, 2);
+        for (size_t i = 0; i < win.c.size(); ++i) win.c[i][c] = channel[i] / 255;
+    }
+    each(win, [&](size_t i, int x, int y) {
+        const float mask = profile[(x - win.x0 + ox) % side] * profile[(y - win.y0 + oy) % side];
+        height[i] -= std::round((1 - mask) * strokeValue(win.c[i]));
+    });
+    const int gain = paperGain(e);
+    each(win, [&](size_t i, int x, int y) {
+        const int shade = paperShade(win, x, y, gain, [&](size_t k) { return toInt(height[k]); });
+        win.c[i] = galleryTint(win.c[i], toInt(height[i]) + shade);
+    });
+}
+
 // Vitrail. Le pas est mesuré sur fond blanc, sans éclairage. Les dix
 // dernières tailles passent progressivement à de très grands morceaux.
 float glassCell(const Effect& e)
@@ -2294,7 +2365,7 @@ int reach(const std::vector<Effect>& effects)
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
         case AccentedEdges:
         case GlowingEdges: r = toInt(std::round(g("smoothness"))) / 2 + (toInt(std::round(g("edgeWidth"))) + 1) / 2; break;
-        case Patchwork: r = toInt(std::ceil(patchSize(e))) + 2; break;
+        case Patchwork: r = patchSize(e) + 2 * (patchSize(e) / 6); break;
         case StainedGlass: r = toInt(std::ceil(glassCell(e) * 2.5f)) + 2; break;
         default: break;
         }
@@ -2527,23 +2598,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case Patchwork: {
-        const float size = patchSize(e), rel = g("relief") / 25;
-        const Win src{win.x0, win.y0, w, h, win.c};
-        const auto hv = [&](float x, float y) {
-            const int bx = static_cast<int>(std::floor(x / size)), by = static_cast<int>(std::floor(y / size));
-            const float u = remEuclid(x, size), v = remEuclid(y, size);
-            return hash01(bx, by, 0, 231) * smoothstep(0.0f, 1.5f, std::min(std::min(u, size - u), std::min(v, size - v)));
-        };
-        each(win, [&](size_t i, int x, int y) {
-            const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-            const float bx = std::floor(fx / size), by = std::floor(fy / size);
-            const Px c = src.at(toInt((bx + 0.5f) * size), toInt((by + 0.5f) * size));
-            const float s = (hv(fx - 1, fy - 1) - hv(fx + 1, fy + 1)) * rel * 1.5f;
-            win.c[i] = map(c, [s](float v) { return v * (1 + s); });
-        });
-        break;
-    }
+    case Patchwork: patchwork(win, e, bounds); break;
     case StainedGlass: stainedGlass(win, e, bounds); break;
     case Texturizer: galleryTexture(win, e); break;
     default: break;
