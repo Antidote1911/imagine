@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correspondance de couleurs.**
+**Prochain point photo — Correspondance de la couleur.**
 
-- [ ] Appliquer les profils ICC abstraits et les liens de périphérique RVB.
+- [ ] Enregistrer et recharger les statistiques d’une source.
 
 ### Depuis la version 0.31.0
+
+- [x] Correspondance de couleurs. Appliquer un profil ICC abstrait ou un lien
+      de périphérique RVB vers RVB. Vérifications en série 86.
 
 - [x] Correspondance de couleurs. Choisir l’ordre des données et de la table
       d’un fichier `.cube` 3D. Vérifications en série 85.
@@ -647,8 +650,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       spline d'Imagine). Bouton Auto de Noir et blanc : recherche de
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ;
       Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
-      leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
-      charge mais ne sait pas les appliquer) ;
+      leur place, les huit looks calculés de PhotoCraft) ; profils de liaison RVB vers RVB uniquement ;
       un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
       bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : pas de chargement ni
       d'enregistrement des statistiques ; Virage HDR : seule la méthode Adaptation locale (les trois autres,
@@ -4308,6 +4310,21 @@ dans le document, y compris les PSD et PSB. Les tables 1D, les fichiers
   les quatre mires 8 bits en TIFF avec un écart maximal d’un demi-niveau.
   À la réouverture des PSD et PSB, le rendu de PhotoCraft 0.24.6 en ligne
   de commande suit l’ordre par défaut pour les quatre combinaisons.
+
+**Série 86.** Correspondance de couleurs. Transformation directe par Little CMS
+pour les profils ICC abstraits Lab ou XYZ et les liens RVB vers RVB. Le fichier
+`.imagine` garde le profil, l’espace RVB du réglage abstrait et une grille de
+secours 33³ pour les anciens lecteurs. Les PSD et PSB conservent le profil
+d’origine dans le calque de réglage.
+
+- Après réouverture de 16 PSD et PSB, comparaison à Little CMS sur 524 288
+  pixels en sRVB, Display P3, RVB compatible Adobe et sRVB linéaire.
+  Aucun écart sur les valeurs 8 bits. Une première version utilisant une
+  grille 65³ perdait jusqu’à dix niveaux sur les profils abstraits.
+- Photoshop 28.1 a reconnu les quatre calques de l’essai. Les deux liens
+  donnent les mêmes pixels. Sur le profil abstrait en sRVB, l’écart moyen
+  est de 0,52 niveau et le maximum de 9. Le retour du document Display P3
+  est en sRVB 2014 sur le banc, ce qui empêche une comparaison à profil égal.
 
 ### PSD et PSB, ce qui reste
 

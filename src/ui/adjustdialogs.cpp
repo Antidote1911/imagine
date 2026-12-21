@@ -2659,6 +2659,33 @@ bool runColorLookup(QWidget* parent, Session* session)
         files->view()->setMinimumWidth(240);
     }
     const QString folder = Preferences::load().lutFolder;
+    // Le choix de chaque ligne reste disponible pendant la session, y compris si le fichier disparaît.
+    auto* group = new QGroupBox;
+    auto* g = new QGridLayout(group);
+    if (dlg.embedded()) {
+        g->setColumnStretch(1, 1);
+        g->setContentsMargins(4, 4, 4, 4);
+    }
+    auto* type = new QButtonGroup(group);
+    type->setObjectName(QStringLiteral("lookupType"));
+    const std::array<QString, 3> labels{QObject::tr("Fichier 3DLUT"), QObject::tr("Abstrait"), QObject::tr("Lien de périphérique")};
+    const std::array<QString, 3> keys{QStringLiteral("luts"), QStringLiteral("lookupAbstract"), QStringLiteral("lookupDeviceLink")};
+    const std::array<QComboBox*, 3> boxes{files, new QComboBox, new QComboBox};
+    const std::array<img::LutFormat, 3> formats{img::LutFormat::Cube, img::LutFormat::Abstract, img::LutFormat::DeviceLink};
+    const auto indexOf = [](img::LutFormat f) { return f == img::LutFormat::DeviceLink ? 2 : f == img::LutFormat::Abstract ? 1 : 0; };
+    auto held = std::make_shared<std::array<Adjustment, 3>>();
+    for (int i = 0; i < 3; ++i) {
+        auto* radio = new QRadioButton(labels[i]);
+        type->addButton(radio, i);
+        g->addWidget(radio, i, 0);
+        g->addWidget(boxes[i], i, 1);
+        if (i == 0) continue;
+        boxes[i]->setObjectName(keys[i]);
+        if (dlg.embedded()) {
+            boxes[i]->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            boxes[i]->view()->setMinimumWidth(240);
+        }
+    }
     auto* dataOrder = new QComboBox;
     auto* tableOrder = new QComboBox;
     dataOrder->setObjectName(QStringLiteral("lutDataOrder"));
@@ -2666,10 +2693,32 @@ bool runColorLookup(QWidget* parent, Session* session)
     for (auto* order : {dataOrder, tableOrder}) {
         order->addItems({QObject::tr("RVB"), QObject::tr("BVR")});
         QObject::connect(order, &QComboBox::currentIndexChanged, &dlg, [=, &dlg] {
-            if (img::setColorLookupOrder(*state, dataOrder->currentIndex() == 1, tableOrder->currentIndex() == 0)) dlg.changed();
+            if (img::setColorLookupOrder(*state, dataOrder->currentIndex() == 1, tableOrder->currentIndex() == 0)) {
+                (*held)[0] = *state;
+                dlg.changed();
+            }
         });
     }
-    const auto refresh = [files, state, folder, dataOrder, tableOrder] {
+    const auto refresh = [=] {
+        const int active = indexOf(state->lutFormat);
+        type->button(active)->setChecked(true);
+        (*held)[active] = *state;
+        for (int i : {1, 2}) {
+            auto* box = boxes[i];
+            const QSignalBlocker blocked(box);
+            box->clear();
+            box->addItem(QObject::tr("Charger un profil ICC…"));
+            const auto& choice = (*held)[i];
+            if (choice.lut) box->addItem(QString::fromStdString(choice.lutName));
+            for (const auto& path : remembered(keys[i], QStringList()).toStringList()) {
+                const auto name = QFileInfo(path).fileName();
+                if (choice.lut && name == QString::fromStdString(choice.lutName)) continue;
+                box->addItem(name, path);
+                box->setItemData(box->count() - 1, path, Qt::ToolTipRole);
+            }
+            box->setCurrentIndex(choice.lut ? 1 : 0);
+        }
+        const auto& table = (*held)[0];
         const QSignalBlocker block(files), blockData(dataOrder), blockTable(tableOrder);
         const bool available = img::canOrderColorLookup(*state);
         dataOrder->setEnabled(available);
@@ -2692,51 +2741,26 @@ bool runColorLookup(QWidget* parent, Session* session)
             if (!listed.contains(QFileInfo(path).absoluteFilePath())) files->addItem(QFileInfo(path).fileName(), QStringList{QStringLiteral("file"), path});
         // Ce que tient le réglage : un look intégré, un fichier de la liste (d'après son nom), sinon sa propre ligne
         int at = files->findData(QStringList{QStringLiteral("none"), QString()});
-        if (state->lut) {
-            const QString name = QString::fromStdString(state->lutName);
-            const img::BuiltinLook* look = state->lutSource ? nullptr : img::builtinLookByLabel(state->lutName);
+        if (table.lut) {
+            const QString name = QString::fromStdString(table.lutName);
+            const img::BuiltinLook* look = table.lutSource ? nullptr : img::builtinLookByLabel(table.lutName);
             at = look ? files->findData(QStringList{QStringLiteral("look"), QString::fromUtf8(look->id)}) : -1;
             for (int i = 0; at < 0 && i < files->count(); ++i) {
                 const QStringList data = files->itemData(i).toStringList();
                 if (data.value(0) == QStringLiteral("file") && QFileInfo(data.value(1)).fileName() == name) at = i;
             }
             if (at < 0) {
-                files->addItem(QObject::tr("%1 (%2³)").arg(name).arg(state->lutSize), QStringList{QStringLiteral("held"), name});
+                files->addItem(QObject::tr("%1 (%2³)").arg(name).arg(table.lutSize), QStringList{QStringLiteral("held"), name});
                 at = files->count() - 1;
             }
         }
         files->setCurrentIndex(at);
     };
     refresh();
-    // La boîte ne montre que la table 3D (PhotoCraft) ; les trois lignes sont celles du calque de réglage
-    auto* group = new QGroupBox;
-    auto* g = new QGridLayout(group);
-    if (dlg.embedded()) {
-        g->setColumnStretch(1, 1);
-        g->setContentsMargins(4, 4, 4, 4);
-    }
-    if (dlg.editingLayer()) {
-        auto* file = new QRadioButton(QObject::tr("Fichier 3DLUT"));
-        file->setChecked(true);
-        g->addWidget(file, 0, 0);
-        // Les profils abstraits et liens de périphérique ne s'appliquent pas encore (PhotoCraft non plus)
-        for (const QString& other : {QObject::tr("Abstrait"), QObject::tr("Lien de périphérique")}) {
-            auto* r = new QRadioButton(other);
-            r->setEnabled(false);
-            auto* c = new QComboBox;
-            c->setEnabled(false);
-            g->addWidget(r, g->rowCount(), 0);
-            g->addWidget(c, g->rowCount() - 1, 1);
-        }
-    } else {
-        g->addWidget(new QLabel(QObject::tr("Fichier 3DLUT")), 0, 0);
-    }
-    g->addWidget(files, 0, 1);
-    const int row = g->rowCount();
-    g->addWidget(new QLabel(QObject::tr("Ordre des données")), row, 0);
-    g->addWidget(dataOrder, row, 1);
-    g->addWidget(new QLabel(QObject::tr("Ordre de la table")), row + 1, 0);
-    g->addWidget(tableOrder, row + 1, 1);
+    g->addWidget(new QLabel(QObject::tr("Ordre des données")), 3, 0);
+    g->addWidget(dataOrder, 3, 1);
+    g->addWidget(new QLabel(QObject::tr("Ordre de la table")), 4, 0);
+    g->addWidget(tableOrder, 4, 1);
     dlg.addRow(group);
     auto* dither = new QCheckBox(QObject::tr("Simuler"));
     dither->setChecked(state->dither);
@@ -2745,16 +2769,20 @@ bool runColorLookup(QWidget* parent, Session* session)
         state->dither = on;
         dlg.changed();
     });
-    // Un fichier .cube, .3dl ou .look : lu d'après son extension (sinon son contenu) et gardé tel quel dans le réglage
-    const auto load = [=, &dlg](const QString& path, bool keep) {
+    // Les profils de la boîte sont filtrés par classe. Seule la ligne « Abstrait »
+    // utilise l'espace RVB du document pour revenir du Lab ou XYZ.
+    const auto load = [=, &dlg](const QString& path, int row, bool keep) {
         QFile f(path);
         std::string why;
         bool ok = false;
-        if (f.open(QIODevice::ReadOnly)) {
-            const QByteArray bytes = f.readAll();
-            ok = img::loadColorLookup(*state, path.toStdString(), bytes.toStdString(), &why);
-        } else {
+        if (!f.open(QIODevice::ReadOnly)) {
             why = QObject::tr("fichier illisible").toStdString();
+        } else if (row && f.size() > img::kLookupProfileLimit) {
+            why = QObject::tr("Le profil ICC dépasse 64 Mio.").toStdString();
+        } else {
+            const QByteArray bytes = row ? f.read(std::min<qint64>(f.size(), img::kLookupProfileLimit)) : f.readAll();
+            const auto fmt = row ? std::optional(formats[row]) : std::nullopt;
+            ok = img::loadColorLookup(*state, path.toStdString(), bytes.toStdString(), &why, fmt, session->doc().color.profile.get());
         }
         if (!ok) {
             QMessageBox::warning(&dlg, QObject::tr("Correspondance de couleurs"),
@@ -2763,31 +2791,59 @@ bool runColorLookup(QWidget* parent, Session* session)
             return;
         }
         if (keep) {
-            QStringList list = knownLuts();
+            const auto key = keys[indexOf(state->lutFormat)];
+            auto list = remembered(key, QStringList()).toStringList();
             list.removeAll(path);
             list.prepend(path);
             while (list.size() > 20) list.removeLast();
-            remember(QStringLiteral("luts"), list);
+            remember(key, list);
         }
         refresh();
         dlg.changed();
     };
+    const auto activate = [=, &dlg](int row, int item) {
+        if (row && item == 0) {
+            const auto path = QFileDialog::getOpenFileName(&dlg, labels[row], {}, QObject::tr("Profils ICC (*.icc *.icm *.ICC *.ICM)"));
+            if (path.isEmpty()) refresh();
+            else load(path, row, true);
+            return;
+        }
+        const auto path = row ? boxes[row]->itemData(item).toString() : QString();
+        if (!path.isEmpty()) {
+            load(path, row, false);
+            return;
+        }
+        const bool simulate = state->dither;
+        *state = (*held)[row];
+        state->kind = Adjustment::Kind::ColorLookup;
+        state->dither = simulate;
+        refresh();
+        dlg.changed();
+    };
+    QObject::connect(type, &QButtonGroup::idClicked, &dlg, [=](int row) {
+        if (row != indexOf(state->lutFormat)) activate(row, (*held)[row].lut ? 1 : 0);
+    });
+    for (int i : {1, 2})
+        QObject::connect(boxes[i], &QComboBox::activated, &dlg, [=](int item) { activate(i, item); });
     QObject::connect(files, &QComboBox::activated, &dlg, [=, &dlg](int i) {
         const QStringList data = files->itemData(i).toStringList();
         if (i == 0) {
             const QString path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Charger 3D LUT"), folder,
                                                               QObject::tr("Tables 3D (*.cube *.3dl *.look *.CUBE *.3DL *.LOOK)"));
             if (path.isEmpty()) refresh();
-            else load(path, true);
+            else load(path, 0, true);
         } else if (data.value(0) == QStringLiteral("file")) {
-            load(data.value(1), false);
+            load(data.value(1), 0, false);
         } else if (data.value(0) == QStringLiteral("none") || data.value(0) == QStringLiteral("look")) {
             img::setColorLookupLook(*state, data.value(1).toStdString());
             refresh();
             dlg.changed();
+        } else if (data.value(0) == QStringLiteral("held")) {
+            activate(0, i);
         }
     });
     dlg.setReset([=] {
+        *held = {};
         *state = Adjustment{.kind = Adjustment::Kind::ColorLookup};
         state->tetrahedral = false;
         dither->setChecked(false);

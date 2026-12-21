@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,12 +33,23 @@ constexpr int kLutMaxSize = 129;
 // Distingue les sorties 12 bits très sombres d'une table normalisée dont le maximum vaut 1.
 constexpr std::string_view kThreeDl12BitHeader = "# 3DL - 12 bits (0-4095)";
 
-enum class LutFormat { Cube, ThreeDl, Look };
+class IccProfile;
+enum class LutFormat { Cube, ThreeDl, Look, Abstract, DeviceLink };
+constexpr bool isLookupProfile(LutFormat f) { return f == LutFormat::Abstract || f == LutFormat::DeviceLink; }
+constexpr int kLookupProfileLimit = 64 * 1024 * 1024;
+
+// La transformation ICC exacte est partagée entre les rendus, sans cache de pixel mutable.
+struct LookupProfile {
+    std::shared_ptr<const IccProfile> space;
+    std::function<void(const float*, float*)> apply;
+    std::optional<LutFile> fallback() const;
+};
+std::shared_ptr<const LookupProfile> openLookupProfile(LutFormat format, std::string_view bytes, const IccProfile* space, std::string* error);
 
 // Le format d'après l'extension du nom, sinon d'après le contenu (du XML : .look ; sinon .cube)
 LutFormat detectLutFormat(std::string_view fileName, std::string_view bytes);
 bool is3dCube(std::string_view bytes);
-// L'extension, sans le point : « cube », « 3dl », « look »
+// L'extension, sans le point : « cube », « 3dl », « look », « icc »
 const char* lutFormatExtension(LutFormat format);
 
 // Le texte d'un fichier : UTF-16 avec indicateur d'ordre des octets (Photoshop lit de tels .look), sinon UTF-8 (son
@@ -47,7 +59,7 @@ std::string decodeLutText(std::string_view bytes);
 // Lit une table, au format tiré du nom (repli : d'après le contenu), ou au format donné. Rend le message d'erreur
 // sinon.
 std::optional<LutFile> parseLutFile(std::string_view fileName, std::string_view bytes, std::string* error = nullptr);
-std::optional<LutFile> parseLutAs(LutFormat format, std::string_view bytes, std::string* error = nullptr);
+std::optional<LutFile> parseLutAs(LutFormat format, std::string_view bytes, std::string* error = nullptr, const IccProfile* space = nullptr);
 
 // .cube : une table 1D (LUT_1D_SIZE) est étalée sur une table 33³, et refusée si cette cuisson la décale de plus de
 // deux niveaux 8 bits (#8913)

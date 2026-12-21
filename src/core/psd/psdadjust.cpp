@@ -158,13 +158,23 @@ void writeLookup(Writer& w, const Descriptor& desc)
     w.pad(4);
 }
 
-std::optional<Adjustment> readLookup(View data)
+std::optional<Adjustment> readLookup(View data, const Context& ctx)
 {
     Reader r(data);
     if (r.u16() != 1) return std::nullopt;
     const auto d = versionedPrefix(r.rest());
     if (!d) return std::nullopt;
-    // Sans LUT3DFileData : un profil abstrait ou un lien de périphérique, pas encore pris en charge (PhotoCraft)
+    const auto type = d->enumValue("lookupType");
+    if (type == "abstractProfile" || type == "deviceLinkProfile") {
+        const auto* profile = d->get("profile");
+        if (!profile || profile->type != Value::Type::Raw || profile->raw.empty() || profile->raw.size() > kLookupProfileLimit) return std::nullopt;
+        const LutFormat fmt = type == "abstractProfile" ? LutFormat::Abstract : LutFormat::DeviceLink;
+        const auto name = d->text("Nm  ").value_or(d->text("NM  ").value_or("Profil.icc"));
+        Adjustment a{.kind = Kind::ColorLookup};
+        if (!loadColorLookup(a, name, std::string(profile->raw.begin(), profile->raw.end()), nullptr, fmt, ctx.profile.get())) return std::nullopt;
+        a.dither = d->flag("Dthr", false);
+        return a;
+    }
     const Value* file = d->get("LUT3DFileData");
     if (!file || file->type != Value::Type::Raw || file->raw.empty()) return std::nullopt;
     const std::string tag = d->enumValue("LUTFormat");
@@ -354,7 +364,7 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
             for (float& v : range) v = r.i16();
         return a;
     }
-    if (key == "clrL") return readLookup(data);
+    if (key == "clrL") return readLookup(data, ctx);
     if (key == "grdm") return readGradientMap(data, ctx);
     if (key == "phfl") return readPhotoFilter(data, ctx);
     if (key == "vibA" || key == "blwh") {
@@ -650,10 +660,19 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
                 if (lower.ends_with(ext)) return s.substr(0, s.size() - std::strlen(ext)) + ".cube";
             return s;
         };
+        if (usable && isLookupProfile(a.lutFormat) && a.lutSource && !a.lutSource->empty()) {
+            const auto* type = a.lutFormat == LutFormat::Abstract ? "abstractProfile" : "deviceLinkProfile";
+            writeLookup(w, Descriptor()
+                                  .with("lookupType", Value::enumeration("colorLookupType", type))
+                                  .with("Nm  ", Value::str(name))
+                                  .with("Dthr", Value::boolean(dither))
+                                  .with("profile", Value::rawData(*a.lutSource)));
+            return one("clrL");
+        }
         if (usable) {
             const size_t len = static_cast<size_t>(n) * n * n * 3;
             std::optional<LutFile> source;
-            if (a.lutSource)
+            if (a.lutSource && !isLookupProfile(a.lutFormat))
                 source = parseLutFile(std::string("x.") + lutFormatExtension(a.lutFormat), std::string_view(reinterpret_cast<const char*>(a.lutSource->data()), a.lutSource->size()));
             Adjustment original = a;
             if (source && source->size == n && source->data.size() == len && setColorLookupOrder(original, false, false) &&

@@ -538,7 +538,7 @@ struct Prepared {
             if (!adj->lut) return p;
             const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
             float o[3];
-            sampleLut(*adj->lut, adj->lutSize, c, adj->tetrahedral, o);
+            sampleColorLookup(*adj, c, o);
             return {toByte(o[0] + d), toByte(o[1] + d), toByte(o[2] + d), p.a};
         }
         const int l = std::clamp(static_cast<int>(std::lround(0.3f * p.r + 0.59f * p.g + 0.11f * p.b)), 0, 255);
@@ -622,7 +622,7 @@ struct Prepared {
             if (!a.lut) return p;
             const float c[3] = {p.r / 255.0f, p.g / 255.0f, p.b / 255.0f};
             float o[3];
-            sampleLut(*a.lut, a.lutSize, c, a.tetrahedral, o);
+            sampleColorLookup(a, c, o);
             return {toByte(o[0]), toByte(o[1]), toByte(o[2]), p.a};
         }
         case K::Light:
@@ -1739,10 +1739,13 @@ std::optional<Lut3d> parseCube(const std::string& text, std::string* error)
     return Lut3d{lut->size, std::move(lut->data)};
 }
 
-bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error, std::optional<LutFormat> format)
+bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error, std::optional<LutFormat> format,
+                     const IccProfile* space)
 {
-    const LutFormat f = format.value_or(detectLutFormat(fileName, bytes));
-    auto lut = parseLutAs(f, bytes, error);
+    const LutFormat f = format ? *format : detectLutFormat(fileName, bytes);
+    const auto profile = isLookupProfile(f) ? openLookupProfile(f, bytes, space, error) : nullptr;
+    if (isLookupProfile(f) && !profile) return false;
+    auto lut = profile ? profile->fallback() : parseLutAs(f, bytes, error);
     if (!lut) return false;
     const std::string base = fileName.substr(fileName.find_last_of("/\\") == std::string::npos ? 0 : fileName.find_last_of("/\\") + 1);
     if (!lut->domainIsDefault()) {
@@ -1761,6 +1764,7 @@ bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::stri
     a.lutName = base;
     a.lutSource = std::make_shared<const std::vector<uint8_t>>(bytes.begin(), bytes.end());
     a.lutFormat = f;
+    a.lutProfile = profile;
     a.lutDataBgr = a.lutTableRgb = false;
     return true;
 }
@@ -1804,6 +1808,7 @@ bool setColorLookupLook(Adjustment& a, std::string_view id)
         a.lutSize = 0;
         a.lutName.clear();
         a.lutSource.reset();
+        a.lutProfile.reset();
         a.lutFormat = LutFormat::Cube;
         a.lutDataBgr = a.lutTableRgb = false;
         return true;
@@ -1814,9 +1819,16 @@ bool setColorLookupLook(Adjustment& a, std::string_view id)
     a.lut = std::make_shared<const std::vector<float>>(std::move(lut->data));
     a.lutName = lut->title;
     a.lutSource.reset();
+    a.lutProfile.reset();
     a.lutFormat = LutFormat::Cube;
     a.lutDataBgr = a.lutTableRgb = false;
     return true;
+}
+
+void sampleColorLookup(const Adjustment& a, const float c[3], float out[3])
+{
+    if (a.lutProfile) a.lutProfile->apply(c, out);
+    else sampleLut(*a.lut, a.lutSize, c, a.tetrahedral, out);
 }
 
 void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3])
@@ -2361,7 +2373,12 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
         o.w.u32(static_cast<uint32_t>(adj.lutFormat));
         o.w.u32(static_cast<uint32_t>(adj.lutSource->size()));
         o.w.out.insert(o.w.out.end(), adj.lutSource->begin(), adj.lutSource->end());
-        if (adj.lutDataBgr || adj.lutTableRgb) {
+        if (adj.lutProfile && adj.lutProfile->space) {
+            const auto& rgb = adj.lutProfile->space->bytes();
+            o.w.u32(0x4C555453); // LUTS : espace RVB du profil abstrait
+            o.w.u32(static_cast<uint32_t>(rgb.size()));
+            o.w.out.insert(o.w.out.end(), rgb.begin(), rgb.end());
+        } else if (adj.lutDataBgr || adj.lutTableRgb) {
             o.w.u32(0x4C55544F); // LUTO : la table sérialisée est déjà dans cet ordre
             o.w.u32((adj.lutDataBgr ? 1u : 0u) | (adj.lutTableRgb ? 2u : 0u));
         }
@@ -2426,11 +2443,25 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                     if (!in.r.ok || !(std::abs(a.temperature) <= 100 && std::abs(a.tint) <= 100)) return std::nullopt;
                 } else if (tag == 0x4C555446 && in.r.end - in.r.p >= 8) {
                     const uint32_t format = in.r.u32(), n = in.r.u32();
-                    if (in.r.ok && format <= static_cast<uint32_t>(LutFormat::Look) && static_cast<size_t>(in.r.end - in.r.p) >= n) {
+                    if (in.r.ok && format <= static_cast<uint32_t>(LutFormat::DeviceLink) && static_cast<size_t>(in.r.end - in.r.p) >= n) {
                         a.lutFormat = static_cast<LutFormat>(format);
                         a.lutSource = std::make_shared<const std::vector<uint8_t>>(in.r.p, in.r.p + n);
                         in.r.p += n;
-                        if (in.r.end - in.r.p >= 4 && in.r.u32() == 0x4C55544F) {
+                        const auto extra = in.r.end - in.r.p >= 4 ? in.r.u32() : 0;
+                        if (isLookupProfile(a.lutFormat)) {
+                            if (!n || !a.lut || a.kind != Adjustment::Kind::ColorLookup) return std::nullopt;
+                            IccProfilePtr space;
+                            if (extra == 0x4C555453) {
+                                const auto len = in.r.u32();
+                                if (!in.r.ok || len > kLookupProfileLimit || static_cast<size_t>(in.r.end - in.r.p) < len) return std::nullopt;
+                                space = IccProfile::parse(std::vector<uint8_t>(in.r.p, in.r.p + len));
+                                if (!space || space->space() != IccSpace::Rgb) return std::nullopt;
+                                in.r.p += len;
+                            }
+                            const std::string_view source(reinterpret_cast<const char*>(a.lutSource->data()), n);
+                            a.lutProfile = openLookupProfile(a.lutFormat, source, space.get(), nullptr);
+                            if (!a.lutProfile) return std::nullopt;
+                        } else if (extra == 0x4C55544F) {
                             const auto flags = in.r.u32();
                             if (!in.r.ok || flags > 3 || !canOrderColorLookup(a)) return std::nullopt;
                             a.lutDataBgr = (flags & 1) != 0;

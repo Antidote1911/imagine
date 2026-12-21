@@ -10,6 +10,7 @@
 #include "colordialogs.h"
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
+#include "core/lutexport.h"
 #include "core/heiffile.h"
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
@@ -21888,6 +21889,69 @@ private slots:
         MainWindow w;
         QVERIFY(w.openFile(path));
         QCOMPARE(w.currentCanvas()->session()->doc().layerCount(), 4);
+    }
+
+    void colorLookupProfiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Croisé.icc"));
+        const img::LutMetadata info{"Croisé", "Imagine"};
+        const auto link = img::lutLinkProfile(9, [](int r, int g, int b) -> img::LutColor { return {b / 8.f, g / 8.f, r / 8.f}; }, &info);
+        QVERIFY(!link.empty());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(link.data()), qint64(link.size())), qint64(link.size()));
+        file.close();
+        QSettings prefs;
+        const auto key = QStringLiteral("adjust/lookupDeviceLink"), dither = QStringLiteral("adjust/lookupDither");
+        const auto saved = prefs.value(key), previous = prefs.value(dither);
+        const auto cleanup = qScopeGuard([&] {
+            if (saved.isValid()) prefs.setValue(key, saved);
+            else prefs.remove(key);
+            if (previous.isValid()) prefs.setValue(dither, previous);
+            else prefs.remove(dither);
+        });
+        prefs.setValue(key, QStringList{path});
+        prefs.setValue(dither, false);
+        MainWindow w;
+        w.show();
+        auto* session = w.newDocument(8, 8, false)->session();
+        auto& doc = session->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {220, 100, 40, 255});
+        session->pixelsChanged(QRect(0, 0, 8, 8));
+        session->commit(QStringLiteral("Couleur"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* types = dlg->findChild<QButtonGroup*>("lookupType");
+            auto* device = dlg->findChild<QComboBox*>("lookupDeviceLink");
+            auto* abstract = dlg->findChild<QComboBox*>("lookupAbstract");
+            QVERIFY(types && device && abstract && abstract->isEnabled() && device->isEnabled());
+            QCOMPARE(types->checkedId(), 0);
+            const int item = device->findText(QStringLiteral("Croisé.icc"));
+            QVERIFY(item > 0);
+            emit device->activated(item);
+            QCOMPARE(types->checkedId(), 2);
+            QVERIFY(!dlg->findChild<QComboBox*>("lutDataOrder")->isEnabled());
+            QVERIFY(QFile::remove(path));
+            types->button(0)->click();
+            QCOMPARE(types->checkedId(), 0);
+            types->button(2)->click();
+            QCOMPARE(device->currentText(), QStringLiteral("Croisé.icc"));
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                dlg->grab().save(out + QStringLiteral("/correspondance-icc.png"));
+            close.dismiss();
+            dlg->accept();
+        });
+        w.command(QStringLiteral("image.adjustments.colorLookup"))->trigger();
+        const auto c = doc.layer(0).pixels.pixel(2, 2);
+        QCOMPARE(c.r, 40);
+        QCOMPARE(c.g, 100);
+        QCOMPARE(c.b, 220);
+        session->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(2, 2).r, 220);
     }
 
     void colorLookupOrders()

@@ -1,6 +1,9 @@
 #include "lutfile.h"
 
+#include "color.h"
 #include "translate.h"
+
+#include <lcms2.h>
 
 #include <algorithm>
 #include <cctype>
@@ -229,6 +232,10 @@ LutFormat detectLutFormat(std::string_view fileName, std::string_view bytes)
 {
     std::string lower(fileName);
     for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (bytes.size() >= 40 && bytes.substr(36, 4) == "acsp") {
+        if (bytes.substr(12, 4) == "abst") return LutFormat::Abstract;
+        if (bytes.substr(12, 4) == "link") return LutFormat::DeviceLink;
+    }
     if (lower.ends_with(".3dl")) return LutFormat::ThreeDl;
     if (lower.ends_with(".look") || trimStart(decodeLutText(bytes)).starts_with('<')) return LutFormat::Look;
     return LutFormat::Cube;
@@ -261,6 +268,8 @@ const char* lutFormatExtension(LutFormat format)
     switch (format) {
     case LutFormat::ThreeDl: return "3dl";
     case LutFormat::Look: return "look";
+    case LutFormat::Abstract:
+    case LutFormat::DeviceLink: return "icc";
     case LutFormat::Cube: break;
     }
     return "cube";
@@ -312,15 +321,75 @@ std::optional<LutFile> parseLutFile(std::string_view fileName, std::string_view 
     return parseLutAs(detectLutFormat(fileName, bytes), bytes, error);
 }
 
-std::optional<LutFile> parseLutAs(LutFormat format, std::string_view bytes, std::string* error)
+// Un lien travaille directement en RVB. Un profil abstrait transforme les couleurs
+// dans le PCS (Lab ou XYZ), entre les deux conversions du profil du document.
+std::shared_ptr<const LookupProfile> openLookupProfile(LutFormat format, std::string_view bytes, const IccProfile* space, std::string* error)
 {
-    const std::string text = decodeLutText(bytes);
-    switch (format) {
-    case LutFormat::ThreeDl: return parse3dl(text, error);
-    case LutFormat::Look: return parseLook(text, error);
-    case LutFormat::Cube: break;
+    const auto bad = [error](std::string why) -> std::shared_ptr<const LookupProfile> {
+        fail(error, std::move(why));
+        return nullptr;
+    };
+    using Profile = std::unique_ptr<void, decltype(&cmsCloseProfile)>;
+    using Transform = std::unique_ptr<void, decltype(&cmsDeleteTransform)>;
+    if (bytes.size() < 128 || bytes.size() > kLookupProfileLimit) return bad(translate("core", "taille de profil ICC invalide"));
+    Profile profile(cmsOpenProfileFromMem(bytes.data(), static_cast<cmsUInt32Number>(bytes.size())), &cmsCloseProfile);
+    if (!profile) return bad(translate("core", "profil ICC illisible"));
+    const auto kind = cmsGetDeviceClass(profile.get());
+    const auto input = cmsGetColorSpace(profile.get()), output = cmsGetPCS(profile.get());
+    constexpr auto flags = cmsFLAGS_NOOPTIMIZE | cmsFLAGS_NOCACHE;
+    Profile rgb(nullptr, &cmsCloseProfile);
+    Transform transform(nullptr, &cmsDeleteTransform);
+    if (format == LutFormat::DeviceLink) {
+        if (kind != cmsSigLinkClass || input != cmsSigRgbData || output != cmsSigRgbData)
+            return bad(translate("core", "un profil de liaison RVB vers RVB est requis"));
+        transform.reset(cmsCreateTransform(profile.get(), TYPE_RGB_FLT, nullptr, TYPE_RGB_FLT, INTENT_PERCEPTUAL, flags));
+    } else {
+        const auto pcs = [](auto s) { return s == cmsSigLabData || s == cmsSigXYZData; };
+        if (kind != cmsSigAbstractClass || !pcs(input) || !pcs(output))
+            return bad(translate("core", "un profil ICC abstrait Lab ou XYZ est requis"));
+        if (space && space->space() == IccSpace::Rgb) {
+            const auto& data = space->bytes();
+            rgb.reset(cmsOpenProfileFromMem(data.data(), static_cast<cmsUInt32Number>(data.size())));
+        } else {
+            rgb.reset(cmsCreate_sRGBProfile());
+        }
+        if (!rgb) return bad(translate("core", "profil RVB du document illisible"));
+        cmsHPROFILE chain[] = {rgb.get(), profile.get(), rgb.get()};
+        transform.reset(cmsCreateMultiprofileTransform(chain, 3, TYPE_RGB_FLT, TYPE_RGB_FLT, INTENT_RELATIVE_COLORIMETRIC, flags));
     }
-    return parseCubeLut(text, error);
+    if (!transform) return bad(translate("core", "transformation ICC impossible"));
+    auto result = std::make_shared<LookupProfile>();
+    if (format == LutFormat::Abstract && space && space->space() == IccSpace::Rgb) result->space = IccProfile::parse(space->bytes());
+    result->apply = [t = std::shared_ptr<void>(transform.release(), &cmsDeleteTransform)](const float* in, float* out) {
+        cmsDoTransform(t.get(), in, out, 1);
+        for (int i = 0; i < 3; ++i) out[i] = std::isfinite(out[i]) ? std::clamp(out[i], 0.f, 1.f) : 0.f;
+    };
+    return result;
+}
+
+std::optional<LutFile> LookupProfile::fallback() const
+{
+    // Compatibilité avec les lecteurs du format .imagine antérieurs aux profils ICC.
+    return lutFromFn({}, 33, [this](std::array<float, 3> color) {
+        std::array<float, 3> result;
+        apply(color.data(), result.data());
+        return result;
+    });
+}
+
+std::optional<LutFile> parseLutAs(LutFormat format, std::string_view bytes, std::string* error, const IccProfile* space)
+{
+    switch (format) {
+    case LutFormat::Abstract:
+    case LutFormat::DeviceLink: {
+        const auto profile = openLookupProfile(format, bytes, space, error);
+        return profile ? profile->fallback() : std::nullopt;
+    }
+    case LutFormat::ThreeDl: return parse3dl(decodeLutText(bytes), error);
+    case LutFormat::Look: return parseLook(decodeLutText(bytes), error);
+    case LutFormat::Cube: return parseCubeLut(decodeLutText(bytes), error);
+    }
+    return std::nullopt;
 }
 
 std::optional<LutFile> parseCubeLut(std::string_view text, std::string* error)

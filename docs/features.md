@@ -805,6 +805,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.
+- In **Color Lookup**, choose **Abstract** or **Device Link** to load an ICC
+  or ICM profile. Abstract profiles work in Lab or XYZ using the document’s
+  RGB profile, with sRGB as the fallback. Device links must map RGB to RGB.
+  You can reuse the ICC file from **File › Export › Color Lookup Tables**.
+  The adjustment layer embeds the original profile.
 - In **Color Lookup**, choose a 3D `.cube` file. **Data Order** sets how to
   read the three values on each line (RGB by default). **Table Order** sets
   which channel changes fastest (red in BGR, blue in RGB). The default is BGR.

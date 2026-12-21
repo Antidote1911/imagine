@@ -3329,6 +3329,67 @@ static void testLutFiles()
         const Rgba8 after = adjustColor(a, {64, 128, 192, 255});
         CHECK(std::abs(after.r - 191) <= 1 && std::abs(after.g - 127) <= 1 && std::abs(after.b - 63) <= 1);
     }
+    // Correspondance de couleurs : lien RVB d'Imagine et profil abstrait dans le RVB du document.
+    {
+        const LutMetadata meta{"Axes", "Imagine"};
+        const auto link = lutLinkProfile(17, [](int r, int g, int b) -> LutColor { return {b / 16.f, 1.f - g / 16.f, r / 32.f}; }, &meta);
+        const auto space = IccProfile::builtin("display-p3");
+        auto abstract = cmsCreateBCHSWabstractProfile(17, 8, 1.05, 9, 12, 5000, 5000);
+        CHECK(abstract && space && !link.empty());
+        if (!abstract || !space || link.empty()) return;
+        cmsUInt32Number size = 0;
+        CHECK(cmsSaveProfileToMem(abstract, nullptr, &size));
+        std::vector<uint8_t> lab(size);
+        CHECK(cmsSaveProfileToMem(abstract, lab.data(), &size));
+        auto rgb = cmsOpenProfileFromMem(space->bytes().data(), static_cast<cmsUInt32Number>(space->bytes().size()));
+        cmsHPROFILE chain[] = {rgb, abstract, rgb};
+        auto transform = cmsCreateMultiprofileTransform(chain, 3, TYPE_RGB_FLT, TYPE_RGB_FLT, INTENT_RELATIVE_COLORIMETRIC, cmsFLAGS_NOOPTIMIZE);
+        CHECK(transform);
+        if (transform) {
+            for (const bool isLink : {false, true}) {
+                const auto& source = isLink ? link : lab;
+                const auto format = isLink ? LutFormat::DeviceLink : LutFormat::Abstract;
+                const std::string bytes(source.begin(), source.end());
+                Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+                a.dither = false;
+                CHECK(loadColorLookup(a, "Essai.icc", bytes, nullptr, {}, space.get()));
+                CHECK(a.lutFormat == format && a.lutProfile && a.lutSource && *a.lutSource == source && !canOrderColorLookup(a));
+                const auto apply = [&](const Adjustment& adj) {
+                    const float in[] = {.643f, .103f, .913f};
+                    float expected[] = {in[2], 1 - in[1], in[0] / 2}, out[3]{};
+                    if (!isLink) cmsDoTransform(transform, in, expected, 1);
+                    sampleColorLookup(adj, in, out);
+                    for (int c = 0; c < 3; ++c) CHECK(std::abs(out[c] - std::clamp(expected[c], 0.f, 1.f)) < (isLink ? .0001f : .000001f));
+                };
+                if (!a.lutProfile) continue;
+                apply(a);
+                const auto data = encodeAdjustment(a);
+                const auto copy = decodeAdjustment(data.data(), data.size());
+                CHECK(copy && copy->lutProfile && copy->lutSource && *copy->lutSource == source && copy->lutFormat == format);
+                if (copy && copy->lutProfile) apply(*copy);
+                psd::Context ctx;
+                ctx.profile = space;
+                const auto blocks = psd::writeAdjustment(a, ctx);
+                const auto desc = psd::versionedPrefix(psd::View(*blocks[0].data).subspan(2));
+                CHECK(desc && !desc->get("LUT3DFileData") && desc->enumValue("lookupType") == (isLink ? "deviceLinkProfile" : "abstractProfile"));
+                const auto back = psd::parseAdjustment("clrL", *blocks[0].data, nullptr, ctx);
+                CHECK(back && back->lutProfile && back->lutName == a.lutName && back->lutSource && *back->lutSource == source && !back->dither);
+                if (back && back->lutProfile) apply(*back);
+                // Un mauvais fichier ou une mauvaise classe ne doit pas écraser le profil validé.
+                std::string why;
+                const auto other = isLink ? LutFormat::Abstract : LutFormat::DeviceLink;
+                CHECK(!loadColorLookup(a, "Autre.icc", bytes, &why, other) && !why.empty());
+                CHECK(!loadColorLookup(a, "Tronqué.icc", bytes.substr(0, 125), &why, format));
+                const auto& rgbBytes = space->bytes();
+                CHECK(!loadColorLookup(a, "Ecran.icc", std::string(rgbBytes.begin(), rgbBytes.end()), &why, format));
+                CHECK(a.lutFormat == format && a.lutName == "Essai.icc" && a.lutProfile);
+                CHECK(setColorLookupLook(a, "none") && !a.lutProfile && !a.lutSource);
+            }
+            cmsDeleteTransform(transform);
+        }
+        cmsCloseProfile(rgb);
+        cmsCloseProfile(abstract);
+    }
     // #14423 : l'ordre des données permute les sorties, celui de la table permute les entrées.
     {
         const auto grid = lutFromFn("Axes", 2, [](F3 v) -> F3 { return {v[0], .25f + .5f * v[1], .125f + .25f * v[2]}; });

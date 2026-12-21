@@ -731,7 +731,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
         if (!a.lut || n == 0 || a.lut->size() < n * n * n * 3) return;
         pixel_ = [adj](const Rgb& v, int x, int y) {
             Rgb o;
-            lut3dSample(*adj->lut, adj->lutSize, v.data(), adj->tetrahedral, o.data());
+            sampleColorLookup(*adj, v.data(), o.data());
             return adj->dither ? dithered(o, x, y) : o;
         };
         return;

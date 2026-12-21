@@ -109,10 +109,11 @@ struct Adjustment {
     bool tetrahedral = true;
     // Fichier .cube 3D uniquement. Par défaut : données RVB, table BVR (rouge le plus rapide).
     bool lutDataBgr = false, lutTableRgb = false;
-    // Le fichier de la table tel qu'il a été chargé (.cube, .3dl ou .look) : un PSD le range tel quel, comme
+    // Le fichier de la table tel qu'il a été chargé (.cube, .3dl, .look ou profil ICC) : un PSD le range tel quel, comme
     // Photoshop ; vide pour un look intégré ou une table faite dans Imagine
     std::shared_ptr<const std::vector<uint8_t>> lutSource{};
     LutFormat lutFormat = LutFormat::Cube;
+    std::shared_ptr<const LookupProfile> lutProfile{};
     // Remplacement de couleur : couleur choisie (0..1) et tolérance (0..200 niveaux) ; le déplacement réutilise
     // hue, saturation, lightness
     std::array<float, 3> replaceColor = {0, 0, 0};
@@ -157,12 +158,13 @@ std::optional<Lut3d> parseCube(const std::string& text, std::string* error = nul
 // .look (format tiré du nom, sinon du contenu, ou donné) et garde le fichier tel quel. Une table dont le domaine
 // d'entrée n'est pas 0..1 est refusée : le look serait décalé. Rend faux et le message sinon, a inchangé.
 bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error = nullptr,
-                     std::optional<LutFormat> format = std::nullopt);
+                     std::optional<LutFormat> format = std::nullopt, const IccProfile* space = nullptr);
 // Permuter les composantes d'une ligne ou les axes de la grille sans relire le fichier.
 bool canOrderColorLookup(const Adjustment& a);
 bool setColorLookupOrder(Adjustment& a, bool bgrData, bool rgbTable);
 // Un look intégré (identifiant de kBuiltinLooks) ; « none » ou vide retire la table. Faux pour un identifiant inconnu.
 bool setColorLookupLook(Adjustment& a, std::string_view id);
+void sampleColorLookup(const Adjustment& a, const float c[3], float out[3]);
 void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3]);
 
 // Correspondance de la couleur : moyennes et écarts types Lab (D50) des pixels, pondérés par l'alpha et la sélection

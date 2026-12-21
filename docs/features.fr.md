@@ -885,6 +885,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.
+- Dans **Correspondance de couleurs**, les lignes **Abstrait** et **Lien de
+  périphérique** chargent les profils ICC ou ICM. Un profil abstrait passe
+  par le Lab ou le XYZ en utilisant le profil RVB du document, ou le sRVB si
+  le document n’a pas de profil RVB. Un lien doit relier deux espaces RVB.
+  Vous pouvez ainsi réutiliser le fichier ICC créé avec **Fichier › Exportation ›
+  Tables de correspondance des couleurs**. Le calque conserve le profil incorporé.
 - Dans **Correspondance de couleurs**, choisissez un fichier `.cube` 3D.
   **Ordre des données** indique comment lire les trois valeurs de chaque ligne
   (RVB par défaut). **Ordre de la table** indique quel canal varie le plus vite

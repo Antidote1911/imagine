@@ -19506,6 +19506,18 @@ Do you want to continue?</translation>
         <translation>BGR</translation>
     </message>
     <message>
+        <source>Charger un profil ICC…</source>
+        <translation>Load ICC Profile…</translation>
+    </message>
+    <message>
+        <source>Le profil ICC dépasse 64 Mio.</source>
+        <translation>The ICC profile exceeds 64 MiB.</translation>
+    </message>
+    <message>
+        <source>Profils ICC (*.icc *.icm *.ICC *.ICM)</source>
+        <translation>ICC Profiles (*.icc *.icm *.ICC *.ICM)</translation>
+    </message>
+    <message>
         <source>Fichier 3DLUT</source>
         <translation>3DLUT File</translation>
     </message>
@@ -27177,6 +27189,30 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>core</name>
+    <message>
+        <source>taille de profil ICC invalide</source>
+        <translation>invalid ICC profile size</translation>
+    </message>
+    <message>
+        <source>profil ICC illisible</source>
+        <translation>unreadable ICC profile</translation>
+    </message>
+    <message>
+        <source>un profil de liaison RVB vers RVB est requis</source>
+        <translation>an RGB-to-RGB device link profile is required</translation>
+    </message>
+    <message>
+        <source>un profil ICC abstrait Lab ou XYZ est requis</source>
+        <translation>a Lab or XYZ abstract ICC profile is required</translation>
+    </message>
+    <message>
+        <source>profil RVB du document illisible</source>
+        <translation>unreadable document RGB profile</translation>
+    </message>
+    <message>
+        <source>transformation ICC impossible</source>
+        <translation>cannot create the ICC transform</translation>
+    </message>
     <message>
         <source>Le fichier contient plusieurs images ou niveaux de mip. Seule la première image est ouverte.</source>
         <translation>The file contains multiple images or mip levels. Only the first image is opened.</translation>
