@@ -784,7 +784,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Œil rouge : un clic sur une pupille rouge, ou un rectangle tracé autour de l'œil (taille de la pupille, quantité d'obscurcissement)
 - Tampon de duplication (Alt + clic pose la source ; Aligné ; échantillon : calque actif, calque actif et
   inférieurs, tous les calques) et panneau Source de duplication : cinq sources, même dans un autre document,
-  décalage, échelle, angle, symétries et incrustation de la source
+  décalage, échelle, angle, symétries et incrustation de la source.
+  Décochez **Masquer automatiquement** pour voir l’incrustation s’actualiser pendant le trait.
+  Le Tampon continue de prélever les pixels d’origine jusqu’au relâchement.
 - Forme d'historique, Forme d'historique artistique et « Effacer de l'historique » de la gomme, depuis la source choisie
   dans la colonne de gauche du panneau Historique (un état ou un instantané ; par défaut le document tel qu'il a été
   ouvert) ; Edition › Remplir › Historique (Ctrl+Alt+Retour arrière) remplit depuis la même source

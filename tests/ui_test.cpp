@@ -8836,6 +8836,58 @@ private slots:
         w.close();
     }
 
+    void cloneLiveOverlay()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(120, 60, true);
+        QTRY_VERIFY(c->width() > 100);
+        auto* s = c->session();
+        const img::Rgba8 red{220, 0, 0, 255}, white{255, 255, 255, 255};
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 120, 60}, white);
+        d.layer(0).pixels.fillRect({0, 0, 35, 60}, red);
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Pinceau"));
+        const int steps = s->history().index();
+        w.setTool(Tool::CloneStamp);
+        auto& clone = w.tools().clone;
+        clone.brush.size = 14;
+        clone.brush.hardness = 1;
+        clone.brush.smoothing.amount = 0;
+        clone.overlay.clipped = false;
+        clone.overlay.autoHide = false;
+        clone.overlay.opacity = 100;
+        const auto at = [&](int x) { return c->fromDoc({double(x), 30}).toPoint(); };
+        const auto seen = [&](int x) { return canvasView(c).pixelColor(at(x) * c->devicePixelRatioF()); };
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, at(20));
+        QTest::mouseMove(c, at(50));
+        QEnterEvent enter(QPointF(at(50)), QPointF(at(50)), QPointF(c->mapToGlobal(at(50))));
+        QApplication::sendEvent(c, &enter);
+        for (auto sample : {CloneSample::Current, CloneSample::CurrentAndBelow, CloneSample::All}) {
+            clone.sample = sample;
+            QVERIFY(seen(80).green() > 200);
+            QTest::mousePress(c, Qt::LeftButton, {}, at(50));
+            QCOMPARE(d.layer(0).pixels.pixel(50, 30), red);
+            QCOMPARE(d.layer(0).pixels.pixel(80, 30), white);
+            // Le rouge posé en 50 est déjà visible dans l’incrustation en 80.
+            QVERIFY(seen(80).green() < 30);
+            QCOMPARE(s->history().index(), steps);
+            clone.overlay.autoHide = true;
+            c->update();
+            QVERIFY(seen(80).green() > 200);
+            QTest::mouseMove(c, at(80));
+            QTest::mouseRelease(c, Qt::LeftButton, {}, at(80));
+            // L’échantillon du trait reste figé au départ, sans recopier la peinture fraîche.
+            QCOMPARE(d.layer(0).pixels.pixel(80, 30), white);
+            s->undo();
+            clone.overlay.autoHide = false;
+            QTest::mouseMove(c, at(50));
+        }
+    }
+
     void cloneStamp()
     {
         MainWindow w;

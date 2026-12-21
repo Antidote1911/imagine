@@ -717,7 +717,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   For large selections, it estimates the lighting adjustment first and runs the full calculation on release.
 - Red Eye: click on a red pupil or drag a rectangle around the eye (Pupil Size, Darken Amount)
 - Clone Stamp (Alt-click sets the source; Aligned; sample current layer, current and below, or all layers) and the
-  Clone Source panel: five sources, even in another document, offset, scale, angle, flips and the source overlay
+  Clone Source panel: five sources, even in another document, offset, scale, angle, flips and the source overlay.
+  Clear **Auto Hide** to see the overlay update as you paint. The Clone Stamp continues
+  sampling the original pixels until you release the brush.
 - History Brush, Art History Brush and the eraser's Erase to History, from the source set in the History panel's left
   column (a state or a snapshot; by default the document as it was opened); Edit › Fill › History (Ctrl+Alt+Backspace)
   fills from the same source

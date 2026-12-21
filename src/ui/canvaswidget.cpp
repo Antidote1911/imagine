@@ -61,6 +61,18 @@ QString cloneSourceHint()
     return CanvasWidget::tr("Pour définir la source, sélectionnez un calque de pixels ou choisissez « Tous les calques ».");
 }
 
+// Calques à fusionner pour le prélèvement et pour l’incrustation.
+std::optional<img::Document> cloneComposite(Session* src, CloneSample sample, bool ignoreAdjustments)
+{
+    if (sample == CloneSample::CurrentAndBelow && !src->doc().hasActive()) return {};
+    img::Document doc = src->doc();
+    if (sample == CloneSample::CurrentAndBelow) doc.hideLayersAbove(doc.active());
+    if (ignoreAdjustments)
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.layer(i).isAdjustment() || doc.layer(i).filterLayer) doc.layer(i).visible = false;
+    return doc;
+}
+
 // Pixels (prémultipliés) que lit le Tampon de duplication dans le document source, figés maintenant : le calque actif,
 // ou l'image fusionnée (avec « Calque actif et inférieurs », sans les calques au-dessus) ; « Ignorer les calques de
 // réglage » cache ceux-ci. La cible a pu changer depuis le prélèvement, même dans un autre document.
@@ -70,13 +82,8 @@ PixelReader cloneReader(Session* src, CloneSample sample, bool ignoreAdjustments
         const img::Plane* plane = src->paintTarget();
         return plane ? PixelReader::of(*plane) : PixelReader{};
     }
-    if (sample == CloneSample::CurrentAndBelow && !src->doc().hasActive()) return {};
-    img::Document doc = src->doc();
-    if (sample == CloneSample::CurrentAndBelow) doc.hideLayersAbove(doc.active());
-    if (ignoreAdjustments)
-        for (int i = 0; i < doc.layerCount(); ++i)
-            if (doc.layer(i).isAdjustment() || doc.layer(i).filterLayer) doc.layer(i).visible = false;
-    return PixelReader::of(img::mergedPlane(doc));
+    const auto doc = cloneComposite(src, sample, ignoreAdjustments);
+    return doc ? PixelReader::of(img::mergedPlane(*doc)) : PixelReader{};
 }
 
 // Le pixel (x, y) de la destination lit la source en point + M · (centre du pixel − ancre) : sans transformation, un
@@ -789,22 +796,45 @@ void CanvasWidget::paintCloneOverlay(QPainter& p)
                             .arg(src->alphaTarget())
                             .arg(src->editingMask())
                             .arg(src->editingFilterMask());
-    if (key != cloneOverlayKey_) {
+    if (cloneOverlaySource_ != src) {
+        disconnect(cloneOverlayChanges_);
+        cloneOverlaySource_ = src;
+        cloneOverlayKey_.clear();
+        // L’historique ne change qu’au relâchement. Suivre aussi les pixels pendant le trait,
+        // y compris si le prélèvement se fait dans un autre document.
+        cloneOverlayChanges_ = connect(src, &Session::pixelsChanged, this, [this](QRect r) {
+            cloneOverlayDirty_ |= r;
+            if (hover_ && (tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && tools_->clone.overlay.show) update();
+        });
+    }
+    const QRect bounds = src->docRect();
+    const bool rebuild = key != cloneOverlayKey_ || cloneOverlay_.size() != bounds.size();
+    QRect dirty = rebuild ? bounds : cloneOverlayDirty_.intersected(bounds);
+    if (!dirty.isEmpty()) {
         diagnostics::record("clone.preview.begin", session_, tools_);
-        const PixelReader read = cloneReader(src, sample, ignore);
-        if (!read) {
+        const bool current = sample == CloneSample::Current;
+        const img::Plane* plane = current ? src->paintTarget() : nullptr;
+        const auto doc = current ? std::nullopt : cloneComposite(src, sample, ignore);
+        if (!plane && !doc) {
             diagnostics::record("clone.preview.unavailable", session_, tools_);
             cloneOverlay_ = {};
             cloneOverlayKey_ = key;
             return;
         }
-        const int w = src->doc().width(), h = src->doc().height();
-        cloneOverlay_ = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
+        if (cloneOverlay_.size() != bounds.size()) cloneOverlay_ = QImage(bounds.size(), QImage::Format_RGBA8888_Premultiplied);
         if (cloneOverlay_.isNull()) return;
-        for (int y = 0; y < h; ++y) {
-            auto* line = reinterpret_cast<img::Rgba8*>(cloneOverlay_.scanLine(y));
-            for (int x = 0; x < w; ++x) line[x] = read(x, y);
+        if (doc) {
+            // Les styles et les filtres peuvent dépasser la zone signalée par le pinceau.
+            const int m = doc->styleMargin();
+            dirty = doc->filterMargin() >= 0 ? bounds : dirty.adjusted(-m, -m, m, m).intersected(bounds);
+            doc->composite(toRect(dirty), cloneOverlay_.scanLine(dirty.top()) + 4 * dirty.left(), cloneOverlay_.bytesPerLine());
+        } else {
+            for (int y = dirty.top(); y <= dirty.bottom(); ++y) {
+                auto* line = reinterpret_cast<img::Rgba8*>(cloneOverlay_.scanLine(y));
+                for (int x = dirty.left(); x <= dirty.right(); ++x) line[x] = plane->pixelAt(x, y);
+            }
         }
+        cloneOverlayDirty_ = {};
         cloneOverlayKey_ = key;
         diagnostics::record("clone.preview.ready", session_, tools_);
     }

@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Source de duplication.**
+**Prochain point photo — Repères commentés.**
 
-- [ ] Actualiser l’incrustation pendant le trait si le masquage automatique est désactivé.
+- [ ] Montrer les alignements pendant le tracé des formes et le déplacement des sélections.
 
 ### Depuis la version 0.33.0
 
+- [x] Source de duplication. L’incrustation suit les retouches, y compris
+      pendant un trait. Vérifications en série 113.
 - [x] Correcteur. Aperçu du raccord de lumière et de couleur pendant le trait.
       Vérifications en série 112.
 - [x] Défilement. Les barres et les limites de la vue tiennent compte de la
@@ -676,7 +678,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Texte. Le texte vertical garde les caractères latins debout. Pendant la saisie, le cadre
       tourne uniquement autour de son centre. Page préc. et Page suiv. ne déplacent pas le point
       d’insertion. Le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
-- [ ] Source de duplication. L’incrustation affiche l’image d’avant le trait.
+- [x] Source de duplication. Sans masquage automatique, les retouches sont
+      visibles pendant le trait. L’échantillon du pinceau reste figé au départ.
 - [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
       complet repart des pixels d’origine et crée une seule étape d’historique.
 - [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
@@ -4737,6 +4740,17 @@ Dans les autres cas, la première est la table composite.
   du fond pendant le geste, avec une source de niveau 45. Un geste rapide
   donne les mêmes 9 216 pixels. Une seule annulation restaure les deux taches.
   Le test du moteur conserve le damier lors du raccord sur grille réduite.
+
+**Série 113.** Source de duplication.
+
+- L’incrustation du Tampon et du Correcteur suit les changements de pixels
+  du document source. Seule la zone touchée est relue, avec la marge des
+  styles. Si un filtre peut agir à distance, la fusion entière est refaite.
+- Essai sur une mire rouge et blanche. La peinture posée en x = 50 est
+  immédiatement visible dans l’incrustation en x = 80, sauf si « Masquer
+  automatiquement » est coché. Le même trait prolongé en x = 80 y dépose
+  bien le blanc initial. Vérifié pour le calque actif, les calques actif
+  et inférieurs et tous les calques, sans étape d’historique supplémentaire.
 
 ### PSD et PSB, ce qui reste
 

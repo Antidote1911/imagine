@@ -779,8 +779,11 @@ private:
     void paintOverlayUnrotated(QPainter& p, const QRect& exposed);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
-    QImage cloneOverlay_;                // source rendue, gardée tant que son document ne change pas
+    QImage cloneOverlay_;
     QString cloneOverlayKey_;
+    QPointer<Session> cloneOverlaySource_;
+    QMetaObject::Connection cloneOverlayChanges_;
+    QRect cloneOverlayDirty_; // zone à relire dans le document source depuis le dernier affichage
 
     void pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip);
     QPointF edgeDepth(QPointF screen) const; // distance dans la bande du bord, ou au-delà
