@@ -4302,6 +4302,9 @@ paramètres prédéfinis PhotoCraft 0.24.6 (`.pcrv`, version 1). La suppression
 dans la liste ne touche pas au fichier. Comme dans PhotoCraft, la liste
 est limitée à 1 000 entrées et chaque fichier à 1 Mio.
 
+- Dans Propriétés, la liste et sa roue dentée occupent toute la largeur
+  disponible. Contrôle du panneau de 315 × 390 pixels sans défilement horizontal.
+
 - PhotoCraft 0.24.6 a généré 120 fichiers par points ou au crayon en RVB, CMJN,
   Lab et niveaux de gris. Imagine les a relus et réenregistrés. PhotoCraft
   retrouve les mêmes valeurs pour les 120 courbes, avec et sans contrôle mémoire.

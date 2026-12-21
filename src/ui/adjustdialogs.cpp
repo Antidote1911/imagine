@@ -1593,7 +1593,9 @@ bool runCurves(QWidget* parent, Session* session)
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Curves));
     const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
     auto* presets = new QWidget;
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
+    // Dans Propriétés, la liste et son menu disposent de toute la largeur du panneau.
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
     QSpinBox *outField = levelField(0, 255, 0), *inField = levelField(0, 255, 0);

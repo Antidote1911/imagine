@@ -192,6 +192,7 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
     layout->setContentsMargins(0, 0, 0, 0);
     auto* names = new QComboBox;
     names->setObjectName(QStringLiteral("curvePreset"));
+    names->setAccessibleName(QObject::tr("Paramètres prédéfinis de Courbes"));
     names->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     names->setMinimumContentsLength(12);
     names->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
