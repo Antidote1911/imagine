@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Mesures au survol.**
+**Prochain point photo — Espaces de travail.**
 
-- [ ] Avec Déplacement et Ctrl, montrer les distances au canevas ou au calque survolé.
+- [ ] Enregistrer les raccourcis clavier, les menus et la barre d’outils au choix avec les panneaux.
 
 ### Depuis la version 0.33.0
 
+- [x] Repères commentés. Distances au canevas et aux autres calques avec
+      Ctrl et Déplacement. Vérifications en série 117.
 - [x] Repères commentés. Magnétisme et affichage des intervalles égaux
       entre calques en ligne ou en colonne. Vérifications en série 116.
 - [x] Repères commentés. Composants d’un tracé et points d’ancrage.
@@ -755,7 +757,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       déplacement des calques, des pixels sélectionnés et du contour de sélection.
 - [x] Repères commentés. Déplacement des composants et des ancrages d’un tracé.
 - [x] Repères commentés. Intervalles égaux entre les calques voisins.
-- [ ] Repères commentés. Distances au calque survolé et aux bords du canevas.
+- [x] Repères commentés. Distances au calque survolé et aux bords du canevas.
 - [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
       sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
@@ -4793,6 +4795,17 @@ Dans les autres cas, la première est la table composite.
   Les deux intervalles de 80 pixels sont mesurés en ligne puis en colonne.
   Le test couvre aussi Ctrl en cours de glisser, l’annulation, la sortie de
   la rangée et les trois commandes qui désactivent le magnétisme d’intervalle.
+
+**Série 117.** Mesures au survol avec Déplacement.
+
+- Hors glisser, maintenir Ctrl et survoler le fond montre les marges du
+  calque actif. Sur un autre calque, les repères montrent les intervalles
+  entre les cadres ou les marges si l’un des cadres englobe l’autre.
+  Les mesures disparaissent en relâchant Ctrl et ne changent pas le document.
+- Mire de 500 × 350. Les quatre marges mesurent 90, 330, 125 et 175 pixels.
+  L’objet à droite se situe à 140 pixels. Celui en diagonale est décalé de
+  160 pixels en largeur et de 85 en hauteur. Vérification des captures,
+  du masquage des repères et du nombre d’étapes d’historique.
 
 ### PSD et PSB, ce qui reste
 

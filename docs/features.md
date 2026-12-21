@@ -208,6 +208,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With the **Move** tool, drag a layer near two others to match their spacing or centre it
   between them. The two gaps appear in the ruler unit. Turn on **Smart Guides**, **Snap**
   and **Snap To › Layers**. Hold **Ctrl** while dragging to suspend snapping.
+- With **Smart Guides** on and the **Move** tool selected, hold **Ctrl** without clicking.
+  Hover over the background to see the active layer’s margins, or over another layer
+  to measure the gaps between them.
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)

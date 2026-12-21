@@ -6737,6 +6737,7 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
     }
     if (e->key() == Qt::Key_Control) { // Sélection auto s'inverse : le survol aussi
         mods_.setFlag(Qt::ControlModifier, false);
+        if (tools_->tool == Tool::Move && extras_.smartGuides) update(); // effacer les distances
         updateHoverOutline();
     }
     if ((e->key() == Qt::Key_Control || e->key() == Qt::Key_Alt) && drag_ == Drag::None)
@@ -7833,6 +7834,7 @@ void CanvasWidget::updateHoverOutline()
     const img::Document& doc = session_->doc();
     if (tools_->tool == Tool::Move && drag_ == Drag::None && !isTransforming()) {
         const bool ctrl = mods_ & Qt::ControlModifier;
+        if (ctrl && extras_.smartGuides) update(); // la cible des mesures peut changer sans contour bleu
         if (panelHover_ >= 0 && mv.layersHover) r = session_->layerOutline(panelHover_);
         else if (hover_ && mv.hoverBounds && (mv.autoSelect ? !ctrl : ctrl || mv.transformControls) && !doc.hasSelection()) {
             const QPointF d = toDoc(lastPos_);

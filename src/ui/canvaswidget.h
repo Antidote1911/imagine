@@ -511,6 +511,7 @@ private:
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
 public:
+    std::vector<QLineF> smartDistances() const;
     const std::vector<QLineF>& smartGaps() const { return smartGaps_; }
     const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
 private:

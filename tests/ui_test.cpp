@@ -11035,6 +11035,59 @@ private slots:
         QVERIFY(c->smartGaps().empty());
     }
 
+    void smartGuideDistances()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(500, 350, true);
+        QTRY_VERIFY(c->width() > 200);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        auto* s = c->session();
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+        };
+        box(310, 130, 40, 60);
+        box(330, 260, 60, 40);
+        box(90, 125, 80, 50);
+        w.setTool(Tool::Move);
+        const int steps = s->history().index();
+        const auto hover = [&](int x, int y, Qt::KeyboardModifiers mods = Qt::ControlModifier) {
+            const auto p = c->fromDoc({double(x), double(y)});
+            QEnterEvent enter(p, p, c->mapToGlobal(p));
+            QApplication::sendEvent(c, &enter);
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::NoButton, mods);
+            QApplication::sendEvent(c, &move);
+        };
+        hover(30, 30, {});
+        QVERIFY(c->smartDistances().empty());
+        QTest::keyPress(c, Qt::Key_Control);
+        auto margins = c->smartDistances();
+        QCOMPARE(margins.size(), size_t(4));
+        QCOMPARE(margins[0].length(), 90.);
+        QCOMPARE(margins[1].length(), 330.);
+        QCOMPARE(margins[2].length(), 125.);
+        QCOMPARE(margins[3].length(), 175.);
+        const auto out = qEnvironmentVariable("IMAGINE_CAPTURES");
+        if (!out.isEmpty()) canvasView(c).save(out + QStringLiteral("/marges.png"));
+        hover(105, 150);
+        QVERIFY(c->smartDistances().empty());
+        hover(325, 150);
+        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 152.5, 310, 152.5}}));
+        hover(350, 280);
+        QCOMPARE(c->smartDistances(), std::vector<QLineF>({{170, 175, 330, 175}, {330, 175, 330, 260}}));
+        if (!out.isEmpty()) canvasView(c).save(out + QStringLiteral("/distances.png"));
+        QTest::keyRelease(c, Qt::Key_Control);
+        QVERIFY(c->smartDistances().empty());
+        w.command(QStringLiteral("view.show.smartGuides"))->trigger();
+        hover(350, 280);
+        QVERIFY(c->smartDistances().empty());
+        QCOMPARE(s->history().index(), steps);
+    }
+
     void pixelAspectFiles()
     {
         MainWindow w;

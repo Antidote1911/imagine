@@ -399,9 +399,52 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
     if (!smartGuides_.empty() || !smartGaps_.empty()) update();
 }
 
+// Ctrl avec Déplacement au repos. Les distances sont mesurées dans le document,
+// même si l’affichage est tourné ou si la correction du format des pixels est active.
+std::vector<QLineF> CanvasWidget::smartDistances() const
+{
+    if (!extras_.smartGuides || !hover_ || !(mods_ & Qt::ControlModifier) || tools_->tool != Tool::Move ||
+        drag_ != Drag::None || isTransforming() || spaceDown_) return {};
+    const auto& doc = session_->doc();
+    const int active = doc.activeOrNone();
+    if (active < 0 || !doc.shown(active) || doc.hasSelection()) return {};
+    const QRectF a = session_->layerOutline(active);
+    if (a.isEmpty()) return {};
+    const auto d = toDoc(lastPos_);
+    const QPoint at(int(std::floor(d.x())), int(std::floor(d.y())));
+    const int hit = session_->layerAt(at, tools_->move.autoGroup);
+    if (hit == active || (hit >= 0 && doc.isSelected(hit))) return {};
+    const QRectF b = session_->layerOutline(hit);
+    std::vector<QLineF> out;
+    const auto add = [&](QLineF line) {
+        if (!line.isNull()) out.push_back(line);
+    };
+    if (b.isEmpty() || b.contains(a) || a.contains(b)) {
+        // Marges jusqu’aux bords du canevas ou d’un calque englobant.
+        const QRectF inner = b.isEmpty() || b.contains(a) ? a : b;
+        const QRectF outer = b.isEmpty() ? QRectF(session_->docRect()) : b.contains(a) ? b : a;
+        const auto centre = inner.center();
+        add({outer.left(), centre.y(), inner.left(), centre.y()});
+        add({inner.right(), centre.y(), outer.right(), centre.y()});
+        add({centre.x(), outer.top(), centre.x(), inner.top()});
+        add({centre.x(), inner.bottom(), centre.x(), outer.bottom()});
+    } else {
+        // Pour deux objets en diagonale, joindre leurs coins par deux segments perpendiculaires.
+        const double left = std::max(a.left(), b.left()), right = std::min(a.right(), b.right());
+        const double top = std::max(a.top(), b.top()), bottom = std::min(a.bottom(), b.bottom());
+        const double x = left <= right ? (left + right) / 2 : b.left() > a.right() ? left : right;
+        const double y = top <= bottom ? (top + bottom) / 2 : a.bottom() < b.top() ? bottom : top;
+        if (right < left) add({right, y, left, y});
+        if (bottom < top) add({x, bottom, x, top});
+    }
+    return out;
+}
+
 void CanvasWidget::paintSmartGuides(QPainter& p)
 {
-    if (smartGuides_.empty() && smartGaps_.empty()) return;
+    const auto distances = smartDistances();
+    const auto& measures = smartGaps_.empty() ? distances : smartGaps_;
+    if (smartGuides_.empty() && measures.empty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setPen(QPen(extras_.prefs.smartGuideColor, 1));
@@ -409,7 +452,7 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
         const QPointF a = fromDoc(l.p1()), b = fromDoc(l.p2());
         p.drawLine(QPointF(std::round(a.x()) + 0.5, std::round(a.y()) + 0.5), QPointF(std::round(b.x()) + 0.5, std::round(b.y()) + 0.5));
     }
-    if (!smartGaps_.empty()) {
+    if (!measures.empty()) {
         // Les libellés restent lisibles même avec une vue tournée ou des pixels étirés.
         const auto view = p.worldTransform();
         p.resetTransform();
@@ -419,7 +462,7 @@ void CanvasWidget::paintSmartGuides(QPainter& p)
         font.setBold(true);
         p.setFont(font);
         const QFontMetricsF metrics(font);
-        for (const auto& gap : smartGaps_) {
+        for (const auto& gap : measures) {
             const QLineF line(view.map(fromDoc(gap.p1())), view.map(fromDoc(gap.p2())));
             if (line.length() < 1) continue;
             const auto normal = line.normalVector().unitVector();
