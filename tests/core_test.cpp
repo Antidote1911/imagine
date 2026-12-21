@@ -13105,6 +13105,43 @@ static void testPaths()
             if (a.knots.size() == 2) CHECK(std::abs(std::hypot(q.x, q.y) - 100) < 1.5);
         }
     }
+    // Plume libre (PhotoCraft, fit_trace). Conserver le sommet d'un L même si le pointeur n'a fourni que trois échantillons.
+    {
+        const auto corner = fitFreehand({{0, 0}, {50, 0}, {50, 50}}, 2, false);
+        CHECK(corner.knots.size() == 3 && !corner.knots[1].smooth && corner.knots[1].anchor == (PathPoint{50, 0}));
+        const auto line = fitFreehand({{0, 0}, {25, 1}, {50, 0}, {50.05, 0.05}}, 2, false);
+        CHECK(line.knots.size() == 2 && line.knots.back().anchor == (PathPoint{50.05, 0.05}));
+        CHECK(std::abs(line.knots.front().out.y - 0.05 / 3) < 1e-10);
+        CHECK(fitFreehand({{0, 0}, {5, 0}}, 1, true).knots.empty());
+        CHECK(fitFreehand({{0, 0}, {1e12, 0}, {NAN, 1}, {0, 0}}, 1, false).knots.empty());
+        // Le maximum de courbure est un ancrage lisse. Les deux poignées du raccord sont colinéaires.
+        std::vector<PathPoint> parabola;
+        for (int i = 0; i <= 100; ++i) parabola.push_back({double(i), 0.03 * ((i - 50) * (i - 50))});
+        const auto curve = fitFreehand(parabola, 2, false);
+        CHECK(curve.knots.size() == 3);
+        if (curve.knots.size() == 3) {
+            const auto& middle = curve.knots[1];
+            CHECK(middle.smooth && middle.anchor == (PathPoint{50, 0}));
+            CHECK(std::abs(middle.in.x - 18.258348978) < 1e-6 && std::abs(middle.in.y - 8.25211852) < 1e-6);
+            CHECK(std::abs((middle.in.x - 50) * middle.out.y - middle.in.y * (middle.out.x - 50)) < 1e-7);
+        }
+        // Un cercle repasse sur son départ. Les quatre extrêmes et le dernier point distinct restent modifiables.
+        std::vector<PathPoint> circle;
+        for (int i = 0; i <= 120; ++i) {
+            const double a = i * 3.14159265358979323846 / 60;
+            circle.push_back({100 * std::cos(a), 100 * std::sin(a)});
+        }
+        const auto loop = fitFreehand(circle, 2, true);
+        CHECK(loop.closed && loop.knots.size() == 5 && loop.knots.back().anchor == circle[119]);
+        if (loop.knots.size() == 5) {
+            for (size_t i = 0; i < 4; ++i) CHECK(loop.knots[i].smooth && loop.knots[i].anchor == circle[i * 30]);
+            CHECK(loop.knots.back().smooth && loop.knots.front().in != circle.front());
+        }
+        std::vector<PathPoint> longTrace;
+        for (int i = 0; i <= 50000; ++i) longTrace.push_back({0.01 * i, 90 * std::cos(i * 3.14159265358979323846 / 2500)});
+        const auto limited = fitFreehand(longTrace, 1, false);
+        CHECK(limited.knots.size() == 41 && limited.knots.back().anchor == longTrace.back());
+    }
     // Les tracés suivent le recadrage, la taille de l'image et les rotations
     {
         Document d(100, 50);

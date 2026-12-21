@@ -1346,6 +1346,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pour déplacer le point sans recalculer les tangentes voisines. Un double-clic sur un point
   le transforme en sommet ou en point lisse. Cliquez sur un segment d’un tracé terminé pour
   y ajouter un point et faites-le glisser dans le même geste.
+- Avec la **Plume libre**, ouvrez la roue dentée et réglez **Ajustement de courbe**.
+  Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
+  Les sommets marqués et les changements de direction guident le placement des points.
 - Avec la **Plume libre**, cochez **Magnétique** et cliquez près d’un bord. Suivez-le avec le
   pointeur et cliquez pour fixer des points. Entrée termine un tracé ouvert. Cliquez sur le premier
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.

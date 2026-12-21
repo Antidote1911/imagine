@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numbers>
+#include <optional>
+#include <span>
 #include <tuple>
 
 namespace img {
@@ -27,7 +30,7 @@ P norm(P a)
     return l > 1e-12 ? P{a.first / l, a.second / l} : P{0, 0};
 }
 
-constexpr double kCornerTurn = 60.0;
+constexpr double kMaskTurn = 60.0, kFreehandTurn = 80.0;
 
 using EdgeId = std::tuple<int, int, int>; // (x, y, 0 : bord horizontal, 1 : vertical)
 
@@ -120,21 +123,26 @@ P walk(const std::vector<P>& lp, size_t i, double window, bool fwd, bool closed 
     return lp[cur];
 }
 
-std::vector<size_t> corners(const std::vector<P>& lp, double window)
+std::vector<size_t> corners(const std::vector<P>& lp, double window, bool closed, double degrees)
 {
     const size_t n = lp.size();
     std::vector<size_t> out;
     if (n < 3) return out;
-    const double cosThresh = std::cos(kCornerTurn * 3.14159265358979323846 / 180);
-    std::vector<double> turn(n);
-    for (size_t i = 0; i < n; ++i) turn[i] = dot(norm(sub(lp[i], walk(lp, i, window, false))), norm(sub(walk(lp, i, window, true), lp[i])));
+    const double cosThresh = std::cos(degrees * std::numbers::pi / 180);
+    std::vector<double> turn(n, 1);
+    for (size_t i = closed ? 0 : 1; i < (closed ? n : n - 1); ++i)
+        turn[i] = dot(norm(sub(lp[i], walk(lp, i, window, false, closed))), norm(sub(walk(lp, i, window, true, closed), lp[i])));
+    size_t budget = std::max<size_t>(1024, n * 64);
     for (size_t i = 0; i < n; ++i) {
         if (turn[i] >= cosThresh) continue;
+        if (!budget) break;
         // Minimum local du cosinus sur ±window (à égalité : le premier)
         bool isMin = true;
         double acc = 0;
         size_t j = i;
-        for (size_t s = 0; acc < window && s < std::min<size_t>(n, 256); ++s) {
+        for (size_t s = 0; acc < window && budget && s < std::min<size_t>(n, 256); ++s) {
+            if (!closed && j + 1 == n) break;
+            --budget;
             const size_t nx = (j + 1) % n;
             acc += len(sub(lp[nx], lp[j]));
             j = nx;
@@ -146,7 +154,9 @@ std::vector<size_t> corners(const std::vector<P>& lp, double window)
         }
         acc = 0;
         j = i;
-        for (size_t s = 0; isMin && acc < window && s < std::min<size_t>(n, 256); ++s) {
+        for (size_t s = 0; isMin && acc < window && budget && s < std::min<size_t>(n, 256); ++s) {
+            if (!closed && j == 0) break;
+            --budget;
             const size_t pv = (j + n - 1) % n;
             acc += len(sub(lp[j], lp[pv]));
             j = pv;
@@ -174,7 +184,7 @@ P bezierD2(const Bez& b, double t)
     return add(mul(add(sub(b[2], mul(b[1], 2)), b[0]), 6 * (1 - t)), mul(add(sub(b[3], mul(b[2], 2)), b[1]), 6 * t));
 }
 
-std::vector<double> chordParams(const std::vector<P>& pts)
+std::vector<double> chordParams(std::span<const P> pts)
 {
     std::vector<double> u(pts.size(), 0.0);
     for (size_t i = 1; i < pts.size(); ++i) u[i] = u[i - 1] + len(sub(pts[i], pts[i - 1]));
@@ -208,7 +218,7 @@ Bez generate(const std::vector<P>& pts, const std::vector<double>& u, P t1, P t2
     return {p0, add(p0, mul(t1, al)), add(p3, mul(t2, ar)), p3};
 }
 
-std::pair<double, size_t> maxError(const std::vector<P>& pts, const Bez& b, const std::vector<double>& u)
+std::pair<double, size_t> maxError(std::span<const P> pts, const Bez& b, const std::vector<double>& u)
 {
     std::pair<double, size_t> best{0.0, pts.size() / 2};
     for (size_t i = 1; i + 1 < pts.size(); ++i) {
@@ -218,7 +228,7 @@ std::pair<double, size_t> maxError(const std::vector<P>& pts, const Bez& b, cons
     return best;
 }
 
-std::vector<double> reparam(const std::vector<P>& pts, const std::vector<double>& u, const Bez& b)
+std::vector<double> reparam(std::span<const P> pts, const std::vector<double>& u, const Bez& b)
 {
     std::vector<double> out(u.size());
     for (size_t i = 0; i < u.size(); ++i) {
@@ -269,7 +279,7 @@ Subpath fitClosed(const std::vector<P>& lp, double tol, double window)
     s.closed = true;
     const size_t n = lp.size();
     if (n < 3) return s;
-    const std::vector<size_t> cs = corners(lp, window);
+    const std::vector<size_t> cs = corners(lp, window, true, kMaskTurn);
     std::vector<Bez> segs;
     std::vector<bool> cornerAtStart;
     if (cs.empty()) {
@@ -300,48 +310,228 @@ Subpath fitClosed(const std::vector<P>& lp, double tol, double window)
     return s;
 }
 
+// Plume libre (PhotoCraft, vector/trace.rs, fit_trace). Le premier segment ajuste les deux
+// poignées. Les suivants gardent la direction de sortie du précédent au raccord.
+Bez thirds(P a, P b, std::optional<P> tangent)
+{
+    const P chord = sub(b, a), dir = norm(chord);
+    const double d = len(chord) / 3;
+    return {a, add(a, mul(tangent.value_or(dir), d)), sub(b, mul(dir, d)), b};
+}
+
+Bez freeHandles(std::span<const P> pts, const std::vector<double>& u, std::optional<P> tangent)
+{
+    const P a = pts.front(), b = pts.back();
+    const double length = len(sub(b, a));
+    // Des poignées plus longues que la corde créeraient des boucles parasites.
+    const auto bounded = [&](P left, P right) -> Bez {
+        if (len(sub(left, a)) <= length && len(sub(right, b)) <= length) return {a, left, right, b};
+        return thirds(a, b, tangent);
+    };
+    if (pts.size() == 3 && !tangent) {
+        const double t = u[1], v = 1 - t, k = 2 * t * v;
+        if (k <= 1e-9) return thirds(a, b, tangent);
+        const P c = mul(sub(pts[1], add(mul(a, v * v), mul(b, t * t))), 1 / k);
+        return bounded(add(a, mul(sub(c, a), 2.0 / 3)), add(b, mul(sub(c, b), 2.0 / 3)));
+    }
+    // Moindres carrés sur les coefficients de Bernstein des deux poignées.
+    double aa = 0, ab = 0, bb = 0;
+    P r{}, s{};
+    for (size_t i = 0; i < pts.size(); ++i) {
+        const double t = u[i], v = 1 - t, x = 3 * v * v * t, y = 3 * v * t * t;
+        const P residual = sub(pts[i], add(mul(a, v * v * v), mul(b, t * t * t)));
+        aa += x * x;
+        ab += x * y;
+        bb += y * y;
+        r = add(r, mul(residual, x));
+        s = add(s, mul(residual, y));
+    }
+    const double det = aa * bb - ab * ab;
+    if (!std::isfinite(det) || det <= 1e-12 * aa * bb) return thirds(a, b, tangent);
+    if (!tangent) return bounded(mul(sub(mul(r, bb), mul(s, ab)), 1 / det), mul(sub(mul(s, aa), mul(r, ab)), 1 / det));
+    r = sub(r, mul(a, aa));
+    s = sub(s, mul(a, ab));
+    const double alpha = std::max((dot(*tangent, r) * bb - ab * dot(*tangent, s)) / det, 1e-3 * length);
+    return bounded(add(a, mul(*tangent, alpha)), mul(sub(s, mul(*tangent, ab * alpha)), 1 / bb));
+}
+
+std::optional<Bez> fitPiece(std::span<const P> points, std::optional<P> tangent, double tolerance)
+{
+    if (points.size() == 2) return thirds(points.front(), points.back(), tangent);
+    auto u = chordParams(points);
+    Bez curve;
+    for (int step = 0; ; ++step) {
+        curve = freeHandles(points, u, tangent);
+        if (maxError(points, curve, u).first <= tolerance * tolerance) break;
+        if (step == 6) return std::nullopt;
+        u = reparam(points, u, curve);
+    }
+    // Une cubique qui tourne trop doit être scindée même si elle reste dans la tolérance.
+    double turn = 0;
+    std::optional<P> prev;
+    for (int i = 0; i <= 32; ++i) {
+        const P d = bezierD1(curve, i / 32.0);
+        if (len(d) < 1e-9) continue;
+        if (prev) turn += std::abs(std::atan2(prev->first * d.second - prev->second * d.first, dot(*prev, d)));
+        prev = d;
+    }
+    if (turn * 180 / std::numbers::pi > std::min(75 * tolerance, 150.0)) return std::nullopt;
+    return curve;
+}
+
+// Les maxima et minima suffisamment marqués sur chaque axe sont des ancrages possibles.
+std::vector<size_t> turningPoints(std::span<const P> pts, double tolerance)
+{
+    std::vector<size_t> result;
+    for (int axis : {0, 1}) {
+        const auto value = [&](size_t i) { return axis == 0 ? pts[i].first : pts[i].second; };
+        int direction = 0;
+        size_t hi = 0, lo = 0;
+        for (size_t i = 1; i < pts.size(); ++i) {
+            if (value(i) >= value(hi)) hi = i;
+            if (value(i) <= value(lo)) lo = i;
+            if (direction >= 0 && value(i) < value(hi) - tolerance) {
+                if (direction > 0) result.push_back(hi);
+                direction = -1;
+                lo = i;
+            } else if (direction <= 0 && value(i) > value(lo) + tolerance) {
+                if (direction < 0) result.push_back(lo);
+                direction = 1;
+                hi = i;
+            }
+        }
+    }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
+void fitRun(std::span<const P> points, double tolerance, double window, std::vector<Bez>& curves)
+{
+    const size_t n = points.size();
+    const P from = points.front(), to = points.back(), delta = sub(to, from);
+    const double squared = dot(delta, delta);
+    if (std::all_of(points.begin(), points.end(), [&](P p) {
+            const double t = squared > 1e-18 ? std::clamp(dot(sub(p, from), delta) / squared, 0.0, 1.0) : 0;
+            return len(sub(p, add(from, mul(delta, t)))) <= tolerance;
+        })) {
+        const P third = mul(delta, 1.0 / 3);
+        curves.push_back({from, add(from, third), sub(to, third), to});
+        return;
+    }
+    const auto turns = turningPoints(points, tolerance);
+    std::vector<double> arc(n);
+    for (size_t i = 1; i < n; ++i) arc[i] = arc[i - 1] + len(sub(points[i], points[i - 1]));
+    std::optional<P> tangent;
+    for (size_t a = 0; a + 1 < n;) {
+        const auto fit = [&](size_t b) { return fitPiece(points.subspan(a, b - a + 1), tangent, tolerance); };
+        // Chercher la plus longue portion admissible par pas doublés puis par dichotomie.
+        size_t good = a + 1, bad = n;
+        for (size_t step = 2; good + 1 < n; step *= 2) {
+            const size_t b = std::min(a + step, n - 1), ahead = std::min(a + 2 * step, n - 1);
+            if (fit(b)) good = b;
+            else if (ahead > b && fit(ahead)) {
+                good = ahead;
+                step *= 2;
+            } else {
+                bad = b;
+                break;
+            }
+        }
+        while (bad < n && bad - good > 1) {
+            const size_t mid = good + (bad - good) / 2;
+            if (fit(mid)) good = mid;
+            else bad = mid;
+        }
+        size_t end = good;
+        if (good + 1 < n) {
+            // Le premier extremum accessible, ou la moitié du chemin vers le suivant.
+            int tried = 0;
+            for (auto it = std::upper_bound(turns.begin(), turns.end(), a); it != turns.end(); ++it) {
+                const size_t t = *it;
+                if (arc[t] - arc[a] < 3 * window) continue;
+                if (t <= good) {
+                    if (tried++ < 4 && fit(t)) {
+                        end = t;
+                        break;
+                    }
+                } else {
+                    if (arc[t] - arc[a] <= 2 * (arc[good] - arc[a])) {
+                        const auto half = std::lower_bound(arc.begin(), arc.end(), (arc[a] + arc[t]) / 2);
+                        const size_t mid = std::clamp(static_cast<size_t>(half - arc.begin()), a + 1, good);
+                        if (fit(mid)) end = mid;
+                    }
+                    break;
+                }
+            }
+        }
+        const Bez curve = fit(end).value_or(thirds(points[a], points[end], tangent));
+        curves.push_back(curve);
+        const P incoming = sub(curve[3], curve[2]);
+        tangent = norm(len(incoming) > 1e-12 ? incoming : sub(curve[3], curve[0]));
+        a = end;
+    }
+}
+
 } // namespace
 
 Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool closed)
 {
+    tolerance = std::clamp(std::isfinite(tolerance) ? tolerance : 2.0, 0.1, 100.0);
+    const double window = std::max(2 * tolerance, 1.5), minStep = std::min(0.25 * tolerance, 0.5);
+    // Garder le point de relâchement même avec une tablette à très haute fréquence.
+    constexpr size_t limit = 4096;
+    const size_t stride = points.empty() ? 1 : (points.size() - 1) / limit + 1;
+    std::vector<P> lp;
+    lp.reserve(std::min(points.size(), limit + 1));
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto [x, y] = points[i];
+        const bool last = i + 1 == points.size();
+        if ((!last && i % stride) || !(std::abs(x) < 1e9 && std::abs(y) < 1e9)) continue;
+        const P q{x, y};
+        if (!lp.empty() && len(sub(q, lp.back())) < minStep) {
+            if (last && lp.size() > 1) lp.back() = q;
+        } else lp.push_back(q);
+    }
+    if (closed)
+        while (lp.size() > 3 && len(sub(lp.back(), lp.front())) < minStep) lp.pop_back();
+    if (lp.size() < (closed ? 3u : 2u)) return {};
+    auto cuts = corners(lp, window, false, kFreehandTurn);
+    cuts.push_back(lp.size() - 1);
     Subpath s;
     s.closed = closed;
-    std::vector<P> lp;
-    for (const PathPoint& p : points)
-        if (std::isfinite(p.x) && std::isfinite(p.y) && (lp.empty() || len(sub(P{p.x, p.y}, lp.back())) > 1e-6)) lp.emplace_back(p.x, p.y);
-    if (lp.size() < 2) return s;
-    tolerance = std::clamp(std::isfinite(tolerance) ? tolerance : 2.0, 0.1, 100.0);
-    // Sommets : virages de plus de 80° sur ±2 × tolérance (les bouts d'un tracé ouvert sont toujours des sommets)
-    const double window = std::max(2 * tolerance, 1.5);
-    const double cosThresh = std::cos(80.0 * 3.14159265358979323846 / 180);
-    const size_t n = lp.size();
-    std::vector<size_t> cuts{0};
-    for (size_t i = 1; i + 1 < n; ++i) {
-        const P a = norm(sub(lp[i], walk(lp, i, window, false, false))), b = norm(sub(walk(lp, i, window, true, false), lp[i]));
-        if (dot(a, b) < cosThresh && i - cuts.back() > 2) cuts.push_back(i);
-    }
-    cuts.push_back(n - 1);
-    std::vector<Bez> segs;
-    std::vector<bool> cornerAtStart;
-    for (size_t k = 0; k + 1 < cuts.size(); ++k) {
-        std::vector<P> pts(lp.begin() + static_cast<std::ptrdiff_t>(cuts[k]), lp.begin() + static_cast<std::ptrdiff_t>(cuts[k + 1]) + 1);
-        if (pts.size() < 2) continue;
-        const size_t m = pts.size();
-        const P t1 = norm(sub(pts[1], pts[0])), t2 = norm(sub(pts[m - 2], pts[m - 1]));
-        const size_t before = segs.size();
-        fitCubic(pts, t1, t2, tolerance * tolerance, segs, 0);
-        for (size_t q = before; q < segs.size(); ++q) cornerAtStart.push_back(q == before);
-    }
     const auto pt = [](P p) { return PathPoint{p.first, p.second}; };
-    for (size_t i = 0; i < segs.size(); ++i) s.knots.push_back({pt(segs[i][0]), pt(segs[i][0]), pt(segs[i][1]), !cornerAtStart[i]});
-    if (!segs.empty()) {
-        const P end = segs.back()[3];
-        if (closed && len(sub(end, segs.front()[0])) < 1e-6) {
-            s.knots.front().in = pt(segs.back()[2]);
-        } else {
-            s.knots.push_back({pt(end), pt(segs.back()[2]), pt(end), false});
+    const auto pair = [](PathPoint p) { return P{p.x, p.y}; };
+    size_t start = 0;
+    std::vector<Bez> curves;
+    for (size_t end : cuts) {
+        curves.clear();
+        fitRun(std::span<const P>(lp).subspan(start, end - start + 1), tolerance, window, curves);
+        for (size_t i = 0; i < curves.size(); ++i) {
+            const Bez& curve = curves[i];
+            if (s.knots.empty()) s.knots.push_back(Knot::corner(curve[0].first, curve[0].second));
+            s.knots.back().out = pt(curve[1]);
+            s.knots.back().smooth = i != 0;
+            s.knots.push_back({pt(curve[3]), pt(curve[2]), pt(curve[3]), false});
         }
-        for (size_t i = 0; i + 1 < segs.size(); ++i) s.knots[i + 1].in = pt(segs[i][2]);
+        start = end;
+    }
+    if (closed && s.knots.size() >= 2) {
+        const auto seam = corners(lp, window, true, kFreehandTurn);
+        const bool corner = !seam.empty() && (seam.front() == 0 || seam.back() == lp.size() - 1);
+        auto& first = s.knots.front();
+        auto& last = s.knots.back();
+        const P a = pair(first.anchor), b = pair(last.anchor);
+        const double third = len(sub(a, b)) / 3;
+        P arrive = norm(sub(b, pair(last.in))), leave = norm(sub(pair(first.out), a));
+        if (corner) arrive = leave = norm(sub(a, b));
+        else {
+            if (len(arrive) == 0) arrive = norm(sub(b, lp[lp.size() - 2]));
+            if (len(leave) == 0) leave = norm(sub(lp[1], a));
+        }
+        last.out = pt(add(b, mul(arrive, third)));
+        first.in = pt(sub(a, mul(leave, third)));
+        first.smooth = last.smooth = !corner;
     }
     return s;
 }

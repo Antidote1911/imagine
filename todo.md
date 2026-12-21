@@ -26,10 +26,13 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Plume libre.**
 
-- [ ] Faire coïncider les ancrages d’un tracé à main levée avec ceux de
-      PhotoCraft, y compris les sommets et les extrémités.
+- [ ] Reprendre un tracé ouvert par son dernier point sélectionné et fermer
+      précisément une boucle au relâchement du pointeur.
 
 ### Depuis la version 0.34.0
+
+- [x] Plume libre. Ancrages et poignées comparés sur 347 gestes avec
+      PhotoCraft. Vérifications en série 137.
 
 - [x] Plume de courbure. Ajustement des extrémités, déplacement d’un point
       existant et conversion par double-clic. Vérifications en série 136.
@@ -942,8 +945,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Plume libre. Mode Magnétique avec largeur, contraste, fréquence et pression.
 - [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
 - [x] Plume de courbure. Tangentes, déplacement et double-clic sur les points.
-- [ ] La Plume libre ajuste ses courbes par la méthode de Schneider.
-      PhotoCraft place ses points autrement.
+- [x] Plume libre. Placement des points et tangentes selon le geste.
+- [ ] Plume libre. Fermeture au relâchement et reprise du dernier point.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
@@ -5086,6 +5089,19 @@ Dans les autres cas, la première est la table composite.
 - Contrôles sur une courbe ouverte à quatre points, la boucle obtenue en
   cliquant au départ et un carré terminé. Le test initial reproduisait deux
   tangentes manquantes et l’ajout d’un cinquième point lors du déplacement.
+
+**Série 137.** Ajustement des courbes de la Plume libre.
+
+- Le calcul conserve les angles vifs et cherche les changements de direction
+  sur les axes horizontal et vertical. La longueur des portions ajustées
+  dépend de l’écart toléré et de la rotation de la tangente. La fin du
+  geste est conservée pendant le rééchantillonnage des longues séquences.
+- Comparaison directe avec la fonction Rust `fit_trace` de PhotoCraft 0.24.6
+  sur 347 gestes synthétiques ouverts et fermés, avec plusieurs tolérances.
+  Avant correction, 344 présentaient des différences. Les 9 511 ancrages
+  et leurs poignées concordent maintenant à moins de 2 × 10⁻¹² pixel.
+- Les tests du cœur couvrent un L à trois points, un trait irrégulier,
+  une parabole, un cercle, les coordonnées invalides et 50 001 échantillons.
 
 ### PSD et PSB, ce qui reste
 
