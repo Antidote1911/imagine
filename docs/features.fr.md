@@ -1233,6 +1233,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   avec compatibilité maximale. Imagine signale les rangées RLE trop longues et récupère les pixels du calque.
   Lors d'un réenregistrement au même format avec compatibilité maximale, Imagine conserve l'image fusionnée
   d'origine si elle est valide et que le contenu est resté inchangé, y compris après annulation d'une retouche.
+- Pour **Correspondance de couleurs**, Imagine enregistre la table 3D et le profil ICC dont Photoshop
+  se sert pour afficher l’effet. Si le profil manque dans un ancien PSD ou PSB, ouvrez le fichier
+  dans Imagine et enregistrez une copie. La table doit encore être présente. Pour une table de 256³
+  points, seule la grille du profil est rééchantillonnée à 255³.
 - Un passage par `.imagine` conserve les blocs PSD inconnus, les ressources et les réglages non interprétés.
   Les échantillonnages de couleur, les groupes et les débords des tranches sont repris à l’enregistrement.
   Dans les préférences de gestion des fichiers, choisissez **Demander** pour décider à chaque enregistrement

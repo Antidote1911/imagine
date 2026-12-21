@@ -27000,6 +27000,10 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Impossible de créer le profil ICC de la table de couleurs.</source>
+        <translation>Could not create the color lookup table’s ICC profile.</translation>
+    </message>
+    <message>
         <source>domaine autre que 0..1</source>
         <translation>domain other than 0..1</translation>
     </message>

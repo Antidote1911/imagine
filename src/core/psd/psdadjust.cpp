@@ -3,9 +3,12 @@
 #include "../adjust.h"
 #include "../lutfile.h"
 
+#include <lcms2.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <numeric>
 
 // Calques de réglage : un bloc par réglage, tous de formes différentes.
@@ -117,6 +120,78 @@ std::optional<Adjustment> readGradientMap(View data, const Context& ctx)
     if (std::all_of(a.gradientMidpoints.begin(), a.gradientMidpoints.end(), [](float m) { return std::abs(m - 0.5f) < 1e-3f; }))
         a.gradientMidpoints.clear();
     return a;
+}
+
+// Photoshop utilise le lien ICC RVB → RVB pour le rendu et le fichier de table pour l'édition.
+// Un profil vide lui fait perdre le calque de réglage. Sans profil il perd l'effet au réenregistrement.
+bool validTable(const Adjustment& a)
+{
+    const int n = a.lutSize;
+    return a.lut && n >= 2 && n <= 256 && a.lut->size() >= size_t(n) * n * n * 3;
+}
+
+Bytes lookupProfile(const Adjustment& a)
+{
+    // La grille ICC est parcourue bleu en premier, celle d'Imagine rouge en premier.
+    // La taille d'une arête est codée sur un octet dans le profil. Le fichier 256³ reste intact.
+    struct Grid {
+        const Adjustment& adjustment;
+        int n;
+    } grid{a, validTable(a) ? a.lutSize : 0};
+    const auto sample = [](const cmsUInt16Number in[], cmsUInt16Number out[], void* ctx) -> cmsInt32Number {
+        const auto& [adj, n] = *static_cast<const Grid*>(ctx);
+        if (!n) {
+            std::copy_n(in, 3, out);
+            return 1;
+        }
+        float color[3];
+        if (n <= 255) {
+            const auto node = [n](int v) { return (v * (n - 1) + 32767) / 65535; };
+            const int index = (node(in[2]) * n + node(in[1])) * n + node(in[0]);
+            std::copy_n(adj.lut->data() + 3 * index, 3, color);
+        } else {
+            const float c[] = {in[0] / 65535.f, in[1] / 65535.f, in[2] / 65535.f};
+            lut3dSample(*adj.lut, n, c, adj.tetrahedral, color);
+        }
+        for (int i = 0; i < 3; ++i) {
+            if (!std::isfinite(color[i])) return 0;
+            out[i] = static_cast<cmsUInt16Number>(std::lround(std::clamp(color[i], 0.f, 1.f) * 65535));
+        }
+        return 1;
+    };
+    const auto require = [](bool ok) {
+        if (!ok) throw PsdError(translate("core", "Impossible de créer le profil ICC de la table de couleurs."));
+    };
+    std::unique_ptr<void, decltype(&cmsCloseProfile)> profile(cmsCreateProfilePlaceholder(nullptr), &cmsCloseProfile);
+    std::unique_ptr<cmsPipeline, decltype(&cmsPipelineFree)> pipe(cmsPipelineAlloc(nullptr, 3, 3), &cmsPipelineFree);
+    std::unique_ptr<cmsMLU, decltype(&cmsMLUfree)> label(cmsMLUalloc(nullptr, 1), &cmsMLUfree);
+    require(profile && pipe && label);
+    cmsSetProfileVersion(profile.get(), 2.1);
+    cmsSetDeviceClass(profile.get(), cmsSigLinkClass);
+    cmsSetColorSpace(profile.get(), cmsSigRgbData);
+    cmsSetPCS(profile.get(), cmsSigRgbData);
+    cmsSetHeaderRenderingIntent(profile.get(), INTENT_PERCEPTUAL);
+    const auto side = static_cast<cmsUInt32Number>(std::clamp(grid.n, 2, 255));
+    auto* stage = cmsStageAllocCLut16bit(nullptr, side, 3, 3, nullptr);
+    require(stage && cmsPipelineInsertStage(pipe.get(), cmsAT_END, stage));
+    require(cmsStageSampleCLut16bit(stage, sample, &grid, 0));
+    require(cmsWriteTag(profile.get(), cmsSigAToB0Tag, pipe.get()));
+    require(cmsMLUsetASCII(label.get(), "en", "US", "Imagine 3D LUT"));
+    require(cmsWriteTag(profile.get(), cmsSigProfileDescriptionTag, label.get()));
+    cmsUInt32Number size = 0;
+    require(cmsSaveProfileToMem(profile.get(), nullptr, &size) && size);
+    Bytes bytes(size);
+    require(cmsSaveProfileToMem(profile.get(), bytes.data(), &size));
+    bytes.resize(size);
+    return bytes;
+}
+
+void writeLookup(Writer& w, const Descriptor& desc)
+{
+    w.u16(1);
+    writeVersioned(w, desc);
+    // Photoshop exige que la longueur déclarée de clrL comprenne l'alignement à quatre octets.
+    w.pad(4);
 }
 
 std::optional<Adjustment> readLookup(View data)
@@ -452,6 +527,20 @@ std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const
     }
 }
 
+std::optional<Bytes> completeLookupProfile(View block, const Adjustment& adjustment)
+{
+    if (!validTable(adjustment) || block.size() < 2) return {};
+    auto desc = versionedPrefix(block.subspan(2));
+    if (!desc) return {};
+    const Value* profile = desc->get("profile");
+    if (profile && (profile->type != Value::Type::Raw || !profile->raw.empty())) return {};
+    // Ancien export d'Imagine : compléter le seul champ manquant sans remplacer le fichier ni ses options.
+    desc->set("profile", Value::rawData(lookupProfile(adjustment)));
+    Writer w;
+    writeLookup(w, *desc);
+    return std::move(w.out);
+}
+
 std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
 {
     Writer w;
@@ -597,7 +686,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         // table du calque ; une table faite ou changée dans Imagine s'écrit en .cube, nommé en conséquence. Sans
         // table, une table identité 2³ : Photoshop refuse un bloc vide.
         const int n = a.lutSize;
-        const bool usable = a.lut && n >= 2 && n <= 256 && a.lut->size() >= static_cast<size_t>(n) * n * n * 3;
+        const bool usable = validTable(a);
         LutFormat format = LutFormat::Cube;
         std::string data, name = a.lutName;
         bool dither = a.dither;
@@ -631,12 +720,11 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             dither = false;
         }
         static const char* const formats[] = {"LUTFormatCUBE", "LUTFormat3DL", "LUTFormatLOOK"};
-        w.u16(1);
-        writeVersioned(w, Descriptor()
+        writeLookup(w, Descriptor()
                               .with("lookupType", Value::enumeration("colorLookupType", "3DLUT"))
                               .with("NM  ", Value::str(name))
                               .with("Dthr", Value::boolean(dither))
-                              .with("profile", Value::rawData({}))
+                              .with("profile", Value::rawData(lookupProfile(a)))
                               .with("LUTFormat", Value::enumeration("LUTFormatType", formats[static_cast<int>(format)]))
                               .with("dataOrder", Value::enumeration("colorLookupOrder", "rgbOrder"))
                               .with("tableOrder", Value::enumeration("colorLookupOrder", "bgrOrder"))

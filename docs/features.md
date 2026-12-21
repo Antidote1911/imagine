@@ -1130,6 +1130,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   names. Imagine reports oversized RLE rows and recovers the layer pixels.
   When saving back to the same format with Maximize Compatibility, Imagine preserves the original merged image
   if it is valid and the content is unchanged, including after undoing an edit.
+- For **Color Lookup**, Imagine saves the 3D LUT and the ICC profile Photoshop uses to render the
+  effect. If an older PSD or PSB lacks the profile, open it in Imagine and save a copy. The file
+  must still contain the LUT. For a 256³ LUT, Imagine resamples only the profile grid to 255³.
 - An intermediate save in `.imagine` preserves unknown PSD blocks, resources and unsupported settings.
   Color samplers, slice groups and slice bounds survive edits. Set Maximize Compatibility to **Ask** in
   File Handling preferences to choose whether to include a composite image when saving interactively.

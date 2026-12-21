@@ -66,6 +66,7 @@ Descriptor effectsToDesc(const LayerStyle& s, Context& c);
 extern const std::array<std::string_view, 17> kAdjustmentKeys;
 // Rien : réglage qu'imagine ne sait pas représenter (bloc gardé tel quel).
 std::optional<Adjustment> parseAdjustment(std::string_view key, View data, const Bytes* cged, const Context& c);
+std::optional<Bytes> completeLookupProfile(View block, const Adjustment& adjustment);
 std::vector<Block> writeAdjustment(const Adjustment& a, const Context& c);
 
 // Tracés : positions en fractions du document, sur 26 octets par enregistrement.

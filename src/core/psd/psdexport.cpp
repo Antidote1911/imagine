@@ -325,6 +325,8 @@ std::vector<Block> Writing::content(const Layer& l)
             if (const Block* b = find(k); b && !same) {
                 const auto old = parseAdjustment(k, *b->data, cged ? cged->data.get() : nullptr, ctx);
                 same = old && encodeAdjustment(*old) == encodeAdjustment(*l.adjustment);
+                if (same && k == "clrL")
+                    if (auto fixed = completeLookupProfile(*b->data, *l.adjustment)) putBlock(raw, k, std::move(*fixed));
             }
         if (!same) {
             dropBlocks(raw, isAdjustment);

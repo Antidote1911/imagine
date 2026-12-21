@@ -3577,6 +3577,34 @@ série 43 restent identiques. La mire supplémentaire de Correspondance de coule
 se rouvre dans Photoshop comme un calque de pixels dès la lecture du PSD. Elle ne
 compte donc pas parmi les quinze réglages vérifiés dans les TIFF.
 
+**Série 45.** Correspondance de couleurs. Avec un champ `profile` vide, Photoshop
+transformait le réglage en calque de pixels. Avec un champ absent, il perdait
+l’effet au réenregistrement. Le profil de liaison ICC RVB vers RVB et la longueur
+de `clrL` alignée sur quatre octets permettent de garder le réglage et son rendu.
+
+```bash
+banc="$outil/mesures/tables-3d"
+serie="$sortie/tables-3d"
+"$banc/verifier" "$serie/mires"
+"$banc/mesurer" "$serie/anciens"
+ANCIEN="$serie/anciens/profils.psd" "$banc/verifier" "$serie/repares"
+"$banc/rendre/banc" retour "$serie/mires/tables.psd" "$serie/lecture"
+"$banc/rendre/banc" retour "$serie/lecture/temoin.psd" "$serie/reprise"
+"$banc/rendre/banc" retour "$serie/repares/tables.psb" "$serie/correction"
+"$banc/verifier" 6 "$serie/lecture/temoin.psd" "$serie/reprise/temoin.psd"
+"$banc/verifier" 12 "$serie/correction/temoin.psd"
+python3 "$banc/rendu.py" "$serie"/{lecture,reprise,correction}
+"$banc/tiff/banc" retour "$serie/mires/tables.psb" "$serie/tiff"
+"$outil/mesures/tiff-reglages/mesurer" "$serie/tiff"
+```
+
+Les six réglages restent modifiables après les deux lectures dans Photoshop 28.1
+(`.cube` de 2³, 17³, 32³ et 65³, `.3dl` et `.look` de 2³). Sur les douze cas
+anciens, Imagine complète les huit profils vides ou absents et conserve les quatre
+autres. L’écart maximal sur la mire RVB est de 1 sur 255, avec ou sans tramage.
+Les six tables survivent aussi aux quatre TIFF Intel et Macintosh, RLE et ZIP.
+La grille ICC est limitée à 255³, la table originale à 256³ reste incorporée.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3628,7 +3656,7 @@ compte donc pas parmi les quinze réglages vérifiés dans les TIFF.
       graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
 - [x] TIFF Intel. Formes, cadres, masques, styles, objets incorporés et filtres dynamiques vérifiés en série 43.
 - [x] TIFF Intel. Textes, plans de travail et quinze réglages vérifiés en série 44.
-- [ ] Correspondance de couleurs. Vérifier la réouverture des tables 3D dans Photoshop.
+- [x] Correspondance de couleurs. Réouverture et rendu des tables 3D vérifiés en série 45.
 - [ ] TIFF Intel. Étendre la lecture aux liens externes et aux autres blocs complexes.
       L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.

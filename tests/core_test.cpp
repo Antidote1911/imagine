@@ -10,6 +10,7 @@
 #include "core/vanishing.h"
 #include "core/zip.h"
 #include "core/lutfile.h"
+#include <lcms2.h>
 #include "core/xcf.h"
 #include "core/pdn.h"
 #include "core/cameraraw.h"
@@ -3147,6 +3148,76 @@ static void testLutFiles()
         const psd::Context ctx;
         const auto back = psd::parseAdjustment("clrL", *psd::writeAdjustment(none, ctx)[0].data, nullptr, ctx);
         CHECK(back && back->lutSize == 2 && *back->lut == id2.data && !back->dither);
+    }
+    // Correspondance de couleurs : Photoshop recalcule avec le lien ICC. Le fichier 3D seul
+    // conserve les commandes mais perd son effet au premier réenregistrement.
+    {
+        const auto cross = lutFromFn("Croisé", 17, [](F3 v) -> F3 { return {v[2], 0.75f * v[0], 1 - v[1]}; });
+        Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+        CHECK(cross && loadColorLookup(a, "Croisé.cube", writeCube(*cross)));
+        Document doc(12, 8);
+        doc.layer(doc.addLayer("Carton")).pixels.fillRect(doc.bounds(), {51, 153, 204, 255});
+        doc.layer(doc.addLayer("Croisé")).adjustment = std::make_shared<const Adjustment>(a);
+        const auto checkProfile = [&](const psd::Descriptor& desc) {
+            const auto* file = desc.get("LUT3DFileData");
+            const auto* profile = desc.get("profile");
+            CHECK(file && a.lutSource && file->raw == *a.lutSource);
+            CHECK(profile && !profile->raw.empty());
+            if (!profile || profile->raw.empty()) return;
+            cmsHPROFILE link = cmsOpenProfileFromMem(profile->raw.data(), static_cast<cmsUInt32Number>(profile->raw.size()));
+            CHECK(link && cmsGetDeviceClass(link) == cmsSigLinkClass && cmsGetColorSpace(link) == cmsSigRgbData && cmsGetPCS(link) == cmsSigRgbData);
+            if (!link) return;
+            cmsHTRANSFORM transform = cmsCreateTransform(link, TYPE_RGB_16, nullptr, TYPE_RGB_16, INTENT_PERCEPTUAL, cmsFLAGS_NOOPTIMIZE);
+            CHECK(transform);
+            if (transform) {
+                for (int i = 0; i <= 255; ++i) {
+                    const uint16_t rgb[3] = {uint16_t(i * 257), uint16_t((i * 43 % 256) * 257), uint16_t((i * 29 % 256) * 257)};
+                    uint16_t out[3]{};
+                    cmsDoTransform(transform, rgb, out, 1);
+                    CHECK(std::abs(out[0] - rgb[2]) <= 2 && std::abs(out[1] - .75 * rgb[0]) <= 2 && std::abs(out[2] - (65535 - rgb[1])) <= 2);
+                }
+                cmsDeleteTransform(transform);
+            }
+            cmsCloseProfile(link);
+        };
+        std::string err;
+        for (bool big : {false, true}) {
+            PsdWriteOptions options;
+            options.big = big;
+            const auto bytes = writePsd(doc, err, nullptr, options);
+            auto parsed = psd::parseFile(bytes);
+            auto& layer = parsed.layers.back();
+            const auto* block = layer.block("clrL");
+            CHECK(block && block->data && block->data->size() > 2);
+            if (!block || !block->data || block->data->size() <= 2) continue;
+            CHECK(block->data->size() % 4 == 0);
+            auto desc = psd::versionedPrefix(psd::View(*block->data).subspan(2));
+            CHECK(desc);
+            if (!desc) continue;
+            checkProfile(*desc);
+            CHECK(!psd::completeLookupProfile(*block->data, a));
+            if (big) desc->erase("profile");
+            else desc->set("profile", psd::Value::rawData({}));
+            desc->set("optionExterne", psd::Value::integer(17));
+            psd::Writer legacy;
+            legacy.u16(1);
+            psd::writeVersioned(legacy, *desc);
+            psd::putBlock(layer.blocks, "clrL", std::move(legacy.out));
+            Document opened;
+            CHECK(readPsd(psd::writeFile(parsed), opened, err));
+            const auto native = encodeDocument(opened);
+            Document restored;
+            CHECK(decodeDocument(native.data(), native.size(), restored, err));
+            const auto fixed = writePsd(restored, err, nullptr, options);
+            const auto saved = psd::parseFile(fixed);
+            const auto* corrected = saved.layers.back().block("clrL");
+            CHECK(corrected && corrected->data && corrected->data->size() > 2);
+            if (!corrected || !corrected->data || corrected->data->size() <= 2) continue;
+            CHECK(corrected->data->size() % 4 == 0);
+            const auto rebuilt = psd::versionedPrefix(psd::View(*corrected->data).subspan(2));
+            CHECK(rebuilt && rebuilt->number("optionExterne") == 17);
+            if (rebuilt) checkProfile(*rebuilt);
+        }
     }
     // Dossier des tables 3D : .cube, .3dl et .look, triés sans tenir compte de la casse, liens gardés
     {
