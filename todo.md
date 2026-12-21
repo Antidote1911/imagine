@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Demi-teintes couleur.**
+**Prochain point photo — Dernier filtre.**
 
-- [ ] Vérifier séparément les quatre angles de trame en CMJN, notamment le noir.
+- [ ] Rouvrir le dernier filtre avec ses réglages et garder la répétition immédiate au clavier.
 
 ### Depuis la version 0.32.0
+
+- [x] Demi-teintes couleur. Régler la trame de chaque encre CMJN séparément
+      et identifier les couches actives. Vérifications en série 98.
 
 - [x] Netteté optimisée. Choisir le flou à corriger et orienter la correction
       directionnelle avec le cadran. Vérifications en série 97.
@@ -674,7 +677,6 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
-      Demi-teintes couleur : vérifier les quatre angles en CMJN.
       Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
       répètent les pixels du bord du document
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
@@ -4510,6 +4512,18 @@ dans les actions, les filtres dynamiques et les calques de filtre.
   avec un angle. Le rendu reste alors celui de l’objectif. Pour `MtnB`,
   Photoshop a conservé la correction directionnelle à −45° en réenregistrant
   le PSD et le PSB d’Imagine.
+
+**Série 98.** Filtre › Pixellisation › Demi-teintes couleur. La trame se
+calcule sur chaque encre du document CMJN. La boîte nomme les couches actives
+et accepte des angles de −10 000 à 10 000°. Sur un masque ou une image en
+niveaux de gris, seul le premier angle agit. Le calcul réutilise le rayon de
+chaque point dans la tuile et conserve l’origine de la trame.
+
+- Dix-sept TIFF CMJN de 512 × 384 pixels comparés à PhotoCraft 0.24.6.
+  Les 13 369 344 valeurs des quatre couches concordent, y compris aux angles
+  extrêmes et aux rayons de 4 et 127 pixels.
+- Dix rendus CMJN dans Photoshop 28.1 confirment l’ordre des quatre angles.
+  La phase et le lissage des points peuvent différer de ceux de Photoshop.
 
 ### PSD et PSB, ce qui reste
 

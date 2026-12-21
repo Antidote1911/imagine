@@ -10025,6 +10025,52 @@ static void testFilters()
     const float angles[3] = {108, 162, 90};
     img::colorHalftone(ht, 20, 20, 8, angles);
     CHECK(ht[(10 * 20 + 10) * 4] == 1); // blanc : aucun point
+    {
+        // Demi-teintes natives. Le noir a son angle propre, l'alpha n'est jamais tramé.
+        constexpr int w = 298, h = 156;
+        const img::PixelFormat cmyk{img::ColorMode::Cmyk, img::SampleType::U16};
+        FloatImage ink(w * h * 5);
+        for (int i = 0; i < w * h; ++i) {
+            for (int c = 0; c < 4; ++c) ink[i * 5 + c] = float((i / w + i % w * 3 + c * 71) % 512) / 512.f;
+            ink[i * 5 + 4] = float(i % 1024) / 1024.f;
+        }
+        const std::array<float, 4> def{108, 162, 90, 45};
+        auto normal = ink;
+        img::colorHalftone(normal, cmyk, w, h, 8, def, -77, 9);
+        for (int c = 0; c < 4; ++c) {
+            auto values = ink;
+            auto changed = def;
+            changed[c] = c & 1 ? -10000 : 10000;
+            img::colorHalftone(values, cmyk, w, h, 8, changed, -77, 9);
+            int differences = 0;
+            for (int i = 0; i < w * h; ++i) {
+                for (int channel = 0; channel < 5; ++channel) {
+                    const size_t at = i * 5 + channel;
+                    if (channel == c) differences += values[at] != normal[at];
+                    else CHECK(values[at] == normal[at]);
+                }
+                CHECK(values[i * 5 + 4] == ink[i * 5 + 4]);
+            }
+            CHECK(differences > w * h / 4);
+        }
+        // Un bloc extrait au milieu de l'image retrouve la grille du document.
+        constexpr int x0 = 79, y0 = 12, bw = 173, bh = 135;
+        FloatImage part(bw * bh * 5);
+        for (int y = 0; y < bh; ++y)
+            std::copy_n(&ink[((y + y0) * w + x0) * 5], bw * 5, &part[y * bw * 5]);
+        img::colorHalftone(part, cmyk, bw, bh, 8, def, x0 - 77, y0 + 9);
+        for (int y = 16; y < bh - 16; ++y)
+            for (int x = 16; x < bw - 16; ++x)
+                for (int c = 0; c < 5; ++c) CHECK(part[(y * bw + x) * 5 + c] == normal[((y + y0) * w + x + x0) * 5 + c]);
+        FloatImage gray(w * h * 2, 1.f), mask(w * h);
+        for (int i = 0; i < w * h; ++i) gray[2 * i] = mask[i] = 1 - ink[i * 5];
+        img::colorHalftone(gray, {img::ColorMode::Grayscale, img::SampleType::F32}, w, h, 8, def, -77, 9);
+        img::colorHalftone(mask, {img::ColorMode::Grayscale, img::SampleType::U16, true}, w, h, 8, def, -77, 9);
+        for (int i = 0; i < w * h; ++i) {
+            CHECK(mask[i] == gray[2 * i] && gray[2 * i + 1] == 1.f);
+            CHECK(std::abs(mask[i] + normal[i * 5] - 1) < 1.e-5f);
+        }
+    }
     FloatImage po = flat(20, 20, 0, 0, 0);
     const float bgw[3] = {1, 1, 1};
     img::pointillize(po, 20, 20, 0, 0, 5, 3, bgw);

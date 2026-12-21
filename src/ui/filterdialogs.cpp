@@ -3,6 +3,7 @@
 #include "adjustdialogs.h"
 #include "angledial.h"
 #include "canvaswidget.h"
+#include "channeldialogs.h"
 #include "imagepick.h"
 #include "icons.h"
 #include "pluginpreview.h"
@@ -1969,6 +1970,7 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Demi-teintes couleur"));
     auto* radius = new QSpinBox;
+    radius->setObjectName(QStringLiteral("halftoneRadius"));
     radius->setRange(4, 127);
     radius->setValue(static_cast<int>(remembered(QStringLiteral("halftoneRadius"), 8)));
     radius->setSuffix(QObject::tr(" pixels"));
@@ -1978,16 +1980,25 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
     auto* form = new QGridLayout(group);
     const int defaults[4] = {108, 162, 90, 45};
     std::array<QSpinBox*, 4> angles{};
+    const auto format = session->doc().color.format;
+    const auto names = colorChannelNames(session->grayTarget() || format.colors() == 1 ? img::ColorMode::Grayscale
+                                         : format.mode == img::ColorMode::Cmyk ? img::ColorMode::Cmyk : img::ColorMode::Rgb);
     for (int c = 0; c < 4; ++c) {
         auto* f = new QSpinBox;
-        f->setRange(-360, 360);
+        f->setObjectName(QStringLiteral("halftoneAngle%1").arg(c + 1));
+        f->setRange(-10000, 10000);
         f->setValue(static_cast<int>(remembered(QStringLiteral("halftoneAngle%1").arg(c + 1), defaults[c])));
-        form->addWidget(new QLabel(QObject::tr("Couche %1 :").arg(c + 1)), c, 0);
+        const bool active = c < names.size();
+        const auto text = active ? QObject::tr("Couche %1 (%2) :").arg(c + 1).arg(names[c]) : QObject::tr("Couche %1 :").arg(c + 1);
+        auto* label = new QLabel(text);
+        label->setEnabled(active);
+        f->setEnabled(active);
+        f->setAccessibleName(text);
+        form->addWidget(label, c, 0);
         form->addWidget(f, c, 1);
         angles[static_cast<size_t>(c)] = f;
         QObject::connect(f, &QSpinBox::valueChanged, &dlg, &AdjustDialog::changed);
     }
-    angles[3]->setEnabled(session->doc().color.format.mode == img::ColorMode::Cmyk); // quatrième couche : images CMJN seulement
     dlg.addRow(group);
     auto* reset = new QPushButton(QObject::tr("Par défaut"));
     QObject::connect(reset, &QPushButton::clicked, &dlg, [angles, defaults] {
@@ -1996,10 +2007,13 @@ std::optional<LastFilter> runColorHalftone(QWidget* parent, Session* session)
     dlg.buttons()->insertWidget(2, reset);
     const auto r = runFilter(dlg, session, QObject::tr("Demi-teintes couleur"), [radius, angles] {
         const float rv = static_cast<float>(radius->value());
-        std::array<float, 6> a{};
-        for (size_t c = 0; c < 6; ++c) a[c] = static_cast<float>(angles[std::min<size_t>(c, 3)]->value()); // l'encre noire occupe les trois couches de son image
-        return Fn([rv, a](img::FloatImage& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, rv, a.data(), x0, y0); }, kLayer,
-                  img::perChannel([rv, a](Px& px, int w, int h, int x0, int y0, int first) { img::colorHalftone(px, w, h, rv, a.data() + first, x0, y0); }, true, img::ColorMode::Lab));
+        std::array<float, 4> a{};
+        for (size_t c = 0; c < a.size(); ++c) a[c] = static_cast<float>(angles[c]->value());
+        img::FilterExact exact{img::FilterSamples::Together, {}, img::ColorMode::Lab};
+        exact.native = [rv, a](Px& px, img::PixelFormat fmt, int w, int h, int x0, int y0) {
+            img::colorHalftone(px, fmt, w, h, rv, a, x0, y0);
+        };
+        return Fn([rv, a](Px& px, int w, int h, int x0, int y0) { img::colorHalftone(px, w, h, rv, a.data(), x0, y0); }, kLayer, exact);
     });
     if (r) {
         remember(QStringLiteral("halftoneRadius"), radius->value());

@@ -1589,45 +1589,71 @@ void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type,
         }
 }
 
-void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3], int x0, int y0)
+void colorHalftone(FloatImage& px, PixelFormat format, int w, int h, float maxRadius, const std::array<float, 4>& angles, int x0, int y0)
 {
     if (w <= 0 || h <= 0) return;
-    const float rmax = std::max(1.0f, maxRadius), cell = rmax * 1.41421356f;
+    const size_t count = static_cast<size_t>(w) * h;
+    const int colors = format.colors(), channels = format.coverage && px.size() == count ? 1 : format.channels();
+    if (channels < colors || px.size() != count * channels) return;
+    const bool ink = format.mode == ColorMode::Cmyk;
+    const float rmax = std::max(1.0f, maxRadius), cell = rmax * std::numbers::sqrt2_v<float>;
     const FloatImage src = px;
-    // Valeur d'une couche autour d'un point : moyenne de cinq échantillons, bords de l'image répétés
-    const auto value = [&](float x, float y, int c) {
+    // Un rayon par point de trame, calculé sur les cinq prélèvements de PhotoCraft.
+    const auto radius = [&](float x, float y, int c) {
         const float d = cell * 0.25f;
         float acc = 0;
         for (const auto [dx, dy] : {std::pair{0.0f, 0.0f}, std::pair{-d, -d}, std::pair{d, -d}, std::pair{-d, d}, std::pair{d, d}}) {
-            const int ix = std::clamp(static_cast<int>(std::floor(x + dx)) - x0, 0, w - 1), iy = std::clamp(static_cast<int>(std::floor(y + dy)) - y0, 0, h - 1);
-            acc += src[(static_cast<size_t>(iy) * w + ix) * 4 + c];
+            const int ix = std::clamp(static_cast<int>(std::floor(x + dx)) - x0, 0, w - 1);
+            const int iy = std::clamp(static_cast<int>(std::floor(y + dy)) - y0, 0, h - 1);
+            acc += src[(static_cast<size_t>(iy) * w + ix) * channels + c];
         }
-        return acc / 5;
+        const float raw = std::clamp(acc / 5, 0.f, 1.f);
+        const float density = ink ? raw : 1 - raw;
+        constexpr float pi = std::numbers::pi_v<float>, touch = pi / 4;
+        return density <= touch ? cell * std::sqrt(density / pi)
+                                : cell * (0.5f + (density - touch) / (1 - touch) * (0.70710678f - 0.5f));
     };
-    constexpr float touch = 0.78539816f; // π / 4
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy);
-        for (int x = 0; x < w; ++x) {
-            const float fx = x + x0 + 0.5f, fy = y + y0 + 0.5f; // la trame part du coin du document
-            for (int c = 0; c < 3; ++c) {
-                const float rad = angles[c] * 3.14159265f / 180, s = std::sin(rad), co = std::cos(rad);
-                const float u = fx * co + fy * s, v = -fx * s + fy * co;
-                const float cu = std::floor(u / cell), cv = std::floor(v / cell);
-                float cov = 0;
-                for (int dj = -1; dj <= 1; ++dj)
-                    for (int di = -1; di <= 1; ++di) {
-                        const float mu = (cu + di + 0.5f) * cell, mv = (cv + dj + 0.5f) * cell;
-                        const float d = std::sqrt((u - mu) * (u - mu) + (v - mv) * (v - mv));
-                        if (d >= rmax + 0.5f) continue;
-                        const float ink = 1 - std::clamp(value(mu * co - mv * s, mu * s + mv * co, c), 0.0f, 1.0f);
-                        const float r = ink <= touch ? cell * std::sqrt(ink / 3.14159265f)
-                                                     : cell * (0.5f + (ink - touch) / (1 - touch) * (0.70710678f - 0.5f));
-                        cov = std::max(cov, std::min(std::clamp(r - d + 0.5f, 0.0f, 1.0f), 3.14159265f * r * r));
-                    }
-                px[(static_cast<size_t>(y) * w + x) * 4 + c] = 1 - cov;
-            }
+    // Le cache reste local à un bloc, même sur une image panoramique. Les coordonnées
+    // de la grille sont celles du document, indépendamment du découpage de l'image.
+    constexpr int block = 128;
+    const int columns = (w + block - 1) / block, rows = (h + block - 1) / block;
+    const int margin = static_cast<int>(std::ceil(block * .707107f / cell)) + 2;
+    const int side = 2 * margin + 1;
+    parallelFor(static_cast<size_t>(columns) * rows, [&](size_t tile) {
+        const int left = int(tile % columns) * block, top = int(tile / columns) * block;
+        std::vector<float> cache(static_cast<size_t>(side) * side);
+        for (int c = 0; c < colors; ++c) {
+            const float rad = angles[c] * (std::numbers::pi_v<float> / 180.f), s = std::sin(rad), co = std::cos(rad);
+            const float mx = x0 + left + block * .5f, my = y0 + top + block * .5f;
+            const float u0 = std::floor((mx * co + my * s) / cell) - margin, v0 = std::floor((-mx * s + my * co) / cell) - margin;
+            std::fill(cache.begin(), cache.end(), -1.f);
+            for (int y = top; y < std::min(h, top + block); ++y)
+                for (int x = left; x < std::min(w, left + block); ++x) {
+                    const float fx = x + x0 + 0.5f, fy = y + y0 + 0.5f;
+                    const float u = fx * co + fy * s, v = -fx * s + fy * co;
+                    const float cu = std::floor(u / cell), cv = std::floor(v / cell);
+                    float cov = 0;
+                    for (int dj = -1; dj <= 1; ++dj)
+                        for (int di = -1; di <= 1; ++di) {
+                            const float a = cu + di, b = cv + dj;
+                            const float mu = (a + 0.5f) * cell, mv = (b + 0.5f) * cell;
+                            const float d = std::sqrt((u - mu) * (u - mu) + (v - mv) * (v - mv));
+                            if (d >= rmax + 0.5f) continue;
+                            const int i = int(a - u0), j = int(b - v0);
+                            float uncached = -1.f;
+                            float& r = i >= 0 && i < side && j >= 0 && j < side ? cache[static_cast<size_t>(j) * side + i] : uncached;
+                            if (r < 0) r = radius(mu * co - mv * s, mu * s + mv * co, c);
+                            cov = std::max(cov, std::min(std::clamp(r - d + 0.5f, 0.f, 1.f), std::numbers::pi_v<float> * r * r));
+                        }
+                    px[(static_cast<size_t>(y) * w + x) * channels + c] = ink ? cov : 1 - cov;
+                }
         }
     });
+}
+
+void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3], int x0, int y0)
+{
+    colorHalftone(px, PixelFormat{}, w, h, maxRadius, {angles[0], angles[1], angles[2], 0}, x0, y0);
 }
 
 namespace {

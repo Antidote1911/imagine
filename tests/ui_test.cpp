@@ -38794,6 +38794,101 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(44, 44), source.pixel(44, 44));
     }
 
+    void halftoneChannels()
+    {
+        QSettings prefs;
+        prefs.beginGroup(QStringLiteral("filter"));
+        const QStringList keys{QStringLiteral("halftoneRadius"), QStringLiteral("halftoneAngle1"), QStringLiteral("halftoneAngle2"),
+                               QStringLiteral("halftoneAngle3"), QStringLiteral("halftoneAngle4")};
+        QVariantList saved;
+        for (const auto& k : keys) {
+            saved.append(prefs.value(k));
+            prefs.remove(k);
+        }
+        const auto restore = qScopeGuard([&] {
+            for (int i = 0; i < keys.size(); ++i) {
+                if (saved[i].isValid()) prefs.setValue(keys[i], saved[i]);
+                else prefs.remove(keys[i]);
+            }
+        });
+        MainWindow w;
+        constexpr int width = 158, height = 88;
+        auto* s = w.newDocument(width, height, false)->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(0, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        auto* filter = cmd("filter.pixelate.colorHalftone");
+        modal([](QDialog* dlg) {
+            QVERIFY(dlg->findChild<QSpinBox*>("halftoneAngle3")->isEnabled());
+            QVERIFY(!dlg->findChild<QSpinBox*>("halftoneAngle4")->isEnabled());
+            dlg->reject();
+        });
+        filter->trigger();
+        cmd("image.mode.cmyk")->trigger();
+        cmd("image.mode.bits16")->trigger();
+        auto& doc = s->doc();
+        const auto color = doc.color;
+        QCOMPARE(color.format.mode, img::ColorMode::Cmyk);
+        QCOMPARE(color.format.sample, img::SampleType::U16);
+        std::vector<float> ink(width * height * 5, 1.f);
+        for (int i = 0; i < width * height; ++i)
+            for (int c = 0; c < 4; ++c) ink[5 * i + c] = float(128 + (i % width) + c * 11) / 512.f;
+        img::writeNative(doc.layer(0).pixels, color, doc.bounds(), ink.data());
+        s->pixelsChanged(QRect(0, 0, width, height));
+        s->commit(QStringLiteral("Encres"));
+        const auto read = [&] {
+            std::vector<float> out(ink.size());
+            img::readNative(doc.layer(0).pixels, color, doc.bounds(), out.data());
+            return out;
+        };
+        const auto source = read();
+        std::vector<float> previous;
+        for (const int angle : {45, -10000}) {
+            modal([&](QDialog* dlg) {
+                auto* black = dlg->findChild<QSpinBox*>("halftoneAngle4");
+                QVERIFY(black && black->isEnabled());
+                QVERIFY(black->accessibleName().contains(QObject::tr("Noir")));
+                QCOMPARE(black->minimum(), -10000);
+                QCOMPARE(black->maximum(), 10000);
+                black->setValue(angle);
+                if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                    dlg->grab().save(dest + QStringLiteral("/trame.png"));
+                dlg->accept();
+            });
+            filter->trigger();
+            const auto rendered = read();
+            QVERIFY(rendered != source);
+            if (!previous.empty()) {
+                int count = 0;
+                for (size_t i = 0; i < rendered.size(); ++i) {
+                    if (i % 5 == 3) count += previous[i] != rendered[i];
+                    else QCOMPARE(previous[i], rendered[i]);
+                }
+                QVERIFY(count > width * height / 4);
+            }
+            previous = rendered;
+            s->undo();
+            QVERIFY(read() == source);
+        }
+        modal([](QDialog* dlg) {
+            auto* black = dlg->findChild<QSpinBox*>("halftoneAngle4");
+            QCOMPARE(black->value(), -10000);
+            for (auto* b : dlg->findChildren<QPushButton*>())
+                if (b->text() == QObject::tr("Par défaut")) b->click();
+            QCOMPARE(black->value(), 45);
+            dlg->reject();
+        });
+        filter->trigger();
+        QCOMPARE(prefs.value(QStringLiteral("halftoneAngle4")).toInt(), -10000);
+        QVERIFY(read() == source);
+    }
+
     void smartSharpenRemove()
     {
         QSettings prefs;

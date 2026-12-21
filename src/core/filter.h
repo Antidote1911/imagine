@@ -312,6 +312,7 @@ void pointillize(FloatImage& px, int w, int h, int x0, int y0, float cell, uint3
 enum class MezzotintType { FineDots, MediumDots, GrainyDots, CoarseDots, ShortLines, MediumLines, LongLines, ShortStrokes, MediumStrokes, LongStrokes };
 void mezzotint(FloatImage& px, int w, int h, int x0, int y0, MezzotintType type, uint32_t seed, int first = 0);
 // Demi-teintes couleur : trames tournées (angles des couches en degrés), rayon maximal des points en pixels
+void colorHalftone(FloatImage& px, PixelFormat format, int w, int h, float maxRadius, const std::array<float, 4>& angles, int x0 = 0, int y0 = 0);
 void colorHalftone(FloatImage& px, int w, int h, float maxRadius, const float angles[3], int x0 = 0, int y0 = 0);
 
 // Cisaillement : chaque ligne glisse de la courbe (Catmull-Rom) passant par points (t de haut en bas, 0 à 1 ;

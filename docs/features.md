@@ -891,6 +891,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
   the lights again.
+- In **Filter › Pixelate › Color Halftone**, choose a maximum radius of 4 to 127 pixels
+  and set the screen angle for each channel. In CMYK, the fourth angle affects only
+  the black plate. On a mask or a grayscale image, only the first angle is active.
+  The filter preserves transparency.
 - In **Filter › Distort › Wave**, adjust the horizontal and vertical scales from 1 to 100%.
   At 50%, the pixels move half as far along that axis. The wavelength stays the same.
   Choose **Randomize** to generate another pattern.

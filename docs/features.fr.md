@@ -986,6 +986,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   lumière infinie, glissez autour du centre pour l’orienter et vers le centre pour l’élever. Les réglages
   de surface et de texture sont communs. Décochez Blanc en haut pour inverser le relief de la texture.
   Sur un objet dynamique, double-cliquez sur le filtre pour reprendre toutes les lumières.
+- Dans **Filtre › Pixellisation › Demi-teintes couleur**, choisissez un rayon maximal
+  de 4 à 127 pixels et un angle par couche. En CMJN, le quatrième angle oriente
+  uniquement la trame du noir. Sur un masque ou en niveaux de gris, seul le premier
+  angle est actif. Le filtre conserve la transparence.
 - Dans **Filtre › Torsion › Onde**, réglez **Horiz.** et **Vert.** de 1 à 100 % pour atténuer le
   déplacement sur chaque axe. À 50 %, les pixels se déplacent deux fois moins loin sur cet axe.
   Le motif garde la même longueur d’onde. **Randomiser** génère un nouveau motif.

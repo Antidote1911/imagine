@@ -21086,6 +21086,10 @@ Do you want to continue?</translation>
         <translation>Channel %1:</translation>
     </message>
     <message>
+        <source>Couche %1 (%2) :</source>
+        <translation>Channel %1 (%2):</translation>
+    </message>
+    <message>
         <source>Cisaillement</source>
         <translation>Shear</translation>
     </message>
