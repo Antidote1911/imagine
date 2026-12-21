@@ -19806,6 +19806,10 @@ Do you want to continue?</translation>
         <translation>Delete the preset “%1”?</translation>
     </message>
     <message>
+        <source>Tracez une ligne sur l’image pour mesurer sa longueur en pixels. Maintenez Maj pour un angle multiple de 45°.</source>
+        <translation>Draw a line on the image to measure its length in pixels. Hold Shift to constrain the angle to multiples of 45°.</translation>
+    </message>
+    <message>
         <source>Indiquez des unités logiques.</source>
         <translation>Enter logical units.</translation>
     </message>

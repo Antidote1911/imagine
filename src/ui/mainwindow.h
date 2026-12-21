@@ -362,6 +362,7 @@ private:
     void alignLayers(int edge);
     void distributeLayers(int kind);
     void setTextVertical(bool vertical);
+    QPointer<QDialog> scaleDialog_;
     QPointer<QObject> familyOwner_;
     QPointer<CanvasWidget> familyCanvas_;
     void previewTextFamily(const QString& family);

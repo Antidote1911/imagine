@@ -262,6 +262,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
   Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 4-connexe ;
   règle : longueur et angle ; comptage), panneau Journal des mesures, Placer le marqueur d'échelle
+- Ouvrez **Image › Analyse › Définir l’échelle de mesure › Personnalisé…**, puis tracez une ligne
+  directement sur l’image. Sa longueur en pixels se met à jour pendant le tracé. Déplacez une extrémité
+  pour affiner la mesure ou maintenez Maj pour un angle multiple de 45°. Échap annule le glisser en cours.
+  Indiquez la longueur réelle et son unité, puis validez avec **OK**. La règle du document reste intacte.
 - Dans **Image › Analyse**, enregistrez une échelle ou un choix de points de données sous un nom.
   Le menu des paramètres prédéfinis de chaque boîte permet de les retrouver dans les autres documents.
   **Par défaut** rétablit une échelle de 1 pour 1 en pixels ou coche tous les points de données.

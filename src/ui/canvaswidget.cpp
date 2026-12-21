@@ -2,6 +2,7 @@
 #include "core/blendnative.h"
 #include "core/geometry.h"
 #include "canvaswidget.h"
+#include "rulerline.h"
 #include "diagnostics.h"
 
 #include "core/artboard.h"
@@ -3557,13 +3558,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Ruler: {
         QPointF d = toDoc(pos);
         const QPointF origin = rulerPart_ == RulerPart::Start ? ruler_->end : ruler_->start;
-        if (mods & Qt::ShiftModifier) {
-            // Maj : multiples de 45°
-            const QPointF v = d - origin;
-            const double len = std::hypot(v.x(), v.y());
-            const double a = std::round(std::atan2(v.y(), v.x()) / (M_PI / 4)) * (M_PI / 4);
-            d = origin + QPointF(len * std::cos(a), len * std::sin(a));
-        }
+        if (mods & Qt::ShiftModifier) d = constrainRulerPoint(origin, d);
         (rulerPart_ == RulerPart::Start ? ruler_->start : rulerPart_ == RulerPart::End ? ruler_->end : *ruler_->protractor) = d;
         update();
         emit rulerChanged();
@@ -6689,25 +6684,7 @@ void CanvasWidget::leaveEvent(QEvent*)
 void CanvasWidget::paintRuler(QPainter& p)
 {
     const QPointF a = fromDoc(ruler_->start), b = fromDoc(ruler_->end);
-    p.setRenderHint(QPainter::Antialiasing);
-    const auto line = [&p](QPointF from, QPointF to) {
-        p.setPen(QPen(QColor(0, 0, 0, 160), 3));
-        p.drawLine(from, to);
-        p.setPen(QPen(QColor(255, 255, 255, 230), 1));
-        p.drawLine(from, to);
-    };
-    const auto cross = [&](QPointF c) {
-        line(c + QPointF(-5, 0), c + QPointF(5, 0));
-        line(c + QPointF(0, -5), c + QPointF(0, 5));
-    };
-    line(a, b);
-    cross(a);
-    cross(b);
-    if (ruler_->protractor) {
-        const QPointF q = fromDoc(*ruler_->protractor);
-        line(a, q);
-        cross(q);
-    }
+    drawRulerLine(p, a, b, ruler_->protractor ? std::optional(fromDoc(*ruler_->protractor)) : std::nullopt);
 }
 
 void CanvasWidget::storeRuler()

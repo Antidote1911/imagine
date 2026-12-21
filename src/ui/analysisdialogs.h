@@ -5,12 +5,15 @@
 #include "core/measure.h"
 
 #include <QString>
+#include <functional>
 #include <optional>
 
+class CanvasWidget;
+class QDialog;
 class QWidget;
 
 // Image › Analyse › Définir l'échelle de mesure › Personnalisé…
-std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const img::MeasurementScale& current);
+QDialog* measurementScaleDialog(CanvasWidget* canvas, std::function<void(const img::MeasurementScale&)> apply);
 
 // Image › Analyse › Sélectionner des points de données › Personnalisé… : modifie points si OK
 bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& points);

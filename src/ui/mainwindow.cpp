@@ -3464,10 +3464,18 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  updateStatus();
              }});
     h.insert(QStringLiteral("image.analysis.setMeasurementScale.custom"), {[this] {
-                 Session* s = idleSession();
-                 if (!s) return;
-                 if (const auto m = askMeasurementScale(this, s->doc().scale)) s->setMeasurementScale(*m, tr("Échelle de mesure personnalisée"));
-                 updateStatus();
+                 auto* canvas = currentCanvas();
+                 if (!canvas || !idleSession()) return;
+                 if (!scaleDialog_ || !scaleDialog_->isVisible()) {
+                     scaleDialog_ = measurementScaleDialog(canvas, [this, canvas](const img::MeasurementScale& scale) {
+                         if (currentCanvas() != canvas || !idleSession()) return;
+                         canvas->session()->setMeasurementScale(scale, tr("Échelle de mesure personnalisée"));
+                         updateStatus();
+                     });
+                     scaleDialog_->show();
+                 }
+                 scaleDialog_->raise();
+                 scaleDialog_->activateWindow();
              }});
     h.insert(QStringLiteral("image.analysis.selectDataPoints"), {[this] {
                  if (!askDataPoints(this, measureLog_.dataPoints)) return;
@@ -8897,6 +8905,7 @@ void MainWindow::showSelectedNote()
 
 void MainWindow::currentChanged()
 {
+    if (scaleDialog_ && scaleDialog_->parentWidget() != currentCanvas()) scaleDialog_->reject();
     setHomeVisible(tabs_->count() == 0 && prefs_.autoShowHome);
     if (familyCanvas_) familyCanvas_->previewTextFamily({});
     familyCanvas_ = nullptr;

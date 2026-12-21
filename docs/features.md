@@ -233,6 +233,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
   perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel,
   Place Scale Marker
+- Open **Image › Analysis › Set Measurement Scale › Custom…** and draw a line on the image.
+  Pixel Length updates as you drag. Move either endpoint to refine your measurement or hold Shift to
+  constrain the angle to multiples of 45°. Escape cancels the current drag. Enter the actual length and
+  units, then choose **OK**. The document’s own ruler line stays intact.
 - In **Image › Analysis**, save a scale or data point selection under a name. Each dialog has its own
   presets, available across documents. **Default** restores a 1:1 pixel scale or selects every data point.
   **Cancel** leaves the document unchanged and keeps any presets you saved.

@@ -22,11 +22,14 @@ correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La versio
 est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Analyse.**
+**Prochain point photo — Courbes.**
 
-- [ ] Mesurer la longueur en pixels avec la règle quand la boîte Échelle de mesure est ouverte.
+- [ ] Afficher l’écrêtage pendant le réglage des points noir et blanc.
 
 ### Depuis la version 0.31.0
+
+- [x] Échelle de mesure. Une règle temporaire mesure la longueur en pixels sur l’image
+      pendant que la boîte est ouverte. Vérifications en série 81.
 
 - [x] Analyse. Mémoriser les échelles et les choix de points de données sous
       des noms et les retrouver d’un document à l’autre. Vérifications en série 80.
@@ -602,8 +605,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Le sens positif est horaire en vue normale. À confirmer sur pavé tactile physique.
 - [x] Analyse. Enregistrer, réutiliser, remplacer et supprimer les paramètres prédéfinis
       de l’échelle de mesure et des points de données.
-- [ ] Échelle de mesure. Mesurer une longueur directement sur l’image pendant que la boîte est ouverte.
-      Le bouton Charger de la boîte reste grisé.
+- [x] Échelle de mesure. Mesurer une longueur directement sur l’image pendant que la boîte est ouverte.
+- [ ] Échelle de mesure. Le bouton Charger de la boîte reste grisé.
 - [ ] Le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
       d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
 - [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
@@ -4236,6 +4239,15 @@ données utilisent leurs clés indépendantes de la langue de l’interface.
 - Le test enregistre une échelle, annule la boîte, la rouvre puis applique
   l’échelle. Il refuse puis accepte la suppression, ignore une échelle
   invalide et vérifie que les trois cases Nombre restent synchronisées.
+
+**Série 81.** Échelle de mesure. Une règle temporaire sur la vue active
+met à jour la longueur en pixels. Maj contraint l’angle par pas de 45°.
+Échap pendant le glisser restaure la ligne et la longueur précédentes.
+
+- Le test trace une diagonale de 150 pixels, annule un déplacement
+  d’extrémité et valide une échelle de 150 pixels pour 2,5 cm. La ligne
+  du document reste intacte. Une seule annulation rétablit l’échelle.
+  Un deuxième essai ferme la boîte avec Échap sans changer l’échelle.
 
 ### PSD et PSB, ce qui reste
 

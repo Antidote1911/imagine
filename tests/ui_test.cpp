@@ -11994,6 +11994,91 @@ private slots:
         QCOMPARE(histogram[0][128], uint64_t(16));
     }
 
+    void measurementScaleRuler()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(600, 400, true);
+        QTRY_VERIFY(canvas->width() > 350);
+        canvas->zoomActual();
+        w.setTool(Tool::Ruler);
+        const auto at = [&](double x, double y) { return canvas->viewRotation().map(canvas->fromDoc({x, y})).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(135, 120));
+        QTest::mouseMove(canvas, at(185, 140));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(185, 140));
+        QVERIFY(canvas->ruler());
+        const auto previous = *canvas->ruler();
+        w.setTool(Tool::Brush);
+        auto* s = canvas->session();
+        const int states = s->history().count();
+        auto* command = w.command(QStringLiteral("image.analysis.setMeasurementScale.custom"));
+        command->trigger();
+        auto* dlg = canvas->findChild<QDialog*>("measurementScaleDialog");
+        auto* ruler = canvas->findChild<QWidget*>("measurementScaleRuler");
+        QVERIFY(dlg && ruler);
+        QTRY_VERIFY(dlg->isVisible() && ruler->isVisible());
+        auto* pixels = dlg->findChild<QDoubleSpinBox*>("measurementScalePixels");
+        auto* units = dlg->findChild<QLineEdit*>("measurementScaleUnits");
+        auto* ok = dlg->findChild<QPushButton*>("ok");
+        QVERIFY(pixels && units && ok);
+        auto* tip = dlg->findChild<QLabel*>("measurementScaleTip");
+        QVERIFY(tip && tip->height() >= tip->heightForWidth(tip->width()));
+        units->clear();
+        QVERIFY(!ok->isEnabled());
+        units->setText(QStringLiteral("cm"));
+        dlg->findChild<QDoubleSpinBox*>("measurementScaleLogical")->setValue(2.5);
+        QTest::mousePress(ruler, Qt::LeftButton, {}, at(200, 150));
+        QTest::mouseMove(ruler, at(320, 240));
+        QCOMPARE(pixels->value(), 150.);
+        QTest::mouseRelease(ruler, Qt::LeftButton, {}, at(320, 240));
+        QTest::mouseClick(ruler, Qt::LeftButton, {}, at(250, 220));
+        QCOMPARE(pixels->value(), 150.);
+        // Déplacer une extrémité de la règle puis annuler seulement ce glisser.
+        QTest::mousePress(ruler, Qt::LeftButton, {}, at(320, 240));
+        QTest::mouseMove(ruler, at(400, 150));
+        QCOMPARE(pixels->value(), 200.);
+        QTest::keyClick(dlg, Qt::Key_Escape);
+        QTest::mouseRelease(ruler, Qt::LeftButton, {}, at(400, 150));
+        QVERIFY(dlg->isVisible());
+        QCOMPARE(pixels->value(), 150.);
+        QCOMPARE(s->history().count(), states);
+        QVERIFY(s->doc().scale.isDefault());
+        QCOMPARE(canvas->ruler()->start, previous.start);
+        QCOMPARE(canvas->ruler()->end, previous.end);
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+            dlg->grab().save(dir + QStringLiteral("/echelle.png"));
+            canvas->grab().save(dir + QStringLiteral("/mesure.png"));
+        }
+        ok->click();
+        QVERIFY(!ruler->isVisible());
+        QCOMPARE(s->doc().scale, (img::MeasurementScale{150, 2.5, "cm"}));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QVERIFY(s->doc().scale.isDefault());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        canvas->setViewAngle(90.);
+        canvas->setViewFlipped(true);
+        command->trigger();
+        dlg = canvas->findChild<QDialog*>("measurementScaleDialog");
+        ruler = canvas->findChild<QWidget*>("measurementScaleRuler");
+        QVERIFY(dlg && ruler);
+        QTest::mousePress(ruler, Qt::LeftButton, {}, at(200, 150));
+        QTest::mouseRelease(ruler, Qt::LeftButton, {}, at(320, 150));
+        QCOMPARE(dlg->findChild<QDoubleSpinBox*>("measurementScalePixels")->value(), 120.);
+        QTest::keyClick(dlg, Qt::Key_Escape);
+        QVERIFY(!dlg->isVisible() && !ruler->isVisible());
+        QVERIFY(s->doc().scale.isDefault());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        command->trigger();
+        QPointer<QDialog> pending = canvas->findChild<QDialog*>("measurementScaleDialog");
+        QVERIFY(pending && pending->isVisible());
+        QVERIFY(w.newDocument(120, 80, true));
+        QVERIFY(!pending || !pending->isVisible());
+        QVERIFY(s->doc().scale.isDefault());
+    }
+
     void analysisPresets()
     {
         QSettings settings;
@@ -12033,8 +12118,10 @@ private slots:
             });
         };
         const auto name = QStringLiteral("Éprouvette / 5");
-        QTimer::singleShot(0, &w, [&] {
-            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            scale->trigger();
+            auto* dlg = w.findChild<QDialog*>("measurementScaleDialog");
             QVERIFY(dlg);
             const auto close = qScopeGuard([&] { dlg->reject(); });
             auto* presets = dlg->findChild<QComboBox*>("measurementScalePreset");
@@ -12059,20 +12146,22 @@ private slots:
             pixels->setValue(100.);
             QCOMPARE(presets->currentIndex(), 1);
             QVERIFY(!remove->isEnabled());
-        });
-        scale->trigger();
+        }
         QVERIFY(w.currentSession()->doc().scale.isDefault());
         QCOMPARE(settings.value(scaleKey).toList().size(), 1);
-        QTimer::singleShot(0, &w, [&] {
-            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            scale->trigger();
+            auto* dlg = w.findChild<QDialog*>("measurementScaleDialog");
             QVERIFY(dlg);
             dlg->findChild<QComboBox*>("measurementScalePreset")->setCurrentIndex(2);
             dlg->accept();
-        });
-        scale->trigger();
+        }
         QCOMPARE(w.currentSession()->doc().scale, (img::MeasurementScale{75.5, 5, "mm"}));
-        QTimer::singleShot(0, &w, [&] {
-            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            scale->trigger();
+            auto* dlg = w.findChild<QDialog*>("measurementScaleDialog");
             QVERIFY(dlg);
             const auto close = qScopeGuard([&] { dlg->reject(); });
             auto* preset = dlg->findChild<QComboBox*>("measurementScalePreset");
@@ -12086,8 +12175,7 @@ private slots:
             QCOMPARE(preset->count(), 2);
             QCOMPARE(preset->currentIndex(), 1);
             QCOMPARE(dlg->findChild<QDoubleSpinBox*>("measurementScalePixels")->value(), 75.5);
-        });
-        scale->trigger();
+        }
         QVERIFY(settings.value(scaleKey).toList().isEmpty());
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -12130,17 +12218,17 @@ private slots:
         QVERIFY(w.newDocument(500, 300, true));
         Session* s = w.currentSession();
         // Échelle personnalisée : un état d'historique, affichée dans la barre d'état ; Par défaut la remet
-        QTimer::singleShot(0, [] {
-            auto* d = QApplication::activeModalWidget();
-            QVERIFY(d && d->objectName() == QStringLiteral("measurementScaleDialog"));
+        const int states = s->history().count();
+        w.command(QStringLiteral("image.analysis.setMeasurementScale.custom"))->trigger();
+        {
+            auto* d = w.findChild<QDialog*>("measurementScaleDialog");
+            QVERIFY(d);
             d->findChild<QDoubleSpinBox*>(QStringLiteral("measurementScalePixels"))->setValue(50);
             d->findChild<QDoubleSpinBox*>(QStringLiteral("measurementScaleLogical"))->setValue(2);
             d->findChild<QLineEdit*>(QStringLiteral("measurementScaleUnits"))->setText(QStringLiteral("cm"));
             QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("measurementScalePreset"))->currentIndex(), 1);
-            qobject_cast<QDialog*>(d)->accept();
-        });
-        const int states = s->history().count();
-        w.command(QStringLiteral("image.analysis.setMeasurementScale.custom"))->trigger();
+            d->accept();
+        }
         QCOMPARE(s->doc().scale, (img::MeasurementScale{50, 2, "cm"}));
         QCOMPARE(s->history().count(), states + 1);
         // Enregistrer les mesures sur une sélection : le panneau s'ouvre avec le résumé et les éléments

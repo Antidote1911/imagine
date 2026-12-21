@@ -1,8 +1,15 @@
 #include "analysisdialogs.h"
 
+#include "canvaswidget.h"
+#include "rulerline.h"
+
 #include "core/document.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -17,6 +24,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -123,14 +131,122 @@ void presetControls(QDialog& dlg, QVBoxLayout* column, QComboBox* preset, const 
     });
 }
 
+// La règle de la boîte ne modifie ni le tracé du document ni l'outil actif.
+// Ses points restent dans l'espace du document, même si la vue tourne ou change de zoom.
+class ScaleRuler final : public QWidget {
+public:
+    ScaleRuler(CanvasWidget* canvas, QDialog* dialog, QDoubleSpinBox* pixels, QComboBox* preset)
+        : QWidget(canvas), canvas_(canvas), dialog_(dialog), pixels_(pixels), preset_(preset)
+    {
+        setObjectName(QStringLiteral("measurementScaleRuler"));
+        setCursor(Qt::CrossCursor);
+        setGeometry(canvas_->rect());
+        connect(canvas_, &CanvasWidget::viewChanged, this, [this] {
+            setGeometry(canvas_->rect());
+            update();
+        });
+        connect(dialog, &QDialog::finished, this, [this] {
+            qApp->removeEventFilter(this);
+            hide();
+            deleteLater();
+        });
+        qApp->installEventFilter(this);
+        show();
+        raise();
+        for (auto* bar : canvas_->findChildren<QScrollBar*>(Qt::FindDirectChildrenOnly)) bar->raise();
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
+        if (object == canvas_ && e->type() == QEvent::Resize) setGeometry(canvas_->rect());
+        if (e->type() != QEvent::KeyPress || static_cast<QKeyEvent*>(e)->key() != Qt::Key_Escape) return false;
+        if (dialog_ && dialog_->isVisible() && !QApplication::activeModalWidget() &&
+            (dialog_->isActiveWindow() || canvas_->window()->isActiveWindow() || object == dialog_)) {
+            if (dragging_) cancelDrag();
+            else dialog_->reject();
+            return true;
+        }
+        return false;
+    }
+
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton || dragging_ || QApplication::activeModalWidget()) return;
+        before_ = line_;
+        oldLength_ = pixels_->value();
+        oldPreset_ = preset_->currentIndex();
+        start_ = e->position();
+        dragging_ = true;
+        const auto near = [&](QPointF p) { return QLineF(screen(p), start_).length() <= 6; };
+        if (line_ && near(line_->p1())) line_ = QLineF(line_->p2(), line_->p1());
+        else if (!line_ || !near(line_->p2())) line_ = QLineF(document(start_), document(start_));
+        update();
+    }
+
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (dragging_) measure(e);
+    }
+
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (!dragging_ || e->button() != Qt::LeftButton) return;
+        measure(e);
+        if (QLineF(start_, e->position()).length() < 3 || line_->isNull()) cancelDrag();
+        dragging_ = false;
+        if (dialog_) dialog_->activateWindow();
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        if (!line_ || line_->isNull()) return;
+        QPainter p(this);
+        drawRulerLine(p, screen(line_->p1()), screen(line_->p2()));
+    }
+
+private:
+    QPointF document(QPointF p) const { return canvas_->toDoc(canvas_->unrotate(p)); }
+    QPointF screen(QPointF p) const { return canvas_->viewRotation().map(canvas_->fromDoc(p)); }
+
+    void measure(QMouseEvent* e)
+    {
+        const auto point = document(e->position());
+        line_->setP2(e->modifiers() & Qt::ShiftModifier ? constrainRulerPoint(line_->p1(), point) : point);
+        if (!line_->isNull()) pixels_->setValue(std::clamp(std::round(line_->length()), 1., 1e7));
+        update();
+    }
+
+    void cancelDrag()
+    {
+        dragging_ = false;
+        line_ = before_;
+        pixels_->setValue(oldLength_);
+        preset_->setCurrentIndex(oldPreset_);
+        update();
+    }
+
+    CanvasWidget* canvas_;
+    QPointer<QDialog> dialog_;
+    QDoubleSpinBox* pixels_;
+    QComboBox* preset_;
+    std::optional<QLineF> line_, before_;
+    QPointF start_;
+    double oldLength_ = 0;
+    int oldPreset_ = 0;
+    bool dragging_ = false;
+};
+
 } // namespace
 
-std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const img::MeasurementScale& current)
+QDialog* measurementScaleDialog(CanvasWidget* canvas, std::function<void(const img::MeasurementScale&)> accept)
 {
-    QDialog dlg(parent);
-    dlg.setObjectName(QStringLiteral("measurementScaleDialog"));
-    dlg.setWindowTitle(QObject::tr("Échelle de mesure"));
-    auto* root = new QHBoxLayout(&dlg);
+    const auto& current = canvas->session()->doc().scale;
+    auto* dlg = new QDialog(canvas, Qt::Tool);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setObjectName(QStringLiteral("measurementScaleDialog"));
+    dlg->setWindowTitle(QObject::tr("Échelle de mesure"));
+    auto* root = new QHBoxLayout(dlg);
     auto* form = new QFormLayout;
     root->addLayout(form, 1);
     auto* preset = new QComboBox;
@@ -155,18 +271,26 @@ std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const 
     form->addRow(QObject::tr("Unités logiques :"), units);
     auto* ratio = new QLabel;
     form->addRow(ratio);
-    const auto update = [&] {
+    auto* note = new QLabel(QObject::tr("Tracez une ligne sur l’image pour mesurer sa longueur en pixels. Maintenez Maj pour un angle multiple de 45°."));
+    note->setObjectName(QStringLiteral("measurementScaleTip"));
+    note->setWordWrap(true);
+    note->setMinimumSize(320, note->heightForWidth(320));
+    form->addRow(note);
+    auto* col = buttonColumn(*dlg, root);
+    auto* ok = dlg->findChild<QPushButton*>(QStringLiteral("ok"));
+    const auto update = [=] {
+        ok->setEnabled(!units->text().trimmed().isEmpty());
         ratio->setText(QObject::tr("%1 px = %2 %3")
                            .arg(QLocale().toString(pixels->value(), 'g', 6), QLocale().toString(logical->value(), 'f', 4), units->text()));
     };
     update();
-    const auto edited = [&] {
+    const auto edited = [=] {
         preset->setCurrentIndex(kCustom);
         update();
     };
-    QObject::connect(pixels, &QDoubleSpinBox::valueChanged, &dlg, edited);
-    QObject::connect(logical, &QDoubleSpinBox::valueChanged, &dlg, edited);
-    QObject::connect(units, &QLineEdit::textChanged, &dlg, edited);
+    QObject::connect(pixels, &QDoubleSpinBox::valueChanged, dlg, edited);
+    QObject::connect(logical, &QDoubleSpinBox::valueChanged, dlg, edited);
+    QObject::connect(units, &QLineEdit::textChanged, dlg, edited);
     const auto values = [=] {
         return QVariantMap{{QStringLiteral("pixels"), pixels->value()}, {QStringLiteral("logical"), logical->value()},
                            {QStringLiteral("units"), units->text().trimmed()}};
@@ -176,24 +300,21 @@ std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const 
         return length(data.value(QStringLiteral("pixels")).toDouble()) && length(data.value(QStringLiteral("logical")).toDouble()) &&
                !data.value(QStringLiteral("units")).toString().trimmed().isEmpty();
     };
-    const auto apply = [&](const QVariantMap& data) {
+    const auto apply = [=](const QVariantMap& data) {
         const QSignalBlocker p(pixels), l(logical), u(units);
         pixels->setValue(data.value(QStringLiteral("pixels"), 1.).toDouble());
         logical->setValue(data.value(QStringLiteral("logical"), 1.).toDouble());
         units->setText(data.value(QStringLiteral("units"), QStringLiteral("pixels")).toString());
         update();
     };
-    auto* col = buttonColumn(dlg, root);
     col->addWidget(greyed(QObject::tr("Charger...")));
-    presetControls(dlg, col, preset, QStringLiteral("analysis/scalePresets"), values, valid, apply);
-    while (dlg.exec() == QDialog::Accepted) {
-        if (units->text().trimmed().isEmpty()) {
-            QMessageBox::warning(&dlg, QObject::tr("Échelle de mesure"), QObject::tr("Indiquez des unités logiques."));
-            continue;
-        }
-        return img::MeasurementScale{pixels->value(), logical->value(), units->text().trimmed().toStdString()};
-    }
-    return std::nullopt;
+    presetControls(*dlg, col, preset, QStringLiteral("analysis/scalePresets"), values, valid, apply);
+    QObject::connect(dlg, &QDialog::accepted, dlg, [=] {
+        if (!units->text().trimmed().isEmpty()) accept({pixels->value(), logical->value(), units->text().trimmed().toStdString()});
+    });
+    new ScaleRuler(canvas, dlg, pixels, preset);
+    pixels->setFocus();
+    return dlg;
 }
 
 bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& points)
