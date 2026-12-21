@@ -579,7 +579,6 @@ private:
     bool syncing_ = false;
     // Crayon en Derrière ou Effacer sur une cible sans transparence : la liste montre Normal, le réglage reste (PhotoCraft #20490)
     bool pencilTransparency_ = true;
-    bool artColorModes_ = false;
     void showArtHistoryMode();
     bool pencilShowsNormal() const;
     void showPencilMode();

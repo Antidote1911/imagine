@@ -38212,7 +38212,18 @@ private slots:
         QVERIFY(mode && mode->isVisible());
         auto* model = qobject_cast<QStandardItemModel*>(mode->model());
         QVERIFY(model && model->rowCount() == 7);
-        for (int i = 1; i < 7; ++i) QVERIFY(!model->item(i)->isEnabled());
+        QVERIFY(model->item(1)->isEnabled() && model->item(2)->isEnabled());
+        for (int i = 3; i < 7; ++i) QVERIFY(!model->item(i)->isEnabled());
+        const auto point = canvas->fromDoc({75, 20}).toPoint();
+        mode->setCurrentIndex(1);
+        QCOMPARE(w.tools().artHistoryBrush.mode, img::BlendMode::Darken);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, point);
+        QCOMPARE(d.layer(0).pixelAt(75, 20).r, uint8_t(0));
+        mode->setCurrentIndex(2);
+        QCOMPARE(w.tools().artHistoryBrush.mode, img::BlendMode::Lighten);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, point);
+        QVERIFY(d.layer(0).pixelAt(75, 20).r > 240);
+        mode->setCurrentIndex(0);
         auto* opacity = mode->parentWidget()->findChild<QToolButton*>(QStringLiteral("pressureOpacity"));
         auto* size = mode->parentWidget()->findChild<QToolButton*>(QStringLiteral("artPressureSize"));
         QVERIFY(opacity && size);
@@ -38282,12 +38293,18 @@ private slots:
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
         w.setTool(Tool::ArtHistoryBrush);
         QCOMPARE(w.tools().tool, Tool::ArtHistoryBrush);
-        // Barre d'options : Style (dix styles, les deux « long » bouclés grisés), Zone 50 px
+        // Les dix styles, dont les deux boucles longues, sont disponibles.
         auto* style = w.findChild<QComboBox*>(QStringLiteral("artStyle"));
         QVERIFY(style && style->isVisible() && style->count() == 10);
         QCOMPARE(style->currentText(), QStringLiteral("Serré court"));
         auto* model = qobject_cast<QStandardItemModel*>(style->model());
-        QVERIFY(model && !model->item(7)->isEnabled() && model->item(6)->isEnabled());
+        QVERIFY(model);
+        for (int i = 0; i < style->count(); ++i) QVERIFY(model->item(i)->isEnabled());
+        style->setCurrentIndex(7);
+        QCOMPARE(w.tools().artStyle, img::ArtStyle::TightCurlLong);
+        style->setCurrentIndex(9);
+        QCOMPARE(w.tools().artStyle, img::ArtStyle::LooseCurlLong);
+        style->setCurrentIndex(0);
         QCOMPARE(w.tools().artArea, 50);
         w.tools().artHistoryBrush.size = 20;
         w.tools().artHistoryBrush.hardness = 1;

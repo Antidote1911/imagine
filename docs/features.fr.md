@@ -732,7 +732,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
   ou de la charger avec la couleur de premier plan.
-- La Forme d'historique artistique (`Y`) peint l'état d'historique source en huit styles de touches orientées.
+- La Forme d'historique artistique (`Y`) peint l'état d'historique source avec dix styles de touches orientées.
+  Les deux styles bouclés longs espacent davantage les touches. **Obscurcir** et **Éclaircir**
+  comparent la source et le calque composante par composante en RVB, niveaux de gris et CMJN 8 bits.
   En RVB 8 bits, la pression du stylet peut régler la taille et, avec une dureté de 100 %, l'opacité.
   En Lab et CMJN 8 bits, sélectionnez plusieurs couches de couleur pour utiliser les modes Teinte, Saturation,
   Couleur ou Luminosité. Si vous passez à une seule couche, le mode Normal s'applique jusqu'à ce que vous

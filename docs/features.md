@@ -669,7 +669,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
-- The Art History Brush (`Y`) paints from the source history state using eight styles of oriented dabs.
+- The Art History Brush (`Y`) paints from the source history state using ten styles of oriented dabs.
+  The two long curl styles space the dabs farther apart. **Darken** and **Lighten** compare
+  the source and layer channel by channel in 8-bit RGB, grayscale and CMYK.
   In 8-bit RGB, pen pressure can control size and, at 100% hardness, opacity.
   In 8-bit Lab and CMYK, select multiple color channels to use Hue, Saturation, Color or Luminosity.
   Switching to a single channel temporarily uses Normal mode. Selecting multiple color channels again

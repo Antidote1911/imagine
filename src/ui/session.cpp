@@ -5291,11 +5291,16 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (lostSelection) emit quickMaskEmptied();
 }
 
-bool Session::artHistoryColorModes() const
+bool Session::artHistoryModeAllowed(img::BlendMode mode) const
 {
+    using enum img::BlendMode;
+    if (mode == Normal) return true;
     const auto f = doc_.color.format;
-    return f.sample == img::SampleType::U8 && (f.mode == img::ColorMode::Lab || f.mode == img::ColorMode::Cmyk) &&
-           !grayTarget() && std::popcount(colorTarget()) > 1;
+    if (f.sample != img::SampleType::U8) return false;
+    if (mode == Darken || mode == Lighten)
+        return grayTarget() || (f.mode != img::ColorMode::Lab && f.mode != img::ColorMode::Indexed);
+    return (mode == Hue || mode == Saturation || mode == Color || mode == Luminosity) &&
+           (f.mode == img::ColorMode::Lab || f.mode == img::ColorMode::Cmyk) && !grayTarget() && std::popcount(colorTarget()) > 1;
 }
 
 uint8_t Session::colorTarget() const

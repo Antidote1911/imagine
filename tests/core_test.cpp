@@ -11589,7 +11589,17 @@ static void testArtHistory()
     for (const ArtDab& d : loose) scattered |= std::abs(d.y) > 0.5f;
     CHECK(scattered);
     CHECK(placeArtDabs({{0, 0}, {200, 0}}, s)[3].y == loose[3].y);
-    CHECK(!artStyleDone(ArtStyle::TightCurlLong) && artStyleDone(ArtStyle::Dab));
+    for (const auto& [shortStyle, longStyle] : {std::pair{ArtStyle::TightCurl, ArtStyle::TightCurlLong},
+                                                 std::pair{ArtStyle::LooseCurl, ArtStyle::LooseCurlLong}}) {
+        s.style = shortStyle;
+        const auto shortDabs = placeArtDabs({{0, 0}, {400, 0}}, s);
+        s.style = longStyle;
+        const auto longDabs = placeArtDabs({{0, 0}, {400, 0}}, s);
+        CHECK(longDabs.size() > 4 && longDabs.size() < shortDabs.size());
+        CHECK(longDabs[2].radius > shortDabs[2].radius && longDabs[2].theta == shortDabs[2].theta);
+        CHECK(longDabs[3].theta != longDabs[2].theta);
+        CHECK(longDabs[3].y == shortDabs[3].y);
+    }
 
     // Peinture : la source rouge revient le long du trait sur un calque transparent
     Plane source;
@@ -11612,6 +11622,32 @@ static void testArtHistory()
         stroke.begin(30, 30);
         CHECK(!stroke.finish().empty());
         CHECK(t2.pixelAt(30, 30).a == 255);
+    }
+    // Obscurcir et Éclaircir comparent les couleurs droites seulement dans le recouvrement.
+    {
+        const auto paint = [&](BlendMode mode, Rgba8 base, Rgba8 sample, float opacity = 1.f, bool lock = false) {
+            Plane dst, src;
+            dst.pixels.fillRect({0, 0, 32, 32}, base);
+            src.pixels.fillRect({0, 0, 32, 32}, sample);
+            ArtHistorySettings options;
+            options.hardness = 1;
+            options.mode = mode;
+            options.opacity = opacity;
+            ArtHistoryStroke stroke(dst, src, options, {0, 0, 32, 32}, none, lock);
+            stroke.begin(16.5f, 16.5f);
+            stroke.finish();
+            return dst.pixelAt(16, 16);
+        };
+        const Rgba8 a{50, 180, 90, 255}, b{120, 110, 30, 255};
+        CHECK(paint(BlendMode::Darken, a, b) == (Rgba8{50, 110, 30, 255}));
+        CHECK(paint(BlendMode::Lighten, a, b) == (Rgba8{120, 180, 90, 255}));
+        CHECK(paint(BlendMode::Lighten, a, b, 0.5f) == (Rgba8{85, 180, 90, 255}));
+        CHECK(paint(BlendMode::Darken, {}, b) == b);
+        CHECK(paint(BlendMode::Lighten, a, {}) == a);
+        const auto half = paint(BlendMode::Darken, {64, 0, 0, 128}, {0, 0, 64, 128});
+        CHECK(half == (Rgba8{32, 0, 32, 192}));
+        const auto locked = paint(BlendMode::Lighten, {64, 0, 0, 128}, {0, 0, 64, 128}, 1, true);
+        CHECK(locked == (Rgba8{43, 0, 43, 128}));
     }
     // La première pression reste celle de l'appui même si l'orientation attend le mouvement.
     {
@@ -16401,6 +16437,14 @@ static void testArtHistoryColorModes()
     checkLab(BlendMode::Luminosity, 0.7f, 158, 118);
     checkLab(BlendMode::Color, 0.5f, 118, 188, 0.5f);
     checkLab(BlendMode::Luminosity, 0.7f, 118, 188, 0);
+    // En CMJN, Obscurcir retient la plus grande quantité de chaque encre, noir inclus.
+    for (const auto mode : {BlendMode::Darken, BlendMode::Lighten}) {
+        const auto ink = paint(ColorMode::Cmyk, mode, {0.1f, 0.8f, 0.3f, 0.6f, 1}, {0.7f, 0.2f, 0.9f, 0.4f, 1});
+        const std::array<float, 4> expected = mode == BlendMode::Darken ? std::array{0.7f, 0.8f, 0.9f, 0.6f} : std::array{0.1f, 0.2f, 0.3f, 0.4f};
+        for (size_t i = 0; i < 4; ++i) CHECK(std::abs(ink[i] - expected[i]) < 0.005f);
+        const auto gray = paint(ColorMode::Grayscale, mode, {0.2f, 1}, {0.8f, 1});
+        CHECK(std::abs(gray[0] - (mode == BlendMode::Darken ? 0.2f : 0.8f)) < 0.005f);
+    }
     // Le noir est celui de la base sauf pour Luminosité.
     for (const auto mode : {BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity}) {
         const auto p = paint(ColorMode::Cmyk, mode, {0.2f, 0.2f, 0.2f, 0.4f, 1}, {0.7f, 0.7f, 0.7f, 0.9f, 1});

@@ -2986,10 +2986,10 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             a.opacity = b.opacity;
             a.pressureSize = pixels && now.plainRgb8() && b.pressureSize;
             a.pressureOpacity = pixels && now.plainRgb8() && b.pressureOpacity;
-            a.mode = session_->artHistoryColorModes() ? b.mode : img::BlendMode::Normal;
+            a.mode = session_->artHistoryModeAllowed(b.mode) ? b.mode : img::BlendMode::Normal;
             a.area = static_cast<float>(tools_->artArea);
             a.tolerance = static_cast<float>(tools_->artTolerance) / 100.0f;
-            a.style = img::artStyleDone(tools_->artStyle) ? tools_->artStyle : img::ArtStyle::TightShort;
+            a.style = tools_->artStyle;
             a.seed = 0xA7B157E0u ^ static_cast<uint32_t>(std::max(h.index(), 0));
             art_.emplace(*destination, snap, a, session_->doc().bounds(), session_->doc().selection(), !session_->grayTarget() && layer->transparencyLocked());
             art_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));

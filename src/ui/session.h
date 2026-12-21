@@ -397,7 +397,7 @@ public:
     void setEditingFilterMask(bool on);
     // Cible en niveaux de gris : le masque de fusion ou une couche alpha (les couleurs y passent en gris)
     bool grayTarget() const { return editingMask() || alphaTarget() >= 0; }
-    bool artHistoryColorModes() const;
+    bool artHistoryModeAllowed(img::BlendMode mode) const;
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
     const img::Plane* historyPaintSource(bool erase) const;
     bool historyHasActiveLayer() const { return historyPaintSource(true) != nullptr; }

@@ -13,9 +13,8 @@
 
 namespace img {
 
-// Les styles de Photoshop dans l'ordre de son menu ; les deux « long » bouclés ne sont pas encore faits
+// Les styles de Photoshop dans l’ordre du menu.
 enum class ArtStyle { TightShort, TightMedium, TightLong, LooseMedium, LooseLong, Dab, TightCurl, TightCurlLong, LooseCurl, LooseCurlLong };
-bool artStyleDone(ArtStyle s);
 
 struct ArtDab {
     float x = 0, y = 0, theta = 0, radius = 0, pressure = 1;

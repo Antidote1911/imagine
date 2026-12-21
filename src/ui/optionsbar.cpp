@@ -602,8 +602,6 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         const QString styles[] = {tr("Serré court"), tr("Serré moyen"), tr("Serré long"), tr("Lâche moyen"), tr("Lâche long"),
                                   tr("Touche"),    tr("Boucle serrée"), tr("Boucle serrée longue"), tr("Boucle lâche"), tr("Boucle lâche longue")};
         for (const QString& st : styles) page.artStyle->addItem(st);
-        if (auto* model = qobject_cast<QStandardItemModel*>(page.artStyle->model()))
-            for (int i = 0; i < model->rowCount(); ++i) model->item(i)->setEnabled(img::artStyleDone(static_cast<img::ArtStyle>(i)));
         l->addWidget(page.artStyle);
         l->addWidget(new QLabel(tr("Aire :")));
         page.artArea = new QSpinBox;
@@ -667,7 +665,7 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
         page.settings->flow = page.flow->value() / 100.0f;
         page.settings->pressureSize = page.pressureSize->isChecked();
         // Normal montré à la place de Derrière ou Effacer n'est pas un choix : le réglage reste
-        if (page.mode && !(&page == &artHistory_ && !artColorModes_) &&
+        if (page.mode && &page != &artHistory_ &&
             !(&page == &pencil_ && pencilShowsNormal() && blendModeOf(page.mode) == img::BlendMode::Normal))
             page.settings->mode = blendModeOf(page.mode);
         if (page.eraserMode) {
@@ -698,7 +696,12 @@ QWidget* OptionsBar::brushPage(BrushPage& page, img::BrushSettings* settings, To
     connect(page.opacity, &QSpinBox::valueChanged, this, apply);
     connect(page.flow, &QSpinBox::valueChanged, this, apply);
     connect(page.pressureSize, &QToolButton::toggled, this, apply);
-    if (page.mode) connect(page.mode, &QComboBox::currentIndexChanged, this, apply);
+    if (page.mode) connect(page.mode, &QComboBox::currentIndexChanged, this, [this, &page, apply] {
+        // Un mode momentanément indisponible est affiché en Normal. Ne pas l’écraser
+        // lorsqu’on change seulement la taille, le style ou la pression de la forme.
+        if (!syncing_ && &page == &artHistory_) page.settings->mode = blendModeOf(page.mode);
+        apply();
+    });
     if (page.eraserMode) connect(page.eraserMode, &QComboBox::currentIndexChanged, this, apply);
     if (page.autoErase) connect(page.autoErase, &QCheckBox::toggled, this, apply);
     if (page.eraseHistory) connect(page.eraseHistory, &QCheckBox::toggled, this, apply);
@@ -5058,10 +5061,13 @@ void OptionsBar::showArtHistoryMode()
     const QSignalBlocker block(box);
     auto* model = qobject_cast<QStandardItemModel*>(box->model());
     if (model) {
-        for (int i = 3; i < model->rowCount(); ++i) model->item(i)->setEnabled(artColorModes_);
+        for (int i = 1; i < model->rowCount(); ++i) {
+            const auto mode = static_cast<img::BlendMode>(box->itemData(i).toInt());
+            model->item(i)->setEnabled(documentTarget_ && documentTarget_->artHistoryModeAllowed(mode));
+        }
     }
     const int row = box->findData(static_cast<int>(tools_->artHistoryBrush.mode));
-    box->setCurrentIndex(artColorModes_ && row >= 3 ? row : 0);
+    box->setCurrentIndex(row > 0 && model && model->item(row)->isEnabled() ? row : 0);
 }
 
 bool OptionsBar::updateDocumentUnits()
@@ -5080,7 +5086,6 @@ void OptionsBar::setDocumentTarget(Session* session)
 {
     documentTarget_ = session;
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
-    artColorModes_ = session && session->artHistoryColorModes();
     showArtHistoryMode();
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
 }

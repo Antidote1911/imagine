@@ -28,7 +28,11 @@ StyleParams params(ArtStyle s)
     case ArtStyle::Dab: return {1.60f, 0.10f, 0, 1.0f};
     case ArtStyle::TightCurl: return {0.50f, 0.05f, 18, 0.9f};
     case ArtStyle::LooseCurl: return {0.80f, 0.40f, 28, 1.1f};
-    default: return {0.55f, 0.00f, 0, 0.9f}; // styles pas encore faits : grisés dans la barre
+    // PhotoCraft n’a pas de valeurs pour ces deux styles. Garder la dispersion et la
+    // rotation des boucles, avec la taille des touches longues et un pas étiré d’environ 1,56.
+    case ArtStyle::TightCurlLong: return {0.80f, 0.05f, 18, 1.1f};
+    case ArtStyle::LooseCurlLong: return {1.25f, 0.40f, 28, 1.2f};
+    default: return {0.55f, 0.00f, 0, 0.9f};
     }
 }
 
@@ -84,8 +88,6 @@ void sample(const Plane& src, float sx, float sy, float out[4])
 }
 
 } // namespace
-
-bool artStyleDone(ArtStyle s) { return s != ArtStyle::TightCurlLong && s != ArtStyle::LooseCurlLong; }
 
 ArtHistoryStroke::ArtHistoryStroke(Plane& target, Plane source, ArtHistorySettings s, Rect bounds, const Mask& selection, bool lockTransparency)
     : target_(target), source_(std::move(source)), s_(s), bounds_(bounds), selection_(selection), lock_(lockTransparency)
@@ -222,8 +224,17 @@ Rect ArtHistoryStroke::stamp(const ArtDab& d)
             const float da = p[3] / 255.0f;
             if (lock_ && da <= 0) continue;
             const float sa = sp[3] * k;
+            if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
+                // Dans le recouvrement, comparer les couleurs droites. Les produits croisés
+                // permettent de rester en prémultiplié, même si la destination est transparente.
+                for (int ch = 0; ch < 3; ++ch) {
+                    const float src = sp[ch] * da, dst = p[ch] / 255.0f * sp[3];
+                    const float blend = s_.mode == BlendMode::Darken ? std::min(src, dst) : std::max(src, dst);
+                    sp[ch] = sp[ch] * (1 - da) + blend;
+                }
+            }
             if (lock_) {
-                // L'alpha reste ; la couleur se mêle comme en mode Normal
+                // La couleur se mêle en conservant l’alpha de départ.
                 const float oa = sa + da * (1 - sa);
                 for (int ch = 0; ch < 3; ++ch) {
                     const float straight = (sp[ch] * k + p[ch] / 255.0f * (1 - sa)) / std::max(oa, 1e-6f);
@@ -345,7 +356,14 @@ Rect ArtHistoryStroke::stampExact(const ArtDab& d, Rect area, const DocumentColo
                     if (sp[a] <= 0) continue; // une source transparente laisse le pixel tel quel
                     float* p = &px[(static_cast<size_t>(ly - part.y) * static_cast<size_t>(part.w) + static_cast<size_t>(lx - part.x)) * n];
                     if (lock_ && p[a] <= 0) continue;
-                    if (s_.mode != BlendMode::Normal) blendArtSample(s_.mode, c.format.mode, p, sp.data());
+                    if (s_.mode == BlendMode::Darken || s_.mode == BlendMode::Lighten) {
+                        // En CMJN une encre plus dense assombrit la couleur.
+                        const bool minimum = (s_.mode == BlendMode::Darken) != (c.format.mode == ColorMode::Cmyk);
+                        for (size_t q = 0; q < a; ++q) {
+                            const float blended = minimum ? std::min(p[q], sp[q]) : std::max(p[q], sp[q]);
+                            sp[q] = std::lerp(sp[q], blended, p[a]);
+                        }
+                    } else if (s_.mode != BlendMode::Normal) blendArtSample(s_.mode, c.format.mode, p, sp.data());
                     const float sa = sp[a] * k, under = p[a] * (1 - sa), oa = sa + under;
                     for (size_t q = 0; q < a; ++q) p[q] = (sp[q] * sa + p[q] * under) / oa;
                     if (!lock_) p[a] = oa;

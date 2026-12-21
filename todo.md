@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Forme d’historique artistique.**
+**Prochain point photo — Nuancier.**
 
-- [ ] Ajouter les modes Obscurcir et Éclaircir, puis les deux styles
-      bouclés longs.
+- [ ] Rechercher une nuance ou un groupe dans le panneau Nuancier.
 
 ### Depuis la version 0.34.0
+
+- [x] Forme d’historique artistique. Obscurcir, Éclaircir et les deux
+      styles bouclés longs. Vérifications en série 140.
 
 - [x] Plume libre. Alt ajoute des segments droits pendant un tracé à
       main levée. Vérifications en série 139.
@@ -934,8 +936,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 #### Peinture, formes et tracés
 
-- [ ] Forme d'historique artistique. Les modes Obscurcir et Éclaircir et les styles « Serré bouclé long »
-      et « Lâche bouclé long » restent grisés. Le moteur de PhotoCraft ne les implémente pas.
+- [x] Forme d’historique artistique. Obscurcir, Éclaircir et dix styles.
+      Les paramètres des deux styles bouclés longs sont estimés.
 - [x] Contour des formes. Couleur unie, dégradé et motif. Une transformation garde l’épaisseur.
 - [x] Contour des formes. « Plus d’options… » permet de personnaliser les tirets.
 - [x] Formes. Angle du trait modifiable dans Propriétés.
@@ -5132,6 +5134,20 @@ Dans les autres cas, la première est la table composite.
   abandonne le geste.
 - Essais sur une courbe prolongée par une droite, un triangle fermé,
   l’annulation et deux tracés enregistrés dans le même document.
+
+**Série 140.** Forme d’historique artistique.
+
+- Obscurcir et Éclaircir comparent les composantes de la source et du
+  calque sur leur zone de recouvrement. En CMJN, une plus grande quantité
+  d’encre assombrit la couleur. Comme dans le menu des modes de fusion, ces
+  deux modes sont indisponibles pour la couleur Lab 8 bits.
+- Les dix styles sont utilisables. Pour Serré bouclé long et Lâche bouclé
+  long, Imagine reprend la dispersion et la rotation des boucles courtes,
+  la taille des touches longues et un pas allongé. Ce sont des estimations,
+  car PhotoCraft laisse les deux styles désactivés.
+- Essais en RVB, niveaux de gris et CMJN, sur fond transparent et
+  semi-transparent, avec opacité réduite ou transparence verrouillée.
+  Les contrôles de la barre suivent la cible et conservent le mode choisi.
 
 ### PSD et PSB, ce qui reste
 
