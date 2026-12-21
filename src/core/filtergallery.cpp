@@ -2064,9 +2064,19 @@ struct GalleryRelief {
         return 6.35f * hash01(x, y, 0, 116);
     }
 
+    // Les quarante premiers niveaux sont linéaires. Au-delà, le
+    // relief atteint progressivement dix fois la pente du niveau 40.
+    static float intensity(float level)
+    {
+        if (level <= 40) return level;
+        static constexpr float gains[] = {40, 50, 60, 70, 80, 100, 120, 160, 200, 300, 400};
+        const int lo = std::min(49, toInt(level));
+        return std::lerp(gains[lo - 40], gains[lo - 39], level - lo);
+    }
+
     explicit GalleryRelief(const Effect& e)
     {
-        const float relief = e.get("relief");
+        const float relief = intensity(e.get("relief"));
         if (relief == 0) return;
         const std::string kind = e.choice("texture");
         const auto dir = lightDir(e.choice("light"));

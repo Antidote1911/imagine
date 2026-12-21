@@ -22742,6 +22742,20 @@ void testFilterGallery()
         e.set("scaling", 150);
         CHECK(texture(-60, -125) == texture(132, 55));
     }
+    // Une marche de hauteur 1 garde les dix derniers niveaux sous le
+    // seuil de saturation. La valeur enregistrée reste celle du curseur.
+    {
+        auto e = g::makeEffect(g::find("texturizer"));
+        CHECK(e.setTexture(1, 3, {0, 1, 0}));
+        const std::array gains{40, 50, 60, 70, 80, 100, 120, 160, 200, 300, 400};
+        for (size_t i = 0; i < gains.size(); ++i) {
+            e.set("relief", float(40 + i));
+            img::FloatImage px(4, 0.5f);
+            g::apply({e}, px, 1, 1, 0, 0, {0, 0, 1, 1});
+            CHECK(std::abs((px[0] - 0.5f) * 255 - 24.f * gains[i] / 255) < 1e-4f);
+            CHECK(px[3] == 0.5f && e.get("relief") == float(40 + i));
+        }
+    }
     // Les directions des deux reliefs sont rangées différemment dans les PSD.
     // L'éclairage d'une surface plane suit les coordonnées du document.
     {

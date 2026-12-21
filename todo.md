@@ -2967,6 +2967,40 @@ la mise en commun du calcul des marges. La taille du pinceau reste modifiable en
 `.imagine`, PSD et PSB. Rétablir sa valeur initiale dans Photoshop reproduit le PNG
 témoin et le composite du PSD au pixel près.
 
+**Série 28.** Placage de texture, Crayon Conté, Sous-couche et Pastels. Sur un gris
+uniforme, mesurer séparément l’éclairage, l’inversion et l’échelle. Balayer les 51
+positions du relief sur la toile et le grès et vérifier les valeurs intermédiaires
+sur les deux autres matières. Les transitions et la mire de textures isolent
+l’application du relief à chaque pigment.
+
+```bash
+banc="$outil/mesures/matieres"
+for lot in lumiere densite application
+do
+    mires=uni
+    if [ "$lot" = application ]; then mires="transitions textures"; fi
+    for mire in $mires
+    do
+        source="$banc/uni.png"
+        if [ "$mire" != uni ]; then source="$sortie/craie-$mire/original.png"; fi
+        cible="$sortie/matieres-$lot-$mire"
+        "$banc/$lot/banc" galerie "$source" "$cible" || break 2
+        "$banc/mesurer" "$cible" > "$cible.csv" || break 2
+    done
+done
+```
+
+Les réponses aux intensités 1 à 40 prédisent les pentes sur les pixels qui ne
+saturent pas. Aux positions 41 à 50, les facteurs mesurés sont 50, 60, 70, 80,
+100, 120, 160, 200, 300 et 400. La valeur du curseur ne change pas dans le fichier.
+
+Le bilan ajoute aux 436 rendus avec relief de cette série les réglages non nuls de
+Placage de texture en série 8, de Pastels et Sous-couche en série 9 et des cinq
+mires et du gris uniforme en série 27. Sur les 214 cas au-dessus de 40, l’écart
+des histogrammes baisse de 7,06 à 0,86 sur 255, avec six hausses pour Pastels.
+L’écart par pixel passe de 39,72 à 39,03, avec 92 hausses. Les 822 contrôles de 1
+à 40 n’ont pas changé. Les textures d’Imagine restent procédurales.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2987,6 +3021,7 @@ témoin et le composite du PSD au pixel près.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
 - [x] Crayon Conté. Les deux couleurs et leurs niveaux sont vérifiés sans relief en série 27.
+- [x] Les dix derniers niveaux de relief des quatre matières sont vérifiés en série 28.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture.
 - [x] Fresque. Les aplats, les diagonales et les détails fins sont vérifiés en série 25.
 - [x] Aquarelle. Les ombres et la couleur des détails fins sont vérifiées en série 25.
