@@ -787,6 +787,7 @@ std::optional<img::ShapeStroke> ToolState::shapeStroke(const ShapeSettings& s)
     img::ShapeStroke st;
     st.width = static_cast<float>(s.strokeWidth);
     st.color = {static_cast<float>(s.stroke.redF()), static_cast<float>(s.stroke.greenF()), static_cast<float>(s.stroke.blueF())};
+    st.paint = s.strokePaint;
     st.align = s.strokeAlign;
     st.cap = s.strokeCap;
     st.join = s.strokeJoin;

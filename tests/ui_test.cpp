@@ -11178,6 +11178,115 @@ private slots:
         QCOMPARE(toParagraphText(point).runs, point.runs);
     }
 
+    void shapeStrokePaint()
+    {
+        MainWindow w;
+        w.resize(1400, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(180, 160, true);
+        Session* s = canvas->session();
+        w.setTool(Tool::Move);
+        img::LiveShape live;
+        live.rect = {20, 20, 110, 90};
+        const int i = s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        const auto layer = [&]() -> const img::Layer& { return s->doc().layer(i); };
+        const auto fill = img::encodeFill(*layer().fill);
+        w.tools().foreground = Qt::blue;
+        w.tools().background = Qt::green;
+        using Kind = img::FillContent::Kind;
+        const auto edit = [&](QWidget* panel, const QString& name, Kind kind, bool accept) {
+            QAction* action = nullptr;
+            QTRY_VERIFY((action = panel->findChild<QAction*>(name)) && action->isEnabled());
+            const int start = s->history().index();
+            const auto before = layer().stroke;
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (accept) dlg->accept(); else dlg->reject(); });
+                auto* angle = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("angle"));
+                auto* scale = dlg->findChild<QSpinBox*>(QStringLiteral("scale"));
+                QVERIFY(angle && scale);
+                QVERIFY(layer().stroke && layer().stroke->paint && layer().stroke->paint->kind == kind);
+                if (before && before->paint && before->paint->kind == kind) QCOMPARE(scale->value(), 145);
+                if (kind == Kind::Gradient) {
+                    auto* reverse = dlg->findChild<QCheckBox*>(QStringLiteral("reverse"));
+                    QVERIFY(reverse);
+                    reverse->setChecked(true);
+                } else {
+                    auto* picker = dlg->findChild<PatternPicker*>(QStringLiteral("patternPicker"));
+                    QVERIFY(picker);
+                    emit picker->chosen(img::builtinPatterns()[0].items[1]);
+                }
+                angle->setValue(accept ? 27 : 54);
+                scale->setValue(accept ? 145 : 237);
+                QCOMPARE(layer().stroke->paint->scale, accept ? 1.45f : 2.37f);
+                QVERIFY(img::encodeFill(*layer().fill) == fill);
+                QCOMPARE(s->history().index(), start);
+                seen = true;
+            });
+            action->trigger();
+            QVERIFY(seen);
+            QCOMPARE(s->history().index(), start + int(accept));
+            if (!accept) QVERIFY(layer().stroke == before);
+            QVERIFY(img::encodeFill(*layer().fill) == fill);
+        };
+        auto* props = w.propertiesPanel();
+        QTRY_COMPARE(props->kind(), QStringLiteral("Calque de forme"));
+        edit(props, QStringLiteral("shapeStrokeGradient"), Kind::Gradient, false);
+        QVERIFY(!layer().stroke);
+        edit(props, QStringLiteral("shapeStrokeGradient"), Kind::Gradient, true);
+        QVERIFY(layer().stroke && layer().stroke->paint);
+        const auto gradient = layer().stroke->paint;
+        QVERIFY(gradient->reverse && gradient->angle == 27 && gradient->stops.size() == 2);
+        QCOMPARE(gradient->stops.front().second[2], 1.f);
+        QCOMPARE(gradient->stops.back().second[1], 1.f);
+        s->undo();
+        QVERIFY(!layer().stroke);
+        s->redo();
+        QVERIFY(layer().stroke && layer().stroke->paint && layer().stroke->paint->reverse);
+        auto custom = *layer().stroke;
+        custom.width = 6;
+        custom.opacity = 0.63f;
+        custom.dashes = {3, 5, 1, 2};
+        custom.dashOffset = 2;
+        custom.align = img::StrokeAlign::Outside;
+        s->setShapeStroke(i, custom);
+        w.setTool(Tool::Rectangle);
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* width = page->findChild<QDoubleSpinBox*>(QStringLiteral("shapeStrokeWidth"));
+        QVERIFY(width && width->value() == 6);
+        width->setValue(9);
+        custom.width = 9;
+        QVERIFY(layer().stroke == custom);
+        edit(page, QStringLiteral("shapeOptionsStrokeGradient"), Kind::Gradient, false);
+        edit(page, QStringLiteral("shapeOptionsStrokePattern"), Kind::Pattern, true);
+        QVERIFY(layer().stroke && layer().stroke->paint);
+        const auto pattern = layer().stroke->paint;
+        QCOMPARE(pattern->patternName, img::builtinPatterns()[0].items[1].name);
+        QCOMPARE(pattern->patternAngle, 27.f);
+        custom.paint = pattern;
+        QVERIFY(layer().stroke == custom);
+        w.setTool(Tool::Move);
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(true);
+        QTRY_COMPARE(w.taskBarKind(), QStringLiteral("shape"));
+        edit(w.taskBar(), QStringLiteral("shapeTaskBarStrokeGradient"), Kind::Gradient, false);
+        QVERIFY(layer().stroke == custom);
+        QTRY_VERIFY(w.taskBar()->findChild<QAction*>(QStringLiteral("shapeTaskBarStrokeSolid")));
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setColor(Qt::yellow);
+            dialog->accept();
+        });
+        w.taskBar()->findChild<QAction*>(QStringLiteral("shapeTaskBarStrokeSolid"))->trigger();
+        QVERIFY(layer().stroke && !layer().stroke->paint && layer().stroke->color[1] == 1 && layer().stroke->color[2] == 0);
+        s->undo();
+        QVERIFY(layer().stroke && layer().stroke->paint && layer().stroke->paint->kind == Kind::Pattern);
+        QVERIFY(img::encodeFill(*layer().fill) == fill);
+    }
+
     // Panneau Propriétés d'un calque de forme : section Aspect (fond, contour, épaisseur, type, alignement, extrémités,
     // angles), chaque changement en un état d'historique
     void propertiesShapeAppearance()

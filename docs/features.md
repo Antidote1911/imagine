@@ -1066,6 +1066,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With Path Selection (`A`), arrow keys move the selected components by 1 px, or 10 px with `Shift`.
   Live shapes stay editable. Preferences › Tools can group successive arrow presses into one undo step.
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
+- Select a shape and open **Properties › Appearance › Stroke** to choose a gradient or pattern.
+  The same menu is available in the options bar and the contextual task bar for rectangles.
+  Preview the angle, scale and alignment on the canvas. You can adjust dashes and width separately.
+  Cancel restores the original stroke and leaves the fill untouched.
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
 - Compound shapes and frames are stroked along the edges left by a union, subtraction or intersection.
   Merging closed polygons preserves the coordinates of their vertices and intersections.
@@ -1133,7 +1137,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Choose **Layer › Smart Objects › Relink to File** to select the source to track. Imagine does not
   access external sources when opening a PSD. Stack mode and additional Camera Raw calibration and
   vignette settings are specific to Imagine.
-- Unfilled shapes remain editable. Strokes can retain a gradient or pattern. Type on a path keeps its
+- Unfilled shapes remain editable. Gradient and pattern strokes remain editable. Type on a path keeps its
   path reference in the PSD. Imagine displays a straight baseline during editing.
 - Imagine opens Photoshop frames in PSD and PSB files, either empty or containing an image.
   After you edit the path or stroke in Imagine, Photoshop can still edit the frame. New frames made

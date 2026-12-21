@@ -6,6 +6,7 @@
 
 #include "scaledslider.h"
 #include "session.h"
+#include "toolstate.h"
 #include "patternpicker.h"
 #include "icons.h"
 #include "gradienteditor.h"
@@ -3147,14 +3148,45 @@ bool runSolidColorFill(QWidget* parent, Session* session, int index, const QStri
     return true;
 }
 
-bool runGradientFill(QWidget* parent, Session* session, int index, const QString& label)
+// Le fond et le contour partagent les mêmes éditeurs. Pour un contour, seul le tracé détermine
+// le cadre de référence du dégradé et du motif, comme lors du rendu dans StrokeRow.
+namespace {
+struct FillTarget {
+    Session* session;
+    int index;
+    bool stroke;
+
+    img::Layer source() const
+    {
+        const auto& layer = session->doc().layer(index);
+        if (!stroke) return layer;
+        img::Layer outline;
+        outline.vmask = layer.vmask;
+        if (layer.stroke) outline.fill = layer.stroke->paint;
+        return outline;
+    }
+
+    void preview(const img::FillContent& fill) const
+    {
+        if (!stroke) {
+            session->setLayerFill(index, fill);
+            return;
+        }
+        auto& current = session->doc().layer(index).stroke;
+        if (!current) current.emplace();
+        current->paint = std::make_shared<const img::FillContent>(fill);
+        emit session->pixelsChanged(session->docRect());
+    }
+};
+
+static bool editGradientFill(QWidget* parent, FillTarget target, const img::FillContent& initial)
 {
-    if (index < 0 || index >= session->doc().layerCount() || !session->doc().layer(index).fill) return false;
-    const img::FillContent before = *session->doc().layer(index).fill;
-    auto state = std::make_shared<img::FillContent>(before);
+    auto* session = target.session;
+    const int index = target.index;
+    auto state = std::make_shared<img::FillContent>(initial);
     state->kind = img::FillContent::Kind::Gradient;
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Remplissage en dégradé"));
+    dlg.setWindowTitle(target.stroke ? QObject::tr("Contour en dégradé") : QObject::tr("Remplissage en dégradé"));
     auto* outer = new QHBoxLayout(&dlg);
     auto* form = new QFormLayout;
     outer->addLayout(form, 1);
@@ -3172,12 +3204,12 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
         const auto take = [=](const img::GradientPreset& e) {
             img::setFillGradient(*state, e, toFloats(fg), toFloats(bg));
             showStrip();
-            session->setLayerFill(index, *state);
+            target.preview(*state);
         };
         if (!editGradient(&dlg, g, fg, bg, state->method, take)) {
             *state = kept;
             showStrip();
-            session->setLayerFill(index, *state);
+            target.preview(*state);
         }
     });
     strip->setObjectName(QStringLiteral("gradientStrip"));
@@ -3248,7 +3280,7 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
         state->align = align->isChecked();
         state->method = methodAt(method);
         showStrip();
-        session->setLayerFill(index, *state);
+        target.preview(*state);
     };
     QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, update);
     QObject::connect(style, &QComboBox::currentIndexChanged, &dlg, update);
@@ -3263,7 +3295,7 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
         state->offsetX = x;
         state->offsetY = y;
         resetAlign->setEnabled(x != 0 || y != 0);
-        session->setLayerFill(index, *state);
+        target.preview(*state);
     };
     QObject::connect(resetAlign, &QPushButton::clicked, &dlg, [=] { moveCenter({}); });
     // Le décalage est relatif au cadre rendu (masque ou document). Garder celui du début du geste
@@ -3276,7 +3308,7 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
     imagepick::attachDrag(&dlg, {movable,
                                  [=](QPointF at, Qt::KeyboardModifiers) {
                                      const auto& doc = session->doc();
-                                     *held = {at, {state->offsetX, state->offsetY}, img::fillFrame(doc.layer(index), doc.bounds())};
+                                     *held = {at, {state->offsetX, state->offsetY}, img::fillFrame(target.source(), doc.bounds())};
                                  },
                                  [=](QPointF at) {
                                      if (held->frame.empty()) return;
@@ -3286,33 +3318,16 @@ bool runGradientFill(QWidget* parent, Session* session, int index, const QString
                                  nullptr});
     imagepick::placeBeside(&dlg, parent);
     update();
-    if (dlg.exec() != QDialog::Accepted) {
-        session->setLayerFill(index, before);
-        return false;
-    }
-    session->commit(label);
-    return true;
+    return dlg.exec() == QDialog::Accepted;
 }
 
-// Remplissage de motif : motif (sélecteur), Angle, Échelle, « Lier au calque », « Aligner sur l'origine », comme
-// Photoshop ; l'aperçu suit chaque réglage
-void setFillPattern(img::FillContent& f, const img::Pattern& p)
+static bool editPatternFill(QWidget* parent, FillTarget target, const img::FillContent& initial)
 {
-    f.kind = img::FillContent::Kind::Pattern;
-    f.patternName = p.name;
-    f.patternWidth = p.width;
-    f.patternHeight = p.height;
-    f.patternPixels = p.rgba;
-    f.patternExact = p.exact;
-}
-
-bool runPatternFill(QWidget* parent, Session* session, int index, const QString& label)
-{
-    if (index < 0 || index >= session->doc().layerCount() || !session->doc().layer(index).fill) return false;
-    const img::FillContent before = *session->doc().layer(index).fill;
-    auto state = std::make_shared<img::FillContent>(before);
+    auto* session = target.session;
+    const int index = target.index;
+    auto state = std::make_shared<img::FillContent>(initial);
     QDialog dlg(parent);
-    dlg.setWindowTitle(QObject::tr("Remplissage de motif"));
+    dlg.setWindowTitle(target.stroke ? QObject::tr("Contour en motif") : QObject::tr("Remplissage de motif"));
     auto* outer = new QHBoxLayout(&dlg);
     auto* form = new QFormLayout;
     outer->addLayout(form, 1);
@@ -3369,7 +3384,7 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
         state->patternAngle = static_cast<float>(angle->value());
         // « Lier au calque » change le coin des carreaux, pas leur place (PhotoCraft #19912)
         if (state->align != link->isChecked()) {
-            img::Layer l = session->doc().layer(index);
+            img::Layer l = target.source();
             l.fill = std::make_shared<const img::FillContent>(*state);
             const auto anchor = img::patternAnchor(l, session->doc().bounds());
             state->align = link->isChecked();
@@ -3377,13 +3392,13 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
             img::keepPatternTiles(l, anchor, session->doc().bounds());
             *state = *l.fill;
         }
-        session->setLayerFill(index, *state);
+        target.preview(*state);
     };
     QObject::connect(angle, &QDoubleSpinBox::valueChanged, &dlg, update);
     QObject::connect(link, &QCheckBox::toggled, &dlg, update);
     QObject::connect(snap, &QPushButton::clicked, &dlg, [=] {
         // Les carreaux partent de l'origine du document (PhotoCraft : phase relative à l'origine)
-        img::Layer l = session->doc().layer(index);
+        img::Layer l = target.source();
         l.fill = std::make_shared<const img::FillContent>(*state);
         const auto anchor = img::patternAnchor(l, session->doc().bounds()).value_or(std::array<int, 2>{0, 0});
         state->patternX = static_cast<float>(-anchor[0]);
@@ -3428,12 +3443,125 @@ bool runPatternFill(QWidget* parent, Session* session, int index, const QString&
                                  },
                                  nullptr});
     update();
-    if (dlg.exec() != QDialog::Accepted) {
-        session->setLayerFill(index, before);
+    return dlg.exec() == QDialog::Accepted;
+}
+
+using FillEditor = bool (*)(QWidget*, FillTarget, const img::FillContent&);
+
+bool editLayerFill(QWidget* parent, Session* session, int index, const QString& label, FillEditor editor)
+{
+    if (index < 0 || index >= session->doc().layerCount()) return false;
+    const auto before = session->doc().layer(index).fill;
+    if (!before) return false;
+    if (!editor(parent, {session, index, false}, *before)) {
+        session->setLayerFill(index, *before);
         return false;
     }
     session->commit(label);
     return true;
+}
+} // namespace
+
+bool runGradientFill(QWidget* parent, Session* session, int index, const QString& label)
+{
+    return editLayerFill(parent, session, index, label, editGradientFill);
+}
+
+bool runPatternFill(QWidget* parent, Session* session, int index, const QString& label)
+{
+    return editLayerFill(parent, session, index, label, editPatternFill);
+}
+
+// Remplissage de motif : motif (sélecteur), Angle, Échelle, « Lier au calque », « Aligner sur l'origine », comme
+// Photoshop ; l'aperçu suit chaque réglage
+void setFillPattern(img::FillContent& f, const img::Pattern& p)
+{
+    f.kind = img::FillContent::Kind::Pattern;
+    f.patternName = p.name;
+    f.patternWidth = p.width;
+    f.patternHeight = p.height;
+    f.patternPixels = p.rgba;
+    f.patternExact = p.exact;
+}
+
+// Même contour dans le panneau Propriétés et la barre contextuelle. L'éditeur travaille sur
+// l'aperçu du trait, jamais sur le fond de la forme. Un seul état d'historique à la validation.
+void editShapeStrokePaint(QWidget* parent, Session* session, int index, const ToolState& tools, img::FillContent::Kind kind)
+{
+    if (!session || index < 0 || index >= session->doc().layerCount() || session->isTransforming()) return;
+    const auto& layer = session->doc().layer(index);
+    if (!layer.shape || layer.pixelsLocked()) return;
+    const auto before = layer.stroke;
+    const auto uid = layer.uid;
+    img::FillContent initial;
+    if (before && before->paint && before->paint->kind == kind) {
+        initial = *before->paint;
+    } else if (kind == img::FillContent::Kind::Gradient) {
+        initial.kind = kind;
+        initial.stops = {{0, before ? before->color : toFloats(tools.foreground)}, {1, toFloats(tools.background)}};
+    } else {
+        setFillPattern(initial, tools.pattern);
+    }
+    const FillEditor editor = kind == img::FillContent::Kind::Gradient ? editGradientFill : editPatternFill;
+    const bool accepted = editor(parent, {session, index, true}, initial);
+    if (index >= session->doc().layerCount() || session->doc().layer(index).uid != uid) return;
+    auto& stroke = session->doc().layer(index).stroke;
+    auto edited = std::exchange(stroke, before);
+    if (accepted)
+        session->setShapeStroke(index, std::move(edited));
+    else
+        emit session->pixelsChanged(session->docRect());
+}
+
+void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint)
+{
+    const img::Rect frame{0, 0, 20, 16};
+    QImage image(frame.w, frame.h, QImage::Format_RGBA8888_Premultiplied);
+    for (int y = 0; y < frame.h; ++y) img::renderFillRow(paint, frame, 0, y, frame.w, image.scanLine(y));
+    QPixmap chip(image.size());
+    chip.fill(Qt::white);
+    QPainter p(&chip);
+    for (int y = 0; y < frame.h; y += 4)
+        for (int x = y % 8; x < frame.w; x += 8) p.fillRect(x, y, 4, 4, QColor(194, 194, 194));
+    p.drawImage(0, 0, image);
+    p.end();
+    button->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid #888; }"));
+    button->setIcon(QIcon(chip));
+    button->setIconSize(chip.size());
+}
+
+void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix)
+{
+    const auto& layer = session->doc().layer(index);
+    if (layer.stroke && layer.stroke->paint) showShapeStrokePaint(button, *layer.stroke->paint);
+    const auto target = [s = QPointer<Session>(session), index, uid = layer.uid]() -> Session* {
+        if (!s || s->isTransforming() || index >= s->doc().layerCount()) return nullptr;
+        const auto& current = s->doc().layer(index);
+        return current.uid == uid && current.shape && !current.pixelsLocked() ? s.data() : nullptr;
+    };
+    button->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(button);
+    menu->addAction(QObject::tr("Aucune couleur"), parent, [=] {
+        if (auto* s = target()) s->setShapeStroke(index, std::nullopt);
+    })->setObjectName(prefix + QStringLiteral("None"));
+    menu->addAction(QObject::tr("Couleur…"), parent, [=] {
+        auto* s = target();
+        if (!s) return;
+        auto stroke = s->doc().layer(index).stroke.value_or(img::ShapeStroke{});
+        const auto& rgb = stroke.color;
+        const QColor c = ColorPickerDialog::getColor(QColor::fromRgbF(rgb[0], rgb[1], rgb[2]), parent, QObject::tr("Sélecteur de couleurs (couleur du contour)"));
+        if (!c.isValid() || !target()) return;
+        stroke.paint.reset();
+        stroke.color = toFloats(c);
+        s->setShapeStroke(index, std::move(stroke));
+    })->setObjectName(prefix + QStringLiteral("Solid"));
+    menu->addAction(QObject::tr("Dégradé…"), parent, [=] {
+        if (auto* s = target()) editShapeStrokePaint(parent, s, index, *tools, img::FillContent::Kind::Gradient);
+    })->setObjectName(prefix + QStringLiteral("Gradient"));
+    menu->addAction(QObject::tr("Motif…"), parent, [=] {
+        if (auto* s = target()) editShapeStrokePaint(parent, s, index, *tools, img::FillContent::Kind::Pattern);
+    })->setObjectName(prefix + QStringLiteral("Pattern"));
+    button->setMenu(menu);
 }
 
 std::optional<bool> askEqualize(QWidget* parent)

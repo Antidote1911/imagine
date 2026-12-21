@@ -1164,6 +1164,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `Maj`. Les formes dynamiques restent modifiables. Préférences › Outils permet de regrouper les appuis
   successifs sur les flèches en une seule annulation. Le délai par défaut est de cinq secondes. Ce réglage
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
+- Sélectionnez une forme puis ouvrez **Propriétés › Aspect › Contour** pour choisir un dégradé
+  ou un motif. Le même menu figure dans la barre d’options et la barre contextuelle des rectangles.
+  Ajustez l’angle, l’échelle et l’alignement sur la toile. Les tirets et l’épaisseur restent modifiables
+  séparément. Annuler rétablit le contour précédent et laisse le fond intact.
 - Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
 - Le contour d’une forme ou d’un cadre composé suit les bords qui subsistent après une réunion,
   une soustraction ou une intersection. En fusionnant des polygones fermés, Imagine conserve les
@@ -1237,7 +1241,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   **Calque › Objets dynamiques › Rééditer le lien au fichier** permet de choisir la source à suivre.
   Imagine ne consulte pas de fichier externe à l’ouverture du PSD. Le mode d’empilement et les réglages
   supplémentaires d’étalonnage et de vignettage de Camera Raw sont propres à Imagine.
-- Les formes sans fond restent vectorielles. Les contours peuvent conserver un dégradé ou un motif.
+- Les formes sans fond restent vectorielles. Les dégradés et les motifs des contours restent modifiables.
   Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.
 - Dans les fichiers PSD et PSB, Imagine reconnaît les cadres de Photoshop, vides ou avec une image.
   Après modification du tracé ou du contour dans Imagine, Photoshop retrouve un cadre modifiable.

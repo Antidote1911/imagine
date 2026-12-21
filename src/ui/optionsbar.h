@@ -54,6 +54,7 @@ public:
     void setHasSelection(bool has);
     // line : la longueur et l'épaisseur d'un trait dynamique, à deux décimales et sans lien (PhotoCraft #13250, #19754)
     void setShapeSize(std::optional<QSizeF> size, bool line = false);
+    enum class StrokeChange { Color, Width, Style };
 private:
     void pathOptionsRows(class QFormLayout* form); // Options de tracé : épaisseur et couleur
 public:
@@ -125,7 +126,8 @@ signals:
     void pathArrangeRequested(int how);
     void pathShapeRequested();            // « Créer : Forme » : calque de forme d'après le tracé choisi
     void shapeFillChosen(const QColor& c); // Fond choisi (appliqué aussi au calque de forme actif)
-    void shapeStrokeChanged();             // Contour changé (appliqué aussi au calque de forme actif)
+    void shapeStrokeChanged(StrokeChange change);
+    void shapeStrokePaintRequested(img::FillContent::Kind kind);
     void shapeSizeRequested(double width, double height); // L et H tapés : la taille du calque de forme actif
     // Outils Texte : réglages changés (au texte en cours ou au calque de texte actif), orientation, ✓ et annuler
     void textOptionsChanged();

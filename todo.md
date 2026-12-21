@@ -3500,6 +3500,30 @@ leurs réglages sans avertissement. Les deux planches modifiées, une par format
 conservent leurs 24 cylindres à l’ouverture puis après un nouveau calcul dans Photoshop.
 Les valeurs incomplètes ou invalides restent refusées.
 
+**Série 42.** Contours de forme en dégradé et en motif. Sur une forme sélectionnée,
+ouvrir le menu du contour dans Propriétés, la barre contextuelle du rectangle ou la
+barre d’options des formes. Le dialogue de remplissage agit sur le trait, avec son
+propre cadre d’alignement. L’aperçu laisse le fond intact. Annuler restaure le trait
+initial, y compris son absence. Valider inscrit une seule étape d’historique.
+
+```bash
+banc="$outil/mesures/peinture-contour"
+serie="$sortie/peinture-contour"
+"$banc/mesurer" "$serie/exports"
+for ext in psd psb
+do
+    "$banc/photoshop/banc" retour "$serie/exports/traits.$ext" "$serie/retour-$ext" || break
+done
+"$banc/mesurer" lecture "$serie"/retour-*/retour.psd
+```
+
+Huit rectangles tracés dans Imagine, cinq styles de dégradé et trois variations d’un
+motif de 19 × 17 px, aux trois alignements. Le passage par `.imagine` conserve le
+rendu à l’identique. Photoshop 28.1 reconnaît les 16 contours des deux exports PSD
+et PSB. Après translation de chaque forme de 3 px à droite et 2 px vers le bas puis
+réenregistrement, Imagine retrouve les types, angles, échelles et inversions des
+dégradés ainsi que les dimensions du motif, sans avertissement.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3551,8 +3575,8 @@ Les valeurs incomplètes ou invalides restent refusées.
       graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
 - [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
-- [ ] Formes. La fusion des courbes reste approchée. Les propriétés permettent de remplacer un
-      contour complexe par une couleur unie, sans éditeur du dégradé ou du motif du contour.
+- [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
+- [ ] Formes. La fusion des courbes reste approchée.
 - [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
 - [ ] Un lien sans copie lisible ou un élément de bibliothèque conserve le rendu et les blocs originaux
       tant que les pixels restent intacts et en place.

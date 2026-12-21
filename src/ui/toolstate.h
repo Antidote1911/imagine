@@ -567,6 +567,7 @@ struct ToolState {
         // Contour des calques de forme (PhotoCraft : blanc, 0 px au départ, donc aucun ; à l'intérieur, extrémités
         // plates, angles en onglet) ; stroke non valide : pas de contour
         QColor stroke = Qt::white;
+        std::shared_ptr<const img::FillContent> strokePaint; // dégradé ou motif du contour choisi dans le document
         double strokeWidth = 0;
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;

@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "adjustdialogs.h"
 #include "contexttaskbar.h"
 #include "preferences.h"
 #include "session.h"
@@ -1807,16 +1808,26 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         auto* menu = new QMenu(page.stroke);
         menu->addAction(tr("Aucune couleur"), this, [this] {
             tools_->shape.stroke = QColor();
+            tools_->shape.strokePaint.reset();
             refresh();
-            emit shapeStrokeChanged();
+            emit shapeStrokeChanged(StrokeChange::Color);
         });
         menu->addAction(tr("Couleur…"), this, [this] {
             const QColor start = tools_->shape.stroke.isValid() ? tools_->shape.stroke : QColor(Qt::black);
             const QColor c = ColorPickerDialog::getColor(start, this, tr("Sélecteur de couleurs (Couleur du contour)"));
             if (!c.isValid()) return;
             tools_->shape.stroke = c;
+            tools_->shape.strokePaint.reset();
             refresh();
-            emit shapeStrokeChanged();
+            emit shapeStrokeChanged(StrokeChange::Color);
+        });
+        auto* gradient = menu->addAction(QObject::tr("Dégradé…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Gradient); });
+        auto* pattern = menu->addAction(QObject::tr("Motif…"), this, [this] { emit shapeStrokePaintRequested(img::FillContent::Kind::Pattern); });
+        gradient->setObjectName(QStringLiteral("shapeOptionsStrokeGradient"));
+        pattern->setObjectName(QStringLiteral("shapeOptionsStrokePattern"));
+        connect(menu, &QMenu::aboutToShow, this, [this, gradient, pattern] {
+            gradient->setEnabled(shapeSize_.has_value());
+            pattern->setEnabled(shapeSize_.has_value());
         });
         page.stroke->setMenu(menu);
     }
@@ -1831,7 +1842,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
     connect(page.strokeWidth, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         if (syncing_) return;
         tools_->shape.strokeWidth = v;
-        emit shapeStrokeChanged();
+        emit shapeStrokeChanged(StrokeChange::Width);
     });
     so->addWidget(page.strokeWidth);
     // Type du contour : les trois traits prédéfinis, l'alignement, les extrémités et les angles
@@ -1889,7 +1900,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             s.strokeCap = static_cast<img::LineCap>(caps->currentIndex());
             s.strokeJoin = static_cast<img::LineJoin>(joins->currentIndex());
             refresh();
-            emit shapeStrokeChanged();
+            emit shapeStrokeChanged(StrokeChange::Style);
         };
         for (QComboBox* c : {presets, align, caps, joins}) connect(c, &QComboBox::currentIndexChanged, this, changedType);
     }
@@ -1938,7 +1949,9 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
     const QColor fill = s.fill.isValid() ? s.fill : tools_->foreground;
     p.fill->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(fill.name()));
     // Contour : sa couleur, ou la case barrée de « Aucune couleur »
-    if (s.stroke.isValid()) {
+    if (s.strokePaint) {
+        showShapeStrokePaint(p.stroke, *s.strokePaint);
+    } else if (s.stroke.isValid()) {
         p.stroke->setIcon(QIcon());
         p.stroke->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #888; }").arg(s.stroke.name()));
     } else {

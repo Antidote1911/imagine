@@ -799,10 +799,35 @@ void MainWindow::createBars()
         else
             s->resizeShape(s->doc().active(), width, height);
     });
-    connect(optionsBar_, &OptionsBar::shapeStrokeChanged, this, [this] {
-        // Le contour aussi (couleur, épaisseur, type), comme Photoshop
-        if (Session* s = currentSession(); s && s->doc().activeLayer() && s->doc().activeLayer()->shape)
-            s->setShapeStroke(s->doc().active(), ToolState::shapeStroke(tools_.shape));
+    connect(optionsBar_, &OptionsBar::shapeStrokeChanged, this, [this](OptionsBar::StrokeChange change) {
+        Session* s = idleSession();
+        const auto* layer = s ? s->doc().activeLayer() : nullptr;
+        if (!layer || !layer->shape || layer->pixelsLocked()) return;
+        auto next = ToolState::shapeStroke(tools_.shape);
+        // Un réglage de la barre ne remplace pas l'opacité, la peinture ni les tirets importés des autres champs.
+        if (next && layer->stroke) {
+            auto stroke = *layer->stroke;
+            if (change == OptionsBar::StrokeChange::Color) {
+                stroke.color = next->color;
+                stroke.paint.reset();
+            } else if (change == OptionsBar::StrokeChange::Width) {
+                stroke.width = next->width;
+            } else {
+                stroke.align = next->align;
+                stroke.cap = next->cap;
+                stroke.join = next->join;
+                const int preset = stroke.dashes.empty() ? 0 : stroke.dashes == img::strokeDashes(2) ? 2 : 1;
+                if (preset != tools_.shape.strokeDash) {
+                    stroke.dashes = next->dashes;
+                    stroke.dashOffset = 0;
+                }
+            }
+            next = std::move(stroke);
+        }
+        s->setShapeStroke(s->doc().active(), std::move(next));
+    });
+    connect(optionsBar_, &OptionsBar::shapeStrokePaintRequested, this, [this](img::FillContent::Kind kind) {
+        if (Session* s = idleSession()) editShapeStrokePaint(this, s, s->doc().active(), tools_, kind);
     });
     optionsBar_->componentsChosen = [this] {
         CanvasWidget* c = currentCanvas();
@@ -5001,6 +5026,7 @@ void MainWindow::syncShapeOptions()
     if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
     if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = QColor::fromRgbF(l->fill->color[0], l->fill->color[1], l->fill->color[2]);
+    s.strokePaint = l->stroke ? l->stroke->paint : nullptr;
     if (l->stroke) {
         const img::ShapeStroke& st = *l->stroke;
         s.stroke = QColor::fromRgbF(st.color[0], st.color[1], st.color[2]);
@@ -9144,7 +9170,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         });
         b->addWidget(new QLabel(tr("Fond")));
         b->addWidget(fill);
-        // Contour : Aucune couleur ou Couleur…, épaisseur, type
+        // Contour : couleur, dégradé, motif ou aucun, épaisseur, type
         const std::optional<img::ShapeStroke> st = l.stroke;
         const auto setStroke = [shapeLayer, index](const std::function<void(std::optional<img::ShapeStroke>&)>& edit) {
             Session* ss = shapeLayer();
@@ -9154,19 +9180,7 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
             if (next != ss->doc().layer(index).stroke) ss->setShapeStroke(index, next);
         };
         auto* stroke = chip("shapeTaskBarStroke", tr("Définir le type de contour de la forme"), st ? std::optional(rgb(st->color)) : std::nullopt);
-        stroke->setPopupMode(QToolButton::InstantPopup);
-        auto* strokeMenu = new QMenu(stroke);
-        strokeMenu->addAction(tr("Aucune couleur"), this, [setStroke] { setStroke([](std::optional<img::ShapeStroke>& x) { x.reset(); }); })
-            ->setObjectName(QStringLiteral("shapeTaskBarStrokeNone"));
-        strokeMenu->addAction(tr("Couleur…"), this, [this, setStroke, st, rgb] {
-            const QColor picked = ColorPickerDialog::getColor(st ? rgb(st->color) : QColor(Qt::black), this, tr("Sélecteur de couleurs (couleur du contour)"));
-            if (!picked.isValid()) return;
-            setStroke([&](std::optional<img::ShapeStroke>& x) {
-                if (!x) x = img::ShapeStroke{};
-                x->color = {static_cast<float>(picked.redF()), static_cast<float>(picked.greenF()), static_cast<float>(picked.blueF())};
-            });
-        });
-        stroke->setMenu(strokeMenu);
+        setupShapeStrokeMenu(stroke, this, s, index, &tools_, QStringLiteral("shapeTaskBarStroke"));
         b->addWidget(new QLabel(tr("Contour")));
         b->addWidget(stroke);
         auto* width = new QDoubleSpinBox;

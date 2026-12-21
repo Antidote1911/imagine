@@ -23,6 +23,8 @@ class QBoxLayout;
 class QCheckBox;
 class QGridLayout;
 class QTimer;
+class QToolButton;
+struct ToolState;
 class QVBoxLayout;
 class Session;
 
@@ -230,6 +232,10 @@ bool runSolidColorFill(QWidget* parent, Session* session, int index, const QStri
 bool runGradientFill(QWidget* parent, Session* session, int index, const QString& label);
 bool runPatternFill(QWidget* parent, Session* session, int index, const QString& label);
 void setFillPattern(img::FillContent& f, const img::Pattern& p);
+// Contour des formes, depuis les propriétés ou les barres d'outils.
+void editShapeStrokePaint(QWidget* parent, Session* session, int index, const ToolState& tools, img::FillContent::Kind kind);
+void showShapeStrokePaint(QToolButton* button, const img::FillContent& paint);
+void setupShapeStrokeMenu(QToolButton* button, QWidget* parent, Session* session, int index, const ToolState* tools, const QString& prefix);
 // Egaliser avec une sélection : « la zone sélectionnée uniquement » (false) ou « toute l'image en fonction de
 // la zone sélectionnée » (true)
 std::optional<bool> askEqualize(QWidget* parent);

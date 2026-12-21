@@ -1318,7 +1318,7 @@ void PropertiesPanel::frameSection(QVBoxLayout* v, int frame)
     }
 }
 
-// Aspect d'un calque de forme, comme Photoshop : Fond (couleur), Contour (couleur ou aucune, épaisseur), puis le
+// Aspect d'un calque de forme, comme Photoshop : Fond (couleur), Contour (couleur, dégradé, motif ou aucun, épaisseur), puis le
 // type de trait, l'alignement, les extrémités et les angles. Chaque changement : un état « Modifier le calque de forme »
 void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
 {
@@ -1359,12 +1359,12 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
         if (c.isValid()) ss->setShapeColor(index, {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), 255});
     });
     row->addWidget(fill);
-    // Contour : sa couleur (menu : Aucune couleur, Couleur…) et son épaisseur
+    // Contour : sa peinture et son épaisseur
     auto* stroke = new QToolButton;
     stroke->setObjectName(QStringLiteral("shapeStrokeColor"));
     stroke->setToolTip(tr("Définir le type de contour de la forme"));
-    stroke->setPopupMode(QToolButton::InstantPopup);
     swatch(stroke, l.stroke ? std::optional(rgb(l.stroke->color)) : std::nullopt);
+    setupShapeStrokeMenu(stroke, this, s, index, tools_, QStringLiteral("shapeStroke"));
     const auto current = [this, index]() -> std::optional<img::ShapeStroke> {
         Session* ss = session_;
         if (!ss || index >= ss->doc().layerCount()) return std::nullopt;
@@ -1373,20 +1373,6 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
     const auto set = [this, index](std::optional<img::ShapeStroke> st) {
         if (Session* ss = session_; ss && index < ss->doc().layerCount()) ss->setShapeStroke(index, std::move(st));
     };
-    {
-        auto* menu = new QMenu(stroke);
-        menu->addAction(tr("Aucune couleur"), this, [set] { set(std::nullopt); })->setObjectName(QStringLiteral("shapeStrokeNone"));
-        menu->addAction(tr("Couleur…"), this, [this, current, set, rgb] {
-            std::optional<img::ShapeStroke> st = current();
-            const QColor c = ColorPickerDialog::getColor(st ? rgb(st->color) : QColor(Qt::black), this, tr("Sélecteur de couleurs (couleur du contour)"));
-            if (!c.isValid()) return;
-            img::ShapeStroke n = st.value_or(img::ShapeStroke{});
-            n.paint.reset();
-            n.color = {static_cast<float>(c.redF()), static_cast<float>(c.greenF()), static_cast<float>(c.blueF())};
-            set(n);
-        });
-        stroke->setMenu(menu);
-    }
     row->addWidget(stroke);
     auto* width = new QDoubleSpinBox;
     width->setObjectName(QStringLiteral("shapeStrokeWidth"));

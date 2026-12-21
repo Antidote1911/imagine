@@ -18753,6 +18753,30 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Aucune couleur</source>
+        <translation>No Color</translation>
+    </message>
+    <message>
+        <source>Sélecteur de couleurs (couleur du contour)</source>
+        <translation>Color Picker (Stroke Color)</translation>
+    </message>
+    <message>
+        <source>Dégradé…</source>
+        <translation>Gradient…</translation>
+    </message>
+    <message>
+        <source>Motif…</source>
+        <translation>Pattern…</translation>
+    </message>
+    <message>
+        <source>Contour en dégradé</source>
+        <translation>Gradient Stroke</translation>
+    </message>
+    <message>
+        <source>Contour en motif</source>
+        <translation>Pattern Stroke</translation>
+    </message>
+    <message>
         <source>Luminosité/Contraste</source>
         <translation>Brightness/Contrast</translation>
     </message>
