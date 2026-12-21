@@ -31122,6 +31122,113 @@ private slots:
 
     // Contour des calques de forme : couleur, épaisseur et type dans la barre d'options ; la forme suivante le prend,
     // et le calque de forme actif suit les changements
+    void customShapeDashes()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 160, false);
+        Session* s = canvas->session();
+        img::ShapeStroke stroke;
+        stroke.width = 4;
+        stroke.opacity = 0.75f;
+        stroke.color = {0, 0, 1};
+        stroke.align = img::StrokeAlign::Center;
+        stroke.cap = img::LineCap::Round;
+        const int shape = s->newShapeLayer(img::rectShape(20, 20, 180, 95), {250, 96, 17, 255}, "Rectangle", stroke);
+        w.setTool(Tool::Rectangle);
+        auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+        auto* type = page->findChild<QToolButton*>("shapeStrokeType");
+        auto* more = type->menu()->findChild<QPushButton*>("strokeMoreOptions");
+        auto* preset = type->menu()->findChild<QComboBox*>("strokeDash");
+        QVERIFY(more && more->isEnabled() && preset);
+        const auto initial = s->render();
+        const auto current = [&] { return *s->doc().layer(shape).stroke; };
+        for (const bool accept : {false, true}) {
+            type->menu()->popup(type->mapToGlobal(QPoint(0, type->height())));
+            QTRY_VERIFY(more->isVisible());
+            bool seen = false;
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                QCOMPARE(dlg->objectName(), "strokeDashDialog");
+                auto* count = dlg->findChild<QSpinBox*>("dashPairs");
+                QCOMPARE(count->value(), 1);
+                count->setValue(3);
+                dlg->findChild<QDoubleSpinBox*>("dashLength1")->setValue(3.5);
+                dlg->findChild<QDoubleSpinBox*>("dashGap1")->setValue(1.75);
+                dlg->findChild<QDoubleSpinBox*>("dashLength2")->setValue(0);
+                dlg->findChild<QDoubleSpinBox*>("dashGap2")->setValue(2);
+                dlg->findChild<QDoubleSpinBox*>("dashLength3")->setValue(1);
+                dlg->findChild<QDoubleSpinBox*>("dashGap3")->setValue(2.5);
+                dlg->findChild<QDoubleSpinBox*>("dashOffset")->setValue(-1.25);
+                if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg->grab().save(shots + "/tirets.png");
+                seen = true;
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            more->click();
+            QVERIFY(seen);
+            if (!accept) {
+                QVERIFY(current() == stroke);
+                QCOMPARE(s->render(), initial);
+            }
+        }
+        const std::vector<float> pattern{3.5f, 1.75f, 0, 2, 1, 2.5f};
+        auto custom = stroke;
+        custom.dashes = pattern;
+        custom.dashOffset = -1.25f;
+        QVERIFY(current() == custom);
+        const QImage result = s->render();
+        QVERIFY(initial != result);
+        s->undo();
+        QVERIFY(current() == stroke);
+        s->redo();
+        QVERIFY(current() == custom);
+        QCOMPARE(s->render(), result);
+        type->menu()->popup(type->mapToGlobal(QPoint(0, type->height())));
+        QTRY_COMPARE(preset->currentIndex(), 3);
+        type->menu()->findChild<QComboBox*>("strokeJoin")->setCurrentIndex(2);
+        type->menu()->close();
+        custom.join = img::LineJoin::Bevel;
+        QVERIFY(current() == custom);
+        auto* panel = w.propertiesPanel();
+        QTRY_VERIFY(panel->findChild<QComboBox*>("shapeStrokeDash"));
+        QTRY_COMPARE(panel->findChild<QComboBox*>("shapeStrokeDash")->currentIndex(), 3);
+        QTemporaryDir dir;
+        QSettings prefs(dir.filePath("tools.ini"), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        const auto next = ToolState::shapeStroke(back.shape);
+        QVERIFY(next && next->dashes == pattern && next->cap == stroke.cap && next->join == custom.join && next->dashOffset == -1.25f);
+        const auto bytes = img::encodeDocument(s->doc());
+        img::Document restored;
+        std::string err;
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), restored, err));
+        QVERIFY(restored.layer(shape).stroke == custom);
+        for (const auto& ext : {QString("psd"), QString("psb")}) {
+            const QString file = dir.filePath("forme." + ext);
+            QString error;
+            QVERIFY2(psdfiles::write(file, s->doc(), error, nullptr, true), qPrintable(error));
+            QFile input(file);
+            QVERIFY(input.open(QIODevice::ReadOnly));
+            const auto psd = input.readAll();
+            img::Document read;
+            QVERIFY2(img::readPsd({reinterpret_cast<const uint8_t*>(psd.constData()), size_t(psd.size())}, read, err), err.c_str());
+            QVERIFY(read.layer(shape).stroke && read.layer(shape).stroke->dashes == pattern);
+            QCOMPARE(read.layer(shape).stroke->dashOffset, -1.25f);
+        }
+        auto* dash = panel->findChild<QComboBox*>("shapeStrokeDash");
+        dash->setCurrentIndex(1);
+        QCOMPARE(current().dashes, img::strokeDashes(1));
+        QCOMPARE(current().dashOffset, 0.f);
+        s->undo();
+        QVERIFY(current() == custom);
+    }
+
     void shapeStroke()
     {
         MainWindow w;

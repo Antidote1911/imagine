@@ -1227,6 +1227,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The same menu is available in the options bar and the contextual task bar for rectangles.
   Preview the angle, scale and alignment on the canvas. You can adjust dashes and width separately.
   Cancel restores the original stroke and leaves the fill untouched.
+- Open **Stroke Options › More Options…** to set up to 32 dash and gap
+  pairs. Lengths are multiples of the stroke width. On a 4 px stroke, a dash
+  of 3.5 measures 14 px. For dots, use round caps and a dash length of zero.
+  **Offset** shifts the start of the pattern. You can also choose **Custom…**
+  in Properties or on the rectangle’s contextual task bar.
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
 - Compound shapes and frames are stroked along the edges left by a union, subtraction or intersection.
   Merging closed polygons preserves the coordinates of their vertices and intersections.

@@ -1345,6 +1345,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou un motif. Le même menu figure dans la barre d’options et la barre contextuelle des rectangles.
   Ajustez l’angle, l’échelle et l’alignement sur la toile. Les tirets et l’épaisseur restent modifiables
   séparément. Annuler rétablit le contour précédent et laisse le fond intact.
+- Dans **Options du contour › Plus d'options…**, réglez de 1 à 32 paires
+  de tirets et d’espaces. Les valeurs sont des multiples de l’épaisseur du
+  contour. Avec un contour de 4 px, un tiret de 3,5 mesure 14 px. Pour obtenir
+  un point, choisissez des extrémités arrondies et un tiret de longueur zéro.
+  Le **Décalage** déplace le début du motif. Retrouvez ces réglages dans
+  **Propriétés › Personnalisé…** ou via **Autre…** dans la barre du rectangle.
 - Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
 - Le contour d’une forme ou d’un cadre composé suit les bords qui subsistent après une réunion,
   une soustraction ou une intersection. En fusionnant des polygones fermés, Imagine conserve les

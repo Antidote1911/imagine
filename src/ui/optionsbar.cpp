@@ -1,4 +1,5 @@
 #include "optionsbar.h"
+#include "dashdialog.h"
 #include "adjustdialogs.h"
 #include "contexttaskbar.h"
 #include "preferences.h"
@@ -1858,7 +1859,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         auto* form = new QFormLayout(panel);
         auto* presets = new QComboBox;
         presets->setObjectName(QStringLiteral("strokeDash"));
-        presets->addItems({tr("Trait plein"), tr("Tirets"), tr("Points")});
+        presets->addItems({tr("Trait plein"), tr("Tirets"), tr("Points"), tr("Personnalisé…")});
         form->addRow(new QLabel(tr("Options du contour")));
         form->addRow(presets);
         auto* align = new QComboBox;
@@ -1874,7 +1875,7 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
         joins->addItems({tr("Pointe"), tr("Arrondi"), tr("Biseau")});
         form->addRow(tr("Angles :"), joins);
         auto* more = new QPushButton(tr("Plus d'options…"));
-        more->setEnabled(false); // pas encore fait : tirets et espaces personnalisés
+        more->setObjectName(QStringLiteral("strokeMoreOptions"));
         form->addRow(more);
         auto* action = new QWidgetAction(menu);
         action->setDefaultWidget(panel);
@@ -1888,8 +1889,31 @@ void OptionsBar::shapeAppearanceRow(ShapePage& page)
             caps->setCurrentIndex(static_cast<int>(s.strokeCap));
             joins->setCurrentIndex(static_cast<int>(s.strokeJoin));
         });
+        const auto customize = [this, menu, presets] {
+            menu->hide();
+            auto& shape = tools_->shape;
+            auto lengths = shape.strokeDash == 3 ? shape.customDashes : img::strokeDashes(shape.strokeDash);
+            float offset = shape.strokeDash == 3 ? shape.dashOffset : 0;
+            const bool accepted = editStrokeDashes(this, lengths, offset, shape.strokeCap);
+            const QSignalBlocker block(presets);
+            if (!accepted) {
+                presets->setCurrentIndex(shape.strokeDash);
+                return;
+            }
+            shape.customDashes = std::move(lengths);
+            shape.dashOffset = offset;
+            shape.strokeDash = 3;
+            presets->setCurrentIndex(3);
+            refresh();
+            emit shapeStrokeChanged(StrokeChange::Style);
+        };
+        connect(more, &QPushButton::clicked, this, customize);
+        connect(presets, &QComboBox::activated, this, [customize](int index) {
+            if (index == 3) customize();
+        });
         const auto changedType = [this, presets, align, caps, joins] {
             ToolState::ShapeSettings& s = tools_->shape;
+            if (presets->currentIndex() == 3 && s.strokeDash != 3) return;
             // Les points de Photoshop ont des extrémités arrondies
             if (presets->currentIndex() == 2 && s.strokeDash != 2) {
                 const QSignalBlocker b(caps);
@@ -1979,8 +2003,8 @@ void OptionsBar::refreshShapeAppearance(const ShapePage& p)
         p.width->setValue(shapeSize_ ? shapeSize_->width() : 0);
         p.height->setValue(shapeSize_ ? shapeSize_->height() : 0);
     }
-    static const char* dashText[] = {"———", "– – –", "· · · ·"};
-    p.strokeType->setText(QString::fromUtf8(dashText[std::clamp(s.strokeDash, 0, 2)]));
+    static const char* dashText[] = {"———", "– – –", "· · · ·", "– · – ·"};
+    p.strokeType->setText(QString::fromUtf8(dashText[std::clamp(s.strokeDash, 0, 3)]));
 }
 
 void OptionsBar::askResetTools()

@@ -572,7 +572,9 @@ struct ToolState {
         img::StrokeAlign strokeAlign = img::StrokeAlign::Inside;
         img::LineCap strokeCap = img::LineCap::Butt;
         img::LineJoin strokeJoin = img::LineJoin::Miter;
-        int strokeDash = 0; // trait plein, tirets, points
+        int strokeDash = 0; // trait plein, tirets, points, personnalisé
+        std::vector<float> customDashes{4, 2};
+        float dashOffset = 0;
         std::array<double, 4> radii{0, 0, 0, 0}; // rayons des coins du rectangle (px)
         double triangleRadius = 0, polygonRadius = 0;
         bool polygonInscribed = false; // polygone inscrit dans l'ellipse (outil Image), au lieu de remplir le cadre tracé

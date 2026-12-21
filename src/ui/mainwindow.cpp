@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "dashdialog.h"
 #include "diagnostics.h"
 #include "saveformats.h"
 #include "saveoptions.h"
@@ -851,11 +852,8 @@ void MainWindow::createBars()
                 stroke.align = next->align;
                 stroke.cap = next->cap;
                 stroke.join = next->join;
-                const int preset = stroke.dashes.empty() ? 0 : stroke.dashes == img::strokeDashes(2) ? 2 : 1;
-                if (preset != tools_.shape.strokeDash) {
-                    stroke.dashes = next->dashes;
-                    stroke.dashOffset = 0;
-                }
+                stroke.dashes = next->dashes;
+                stroke.dashOffset = next->dashOffset;
             }
             next = std::move(stroke);
         }
@@ -5159,7 +5157,11 @@ void MainWindow::syncShapeOptions()
         s.strokeAlign = st.align;
         s.strokeCap = st.cap;
         s.strokeJoin = st.join;
-        s.strokeDash = st.dashes.empty() ? 0 : st.dashes == img::strokeDashes(2) ? 2 : 1;
+        s.strokeDash = strokeDashIndex(st);
+        if (s.strokeDash == 3) {
+            s.customDashes = st.dashes;
+            s.dashOffset = st.dashOffset;
+        }
     } else {
         s.stroke = QColor();
     }
@@ -9374,14 +9376,19 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         b->addWidget(width);
         auto* type = new QComboBox;
         type->setObjectName(QStringLiteral("shapeTaskBarStrokeType"));
-        type->addItems({tr("Trait plein"), tr("Tirets"), tr("Points")});
+        type->addItems({tr("Trait plein"), tr("Tirets"), tr("Points"), tr("Autre…")});
         type->setToolTip(tr("Définir le type de contour de la forme"));
-        type->setCurrentIndex(!st || st->dashes.empty() ? 0 : st->dashes == img::strokeDashes(2) ? 2 : 1);
+        type->setCurrentIndex(st ? strokeDashIndex(*st) : 0);
         type->setEnabled(st.has_value());
-        connect(type, &QComboBox::activated, this, [setStroke](int i) {
-            setStroke([i](std::optional<img::ShapeStroke>& x) {
+        connect(type, &QComboBox::activated, this, [this, type, setStroke](int i) {
+            setStroke([this, type, i](std::optional<img::ShapeStroke>& x) {
                 if (!x) return;
+                if (i == 3) {
+                    if (!editStrokeDashes(this, x->dashes, x->dashOffset, x->cap)) type->setCurrentIndex(strokeDashIndex(*x));
+                    return;
+                }
                 x->dashes = img::strokeDashes(i);
+                x->dashOffset = 0;
                 if (i == 2) x->cap = img::LineCap::Round;
             });
         });

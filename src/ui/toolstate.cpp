@@ -791,7 +791,10 @@ std::optional<img::ShapeStroke> ToolState::shapeStroke(const ShapeSettings& s)
     st.align = s.strokeAlign;
     st.cap = s.strokeCap;
     st.join = s.strokeJoin;
-    st.dashes = img::strokeDashes(s.strokeDash);
+    if (s.strokeDash == 3) {
+        st.dashes = s.customDashes;
+        st.dashOffset = s.dashOffset;
+    } else st.dashes = img::strokeDashes(s.strokeDash);
     return st;
 }
 

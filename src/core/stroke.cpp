@@ -211,7 +211,10 @@ static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, R
     std::vector<double> pattern;
     for (float d : s.dashes) pattern.push_back(std::max(0.0, static_cast<double>(d)) * s.width);
     const bool dashedLine = !pattern.empty() && std::any_of(pattern.begin(), pattern.end(), [](double v) { return v > 0; });
-    if (pattern.size() % 2 == 1) pattern.insert(pattern.end(), pattern.begin(), pattern.end());
+    if (pattern.size() % 2 == 1) {
+        const auto repeat = pattern;
+        pattern.insert(pattern.end(), repeat.begin(), repeat.end());
+    }
     std::vector<Poly> polys;
     const auto outline = pathOutline(path, true);
     for (const Subpath& sp : outline ? outline->subpaths : path.subpaths) {

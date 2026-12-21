@@ -441,6 +441,7 @@ add_library(imagine_ui STATIC
     src/ui/brushespanel.h src/ui/brushespanel.cpp
     src/ui/clonesourcepanel.h src/ui/clonesourcepanel.cpp
     src/ui/toolsettings.h src/ui/toolsettings.cpp
+    src/ui/dashdialog.h src/ui/dashdialog.cpp
     src/ui/toolpresets.h src/ui/toolpresets.cpp src/ui/toolpresetfile.cpp src/ui/presetnames.h
     src/ui/scaledslider.h src/ui/scaledslider.cpp
     src/ui/valuescrub.h src/ui/valuescrub.cpp

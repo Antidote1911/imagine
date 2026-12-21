@@ -1,4 +1,5 @@
 #include "propertiespanel.h"
+#include "dashdialog.h"
 #include "characterpanel.h"
 #include "paragraphpanel.h"
 #include "preferences.h"
@@ -1409,14 +1410,26 @@ void PropertiesPanel::shapeAppearance(QVBoxLayout* v, int index)
             set(st);
         });
         grid->addWidget(box, r, c);
+        return box;
     };
     const img::ShapeStroke st = l.stroke.value_or(img::ShapeStroke{});
-    const int dash = st.dashes.empty() ? 0 : st.dashes == img::strokeDashes(2) ? 2 : 1;
-    combo("shapeStrokeDash", {tr("Trait plein"), tr("Tirets"), tr("Points")}, dash, 0, 0, tr("Définir le type de contour de la forme"),
-          [](img::ShapeStroke& s2, int i) {
-              s2.dashes = img::strokeDashes(i);
-              if (i == 2) s2.cap = img::LineCap::Round; // les points de Photoshop ont des extrémités arrondies
-          });
+    auto* dash = combo("shapeStrokeDash", {tr("Trait plein"), tr("Tirets"), tr("Points"), tr("Personnalisé…")}, strokeDashIndex(st), 0, 0,
+                       tr("Définir le type de contour de la forme"), [](img::ShapeStroke& stroke, int i) {
+                           if (i == 3) return;
+                           stroke.dashes = img::strokeDashes(i);
+                           stroke.dashOffset = 0;
+                           if (i == 2) stroke.cap = img::LineCap::Round;
+                       });
+    connect(dash, &QComboBox::activated, this, [this, dash, current, set](int i) {
+        if (i != 3) return;
+        auto stroke = current();
+        if (!stroke) return;
+        if (editStrokeDashes(this, stroke->dashes, stroke->dashOffset, stroke->cap)) set(stroke);
+        else {
+            const QSignalBlocker block(dash);
+            dash->setCurrentIndex(strokeDashIndex(*stroke));
+        }
+    });
     combo("shapeStrokeAlign", {tr("Intérieur"), tr("Centre"), tr("Extérieur")}, static_cast<int>(st.align), 0, 1, tr("Définir le type d'alignement du contour de la forme"),
           [](img::ShapeStroke& s2, int i) { s2.align = static_cast<img::StrokeAlign>(i); });
     combo("shapeStrokeCap", {tr("Plates"), tr("Arrondies"), tr("Carrées")}, static_cast<int>(st.cap), 1, 0, tr("Définir le type d'extrémités du contour de la forme"),

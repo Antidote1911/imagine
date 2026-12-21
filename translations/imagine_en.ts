@@ -9537,6 +9537,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Autre…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
         <source>Extension « %1 » non prise en charge pour l’exportation rapide. Choisissez PNG, JPEG, GIF, SVG, WebP ou OpenEXR.</source>
         <translation>Quick Export does not support the “%1” extension. Choose PNG, JPEG, GIF, SVG, WebP or OpenEXR.</translation>
     </message>
@@ -18247,6 +18251,10 @@ Do you want to continue?</translation>
 <context>
     <name>PropertiesPanel</name>
     <message>
+        <source>Personnalisé…</source>
+        <translation>Custom…</translation>
+    </message>
+    <message>
         <source>Impossible de redimensionner les composants sélectionnés sur un axe de taille nulle.</source>
         <translation>The selected components have no width or height to resize.</translation>
     </message>
@@ -18933,6 +18941,26 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Options du contour</source>
+        <translation>Stroke Options</translation>
+    </message>
+    <message>
+        <source>Tiret</source>
+        <translation>Dash</translation>
+    </message>
+    <message>
+        <source>Espace</source>
+        <translation>Gap</translation>
+    </message>
+    <message>
+        <source>Paires de tirets et d’espaces :</source>
+        <translation>Dash and gap pairs:</translation>
+    </message>
+    <message>
+        <source>Les longueurs sont des multiples de l’épaisseur du contour.</source>
+        <translation>Lengths are multiples of the stroke width.</translation>
+    </message>
     <message>
         <source>Les dimensions d’un GIF ne peuvent pas dépasser 65 535 pixels.</source>
         <translation>GIF dimensions cannot exceed 65,535 pixels.</translation>

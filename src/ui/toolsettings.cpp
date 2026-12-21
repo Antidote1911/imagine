@@ -48,7 +48,11 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("Stroke"), s.stroke);
         f(p + QLatin1String("StrokeWidth"), s.strokeWidth, 0.0, 1000.0);
         f(p + QLatin1String("StrokeAlign"), s.strokeAlign, img::StrokeAlign::Inside, img::StrokeAlign::Outside);
-        f(p + QLatin1String("StrokeDash"), s.strokeDash, 0, 2);
+        f(p + QLatin1String("StrokeDash"), s.strokeDash, 0, 3);
+        f(p + QLatin1String("StrokeCap"), s.strokeCap, img::LineCap::Butt, img::LineCap::Square);
+        f(p + QLatin1String("StrokeJoin"), s.strokeJoin, img::LineJoin::Miter, img::LineJoin::Bevel);
+        f(p + QLatin1String("CustomDashes"), s.customDashes);
+        f(p + QLatin1String("DashOffset"), s.dashOffset, -1000.f, 1000.f);
         for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, 10000.0);
         f(p + QLatin1String("TriangleRadius"), s.triangleRadius, 0.0, 10000.0);
         f(p + QLatin1String("PolygonRadius"), s.polygonRadius, 0.0, 10000.0);
@@ -232,6 +236,12 @@ struct OptionWriter {
     QSettings& s;
     void operator()(const QString& key, const img::BrushSettings& b) { s.setValue(key, brushToMap(b)); }
     void operator()(const QString& key, const QColor& c) { s.setValue(key, c.isValid() ? colorName(c) : QStringLiteral("none")); }
+    void operator()(const QString& key, const std::vector<float>& lengths)
+    {
+        QVariantList values;
+        for (float length : lengths) values.push_back(double(length));
+        s.setValue(key, values);
+    }
     void operator()(const QString& key, bool b) { s.setValue(key, b); }
     template<typename T> void operator()(const QString& key, T v, T, T)
     {
@@ -249,6 +259,19 @@ struct OptionReader {
         const QString name = value(key).toString();
         if (name == QLatin1String("none")) c = QColor();
         else if (const QColor read(name); read.isValid()) c = read;
+    }
+    void operator()(const QString& key, std::vector<float>& lengths)
+    {
+        const auto values = value(key).toList();
+        if (values.isEmpty() || values.size() > 64) return;
+        std::vector<float> pattern;
+        for (const auto& entry : values) {
+            bool ok = false;
+            const float length = entry.toFloat(&ok);
+            if (!ok || !std::isfinite(length) || length < 0 || length > 1000) return;
+            pattern.push_back(length);
+        }
+        if (std::ranges::any_of(pattern, [](float x) { return x >= 0.1f; })) lengths = std::move(pattern);
     }
     void operator()(const QString& key, bool& b)
     {

@@ -24,13 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Contour des formes.**
+**Prochain point photo — Angle du trait.**
 
-- [ ] Rendre « Plus d’options… » disponible pour définir les longueurs des
-      tirets, les espaces et le décalage d’un contour.
+- [ ] Permettre de saisir l’angle du trait dynamique dans le panneau Propriétés.
 
 ### Depuis la version 0.33.0
 
+- [x] Contour des formes. Tirets et espaces personnalisés, décalage et aperçu.
+      Vérifications en série 125.
 - [x] Exporter sous. WebP avec ou sans perte pour le document et les calques
       choisis, avec aperçu du fichier relu. Vérifications en série 124.
 - [x] Exportation rapide du document. WebP et OpenEXR, JPEG progressif et
@@ -898,7 +899,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Forme d'historique artistique. Les modes Obscurcir et Éclaircir et les styles « Serré bouclé long »
       et « Lâche bouclé long » restent grisés. Le moteur de PhotoCraft ne les implémente pas.
 - [x] Contour des formes. Couleur unie, dégradé et motif. Une transformation garde l’épaisseur.
-- [ ] Contour des formes. « Plus d’options… » reste grisé pour les tirets personnalisés.
+- [x] Contour des formes. « Plus d’options… » permet de personnaliser les tirets.
 - [ ] Formes. L’angle du trait est en lecture seule dans Propriétés. Le panneau Formes ne permet ni de
       glisser une forme sur l’image, ni de renommer, supprimer ou ranger les formes. Le Trait n’a pas de
       boîte de dialogue au clic. L’aperçu d’une transformation manuelle ignore la sélection.
@@ -4916,6 +4917,15 @@ Dans les autres cas, la première est la table composite.
 - Contrôle des blocs WebP de profil et de copyright, du rendu sans perte
   avec opacité partielle, du retour à la qualité choisie et de la sortie
   d’un calque rogné en deux tailles sur un fond blanc.
+
+**Série 125.** Tirets personnalisés.
+
+- Les options de l’outil, les propriétés et la barre contextuelle du rectangle
+  partagent un éditeur de 1 à 32 paires de longueurs. L’aperçu utilise le
+  moteur de contour de l’image, y compris pour les points à bouts arrondis.
+- Contrôle de trois paires avec un décalage de −1,25 après annulation,
+  rétablissement, relecture des préférences et aller-retour Imagine, PSD et
+  PSB. Le moteur répète les listes impaires sans invalider ses itérateurs.
 
 ### PSD et PSB, ce qui reste
 

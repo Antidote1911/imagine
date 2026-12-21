@@ -9208,6 +9208,15 @@ static void testShapeStroke8()
     const Rect r{0, 0, 85, 67};
     const auto at = [&](const std::vector<float>& c, int x, int y) { return c[static_cast<size_t>(y) * r.w + x]; };
     const auto rect = rectShape(17, 15, 49, 37);
+    // Un nombre impair de longueurs alterne trait et espace au tour suivant.
+    ShapeStroke odd;
+    odd.width = 3;
+    odd.cap = LineCap::Round;
+    odd.dashes = {3.5f, 1.75f, 0};
+    odd.dashOffset = -1.25f;
+    const auto single = strokeCoverage8(rect, odd, r);
+    odd.dashes = {3.5f, 1.75f, 0, 3.5f, 1.75f, 0};
+    CHECK(strokeCoverage8(rect, odd, r) == single);
     ShapeStroke st;
     st.width = 1;
     st.align = StrokeAlign::Center;
