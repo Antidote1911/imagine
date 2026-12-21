@@ -802,6 +802,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Reset**. The dialog stays open. Color Balance clears all three tone ranges and selects Midtones,
   keeping your Preserve Luminosity setting. Gradient Map restores the foreground and background colors,
   the Classic method and 100% smoothness.
+- In **Image › Adjustments › HDR Toning**, use the menu next to **Preset**
+  to load or save a Photoshop `.hdt` file. Removing a preset from the list
+  leaves the file on disk. **Local Adaptation** and **Exposure and Gamma**
+  keep separate exposure and gamma values. In Local Adaptation, enable
+  **Smoother Edges** to reduce halos. Select a curve point and tick **Corner**
+  to create an angle. Results may differ from Photoshop.
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.

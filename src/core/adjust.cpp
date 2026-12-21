@@ -1126,6 +1126,26 @@ std::array<float, 256> curveSamples(const CurvePoints& input)
     return out;
 }
 
+std::array<float, 256> hdrCurveSamples(const CurvePoints& points, const std::vector<uint8_t>& corners)
+{
+    if (points.size() < 3 || corners.size() != points.size()) return curveSamples(points);
+    // Chaque sommet ferme une spline et en commence une autre au même niveau.
+    std::array<float, 256> result{};
+    size_t first = 0;
+    int start = 0;
+    for (size_t last = 1; last < points.size(); ++last) {
+        const bool end = last + 1 == points.size();
+        if (!end && !corners[last]) continue;
+        const auto values = curveSamples(CurvePoints(points.begin() + static_cast<std::ptrdiff_t>(first),
+                                                     points.begin() + static_cast<std::ptrdiff_t>(last + 1)));
+        const int stop = end ? 256 : std::clamp(static_cast<int>(std::lround(points[last].first * 255)), start, 255);
+        std::copy(values.begin() + start, values.begin() + stop, result.begin() + start);
+        first = last;
+        start = stop;
+    }
+    return result;
+}
+
 Rgba8 adjustColor(const Adjustment& adj, Rgba8 straight)
 {
     return Prepared(adj)(straight);
@@ -1999,7 +2019,24 @@ void hdrLocalAdaptation(std::vector<std::array<float, 4>>& px, int w, int h, con
     std::vector<float> logl(px.size());
     for (size_t i = 0; i < px.size(); ++i) logl[i] = std::log(std::max(luma601(px[i].data()), 0.0f) + kEps);
     std::vector<float> base = logl;
-    gaussBlur(base, w, h, 1, std::max(p.radius, 1.0f) / 2);
+    const float sigma = std::max(p.radius, 1.0f) / 2;
+    gaussBlur(base, w, h, 1, sigma);
+    if (p.smoothEdges) {
+        // Filtre guidé par la log-luminance elle-même. La variance distingue les
+        // aplats des bords contrastés, où le flou seul ferait apparaître un halo.
+        std::vector<float> slope(px.size());
+        for (size_t i = 0; i < px.size(); ++i) slope[i] = logl[i] * logl[i];
+        gaussBlur(slope, w, h, 1, sigma);
+        constexpr float noise = .2f;
+        for (size_t i = 0; i < px.size(); ++i) {
+            const float variance = std::max(0.f, slope[i] - base[i] * base[i]);
+            slope[i] = variance / (variance + noise * noise);
+            base[i] *= 1.f - slope[i];
+        }
+        gaussBlur(slope, w, h, 1, sigma);
+        gaussBlur(base, w, h, 1, sigma);
+        for (size_t i = 0; i < px.size(); ++i) base[i] += slope[i] * logl[i];
+    }
     // La base visible la plus claire devient le blanc ; la force compresse l'étendue de la base. Fusion HDR Pro : la base
     // est ramenée vers sa moyenne, qui ne bouge pas (PhotoCraft hdr_toning_mean_anchored)
     float anchor = -std::numeric_limits<float>::infinity();
@@ -2019,7 +2056,7 @@ void hdrLocalAdaptation(std::vector<std::array<float, 4>>& px, int w, int h, con
     const double hiKnee = hiC < 0 ? std::sqrt(-1 / (3 * hiC)) : std::numeric_limits<double>::infinity();
     const float detail = 1 + p.detail / 100, exposure = std::pow(2.0f, p.exposure), gamma = std::clamp(p.gamma, 0.01f, 9.99f);
     const bool curved = p.curve.size() >= 2;
-    const std::array<float, 256> curve = curveSamples(p.curve);
+    const std::array<float, 256> curve = hdrCurveSamples(p.curve, p.corners);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = y * w + x;

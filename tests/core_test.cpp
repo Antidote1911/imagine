@@ -7,6 +7,7 @@
 #include "core/variables.h"
 #include "core/webexport.h"
 #include "core/hdrmerge.h"
+#include "core/hdt.h"
 #include "core/wideangle.h"
 #include "core/vanishing.h"
 #include "core/zip.h"
@@ -7933,6 +7934,69 @@ static void testAdjustments()
     CHECK(eq.pixels.pixel(1, 1).r == 0 && eq.pixels.pixel(8, 1).r == 255);
 }
 
+static void testHdrPresets()
+{
+    using M = HdrToning::Method;
+    HdrPreset p;
+    auto& t = p.tone;
+    t.strength = .82f;
+    t.radius = 71;
+    t.smoothEdges = true;
+    t.exposure = .91f;
+    t.gamma = 1.27f;
+    t.saturation = -17;
+    t.vibrance = 51;
+    t.shadow = 23;
+    t.highlight = -46;
+    t.detail = 117;
+    t.curve = {{0, 0}, {48 / 255.f, 98 / 255.f}, {182 / 255.f, 155 / 255.f}, {1, 1}};
+    t.corners = {0, 1, 1, 0};
+    p.globalExposure = 2.5f;
+    p.globalGamma = .8f;
+    int index = 0;
+    for (auto method : {M::HighlightCompression, M::ExposureGamma, M::EqualizeHistogram, M::LocalAdaptation}) {
+        t.method = method;
+        const auto bytes = writeHdt(p);
+        CHECK(bytes.size() == 122);
+        if (bytes.size() != 122) return;
+        CHECK(bytes[75] == index && bytes.back() == 1);
+        ++index;
+        const auto copy = readHdt(bytes);
+        CHECK(copy && copy->tone.curve == t.curve && copy->tone.corners == t.corners && copy->tone.method == method);
+        CHECK(copy && copy->tone.smoothEdges && copy->tone.gamma == t.gamma && copy->globalGamma == .8f && copy->globalExposure == 2.5f);
+        CHECK(copy && writeHdt(*copy) == bytes);
+        for (size_t n = 0; n < bytes.size(); ++n) CHECK(!readHdt({bytes.data(), n}));
+        for (const int offset : {0, 7, 8, 16, 39, 42, 56, 75, 84, 91, 121}) {
+            auto bad = bytes;
+            bad[offset] = 255;
+            CHECK(!readHdt(bad));
+        }
+    }
+    const auto linear = hdrCurveSamples(t.curve, t.corners);
+    CHECK(std::abs(linear[24] - 49 / 255.f) < 1e-5f && std::abs(linear[115] - 126.5f / 255.f) < 1e-5f);
+    CHECK(std::abs(linear[24] - curveSamples(t.curve)[24]) > .01f);
+    t.curve[1].first = 0;
+    CHECK(writeHdt(p).empty());
+    // Le lissage limite le halo d'un bord contrasté sans déplacer les aplats.
+    std::vector<std::array<float, 4>> image(256 * 20);
+    for (size_t i = 0; i < image.size(); ++i) {
+        const float v = i % 256 < 128 ? .1f : .8f;
+        image[i] = {v, v, v, 1.f};
+    }
+    for (float radius : {5.f, 20.f, 40.f}) {
+        auto soft = image, normal = image;
+        HdrToning q;
+        q.radius = radius;
+        q.detail = 100;
+        hdrToningPixels(normal, 256, 20, q);
+        q.smoothEdges = true;
+        hdrToningPixels(soft, 256, 20, q);
+        CHECK(std::abs(soft[0][0] - normal[0][0]) < .001f);
+        CHECK(std::abs(soft[127][0] - soft[0][0]) < std::abs(normal[127][0] - normal[0][0]) / 5);
+        CHECK(soft[128][0] > soft[127][0] && soft[128][3] == 1);
+    }
+}
+
 // Les trois autres méthodes du Virage HDR sur le document d'essai de PhotoCraft (relevés de Photoshop, à 3 niveaux)
 static void testHdrMethods()
 {
@@ -8076,6 +8140,7 @@ static void testShadowsHighlights()
         CHECK(run(0, -100, 0)[256 + 255][0] < run(0, 0, 0)[256 + 255][0]);
         CHECK(run(0, 0, 100) == run(0, 0, 0) && run(1, 0, -100) == run(1, 0, 0));
     }
+    testHdrPresets();
     testHdrMethods();
 
     // Sur un calque : le réglage par défaut éclaircit un gris foncé, la sélection le limite

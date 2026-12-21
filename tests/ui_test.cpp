@@ -11,6 +11,7 @@
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
 #include "core/lutexport.h"
+#include "core/hdt.h"
 #include "core/heiffile.h"
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
@@ -40128,6 +40129,112 @@ private slots:
         QCOMPARE(int(d.layer(2).fillOpacity), 127);
         QTRY_COMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Opacité du fond"));
         QCOMPARE(int(d.layer(2).opacity), 255);
+    }
+
+    void hdrPresetMenu()
+    {
+        const auto key = QStringLiteral("adjust/hdrPresets");
+        QSettings prefs;
+        const auto saved = prefs.value(key);
+        prefs.remove(key);
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        auto cleanup = qScopeGuard([&] {
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+            if (saved.isValid()) prefs.setValue(key, saved);
+            else prefs.remove(key);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Soirée.hdt")), out = dir.filePath(QStringLiteral("Retour.hdt"));
+        img::HdrPreset p;
+        p.tone.radius = 71;
+        p.tone.gamma = 1.27f;
+        p.tone.exposure = .91f;
+        p.tone.smoothEdges = true;
+        p.tone.curve = {{0, 0}, {48 / 255.f, 98 / 255.f}, {182 / 255.f, 155 / 255.f}, {1, 1}};
+        p.tone.corners = {0, 1, 1, 0};
+        p.globalExposure = 2.5f;
+        p.globalGamma = .8f;
+        const auto data = img::writeHdt(p);
+        QFile input(path);
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        QCOMPARE(input.write(reinterpret_cast<const char*>(data.data()), qint64(data.size())), qint64(data.size()));
+        input.close();
+        MainWindow w;
+        w.show();
+        auto* session = w.newDocument(120, 80, false)->session();
+        const int before = session->history().count();
+        const auto choose = [&w](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* field = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(field);
+                field->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        auto* action = w.command(QStringLiteral("image.adjustments.hdrToning"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* names = dlg->findChild<QComboBox*>("hdrPresets");
+            auto* load = dlg->findChild<QAction*>("hdrPresetLoad");
+            auto* save = dlg->findChild<QAction*>("hdrPresetSave");
+            auto* method = dlg->findChild<QComboBox*>("method");
+            auto* smooth = dlg->findChild<QCheckBox*>("hdrSmooth");
+            QVERIFY(names && load && save && method && smooth);
+            QCOMPARE(names->count(), 2);
+            choose(path);
+            load->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Soirée"));
+            QVERIFY(smooth->isChecked() && smooth->isEnabled());
+            auto* editor = dlg->findChild<QWidget*>("hdrCurve");
+            QVERIFY(editor);
+            auto* box = qobject_cast<QGroupBox*>(editor->parentWidget());
+            QVERIFY(box);
+            box->setChecked(true);
+            QTest::mouseClick(editor, Qt::LeftButton, Qt::NoModifier, QPoint(49, 159));
+            auto* corner = dlg->findChild<QCheckBox*>("hdrCorner");
+            QVERIFY(corner && corner->isEnabled() && corner->isChecked());
+            if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                dlg->grab().save(dest + QStringLiteral("/hdr-parametres.png"));
+            const auto gamma = [&] {
+                for (auto* field : dlg->findChildren<QDoubleSpinBox*>())
+                    if (field->accessibleName() == QStringLiteral("Gamma :")) return field->value();
+                return -1.;
+            };
+            QCOMPARE(gamma(), 1.27);
+            method->setCurrentIndex(2);
+            QCOMPARE(gamma(), .8);
+            QCOMPARE(names->currentIndex(), 1);
+            method->setCurrentIndex(0);
+            QCOMPARE(gamma(), 1.27);
+            choose(out);
+            save->trigger();
+            QCOMPARE(names->count(), 3); // un préréglage identique ne dédouble pas la liste
+        });
+        action->trigger();
+        QCOMPARE(session->history().count(), before);
+        QFile returned(out);
+        QVERIFY(returned.open(QIODevice::ReadOnly));
+        QCOMPARE(returned.readAll(), QByteArray(reinterpret_cast<const char*>(data.data()), qsizetype(data.size())));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* names = dlg->findChild<QComboBox*>("hdrPresets");
+            QCOMPARE(names->count(), 3);
+            names->setCurrentIndex(2);
+            dlg->findChild<QAction*>("hdrPresetDelete")->trigger();
+            QCOMPARE(names->count(), 2);
+            QVERIFY(QFileInfo::exists(path));
+        });
+        action->trigger();
+        QCOMPARE(session->history().count(), before);
     }
 
     void matchColorStatistics()

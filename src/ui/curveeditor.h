@@ -27,6 +27,7 @@ public:
     }
     void setPoints(const img::CurvePoints& pts)
     {
+        corners_.clear();
         points_ = pts.empty() ? (pencil_ ? identityMap() : img::CurvePoints{{0, 0}, {1, 1}}) : pts;
         if (pencil_ && points_.size() != 256) points_ = img::curveToMap(points_.size() >= 2 ? img::mapToCurve(points_) : points_);
         if (points_.empty()) points_ = identityMap();
@@ -43,6 +44,22 @@ public:
     }
     bool pencil() const { return pencil_; }
     const img::CurvePoints& points() const { return points_; }
+    // Virage HDR : une rupture de tangente par sommet. Les autres éditeurs
+    // conservent une spline continue et ne stockent aucun indicateur.
+    void setCorners(const std::vector<uint8_t>& values)
+    {
+        corners_ = values;
+        corners_.resize(points_.size());
+        update();
+    }
+    const std::vector<uint8_t>& corners() const { return corners_; }
+    void setSelectedCorner(bool value)
+    {
+        if (selected_ < 1 || selected_ + 1 >= static_cast<int>(corners_.size())) return;
+        corners_[selected_] = value;
+        update();
+        changed_();
+    }
     void setHistogram(const std::array<int, 256>& h, const QColor& c)
     {
         hist_ = h;
@@ -77,7 +94,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QColor(110, 110, 110));
         p.drawLine(toWidget(0, 0), toWidget(1, 1));
-        const std::array<float, 256> s = img::curveOutputs(points_, pencil_);
+        const auto s = corners_.empty() ? img::curveOutputs(points_, pencil_) : img::hdrCurveSamples(points_, corners_);
         QPolygonF line;
         for (int i = 0; i < 256; ++i) line << toWidget(i / 255.0f, s[i]);
         p.setPen(QPen(color_, 1.5));
@@ -107,11 +124,12 @@ protected:
         if (selected_ < 0) {
             // Nouveau point sur la courbe, à l'abscisse du clic
             const float in = std::clamp(static_cast<float>((pos.x() - box().left()) / box().width()), 0.0f, 1.0f);
-            const std::array<float, 256> s = img::curveSamples(points_);
+            const auto s = img::hdrCurveSamples(points_, corners_);
             points_.push_back({in, s[std::clamp(static_cast<int>(std::lround(in * 255)), 0, 255)]});
             std::sort(points_.begin(), points_.end());
             for (int i = 0; i < static_cast<int>(points_.size()); ++i)
                 if (points_[i].first == in) selected_ = i;
+            if (!corners_.empty()) corners_.insert(corners_.begin() + selected_, 0);
             changed_();
         }
         if (selectionChanged) selectionChanged();
@@ -131,6 +149,7 @@ protected:
         // Tiré loin du cadre, un point intérieur s'en va
         if (!end && !box().adjusted(-20, -20, 20, 20).contains(pos)) {
             points_.erase(points_.begin() + selected_);
+            if (!corners_.empty()) corners_.erase(corners_.begin() + selected_);
             selected_ = -1;
             if (selectionChanged) selectionChanged();
             update();
@@ -153,6 +172,7 @@ protected:
         const bool end = selected_ == 0 || selected_ == static_cast<int>(points_.size()) - 1;
         if ((e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && selected_ >= 0 && !end) {
             points_.erase(points_.begin() + selected_);
+            if (!corners_.empty()) corners_.erase(corners_.begin() + selected_);
             selected_ = -1;
             if (selectionChanged) selectionChanged();
             update();
@@ -191,6 +211,7 @@ private:
     }
     std::function<void()> changed_;
     img::CurvePoints points_{{0, 0}, {1, 1}};
+    std::vector<uint8_t> corners_;
     std::array<int, 256> hist_{};
     QColor color_{220, 220, 220};
     int selected_ = -1;

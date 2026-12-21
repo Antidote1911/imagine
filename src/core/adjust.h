@@ -258,11 +258,13 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
 struct HdrToning {
     enum class Method : uint8_t { LocalAdaptation, EqualizeHistogram, ExposureGamma, HighlightCompression };
     Method method = Method::LocalAdaptation;
+    bool smoothEdges = false;
     float radius = 7.68f, strength = 0.5296f;            // Lueur des contours : 1..500 px, 0,1..4
     float gamma = 1, exposure = 0, detail = 30;          // 0,01..9,99 ; -5..5 IL ; -100..300 %
     float shadow = 0, highlight = 0;                     // -100..100 %
     float vibrance = 0, saturation = 20;                 // -100..100 %
     CurvePoints curve{};                                 // courbe de tonalité sur la luminance ; vide = diagonale
+    std::vector<uint8_t> corners{};                       // 1 pour un sommet sans tangente commune
 };
 void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p);
 // L'Adaptation locale seule ; meanAnchor : la base ramenée vers sa moyenne visible (Fusion HDR Pro)
@@ -305,6 +307,7 @@ void levelsEyedropper(Adjustment& a, PointPicker picker, const std::array<float,
 void curvesEyedropper(Adjustment& a, PointPicker picker, const std::array<float, 3>& sample);
 // La courbe échantillonnée aux 256 niveaux (spline cubique naturelle, constante hors des points extrêmes)
 std::array<float, 256> curveSamples(const CurvePoints& points);
+std::array<float, 256> hdrCurveSamples(const CurvePoints& points, const std::vector<uint8_t>& corners);
 // La même chose pour une courbe au crayon : segments droits entre les points (identité sans deux points)
 std::array<float, 256> curveMapSamples(const CurvePoints& map);
 std::array<float, 256> curveOutputs(const CurvePoints& c, bool pencil);

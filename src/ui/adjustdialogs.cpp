@@ -1,6 +1,7 @@
 #include "adjustdialogs.h"
 #include "curveeditor.h"
 #include "curvepresets.h"
+#include "hdrpresets.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
@@ -3347,7 +3348,34 @@ bool runHdrToning(QWidget* parent, Session* session)
     session->beginFlatPreview();
     AdjustDialog dlg(parent, session, QObject::tr("Virage HDR"));
     const img::HdrToning defaults;
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
+    auto* row = new QWidget;
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* presets = new QComboBox;
+    presets->setObjectName(QStringLiteral("hdrPresets"));
+    presets->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
+    auto* gear = new QToolButton;
+    gear->setIcon(icons::get(QStringLiteral("settings")));
+    gear->setToolTip(QObject::tr("Paramètres prédéfinis de Virage HDR"));
+    gear->setAutoRaise(true);
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    gear->setMenu(menu);
+    auto* save = menu->addAction(QObject::tr("Enregistrer le paramètre prédéfini…"));
+    auto* load = menu->addAction(QObject::tr("Charger le paramètre prédéfini…"));
+    menu->addSeparator();
+    auto* remove = menu->addAction(QObject::tr("Supprimer le paramètre prédéfini actif"));
+    save->setObjectName(QStringLiteral("hdrPresetSave"));
+    load->setObjectName(QStringLiteral("hdrPresetLoad"));
+    remove->setObjectName(QStringLiteral("hdrPresetDelete"));
+    remove->setEnabled(false);
+    layout->addWidget(presets, 1);
+    layout->addWidget(gear);
+    dlg.addRow(QObject::tr("Paramètre prédéfini :"), row);
+    bool restoring = false;
+    const auto edited = [presets, &restoring] {
+        if (!restoring) presets->setCurrentIndex(1);
+    };
     auto* method = new QComboBox;
     method->setObjectName(QStringLiteral("method"));
     method->addItems({QObject::tr("Adaptation locale"), QObject::tr("Égaliser l'histogramme"), QObject::tr("Exposition et gamma"),
@@ -3359,7 +3387,7 @@ bool runHdrToning(QWidget* parent, Session* session)
     radius->setSuffix(QStringLiteral(" px"));
     QDoubleSpinBox* strength = dlg.addSlider(QObject::tr("Intensité :"), 0.1, 4, defaults.strength, 4, Readout::Hundredths);
     auto* smooth = new QCheckBox(QObject::tr("Contours plus lisses"));
-    smooth->setEnabled(false); // pas encore fait
+    smooth->setObjectName(QStringLiteral("hdrSmooth"));
     dlg.addRow(smooth);
     dlg.addRow(new QLabel(QObject::tr("Tonalité et détails")));
     const int gammaRows = dlg.rowCount();
@@ -3379,17 +3407,32 @@ bool runHdrToning(QWidget* parent, Session* session)
     curveBox->setCheckable(true);
     curveBox->setChecked(false);
     auto* cl = new QVBoxLayout(curveBox);
-    auto curve = std::make_shared<img::CurvePoints>();
+    auto* corner = new QCheckBox(QObject::tr("Sommet"));
+    corner->setObjectName(QStringLiteral("hdrCorner"));
+    corner->setEnabled(false);
     CurveEditor* editor = nullptr;
-    editor = new CurveEditor([&dlg, curve, &editor] {
-        *curve = editor->points();
+    editor = new CurveEditor([&dlg, edited] {
+        edited();
         dlg.changed();
     });
+    editor->setObjectName(QStringLiteral("hdrCurve"));
+    editor->setCorners({});
     editor->setHistogram(channelHistograms(session)[0], QColor(220, 220, 220));
     editor->setVisible(false);
+    corner->hide();
+    editor->selectionChanged = [editor, corner] {
+        const int i = editor->selected();
+        const bool inside = i > 0 && i + 1 < static_cast<int>(editor->corners().size());
+        corner->setEnabled(inside);
+        const QSignalBlocker block(corner);
+        corner->setChecked(inside && editor->corners()[i]);
+    };
+    QObject::connect(corner, &QCheckBox::toggled, editor, &CurveEditor::setSelectedCorner);
     cl->addWidget(editor);
-    QObject::connect(curveBox, &QGroupBox::toggled, editor, [&dlg, editor](bool on) {
+    cl->addWidget(corner);
+    QObject::connect(curveBox, &QGroupBox::toggled, editor, [&dlg, editor, corner](bool on) {
         editor->setVisible(on);
+        corner->setVisible(on);
         dlg.adjustSize();
     });
     dlg.addRow(curveBox);
@@ -3407,23 +3450,83 @@ bool runHdrToning(QWidget* parent, Session* session)
         dlg.adjustSize();
     };
     showMethod();
-    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&dlg, showMethod] {
+    using Method = img::HdrToning::Method;
+    img::HdrPreset state;
+    const auto current = [&] {
+        auto result = state;
+        auto& t = result.tone;
+        t.radius = static_cast<float>(radius->value());
+        t.strength = static_cast<float>(strength->value());
+        t.smoothEdges = smooth->isChecked();
+        t.detail = static_cast<float>(detail->value());
+        t.shadow = static_cast<float>(shadow->value());
+        t.highlight = static_cast<float>(highlight->value());
+        t.vibrance = static_cast<float>(vibrance->value());
+        t.saturation = static_cast<float>(saturation->value());
+        t.curve = editor->points();
+        t.corners = editor->corners();
+        return result;
+    };
+    const auto displayPair = [&] {
+        const bool global = state.tone.method == Method::ExposureGamma;
+        gamma->setValue(global ? state.globalGamma : state.tone.gamma);
+        exposure->setValue(global ? state.globalExposure : state.tone.exposure);
+    };
+    const auto restore = [&](const img::HdrPreset& preset) {
+        restoring = true;
+        state = preset;
+        const auto& t = state.tone;
+        method->setCurrentIndex(static_cast<int>(t.method));
+        displayPair();
+        radius->setValue(t.radius);
+        strength->setValue(t.strength);
+        smooth->setChecked(t.smoothEdges);
+        detail->setValue(t.detail);
+        shadow->setValue(t.shadow);
+        highlight->setValue(t.highlight);
+        vibrance->setValue(t.vibrance);
+        saturation->setValue(t.saturation);
+        editor->setPoints(t.curve);
+        editor->setCorners(t.corners);
+        editor->selectionChanged();
         showMethod();
+        restoring = false;
+        dlg.changed();
+    };
+    QObject::connect(method, &QComboBox::currentIndexChanged, &dlg, [&](int index) {
+        if (restoring) return;
+        state.tone.method = static_cast<Method>(index);
+        restoring = true;
+        displayPair();
+        restoring = false;
+        showMethod();
+        edited();
         dlg.changed();
     });
-    dlg.setFilter([=]() -> Session::Filter {
-        img::HdrToning p;
-        p.method = static_cast<img::HdrToning::Method>(method->currentIndex());
-        p.radius = static_cast<float>(radius->value());
-        p.strength = static_cast<float>(strength->value());
-        p.gamma = static_cast<float>(gamma->value());
-        p.exposure = static_cast<float>(exposure->value());
-        p.detail = static_cast<float>(detail->value());
-        p.shadow = static_cast<float>(shadow->value());
-        p.highlight = static_cast<float>(highlight->value());
-        p.vibrance = static_cast<float>(vibrance->value());
-        p.saturation = static_cast<float>(saturation->value());
-        p.curve = *curve;
+    for (auto* field : {radius, strength, gamma, exposure, detail, shadow, highlight, vibrance, saturation})
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [&, field](double value) {
+            if (restoring) return;
+            const bool global = state.tone.method == Method::ExposureGamma;
+            if (field == gamma) (global ? state.globalGamma : state.tone.gamma) = static_cast<float>(value);
+            if (field == exposure) (global ? state.globalExposure : state.tone.exposure) = static_cast<float>(value);
+            edited();
+        });
+    QObject::connect(smooth, &QCheckBox::toggled, &dlg, [&] {
+        edited();
+        dlg.changed();
+    });
+    dlg.setReset([&] {
+        presets->setCurrentIndex(0);
+        restore({});
+    });
+    hdrpresets::bind(presets, save, load, remove, current, restore);
+    dlg.setFilter([&]() -> Session::Filter {
+        const auto preset = current();
+        auto p = preset.tone;
+        if (p.method == Method::ExposureGamma) {
+            p.gamma = preset.globalGamma;
+            p.exposure = preset.globalExposure;
+        }
         return [p](img::Plane& plane, const img::Rect& doc, const img::Mask&) { return img::hdrToning(plane, doc, p); };
     });
     const bool ok = dlg.run(QObject::tr("Virage HDR"));

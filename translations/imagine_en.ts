@@ -19674,6 +19674,22 @@ Do you want to continue?</translation>
         <translation>The color statistics file is invalid.</translation>
     </message>
     <message>
+        <source>Paramètres prédéfinis de Virage HDR</source>
+        <translation>HDR Toning Presets</translation>
+    </message>
+    <message>
+        <source>Paramètres de virage HDR (*.hdt *.HDT)</source>
+        <translation>HDR Toning Presets (*.hdt *.HDT)</translation>
+    </message>
+    <message>
+        <source>Ces paramètres de virage HDR sont invalides ou incompatibles.</source>
+        <translation>These HDR toning settings are invalid or incompatible.</translation>
+    </message>
+    <message>
+        <source>Sommet</source>
+        <translation>Corner</translation>
+    </message>
+    <message>
         <source>Charger les statistiques…</source>
         <translation>Load Statistics…</translation>
     </message>

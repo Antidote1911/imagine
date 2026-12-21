@@ -24,11 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Virage HDR.**
+**Prochain point photo — Remplacement de couleur.**
 
-- [ ] Charger et enregistrer les paramètres prédéfinis du virage HDR.
+- [ ] Prélever sur l’image dès l’ouverture de la boîte de dialogue.
 
 ### Depuis la version 0.31.0
+
+- [x] Virage HDR. Charger et enregistrer les préréglages Photoshop `.hdt`,
+      régler le lissage des contours et marquer les sommets de la courbe.
+      Vérifications en série 88.
 
 - [x] Correspondance de la couleur. Enregistrer et recharger les six mesures Lab
       d’une source, y compris après sa fermeture. Vérifications en série 87.
@@ -657,8 +661,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
       bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : les statistiques
       sont au format JSON d’Imagine, les fichiers Photoshop `.sta` restent à étudier ;
-      Virage HDR : les quatre méthodes sont disponibles, « Contours plus lisses » et les paramètres
-      prédéfinis restent à faire
+      Virage HDR : le lissage des contours utilise un filtre guidé sur la log-luminance.
+      Le rendu peut différer de celui de Photoshop
 
 #### Espaces de travail et typographie
 
@@ -4340,6 +4344,20 @@ source, le calcul se fait sur les pixels d’origine, avant l’aperçu.
   chargement sur une image grise. L’aplat retrouve le vert à un niveau près.
 - Un écart type négatif est refusé sans perdre les mesures déjà chargées.
   L’annulation restaure le gris de départ.
+
+**Série 88.** Virage HDR. Les préréglages Photoshop `.hdt` (hdrt 3, hdra 6)
+conservent la méthode, les réglages avancés, le lissage, la courbe et ses
+sommets. Adaptation locale et Exposition et gamma ont chacune leur couple
+de valeurs. Retirer un préréglage de la liste conserve son fichier.
+
+- Lecture et réécriture à l’octet près des 16 préréglages fournis avec
+  Photoshop et de quatre variantes enregistrées dans Photoshop 28.1.
+  Le même logiciel a chargé et réenregistré à l’identique un fichier créé
+  par Imagine avec des sommets et le lissage activé.
+- Vérification du lissage sur une transition entre deux gris. Tests de
+  rejet des fichiers tronqués, des points désordonnés et des valeurs hors
+  limites. Essais de la liste, des changements de méthode et de la remise
+  à zéro avec et sans contrôle mémoire.
 
 ### PSD et PSB, ce qui reste
 
