@@ -26975,6 +26975,30 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Image JPEG XL illisible ou incomplète.</source>
+        <translation>The JPEG XL image is unreadable or incomplete.</translation>
+    </message>
+    <message>
+        <source>Les animations JPEG XL ne sont pas prises en charge.</source>
+        <translation>Animated JPEG XL images are not supported.</translation>
+    </message>
+    <message>
+        <source>Dimensions JPEG XL incorrectes ou trop grandes.</source>
+        <translation>The JPEG XL dimensions are invalid or too large.</translation>
+    </message>
+    <message>
+        <source>Les couches supplémentaires du JPEG XL ne sont pas conservées séparément.</source>
+        <translation>Additional JPEG XL channels are not kept separately.</translation>
+    </message>
+    <message>
+        <source>Le profil ICC du JPEG XL est illisible ou trop grand.</source>
+        <translation>The JPEG XL ICC profile is unreadable or too large.</translation>
+    </message>
+    <message>
+        <source>Impossible d’encoder l’image JPEG XL.</source>
+        <translation>Cannot encode the JPEG XL image.</translation>
+    </message>
+    <message>
         <source>Les formats DDS BC4 et BC5 ne conservent ni la transparence ni les couches alpha.</source>
         <translation>DDS BC4 and BC5 discard transparency and alpha channels.</translation>
     </message>
@@ -30589,6 +30613,14 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Options AVIF</source>
         <translation>AVIF Options</translation>
+    </message>
+    <message>
+        <source>Options JPEG XL</source>
+        <translation>JPEG XL Options</translation>
+    </message>
+    <message>
+        <source>À 100 %, l’image fusionnée est enregistrée sans perte.</source>
+        <translation>At 100%, the flattened image is saved losslessly.</translation>
     </message>
     <message>
         <source>Inclure le profil ICC</source>

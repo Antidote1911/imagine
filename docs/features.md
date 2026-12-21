@@ -1171,6 +1171,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a separate layer, use **File › Import › Video Frames to Layers**.
 - Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
   Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
+- Imagine opens and saves **JPEG XL** still images (`.jxl`) in RGB or grayscale with transparency
+  at 8, 16 or 32 floating-point bits per channel. Choose **File › Save a Copy › JPEG XL**.
+  At **100%** quality, the flattened image is saved losslessly. Lower the quality for a smaller
+  file. Keep **Embed Color Profile** checked to preserve the document profile. Animated images
+  and separate extra channels are unsupported.
 - HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
   opens 10-bit and 12-bit sources at 16 bits. It does not reproduce PQ or HLG HDR transfer functions.
 - To export **AVIF**, choose **File › Save a Copy**, then AVIF. Set quality from 1 to 100 and

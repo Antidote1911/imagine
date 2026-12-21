@@ -58,11 +58,11 @@ Préférences › Interface › Langue de l'interface, puis relancez Imagine.
 
 ## Formats de fichiers
 
-- **Ouvrir une photo ou un document** en PNG, JPEG, WebP, TIFF, BMP, GIF, OpenEXR, HDR, PDF ou PSD.
+- **Ouvrir une photo ou un document** en PNG, JPEG, JPEG XL, WebP, TIFF, BMP, GIF, OpenEXR, HDR, PDF ou PSD.
   Imagine ouvre aussi les RAW des appareils compatibles, ainsi que les fichiers HEIF, HEIC et AVIF.
 - **Conserver les calques** dans un fichier `.imagine`, PSD ou TIFF à calques. Le format `.imagine` garde
   aussi les masques et les sélections.
-- **Exporter une image aplatie** en PNG, JPEG, WebP, TIFF, BMP ou PDF.
+- **Exporter une image aplatie** en PNG, JPEG, JPEG XL, AVIF, WebP, TIFF, BMP ou PDF.
 
 ## Bon à savoir
 

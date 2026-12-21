@@ -11,6 +11,7 @@
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
 #include "core/heiffile.h"
+#include "core/jxlfile.h"
 #include "core/pdfwriter.h"
 #include "pdfsave.h"
 #include "krafile.h"
@@ -22275,6 +22276,69 @@ private slots:
         choose(1, 0);
         channel("Opacité", 204);
         choose(0, 2);
+    }
+
+    void saveJxl()
+    {
+        const QString jxl = QStringLiteral("jxl");
+        QVERIFY(imageio::readableSuffixes().contains(jxl) && imageio::writableSuffixes().contains(jxl));
+        QVERIFY(saveformats::ids().contains(jxl));
+        const QString key = QStringLiteral("saveOptions/jxlQuality");
+        QSettings().remove(key);
+        const auto clean = qScopeGuard([&] { QSettings().remove(key); });
+        img::Document doc(23, 17);
+        doc.layer(doc.addLayer("Ciel")).pixels.fillRect(doc.bounds(), {83, 55, 11, 128});
+        doc.color.setProfile(img::IccProfile::builtin("display-p3"));
+        QCOMPARE(saveoptions::kindFor(doc, QStringLiteral("JXL")), saveoptions::Kind::Jxl);
+        imageio::WriteOptions options;
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto* quality = dialog->findChild<QSpinBox*>(QStringLiteral("jxlQuality"));
+            auto* profile = dialog->findChild<QCheckBox*>(QStringLiteral("jxlProfile"));
+            QVERIFY(quality && profile && profile->isChecked());
+            QCOMPARE(quality->value(), 100);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                dialog->grab().save(shots + QStringLiteral("/options-jxl.png"));
+        });
+        QVERIFY(saveoptions::ask(nullptr, doc, jxl, 83, options));
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->reject(); });
+            dialog->findChild<QSpinBox*>(QStringLiteral("jxlQuality"))->setValue(38);
+            dialog->findChild<QCheckBox*>(QStringLiteral("jxlProfile"))->setChecked(false);
+        });
+        QVERIFY(!saveoptions::ask(nullptr, doc, jxl, 83, options));
+        QCOMPARE(QSettings().value(key).toInt(), 100);
+        QCOMPARE(options.jxlQuality, 100);
+        QVERIFY(options.embed);
+        QString error;
+        const QByteArray bytes = imageio::write(doc, jxl, options, error);
+        QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("Forêt.JXL")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        img::Document back;
+        QVERIFY2(imageio::read(file.fileName(), {}, back, error), qPrintable(error));
+        QCOMPARE(back.width(), doc.width());
+        QCOMPARE(back.height(), doc.height());
+        QCOMPARE(back.layer(0).pixelAt(20, 10), doc.layer(0).pixelAt(20, 10));
+        QVERIFY(back.color.profile && back.color.profile->bytes() == doc.color.profile->bytes());
+        QVERIFY(file.rename(dir.filePath(QStringLiteral("Sans extension"))));
+        QVERIFY2(imageio::read(file.fileName(), {}, back, error), qPrintable(error));
+        QVERIFY2(imageio::read(file.fileName(), "jxl", back, error), qPrintable(error));
+        options.embed = false;
+        options.jxlQuality = 86;
+        const auto converted = imageio::write(doc, jxl, options, error);
+        img::FlatImage flat;
+        std::string why;
+        QVERIFY(img::decodeJxl({reinterpret_cast<const uint8_t*>(converted.constData()), size_t(converted.size())}, flat, why));
+        QVERIFY(flat.icc != doc.color.profile->bytes());
+        QVERIFY(flat.alpha && flat.at(0)[3] == 128);
     }
 
     void saveAvif()

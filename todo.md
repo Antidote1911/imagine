@@ -18,17 +18,20 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 53
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 54
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — JPEG XL.**
+**Prochain point photo — JPEG 2000.**
 
-- [ ] Lire et écrire les images fixes JPEG XL. Vérifier la profondeur, les gris, les couleurs,
-      la transparence et les profils avec un lecteur et un encodeur indépendants.
+- [ ] Lire et écrire les fichiers photo JP2. Vérifier les flux J2K, les profondeurs de 8 et
+      16 bits, les gris, les couleurs, la transparence et les profils ICC.
 
 ### Depuis la version 0.29.0
 
+- [x] JPEG XL. Lecture et écriture des images fixes en 8, 16 et 32 bits flottants, en gris
+      ou en RVB, avec transparence et profil ICC. À 100 %, l’image fusionnée est enregistrée
+      sans perte. Contrôles de compatibilité en série 54.
 - [x] Outil Déplacement. Le fond et le contour des formes suivent le tracé bleu dès le
       premier mouvement, à la souris et au clavier. Vérifications en série 53.
 - [x] Ouverture et enregistrement des fichiers WebP même sans le module WebP de Qt.
@@ -1930,7 +1933,8 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | EPS, `.ai` PostScript | lecture | à faire |
 | Camera Raw (DNG, NEF, CR2, CR3, ARW, RAF, 3FR…) | partiel | lecture selon les boîtiers pris en charge par LibRaw |
 | AVIF | absent de PhotoCraft | lecture de l’image principale, écriture en RVB 8 et 10 bits avec transparence et profil ICC |
-| JPEG XL, JPEG 2000 | absents de PhotoCraft | à faire |
+| JPEG XL | absent de PhotoCraft | images fixes en gris et RVB, 8, 16 et 32 bits flottants, transparence, profil ICC |
+| JPEG 2000 | absent de PhotoCraft | à faire |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
@@ -3827,6 +3831,20 @@ Seuls les calques de pixels sans masque de fusion utilisent désormais ce calcul
 - Contrôle supplémentaire sur un rectangle avec un contour intérieur de 6 pixels déplacé
   de 10 pixels par Maj + flèche. Mêmes résultats en rendu logiciel et en OpenGL sous Xvfb.
 
+**Série 54.** JPEG XL. Lecture du flux nu et du conteneur, avec reconnaissance d’après le
+contenu. La qualité de 1 à 100 est mémorisée séparément de celle de l’AVIF. Les animations
+sont refusées et un message signale les couches supplémentaires qui ne sont pas conservées.
+
+- Les versions 0.7 et 0.13 de libjxl relisent chacune les 48 exports de chacune des deux
+  versions. Gris et RVB de 51 × 29 pixels, avec et sans transparence ou profil ICC, en 8,
+  16 et 32 bits flottants, aux qualités 91 et 100.
+- À 100 %, le lecteur indépendant jxl-oxide restitue les valeurs des 48 exports sans perte.
+  Les deux versions d’Imagine restituent aussi les pixels de huit images produites par cjxl
+  à partir de PNG de référence en 8 et 16 bits.
+- Sur de petites images flottantes, le prédicteur automatique pouvait faire échouer l’écriture
+  ou modifier des valeurs. Avec la prédiction nulle à 100 %, chacune des deux versions restitue
+  bit pour bit les 456 mires HDR, y compris les valeurs négatives et supérieures à 1.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3944,7 +3962,8 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
-- [ ] Lecture et écriture JPEG XL
+- [x] Lecture et écriture JPEG XL, série 54.
+- [ ] Lecture et écriture JPEG 2000.
 - [x] DDS avec transparence, choix de l’alpha et contrôle des mipmaps en série 51.
 
 ## 7. Écarts avec PhotoCraft

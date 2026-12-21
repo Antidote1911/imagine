@@ -16,7 +16,7 @@
 
 namespace imageio {
 
-QStringList readableSuffixes(); // minuscules : celles de Qt, plus tif, tiff, exr, hdr et celles de core/rastercodecs.h
+QStringList readableSuffixes(); // extensions de Qt et des lecteurs intégrés à Imagine, en minuscules
 QStringList writableSuffixes();
 
 // Lit une image ; format vide : d'après le contenu. shown (facultatif) reçoit l'image de Qt (textes, métadonnées).
@@ -37,6 +37,7 @@ struct WriteOptions {
     bool embed = true; // Inclure le profil ICC
     img::TiffLayout tiffLayout;
     img::Rgba8 jpegMatte{255, 255, 255, 255};
+    int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
 };
 bool tiffCanKeepLayers(const img::Document& doc);
 // Le fichier d'une image aplatie ; vide en cas d'échec, avec sa raison. notes : ce que le format n'a pas gardé

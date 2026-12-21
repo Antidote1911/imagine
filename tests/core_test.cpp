@@ -16,6 +16,7 @@
 #include "core/cameraraw.h"
 #include "core/rawfile.h"
 #include "core/heiffile.h"
+#include "core/jxlfile.h"
 #include "core/tifflayers.h"
 #include "core/camerasettings.h"
 #include "rawfixture.h"
@@ -18955,6 +18956,63 @@ static int worstGap(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b
     return worst;
 }
 
+static void testJxlFiles()
+{
+    std::string error;
+    FlatImage back;
+    CHECK(!isJxl({}) && !decodeJxl({}, back, error) && !error.empty());
+    CHECK(encodeJxl({}, 100, error).empty());
+    FlatImage bad;
+    CHECK(bad.allocate(1, 1, {ColorMode::Cmyk, SampleType::U8}));
+    CHECK(encodeJxl(bad, 100, error).empty());
+    CHECK(bad.allocate(1, 1, {ColorMode::Rgb, SampleType::F32}));
+    writeSample(bad.at(0), SampleType::F32, 0, std::numeric_limits<float>::infinity());
+    CHECK(encodeJxl(bad, 100, error).empty());
+    bad.width = 300001;
+    CHECK(encodeJxl(bad, 100, error).empty());
+    // Sur ce petit dégradé HDR, le prédicteur automatique de libjxl 0.7 change certains bits.
+    FlatImage tiny;
+    CHECK(tiny.allocate(8, 4, {ColorMode::Grayscale, SampleType::F32}));
+    tiny.alpha = true;
+    for (size_t i = 0; i < tiny.pixels(); ++i) {
+        writeSample(tiny.at(i), SampleType::F32, 0, float((i * 2183 + 173) % 65536) / 65535.f * 1.5f - .125f);
+        writeSample(tiny.at(i), SampleType::F32, 1, float(i) / 88);
+    }
+    CHECK(decodeJxl(encodeJxl(tiny, 100, error), back, error) && back.px == tiny.px);
+    for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const bool hdr = sample == SampleType::F32;
+        for (bool gray : {false, true}) {
+            FlatImage f;
+            CHECK(f.allocate(27, 13, {gray ? ColorMode::Grayscale : ColorMode::Rgb, sample}));
+            f.icc = IccProfile::builtin(hdr ? (gray ? "linear-gray" : "linear-srgb") : (gray ? "sgray" : "display-p3"))->bytes();
+            for (bool alpha : {false, true}) {
+                f.alpha = alpha;
+                for (size_t i = 0; i < f.pixels(); ++i) {
+                    for (int c = 0; c < f.format.colors(); ++c) {
+                        const float value = float((i * 2183 + c * 1619 + 173) % 65536) / 65535.f;
+                        writeSample(f.at(i), sample, c, hdr ? 1.5f * value - .125f : value);
+                    }
+                    writeSample(f.at(i), sample, f.format.colors(), alpha ? float(i % 89) / 88 : 1.f);
+                }
+                error.clear();
+                const auto bytes = encodeJxl(f, 100, error);
+                CHECK(error.empty() && isJxl(bytes));
+                if (!decodeJxl(bytes, back, error)) { CHECK(false); continue; }
+                CHECK(back.width == f.width && back.height == f.height && back.format == f.format && back.alpha == alpha);
+                CHECK(back.px == f.px && back.icc == f.icc && back.warnings.empty());
+                if (gray && alpha && sample == SampleType::U8) {
+                    CHECK(!decodeJxl(std::span(bytes).first(bytes.size() / 2), back, error) && !error.empty());
+                    CHECK(back.px == f.px);
+                    f.icc.clear();
+                    const auto small = encodeJxl(f, 85, error);
+                    CHECK(isJxl(small) && decodeJxl(small, back, error));
+                    CHECK(back.format == f.format && back.alpha && !back.icc.empty());
+                }
+            }
+        }
+    }
+}
+
 static void testHeifFiles()
 {
     for (bool avif : {false, true}) {
@@ -27411,6 +27469,7 @@ int main()
     testColorLookupStack();
     testFlatImageFiles();
     testHeifFiles();
+    testJxlFiles();
     testLayeredTiff();
     testFlatImageDocument();
     testPathsToIllustrator();

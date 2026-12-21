@@ -203,3 +203,7 @@ Voir licenses/LICENSE-aom.txt et licenses/PATENTS-aom.txt.
 libwebp, Copyright (c) 2010, Google Inc. All rights reserved.
 Lecture et écriture WebP, y compris le décodage des images animées.
 Voir licenses/LICENSE-libwebp.txt.
+
+libjxl, Copyright (c) the JPEG XL Project Authors.
+Lecture et écriture des images JPEG XL.
+Voir licenses/LICENSE-libjxl.txt et licenses/PATENTS-libjxl.txt.

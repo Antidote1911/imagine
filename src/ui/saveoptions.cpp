@@ -95,38 +95,46 @@ QString sizeText(qint64 bytes)
     return tr("%1 Mo").arg(l.toString(bytes / (1024.0 * 1024.0), 'f', 1));
 }
 
-// ---------------------------------------------------------------- Options AVIF
+// ---------------------------------------------------------------- Options AVIF et JPEG XL
 
-bool askAvif(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options)
+bool askQuality(QWidget* parent, const img::Document& doc, Kind kind, int fallbackPercent, imageio::WriteOptions& options)
 {
+    const bool jxl = kind == Kind::Jxl;
+    const auto prefix = jxl ? QStringLiteral("jxl") : QStringLiteral("avif");
+    const auto key = QStringLiteral("saveOptions/") + prefix + QStringLiteral("Quality");
     QVBoxLayout* column = nullptr;
-    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options AVIF"), column));
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, jxl ? tr("Options JPEG XL") : tr("Options AVIF"), column));
     QSettings settings;
     auto* row = new QHBoxLayout;
     row->addWidget(new QLabel(tr("Qualité :")));
     auto* slider = new QSlider(Qt::Horizontal);
     auto* quality = new QSpinBox;
-    quality->setObjectName(QStringLiteral("avifQuality"));
+    quality->setObjectName(prefix + QStringLiteral("Quality"));
     quality->setRange(1, 100);
     quality->setSuffix(QStringLiteral(" %"));
     slider->setRange(1, 100);
     slider->setMinimumWidth(160);
     QObject::connect(slider, &QSlider::valueChanged, quality, &QSpinBox::setValue);
     QObject::connect(quality, &QSpinBox::valueChanged, slider, &QSlider::setValue);
-    quality->setValue(settings.value(QStringLiteral("saveOptions/avifQuality"), fallbackPercent).toInt());
+    quality->setValue(settings.value(key, jxl ? options.jxlQuality : fallbackPercent).toInt());
     row->addWidget(slider);
     row->addWidget(quality);
     column->addLayout(row);
     auto* profile = new QCheckBox(tr("Inclure le profil ICC"));
-    profile->setObjectName(QStringLiteral("avifProfile"));
+    profile->setObjectName(prefix + QStringLiteral("Profile"));
     profile->setChecked(options.embed);
     column->addWidget(profile);
-    const int bits = doc.color.format.sample == img::SampleType::U8 ? 8 : 10;
-    column->addWidget(new QLabel(tr("Image fusionnée en RVB, %1 bits par couche.").arg(bits)));
+    if (jxl) {
+        column->addWidget(new QLabel(tr("À 100 %, l’image fusionnée est enregistrée sans perte.")));
+    } else {
+        const int bits = doc.color.format.sample == img::SampleType::U8 ? 8 : 10;
+        column->addWidget(new QLabel(tr("Image fusionnée en RVB, %1 bits par couche.").arg(bits)));
+    }
     if (!finish(dlg.get(), column)) return false;
-    options.quality = quality->value();
+    if (jxl) options.jxlQuality = quality->value();
+    else options.quality = quality->value();
     options.embed = profile->isChecked();
-    settings.setValue(QStringLiteral("saveOptions/avifQuality"), options.quality);
+    settings.setValue(key, quality->value());
     return true;
 }
 
@@ -454,6 +462,7 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
     const QString s = suffix.toLower();
     if (isJpegSuffix(s)) return Kind::Jpeg;
     if (s == QLatin1String("avif")) return Kind::Avif;
+    if (s == QLatin1String("jxl")) return Kind::Jxl;
     if (s == QLatin1String("tif") || s == QLatin1String("tiff")) return Kind::Tiff;
     const img::RasterFormat raster = img::rasterFormatForSuffix(s.toStdString());
     if (raster == img::RasterFormat::Dds) return Kind::Dds;
@@ -478,9 +487,11 @@ JpegStart jpegStart(const img::Document& doc, int fallbackPercent)
 bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int fallbackPercent, imageio::WriteOptions& options,
          QColor foreground, QColor background)
 {
-    switch (kindFor(doc, suffix)) {
+    const Kind kind = kindFor(doc, suffix);
+    switch (kind) {
     case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options, foreground, background);
-    case Kind::Avif: return askAvif(parent, doc, fallbackPercent, options);
+    case Kind::Avif:
+    case Kind::Jxl: return askQuality(parent, doc, kind, fallbackPercent, options);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
     case Kind::Dds: return askDds(parent, doc, options);

@@ -1281,6 +1281,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
   limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
   EXIF passent par le lecteur Qt.
+- Imagine ouvre et enregistre les images fixes **JPEG XL** (`.jxl`) en RVB ou en niveaux de gris,
+  avec transparence, en 8, 16 ou 32 bits flottants par couche. Choisissez **Fichier › Enregistrer
+  une copie › JPEG XL**. La qualité **100 %** conserve sans perte les valeurs de l’image fusionnée.
+  Réduisez-la pour compresser davantage. Laissez **Inclure le profil ICC** coché pour conserver
+  le profil du document. Les animations et les couches supplémentaires séparées ne sont pas prises
+  en charge.
 - HEIF, HEIC et AVIF. Imagine ouvre l’image principale avec sa transparence et son profil ICC.
   Les sources 10 et 12 bits s’ouvrent en 16 bits. Les transferts HDR PQ et HLG ne sont pas reproduits.
 - Pour exporter en **AVIF**, choisissez **Fichier › Enregistrer une copie**, puis AVIF. Réglez la
