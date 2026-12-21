@@ -18,15 +18,15 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 76
-sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La version 0.31.0
+est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Panneau Styles.**
 
 - [ ] Proposer la vue en grille et conserver la vue choisie à la prochaine ouverture.
 
-### Depuis la version 0.30.0
+### Version 0.31.0
 
 - [x] Panneau Styles. Renommer les groupes et les styles de l’utilisateur
       avec F2 ou le menu contextuel. Vérifications en série 76.
