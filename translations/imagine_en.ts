@@ -27015,6 +27015,14 @@ Do you want to continue?</translation>
         <translation>DICOM: the number of RLE fragments does not match the frame count.</translation>
     </message>
     <message>
+        <source>DICOM : paramètres ou fragments JPEG de base invalides.</source>
+        <translation>DICOM: invalid baseline JPEG parameters or fragments.</translation>
+    </message>
+    <message>
+        <source>DICOM : image JPEG de base illisible.</source>
+        <translation>DICOM: cannot read a baseline JPEG frame.</translation>
+    </message>
+    <message>
         <source>DICOM : segment RLE illisible.</source>
         <translation>DICOM: cannot read an RLE segment.</translation>
     </message>

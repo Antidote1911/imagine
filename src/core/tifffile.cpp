@@ -1,7 +1,7 @@
 // TIFF à plat (règles de craft image-codecs, codecs/tiff) : lecture de la première image, en bandes ou en tuiles, 1 à 64
 // bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique dans les deux ordres, avec ou sans calques Photoshop.
 #include "imagefile.h"
-#include "tiffjpeg.h"
+#include "jpegpixels.h"
 #include "tifflayers.h"
 #include "translate.h"
 

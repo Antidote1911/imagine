@@ -41,8 +41,8 @@ inline std::vector<uint8_t> dicomFixture(const std::string& ts, bool explicitVr,
     return b;
 }
 
-// Un fragment par image, avec ou sans table de décalages de base.
-inline std::vector<uint8_t> dicomFragments(const std::vector<std::vector<uint8_t>>& frames, bool offsets)
+// Un ou deux fragments par image, avec ou sans table de décalages de base.
+inline std::vector<uint8_t> dicomFragments(const std::vector<std::vector<uint8_t>>& frames, bool offsets, bool split = false)
 {
     std::vector<uint8_t> b;
     const auto le32 = [&](uint32_t v) {
@@ -54,13 +54,21 @@ inline std::vector<uint8_t> dicomFragments(const std::vector<std::vector<uint8_t
     if (offsets) {
         for (const auto& frame : frames) {
             le32(pos);
-            pos += 8 + uint32_t(frame.size() + frame.size() % 2);
+            pos += (split ? 16 : 8) + uint32_t(frame.size() + frame.size() % 2);
         }
     }
     for (const auto& frame : frames) {
+        auto begin = frame.begin();
+        if (split) {
+            const auto cut = frame.size() / 4 * 2;
+            le32(0xe000fffe);
+            le32(uint32_t(cut));
+            b.insert(b.end(), begin, begin + cut);
+            begin += cut;
+        }
         le32(0xe000fffe);
-        le32(uint32_t(frame.size() + frame.size() % 2));
-        b.insert(b.end(), frame.begin(), frame.end());
+        le32(uint32_t(frame.end() - begin + frame.size() % 2));
+        b.insert(b.end(), begin, frame.end());
         if (b.size() % 2) b.push_back(0);
     }
     le32(0xe0ddfffe);

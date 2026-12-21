@@ -1,5 +1,6 @@
-#include "tiffjpeg.h"
+#include "jpegpixels.h"
 #include "imagefile.h"
+#include "rastercodecs.h"
 
 #include <climits>
 #include <csetjmp>
@@ -20,7 +21,7 @@ struct Decoder {
     ~Decoder() { jpeg_destroy_decompress(&jpeg); }
 
     bool read(std::span<const uint8_t> data, std::span<const uint8_t> tables, int width, int height,
-              int channels, bool ycbcr, std::span<uint8_t> pixels)
+              int channels, bool ycbcr, std::span<uint8_t> pixels, RasterImage* frame = nullptr)
     {
         jpeg.err = jpeg_std_error(&errors);
         jpeg.client_data = this;
@@ -38,7 +39,20 @@ struct Decoder {
         // Dans un TIFF, c'est PhotometricInterpretation qui départage RVB et YCbCr.
         // Les encres CMJN sont déjà dans le sens du TIFF (0 pour le papier).
         const auto color = channels == 1 ? JCS_GRAYSCALE : channels == 4 ? JCS_CMYK : JCS_RGB;
-        jpeg.jpeg_color_space = ycbcr ? JCS_YCbCr : color;
+        if (frame) {
+            if (jpeg.progressive_mode || jpeg.arith_code) return false;
+            // Une image DICOM peut annoncer RVB alors que le JPEG porte un marqueur JFIF.
+            // Sans indication dans le flux, retenir le modèle décrit par le fichier.
+            if (channels == 3 && !jpeg.saw_JFIF_marker && !jpeg.saw_Adobe_marker &&
+                !(jpeg.comp_info[0].component_id == 'R' && jpeg.comp_info[1].component_id == 'G' &&
+                  jpeg.comp_info[2].component_id == 'B'))
+                jpeg.jpeg_color_space = ycbcr ? JCS_YCbCr : JCS_RGB;
+            const auto layout = channels == 1 ? RasterImage::Layout::Gray : RasterImage::Layout::Rgb;
+            if (!frame->allocate(width, height, layout, RasterImage::Sample::U8)) return false;
+            pixels = frame->data;
+        } else {
+            jpeg.jpeg_color_space = ycbcr ? JCS_YCbCr : color;
+        }
         jpeg.out_color_space = color;
         // Photoshop répète chaque échantillon de magenta et de jaune dans ses TIFF CMJN
         // sous-échantillonnés. L'interpolation de libjpeg y introduirait des franges.
@@ -98,6 +112,15 @@ struct Encoder {
 };
 
 } // namespace
+
+bool decodeDicomJpeg(std::span<const uint8_t> data, int width, int height, int channels, bool ycbcr,
+                     RasterImage& frame)
+{
+    if (data.empty() || data.size() > ULONG_MAX || width <= 0 || height <= 0 ||
+        width > JPEG_MAX_DIMENSION || height > JPEG_MAX_DIMENSION || (channels != 1 && channels != 3)) return false;
+    Decoder decoder;
+    return decoder.read(data, {}, width, height, channels, ycbcr, {}, &frame);
+}
 
 bool supportsTiffJpeg(PixelFormat format, int width)
 {

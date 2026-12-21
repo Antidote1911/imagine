@@ -17,6 +17,7 @@
 #include "core/cameraraw.h"
 #include "core/rawfile.h"
 #include "core/heiffile.h"
+#include "core/jpegpixels.h"
 #include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/tifflayers.h"
@@ -1736,6 +1737,39 @@ static void testRasterDicom()
     color.insert(color.end(), {255, 24, 255, 57, 255, 98});
     CHECK(decodeDicom(dicomFixture(rle, true, 1, 1, 2, 3, 8, "RGB", dicomFragments({color}, false), "", true), t, err));
     CHECK(t.data == (std::vector<uint8_t>{24, 57, 98, 24, 57, 98}));
+    // JPEG de base, y compris les images à cheval sur plusieurs fragments.
+    const std::string jpeg = "1.2.840.10008.1.2.4.50";
+    const auto dark = encodeTiffJpeg(std::vector<uint8_t>(12, 32), 4, 3, 1, 12);
+    const auto light = encodeTiffJpeg(std::vector<uint8_t>(12, 220), 4, 3, 1, 12);
+    CHECK(!dark.empty() && !light.empty());
+    const auto grayJpeg = [&](const std::vector<uint8_t>& stream, std::string count = "2", uint16_t w = 4) {
+        return dicomFixture(jpeg, true, 0, 3, w, 1, 8, "MONOCHROME1", stream, count, true);
+    };
+    for (bool offsets : {false, true})
+        for (bool split : {false, true}) {
+            const auto stream = dicomFragments({dark, light}, offsets, split);
+            size_t seen = 0;
+            CHECK(decodeDicom(grayJpeg(stream), t, err, [&](size_t i, size_t count) {
+                CHECK(count == 2 && i == seen);
+                CHECK(t.layout == L::Gray && t.data == std::vector<uint8_t>(12, i ? 35 : 223));
+                ++seen;
+                return true;
+            }));
+            CHECK(seen == 2);
+            CHECK(!decodeDicom(grayJpeg(stream, "1"), t, err));
+            CHECK(!decodeDicom(grayJpeg(stream, "2", 3), t, err));
+        }
+    const auto red = encodeTiffJpeg(std::vector<uint8_t>{212, 20, 40, 212, 20, 40}, 2, 1, 3, 12);
+    const auto single = dicomFragments({red}, false, true);
+    CHECK(decodeDicom(dicomFixture(jpeg, true, 0, 1, 2, 3, 8, "YBR_FULL_422", single, "", true), t, err));
+    CHECK(t.layout == L::Rgb && t.data.size() == 6 && std::abs(t.data[0] - 212) <= 2 &&
+          std::abs(t.data[1] - 20) <= 2 && std::abs(t.data[2] - 40) <= 2);
+    CHECK(!decodeDicom(dicomFixture(jpeg, true, 0, 1, 2, 3, 16, "RGB", single, "", true), t, err));
+    CHECK(!decodeDicom(grayJpeg(dicomFragments({{0xff, 0xd8, 0xff, 0xd9}}, false), "1"), t, err));
+    auto invalidOffset = dicomFragments({light, dark}, true, true);
+    ++invalidOffset[12];
+    CHECK(!decodeDicom(grayJpeg(invalidOffset), t, err));
+    CHECK(!decodeDicom(packed(dicomFragments({first}, true, true), "1"), t, err));
     // Syntaxe inconnue et fichier tronqué.
     CHECK(!decodeDicom(dicomFixture("1.2.840.10008.1.2.4", true, 0, 1, 1, 1, 8, "MONOCHROME2", {0}), t, err) && err.find("1.2.840.10008.1.2.4") != std::string::npos);
     for (size_t cut : {size_t(0), size_t(128), size_t(140), mono.size() - 1}) CHECK(!decodeDicom(std::vector<uint8_t>(mono.begin(), mono.begin() + static_cast<std::ptrdiff_t>(cut)), t, err));

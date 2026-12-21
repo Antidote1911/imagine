@@ -131,7 +131,7 @@ add_library(imagine_core STATIC
     src/core/jp2file.h src/core/jp2file.cpp
     src/core/jxlfile.h src/core/jxlfile.cpp
     src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/tifflayers.cpp src/core/tifflayers.h src/core/hdrfile.cpp
-    src/core/tiffjpeg.h src/core/tiffjpeg.cpp
+    src/core/jpegpixels.h src/core/jpegpixels.cpp
     src/core/blend.h      src/core/blend.cpp src/core/paintnetblend.h
     src/core/blendnative.h src/core/blendnative.cpp
     src/core/layer.h

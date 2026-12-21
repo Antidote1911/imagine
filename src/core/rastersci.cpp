@@ -1,6 +1,7 @@
 // FITS et DICOM, les formats scientifiques et médicaux (craft image-codecs : codecs/fits.rs et codecs/dicom.rs)
 #include "rastercodecs.h"
 #include "number.h"
+#include "jpegpixels.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -427,33 +428,71 @@ bool dicomSkipUndefined(DicomCursor& c, const DicomSyntax& syn, std::string& err
     return true;
 }
 
-// En RLE DICOM, chaque image tient dans un seul fragment. Les décalages de la
-// table facultative partent de la balise du premier fragment, en-têtes compris.
-bool dicomRleFragments(DicomCursor& cursor, std::vector<std::span<const uint8_t>>& fragments)
-{
-    uint16_t group, element;
-    uint32_t length;
-    const auto item = [&] {
-        return cursor.u16(group) && group == 0xfffe && cursor.u16(element) && cursor.u32(length);
-    };
-    if (!item() || element != 0xe000 || length % 4) return false;
-    auto offsets = cursor;
-    if (!cursor.skip(length)) return false;
-    const size_t count = length / 4, start = cursor.pos;
-    while (true) {
-        const size_t offset = cursor.pos - start;
-        if (!item()) return false;
-        if (element == 0xe0dd) return !length && !fragments.empty() && (!count || count == fragments.size());
-        if (element != 0xe000 || length < 64 || length % 2) return false;
-        if (count) {
-            uint32_t expected;
-            if (fragments.size() >= count || !offsets.u32(expected) || expected != offset) return false;
-        }
-        const size_t at = cursor.pos;
+// Les décalages de la table de base partent de la balise du premier fragment,
+// en-têtes compris. RLE impose un fragment par image, JPEG en accepte plusieurs.
+struct DicomFragments {
+    std::vector<std::span<const uint8_t>> parts;
+    std::vector<size_t> first;
+
+    bool read(DicomCursor& cursor)
+    {
+        uint16_t group, element;
+        uint32_t length;
+        const auto item = [&] {
+            return cursor.u16(group) && group == 0xfffe && cursor.u16(element) && cursor.u32(length);
+        };
+        if (!parts.empty() || !item() || element != 0xe000 || length % 4) return false;
+        auto offsets = cursor;
         if (!cursor.skip(length)) return false;
-        fragments.emplace_back(cursor.b.data() + at, length);
+        const size_t count = length / 4, start = cursor.pos;
+        uint32_t next = 0;
+        if (count && (!offsets.u32(next) || next != 0)) return false;
+        while (true) {
+            const size_t offset = cursor.pos - start;
+            if (!item()) return false;
+            if (element == 0xe0dd) return !length && !parts.empty() && first.size() == count;
+            if (element != 0xe000 || !length || length % 2) return false;
+            if (first.size() < count) {
+                if (offset > next) return false;
+                if (offset == next) {
+                    first.push_back(parts.size());
+                    if (first.size() < count && (!offsets.u32(next) || next <= offset)) return false;
+                }
+            }
+            const size_t at = cursor.pos;
+            if (!cursor.skip(length)) return false;
+            parts.emplace_back(cursor.b.data() + at, length);
+        }
     }
-}
+
+    bool indexJpeg(size_t frames)
+    {
+        if (frames > parts.size()) return false;
+        if (first.empty()) {
+            // Table vide. Chaque fin de flux JPEG peut être suivie d'un octet
+            // de remplissage pour obtenir la longueur paire exigée par DICOM.
+            first.push_back(0);
+            for (size_t i = 1; i < parts.size(); ++i) {
+                const auto part = parts[i - 1];
+                const size_t end = part.size() - (part.back() == 0);
+                if (end >= 2 && part[end - 2] == 0xff && part[end - 1] == 0xd9 &&
+                    parts[i][0] == 0xff && parts[i][1] == 0xd8) first.push_back(i);
+            }
+        }
+        if (first.size() != frames) return false;
+        first.push_back(parts.size());
+        return true;
+    }
+
+    std::span<const uint8_t> image(size_t i, std::vector<uint8_t>& joined) const
+    {
+        const size_t begin = first[i], end = first[i + 1];
+        if (end == begin + 1) return parts[begin];
+        joined.clear();
+        for (size_t j = begin; j < end; ++j) joined.insert(joined.end(), parts[j].begin(), parts[j].end());
+        return joined;
+    }
+};
 
 // DICOM PS3.5, annexe G. Un plan par octet de composante, poids fort en premier.
 // Reconstituer directement les pixels entrelacés petit-boutistes avant normalisation.
@@ -678,9 +717,11 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     }
     DicomSyntax syn{false, false}; // sans méta : VR implicite petit-boutiste, l'ancien défaut
     const bool rle = ts && *ts == "1.2.840.10008.1.2.5";
+    const bool jpeg = ts && *ts == "1.2.840.10008.1.2.4.50";
+    const bool compressed = rle || jpeg;
     if (ts) {
         if (*ts == "1.2.840.10008.1.2") syn = {false, false};
-        else if (*ts == "1.2.840.10008.1.2.1" || rle) syn = {false, true};
+        else if (*ts == "1.2.840.10008.1.2.1" || compressed) syn = {false, true};
         else if (*ts == "1.2.840.10008.1.2.2") syn = {true, true};
         else return fail(error, "DICOM : syntaxe de transfert " + *ts + " non prise en charge.");
     }
@@ -688,14 +729,14 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
         size_t start, len;
     };
     std::map<std::pair<uint16_t, uint16_t>, Elem> tags;
-    std::vector<std::span<const uint8_t>> fragments;
+    DicomFragments fragments;
     DicomCursor d{b, dataStart, syn.big};
     while (d.pos < b.size()) {
         DicomHead h;
         if (!dicomHead(d, syn, h, error)) return false;
         if (h.length == kUndefined) {
             if (h.group == 0x7fe0 && h.element == 0x0010) {
-                if (!rle || !fragments.empty() || !dicomRleFragments(d, fragments))
+                if (!compressed || !fragments.read(d))
                     return fail(error, translate("core", "DICOM : fragments de pixels illisibles."));
                 continue;
             }
@@ -726,11 +767,12 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     if (pi == tags.end()) return fail(error, "DICOM : PhotometricInterpretation (0028,0004) manque.");
     const std::string photometric = dicomText(b, pi->second.start, pi->second.len);
     const auto pixel = tags.find({0x7fe0, 0x0010});
-    if (rle ? fragments.empty() || pixel != tags.end() : pixel == tags.end())
+    if (compressed ? fragments.parts.empty() || pixel != tags.end() : pixel == tags.end())
         return fail(error, translate("core", "DICOM : données de pixels absentes ou incompatibles avec la compression."));
     if ((bits != 8 && bits != 16) || stored < 1 || stored > 16)
         return fail(error, "DICOM : échantillons de " + std::to_string(bits) + " bits alloués et " + std::to_string(stored) + " bits gardés non pris en charge.");
-    const bool mono = photometric == "MONOCHROME1" || photometric == "MONOCHROME2", rgb = photometric == "RGB", ybr = photometric == "YBR_FULL";
+    const bool mono = photometric == "MONOCHROME1" || photometric == "MONOCHROME2", rgb = photometric == "RGB";
+    const bool ybr = photometric == "YBR_FULL" || (jpeg && photometric == "YBR_FULL_422");
     if (!(mono || rgb || ybr)) return fail(error, "DICOM : interprétation photométrique " + photometric + " non prise en charge.");
     if (samples != (mono ? 1u : 3u)) return fail(error, "DICOM : " + std::to_string(samples) + " échantillons par pixel avec " + photometric + " non pris en charge.");
     if (ybr && bits != 8) return fail(error, "DICOM : " + photometric + " sur " + std::to_string(bits) + " bits non pris en charge (8 bits seulement).");
@@ -750,11 +792,26 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     // Les images se suivent sans remplissage intermédiaire. Ne pas lire les balises
     // suivantes comme des pixels si la longueur de Pixel Data est insuffisante.
     const size_t frameBytes = n * bytesPer;
+    if (jpeg) {
+        if (bits != 8 || stored != 8 || high != 7 || isSigned || !fragments.indexJpeg(frames))
+            return fail(error, translate("core", "DICOM : paramètres ou fragments JPEG de base invalides."));
+        std::vector<uint8_t> joined;
+        for (size_t i = 0; i < frames; ++i) {
+            if (!decodeDicomJpeg(fragments.image(i, joined), int(cols), int(rows), int(samples), ybr, out))
+                return fail(error, translate("core", "DICOM : image JPEG de base illisible."));
+            if (photometric == "MONOCHROME1")
+                for (uint8_t& v : out.data) v = 255 - v;
+            if (!frame) break;
+            if (!frame(i, frames)) return false;
+        }
+        return true;
+    }
     if (rle) {
-        if (fragments.size() != frames) return fail(error, translate("core", "DICOM : le nombre de fragments RLE ne correspond pas au nombre d’images."));
+        if (fragments.parts.size() != frames || (!fragments.first.empty() && fragments.first.size() != frames))
+            return fail(error, translate("core", "DICOM : le nombre de fragments RLE ne correspond pas au nombre d’images."));
         // Deux octets au minimum par suite de 128 valeurs, par ligne et par segment.
         const size_t minimum = 64 + ((cols + 127) / 128) * 2 * rows * samples * bytesPer;
-        for (const auto& fragment : fragments)
+        for (const auto& fragment : fragments.parts)
             if (fragment.size() < minimum) return fail(error, translate("core", "DICOM : pixels tronqués."));
     } else if (frames > pixel->second.len / frameBytes) return fail(error, translate("core", "DICOM : pixels tronqués."));
     if (!out.allocate(static_cast<int>(cols), static_cast<int>(rows), layout, sample)) return fail(error, "Image trop grande.");
@@ -781,7 +838,7 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
         else out.setU16(at++, static_cast<uint16_t>(std::lround(x * 65535.0)));
     };
     for (size_t i = 0; i < frames; ++i) {
-        if (rle && !dicomRleFrame(fragments[i], cols, rows, bytesPer, samples, out.data))
+        if (rle && !dicomRleFrame(fragments.parts[i], cols, rows, bytesPer, samples, out.data))
             return fail(error, translate("core", "DICOM : segment RLE illisible."));
         at = 0;
         for (size_t p = 0; p < pixels; ++p) {
