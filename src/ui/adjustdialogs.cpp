@@ -2473,7 +2473,9 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::SelectiveColor));
     const Shared<bool> loading(false);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     auto* colors = new QComboBox;
     colors->setObjectName(QStringLiteral("colors"));
     colors->addItems({QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"), QObject::tr("Bleus"), QObject::tr("Magentas"),
@@ -2484,9 +2486,6 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     for (int i = 0; i < 4; ++i) {
         fields[i] = dlg.addSlider(inks[i], -100, 100, 0);
         fields[i]->setSuffix(QStringLiteral(" %"));
-        QObject::connect(fields[i], &QDoubleSpinBox::valueChanged, &dlg, [=](double v) {
-            if (!loading) state->selective[std::max(0, colors->currentIndex())][i] = static_cast<float>(v);
-        });
     }
     QObject::connect(colors, &QComboBox::currentIndexChanged, &dlg, [=](int c) {
         loading = true;
@@ -2506,17 +2505,54 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     ml->addWidget(absolute);
     ml->addStretch(1);
     dlg.addRow(method);
-    QObject::connect(relative, &QRadioButton::toggled, &dlg, [=, &dlg](bool on) {
-        state->relative = on;
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->setObjectName(QStringLiteral("selectiveRecorded"));
+    recorded->hide();
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto edited = [=, &dlg] {
+        adjustmentpresets::edited(presets);
+        record();
         dlg.changed();
+    };
+    for (int i = 0; i < 4; ++i) {
+        QObject::connect(fields[i], &QDoubleSpinBox::valueChanged, &dlg, [=](double v) {
+            if (loading) return;
+            state->selective[std::max(0, colors->currentIndex())][i] = static_cast<float>(v);
+            edited();
+        });
+    }
+    QObject::connect(relative, &QRadioButton::toggled, &dlg, [=](bool on) {
+        if (loading) return;
+        state->relative = on;
+        edited();
     });
+    const auto apply = [=, &dlg](const Adjustment& a) {
+        *state = a;
+        loading = true;
+        (a.relative ? relative : absolute)->setChecked(true);
+        loading = false;
+        colors->currentIndexChanged(colors->currentIndex());
+        record();
+        dlg.changed();
+    };
+    const auto current = [state] { return *state; };
+    adjustmentpresets::selective(presets, current, apply);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::SelectiveColor) return;
+        adjustmentpresets::edited(presets);
+        apply(*a);
+    });
+    record();
     dlg.setReset([=] {
-        *state = Adjustment{.kind = Adjustment::Kind::SelectiveColor};
-        relative->setChecked(true);
-        if (colors->currentIndex() == 0) colors->currentIndexChanged(0);
-        else colors->setCurrentIndex(0);
+        colors->setCurrentIndex(0);
+        apply(Adjustment{.kind = Adjustment::Kind::SelectiveColor});
+        presets->findChild<QComboBox*>()->setCurrentIndex(0);
     });
-    dlg.setAdjustment([state] { return *state; });
+    dlg.setAdjustment(current);
     return dlg.run(QObject::tr("Correction sélective"));
 }
 

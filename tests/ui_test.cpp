@@ -40616,10 +40616,20 @@ private slots:
                 QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
             });
         };
-        for (const bool mixer : {true, false}) {
-            const auto key = mixer ? QStringLiteral("channelMixer/rgb") : QStringLiteral("exposure/presets");
-            const auto prefix = mixer ? QStringLiteral("mixerPreset") : QStringLiteral("exposurePreset");
-            const auto ext = mixer ? QStringLiteral(".cha") : QStringLiteral(".eap");
+        using Kind = img::Adjustment::Kind;
+        struct Case {
+            Kind kind;
+            const char *key, *prefix, *ext, *command;
+            int fields, count;
+        };
+        for (const auto& test : {
+                 Case{Kind::ChannelMixer, "channelMixer/rgb", "mixerPreset", ".cha", "channelMixer", 4, 8},
+                 Case{Kind::Exposure, "exposure/presets", "exposurePreset", ".eap", "exposure", 3, 6},
+                 Case{Kind::SelectiveColor, "selectiveColor/presets", "selectivePreset", ".asv", "selectiveColor", 4, 2}}) {
+            const bool mixer = test.kind == Kind::ChannelMixer, selective = test.kind == Kind::SelectiveColor;
+            const auto key = QString::fromLatin1(test.key);
+            const auto prefix = QString::fromLatin1(test.prefix);
+            const auto ext = QString::fromLatin1(test.ext);
             const auto path = dir.filePath(QStringLiteral("Essai") + ext);
             const auto copy = dir.filePath(QStringLiteral("Copie") + ext);
             QSettings settings;
@@ -40629,16 +40639,29 @@ private slots:
                 if (previous.isValid()) settings.setValue(key, previous);
                 else settings.remove(key);
             });
-            using Kind = img::Adjustment::Kind;
-            img::Adjustment mix{.kind = Kind::ChannelMixer};
-            mix.mixer = {{{.90f, -.17f, .21f, -.13f}, {.28f, .40f, .65f, -.01f}, {.88f, -.02f, 1.11f, .02f}}};
-            const auto raw = mixer ? img::writeCha(mix) : img::writeEap({.kind = Kind::Exposure, .exposure = -1.501f, .offset = .12503f, .gamma = 2.504f});
+            const auto data = [&]() -> std::vector<uint8_t> {
+                img::Adjustment a{.kind = test.kind};
+                if (mixer) {
+                    a.mixer = {{{.90f, -.17f, .21f, -.13f}, {.28f, .40f, .65f, -.01f}, {.88f, -.02f, 1.11f, .02f}}};
+                    return img::writeCha(a);
+                }
+                if (selective) {
+                    a.relative = false;
+                    a.selective[0] = {-18, 8, 39, 12};
+                    a.selective[7] = {23, -10, -71, 5};
+                    a.selective[8] = {1, 21, -22, 89};
+                    return img::writeAsv(a);
+                }
+                return img::writeEap({.kind = Kind::Exposure, .exposure = -1.501f, .offset = .12503f, .gamma = 2.504f});
+            };
+            const auto raw = data();
+            QVERIFY(!raw.empty());
             const QByteArray bytes(reinterpret_cast<const char*>(raw.data()), qsizetype(raw.size()));
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly));
             QCOMPARE(file.write(bytes), bytes.size());
             file.close();
-            auto* command = w.command(mixer ? QStringLiteral("image.adjustments.channelMixer") : QStringLiteral("image.adjustments.exposure"));
+            auto* command = w.command(QStringLiteral("image.adjustments.") + QString::fromLatin1(test.command));
             QTimer::singleShot(0, &w, [&] {
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dialog);
@@ -40649,11 +40672,13 @@ private slots:
                 auto* save = dialog->findChild<QAction*>(prefix + QStringLiteral("Save"));
                 const auto fields = dialog->findChildren<QDoubleSpinBox*>();
                 QVERIFY(names && remove && load && save && !remove->isEnabled());
-                QCOMPARE(fields.size(), mixer ? 4 : 3);
-                QCOMPARE(names->count(), mixer ? 8 : 6);
+                QCOMPARE(fields.size(), test.fields);
+                QCOMPARE(names->count(), test.count);
                 QCOMPARE(names->currentIndex(), 0);
-                names->setCurrentIndex(1);
-                QCOMPARE(fields[0]->value(), mixer ? -70. : -1.);
+                if (!selective) {
+                    names->setCurrentIndex(1);
+                    QCOMPARE(fields[0]->value(), mixer ? -70. : -1.);
+                }
                 if (mixer) {
                     QVERIFY(dialog->findChild<QCheckBox*>("monochrome")->isChecked());
                     QCOMPARE(fields[1]->value(), 200.);
@@ -40670,6 +40695,13 @@ private slots:
                     dialog->findChild<QComboBox*>("output")->setCurrentIndex(2);
                     QCOMPARE(fields[2]->value(), 111.);
                     QCOMPARE(fields[3]->value(), 2.);
+                    QCOMPARE(names->currentText(), QStringLiteral("Essai"));
+                } else if (selective) {
+                    QVERIFY(dialog->findChild<QRadioButton*>("absolute")->isChecked());
+                    QCOMPARE(fields[0]->value(), -18.);
+                    dialog->findChild<QComboBox*>("colors")->setCurrentIndex(8);
+                    QCOMPARE(fields[2]->value(), -22.);
+                    QCOMPARE(fields[3]->value(), 89.);
                     QCOMPARE(names->currentText(), QStringLiteral("Essai"));
                 } else {
                     QCOMPARE(fields[0]->value(), -1.5);
@@ -40704,7 +40736,7 @@ private slots:
                 QVERIFY(dialog);
                 const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
                 auto* names = dialog->findChild<QComboBox*>(prefix);
-                QCOMPARE(names->count(), mixer ? 9 : 7);
+                QCOMPARE(names->count(), test.count + 1);
                 names->setCurrentIndex(names->findText(QStringLiteral("Essai")));
                 dialog->accept();
             });

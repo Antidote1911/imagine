@@ -18499,6 +18499,30 @@ static void testAdjustmentPresets()
     exposure.gamma = 0;
     CHECK(img::writeEap(exposure).empty());
     CHECK(img::writeCha(exposure).empty() && img::writeEap(mix).empty());
+
+    img::Adjustment colors{.kind = Kind::SelectiveColor, .relative = false};
+    int value = -88;
+    for (auto& range : colors.selective)
+        for (auto& v : range) {
+            v = static_cast<float>(value);
+            value += 5;
+        }
+    auto asv = img::writeAsv(colors);
+    CHECK(asv.size() == 84 && asv[1] == 1 && asv[3] == 1 && asv[12] == 255 && asv[13] == 168 && asv[83] == 87);
+    auto read = img::readAsv(asv);
+    CHECK(read && !read->relative && read->selective == colors.selective);
+    for (size_t size = 0; size < asv.size(); ++size) CHECK(!img::readAsv(std::span(asv).first(size)));
+    asv[3] = 0;
+    asv[5] = 10;
+    read = img::readAsv(asv);
+    CHECK(read && read->relative && img::writeAsv(*read)[5] == 0);
+    for (int i : {1, 3, 83}) {
+        auto wrong = asv;
+        wrong[i] = 101;
+        CHECK(!img::readAsv(wrong));
+    }
+    colors.selective[2][3] = -101;
+    CHECK(img::writeAsv(colors).empty());
 }
 
 static void testLevelsFiles()

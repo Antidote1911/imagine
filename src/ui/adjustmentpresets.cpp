@@ -243,6 +243,18 @@ void exposure(QWidget* row, Current current, Apply apply)
               [](const QByteArray& data) { return img::readEap(asSpan(data)); }});
 }
 
+void selective(QWidget* row, Current current, Apply apply)
+{
+    const auto encode = [](const Adjustment& a) { return bytes(img::writeAsv(a)); };
+    const Items items{{QObject::tr("Par défaut"), encode(Adjustment{.kind = Kind::SelectiveColor})}};
+    populate(row, current, apply, items,
+             {QStringLiteral("selectiveColor/presets"), QStringLiteral("selectivePreset"), QObject::tr("Paramètres prédéfinis de Correction sélective"),
+              QStringLiteral("Correction.asv"), QObject::tr("Correction sélective Photoshop (*.asv)"),
+              QObject::tr("Les corrections doivent être comprises entre −100 et 100 %."),
+              QObject::tr("Ce fichier de correction sélective est invalide."), img::kAsvBytes, encode,
+              [](const QByteArray& data) { return img::readAsv(asSpan(data)); }});
+}
+
 void edited(QWidget* row)
 {
     if (auto* names = row->findChild<QComboBox*>()) names->setCurrentIndex(names->count() - 1);

@@ -934,6 +934,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Exposition**, la roue dentée permet d’échanger des préréglages Photoshop
   (`.eap`). Imagine conserve la précision des valeurs du fichier pour les champs
   que vous ne modifiez pas. Retirer un préréglage de la liste conserve son fichier.
+- Dans **Correction sélective**, chargez et enregistrez les fichiers Photoshop
+  (`.asv`) depuis la roue dentée. Chaque préréglage conserve la méthode relative
+  ou absolue et les quatre valeurs d’encre de chacune des neuf gammes de couleurs.
 - Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
   PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
   utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.

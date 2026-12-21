@@ -846,6 +846,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Exposure**, use the gear menu to load and save Photoshop presets (`.eap`).
   Imagine keeps the full precision of each value until you edit that field.
   Removing a preset from the list leaves its file on disk.
+- In **Selective Color**, use the gear menu to load and save Photoshop presets
+  (`.asv`). Each preset keeps the relative or absolute method and the four ink
+  values for each of the nine color ranges.
 - In **Curves**, use the gear menu to load and save PhotoCraft presets (`.pcrv`)
   or Photoshop point curves (`.acv`). ACV files use 2 to 19 points per channel
   with integer coordinates from 0 to 255. Choose PhotoCraft or **Photoshop Pencil Curves**

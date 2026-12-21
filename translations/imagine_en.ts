@@ -18970,6 +18970,22 @@ Do you want to continue?</translation>
         <translation>This exposure file is invalid.</translation>
     </message>
     <message>
+        <source>Paramètres prédéfinis de Correction sélective</source>
+        <translation>Selective Color Presets</translation>
+    </message>
+    <message>
+        <source>Correction sélective Photoshop (*.asv)</source>
+        <translation>Photoshop Selective Color (*.asv)</translation>
+    </message>
+    <message>
+        <source>Les corrections doivent être comprises entre −100 et 100 %.</source>
+        <translation>Adjustments must be between −100 and 100%.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de correction sélective est invalide.</source>
+        <translation>This selective color file is invalid.</translation>
+    </message>
+    <message>
         <source>Paramètres prédéfinis de Niveaux</source>
         <translation>Levels Presets</translation>
     </message>

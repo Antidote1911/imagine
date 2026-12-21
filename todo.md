@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correction sélective.**
+**Prochain point photo — Teinte/Saturation.**
 
-- [ ] Enregistrer et charger les neuf gammes de couleurs et la méthode dans les fichiers Photoshop `.asv`.
+- [ ] Échanger les préréglages Photoshop `.ahu` avec leurs six plages de teinte.
 
 ### Depuis la version 0.32.0
+
+- [x] Correction sélective. Échange des fichiers Photoshop `.asv` et
+      enregistrement de toutes les gammes dans les actions. Vérifications en série 106.
 
 - [x] Exposition. Échanger les préréglages Photoshop `.eap`. Vérifications en série 105.
 
@@ -4631,6 +4634,16 @@ Dans les autres cas, la première est la table composite.
   exposition −1,5, décalage 0,125 et gamma 2,5 passent l’aller-retour
   à l’octet près. Photoshop a aussi réenregistré le fichier de contrôle
   sans changement.
+
+**Série 106.** Image › Réglages › Correction sélective.
+
+- La roue dentée charge et enregistre la méthode et les 36 valeurs des
+  neuf gammes dans un fichier Photoshop `.asv`. Changer la gamme affichée
+  garde le préréglage actif. Modifier une valeur ou la méthode passe à
+  « Personnalisé ». Une action rejoue ces valeurs sans dépendre de la liste.
+- Les fichiers de contrôle relatif et absolu produits par Imagine concordent
+  à l’octet près avec les fichiers réenregistrés par Photoshop 28.1, y
+  compris la remise à zéro des quatre entrées réservées du premier groupe.
 
 ### PSD et PSB, ce qui reste
 

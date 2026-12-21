@@ -1,6 +1,7 @@
 #include "adobepresets.h"
 
 #include "psd/psdio.h"
+#include "psd/psdstyle.h"
 
 #include <cmath>
 
@@ -13,6 +14,14 @@ using Space = Adjustment::ToneSpace;
 bool validExposure(const Adjustment& a)
 {
     return a.exposure >= -20 && a.exposure <= 20 && a.offset >= -.5f && a.offset <= .5f && a.gamma >= .01f && a.gamma <= 9.99f;
+}
+
+bool validSelective(const Adjustment& a)
+{
+    for (const auto& range : a.selective)
+        for (const float v : range)
+            if (!(v >= -100 && v <= 100)) return false;
+    return true;
 }
 
 } // namespace
@@ -75,6 +84,22 @@ std::vector<uint8_t> writeEap(const Adjustment& a)
     w.f32(a.offset);
     w.f32(a.gamma);
     return std::move(w.out);
+}
+
+// Le fichier ASV reprend le bloc « selc » du PSD. Photoshop ignore la première
+// ligne réservée et la remet à zéro quand il réenregistre le réglage.
+std::optional<Adjustment> readAsv(std::span<const uint8_t> bytes)
+{
+    if (bytes.size() != kAsvBytes || bytes[2] || bytes[3] > 1) return {};
+    auto a = psd::parseAdjustment("selc", bytes, nullptr, {});
+    if (!a || !validSelective(*a)) return {};
+    return a;
+}
+
+std::vector<uint8_t> writeAsv(const Adjustment& a)
+{
+    if (a.kind != Kind::SelectiveColor || !validSelective(a)) return {};
+    return *psd::writeAdjustment(a, {}).front().data;
 }
 
 } // namespace img
