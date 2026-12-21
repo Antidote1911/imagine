@@ -1233,9 +1233,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   supplémentaires d’étalonnage et de vignettage de Camera Raw sont propres à Imagine.
 - Les formes sans fond restent vectorielles. Les contours peuvent conserver un dégradé ou un motif.
   Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.
-- Dans les fichiers PSD et PSB, Imagine et PhotoCraft retrouvent les cadres modifiables avec leur image,
-  leur tracé, leur masque de fusion et leur contour de couleur unie. Les autres lecteurs voient des groupes,
-  un masque vectoriel et un contour séparé. Le format natif des cadres de Photoshop reste à vérifier.
+- Dans les fichiers PSD et PSB, Imagine reconnaît les cadres de Photoshop, vides ou avec une image.
+  Après modification du tracé ou du contour dans Imagine, Photoshop retrouve un cadre modifiable.
+  Le lissage des contours courbes peut différer. Les cadres créés dans Imagine ou PhotoCraft conservent
+  leur image, leur tracé, leur masque de fusion et leur contour dans des groupes avec un masque vectoriel
+  et un contour séparé.
 - Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),
   positions, noms, opacité, visibilité, modes de fusion (noms SVG et Krita) et verrous ; les autres calques sont enregistrés
   comme leurs pixels, masques appliqués

@@ -1130,9 +1130,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   vignette settings are specific to Imagine.
 - Unfilled shapes remain editable. Strokes can retain a gradient or pattern. Type on a path keeps its
   path reference in the PSD. Imagine displays a straight baseline during editing.
-- In PSD and PSB files, Imagine and PhotoCraft can reopen editable frames, including their image,
-  clipping path, layer mask and solid-color stroke. Other readers see editable groups, a vector mask
-  and a separate border. Photoshop’s native Frame layer format remains unverified.
+- Imagine opens Photoshop frames in PSD and PSB files, either empty or containing an image.
+  After you edit the path or stroke in Imagine, Photoshop can still edit the frame. Curved strokes
+  can differ slightly at the edges. Frames created in Imagine or PhotoCraft keep their image,
+  clipping path, layer mask and stroke in groups with a vector mask and a separate border.
 - OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
   opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied
 - Krita files (`.kra`, `.krz`): opened with their paint layers (RGB and grayscale, 8 and 16 bits), groups, transparency masks,

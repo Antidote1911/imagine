@@ -29,7 +29,7 @@ constexpr std::string_view kRegenerated[] = {"luni", "lyid", "lsct", "lsdk", "iO
 // réglage que nous ne connaissons pas.
 constexpr std::string_view kLayerInfo[] = {"luni", "lyid", "lnsr", "lsct", "lsdk", "lspf", "lclr", "iOpa", "clbl", "infx", "knko", "tsly", "lmgm",
                                            "vmgm", "brst", "shmd", "fxrp", "lfx2", "lfxs", "lmfx", "lrFX", "lyvr", "sn2P", "cust", "CgEd", "vmsk",
-                                           "vsms", "vogk", "vowv", "vstk", "vscg", "artb", "artd", "abdd", "FMsk", "PxSc", "PxSD", "cinf", "ffxi",
+                                           "vsms", "vogk", "vowv", "vstk", "vscg", "frgb", "artb", "artd", "abdd", "FMsk", "PxSc", "PxSD", "cinf", "ffxi",
                                            "shpa", "anFX", "SoCo", "GdFl", "PtFl", "TySh", "tySh", "SoLd", "SoLE", "PlLd", "plLd"};
 
 template <class List> bool holds(const List& list, std::string_view key) { return std::find(std::begin(list), std::end(list), key) != std::end(list); }
@@ -511,6 +511,15 @@ void Reading::layers()
             l.vmask->path = std::move(info.path);
             l.vmask->inverted = info.inverted;
             l.stroke = std::move(info.stroke);
+        } else if (l.group && l.vmask && !l.artboard && start[i] < i && i - start[i] <= 2 && !l.vmask->path.empty()) {
+            // Cadre natif, vide ou avec une image. Le rectangle frgb n'est que
+            // l'encombrement : même après rotation, le tracé vsms fait foi.
+            if (const auto* tag = r.block("frgb"); tag && readPhotoshopFrame(*tag->data)) {
+                l.frame = true;
+                l.expanded = false;
+                if (const auto* b = r.block("vstk"))
+                    if (auto parsed = parseStroke(*b->data, in_.ctx)) l.stroke = std::move(parsed->stroke);
+            }
         }
         if (l.group && depth > 0) --depth;
         l.depth = depth;

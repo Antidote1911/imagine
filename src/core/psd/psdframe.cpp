@@ -1,5 +1,5 @@
-// Format pcFr de PhotoCraft (crates/doc/src/frame.rs et vector.rs). Le tracé se trouve
-// dans le carré unité et la matrice le place dans le document.
+// Cadres frgb de Photoshop et pcFr de PhotoCraft (crates/doc/src/frame.rs et vector.rs).
+// Dans pcFr, le tracé se trouve dans le carré unité et la matrice le place dans le document.
 #include "psdmap.h"
 
 #include "../json.h"
@@ -86,7 +86,111 @@ bool readStroke(const J& item, ShapeStroke& s)
     s.opacity *= static_cast<float>(alpha.toNumber());
     return true;
 }
+
+// Photoshop régénère vsms à partir de cette seconde copie du tracé quand il
+// ouvre un cadre libre. Les coordonnées du descripteur sont en pixels.
+std::optional<Descriptor> framePath(const Path& path)
+{
+    const auto point = [](PathPoint p) {
+        return Value::obj(Descriptor("Pnt ").with("Hrzn", Value::unit("#Pxl", p.x)).with("Vrtc", Value::unit("#Pxl", p.y)));
+    };
+    constexpr const char* operations[] = {"Add ", "Sbtr", "Intr", "xor"};
+    std::vector<Value> components;
+    size_t count = 0;
+    for (const Subpath& sub : path.subpaths) {
+        count += sub.knots.size();
+        if (!sub.closed || sub.knots.empty() || count > 16384) return {};
+        std::vector<Value> knots;
+        for (const auto& k : sub.knots) {
+            Descriptor knot("Pthp");
+            knot.with("Anch", point(k.anchor));
+            if (k.smooth || k.in != k.anchor || k.out != k.anchor)
+                knot.with("Fwd ", point(k.out)).with("Bwd ", point(k.in)).with("Smoo", Value::boolean(k.smooth));
+            knots.push_back(Value::obj(std::move(knot)));
+        }
+        Descriptor part("Sbpl");
+        part.with("Clsp", Value::boolean(true)).with("Pts ", Value::listOf(std::move(knots)));
+        Descriptor component("PaCm");
+        component.with("shapeOperation", Value::enumeration("shapeOperation", operations[int(sub.op)]))
+            .with("SbpL", Value::listOf({Value::obj(std::move(part))}));
+        components.push_back(Value::obj(std::move(component)));
+    }
+    Descriptor d("pathClass");
+    d.with("pathComponents", Value::listOf(std::move(components)));
+    return d;
+}
 } // namespace
+
+std::optional<Descriptor> readPhotoshopFrame(View data)
+{
+    if (data.size() > kMaxFrameBytes) return {};
+    auto d = versionedPrefix(data);
+    if (!d || d->classId != "framedGroup") return {};
+    const auto* type = d->get("framedGroupType");
+    const auto* rect = d->obj("framedGroupRect");
+    if (!type || type->type != Value::Type::Integer || type->number < 1 || type->number > 4 ||
+        !rect || rect->classId != "classFloatRect") return {};
+    for (const char* key : {"Left", "Top ", "Rght", "Btom"}) {
+        const auto* v = rect->get(key);
+        if (!v || v->type != Value::Type::Double || !finite(v->number, 600000)) return {};
+    }
+    if (rect->number("Left", 0) >= rect->number("Rght", 0) || rect->number("Top ", 0) >= rect->number("Btom", 0)) return {};
+    return d;
+}
+
+std::optional<Bytes> writePhotoshopFrame(const Layer& layer, const Context& ctx)
+{
+    if (!layer.psd || !layer.vmask) return {};
+    const auto& blocks = layer.psd->blocks;
+    const auto* tag = findBlock(blocks, "frgb");
+    if (!tag) return {};
+    auto frame = readPhotoshopFrame(*tag->data);
+    if (!frame) return {};
+    const Path& path = layer.vmask->path;
+    const auto* mask = findBlock(blocks, "vsms");
+    if (!mask) mask = findBlock(blocks, "vmsk");
+    if (mask) {
+        const auto old = parseVectorMask(*mask->data, ctx.width, ctx.height);
+        if (old && old->path == path) return Bytes{};
+    }
+    const auto bounds = path.controlBounds();
+    if (!bounds) return {};
+    for (double v : *bounds)
+        if (!finite(v, 600000)) return {};
+    const auto [left, top, right, bottom] = *bounds;
+    if (left >= right || top >= bottom) return {};
+    Descriptor rect = *frame->obj("framedGroupRect");
+    rect.set("Left", Value::dbl(left));
+    rect.set("Top ", Value::dbl(top));
+    rect.set("Rght", Value::dbl(right));
+    rect.set("Btom", Value::dbl(bottom));
+    frame->set("framedGroupRect", Value::obj(std::move(rect)));
+    // Un rectangle tourné devient un cadre à tracé libre dans Photoshop.
+    const auto& sub = path.subpaths.front();
+    bool rectangle = path.subpaths.size() == 1 && sub.closed && sub.knots.size() == 4 && sub.op == PathOp::Combine;
+    for (size_t i = 0; rectangle && i < 4; ++i) {
+        const auto& k = sub.knots[i];
+        const auto& next = sub.knots[(i + 1) % 4].anchor;
+        rectangle = k.in == k.anchor && k.out == k.anchor && ((k.anchor.x == next.x) != (k.anchor.y == next.y)) &&
+                    (k.anchor.x == left || k.anchor.x == right) && (k.anchor.y == top || k.anchor.y == bottom) &&
+                    k.anchor != sub.knots[(i + 2) % 4].anchor;
+    }
+    if (rectangle) {
+        frame->set("framedGroupType", Value::integer(1));
+        frame->erase("framedGroupPath");
+        frame->erase("framedGroupPathResolution");
+    } else {
+        auto shape = framePath(path);
+        if (!shape) return {};
+        frame->set("framedGroupType", Value::integer(4));
+        frame->set("framedGroupPathResolution", Value::dbl(ctx.dpi));
+        frame->set("framedGroupPath", Value::obj(std::move(*shape)));
+    }
+    Bytes data = versionedBytes(*frame);
+    while (data.size() % 4) data.push_back(0);
+    if (data.size() > kMaxFrameBytes) return {};
+    return data;
+}
 
 Bytes writeFrame(const Layer& layer)
 {

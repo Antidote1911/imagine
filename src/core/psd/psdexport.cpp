@@ -300,8 +300,19 @@ std::vector<Block> Writing::content(const Layer& l)
     };
     const auto isAdjustment = [](std::string_view k) { return holds(kAdjustmentKeys, k) || k == "CgEd"; };
 
+    const auto strokeBlock = [&](bool fillEnabled) {
+        const Block* vstk = find("vstk");
+        const auto old = vstk ? parseStroke(*vstk->data, ctx) : std::nullopt;
+        const bool same = old ? old->fillEnabled == fillEnabled && (old->stroke == l.stroke ||
+                                (old->stroke && l.stroke && encodeStroke(*old->stroke) == encodeStroke(*l.stroke))) : !l.stroke && fillEnabled;
+        if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, fillEnabled, out_.ctx));
+    };
     if (l.group) {
-        // rien de plus : le groupe est dit par lsct
+        if (l.frame && l.vmask) {
+            strokeBlock(true);
+        } else if (const auto* tag = find("frgb"); tag && readPhotoshopFrame(*tag->data)) {
+            dropBlocks(raw, [](std::string_view k) { return k == "frgb" || k == "vstk" || k == "vogk" || k == "vowv"; });
+        }
     } else if (l.adjustment) {
         const Block* cged = find("CgEd");
         bool same = false;
@@ -333,12 +344,7 @@ std::vector<Block> Writing::content(const Layer& l)
         } else {
             fillBlock();
         }
-        const Block* vstk = find("vstk");
-        const auto old = vstk ? parseStroke(*vstk->data, ctx) : std::nullopt;
-        const bool fillEnabled = l.fillOpacity != 0;
-        const bool same = old ? old->fillEnabled == fillEnabled && (old->stroke == l.stroke ||
-                                (old->stroke && l.stroke && encodeStroke(*old->stroke) == encodeStroke(*l.stroke))) : !l.stroke && fillEnabled;
-        if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, fillEnabled, out_.ctx));
+        strokeBlock(l.fillOpacity != 0);
         // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
         const Block* origin = find("vogk");
         const std::optional<LiveShape> current = origin ? liveFromVogk(*origin->data) : std::nullopt;
@@ -610,13 +616,23 @@ void Writing::layers()
     for (const Layer& l : doc_.layers())
         if (l.link && links.size() < 65535) links.emplace(l.link, static_cast<uint16_t>(links.size() + 1));
     std::vector<int> opened(static_cast<size_t>(doc_.layerCount()) + 1, 0);
-    std::unordered_map<int, Bytes> frames;
+    std::unordered_map<int, Bytes> frames, native;
     for (int i = 0; i < doc_.layerCount(); ++i) {
         if (!doc_.isGroup(i)) continue;
-        int& count = opened[static_cast<size_t>(doc_.subtreeStart(i))];
+        const int start = doc_.subtreeStart(i);
+        int& count = opened[static_cast<size_t>(start)];
         ++count;
-        if (!doc_.layer(i).frame) continue;
-        Bytes data = writeFrame(doc_.layer(i));
+        const Layer& l = doc_.layer(i);
+        if (!l.frame) continue;
+        // Un cadre Photoshop n'a pas le groupe de découpe auxiliaire de PhotoCraft.
+        // Si un autre calque s'y est ajouté, conserver toute la pile dans les deux groupes.
+        if (i - start <= 1) {
+            if (auto data = writePhotoshopFrame(l, out_.ctx)) {
+                if (!data->empty()) native.emplace(i, std::move(*data));
+                continue;
+            }
+        }
+        Bytes data = writeFrame(l);
         if (data.empty()) {
             note(doc_.layer(i), translate("core", "géométrie du cadre non prise en charge, enregistrée comme groupe").c_str());
             continue;
@@ -637,7 +653,14 @@ void Writing::layers()
             continue;
         }
         if (auto frame = frames.find(i); frame != frames.end()) frameRecords(l, std::move(frame->second));
-        else record(l);
+        else {
+            record(l);
+            if (auto it = native.find(i); it != native.end()) {
+                auto& blocks = out_.file.layers.back().blocks;
+                dropBlocks(blocks, [](std::string_view k) { return k == "vogk"; });
+                putBlock(blocks, "frgb", std::move(it->second));
+            }
+        }
         // 1024 compte les enregistrements (séparateurs et cadres compris) à partir du bas.
         // 1069 ne contient que les identifiants des calques réellement exportés.
         if (i == doc_.activeOrNone()) target = static_cast<int>(out_.file.layers.size()) - 1;

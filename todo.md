@@ -3341,6 +3341,36 @@ Par rapport à `476ae05`, sur la mire avec ombre de la série 5, l’écart maxi
 passe de 8 à 0 sur 255. Il reste au plus 2 sur les 16 réglages avec ombre. Les 50 retours
 de la série 35 conservent leurs images après les passages par Imagine, PSD et PSB.
 
+**Série 37.** Cadres créés dans Photoshop 28.1 par la commande `framedGroupSection`.
+Un seul groupe porte le bloc `frgb`, le masque `vsms` et le contour `vstk`. Le masque
+donne le tracé à afficher. Photoshop reconstruit celui d’un cadre libre à partir de
+`framedGroupPath` à la réouverture. Modifier uniquement `framedGroupRect` et `vsms`
+fait revenir l’ancien tracé au prochain enregistrement. Conserver les champs de résolution
+et de nom du cadre. Retirer l’ancienne origine de forme `vogk` si le tracé change.
+
+```bash
+banc="$outil/mesures/cadres"
+serie="$sortie/cadres"
+mkdir -p "$serie"
+"$banc/cadres/banc" retour "$banc/Mire.png" "$serie/natifs"
+"$banc/mesurer" "$serie/exports" "$serie"/natifs/*.psd
+for f in interieur.psd exterieur.psd interieur-modifie.psb vide-modifie.psd deux-modifie.psb rotation-modifie.psd ellipse.psb
+do
+    "$banc/unitaire/banc" retour "$serie/exports/$f" "$serie/retour-$f" || break
+done
+LECTURE=1 "$banc/mesurer" "$serie/controle" "$serie"/retour-*/retour.psd
+```
+
+Sous Wine, garder une session par fichier à la relecture. L’ouverture du deuxième document
+a bloqué deux essais groupés. Les six PSD initiaux gardent leurs blocs de cadre à l’identique
+après passage par le projet Imagine puis en PSD et PSB. La tentative de contour par script
+dans `contour.psd` laisse le contour désactivé. Le banc se sert de cette copie pour créer
+l’ellipse. Dans Imagine, il ajoute un contour bleu de 8 px et déplace le cadre sur les variantes
+modifiées. Photoshop retrouve les sept documents, y compris le cadre vide, le cadre hors
+du canevas et les deux cadres distincts. Sur les retours, les pixels prémultipliés des cinq
+documents rectangulaires correspondent à l’image fusionnée de Photoshop. Écart maximal de
+2 sur 255 en rotation et de 36 sur 255 sur le contour de l’ellipse.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3379,8 +3409,9 @@ de la série 35 conservent leurs images après les passages par Imagine, PSD et 
       vérifiées en série 36 sur des bords francs.
 - [x] Galerie en PSD et PSB. Les codes courts et noms longs sont vérifiés en série 34.
       Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
-- [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
-      Le format propre aux cadres de Photoshop reste à identifier.
+- [x] Cadres natifs de Photoshop. Lecture et réenregistrement en PSD et PSB vérifiés en série 37.
+- [ ] Créer aussi des cadres natifs de Photoshop à partir des cadres dessinés dans Imagine.
+- [ ] Affiner le lissage des contours vectoriels courbes, notamment sur l’ellipse de la série 37.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
       non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.

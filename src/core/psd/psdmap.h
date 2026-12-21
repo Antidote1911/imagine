@@ -80,6 +80,11 @@ struct FrameInfo {
 Bytes writeFrame(const Layer& layer);
 std::optional<FrameInfo> readFrame(View data);
 
+// Photoshop place le cadre, son masque et son contour sur un seul groupe.
+std::optional<Descriptor> readPhotoshopFrame(View data);
+// Rien si le cadre ne convient pas, tableau vide si le bloc existant est encore valable.
+std::optional<Bytes> writePhotoshopFrame(const Layer& layer, const Context& ctx);
+
 // psdextra.cpp : ressources et blocs du document entier
 void readDocumentExtras(Import& in); // profil, résolution, repères, tracés, notes, comptage, échelle, éclairage
 void readLayerExtras(Import& in); // ce qui renvoie aux calques : compositions, tranches

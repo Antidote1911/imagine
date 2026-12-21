@@ -21484,6 +21484,113 @@ static void testPsdFrames()
     CHECK(compositeAt(doc, 48, 10) == compositeAt(back, 48, 10));
 }
 
+static void testPsdPhotoshopFrames()
+{
+    using namespace img;
+    using psd::Descriptor;
+    using psd::Value;
+    // Un seul groupe et le descripteur relevé dans Photoshop, même pour un cadre vide.
+    Descriptor rect("classFloatRect");
+    rect.with("Top ", Value::dbl(10)).with("Left", Value::dbl(20)).with("Btom", Value::dbl(50)).with("Rght", Value::dbl(100));
+    Descriptor tag("framedGroup");
+    tag.with("framedGroupRect", Value::obj(rect)).with("framedGroupType", Value::integer(1))
+        .with("LockPPI", Value::boolean(true)).with("PreferredResolution", Value::dbl(240)).with("SavedIteratedName", Value::str("Photo 2"));
+    auto raw = psd::versionedBytes(tag);
+    while (raw.size() % 4) raw.push_back(0);
+    std::string err;
+    for (bool full : {false, true}) {
+        Document d(128, 64);
+        if (full) d.layer(d.addLayer("Photo")).pixels.fillRect(d.bounds(), {255, 0, 0, 255});
+        const int f = makeFrame(d, rectShape(20, 10, 80, 40), {}, "Cadre", full ? 0 : -1);
+        d.layer(f).frame = false;
+        d.layer(f).expanded = true;
+        const auto initial = writePsd(d, err);
+        auto file = psd::parseFile(initial);
+        auto& group = file.layers.back();
+        for (auto& b : group.blocks) if (b.key == "vmsk") b.key = "vsms";
+        ShapeStroke stroke;
+        stroke.width = 6;
+        stroke.align = StrokeAlign::Center;
+        stroke.color = {0, 0, 1};
+        psd::Context ctx;
+        psd::putBlock(group.blocks, "frgb", raw);
+        psd::putBlock(group.blocks, "vstk", psd::writeStroke(full ? &stroke : nullptr, true, ctx));
+        Document opened;
+        CHECK(readPsd(psd::writeFile(file), opened, err));
+        CHECK(opened.validTree() && opened.layerCount() == f + 1 && opened.layer(f).frame && !opened.layer(f).expanded);
+        if (opened.layerCount() != f + 1 || !opened.layer(f).frame) continue;
+        CHECK(frameContent(opened, f) == (full ? 0 : -1));
+        if (full) {
+            CHECK(opened.layer(0).smart && opened.layer(f).stroke && opened.layer(f).stroke->width == 6);
+            CHECK(compositeAt(opened, 19, 30).b == 255 && compositeAt(opened, 60, 30).r == 255);
+        } else CHECK(!opened.layer(f).stroke);
+        const auto project = encodeDocument(opened);
+        for (bool big : {false, true}) {
+            Document back;
+            CHECK(decodeDocument(project.data(), project.size(), back, err));
+            PsdWriteOptions options;
+            options.big = big;
+            const auto output = writePsd(back, err, nullptr, options);
+            const auto saved = psd::parseFile(output);
+            CHECK(saved.header.big == big && saved.layers.size() == file.layers.size());
+            const auto& g = saved.layers.back();
+            CHECK(g.block("vsms") && !g.block("pcFr") && g.block("frgb") && *g.block("frgb")->data == *group.block("frgb")->data);
+            CHECK(setFrameRect(back, f, {25.5, 12, 104, 51.25}));
+            if (full) back.layer(f).stroke.reset();
+            else back.layer(f).stroke = stroke;
+            const auto edited = writePsd(back, err, nullptr, options);
+            const auto result = psd::parseFile(edited);
+            const auto* b = result.layers.back().block("frgb");
+            const auto desc = b ? psd::readPhotoshopFrame(*b->data) : std::nullopt;
+            CHECK(desc && desc->number("PreferredResolution", 0) == 240 && desc->flag("LockPPI", false) && desc->text("SavedIteratedName") == "Photo 2");
+            if (desc) {
+                const auto* box = desc->obj("framedGroupRect");
+                CHECK(box && box->number("Left", 0) == 25.5 && box->number("Btom", 0) == 51.25);
+            }
+            Document again;
+            CHECK(readPsd(edited, again, err) && again.layerCount() == f + 1 && again.layer(f).frame);
+            CHECK(again.layer(f).stroke.has_value() != full && again.layer(f).vmask == back.layer(f).vmask);
+            // Photoshop reconstruit le masque d'un cadre libre à partir du descripteur.
+            again.layer(f).vmask->path = ellipseShape(12, 8, 80, 48);
+            const auto curve = writePsd(again, err, nullptr, options);
+            const auto curved = psd::parseFile(curve);
+            const auto* freeTag = curved.layers.back().block("frgb");
+            auto freeFrame = freeTag ? psd::readPhotoshopFrame(*freeTag->data) : std::nullopt;
+            CHECK(freeFrame && freeFrame->number("framedGroupType", 0) == 4 && freeFrame->obj("framedGroupPath"));
+            if (freeFrame && freeFrame->obj("framedGroupPath")) {
+                const auto* components = freeFrame->obj("framedGroupPath")->list("pathComponents");
+                const auto* parts = components && components->size() == 1 && components->front().desc() ? components->front().desc()->list("SbpL") : nullptr;
+                const auto* knots = parts && parts->size() == 1 && parts->front().desc() ? parts->front().desc()->list("Pts ") : nullptr;
+                CHECK(knots && knots->size() == 4);
+                if (knots && knots->size() == 4) {
+                    const auto* p = knots->front().desc();
+                    const auto& k = again.layer(f).vmask->path.subpaths.front().knots.front();
+                    CHECK(p && p->obj("Anch") && p->obj("Anch")->number("Hrzn") == k.anchor.x);
+                    CHECK(p && p->obj("Fwd ") && p->obj("Fwd ")->number("Vrtc") == k.out.y);
+                    CHECK(p && p->obj("Bwd ") && p->obj("Bwd ")->number("Hrzn") == k.in.x);
+                }
+            }
+            back.layer(f).frame = false;
+            const auto plain = writePsd(back, err, nullptr, options);
+            const auto normal = psd::parseFile(plain);
+            CHECK(!normal.layers.back().block("frgb") && !normal.layers.back().block("vstk") && normal.layers.back().block("vsms"));
+        }
+        for (int kind = 0; kind < 5; ++kind) {
+            const auto source = psd::writeFile(file);
+            auto broken = psd::parseFile(source);
+            auto& blocks = broken.layers.back().blocks;
+            auto bad = tag;
+            if (kind == 0) bad.classId = "null";
+            if (kind == 1) bad.set("framedGroupType", Value::integer(99));
+            if (kind == 2) bad.set("framedGroupRect", Value::obj(Descriptor("classFloatRect")));
+            psd::putBlock(blocks, "frgb", kind == 3 ? psd::Bytes{0, 0, 0, 16} : psd::versionedBytes(bad));
+            if (kind == 4) std::erase_if(blocks, [](const auto& b) { return b.key == "vsms"; });
+            Document plain;
+            CHECK(readPsd(psd::writeFile(broken), plain, err) && plain.layerCount() == f + 1 && plain.layer(f).group && !plain.layer(f).frame);
+        }
+    }
+}
+
 static void testAutoNestLockFiles()
 {
     Document d(24, 16);
@@ -26771,6 +26878,7 @@ int main()
     testFrames();
     testDecimalLocale();
     testPsdFrames();
+    testPsdPhotoshopFrames();
     testSmartObjects();
     testSmartFilters();
     testConvertKeepsOpacity();
