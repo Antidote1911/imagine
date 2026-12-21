@@ -1351,7 +1351,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   si vous déplacez ou remplacez le JPEG d'origine.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm (PBM, PGM, PPM, PAM, PFM) : ouverts et enregistrés (image aplatie) ;
   QOI, PCX et DICOM (sans compression, RLE sans perte, JPEG de base ou JPEG 2000) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
-  seule couche alpha est enregistrée comme alpha du Targa 32 bits. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
+  seule couche alpha est enregistrée comme alpha du Targa 32 bits. Les textures DDS non
+  compressées et les formats BC1 à BC5 se lisent et s’enregistrent. Imagine ouvre aussi les DDS BC7 en
+  RVBA sur 8 bits et les BC6H en RVB sur 32 bits flottants, en conservant les valeurs négatives des
+  textures signées et les hautes lumières. FITS : 8, 16 et
   32 bits ; DPX : 8 à 16 bits
 - FITS conserve les informations d'observation, notamment l'objet, le télescope, le temps de pose et les
   commentaires successifs. Les dimensions et le codage des pixels sont recalculés à l'enregistrement.

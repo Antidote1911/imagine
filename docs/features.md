@@ -1233,7 +1233,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   if you move or replace the original JPEG.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF and Netpbm (PBM, PGM, PPM, PAM, PFM): opened and saved (flattened image);
   QOI, PCX and DICOM (uncompressed, lossless RLE, baseline JPEG or JPEG 2000): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
-  only alpha channel is saved as the 32-bit Targa alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
+  only alpha channel is saved as the 32-bit Targa alpha. Imagine reads and writes uncompressed and BC1
+  through BC5 DDS textures. It also opens BC7 textures as 8-bit RGBA and BC6H textures as 32-bit
+  floating-point RGB, preserving highlights and negative values in signed textures. FITS: 8, 16 and 32 bits;
   DPX: 8 to 16 bits
 - FITS keeps observation details such as the object, telescope, exposure time and successive comments.
   Imagine updates the image dimensions and pixel encoding when you save.

@@ -548,6 +548,6 @@ if(UNIX AND NOT APPLE)
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
     install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt licenses/LICENSE-libwebp.txt licenses/LICENSE-aom.txt licenses/PATENTS-aom.txt
-            licenses/LICENSE-libjxl.txt licenses/PATENTS-libjxl.txt licenses/LICENSE-openjpeg.txt
+            licenses/LICENSE-libjxl.txt licenses/PATENTS-libjxl.txt licenses/LICENSE-openjpeg.txt licenses/LICENSE-bcdec.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

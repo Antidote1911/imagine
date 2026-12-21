@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 64
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 65
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — textures DDS BC6H et BC7.**
+**Prochain point photo — textures cubiques DDS.**
 
-- [ ] Lire les textures BC7 avec transparence et les textures HDR BC6H, y compris
-      les valeurs signées et les bords qui coupent un bloc de quatre pixels.
+- [ ] Ouvrir les faces de la texture en calques nommés, en tenant compte des
+      niveaux de mip entre deux faces et des textures partielles.
 
 ### Depuis la version 0.30.0
+
+- [x] Ouverture des DDS BC7 en RVBA sur 8 bits et BC6H en RVB sur 32 bits
+      flottants, y compris les valeurs négatives. Comparaisons en série 65.
 
 - [x] JPEG 2000 en DICOM sur 8 et 16 bits, avec ou sans perte. Comparaisons des
       gris signés, des couleurs et des fichiers à plusieurs images en série 64.
@@ -463,7 +466,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
       vérifiés en série 56.
 - [x] Options TIFF. Compression JPEG de l’image fusionnée et calques en ordre Intel ou Macintosh.
-- [ ] Imagine ne lit pas encore les DDS BC6H, BC7 ni les textures cubiques. La lecture des XPM passe par Qt.
+- [ ] Imagine ne lit pas encore les textures cubiques DDS. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
       documents 32 bits (PhotoCraft garde les valeurs telles quelles, ce qui fausse l'affichage) ; le commentaire du XCF
       va dans Fichier › Informations › Description ; un profil ICC illisible ou d'un autre mode est ignoré avec un
@@ -1961,7 +1964,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | GIMP `.xcf`, `.xcf.gz`, `.xcfgz` | lecture | lecture (`core/xcf.h`, craft-xcf de PhotoCraft) : versions 0 à 26, tuiles brutes, RLE et zlib ; RVB, gris et indexé (ouvert en RVB) ; entiers 8 et 16 bits (32 bits ouverts en 16), flottants 16, 32 et 64 bits (ouverts en 32) ; calques, groupes (chemins d'éléments, passe-transmission, repliés), masques, modes, opacité, visibilité, verrous, étiquettes, masques d'écrêtage, couches alpha, sélection, repères, résolution, profil, commentaire ; texte, vectoriel et liés en pixels ; sélection flottante, effets non destructifs et tracés signalés et laissés de côté (comme PhotoCraft) |
 | Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
 | Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
-| Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
+| Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits), lecture BC6H (flottants) et BC7 (RVBA) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
 | QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits, JPEG 2000 sur 8 et 16 bits |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
@@ -4015,6 +4018,19 @@ couleurs des images YBR_RCT et YBR_ICT.
 - Les tests du moteur vérifient les gris et le RVB sur 8 et 16 bits. Les conteneurs
   JP2 placés dans les fragments, les canaux alpha et les dimensions incohérentes
   sont refusés.
+
+**Série 65.** Textures DDS BC6H et BC7 avec en-tête DX10. Le lecteur de blocs
+bcdec 0.985 conserve les hautes lumières et les valeurs négatives du BC6H signé.
+Le BC7 garde les quatre composantes, y compris l’alpha.
+
+- Les 20 textures synthétiques couvrent les 14 modes BC6H et les 8 modes BC7,
+  avec des dimensions de 1 × 1 à 512 × 510 pixels. Les 82 244 blocs donnent
+  1 307 336 pixels. Le contrôle sous ASan et UBSan passe aussi.
+- En BC6H, Imagine restitue les valeurs flottantes d’OpenGL sur NVIDIA. Mesa
+  diffère sur quatre octets d’une texture signée. En BC7, Imagine, Mesa et Pillow
+  concordent. Les 298 octets qui diffèrent sur NVIDIA relèvent tous du mode 2.
+- Les tests couvrent un bloc de ce mode, la transparence, les quatre coins
+  d’une image de 5 × 5 pixels, un bloc tronqué et le refus de l’alpha prémultiplié.
 
 ### PSD et PSB, ce qui reste
 

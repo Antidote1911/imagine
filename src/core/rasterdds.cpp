@@ -4,13 +4,18 @@
 // Lecture : le premier niveau de mip d'une texture 2D, non compressée (8 à 32 bits par pixel décrits par des masques,
 // RVB ou luminance, ou 16 bits par couche : R16_UNORM, R16G16_UNORM, R16G16B16A16_UNORM) ou compressée par blocs
 // BC1/BC2/BC3 (DXT1/DXT3/DXT5) et BC4/BC5 non signés (ATI1/ATI2), avec ou sans en-tête DX10. BC4 s'ouvre en gris,
-// BC5 et R16G16 en RVB avec un bleu à 0. Les couches de plus de 8 bits s'ouvrent en 16 bits. Les cubemaps, les
+// BC5 et R16G16 en RVB avec un bleu à 0. Les couches entières de plus de 8 bits s'ouvrent en 16 bits.
+// Avec DX10, BC6H s'ouvre en RVB flottant et BC7 en RVBA sur 8 bits. Les cubemaps, les
 // tableaux de textures, les textures de volume et les BC4/BC5 signés (SNORM) sont refusés, comme dans craft.
 //
 // Écriture : une texture 2D, non compressée (BGRA ou BGRX, luminance avec ou sans alpha), BC1/BC2/BC3 ou BC4/BC5
 // (en-tête DX10), avec ou sans sa chaîne de mips. Les encodeurs de blocs sont ceux de craft, calcul pour calcul (même
 // arithmétique en flottants 32 bits, sans contraction en FMA), pour écrire les mêmes octets.
 #include "rastercodecs.h"
+
+#define BCDECDEF static inline
+#define BCDEC_IMPLEMENTATION
+#include "third_party/bcdec.h"
 
 #include <algorithm>
 #include <array>
@@ -161,7 +166,7 @@ struct Field {
     }
 };
 
-enum class Kind : uint8_t { Masks, Bc1, Bc2, Bc3, Unorm16, Bc4, Bc5 };
+enum class Kind : uint8_t { Masks, Bc1, Bc2, Bc3, Unorm16, Bc4, Bc5, Bc6Unsigned, Bc6Signed, Bc7 };
 enum class Layout : uint8_t { Gray, GrayA, Rgb, Rgba };
 
 int channelsOf(Layout l)
@@ -215,7 +220,9 @@ struct Encoding {
             return fields[3].present ? Layout::Rgba : Layout::Rgb;
         case Kind::Unorm16: return stored == 1 ? Layout::Gray : stored == 2 ? Layout::Rgb : Layout::Rgba;
         case Kind::Bc4: return Layout::Gray;
-        case Kind::Bc5: return Layout::Rgb;
+        case Kind::Bc5:
+        case Kind::Bc6Unsigned:
+        case Kind::Bc6Signed: return Layout::Rgb;
         default: return Layout::Rgba;
         }
     }
@@ -230,9 +237,10 @@ struct Encoding {
         default: return 16;
         }
     }
-    // Bits de la couche la plus large : 16 pour les formats 16 bits, le plus large masque, 8 pour les blocs
+    // Précision des composantes après décodage
     uint32_t bitsPerChannel() const
     {
+        if (kind == Kind::Bc6Unsigned || kind == Kind::Bc6Signed) return 32;
         if (kind == Kind::Unorm16) return 16;
         if (kind != Kind::Masks) return 8;
         uint32_t bits = 0;
@@ -291,7 +299,7 @@ Encoding dx10Encoding(const std::vector<uint8_t>& b)
     if (dimension != DIMENSION_TEXTURE2D) unsupported("seules les textures 2D sont lues (dimension " + std::to_string(dimension) + ")");
     if (array > 1) unsupported("les tableaux de textures ne sont pas lus (" + std::to_string(array) + " textures)");
     // miscFlags2, bits 0 à 2 : le mode d'alpha ; 2 est prémultiplié (seulement pour les formats avec alpha)
-    const bool withAlpha = dxgi == 9 || dxgi == 11 || (dxgi >= 27 && dxgi <= 29) || (dxgi >= 73 && dxgi <= 78) || dxgi == 87 || dxgi == 90 || dxgi == 91;
+    const bool withAlpha = dxgi == 9 || dxgi == 11 || (dxgi >= 27 && dxgi <= 29) || (dxgi >= 73 && dxgi <= 78) || dxgi == 87 || dxgi == 90 || dxgi == 91 || (dxgi >= 97 && dxgi <= 99);
     if ((le32(b, kHeader + 16) & 0x7) == 2 && withAlpha)
         unsupported("les textures DX10 à alpha prémultiplié ne sont pas lues (format DXGI " + std::to_string(dxgi) + ")");
     constexpr std::array<uint32_t, 4> RGBA{0xff, 0xff00, 0xff'0000, 0xff00'0000};
@@ -308,8 +316,11 @@ Encoding dx10Encoding(const std::vector<uint8_t>& b)
     if (dxgi >= 76 && dxgi <= 78) return Encoding::of(Kind::Bc3);
     if (dxgi == 79 || dxgi == 80) return Encoding::of(Kind::Bc4);
     if (dxgi == 82 || dxgi == 83) return Encoding::of(Kind::Bc5);
+    if (dxgi == 94 || dxgi == 95) return Encoding::of(Kind::Bc6Unsigned);
+    if (dxgi == 96) return Encoding::of(Kind::Bc6Signed);
+    if (dxgi >= 97 && dxgi <= 99) return Encoding::of(Kind::Bc7);
     if (dxgi == 81 || dxgi == 84) unsupported("les textures BC4 et BC5 signées (SNORM) ne sont pas lues (format DXGI " + std::to_string(dxgi) + ")");
-    unsupported("le format DXGI " + std::to_string(dxgi) + " n'est pas lu (BC1 à BC5, RVBA ou BGRA 8 bits et R, RG ou RVBA 16 bits le sont)");
+    unsupported("le format DXGI " + std::to_string(dxgi) + " n'est pas lu (BC1 à BC7, RVBA ou BGRA 8 bits et R, RG ou RVBA 16 bits le sont)");
 }
 
 // Niveaux d'une chaîne de mips complète : le plus grand côté divisé par deux jusqu'à 1
@@ -758,9 +769,10 @@ void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string&
     const Encoding& enc = tex.encoding;
     const Layout layout = enc.layout();
     const size_t channels = static_cast<size_t>(channelsOf(layout));
-    // Les couches de plus de 8 bits (formats 16 bits, masques de 10 ou 16 bits) s'ouvrent en 16 bits
+    // Un masque de 10 à 32 bits reste entier. Seuls les blocs BC6H décrivent des demi-flottants.
+    const bool hdr = enc.kind == Kind::Bc6Unsigned || enc.kind == Kind::Bc6Signed;
     const bool wide = enc.bitsPerChannel() > 8;
-    const RasterImage::Sample sample = wide ? RasterImage::Sample::U16 : RasterImage::Sample::U8;
+    const RasterImage::Sample sample = hdr ? RasterImage::Sample::F32 : wide ? RasterImage::Sample::U16 : RasterImage::Sample::U8;
     if (!rasterSizeOk(tex.width, tex.height, int64_t(channels) * RasterImage::sampleBytes(sample), error)) throw DdsFailure{error};
     std::optional<uint32_t> pitch;
     if (tex.flags & DDSD_PITCH) pitch = le32(b, 20); // pas d'une ligne ; sinon le même champ est la taille du niveau
@@ -796,6 +808,17 @@ void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string&
         for (size_t by = 0; by < blocksY; ++by) {
             for (size_t bx = 0; bx < blocksX; ++bx) {
                 const uint8_t* block = data + (by * blocksX + bx) * blockSize;
+                if (hdr) {
+                    // Le pas de bcdec est exprimé en flottants. Conserver les valeurs HDR et négatives.
+                    float rgb[4 * 4 * 3];
+                    bcdec_bc6h_float(block, rgb, 4 * 3, enc.kind == Kind::Bc6Signed);
+                    const size_t cols = std::min<size_t>(4, w - bx * 4), rows = std::min<size_t>(4, h - by * 4);
+                    for (size_t y = 0; y < rows; ++y) {
+                        const size_t pixel = (by * 4 + y) * w + bx * 4;
+                        std::memcpy(img.data.data() + pixel * 3 * sizeof(float), rgb + y * 12, cols * 3 * sizeof(float));
+                    }
+                    continue;
+                }
                 Block texels{};
                 const auto values = [&](std::initializer_list<std::array<uint8_t, 16>> chans) {
                     Block v{};
@@ -811,6 +834,7 @@ void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string&
                     return colour;
                 };
                 switch (enc.kind) {
+                case Kind::Bc7: bcdec_bc7(block, texels.data(), 4 * 4); break;
                 case Kind::Bc1: texels = decodeColour(block, true); break;
                 case Kind::Bc2: texels = withAlpha(decodeColour(block + 8, false), decodeBc2Alpha(block)); break;
                 case Kind::Bc4: texels = values({decodeValues(block)}); break;

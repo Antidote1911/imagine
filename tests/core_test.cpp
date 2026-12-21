@@ -1228,6 +1228,47 @@ static void testRasterDds()
     std::memcpy(cube.data() + 84, "BC4S", 4), cube[113] = 0;
     CHECK(!decodeDds(cube, t, err) && err.find("SNORM") != std::string::npos);
 
+    // Blocs synthétiques vérifiés par lecture de textures OpenGL BPTC.
+    // Les bords de cette image 5 × 5 n'utilisent que la première ligne ou colonne du bloc.
+    const auto bptc = [&](uint8_t dxgi, std::array<uint8_t, 16> block) {
+        auto b = header(0x81007, 5, 5, 64, 4, "DX10", 0, {});
+        b.resize(148, 0);
+        b[128] = dxgi;
+        b[132] = 3;
+        b[140] = 1;
+        for (int i = 0; i < 4; ++i) b.insert(b.end(), block.begin(), block.end());
+        return b;
+    };
+    for (uint8_t dxgi : {97, 98, 99}) {
+        auto b = bptc(dxgi, {0xc0, 0xa0, 0x94, 0x55, 0x9e, 0x65, 0xf8, 0xc7, 0xac, 0x70, 0x52, 0x4a, 0xc1, 0xfa, 0x7d, 0x35});
+        CHECK(decodeDds(b, t, err) && t.layout == L::Rgba && t.sample == RasterImage::Sample::U8 && t.data.size() == 100);
+        for (size_t corner : {0, 4, 20, 24})
+            CHECK(!std::memcmp(t.data.data() + corner * 4, "\x90\x87\x51\xce", 4));
+        b[144] = 2;
+        CHECK(!decodeDds(b, t, err)); // alpha prémultiplié
+        b[144] = 0;
+        b.pop_back();
+        CHECK(!decodeDds(b, t, err));
+    }
+    // BC7 mode 2, trois sous-ensembles. Valeurs concordantes de Pillow et Mesa.
+    const auto mode2 = bptc(98, {0xc4, 0xe3, 0x6f, 0xea, 0x69, 0xe1, 0xf1, 0x35, 0x6b, 0, 0xf3, 0xc0, 0xdf, 0xdf, 0xa0, 0x32});
+    CHECK(decodeDds(mode2, t, err) && !std::memcmp(t.data.data() + 7 * 4, "\x5a\xc0\x63\xff", 4));
+    for (uint8_t dxgi : {94, 95}) {
+        const auto b = bptc(dxgi, {0x03, 0x3e, 0xbf, 0xb4, 0xf1, 0xcf, 0x24, 0x0a, 0x64, 0x01, 0xe6, 0x0f, 0xbc, 0x7e, 0x49, 0xd4});
+        CHECK(decodeDds(b, t, err) && t.layout == L::Rgb && t.sample == RasterImage::Sample::F32);
+        CHECK(t.f32(0) == 0x1.17p+0f && t.f32(1) == 0x1.344p-4f && t.f32(2) == 0x1.c58p-10f);
+    }
+    auto signedBc6 = bptc(96, {0xa4, 0x35, 0xa4, 0xe3, 0x31, 0x51, 0x7f, 0x75, 0x7c, 0x6a, 0x14, 0x5d, 0xf6, 0x74, 0x28, 0x84});
+    FlatImage hdr;
+    CHECK(decodeRasterFile(RasterFormat::Dds, signedBc6, hdr, err) && hdr.format.sample == SampleType::F32 && !hdr.alpha);
+    for (size_t corner : {0, 4, 20, 24}) {
+        CHECK(readSample(hdr.at(corner), SampleType::F32, 0) == 0x1.0e4p+11f);
+        CHECK(readSample(hdr.at(corner), SampleType::F32, 1) == -0x1.38cp-4f);
+        CHECK(readSample(hdr.at(corner), SampleType::F32, 2) == 0x1.b5p-1f);
+    }
+    signedBc6.pop_back();
+    CHECK(!decodeDds(signedBc6, t, err));
+
     // Allers-retours : sans compression exacts (gris, gris + alpha, RVB, RVBA), 6 × 5 pour des blocs incomplets
     const auto image = [](int w, int h, L l, int salt) {
         RasterImage r;
