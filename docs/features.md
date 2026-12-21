@@ -932,7 +932,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In Sumi-e, pressure darkens the shadow side of edges before the brush returns along the
   opposite diagonal. Stroke width controls the spread of the ink. At zero pressure, changing
   the width has no effect. Conté Crayon lays down two colors on gray paper. The foreground
-  and background levels control how much of each color appears.
+  and background levels each respond to the relief of the paper. The foreground pigment
+  covers some of the background color. At zero relief, the paper texture has no effect.
   All eight light directions in Plaster and Bas Relief account for position within the document.
   In Plaster, smoothing changes the silhouette and light follows its beveled edge.
   In Bas Relief, Detail controls how finely the surface follows changes in tone and

@@ -21909,6 +21909,18 @@ void testFilterGallery()
         fresco.set("texture", 3);
         CHECK((strokes(fresco)(14, 22) == std::array{255, 202, 88}));
 
+        auto conte = g::makeEffect(g::find("conteCrayon"));
+        conte.set("relief", 0);
+        const auto chalk = strokes(conte);
+        CHECK((chalk(0, 14) == std::array{99, 99, 99}));
+        CHECK((chalk(15, 12) == std::array{117, 117, 117}));
+        conte.set("foregroundLevel", 1);
+        conte.set("backgroundLevel", 15);
+        CHECK((strokes(conte)(0, 0) == std::array{95, 95, 95}));
+        conte.set("foregroundLevel", 15);
+        conte.set("backgroundLevel", 1);
+        CHECK((strokes(conte)(19, 19) == std::array{53, 53, 53}));
+
         auto watercolor = g::makeEffect(g::find("watercolor"));
         const auto wet = strokes(watercolor);
         CHECK((wet(0, 14) == std::array{23, 121, 21}));
@@ -22590,7 +22602,7 @@ void testFilterGallery()
             g::apply({e}, p, 1, 1, 0, 0, {0, 0, 1, 1});
             return std::array<int, 3>{int(std::lround(p[0] * 255)), int(std::lround(p[1] * 255)), int(std::lround(p[2] * 255))};
         };
-        CHECK(std::abs(color(96)[0] - 63) <= 2 && std::abs(color(192)[0] - 191) <= 2);
+        CHECK(color(96)[0] == 65 && color(192)[0] == 194);
         e.foreground = {1, 0, 0};
         e.background = {0, 0, 1};
         CHECK((color(0) == std::array<int, 3>{255, 0, 0}));

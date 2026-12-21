@@ -2910,6 +2910,51 @@ aux deux sessions, l’écart par pixel entre Imagine et Photoshop vaut 37,85 su
 37,70 entre les deux passages de Photoshop. Les écarts d’histogramme valent respectivement
 0,41 et 0,16. La position des grains diffère. Les 574 contrôles sans grain restent exacts.
 
+**Série 27.** Crayon Conté et Sous-couche. Les cinq mires de la série 17 reçoivent
+106 réglages chacune. Les onze mires de formes isolent les variations de teinte, les
+traits fins et les niveaux de gris. La mire uniforme sert à comparer le relief des
+quatre matières avec Placage de texture, sans confondre l’éclairage et la couleur.
+
+```bash
+banc="$outil/mesures/pigments"
+for lot in variantes formes etoffes couleurs
+do
+    lanceur="$banc/$lot/banc"
+    mesure="$banc/mesurer"
+    case "$lot" in
+        variantes) lanceur="$banc/banc"; mires="rvb transitions rampe textures coins" ;;
+        formes) mires="temoin carre gris aplats seuils obliques fond bandes dependance pigment nuance" ;;
+        etoffes) mires=uni ;;
+        couleurs) mires=rvb; mesure="$banc/mesurer-couleurs" ;;
+    esac
+    for mire in $mires
+    do
+        case "$mire" in
+            temoin|carre|gris|seuils|obliques) source="$outil/mesures/encres/$mire.png" ;;
+            aplats) source="$outil/mesures/reticulation/aplats.png" ;;
+            fond|bandes|dependance|pigment|nuance) source="$outil/mesures/lavis/$mire.png" ;;
+            uni) source="$banc/uni.png" ;;
+            *) source="$sortie/craie-$mire/original.png" ;;
+        esac
+        cible="$sortie/pigments-$lot-$mire"
+        "$lanceur" galerie "$source" "$cible" || break 2
+        "$mesure" "$cible" > "$cible.csv" || break 2
+    done
+done
+```
+
+**Crayon Conté.** La moyenne sur 5 × 5 précède le réglage de chaque pigment.
+Le relief agit avant les deux niveaux. Le fond se dépose sur un gris à 128,
+puis le premier plan recouvre le résultat. Les 165 rendus sans relief des cinq
+mires passent de 1,64 à 0 sur 255. Les 77 rendus des formes et les 11 essais
+avec deux couleurs personnalisées sont aussi identiques au pixel près. Avec
+relief, sur 80 rendus, l’écart moyen par pixel passe de 28,95 à 28,66 et celui
+des histogrammes de 4,16 à 3,59. La position des grains diffère encore.
+L’écart par pixel augmente dans 25 cas et celui des histogrammes dans 12.
+Après modification du premier niveau, le filtre reste éditable dans les trois
+formats. Dans Photoshop, rétablir sa valeur initiale redonne le PNG témoin et
+le composite du PSD au pixel près.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2929,6 +2974,7 @@ aux deux sessions, l’écart par pixel entre Imagine et Photoshop vaut 37,85 su
       sont vérifiés en série 21.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
+- [x] Crayon Conté. Les deux couleurs et leurs niveaux sont vérifiés sans relief en série 27.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture.
 - [x] Fresque. Les aplats, les diagonales et les détails fins sont vérifiés en série 25.
 - [x] Aquarelle. Les ombres et la couleur des détails fins sont vérifiées en série 25.

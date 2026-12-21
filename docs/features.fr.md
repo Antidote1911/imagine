@@ -1016,7 +1016,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Sumi-e, la pression assombrit le côté ombré des contours avant le retour du pinceau
   sur la diagonale opposée. La largeur règle l’étendue du dépôt d’encre. À pression nulle,
   elle ne change pas le rendu. Crayon Conté dépose deux couleurs sur un papier gris.
-  Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
+  Le réglage de chaque niveau tient compte du relief. Le premier plan recouvre en partie
+  la couleur d’arrière-plan. À relief nul, seuls les tons de l’image et les deux couleurs
+  choisies déterminent le dépôt.
   Fusain et Crayon de couleur déposent le pigment le long des diagonales et laissent le papier
   apparent dans les aplats. Dans Fusain, la balance déplace le seuil du noir et le détail règle
   la plage de gris entre les deux couleurs. Dans Crayon de couleur, la luminosité du papier va

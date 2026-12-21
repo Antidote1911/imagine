@@ -2213,18 +2213,21 @@ void galleryTexture(Win& win, const Effect& e)
 void conteCrayon(Win& win, const Effect& e)
 {
     auto values = sketchGrey(win);
-    squareAverage(values, win.w, win.h, 3, 2);
-    // Deux couches de pigment sur un papier gris. Le relief augmente
-    // ou réduit l'adhérence des deux poudres, le premier plan recouvre le fond.
-    const float fg = (19 - e.get("foregroundLevel")) / 4;
-    const float bg = (19 - e.get("backgroundLevel")) / 4;
+    squareAverage(values, win.w, win.h, 5, 1);
+    // Chaque pigment a son propre seuil. Le relief intervient avant
+    // le réglage de niveau et son arrondi, y compris dans les tons clairs.
+    const int fg = 19 - toInt(std::round(e.get("foregroundLevel")));
+    const int bg = 19 - toInt(std::round(e.get("backgroundLevel")));
     const GalleryRelief relief(e);
     each(win, [&](size_t i, int x, int y) {
-        const float grain = -2 * relief(x, y);
-        const float dark = clamp01((255 - values[i] * fg + grain) / 128);
-        const float light = clamp01((255 - (255 - values[i]) * bg + grain) / 128);
-        const Px paper = mix(grey(128.f / 255), e.background, light);
-        win.c[i] = mix(paper, e.foreground, dark);
+        const int grain = toInt(std::round(relief(x, y)));
+        const auto amount = [grain](int tone, int scale) {
+            const int v = ((tone + grain) * scale + 2) / 4;
+            return std::clamp(2 * (255 - v), 0, 255);
+        };
+        const int v = toInt(values[i]);
+        const Px paper = galleryMix(grey(128.f / 255), e.background, amount(255 - v, bg));
+        win.c[i] = galleryMix(paper, e.foreground, amount(v, fg));
     });
 }
 
