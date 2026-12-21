@@ -499,15 +499,19 @@ private:
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
     std::optional<double> snapValue(double v, bool vertical, int kinds) const;
     QPointF snapMove(QPointF delta) const;
+    bool useEqualGaps() const;
+    void appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const;
     // Repères commentés : alignement des bords et du centre avec les calques visibles et le document
     void updateSmartGuides(QPointF delta);
     void showAlignmentGuides(QRectF bounds, bool movingLayer, std::vector<QRectF> targets = {});
     void pathAlignmentGuides(const img::Path& path, bool editing);
     void paintSmartGuides(QPainter& p);
     std::vector<QLineF> smartGuides_; // en pixels du document
+    std::vector<QLineF> smartGaps_;   // deux intervalles égaux sur chaque axe
     void paintGrid(QPainter& p, const QRect& exposed);
     void paintPixelGrid(QPainter& p, const QRect& exposed);
 public:
+    const std::vector<QLineF>& smartGaps() const { return smartGaps_; }
     const std::vector<QLineF>& smartGuides() const { return smartGuides_; } // pour les tests
 private:
     void paintLayerEdges(QPainter& p);

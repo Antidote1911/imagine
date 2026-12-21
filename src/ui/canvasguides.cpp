@@ -19,6 +19,57 @@ constexpr int kRuler = 16;      // épaisseur des règles, en pixels d'écran
 constexpr double kSnapPx = 8;   // portée du magnétisme, en pixels d'écran
 constexpr double kGuideHit = 3; // portée d'un repère sous le pointeur
 
+// Repérer les voisins sur une rangée. Une colonne se traite en échangeant les axes.
+// Les deux intervalles peuvent encadrer le calque déplacé ou se prolonger du même côté.
+struct EqualGaps {
+    double shift;
+    QLineF first, second;
+};
+
+std::optional<EqualGaps> equalGaps(QRectF moved, const std::vector<QRectF>& layers, bool horizontal, double reach)
+{
+    const auto axes = [horizontal](QRectF r) { return horizontal ? r : QRectF(r.y(), r.x(), r.height(), r.width()); };
+    const QRectF m = axes(moved);
+    const auto neighbour = [&](QRectF from, bool left) {
+        std::optional<QRectF> best;
+        for (const auto& layer : layers) {
+            const QRectF t = axes(layer);
+            if (t.top() >= m.bottom() || t.bottom() <= m.top() || t.top() >= from.bottom() || t.bottom() <= from.top()) continue;
+            if (left ? t.right() <= from.left() && (!best || t.right() > best->right())
+                     : t.left() >= from.right() && (!best || t.left() < best->left())) best = t;
+        }
+        return best;
+    };
+    const auto mark = [horizontal](QRectF a, QRectF b) {
+        const double centre = (a.center().y() + b.center().y()) / 2;
+        return horizontal ? QLineF(a.right(), centre, b.left(), centre) : QLineF(centre, a.right(), centre, b.left());
+    };
+    std::optional<EqualGaps> best;
+    const auto consider = [&](double shift, QRectF a, QRectF b, QRectF c) {
+        if (std::abs(shift) > reach || (best && std::abs(shift) >= std::abs(best->shift))) return;
+        if (a.right() >= b.left() || b.right() >= c.left()) return;
+        best = EqualGaps{shift, mark(a, b), mark(b, c)};
+    };
+    const auto left = neighbour(m, true), right = neighbour(m, false);
+    if (left && right) {
+        const double shift = (left->right() + right->left() - m.width()) / 2 - m.left();
+        consider(shift, *left, m.translated(shift, 0), *right);
+    }
+    if (left) {
+        if (const auto prev = neighbour(*left, true)) {
+            const double shift = left->right() + left->left() - prev->right() - m.left();
+            consider(shift, *prev, *left, m.translated(shift, 0));
+        }
+    }
+    if (right) {
+        if (const auto next = neighbour(*right, false)) {
+            const double shift = right->left() - (next->left() - right->right()) - m.right();
+            consider(shift, m.translated(shift, 0), *right, *next);
+        }
+    }
+    return best;
+}
+
 // Pas des graduations : 1, 2, 2,5 ou 5 × 10^n unités (des pixels entiers, donc sans 2,5), au moins 50 pixels
 // d'écran entre deux chiffres
 double rulerStep(double screenPerUnit, bool whole)
@@ -237,10 +288,18 @@ QPointF CanvasWidget::snapPoint(QPointF d) const
     return d;
 }
 
+bool CanvasWidget::useEqualGaps() const
+{
+    return drag_ == Drag::MoveLayer && extras_.snap && extras_.snapLayers && extras_.smartGuides && !(mods_ & Qt::ControlModifier);
+}
+
 QPointF CanvasWidget::snapMove(QPointF delta) const
 {
     // Déplacement d'un calque : ses bords et son centre s'aimantent ; le plus petit écart l'emporte sur chaque axe
     if (!extras_.snap || moveBounds_.empty()) return delta;
+    if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && (mods_ & Qt::ControlModifier)) return delta;
+    std::vector<QRectF> neighbours;
+    if (useEqualGaps()) appendLayerTargets(neighbours, true);
     for (const bool vertical : {true, false}) {
         const double base = vertical ? moveBounds_.x + delta.x() : moveBounds_.y + delta.y();
         const double len = vertical ? moveBounds_.w : moveBounds_.h;
@@ -248,6 +307,11 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
         for (const double edge : {base, base + len / 2, base + len})
             if (const auto t = snapValue(edge, vertical, SnapAll))
                 if (!best || std::abs(*t - edge) < std::abs(*best)) best = *t - edge;
+        if (neighbours.size() >= 2) {
+            const QRectF m(moveBounds_.x + delta.x(), moveBounds_.y + delta.y(), moveBounds_.w, moveBounds_.h);
+            const auto gaps = equalGaps(m, neighbours, vertical, kSnapPx / zoom_);
+            if (gaps && (!best || std::abs(gaps->shift) < std::abs(*best))) best = gaps->shift;
+        }
         if (best) (vertical ? delta.rx() : delta.ry()) += *best;
     }
     return delta;
@@ -289,14 +353,9 @@ void CanvasWidget::pathAlignmentGuides(const img::Path& path, bool editing)
     else smartGuides_.clear();
 }
 
-void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<QRectF> targets)
+void CanvasWidget::appendLayerTargets(std::vector<QRectF>& targets, bool movingLayer) const
 {
-    // Repeindre aussi l’ancien trait hors de la zone de pixels modifiée.
-    if (!smartGuides_.empty()) update();
-    smartGuides_.clear();
-    if (!extras_.smartGuides || (m.isNull() && drag_ != Drag::PathEdit)) return;
-    const img::Document& doc = session_->doc();
-    targets.emplace_back(0, 0, doc.width(), doc.height());
+    const auto& doc = session_->doc();
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
         if (doc.layer(i).group || !doc.shown(i)) continue;
@@ -304,6 +363,25 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
         const img::Rect b = img::contentBounds(doc.layer(i));
         if (!b.empty()) targets.emplace_back(b.x, b.y, b.w, b.h);
     }
+}
+
+void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<QRectF> targets)
+{
+    // Repeindre aussi l’ancien trait hors de la zone de pixels modifiée.
+    if (!smartGuides_.empty() || !smartGaps_.empty()) update();
+    smartGuides_.clear();
+    smartGaps_.clear();
+    if (!extras_.smartGuides || (m.isNull() && drag_ != Drag::PathEdit)) return;
+    const img::Document& doc = session_->doc();
+    appendLayerTargets(targets, movingLayer);
+    if (useEqualGaps()) {
+        for (const bool horizontal : {true, false})
+            if (const auto gaps = equalGaps(m, targets, horizontal, 0)) {
+                smartGaps_.push_back(gaps->first);
+                smartGaps_.push_back(gaps->second);
+            }
+    }
+    targets.emplace_back(0, 0, doc.width(), doc.height());
     for (const QRectF& t : targets)
         for (const bool vertical : {true, false}) {
             const double ms[3] = {vertical ? m.left() : m.top(), vertical ? m.center().x() : m.center().y(), vertical ? m.right() : m.bottom()};
@@ -318,18 +396,51 @@ void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer, std::vector<Q
                     smartGuides_.push_back(vertical ? QLineF(a, lo, a, hi) : QLineF(lo, a, hi, a));
                 }
         }
-    if (!smartGuides_.empty()) update();
+    if (!smartGuides_.empty() || !smartGaps_.empty()) update();
 }
 
 void CanvasWidget::paintSmartGuides(QPainter& p)
 {
-    if (smartGuides_.empty()) return;
+    if (smartGuides_.empty() && smartGaps_.empty()) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setPen(QPen(extras_.prefs.smartGuideColor, 1));
     for (const QLineF& l : smartGuides_) {
         const QPointF a = fromDoc(l.p1()), b = fromDoc(l.p2());
         p.drawLine(QPointF(std::round(a.x()) + 0.5, std::round(a.y()) + 0.5), QPointF(std::round(b.x()) + 0.5, std::round(b.y()) + 0.5));
+    }
+    if (!smartGaps_.empty()) {
+        // Les libellés restent lisibles même avec une vue tournée ou des pixels étirés.
+        const auto view = p.worldTransform();
+        p.resetTransform();
+        const QColor color = extras_.prefs.smartGuideColor;
+        QFont font = p.font();
+        font.setPixelSize(11);
+        font.setBold(true);
+        p.setFont(font);
+        const QFontMetricsF metrics(font);
+        for (const auto& gap : smartGaps_) {
+            const QLineF line(view.map(fromDoc(gap.p1())), view.map(fromDoc(gap.p2())));
+            if (line.length() < 1) continue;
+            const auto normal = line.normalVector().unitVector();
+            const QPointF tick = 4 * (normal.p2() - normal.p1());
+            p.setPen(QPen(color, 1));
+            p.drawLine(line);
+            for (const auto pt : {line.p1(), line.p2()}) p.drawLine(pt - tick, pt + tick);
+            const int unit = extras_.prefs.rulerUnit;
+            const auto& doc = session_->doc();
+            const int extent = gap.dy() == 0 ? doc.width() : doc.height();
+            const double value = gap.length() / Preferences::unitPixels(unit, extent, doc.resolution);
+            const QString text = QString::number(value, 'f', Preferences::unitDecimals(unit))
+                                 + (unit == 6 ? QStringLiteral(" %") : CropSettings::unitSuffix(unit));
+            QRectF label(0, 0, metrics.horizontalAdvance(text) + 10, metrics.height() + 4);
+            label.moveCenter(line.center() + tick * (std::abs(line.dx()) > std::abs(line.dy()) ? 3.5 : 7.5));
+            p.setPen(Qt::NoPen);
+            p.setBrush(color);
+            p.drawRoundedRect(label, 3, 3);
+            p.setPen(color.lightnessF() > .55 ? Qt::black : Qt::white);
+            p.drawText(label, Qt::AlignCenter, text);
+        }
     }
     p.restore();
 }

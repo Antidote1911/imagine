@@ -10958,6 +10958,83 @@ private slots:
         QCOMPARE(s->pathAt(path)->subpaths[1].knots[1].anchor.x, 270.);
     }
 
+    void smartGuideGaps()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(700, 450, true);
+        QTRY_VERIFY(c->width() > 200);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        auto* s = c->session();
+        const auto box = [&](int x, int y, int width, int height) {
+            QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(QColor(48, 101, 205));
+            s->pasteImage(image, QPoint(x, y));
+        };
+        box(60, 60, 80, 60);
+        box(220, 50, 100, 70);
+        box(435, 315, 60, 50);
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        const auto at = [&](int x, int y) { return c->fromDoc({double(x), double(y)}).toPoint(); };
+        const auto bounds = [&] { return img::contentBounds(*s->doc().activeLayer()); };
+        QTest::mousePress(c, Qt::LeftButton, {}, at(465, 340));
+        QTest::mouseMove(c, at(439, 115)); // gauche à 409, neuf pixels trop loin
+        QCOMPARE(bounds().x, 409);
+        QVERIFY(c->smartGaps().empty());
+        QTest::mouseMove(c, at(438, 115)); // gauche à 408, attirée en 400
+        QCOMPARE(bounds().x, 400);
+        QCOMPARE(c->smartGaps().size(), size_t(2));
+        QCOMPARE(c->smartGaps()[0], QLineF(140, 87.5, 220, 87.5));
+        QCOMPARE(c->smartGaps()[1], QLineF(320, 100, 400, 100));
+        if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+            canvasView(c).save(out + QStringLiteral("/intervalles.png"));
+        QTest::keyPress(c, Qt::Key_Control);
+        QVERIFY(c->smartGaps().empty());
+        QCOMPARE(bounds().x, 408);
+        QTest::keyRelease(c, Qt::Key_Control);
+        QCOMPARE(c->smartGaps().size(), size_t(2));
+        QTest::mouseMove(c, at(438, 205)); // hors de la rangée
+        QCOMPARE(bounds().x, 408);
+        QVERIFY(c->smartGaps().empty());
+        QTest::mouseMove(c, at(438, 115));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(438, 115));
+        QCOMPARE(bounds().x, 400);
+        QVERIFY(c->smartGaps().empty());
+        s->undo();
+        QCOMPARE(bounds().x, 435);
+        for (const char* command : {"view.snap", "view.snapTo.layers", "view.show.smartGuides"}) {
+            auto* action = w.command(QString::fromLatin1(command));
+            QVERIFY(action && action->isChecked());
+            action->trigger();
+            QTest::mousePress(c, Qt::LeftButton, {}, at(465, 340));
+            QTest::mouseMove(c, at(438, 115));
+            QCOMPARE(bounds().x, 408);
+            QVERIFY(c->smartGaps().empty());
+            QTest::mouseRelease(c, Qt::LeftButton, {}, at(438, 115));
+            s->undo();
+            action->trigger();
+        }
+        // Le calque mobile peut aussi prendre la place centrale d’une colonne.
+        c = w.newDocument(700, 450, true);
+        QTRY_VERIFY(c->width() > 200);
+        c->zoomTo(1., QRectF(c->rect()).center());
+        s = c->session();
+        box(180, 40, 100, 60);
+        box(165, 320, 70, 70);
+        box(500, 230, 86, 60);
+        QTest::mousePress(c, Qt::LeftButton, {}, at(540, 260));
+        QTest::mouseMove(c, at(220, 215));
+        QCOMPARE(bounds().y, 180);
+        QCOMPARE(c->smartGaps().size(), size_t(2));
+        QCOMPARE(c->smartGaps()[0], QLineF(226.5, 100, 226.5, 180));
+        QCOMPARE(c->smartGaps()[1], QLineF(211.5, 240, 211.5, 320));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(220, 215));
+        QVERIFY(c->smartGaps().empty());
+    }
+
     void pixelAspectFiles()
     {
         MainWindow w;

@@ -3818,8 +3818,9 @@ void CanvasWidget::pointerRelease()
     const auto finder = qScopeGuard([this] { syncObjectFinder(); });
     // Le calque déplacé n'est écarté du magnétisme que pendant son geste : un repère tiré ensuite s'aimante aussi à lui (PhotoCraft #25450)
     const auto endSnapSkip = qScopeGuard([this] { snapSkipLayer_ = -1; });
-    if (!smartGuides_.empty()) {
+    if (!smartGuides_.empty() || !smartGaps_.empty()) {
         smartGuides_.clear();
+        smartGaps_.clear();
         update();
     }
     if (drag_ == Drag::EditBox) {
@@ -6427,6 +6428,10 @@ void CanvasWidget::selectionBrushModifier(int key, bool down)
 
 void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
+    if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
+        pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
+        return;
+    }
     selectionBrushModifier(e->key(), true);
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, true);
@@ -6705,6 +6710,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
 {
+    if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
+        pointerMove(lastPos_, 1.0, e->modifiers() & ~Qt::ControlModifier);
+        return;
+    }
     selectionBrushModifier(e->key(), false);
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, false);

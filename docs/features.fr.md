@@ -230,6 +230,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   apparaissent aussi en déplaçant un calque, une sélection ou son contour.
   Avec la flèche noire, les repères suivent les composants entiers du tracé. Avec la flèche
   blanche, ils suivent les points d’ancrage sélectionnés.
+- Avec **Déplacement**, approchez un calque de deux autres pour reproduire leur espacement
+  ou pour le centrer entre eux. Les deux intervalles s’affichent dans l’unité des règles.
+  Activez **Repères commentés**, **Magnétisme** et **Magnétisme › Calques**. Maintenez **Ctrl**
+  pendant le glisser pour suspendre le magnétisme.
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)

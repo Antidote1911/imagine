@@ -17,20 +17,21 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.32.0](https://github.com/Antidote1911/imagine/releases/tag/v0.32.0)
-correspond à `9a24a34` et inclut les travaux jusqu’à la série 93. La version 0.33.0
-est préparée pour les séries 94 à 107.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50811905744)
+La [version stable 0.33.0](https://github.com/Antidote1911/imagine/releases/tag/v0.33.0)
+correspond à `d758cf8` et inclut les travaux jusqu’à la série 107.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50835000996)
 a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Intervalles égaux.**
+**Prochain point photo — Mesures au survol.**
 
-- [ ] Aligner un calque sur l’espacement de ses voisins et indiquer les deux distances.
+- [ ] Avec Déplacement et Ctrl, montrer les distances au canevas ou au calque survolé.
 
 ### Depuis la version 0.33.0
 
+- [x] Repères commentés. Magnétisme et affichage des intervalles égaux
+      entre calques en ligne ou en colonne. Vérifications en série 116.
 - [x] Repères commentés. Composants d’un tracé et points d’ancrage.
       Vérifications en série 115.
 - [x] Repères commentés. Formes, sélections rectangulaires et elliptiques,
@@ -753,7 +754,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Repères commentés. Bords et centres des formes et des sélections géométriques,
       déplacement des calques, des pixels sélectionnés et du contour de sélection.
 - [x] Repères commentés. Déplacement des composants et des ancrages d’un tracé.
-- [ ] Repères commentés. Mesures de distance et intervalles égaux.
+- [x] Repères commentés. Intervalles égaux entre les calques voisins.
+- [ ] Repères commentés. Distances au calque survolé et aux bords du canevas.
 - [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
       sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
@@ -4779,6 +4781,18 @@ Dans les autres cas, la première est la table composite.
   repères de bord et de centre aux abscisses 50 et 70. Après annulation,
   le déplacement d’un seul point sur la verticale 90 laisse son voisin
   en 270. Les traits disparaissent au relâchement.
+
+**Série 116.** Intervalles égaux avec l’outil Déplacement.
+
+- Les deux voisins les plus proches servent à prolonger une rangée ou une
+  colonne. Entre deux voisins, le calque se place à égale distance de chacun.
+  Une cible d’alignement plus proche reste prioritaire. Les mesures suivent
+  l’unité des règles et la couleur des repères commentés.
+- Essai sur trois rectangles de tailles différentes. À 100 %, le calque
+  est attiré à huit pixels d’écran de sa destination et reste libre à neuf.
+  Les deux intervalles de 80 pixels sont mesurés en ligne puis en colonne.
+  Le test couvre aussi Ctrl en cours de glisser, l’annulation, la sortie de
+  la rangée et les trois commandes qui désactivent le magnétisme d’intervalle.
 
 ### PSD et PSB, ce qui reste
 
