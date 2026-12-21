@@ -15,7 +15,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
-### Depuis la version 0.28.0
+### Version 0.29.0
 
 - [x] Néon. La taille négative inverse les tons. Deux flous règlent la part du papier et
       l’étendue de la lueur. Chaque Néon garde sa propre couleur en PSD et PSB, y compris dans
