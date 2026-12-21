@@ -1,4 +1,4 @@
-// Sélecteur et menu communs aux paramètres prédéfinis de Niveaux et Courbes.
+// Sélecteur et menu communs aux paramètres prédéfinis des réglages.
 #pragma once
 
 #include "icons.h"

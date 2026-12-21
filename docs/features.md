@@ -839,6 +839,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Use the gear menu to load and save Photoshop Levels files (`.alv`). On a single
   channel, Imagine uses the file’s composite settings. Your presets are available
   the next time you open Levels. Removing a preset from the list keeps its file.
+- **Channel Mixer** offers six black and white presets for RGB photos. Use the gear
+  menu to load and save Photoshop mixes (`.cha`). The file keeps the coefficients
+  and constant of each output channel, even in Monochrome mode. Each color mode has
+  its own preset list. A mix that uses black ink requires a CMYK document.
+- In **Exposure**, use the gear menu to load and save Photoshop presets (`.eap`).
+  Imagine keeps the full precision of each value until you edit that field.
+  Removing a preset from the list leaves its file on disk.
 - In **Curves**, use the gear menu to load and save PhotoCraft presets (`.pcrv`)
   or Photoshop point curves (`.acv`). ACV files use 2 to 19 points per channel
   with integer coordinates from 0 to 255. Choose PhotoCraft or **Photoshop Pencil Curves**

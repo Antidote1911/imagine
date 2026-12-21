@@ -3,7 +3,7 @@
 #include "curveeditor.h"
 #include "curvepresets.h"
 #include "hdrpresets.h"
-#include "levelpresets.h"
+#include "adjustmentpresets.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
@@ -1032,47 +1032,57 @@ bool runExposure(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Exposition"));
     const AdjustDialog::Owner owner(dlg);
-    // Paramètres prédéfinis de Photoshop
-    auto* preset = new QComboBox;
-    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Moins 1,0"), QObject::tr("Moins 2,0"), QObject::tr("Plus 1,0"), QObject::tr("Plus 2,0"),
-                      QObject::tr("Personnalisé")});
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), preset);
-    const Adjustment init = dlg.start(Adjustment::Kind::Exposure);
-    QDoubleSpinBox* exposure = dlg.addSlider(QObject::tr("Exposition :"), -20, 20, init.exposure, 2);
-    QDoubleSpinBox* offset = dlg.addSlider(QObject::tr("Décalage :"), -0.5, 0.5, init.offset, 4);
-    QDoubleSpinBox* gamma = dlg.addSlider(QObject::tr("Correction gamma :"), 0.01, 9.99, init.gamma, 2);
-    QObject::connect(preset, &QComboBox::activated, &dlg, [=](int i) {
-        const double values[] = {0, -1, -2, 1, 2};
-        if (i >= 5) return;
-        const QSignalBlocker b1(exposure), b2(offset), b3(gamma);
-        exposure->setValue(values[i]);
-        offset->setValue(0);
-        gamma->setValue(1);
-        exposure->valueChanged(exposure->value()); // curseurs et aperçu
-    });
-    for (QDoubleSpinBox* f : {exposure, offset, gamma})
-        QObject::connect(f, &QDoubleSpinBox::valueChanged, preset, [=] {
-            const double e = exposure->value();
-            const bool plain = offset->value() == 0 && gamma->value() == 1;
-            int i = 5;
-            if (plain && e == 0) i = 0;
-            else if (plain && e == -1) i = 1;
-            else if (plain && e == -2) i = 2;
-            else if (plain && e == 1) i = 3;
-            else if (plain && e == 2) i = 4;
-            preset->setCurrentIndex(i);
+    auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Exposure));
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
+    auto* exposure = dlg.addSlider(QObject::tr("Exposition :"), -20, 20, state->exposure, 2);
+    auto* offset = dlg.addSlider(QObject::tr("Décalage :"), -0.5, 0.5, state->offset, 4);
+    auto* gamma = dlg.addSlider(QObject::tr("Correction gamma :"), 0.01, 9.99, state->gamma, 2);
+    const Shared<bool> loading(false);
+    const auto current = [state] { return *state; };
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->setObjectName(QStringLiteral("exposureRecorded"));
+    recorded->hide();
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto apply = [=, &dlg](const Adjustment& a) {
+        loading = true;
+        *state = a;
+        exposure->setValue(a.exposure);
+        offset->setValue(a.offset);
+        gamma->setValue(a.gamma);
+        loading = false;
+        record();
+        dlg.changed();
+    };
+    adjustmentpresets::exposure(presets, current, apply);
+    // Garder les flottants du fichier à pleine précision tant que leur champ reste intact.
+    const auto bind = [=, &dlg](QDoubleSpinBox* field, float Adjustment::*member) {
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dlg, [=](double value) {
+            if (loading) return;
+            (*state).*member = static_cast<float>(value);
+            record();
+            adjustmentpresets::matchExposure(presets, *state);
         });
-    exposure->valueChanged(exposure->value()); // le paramètre prédéfini qui correspond aux valeurs de départ
+    };
+    bind(exposure, &Adjustment::exposure);
+    bind(offset, &Adjustment::offset);
+    bind(gamma, &Adjustment::gamma);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::Exposure) return;
+        apply(*a);
+        adjustmentpresets::matchExposure(presets, *a);
+    });
+    record();
     dlg.setReset([=] {
-        exposure->setValue(0);
-        offset->setValue(0);
-        gamma->setValue(1);
-        preset->setCurrentIndex(0);
+        apply(Adjustment{.kind = Adjustment::Kind::Exposure});
+        adjustmentpresets::matchExposure(presets, *state);
     });
-    dlg.setAdjustment([=] {
-        return Adjustment{.kind = Adjustment::Kind::Exposure, .exposure = static_cast<float>(exposure->value()),
-                          .offset = static_cast<float>(offset->value()), .gamma = static_cast<float>(gamma->value())};
-    });
+    dlg.setAdjustment(current);
     return dlg.run(QObject::tr("Exposition"));
 }
 
@@ -1464,7 +1474,7 @@ bool runLevels(QWidget* parent, Session* session)
         recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
     };
     const auto edited = [=, &dlg] {
-        levelpresets::edited(presets);
+        adjustmentpresets::edited(presets);
         record();
         dlg.changed();
     };
@@ -1539,11 +1549,11 @@ bool runLevels(QWidget* parent, Session* session)
         record();
         dlg.changed();
     };
-    levelpresets::populate(presets, channel, [state] { return *state; }, applyPreset);
+    adjustmentpresets::levels(presets, channel, [state] { return *state; }, applyPreset);
     QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
         if (!a || a->kind != Adjustment::Kind::Levels || a->toneSpace != state->toneSpace) return;
-        levelpresets::edited(presets);
+        adjustmentpresets::edited(presets);
         applyPreset(*a);
     });
     record();
@@ -2203,7 +2213,9 @@ bool runChannelMixer(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::ChannelMixer));
     const Shared<bool> loading(false);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     auto* output = new QComboBox;
     output->setObjectName(QStringLiteral("output"));
     const auto labels = toneNames(state->toneSpace);
@@ -2215,6 +2227,12 @@ bool runChannelMixer(QWidget* parent, Session* session)
 
     auto* total = new QLabel;
     total->setObjectName(QStringLiteral("total"));
+    auto* recorded = new QLineEdit;
+    recorded->setObjectName(QStringLiteral("mixerRecorded"));
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
     const auto row = [=] {
         const int i = state->monochrome ? 0 : std::max(0, output->currentIndex());
         return count == 4 ? state->inkMixer[i].data() : state->mixer[i].data();
@@ -2239,6 +2257,8 @@ bool runChannelMixer(QWidget* parent, Session* session)
         QObject::connect(parts[i], &QDoubleSpinBox::valueChanged, &dlg, [=](double v) {
             if (loading) return;
             row()[i] = static_cast<float>(v / 100);
+            adjustmentpresets::edited(presets);
+            record();
             showTotal();
         });
     }
@@ -2252,30 +2272,45 @@ bool runChannelMixer(QWidget* parent, Session* session)
     auto* mono = new QCheckBox(QObject::tr("Monochrome"));
     mono->setObjectName(QStringLiteral("monochrome"));
     dlg.addRow(mono);
-    QObject::connect(mono, &QCheckBox::toggled, &dlg, [=, &dlg](bool on) {
-        // En monochrome, la seule couche de sortie est « Gris », qui part des réglages du rouge (comme Photoshop)
-        state->monochrome = on;
-        const QSignalBlocker block(output);
-        output->clear();
-        if (on) output->addItem(QObject::tr("Gris"));
-        else output->addItems(labels);
-        load();
-        dlg.changed();
-    });
-    if (state->monochrome) {
+    // Garder les champs des actions existantes à leur position, puis toutes les sorties du mélange.
+    recorded->setParent(&dlg);
+    recorded->hide();
+    const auto refresh = [=, &dlg](int channel) {
         const QSignalBlocker block(mono), block2(output);
-        mono->setChecked(true);
+        mono->setChecked(state->monochrome);
         output->clear();
-        output->addItem(QObject::tr("Gris"));
-    }
-    load();
+        if (state->monochrome) output->addItem(QObject::tr("Gris"));
+        else output->addItems(labels);
+        output->setCurrentIndex(std::clamp(channel, 0, output->count() - 1));
+        load();
+        record();
+        dlg.changed();
+    };
+    QObject::connect(mono, &QCheckBox::toggled, &dlg, [=](bool on) {
+        // La sortie « Gris » reprend les coefficients de la première couche.
+        state->monochrome = on;
+        adjustmentpresets::edited(presets);
+        refresh(0);
+    });
+    const auto apply = [=](const Adjustment& a) {
+        *state = a;
+        refresh(output->currentIndex());
+    };
+    const auto current = [state] { return *state; };
+    adjustmentpresets::mixer(presets, current, apply);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::ChannelMixer || a->toneSpace != state->toneSpace) return;
+        adjustmentpresets::edited(presets);
+        apply(*a);
+    });
+    refresh(0);
     dlg.setReset([=] {
         *state = Adjustment{.kind = Adjustment::Kind::ChannelMixer, .toneSpace = state->toneSpace};
-        mono->setChecked(false);
-        output->setCurrentIndex(0);
-        load();
+        refresh(0);
+        presets->findChild<QComboBox*>()->setCurrentIndex(0);
     });
-    dlg.setAdjustment([state] { return *state; });
+    dlg.setAdjustment(current);
     return dlg.run(QObject::tr("Mélangeur de couches"));
 }
 

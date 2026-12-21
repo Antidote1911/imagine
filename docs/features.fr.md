@@ -926,6 +926,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Photoshop (`.alv`). Sur une couche isolée, Imagine utilise le réglage de la composite
   du fichier. Les réglages personnels restent disponibles à la prochaine ouverture.
   Les supprimer de la liste conserve leurs fichiers.
+- Dans **Mélangeur de couches**, six préréglages RVB convertissent la photo en noir et
+  blanc. Utilisez la roue dentée pour charger et enregistrer les mélanges Photoshop
+  (`.cha`). Le fichier conserve les coefficients et la constante de chaque sortie,
+  même en mode Monochrome. Les listes personnelles sont séparées par mode de couleur.
+  Un mélange qui utilise l’encre noire nécessite un document CMJN.
+- Dans **Exposition**, la roue dentée permet d’échanger des préréglages Photoshop
+  (`.eap`). Imagine conserve la précision des valeurs du fichier pour les champs
+  que vous ne modifiez pas. Retirer un préréglage de la liste conserve son fichier.
 - Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
   PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
   utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.

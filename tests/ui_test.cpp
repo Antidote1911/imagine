@@ -12,6 +12,7 @@
 #include "core/pdfimport.h"
 #include "core/lutexport.h"
 #include "core/acv.h"
+#include "core/adobepresets.h"
 #include "core/alv.h"
 #include "core/hdt.h"
 #include "core/heiffile.h"
@@ -40585,6 +40586,140 @@ private slots:
                 QVERIFY(dest.open(QIODevice::WriteOnly | QIODevice::NewOnly));
                 QCOMPARE(dest.write(bytes), bytes.size());
             }
+        }
+    }
+
+    void adjustmentPresetFiles()
+    {
+        const bool previousDialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previousDialogs); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* session = w.newDocument(80, 60, false)->session();
+        session->doc().layer(0).pixels.fillRect({0, 0, 80, 60}, {145, 68, 109, 255});
+        session->pixelsChanged(QRect(0, 0, 80, 60));
+        session->commit(QStringLiteral("Remplir"));
+        const auto initial = session->render();
+        const auto choose = [&w](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(edit);
+                edit->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        for (const bool mixer : {true, false}) {
+            const auto key = mixer ? QStringLiteral("channelMixer/rgb") : QStringLiteral("exposure/presets");
+            const auto prefix = mixer ? QStringLiteral("mixerPreset") : QStringLiteral("exposurePreset");
+            const auto ext = mixer ? QStringLiteral(".cha") : QStringLiteral(".eap");
+            const auto path = dir.filePath(QStringLiteral("Essai") + ext);
+            const auto copy = dir.filePath(QStringLiteral("Copie") + ext);
+            QSettings settings;
+            const auto previous = settings.value(key);
+            settings.remove(key);
+            const auto cleanup = qScopeGuard([&] {
+                if (previous.isValid()) settings.setValue(key, previous);
+                else settings.remove(key);
+            });
+            using Kind = img::Adjustment::Kind;
+            img::Adjustment mix{.kind = Kind::ChannelMixer};
+            mix.mixer = {{{.90f, -.17f, .21f, -.13f}, {.28f, .40f, .65f, -.01f}, {.88f, -.02f, 1.11f, .02f}}};
+            const auto raw = mixer ? img::writeCha(mix) : img::writeEap({.kind = Kind::Exposure, .exposure = -1.501f, .offset = .12503f, .gamma = 2.504f});
+            const QByteArray bytes(reinterpret_cast<const char*>(raw.data()), qsizetype(raw.size()));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+            file.close();
+            auto* command = w.command(mixer ? QStringLiteral("image.adjustments.channelMixer") : QStringLiteral("image.adjustments.exposure"));
+            QTimer::singleShot(0, &w, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([&] { dialog->reject(); });
+                auto* names = dialog->findChild<QComboBox*>(prefix);
+                auto* remove = dialog->findChild<QAction*>(prefix + QStringLiteral("Delete"));
+                auto* load = dialog->findChild<QAction*>(prefix + QStringLiteral("Load"));
+                auto* save = dialog->findChild<QAction*>(prefix + QStringLiteral("Save"));
+                const auto fields = dialog->findChildren<QDoubleSpinBox*>();
+                QVERIFY(names && remove && load && save && !remove->isEnabled());
+                QCOMPARE(fields.size(), mixer ? 4 : 3);
+                QCOMPARE(names->count(), mixer ? 8 : 6);
+                QCOMPARE(names->currentIndex(), 0);
+                names->setCurrentIndex(1);
+                QCOMPARE(fields[0]->value(), mixer ? -70. : -1.);
+                if (mixer) {
+                    QVERIFY(dialog->findChild<QCheckBox*>("monochrome")->isChecked());
+                    QCOMPARE(fields[1]->value(), 200.);
+                    QCOMPARE(fields[2]->value(), -30.);
+                }
+                fields[0]->setValue(3);
+                QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
+                choose(path);
+                load->trigger();
+                QCOMPARE(names->currentText(), QStringLiteral("Essai"));
+                if (mixer) {
+                    QVERIFY(!dialog->findChild<QCheckBox*>("monochrome")->isChecked());
+                    QCOMPARE(fields[0]->value(), 90.);
+                    dialog->findChild<QComboBox*>("output")->setCurrentIndex(2);
+                    QCOMPARE(fields[2]->value(), 111.);
+                    QCOMPARE(fields[3]->value(), 2.);
+                    QCOMPARE(names->currentText(), QStringLiteral("Essai"));
+                } else {
+                    QCOMPARE(fields[0]->value(), -1.5);
+                    QCOMPARE(fields[1]->value(), .125);
+                    QCOMPARE(fields[2]->value(), 2.5);
+                }
+                if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
+                    dialog->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QLatin1Char('/') + prefix + QStringLiteral(".png"));
+                choose(copy);
+                save->trigger();
+                QCOMPARE(names->currentText(), QStringLiteral("Copie"));
+                QVERIFY(remove->isEnabled());
+                remove->trigger();
+                QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
+                QVERIFY(!remove->isEnabled());
+            });
+            command->trigger();
+            QCOMPARE(session->render(), initial);
+            QFile result(copy);
+            QVERIFY(result.open(QIODevice::ReadOnly));
+            QCOMPARE(result.readAll(), bytes);
+            QCOMPARE(settings.value(key).toList().size(), 1);
+            auto* panel = w.findChild<ActionsPanel*>();
+            QVERIFY(panel);
+            auto sets = ActionsPanel::defaultSets();
+            sets[0].actions.push_back(img::Action{.name = "Essai"});
+            panel->setSets(std::move(sets));
+            panel->select({0, 0, -1});
+            panel->startRecording();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                auto* names = dialog->findChild<QComboBox*>(prefix);
+                QCOMPARE(names->count(), mixer ? 9 : 7);
+                names->setCurrentIndex(names->findText(QStringLiteral("Essai")));
+                dialog->accept();
+            });
+            command->trigger();
+            panel->stop();
+            const auto adjusted = session->render();
+            QVERIFY(adjusted != initial);
+            session->undo();
+            settings.remove(key);
+            QCOMPARE(session->render(), initial);
+            panel->select({0, 0, -1});
+            panel->play();
+            QCOMPARE(session->render(), adjusted);
+            session->undo();
+            QCOMPARE(session->render(), initial);
         }
     }
 

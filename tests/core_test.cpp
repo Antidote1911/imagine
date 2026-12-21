@@ -8,6 +8,7 @@
 #include "core/webexport.h"
 #include "core/hdrmerge.h"
 #include "core/acv.h"
+#include "core/adobepresets.h"
 #include "core/alv.h"
 #include "core/hdt.h"
 #include "core/wideangle.h"
@@ -18452,6 +18453,54 @@ static void testCurveFiles()
     CHECK(img::writeAcv(channels).empty());
 }
 
+static void testAdjustmentPresets()
+{
+    using Space = img::Adjustment::ToneSpace;
+    using Kind = img::Adjustment::Kind;
+    img::Adjustment mix{.kind = Kind::ChannelMixer};
+    mix.mixer = {{{.90f, -.17f, .21f, -.13f}, {.28f, .40f, .65f, -.01f}, {.88f, -.02f, 1.11f, .02f}}};
+    const std::vector<uint8_t> rgb{0, 1, 0, 0, 0, 90, 255, 239, 0, 21, 0, 0, 255, 243, 0, 28, 0, 40, 0, 65, 0, 0, 255, 255,
+                                   0, 88, 255, 254, 0, 111, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    CHECK(img::writeCha(mix) == rgb);
+    for (auto space : {Space::Rgb, Space::Lab}) {
+        const auto read = img::readCha(rgb, space);
+        CHECK(read && !read->monochrome && read->toneSpace == space && read->mixer == mix.mixer);
+    }
+    mix.toneSpace = Space::Cmyk;
+    mix.inkMixer[1][3] = -.40f;
+    mix.inkMixer[3] = {-2, 0, 2, 1.01f, -.50f};
+    const auto cmyk = img::writeCha(mix);
+    CHECK(cmyk.size() == 44 && !img::readCha(cmyk, Space::Rgb));
+    const auto inks = img::readCha(cmyk, Space::Cmyk);
+    CHECK(inks && inks->inkMixer == mix.inkMixer && img::writeCha(*inks) == cmyk);
+    mix.inkMixer[0][4] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(img::writeCha(mix).empty());
+    mix = {.kind = Kind::ChannelMixer, .mixer = {{{-.70f, 2, -.30f, 0}, {}, {}}}, .monochrome = true};
+    const auto infrared = img::writeCha(mix);
+    const auto mono = img::readCha(infrared, Space::Rgb);
+    CHECK(mono && mono->monochrome && mono->mixer == mix.mixer);
+    for (size_t size = 0; size < rgb.size(); ++size) CHECK(!img::readCha(std::span(rgb).first(size), Space::Rgb));
+    for (int index : {1, 3, 5, 11, 35}) {
+        auto wrong = rgb;
+        wrong[index] = 201;
+        CHECK(!img::readCha(wrong, Space::Rgb));
+    }
+    img::Adjustment exposure{.kind = Kind::Exposure, .exposure = -1.5f, .offset = .125f, .gamma = 2.5f};
+    const std::vector<uint8_t> raw{0, 1, 191, 192, 0, 0, 62, 0, 0, 0, 64, 32, 0, 0};
+    CHECK(img::writeEap(exposure) == raw);
+    const auto eap = img::readEap(raw);
+    CHECK(eap && eap->exposure == exposure.exposure && eap->offset == exposure.offset && eap->gamma == exposure.gamma);
+    for (size_t size = 0; size < raw.size(); ++size) CHECK(!img::readEap(std::span(raw).first(size)));
+    for (int index : {1, 2, 6, 10}) {
+        auto wrong = raw;
+        wrong[index] = 127;
+        CHECK(!img::readEap(wrong));
+    }
+    exposure.gamma = 0;
+    CHECK(img::writeEap(exposure).empty());
+    CHECK(img::writeCha(exposure).empty() && img::writeEap(mix).empty());
+}
+
 static void testLevelsFiles()
 {
     img::LevelRecords levels{};
@@ -28452,6 +28501,7 @@ int main()
     testExactMerge();
     testPencilFiles();
     testCurveFiles();
+    testAdjustmentPresets();
     testLevelsFiles();
     testAutoLevels();
     testStrokeBand();

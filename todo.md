@@ -24,11 +24,16 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Mélangeur de couches.**
+**Prochain point photo — Correction sélective.**
 
-- [ ] Activer les paramètres prédéfinis et échanger les fichiers `.cha` avec Photoshop.
+- [ ] Enregistrer et charger les neuf gammes de couleurs et la méthode dans les fichiers Photoshop `.asv`.
 
 ### Depuis la version 0.32.0
+
+- [x] Exposition. Échanger les préréglages Photoshop `.eap`. Vérifications en série 105.
+
+- [x] Mélangeur de couches. Six préréglages noir et blanc et échange de
+      mélanges Photoshop `.cha`. Vérifications en série 104.
 
 - [x] Courbes. Charger et enregistrer les tables au crayon de Photoshop
       (`.amp`) et échantillonner une courbe par points. Vérifications en série 103.
@@ -4605,6 +4610,27 @@ Dans les autres cas, la première est la table composite.
 - Sur une couche unique, vérification de la conversion de cinq jeux de
   trois tables RVB en gris. Les 1 280 valeurs concordent, dont 512 cas
   proches des seuils d’arrondi.
+
+**Série 104.** Image › Réglages › Mélangeur de couches.
+
+- Six choix en RVB, de l’infrarouge noir et blanc aux filtres de couleur.
+  La roue dentée charge et enregistre les fichiers `.cha`. Les listes RVB,
+  CMJN et Lab sont indépendantes. Les actions gardent toutes les sorties.
+- Les six préréglages fournis avec Photoshop 28.1 et trois mélanges de
+  contrôle réenregistrés par Photoshop sont relus et réécrits à l’identique.
+  Les essais couvrent un mélange RVB, sa variante monochrome avec sorties
+  masquées et les quatre encres d’un document CMJN. Le format ne porte
+  pas le nom du mode. En trois composantes, un coefficient d’encre noire
+  ou une quatrième sortie non nulle entraîne un refus.
+
+**Série 105.** Image › Réglages › Exposition.
+
+- Chargement, enregistrement et liste de fichiers `.eap`. Les trois valeurs
+  restent à leur précision d’origine tant que leur champ reste intact.
+- Les quatre préréglages de Photoshop et un fichier de contrôle avec
+  exposition −1,5, décalage 0,125 et gamma 2,5 passent l’aller-retour
+  à l’octet près. Photoshop a aussi réenregistré le fichier de contrôle
+  sans changement.
 
 ### PSD et PSB, ce qui reste
 

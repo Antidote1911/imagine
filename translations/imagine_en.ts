@@ -18914,6 +18914,62 @@ Do you want to continue?</translation>
         <translation>This Photoshop curves file is invalid or incompatible with the available channels.</translation>
     </message>
     <message>
+        <source>Infrarouge noir et blanc (RVB)</source>
+        <translation>Black &amp; White Infrared (RGB)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc avec filtre bleu (RVB)</source>
+        <translation>Black &amp; White with Blue Filter (RGB)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc avec filtre vert (RVB)</source>
+        <translation>Black &amp; White with Green Filter (RGB)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc avec filtre orange (RVB)</source>
+        <translation>Black &amp; White with Orange Filter (RGB)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc avec filtre rouge (RVB)</source>
+        <translation>Black &amp; White with Red Filter (RGB)</translation>
+    </message>
+    <message>
+        <source>Noir et blanc avec filtre jaune (RVB)</source>
+        <translation>Black &amp; White with Yellow Filter (RGB)</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis du Mélangeur de couches</source>
+        <translation>Channel Mixer Presets</translation>
+    </message>
+    <message>
+        <source>Mélangeur de couches Photoshop (*.cha)</source>
+        <translation>Photoshop Channel Mixer (*.cha)</translation>
+    </message>
+    <message>
+        <source>Les coefficients du mélange doivent être compris entre −200 et 200 %.</source>
+        <translation>Channel Mixer coefficients must be between −200 and 200%.</translation>
+    </message>
+    <message>
+        <source>Ce mélange est invalide ou incompatible avec les couches disponibles.</source>
+        <translation>This mix is invalid or incompatible with the available channels.</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis d’exposition</source>
+        <translation>Exposure Presets</translation>
+    </message>
+    <message>
+        <source>Exposition Photoshop (*.eap)</source>
+        <translation>Photoshop Exposure (*.eap)</translation>
+    </message>
+    <message>
+        <source>Vérifiez l’exposition, le décalage et le gamma avant l’enregistrement.</source>
+        <translation>Check the exposure, offset and gamma before saving.</translation>
+    </message>
+    <message>
+        <source>Ce fichier d’exposition est invalide.</source>
+        <translation>This exposure file is invalid.</translation>
+    </message>
+    <message>
         <source>Paramètres prédéfinis de Niveaux</source>
         <translation>Levels Presets</translation>
     </message>
@@ -18942,8 +18998,8 @@ Do you want to continue?</translation>
         <translation>Midtones Darker</translation>
     </message>
     <message>
-        <source>La liste des paramètres prédéfinis de Niveaux est pleine.</source>
-        <translation>The Levels preset list is full.</translation>
+        <source>La liste des paramètres prédéfinis est pleine.</source>
+        <translation>The preset list is full.</translation>
     </message>
     <message>
         <source>Niveaux Photoshop (*.alv)</source>
