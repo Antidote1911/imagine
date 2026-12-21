@@ -18,7 +18,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.32.0](https://github.com/Antidote1911/imagine/releases/tag/v0.32.0)
-correspond à `9a24a34` et inclut les travaux jusqu’à la série 93.
+correspond à `9a24a34` et inclut les travaux jusqu’à la série 93. La version 0.33.0
+est préparée pour les séries 94 à 107.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50811905744)
 a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
@@ -28,7 +29,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 - [ ] Échanger les préréglages Photoshop `.blw` avec leurs six coefficients et la teinte.
 
-### Depuis la version 0.32.0
+### Version 0.33.0
 
 - [x] Teinte/Saturation. Échange des fichiers Photoshop `.ahu` avec les six
       plages de teinte et les deux états de Redéfinir. Vérifications en série 107.
