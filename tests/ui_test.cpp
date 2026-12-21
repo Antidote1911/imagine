@@ -16048,7 +16048,7 @@ private slots:
         QVERIFY(w.command(QStringLiteral("file.export.colorLookupTables"))->isEnabled());
         QTemporaryDir dir;
         const QString file = dir.filePath(QStringLiteral("negatif.CUBE"));
-        QVERIFY(w.exportColorLookup(file, 2, QStringLiteral("Négatif"), QString()));
+        QVERIFY(w.exportColorLookup({file}, 2, QStringLiteral("Négatif"), QString()));
         QFile f(file);
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QString text = QString::fromUtf8(f.readAll());
@@ -16056,6 +16056,120 @@ private slots:
         QVERIFY(text.contains(QStringLiteral("LUT_3D_SIZE 2\n")));
         QVERIFY(text.contains(QStringLiteral("DOMAIN_MAX 1.0 1.0 1.0\n1.000000 1.000000 1.000000\n0.000000 1.000000 1.000000\n")));
         QVERIFY(text.endsWith(QStringLiteral("0.000000 0.000000 0.000000\n")));
+    }
+
+    void colorLookupExportFormats()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto lastDir = QSettings().value(QStringLiteral("files/lastDir"));
+        const auto restore = qScopeGuard([&] {
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+            QSettings().remove(QStringLiteral("lut"));
+            QSettings().setValue(QStringLiteral("files/lastDir"), lastDir);
+        });
+        QSettings().setValue(QStringLiteral("files/lastDir"), dir.path());
+        MainWindow w;
+        w.show();
+        auto* session = w.newDocument(20, 20, true)->session();
+        session->newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        const int history = session->history().index();
+        const auto base = dir.filePath(QStringLiteral("Été.v2"));
+        const auto cube = base + QStringLiteral(".cube"), csp = base + QStringLiteral(".CSP");
+        const auto threeDl = base + QStringLiteral(".3DL"), icc = base + QStringLiteral(".ICC");
+        const auto read = [](const QString& name) {
+            QFile f(name);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        for (const auto& file : {cube, icc}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("avant"), 5);
+        }
+        // Un échec sur une autre sortie ne tronque pas le fichier existant.
+        QString failed;
+        QVERIFY(!w.exportColorLookup({cube, csp, dir.filePath("absent/test.icc")}, 7, {}, {}, &failed));
+        QCOMPARE(failed, dir.filePath("absent/test.icc"));
+        QVERIFY(!w.exportColorLookup({cube, cube}, 7, {}, {}));
+        QVERIFY(!w.exportColorLookup({cube, base + ".png"}, 7, {}, {}));
+        QCOMPARE(read(cube), QByteArray("avant"));
+        QVERIFY(!QFileInfo::exists(csp));
+
+        const auto action = w.command(QStringLiteral("file.export.colorLookupTables"));
+        const auto save = [&](QMessageBox::StandardButton answer) {
+            bool configured = false, picked = false;
+            QStringList prompts;
+            QTimer timer;
+            connect(&timer, &QTimer::timeout, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                if (auto* box = qobject_cast<QMessageBox*>(dlg)) {
+                    prompts << box->text();
+                    if (auto* button = box->button(answer)) button->click();
+                    else box->reject();
+                } else if (auto* picker = qobject_cast<QFileDialog*>(dlg)) {
+                    if (picked) return;
+                    picked = true;
+                    QTimer::singleShot(3000, picker, &QDialog::reject);
+                    QVERIFY(picker->testOption(QFileDialog::DontConfirmOverwrite));
+                    auto* name = picker->findChild<QLineEdit*>("fileNameEdit");
+                    QVERIFY(name);
+                    name->setText(cube);
+                    QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
+                } else if (!configured) {
+                    configured = true;
+                    const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    auto* grid = dlg->findChild<QSpinBox*>();
+                    auto* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                    auto* hint = dlg->findChild<QLabel*>("lutHint");
+                    auto* def = dlg->findChild<QCheckBox*>("lutFormatCUBE");
+                    QVERIFY(grid && ok && hint && def && def->isChecked());
+                    QCOMPARE(grid->minimum(), 7);
+                    QCOMPARE(grid->maximum(), 256);
+                    QCOMPARE(grid->value(), 32);
+                    def->setChecked(false);
+                    QVERIFY(!ok->isEnabled());
+                    const auto choices = dlg->findChildren<QCheckBox*>();
+                    QCOMPARE(choices.size(), 4);
+                    for (auto* box : choices) {
+                        QVERIFY(box->isEnabled());
+                        box->setChecked(true);
+                    }
+                    grid->setValue(256);
+                    QVERIFY(ok->isEnabled() && hint->isVisible() && hint->text().contains("255") && hint->text().contains("3DL"));
+                    if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                        dlg->grab().save(shots + QStringLiteral("/export-tables.png"));
+                    grid->setValue(7);
+                    QVERIFY(!hint->text().contains("255"));
+                    dlg->findChild<QLineEdit*>("lutDescription")->setText(QStringLiteral("Crépuscule"));
+                    dlg->findChild<QLineEdit*>("lutCopyright")->setText(QStringLiteral("© Chloé"));
+                    ok->click();
+                }
+            });
+            timer.start(10);
+            action->trigger();
+            QVERIFY(configured && picked);
+            QCOMPARE(prompts.size(), 1);
+            QVERIFY(prompts.first().contains("Été.v2.cube") && prompts.first().contains("Été.v2.ICC"));
+            QVERIFY(!prompts.first().contains(".CSP") && !prompts.first().contains(".3DL"));
+        };
+        save(QMessageBox::No);
+        QCOMPARE(read(cube), QByteArray("avant"));
+        QCOMPARE(read(icc), QByteArray("avant"));
+        QVERIFY(!QFileInfo::exists(csp) && !QFileInfo::exists(threeDl));
+        QVERIFY(!QSettings().contains("lut/formats"));
+        save(QMessageBox::Yes);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 4);
+        QVERIFY(read(cube).startsWith("TITLE \"Crépuscule\"\n") && read(cube).contains("LUT_3D_SIZE 7\n"));
+        QVERIFY(read(csp).startsWith("CSPLUTV100\n3D\n") && read(csp).contains("Copyright © Chloé\n"));
+        QVERIFY(read(threeDl).contains("# Crépuscule\n") && read(threeDl).endsWith("0 0 0\n"));
+        QCOMPARE(read(icc).mid(12, 12), QByteArray("linkRGB RGB "));
+        QCOMPARE(QSettings().value("lut/grid").toInt(), 7);
+        QCOMPARE(QSettings().value("lut/copyright").toString(), QStringLiteral("© Chloé"));
+        QCOMPARE(QSettings().value("lut/formats").toStringList(), (QStringList{"3DL", "CUBE", "CSP", "ICC"}));
+        QCOMPARE(session->history().index(), history);
     }
 
     void pathsToIllustrator()

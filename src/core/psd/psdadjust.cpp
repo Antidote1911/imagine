@@ -1,9 +1,8 @@
 #include "psdstyle.h"
 
 #include "../adjust.h"
+#include "../lutexport.h"
 #include "../lutfile.h"
-
-#include <lcms2.h>
 
 #include <algorithm>
 #include <cmath>
@@ -132,57 +131,22 @@ bool validTable(const Adjustment& a)
 
 Bytes lookupProfile(const Adjustment& a)
 {
-    // La grille ICC est parcourue bleu en premier, celle d'Imagine rouge en premier.
     // La taille d'une arête est codée sur un octet dans le profil. Le fichier 256³ reste intact.
-    struct Grid {
-        const Adjustment& adjustment;
-        int n;
-    } grid{a, validTable(a) ? a.lutSize : 0};
-    const auto sample = [](const cmsUInt16Number in[], cmsUInt16Number out[], void* ctx) -> cmsInt32Number {
-        const auto& [adj, n] = *static_cast<const Grid*>(ctx);
-        if (!n) {
-            std::copy_n(in, 3, out);
-            return 1;
-        }
-        float color[3];
-        if (n <= 255) {
-            const auto node = [n](int v) { return (v * (n - 1) + 32767) / 65535; };
-            const int index = (node(in[2]) * n + node(in[1])) * n + node(in[0]);
-            std::copy_n(adj.lut->data() + 3 * index, 3, color);
+    const int n = validTable(a) ? a.lutSize : 0;
+    const int side = std::clamp(n, 2, 255);
+    auto bytes = lutLinkProfile(side, [&](int r, int g, int b) -> LutColor {
+        if (!n) return {float(r), float(g), float(b)};
+        LutColor color;
+        if (n == side) {
+            std::copy_n(a.lut->data() + 3 * ((b * n + g) * n + r), 3, color.data());
         } else {
-            const float c[] = {in[0] / 65535.f, in[1] / 65535.f, in[2] / 65535.f};
-            lut3dSample(*adj.lut, n, c, adj.tetrahedral, color);
+            const auto coord = [side](int i) { return std::lround(65535.0 * i / (side - 1)) / 65535.f; };
+            const float c[] = {coord(r), coord(g), coord(b)};
+            lut3dSample(*a.lut, n, c, a.tetrahedral, color.data());
         }
-        for (int i = 0; i < 3; ++i) {
-            if (!std::isfinite(color[i])) return 0;
-            out[i] = static_cast<cmsUInt16Number>(std::lround(std::clamp(color[i], 0.f, 1.f) * 65535));
-        }
-        return 1;
-    };
-    const auto require = [](bool ok) {
-        if (!ok) throw PsdError(translate("core", "Impossible de créer le profil ICC de la table de couleurs."));
-    };
-    std::unique_ptr<void, decltype(&cmsCloseProfile)> profile(cmsCreateProfilePlaceholder(nullptr), &cmsCloseProfile);
-    std::unique_ptr<cmsPipeline, decltype(&cmsPipelineFree)> pipe(cmsPipelineAlloc(nullptr, 3, 3), &cmsPipelineFree);
-    std::unique_ptr<cmsMLU, decltype(&cmsMLUfree)> label(cmsMLUalloc(nullptr, 1), &cmsMLUfree);
-    require(profile && pipe && label);
-    cmsSetProfileVersion(profile.get(), 2.1);
-    cmsSetDeviceClass(profile.get(), cmsSigLinkClass);
-    cmsSetColorSpace(profile.get(), cmsSigRgbData);
-    cmsSetPCS(profile.get(), cmsSigRgbData);
-    cmsSetHeaderRenderingIntent(profile.get(), INTENT_PERCEPTUAL);
-    const auto side = static_cast<cmsUInt32Number>(std::clamp(grid.n, 2, 255));
-    auto* stage = cmsStageAllocCLut16bit(nullptr, side, 3, 3, nullptr);
-    require(stage && cmsPipelineInsertStage(pipe.get(), cmsAT_END, stage));
-    require(cmsStageSampleCLut16bit(stage, sample, &grid, 0));
-    require(cmsWriteTag(profile.get(), cmsSigAToB0Tag, pipe.get()));
-    require(cmsMLUsetASCII(label.get(), "en", "US", "Imagine 3D LUT"));
-    require(cmsWriteTag(profile.get(), cmsSigProfileDescriptionTag, label.get()));
-    cmsUInt32Number size = 0;
-    require(cmsSaveProfileToMem(profile.get(), nullptr, &size) && size);
-    Bytes bytes(size);
-    require(cmsSaveProfileToMem(profile.get(), bytes.data(), &size));
-    bytes.resize(size);
+        return color;
+    });
+    if (bytes.empty()) throw PsdError(translate("core", "Impossible de créer le profil ICC de la table de couleurs."));
     return bytes;
 }
 

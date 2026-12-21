@@ -11140,8 +11140,18 @@ or drop a file in the window.</translation>
         <translation>ICC Profile</translation>
     </message>
     <message>
-        <source>CUBE (*.cube *.CUBE)</source>
-        <translation>CUBE (*.cube *.CUBE)</translation>
+        <source>Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.</source>
+        <translation>Some 3DL readers brighten or reject dark LUTs. Choose CUBE or CSP for these LUTs.</translation>
+    </message>
+    <message>
+        <source>Le profil ICC utilisera 255 points par axe.</source>
+        <translation>The ICC profile will use 255 grid points per axis.</translation>
+    </message>
+    <message>
+        <source>Remplacer les fichiers existants ?
+%1</source>
+        <translation>Replace the existing files?
+%1</translation>
     </message>
     <message>
         <source>Nouvel espace de travail</source>

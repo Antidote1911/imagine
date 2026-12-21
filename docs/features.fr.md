@@ -1365,7 +1365,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
-- Fichier › Exportation › Tables de correspondance des couleurs (.CUBE, d'après les calques de réglage)
+- **Fichier › Exportation › Tables de correspondance des couleurs** applique les calques de réglage
+  visibles du premier niveau, sans leurs masques. Cochez un ou plusieurs formats (3DL, CUBE, CSP ou
+  Profil ICC) et donnez un nom commun aux fichiers. Imagine demande confirmation avant de remplacer
+  les fichiers existants.
+  - Choisissez de 7 à 256 points par axe (32 par défaut). À 256, seul le profil de liaison ICC RVB
+    est limité à 255 points. Pour relire une table CUBE ou 3DL dans Imagine, restez à 129 ou moins.
+  - Pour les rendus sombres, préférez CUBE ou CSP. Certains lecteurs 3DL déduisent la profondeur
+    de la valeur la plus élevée et peuvent éclaircir ou refuser une table sur 12 bits.
 - Fichier › Exportation › Tracés vers Illustrator (.ai)
 - Calque › Copier CSS (classe, fond, opacité, position, taille et z-index comme les écrit Photoshop)
 - Fichier › Imprimer et Imprimer une copie (position, mise à l'échelle du support, repères de coupe et de montage, étiquettes, émulsion vers le bas, négatif ; imprimante ou PDF)

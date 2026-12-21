@@ -18,23 +18,21 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 et 47
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 48
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Fichier › Exportation › Tables de correspondance des couleurs.**
+**Prochain point photo — Tables de correspondance des couleurs, choix des calques et précision.**
 
-- [ ] Ajouter 3DL, CSP et Profil ICC à l’export CUBE et permettre de sélectionner plusieurs
-      formats pour un même nom. L’ébauche locale est mise de côté, non compilée et non testée.
-- [ ] Vérifier les canaux, les gris sombres, les grilles de 7 à 256 points, les accents et
-      le remplacement des fichiers existants. Comparer les tables avec un lecteur indépendant.
-      Sur une rampe sombre, OpenColorIO 2.6.0 a interprété des valeurs 3DL de 12 bits comme
-      des valeurs de 10 bits. Vérifier aussi la limite de 255 points par axe du profil ICC.
-      La série 45 porte sur les tables **incorporées aux PSD et PSB**. Elle ne valide pas
-      l’export de ces formats en fichiers séparés.
+- [ ] Reprendre la portée de PhotoCraft. En RVB, calculer toute la pile visible sur la grille à
+      la place de l’arrière-plan, ou les seuls réglages sélectionnés. Vérifier la précision des
+      demi-tons, les masques et les petites images.
 
 ### Depuis la version 0.29.0
 
+- [x] Fichier › Exportation › Tables de correspondance des couleurs. Export simultané en
+      3DL, CUBE, CSP et Profil ICC sous le même nom. Les fichiers à remplacer sont énumérés
+      avant l’écriture. Contrôles de lecture, des gris sombres et des grilles en série 48.
 - [x] TIFF à calques. Les références aux objets liés ne forcent plus l’ouverture de la seule
       image fusionnée en ordre Intel. Les sources ne sont jamais consultées à l’ouverture.
 - [x] Objets dynamiques. Rééditer le lien au fichier fonctionne aussi sur les aperçus sans
@@ -583,10 +581,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
       de Photoshop n'est pas lu
 - [ ] Personnaliser la barre d'outils : fichiers .tbr lus et écrits, non essayés avec Photoshop
-- [ ] Tables de correspondance des couleurs : format .CUBE seulement (3DL, CSP et Profil ICC grisés : PhotoCraft
-      n'écrit que le .CUBE ; .3dl et .look sont lus par Correspondance de couleurs) ; seuls
-      les calques de réglage visibles du niveau supérieur sont cuits, sans masques, sur une grille 8 bits (règle de
-      PhotoCraft ; Photoshop cuit toute la pile)
+- [ ] Tables de correspondance des couleurs. Seuls les réglages visibles du premier niveau
+      s’appliquent à la grille RVB 8 bits, sans masque. PhotoCraft propose aussi la sélection et
+      toute la pile visible en RVB, en virgule flottante. Voir la série 48 pour les limites de lecture.
 - [ ] Alignement et Fusion automatiques des calques, Photomerge : correspondances vérifiées contre PhotoCraft. « Carte de
       profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
@@ -3734,6 +3731,22 @@ octets à l’identique et remplace correctement les deux occurrences si on chan
 ensuite la source dans Photoshop. Les dix anciens exports de la mire sont mis
 à niveau à l’enregistrement. Les liens de bibliothèque et les options étrangères
 restent intacts. Si le placement d’une occurrence est incomplet, aucune n’est remplacée.
+
+**Série 48.** Tables de correspondance exportées en fichiers séparés. Le Mélangeur de couches
+permute les composantes (bleu, rouge, vert). Les trois rampes se terminent à 255, 38 et 5
+sur 255. Les titres, les noms de fichier et les mentions de copyright comportent des accents.
+
+- OpenColorIO 2.6.0 relit CUBE et CSP à 7, 17, 32, 65 et 129 points. Sur les nœuds vérifiés,
+  l’écart maximal est inférieur à 0,001 sur 255. En 3DL, l’écart reste inférieur à 0,03 pour
+  la rampe complète. Le lecteur déduit la profondeur du maximum, lit 38 comme 152 et refuse
+  la dernière rampe. FFmpeg relit les trois formats à 17 points, y compris les gris sombres,
+  à un niveau près sur 255. Imagine garde les valeurs 3DL de sortie sur 12 bits.
+- OpenColorIO refuse les grilles de 255 et 256 points. Un contrôle distinct a compté
+  les 16 581 375 et 16 777 216 lignes et vérifié 343 nœuds par table dans chaque format texte.
+  Le lecteur CUBE et 3DL d’Imagine s’arrête à 129 points, comme celui de PhotoCraft.
+- Le lien ICC autonome v4 conserve les deux textes en Unicode. Lecture de la grille binaire
+  et transformation RVB avec Little CMS jusqu’à 255 points par axe. À 256, seul le profil
+  est recalculé à 255. Les liens incorporés en PSD et PSB restent en v2.1 (série 45).
 
 ### PSD et PSB, ce qui reste
 

@@ -183,8 +183,9 @@ public:
     // chaque tracé du panneau Tracés (le tracé de travail, les tracés enregistrés, le tracé du calque actif)
     QStringList illustratorPathChoices() const;
     bool exportPathsToIllustrator(int choice, const QString& file);
-    // Fichier › Exportation › Tables de correspondance des couleurs (.CUBE)
-    bool exportColorLookup(const QString& file, int gridPoints, const QString& description, const QString& copyright);
+    // Fichier › Exportation › Tables de correspondance des couleurs
+    bool exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright,
+                           QString* failed = nullptr);
     // Edition › Barre d'outils… : la disposition choisie, enregistrée
     void setToolbarLayout(const struct ToolbarLayout& layout);
     void rebuildToolShortcuts(); // d'après toolKey()
@@ -380,6 +381,7 @@ private:
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre
     void brushChanged();  // les réglages de l'outil ont changé
 
+    void exportColorLookupDialog();
     void newDialog();
     void openDialog();
     bool openPresetFile(const QString& path, const QString& panel);

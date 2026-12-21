@@ -3333,49 +3333,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (!exportPathsToIllustrator(which->currentIndex(), file))
                      QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(file).fileName()));
              }});
-    h.insert(QStringLiteral("file.export.colorLookupTables"), {[this] {
-                 Session* s = idleSession();
-                 if (!s || img::lutLayers(s->doc()).empty()) return;
-                 // La boîte de Photoshop : description, copyright, points de grille, formats
-                 QDialog dlg(this);
-                 dlg.setWindowTitle(tr("Exporter les tables de correspondance des couleurs"));
-                 auto* form = new QFormLayout(&dlg);
-                 auto* description = new QLineEdit(QFileInfo(s->title()).completeBaseName());
-                 auto* copyright = new QLineEdit(QSettings().value(QStringLiteral("lut/copyright")).toString());
-                 form->addRow(tr("Description :"), description);
-                 form->addRow(tr("Copyright :"), copyright);
-                 auto* quality = new QGroupBox(tr("Qualité"));
-                 auto* ql = new QFormLayout(quality);
-                 auto* grid = new QSpinBox;
-                 grid->setRange(7, 256);
-                 grid->setValue(QSettings().value(QStringLiteral("lut/grid"), 32).toInt());
-                 ql->addRow(tr("Points de grille :"), grid);
-                 form->addRow(quality);
-                 auto* formats = new QGroupBox(tr("Formats"));
-                 auto* fl = new QHBoxLayout(formats);
-                 for (const QString& f : {QStringLiteral("3DL"), QStringLiteral("CUBE"), QStringLiteral("CSP"), tr("Profil ICC")}) {
-                     auto* box = new QCheckBox(f);
-                     box->setChecked(f == QLatin1String("CUBE"));
-                     box->setEnabled(false); // .CUBE seulement, comme PhotoCraft
-                     fl->addWidget(box);
-                 }
-                 form->addRow(formats);
-                 auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-                 form->addRow(buttons);
-                 connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-                 connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-                 if (dlg.exec() != QDialog::Accepted) return;
-                 QSettings().setValue(QStringLiteral("lut/copyright"), copyright->text());
-                 QSettings().setValue(QStringLiteral("lut/grid"), grid->value());
-                 const QString dir = QSettings().value(QStringLiteral("files/lastDir")).toString();
-                 const QString file = QFileDialog::getSaveFileName(this, tr("Exporter les tables de correspondance des couleurs"),
-                                                                   QDir(dir).filePath(description->text() + QStringLiteral(".CUBE")), tr("CUBE (*.cube *.CUBE)"));
-                 if (file.isEmpty()) return;
-                 QApplication::setOverrideCursor(Qt::WaitCursor);
-                 const bool ok = exportColorLookup(file, grid->value(), description->text(), copyright->text());
-                 QApplication::restoreOverrideCursor();
-                 if (!ok) QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(file).fileName()));
-             }});
+    h.insert(QStringLiteral("file.export.colorLookupTables"), {[this] { exportColorLookupDialog(); }});
     h.insert(QStringLiteral("edit.toolbar"), {[this] {
                  ToolbarDialog dlg(toolBox_->toolbarLayout(), this);
                  for (const QString& id : std::as_const(done_))
@@ -12027,15 +11985,181 @@ bool MainWindow::exportPathsToIllustrator(int choice, const QString& file)
     return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
 }
 
-bool MainWindow::exportColorLookup(const QString& file, int gridPoints, const QString& description, const QString& copyright)
+namespace {
+constexpr struct {
+    const char* extension;
+    img::LutExportFormat format;
+} lutFormats[] = {{"3DL", img::LutExportFormat::ThreeDl}, {"CUBE", img::LutExportFormat::Cube},
+                  {"CSP", img::LutExportFormat::Csp}, {"ICC", img::LutExportFormat::Icc}};
+
+std::optional<img::LutExportFormat> lutFormat(const QString& suffix)
+{
+    for (const auto& f : lutFormats)
+        if (suffix.compare(QLatin1String(f.extension), Qt::CaseInsensitive) == 0) return f.format;
+    return std::nullopt;
+}
+} // namespace
+
+void MainWindow::exportColorLookupDialog()
+{
+    Session* s = idleSession();
+    if (!s || img::lutLayers(s->doc()).empty()) return;
+    // La boîte de Photoshop : description, copyright, points de grille, formats
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Exporter les tables de correspondance des couleurs"));
+    auto* form = new QFormLayout(&dlg);
+    form->setSizeConstraint(QLayout::SetFixedSize);
+    const auto defaultName = QFileInfo(s->title()).completeBaseName();
+    auto* description = new QLineEdit(defaultName);
+    description->setMinimumWidth(280);
+    description->setObjectName(QStringLiteral("lutDescription"));
+    QSettings settings;
+    auto* copyright = new QLineEdit(settings.value(QStringLiteral("lut/copyright")).toString());
+    copyright->setObjectName(QStringLiteral("lutCopyright"));
+    form->addRow(tr("Description :"), description);
+    form->addRow(tr("Copyright :"), copyright);
+    auto* quality = new QGroupBox(tr("Qualité"));
+    auto* ql = new QFormLayout(quality);
+    auto* grid = new QSpinBox;
+    grid->setRange(7, 256);
+    grid->setValue(settings.value(QStringLiteral("lut/grid"), 32).toInt());
+    ql->addRow(tr("Points de grille :"), grid);
+    form->addRow(quality);
+    auto* formats = new QGroupBox(tr("Formats"));
+    auto* fl = new QHBoxLayout(formats);
+    const auto saved = settings.value(QStringLiteral("lut/formats"), QStringList{QStringLiteral("CUBE")}).toStringList();
+    QList<QCheckBox*> choices;
+    for (const auto& format : lutFormats) {
+        const auto ext = QString::fromLatin1(format.extension);
+        auto* box = new QCheckBox(ext == QLatin1String("ICC") ? tr("Profil ICC") : ext);
+        box->setObjectName(QStringLiteral("lutFormat") + ext);
+        box->setChecked(saved.contains(ext));
+        choices.push_back(box);
+        fl->addWidget(box);
+    }
+    form->addRow(formats);
+    auto* hint = new QLabel;
+    hint->setObjectName(QStringLiteral("lutHint"));
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    const auto selected = [&]() {
+        QStringList checked;
+        for (int i = 0; i < choices.size(); ++i)
+            if (choices[i]->isChecked()) checked << QString::fromLatin1(lutFormats[i].extension);
+        return checked;
+    };
+    const auto refresh = [&] {
+        const auto checked = selected();
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty());
+        QStringList notes;
+        if (checked.contains(QStringLiteral("3DL")))
+            notes << tr("Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.");
+        if (checked.contains(QStringLiteral("ICC")) && grid->value() == 256)
+            notes << tr("Le profil ICC utilisera 255 points par axe.");
+        hint->setText(notes.join(QLatin1Char('\n')));
+        hint->setVisible(!notes.isEmpty());
+        dlg.adjustSize();
+    };
+    for (auto* box : choices) connect(box, &QCheckBox::toggled, &dlg, refresh);
+    connect(grid, &QSpinBox::valueChanged, &dlg, refresh);
+    refresh();
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
+    const auto checked = selected();
+    if (checked.isEmpty()) return;
+    // Un seul nom, avec ou sans suffixe. Les points du nom de base sont conservés.
+    const QDir dir(settings.value(QStringLiteral("files/lastDir")).toString());
+    auto name = QFileInfo(description->text()).fileName();
+    if (name.isEmpty()) name = defaultName;
+    const auto suffix = QFileInfo(name).suffix();
+    if (lutFormat(suffix)) name.chop(suffix.size() + 1);
+    QStringList patterns;
+    for (const auto& ext : checked) patterns << QStringLiteral("*.") + ext << QStringLiteral("*.") + ext.toLower();
+    const auto filter = checked.join(QStringLiteral(", ")) + QStringLiteral(" (") + patterns.join(QLatin1Char(' ')) + QLatin1Char(')');
+    const auto file = QFileDialog::getSaveFileName(this, dlg.windowTitle(), dir.filePath(name + QLatin1Char('.') + checked.first()),
+                                                   filter, nullptr, QFileDialog::DontConfirmOverwrite);
+    if (file.isEmpty()) return;
+    const auto selectedSuffix = QFileInfo(file).suffix().toUpper();
+    const auto base = lutFormat(selectedSuffix) ? file.chopped(selectedSuffix.size() + 1) : file;
+    QStringList files, existing;
+    for (const auto& ext : checked) {
+        const auto target = ext == selectedSuffix ? file : base + QLatin1Char('.') + ext;
+        files << target;
+        if (QFileInfo::exists(target)) existing << QFileInfo(target).fileName();
+    }
+    if (!existing.isEmpty()) {
+        const auto message = tr("Remplacer les fichiers existants ?\n%1").arg(existing.join(QLatin1Char('\n')));
+        if (QMessageBox::question(this, dlg.windowTitle(), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+    }
+    if (idleSession() != s) return;
+    QString failed;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = exportColorLookup(files, grid->value(), description->text(), copyright->text(), &failed);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(failed).fileName()));
+        return;
+    }
+    settings.setValue(QStringLiteral("lut/copyright"), copyright->text());
+    settings.setValue(QStringLiteral("lut/grid"), grid->value());
+    settings.setValue(QStringLiteral("lut/formats"), checked);
+    settings.setValue(QStringLiteral("files/lastDir"), QFileInfo(file).absolutePath());
+}
+
+bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright, QString* failed)
 {
     Session* s = currentSession();
-    if (!s || img::lutLayers(s->doc()).empty()) return false;
+    if (failed) *failed = files.value(0);
+    if (!s || files.isEmpty() || img::lutLayers(s->doc()).empty()) return false;
+    // Préparer tous les fichiers temporaires avant de remplacer la première destination.
+    struct Output {
+        img::LutExportFormat format;
+        std::unique_ptr<QSaveFile> file;
+    };
+    std::vector<Output> outputs;
+    QSet<QString> seen;
+    for (const auto& path : files) {
+        if (failed) *failed = path;
+        const QFileInfo info(path);
+        const auto format = lutFormat(info.suffix());
+        const auto key = info.exists() ? info.canonicalFilePath() : info.absoluteFilePath();
+        if (!format || info.isDir() || seen.contains(key)) return false;
+        seen.insert(key);
+        auto file = std::make_unique<QSaveFile>(path);
+        if (!file->open(QIODevice::WriteOnly)) return false;
+        outputs.push_back({*format, std::move(file)});
+    }
     const int n = std::clamp(gridPoints, 2, 256);
-    const std::string text = img::cubeText(img::bakeLut(s->doc(), n), n, description.toStdString(), copyright.toStdString());
-    QFile f(file);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    return f.write(text.data(), static_cast<qint64>(text.size())) == static_cast<qint64>(text.size());
+    const img::LutMetadata meta{description.toStdString(), copyright.toStdString()};
+    img::LutTable table;
+    int current = 0;
+    try {
+        for (const auto& [format, file] : outputs) {
+            if (failed) *failed = file->fileName();
+            // À 256 points seul le profil ICC demande une seconde grille.
+            const int side = format == img::LutExportFormat::Icc ? std::min(n, 255) : n;
+            if (current != side) {
+                table = img::LutTable{};
+                table = img::bakeLut(s->doc(), side);
+                current = side;
+            }
+            const auto write = [&](std::string_view block) {
+                return file->write(block.data(), qint64(block.size())) == qint64(block.size());
+            };
+            if (!img::writeLut(format, table, side, meta, write)) return false;
+        }
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+    for (auto& out : outputs) {
+        if (failed) *failed = out.file->fileName();
+        if (!out.file->commit()) return false;
+    }
+    if (failed) failed->clear();
+    return true;
 }
 
 void MainWindow::rebuildToolShortcuts()

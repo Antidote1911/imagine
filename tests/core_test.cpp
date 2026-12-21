@@ -18237,6 +18237,68 @@ static void testColorLookupExport()
     CHECK(cube.starts_with("TITLE \"Essai\"\n"));
     CHECK(cube.find("# Copyright Moi\n") != std::string::npos);
     CHECK(cube.find("LUT_3D_SIZE 3\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n1.000000 1.000000 1.000000\n0.498039 1.000000 1.000000\n") != std::string::npos);
+
+    // Le mélangeur envoie le bleu dans le rouge, le rouge dans le vert et le vert dans le bleu.
+    // Les deux dernières rampes n'atteignent même pas les maxima de 10 et de 8 bits en 3DL.
+    const LutMetadata meta{"Été à Noël", "© Séraphine"};
+    for (const int peak : {255, 38, 5}) {
+        Adjustment a{.kind = Adjustment::Kind::ChannelMixer};
+        const float k = peak / 255.f;
+        a.mixer = {{{0, 0, k, 0}, {k, 0, 0, 0}, {0, k, 0, 0}}};
+        d.layer(inv).adjustment = std::make_shared<const Adjustment>(a);
+        const int n = 17;
+        const auto colors = bakeLut(d, n);
+        const auto encode = [&](LutExportFormat format) {
+            std::string bytes;
+            CHECK(writeLut(format, colors, n, meta, [&](std::string_view block) {
+                bytes.append(block);
+                return true;
+            }));
+            return bytes;
+        };
+        const auto text = encode(LutExportFormat::Cube);
+        const auto csp = encode(LutExportFormat::Csp);
+        const auto threeDl = encode(LutExportFormat::ThreeDl);
+        CHECK(csp.starts_with("CSPLUTV100\n3D\n\nBEGIN METADATA\nTitle Été à Noël\nCopyright © Séraphine\nEND METADATA\n\n"
+                              "2\n0.0 1.0\n0.0 1.0\n2\n0.0 1.0\n0.0 1.0\n2\n0.0 1.0\n0.0 1.0\n\n17 17 17\n"));
+        const std::string start = "DOMAIN_MAX 1.0 1.0 1.0\n";
+        CHECK(text.find(start) != std::string::npos && csp.ends_with(text.substr(text.find(start) + start.size())));
+        CHECK(threeDl.find("# Été à Noël\n# Copyright © Séraphine\n0 64 128 192 256 320 384 448 512 575 639 703 767 831 895 959 1023\n") != std::string::npos);
+        const auto back = parse3dl(threeDl);
+        const auto cubeBack = parseCubeLut(text);
+        CHECK(back && cubeBack && back->size == n && cubeBack->size == n && cubeBack->title == meta.title);
+        if (!back || !cubeBack || back->size != n || cubeBack->size != n) continue;
+        for (size_t i = 0; i < colors.size(); ++i)
+            for (int c = 0; c < 3; ++c) {
+                CHECK(std::abs(back->data[i * 3 + c] - colors[i][c]) <= 0.501f / 4095);
+                CHECK(std::abs(cubeBack->data[i * 3 + c] - colors[i][c]) < 0.000001f);
+            }
+
+        const auto profile = encode(LutExportFormat::Icc);
+        auto link = cmsOpenProfileFromMem(profile.data(), static_cast<cmsUInt32Number>(profile.size()));
+        CHECK(link && cmsGetDeviceClass(link) == cmsSigLinkClass && cmsGetColorSpace(link) == cmsSigRgbData && cmsGetPCS(link) == cmsSigRgbData);
+        if (!link) continue;
+        char label[128]{};
+        CHECK(cmsGetProfileInfoUTF8(link, cmsInfoDescription, "en", "US", label, sizeof label) && label == meta.title);
+        CHECK(cmsGetProfileInfoUTF8(link, cmsInfoCopyright, "en", "US", label, sizeof label) && label == meta.copyright);
+        CHECK(cmsReadTag(link, cmsSigProfileSequenceDescTag));
+        auto transform = cmsCreateTransform(link, TYPE_RGB_16, nullptr, TYPE_RGB_16, INTENT_PERCEPTUAL, cmsFLAGS_NOOPTIMIZE);
+        CHECK(transform);
+        if (transform) {
+            const uint16_t rgb[3] = {0, 32768, 65535};
+            uint16_t out[3]{};
+            cmsDoTransform(transform, rgb, out, 1);
+            CHECK(out[0] == peak * 257 && out[1] == 0 && std::abs(out[2] - std::lround(128 * k) * 257) <= 2);
+            cmsDeleteTransform(transform);
+        }
+        cmsCloseProfile(link);
+    }
+    const auto stop = [](std::string_view) { return false; };
+    CHECK(!writeLut(LutExportFormat::Csp, table, 3, meta, stop));
+    CHECK(!writeLut(LutExportFormat::Cube, table, 7, meta, [](std::string_view) { return true; }));
+    CHECK(lutLinkProfile(256, [](int, int, int) { return LutColor{}; }, &meta).empty());
+    CHECK(cubeText(table, 3, "Titre \"1\"\nLUT", "x\r#").starts_with("TITLE \"Titre '1''LUT\"\n"));
+
 }
 
 static void testMeasureFeatures()
