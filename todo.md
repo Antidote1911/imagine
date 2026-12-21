@@ -58,6 +58,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
       le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
 
+- [x] Un filtre dynamique lié à une texture Photoshop conserve son rendu et son lien.
+      Le double-clic permet d’en choisir une copie à incorporer dans la galerie.
 - [x] Charger une texture dans Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre.
       La copie en niveaux de gris accompagne chaque effet dans la pile, les actions et les filtres
       dynamiques. Au-delà de 512 px de côté, la copie est réduite en gardant ses proportions.
@@ -3023,10 +3025,49 @@ augmentent. L’écart moyen par pixel passe de 23,06 à 24,79. Les 152 mesures 
 de la série 10 restent inchangées après la modification de la préparation des surfaces.
 Les cinq textures de la série 11 restent modifiables dans les trois formats.
 
+**Série 29.** Texture externe de Photoshop 28.1 pour Windows. Sous Wine, un premier
+essai s’est figé après la création du motif, puis un second à l’appel de `app.refresh()`.
+Les deux journaux restent dans `serie29/natif-{1,2}`. La procédure reproductible
+sépare la création de la texture et l’ouverture de la galerie. La boîte française
+« Charger une texture… » est pilotée dans le seul écran virtuel de 1 600 × 1 000 px.
+Elle sélectionne `Tissu.psd`, la mire témoin de la série 19 convertie en 31 × 23 gris.
+Une seconde session ouvre l’objet dynamique sans disposer de ce fichier.
+
+```bash
+banc="$outil/mesures/liens"
+"$banc/choix/banc" galerie "$sortie/craie-transitions/original.png" "$sortie/lien-natif"
+"$outil/banc" retour "$sortie/lien-natif/motif.psd" "$sortie/lien-absent"
+magick compare -metric AE "$sortie/lien-natif/rendu.png" "$sortie/lien-absent/rendu.png" null:
+for mire in transitions textures
+do
+    cible="$sortie/liaison-$mire"
+    "$banc/liaison/banc" galerie "$sortie/craie-$mire/original.png" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+Photoshop présente `TxtT` comme un alias. Le PSD contient un bloc `Pth ` de type
+`txtu`, deux longueurs et un chemin UTF-16 en petit-boutiste. Aucune hauteur dans
+ce champ. Imagine conserve le descripteur entier, sans ouvrir de chemin issu du PSD.
+Au double-clic, seul le nom apparaît dans le titre du sélecteur. Un effet inconnu,
+un chemin incomplet ou la présence simultanée d’une copie incorporée et d’un lien
+dans le même effet laissent la pile en lecture seule. Le test `galleryLinkedTexture`
+couvre les deux annulations, le choix d’un autre nom, l’historique et la réouverture
+d’un PSB après suppression de la source.
+
+Les deux PSD de Photoshop gardent leurs réglages et leur rendu après passage en
+`.imagine`, PSD et PSB dans Imagine. Photoshop ouvre le PSB sans le motif et retrouve
+le PNG au pixel près. Après incorporation, la copie grise et le rendu recalculé dans
+Imagine sont aussi exacts. Le relief multiplie les trois hauteurs de chaque côté
+avant deux arrondis distincts. Inverser le relief inverse chaque hauteur avant cette
+opération. Les 102 essais à 100 % de Placage de texture, Crayon Conté et Sous-couche
+sont exacts, y compris les huit éclairages. Le grain des Pastels et la déformation
+de Verre restent à vérifier séparément.
+
 ### PSD et PSB, ce qui reste
 
-- [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
-      L’extension Imagine conserve la tuile, mais seul Imagine l’utilise lors du recalcul.
+- [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
+- [ ] Vérifier les échelles intermédiaires des textures incorporées et la déformation de Verre.
 - [ ] Verre. Vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.

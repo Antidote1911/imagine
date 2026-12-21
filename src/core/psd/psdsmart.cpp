@@ -878,8 +878,13 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
         if (const auto* list = fx->list("filterFXList"))
             for (const Value& v : *list)
                 if (const Descriptor* d = v.desc()) sm->filters.push_back(filterFromItem(*d));
-        for (const SmartFilter& f : sm->filters)
-            if (!f.name.empty()) in.warn(layerNote(l.name, arg(translate("core", "le filtre dynamique « %1 » n'est pas refait ; il reste dans le fichier"), f.name)));
+        for (const SmartFilter& f : sm->filters) {
+            if (f.name.empty()) continue;
+            const auto message = pendingGallery(f)
+                ? translate("core", "le filtre « %1 » utilise une texture externe. Double-cliquez sur le filtre pour en incorporer une copie.")
+                : translate("core", "le filtre dynamique « %1 » n'est pas refait ; il reste dans le fichier");
+            in.warn(layerNote(l.name, arg(message, f.name)));
+        }
         // Le masque filtrant et les pixels d'avant les filtres
         std::vector<EffectItem> items;
         if (!sm->filters.empty())

@@ -10,6 +10,10 @@
 
 class QWidget;
 class Session;
+namespace img::psd { struct PendingGallery; }
+
+// Demande les textures manquantes avant de remplacer un filtre PSD lié.
+bool chooseGalleryTextures(QWidget* parent, img::psd::PendingGallery& pending);
 
 std::optional<FilterFn> recordedFilterGallery(const std::vector<std::string>& values, img::Rect docBounds);
 std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, const QColor& foreground, const QColor& background, int initialFilter = -1);

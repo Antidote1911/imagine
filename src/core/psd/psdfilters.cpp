@@ -948,7 +948,30 @@ GalleryChoices galleryChoices(std::string_view code, const gallery::Param& p)
     return c;
 }
 
-std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
+// Photoshop Windows écrit TxtT comme un chemin Pth de type txtu.
+// Les deux longueurs et les unités UTF-16 y sont en petit-boutiste.
+// Aucun répertoire du document ne doit parvenir au sélecteur de fichiers.
+std::string textureName(const Bytes& data)
+{
+    if (data.size() < 16 || data.size() % 2 || data.size() > 12 + 2 * 32768 ||
+        !std::equal(data.begin(), data.begin() + 4, "txtu")) return {};
+    const auto length = [&](size_t i) {
+        return uint32_t(data[i]) | (uint32_t(data[i + 1]) << 8) | (uint32_t(data[i + 2]) << 16) | (uint32_t(data[i + 3]) << 24);
+    };
+    if (length(4) != data.size() || length(8) != (data.size() - 12) / 2 || data.back() || data[data.size() - 2]) return {};
+    std::vector<uint16_t> name;
+    for (size_t i = 12; i + 2 < data.size(); i += 2) {
+        const auto ch = static_cast<uint16_t>(data[i] | data[i + 1] << 8);
+        if (ch < 32) return {};
+        if (ch == '/' || ch == '\\' || ch == ':') name.clear();
+        else name.push_back(ch);
+    }
+    const auto text = fromUtf16(name);
+    if (text == "." || text == ".." || toUtf16(text) != name) return {};
+    return text;
+}
+
+std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* linked)
 {
     const auto* filter = d.get("GEfk");
     const auto* visible = d.get("GELv");
@@ -993,6 +1016,11 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
         if (!v) return {};
         ++read;
         if (p.kind == gallery::ParamKind::Choice) {
+            if (linked && key == "TxtT" && v == d.get("TxtT") && v->type == Value::Type::Path) {
+                *linked = textureName(v->raw);
+                if (linked->empty() || d.get("imagineTexture")) return {};
+                continue;
+            }
             const auto choices = galleryChoices(key, p);
             if (v->type != Value::Type::Enum || v->text != choices.type || choices.codes.size() != p.choices.size()) return {};
             const auto at = std::find(choices.codes.begin(), choices.codes.end(), v->id);
@@ -1019,21 +1047,23 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
     return e;
 }
 
-std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, const Descriptor& d)
+std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, const Descriptor& d, PendingGallery* pending = nullptr)
 {
     std::vector<gallery::Effect> stack;
+    const auto append = [&](const Descriptor& effect) {
+        std::string name;
+        auto e = galleryEffect(effect, pending ? &name : nullptr);
+        if (!e) return false;
+        if (pending && !name.empty()) pending->textures.emplace_back(stack.size(), std::move(name));
+        stack.push_back(std::move(*e));
+        return true;
+    };
     if (const auto* list = d.list("GEfs")) {
         if (d.items.size() != 1 || list->empty()) return {};
-        for (const auto& v : *list) {
-            if (v.type != Value::Type::Object || !v.desc()) return {};
-            const auto e = galleryEffect(*v.desc());
-            if (!e) return {};
-            stack.push_back(*e);
-        }
-    } else {
-        const auto e = galleryEffect(d);
-        if (!e) return {};
-        stack.push_back(*e);
+        for (const auto& v : *list)
+            if (v.type != Value::Type::Object || !v.desc() || !append(*v.desc())) return {};
+    } else if (!append(d)) {
+        return {};
     }
     std::vector<std::string> values{"-", {}};
     for (const auto key : {"FrgC", "BckC"}) {
@@ -1359,6 +1389,19 @@ std::optional<Descriptor> filterToItem(const SmartFilter& f)
     if (options) item.with("Fltr", Value::obj(std::move(*d)));
     item.with("filterID", Value::integer(idOf(*k)));
     return item;
+}
+
+std::optional<PendingGallery> pendingGallery(const SmartFilter& f)
+{
+    if (f.command != kUnsupported) return {};
+    const auto item = filterToItem(f);
+    const auto* d = item ? item->obj("Fltr") : nullptr;
+    if (!d || d->classId != "GEfc") return {};
+    PendingGallery result;
+    auto fields = galleryFields(*item, *d, &result);
+    if (!fields || result.textures.empty()) return {};
+    result.fields = std::move(*fields);
+    return result;
 }
 
 std::optional<Displacement> pendingDisplacement(const SmartFilter& f)

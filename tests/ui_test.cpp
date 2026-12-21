@@ -22,6 +22,8 @@
 #include <QDropEvent>
 #include "core/psd/psd.h"
 #include "core/psd/psdfile.h"
+#include "core/psd/psdmap.h"
+#include "core/filtergallery.h"
 #include "core/plugin.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
@@ -31966,6 +31968,113 @@ private slots:
             QCOMPARE(reopened->render(), result);
             reopened->markSaved(output);
         }
+    }
+
+    void galleryLinkedTexture()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QSettings settings;
+        const auto key = QStringLiteral("filter/gallery");
+        const auto old = settings.value(key);
+        const auto restore = qScopeGuard([&] {
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+            if (old.isValid()) settings.setValue(key, old);
+            else settings.remove(key);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("lien.psd"));
+        const auto texture = dir.filePath(QStringLiteral("copie.png"));
+        QImage tile(8, 8, QImage::Format_RGB32);
+        tile.fill(Qt::black);
+        for (int i = 0; i < 8; ++i) tile.setPixelColor(i, i, Qt::white);
+        QVERIFY(tile.save(texture));
+
+        img::Document contents(36, 24), doc(36, 24);
+        contents.addLayer("Source");
+        contents.layer(0).pixels.fillRect({0, 0, 36, 24}, {128, 128, 128, 255});
+        auto placed = img::smartLayerFromDocument(contents, "Papier", "papier.imagine");
+        auto effect = img::gallery::makeEffect(img::gallery::find("texturizer"));
+        effect.set("relief", 7);
+        img::SmartFilter filter;
+        filter.command = "filter.filterGallery";
+        filter.values = {"-", "l:0#" + img::gallery::encode({effect})};
+        auto item = img::psd::filterToItem(filter);
+        QVERIFY(item && item->obj("Fltr"));
+        auto fx = *item->obj("Fltr");
+        img::psd::Value link;
+        link.type = img::psd::Value::Type::Path;
+        link.raw = {'t', 'x', 't', 'u', 38, 0, 0, 0, 13, 0, 0, 0, 'C', 0, ':', 0, 92, 0, 'T', 0, 'i', 0,
+                    's', 0, 's', 0, 'u', 0, '.', 0, 'p', 0, 's', 0, 'd', 0, 0, 0};
+        fx.set("TxtT", link);
+        item->set("Fltr", img::psd::Value::obj(fx));
+        QVERIFY(img::editSmartFilters(placed, doc.bounds(), [&](img::SmartObject& sm) {
+            sm.filters.push_back(img::psd::filterFromItem(*item));
+        }));
+        doc.restore({placed}, 0);
+        QString error;
+        QVERIFY2(psdfiles::write(path, doc, error, nullptr, true), qPrintable(error));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentSession();
+        const auto smart = [&] { return s->doc().layer(0).smart; };
+        QVERIFY(smart() && smart()->filters.size() == 1);
+        const auto original = smart()->filters[0].values;
+        const auto before = s->render();
+        const int position = s->history().index();
+        for (int step = 0; step < 3; ++step) {
+            bool pickerShown = false, galleryShown = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(picker);
+                pickerShown = true;
+                QTimer::singleShot(3000, picker, &QDialog::reject);
+                QVERIFY(picker->windowTitle().contains(QStringLiteral("Tissu.psd")));
+                QVERIFY(!picker->windowTitle().contains(QStringLiteral("C:")));
+                auto* edit = picker->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(edit && edit->text().isEmpty());
+                if (step == 0) return picker->reject();
+                edit->setText(texture);
+                QMetaObject::invokeMethod(picker, "accept", Qt::QueuedConnection);
+                QTimer::singleShot(40, &w, [&] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    galleryShown = true;
+                    auto* relief = dlg->findChild<QSpinBox*>("gallery_relief");
+                    auto* surface = dlg->findChild<QComboBox*>("gallery_texture");
+                    QVERIFY(relief && surface);
+                    QCOMPARE(relief->value(), 7);
+                    QCOMPARE(surface->currentIndex(), 4);
+                    if (step == 2) dlg->accept();
+                });
+            });
+            w.editSmartFilter(0, 0);
+            QVERIFY(pickerShown && galleryShown == (step != 0));
+            if (step < 2) {
+                QCOMPARE(s->history().index(), position);
+                QCOMPARE(s->render(), before);
+                QVERIFY(smart()->filters[0].values == original);
+            }
+        }
+        QCOMPARE(s->history().index(), position + 1);
+        const auto after = s->render();
+        QVERIFY(after != before);
+        const auto stack = img::gallery::recorded(smart()->filters[0].values);
+        QVERIFY(stack.size() == 1 && stack[0].texture() && stack[0].texture()->w == 8);
+        QVERIFY(QFile::remove(texture));
+        s->undo();
+        QVERIFY(smart()->filters[0].values == original);
+        QCOMPARE(s->render(), before);
+        s->redo();
+        QCOMPARE(s->render(), after);
+        const auto copy = dir.filePath(QStringLiteral("incorporée.psb"));
+        QVERIFY2(psdfiles::write(copy, s->doc(), error, nullptr, true), qPrintable(error));
+        QVERIFY(w.openFile(copy));
+        QCOMPARE(w.currentSession()->render(), after);
     }
 
     void filterOnTextLayer()

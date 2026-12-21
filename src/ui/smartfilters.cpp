@@ -380,15 +380,23 @@ void MainWindow::editSmartFilter(int layer, int index)
         return;
     }
     const bool chooseMap = img::psd::pendingDisplacement(f).has_value();
-    const QString id = chooseMap ? QStringLiteral("filter.distort.displace") : fromStd(f.command);
+    auto linked = chooseMap ? std::nullopt : img::psd::pendingGallery(f);
+    const QString id = chooseMap ? QStringLiteral("filter.distort.displace")
+                                 : linked ? QStringLiteral("filter.filterGallery") : fromStd(f.command);
     if (!smartFilterAllowed(id)) return;
+    if (linked) {
+        const auto source = l.smart;
+        if (!chooseGalleryTextures(this, *linked) || s != idleSession() || layer >= s->doc().layerCount() ||
+            s->doc().layer(layer).smart != source) return;
+    }
     // Un filtre sans boîte de dialogue (Nuages, Facettes…) n'a rien à modifier
-    if (!chooseMap && !f.displacement && std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
+    if (!chooseMap && !linked && !f.displacement && std::none_of(f.values.begin(), f.values.end(), [](const std::string& v) { return !v.starts_with("x:"); })) return;
     if (layer != s->doc().activeOrNone()) s->setActiveLayer(layer);
     s->setEditingFilterMask(false);
     s->setEditingMask(false);
     // La carte et ses réglages suffisent. L’ancien numéro d’onglet n’a plus de sens.
-    runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : f.values);
+    if (linked) runSmartFilter(id, index, linked->fields);
+    else runSmartFilter(id, index, (chooseMap || f.displacement) ? std::vector<std::string>{} : f.values);
 }
 
 void MainWindow::runFilterCommand(const QString& id, const std::function<void()>& run)

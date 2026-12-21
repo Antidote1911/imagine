@@ -19622,6 +19622,71 @@ static void testPsdSmartFilters()
                 CHECK(psd::filterFromItem(*withTexture).command == "psd.unsupportedFilter");
             }
         }
+        // Un chemin de texture Windows reste dans le descripteur Photoshop
+        // tant que toutes les images de la pile n'ont pas été choisies.
+        const auto texturePath = [](const std::string& path) {
+            psd::Value v;
+            v.type = psd::Value::Type::Path;
+            auto units = psd::toUtf16(path);
+            units.push_back(0);
+            v.raw = {'t', 'x', 't', 'u'};
+            for (const size_t n : {12 + units.size() * 2, units.size()})
+                for (int j = 0; j < 4; ++j) v.raw.push_back(uint8_t(n >> (8 * j)));
+            for (const auto u : units) {
+                v.raw.push_back(uint8_t(u));
+                v.raw.push_back(uint8_t(u >> 8));
+            }
+            return v;
+        };
+        auto paper = gallery::makeEffect(gallery::find("texturizer"));
+        paper.set("relief", 17);
+        const auto link = texturePath("C:/médias/Toile été.psd");
+        auto external = itemOf({paper});
+        CHECK(external && external->obj("Fltr"));
+        if (external && external->obj("Fltr")) {
+            auto fx = *external->obj("Fltr");
+            const auto imported = [&](const psd::Value& v) {
+                fx.set("TxtT", v);
+                external->set("Fltr", psd::Value::obj(fx));
+                return psd::filterFromItem(*external);
+            };
+            const auto opaque = imported(link);
+            CHECK(opaque.command == "psd.unsupportedFilter");
+            const auto pending = psd::pendingGallery(opaque);
+            CHECK(pending && pending->textures.size() == 1 && pending->textures[0].first == 0 &&
+                  pending->textures[0].second == "Toile été.psd");
+            if (pending) {
+                const auto stack = gallery::recorded(pending->fields);
+                CHECK(stack.size() == 1 && stack[0].get("relief") == 17 && !stack[0].texture());
+            }
+            const auto saved = psd::filterToItem(opaque);
+            CHECK(saved && saved->obj("Fltr") && saved->obj("Fltr")->get("TxtT") && saved->obj("Fltr")->get("TxtT")->raw == link.raw);
+            for (const size_t pos : {0, 4, 8, 12, int(link.raw.size()) - 1}) {
+                auto bad = link;
+                bad.raw[pos] = pos == 12 ? 0 : uint8_t(bad.raw[pos] + 1);
+                CHECK(!psd::pendingGallery(imported(bad)));
+            }
+            CHECK(!psd::pendingGallery(imported(texturePath("C:/dossier/"))));
+            fx.set("imagineTexture", psd::Value::rawData({0, 1, 0, 1, 128}));
+            CHECK(!psd::pendingGallery(imported(link)));
+        }
+        auto linkedStack = itemOf({paper, chrome, gallery::makeEffect(gallery::find("glass"))});
+        CHECK(linkedStack && linkedStack->obj("Fltr") && linkedStack->obj("Fltr")->list("GEfs"));
+        if (linkedStack && linkedStack->obj("Fltr") && linkedStack->obj("Fltr")->list("GEfs")) {
+            auto fx = *linkedStack->obj("Fltr");
+            auto items = *fx.list("GEfs");
+            items[0].object.front().set("TxtT", link);
+            items[2].object.front().set("TxtT", texturePath(R"(D:\Photos\grain.psd)"));
+            fx.set("GEfs", psd::Value::listOf(items));
+            linkedStack->set("Fltr", psd::Value::obj(fx));
+            const auto pending = psd::pendingGallery(psd::filterFromItem(*linkedStack));
+            CHECK(pending && pending->textures.size() == 2 && pending->textures[0].first == 0 &&
+                  pending->textures[1].first == 2 && pending->textures[1].second == "grain.psd");
+            items[1].object.front().with("inconnu", psd::Value::integer(1));
+            fx.set("GEfs", psd::Value::listOf(items));
+            linkedStack->set("Fltr", psd::Value::obj(fx));
+            CHECK(!psd::pendingGallery(psd::filterFromItem(*linkedStack)));
+        }
         auto oldNeon = itemOf({neon});
         if (oldNeon && oldNeon->obj("Fltr")) {
             auto fx = *oldNeon->obj("Fltr");
@@ -22748,25 +22813,36 @@ void testFilterGallery()
         auto e = g::makeEffect(g::find("texturizer"));
         CHECK(e.setTexture(3, 3, {1, 3, 7, 8, 2, 1, 9, 5, 4}));
         const std::array slopes{7, 11, 6, 2, -7, -11, -6, -2};
-        e.set("relief", 4);
+        e.set("relief", 40);
         for (size_t i = 0; i < slopes.size(); ++i) {
             e.set("light", float(i));
             img::FloatImage px(4, 0.5f);
             g::apply({e}, px, 1, 1, 1, 1, {0, 0, 3, 3});
-            CHECK(std::abs((px[0] - 0.5f) * 255 - 32.f * slopes[i] / 255) < 1e-4f);
+            CHECK(std::abs((px[0] - 0.5f) * 255 - slopes[i]) < 1e-4f);
         }
+        // À relief 4, les deux sommes 18 et 11 deviennent 2 et 1.
+        // Inverser les hauteurs avant l'arrondi donne 75 et 75.
+        e.set("relief", 4);
+        e.set("light", 0);
+        img::FloatImage gray(4, 0.5f);
+        g::apply({e}, gray, 1, 1, 1, 1, {0, 0, 3, 3});
+        CHECK(std::lround((gray[0] - 0.5f) * 255) == 1);
+        e.set("invert", 1);
+        gray.assign(4, 0.5f);
+        g::apply({e}, gray, 1, 1, 1, 1, {0, 0, 3, 3});
+        CHECK(gray[0] == 0.5f);
     }
-    // Une marche de hauteur 1 garde les dix derniers niveaux sous le
+    // Une marche de hauteur 4 garde les dix derniers niveaux sous le
     // seuil de saturation. La valeur enregistrée reste celle du curseur.
     {
         auto e = g::makeEffect(g::find("texturizer"));
-        CHECK(e.setTexture(1, 3, {0, 1, 0}));
+        CHECK(e.setTexture(1, 3, {0, 4, 0}));
         const std::array gains{40, 50, 60, 70, 80, 100, 120, 160, 200, 300, 400};
         for (size_t i = 0; i < gains.size(); ++i) {
             e.set("relief", float(40 + i));
             img::FloatImage px(4, 0.5f);
             g::apply({e}, px, 1, 1, 0, 0, {0, 0, 1, 1});
-            CHECK(std::abs((px[0] - 0.5f) * 255 - 24.f * gains[i] / 255) < 1e-4f);
+            CHECK(std::abs((px[0] - 0.5f) * 255 - std::round(12.f * gains[i] / 40)) < 1e-4f);
             CHECK(px[3] == 0.5f && e.get("relief") == float(40 + i));
         }
     }

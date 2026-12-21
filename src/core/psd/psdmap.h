@@ -125,6 +125,13 @@ uint64_t pixelsNeeded(View data); // psdimport.cpp
 // psdfilters.cpp : filtres dynamiques
 // Réglages d'une dispersion dont il faut choisir la carte, sans ouvrir de chemin issu du fichier.
 std::optional<Displacement> pendingDisplacement(const SmartFilter& f);
+// Une galerie liée reste opaque tant que l’utilisateur n’a pas choisi
+// toutes ses textures. Seuls les noms de fichiers servent à l’affichage.
+struct PendingGallery {
+    std::vector<std::string> fields;
+    std::vector<std::pair<size_t, std::string>> textures;
+};
+std::optional<PendingGallery> pendingGallery(const SmartFilter& f);
 SmartFilter filterFromItem(const Descriptor& item);
 std::optional<Descriptor> filterToItem(const SmartFilter& f); // rien : ce filtre ne s'écrit pas en PSD
 

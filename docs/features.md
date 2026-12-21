@@ -851,6 +851,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   an image, including a PSD or PSB, as a height map. Imagine embeds a grayscale copy in each
   effect layer and treats transparency as middle gray. Images over 512 px on the longest side
   are scaled down proportionally. You can move the original file after loading it.
+  If a PSD or PSB from Photoshop for Windows references an external texture, Imagine keeps
+  the link and preview without opening the file. Double-click the Smart Filter in the Layers
+  panel and select a copy of each requested texture. Confirm the gallery to replace the links
+  with embedded copies. Cancel to keep the links.
   In PSD and PSB files, Imagine stores the copy in an extension. If Photoshop recalculates
   the Smart Filter, it uses the last built-in texture you selected. Its name appears below
   the load button. To preserve the exact appearance in Photoshop, apply the filter to a pixel layer.

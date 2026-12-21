@@ -938,6 +938,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   en niveaux de gris dans le filtre. La transparence correspond au gris moyen. Au-delà de 512 px
   sur le côté le plus long, la copie est réduite en gardant ses proportions. Le fichier d’origine
   peut ensuite être déplacé. Chaque calque d’effet garde sa propre texture.
+  Si un PSD ou un PSB créé avec Photoshop pour Windows indique un fichier externe, Imagine
+  conserve le lien et l’aperçu sans ouvrir ce fichier. Double-cliquez sur le filtre dynamique
+  dans le panneau Calques et choisissez une copie pour chaque texture demandée. Validez la
+  galerie pour remplacer les liens par les copies incorporées. Annuler préserve les liens.
   En PSD ou PSB, Imagine conserve cette copie dans une extension. Si Photoshop recalcule le filtre
   dynamique, il utilise le dernier motif standard choisi. Son nom apparaît sous le bouton de chargement.
   Pour conserver exactement le rendu dans Photoshop, appliquer le filtre sur un calque de pixels.

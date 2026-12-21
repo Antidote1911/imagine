@@ -12,6 +12,7 @@
 #include "core/document.h"
 #include "core/filtergallery.h"
 #include "core/nativepixels.h"
+#include "core/psd/psdmap.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -224,9 +225,8 @@ QString choiceLabel(const std::string& key)
     return QString::fromStdString(key);
 }
 
-std::optional<g::Texture> loadTexture(QWidget* parent)
+std::optional<g::Texture> loadTexture(QWidget* parent, const QString& title = tr(QT_TRANSLATE_NOOP("FilterGallery", "Charger une texture…")))
 {
-    const auto title = tr(QT_TRANSLATE_NOOP("FilterGallery", "Charger une texture…"));
     QStringList patterns = psdfiles::patterns();
     for (const auto& ext : imageio::readableSuffixes()) patterns << QStringLiteral("*.") + ext;
     const auto filter = tr(QT_TRANSLATE_NOOP("FilterGallery", "Images (%1)")).arg(patterns.join(' '));
@@ -355,6 +355,22 @@ FilterFn galleryRender(const std::vector<g::Effect>& stack, img::Rect docBounds)
 
 QString galleryFilterName(int filter) { return filter >= 0 && filter < 47 ? tr(kFilterNames[filter]) : QString(); }
 QString galleryCategoryName(int category) { return category >= 0 && category < 6 ? tr(kCategoryNames[category]) : QString(); }
+
+bool chooseGalleryTextures(QWidget* parent, img::psd::PendingGallery& pending)
+{
+    auto stack = g::recorded(pending.fields);
+    if (stack.empty() || pending.fields.size() < 2) return false;
+    for (const auto& [index, name] : pending.textures) {
+        if (index >= stack.size()) return false;
+        auto& effect = stack[index];
+        const auto title = tr(QT_TRANSLATE_NOOP("FilterGallery", "Incorporer « %1 » pour %2…"))
+                               .arg(QString::fromStdString(name), galleryFilterName(effect.filter));
+        auto t = loadTexture(parent, title);
+        if (!t || !effect.setTexture(t->w, t->h, std::move(t->pixels))) return false;
+    }
+    pending.fields[1] = "l:" + std::to_string(stack.size() - 1) + "#" + g::encode(stack);
+    return true;
+}
 
 std::optional<FilterFn> recordedFilterGallery(const std::vector<std::string>& values, img::Rect docBounds)
 {

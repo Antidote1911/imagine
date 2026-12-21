@@ -5487,6 +5487,10 @@ or drop a file in the window.</translation>
         <translation>If Photoshop recalculates this Smart Filter, it will use “%1”.</translation>
     </message>
     <message>
+        <source>Incorporer « %1 » pour %2…</source>
+        <translation>Embed “%1” for %2…</translation>
+    </message>
+    <message>
         <source>Charger une texture…</source>
         <translation>Load Texture…</translation>
     </message>
@@ -28876,6 +28880,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>déformation inconnue de cet objet dynamique ; gardé comme des pixels</source>
         <translation>unknown warp on this Smart Object; kept as pixels</translation>
+    </message>
+    <message>
+        <source>le filtre « %1 » utilise une texture externe. Double-cliquez sur le filtre pour en incorporer une copie.</source>
+        <translation>the “%1” filter uses an external texture. Double-click the filter to embed a copy.</translation>
     </message>
     <message>
         <source>le filtre dynamique « %1 » n&apos;est pas refait ; il reste dans le fichier</source>

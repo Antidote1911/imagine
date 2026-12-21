@@ -2118,8 +2118,10 @@ struct GalleryRelief {
         const Surface sheet(e, width, height);
         w = sheet.w;
         h = sheet.h;
-        const auto scaled = sheet.make(e, 8, [&] { return pattern(kind); });
-        const float gain = e.flag("invert") ? -relief : relief;
+        const auto scaled = sheet.make(e, 255, [&] { return pattern(kind); });
+        const bool invert = e.flag("invert");
+        const float gain = invert ? -relief : relief;
+        const double perLevel = relief / 40.0;
         const auto sample = [&](int x, int y) { return scaled[((y + h) % h) * w + (x + w) % w]; };
 
         // Comparer les trois hauteurs tournées vers la lumière aux
@@ -2130,8 +2132,19 @@ struct GalleryRelief {
         light.resize(scaled.size());
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
-                const auto slope = [&](int i, int j) { return sample(x + i, y + j) - sample(x - i, y - j); };
-                light[y * w + x] = gain * (slope(dx, dy) + slope(a, b) + slope(-b, a));
+                if (e.texture()) {
+                    // Pour une carte de hauteurs, le relief s'applique
+                    // séparément aux deux sommes, avant la soustraction.
+                    const auto side = [&](int sign) {
+                        const float sum = sample(x + sign * dx, y + sign * dy) + sample(x + sign * a, y + sign * b)
+                                          + sample(x - sign * b, y + sign * a);
+                        return static_cast<float>(std::round((invert ? 765 - sum : sum) * perLevel));
+                    };
+                    light[y * w + x] = side(1) - side(-1);
+                } else {
+                    const auto slope = [&](int i, int j) { return sample(x + i, y + j) - sample(x - i, y - j); };
+                    light[y * w + x] = gain * (slope(dx, dy) + slope(a, b) + slope(-b, a));
+                }
             }
     }
 
