@@ -338,6 +338,7 @@ add_library(imagine_ui STATIC
     src/ui/titlebar.h     src/ui/titlebar.cpp
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
     src/ui/panelicons.h   src/ui/panelicons.cpp
+    src/ui/curvepresets.h src/ui/curvepresets.cpp
     src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/curveeditor.h src/ui/curveeditor.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp
     src/ui/filterdialogs.h src/ui/filterdialogs.cpp src/ui/blurgallery.cpp src/ui/lightingdialog.cpp
     src/ui/pluginpreview.h src/ui/pluginpreview.cpp

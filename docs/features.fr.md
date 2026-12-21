@@ -885,6 +885,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.
+- Dans Courbes, le menu de la roue dentée charge et enregistre les paramètres prédéfinis
+  PhotoCraft (`.pcrv`). Les courbes par points ou au crayon sont conservées par couche.
+  Si le fichier modifie une couche indisponible, Imagine signale l’incompatibilité.
+  Le menu déroulant retrouve les courbes enregistrées et chargées. Supprimer un paramètre
+  prédéfini de la liste conserve son fichier sur le disque.
 - Dans Courbes, cochez **Afficher l’écrêtage**, puis déplacez le point noir ou blanc.
   Vous pouvez aussi maintenir Alt en le déplaçant, ici ou sur les curseurs d’entrée de Niveaux.
   Les ombres écrêtées apparaissent en noir sur fond blanc, les hautes lumières écrêtées en blanc

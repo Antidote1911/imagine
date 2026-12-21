@@ -17,16 +17,21 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La version 0.31.0
-est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
+La [version stable 0.31.0](https://github.com/Antidote1911/imagine/releases/tag/v0.31.0)
+correspond à `995e62d` et inclut les travaux jusqu’à la série 76.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50791265140)
+a construit, testé et publié les paquets Linux et Windows.
+Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Courbes.**
+**Prochain point photo — Tons foncés/Tons clairs.**
 
-- [ ] Charger et enregistrer les paramètres prédéfinis de Courbes au format PhotoCraft (`.pcrv`).
+- [ ] Enregistrer les valeurs par défaut et les retrouver à la prochaine ouverture.
 
 ### Depuis la version 0.31.0
+
+- [x] Courbes. Charger et enregistrer les paramètres prédéfinis de PhotoCraft
+      (`.pcrv`) et les retrouver dans la liste. Vérifications en série 83.
 
 - [x] Courbes et Niveaux. Prévisualiser l’écrêtage des points noir et blanc
       pendant le glisser. Vérifications en série 82.
@@ -633,7 +638,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches) ; les
       options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
-      spline d'Imagine). Paramètres prédéfinis grisés. Bouton Auto de Noir et blanc : recherche de
+      spline d'Imagine). Bouton Auto de Noir et blanc : recherche de
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ; Tons foncés/Tons clairs : Charger…, Enregistrer… et
       « Enregistrer par défaut » grisés ; Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
@@ -4260,6 +4265,18 @@ Les calques, l’historique et l’export ne reçoivent pas les couleurs d’ale
 - Essais en 16 bits sur deux valeurs proches des limites et en 32 bits
   sur un rouge supérieur à 1. Le test d’interface déplace les deux points
   de Courbes, annule, puis valide les Niveaux et annule l’opération.
+
+**Série 83.** Courbes. Le menu de la roue dentée enregistre et charge les
+paramètres prédéfinis PhotoCraft 0.24.6 (`.pcrv`, version 1). La suppression
+dans la liste ne touche pas au fichier. Comme dans PhotoCraft, la liste
+est limitée à 1 000 entrées et chaque fichier à 1 Mio.
+
+- PhotoCraft 0.24.6 a généré 120 fichiers par points ou au crayon en RVB, CMJN,
+  Lab et niveaux de gris. Imagine les a relus et réenregistrés. PhotoCraft
+  retrouve les mêmes valeurs pour les 120 courbes, avec et sans contrôle mémoire.
+- Les tests couvrent les courbes RVB, CMJN et Lab, les valeurs fractionnaires,
+  les couches absentes et les courbes au crayon. Un essai dans la boîte
+  charge, enregistre, supprime et rappelle un paramètre après réouverture.
 
 ### PSD et PSB, ce qui reste
 

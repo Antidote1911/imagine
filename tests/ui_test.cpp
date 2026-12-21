@@ -189,6 +189,7 @@
 #include "measurementlogpanel.h"
 #include "propertiespanel.h"
 #include "adjustdialogs.h"
+#include "curvepresets.h"
 #include "adjusticon.h"
 #include "gradienteditor.h"
 #include "imagepick.h"
@@ -39534,6 +39535,155 @@ private slots:
     }
 
     // Courbes au crayon : un trait horizontal en haut met tout au blanc ; Lisser ; retour aux points
+    void curvePresetFiles()
+    {
+        using Space = img::Adjustment::ToneSpace;
+        const auto decode = [](const QByteArray& values) {
+            return curvepresets::decode("{\"photoCraftCurvePreset\":1,\"curves\":{" + values + "}}", QStringLiteral("Essai"));
+        };
+        QVERIFY(!decode(""));
+        QVERIFY(!decode("\"points\":[[0,0],[1,300]]"));
+        QVERIFY(!decode("\"red\":[[0,0],[1,1]],\"cyan\":[[0,0],[1,1]]"));
+        QVERIFY(!decode("\"pencil\":true,\"points\":[0,128,255]"));
+        QVERIFY(!decode("\"points\":[[20,0],[20.1,150]]"));
+        QVERIFY(!curvepresets::decode(QByteArray((1 << 20) + 1, ' '), "Essai"));
+        const auto sorted = decode("\"red\":[[255,255],[43,22.12],[0,0],[43,37.25]]");
+        QVERIFY(sorted);
+        const auto& points = sorted->adjustment.curveChannels[0];
+        QCOMPARE(points.size(), size_t(3));
+        QVERIFY(std::abs(points[1].second * 255 - 37.25) < .001);
+        QVERIFY(curvepresets::adapt(sorted->adjustment, Space::Rgb, 2));
+        QVERIFY(!curvepresets::adapt(sorted->adjustment, Space::Rgb, 1));
+        QVERIFY(!curvepresets::adapt(sorted->adjustment, Space::Lab, 14));
+        const auto plain = decode("\"points\":[[0,0],[90,155],[255,255]]");
+        QVERIFY(plain && curvepresets::adapt(plain->adjustment, Space::Rgb, 1));
+        QVERIFY(!curvepresets::adapt(plain->adjustment, Space::Rgb, 2));
+        for (const auto space : {Space::Rgb, Space::Cmyk, Space::Lab}) {
+            for (const bool pencil : {false, true}) {
+                img::Adjustment a{.kind = img::Adjustment::Kind::Curves, .toneSpace = space};
+                a.curveChannels[0] = {{0.f, 0.f}, {.4f, .6f}, {1.f, 1.f}};
+                if (space == Space::Cmyk) a.curveBlack = {{0.f, 1.f}, {1.f, 0.f}};
+                if (pencil) img::setCurvesPencil(a, true);
+                const auto bytes = curvepresets::encode({QStringLiteral("Été"), a});
+                const auto other = curvepresets::decode(bytes, {});
+                QVERIFY(other);
+                QCOMPARE(other->name, QStringLiteral("Été"));
+                QCOMPARE(other->adjustment.toneSpace, space);
+                QCOMPARE(other->adjustment.curvePencil, pencil);
+                QCOMPARE(curvepresets::encode(*other), bytes);
+            }
+        }
+        // Un dossier facultatif permet aussi de vérifier les fichiers produits par PhotoCraft.
+        if (const auto folder = qEnvironmentVariable("IMAGINE_PCRV_CORPUS"); !folder.isEmpty()) {
+            QDir source(folder);
+            const auto paths = source.entryList({QStringLiteral("*.pcrv")}, QDir::Files, QDir::Name);
+            QVERIFY(!paths.isEmpty());
+            const auto out = qEnvironmentVariable("IMAGINE_CAPTURES");
+            for (const auto& path : paths) {
+                QFile f(source.filePath(path));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                const auto preset = curvepresets::decode(f.readAll(), path);
+                QVERIFY2(preset, qPrintable(path));
+                const auto bytes = curvepresets::encode(*preset);
+                QVERIFY(!bytes.isEmpty());
+                if (out.isEmpty()) continue;
+                QFile dest(QDir(out).filePath(path));
+                QVERIFY(dest.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+                QCOMPARE(dest.write(bytes), bytes.size());
+            }
+        }
+    }
+
+    void curvesPresetMenu()
+    {
+        const bool previousDialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previousDialogs); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto key = QStringLiteral("curves/presets");
+        QSettings settings;
+        const auto previous = settings.value(key);
+        settings.remove(key);
+        const auto cleanup = qScopeGuard([&] {
+            if (previous.isValid()) settings.setValue(key, previous);
+            else settings.remove(key);
+        });
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* session = w.newDocument(80, 60, false)->session();
+        auto& doc = session->doc();
+        doc.layer(0).pixels.fillRect({0, 0, 80, 60}, {128, 128, 128, 255});
+        session->pixelsChanged(QRect(0, 0, 80, 60));
+        session->commit(QStringLiteral("Remplir"));
+        const auto path = dir.filePath(QStringLiteral("Lumière.pcrv"));
+        const auto saved = dir.filePath(QStringLiteral("Copie.pcrv"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"photoCraftCurvePreset":1,"curves":{"points":[[0,0],[128,200],[255,255]]}})");
+        f.close();
+        const auto choose = [&w](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(edit);
+                edit->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* presets = dialog->findChild<QComboBox*>("curvePreset");
+            auto* remove = dialog->findChild<QAction*>("curvePresetDelete");
+            auto* load = dialog->findChild<QAction*>("curvePresetLoad");
+            auto* save = dialog->findChild<QAction*>("curvePresetSave");
+            QVERIFY(presets && remove && load && save && !remove->isEnabled());
+            choose(path);
+            load->trigger();
+            QCOMPARE(presets->currentText(), QStringLiteral("Lumière"));
+            QTRY_COMPARE(doc.layer(0).pixels.pixel(25, 30).r, 200);
+            QVERIFY(remove->isEnabled());
+            choose(saved);
+            save->trigger();
+            QCOMPARE(presets->currentText(), QStringLiteral("Copie"));
+            QVERIFY(QFileInfo::exists(saved));
+            presets->setCurrentIndex(0);
+            QTRY_COMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+            presets->setCurrentIndex(2);
+            QTRY_COMPARE(doc.layer(0).pixels.pixel(25, 30).r, 200);
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                dialog->grab().save(out + QStringLiteral("/courbes-parametres.png"));
+            remove->trigger();
+            QCOMPARE(presets->currentIndex(), 1);
+            QVERIFY(QFileInfo::exists(path));
+            QVERIFY(!remove->isEnabled());
+        });
+        const auto curves = w.command(QStringLiteral("image.adjustments.curves"));
+        curves->trigger();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+        QCOMPARE(settings.value(key).toList().size(), 1);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* presets = dialog->findChild<QComboBox*>("curvePreset");
+            QCOMPARE(presets->count(), 3);
+            presets->setCurrentIndex(2);
+            QCOMPARE(presets->currentText(), QStringLiteral("Copie"));
+            dialog->accept();
+        });
+        curves->trigger();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 200);
+        session->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+    }
+
     void clippingPreview()
     {
         MainWindow w;

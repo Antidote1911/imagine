@@ -1,5 +1,6 @@
 #include "adjustdialogs.h"
 #include "curveeditor.h"
+#include "curvepresets.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
@@ -1585,7 +1586,8 @@ bool runCurves(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Curves));
     const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
+    auto* presets = new QWidget;
+    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
     QSpinBox *outField = levelField(0, 255, 0), *inField = levelField(0, 255, 0);
@@ -1597,6 +1599,7 @@ bool runCurves(QWidget* parent, Session* session)
     };
     editor = new CurveEditor([=, &dlg] {
         current() = editor->points();
+        curvepresets::edited(presets);
         dlg.changed();
     });
     // Sortie et Entrée montrent le point choisi
@@ -1686,6 +1689,7 @@ bool runCurves(QWidget* parent, Session* session)
         if (c.size() != 256) c = img::curveToMap({{0, 0}, {1, 1}});
         img::smoothCurveMap(c);
         editor->setPoints(c);
+        curvepresets::edited(presets);
         dlg.changed();
     });
     // Passer d'un mode à l'autre convertit toutes les courbes (PhotoCraft)
@@ -1695,6 +1699,7 @@ bool runCurves(QWidget* parent, Session* session)
         editor->setPencil(pencil);
         smooth->setEnabled(pencil);
         channel->currentIndexChanged(channel->currentIndex());
+        curvepresets::edited(presets);
         dlg.changed();
     };
     QObject::connect(pointsMode, &QToolButton::toggled, &dlg, [=](bool on) {
@@ -1717,6 +1722,7 @@ bool runCurves(QWidget* parent, Session* session)
         state->curvePencil = false;
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
+        curvepresets::edited(presets);
         dlg.changed();
     };
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
@@ -1731,6 +1737,7 @@ bool runCurves(QWidget* parent, Session* session)
         if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
             *state = before;
             channel->currentIndexChanged(channel->currentIndex());
+            curvepresets::edited(presets);
             dlg.changed();
         }
     });
@@ -1742,9 +1749,20 @@ bool runCurves(QWidget* parent, Session* session)
         img::curvesEyedropper(*state, picker, c);
         showPoints();
         channel->currentIndexChanged(channel->currentIndex()); // la courbe affichée
+        curvepresets::edited(presets);
         dlg.changed();
     }));
+    curvepresets::populate(presets, channel, [state] { return *state; }, [=, &dlg](const Adjustment& a) {
+        *state = a;
+        const QSignalBlocker stopPoints(pointsMode), stopPencil(pencilMode);
+        (a.curvePencil ? pencilMode : pointsMode)->setChecked(true);
+        editor->setPencil(a.curvePencil);
+        smooth->setEnabled(a.curvePencil);
+        channel->currentIndexChanged(channel->currentIndex());
+        dlg.changed();
+    });
     dlg.setReset([=] {
+        presets->findChild<QComboBox*>(QStringLiteral("curvePreset"))->setCurrentIndex(0);
         showPoints();
         *state = Adjustment{.kind = Adjustment::Kind::Curves, .toneSpace = state->toneSpace};
         if (channel->currentIndex() == 0) channel->currentIndexChanged(0);

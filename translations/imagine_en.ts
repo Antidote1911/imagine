@@ -18890,6 +18890,42 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Paramètres prédéfinis de Courbes</source>
+        <translation>Curves Presets</translation>
+    </message>
+    <message>
+        <source>Enregistrer le paramètre prédéfini…</source>
+        <translation>Save Preset…</translation>
+    </message>
+    <message>
+        <source>Charger le paramètre prédéfini…</source>
+        <translation>Load Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini actif</source>
+        <translation>Delete Current Preset</translation>
+    </message>
+    <message>
+        <source>La liste des paramètres prédéfinis de Courbes est pleine.</source>
+        <translation>The Curves preset list is full.</translation>
+    </message>
+    <message>
+        <source>Courbes PhotoCraft (*.pcrv)</source>
+        <translation>PhotoCraft Curves (*.pcrv)</translation>
+    </message>
+    <message>
+        <source>Chaque courbe doit contenir de 2 à 19 points distincts ou 256 niveaux au crayon.</source>
+        <translation>Each curve must have 2 to 19 distinct points or 256 pencil levels.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de courbes PhotoCraft est invalide ou trop volumineux.</source>
+        <translation>This PhotoCraft curves file is invalid or too large.</translation>
+    </message>
+    <message>
+        <source>Les courbes du fichier ne correspondent pas aux couches disponibles.</source>
+        <translation>The curves in this file do not match the available channels.</translation>
+    </message>
+    <message>
         <source>Rechercher en ligne</source>
         <translation>Search Online</translation>
     </message>

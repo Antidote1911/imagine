@@ -805,6 +805,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.
+- In Curves, use the gear menu to load and save PhotoCraft presets (`.pcrv`). Each channel
+  retains its point or pencil curve. Imagine warns when a file changes a channel that is unavailable.
+  The preset list keeps the curves you save and load. Deleting a preset from the list leaves
+  the file on disk.
 - In Curves, select **Show Clipping** and drag the black or white point. You can also hold Alt
   while dragging either point or the black or white input slider in Levels. Clipped shadows appear
   black on white, clipped highlights white on black, and colors indicate clipping in some channels.
