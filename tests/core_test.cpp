@@ -21923,6 +21923,32 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Vitrail. La lumière centrale éclaire aussi le verre noir.
+    // À la taille maximale, cette petite image tient dans une seule cellule.
+    {
+        auto e = g::makeEffect(g::find("stainedGlass"));
+        e.set("cellSize", 50);
+        e.set("borderThickness", 4);
+        constexpr int w = 81;
+        const Rect area{-30, 7, w, w};
+        const auto pane = [&](float gray, int light) {
+            e.set("lightIntensity", float(light));
+            img::FloatImage p(4 * w * w, 0.75f);
+            for (int j = 0; j < w * w; ++j) std::fill_n(&p[j * 4], 3, gray);
+            g::apply({e}, p, w, w, area.x, area.y, area);
+            CHECK(p[4 * (40 * w + 40) + 3] == 0.75f);
+            return p;
+        };
+        auto p = pane(0, 3);
+        CHECK(p[4 * (40 * w + 40)] == 64.f / 255);
+        CHECK(p[4 * (40 * w + 8)] == 0);
+        p = pane(128.f / 255, 0);
+        CHECK(p[4 * (40 * w + 40)] == 128.f / 255);
+        CHECK(p[4 * 40] == 0);
+        e.foreground = {1, 0, 0};
+        p = pane(0, 0);
+        CHECK(p[4 * 40] == 1 && p[4 * 40 + 1] == 0 && p[4 * 40 + 2] == 0);
+    }
     // Réticulation. Les niveaux déplacent les seuils dans l'histogramme
     // avant la mise en couleur. À densité nulle, les aplats restent unis.
     {
@@ -22416,13 +22442,14 @@ void testFilterGallery()
         for (int c = 0; c < 4; ++c)
             CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
     };
-    for (const char* key : {"glass", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "stainedGlass", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);
             e.set("smoothness", 4);
             e.set("light", 5);
         }
+        if (e.filter == g::find("stainedGlass")) e.set("cellSize", 2);
         checkTile(e);
         if (e.filter == g::find("paintDaubs")) {
             for (int type = 1; type <= 5; ++type) {

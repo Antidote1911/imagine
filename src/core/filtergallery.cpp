@@ -2165,7 +2165,66 @@ void sketchMarks(Win& win, const Effect& e)
 }
 
 float patchSize(const Effect& e) { return 3 + e.get("squareSize") * 1.5f; }
-float glassCell(const Effect& e) { return e.get("cellSize") * 1.6f + 1; }
+// Vitrail. Le pas est mesuré sur fond blanc, sans éclairage. Les dix
+// dernières tailles passent progressivement à de très grands morceaux.
+float glassCell(const Effect& e)
+{
+    const int size = toInt(std::round(e.get("cellSize")));
+    static constexpr int large[] = {86, 98, 112, 132, 160, 196, 244, 320, 480, 960};
+    return static_cast<float>(size <= 40 ? 2 * (size + 1) : large[size - 41]);
+}
+
+void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
+{
+    const float step = glassCell(e);
+    const int w = std::max(bounds.w, 1), h = std::max(bounds.h, 1);
+    const int cols = std::max(1, toInt(std::round(w / step)));
+    const int rows = std::max(1, toInt(std::round(h / step)));
+    const float sx = static_cast<float>(w) / cols, sy = static_cast<float>(h) / rows;
+    const int thickness = toInt(std::round(e.get("borderThickness")));
+    // Largeur des joints relevée perpendiculairement à une arête, en pixels.
+    const float width = thickness == 1 ? 0.85f : thickness <= 6 ? 0.5f * thickness + 0.6f
+                      : thickness <= 17 ? thickness - 2.4f : 2.f * thickness - 19.4f;
+    const float radius = std::max(1.f, std::min(w, h) * 0.5f);
+    const float light = e.get("lightIntensity") * 32.f;
+    const Win src{win.x0, win.y0, win.w, win.h, win.c};
+    each(win, [&](size_t i, int x, int y) {
+        const float fx = static_cast<float>(x - bounds.x) + 0.5f, fy = static_cast<float>(y - bounds.y) + 0.5f;
+        const int col = std::clamp(toInt(fx / sx), 0, cols - 1), row = std::clamp(toInt(fy / sy), 0, rows - 1);
+        // Une graine par case, légèrement décentrée. Les centres du verre
+        // restent les mêmes dans une tuile et dans le document entier.
+        struct Point { float x, y, d2; };
+        std::array<Point, 9> points;
+        int n = 0, nearest = 0;
+        for (int v = std::max(0, row - 1); v <= std::min(row + 1, rows - 1); ++v)
+            for (int u = std::max(0, col - 1); u <= std::min(col + 1, cols - 1); ++u) {
+                const float px = (u + 0.19f + 0.62f * hash01(u, v, 11, 241)) * sx;
+                const float py = (v + 0.19f + 0.62f * hash01(u, v, 12, 241)) * sy;
+                const float d2 = (px - fx) * (px - fx) + (py - fy) * (py - fy);
+                points[n] = {px, py, d2};
+                if (d2 < points[nearest].d2) nearest = n;
+                ++n;
+            }
+        const auto& p = points[nearest];
+        // La distance à la médiatrice donne une épaisseur constante, même
+        // entre deux cellules très inégales. Le cadre suit le bord du document.
+        float edge = std::min({fx, fy, w - fx, h - fy});
+        for (int j = 0; j < n; ++j) {
+            if (j == nearest) continue;
+            const auto& q = points[j];
+            const float dx = q.x - p.x, dy = q.y - p.y;
+            const float distance = std::sqrt(dx * dx + dy * dy);
+            if (distance > 0) edge = std::min(edge, (q.d2 - p.d2) / (2 * distance));
+        }
+        const float glass = clamp01(0.5f + (edge - width * 0.5f) * 0.8f);
+        const Px color = src.at(bounds.x + toInt(p.x), bounds.y + toInt(p.y));
+        const Px pixel = mix(e.foreground, color, glass);
+        const float dx = fx - 0.5f - w / 2, dy = fy - 0.5f - h / 2;
+        const float glow = light * glass * clamp01(1 - std::sqrt(dx * dx + dy * dy) / radius);
+        const float value = clamp01((1.25f * strokeValue(pixel) - 32 + glow) / 255);
+        win.c[i] = withValue(pixel, value);
+    });
+}
 
 } // namespace
 
@@ -2485,21 +2544,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case StainedGlass: {
-        const float cell = glassCell(e), bt = g("borderThickness"), li = g("lightIntensity") / 10;
-        const float cx = static_cast<float>(bounds.x + bounds.right()) / 2, cy = static_cast<float>(bounds.y + bounds.bottom()) / 2;
-        const float half = std::max(static_cast<float>(std::max(bounds.w, bounds.h)) / 2, 1.0f);
-        const Win src{win.x0, win.y0, w, h, win.c};
-        each(win, [&](size_t i, int x, int y) {
-            const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-            const auto [d1, d2, p] = voronoi(fx, fy, cell, 241);
-            const float border = smoothstep(bt * 0.5f + 0.6f, bt * 0.5f - 0.4f, (d2 - d1) * 0.5f);
-            const float dn = std::min(std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)) / half, 1.0f);
-            const Px col = map(src.at(toInt(p.first), toInt(p.second)), [&](float v) { return v * (1 + li * 0.6f * (1 - dn)); });
-            win.c[i] = mix(col, fg, border);
-        });
-        break;
-    }
+    case StainedGlass: stainedGlass(win, e, bounds); break;
     case Texturizer: galleryTexture(win, e); break;
     default: break;
     }

@@ -87,6 +87,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       de l’histogramme. La densité règle le ton et le contraste du grain. Sur 410 essais,
       l’écart moyen des histogrammes passe de 57,42 à 4,00 sur 255.
 
+- [x] Vitrail. La lumière centrale agit jusque dans les noirs. Les joints suivent la limite
+      des cellules et le bord du document. La taille des morceaux augmente plus rapidement
+      au-delà de 40. Sur 285 comparaisons, 265 progressent pour les histogrammes.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2315,6 +2319,42 @@ et 26,75 à 1,70, 2,20 et 1,65. L’écart par pixel passe de 74,43 à 44,08. Il
 Au réglage initial sur cette même mire, il reste de 54,44 contre une variation de 50,31
 entre les deux références. À densité nulle, les 50 essais passent de 73,00 à 10,10.
 
+**Série 16.** Le 21 décembre 2026, 57 réglages de Vitrail, 56 de Patchwork et 53 d’Effet
+mosaïque sur cinq mires. Trois aplats supplémentaires isolent l’éclairage et les joints.
+
+```bash
+banc="$outil/mesures/mosaiques"
+"$banc/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/mosaiques-rvb"
+"$banc/banc" galerie "$outil/mesures/transitions.png" "$sortie/mosaiques-transitions"
+"$banc/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/mosaiques-textures"
+"$banc/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/mosaiques-rampe"
+"$banc/banc" galerie "$outil/mesures/decoupage/coins.png" "$sortie/mosaiques-coins"
+for gris in 0 128 255
+do
+    "$banc/banc" galerie "$banc/gris-$gris.png" "$sortie/mosaiques-$gris"
+done
+"$banc/vitrail/banc" galerie "$banc/gris-255.png" "$sortie/mosaiques-vitrail"
+"$banc/joints/banc" galerie "$banc/gris-255.png" "$sortie/mosaiques-joints"
+for mire in rvb transitions textures rampe coins 0 128 255 vitrail joints
+do
+    "$banc/mesurer" "$sortie/mosaiques-$mire" > "$sortie/mosaiques-$mire.csv" || break
+done
+```
+
+Vitrail, par rapport à `2c0daa3`. Sur les cinq mires, l’écart moyen des histogrammes passe
+de 33,72 à 10,58 sur 255. Les écarts de contraste à 1, 4 et 16 pixels passent de 4,07, 12,86
+et 16,82 à 0,77, 1,83 et 3,29. L’écart par pixel passe de 61,27 à 53,66 mais augmente dans
+86 cas. Sur les 20 histogrammes en retrait, neuf sont à la taille 50 et sept à la taille 35.
+À 50, une seule cellule peut prendre la couleur de toute la mire. Au réglage initial sur la
+mire couleur, l’écart des histogrammes passe de 40,81 à 2,66. Sur les 108 variantes sur fond
+blanc sans éclairage, il passe de 42,49 à 2,12. Les 35 essais complémentaires couvrent les
+20 épaisseurs de joint et les 15 dernières tailles de cellule.
+
+Les trois filtres dynamiques ont été relus et modifiés dans Imagine. Les contrôles portent
+sur la taille de Vitrail (10 à 5), de Patchwork (4 à 8) et d’Effet mosaïque (12 à 20).
+Photoshop a confirmé les trois nouvelles valeurs dans les PSD. Après réinitialisation, chaque
+PNG correspond à son propre composite PSD. La position des motifs varie au recalcul.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2325,8 +2365,8 @@ entre les deux références. À densité nulle, les 50 essais passent de 73,00 �
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
-- [ ] Affiner les tons de Vitrail et Effet mosaïque. Contrôler le contraste des traits fins
-      de Craie/Fusain.
+- [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
+- [ ] Affiner les tons de Patchwork et d’Effet mosaïque et le contraste des traits de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

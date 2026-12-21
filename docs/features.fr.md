@@ -971,6 +971,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Verre déplace les pixels entiers en suivant le relief de la texture. Le lissage atténue les
   déformations et l’inversion les fait changer de sens. Les quatre textures sont calculées par
   Imagine. La position des grains peut différer de celle de Photoshop.
+  Dans Vitrail, la couleur de premier plan dessine les joints entre les morceaux de verre
+  et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
+  Chaque morceau prend la couleur d’un point de l’image. À grande taille, le changement de
+  position des cellules peut modifier de larges zones par rapport à Photoshop.
   Dans Diagonales, la balance répartit les traits montants et descendants selon les tons de
   l’image. La netteté accentue le résultat. Contour lumineux lisse chaque canal par une médiane,
   puis éclaire les écarts locaux selon la largeur et la luminosité choisies.

@@ -884,6 +884,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Glass moves whole pixels according to the slope of the texture. Smoothness reduces distortion
   and Invert reverses its direction. Imagine generates all four surfaces, so individual grains
   can fall in different places than in Photoshop.
+  Stained Glass uses the foreground color for the leading between panes and around the frame.
+  Light Intensity brightens the center of the document, including black areas. Each pane samples
+  one point in the image. Large panes can differ considerably in color from Photoshop because
+  the sampling points fall in different places.
   In Angled Strokes, Direction Balance assigns rising and falling strokes according to image
   tones. Sharpness then accentuates the result. Glowing Edges applies a median filter to each
   channel and highlights local differences using the selected edge width and brightness.
