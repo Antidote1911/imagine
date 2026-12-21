@@ -989,6 +989,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Filtre › Torsion › Onde**, réglez **Horiz.** et **Vert.** de 1 à 100 % pour atténuer le
   déplacement sur chaque axe. À 50 %, les pixels se déplacent deux fois moins loin sur cet axe.
   Le motif garde la même longueur d’onde. **Randomiser** génère un nouveau motif.
+- Dans **Filtre › Renforcement › Netteté optimisée**, dépliez **Tons foncés/Tons clairs**.
+  Augmentez **Estompage** pour atténuer la netteté dans les ombres ou les hautes lumières.
+  Élargissez la **Gamme de tons** pour inclure davantage de tons moyens. Le **Rayon** définit
+  le voisinage utilisé pour évaluer la luminosité. Laissez les deux estompages à zéro pour
+  appliquer le même gain à toutes les tonalités. Les actions, les calques de filtre et les
+  filtres dynamiques conservent les six réglages.
 - Dans **Filtre › Flou › Flou radial**, le carré **Centre du flou** montre les trajectoires de
   la rotation ou du zoom. Réglez la quantité pour modifier leur longueur. Cliquez ou faites glisser
   le centre dans le carré. Utilisez les flèches pour l’ajuster et **Début** pour le recentrer.

@@ -1665,6 +1665,21 @@ void clipLevels(std::vector<float>& y2, const std::vector<std::array<float, 4>>&
 
 void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma) { gaussBlurImpl(buf, w, h, n, sigma); }
 
+ToneFadeMask toneFadeMask(int fade, int width)
+{
+    ToneFadeMask mask{tonalMask(static_cast<float>(width)), {}};
+    // Sur une transition forte, l'estompage monte plus lentement que sur
+    // les variations faibles. Interpoler les puissances successives comme
+    // pour Tons foncés/Tons clairs, en partant d'un effet nul.
+    const float s = shStrength(static_cast<float>(fade));
+    for (size_t i = 0; i < mask.contrast.size(); ++i) {
+        const float d = static_cast<float>(i) / 255, d2 = d * d;
+        const float k = s < 1 ? s * (1 - d) : s < 2 ? std::lerp(1 - d, 1 - d2, s - 1) : std::lerp(1 - d2, 1 - d2 * d2, s - 2);
+        mask.contrast[i] = k;
+    }
+    return mask;
+}
+
 void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h, const ShadowsHighlights& p)
 {
     if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;

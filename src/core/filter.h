@@ -355,8 +355,8 @@ void smartBlur(FloatImage& px, int w, int h, float radius, float threshold, int 
 void smartBlur(FloatImage& px, FloatImage& black, PixelFormat format, int w, int h, float radius, float threshold, int quality, SmartBlurMode mode);
 // Fibres entre la couleur de premier plan et celle d'arrière-plan (variance, intensité 1 à 64)
 void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32_t seed, const float fg[3], const float bg[3]);
-// Netteté optimisée (base) : accentuation qui épargne les faibles écarts (réduction du bruit en %)
-void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise);
+// Netteté optimisée : réduction du bruit et estompage séparé dans les tons foncés et clairs.
+void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones = {});
 // Carrelage : count carreaux sur le plus petit côté, décalés au hasard jusqu'à maxOffset % ; les vides prennent
 // l'arrière-plan, le premier plan, l'image inversée ou l'image d'origine
 enum class TileFill { Background, Foreground, Inverse, Unaltered };

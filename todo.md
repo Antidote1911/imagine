@@ -27,9 +27,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Netteté optimisée.**
 
-- [ ] Régler séparément l’estompage de la netteté dans les tons foncés et les tons clairs.
+- [ ] Compléter le menu Supprimer avec les corrections de flou de l’objectif et de flou directionnel.
 
 ### Après la préparation de la version 0.32.0
+
+- [x] Netteté optimisée. Régler séparément l’estompage des tons foncés et des
+      tons clairs. Vérifications en série 96.
 
 - [x] Flou radial. Conserver le centre dans les actions et les filtres
       dynamiques PSD et PSB. Vérifications en série 95.
@@ -667,9 +670,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
 - [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
-      de 64 générateurs de PhotoCraft ; Netteté optimisée : version de base de PhotoCraft
-      (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
-      (CMJN) est grisée ; Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
+      de 64 générateurs de PhotoCraft. Dans Netteté optimisée, Supprimer se limite au flou gaussien.
+      Demi-teintes couleur : vérifier les quatre angles en CMJN.
+      Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
       répètent les pixels du bord du document
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
@@ -4471,6 +4474,23 @@ dynamique rapporte les coordonnées au contenu placé avant filtrage.
 - Rappel du centre par une action, réouverture du filtre, annulation et
   déplacement de l’objet. Les anciens fichiers Imagine sans position
   utilisent le milieu. Un descripteur de point inconnu reste intact.
+
+**Série 96.** Filtre › Renforcement › Netteté optimisée. Deux groupes de
+réglages pour les tons foncés et les tons clairs. L’estompage dépend de la
+luminosité locale, de la transparence et du contraste des bords. À zéro
+sur les deux plages, le calcul reste celui de PhotoCraft.
+
+- Deux mires de 512 × 256 et 47 rendus dans Photoshop 28.1. Sur la première,
+  comparaison de la variation introduite par l’estompage pour 30 réglages
+  distincts ou répétés. Écart absolu moyen de 0,79 niveau sur 255, avec
+  95 % des écarts sous 1,86 niveau. Cette mesure porte sur l’estompage
+  seul. L’accentuation de base reste différente.
+- Relecture des six valeurs de Photoshop après un passage par Imagine en
+  PSD et PSB. Les deux fichiers réenregistrés par Photoshop conservent
+  les triplets 54 %, 22 %, 51 px et 38 %, 73 %, 15 px.
+- Tests sur le calque de filtre en 8, 16 et 32 bits, sur toute l’image et
+  à cheval sur deux tuiles. Le bloc facultatif `LSTN` complète `LFTR` dans
+  les fichiers Imagine sans changer la lecture des anciens calques.
 
 ### PSD et PSB, ce qui reste
 

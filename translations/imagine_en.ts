@@ -19446,6 +19446,14 @@ Do you want to continue?</translation>
         <translation>Shadows/Highlights</translation>
     </message>
     <message>
+        <source>Estompage :</source>
+        <translation>Fade Amount:</translation>
+    </message>
+    <message>
+        <source>Gamme de tons :</source>
+        <translation>Tonal Width:</translation>
+    </message>
+    <message>
         <source>Quantité :</source>
         <translation>Amount:</translation>
     </message>

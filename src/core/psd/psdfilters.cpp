@@ -25,7 +25,7 @@ constexpr const char* kUnsupported = "psd.unsupportedFilter";
 constexpr const char* kRaw = "x:psd=";
 
 // Un champ de la boîte, dans l'ordre où ActionsPanel les relève (après la case Aperçu) :
-// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher, p point relatif.
+// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher, p point relatif, t plage de tons.
 // type : « int », « dbl » ou l'unité du nombre ; le type de l'énumération pour c et r.
 struct Field {
     char kind;
@@ -89,7 +89,8 @@ const std::vector<Known>& table()
           {'b', "ExtM"}}},
         {"Tls ", 0, "Tiles...", "filter.stylize.tiles", {{'n', "TlNm", "int"}, {'n', "TlOf", "int"}, {'r', "FlCl", "FlCl", 1, {"FlBc", "FlFr", "FlIn", "FlSm"}}}, nullptr, true},
         {"smartSharpen", 1131, "Smart Sharpen...", "filter.sharpen.smartSharpen",
-         {{'s', "Amnt", "#Prc", 1}, {'s', "Rds ", "#Pxl", 10}, {'s', "noiseReduction", "#Prc", 1}, {'c', "blur", "blurType", 1, {"GsnB"}}}, nullptr, false, true},
+         {{'s', "Amnt", "#Prc", 1}, {'s', "Rds ", "#Pxl", 10}, {'s', "noiseReduction", "#Prc", 1}, {'c', "blur", "blurType", 1, {"GsnB"}},
+          {'t', "sdwM"}, {'t', "hglM"}}, nullptr, false, true},
         {"Pnch", 0, "Pinch...", "filter.distort.pinch", {{'s', "Amnt", "int", 1}}, nullptr, false, true},
         {"Twrl", 0, "Twirl...", "filter.distort.twirl", {{'s', "Angl", "int", 1}}, nullptr, false, true},
         {"Rple", 0, "Ripple...", "filter.distort.ripple", {{'s', "Amnt", "int", 1}, {'c', "RplS", "RplS", 1, {"Sml ", "Mdm ", "Lrg "}}}, nullptr, false, true},
@@ -218,6 +219,18 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
             if (!v || !std::isfinite(*v)) return std::nullopt;
             out.push_back("s:" + numberText(*v));
             if (f.kind == 's') out.push_back("r:" + std::to_string(std::lround(std::clamp(*v * f.k, -1e9, 1e9))));
+        } else if (f.kind == 't') {
+            if (!d.get("sdwM") && !d.get("hglM")) continue; // ancienne boîte sans estompage
+            const auto* tone = d.obj(f.key);
+            if (!tone || tone->classId != "adaptCorrectTones" || tone->items.size() != 3) return {};
+            for (const char* key : {"Amnt", "Wdth", "Rds "}) {
+                const auto* v = tone->get(key);
+                const bool radius = std::string_view(key) == "Rds ";
+                if (!v || !(v->number >= (radius ? 1 : 0) && v->number <= 100) || std::floor(v->number) != v->number) return {};
+                if (radius ? v->type != Value::Type::Integer : (v->type != Value::Type::Unit || v->text != "#Prc")) return {};
+                out.push_back("s:" + numberText(v->number));
+                out.push_back("r:" + numberText(v->number));
+            }
         } else if (f.kind == 'p') {
             if (!d.get(f.key)) continue; // anciens fichiers Imagine, centre par défaut
             const auto* pos = d.obj(f.key);
@@ -309,6 +322,18 @@ std::optional<Descriptor> descOf(const Known& k, const SmartFilter& f)
             if (x.kind == 's') c.skip();
             const std::string_view type = x.type;
             d.with(x.key, type == "int" ? Value::integer(static_cast<int32_t>(std::lround(std::clamp(*v, -1e9, 1e9)))) : type == "dbl" ? Value::dbl(*v) : Value::unit(x.type, *v));
+        } else if (x.kind == 't') {
+            if (c.ended() && !d.get("sdwM")) continue;
+            Descriptor tone("adaptCorrectTones");
+            tone.name = "Parameters";
+            for (const char* key : {"Amnt", "Wdth", "Rds "}) {
+                const auto v = c.number('s');
+                const auto slider = c.number('r');
+                const bool radius = std::string_view(key) == "Rds ";
+                if (!v || !slider || *v != *slider || *v < (radius ? 1 : 0) || *v > 100 || std::floor(*v) != *v) return {};
+                tone.with(key, radius ? Value::integer(static_cast<int>(*v)) : Value::unit("#Prc", *v));
+            }
+            d.with(x.key, Value::obj(std::move(tone)));
         } else if (x.kind == 'p') {
             if (c.ended()) continue;
             auto p = c.point();

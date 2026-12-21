@@ -38794,6 +38794,102 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(44, 44), source.pixel(44, 44));
     }
 
+    void smartSharpenTones()
+    {
+        MainWindow w;
+        auto* s = w.newDocument(128, 64, true)->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(0, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        auto& doc = s->doc();
+        for (int x = 0; x < 128; ++x) {
+            const auto v = static_cast<uint8_t>((x < 64 ? 31 : 218) + (x % 6 < 3 ? 9 : -9));
+            doc.layer(0).pixels.fillRect({x, 0, 1, 64}, {v, v, v, 255});
+        }
+        s->pixelsChanged(QRect(0, 0, 128, 64));
+        s->commit(QStringLiteral("Mire"));
+        const QImage original = s->render();
+        const QStringList names{QStringLiteral("sharpenShadowFade"), QStringLiteral("sharpenShadowWidth"), QStringLiteral("sharpenShadowRadius"),
+                                QStringLiteral("sharpenHighlightFade"), QStringLiteral("sharpenHighlightWidth"), QStringLiteral("sharpenHighlightRadius")};
+        const int expected[] = {54, 22, 51, 38, 73, 15};
+        std::vector<std::string> values, details;
+        const auto set = [&](QDialog* dlg) {
+            auto* open = dlg->findChild<QToolButton*>("sharpenTones");
+            QVERIFY(open && !open->isChecked());
+            open->click();
+            for (int i = 0; i < names.size(); ++i) {
+                auto* box = dlg->findChild<QDoubleSpinBox*>(names[i]);
+                QVERIFY(box && box->isVisible());
+                QCOMPARE(box->value(), i % 3 == 0 ? 0. : i % 3 == 1 ? 50. : 1.);
+                box->setValue(expected[i]);
+            }
+            ActionsPanel::captureDialog(dlg, values, details);
+            QCOMPARE(values.size(), size_t(20));
+            if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                dlg->grab().save(dest + QStringLiteral("/nettete.png"));
+            dlg->accept();
+        };
+        const auto check = [&](QDialog* dlg) {
+            QVERIFY(dlg->findChild<QToolButton*>("sharpenTones")->isChecked());
+            for (int i = 0; i < names.size(); ++i)
+                QCOMPARE(dlg->findChild<QDoubleSpinBox*>(names[i])->value(), double(expected[i]));
+            dlg->findChild<QDoubleSpinBox*>(names[0])->setValue(0);
+            dlg->reject();
+        };
+        modal(set);
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        const auto applied = s->render();
+        QVERIFY(applied != original);
+        s->undo();
+        QCOMPARE(s->render(), original);
+        modal([&](QDialog* dlg) {
+            ActionsPanel::applyDialog(dlg, values);
+            check(dlg);
+        });
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        QCOMPARE(s->render(), original);
+        modal(set);
+        cmd("layer.newFilterLayer.sharpen.smartSharpen")->trigger();
+        QCOMPARE(doc.layerCount(), 2);
+        const auto layer = doc.layer(1).filterLayer;
+        QVERIFY(layer && layer->tones[0].fade == 54 && layer->tones[1].radius == 15);
+        QCOMPARE(s->render(), applied);
+        modal(check);
+        cmd("layer.layerContentOptions")->trigger();
+        QCOMPARE(s->render(), applied);
+        s->undo();
+        QCOMPARE(doc.layerCount(), 1);
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        modal(set);
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        const int index = doc.active();
+        QVERIFY(doc.layer(index).smart && doc.layer(index).smart->filters.size() == 1);
+        QCOMPARE(s->render(), applied);
+        modal(check);
+        w.editSmartFilter(index, 0);
+        QTemporaryDir directory;
+        QString error;
+        const auto file = directory.filePath(QStringLiteral("nettete.psd"));
+        QVERIFY2(psdfiles::write(file, doc, error, nullptr, true), qPrintable(error));
+        QVERIFY(w.openFile(file));
+        auto* reopened = w.currentSession();
+        reopened->setActiveLayer(index);
+        const auto& object = reopened->doc().layer(index);
+        QVERIFY(object.smart && object.smart->filters.size() == 1 && object.smart->filters[0].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), original);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), applied);
+        modal(check);
+        w.editSmartFilter(index, 0);
+    }
+
     void smartRadialBlur()
     {
         MainWindow w;

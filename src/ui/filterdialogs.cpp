@@ -2208,9 +2208,68 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     remove->addItems({QObject::tr("Flou gaussien"), QObject::tr("Flou de l'objectif"), QObject::tr("Flou directionnel")});
     remove->setEnabled(false);
     dlg.addRow(QObject::tr("Supprimer :"), remove);
-    const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise] {
+    // Les six champs suivent les réglages des anciennes actions. Le bouton
+    // de déploiement n'est pas un paramètre du filtre.
+    auto* expand = new QToolButton;
+    expand->setObjectName(QStringLiteral("sharpenTones"));
+    expand->setText(QObject::tr("Tons foncés/Tons clairs"));
+    expand->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    expand->setAutoRaise(true);
+    expand->setCheckable(true);
+    dlg.addRow(expand);
+    auto* extra = new QWidget;
+    auto* layout = new QGridLayout(extra);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setColumnStretch(1, 1);
+    img::SharpenTones local;
+    auto& tones = layer ? layer->filter.tones : local;
+    const auto section = [&](int row, const QString& title, const QString& prefix, img::SharpenTone& tone) {
+        auto* heading = new QLabel(title);
+        QFont font = heading->font();
+        font.setBold(true);
+        heading->setFont(font);
+        layout->addWidget(heading, row++, 0, 1, 3);
+        const auto add = [&](const QString& name, const QString& label, int& target, bool pixels = false) {
+            auto* spin = new QDoubleSpinBox;
+            spin->setObjectName(prefix + name);
+            spin->setDecimals(0);
+            spin->setRange(pixels ? 1 : 0, 100);
+            spin->setSuffix(pixels ? QStringLiteral(" px") : QStringLiteral(" %"));
+            spin->setValue(target);
+            spin->setAccessibleName(title + QLatin1Char(' ') + label);
+            auto* slider = new QSlider(Qt::Horizontal);
+            slider->setRange(int(spin->minimum()), 100);
+            slider->setValue(target);
+            slider->setAccessibleName(spin->accessibleName());
+            layout->addWidget(new QLabel(label), row, 0);
+            layout->addWidget(spin, row, 2);
+            layout->addWidget(slider, row++, 1);
+            QObject::connect(slider, &QSlider::valueChanged, spin, &QDoubleSpinBox::setValue);
+            QObject::connect(spin, &QDoubleSpinBox::valueChanged, &dlg, [&target, slider, expand, &dlg](double v) {
+                target = qRound(v);
+                expand->setChecked(true);
+                slider->setValue(target);
+                dlg.changed();
+            });
+        };
+        add(QStringLiteral("Fade"), QObject::tr("Estompage :"), tone.fade);
+        add(QStringLiteral("Width"), QObject::tr("Gamme de tons :"), tone.width);
+        add(QStringLiteral("Radius"), QObject::tr("Rayon :"), tone.radius, true);
+    };
+    section(0, QObject::tr("Tons foncés"), QStringLiteral("sharpenShadow"), tones[0]);
+    section(4, QObject::tr("Tons clairs"), QStringLiteral("sharpenHighlight"), tones[1]);
+    dlg.addRow(extra);
+    const auto showTones = [=, &dlg](bool open) {
+        expand->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        extra->setVisible(open);
+        if (dlg.isVisible()) dlg.adjustSize();
+    };
+    QObject::connect(expand, &QToolButton::toggled, &dlg, showTones);
+    showTones(false);
+    if (tones != img::SharpenTones{}) expand->setChecked(true);
+    const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise, &tones] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), n = static_cast<float>(noise->value());
-        return Fn([a, rv, n](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n); }, kLayer, kChannels);
+        return Fn([a, rv, n, tones](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n, tones); }, kLayer, kChannels);
     }, layer, {amount, radius, noise});
     if (r) {
         remember(QStringLiteral("smartSharpenAmount"), amount->value());

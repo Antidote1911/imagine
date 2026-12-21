@@ -271,6 +271,11 @@ void hdrToningPixels(std::vector<std::array<float, 4>>& px, int w, int h, const 
 void hdrLocalAdaptation(std::vector<std::array<float, 4>>& px, int w, int h, const HdrToning& p, bool meanAnchor);
 // Flou gaussien approché (trois passes de boîte) d'un tampon w × h à n couches entrelacées
 void gaussBlur(std::vector<float>& buf, int w, int h, int n, float sigma);
+// Part de l'accentuation à retrancher selon la luminosité et le contraste de voisinage.
+struct ToneFadeMask {
+    std::array<float, 256> level, contrast;
+};
+ToneFadeMask toneFadeMask(int fade, int width);
 Rect hdrToning(Plane& layer, const Rect& docBounds, const HdrToning& p);
 
 // Courbes de PhotoCraft, exposées pour les tests

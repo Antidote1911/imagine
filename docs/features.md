@@ -894,6 +894,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Filter › Distort › Wave**, adjust the horizontal and vertical scales from 1 to 100%.
   At 50%, the pixels move half as far along that axis. The wavelength stays the same.
   Choose **Randomize** to generate another pattern.
+- In **Filter › Sharpen › Smart Sharpen**, expand **Shadows/Highlights**.
+  Increase **Fade Amount** to reduce sharpening in shadows or highlights. Increase
+  **Tonal Width** to include more midtones. **Radius** controls the area used to estimate
+  local brightness. Leave both fade amounts at zero to sharpen all tones equally.
+  Actions, filter layers and Smart Filters retain all six settings.
 - In **Filter › Blur › Radial Blur**, the **Blur Center** box shows the paths for Spin or Zoom.
   Change Amount to adjust their length. Click or drag inside the box to place the center.
   Use the arrow keys to fine-tune its position and **Home** to recenter it.

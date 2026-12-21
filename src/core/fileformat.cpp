@@ -855,6 +855,16 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
             for (float v : l.filterLayer->params) w.f64(v);
             w.u32(l.filterLayer->seed);
             w.endChunk(c);
+            if (l.filterLayer->tones != SharpenTones{}) {
+                // LFTR garde sa taille pour les lecteurs qui ignorent l’estompage.
+                c = w.beginChunk("LSTN");
+                for (const auto& t : l.filterLayer->tones) {
+                    w.u8(static_cast<uint8_t>(t.fade));
+                    w.u8(static_cast<uint8_t>(t.width));
+                    w.u8(static_cast<uint8_t>(t.radius));
+                }
+                w.endChunk(c);
+            }
         }
         // Réglage du calque qui précède (calque de réglage)
         if (l.adjustment) {
@@ -1659,6 +1669,14 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             filter.seed = c.u32();
             if (!c.ok() || c.left() || version < 2 || layers.empty() || layers.back().filterLayer || !filter.valid())
                 return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible)."));
+            layers.back().filterLayer = std::make_shared<const FilterLayer>(filter);
+        } else if (is("LSTN")) {
+            const auto bad = [&] { return fail(img::translate("core", "Le fichier est endommagé (calque de filtre illisible).")); };
+            if (layers.empty() || !layers.back().filterLayer || layers.back().filterLayer->kind != FilterLayer::Kind::SmartSharpen ||
+                layers.back().filterLayer->tones != SharpenTones{} || c.left() != 6) return bad();
+            auto filter = *layers.back().filterLayer;
+            for (auto& t : filter.tones) t = {c.u8(), c.u8(), c.u8()};
+            if (!c.ok() || !filter.valid() || filter.tones == SharpenTones{}) return bad();
             layers.back().filterLayer = std::make_shared<const FilterLayer>(filter);
         } else if (is("LADJ")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (réglage sans calque)."));

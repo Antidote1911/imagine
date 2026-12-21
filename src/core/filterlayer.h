@@ -8,6 +8,13 @@
 
 namespace img {
 
+struct SharpenTone {
+    int fade = 0, width = 50, radius = 1; // %, %, px
+    bool operator==(const SharpenTone&) const = default;
+    bool valid() const { return fade >= 0 && fade <= 100 && width >= 0 && width <= 100 && radius >= 1 && radius <= 100; }
+};
+using SharpenTones = std::array<SharpenTone, 2>; // tons foncés, tons clairs
+
 struct FilterLayer {
     // Identifiants persistants du bloc LFTR, dans l'ordre des familles du menu.
     enum class Kind : uint8_t {
@@ -19,6 +26,8 @@ struct FilterLayer {
     Kind kind = Kind::Blur;
     std::array<float, 3> params{}; // champs du dialogue dans l'ordre, dont les options (0 ou 1)
     uint32_t seed = 0;            // un bruit stable, même après réouverture
+
+    SharpenTones tones{}; // Netteté optimisée
 
     bool operator==(const FilterLayer&) const = default;
     bool configurable() const;

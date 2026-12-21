@@ -8979,6 +8979,8 @@ static void testFilterLayers()
     const std::vector<FilterLayer> filters = {
         {K::Blur}, {K::BlurMore}, {K::GaussianBlur, {7.3f}}, {K::BoxBlur, {7}}, {K::MotionBlur, {23, 16}}, {K::SurfaceBlur, {2, 35}},
         {K::Sharpen}, {K::SharpenMore}, {K::SharpenEdges}, {K::UnsharpMask, {230, 1.7f, 4}}, {K::SmartSharpen, {120, 0.8f, 32}},
+        {K::SmartSharpen, {120, 1.5f, 10}, 0, {{{54, 22, 51}, {38, 73, 15}}}},
+        {K::SmartSharpen, {150, 2, 0}, 0, {{{5, 50, 3}, {80, 20, 3}}}},
         {K::AddNoise, {80, 1, 0}, 987654}, {K::Despeckle}, {K::Median, {2}}, {K::DustAndScratches, {3, 10}}, {K::Mosaic, {11}},
         {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}}
     };
@@ -9029,6 +9031,17 @@ static void testFilterLayers()
             std::string err;
             CHECK(decodeDocument(bytes.data(), bytes.size(), back, err));
             CHECK(back.layerCount() == 2 && back.layer(1).filterLayer && *back.layer(1).filterLayer == f);
+            if (f.tones != SharpenTones{}) {
+                auto invalid = f;
+                invalid.tones[1].radius = 0;
+                CHECK(!invalid.valid());
+                invalid = f;
+                invalid.tones[0].width = 101;
+                CHECK(!invalid.valid());
+                invalid = f;
+                invalid.tones[0].fade = -1;
+                CHECK(!invalid.valid());
+            }
             d.layer(1).visible = false;
             CHECK(d.filterMargin() == -1 && native(d, d.bounds()) == input);
         }
@@ -10042,6 +10055,33 @@ static void testFilters()
     FloatImage ss = edge;
     img::smartSharpen(ss, 10, 1, 100, 1, 10);
     CHECK(ss[5 * 4] > 0.6f && ss[4 * 4] < 0.4f);
+    {
+        FloatImage ramp = flat(64, 3, 0, 0, 0);
+        for (size_t i = 0; i < ramp.size() / 4; ++i) {
+            const float base = i % 64 < 32 ? 0.10f : 0.90f;
+            for (int c = 0; c < 3; ++c) ramp[4 * i + c] = base + (i % 4 < 2 ? .03f : -.03f);
+        }
+        const auto sharpen = [&](img::SharpenTone shadows, img::SharpenTone highlights) {
+            auto out = ramp;
+            img::smartSharpen(out, 64, 3, 150, 2, 0, {shadows, highlights});
+            return out;
+        };
+        const auto normal = sharpen({}, {});
+        CHECK(normal == sharpen({0, 10, 4}, {0, 85, 100}));
+        const auto dark = sharpen({100, 50, 1}, {});
+        const auto light = sharpen({}, {100, 50, 1});
+        const auto small = sharpen({5, 50, 1}, {});
+        const auto wide = sharpen({100, 100, 1}, {});
+        CHECK(dark[64] < small[64] && small[64] < normal[64]);
+        CHECK(light[192] < normal[192] && std::abs(light[64] - normal[64]) < .001f);
+        CHECK(std::abs(dark[192] - normal[192]) < .001f && wide[192] < dark[192]);
+        CHECK(dark != sharpen({100, 50, 18}, {}));
+        auto hidden = ramp;
+        for (size_t i = 0; i < hidden.size(); i += 4) hidden[i + 3] = 0;
+        const auto before = hidden;
+        img::smartSharpen(hidden, 64, 3, 150, 2, 0, {{{100, 50, 1}, {100, 50, 2}}});
+        CHECK(hidden == before);
+    }
     // Carrelage sans décalage : l'image ne change pas ; avec décalage, des vides prennent l'arrière-plan
     FloatImage ti = flat(20, 20, 0.2f, 0.2f, 0.2f), ti0 = ti;
     const float red[3] = {1, 0, 0};
@@ -21371,6 +21411,38 @@ static void testPsdSmartFilters()
         unknown("Cntr", psd::Value::dbl(10));
         unknown("GELv", psd::Value::integer(1));
         unknown("Autr", psd::Value::integer(1));
+    }
+
+    // Netteté optimisée. Les réglages de tons suivent les champs de la boîte de PhotoCraft.
+    {
+        SmartFilter f;
+        f.command = "filter.sharpen.smartSharpen";
+        f.values = {"-", "s:120", "r:120", "s:1.5", "r:15", "s:10", "r:10", "c:0"};
+        const auto old = psd::filterToItem(f);
+        CHECK(old && psd::filterFromItem(*old).values == f.values);
+        for (int v : {54, 22, 51, 38, 73, 15}) {
+            f.values.push_back("s:" + std::to_string(v));
+            f.values.push_back("r:" + std::to_string(v));
+        }
+        const auto item = psd::filterToItem(f);
+        CHECK(item && item->obj("Fltr"));
+        if (!item || !item->obj("Fltr")) return;
+        auto fx = *item->obj("Fltr");
+        const auto* dark = fx.obj("sdwM");
+        const auto* light = fx.obj("hglM");
+        CHECK(dark && light && dark->number("Amnt") == 54 && dark->number("Wdth") == 22 && dark->number("Rds ") == 51);
+        CHECK(light && light->number("Amnt") == 38 && light->number("Wdth") == 73 && light->number("Rds ") == 15);
+        const auto back = psd::filterFromItem(*item);
+        CHECK(back.command == f.command && back.values == f.values);
+        if (!dark) return;
+        auto invalid = *dark;
+        invalid.set("Rds ", psd::Value::integer(0));
+        fx.set("sdwM", psd::Value::obj(invalid));
+        auto bad = *item;
+        bad.set("Fltr", psd::Value::obj(fx));
+        CHECK(psd::filterFromItem(bad).command == "psd.unsupportedFilter");
+        f.values.pop_back();
+        CHECK(!psd::filterToItem(f));
     }
 
     // Photoshop 28.1. RdlB contient un centre normalisé, même à la position par défaut.

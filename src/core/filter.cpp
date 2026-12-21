@@ -1,4 +1,5 @@
 #include "filter.h"
+#include "adjust.h"
 #include "geometry.h"
 #include "nativepixels.h"
 #include "shapelibrary.h"
@@ -1861,15 +1862,61 @@ void fibers(FloatImage& px, int w, int h, float variance, float strength, uint32
     });
 }
 
-void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise)
+namespace {
+
+// Une même pondération pour les trois canaux. Le noir des pixels transparents
+// ne doit pas faire passer un contour clair dans les tons foncés.
+std::vector<float> sharpenFade(const FloatImage& px, int w, int h, const SharpenTones& tones)
+{
+    if (!tones[0].fade && !tones[1].fade) return {};
+    const size_t count = static_cast<size_t>(w) * h;
+    std::vector<float> fade(count), guide(3 * count);
+    int radius = 0;
+    for (size_t side = 0; side < tones.size(); ++side) {
+        const auto& t = tones[side];
+        if (!t.fade) continue;
+        const int r = std::clamp(t.radius, 1, 100);
+        if (radius != r) {
+            radius = r;
+            for (size_t i = 0; i < count; ++i) {
+                const auto* p = &px[4 * i];
+                const float y = std::clamp(.299f * p[0] + .587f * p[1] + .114f * p[2], 0.f, 1.f);
+                guide[3 * i] = y * p[3];
+                guide[3 * i + 1] = y * y * p[3];
+                guide[3 * i + 2] = p[3];
+            }
+            gaussBlur(guide, w, h, 3, static_cast<float>(r));
+        }
+        const auto mask = toneFadeMask(t.fade, t.width);
+        for (size_t i = 0; i < count; ++i) {
+            const float alpha = guide[3 * i + 2];
+            if (alpha <= 1e-7f) continue;
+            // Une forte variance signale un bord où la moyenne des deux
+            // côtés décrirait mal la tonalité du pixel.
+            const float mean = guide[3 * i] / alpha;
+            const float variance = std::max(0.f, guide[3 * i + 1] / alpha - mean * mean);
+            const auto* p = &px[4 * i];
+            const float y = std::clamp(.299f * p[0] + .587f * p[1] + .114f * p[2], 0.f, 1.f);
+            const auto v = toByte(mean + (y - mean) * variance / (variance + .01f));
+            fade[i] += mask.level[side == 0 ? v : 255 - v] * mask.contrast[toByte(std::abs(y - mean))];
+        }
+    }
+    return fade;
+}
+
+} // namespace
+
+void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage blurred = px;
     premultiply(blurred);
     convolveSeparable(blurred, w, h, gaussianKernel(radius));
-    const float k = amount / 100, nr = std::clamp(reduceNoise / 100, 0.0f, 1.0f);
+    const float gain = amount / 100, nr = std::clamp(reduceNoise / 100, 0.0f, 1.0f);
+    const auto fade = sharpenFade(px, w, h, tones);
     for (size_t i = 0; i < px.size(); i += 4) {
         if (px[i + 3] <= 0) continue;
+        const float k = fade.empty() ? gain : gain * std::max(0.f, 1 - fade[i / 4]);
         const float a = blurred[i + 3];
         for (int c = 0; c < 3; ++c) {
             const float o = px[i + c], d = o - (a > 1e-7f ? blurred[i + c] / a : 0);
