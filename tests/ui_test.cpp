@@ -169,6 +169,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardItemModel>
+#include <QSvgRenderer>
 #include <QRadioButton>
 #include <QMessageBox>
 #include <QDoubleSpinBox>
@@ -48998,6 +48999,122 @@ private slots:
         QVERIFY(done);
         QCOMPARE(QSettings().value(QStringLiteral("exportAs/format")).toString(), QStringLiteral("png"));
     }
+
+    void exportSvg()
+    {
+        QSettings().remove("exportAs");
+        const auto reset = qScopeGuard([] { QSettings().remove("exportAs"); });
+        MainWindow w;
+        Session* s = w.newDocument(120, 80, false)->session();
+        const int rect = s->newShapeLayer(img::rectShape(10, 4, 36, 20), {255, 0, 0, 255}, "Rectangle");
+        s->moveActiveLayerBy(10, 6);
+        const int ellipse = s->newShapeLayer(img::ellipseShape(70, 30, 40, 30), {0, 160, 255, 255}, "Ellipse");
+        s->doc().info.title = "Titre privé";
+        s->doc().info.copyright = "A & B <2026>\x01";
+        QTemporaryDir dir;
+        const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
+        {
+            ExportAsDialog dlg(&w, s);
+            auto* format = dlg.findChild<QComboBox*>("exportFormat");
+            const int svg = format->findData("svg");
+            QVERIFY(svg >= 0 && format->model()->flags(format->model()->index(svg, 0)).testFlag(Qt::ItemIsEnabled));
+            format->setCurrentIndex(svg);
+            QVERIFY(dlg.findChild<QCheckBox*>("exportSrgb")->parentWidget()->isHidden());
+            dlg.findChild<QDoubleSpinBox*>("exportScale")->setValue(200);
+            dlg.findChild<QSpinBox*>("exportCanvasWidth")->setValue(280);
+            dlg.findChild<QSpinBox*>("exportCanvasHeight")->setValue(200);
+            QImage preview;
+            const auto paths = dlg.encoded(1, &preview);
+            QCOMPARE(paths.count("<path "), 2);
+            QVERIFY(!paths.contains("<image") && paths.contains("C") && !paths.contains("<metadata>"));
+            QCOMPARE(preview.size(), QSize(280, 200));
+            QCOMPARE(preview.pixelColor(58, 50), QColor(Qt::transparent));
+            QCOMPARE(preview.pixelColor(61, 41), QColor(Qt::red));
+            QCOMPARE(preview.pixelColor(200, 110), QColor(0, 160, 255));
+            dlg.findChild<QRadioButton*>("exportCopyright")->setChecked(true);
+            dlg.findChild<QCheckBox*>("exportTransparency")->setChecked(false);
+            const auto opaque = dlg.encoded(0.5, &preview);
+            QVERIFY(opaque.contains("A &amp; B &lt;2026&gt;") && !opaque.contains("privé") && !opaque.contains('\x01'));
+            QCOMPARE(preview.size(), QSize(140, 100));
+            QCOMPARE(preview.pixelColor(1, 1), QColor(Qt::white));
+            QCOMPARE(preview.pixelColor(32, 23), QColor(Qt::red));
+            dlg.findChild<QCheckBox*>("exportTransparency")->setChecked(true);
+            QVERIFY(dlg.exportTo(dir.filePath("formes")));
+            QSvgRenderer reader(dir.filePath("formes.svg"));
+            QVERIFY(reader.isValid());
+            QCOMPARE(reader.defaultSize(), QSize(280, 200));
+            if (!shots.isEmpty()) {
+                dlg.show();
+                QTRY_VERIFY(dlg.findChild<QLabel*>("exportInfo")->text().contains("280 × 200"));
+                dlg.grab().save(shots + "/export-svg.png");
+                QVERIFY(dlg.exportTo(shots + "/formes.svg"));
+            }
+        }
+        // Un fichier par calque et par taille, coordonnées du tracé dans le repère du calque rogné.
+        s->doc().setLayerSelected(rect, true);
+        s->doc().setLayerSelected(ellipse, true);
+        {
+            ExportAsDialog dlg(&w, s, true);
+            QCOMPARE(dlg.suffix(), "svg");
+            QImage preview;
+            QVERIFY(dlg.encoded(1, &preview).contains("<path "));
+            QCOMPARE(preview.size(), QSize(40, 30));
+            QCOMPARE(preview.pixelColor(20, 15), QColor(0, 160, 255));
+            dlg.findChild<QToolButton*>("addScale")->click();
+            QVERIFY(dlg.exportTo(dir.path()));
+            for (const QString& name : {QString("Rectangle 1"), QString("Ellipse 1")}) {
+                const bool first = name.startsWith("R");
+                const QSize size = first ? QSize(36, 20) : QSize(40, 30);
+                for (const QString& suffix : {QString(), QString("@0.5x")}) {
+                    QFile file(dir.filePath(name + suffix + ".svg"));
+                    QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+                    const auto bytes = file.readAll();
+                    QCOMPARE(bytes.count("<path "), 1);
+                    QVERIFY(bytes.contains(first ? "#ff0000" : "#00a0ff"));
+                    QSvgRenderer svg(bytes);
+                    QCOMPARE(svg.defaultSize(), suffix.isEmpty() ? size : size / 2);
+                }
+            }
+        }
+
+        // Les pixels du fond sont incorporés. Quand un masque est progressif, on garde le rendu fusionné.
+        s->doc().layer(0).pixels.fillRect({0, 0, 10, 80}, {0, 255, 0, 255});
+        {
+            ExportAsDialog dlg(&w, s);
+            QImage preview;
+            const auto mixed = dlg.encoded(1, &preview);
+            QVERIFY(mixed.contains("xlink:href=\"data:image/png;base64,iVBOR") && mixed.count("<path ") == 2);
+            QCOMPARE(preview.pixelColor(5, 40), QColor(Qt::green));
+            QCOMPARE(preview.pixelColor(16, 40), QColor(Qt::transparent));
+            QCOMPARE(preview.pixelColor(25, 16), QColor(Qt::red));
+            if (!shots.isEmpty()) QVERIFY(dlg.exportTo(shots + "/mixte.svg"));
+        }
+        img::ShapeStroke stroke;
+        stroke.width = 4;
+        stroke.align = img::StrokeAlign::Center;
+        stroke.color = {0, 0, 1};
+        s->doc().layer(ellipse).stroke = stroke;
+        {
+            ExportAsDialog dlg(&w, s);
+            QImage preview;
+            QVERIFY(dlg.encoded(1, &preview).contains("stroke-width=\"4\""));
+            QCOMPARE(preview.pixelColor(70, 45), QColor(Qt::blue));
+            QCOMPARE(preview.pixelColor(73, 45), QColor(0, 160, 255));
+        }
+        s->doc().layer(ellipse).vmask->feather = 2;
+        {
+            ExportAsDialog dlg(&w, s);
+            QImage preview;
+            const auto flat = dlg.encoded(1, &preview);
+            QVERIFY(flat.contains("data:image/png;base64,") && !flat.contains("<path "));
+            QCOMPARE(preview.convertToFormat(QImage::Format_RGBA8888_Premultiplied), s->render());
+            dlg.findChild<QSpinBox*>("exportCanvasWidth")->setValue(60);
+            QVERIFY(!dlg.encoded(1, &preview).isEmpty());
+            QCOMPARE(preview.convertToFormat(QImage::Format_RGBA8888_Premultiplied), s->render().copy(30, 0, 60, 80));
+            if (!shots.isEmpty()) QVERIFY(dlg.exportTo(shots + "/rogne.svg"));
+        }
+    }
+
 
     void exportComparison()
     {

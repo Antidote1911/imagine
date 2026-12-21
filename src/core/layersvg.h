@@ -13,6 +13,7 @@ namespace img {
 
 class Document;
 struct TextContent;
+struct Path;
 
 // Une ligne de texte mise en page par l'interface : son texte et le début de sa ligne de base, dans le document
 struct SvgTextLine {
@@ -23,6 +24,9 @@ using SvgTextLayout = std::function<std::vector<SvgTextLine>(const TextContent&)
 
 // Le SVG du calque choisi, vide si la commande n'est pas possible. defaultFamily : la police d'un texte sans famille.
 std::string layerSvg(const Document& doc, const std::string& defaultFamily, const SvgTextLayout& layout = {}, std::vector<std::string>* omitted = nullptr);
+
+// Attribut d d’un tracé SVG, exprimé depuis le coin supérieur gauche (ox, oy).
+std::string svgPathData(const Path& path, double ox, double oy);
 
 // Formats de Photoshop, exposés pour les tests
 std::string svgNumber(double v);      // toujours trois décimales, jamais « -0.000 »

@@ -18918,6 +18918,10 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Impossible de lire l’aperçu SVG.</source>
+        <translation>Could not read the SVG preview.</translation>
+    </message>
+    <message>
         <source>Courbes au crayon Photoshop (*.amp)</source>
         <translation>Photoshop Pencil Curves (*.amp)</translation>
     </message>

@@ -363,7 +363,7 @@ add_library(imagine_ui STATIC
     src/ui/rawopen.h src/ui/rawopen.cpp
     src/ui/camerarawdialog.h src/ui/camerarawdialog.cpp src/ui/camerarawview.h src/ui/camerarawview.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp
-    src/ui/exportdialog.h src/ui/exportdialog.cpp src/ui/exportpreview.h
+    src/ui/exportdialog.h src/ui/exportdialog.cpp src/ui/exportpreview.h src/ui/exportsvg.h src/ui/exportsvg.cpp
     src/ui/printdialog.h src/ui/printdialog.cpp
     src/ui/artboardexport.h src/ui/artboardexport.cpp
     src/ui/fileexport.h src/ui/fileexport.cpp

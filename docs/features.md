@@ -1431,11 +1431,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   If a JPEG packet exceeds 65,504 bytes, Imagine reports the error before replacing the file.
   **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
   Image Processor keeps the copyright notice and status in JPEG files.
-- File › Export › Export As and Layer › Export As (PNG, JPG, GIF; image and canvas size, Scale All with suffixes)
+- File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG; image and canvas size, Scale All with suffixes)
   When exporting multiple files, choose which layer and size to preview. Side by Side compares
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
   the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click
   to fit. Navigating the preview does not change the exported files.
+- Choose **SVG** for a self-contained sRGB file. In an sRGB document, solid shapes
+  with a single path at the top of the layer stack stay editable, including solid
+  centred strokes. Layers below these shapes, photos and complex effects are embedded
+  as a PNG image. Use **Layer › Export As** for a separate file cropped to the visible
+  bounds of each selected layer.
 - File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save

@@ -323,7 +323,8 @@ std::vector<Session::LayerAsset> Session::selectedAssets() const
     std::ranges::sort(chosen, std::greater<>());
     QSet<QString> used;
     for (int i : chosen) {
-        QImage image = renderLayerAlone(i, true);
+        QPoint origin;
+        QImage image = renderLayerAlone(i, true, &origin);
         if (image.isNull()) continue;
         QString stem = QString::fromStdString(doc_.layer(i).name);
         for (QChar& ch : stem)
@@ -332,7 +333,7 @@ std::vector<Session::LayerAsset> Session::selectedAssets() const
         QString name = stem;
         for (int n = 1; used.contains(name.toCaseFolded()); ++n) name = QStringLiteral("%1-%2").arg(stem).arg(n);
         used.insert(name.toCaseFolded());
-        out.push_back({name, std::move(image)});
+        out.push_back({name, std::move(image), i, origin});
     }
     return out;
 }

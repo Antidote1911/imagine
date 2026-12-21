@@ -199,6 +199,8 @@ public:
     struct LayerAsset {
         QString name;
         QImage image;
+        int layer = -1; // document entier sinon indice du calque dans la pile
+        QPoint origin{}; // coin supérieur gauche après rognage, dans le document
     };
     std::vector<LayerAsset> selectedAssets() const;
     // Sélection › Plage de couleurs : sur l'image fusionnée ; une sélection active limite le résultat

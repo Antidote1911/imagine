@@ -24,13 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Exporter sous au format SVG.**
+**Prochain point photo — Exportation rapide en SVG.**
 
-- [ ] Exporter les formes et les images dans un SVG autonome, avec aperçu
-      et prise en compte des dimensions du canevas.
+- [ ] Proposer le SVG dans les préférences d’exportation rapide du document.
 
 ### Depuis la version 0.33.0
 
+- [x] Fichier et Calque › Exporter sous. SVG autonome avec tracés et images
+      intégrées. Vérifications en série 120.
 - [x] Journal des mesures. Conservation facultative des lignes entre deux
       lancements d’Imagine. Vérifications en série 119.
 - [x] Espaces de travail. Capture facultative des raccourcis, des menus et
@@ -848,7 +849,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       laisse aux paramètres de l'imprimante) ; « Enregistrer au format PDF » est ajouté à la liste des imprimantes
 - [x] Exporter sous. Zoom, déplacement et comparaison synchronisée de l’original à la taille de sortie
       et du fichier relu. Choix de la taille et du calque prévisualisés. La conversion en sRVB est active.
-- [ ] Exporter sous. SVG reste grisé. Le GIF est réduit à 256 couleurs par la palette de Qt.
+- [x] Exporter sous. SVG autonome, avec aperçu du fichier relu.
+- [ ] Exporter sous. Le GIF est réduit à 256 couleurs par la palette de Qt.
 - [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
       point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
@@ -2124,7 +2126,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 |---|---|---|
 | PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Compression JPEG en lecture et écriture (gris, RVB et CMJN 8 bits) |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
-| GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
+| GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés, écriture GIF et export SVG autonome |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
 | PSD, PSB | lecture et écriture | lecture et écriture avec calques (écarts ci-dessous) |
 | OpenRaster `.ora` | lecture et écriture | lecture et écriture : calques, groupes, modes, verrous ; PNG 8 ou 16 bits (32 bits enregistrés en 16 bits) ; pas de PNG flottant à la lecture (Qt n'en lit pas) |
@@ -4839,6 +4841,22 @@ Dans les autres cas, la première est la table composite.
 - Essais de réouverture après mesures et suppressions, avec règle, unités et
   histogrammes par couche. Les exports CSV et tabulés restent identiques.
   Contrôle de la numérotation, d’un journal tronqué et d’une écriture impossible.
+
+**Série 120.** Exporter sous au format SVG.
+
+- Le document et les calques choisis suivent le même réglage de taille, de
+  zone de travail, de transparence et de suffixes que les autres formats.
+  Les couleurs sont en sRVB. Seuls les champs de copyright et de contact
+  peuvent être intégrés à la demande.
+- Les formes unies à un seul tracé en haut de la pile RVB sRVB restent
+  vectorielles, y compris les courbes de Bézier et les contours centrés
+  continus. Les calques en dessous sont fusionnés dans un PNG intégré.
+  Un masque progressif, un effet, un autre mode de fusion ou un contour
+  intérieur ou extérieur entraîne aussi la fusion de la forme concernée.
+- Essais du déplacement d’un rectangle, d’une ellipse, du cadrage propre
+  à chaque calque et du lot à deux tailles. Comparaison du rendu pixellisé
+  à celui du document avant et après rognage. Trois SVG relus avec librsvg
+  et vérification d’un agrandissement vectoriel à 1 600 %.
 
 ### PSD et PSB, ce qui reste
 

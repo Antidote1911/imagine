@@ -1,6 +1,6 @@
 // Fichier › Exportation › Exporter sous… : la boîte de Photoshop. À gauche « Tout mettre à l'échelle » (une taille
 // et un suffixe par fichier), au milieu l'aperçu du fichier tel qu'il sera écrit, à droite les paramètres du
-// fichier (PNG, JPG, GIF), la taille de l'image, la taille de la zone de travail, les métadonnées et l'espace
+// fichier (PNG, JPG, GIF, SVG), la taille de l'image, la taille de la zone de travail, les métadonnées et l'espace
 // colorimétrique. L'image exportée est l'image fusionnée du document.
 #pragma once
 
@@ -37,14 +37,14 @@ private:
     void viewChanged();
     void resetAll();
     void sizeEdited(bool fromWidth);
-    QImage rendered(const QImage& source, double factor) const;
-    QByteArray encodedFrom(const QImage& source, double factor, QImage* decoded = nullptr, QImage* original = nullptr,
+    QImage rendered(const QImage& source, QRect image, QSize canvas, bool transparent) const;
+    QByteArray encodedFrom(const Session::LayerAsset& source, double factor, QImage* decoded = nullptr, QImage* original = nullptr,
                            QString* error = nullptr) const;
     void showSizeWarning(bool on);
 
     Session* session_;
     QImage source_; // image fusionnée du document, ou premier calque
-    std::vector<Session::LayerAsset> assets_; // Calque › Exporter sous
+    std::vector<Session::LayerAsset> assets_; // le document ou les calques choisis
     bool pixelSize_ = false; // largeur ou hauteur saisie : chaque calque prend cette taille ; sinon chacun suit l'échelle
     QLabel* sizeWarning_ = nullptr;
     QComboBox* format_ = nullptr;
@@ -60,7 +60,6 @@ private:
     QWidget *pngOptions_ = nullptr, *jpgOptions_ = nullptr;
     QVBoxLayout* rows_ = nullptr; // Tout mettre à l'échelle
     bool syncing_ = false;
-    QString base_; // nom des fichiers
 };
 
 // Réglages d'encodage communs à Exporter sous et à l'exportation rapide

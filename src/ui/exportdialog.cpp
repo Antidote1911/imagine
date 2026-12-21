@@ -4,6 +4,7 @@
 #include "core/document.h"
 #include "core/geometry.h"
 #include "core/gif.h"
+#include "exportsvg.h"
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
@@ -36,13 +37,11 @@
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
-#include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <cmath>
-#include <span>
 
 namespace {
 
@@ -83,12 +82,21 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
 {
     setWindowTitle(tr("Exporter sous"));
     if (layer) assets_ = session->selectedAssets();
-    source_ = !layer ? session->render() : assets_.empty() ? QImage() : assets_.front().image;
-    if (const img::Rect r = img::artboardArea(session->doc()); !layer && !r.empty()) source_ = source_.copy(r.x, r.y, r.w, r.h);
-    base_ = !assets_.empty()            ? assets_.front().name
-            : session->path().isEmpty() ? session->title()
-                                        : QFileInfo(session->path()).completeBaseName();
-    if (source_.isNull()) source_ = QImage(1, 1, QImage::Format_RGBA8888_Premultiplied), source_.fill(Qt::transparent);
+    if (assets_.empty()) {
+        Session::LayerAsset document;
+        document.name = session->path().isEmpty() ? session->title() : QFileInfo(session->path()).completeBaseName();
+        if (!layer) document.image = session->render();
+        if (const img::Rect r = img::artboardArea(session->doc()); !layer && !r.empty()) {
+            document.origin = {r.x, r.y};
+            document.image = document.image.copy(r.x, r.y, r.w, r.h);
+        }
+        if (document.image.isNull()) {
+            document.image = QImage(1, 1, QImage::Format_RGBA8888_Premultiplied);
+            document.image.fill(Qt::transparent);
+        }
+        assets_.push_back(std::move(document));
+    }
+    source_ = assets_.front().image;
     QSettings settings;
     auto* main = new QHBoxLayout(this);
 
@@ -232,7 +240,6 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     format_->addItem(QStringLiteral("JPG"), QStringLiteral("jpg"));
     format_->addItem(QStringLiteral("GIF"), QStringLiteral("gif"));
     format_->addItem(QStringLiteral("SVG"), QStringLiteral("svg"));
-    if (auto* model = qobject_cast<QStandardItemModel*>(format_->model())) model->item(3)->setEnabled(false);
     fileForm->addRow(tr("Format :"), format_);
     pngOptions_ = new QWidget;
     auto* pngLayout = new QVBoxLayout(pngOptions_);
@@ -408,7 +415,7 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         later();
     });
     connect(exportButton, &QPushButton::clicked, this, [this] {
-        const QString base = base_;
+        const QString base = assets_.front().name;
         const QString dir = session_->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir"), QDir::homePath()).toString()
                                                        : QFileInfo(session_->path()).path();
         const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
@@ -427,10 +434,11 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         }
         accept();
     });
-    connect(format_, &QComboBox::currentIndexChanged, this, [this, meta] {
+    connect(format_, &QComboBox::currentIndexChanged, this, [this, meta, color] {
         const QString f = format_->currentData().toString();
         meta->setEnabled(f != QLatin1String("gif"));
-        pngOptions_->setVisible(f == QLatin1String("png") || f == QLatin1String("gif"));
+        color->setVisible(f != QLatin1String("svg")); // les couleurs SVG sont toujours en sRVB
+        pngOptions_->setVisible(f != QLatin1String("jpg"));
         smaller_->setVisible(f == QLatin1String("png"));
         jpgOptions_->setVisible(f == QLatin1String("jpg"));
     });
@@ -483,14 +491,9 @@ void ExportAsDialog::showSizeWarning(bool on) { sizeWarning_->setVisible(on); }
 QString ExportAsDialog::suffix() const { return format_->currentData().toString(); }
 
 // L'image à la taille demandée (× factor), posée au centre de la zone de travail ; sans transparence, sur du blanc
-QImage ExportAsDialog::rendered(const QImage& source, double factor) const
+QImage ExportAsDialog::rendered(const QImage& source, QRect image, QSize canvas, bool transparent) const
 {
-    // Un autre calque de la sélection : sa propre taille à l'échelle, ou la taille saisie en pixels
-    const bool own = pixelSize_ || source.size() == source_.size();
-    const double iw = own ? width_->value() : std::lround(source.width() * scale_->value() / 100), ih = own ? height_->value() : std::lround(source.height() * scale_->value() / 100);
-    const bool follows = canvasW_->value() == width_->value() && canvasH_->value() == height_->value();
-    const int w = std::max(1, int(std::lround(iw * factor))), h = std::max(1, int(std::lround(ih * factor)));
-    const int cw = follows ? w : std::max(1, int(std::lround(canvasW_->value() * factor))), ch = follows ? h : std::max(1, int(std::lround(canvasH_->value() * factor)));
+    const int w = image.width(), h = image.height();
     QImage scaled;
     if (w == source.width() && h == source.height()) {
         scaled = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
@@ -498,16 +501,18 @@ QImage ExportAsDialog::rendered(const QImage& source, double factor) const
         img::Document d = documentOf(source);
         img::resizeDocument(d, w, h, static_cast<img::Resample>(resample_->currentData().toInt()));
         scaled = QImage(w, h, QImage::Format_RGBA8888_Premultiplied);
+        if (scaled.isNull()) return {};
         scaled.fill(Qt::transparent);
         const img::Layer& l = d.layer(0);
         l.pixels.readRect({-l.x, -l.y, w, h}, scaled.bits(), scaled.bytesPerLine());
     }
-    QImage out(cw, ch, QImage::Format_RGBA8888_Premultiplied);
-    const QString f = format_->currentData().toString();
-    const bool transparent = f != QLatin1String("jpg") && transparency_->isChecked();
+    if (scaled.isNull()) return {};
+    if (transparent && image.size() == canvas) return scaled;
+    QImage out(canvas, QImage::Format_RGBA8888_Premultiplied);
+    if (out.isNull()) return {};
     out.fill(transparent ? QColor(Qt::transparent) : QColor(Qt::white));
     QPainter p(&out);
-    p.drawImage(QPoint((cw - w) / 2, (ch - h) / 2), scaled);
+    p.drawImage(image.topLeft(), scaled);
     p.end();
     return out;
 }
@@ -614,12 +619,21 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     return bytes;
 }
 
-QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const { return encodedFrom(source_, factor, decoded); }
+QByteArray ExportAsDialog::encoded(double factor, QImage* decoded) const { return encodedFrom(assets_.front(), factor, decoded); }
 
-QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QImage* decoded, QImage* original, QString* error) const
+QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double factor, QImage* decoded, QImage* original, QString* error) const
 {
+    const QImage& source = asset.image;
+    // Un autre calque de la sélection : sa propre taille à l'échelle, ou la taille saisie en pixels
+    const bool own = pixelSize_ || source.size() == source_.size();
+    const double iw = own ? width_->value() : std::lround(source.width() * scale_->value() / 100), ih = own ? height_->value() : std::lround(source.height() * scale_->value() / 100);
+    const bool follows = canvasW_->value() == width_->value() && canvasH_->value() == height_->value();
+    const int w = std::max(1, int(std::lround(iw * factor))), h = std::max(1, int(std::lround(ih * factor)));
+    const int cw = follows ? w : std::max(1, int(std::lround(canvasW_->value() * factor))), ch = follows ? h : std::max(1, int(std::lround(canvasH_->value() * factor)));
+    const QRect target((cw - w) / 2, (ch - h) / 2, w, h);
+    const QSize canvas(cw, ch);
     ExportEncoding e;
-    e.layer = !assets_.empty();
+    e.layer = asset.layer >= 0;
     e.format = suffix();
     e.transparency = transparency_->isChecked();
     e.smaller = smaller_->isChecked();
@@ -628,9 +642,24 @@ QByteArray ExportAsDialog::encodedFrom(const QImage& source, double factor, QIma
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
     if (copyright_->isChecked()) e.metadata = copyrightAndContact(session_->doc().info); // « Copyright et coordonnées »
-    const QImage image = rendered(source, factor);
+    const bool transparent = e.format != QLatin1String("jpg") && e.transparency;
+    const bool svg = e.format == QLatin1String("svg");
+    QImage image;
+    if (original || !svg) image = rendered(source, target, canvas, transparent);
     if (original) *original = image;
-    return encodeExport(image, e, decoded, error);
+    if (!svg) return encodeExport(image, e, decoded, error);
+
+    const auto artwork = svgexport::artwork(session_->doc(), asset, target, canvas);
+    QByteArray png;
+    if (!artwork.pixels.isNull()) {
+        const QImage background = artwork.paths.isEmpty() && !image.isNull() ? image : rendered(artwork.pixels, target, canvas, transparent);
+        ExportEncoding raster;
+        raster.profile = e.profile;
+        raster.transparency = transparent;
+        png = encodeExport(background, raster, nullptr, error);
+        if (png.isEmpty()) return {};
+    }
+    return svgexport::encode(artwork.paths, png, source.size(), target, canvas, transparent, e.metadata, decoded, error);
 }
 
 void ExportAsDialog::viewChanged()
@@ -662,13 +691,13 @@ void ExportAsDialog::updatePreview()
     }
     const double factor = sizes.isEmpty() ? 1.0 : sizes[choice]->currentData().toDouble();
     const int layer = previewLayer_->currentIndex();
-    const QImage& source = layer < 0 ? source_ : assets_[size_t(layer)].image;
+    const auto& source = assets_[size_t(std::max(0, layer))];
     QImage decoded, before;
     QString error;
     const QByteArray bytes = encodedFrom(source, factor, &decoded, &before, &error);
     const auto profile = imageio::shownProfile(session_->doc());
     imageio::convertToSrgb(before, profile);
-    if (!decoded.isNull() && embed_->isChecked() && !srgb_->isChecked() && suffix() != QLatin1String("gif") && profile
+    if (!decoded.isNull() && embed_->isChecked() && !srgb_->isChecked() && suffix() != QLatin1String("gif") && suffix() != QLatin1String("svg") && profile
         && profile->space() == img::IccSpace::Rgb) imageio::convertToSrgb(decoded, profile);
     const QSize old = preview_->output();
     const QSize out = before.size();
@@ -695,16 +724,13 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
     settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
     const auto sizes = findChildren<QComboBox*>(QStringLiteral("scaleSize"));
     const auto suffixes = findChildren<QLineEdit*>(QStringLiteral("scaleSuffix"));
-    const Session::LayerAsset document{base_, source_};
-    std::span<const Session::LayerAsset> sources(assets_);
-    if (sources.empty()) sources = {&document, 1};
-    const bool folder = sizes.size() > 1 || sources.size() > 1;
-    for (const Session::LayerAsset& source : sources)
+    const bool folder = sizes.size() > 1 || assets_.size() > 1;
+    for (const Session::LayerAsset& source : assets_)
         for (int i = 0; i < sizes.size(); ++i) {
             QString path = target;
             if (folder) path = QDir(target).filePath(source.name + suffixes.value(i)->text() + QLatin1Char('.') + suffix());
             else if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + suffix();
-            const QByteArray bytes = encodedFrom(source.image, sizes[i]->currentData().toDouble(), nullptr, nullptr, error);
+            const QByteArray bytes = encodedFrom(source, sizes[i]->currentData().toDouble(), nullptr, nullptr, error);
             if (bytes.isEmpty()) return false;
             if (folder && QFileInfo(path).isSymLink()) QFile::remove(path); // seul le dossier a été choisi : on n'écrit pas au bout d'un lien
             QSaveFile out(path);

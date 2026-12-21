@@ -1571,11 +1571,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et les JPEG. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
   Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
   l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
-- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
   Choisissez le calque et la taille à examiner quand plusieurs fichiers sont prévus. « Côte à côte »
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
   pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
   Un double-clic ajuste l’image à la vue. Ces commandes ne modifient pas l’exportation.
+- Choisissez **SVG** pour obtenir un fichier autonome en sRVB. Dans un document RVB
+  en sRVB, les formes unies à un seul tracé en haut de la pile restent modifiables,
+  y compris avec un contour centré continu. Les calques sous ces formes, les photos
+  et les effets complexes sont intégrés dans une image PNG. Utilisez **Calque ›
+  Exporter sous** pour obtenir un fichier par calque, rogné à ses limites visibles.
 - Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,

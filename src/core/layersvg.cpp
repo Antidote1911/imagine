@@ -134,27 +134,6 @@ struct Writer {
     double ox = 0, oy = 0; // coin haut gauche de ce que montre le calque copié
     int filters = 0;
 
-    std::string at(PathPoint p) const { return svgNumber(p.x - ox) + "," + svgNumber(p.y - oy); }
-
-    std::string pathData(const Path& path) const
-    {
-        const auto same = [](PathPoint a, PathPoint b) { return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9; };
-        std::string d;
-        const auto add = [&d](const std::string& s) { d += (d.empty() ? "" : " ") + s; };
-        for (const Subpath& sub : path.subpaths) {
-            const std::vector<Knot> k = normalized(sub);
-            if (k.empty()) continue;
-            add("M" + at(k[0].anchor));
-            for (size_t i = 0; i < (sub.closed ? k.size() : k.size() - 1); ++i) {
-                const Knot &a = k[i], &b = k[(i + 1) % k.size()];
-                if (same(a.out, a.anchor) && same(b.in, b.anchor)) add("L" + at(b.anchor));
-                else add("C" + at(a.out) + " " + at(b.in) + " " + at(b.anchor));
-            }
-            if (sub.closed) add("Z");
-        }
-        return d;
-    }
-
     std::string fade(const Layer& l) const { return l.opacity < 255 ? " opacity=\"" + svgOpacity(l.opacity / 255.0) + "\"" : std::string(); }
 
     std::string path(const Layer& l) const
@@ -170,7 +149,7 @@ struct Writer {
         if (l.fillOpacity < 255) s += " fill-opacity=\"" + svgOpacity(l.fillOpacity / 255.0) + "\"";
         const std::optional<Color> c = fillColor(*l.fill);
         s += fade(l) + " fill=\"" + (c ? rgb(*c) : "none") + "\"\n";
-        return s + "d=\"" + pathData(l.vmask->path) + "\"/>\n";
+        return s + "d=\"" + svgPathData(l.vmask->path, ox, oy) + "\"/>\n";
     }
 
     std::string image(int i) const
@@ -235,6 +214,26 @@ struct Writer {
 };
 
 } // namespace
+
+std::string svgPathData(const Path& path, double ox, double oy)
+{
+    const auto at = [=](PathPoint p) { return svgNumber(p.x - ox) + "," + svgNumber(p.y - oy); };
+    const auto same = [](PathPoint a, PathPoint b) { return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9; };
+    std::string d;
+    const auto add = [&d](const std::string& s) { d += (d.empty() ? "" : " ") + s; };
+    for (const Subpath& sub : path.subpaths) {
+        const std::vector<Knot> k = normalized(sub);
+        if (k.empty()) continue;
+        add("M" + at(k[0].anchor));
+        for (size_t i = 0; i < (sub.closed ? k.size() : k.size() - 1); ++i) {
+            const Knot &a = k[i], &b = k[(i + 1) % k.size()];
+            if (same(a.out, a.anchor) && same(b.in, b.anchor)) add("L" + at(b.anchor));
+            else add("C" + at(a.out) + " " + at(b.in) + " " + at(b.anchor));
+        }
+        if (sub.closed) add("Z");
+    }
+    return d;
+}
 
 std::string svgNumber(double v)
 {
