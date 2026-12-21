@@ -21777,10 +21777,10 @@ void testFilterGallery()
         auto ink = g::makeEffect(g::find("inkOutlines"));
         ink.set("lightIntensity", 0);
         ink.set("darkIntensity", 0);
-        CHECK((step(ink, 34, 51) == std::array<int, 5>{17, 68, 51, 51, 51}));
+        CHECK((step(ink, 34, 51) == std::array<int, 5>{30, 29, 64, 51, 51}));
         ink.set("lightIntensity", 50);
         ink.set("darkIntensity", 50);
-        CHECK((step(ink, 34, 51) == std::array<int, 5>{0, 255, 255, 255, 255}));
+        CHECK((step(ink, 34, 51) == std::array<int, 5>{0, 0, 255, 255, 255}));
         auto dark = g::makeEffect(g::find("darkStrokes"));
         dark.set("blackIntensity", 0);
         dark.set("whiteIntensity", 0);
@@ -21802,6 +21802,40 @@ void testFilterGallery()
             g::apply({e}, pixel, 1, 1, -3, 5, {-3, 5, 1, 1});
             CHECK(pixel[0] == 1 && pixel[1] == 1 && pixel[2] == 1 && pixel[3] == 0.25f);
         }
+    }
+    // Mire RVB de dimensions impaires. Les ruptures de pente traversent
+    // les quatre bords et les centiles tombent entre deux pixels.
+    {
+        const auto strokes = [](const g::Effect& e) {
+            img::FloatImage p(31 * 23 * 4, 0.25f);
+            for (int y = 0; y < 23; ++y)
+                for (int x = 0; x < 31; ++x) {
+                    const int i = 4 * (31 * y + x);
+                    p[i] = static_cast<float>((5 * x + 19 * y + 7) % 256) / 255;
+                    p[i + 1] = static_cast<float>((13 * x + 9 * y + 65) % 256) / 255;
+                    p[i + 2] = static_cast<float>((x * y + 31) % 256) / 255;
+                }
+            g::apply({e}, p, 31, 23, -15, 8, {-15, 8, 31, 23});
+            return [p](int x, int y) {
+                const int i = 4 * (31 * y + x);
+                CHECK(p[i + 3] == 0.25f);
+                std::array<int, 3> rgb{};
+                for (int c = 0; c < 3; ++c) rgb[c] = int(std::lround(255 * p[i + c]));
+                return rgb;
+            };
+        };
+        auto ink = g::makeEffect(g::find("inkOutlines"));
+        const auto normal = strokes(ink);
+        CHECK((normal(0, 14) == std::array{0, 21, 3}));
+        CHECK((normal(30, 15) == std::array{167, 66, 219}));
+        CHECK((normal(14, 22) == std::array{208, 148, 32}));
+        CHECK((normal(15, 12) == std::array{38, 131, 249}));
+        ink.set("strokeLength", 50);
+        CHECK((strokes(ink)(0, 0) == std::array{16, 25, 6}));
+        ink.set("strokeLength", 3);
+        ink.set("darkIntensity", 0);
+        ink.set("lightIntensity", 0);
+        CHECK((strokes(ink)(11, 5) == std::array{144, 255, 78}));
     }
     // Diagonales, damier noir et blanc de pas 8. La balance des directions
     // se mélange aux intersections, même avec la netteté à zéro.

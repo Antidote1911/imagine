@@ -1003,6 +1003,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.
+  Dans Contour encré, les traits changent de diagonale selon le contraste des pixels voisins.
+  Les intensités de noir et de blanc agissent après l’accentuation des contours.
   La pression de Sumi-e assombrit les bords du côté des ombres. Crayon Conté dépose deux couleurs
   sur un papier gris. Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier

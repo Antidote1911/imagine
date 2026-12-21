@@ -114,6 +114,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       L’écart moyen sur le nombre de morceaux passe de 22,38 % à 4,66 % sur les cinq dimensions
       de la série 18.
 
+- [x] Contour encré. Le contraste local oriente le trait entre les deux diagonales. Les 382
+      comparaisons de la série 19 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2498,6 +2501,34 @@ des histogrammes augmente de 0,77 à 1,04 sur les 24 variantes et de 0,66 à 0,9
 tailles avec un joint de 4. Le nombre de morceaux et le contraste des joints peuvent encore
 différer, surtout quand il ne reste que quelques cellules.
 
+**Série 19.** Contour encré et Sumi-e. Le banc local reprend les cinq mires de la série 17,
+deux mires couleur de 31 × 23 et 20 × 20 pixels et une marche grise de 64 × 1 pixel. Deux
+mires de gris supplémentaires isolent les seuils dans les dégradés, les aplats et le bruit.
+
+```bash
+banc="$outil/mesures/encres"
+for mire in rvb transitions textures rampe coins temoin carre marche seuils gris
+do
+    lanceur="$banc/banc"
+    source="$banc/$mire.png"
+    case "$mire" in
+        rvb|transitions|textures|rampe|coins) source="$sortie/craie-$mire/original.png" ;;
+        seuils|gris) lanceur="$banc/seuil/banc" ;;
+    esac
+    cible="$sortie/encres-$mire"
+    "$lanceur" galerie "$source" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+Contour encré, par rapport à `37f7f77`. L’écart moyen par canal passe de 10,47 à zéro sur
+les 230 rendus principaux. Les 138 rendus des trois petites images et les 14 essais sur gris
+correspondent aussi au pixel près. Le choix de la diagonale dépend de l’étendue des gris
+sur 3 × 3 pixels, lissée sur 3 × 3. La couronne extérieure intervient dans le lissage avant
+de prolonger le masque jusqu’au bord de l’accentuation. Les seuils de noir et de blanc
+retirent chacun un nombre entier de pixels à leur extrémité de l’histogramme. Les 297 rendus
+de Diagonales sur les neuf mires de la série 9 restent identiques à ceux de Photoshop.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2511,9 +2542,9 @@ différer, surtout quand il ne reste que quelques cellules.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
-- [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
-      et le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de Fresque et
-      d’Aquarelle sur les détails fins.
+- [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
+- [ ] Ajuster le dépôt de Sumi-e sur les textures et le grain de Crayon Conté et de Placage de
+      texture. Contrôler aussi les tons de Fresque et d’Aquarelle sur les détails fins.
 - [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
       Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.

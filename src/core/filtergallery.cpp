@@ -1078,6 +1078,31 @@ void crosshatch(Win& win, const Effect& e)
     }
 }
 
+// Les deux diagonales sont arrondies séparément avant l'accentuation.
+// Dans Contour encré, la contribution descendante est aussi modulée
+// avant le mélange. Le second arrondi est visible sur les tons moyens.
+template <bool ink, class Mask> void directionalStrokes(Win& win, int length, int sharp, Mask descending)
+{
+    const int w = win.w + 2, h = win.h + 2;
+    auto down = diagonalRank<Px>(win, length, length - 1, 1, 1);
+    {
+        const auto up = diagonalRank<Px>(win, length, length - 1, -1, 1);
+        parallelFor(static_cast<size_t>(h), [&](size_t row) {
+            for (int x = 0; x < w; ++x) {
+                const int weight = descending(x, static_cast<int>(row));
+                const size_t i = row * w + x;
+                for (size_t c = 0; c < 3; ++c) {
+                    const int a = (strokeByte(up[i][c]) * (255 - weight) + 127) / 255;
+                    int b = (strokeByte(down[i][c]) * weight + 127) / 255;
+                    if constexpr (ink) b = (b * weight + 127) / 255;
+                    down[i][c] = static_cast<float>(a + b);
+                }
+            }
+        });
+    }
+    sharpenStrokes(win, down, sharp);
+}
+
 // La balance affecte les tons sombres à la diagonale montante. Le masque
 // de direction est lissé sur 3 × 3, puis les deux contributions sont
 // arrondies séparément avant l'accentuation en croix.
@@ -1087,35 +1112,22 @@ void angledStrokes(Win& win, const Effect& e)
     // À 100 %, les deux derniers gris restent sur la diagonale descendante.
     const int threshold = 3 * (std::min(254, toInt(e.get("directionBalance") * 255 / 100)) - 1);
     const int sharp = toInt(std::round(e.get("sharpness")));
-    const int w = win.w + 2, h = win.h + 2;
-    auto down = diagonalRank<Px>(win, length, length - 1, 1, 1);
-    {
-        const auto up = diagonalRank<Px>(win, length, length - 1, -1, 1);
-        std::vector<uint8_t> dark(static_cast<size_t>(w + 2) * (h + 2));
-        parallelFor(static_cast<size_t>(h + 2), [&](size_t row) {
-            for (int x = 0; x < w + 2; ++x) {
-                const auto p = win.at(win.x0 + x - 2, win.y0 + static_cast<int>(row) - 2);
-                dark[row * (w + 2) + x] = strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) <= threshold;
-            }
-        });
-        parallelFor(static_cast<size_t>(h), [&](size_t row) {
-            for (int x = 0; x < w; ++x) {
-                int count = 0;
-                for (int j = 0; j < 3; ++j) {
-                    const auto* p = dark.data() + (row + j) * (w + 2) + x;
-                    count += p[0] + p[1] + p[2];
-                }
-                const int weight = (255 * count + 8) / 9;
-                const size_t i = row * w + x;
-                for (size_t c = 0; c < 3; ++c) {
-                    const int a = (strokeByte(up[i][c]) * weight + 127) / 255;
-                    const int b = (strokeByte(down[i][c]) * (255 - weight) + 127) / 255;
-                    down[i][c] = static_cast<float>(a + b);
-                }
-            }
-        });
-    }
-    sharpenStrokes(win, down, sharp);
+    const int w = win.w + 4, h = win.h + 4;
+    std::vector<uint8_t> dark(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t row) {
+        for (int x = 0; x < w; ++x) {
+            const auto p = win.at(win.x0 + x - 2, win.y0 + static_cast<int>(row) - 2);
+            dark[row * w + x] = strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) <= threshold;
+        }
+    });
+    directionalStrokes<false>(win, length, sharp, [&](int x, int y) {
+        int count = 0;
+        for (int j = 0; j < 3; ++j) {
+            const auto* p = dark.data() + static_cast<size_t>(y + j) * w + x;
+            count += p[0] + p[1] + p[2];
+        }
+        return 255 - (255 * count + 8) / 9;
+    });
 }
 
 // Une colonne entre dans le carré à chaque pas et une autre en sort.
@@ -1468,14 +1480,36 @@ void galleryEdges(Win& win, const Effect& e)
     }
 }
 
-int toneQuantile(const std::array<size_t, 256>& counts, size_t total, float percent)
+int toneAtRank(const std::array<size_t, 256>& counts, size_t rank)
 {
-    size_t rank = static_cast<size_t>(static_cast<double>(total - 1) * percent / 100);
     for (int v = 0; v < 256; ++v) {
         if (rank < counts[v]) return v;
         rank -= counts[v];
     }
     return 255;
+}
+
+int toneQuantile(const std::array<size_t, 256>& counts, size_t total, float percent)
+{
+    return toneAtRank(counts, static_cast<size_t>(static_cast<double>(total - 1) * percent / 100));
+}
+
+// Retirer le nombre entier de pixels indiqué à chaque extrémité.
+// Sur une petite mire les deux seuils peuvent tomber sur des tons
+// différents à 50 %. L'arrondi à l'octet suit le calcul de la pente.
+template <class T, class Value>
+std::array<uint8_t, 256> toneRamp(const std::vector<T>& src, Value value, float dark, float light)
+{
+    std::array<size_t, 256> counts{};
+    for (const auto& p : src) ++counts[value(p)];
+    const auto trim = [&](float pct) { return static_cast<size_t>(static_cast<double>(src.size()) * pct / 100); };
+    const int low = std::min(254, toneAtRank(counts, trim(dark)));
+    const int high = toneAtRank(counts, src.size() - 1 - trim(light));
+    const double slope = 255.0 / std::max(1, high - low);
+    std::array<uint8_t, 256> ramp{};
+    for (int v = low + 1; v <= 255; ++v)
+        ramp[v] = static_cast<uint8_t>(std::min(255.0, slope * (v - low) + 0.5));
+    return ramp;
 }
 
 // Le contraste porte sur la valeur TSV après le tracé. Même à intensité
@@ -1834,17 +1868,50 @@ void paintStrokes(Win& win, const Effect& e)
     each(win, [&](size_t i, int, int) { win.c[i] = withValue(win.c[i], tone[i]); });
 }
 
+// L'écart entre le blanc et le noir locaux détermine le sens du trait.
+// Mesurer aussi la couronne extérieure pour le lissage, puis prolonger
+// le masque terminé jusqu'aux voisins que l'accentuation va relire.
+std::vector<uint8_t> inkDirection(const Win& win)
+{
+    const int w = win.w + 2, h = win.h + 2;
+    const auto src = paddedPlane(win, 3, 1, sketchTone);
+    std::vector<uint8_t> range(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            int low = 255, high = 0;
+            for (int j = 0; j < 3; ++j) {
+                const auto* row = src.data() + (y + j) * (w + 2) + x;
+                for (int k = 0; k < 3; ++k) {
+                    low = std::min<int>(low, row[k]);
+                    high = std::max<int>(high, row[k]);
+                }
+            }
+            range[y * w + x] = static_cast<uint8_t>(high - low);
+        }
+    });
+    std::vector<uint8_t> mask(win.c.size());
+    each(win, [&](size_t i, int x, int y) {
+        int sum = 0;
+        for (int j = 0; j < 3; ++j) {
+            const auto* row = range.data() + static_cast<size_t>(y - win.y0 + j) * w + (x - win.x0);
+            sum += row[0] + row[1] + row[2];
+        }
+        mask[i] = static_cast<uint8_t>(sum / 9);
+    });
+    const auto weights = toneRamp(mask, [](uint8_t p) { return p; }, 40, 10);
+    for (auto& m : mask) m = weights[m];
+    return mask;
+}
+
 void inkOutlines(Win& win, const Effect& e)
 {
     const int length = toInt(std::round(e.get("strokeLength")));
-    const Win ink{win.x0, win.y0, win.w, win.h, diagonalRank<Px>(win, length, length - 1, 1)};
-    each(win, [&](size_t i, int x, int y) {
-        const auto a = ink.at(x - 1, y), b = ink.at(x + 1, y);
-        const auto c = ink.at(x, y - 1), d = ink.at(x, y + 1);
-        for (size_t j = 0; j < 3; ++j)
-            win.c[i][j] = clamp01(5 * ink.c[i][j] - a[j] - b[j] - c[j] - d[j]);
+    const auto mask = inkDirection(win);
+    directionalStrokes<true>(win, length, 4, [&](int x, int y) {
+        return mask[static_cast<size_t>(std::clamp(y - 1, 0, win.h - 1)) * win.w + std::clamp(x - 1, 0, win.w - 1)];
     });
-    strokeLevels(win.c, e.get("darkIntensity"), e.get("lightIntensity"));
+    const auto levels = toneRamp(win.c, strokeValue, e.get("darkIntensity"), e.get("lightIntensity"));
+    each(win, [&](size_t i, int, int) { win.c[i] = galleryTint(win.c[i], levels[strokeValue(win.c[i])]); });
 }
 
 void darkStrokes(Win& win, const Effect& e)
