@@ -1221,12 +1221,66 @@ static void testRasterDds()
     bc1[28] = 2;
     bc1.insert(bc1.end(), 8, 0);
     CHECK(decodeDds(bc1, t, err) && t.warnings.size() == 1);
-    // Cubemap et BC4 signé : refusés
+    // Cube sans face et BC4 signé : refusés
     std::vector<uint8_t> cube = bc1;
     cube[113] = 0x02; // DDSCAPS2_CUBEMAP
     CHECK(!decodeDds(cube, t, err) && err.find("cubemap") != std::string::npos);
     std::memcpy(cube.data() + 84, "BC4S", 4), cube[113] = 0;
     CHECK(!decodeDds(cube, t, err) && err.find("SNORM") != std::string::npos);
+
+    // Cube partiel +X, -Y, +Z. Un bloc BC1 par niveau, deux niveaux par face.
+    auto partial = bc1;
+    partial[113] = 0x66;
+    for (uint16_t value : {0x07e0, 0x001f}) {
+        partial.insert(partial.end(), {uint8_t(value), uint8_t(value >> 8)});
+        partial.insert(partial.end(), 14, 0);
+    }
+    const int axes[] = {0, 3, 4};
+    size_t seen = 0;
+    CHECK(decodeDds(partial, t, err, [&](const DdsSurface& s) {
+        CHECK(s.index == seen && s.count == 3 && s.item == 0 && s.arraySize == 1);
+        CHECK(seen < 3 && s.face == axes[seen] && t.data[seen] == 255);
+        ++seen;
+        return true;
+    }));
+    CHECK(seen == 3 && decodeDds(partial, t, err) && t.data[0] == 255 && t.warnings.size() == 1);
+    auto malformedCube = partial;
+    malformedCube.pop_back();
+    CHECK(!decodeDds(malformedCube, t, err));
+    malformedCube = partial;
+    malformedCube[28] = 32;
+    CHECK(!decodeDds(malformedCube, t, err));
+    malformedCube = partial;
+    malformedCube[12] = 2;
+    CHECK(!decodeDds(malformedCube, t, err));
+    // Deux cubes DX10, deux niveaux par face. Le drapeau DX10 décrit six faces entières.
+    auto array = header(0x81007, 4, 4, 8, 4, "DX10", 0, {});
+    array.resize(148, 0);
+    array[28] = 2; array[128] = 80; array[132] = 3; array[136] = 4; array[140] = 2;
+    for (int i = 0; i < 12; ++i) {
+        array.push_back(uint8_t(i + 10));
+        array.insert(array.end(), 15, 0);
+    }
+    seen = 0;
+    CHECK(decodeDds(array, t, err, [&](const DdsSurface& s) {
+        CHECK(s.count == 12 && s.index == seen && s.arraySize == 2 && s.item == seen / 6 && s.face == int(seen % 6));
+        CHECK(t.layout == L::Gray && t.data[0] == seen + 10);
+        ++seen;
+        return true;
+    }));
+    CHECK(seen == 12);
+    array[136] = 0;
+    seen = 0;
+    CHECK(decodeDds(array, t, err, [&](const DdsSurface& s) {
+        CHECK(s.count == 2 && s.item == seen && s.face == -1 && t.data[0] == seen + 10);
+        ++seen;
+        return true;
+    }));
+    CHECK(seen == 2);
+    array[140] = 0;
+    CHECK(!decodeDds(array, t, err));
+    array[140] = 254;
+    CHECK(!decodeDds(array, t, err));
 
     // Blocs synthétiques vérifiés par lecture de textures OpenGL BPTC.
     // Les bords de cette image 5 × 5 n'utilisent que la première ligne ou colonne du bloc.

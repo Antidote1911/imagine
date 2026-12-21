@@ -118,7 +118,15 @@ bool decodeFits(const std::vector<uint8_t>& file, RasterImage& out, std::string&
 // et le nombre d'images. Il peut consulter out jusqu'au prochain appel et interrompre la lecture.
 bool decodeDicom(const std::vector<uint8_t>& file, RasterImage& out, std::string& error,
                  const std::function<bool(size_t, size_t)>& frame = {});
-bool decodeDds(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
+// En DDS, chaque texture ou face est suivie de ses niveaux de mip. Sans rappel,
+// seule la première surface est produite. Le rappel peut interrompre la lecture.
+struct DdsSurface {
+    size_t index, count;
+    uint32_t item, arraySize;
+    int face; // -1 pour une texture plane, sinon +X, -X, +Y, -Y, +Z, -Z de 0 à 5
+};
+bool decodeDds(const std::vector<uint8_t>& file, RasterImage& out, std::string& error,
+               const std::function<bool(const DdsSurface&)>& surface = {});
 bool decodeDpx(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 bool decodeCineon(const std::vector<uint8_t>& file, RasterImage& out, std::string& error);
 

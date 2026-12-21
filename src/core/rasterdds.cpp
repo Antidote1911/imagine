@@ -1,17 +1,18 @@
 // Textures DirectDraw Surface (DDS), portage de craft-dds (craft-libs crates/dds : lib.rs, bc.rs) et de sa couche de
 // PhotoCraft (crates/image-codecs/src/codecs/dds.rs, fidelity::plan).
 //
-// Lecture : le premier niveau de mip d'une texture 2D, non compressée (8 à 32 bits par pixel décrits par des masques,
+// Lecture : le premier niveau de mip de chaque texture 2D ou face de cube, non compressée (8 à 32 bits par pixel décrits par des masques,
 // RVB ou luminance, ou 16 bits par couche : R16_UNORM, R16G16_UNORM, R16G16B16A16_UNORM) ou compressée par blocs
 // BC1/BC2/BC3 (DXT1/DXT3/DXT5) et BC4/BC5 non signés (ATI1/ATI2), avec ou sans en-tête DX10. BC4 s'ouvre en gris,
 // BC5 et R16G16 en RVB avec un bleu à 0. Les couches entières de plus de 8 bits s'ouvrent en 16 bits.
-// Avec DX10, BC6H s'ouvre en RVB flottant et BC7 en RVBA sur 8 bits. Les cubemaps, les
-// tableaux de textures, les textures de volume et les BC4/BC5 signés (SNORM) sont refusés, comme dans craft.
+// Avec DX10, BC6H s'ouvre en RVB flottant et BC7 en RVBA sur 8 bits. Les tableaux de textures
+// sont lus dans l'ordre des éléments. Les volumes et les BC4/BC5 signés (SNORM) restent refusés.
 //
 // Écriture : une texture 2D, non compressée (BGRA ou BGRX, luminance avec ou sans alpha), BC1/BC2/BC3 ou BC4/BC5
 // (en-tête DX10), avec ou sans sa chaîne de mips. Les encodeurs de blocs sont ceux de craft, calcul pour calcul (même
 // arithmétique en flottants 32 bits, sans contraction en FMA), pour écrire les mêmes octets.
 #include "rastercodecs.h"
+#include "translate.h"
 
 #define BCDECDEF static inline
 #define BCDEC_IMPLEMENTATION
@@ -119,23 +120,6 @@ std::string fourccName(uint32_t f)
         s += c;
     }
     return s;
-}
-
-// L'en-tête annonce-t-il plus que l'image lue : d'autres niveaux de mip, des faces, des tranches ou un tableau
-// (craft has_additional_images) ; faux si l'en-tête est trop court pour le dire
-bool hasAdditionalImages(const std::vector<uint8_t>& b)
-{
-    try {
-        const uint32_t depth = le32(b, 24), mips = le32(b, 28);
-        const int faces = std::popcount(le32(b, 112) & DDSCAPS2_CUBEMAP_FACES);
-        const bool dx10 = (le32(b, 80) & DDPF_FOURCC) != 0 && le32(b, 84) == fourcc("DX10");
-        bool cube = false;
-        uint32_t array = 0;
-        if (dx10) cube = (le32(b, 136) & MISC_TEXTURECUBE) != 0, array = le32(b, 140);
-        return depth > 1 || mips > 1 || faces > 1 || cube || array > 1;
-    } catch (const DdsFailure&) {
-        return false;
-    }
 }
 
 // ---------------------------------------------------------------- formats lus
@@ -291,13 +275,11 @@ Encoding legacyEncoding(const std::vector<uint8_t>& b)
     unsupported("les indicateurs de format de pixel " + hex(flags) + " ne sont ni RVB, ni luminance, ni une compression lue");
 }
 
-// Le format DXGI de l'en-tête DX10, pour une seule texture 2D
+// Le format DXGI de l'en-tête DX10, pour les textures 2D
 Encoding dx10Encoding(const std::vector<uint8_t>& b)
 {
-    const uint32_t dxgi = le32(b, kHeader), dimension = le32(b, kHeader + 4), misc = le32(b, kHeader + 8), array = le32(b, kHeader + 12);
-    if (misc & MISC_TEXTURECUBE) unsupported("les cubemaps ne sont pas lues");
+    const uint32_t dxgi = le32(b, kHeader), dimension = le32(b, kHeader + 4);
     if (dimension != DIMENSION_TEXTURE2D) unsupported("seules les textures 2D sont lues (dimension " + std::to_string(dimension) + ")");
-    if (array > 1) unsupported("les tableaux de textures ne sont pas lus (" + std::to_string(array) + " textures)");
     // miscFlags2, bits 0 à 2 : le mode d'alpha ; 2 est prémultiplié (seulement pour les formats avec alpha)
     const bool withAlpha = dxgi == 9 || dxgi == 11 || (dxgi >= 27 && dxgi <= 29) || (dxgi >= 73 && dxgi <= 78) || dxgi == 87 || dxgi == 90 || dxgi == 91 || (dxgi >= 97 && dxgi <= 99);
     if ((le32(b, kHeader + 16) & 0x7) == 2 && withAlpha)
@@ -725,6 +707,7 @@ std::array<uint8_t, 16> encodeBc3(const Block& block, Mask inside)
 
 struct Texture {
     uint32_t flags = 0, width = 0, height = 0;
+    uint32_t faces = 0, arraySize = 1, levels = 1;
     Encoding encoding;
     size_t start = 0;
 
@@ -737,13 +720,24 @@ struct Texture {
         height = le32(b, 12);
         width = le32(b, 16);
         const uint32_t depth = le32(b, 24), caps2 = le32(b, 112);
-        if (caps2 & DDSCAPS2_CUBEMAP) unsupported("les cubemaps ne sont pas lues");
         if ((caps2 & DDSCAPS2_VOLUME) || ((flags & DDSD_DEPTH) && depth > 1)) unsupported("les textures de volume ne sont pas lues");
         const bool dx10 = (le32(b, 80) & DDPF_FOURCC) != 0 && le32(b, 84) == fourcc("DX10");
         encoding = dx10 ? dx10Encoding(b) : legacyEncoding(b);
         start = dx10 ? kHeader + kDx10Header : kHeader;
         if (b.size() < start) malformed("en-tête tronqué");
         if (width == 0 || height == 0) malformed("la texture n'a pas de pixels");
+        levels = std::max(1u, le32(b, 28));
+        if (dx10) {
+            arraySize = le32(b, kHeader + 12);
+            if (!arraySize) malformed("tableau de textures vide");
+        }
+        // DX10 annonce des cubes entiers. Un ancien en-tête peut omettre des faces.
+        if (dx10 && (le32(b, kHeader + 8) & MISC_TEXTURECUBE)) faces = 0x3f;
+        else if (caps2 & DDSCAPS2_CUBEMAP) {
+            faces = (caps2 & DDSCAPS2_CUBEMAP_FACES) >> 10;
+            if (!faces) malformed("cubemap sans face");
+        }
+        if (faces && width != height) malformed("les faces de la texture cubique ne sont pas carrées");
     }
 };
 
@@ -763,9 +757,8 @@ void unorm16Row(const uint8_t* src, size_t width, size_t stored, size_t first, C
     }
 }
 
-void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string& error)
+void decodeSurface(const Texture& tex, const uint8_t* data, size_t rowPitch, RasterImage& out)
 {
-    const Texture tex(b);
     const Encoding& enc = tex.encoding;
     const Layout layout = enc.layout();
     const size_t channels = static_cast<size_t>(channelsOf(layout));
@@ -773,12 +766,6 @@ void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string&
     const bool hdr = enc.kind == Kind::Bc6Unsigned || enc.kind == Kind::Bc6Signed;
     const bool wide = enc.bitsPerChannel() > 8;
     const RasterImage::Sample sample = hdr ? RasterImage::Sample::F32 : wide ? RasterImage::Sample::U16 : RasterImage::Sample::U8;
-    if (!rasterSizeOk(tex.width, tex.height, int64_t(channels) * RasterImage::sampleBytes(sample), error)) throw DdsFailure{error};
-    std::optional<uint32_t> pitch;
-    if (tex.flags & DDSD_PITCH) pitch = le32(b, 20); // pas d'une ligne ; sinon le même champ est la taille du niveau
-    const auto [rowPitch, size] = enc.levelLayout(tex.width, tex.height, pitch);
-    if (b.size() < tex.start || b.size() - tex.start < size) malformed("données de pixels tronquées : " + std::to_string(size) + " octets nécessaires");
-    const uint8_t* data = b.data() + tex.start;
     RasterImage img;
     if (!img.allocate(int(tex.width), int(tex.height), rasterLayout(layout), sample)) throw DdsFailure{"Mémoire insuffisante pour ouvrir la texture DDS."};
     const size_t w = tex.width, h = tex.height;
@@ -850,7 +837,45 @@ void decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string&
         }
     }
     out = std::move(img);
-    if (hasAdditionalImages(b)) out.warnings.push_back("Le fichier contient d'autres images (niveaux de mip, faces) : seule la première est ouverte.");
+}
+
+bool decodeTexture(const std::vector<uint8_t>& b, RasterImage& out, std::string& error,
+                   const std::function<bool(const DdsSurface&)>& surface)
+{
+    const Texture tex(b);
+    const auto& enc = tex.encoding;
+    if (!rasterSizeOk(tex.width, tex.height, 1, error)) return false;
+    std::optional<uint32_t> pitch;
+    if (tex.flags & DDSD_PITCH) pitch = le32(b, 20);
+    const auto [rowPitch, size] = enc.levelLayout(tex.width, tex.height, pitch);
+    const uint64_t count = uint64_t(tex.arraySize) * (tex.faces ? std::popcount(tex.faces) : 1);
+    // Chaque face est stockée avec ses propres niveaux de mip, jusqu'à la suivante.
+    size_t stride = size;
+    if (count > 1) {
+        if (tex.levels > mipLevels(tex.width, tex.height)) malformed("trop de niveaux de mip");
+        for (uint32_t mip = 1; mip < tex.levels; ++mip) {
+            const size_t bytes = enc.levelLayout(std::max(1u, tex.width >> mip), std::max(1u, tex.height >> mip), {}).second;
+            if (stride > SIZE_MAX - bytes) malformed("chaîne de mip trop grande");
+            stride += bytes;
+        }
+    }
+    if (count > (b.size() - tex.start) / stride) malformed("données de pixels tronquées");
+    size_t index = 0;
+    for (uint32_t item = 0; item < tex.arraySize; ++item) {
+        for (int face = tex.faces ? 0 : -1; face < (tex.faces ? 6 : 0); ++face) {
+            if (tex.faces && !(tex.faces & (1u << face))) continue;
+            decodeSurface(tex, b.data() + tex.start + index * stride, rowPitch, out);
+            if (!surface) {
+                if (count > 1 || tex.levels > 1)
+                    out.warnings.push_back(translate("core", "Le fichier contient plusieurs images ou niveaux de mip. Seule la première image est ouverte."));
+                return true;
+            }
+            if (tex.levels > 1 && !index)
+                out.warnings.push_back(translate("core", "Seul le niveau de mip de pleine résolution est ouvert pour chaque texture."));
+            if (!surface({index++, size_t(count), item, tex.arraySize, face})) return false;
+        }
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- écriture
@@ -1138,11 +1163,11 @@ std::vector<uint8_t> convertLayout(const RasterImage& image, Layout from, Layout
 
 } // namespace
 
-bool decodeDds(const std::vector<uint8_t>& file, RasterImage& out, std::string& error)
+bool decodeDds(const std::vector<uint8_t>& file, RasterImage& out, std::string& error,
+               const std::function<bool(const DdsSurface&)>& surface)
 {
     try {
-        decodeTexture(file, out, error);
-        return true;
+        return decodeTexture(file, out, error, surface);
     } catch (const DdsFailure& f) {
         error = f.message;
     } catch (const std::bad_alloc&) {

@@ -23356,6 +23356,54 @@ private slots:
         }
     }
 
+    void openDdsCube()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("cube.dds"));
+        std::string why;
+        img::RasterImage face;
+        QVERIFY(face.allocate(5, 5, img::RasterImage::Layout::Rgba, img::RasterImage::Sample::U8));
+        std::vector<uint8_t> data;
+        for (int i = 0; i < 6; ++i) {
+            for (size_t j = 0; j < face.data.size(); j += 4) {
+                face.data[j] = uint8_t(25 * (i + 1));
+                face.data[j + 3] = 255;
+            }
+            if (!i) face.data[3] = 0;
+            const auto part = img::encodeDds(face, {img::DdsCompression::None, true}, why);
+            QVERIFY2(part.size() > 128, why.c_str());
+            data.insert(data.end(), part.begin() + (i ? 128 : 0), part.end());
+        }
+        data[113] = 0xfe; // les six faces
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(data.data()), qint64(data.size())), qint64(data.size()));
+        file.close();
+        img::Document doc;
+        QString error;
+        QStringList warnings;
+        QVERIFY2(imageio::read(path, {}, doc, error, nullptr, &warnings), qPrintable(error));
+        QCOMPARE(warnings.size(), 1);
+        QCOMPARE(doc.active(), 5);
+        QCOMPARE(doc.layerCount(), 6);
+        const char* names[] = {"Face +X", "Face -X", "Face +Y", "Face -Y", "Face +Z", "Face -Z"};
+        for (int i = 0; i < 6; ++i) {
+            const auto& layer = doc.layer(5 - i);
+            QCOMPARE(QString::fromStdString(layer.name), QLatin1String(names[i]));
+            QCOMPARE(layer.visible, !i);
+            QVERIFY(!layer.background);
+            QCOMPARE(int(layer.pixels.pixel(4, 4).r), 25 * (i + 1));
+        }
+        QCOMPARE(int(doc.layer(5).pixels.pixel(0, 0).a), 0);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write(reinterpret_cast<const char*>(data.data()), qint64(data.size() - 1)) > 0);
+        file.close();
+        QVERIFY(!imageio::read(path, {}, doc, error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(doc.layerCount(), 6);
+    }
+
     // Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm écrits puis rouverts par la fenêtre ; QOI et PCX lus seulement
     // (core/rastercodecs.h, Enregistrer sous de PhotoCraft)
     void openRasterFormats()

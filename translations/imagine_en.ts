@@ -9474,6 +9474,22 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Texture %1</source>
+        <translation>Texture %1</translation>
+    </message>
+    <message>
+        <source>Face %1</source>
+        <translation>Face %1</translation>
+    </message>
+    <message>
+        <source>Cube %1 · %2</source>
+        <translation>Cube %1 · %2</translation>
+    </message>
+    <message>
+        <source>La série de textures DDS est trop volumineuse pour un seul document.</source>
+        <translation>The DDS texture set is too large for a single document.</translation>
+    </message>
+    <message>
         <source>Sélectionnez le dossier des fichiers DICOM à importer</source>
         <translation>Select the folder of DICOM files to import</translation>
     </message>
@@ -27002,6 +27018,14 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>core</name>
+    <message>
+        <source>Le fichier contient plusieurs images ou niveaux de mip. Seule la première image est ouverte.</source>
+        <translation>The file contains multiple images or mip levels. Only the first image is opened.</translation>
+    </message>
+    <message>
+        <source>Seul le niveau de mip de pleine résolution est ouvert pour chaque texture.</source>
+        <translation>Only the full-resolution mip level of each texture is opened.</translation>
+    </message>
     <message>
         <source>DICOM : fragments de pixels illisibles.</source>
         <translation>DICOM: cannot read the pixel fragments.</translation>

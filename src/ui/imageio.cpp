@@ -220,6 +220,55 @@ QImage imageOf(const img::FlatImage& f)
     }
     return out;
 }
+bool readDds(const std::vector<uint8_t>& data, img::Document& doc, QString& error, QStringList* warnings)
+{
+    img::RasterImage raster;
+    std::vector<img::NamedFlat> layers;
+    std::string why;
+    QStringList notes;
+    const bool ok = img::decodeDds(data, raster, why, [&](const img::DdsSurface& surface) {
+        if (!surface.index && surface.count > 1) {
+            // Les petites textures occupent au moins une tuile chacune.
+            const auto padded = [](int side) { return uint64_t((side + img::kTile - 1) / img::kTile) * img::kTile; };
+            const uint64_t pixels = padded(raster.width) * padded(raster.height);
+            if (surface.count > (uint64_t{1} << 30) / pixels) {
+                why = tr("La série de textures DDS est trop volumineuse pour un seul document.").toStdString();
+                return false;
+            }
+        }
+        img::FlatImage flat;
+        if (!img::rasterToFlat(img::RasterFormat::Dds, raster, flat, why)) return false;
+        for (const auto& w : flat.warnings) notes << QString::fromStdString(w);
+        if (surface.face < 0 && surface.count == 1) {
+            doc = img::documentFromFlat(flat, Session::tr("Arrière-plan").toStdString(), Session::tr("Calque 0").toStdString());
+            return true;
+        }
+        QString name;
+        if (surface.face < 0) name = tr("Texture %1").arg(surface.item + 1);
+        else {
+            static const char* const axes[] = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
+            const auto axis = QLatin1String(axes[surface.face]);
+            name = surface.arraySize == 1 ? tr("Face %1").arg(axis) : tr("Cube %1 · %2").arg(surface.item + 1).arg(axis);
+        }
+        layers.push_back({name.toStdString(), std::move(flat)});
+        return true;
+    });
+    if (!ok) {
+        error = QString::fromStdString(why);
+        return false;
+    }
+    if (!layers.empty()) {
+        // La première face est au-dessus. Les autres ne doivent pas apparaître
+        // au travers de ses zones transparentes.
+        std::reverse(layers.begin(), layers.end());
+        doc = img::documentFromLayers(layers);
+        doc.setActive(doc.layerCount() - 1);
+        for (int i = 0; i + 1 < doc.layerCount(); ++i) doc.layer(i).visible = false;
+    }
+    if (warnings) *warnings += notes;
+    return true;
+}
+
 } // namespace
 
 // Extensions des petits formats de PhotoCraft (core/rastercodecs.h), dans l'ordre des types de son Ouvrir
@@ -308,6 +357,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             raster = img::rasterFormatOf(all);
             if (raster == img::RasterFormat::None) raster = img::rasterFormatForSuffix(QFileInfo(path).suffix().toLower().toStdString());
         }
+        if (raster == img::RasterFormat::Dds) return readDds(all, doc, error, warnings);
         if (raster == img::RasterFormat::Dicom) return dicom::read(all, doc, error);
         if (raster != img::RasterFormat::None) {
             std::string why;

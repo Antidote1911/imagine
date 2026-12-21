@@ -1354,8 +1354,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   seule couche alpha est enregistrée comme alpha du Targa 32 bits. Les textures DDS non
   compressées et les formats BC1 à BC5 se lisent et s’enregistrent. Imagine ouvre aussi les DDS BC7 en
   RVBA sur 8 bits et les BC6H en RVB sur 32 bits flottants, en conservant les valeurs négatives des
-  textures signées et les hautes lumières. FITS : 8, 16 et
-  32 bits ; DPX : 8 à 16 bits
+  textures signées et les hautes lumières. À l’ouverture d’une texture cubique ou d’un tableau DX10,
+  chaque face ou texture devient un calque nommé à pleine résolution. Seul le premier calque est visible.
+  L’enregistrement DDS écrit une seule texture 2D. FITS : 8, 16 et 32 bits ; DPX : 8 à 16 bits
 - FITS conserve les informations d'observation, notamment l'objet, le télescope, le temps de pose et les
   commentaires successifs. Les dimensions et le codage des pixels sont recalculés à l'enregistrement.
 - DPX conserve le créateur, le projet, le copyright, la date de création, la caractéristique de transfert,
