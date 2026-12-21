@@ -5293,9 +5293,7 @@ void CanvasWidget::dragWarp(QPointF mouse)
         img::CylinderHandle handle = img::CylinderHandle::Surface;
         if (transformPart_ >= WarpCylinder && transformPart_ < WarpCylinder + 5) handle = static_cast<img::CylinderHandle>(transformPart_ - WarpCylinder);
         else if (transformPart_ != TransformMove) return;
-        auto c = img::Warp::cylinder(img::CylinderValues::fromValues(w.values).moved(handle, d).values(), w.bounds);
-        if (!c) return;
-        w = std::move(*c);
+        if (!w.setCylinder(img::CylinderValues::fromValues(w.values).moved(handle, d).values(), w.bounds)) return;
     } else if (w.style == img::WarpStyle::Custom && w.mesh) {
         const std::vector<img::P2> base = w.mesh->points;
         if (transformPart_ >= WarpPoint) {
@@ -6482,8 +6480,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             img::Warp& w = *tools_->transform.warp;
             const std::vector<size_t> sel = warpSelection();
             if (w.style == img::WarpStyle::Cylinder && w.values.size() == 7) { // le cylindre se déplace tout entier
-                if (auto c = img::Warp::cylinder(img::CylinderValues::fromValues(w.values).moved(img::CylinderHandle::Surface, {d.x(), d.y()}).values(), w.bounds))
-                    w = std::move(*c);
+                w.setCylinder(img::CylinderValues::fromValues(w.values).moved(img::CylinderHandle::Surface, {d.x(), d.y()}).values(), w.bounds);
             } else if (!sel.empty()) {
                 const std::vector<img::P2> base = w.mesh->points;
                 w.mesh->dragPoints(base, sel, sel.front(), {d.x(), d.y()});

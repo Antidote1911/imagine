@@ -907,15 +907,21 @@ std::optional<std::vector<double>> cylinderValuesOf(const BezierMesh& m)
     return v;
 }
 
+bool Warp::setCylinder(std::vector<double> parameters, Box box)
+{
+    auto grid = cylinderMesh(parameters);
+    if (!grid) return false;
+    style = WarpStyle::Cylinder;
+    bounds = box;
+    mesh = std::move(grid);
+    values = std::move(parameters);
+    return true;
+}
+
 std::optional<Warp> Warp::cylinder(const std::vector<double>& values, Box bounds)
 {
-    auto mesh = cylinderMesh(values);
-    if (!mesh) return std::nullopt;
     Warp w;
-    w.style = WarpStyle::Cylinder;
-    w.bounds = bounds;
-    w.mesh = std::move(mesh);
-    w.values = values;
+    if (!w.setCylinder(values, bounds)) return std::nullopt;
     return w;
 }
 

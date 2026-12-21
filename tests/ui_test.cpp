@@ -22275,6 +22275,10 @@ private slots:
         QCOMPARE(t.warp->values, img::CylinderValues::forBox({100, 100, 200, 200}).values());
         QVERIFY(!grid->isEnabled() && !w.findChild<QDoubleSpinBox*>(QStringLiteral("warpBend"))->isEnabled());
         QVERIFY(!w.findChild<QToolButton*>(QStringLiteral("warpSplit0"))->isEnabled());
+        // Les réglages génériques lus dans un PSD survivent aux poignées et au déplacement par les flèches.
+        t.warp->vertical = true;
+        t.warp->hDistort = 35;
+        t.warp->vDistort = -100;
         // Le coin haut droit rentre de 10 px : la profondeur des arcs reste en pixels ; Bas descend de 10 px
         drag(at(200, 100), at(190, 100));
         img::CylinderValues v = img::CylinderValues::fromValues(t.warp->values);
@@ -22283,6 +22287,11 @@ private slots:
         drag(at(bottom[0], bottom[1]), at(bottom[0], bottom[1] + 10));
         const img::CylinderValues after = img::CylinderValues::fromValues(t.warp->values);
         QVERIFY(after.bottomDepth > v.bottomDepth + 0.15 && after.topDepth == v.topDepth);
+        QVERIFY(t.warp->vertical && t.warp->hDistort == 35 && t.warp->vDistort == -100);
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QCOMPARE(t.warp->values.front(), after.left + 1);
+        QVERIFY(t.warp->vertical && t.warp->hDistort == 35 && t.warp->vDistort == -100);
+        QTest::keyClick(canvas, Qt::Key_Left);
         if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) w.grab().save(shots + QStringLiteral("/deformation-cylindre.png"));
         QTest::keyClick(canvas, Qt::Key_Return);
         QVERIFY(!canvas->isTransforming());

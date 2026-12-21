@@ -418,15 +418,12 @@ std::optional<Warp> warpOf(const Descriptor& d, bool& readable)
     w.hDistort = percent("warpPerspective");
     w.vDistort = percent("warpPerspectiveOther");
     w.vertical = d.enumValue("warpRotate") == "Vrtc";
-    // Cylindre : ses sept warpValues ; seul le cylindre horizontal sans distorsion a été mesuré (PhotoCraft, #4112)
+    // Photoshop conserve l'orientation et les deux perspectives, mais seules les sept warpValues façonnent le cylindre.
     if (w.style == WarpStyle::Cylinder) {
-        if (w.vertical || w.hDistort != 0 || w.vDistort != 0) return std::nullopt;
-        const auto values = numbersOf(d.get("warpValues"));
-        if (!values) return std::nullopt;
-        auto c = Warp::cylinder(*values, w.bounds);
-        if (!c) return std::nullopt;
+        auto values = numbersOf(d.get("warpValues"));
+        if (!values || !w.setCylinder(std::move(*values), w.bounds)) return std::nullopt;
         readable = true;
-        return c;
+        return w;
     }
     if (w.style == WarpStyle::Custom) {
         const Descriptor* e = d.obj("customEnvelopeWarp");
@@ -657,10 +654,7 @@ std::optional<Pose> poseOf(const std::vector<std::variant<Homography, Warp>>& st
             v[1] = (v[1] - b[5]) / b[4], v[3] = (v[3] - b[5]) / b[4];
             v[4] *= k, v[5] *= k;
             const Box box{(w.bounds[0] - b[2]) / b[0], (w.bounds[1] - b[5]) / b[4], (w.bounds[2] - b[2]) / b[0], (w.bounds[3] - b[5]) / b[4]};
-            if (auto c = Warp::cylinder(v, box)) {
-                w = std::move(*c);
-                return p;
-            }
+            if (w.setCylinder(std::move(v), box)) return p;
         }
         if (std::abs(b[0] - b[4]) > 1e-9 && w.style != WarpStyle::Custom) { // un style dépend des proportions : sa grille
             w.mesh = w.toMesh();

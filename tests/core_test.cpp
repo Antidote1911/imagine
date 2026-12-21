@@ -2704,6 +2704,54 @@ static void testWarpCylinder()
     CHECK(kept && kept->values.size() == 7);
     if (kept)
         for (size_t k = 0; k < 7; ++k) CHECK(std::abs(kept->values[k] - label->values[k]) < 1e-9);
+
+    // Dans Photoshop, orientation et perspectives restent inscrites mais ne modifient pas les sept valeurs.
+    for (bool big : {false, true}) {
+        Document axes(120, 100);
+        axes.layer(axes.addLayer("Cylindre")).pixels.fillRect({10, 10, 80, 60}, {0, 200, 0, 255});
+        CHECK(convertToSmartObject(axes));
+        Warp variant = *label;
+        variant.vertical = big;
+        variant.hDistort = big ? 100 : -35;
+        variant.vDistort = big ? -100 : 35;
+        Warp moved = variant;
+        CHECK(!moved.setCylinder({1, 2, 3}, sb) && moved == variant);
+        CHECK(moved.setCylinder(CylinderValues::fromValues(variant.values).moved(CylinderHandle::Wrap, {4, 0}).values(), sb));
+        CHECK(moved.values != variant.values && moved.vertical == big && moved.hDistort == variant.hDistort && moved.vDistort == variant.vDistort);
+        CHECK(warpSmartObject(axes.layer(axes.layerCount() - 1), variant));
+        const auto flags = [&](const Warp* w) {
+            return w && w->vertical == big && w->hDistort == variant.hDistort && w->vDistort == variant.vDistort && w->values.size() == 7;
+        };
+        PsdWriteOptions options;
+        options.big = big;
+        const auto data = writePsd(axes, error, nullptr, options);
+        const auto file = psd::parseFile(data);
+        const auto* block = file.layers.back().block("SoLd");
+        CHECK(block && block->data && block->data->size() > 8);
+        if (!block || !block->data || block->data->size() <= 8) continue;
+        const auto desc = psd::versionedPrefix(psd::View(*block->data).subspan(8));
+        const auto* warp = desc ? desc->obj("warp") : nullptr;
+        CHECK(warp && warp->enumValue("warpRotate") == (big ? "Vrtc" : "Hrzn") &&
+              warp->number("warpPerspective") == variant.hDistort && warp->number("warpPerspectiveOther") == variant.vDistort);
+        Document loaded;
+        CHECK(readPsd(data, loaded, error));
+        const auto& layer = loaded.layer(loaded.layerCount() - 1);
+        CHECK(flags(cylinderStep(layer)));
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 120; ++x) CHECK(layer.pixelAt(x, y) == readLayer.pixelAt(x, y));
+        const auto encoded = encodeDocument(loaded);
+        Document edit;
+        CHECK(decodeDocument(encoded.data(), encoded.size(), edit, error));
+        auto& object = edit.layer(edit.layerCount() - 1);
+        CHECK(flags(cylinderStep(object)));
+        Homography resize;
+        resize.m[0] = resize.m[4] = 1.25;
+        CHECK(transformSmartObject(object, resize));
+        Document result;
+        options.big = !big;
+        CHECK(readPsd(writePsd(edit, error, nullptr, options), result, error));
+        CHECK(flags(cylinderStep(result.layer(result.layerCount() - 1))));
+    }
 }
 
 // Correspondance de couleurs : fichiers .cube, .3dl et .look, looks intégrés (portage de craft_cms::lutfile et des

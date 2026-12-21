@@ -749,7 +749,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder
-  (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD files. Switch from the grid to Scale,
+  (five handles: corners, bend, bottom, wrap), kept as a cylinder in PSD and PSB files. Seven cylinder parameters
+  define its shape. Moving a handle or the whole cylinder preserves the file’s orientation and both generic
+  distortion settings. Switch from the grid to Scale,
   Rotate, Skew, Distort or Perspective to move the warp with the box. Switching back to Warp, Undo and Redo
   preserve the control points. Enter applies both changes in one step and Escape discards them together.
 - In Edit › Puppet Warp, place pins on the mesh covering the layer’s opaque pixels. Choose Rigid, Normal or

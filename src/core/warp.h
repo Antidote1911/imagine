@@ -99,7 +99,9 @@ struct Warp {
     // Poignée d'inflexion d'un style (image du point de la boîte), et l'inflexion qui l'amène au plus près de target
     std::optional<P2> bendHandle() const;
     double bendForHandle(P2 target) const;
-    // Un Cylindre horizontal sur la boîte, de ses sept valeurs ; rien si elles ne disent pas un cylindre
+    // Remplace la géométrie seule. Un cylindre conserve les réglages génériques du PSD sans les appliquer.
+    bool setCylinder(std::vector<double> parameters, Box box);
+    // Un cylindre sur la boîte, de ses sept valeurs ; rien si elles ne disent pas un cylindre
     static std::optional<Warp> cylinder(const std::vector<double>& values, Box bounds);
     // Le cylindre du menu sur la boîte ; rien pour une boîte trop mince
     static std::optional<Warp> cylinderFor(Box bounds);

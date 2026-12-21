@@ -3469,6 +3469,37 @@ un tracé libre de type 4 préserve les quatre bords dans le masque. Sur les qua
 PSD et PSB, les 24 rectangles conservent leurs coordonnées à 0,0001 px près. L’écart de
 rendu est nul sur 23 d’entre eux et de 1 sur 255 sur trois pixels du dernier.
 
+**Série 41.** Déformation Cylindre des objets dynamiques. Deux courbures, orientation
+horizontale ou verticale, perspectives horizontale et verticale à 0, ±35 ou ±100 %,
+seules ou combinées. Photoshop 28.1 conserve ces trois réglages et calcule le cylindre
+à partir des sept valeurs de `warpValues`. Sur chaque planche, les douze cellules sont
+identiques au pixel près entre elles, avant et après redimensionnement à 125 % dans
+Photoshop. Ce contrôle isole l’effet des réglages génériques sur la géométrie.
+
+```bash
+banc="$outil/mesures/cylindre"
+serie="$sortie/cylindre"
+"$banc/mesurer" "$serie/normal"
+EXTREMES=1 "$banc/mesurer" "$serie/fort"
+for cas in normal fort
+do
+    "$banc/redimensionner/banc" retour "$serie/$cas/axes.psd" "$serie/ps-$cas" || break
+    "$banc/mesurer" lecture "$serie/ps-$cas"/{ouvert,retour}.psd
+done
+"$banc/verifier" "$serie/modifie" "$serie/ps-normal"/{ouvert,retour}.psd
+EXTREMES=1 "$banc/verifier" "$serie/modifie-fort" "$serie/ps-fort"/{ouvert,retour}.psd
+"$banc/redimensionner/banc" retour "$serie/modifie/modifie-0.psd" "$serie/controle-psd"
+"$banc/redimensionner/banc" retour "$serie/modifie-fort/modifie-0.psb" "$serie/controle-psb"
+RETOUR=1 "$banc/verifier" "$serie/verification" "$serie/controle-psd"/{ouvert,retour}.psd
+RETOUR=1 EXTREMES=1 "$banc/verifier" "$serie/verification" "$serie/controle-psb"/{ouvert,retour}.psd
+```
+
+Les 48 objets issus des quatre enregistrements restent modifiables. Changer leur
+enroulement à 0,57 dans Imagine puis les relire en `.imagine`, PSD et PSB préserve
+leurs réglages sans avertissement. Les deux planches modifiées, une par format Adobe,
+conservent leurs 24 cylindres à l’ouverture puis après un nouveau calcul dans Photoshop.
+Les valeurs incomplètes ou invalides restent refusées.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3522,8 +3553,9 @@ rendu est nul sur 23 d’entre eux et de 1 sur 255 sur trois pixels du dernier.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [ ] Formes. La fusion des courbes reste approchée. Les propriétés permettent de remplacer un
       contour complexe par une couleur unie, sans éditeur du dégradé ou du motif du contour.
+- [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
 - [ ] Un lien sans copie lisible ou un élément de bibliothèque conserve le rendu et les blocs originaux
-      tant que les pixels restent intacts et en place. Cylindre vertical ou avec distorsion à mesurer.
+      tant que les pixels restent intacts et en place.
       La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
 - [ ] Texte. Réglages de paragraphe pour tout le calque. La référence du cadre sur tracé reste dans
       le PSD, la composition de texte sur la courbe reste à faire dans Imagine.

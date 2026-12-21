@@ -822,7 +822,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Edition › Transformation › Déformation : grille de Bézier fractionnable, grilles 3 × 3 à 5 × 5 ou personnalisée
   (Taille de grille personnalisée), plusieurs ancres choisies par Maj + clic ou un rectangle tracé avec Maj et
   déplacées ensemble, les quinze styles et le Cylindre (cinq poignées : coins, inflexion, bas, enroulement), gardé
-  comme cylindre dans les PSD. Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
+  comme cylindre dans les PSD et PSB. Les sept paramètres du cylindre définissent sa géométrie. L’orientation et
+  les deux distorsions génériques du fichier restent enregistrées quand on déplace une poignée ou tout le cylindre.
+  Depuis la grille, reprenez les poignées de taille, rotation, inclinaison, torsion ou
   perspective pour déplacer la déformation avec le cadre. Le retour à la grille, Annuler et Rétablir conservent les
   points déplacés. Entrée applique l’ensemble en une étape et Échap abandonne le tout.
 - Dans Édition › Déformation de la marionnette, poser les épingles sur le maillage qui couvre les pixels opaques
