@@ -11,6 +11,7 @@
 // Bibliothèque commune à toutes les fenêtres ; les formes créées vont dans le dernier groupe, « Mes formes », et
 // sont gardées dans les réglages de l'application
 class QSettings;
+class QMenu;
 
 class ShapeLibrary : public QObject {
     Q_OBJECT
@@ -24,16 +25,20 @@ public:
     QStringList names() const;
     void rename(int index, const QString& name);
     void remove(int index);
+    void renameGroup(int group, const QString& name);
+    void removeGroup(int group);
     void reset(); // pour les tests : les formes intégrées seules
     // Migrer les paramètres prédéfinis : les groupes des réglages donnés dont le nom manque ici ; rend leur nombre
     int migrateFrom(QSettings& other);
 
 signals:
     void changed();
+    void renamed(const img::ShapePreset& previous, const QString& name);
 
 private:
     ShapeLibrary();
     void save() const;
+    void saveLibrary();
     std::vector<img::ShapeGroup> groups_;
     bool edited_ = false; // liste retouchée par le Gestionnaire : gardée entière
 };
@@ -45,6 +50,7 @@ class ShapePicker : public QTreeWidget {
 public:
     explicit ShapePicker(QWidget* parent = nullptr);
     void enablePanelActions();
+    void fillMenu(QMenu& menu);
     static const img::ShapePreset* presetFromMime(const QMimeData* data);
     void choose(int group, int index); // pour les tests
 
@@ -52,9 +58,12 @@ signals:
     void chosen(const img::ShapePreset& shape);
 
 protected:
+    bool event(QEvent* e) override;
     QStringList mimeTypes() const override;
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:
     void rebuild();
+    void renameRow(QTreeWidgetItem* item);
+    void deleteRow();
 };

@@ -25301,6 +25301,37 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
+    <name>ShapePicker</name>
+    <message>
+        <source>Renommer le groupe…</source>
+        <translation>Rename Group…</translation>
+    </message>
+    <message>
+        <source>Renommer la forme…</source>
+        <translation>Rename Shape…</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe…</source>
+        <translation>Delete Group…</translation>
+    </message>
+    <message>
+        <source>Supprimer la forme…</source>
+        <translation>Delete Shape…</translation>
+    </message>
+    <message>
+        <source>Formes</source>
+        <translation>Shapes</translation>
+    </message>
+    <message>
+        <source>Supprimer la forme « %1 » ?</source>
+        <translation>Delete the shape “%1”?</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe « %1 » et ses formes ?</source>
+        <translation>Delete the group “%1” and its shapes?</translation>
+    </message>
+</context>
+<context>
     <name>ShortcutsDialog</name>
     <message>
         <source>Raccourcis clavier et menus</source>

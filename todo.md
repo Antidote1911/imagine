@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Organiser le panneau Formes.**
+**Prochain point photo — Ranger les formes.**
 
-- [ ] Renommer et supprimer directement les formes et leurs groupes.
+- [ ] Créer des groupes et réordonner les formes du panneau.
 
 ### Depuis la version 0.34.0
 
+- [x] Panneau Formes. Renommer et supprimer une forme ou un groupe.
+      Vérifications en série 129.
 - [x] Panneau Formes. Dépôt d’une forme personnalisée au pointeur sur un
       nouveau calque. Vérifications en série 128.
 
@@ -913,7 +915,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Formes. Angle du trait modifiable dans Propriétés.
 - [x] Outil Trait. Boîte de dialogue au clic.
 - [x] Panneau Formes. Déposer une forme prédéfinie sur l’image.
-- [ ] Le panneau Formes ne permet pas de renommer, supprimer ou ranger les formes.
+- [x] Panneau Formes. Renommer, supprimer une forme ou un groupe.
+- [ ] Panneau Formes. Créer un groupe et réordonner les formes.
 - [ ] L’aperçu d’une transformation manuelle ignore la sélection.
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
       panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
@@ -4968,6 +4971,15 @@ Dans les autres cas, la première est la table composite.
 - Vue tournée de 27°, en miroir et corrigée avec des pixels au rapport
   1,25. Contrôle du tracé exact et de sa couleur, d’un dépôt hors image,
   de deux dépôts successifs et de l’annulation puis du rétablissement.
+
+**Série 129.** Noms et suppression dans le panneau Formes.
+
+- Double clic, F2 et menu contextuel pour renommer une forme ou son groupe.
+  Une confirmation précède la suppression au clavier ou par le menu.
+  Les sélecteurs des outils et des filtres restent en lecture seule.
+- Contrôle du nom dans le sélecteur et les préférences, des noms vides et
+  des collisions entre groupes, du refus puis de la confirmation d’une
+  suppression et de la mise à jour des autres listes.
 
 ### PSD et PSB, ce qui reste
 

@@ -1235,6 +1235,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Drag a thumbnail from the **Shapes** panel onto the image to create a
   shape layer centered where you drop it. The shape keeps its proportions
   and uses the shape tool’s fill color. Your current tool stays active.
+- In **Shapes**, double-click a shape or group to rename it, or select it
+  and press **F2**. Press **Delete** and confirm to remove it. Deleting a
+  group removes its shapes from the library. Existing shape layers stay in
+  the document.
 - With the **Line** tool, click without dragging to set the length, angle
   and weight. The click places the start of the line. Select **From Center**
   to place its midpoint there instead. If a line is active, the dialog starts

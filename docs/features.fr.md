@@ -1354,6 +1354,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Faites glisser une vignette du panneau **Formes** sur l’image pour créer
   un calque de forme centré au point de dépôt. La forme garde ses proportions
   et prend la couleur de fond de l’outil de forme. L’outil en cours reste actif.
+- Dans le panneau **Formes**, double-cliquez sur une forme ou un groupe
+  pour le renommer, ou sélectionnez-le et appuyez sur **F2**. La touche
+  **Suppr** demande confirmation. Supprimer un groupe retire aussi ses formes
+  de la bibliothèque. Les formes déjà dessinées restent dans le document.
 - Avec l’outil **Trait**, cliquez sans glisser pour saisir la longueur,
   l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
   du centre** pour placer son milieu à cet endroit. Si un trait est actif,

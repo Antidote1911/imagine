@@ -17661,6 +17661,63 @@ private slots:
         c->cancelTransform();
     }
 
+    void organizeShapePanel()
+    {
+        auto& library = ShapeLibrary::instance();
+        library.reset();
+        const auto initial = library.groups();
+        QVERIFY(initial.size() >= 2 && initial.front().items.size() > 1);
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+        QVERIFY(panel);
+        ShapePicker picker;
+        const auto first = [&] { return panel->topLevelItem(0)->child(0); };
+        const auto count = int(initial[0].items.size());
+        const auto name = QStringLiteral("Cœur bleu");
+        panel->choose(0, 0);
+        panel->setCurrentItem(first());
+        QMenu actions;
+        panel->fillMenu(actions);
+        QVERIFY(actions.findChild<QAction*>(QStringLiteral("renameShapePreset")));
+        QVERIFY(actions.findChild<QAction*>(QStringLiteral("deleteShapePreset")));
+        QVERIFY(first()->flags() & Qt::ItemIsEditable);
+        QVERIFY(!(picker.topLevelItem(0)->child(0)->flags() & Qt::ItemIsEditable));
+        first()->setText(0, QStringLiteral("  Cœur bleu "));
+        QTRY_COMPARE(library.names().front(), name);
+        QCOMPARE(picker.topLevelItem(0)->child(0)->text(0), name);
+        QCOMPARE(QString::fromStdString(ToolState::customShape(w.tools().shape).name), name);
+        panel->topLevelItem(0)->setText(0, QStringLiteral("Favoris"));
+        QTRY_COMPARE(library.groups().front().name, std::string("Favoris"));
+        QCOMPARE(picker.topLevelItem(0)->text(0), QStringLiteral("Favoris"));
+        panel->topLevelItem(0)->setText(0, panel->topLevelItem(1)->text(0));
+        QTRY_COMPARE(panel->topLevelItem(0)->text(0), QStringLiteral("Favoris"));
+        first()->setText(0, QStringLiteral("   "));
+        QTRY_COMPARE(first()->text(0), name);
+        const auto saved = QSettings().value(QStringLiteral("shapes/library")).toStringList();
+        QVERIFY(!saved.isEmpty() && saved.front().startsWith(QStringLiteral("Favoris\tCœur bleu\t")));
+        const auto remove = [&](QTreeWidgetItem* item, bool yes) {
+            panel->setCurrentItem(item);
+            QTimer::singleShot(0, this, [yes] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            });
+            QTest::keyClick(panel, Qt::Key_Delete);
+        };
+        remove(first(), false);
+        QCOMPARE(panel->topLevelItem(0)->childCount(), count);
+        remove(first(), true);
+        QCOMPARE(panel->topLevelItem(0)->childCount(), count - 1);
+        QVERIFY(library.groups()[0].items.front().path == initial[0].items[1].path);
+        remove(panel->topLevelItem(0), true);
+        QCOMPARE(library.groups().size(), initial.size() - 1);
+        QCOMPARE(library.groups()[0].name, initial[1].name);
+        QCOMPARE(picker.topLevelItemCount(), int(initial.size()) - 1);
+        library.reset();
+    }
+
     void dropShapePreset()
     {
         MainWindow w;

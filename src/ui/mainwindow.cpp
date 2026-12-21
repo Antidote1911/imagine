@@ -1563,6 +1563,13 @@ void MainWindow::createDocks()
     auto* shapes = new ShapePicker;
     shapes->setObjectName(QStringLiteral("shapesPanel"));
     shapes->enablePanelActions();
+    connect(&ShapeLibrary::instance(), &ShapeLibrary::renamed, this, [this](const img::ShapePreset& previous, const QString& name) {
+        for (auto* settings : {&tools_.shape, &tools_.frame.s}) {
+            auto& selected = settings->custom;
+            if (selected && selected->name == previous.name && selected->path == previous.path) selected->name = name.toStdString();
+        }
+        optionsBar_->refresh();
+    });
     connect(shapes, &ShapePicker::chosen, this, [this](const img::ShapePreset& shape) {
         tools_.shape.custom = shape;
         setTool(Tool::CustomShape);

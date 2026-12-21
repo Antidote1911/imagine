@@ -1,6 +1,10 @@
 #include "shapepicker.h"
 
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
+#include <QSignalBlocker>
 #include <QPainter>
 #include <QSet>
 #include <QSettings>
@@ -127,14 +131,16 @@ QStringList ShapeLibrary::names() const
 void ShapeLibrary::rename(int index, const QString& name)
 {
     const QString text = name.trimmed();
-    if (text.isEmpty()) return;
+    if (text.isEmpty() || text.contains(QLatin1Char('\t'))) return;
     for (img::ShapeGroup& g : groups_) {
         if (index < static_cast<int>(g.items.size())) {
             if (index < 0) return;
-            g.items[static_cast<size_t>(index)].name = text.toStdString();
-            edited_ = true;
-            save();
-            emit changed();
+            auto& shape = g.items[static_cast<size_t>(index)];
+            if (shape.name == text.toStdString()) return;
+            const auto previous = shape;
+            shape.name = text.toStdString();
+            emit renamed(previous, text);
+            saveLibrary();
             return;
         }
         index -= static_cast<int>(g.items.size());
@@ -149,13 +155,35 @@ void ShapeLibrary::remove(int index)
             if (index < 0) return;
             g.items.erase(g.items.begin() + index);
             if (g.items.empty()) groups_.erase(groups_.begin() + static_cast<std::ptrdiff_t>(gi));
-            edited_ = true;
-            save();
-            emit changed();
+            saveLibrary();
             return;
         }
         index -= static_cast<int>(g.items.size());
     }
+}
+
+void ShapeLibrary::saveLibrary()
+{
+    edited_ = true;
+    save();
+    emit changed();
+}
+
+void ShapeLibrary::renameGroup(int group, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (group < 0 || group >= int(groups_.size()) || text.isEmpty() || text.contains(QLatin1Char('\t'))) return;
+    // Le format de réglages identifie les groupes par leur nom. Ne pas en fusionner deux au redémarrage.
+    if (std::any_of(groups_.begin(), groups_.end(), [&](const auto& g) { return g.name == text.toStdString(); })) return;
+    groups_[group].name = text.toStdString();
+    saveLibrary();
+}
+
+void ShapeLibrary::removeGroup(int group)
+{
+    if (group < 0 || group >= int(groups_.size())) return;
+    groups_.erase(groups_.begin() + group);
+    saveLibrary();
 }
 
 void ShapeLibrary::reset()
@@ -216,6 +244,94 @@ void ShapePicker::enablePanelActions()
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
     setDefaultDropAction(Qt::CopyAction);
+    setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setExpandsOnDoubleClick(false);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    rebuild();
+    connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
+        auto* item = itemAt(at);
+        if (!item) return;
+        setCurrentItem(item);
+        QMenu menu(this);
+        fillMenu(menu);
+        menu.exec(viewport()->mapToGlobal(at));
+    });
+    connect(this, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item) { editItem(item); });
+    connect(this, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item) {
+        // Fermer l’éditeur avant que le changement de bibliothèque ne reconstruise toutes les listes.
+        const QPersistentModelIndex index = indexFromItem(item);
+        QMetaObject::invokeMethod(this, [this, index] {
+            if (index.isValid()) renameRow(itemFromIndex(index));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void ShapePicker::fillMenu(QMenu& menu)
+{
+    const auto* item = currentItem();
+    if (!item || !dragEnabled()) return;
+    const bool group = !item->parent();
+    menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer la forme…"), this, [this] {
+        if (currentItem()) editItem(currentItem());
+    })->setObjectName(QStringLiteral("renameShapePreset"));
+    menu.addAction(group ? tr("Supprimer le groupe…") : tr("Supprimer la forme…"), this, &ShapePicker::deleteRow)
+        ->setObjectName(QStringLiteral("deleteShapePreset"));
+}
+
+namespace {
+
+int flatIndex(QTreeWidgetItem* item)
+{
+    const auto* tree = item->treeWidget();
+    auto* parent = item->parent();
+    int index = parent->indexOfChild(item);
+    for (int i = 0; i < tree->indexOfTopLevelItem(parent); ++i)
+        index += tree->topLevelItem(i)->childCount();
+    return index;
+}
+
+} // namespace
+
+void ShapePicker::renameRow(QTreeWidgetItem* item)
+{
+    const QString text = item->text(0).trimmed();
+    auto& library = ShapeLibrary::instance();
+    const QPersistentModelIndex index = indexFromItem(item);
+    const int group = indexOfTopLevelItem(item->parent() ? item->parent() : item);
+    const int row = item->parent() ? item->parent()->indexOfChild(item) : -1;
+    if (row < 0) library.renameGroup(group, text);
+    else library.rename(flatIndex(item), text);
+    if (index.isValid()) rebuild(); // nom vide, inchangé ou déjà pris
+    if (auto* folder = topLevelItem(group)) setCurrentItem(row < 0 ? folder : folder->child(row));
+}
+
+void ShapePicker::deleteRow()
+{
+    auto* item = currentItem();
+    if (!item) return;
+    const QPersistentModelIndex index = currentIndex();
+    const QString question = item->parent() ? tr("Supprimer la forme « %1 » ?") : tr("Supprimer le groupe « %1 » et ses formes ?");
+    if (QMessageBox::question(this, tr("Formes"), question.arg(item->text(0)), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes ||
+        !index.isValid()) return;
+    if (item->parent()) ShapeLibrary::instance().remove(flatIndex(item));
+    else ShapeLibrary::instance().removeGroup(indexOfTopLevelItem(item));
+}
+
+bool ShapePicker::event(QEvent* e)
+{
+    if (dragEnabled() && state() != QAbstractItemView::EditingState && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)) {
+        const auto* key = static_cast<QKeyEvent*>(e);
+        const bool rename = key->key() == Qt::Key_F2;
+        if (!key->modifiers() && (rename || key->key() == Qt::Key_Delete || key->key() == Qt::Key_Backspace)) {
+            e->accept();
+            if (e->type() == QEvent::KeyPress && !key->isAutoRepeat() && currentItem()) {
+                if (rename) editItem(currentItem());
+                else deleteRow();
+            }
+            return true;
+        }
+    }
+    return QTreeWidget::event(e);
 }
 
 QStringList ShapePicker::mimeTypes() const { return {QLatin1String(kShapeMime)}; }
@@ -239,6 +355,7 @@ const img::ShapePreset* ShapePicker::presetFromMime(const QMimeData* data)
 
 void ShapePicker::rebuild()
 {
+    const QSignalBlocker block(this);
     QSet<QString> open;
     for (int g = 0; g < topLevelItemCount(); ++g)
         if (topLevelItem(g)->isExpanded()) open.insert(topLevelItem(g)->text(0));
@@ -247,10 +364,11 @@ void ShapePicker::rebuild()
     const auto& groups = ShapeLibrary::instance().groups();
     for (size_t g = 0; g < groups.size(); ++g) {
         auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups[g].name)});
-        group->setFlags(Qt::ItemIsEnabled);
+        group->setFlags(dragEnabled() ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemFlags(Qt::ItemIsEnabled));
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::ShapePreset& s = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(s.name)});
+            if (dragEnabled()) item->setFlags(item->flags() | Qt::ItemIsEditable);
             item->setIcon(0, shapeIcon(s.path, iconSize()));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
         }
