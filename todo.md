@@ -142,6 +142,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Fresque. Les contrastes sont mesurés avant le lissage et la couleur reste celle
       du pixel d’origine. Les 750 rendus de la série 25 correspondent à Photoshop au pixel près.
 
+- [x] Réticulation sans grain. Les 574 rendus de la série 26, dont les neuf essais
+      en couleur, correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2836,6 +2839,54 @@ les cinq grandes mires passe de 14,25 sur 255 dans `2f4420f` à zéro. Les 750 r
 Le PSD dynamique de la série 8 conserve le détail réglé à 4 en .imagine, PSD et PSB.
 En revenant à 8 dans Photoshop, le PNG et le composite retrouvent l’image initiale.
 
+**Série 26.** Réticulation sans grain. Les cinq mires de la série 17 reçoivent chacune
+81 couples de niveaux à densité nulle. L’essai des textures s’est interrompu pendant
+la partie avec grain dans Photoshop sous Wine. Journal dans `serie26/tentative-textures`.
+Les deux demi-séries ont abouti séparément sur la même source, vérifiée au pixel près.
+
+```bash
+banc="$outil/mesures/reticulation-contours"
+for lot in gamme gamme1 gamme2 formes zero papier-banc couleurs
+do
+    lanceur="$banc/$lot/banc"
+    mesure="$banc/mesurer"
+    case "$lot" in
+        gamme) lanceur="$banc/banc"; mires="rvb transitions rampe coins" ;;
+        gamme1|gamme2) mires=textures ;;
+        formes) mires="temoin carre gris seuils obliques fond bandes dependance pigment nuance" ;;
+        zero) mires=couples ;;
+        papier-banc) mires=papier ;;
+        couleurs) mires=rvb; mesure="$banc/mesurer-couleurs" ;;
+    esac
+    for mire in $mires
+    do
+        case "$mire" in
+            temoin|carre|gris|seuils|obliques) source="$outil/mesures/encres/$mire.png" ;;
+            fond|bandes|dependance|pigment|nuance) source="$outil/mesures/lavis/$mire.png" ;;
+            papier|couples) source="$banc/$mire.png" ;;
+            *) source="$sortie/craie-$mire/original.png" ;;
+        esac
+        cible="$sortie/reticulation-$lot-$mire"
+        "$lanceur" galerie "$source" "$cible" || break 2
+        "$mesure" "$cible" > "$cible.csv" || break 2
+    done
+done
+```
+
+La médiane sur 9 × 9 précède les deux seuils de l’histogramme. Elle efface un trait
+isolé de quatre pixels et garde celui de cinq. Les 256 gris de la série 15 déterminent
+les tons du papier. Les 4 352 transitions de la mire de couples isolent le mélange avec
+le deuxième gris le plus clair sur neuf. Le gain de 20 % intervient avant la première
+accentuation, puis après la seconde. Chaque moyenne sur 2 × 2 relit la marge de l’image.
+
+Dans les 405 essais principaux à densité nulle, l’écart moyen par canal passe de 10,77
+sur 255 dans `388b1d4` à zéro. Les 100 rendus de formes, les mires de couples et de papier,
+les neuf essais en couleur et les 58 contrôles de la série 15 portent le total à 574
+comparaisons identiques au pixel près. Les couleurs de premier plan et d’arrière-plan sont
+celles de la série 20. Sur le PSD de la série 15, le niveau de premier plan réglé à 18
+survit aux enregistrements .imagine, PSD et PSB. Photoshop retrouve l’image initiale
+après retour à 40. Les 105 rendus avec grain restent inchangés à ce stade.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2845,7 +2896,8 @@ En revenant à 8 dans Photoshop, le PNG et le composite retrouvent l’image ini
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
-- [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
+- [x] Réticulation. Les contours à densité nulle sont vérifiés en série 26.
+- [ ] Réticulation avec grain. Affiner les tons aux niveaux 0 et 25 et le contraste des grains.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large.

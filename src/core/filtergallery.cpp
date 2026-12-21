@@ -1659,9 +1659,88 @@ std::array<ReticulationTone, 256> reticulationTones(float density)
     return result;
 }
 
+// Chacun des deux passages gagne 20 % avec arrondi à l'octet.
+// Au second passage le gain vient après l'accentuation, avant le lissage.
+int reticulationGain(int v) { return std::clamp((6 * v + 2) / 5, 0, 255); }
+
+std::vector<uint8_t> reticulationPass(const std::vector<uint8_t>& src, int w, int h, int gain)
+{
+    const int stride = w + 3;
+    std::vector<uint8_t> result(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const auto sharpen = [&](size_t i) {
+            const int d = 4 * src[i] - src[i - 1] - src[i + 1] - src[i - stride] - src[i + stride];
+            const int v = src[i] + gain * d;
+            return gain == 1 ? std::clamp(v, 0, 255) : reticulationGain(v);
+        };
+        int previous = 0;
+        for (int x = 0; x <= w; ++x) {
+            const size_t j = (y + 1) * stride + x + 1;
+            const int column = sharpen(j) + sharpen(j + stride);
+            if (x > 0) result[y * w + x - 1] = static_cast<uint8_t>((previous + column) / 4);
+            previous = column;
+        }
+    });
+    return result;
+}
+
+void reticulationEdges(Win& win, const Effect& e, const std::vector<uint8_t>& levels)
+{
+    // Les 256 gris de la série 15 donnent ces tons avant les deux gains.
+    // Les paliers et les deux légers retours en arrière sont reproductibles.
+    static constexpr uint8_t paper[256] = {
+          0,   0,   1,   2,   2,   3,   4,   5,   5,   6,   7,   7,   8,   9,   9,  10,
+         11,  11,  12,  13,  13,  14,  15,  15,  16,  16,  17,  18,  18,  19,  19,  20,
+         20,  21,  22,  22,  23,  23,  25,  25,  26,  26,  27,  27,  28,  28,  29,  29,
+         30,  30,  31,  32,  32,  33,  33,  34,  34,  35,  35,  35,  37,  37,  38,  38,
+         38,  39,  39,  40,  41,  41,  41,  42,  42,  42,  44,  44,  44,  45,  45,  45,
+         47,  47,  47,  47,  48,  49,  49,  49,  50,  50,  51,  51,  52,  52,  53,  53,
+         53,  53,  54,  55,  55,  55,  56,  56,  57,  58,  58,  58,  59,  59,  59,  60,
+         60,  60,  61,  61,  62,  62,  63,  63,  64,  64,  64,  65,  65,  65,  66,  66,
+         67,  67,  68,  68,  69,  69,  69,  70,  70,  71,  71,  71,  72,  72,  72,  73,
+         73,  73,  74,  74,  75,  75,  75,  76,  76,  77,  77,  77,  78,  78,  79,  79,
+         80,  80,  80,  81,  81,  82,  82,  82,  83,  83,  84,  84,  85,  85,  85,  86,
+         86,  87,  87,  87,  88,  89,  89,  89,  90,  90,  91,  91,  92,  92,  92,  93,
+         94,  93,  94,  94,  95,  96,  96,  96,  97,  97,  98,  98,  99,  99, 100, 100,
+        101, 101, 102, 102, 103, 103, 104, 104, 105, 105, 106, 106, 107, 107, 107, 108,
+        109, 109, 110, 110, 111, 111, 112, 112, 113, 113, 114, 114, 115, 116, 116, 116,
+        118, 118, 119, 118, 120, 120, 121, 121, 122, 122, 123, 123, 125, 125, 126, 128,
+    };
+    // Les deux moyennes paires relisent chacune un voisin à gauche et
+    // en haut. La seconde valeur la plus claire sur neuf élargit l'encre.
+    const int w = win.w + 6, h = win.h + 6, stride = w + 2;
+    std::vector<uint8_t> source(static_cast<size_t>(stride) * (h + 2));
+    parallelFor(static_cast<size_t>(h + 2), [&](size_t y) {
+        const auto* row = levels.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - 5, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < stride; ++x) source[y * stride + x] = paper[row[std::clamp(x - 5, 0, win.w - 1)]];
+    });
+    auto ink = squareRank(source, w, h, 3, 7);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        for (int x = 0; x < w; ++x) {
+            const int v = source[(y + 1) * stride + x + 1], peak = ink[y * w + x];
+            // Le ton le plus clair contribue moins près du blanc.
+            const int weight = 191 - (3 * peak + 3) / 4;
+            const int deposit = (v * (255 - weight) + peak * weight) / 255;
+            ink[y * w + x] = static_cast<uint8_t>(reticulationGain(deposit));
+        }
+    });
+    const auto first = reticulationPass(ink, win.w + 3, win.h + 3, 1);
+    const auto result = reticulationPass(first, win.w, win.h, 2);
+    each(win, [&](size_t i, int, int) { win.c[i] = galleryMix(e.foreground, e.background, result[i]); });
+}
+
 void reticulation(Win& win, const Effect& e)
 {
     const float density = e.get("density");
+    if (density == 0) {
+        // Les traits isolés jusqu'à quatre pixels disparaissent avant que
+        // les niveaux de noir et de blanc soient mesurés sur toute l'image.
+        auto levels = squareRank(paddedPlane(win, 9, 0, sketchTone), win.w, win.h, 9, 40);
+        const auto ramp = toneRamp(levels, [](uint8_t v) { return v; }, e.get("foregroundLevel"), e.get("backgroundLevel"));
+        for (auto& v : levels) v = ramp[v];
+        reticulationEdges(win, e, levels);
+        return;
+    }
     const auto curve = reticulationTones(density);
     std::vector<float> tone(win.c.size());
     each(win, [&](size_t i, int, int) {
@@ -1693,28 +1772,23 @@ void reticulation(Win& win, const Effect& e)
     }();
     const float p = std::clamp(density / 50, 0.012f, 0.988f);
     const int stride = win.w + 6;
-    std::vector<uint8_t> dots;
-    if (density > 0) {
-        dots.resize(static_cast<size_t>(stride) * (win.h + 6));
-        parallelFor(static_cast<size_t>(win.h + 6), [&](size_t y) {
-            for (int x = 0; x < stride; ++x)
-                dots[y * stride + x] = hash01(win.x0 + x - 3, win.y0 + static_cast<int>(y) - 3, 0, 171) < p;
-        });
-    }
+    std::vector<uint8_t> dots(static_cast<size_t>(stride) * (win.h + 6));
+    parallelFor(static_cast<size_t>(win.h + 6), [&](size_t y) {
+        for (int x = 0; x < stride; ++x)
+            dots[y * stride + x] = hash01(win.x0 + x - 3, win.y0 + static_cast<int>(y) - 3, 0, 171) < p;
+    });
     const float norm = 0.001f / std::sqrt(p * (1 - p));
     each(win, [&](size_t i, int x, int y) {
         float value = tone[i] + 1.25f * (tone[i] - blurred[i]);
-        if (!dots.empty()) {
-            const auto* start = dots.data() + static_cast<size_t>(y - win.y0) * stride + (x - win.x0);
-            int sum = 0;
-            for (int dy = 0; dy < 7; ++dy) {
-                const auto* row = start + static_cast<size_t>(dy) * stride;
-                const auto* weight = weights[std::abs(dy - 3)];
-                sum += row[3] * weight[0];
-                for (int dx = 1; dx <= 3; ++dx) sum += (row[3 - dx] + row[3 + dx]) * weight[dx];
-            }
-            value += curve[levels[i]].spread * norm * (static_cast<float>(sum) - weightSum * p);
+        const auto* start = dots.data() + static_cast<size_t>(y - win.y0) * stride + (x - win.x0);
+        int sum = 0;
+        for (int dy = 0; dy < 7; ++dy) {
+            const auto* row = start + static_cast<size_t>(dy) * stride;
+            const auto* weight = weights[std::abs(dy - 3)];
+            sum += row[3] * weight[0];
+            for (int dx = 1; dx <= 3; ++dx) sum += (row[3 - dx] + row[3 + dx]) * weight[dx];
         }
+        value += curve[levels[i]].spread * norm * (static_cast<float>(sum) - weightSum * p);
         win.c[i] = mix(e.foreground, e.background, clamp01(std::round(value) / 255));
     });
 }

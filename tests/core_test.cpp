@@ -22300,6 +22300,31 @@ void testFilterGallery()
         auto p = line();
         constexpr int levels[] = {0, 55, 96, 136, 185};
         for (int j = 0; j < 5; ++j) CHECK(int(std::lround(255 * p[4 * (j * 16 + 8)])) == levels[j]);
+        // La médiane précède le calcul des niveaux. Un point blanc
+        // isolé ne doit pas réduire le contraste du reste du document.
+        const auto initial = src;
+        for (int j = 0; j < w; ++j) std::fill_n(&src[j * 4], 3, (j < 40 ? 32.f : 192.f) / 255);
+        const auto step = line();
+        CHECK(step[4 * 40] == 127.f / 255 && step[4 * 41] == 1);
+        CHECK(step[4 * 42] == 161.f / 255 && step[4 * 43] == 126.f / 255);
+        std::fill_n(&src[4 * 60], 3, 1.f);
+        CHECK(line() == step);
+        // Les traits de quatre pixels disparaissent sur les deux axes.
+        // Le cinquième fait apparaître deux liserés autour du trait.
+        for (int j = 0; j < w; ++j) {
+            const int v = j < 12 ? 0 : j >= 68 ? 255 : 160;
+            std::fill_n(&src[j * 4], 3, float(v) / 255);
+        }
+        const auto flat = line();
+        for (int j = 36; j < 40; ++j) std::fill_n(&src[j * 4], 3, 196.f / 255);
+        CHECK(line() == flat);
+        std::fill_n(&src[40 * 4], 3, 196.f / 255);
+        const auto stripe = line();
+        CHECK(stripe[4 * 35] == 86.f / 255 && stripe[4 * 37] == 166.f / 255);
+        auto vertical = src;
+        g::apply({e}, vertical, 1, w, -3, 5, {-3, 5, 1, w});
+        CHECK(vertical == stripe);
+        src = initial;
         e.set("foregroundLevel", 25);
         CHECK(line()[4 * 24] == 0);
         e.set("backgroundLevel", 25);
