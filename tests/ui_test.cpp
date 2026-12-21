@@ -38794,6 +38794,92 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(44, 44), source.pixel(44, 44));
     }
 
+    void smartRadialBlur()
+    {
+        MainWindow w;
+        auto* s = w.newDocument(180, 130, true)->session();
+        const img::Rect box{20, 32, 96, 64};
+        s->editLayers([&](img::Document& d) {
+            auto& pixels = d.layer(d.addLayer("Mire")).pixels;
+            pixels.fillRect(box, {0, 0, 0, 255});
+            pixels.fillRect({68, 32, 48, 64}, {255, 255, 255, 255});
+            return true;
+        }, QStringLiteral("Mire"));
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(0, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        const int layer = s->doc().active();
+        const auto active = [&]() -> const img::Layer& { return s->doc().layer(layer); };
+        QVERIFY(active().smart);
+        std::vector<std::string> values, details;
+        modal([&](QDialog* dlg) {
+            auto* center = dlg->findChild<QWidget*>("radialCenter");
+            QVERIFY(center);
+            dlg->findChild<QDoubleSpinBox*>("radialAmount")->setValue(75);
+            dlg->findChild<QRadioButton*>("radialZoom")->click();
+            QTest::mouseClick(center, Qt::LeftButton, {}, QPoint(31, 79));
+            ActionsPanel::captureDialog(dlg, values, details);
+            QCOMPARE(values.size(), size_t(9));
+            QCOMPARE(values.back(), std::string("l:[0.234375,0.609375]"));
+            QTest::keyClick(center, Qt::Key_Home);
+            ActionsPanel::applyDialog(dlg, values);
+            QCOMPARE(dlg->findChild<QLineEdit*>("radialPosition")->text(), QStringLiteral("[0.234375,0.609375]"));
+            dlg->accept();
+        });
+        cmd("filter.blur.radialBlur")->trigger();
+        QCOMPARE(active().smart->filters.size(), size_t(1));
+        // Les couleurs de dessin suivent les réglages de la boîte dans Imagine.
+        const auto& recorded = active().smart->filters[0].values;
+        QVERIFY(recorded.size() >= values.size() && std::equal(values.begin(), values.end(), recorded.begin()));
+        QVERIFY(active().pixelAt(69, 64).r < 155);
+        const auto rendered = s->render();
+        const auto edit = [&](QDialog* dlg) {
+            auto* position = dlg->findChild<QLineEdit*>("radialPosition");
+            QVERIFY(position);
+            QCOMPARE(position->text(), QStringLiteral("[0.234375,0.609375]"));
+            QTest::keyClick(dlg->findChild<QWidget*>("radialCenter"), Qt::Key_Home);
+            QCOMPARE(position->text(), QStringLiteral("[0.5,0.5]"));
+            dlg->reject();
+        };
+        modal(edit);
+        w.editSmartFilter(layer, 0);
+        QCOMPARE(s->render(), rendered);
+        values.front() = "-"; // Aucun champ Aperçu dans le descripteur PSD.
+        QTemporaryDir directory;
+        for (const auto& ext : {QStringLiteral("psd"), QStringLiteral("psb")}) {
+            const QString file = directory.filePath(QStringLiteral("radial.") + ext);
+            QString error;
+            QVERIFY2(psdfiles::write(file, s->doc(), error, nullptr, true), qPrintable(error));
+            QVERIFY(w.openFile(file));
+            auto* reopened = w.currentSession();
+            reopened->setActiveLayer(layer);
+            const auto& object = reopened->doc().layer(layer);
+            QVERIFY(object.smart && object.smart->filters.size() == 1 && object.smart->filters[0].fn);
+            QVERIFY(object.smart->filters[0].values == values);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QVERIFY(reopened->render() != rendered);
+            cmd("layer.smartFilter.disableSmartFilters")->trigger();
+            QCOMPARE(reopened->render(), rendered);
+            modal(edit);
+            w.editSmartFilter(layer, 0);
+            reopened->markSaved(file);
+            cmd("file.close")->trigger();
+            QCOMPARE(w.currentSession(), s);
+        }
+        img::Layer copy = active();
+        QVERIFY(img::transformSmartObject(copy, img::homographyOf(img::Affine::translation(39, -23))));
+        for (int y = box.y; y < box.bottom(); ++y)
+            for (int x = box.x; x < box.right(); ++x)
+                QVERIFY(copy.pixelAt(x + 39, y - 23) == active().pixelAt(x, y));
+    }
+
     void radialBlurCenter()
     {
         QSettings prefs;

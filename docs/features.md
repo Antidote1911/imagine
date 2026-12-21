@@ -897,6 +897,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Filter › Blur › Radial Blur**, the **Blur Center** box shows the paths for Spin or Zoom.
   Change Amount to adjust their length. Click or drag inside the box to place the center.
   Use the arrow keys to fine-tune its position and **Home** to recenter it.
+  Actions and Smart Filters remember the center. It moves with the Smart Object and remains
+  editable when you reopen a PSD or PSB file.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
   change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.

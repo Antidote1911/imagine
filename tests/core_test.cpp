@@ -21373,6 +21373,50 @@ static void testPsdSmartFilters()
         unknown("Autr", psd::Value::integer(1));
     }
 
+    // Photoshop 28.1. RdlB contient un centre normalisé, même à la position par défaut.
+    {
+        SmartFilter blur;
+        blur.command = "filter.blur.radialBlur";
+        blur.values = {"-", "s:35", "r:35", "b:0", "b:1", "b:0", "b:1", "b:0"};
+        const auto old = psd::filterToItem(blur);
+        CHECK(old && old->obj("Fltr") && !old->obj("Fltr")->get("Cntr"));
+        if (!old) return;
+        CHECK(psd::filterFromItem(*old).values == blur.values);
+        blur.values.push_back("l:[0.234375,0.609375]");
+        const auto item = psd::filterToItem(blur);
+        CHECK(item && item->obj("Fltr") && item->obj("Fltr")->obj("Cntr"));
+        if (!item || !item->obj("Fltr") || !item->obj("Fltr")->obj("Cntr")) return;
+        const auto& params = *item->obj("Fltr");
+        const auto& point = *params.obj("Cntr");
+        CHECK(params.classId == "RdlB" && point.classId == "Pnt ");
+        CHECK(point.number("Hrzn") == 0.234375 && point.number("Vrtc") == 0.609375);
+        psd::Writer output;
+        psd::writeDescriptor(output, *item);
+        psd::Reader input(output.out);
+        const auto back = psd::filterFromItem(psd::readDescriptor(input));
+        CHECK(back.command == blur.command && back.values == blur.values);
+        const auto unknown = [&](psd::Descriptor pos) {
+            auto bad = *item;
+            auto fx = params;
+            fx.set("Cntr", psd::Value::obj(std::move(pos)));
+            bad.set("Fltr", psd::Value::obj(std::move(fx)));
+            const auto kept = psd::filterFromItem(bad);
+            CHECK(kept.command == "psd.unsupportedFilter" && psd::filterToItem(kept).has_value());
+        };
+        auto invalid = point;
+        invalid.set("Hrzn", psd::Value::integer(0));
+        unknown(invalid);
+        invalid.set("Hrzn", psd::Value::dbl(-0.2));
+        unknown(invalid);
+        invalid = point;
+        invalid.with("Autr", psd::Value::dbl(0.5));
+        unknown(invalid);
+        for (const char* bad : {"l:[0.5]", "l:[1.1,0]", "l:[0,null]", "s:0.5"}) {
+            blur.values.back() = bad;
+            CHECK(!psd::filterToItem(blur));
+        }
+    }
+
     // Photocraft, smart_map/tests.rs. Le filtre Photoshop mesure son centre dans l’objet placé.
     for (int i = 0; i < 4; ++i) {
         SmartFilter halo;

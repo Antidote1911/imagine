@@ -25,11 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Flou radial dynamique.**
+**Prochain point photo — Netteté optimisée.**
 
-- [ ] Conserver le centre du flou dans les actions et les filtres dynamiques PSD et PSB.
+- [ ] Régler séparément l’estompage de la netteté dans les tons foncés et les tons clairs.
 
 ### Après la préparation de la version 0.32.0
+
+- [x] Flou radial. Conserver le centre dans les actions et les filtres
+      dynamiques PSD et PSB. Vérifications en série 95.
 
 - [x] Onde. Régler séparément l’échelle horizontale et l’échelle verticale
       de 1 à 100 %. Vérifications en série 94.
@@ -4456,6 +4459,18 @@ de chaque ligne et de chaque colonne.
 - À 100 % sur les deux axes, les 72 variantes de contrôle produisent les
   mêmes pixels qu’avant, à l’octet près. Tests d’échelle par axe dans une
   sélection, du filtre dynamique, de la mémorisation et de l’annulation.
+
+**Série 95.** Filtre › Flou › Flou radial. Les actions et les filtres
+dynamiques mémorisent la position du centre. Le rendu sur un objet
+dynamique rapporte les coordonnées au contenu placé avant filtrage.
+
+- Trois PSD de Photoshop 28.1 avec une, deux puis trois occurrences du
+  filtre. Relecture des six centres dans Imagine après enregistrement
+  en PSD et en PSB. Photoshop a conservé les trois positions du dernier
+  document en réenregistrant chacun des deux formats.
+- Rappel du centre par une action, réouverture du filtre, annulation et
+  déplacement de l’objet. Les anciens fichiers Imagine sans position
+  utilisent le milieu. Un descripteur de point inconnu reste intact.
 
 ### PSD et PSB, ce qui reste
 

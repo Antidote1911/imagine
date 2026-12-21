@@ -536,11 +536,52 @@ Choice addChoice(AdjustDialog& dlg, const QString& title, const QStringList& lab
     return c;
 }
 
+// Les actions et les filtres dynamiques relisent les champs de la boîte dans leur
+// ordre de création. Ajouter la position après les réglages des anciennes versions.
+class FilterCenter : public QWidget {
+public:
+    explicit FilterCenter(std::function<void()> moved) : moved_(std::move(moved)) {}
+    QPointF center() const { return center_; }
+    void record(QDialog& dlg, const QString& name)
+    {
+        state_ = new QLineEdit(&dlg);
+        state_->setObjectName(name);
+        state_->hide();
+        store();
+        connect(state_, &QLineEdit::textChanged, this, [this](const QString& text) {
+            const auto v = QJsonDocument::fromJson(text.toUtf8()).array();
+            if (v.size() == 2 && v[0].isDouble() && v[1].isDouble()) setCenter({v[0].toDouble(), v[1].toDouble()});
+            else store();
+        });
+    }
+
+protected:
+    void setCenter(QPointF c)
+    {
+        const auto old = center_;
+        center_ = QPointF(std::clamp(c.x(), 0.0, 1.0), std::clamp(c.y(), 0.0, 1.0));
+        store();
+        if (center_ == old) return;
+        update();
+        moved_();
+    }
+
+private:
+    void store()
+    {
+        const QSignalBlocker block(state_);
+        state_->setText(QString::fromUtf8(QJsonDocument(QJsonArray{center_.x(), center_.y()}).toJson(QJsonDocument::Compact)));
+    }
+    QLineEdit* state_ = nullptr;
+    QPointF center_{0.5, 0.5};
+    std::function<void()> moved_;
+};
+
 // Les lignes suivent les trajectoires de prélèvement du filtre, sur une grille
 // de points repères. L’intensité et le centre restent indépendants de la qualité.
-class CenterBox : public QWidget {
+class CenterBox : public FilterCenter {
 public:
-    explicit CenterBox(std::function<void()> changed) : changed_(std::move(changed))
+    explicit CenterBox(std::function<void()> changed) : FilterCenter(std::move(changed))
     {
         setObjectName(QStringLiteral("radialCenter"));
         setAccessibleName(QObject::tr("Centre du flou"));
@@ -548,7 +589,6 @@ public:
         setCursor(Qt::CrossCursor);
         setFocusPolicy(Qt::StrongFocus);
     }
-    float cx = .5f, cy = .5f;
     void setBlur(double amount, bool zoom)
     {
         amount_ = amount;
@@ -565,7 +605,7 @@ protected:
         p.drawRect(rect().adjusted(0, 0, -1, -1));
         p.translate(1, 1);
         p.setClipRect(0, 0, 128, 128);
-        const QPointF center(cx * 128, cy * 128);
+        const QPointF center = this->center() * 128;
         p.setPen(palette().text().color());
         for (int y = 0; y <= 128; y += 8) {
             for (int x = 0; x <= 128; x += 8) {
@@ -596,7 +636,7 @@ protected:
     }
     void keyPressEvent(QKeyEvent* e) override
     {
-        QPointF pos(1 + 128 * cx, 1 + 128 * cy);
+        QPointF pos = QPointF(1, 1) + center() * 128;
         switch (e->key()) {
         case Qt::Key_Left: pos.rx() -= 1; break;
         case Qt::Key_Right: pos.rx() += 1; break;
@@ -609,17 +649,7 @@ protected:
     }
 
 private:
-    void place(QPointF pos)
-    {
-        const float x = std::clamp(float((pos.x() - 1) / 128), 0.f, 1.f);
-        const float y = std::clamp(float((pos.y() - 1) / 128), 0.f, 1.f);
-        if (cx == x && cy == y) return;
-        cx = x;
-        cy = y;
-        update();
-        changed_();
-    }
-    std::function<void()> changed_;
+    void place(QPointF pos) { setCenter((pos - QPointF(1, 1)) / 128); }
     double amount_ = 10;
     bool zoom_ = false;
 };
@@ -672,14 +702,21 @@ std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session)
     QObject::connect(zoom, &QRadioButton::toggled, center, refresh);
     QObject::connect(amount, &QDoubleSpinBox::valueChanged, center, refresh);
     refresh();
+    center->record(dlg, QStringLiteral("radialPosition"));
     const img::Rect frame = frameOf(session);
     const auto r = runFilter(dlg, session, QObject::tr("Flou radial"), [=] {
-        const float a = static_cast<float>(amount->value()), cx = center->cx, cy = center->cy;
+        const float a = static_cast<float>(amount->value()), cx = float(center->center().x()), cy = float(center->center().y());
         const img::RadialMethod m = method.index() == 1 ? img::RadialMethod::Zoom : img::RadialMethod::Spin;
         const int q = quality.index();
-        return Fn([=](img::FloatImage& px, int w, int h, int x0, int y0) {
-            img::radialBlur(px, w, h, frame.translated(-x0, -y0), a, m, q, cx, cy);
-        }, img::FilterReach::Canvas, kChannels);
+        const auto render = [=](img::Rect bounds, img::FloatImage& px, int w, int h, int x0, int y0) {
+            img::radialBlur(px, w, h, bounds.translated(-x0, -y0), a, m, q, cx, cy);
+        };
+        Fn fn(std::bind_front(render, frame), img::FilterReach::Canvas, kChannels);
+        fn.atBounds = [render](const img::FilterArea& area, const img::Mask& sel) {
+            const auto bounds = sel.empty() ? area.canvas : sel.bounds();
+            return std::bind_front(render, area.content.empty() ? bounds : area.content);
+        };
+        return fn;
     });
     if (r) {
         remember(QStringLiteral("radialAmount"), amount->value());
@@ -1243,43 +1280,22 @@ img::Layer beforeSmartFilters(const img::Layer& layer)
 namespace {
 
 // Vignette de l'image où un clic ou un glisser place le centre du halo (croix)
-class FlareCenter : public QWidget {
+class FlareCenter : public FilterCenter {
 public:
-    FlareCenter(const QImage& image, QPointF center, std::function<void()> moved)
-        : image_(image.scaled(300, 200, Qt::KeepAspectRatio, Qt::SmoothTransformation)), center_(center), moved_(std::move(moved))
+    FlareCenter(const QImage& image, std::function<void()> moved)
+        : FilterCenter(std::move(moved)), image_(image.scaled(300, 200, Qt::KeepAspectRatio, Qt::SmoothTransformation))
     {
         setObjectName(QStringLiteral("flareCenter"));
         setFixedSize(image_.isNull() ? QSize(300, 200) : image_.size());
         setCursor(Qt::CrossCursor);
     }
-    QPointF center() const { return center_; }
-    void record(QDialog& dlg)
-    {
-        state_ = new QLineEdit(&dlg);
-        state_->setObjectName(QStringLiteral("flarePosition"));
-        state_->hide();
-        store();
-        connect(state_, &QLineEdit::textChanged, this, [this](const QString& text) {
-            const auto v = QJsonDocument::fromJson(text.toUtf8()).array();
-            if (v.size() == 2 && v[0].isDouble() && v[1].isDouble()) setCenter({v[0].toDouble(), v[1].toDouble()});
-            else store();
-        });
-    }
-    void setCenter(QPointF c)
-    {
-        center_ = QPointF(std::clamp(c.x(), 0.0, 1.0), std::clamp(c.y(), 0.0, 1.0));
-        store();
-        update();
-        moved_();
-    }
-
 protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
         p.fillRect(rect(), Qt::black);
         p.drawImage(0, 0, image_);
-        const QPointF c(center_.x() * width(), center_.y() * height());
+        const QPointF c(center().x() * width(), center().y() * height());
         for (const auto& pen : {QPen(Qt::black, 3), QPen(Qt::white, 1)}) {
             p.setPen(pen);
             p.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
@@ -1293,16 +1309,8 @@ protected:
     }
 
 private:
-    void store()
-    {
-        const QSignalBlocker block(state_);
-        state_->setText(QString::fromUtf8(QJsonDocument(QJsonArray{center_.x(), center_.y()}).toJson(QJsonDocument::Compact)));
-    }
-    QLineEdit* state_ = nullptr;
     void place(QPointF p) { setCenter(QPointF(p.x() / width(), p.y() / height())); }
     QImage image_;
-    QPointF center_;
-    std::function<void()> moved_;
 };
 
 } // namespace
@@ -1329,7 +1337,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
                 }
         }
     } else preview = session->render();
-    auto* center = new FlareCenter(preview, QPointF(0.5, 0.5), [&dlg] { dlg.changed(); });
+    auto* center = new FlareCenter(preview, [&dlg] { dlg.changed(); });
     dlg.addRow(QObject::tr("Centre du halo :"), center);
     auto* lensBox = new QGroupBox(QObject::tr("Type d'objectif"));
     auto* lensLayout = new QVBoxLayout(lensBox);
@@ -1344,7 +1352,7 @@ std::optional<LastFilter> runLensFlare(QWidget* parent, Session* session)
         lensLayout->addWidget(b);
     }
     dlg.addRow(lensBox);
-    center->record(dlg);
+    center->record(dlg, QStringLiteral("flarePosition"));
     QObject::connect(lenses, &QButtonGroup::idToggled, &dlg, [&dlg](int, bool on) {
         if (on) dlg.changed();
     });

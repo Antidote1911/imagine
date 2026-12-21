@@ -992,6 +992,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Filtre › Flou › Flou radial**, le carré **Centre du flou** montre les trajectoires de
   la rotation ou du zoom. Réglez la quantité pour modifier leur longueur. Cliquez ou faites glisser
   le centre dans le carré. Utilisez les flèches pour l’ajuster et **Début** pour le recentrer.
+  Les actions et les filtres dynamiques conservent sa position. Sur un objet dynamique, le centre
+  suit le contenu quand vous le déplacez. Vous pouvez aussi le modifier après réouverture d’un PSD ou PSB.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
   Déplacez une épingle ou tournez son anneau pour régler le flou. Sur un diaphragme, les points intérieurs

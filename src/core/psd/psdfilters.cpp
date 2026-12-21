@@ -25,7 +25,7 @@ constexpr const char* kUnsupported = "psd.unsupportedFilter";
 constexpr const char* kRaw = "x:psd=";
 
 // Un champ de la boîte, dans l'ordre où ActionsPanel les relève (après la case Aperçu) :
-// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher.
+// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher, p point relatif.
 // type : « int », « dbl » ou l'unité du nombre ; le type de l'énumération pour c et r.
 struct Field {
     char kind;
@@ -57,7 +57,8 @@ const std::vector<Known>& table()
          {{'s', "Rds ", "dbl", 10}, {'s', "Thsh", "dbl", 10}, {'c', "SmBQ", "SmBQ", 1, {"SBQL", "SBQM", "SBQH"}}, {'c', "SmBM", "SmBM", 1, {"SBMN", "SBME", "SBMO"}}},
          nullptr, false, true},
         {"RdlB", 0, "Radial Blur...", "filter.blur.radialBlur",
-         {{'s', "Amnt", "int", 1}, {'r', "BlrM", "BlrM", 1, {"Spn ", "Zm  "}}, {'r', "BlrQ", "BlrQ", 1, {"Drft", "Gd  ", "Bst "}}}, nullptr, false, true},
+         {{'s', "Amnt", "int", 1}, {'r', "BlrM", "BlrM", 1, {"Spn ", "Zm  "}}, {'r', "BlrQ", "BlrQ", 1, {"Drft", "Gd  ", "Bst "}},
+          {'p', "Cntr"}}, nullptr, false, true},
         {"UnsM", 0, "Unsharp Mask...", "filter.sharpen.unsharpMask", {{'s', "Amnt", "#Prc", 1}, {'s', "Rds ", "#Pxl", 10}, {'s', "Thsh", "int", 1}}},
         {"AdNs", 0, "Add Noise...", "filter.noise.addNoise",
          {{'s', "Nose", "#Prc", 100}, {'r', "Dstr", "Dstr", 1, {"Unfr", "Gsn "}}, {'b', "Mnch"}}, "FlRs"},
@@ -217,6 +218,15 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
             if (!v || !std::isfinite(*v)) return std::nullopt;
             out.push_back("s:" + numberText(*v));
             if (f.kind == 's') out.push_back("r:" + std::to_string(std::lround(std::clamp(*v * f.k, -1e9, 1e9))));
+        } else if (f.kind == 'p') {
+            if (!d.get(f.key)) continue; // anciens fichiers Imagine, centre par défaut
+            const auto* pos = d.obj(f.key);
+            if (!pos || pos->classId != "Pnt " || pos->items.size() != 2) return {};
+            const auto* x = pos->get("Hrzn");
+            const auto* y = pos->get("Vrtc");
+            const auto valid = [](const Value* v) { return v && v->type == Value::Type::Double && v->number >= 0 && v->number <= 1; };
+            if (!valid(x) || !valid(y)) return {};
+            out.push_back("l:[" + numberText(x->number) + "," + numberText(y->number) + "]");
         } else if (f.kind == 'b') {
             const Value* v = d.get(f.key);
             if (!v || v->type != Value::Type::Boolean) return std::nullopt;
@@ -268,6 +278,17 @@ public:
         if (std::from_chars(s.data() + 2, s.data() + s.size(), out).ec != std::errc() || !std::isfinite(out)) return std::nullopt;
         return out;
     }
+    std::optional<Descriptor> point()
+    {
+        if (ended() || !v_[at_].starts_with("l:")) return {};
+        const auto xy = json::parse(std::string_view(v_[at_++]).substr(2));
+        if (!xy || !xy->isArray() || xy->items().size() != 2) return {};
+        for (const auto& value : xy->items())
+            if (!value.isNumber() || !(value.toNumber() >= 0 && value.toNumber() <= 1)) return {};
+        Descriptor p("Pnt ");
+        p.with("Hrzn", Value::dbl(xy->items()[0].toNumber())).with("Vrtc", Value::dbl(xy->items()[1].toNumber()));
+        return p;
+    }
     void skip() { ++at_; }
     bool ended() const { return at_ >= v_.size() || v_[at_].starts_with("x:"); }
 
@@ -288,6 +309,11 @@ std::optional<Descriptor> descOf(const Known& k, const SmartFilter& f)
             if (x.kind == 's') c.skip();
             const std::string_view type = x.type;
             d.with(x.key, type == "int" ? Value::integer(static_cast<int32_t>(std::lround(std::clamp(*v, -1e9, 1e9)))) : type == "dbl" ? Value::dbl(*v) : Value::unit(x.type, *v));
+        } else if (x.kind == 'p') {
+            if (c.ended()) continue;
+            auto p = c.point();
+            if (!p) return {};
+            d.with(x.key, Value::obj(std::move(*p)));
         } else if (x.kind == 'b') {
             const auto v = c.number('b');
             if (!v) return std::nullopt;
