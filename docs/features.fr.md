@@ -996,8 +996,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Diagonales, la balance répartit les traits montants et descendants selon les tons de
   l’image. La netteté accentue le résultat. Contour lumineux lisse chaque canal par une médiane,
   puis éclaire les écarts locaux selon la largeur et la luminosité choisies.
-  Fresque et Aquarelle renforcent les ombres dans les détails fins. Le contraste tient compte
-  de toute l’image, même quand elle ne contient ni noir ni blanc. Placage de texture et Crayon
+  Aquarelle reprend les couleurs de Pinceau à sec. Détail et Texture règlent le dépôt de
+  couleur. Chaque cran d’intensité des ombres place le point noir huit centiles plus haut.
+  Fresque et Aquarelle ajustent le contraste sur toute l’image, même sans noir ni blanc.
+  Placage de texture et Crayon
   Conté partagent quatre reliefs calculés par Imagine. Leur grain peut différer de celui de Photoshop.
   Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
   Sous-couche mélange les couleurs et laisse apparaître la texture selon le contraste local.

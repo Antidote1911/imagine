@@ -914,8 +914,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In Angled Strokes, Direction Balance assigns rising and falling strokes according to image
   tones. Sharpness then accentuates the result. Glowing Edges applies a median filter to each
   channel and highlights local differences using the selected edge width and brightness.
-  Fresco and Watercolor deepen shadows in fine details. They set contrast across the entire image,
-  even when it contains no pure black or white. Texturizer and Conté Crayon share four procedural
+  Watercolor starts with Dry Brush colors. Brush Detail and Texture control how much color
+  the brush deposits. Each step of Shadow Intensity raises the black point by eight percentiles.
+  Fresco and Watercolor set contrast across the entire image, even without pure black or white.
+  Texturizer and Conté Crayon share four procedural
   textures. Their grain can differ from Photoshop’s.
   Rough Pastels lays strokes on one side of the surface relief. Zero relief leaves the image
   unchanged. Underpainting blends colors and reveals texture according to local contrast.

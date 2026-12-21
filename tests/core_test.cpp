@@ -21895,6 +21895,21 @@ void testFilterGallery()
         sumi.set("contrast", 40);
         CHECK((strokes(sumi)(14, 22) == std::array{33, 29, 27}));
 
+        auto watercolor = g::makeEffect(g::find("watercolor"));
+        const auto wet = strokes(watercolor);
+        CHECK((wet(0, 14) == std::array{23, 121, 21}));
+        CHECK((wet(14, 22) == std::array{131, 99, 23}));
+        CHECK((wet(11, 5) == std::array{187, 225, 101}));
+        watercolor.set("brushDetail", 14);
+        watercolor.set("shadowIntensity", 0);
+        CHECK((strokes(watercolor)(30, 15) == std::array{82, 33, 101}));
+        watercolor.set("texture", 2);
+        CHECK((strokes(watercolor)(30, 15) == std::array{56, 20, 65}));
+        watercolor.set("texture", 3);
+        CHECK((strokes(watercolor)(30, 15) == std::array{56, 20, 66}));
+        watercolor.set("brushDetail", 1);
+        CHECK((strokes(watercolor)(30, 22) == std::array{251, 252, 255}));
+
         auto plaster = g::makeEffect(g::find("plaster"));
         const auto lit = strokes(plaster);
         CHECK((lit(0, 8) == std::array{58, 58, 58}));

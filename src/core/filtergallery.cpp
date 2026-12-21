@@ -1043,32 +1043,41 @@ std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int ran
     return squareRank(first, w, h, side, secondRank);
 }
 
-void dryBrush(Win& win, const Effect& e)
+// Aquarelle reprend le dépôt de Pinceau à sec sur deux couronnes
+// supplémentaires. La teinte vient du dépôt, ombres comprises.
+template <class Write> void brushPigment(const Win& win, const Effect& e, int margin, Write write)
 {
-    const int size = 5 + toInt(std::round(e.get("brushSize")));
-    const int detail = toInt(std::round(e.get("brushDetail")));
+    const bool wash = e.filter == Watercolor;
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    const int size = wash ? 7 : 5 + toInt(std::round(e.get("brushSize")));
+    const int detail = toInt(std::round(e.get("brushDetail"))) - (wash ? 1 : 0);
     const int side = 15 - detail;
     // Rangs de départ et de fin mesurés sur des mires à niveaux distincts,
     // par détail croissant. La texture 3 garde les deux extrêmes.
     struct Ranks { int low, high; };
-    static constexpr Ranks fine[] = {{44, 179}, {38, 156}, {33, 134}, {28, 114}, {23, 96}, {19, 79}, {15, 64}, {12, 50}, {9, 39}, {6, 28}, {4, 19}};
-    static constexpr Ranks coarse[] = {{22, 201}, {19, 175}, {17, 151}, {14, 128}, {12, 108}, {9, 89}, {8, 72}, {6, 56}, {4, 44}, {3, 31}, {2, 21}};
+    static constexpr Ranks fine[] = {{44, 179}, {38, 156}, {33, 134}, {28, 114}, {23, 96}, {19, 79}, {15, 64}, {12, 50}, {9, 39}, {6, 28}, {4, 19}, {2, 12}, {1, 6}, {1, 2}};
+    static constexpr Ranks coarse[] = {{22, 201}, {19, 175}, {17, 151}, {14, 128}, {12, 108}, {9, 89}, {8, 72}, {6, 56}, {4, 44}, {3, 31}, {2, 21}, {1, 13}, {1, 7}, {0, 2}};
     const int texture = toInt(std::round(e.get("texture")));
     const auto ranks = texture == 1 ? fine[detail] : texture == 2 ? coarse[detail] : Ranks{0, side * side - 1};
 
     // La taille choisit le côté clair ou sombre une seule fois pour les
     // trois canaux. L'égalité conserve le côté sombre, même en aplat.
-    std::vector<uint8_t> light(win.c.size());
+    std::vector<uint8_t> light(static_cast<size_t>(w) * h);
     const int n = size * size;
-    squareHistogram(paddedPlane(win, size, 0, sketchTone), win.w, win.h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
+    squareHistogram(paddedPlane(win, size, margin, sketchTone), w, h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
         light[i] = hist.select((n - 1) / 2) * n > sum;
     });
     for (size_t c = 0; c < 3; ++c) {
-        const auto src = paddedPlane(win, side, 0, [=](const Px& p) { return strokeByte(p[c]); });
-        squareHistogram(src, win.w, win.h, side, [&](size_t i, const StrokeHistogram& hist, int) {
-            win.c[i][c] = static_cast<float>(hist.select(light[i] ? ranks.high : ranks.low)) / 255;
+        const auto src = paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[c]); });
+        squareHistogram(src, w, h, side, [&](size_t i, const StrokeHistogram& hist, int) {
+            write(i, c, static_cast<uint8_t>(hist.select(light[i] ? ranks.high : ranks.low)));
         });
     }
+}
+
+void dryBrush(Win& win, const Effect& e)
+{
+    brushPigment(win, e, 0, [&](size_t i, size_t c, uint8_t v) { win.c[i][c] = static_cast<float>(v) / 255; });
 }
 
 // La brosse simple retient les tons clairs du voisinage. La taille
@@ -1746,6 +1755,37 @@ void posterEdges(Win& win, const Effect& e)
         const float tone = clamp01(static_cast<float>(level) / 255 - edges[j] / static_cast<float>(peak));
         win.c[i] = withValue(win.c[i], tone);
     });
+}
+
+void watercolor(Win& win, const Effect& e)
+{
+    const int w = win.w + 4, h = win.h + 4;
+    std::vector<uint8_t> value(static_cast<size_t>(w) * h);
+    brushPigment(win, e, 2, [&](size_t i, size_t c, uint8_t v) {
+        value[i] = std::max(value[i], v);
+        const size_t x = i % w, y = i / w;
+        if (x >= 2 && x < static_cast<size_t>(w - 2) && y >= 2 && y < static_cast<size_t>(h - 2))
+            win.c[(y - 2) * win.w + x - 2][c] = static_cast<float>(v) / 255;
+    });
+    // Doubler l'écart de valeur sur neuf voisins, puis ne garder que
+    // le deuxième ton le plus clair pour éliminer les reflets isolés.
+    std::vector<uint8_t> shade(static_cast<size_t>(w - 2) * (h - 2));
+    parallelFor(static_cast<size_t>(h - 2), [&](size_t y) {
+        for (int x = 0; x < w - 2; ++x) {
+            int low = 255, high = 0;
+            for (int dy = 0; dy < 3; ++dy)
+                for (int dx = 0; dx < 3; ++dx) {
+                    const int v = value[(y + dy) * w + x + dx];
+                    low = std::min(low, v);
+                    high = std::max(high, v);
+                }
+            const int v = value[(y + 1) * w + x + 1] - 2 * (high - low);
+            shade[y * (w - 2) + x] = static_cast<uint8_t>(std::max(0, v));
+        }
+    });
+    const auto tone = squareRank(shade, win.w, win.h, 3, 7);
+    const auto levels = toneRamp(tone, [](uint8_t v) { return v; }, 8 * e.get("shadowIntensity"), 1);
+    each(win, [&](size_t i, int, int) { win.c[i] = galleryTint(win.c[i], levels[tone[i]]); });
 }
 
 // Sur les mires de la galerie, Fresque et Aquarelle déposent davantage
@@ -2813,8 +2853,11 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         break;
     }
     case Underpainting: underpainting(win, e); break;
-    case Fresco:
-    case Watercolor: paintStrokes(win, e); break;
+    case Fresco: paintStrokes(win, e); break;
+    case Watercolor:
+        if (sample == SampleType::U8) watercolor(win, e);
+        else paintStrokes(win, e);
+        break;
     // ---- Contours
     case AccentedEdges:
     case GlowingEdges: galleryEdges(win, e); break;
