@@ -17711,6 +17711,58 @@ private slots:
         }
     }
 
+    void layerStyleDefaults()
+    {
+        const auto key = QStringLiteral("styles/defaults/%1").arg(int(img::FxKind::Stroke));
+        QSettings settings;
+        const auto saved = settings.value(key);
+        settings.remove(key);
+        const auto restore = qScopeGuard([&] {
+            if (saved.isValid()) settings.setValue(key, saved);
+            else settings.remove(key);
+        });
+        const auto open = [] {
+            return std::make_unique<LayerStyleDialog>(nullptr, LayerStyleDialog::State{}, img::FxKind::Stroke,
+                                                      [](const LayerStyleDialog::State&) {});
+        };
+        const auto button = [](LayerStyleDialog* dlg, const QString& name) -> QPushButton* {
+            for (auto* b : dlg->findChildren<QPushButton*>(name))
+                if (b->isVisibleTo(dlg)) return b;
+            return nullptr;
+        };
+        {
+            auto dlg = open();
+            auto* size = dlg->findChild<QDoubleSpinBox*>("strokeSize");
+            auto* set = button(dlg.get(), QStringLiteral("styleMakeDefault"));
+            auto* reset = button(dlg.get(), QStringLiteral("styleResetDefault"));
+            QVERIFY(size && set && reset);
+            size->setValue(37.);
+            set->click();
+            size->setValue(18.);
+            reset->click();
+            QCOMPARE(size->value(), 37.);
+            dlg->reject();
+        }
+        settings.sync();
+        const auto bytes = settings.value(key).toByteArray();
+        const auto stored = img::decodeStyle(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()));
+        QVERIFY(stored && stored->items.size() == 1 && stored->items.front().kind == img::FxKind::Stroke);
+        QCOMPARE(stored->items.front().size, 37.f);
+        // Une autre boîte relit les préférences. Une entrée absente, tronquée ou d'un autre type est ignorée.
+        const auto readSize = [&] { return open()->findChild<QDoubleSpinBox*>("strokeSize")->value(); };
+        QCOMPARE(readSize(), 37.);
+        const auto factory = double(img::defaultEffect(img::FxKind::Stroke).size);
+        settings.remove(key);
+        QCOMPARE(readSize(), factory);
+        settings.setValue(key, bytes.left(9));
+        QCOMPARE(readSize(), factory);
+        const auto other = img::encodeStyle({true, {img::defaultEffect(img::FxKind::InnerGlow)}});
+        settings.setValue(key, QByteArray(reinterpret_cast<const char*>(other.data()), qsizetype(other.size())));
+        QCOMPARE(readSize(), factory);
+        settings.setValue(key, bytes);
+        QCOMPARE(readSize(), 37.);
+    }
+
     void layerStyles()
     {
         MainWindow w;

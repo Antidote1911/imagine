@@ -336,6 +336,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   remains visible even at 0% stroke opacity.
 - Precise inner and outer glows round the width of the solid area to the nearest pixel. Outer Glow noise
   stays within the selected amount and tapers off at the edge.
+- In Layer Style, **Make Default** saves the settings for the current effect across restarts.
+  **Reset to Default** restores the saved settings for that effect alone.
 - Layer styles: drop shadow, inner shadow, outer and inner glow, bevel and emboss, satin, color, gradient and pattern overlays, stroke; Layer Style dialog with live preview, global light, copy/paste/clear style, scale effects, hide all effects, rasterize style, create layers from the effects; `fx` and the effects list in the Layers panel; Styles panel (presets, New Style, new group, load and save .asl style libraries)
   On hard edges in 8-bit images, each stroke from 1 to 250 px retains its own edge coverage,
   even when several strokes overlap. A centered stroke with an odd width extends equally

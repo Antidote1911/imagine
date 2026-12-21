@@ -31,6 +31,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QToolButton>
@@ -126,6 +127,21 @@ std::vector<const img::Pattern*> flatPatterns()
     return v;
 }
 
+
+// Les identifiants sont ceux du format de style enregistré par Imagine.
+QString defaultEffectKey(FxKind kind)
+{
+    return QStringLiteral("styles/defaults/%1").arg(int(kind));
+}
+
+std::optional<Effect> readEffectDefault(const QSettings& settings, FxKind kind)
+{
+    const auto bytes = settings.value(defaultEffectKey(kind)).toByteArray();
+    if (bytes.isEmpty()) return {};
+    auto style = img::decodeStyle(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()));
+    if (!style || style->items.size() != 1 || style->items.front().kind != kind) return {};
+    return std::move(style->items.front());
+}
 
 } // namespace
 
@@ -994,16 +1010,18 @@ void LayerStyleDialog::buildPages()
     };
     const img::GradientType types[] = {img::GradientType::Linear, img::GradientType::Radial, img::GradientType::Angle, img::GradientType::Reflected,
                                        img::GradientType::Diamond};
-    // Valeurs par défaut de l'utilisateur (« Définir par défaut »), pour la durée du programme
-    static std::array<std::optional<Effect>, static_cast<size_t>(FxKind::Count)> userDefaults;
-    for (size_t k = 0; k < userDefaults.size(); ++k)
-        if (userDefaults[k]) stash_[k] = *userDefaults[k];
+    // Les réglages du dernier OK restent prioritaires pendant cette session.
+    const QSettings settings;
+    for (size_t k = 0; k < stash_.size(); ++k)
+        if (auto effect = readEffectDefault(settings, static_cast<FxKind>(k))) stash_[k] = std::move(*effect);
     for (size_t k = 0; k < lastEffects.size(); ++k)
         if (lastEffects[k]) stash_[k] = *lastEffects[k];
     const auto defaults = [this, edited](QVBoxLayout* v) {
         auto* line = new QHBoxLayout;
         auto* set = new QPushButton(tr("Définir par défaut"));
         auto* reset = new QPushButton(tr("Rétablir les valeurs par défaut"));
+        set->setObjectName(QStringLiteral("styleMakeDefault"));
+        reset->setObjectName(QStringLiteral("styleResetDefault"));
         line->addStretch();
         line->addWidget(set);
         line->addWidget(reset);
@@ -1012,8 +1030,8 @@ void LayerStyleDialog::buildPages()
         v->addStretch();
         connect(set, &QPushButton::clicked, this, [this] {
             if (Effect* e = current()) {
-                userDefaults[static_cast<size_t>(e->kind)] = *e;
-                userDefaults[static_cast<size_t>(e->kind)]->loaded = false;
+                const auto bytes = img::encodeStyle({true, {*e}});
+                QSettings().setValue(defaultEffectKey(e->kind), QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
             }
         });
         connect(reset, &QPushButton::clicked, this, [this, edited] {
@@ -1022,7 +1040,7 @@ void LayerStyleDialog::buildPages()
             const FxKind k = e->kind;
             edited([&](Effect& x) {
                 const Effect was = x;
-                const std::optional<Effect>& mine = userDefaults[static_cast<size_t>(k)];
+                const auto mine = readEffectDefault(QSettings(), k);
                 x = mine.value_or(img::defaultEffect(k));
                 x.enabled = was.enabled;
                 x.loaded = was.loaded;

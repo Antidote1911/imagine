@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 74
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 75
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Styles de calque.**
+**Prochain point photo — Panneau Styles.**
 
-- [ ] Conserver le réglage « Définir par défaut » de chaque effet après
-      la fermeture d’Imagine.
+- [ ] Renommer les groupes et les styles de l’utilisateur, sans modifier
+      les styles prédéfinis.
 
 ### Depuis la version 0.30.0
+
+- [x] Style de calque. Les valeurs définies par défaut sont conservées
+      pour chaque type d’effet. Vérifications en série 75.
 
 - [x] Transformer en cas de dépôt. Pour une grande sélection, un premier
       aperçu réduit précède le calcul complet. Vérifications en série 74.
@@ -542,7 +545,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       (`.asl`, `core/psd/asl.h` ; les motifs du fichier entrent dans la bibliothèque des motifs) ; pas de
       renommage. La boîte ne propose que des contours prédéfinis. Le biseau ciselé n’a pas les bords nets au
       sous-pixel de PhotoCraft. Les contours de calques vectoriels ne sont pas traités comme des tracés.
-      « Définir par défaut » ne dure que le temps du programme.
+- [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
+      « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
 - [ ] Règles et repères : les règles sont dessinées par-dessus la vue (dans Photoshop, elles la bordent) ; pas de
       Ctrl + clic sur un repère avec l'outil Déplacement pour en choisir plusieurs à la souris (Maj + clic les
       ajoute) ; le magnétisme ne s'applique pas encore au lasso ni au pinceau
@@ -4163,6 +4167,15 @@ la zone déplacée. Le second calcul repart des pixels d’origine.
   attendues. La grille de 160 × 160 donne un premier rendu en 140, 324 et
   155 ms sur cette mire. Les calculs complets prennent 185, 537 et 245 ms.
   Le premier rendu est plus doux, en particulier sur les détails fins.
+
+**Série 75.** Style de calque. Les effets définis par défaut utilisent le
+format de style d’Imagine et une entrée distincte par type dans les préférences.
+L’ombre portée, la lueur interne et l’incrustation en dégradé continuent à
+reprendre les derniers réglages validés pendant la session.
+
+- Le test enregistre un contour de 37 pixels, le rétablit après modification,
+  ferme la boîte et vérifie la relecture. Une valeur tronquée ou d’un autre
+  type laisse les réglages d’usine en place.
 
 ### PSD et PSB, ce qui reste
 
