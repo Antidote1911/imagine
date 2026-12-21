@@ -853,6 +853,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   are scaled down proportionally. You can move the original file after loading it.
   Scaling up preserves the gray values at the ends of each row and column. Scaling down
   averages the gray values according to the area they cover.
+  In Glass, lighter grays in a loaded texture produce thicker glass. Invert swaps
+  peaks and valleys. Smoothness softens both the surface and the resulting shifts.
+  Even at zero Distortion, a steep slope can shift the image by one or two pixels.
+  Hide the effect to see the original.
   If a PSD or PSB from Photoshop for Windows references an external texture, Imagine keeps
   the link and preview without opening the file. Double-click the Smart Filter in the Layers
   panel and select a copy of each requested texture. Confirm the gallery to replace the links

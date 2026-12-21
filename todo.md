@@ -57,6 +57,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       taille utilisé par Photoshop.
 - [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
       le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
+      Avec une texture chargée, le déplacement dépend de la pente et de l’épaisseur.
+      Le lissage agit aussi sur les coordonnées du prélèvement.
 
 - [x] Un filtre dynamique lié à une texture Photoshop conserve son rendu et son lien.
       Le double-clic permet d’en choisir une copie à incorporer dans la galerie.
@@ -3087,11 +3089,40 @@ Les 105 rendus sont identiques au pixel près. Avec les deux mires précédentes
 Sur les mêmes essais, l’écart moyen de Pastels passe de 0,21 à 0,17 sur 255. Celui de
 Verre reste proche de 34,7. Ces chiffres portent sur le motif externe de 31 × 23 px.
 
+**Série 30.** Verre avec une texture importée. La mire de 512 × 256 gris alterne
+une colonne constante et une rampe verticale. Elle expose les 65 536 couples de gris
+voisins. La couleur du plan permet de retrouver les coordonnées du pixel prélevé.
+Les 21 niveaux de déformation donnent 21 rapports d’indices de réfraction, de
+0,9999 à 0,75. La pente la plus raide peut encore déplacer un pixel de deux
+positions au réglage zéro.
+
+```bash
+banc="$outil/mesures/refraction"
+"$banc/matrice/banc" galerie "$banc/plan.png" "$sortie/verre-paires"
+"$banc/mesurer" "$sortie/verre-paires" "$banc/paires.png" > "$sortie/verre-paires.csv"
+for mire in coordonnees controles
+do
+    cible="$sortie/verre-$mire"
+    "$banc/verre/banc" galerie "$banc/$mire.png" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+Inverser le relief avant les deux moyennes périodiques. Après réfraction, borner
+les coordonnées à zéro, les lisser deux fois puis réfléchir les dépassements
+à droite et en bas. Les 28 rendus du plan et les 20 rendus sur les transitions
+et textures de la série 29 correspondent au pixel près à Photoshop 28.1 en RVB
+8 bits opaque. L’écart moyen de ces 20 rendus passe de 34,70 à 0 sur 255.
+Sur les 99 rendus de 513 × 391 px, les 1 572 pixels différents se trouvent tous
+dans la dernière colonne. L’écart moyen passe de 29,63 à 0,0021 sur 255.
+Avec les mêmes réglages sur 509 × 379 px, les 99 rendus sont exacts.
+Les 152 rendus des quatre motifs standard sont inchangés.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
 - [x] Texture incorporée. Les 35 échelles intermédiaires sont vérifiées en série 29.
-- [ ] Verre. Vérifier la déformation avec une texture incorporée.
+- [x] Verre. La déformation avec une texture incorporée est vérifiée en série 30.
 - [ ] Verre. Vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.

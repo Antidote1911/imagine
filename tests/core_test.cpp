@@ -22156,6 +22156,44 @@ void testFilterGallery()
         img::FloatImage line(4 * 3, 0.25f);
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
+
+        // 65 536 couples de gris, colonne paire pour la pente de départ,
+        // impaire pour l’épaisseur. Le raccord vertical passe à y = 256.
+        std::vector<uint8_t> pairs(512 * 256);
+        for (int y = 0; y < 256; ++y)
+            for (int x = 0; x < 512; ++x)
+                pairs[512 * y + x] = static_cast<uint8_t>(x % 2 ? y : x / 2);
+        CHECK(e.setTexture(512, 256, pairs));
+        e.set("scaling", 100);
+        const auto refract = [&](int distortion, int smoothing, bool invert = false) {
+            e.set("distortion", float(distortion));
+            e.set("smoothness", float(smoothing));
+            e.set("invert", invert ? 1.f : 0.f);
+            p = coord;
+            g::apply({e}, p, side, side, area.x, area.y, area);
+        };
+        const auto sampled = [&](int x, int y, int u, int v) {
+            const int i = 4 * (y * side + x), j = 4 * (v * side + u);
+            return std::equal(&p[i], &p[i] + 3, &coord[j]) && p[i + 3] == coord[i + 3];
+        };
+        refract(0, 1);
+        CHECK(g::reach({e}) == 2 && sampled(1, 255, 3, 255));
+        refract(10, 1);
+        CHECK(sampled(153, 80, 165, 83));
+        refract(16, 1);
+        CHECK(sampled(113, 120, 176, 134) && sampled(225, 120, 275, 134));
+        refract(20, 1);
+        CHECK(g::reach({e}) == 223 && sampled(1, 255, 224, 313) && sampled(301, 238, 260, 292));
+        refract(5, 1, true);
+        CHECK(sampled(195, 143, 178, 142));
+        refract(5, 2);
+        CHECK(sampled(195, 143, 193, 142) && sampled(99, 256, 98, 251));
+        refract(5, 3);
+        CHECK(sampled(3, 254, 8, 246) && sampled(99, 256, 99, 246));
+        refract(5, 15);
+        CHECK(sampled(15, 2, 13, 2) && sampled(255, 255, 255, 246));
+        g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
+        CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
     // Lueur diffuse. Deux moyennes de 25 pixels autour d'une marche
     // de gris. La diffusion garde le même profil sur une tuile recadrée.
@@ -23022,6 +23060,12 @@ void testFilterGallery()
             e.set("light", 7);
         }
         checkTile(e);
+        if (e.filter == g::find("glass")) {
+            CHECK(e.setTexture(3, 2, {0, 255, 70, 180, 120, 0}));
+            e.set("distortion", 1);
+            e.set("smoothness", 4);
+            checkTile(e);
+        }
         if (e.filter == g::find("patchwork")) {
             for (int size = 0; size <= 10; ++size) {
                 e.set("squareSize", float(size));

@@ -940,6 +940,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   peut ensuite être déplacé. Chaque calque d’effet garde sa propre texture.
   Le réglage d’échelle conserve les gris des extrémités quand vous agrandissez la texture.
   Quand vous la réduisez, il moyenne les gris selon la surface qu’ils occupent.
+  Dans Verre, les gris clairs du motif chargé donnent un verre plus épais. Inverser
+  échange les creux et les bosses. Le lissage adoucit à la fois le relief et les
+  déplacements. À déformation zéro, une pente très raide peut encore décaler l’image
+  d’un ou deux pixels. Masquez l’effet pour voir l’original.
   Si un PSD ou un PSB créé avec Photoshop pour Windows indique un fichier externe, Imagine
   conserve le lien et l’aperçu sans ouvrir ce fichier. Double-cliquez sur le filtre dynamique
   dans le panneau Calques et choisissez une copie pour chaque texture demandée. Validez la
