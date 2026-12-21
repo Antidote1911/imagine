@@ -950,7 +950,8 @@ private:
     double pixelAspect_ = 1;
     bool aspectCorrection_ = true;
     bool viewFlipped_ = false;
-    void refreshDisplay();
+    void refreshDisplay(bool force = false);
+    img::ClippingPreview clippingPreview_ = img::ClippingPreview::None;
     img::ViewColor viewColor_, shownView_; // shown… : ce que l'affichage applique
     img::DocumentColor shownColor_;
     img::ColorSettings shownSettings_;

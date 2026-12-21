@@ -624,6 +624,51 @@ std::array<std::array<int, 256>, 5> channelHistograms(Session* s)
 
 // Curseurs triangulaires de Niveaux, sous un histogramme (entrée : noir, gris, blanc) ou un dégradé (sortie :
 // noir, blanc). Valeurs en niveaux 0..255 ; le gris est un gamma, placé à 0,5^gamma entre noir et blanc.
+// Seul l'affichage des vues de cette session change pendant le glisser.
+// Les pixels et les réglages des calques continuent à suivre l'aperçu normal.
+class ClippingDrag final : public QObject {
+public:
+    using Mode = img::ClippingPreview;
+
+    ClippingDrag(QWidget* control, Session* session, QCheckBox* option, std::function<Mode()> endpoint)
+        : QObject(control), session_(session), option_(option), endpoint_(std::move(endpoint))
+    {
+        control->installEventFilter(this);
+    }
+
+    ~ClippingDrag() override { setMode(Mode::None); }
+
+protected:
+    bool eventFilter(QObject*, QEvent* e) override
+    {
+        if (e->type() == QEvent::MouseButtonPress) {
+            const auto* mouse = static_cast<QMouseEvent*>(e);
+            armed_ = mouse->button() == Qt::LeftButton && ((option_ && option_->isChecked()) || (mouse->modifiers() & Qt::AltModifier));
+        } else if (e->type() == QEvent::MouseMove && armed_) {
+            if (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton) setMode(endpoint_());
+        } else if (e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::UngrabMouse || e->type() == QEvent::Hide ||
+                   e->type() == QEvent::WindowDeactivate) {
+            armed_ = false;
+            setMode(Mode::None);
+        }
+        return false;
+    }
+
+private:
+    void setMode(Mode mode)
+    {
+        if (mode_ == mode) return;
+        mode_ = mode;
+        if (session_) emit session_->clippingPreviewChanged(mode);
+    }
+
+    QPointer<Session> session_;
+    QPointer<QCheckBox> option_;
+    std::function<Mode()> endpoint_;
+    Mode mode_ = Mode::None;
+    bool armed_ = false;
+};
+
 class LevelsBar : public QWidget {
 public:
     LevelsBar(bool input, std::function<void()> changed) : input_(input), changed_(std::move(changed))
@@ -646,6 +691,11 @@ public:
     float black() const { return black_; }
     float white() const { return white_; }
     float gamma() const { return gamma_; }
+    img::ClippingPreview endpoint() const
+    {
+        using Mode = img::ClippingPreview;
+        return drag_ == 0 ? Mode::Shadows : drag_ == 2 ? Mode::Highlights : Mode::None;
+    }
 
 protected:
     QRect area() const { return {6, 0, width() - 12, input_ ? 100 : 12}; }
@@ -1450,6 +1500,8 @@ bool runLevels(QWidget* parent, Session* session)
         loading = false;
         store();
     });
+    input->setObjectName(QStringLiteral("levelsInputBar"));
+    new ClippingDrag(input, session, nullptr, [input] { return input->endpoint(); });
     input->setHistogram(hist[0]);
     dlg.addRow(input);
     auto* inRow = new QWidget;
@@ -1609,7 +1661,13 @@ bool runCurves(QWidget* parent, Session* session)
     fl->addStretch(1);
     dlg.addRow(fields);
     auto* clipping = new QCheckBox(QObject::tr("Afficher l'écrêtage"));
-    clipping->setEnabled(false); // pas encore fait
+    clipping->setObjectName(QStringLiteral("curvesClipping"));
+    new ClippingDrag(editor, session, clipping, [editor] {
+        using Mode = img::ClippingPreview;
+        if (editor->pencil() || editor->selected() < 0) return Mode::None;
+        if (editor->selected() == 0) return Mode::Shadows;
+        return editor->selected() == int(editor->points().size()) - 1 ? Mode::Highlights : Mode::None;
+    });
     dlg.addRow(clipping);
     QObject::connect(channel, &QComboBox::currentIndexChanged, &dlg, [=] {
         const int i = channel->currentData().toInt();

@@ -24,9 +24,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Courbes.**
 
-- [ ] Afficher l’écrêtage pendant le réglage des points noir et blanc.
+- [ ] Charger et enregistrer les paramètres prédéfinis de Courbes au format PhotoCraft (`.pcrv`).
 
 ### Depuis la version 0.31.0
+
+- [x] Courbes et Niveaux. Prévisualiser l’écrêtage des points noir et blanc
+      pendant le glisser. Vérifications en série 82.
 
 - [x] Échelle de mesure. Une règle temporaire mesure la longueur en pixels sur l’image
       pendant que la boîte est ouverte. Vérifications en série 81.
@@ -630,7 +633,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       « Aligner les tons moyens neutres » suit la règle de Couleur automatique (médianes des couches) ; les
       options enregistrées ne changent pas Image › Ton, Contraste et Couleur automatiques ; Courbes au crayon :
       Lisser et le retour aux points suivent PhotoCraft (moyenne sur ±3 niveaux, au plus 16 points ajustés sur la
-      spline d'Imagine) ; « Afficher l'écrêtage » et paramètres prédéfinis grisés ; bouton Auto de Noir et blanc : recherche de
+      spline d'Imagine). Paramètres prédéfinis grisés. Bouton Auto de Noir et blanc : recherche de
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ; Tons foncés/Tons clairs : Charger…, Enregistrer… et
       « Enregistrer par défaut » grisés ; Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
@@ -4248,6 +4251,15 @@ met à jour la longueur en pixels. Maj contraint l’angle par pas de 45°.
   d’extrémité et valide une échelle de 150 pixels pour 2,5 cm. La ligne
   du document reste intacte. Une seule annulation rétablit l’échelle.
   Un deuxième essai ferme la boîte avec Échap sans changer l’échelle.
+
+**Série 82.** Courbes et Niveaux. L’alerte d’écrêtage des ombres
+ou des hautes lumières utilise les valeurs de l’image fusionnée avant la
+conversion vers les couleurs de l’écran. Elle disparaît au relâchement.
+Les calques, l’historique et l’export ne reçoivent pas les couleurs d’alerte.
+
+- Essais en 16 bits sur deux valeurs proches des limites et en 32 bits
+  sur un rouge supérieur à 1. Le test d’interface déplace les deux points
+  de Courbes, annule, puis valide les Niveaux et annule l’opération.
 
 ### PSD et PSB, ce qui reste
 

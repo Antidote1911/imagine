@@ -513,6 +513,26 @@ void compositeExposed(const Document& doc, const HdrPreview& hdr, Rect r, uint8_
     }
 }
 
+void compositeClipping(const Document& doc, ClippingPreview mode, Rect r, uint8_t* out, std::ptrdiff_t stride)
+{
+    if (r.empty()) return;
+    // Les niveaux qui se confondent avec le noir ou le blanc à l'écran peuvent encore
+    // être distincts dans une image 16 ou 32 bits. Tester les composantes avant l'arrondi.
+    std::vector<float> pixels(size_t(r.w) * size_t(r.h) * 4);
+    doc.compositeNative(r, pixels.data());
+    const float* p = pixels.data();
+    for (int y = 0; y < r.h; ++y) {
+        uint8_t* o = out + y * stride;
+        for (int x = 0; x < r.w; ++x, p += 4, o += 4) {
+            o[3] = to8(p[3]);
+            for (int k = 0; k < 3; ++k) {
+                const bool lit = mode == ClippingPreview::Highlights ? p[k] >= 1.f : p[k] > 0.f;
+                o[k] = lit ? o[3] : 0;
+            }
+        }
+    }
+}
+
 DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view)
 {
     // Cas courant, sans rien calculer : ni profil, ni simulation, écran et espace de travail en sRVB

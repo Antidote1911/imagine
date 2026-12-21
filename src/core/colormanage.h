@@ -101,6 +101,10 @@ DisplayFilter displayFilter(const DocumentColor& c, const ViewColor& view = {});
 // aperçu 32 bits
 void compositeExposed(const Document& doc, const HdrPreview& hdr, Rect r, uint8_t* out, std::ptrdiff_t stride);
 
+// Alerte temporaire des points noir et blanc de Courbes et Niveaux, avant conversion vers l'écran.
+enum class ClippingPreview { None, Shadows, Highlights };
+void compositeClipping(const Document& doc, ClippingPreview mode, Rect r, uint8_t* out, std::ptrdiff_t stride);
+
 // Valeurs du composite affichable vers Lab D50, avec le profil de travail si le document est sans profil.
 std::shared_ptr<const ColorTransform> compositeToLab(const DocumentColor& c);
 

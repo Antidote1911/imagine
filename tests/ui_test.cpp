@@ -39534,6 +39534,81 @@ private slots:
     }
 
     // Courbes au crayon : un trait horizontal en haut met tout au blanc ; Lisser ; retour aux points
+    void clippingPreview()
+    {
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(180, 90, false);
+        canvas->zoomActual();
+        auto* s = canvas->session();
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect({0, 0, 90, 90}, {0, 124, 255, 255});
+        doc.layer(0).pixels.fillRect({90, 0, 90, 90}, {128, 128, 128, 255});
+        s->pixelsChanged(QRect(0, 0, 180, 90));
+        s->commit(QStringLiteral("Remplir"));
+        const int before = s->history().count();
+        const auto color = [&](int x) {
+            const auto view = canvas->grab().toImage();
+            return view.pixelColor((canvas->fromDoc({double(x), 45}) * view.devicePixelRatio()).toPoint());
+        };
+        const auto capture = [&](const QString& name) {
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                canvas->grab().save(dir + QLatin1Char('/') + name + QStringLiteral(".png"));
+        };
+        const auto drag = [](QWidget* view, QPoint a, QPoint b, Qt::KeyboardModifiers mods) {
+            QTest::mousePress(view, Qt::LeftButton, mods, a);
+            QMouseEvent move(QEvent::MouseMove, b, view->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, mods);
+            QApplication::sendEvent(view, &move);
+        };
+        QTRY_COMPARE(color(30), QColor(0, 124, 255));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* option = dialog->findChild<QCheckBox*>("curvesClipping");
+            auto* curve = dialog->findChild<QWidget*>("curve");
+            QVERIFY(curve && option && option->isEnabled());
+            option->setChecked(true);
+            drag(curve, {1, 257}, {26, 257}, {});
+            QTRY_COMPARE(color(30), QColor(0, 255, 255));
+            QCOMPARE(color(130), QColor(Qt::white));
+            capture(QStringLiteral("courbes-noirs"));
+            QTest::mouseRelease(curve, Qt::LeftButton, {}, {26, 257});
+            QTRY_VERIFY(color(30).green() < 200);
+            drag(curve, {257, 1}, {232, 1}, {});
+            QTRY_COMPARE(color(30), QColor(0, 0, 255));
+            QCOMPARE(color(130), QColor(Qt::black));
+            capture(QStringLiteral("courbes-blancs"));
+            QTest::mouseRelease(curve, Qt::LeftButton, {}, {232, 1});
+            QTRY_VERIFY(color(30).green() > 0);
+            QVERIFY(doc.layer(0).pixels.pixel(30, 45).g > 0 && doc.layer(0).pixels.pixel(30, 45).g < 255);
+        });
+        w.command(QStringLiteral("image.adjustments.curves"))->trigger();
+        QCOMPARE(s->history().count(), before);
+        QTRY_COMPARE(color(30), QColor(0, 124, 255));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* input = dialog->findChild<QWidget*>("levelsInputBar");
+            QVERIFY(input);
+            drag(input, {6, 105}, {38, 105}, Qt::AltModifier);
+            QTRY_COMPARE(color(30), QColor(0, 255, 255));
+            QTest::mouseRelease(input, Qt::LeftButton, Qt::AltModifier, {38, 105});
+            QTRY_VERIFY(color(30).green() < 120);
+            dialog->accept();
+        });
+        w.command(QStringLiteral("image.adjustments.levels"))->trigger();
+        QCOMPARE(s->history().count(), before + 1);
+        const auto pixel = doc.layer(0).pixels.pixel(30, 45);
+        QVERIFY(pixel.g > 0 && pixel.g < 120);
+        QCOMPARE(color(30), QColor(0, pixel.g, 255));
+        s->undo();
+        QTRY_COMPARE(color(30), QColor(0, 124, 255));
+    }
+
     void curvesPencil()
     {
         MainWindow w;

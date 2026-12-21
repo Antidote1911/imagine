@@ -805,6 +805,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.
+- In Curves, select **Show Clipping** and drag the black or white point. You can also hold Alt
+  while dragging either point or the black or white input slider in Levels. Clipped shadows appear
+  black on white, clipped highlights white on black, and colors indicate clipping in some channels.
+  Release the pointer to return to the normal preview.
 - Image › Adjustments with live preview: Brightness/Contrast, Levels, Curves, Exposure, Vibrance, Hue/Saturation, Color Balance,
   Black & White, Photo Filter, Channel Mixer, Gradient Map, Selective Color, Shadows/Highlights,
   Color Lookup (.cube, .3dl, .look, built-in looks, LUT folder in Preferences › File Handling), HDR Toning, Match Color, Replace Color, Invert, Posterize, Threshold,

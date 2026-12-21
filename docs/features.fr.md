@@ -885,6 +885,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.
+- Dans Courbes, cochez **Afficher l’écrêtage**, puis déplacez le point noir ou blanc.
+  Vous pouvez aussi maintenir Alt en le déplaçant, ici ou sur les curseurs d’entrée de Niveaux.
+  Les ombres écrêtées apparaissent en noir sur fond blanc, les hautes lumières écrêtées en blanc
+  sur fond noir. La couleur signale qu’une partie des composantes est écrêtée.
+  L’affichage normal revient dès que vous relâchez le pointeur.
 - Image › Réglages avec aperçu en direct : Luminosité/Contraste, Niveaux, Courbes, Exposition, Vibrance, Teinte/Saturation,
   Balance des couleurs, Noir et blanc, Filtre photo, Mélangeur de couches, Courbe de transfert de dégradé,
   Correction sélective, Tons foncés/Tons clairs, Correspondance de couleurs (.cube, .3dl, .look, looks intégrés, dossier des tables 3D dans Préférences › Gestion des fichiers), Virage HDR,

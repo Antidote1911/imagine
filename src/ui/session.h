@@ -6,6 +6,7 @@
 
 #include "core/adjust.h"
 #include "core/document.h"
+#include "core/colormanage.h"
 #include "core/readout.h"
 #include "core/smartobject.h"
 #include "core/brush.h"
@@ -1070,6 +1071,7 @@ signals:
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
     void pixelsChanged(const QRect& r);
     void firstLayerEffect(uint64_t uid);
+    void clippingPreviewChanged(img::ClippingPreview mode);
     void layerDropChanged(); // seule la toile montre la pile temporaire
     void countsChanged(); // repères ou groupes de l'outil Comptage
     void rulerCleared();  // la ligne de l'outil Règle a été retirée du document (Taille de l'image)

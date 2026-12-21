@@ -26989,6 +26989,13 @@ static void testCompositeNative()
     CHECK(near(at(d)[0], 7, 1e-3f) && near(at(d)[1], .75f, 1e-3f));
     HdrPreview down;
     down.exposure = -3;
+    compositeClipping(d, ClippingPreview::Highlights, {3, 3, 1, 1}, out, 4);
+    CHECK(out[0] == 255 && out[1] == 0 && out[3] == 255);
+    const auto nearWhite = exactDocument({ColorMode::Rgb, SampleType::U16}, {{1.f, .9999f, .0001f, 1.f}});
+    compositeClipping(nearWhite, ClippingPreview::Highlights, {3, 3, 1, 1}, out, 4);
+    CHECK(out[0] == 255 && out[1] == 0 && out[2] == 0 && out[3] == 255);
+    compositeClipping(nearWhite, ClippingPreview::Shadows, {3, 3, 1, 1}, out, 4);
+    CHECK(out[0] == 255 && out[1] == 255 && out[2] == 255 && out[3] == 255);
     compositeExposed(d, down, {3, 3, 1, 1}, out, 4);
     CHECK(std::abs(out[0] - linearToSrgb(7.f / 8) * 255) < 1 && std::abs(out[1] - linearToSrgb(.75f / 8) * 255) < 1 && out[3] == 255);
     Pyramid p;

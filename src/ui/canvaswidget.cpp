@@ -182,6 +182,12 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         ruler_.reset();
         update();
     });
+    connect(session, &Session::clippingPreviewChanged, this, [this](img::ClippingPreview mode) {
+        if (mode == clippingPreview_) return;
+        clippingPreview_ = mode;
+        refreshDisplay(true);
+        update();
+    });
     if (GlView::available()) gl_ = new GlView(this);
     hbar_ = new QScrollBar(Qt::Horizontal, this);
     vbar_ = new QScrollBar(Qt::Vertical, this);
@@ -439,13 +445,21 @@ void CanvasWidget::setViewColor(const img::ViewColor& v)
 }
 
 // Le mode, le profil, l'épreuve ou Couleurs… ont-ils changé depuis la dernière image ? Rien à faire d'ordinaire
-void CanvasWidget::refreshDisplay()
+void CanvasWidget::refreshDisplay(bool force)
 {
+    if (clippingPreview_ != img::ClippingPreview::None) {
+        if (force) {
+            pyramid_.setDisplayFilter({}, [mode = clippingPreview_](const img::Document& doc, img::Rect r, uint8_t* out, std::ptrdiff_t stride) {
+                img::compositeClipping(doc, mode, r, out, stride);
+            });
+        }
+        return;
+    }
     const img::DocumentColor& c = session_->doc().color;
     const img::ColorSettings& set = img::colorSettings();
     const bool same = shownColor_.format == c.format && shownColor_.profile == c.profile && shownColor_.duotone == c.duotone && shownView_ == viewColor_ &&
                       shownSettings_ == set;
-    if (same) return;
+    if (!force && same) return;
     cropOutside_.reset();
     // L'engraissement des tons directs change l'image même, pas le filtre
     if (shownSettings_.spotDotGain != set.spotDotGain) pyramid_.invalidate(pyramid_.extent(0));
@@ -456,7 +470,7 @@ void CanvasWidget::refreshDisplay()
     img::DisplayFilter f = img::displayFilter(c, viewColor_);
     filtered_ = static_cast<bool>(f);
     displayedKey_ = 0;
-    if (!was && !filtered_) return;
+    if (!force && !was && !filtered_) return;
     filter_ = std::move(f);
     if (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity()) {
         pyramid_.setDisplayFilter(filter_);
