@@ -3552,6 +3552,31 @@ galerie en filtre dynamique. En 16 bits, le masque vectoriel est toujours prése
 La conversion en 32 bits aplatit la mire dans Photoshop. Le script duplique alors
 le calque et déplace la copie pour vérifier les deux plans de pixels en virgule flottante.
 
+**Série 44.** Textes, plans de travail et réglages des TIFF Intel. Dans `TySh`, le
+texte et son descripteur sont en ordre Macintosh entre la matrice et la déformation
+en ordre Intel. Les réglages conservent leurs données étendues, dont les courbes par
+points ou au crayon, les plages de teinte et les arrêts des dégradés.
+
+```bash
+banc="$outil/mesures/tiff-reglages"
+serie="$sortie/tiff-reglages"
+"$banc/generer" "$serie/mires"
+PLUS=1 "$banc/generer" "$serie/variantes"
+for nom in texte reglages
+do
+    "$banc/photoshop/banc" retour "$serie/mires/$nom.psd" "$serie/$nom" || break
+    "$banc/photoshop/banc" retour "$serie/variantes/$nom.psd" "$serie/plus-$nom" || break
+done
+"$banc/mesurer" "$serie"/{texte,reglages,plus-texte,plus-reglages}
+```
+
+Deux textes avec accents, plages de caractères, cadre et rotation, un plan de travail
+et quinze réglages par pile. Sur les huit paires Intel et Macintosh, le bloc de calques
+converti et les pixels rendus dans Imagine sont identiques. Les seize paires de la
+série 43 restent identiques. La mire supplémentaire de Correspondance de couleurs
+se rouvre dans Photoshop comme un calque de pixels dès la lecture du PSD. Elle ne
+compte donc pas parmi les quinze réglages vérifiés dans les TIFF.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3602,7 +3627,9 @@ le calque et déplace la copie pour vérifier les deux plans de pixels en virgul
       L’essai d’exposition de la deuxième série reste à faire sur un poste avec accélération
       graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
 - [x] TIFF Intel. Formes, cadres, masques, styles, objets incorporés et filtres dynamiques vérifiés en série 43.
-- [ ] TIFF Intel. Étendre la lecture aux textes, aux réglages et aux autres blocs complexes.
+- [x] TIFF Intel. Textes, plans de travail et quinze réglages vérifiés en série 44.
+- [ ] Correspondance de couleurs. Vérifier la réouverture des tables 3D dans Photoshop.
+- [ ] TIFF Intel. Étendre la lecture aux liens externes et aux autres blocs complexes.
       L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.

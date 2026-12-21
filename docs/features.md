@@ -1163,7 +1163,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - TIFF files retain layers, groups and masks in Photoshop data blocks and include a composite for other
   readers. In TIFF Options, choose RLE or ZIP for the layers or select Discard Layers and Save a Copy.
   Image Processor also keeps layers. Photoshop TIFFs with Intel byte order and RLE or ZIP compression
-  also retain shapes, frames, styles, embedded Smart Objects and Filter Gallery effects.
+  also retain type layers, artboards, shapes, frames, styles, embedded Smart Objects and Filter Gallery
+  effects. Adjustments such as Levels, Curves and Hue/Saturation remain editable.
   If the stack is unreadable, Imagine opens the composite and shows a warning.
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.

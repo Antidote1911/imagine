@@ -18761,6 +18761,70 @@ static void testLayeredTiff()
         CHECK(!restoreTiffLayers(intel, flat, notes) && !notes.empty());
         CHECK(encodeDocument(flat) == native);
     }
+    // Un bloc de calque Intel fabriqué sans l'encodeur TIFF. Le texte entre la matrice
+    // et la déformation est, lui, un descripteur Macintosh.
+    {
+        const auto read = [](std::string_view key, const auto& content, Document& out) {
+            TiffLayers intel;
+            auto& data = intel.layers;
+            auto ascii = [&](std::string_view s) { data.insert(data.end(), s.begin(), s.end()); };
+            auto le = [&](uint64_t v, int width = 4) {
+                for (int j = 0; j < width; ++j) data.push_back(uint8_t(v >> (8 * j)));
+            };
+            auto length = [&](size_t at) {
+                for (int j = 0; j < 4; ++j) data[at + j] = uint8_t((data.size() - at - 4) >> (8 * j));
+            };
+            ascii("Adobe Photoshop Document Data Block");
+            le(0, 1);
+            ascii("MIB8ryaL");
+            const auto body = data.size();
+            le(0); le(1, 2);
+            le(0); le(0); le(1); le(1); le(3, 2);
+            for (int j = 0; j < 3; ++j) { le(j, 2); le(3); }
+            ascii("MIB8mron"); le(255);
+            const auto extra = data.size();
+            le(0); le(0); le(0); le(0);
+            ascii("MIB8");
+            data.insert(data.end(), key.rbegin(), key.rend());
+            const auto block = data.size();
+            le(0);
+            content(le, ascii, data);
+            length(block);
+            if (data.size() % 2) le(0, 1);
+            length(extra);
+            for (int j = 0; j < 3; ++j) le(0, 3);
+            length(body);
+            while (data.size() % 4) le(0, 1);
+            std::vector<std::string> warnings;
+            return restoreTiffLayers(intel, out, warnings);
+        };
+        Document d(1, 1);
+        CHECK(read("TySh", [](auto le, auto ascii, auto& data) {
+            le(1, 2);
+            for (double v : {1., 0., 0., 1., 13.25, 20.5}) le(std::bit_cast<uint64_t>(v), 8);
+            psd::Writer mac;
+            mac.u16(50);
+            psd::writeVersioned(mac, psd::Descriptor("TxLr").with("Txt ", psd::Value::str("Été")));
+            data.insert(data.end(), mac.out.begin(), mac.out.end());
+            le(1, 2); le(16); le(1); le(0, 2); le(4); ascii("warp"); le(0);
+            for (int i = 0; i < 4; ++i) le(0);
+        }, d));
+        CHECK(d.layerCount() == 1 && d.layer(0).text && d.layer(0).text->text == "Été" &&
+              d.layer(0).text->m[4] == 13.25 && d.layer(0).text->m[5] == 20.5);
+        CHECK(read("curv", [](auto le, auto ascii, auto&) {
+            le(0, 1); le(1, 2); le(1);
+            const auto points = [&] { for (int v : {3, 0, 0, 77, 123, 255, 255}) le(v, 2); };
+            points();
+            ascii(" vrC"); le(4, 2); le(1); le(0, 2);
+            points();
+        }, d));
+        CHECK(d.layerCount() == 1 && d.layer(0).adjustment && d.layer(0).adjustment->curveMaster.size() == 3 &&
+              d.layer(0).adjustment->curveMaster[1] == std::make_pair(123 / 255.f, 77 / 255.f));
+        const auto before = encodeDocument(d);
+        CHECK(!read("grdm", [](auto le, auto, auto&) { le(1, 2); le(0, 2); le(0); le(65535, 2); }, d));
+        CHECK(!read("curv", [](auto le, auto, auto&) { le(1, 1); le(1, 2); le(1); le(0); }, d));
+        CHECK(encodeDocument(d) == before);
+    }
     for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32})
         for (bool zip : {false, true}) {
             auto f = flatSample(ColorMode::Rgb, sample, false);

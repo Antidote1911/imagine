@@ -245,6 +245,120 @@ struct Intel {
         }
         padding();
     }
+    void text()
+    {
+        require(number(2) == 1);
+        fields(6, 8);
+        // Le texte et EngineData restent en ordre Macintosh, même entre la matrice
+        // et la déformation écrites en ordre Intel. Lire pour en trouver la fin.
+        Reader mac(data.subspan(pos));
+        require(mac.u16() == 50);
+        readVersioned(mac);
+        take(mac.pos());
+        require(number(2) == 1);
+        descriptor();
+        fields(4, 4);
+        padding();
+    }
+    void levels()
+    {
+        require(number(2) == 2);
+        fields(29 * 5, 2);
+        if (left() >= 4) {
+            require(key() == "Lvls" && number(2) == 3);
+            auto count = number(2);
+            require(count >= 29);
+            fields(size_t(count - 29) * 5, 2);
+        }
+        padding();
+    }
+    void curves()
+    {
+        const bool pencil = number(1) != 0;
+        const auto version = number(2);
+        require(version == 1 || version == 4);
+        const auto curve = [&] {
+            if (pencil) take(256); // table de valeurs sur un octet
+            else fields(size_t(number(2)) * 2, 2);
+        };
+        for (auto mask = number(4); mask; mask >>= 1)
+            if (mask & 1) curve();
+        // La copie étendue numérote les couches explicitement.
+        if (left() >= 4) {
+            require(key() == "Crv " && number(2) == (pencil ? 3 : 4));
+            const auto count = number(4);
+            require(count <= kMaxChannels);
+            for (size_t i = 0; i < count; ++i) {
+                number(2);
+                curve();
+            }
+        }
+        padding();
+    }
+    void gradientMap()
+    {
+        const auto version = number(2);
+        require(version == 1 || version == 3);
+        take(2); // inverser, simuler
+        if (version == 3) key();
+        unicode();
+        const auto stops = [&](size_t words) {
+            const auto count = number(2);
+            require(count <= left() / (8 + 2 * words));
+            for (size_t i = 0; i < count; ++i) {
+                fields(2, 4); // position, milieu
+                fields(words, 2);
+            }
+        };
+        stops(6);
+        stops(1);
+        fields(2, 2);
+        if (left() >= 2) {
+            require(number(2) == 32);
+            number(2);
+            number(4);
+            fields(2, 2);
+            number(4);
+            fields(9, 2);
+            if (left() >= 2) number(2);
+        }
+        padding();
+    }
+    bool adjustment(std::string_view id)
+    {
+        if (id == "curv") curves();
+        else if (id == "levl") levels();
+        else if (id == "grdm") gradientMap();
+        else if (id == "thrs" || id == "post") number(2);
+        else if (id == "selc" || id == "mixr") {
+            require(number(2) == 1);
+            fields(left() / 2, 2);
+        } else if (id == "brit" || id == "blnc") {
+            fields(id == "brit" ? 3 : 9, 2);
+            take(1);
+        } else if (id == "expA") {
+            require(number(2) == 1);
+            fields(3, 4);
+        } else if (id == "phfl") {
+            const auto version = number(2);
+            require(version == 2 || version == 3);
+            if (version == 2) fields(5, 2);
+            else fields(3, 4);
+            number(4);
+            take(1);
+        } else if (id == "hue2") {
+            require(number(2) == 2);
+            take(2);
+            fields(48, 2); // teinte globale, coloration et six plages
+            if (left() >= 36) fields(18, 2);
+            if (left() >= 56) fields(7, 8);
+        } else if (id == "clrL") {
+            require(number(2) == 1);
+            descriptor();
+        } else return false;
+        padding();
+        return true;
+    }
     void blocks(bool layer = false)
     {
         while (left() >= 12) {
@@ -255,6 +369,7 @@ struct Intel {
                 body.records();
             else if (id == "luni") body.unicode();
             else if (id == "shmd") body.metadata();
+            else if (id == "TySh") body.text();
             else if (id == "vmsk" || id == "vsms") body.path();
             else if (id == "lrFX") body.effects();
             else if (id == "FEid" || id == "FXid") body.filters();
@@ -270,7 +385,8 @@ struct Intel {
                 body.fields(6, 2);
                 if (id == "LMsk") body.take(2);
                 body.padding();
-            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb") {
+            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
+                       id == "artb" || id == "artd" || id == "abdd" || id == "CgEd" || id == "vibA" || id == "blwh") {
                 body.descriptor();
                 body.padding();
             } else if (id == "CAI ") {
@@ -294,7 +410,7 @@ struct Intel {
             } else if (id == "lclr") {
                 while (body.left() >= 2)
                     body.number(2);
-            } else if (!body.data.empty() && id != "Mtrn" && id != "Mt16" && id != "Mt32")
+            } else if (!body.data.empty() && id != "Mtrn" && id != "Mt16" && id != "Mt32" && !(layer && body.adjustment(id)))
                 throw PsdError("TIFF");
             const size_t align = layer ? 2 : 4;
             take((align - body.data.size() % align) % align);
