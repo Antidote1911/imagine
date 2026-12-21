@@ -3,6 +3,7 @@
 #include "icons.h"
 #include "toolstate.h"
 
+#include <QApplication>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -17,6 +18,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -178,6 +180,36 @@ void SwatchStore::removeGroup(int group, bool keepSwatches)
     save();
 }
 
+int SwatchStore::moveGroup(int group, int before)
+{
+    const int count = static_cast<int>(groups_.size());
+    if (group < 0 || group >= count || before < 0 || before > count) return -1;
+    const int at = before > group ? before - 1 : before;
+    if (at == group) return group;
+    auto folder = std::move(groups_[static_cast<size_t>(group)]);
+    groups_.erase(groups_.begin() + group);
+    groups_.insert(groups_.begin() + at, std::move(folder));
+    save();
+    return at;
+}
+
+int SwatchStore::moveSwatch(int group, int index, int toGroup, int before)
+{
+    const int count = static_cast<int>(groups_.size());
+    if (group < 0 || group >= count || toGroup < 0 || toGroup >= count) return -1;
+    auto& from = groups_[static_cast<size_t>(group)].entries;
+    auto& to = groups_[static_cast<size_t>(toGroup)].entries;
+    if (index < 0 || index >= static_cast<int>(from.size()) || before < 0 || before > static_cast<int>(to.size())) return -1;
+    const int at = group == toGroup && before > index ? before - 1 : before;
+    if (group == toGroup && at == index) return index;
+    // Le déplacement conserve le modèle d’origine, les tons directs et les teintes.
+    auto swatch = std::move(from[static_cast<size_t>(index)]);
+    from.erase(from.begin() + index);
+    to.insert(to.begin() + at, std::move(swatch));
+    save();
+    return at;
+}
+
 void SwatchStore::rename(int group, int index, const QString& name)
 {
     if (group < 0 || group >= static_cast<int>(groups_.size()) || name.trimmed().isEmpty()) return;
@@ -254,6 +286,16 @@ public:
     {
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
+        scrollTimer_.setInterval(50);
+        connect(&scrollTimer_, &QTimer::timeout, this, [this] {
+            auto* viewport = panel_->scroll_->viewport();
+            const int direction = pointer_.y() < kCell ? -1 : pointer_.y() >= viewport->height() - kCell ? 1 : 0;
+            if (!direction) return;
+            auto* bar = panel_->scroll_->verticalScrollBar();
+            const int old = bar->value();
+            bar->setValue(old + direction * kCell);
+            if (bar->value() != old) updateDrop(mapFrom(viewport, pointer_));
+        });
         editor_ = new QLineEdit(this);
         editor_->setObjectName(QStringLiteral("swatchName"));
         editor_->hide();
@@ -324,6 +366,16 @@ public:
         return {200, items_.empty() ? 40 : items_.back().rect.bottom() + kMargin + kCell};
     }
 
+    void cancelGesture()
+    {
+        pressed_ = {};
+        if (!dragging_) return;
+        dragging_ = false;
+        scrollTimer_.stop();
+        drop_.reset();
+        unsetCursor();
+        update();
+    }
     void cancelRename() { finishRename(false); }
 
 protected:
@@ -364,19 +416,65 @@ protected:
                 p.drawRect(it.rect.adjusted(1, 1, -2, -2));
             }
         }
+        if (drop_) {
+            p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+            p.drawRect(drop_->marker);
+        }
     }
     void mousePressEvent(QMouseEvent* e) override
     {
-        const auto pick = at(e->position().toPoint());
-        if (!pick) return;
-        panel_->select(*pick);
-        if (pick->index < 0) {
-            // Clic sur le titre d'un groupe : le replie ou le déplie
-            panel_->setCollapsed(pick->group, !panel_->collapsed(pick->group));
+        if (e->button() != Qt::LeftButton) return;
+        cancelGesture();
+        origin_ = e->position().toPoint();
+        if (const auto pick = at(origin_)) {
+            pressed_ = *pick;
+            panel_->select(*pick);
+            background_ = e->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier);
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (pressed_.group < 0 || !(e->buttons() & Qt::LeftButton)) return;
+        const auto pos = e->position().toPoint();
+        if (!dragging_ && (pos - origin_).manhattanLength() < QApplication::startDragDistance()) return;
+        if (!panel_->filter_.isEmpty() || background_) {
+            cancelGesture();
             return;
         }
-        // Clic : premier plan ; Alt, Ctrl ou Cmd : arrière-plan (PhotoCraft)
-        panel_->use(*pick, e->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::MetaModifier));
+        dragging_ = true;
+        pointer_ = mapTo(panel_->scroll_->viewport(), pos);
+        if (!scrollTimer_.isActive()) scrollTimer_.start();
+        updateDrop(pos);
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton || pressed_.group < 0) return;
+        const auto pos = e->position().toPoint();
+        const auto source = pressed_;
+        const bool drag = dragging_;
+        const auto target = drag ? dropAt(pos) : std::nullopt;
+        cancelGesture();
+        if (!drag) {
+            if (!rectFor(source).contains(pos)) return;
+            if (source.index < 0) panel_->setCollapsed(source.group, !panel_->collapsed(source.group));
+            else panel_->use(source, background_);
+            return;
+        }
+        if (!target) return;
+        auto& store = SwatchStore::instance();
+        SwatchesPanel::Pick moved;
+        if (source.index < 0) {
+            moved.group = store.moveGroup(source.group, target->before);
+            if (moved.group < 0) return;
+        } else {
+            moved.group = target->group;
+            moved.index = store.moveSwatch(source.group, source.index, moved.group, target->before);
+            if (moved.index < 0) return;
+            panel_->setCollapsed(moved.group, false);
+        }
+        panel_->select(moved);
+        const auto center = rectFor(moved).center();
+        panel_->scroll_->ensureVisible(center.x(), center.y(), kCell, kCell);
     }
     void mouseDoubleClickEvent(QMouseEvent* e) override
     {
@@ -385,13 +483,19 @@ protected:
     }
     void keyPressEvent(QKeyEvent* e) override
     {
+        if (pressed_.group >= 0) {
+            if (e->key() == Qt::Key_Escape) cancelGesture();
+            return;
+        }
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) panel_->deleteSelected();
         else if (e->key() == Qt::Key_F2) startRename(panel_->selected());
         else QWidget::keyPressEvent(e);
     }
     bool event(QEvent* e) override
     {
+        if (e->type() == QEvent::Hide || e->type() == QEvent::WindowDeactivate) cancelGesture();
         if (e->type() == QEvent::ToolTip) {
+            if (dragging_) return true;
             auto* h = static_cast<QHelpEvent*>(e);
             const auto pick = at(h->pos());
             if (pick && pick->index >= 0) {
@@ -410,6 +514,46 @@ private:
     std::vector<Item> items_;
     QLineEdit* editor_;
     SwatchesPanel::Pick editing_;
+
+    struct Drop {
+        int group, before;
+        QRect marker;
+    };
+    SwatchesPanel::Pick pressed_;
+    QPoint origin_, pointer_;
+    bool dragging_ = false, background_ = false;
+    QTimer scrollTimer_;
+    std::optional<Drop> drop_;
+
+    std::optional<Drop> dropAt(QPoint pos) const
+    {
+        if (!rect().contains(pos) || !panel_->scroll_->viewport()->rect().contains(mapTo(panel_->scroll_->viewport(), pos)))
+            return std::nullopt;
+        const auto& groups = SwatchStore::instance().groups();
+        if (pressed_.index < 0) {
+            // Le trait horizontal sépare deux dossiers entiers, même quand ils sont repliés.
+            for (const auto& item : items_)
+                if (item.pick.index < 0 && pos.y() <= item.rect.center().y())
+                    return Drop{-1, item.pick.group, QRect(kMargin, item.rect.top() - 1, width() - 2 * kMargin, 1)};
+            return Drop{-1, static_cast<int>(groups.size()), QRect(kMargin, items_.back().rect.bottom() + 1, width() - 2 * kMargin, 1)};
+        }
+        for (const auto& item : items_) {
+            const QRect& r = item.rect;
+            if (!r.contains(pos)) continue;
+            const int group = item.pick.group;
+            if (item.pick.index < 0)
+                return Drop{group, static_cast<int>(groups[static_cast<size_t>(group)].entries.size()), r.adjusted(1, 1, -1, -1)};
+            const bool after = pos.x() > r.center().x();
+            return Drop{group, item.pick.index + int(after), QRect(after ? r.right() + 1 : r.left(), r.top(), 1, kCell)};
+        }
+        return std::nullopt;
+    }
+    void updateDrop(QPoint pos)
+    {
+        drop_ = dropAt(pos);
+        setCursor(drop_ ? Qt::ClosedHandCursor : Qt::ForbiddenCursor);
+        update();
+    }
 
     void positionEditor()
     {
@@ -523,6 +667,7 @@ SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent
 
 void SwatchesPanel::refresh()
 {
+    grid_->cancelGesture();
     grid_->cancelRename();
     grid_->relayout();
     select(grid_->rectFor(selected_).isEmpty() ? Pick{} : selected_);

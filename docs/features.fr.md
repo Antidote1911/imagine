@@ -192,6 +192,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
   Double-cliquez sur une nuance ou un groupe, ou appuyez sur F2, pour modifier son nom.
   Validez avec Entrée ou annulez avec Échap.
+  Faites glisser une nuance entre deux couleurs ou sur un titre pour l’ajouter à la
+  fin du groupe. Faites glisser le titre pour déplacer le groupe. Échap annule le geste.
+  Effacez la recherche avant de changer l’ordre.
   Recherchez un nom de nuance, un groupe ou un code RVB comme `#1A73E8`.
   Échap dans le champ rétablit les groupes repliés. Pendant la recherche, vous pouvez
   supprimer une nuance individuelle. Effacez le champ pour supprimer un groupe entier.

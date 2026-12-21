@@ -35,6 +35,9 @@ public:
     int newGroup();                               // « Groupe », « Groupe 1 »… à la fin ; rend sa place
     void remove(int group, int index);
     void removeGroup(int group, bool keepSwatches); // keepSwatches : dans le groupe du dessus (Photoshop)
+    // « before » est une position d’insertion avant retrait. Rend la place finale ou −1 en cas d’erreur.
+    int moveGroup(int group, int before);
+    int moveSwatch(int group, int index, int toGroup, int before);
     void rename(int group, int index, const QString& name);
     void renameGroup(int group, const QString& name);
     void reset(); // les nuances par défaut

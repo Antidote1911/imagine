@@ -170,6 +170,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl reading), new swatch, new group, rename, delete, reset.
   Double-click a swatch or group or press F2 to edit its name. Press Enter to
   confirm or Escape to cancel.
+  Drag a swatch between colors or onto a group title to append it. Drag a title to
+  move the entire group. Escape cancels a drag. Clear the search before reordering.
   Search by swatch name, group or RGB code such as `#1A73E8`. Press Escape in the
   field to restore collapsed groups. You can delete individual search results.
   Clear the search field to delete a whole group.

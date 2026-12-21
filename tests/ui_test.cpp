@@ -4945,6 +4945,88 @@ private slots:
         QTRY_COMPARE(canvas->session()->thumbnail(64).pixelColor(10, 10), QColor(0, 0, 255));
     }
 
+    void swatchMove()
+    {
+        auto& store = SwatchStore::instance();
+        const auto initial = store.groups();
+        const auto restore = qScopeGuard([&] { store.setGroups(initial); });
+        auto ink = img::SwatchEntry::make("Encre", img::SwatchColor::cmyk(0.1f, 0.3f, 0.5f, 0.2f));
+        ink.kind = img::SwatchKind::Spot;
+        const auto sky = img::SwatchEntry::make("Ciel", img::SwatchColor::rgb(0, 0, 1));
+        const auto sea = img::SwatchEntry::make("Mer", img::SwatchColor::rgb(0, 1, 1));
+        const auto sun = img::SwatchEntry::make("Soleil", img::SwatchColor::rgb(1, 1, 0));
+        store.setGroups({{"Studio", {ink, sky, sea}}, {"Dehors", {sun}}, {"Vide", {}}});
+        QSignalSpy writes(&store, &SwatchStore::changed);
+        QCOMPARE(store.moveSwatch(0, 0, 0, 1), 0);
+        QCOMPARE(store.moveSwatch(-1, 0, 0, 0), -1);
+        QCOMPARE(store.moveSwatch(0, 3, 0, 0), -1);
+        QCOMPARE(store.moveSwatch(0, 1, 1, 2), -1);
+        QCOMPARE(store.moveGroup(1, 4), -1);
+        QCOMPARE(store.moveGroup(1, 2), 1);
+        QCOMPARE(writes.count(), 0);
+        ToolState tools;
+        tools.foreground = Qt::red;
+        SwatchesPanel panel(&tools);
+        panel.resize(260, 260);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QWidget*>(QStringLiteral("swatchGrid"));
+        auto* search = panel.findChild<QLineEdit*>(QStringLiteral("swatchSearch"));
+        QVERIFY(grid && search);
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(grid, Qt::LeftButton, {}, from);
+            QMouseEvent move(QEvent::MouseMove, to, grid->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(grid, &move);
+        };
+        const auto release = [&](QPoint to) { QTest::mouseRelease(grid, Qt::LeftButton, {}, to); };
+        drag({13, 35}, {55, 35});
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            panel.grab().save(dir + QStringLiteral("/deplacer-nuance.png"));
+        release({55, 35});
+        QCOMPARE(store.groups().front().entries, (std::vector<img::SwatchEntry>{sky, sea, ink}));
+        QCOMPARE(panel.selected().index, 2);
+        QCOMPARE(writes.count(), 1);
+        panel.setCollapsed(1, true);
+        drag({49, 35}, {60, 59});
+        release({60, 59});
+        QVERIFY(!panel.collapsed(1));
+        QCOMPARE(store.groups()[1].entries, (std::vector<img::SwatchEntry>{sun, ink}));
+        QCOMPARE(panel.selected().group, 1);
+        QCOMPARE(panel.selected().index, 1);
+        drag({31, 79}, {6, 35});
+        release({6, 35});
+        QCOMPARE(store.groups().front().entries.front(), ink);
+        drag({13, 35}, {53, 102});
+        release({53, 102});
+        QCOMPARE(store.groups()[2].entries.front(), ink);
+        QCOMPARE(writes.count(), 4);
+        QCOMPARE(tools.foreground, QColor(Qt::red));
+        drag({66, 14}, {55, 109});
+        release({55, 109});
+        QCOMPARE(store.groups()[2].name, std::string("Studio"));
+        QCOMPARE(panel.selected().group, 2);
+        QCOMPARE(panel.selected().index, -1);
+        QVERIFY(!panel.collapsed(2));
+        QCOMPARE(writes.count(), 5);
+        const auto reordered = store.groups();
+        drag({13, 35}, {13, 79});
+        QTest::keyClick(grid, Qt::Key_Escape);
+        release({13, 79});
+        drag({13, 35}, {300, 30});
+        release({300, 30});
+        search->setText(QStringLiteral("Studio"));
+        drag({13, 35}, {38, 35});
+        release({38, 35});
+        QCOMPARE(store.groups(), reordered);
+        QCOMPARE(writes.count(), 5);
+        search->clear();
+        drag({13, 35}, {13, 79});
+        store.setGroups({{"Autre", {ink, sea}}});
+        release({13, 79});
+        QCOMPARE(writes.count(), 6);
+        QCOMPARE(store.groups().front().entries.front(), ink);
+    }
+
     void swatchRename()
     {
         SwatchStore& store = SwatchStore::instance();

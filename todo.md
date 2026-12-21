@@ -24,11 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Nuancier.**
+**Prochain point photo — Bibliothèques de couleurs.**
 
-- [ ] Réordonner les nuances et les groupes par glisser-déposer.
+- [ ] Lire les livres de couleurs Adobe (.acb) en RVB, CMJN et Lab, puis
+      proposer la nuance la plus proche dans le sélecteur de couleurs.
 
 ### Depuis la version 0.34.0
+
+- [x] Nuancier. Glisser-déposer des nuances et des groupes.
+      Vérifications en série 143.
 
 - [x] Nuancier. Renommer sur place avec F2 ou un double-clic.
       Vérifications en série 142.
@@ -934,7 +938,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       de texte grise torsion, perspective et déformation.
 - [x] Nuancier. Recherche par nom de nuance, groupe et code RVB.
 - [x] Nuancier. Renommer une nuance ou un groupe dans la grille.
-- [ ] Nuancier. Glisser-déposer des nuances et des groupes.
+- [x] Nuancier. Glisser-déposer des nuances et des groupes.
 - [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
@@ -5176,6 +5180,19 @@ Dans les autres cas, la première est la table composite.
 - Essais sur une nuance filtrée et un groupe replié. La sélection disparaît
   si le nouveau nom ne répond plus au filtre. Si une autre fenêtre remplace
   la bibliothèque pendant la saisie, le nouveau contenu reste intact.
+
+**Série 143.** Déplacer dans le Nuancier.
+
+- Glisser une nuance à gauche ou à droite d’une autre pour l’insérer
+  avant ou après, ou sur le titre d’un groupe pour l’ajouter à la fin.
+  Un dossier replié s’ouvre pour montrer la nuance déposée. Le déplacement
+  garde les composantes d’origine et la nature de la nuance.
+- Glisser un titre pour déplacer tout un groupe. Un repère horizontal
+  montre sa destination. Échap annule. Le défilement se déclenche près
+  du bord. Il faut effacer la recherche pour modifier l’ordre.
+- Essais de déplacement d’un ton direct CMJN dans une rangée, entre
+  groupes et vers un dossier vide. Vérification du premier plan, des
+  positions invalides, de l’annulation et du remplacement de la bibliothèque.
 
 ### PSD et PSB, ce qui reste
 
