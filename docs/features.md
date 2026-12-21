@@ -1065,6 +1065,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Live shapes stay editable. Preferences › Tools can group successive arrow presses into one undo step.
   The default interval is five seconds. The setting also applies to layers, selected pixels and selection outlines.
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
+- Compound shapes and frames are stroked along the edges left by a union, subtraction or intersection.
+  Merging closed polygons preserves the coordinates of their vertices and intersections.
+  Curves and very complex paths are approximated.
 - Layer › Round Corners… and Properties › Quick Actions round the corners of selected path-based shapes.
   Preview the joins on straight and curved segments. Smooth anchors and the ends of open paths stay in place.
   Live shapes keep their own radius settings.

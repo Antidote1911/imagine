@@ -227,7 +227,7 @@ add_library(imagine_core STATIC
     src/core/layersvg.h src/core/layersvg.cpp
     src/core/toolbarpreset.h src/core/toolbarpreset.cpp
     src/core/renderart.h src/core/renderart.cpp
-    src/core/path.h src/core/path.cpp src/core/pathtrace.cpp src/core/pathcorners.h src/core/pathcorners.cpp
+    src/core/path.h src/core/path.cpp src/core/pathoutline.h src/core/pathoutline.cpp src/core/pathtrace.cpp src/core/pathcorners.h src/core/pathcorners.cpp
     src/core/shapes.h src/core/shapes.cpp src/core/liveshape.h src/core/liveshape.cpp
     src/core/stroke.h src/core/stroke.cpp
     src/core/shapelibrary.h src/core/shapelibrary.cpp

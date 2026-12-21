@@ -1,0 +1,28 @@
+#pragma once
+
+#include "path.h"
+
+namespace img {
+
+// Détermine le remplissage d'après les nombres d'enroulements des sous-tracés,
+// dans l'ordre des opérations du document.
+inline bool pathInterior(const Path& path, const std::vector<int>& winding)
+{
+    bool inside = false;
+    for (size_t i = 0; i < winding.size(); ++i) {
+        const bool v = path.rule == FillRule::NonZero ? winding[i] != 0 : (winding[i] & 1) != 0;
+        switch (i == 0 ? PathOp::Combine : path.subpaths[i].op) {
+        case PathOp::Combine: inside = inside || v; break;
+        case PathOp::Subtract: inside = inside && !v; break;
+        case PathOp::Intersect: inside = inside && v; break;
+        case PathOp::Exclude: inside = inside != v; break;
+        }
+    }
+    return inside;
+}
+
+// Frontières du remplissage d'un tracé composé fermé. Un résultat vide est
+// distinct d'un calcul hors limites, pour lequel l'appelant garde son rendu usuel.
+std::optional<Path> pathOutline(const Path& path, bool forStroke);
+
+} // namespace img

@@ -1,5 +1,6 @@
 #include "stroke.h"
 #include "filllayer.h"
+#include "pathoutline.h"
 
 #include "parallel.h"
 
@@ -271,7 +272,8 @@ std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r
     const bool dashedLine = !pattern.empty() && std::any_of(pattern.begin(), pattern.end(), [](double v) { return v > 0; });
     if (pattern.size() % 2 == 1) pattern.insert(pattern.end(), pattern.begin(), pattern.end());
     std::vector<Poly> polys;
-    for (const Subpath& sp : path.subpaths) {
+    const auto outline = pathOutline(path, true);
+    for (const Subpath& sp : outline ? outline->subpaths : path.subpaths) {
         const Poly pts = flatten(sp, 0.05);
         if (pts.empty()) continue;
         if (!dashedLine) {

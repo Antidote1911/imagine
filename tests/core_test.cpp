@@ -8644,6 +8644,59 @@ static void testSpecialLayerFill()
     }
 }
 
+static void testCompoundStroke()
+{
+    const Rect r{0, 0, 80, 60};
+    const auto at = [](const std::vector<float>& cov, int x, int y) { return cov[static_cast<size_t>(y) * 80 + x]; };
+    const auto pair = [](Path a, Path b, PathOp op) {
+        b.subpaths.front().op = op;
+        a.subpaths.push_back(b.subpaths.front());
+        return a;
+    };
+    ShapeStroke st;
+    st.width = 4;
+    st.align = StrokeAlign::Center;
+    const auto a = rectShape(8, 8, 40, 30), b = rectShape(28, 20, 42, 30);
+    auto c = strokeCoverage(pair(a, b, PathOp::Combine), st, r);
+    CHECK(at(c, 47, 28) == 0 && at(c, 28, 30) == 0 && at(c, 39, 20) == 0);
+    CHECK(at(c, 47, 13) == 1 && at(c, 64, 20) == 1 && at(c, 28, 46) == 1);
+    c = strokeCoverage(pair(a, b, PathOp::Subtract), st, r);
+    CHECK(at(c, 47, 28) == 0 && at(c, 28, 30) == 1 && at(c, 39, 20) == 1 && at(c, 64, 20) == 0);
+    c = strokeCoverage(pair(a, b, PathOp::Exclude), st, r);
+    CHECK(at(c, 47, 28) == 1 && at(c, 28, 30) == 1 && at(c, 39, 20) == 1);
+    const auto inside = ellipseShape(17, 15, 22, 16);
+    c = strokeCoverage(pair(a, inside, PathOp::Combine), st, r);
+    CHECK(c == strokeCoverage(a, st, r));
+    c = strokeCoverage(pair(a, rectShape(48, 8, 20, 30), PathOp::Combine), st, r);
+    CHECK(at(c, 47, 24) == 1); // côtés juxtaposés
+    for (auto align : {StrokeAlign::Inside, StrokeAlign::Center, StrokeAlign::Outside}) {
+        st.align = align;
+        const auto both = strokeCoverage(pair(a, b, PathOp::Intersect), st, r);
+        CHECK(both == strokeCoverage(rectShape(28, 20, 20, 18), st, r));
+        const auto disjoint = strokeCoverage(pair(a, rectShape(53, 8, 20, 30), PathOp::Intersect), st, r);
+        CHECK(std::none_of(disjoint.begin(), disjoint.end(), [](float v) { return v > 0; }));
+        c = strokeCoverage(pair(a, a, PathOp::Subtract), st, r);
+        CHECK(std::none_of(c.begin(), c.end(), [](float v) { return v > 0; }));
+        c = strokeCoverage(pair(a, inside, PathOp::Intersect), st, r);
+        CHECK(c == strokeCoverage(inside, st, r));
+    }
+    // Une opération sur des segments droits conserve les coordonnées fractionnaires,
+    // les arêtes colinéaires et l'ordre enveloppe, trou, îlot.
+    const auto outer = rectShape(2.125, 3.25, 68.5, 50.125);
+    const auto perforated = pair(outer, rectShape(12, 14, 43, 26), PathOp::Subtract);
+    const auto islands = pair(perforated, rectShape(18.25, 16.75, 12, 9.5), PathOp::Combine);
+    const auto result = bakePath(islands);
+    CHECK(result.subpaths.size() == 3 && result.controlBounds() == outer.controlBounds());
+    CHECK(pathCoverage(islands, r) == pathCoverage(result, r));
+    for (PathOp op : {PathOp::Combine, PathOp::Subtract, PathOp::Intersect, PathOp::Exclude}) {
+        for (const auto& other : {a, b, rectShape(18, 8, 42, 30), rectShape(48, 8, 22, 30), rectShape(48, 38, 22, 12)}) {
+            const auto joined = pair(a, other, op);
+            const auto merged = bakePath(joined);
+            CHECK(pathCoverage(joined, r) == pathCoverage(merged, r));
+        }
+    }
+}
+
 static void testShapeStroke()
 {
     // Carré 10..30 : contour de 2 px à l'intérieur, au centre, à l'extérieur
@@ -26868,6 +26921,7 @@ int main()
     testFilterLayers();
     testSpecialLayerFill();
     testShapeStroke();
+    testCompoundStroke();
     testLinearToolGradient();
     testGradientToolRules();
     testPencilTips();

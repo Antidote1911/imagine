@@ -1,4 +1,5 @@
 #include "path.h"
+#include "pathoutline.h"
 
 #include "parallel.h"
 #include "translate.h"
@@ -64,11 +65,6 @@ void flattenMaskCubic(std::vector<PathPoint>& out, PathPoint a, PathPoint b, Pat
     const auto left = mid(ab, bc), right = mid(bc, cd), split = mid(left, right);
     flattenMaskCubic(out, a, ab, left, split, depth - 1);
     flattenMaskCubic(out, split, right, cd, d, depth - 1);
-}
-
-bool insideComp(int w, FillRule rule)
-{
-    return rule == FillRule::NonZero ? w != 0 : (w & 1) != 0;
 }
 
 } // namespace
@@ -153,23 +149,9 @@ std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
             if (xs.empty()) continue;
             std::sort(xs.begin(), xs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             std::fill(wind.begin(), wind.end(), 0);
-            const auto inside = [&] {
-                bool acc = false;
-                for (int c = 0; c < comps; ++c) {
-                    const bool v = insideComp(wind[static_cast<size_t>(c)], p.rule);
-                    const PathOp op = c == 0 ? PathOp::Combine : p.subpaths[static_cast<size_t>(c)].op;
-                    switch (op) {
-                    case PathOp::Combine: acc = acc || v; break;
-                    case PathOp::Subtract: acc = acc && !v; break;
-                    case PathOp::Intersect: acc = acc && v; break;
-                    case PathOp::Exclude: acc = acc != v; break;
-                    }
-                }
-                return acc;
-            };
             for (size_t i = 0; i + 1 < xs.size(); ++i) {
                 wind[static_cast<size_t>(xs[i].second->comp)] += xs[i].second->dir;
-                if (!inside()) continue;
+                if (!pathInterior(p, wind)) continue;
                 double a = xs[i].first - r.x, b = xs[i + 1].first - r.x;
                 if (mode == Sampling::Center) {
                     // Pixels dont le centre est dans l'intervalle
@@ -597,6 +579,7 @@ std::vector<size_t> arrangeSubpaths(Path& p, const std::vector<size_t>& subs, in
 
 Path bakePath(const Path& path, double tolerance)
 {
+    if (auto result = pathOutline(path, false)) return std::move(*result);
     constexpr double k = 4;
     const auto b = path.controlBounds();
     if (!b) return {};

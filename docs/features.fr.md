@@ -1162,6 +1162,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   successifs sur les flèches en une seule annulation. Le délai par défaut est de cinq secondes. Ce réglage
   vaut aussi pour les déplacements de calques, de pixels sélectionnés et de contours de sélection.
 - Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
+- Le contour d’une forme ou d’un cadre composé suit les bords qui subsistent après une réunion,
+  une soustraction ou une intersection. En fusionnant des polygones fermés, Imagine conserve les
+  coordonnées des sommets et des intersections. Les courbes et les tracés très complexes restent approchés.
 - Calque › Arrondir les angles… ou Propriétés › Actions rapides arrondit les angles des formes tracées sélectionnées.
   L'aperçu montre les raccords sur les droites et les courbes. Les points lisses et les extrémités des tracés ouverts
   restent en place. Les formes dynamiques gardent leurs propres réglages de rayon.

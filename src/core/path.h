@@ -115,9 +115,9 @@ Subpath fitFreehand(const std::vector<PathPoint>& points, double tolerance, bool
 // Tracé d'après une sélection (« Créer un tracé de travail ») : les contours à 50 %, ajustés en courbes à
 // tolerance pixels près (pathtrace.cpp)
 Path traceSelection(const Mask& selection, double tolerance);
-// Calque › Combiner les formes › Fusionner les composants de forme (règle de PhotoCraft) : les opérations du tracé
-// fondues en contours simples, retracés d'après la couverture exacte (calculée à 4 × pour suivre le bord adouci)
-// à tolerance pixels près. Une zone vide donne un tracé vide.
+// Calque › Combiner les formes › Fusionner les composants de forme. Découpe des polygones
+// aux intersections. Pour les courbes et les tracés complexes, ajustement à tolerance pixels
+// d'après la couverture à 4 × (PhotoCraft). Une zone vide donne un tracé vide.
 Path bakePath(const Path& path, double tolerance = 0.1);
 
 } // namespace img

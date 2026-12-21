@@ -3410,6 +3410,34 @@ calque ordinaire « Fond » dans le cadre vide. Sur la quatrième mire, le conto
 l’intersection dans l’image fusionnée de Photoshop suit seulement le bord commun.
 Le rendu d’Imagine trace aussi les segments éliminés, avec un écart maximal de 190 sur 255.
 
+**Série 39.** Contours des cadres et des formes composées. Découper les segments aux
+intersections puis garder ceux qui séparent l’intérieur de l’extérieur. Deux formes
+réunies qui se touchent seulement conservent leur bord commun. En exclusion, le trait
+suit les deux tracés. « Fusionner les composants de forme » utilise aussi ces intersections
+pour les polygones fermés. Les courbes gardent l’ajustement d’après le masque pour cette
+commande. Au-delà de 256 sous-tracés, de 1 536 segments ou de 8 192 paramètres de découpe,
+le calcul conserve le rendu précédent pour limiter le travail par tuile.
+
+```bash
+banc="$outil/mesures/intersections"
+serie="$sortie/intersections"
+"$banc/mesurer" "$serie/mires"
+for i in 0 1 2
+do
+    "$banc/unitaire/banc" retour "$serie/mires/$i.psd" "$serie/ref-$i" || break
+done
+"$banc/mesurer" lecture "$serie"/ref-*/retour.psd > "$serie/contours.csv"
+"$banc/aleatoire"
+```
+
+Photoshop 28.1, trois positions de contour, quatre opérations et huit paires de formes.
+Par rapport à `b39730e`, 40 comparaisons s’améliorent, 56 sont inchangées. L’écart absolu
+moyen passe de 10,58 à 0,042 sur 255. Les 48 paires de rectangles à coordonnées entières
+correspondent au pixel près. Il reste localement jusqu’à 129 sur 255 après soustraction
+de deux ellipses avec contour extérieur. Sur les 15 000 combinaisons de deux à six polygones,
+l’écart de couverture avant et après fusion reste inférieur à 0,000001.
+Sur la quatrième mire de la série 38, l’écart maximal passe de 190 à 89 sur 255.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3450,8 +3478,8 @@ Le rendu d’Imagine trace aussi les segments éliminés, avec un écart maximal
       Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
 - [x] Cadres natifs de Photoshop. Lecture et réenregistrement en PSD et PSB vérifiés en série 37.
 - [x] Cadres créés dans Imagine. Modification dans Photoshop et PhotoCraft vérifiée en série 38.
-- [ ] Contour des formes et cadres composés. Écarter les segments éliminés par les opérations
-      sur les sous-tracés, comme l’intersection de la série 38.
+- [x] Contours composés. Les segments éliminés par une intersection, une réunion ou une
+      soustraction sont vérifiés en série 39.
 - [ ] Affiner le lissage des contours vectoriels courbes, notamment sur l’ellipse de la série 37.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
@@ -3459,7 +3487,8 @@ Le rendu d’Imagine trace aussi les segments éliminés, avec un écart maximal
       L’essai d’exposition de la deuxième série reste à faire sur un poste avec accélération
       graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
 - [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
-- [ ] Formes. La réunion de sous-tracés reste approchée. Les propriétés permettent de remplacer un
+- [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
+- [ ] Formes. La fusion des courbes reste approchée. Les propriétés permettent de remplacer un
       contour complexe par une couleur unie, sans éditeur du dégradé ou du motif du contour.
 - [ ] Un lien sans copie lisible ou un élément de bibliothèque conserve le rendu et les blocs originaux
       tant que les pixels restent intacts et en place. Cylindre vertical ou avec distorsion à mesurer.
