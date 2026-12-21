@@ -19738,6 +19738,14 @@ Do you want to continue?</translation>
         <translation>Smoother Edges</translation>
     </message>
     <message>
+        <source>Tonalité</source>
+        <translation>Tone</translation>
+    </message>
+    <message>
+        <source>Courbe et histogramme</source>
+        <translation>Curve and Histogram</translation>
+    </message>
+    <message>
         <source>Tonalité et détails</source>
         <translation>Tone and Detail</translation>
     </message>

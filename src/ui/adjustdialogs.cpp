@@ -3346,30 +3346,9 @@ bool runHdrToning(QWidget* parent, Session* session)
     session->beginFlatPreview();
     AdjustDialog dlg(parent, session, QObject::tr("Virage HDR"));
     const img::HdrToning defaults;
-    auto* row = new QWidget;
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto* presets = new QComboBox;
-    presets->setObjectName(QStringLiteral("hdrPresets"));
-    presets->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
-    auto* gear = new QToolButton;
-    gear->setIcon(icons::get(QStringLiteral("settings")));
-    gear->setToolTip(QObject::tr("Paramètres prédéfinis de Virage HDR"));
-    gear->setAutoRaise(true);
-    gear->setPopupMode(QToolButton::InstantPopup);
-    auto* menu = new QMenu(gear);
-    gear->setMenu(menu);
-    auto* save = menu->addAction(QObject::tr("Enregistrer le paramètre prédéfini…"));
-    auto* load = menu->addAction(QObject::tr("Charger le paramètre prédéfini…"));
-    menu->addSeparator();
-    auto* remove = menu->addAction(QObject::tr("Supprimer le paramètre prédéfini actif"));
-    save->setObjectName(QStringLiteral("hdrPresetSave"));
-    load->setObjectName(QStringLiteral("hdrPresetLoad"));
-    remove->setObjectName(QStringLiteral("hdrPresetDelete"));
-    remove->setEnabled(false);
-    layout->addWidget(presets, 1);
-    layout->addWidget(gear);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), row);
+    const auto controls = hdrpresets::create();
+    auto* presets = controls.names;
+    dlg.addRow(QObject::tr("Paramètre prédéfini :"), controls.row);
     bool restoring = false;
     const auto edited = [presets, &restoring] {
         if (!restoring) presets->setCurrentIndex(1);
@@ -3405,9 +3384,6 @@ bool runHdrToning(QWidget* parent, Session* session)
     curveBox->setCheckable(true);
     curveBox->setChecked(false);
     auto* cl = new QVBoxLayout(curveBox);
-    auto* corner = new QCheckBox(QObject::tr("Sommet"));
-    corner->setObjectName(QStringLiteral("hdrCorner"));
-    corner->setEnabled(false);
     CurveEditor* editor = nullptr;
     editor = new CurveEditor([&dlg, edited] {
         edited();
@@ -3417,15 +3393,8 @@ bool runHdrToning(QWidget* parent, Session* session)
     editor->setCorners({});
     editor->setHistogram(channelHistograms(session)[0], QColor(220, 220, 220));
     editor->setVisible(false);
+    auto* corner = hdrpresets::bindCorner(editor);
     corner->hide();
-    editor->selectionChanged = [editor, corner] {
-        const int i = editor->selected();
-        const bool inside = i > 0 && i + 1 < static_cast<int>(editor->corners().size());
-        corner->setEnabled(inside);
-        const QSignalBlocker block(corner);
-        corner->setChecked(inside && editor->corners()[i]);
-    };
-    QObject::connect(corner, &QCheckBox::toggled, editor, &CurveEditor::setSelectedCorner);
     cl->addWidget(editor);
     cl->addWidget(corner);
     QObject::connect(curveBox, &QGroupBox::toggled, editor, [&dlg, editor, corner](bool on) {
@@ -3517,7 +3486,7 @@ bool runHdrToning(QWidget* parent, Session* session)
         presets->setCurrentIndex(0);
         restore({});
     });
-    hdrpresets::bind(presets, save, load, remove, current, restore);
+    hdrpresets::bind(controls, current, restore);
     dlg.setFilter([&]() -> Session::Filter {
         const auto preset = current();
         auto p = preset.tone;

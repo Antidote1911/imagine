@@ -1311,6 +1311,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   L’aperçu réagit aux réglages de tonalité et à la suppression des fantômes. Il utilise les sources
   alignées, réduites si nécessaire. Sur les grandes images, les détails peuvent différer du résultat final.
   En 32 bits, l’aperçu affiche la radiance sans appliquer de réglage de tonalité.
+  En 8 ou 16 bits, retrouvez les préréglages `.hdt` de **Virage HDR**. Choisissez **Adaptation locale**
+  pour lisser les contours et modifier la courbe. L’histogramme montre la répartition des tons de l’aperçu.
+  Sélectionnez un point intérieur puis cochez **Sommet** pour créer un angle.
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP ou Lensfun pour tout le dossier.

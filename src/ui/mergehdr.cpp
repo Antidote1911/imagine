@@ -1,6 +1,8 @@
 #include "mergehdr.h"
 
 #include "core/color.h"
+#include "curveeditor.h"
+#include "hdrpresets.h"
 #include "imageio.h"
 #include "psdfiles.h"
 
@@ -22,6 +24,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QSignalBlocker>
+#include <QTabWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -71,22 +75,37 @@ std::optional<double> seconds(const QString& text)
     return v;
 }
 
+img::HdrPreset Settings::preset() const
+{
+    img::HdrPreset p{tone, otherExposure, otherGamma, reserved};
+    if (tone.method == img::HdrToning::Method::ExposureGamma) {
+        std::swap(p.tone.exposure, p.globalExposure);
+        std::swap(p.tone.gamma, p.globalGamma);
+    }
+    return p;
+}
+
+void Settings::setPreset(const img::HdrPreset& p)
+{
+    tone = p.tone;
+    reserved = p.reserved;
+    otherExposure = p.globalExposure;
+    otherGamma = p.globalGamma;
+    if (tone.method == img::HdrToning::Method::ExposureGamma) {
+        std::swap(tone.exposure, otherExposure);
+        std::swap(tone.gamma, otherGamma);
+    }
+}
+
 void Settings::save() const
 {
     QSettings s;
     s.beginGroup(QLatin1String(kGroup));
     s.setValue(QStringLiteral("removeGhosts"), removeGhosts);
     s.setValue(QStringLiteral("mode"), mode);
-    s.setValue(QStringLiteral("method"), static_cast<int>(tone.method));
-    s.setValue(QStringLiteral("radius"), tone.radius);
-    s.setValue(QStringLiteral("strength"), tone.strength);
-    s.setValue(QStringLiteral("gamma"), tone.gamma);
-    s.setValue(QStringLiteral("exposure"), tone.exposure);
-    s.setValue(QStringLiteral("detail"), tone.detail);
-    s.setValue(QStringLiteral("shadow"), tone.shadow);
-    s.setValue(QStringLiteral("highlight"), tone.highlight);
-    s.setValue(QStringLiteral("vibrance"), tone.vibrance);
-    s.setValue(QStringLiteral("saturation"), tone.saturation);
+    const auto data = img::writeHdt(preset());
+    if (!data.empty())
+        s.setValue(QStringLiteral("tonePreset"), QByteArray(reinterpret_cast<const char*>(data.data()), static_cast<qsizetype>(data.size())));
 }
 
 Settings Settings::load()
@@ -97,6 +116,12 @@ Settings Settings::load()
     r.removeGhosts = s.value(QStringLiteral("removeGhosts"), false).toBool();
     r.mode = s.value(QStringLiteral("mode"), 16).toInt();
     if (r.mode != 32 && r.mode != 8) r.mode = 16;
+    const auto bytes = s.value(QStringLiteral("tonePreset")).toByteArray();
+    if (const auto p = img::readHdt({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())})) {
+        r.setPreset(*p);
+        return r;
+    }
+    // Réglages des versions antérieures à la prise en charge des fichiers .hdt.
     r.tone.method = static_cast<img::HdrToning::Method>(std::clamp(s.value(QStringLiteral("method"), 0).toInt(), 0, 3));
     const auto f = [&](const char* key, float def, float lo, float hi) { return std::clamp(s.value(QLatin1String(key), def).toFloat(), lo, hi); };
     r.tone.radius = f("radius", r.tone.radius, 1, 500);
@@ -518,12 +543,33 @@ MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::
     mode_->addItem(tr("8 bits"), 8);
     mode_->setCurrentIndex(std::max(0, mode_->findData(initial.mode)));
     form->addRow(tr("Mode :"), mode_);
+    const auto controls = hdrpresets::create();
+    names_ = controls.names;
+    presets_ = controls.row;
+    form->addRow(QObject::tr("Paramètre prédéfini :"), presets_);
     method_ = new QComboBox;
     method_->setObjectName(QStringLiteral("hdrMethod"));
     // Dans l'ordre de HdrToning::Method
     method_->addItems({tr("Adaptation locale"), tr("Égaliser l'histogramme"), tr("Exposition et gamma"), tr("Compression des tons clairs")});
     method_->setCurrentIndex(static_cast<int>(initial.tone.method));
     form->addRow(tr("Méthode :"), method_);
+    tabs_ = new QTabWidget;
+    tabs_->setObjectName(QStringLiteral("hdrTabs"));
+    auto* settingsPage = new QWidget;
+    auto* values = new QFormLayout(settingsPage);
+    tabs_->addTab(settingsPage, QObject::tr("Tonalité"));
+    auto* curvePage = new QWidget;
+    auto* curveLayout = new QVBoxLayout(curvePage);
+    curve_ = new CurveEditor([this] {
+        preset_.tone.curve = curve_->points();
+        preset_.tone.corners = curve_->corners();
+        edited();
+    });
+    curve_->setObjectName(QStringLiteral("hdrCurve"));
+    curveLayout->addWidget(curve_, 1, Qt::AlignCenter);
+    curveLayout->addWidget(hdrpresets::bindCorner(curve_));
+    tabs_->addTab(curvePage, QObject::tr("Courbe et histogramme"));
+    form->addRow(tabs_);
     const auto spin = [&](const QString& label, const char* name, double lo, double hi, double value, int decimals, double step, const QString& suffix = {}) {
         auto* s = new QDoubleSpinBox;
         s->setObjectName(QLatin1String(name));
@@ -532,12 +578,15 @@ MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::
         s->setSingleStep(step);
         s->setValue(value);
         s->setSuffix(suffix);
-        form->addRow(label, s);
+        values->addRow(label, s);
         return s;
     };
     const img::HdrToning& t = initial.tone;
     radius_ = spin(tr("Rayon :"), "hdrRadius", 1, 500, t.radius, 0, 1, QStringLiteral(" px"));
     strength_ = spin(tr("Intensité :"), "hdrStrength", 0.1, 4, t.strength, 2, 0.01);
+    smooth_ = new QCheckBox(QObject::tr("Contours plus lisses"));
+    smooth_->setObjectName(QStringLiteral("hdrSmooth"));
+    values->addRow(smooth_);
     gamma_ = spin(tr("Gamma :"), "hdrGamma", 0.01, 9.99, t.gamma, 2, 0.01);
     exposure_ = spin(tr("Exposition :"), "hdrExposure", -5, 5, t.exposure, 2, 0.1);
     detail_ = spin(tr("Détails :"), "hdrDetail", -100, 300, t.detail, 0, 1, QStringLiteral(" %"));
@@ -551,8 +600,50 @@ MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    timer_ = new QTimer(this);
+    timer_->setSingleShot(true);
+    timer_->setInterval(55);
     connect(mode_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
-    connect(method_, &QComboBox::currentIndexChanged, this, &MergeHdrSettingsDialog::refresh);
+    connect(ghosts_, &QCheckBox::toggled, this, [this] { timer_->start(); });
+    using Tone = img::HdrToning;
+    connect(method_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (restoring_) return;
+        preset_.tone.method = static_cast<Tone::Method>(index);
+        showExposure();
+        edited();
+        refresh();
+    });
+    const auto bindValue = [this](QDoubleSpinBox* field, float Tone::*member) {
+        connect(field, &QDoubleSpinBox::valueChanged, this, [this, member](double value) {
+            if (restoring_) return;
+            const bool global = preset_.tone.method == Tone::Method::ExposureGamma;
+            if (global && member == &Tone::gamma) preset_.globalGamma = static_cast<float>(value);
+            else if (global && member == &Tone::exposure) preset_.globalExposure = static_cast<float>(value);
+            else preset_.tone.*member = static_cast<float>(value);
+            edited();
+        });
+    };
+    bindValue(radius_, &Tone::radius);
+    bindValue(strength_, &Tone::strength);
+    bindValue(gamma_, &Tone::gamma);
+    bindValue(exposure_, &Tone::exposure);
+    bindValue(detail_, &Tone::detail);
+    bindValue(shadow_, &Tone::shadow);
+    bindValue(highlight_, &Tone::highlight);
+    bindValue(vibrance_, &Tone::vibrance);
+    bindValue(saturation_, &Tone::saturation);
+    connect(smooth_, &QCheckBox::toggled, this, [this](bool on) {
+        if (restoring_) return;
+        preset_.tone.smoothEdges = on;
+        edited();
+    });
+    const auto defaults = mergehdr::Settings{}.preset();
+    hdrpresets::bind(controls, [this] { return preset_; }, [this](const img::HdrPreset& p) { restore(p); }, defaults);
+    const auto saved = img::writeHdt(initial.preset());
+    if (saved != img::writeHdt(defaults)) {
+        const auto data = QByteArray(reinterpret_cast<const char*>(saved.data()), static_cast<qsizetype>(saved.size()));
+        names_->setCurrentIndex(std::max(1, names_->findData(data)));
+    }
     if (preview) {
         auto* image = new QLabel;
         image->setObjectName(QStringLiteral("hdrPreview"));
@@ -561,21 +652,55 @@ MergeHdrSettingsDialog::MergeHdrSettingsDialog(QWidget* parent, const mergehdr::
         image->setBackgroundRole(QPalette::Dark);
         image->setAutoFillBackground(true);
         row->insertWidget(0, image);
-        auto* timer = new QTimer(this);
-        timer->setSingleShot(true);
-        timer->setInterval(55);
-        connect(timer, &QTimer::timeout, this, [this, preview, image] {
+        connect(timer_, &QTimer::timeout, this, [this, preview, image] {
             const QImage result = preview->render(settings());
+            if (result.isNull()) return;
+            std::array<int, 256> histogram{};
+            for (int y = 0; y < result.height(); ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(result.constScanLine(y));
+                for (int x = 0; x < result.width(); ++x) ++histogram[qGray(line[x])];
+            }
+            curve_->setHistogram(histogram, QColor(220, 220, 220));
             image->setPixmap(QPixmap::fromImage(result.scaled(image->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)));
         });
-        const auto refreshImage = [timer] { timer->start(); };
-        for (auto* field : {radius_, strength_, gamma_, exposure_, detail_, shadow_, highlight_, vibrance_, saturation_})
-            connect(field, &QDoubleSpinBox::valueChanged, this, refreshImage);
-        for (auto* combo : {mode_, method_}) connect(combo, &QComboBox::currentIndexChanged, this, refreshImage);
-        connect(ghosts_, &QCheckBox::toggled, this, refreshImage);
-        timer->start();
     }
+    restore(initial.preset());
+}
+
+void MergeHdrSettingsDialog::showExposure()
+{
+    const QSignalBlocker g(gamma_), e(exposure_);
+    const bool global = preset_.tone.method == img::HdrToning::Method::ExposureGamma;
+    gamma_->setValue(global ? preset_.globalGamma : preset_.tone.gamma);
+    exposure_->setValue(global ? preset_.globalExposure : preset_.tone.exposure);
+}
+
+void MergeHdrSettingsDialog::restore(const img::HdrPreset& preset)
+{
+    restoring_ = true;
+    preset_ = preset;
+    const auto& t = preset_.tone;
+    method_->setCurrentIndex(static_cast<int>(t.method));
+    showExposure();
+    radius_->setValue(t.radius);
+    strength_->setValue(t.strength);
+    detail_->setValue(t.detail);
+    shadow_->setValue(t.shadow);
+    highlight_->setValue(t.highlight);
+    vibrance_->setValue(t.vibrance);
+    saturation_->setValue(t.saturation);
+    smooth_->setChecked(t.smoothEdges);
+    curve_->setPoints(t.curve);
+    curve_->setCorners(t.corners);
+    curve_->selectionChanged();
+    restoring_ = false;
     refresh();
+}
+
+void MergeHdrSettingsDialog::edited()
+{
+    names_->setCurrentIndex(1);
+    timer_->start();
 }
 
 void MergeHdrSettingsDialog::refresh()
@@ -586,6 +711,11 @@ void MergeHdrSettingsDialog::refresh()
     const auto m = static_cast<M>(method_->currentIndex());
     const bool local = toned && m == M::LocalAdaptation, gammaToo = toned && (m == M::LocalAdaptation || m == M::ExposureGamma);
     method_->setEnabled(toned);
+    presets_->setEnabled(toned);
+    if (!local) tabs_->setCurrentIndex(0);
+    tabs_->setTabEnabled(1, local);
+    smooth_->setEnabled(local);
+    timer_->start();
     for (QWidget* w : {radius_, strength_, detail_, shadow_, highlight_, vibrance_, saturation_}) w->setEnabled(local);
     for (QWidget* w : {gamma_, exposure_}) w->setEnabled(gammaToo);
 }
@@ -595,15 +725,6 @@ mergehdr::Settings MergeHdrSettingsDialog::settings() const
     mergehdr::Settings s;
     s.removeGhosts = ghosts_->isChecked();
     s.mode = mode_->currentData().toInt();
-    s.tone.method = static_cast<img::HdrToning::Method>(method_->currentIndex());
-    s.tone.radius = static_cast<float>(radius_->value());
-    s.tone.strength = static_cast<float>(strength_->value());
-    s.tone.gamma = static_cast<float>(gamma_->value());
-    s.tone.exposure = static_cast<float>(exposure_->value());
-    s.tone.detail = static_cast<float>(detail_->value());
-    s.tone.shadow = static_cast<float>(shadow_->value());
-    s.tone.highlight = static_cast<float>(highlight_->value());
-    s.tone.vibrance = static_cast<float>(vibrance_->value());
-    s.tone.saturation = static_cast<float>(saturation_->value());
+    s.setPreset(preset_);
     return s;
 }

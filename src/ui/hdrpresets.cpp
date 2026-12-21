@@ -1,5 +1,13 @@
 #include "hdrpresets.h"
 
+#include "curveeditor.h"
+#include "icons.h"
+
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QMenu>
+#include <QToolButton>
+
 #include <QAction>
 #include <QComboBox>
 #include <QFileDialog>
@@ -30,9 +38,57 @@ void persist(const QComboBox* names)
 
 } // namespace
 
-void bind(QComboBox* names, QAction* save, QAction* load, QAction* remove, std::function<img::HdrPreset()> current,
-          std::function<void(const img::HdrPreset&)> apply)
+Controls create()
 {
+    auto* row = new QWidget;
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* presets = new QComboBox;
+    presets->setObjectName(QStringLiteral("hdrPresets"));
+    presets->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
+    auto* gear = new QToolButton;
+    gear->setIcon(icons::get(QStringLiteral("settings")));
+    gear->setToolTip(QObject::tr("Paramètres prédéfinis de Virage HDR"));
+    gear->setAutoRaise(true);
+    gear->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(gear);
+    gear->setMenu(menu);
+    auto* save = menu->addAction(QObject::tr("Enregistrer le paramètre prédéfini…"));
+    auto* load = menu->addAction(QObject::tr("Charger le paramètre prédéfini…"));
+    menu->addSeparator();
+    auto* remove = menu->addAction(QObject::tr("Supprimer le paramètre prédéfini actif"));
+    save->setObjectName(QStringLiteral("hdrPresetSave"));
+    load->setObjectName(QStringLiteral("hdrPresetLoad"));
+    remove->setObjectName(QStringLiteral("hdrPresetDelete"));
+    remove->setEnabled(false);
+    layout->addWidget(presets, 1);
+    layout->addWidget(gear);
+    return {row, presets, save, load, remove};
+}
+
+QCheckBox* bindCorner(CurveEditor* editor)
+{
+    auto* corner = new QCheckBox(QObject::tr("Sommet"));
+    corner->setObjectName(QStringLiteral("hdrCorner"));
+    corner->setEnabled(false);
+    editor->selectionChanged = [editor, corner] {
+        const int i = editor->selected();
+        const bool inside = i > 0 && i + 1 < static_cast<int>(editor->corners().size());
+        corner->setEnabled(inside);
+        const QSignalBlocker block(corner);
+        corner->setChecked(inside && editor->corners()[i]);
+    };
+    QObject::connect(corner, &QCheckBox::toggled, editor, &CurveEditor::setSelectedCorner);
+    return corner;
+}
+
+void bind(const Controls& controls, std::function<img::HdrPreset()> current, std::function<void(const img::HdrPreset&)> apply,
+          const img::HdrPreset& defaults)
+{
+    auto* names = controls.names;
+    auto* save = controls.save;
+    auto* load = controls.load;
+    auto* remove = controls.remove;
     const auto list = QSettings().value(library).toList();
     for (const auto& entry : list) {
         const auto info = entry.toMap();
@@ -42,7 +98,7 @@ void bind(QComboBox* names, QAction* save, QAction* load, QAction* remove, std::
     }
     QObject::connect(names, &QComboBox::currentIndexChanged, names, [=](int index) {
         remove->setEnabled(index >= firstUser);
-        if (index == 0) apply({});
+        if (index == 0) apply(defaults);
         if (index >= firstUser)
             if (const auto preset = decode(names->itemData(index).toByteArray())) apply(*preset);
     });

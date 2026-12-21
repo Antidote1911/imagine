@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Fusion HDR Pro.**
+**Prochain point photo — Flou radial.**
 
-- [ ] Régler la courbe de tonalité et le lissage des contours pendant la fusion.
+- [ ] Afficher les lignes du flou selon la quantité, le centre et la méthode.
 
 ### Depuis la version 0.31.0
+
+- [x] Fusion HDR Pro. Retrouver les fichiers `.hdt` de Virage HDR, la courbe
+      de tonalité, ses sommets et le lissage des contours. Vérifications en série 92.
 
 - [x] Fusion HDR Pro. Prévisualiser le résultat des réglages et de la
       suppression des fantômes sur les sources alignées. Vérifications en série 91.
@@ -1139,7 +1142,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Correction de l'objectif…
 - [x] Fusion HDR Pro… (PhotoCraft : sources, IL d'après l'EXIF ou Définir l'IL manuellement, alignement de Ward,
       courbe de réponse de Debevec et Malik, suppression des fantômes, 32/16/8 bits et les quatre méthodes.
-      Aperçu en direct dans Imagine, courbe de tonalité à ajouter)
+      Aperçu en direct, courbe de tonalité, histogramme et préréglages `.hdt` dans Imagine)
 - [x] Photomerge…
 
 **Scripts**
@@ -4405,6 +4408,20 @@ des fantômes. Les changements de tonalité réutilisent cette radiance.
   des réglages de tonalité.
 - Essais de la boîte avec changements d’exposition et de profondeur.
   Annuler conserve le document actif et les réglages précédents.
+
+**Série 92.** Fusion HDR Pro et Virage HDR partagent leur liste de
+préréglages et le menu de fichiers `.hdt`. En adaptation locale, l’onglet
+de la courbe affiche l’histogramme du résultat prévisualisé. La case Sommet
+marque une rupture de tangente sur le point sélectionné. Les réglages de
+tonalité sont sans effet sur la radiance 32 bits.
+
+- Réutilisation dans Fusion HDR Pro d’un fichier chargé par Virage HDR.
+  Conservation du lissage, des deux sommets, des valeurs d’exposition et
+  de gamma propres à chaque méthode. Par défaut rétablit le rayon de 6 px
+  de la fusion.
+- Ajout d’un point sur la courbe avec actualisation de l’aperçu. Vérification
+  de la relecture des réglages et du retour aux valeurs précédentes après
+  annulation.
 
 ### PSD et PSB, ce qui reste
 

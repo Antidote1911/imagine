@@ -1194,6 +1194,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The preview responds to tone mapping and ghost removal. It uses the aligned sources, scaled down
   if necessary. Fine details in large images may differ from the final result. In 32-bit mode, the preview
   shows the radiance without applying tone mapping.
+  In 8- or 16-bit mode, you can reuse your **HDR Toning** `.hdt` presets. Choose **Local Adaptation**
+  to smooth edges and edit the curve. The histogram shows the tonal distribution of the preview.
+  Select an interior point and tick **Corner** to make an angle.
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
 - File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP or Lensfun profile for the folder.

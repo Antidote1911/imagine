@@ -8,6 +8,7 @@
 #pragma once
 
 #include "core/hdrmerge.h"
+#include "core/hdt.h"
 
 #include <QDialog>
 #include <QImage>
@@ -24,6 +25,9 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 class QRadioButton;
+class QTabWidget;
+class QTimer;
+class CurveEditor;
 
 namespace mergehdr {
 
@@ -31,7 +35,11 @@ namespace mergehdr {
 struct Settings {
     bool removeGhosts = false;
     int mode = 16; // 32, 16 ou 8
-    img::HdrToning tone = defaultTone();
+    img::HdrToning tone = defaultTone(); // couple actif pour le moteur
+    float otherGamma = 1, otherExposure = 0;
+    uint8_t reserved = 0;
+    img::HdrPreset preset() const;
+    void setPreset(const img::HdrPreset& preset);
     static img::HdrToning defaultTone()
     {
         img::HdrToning t;
@@ -130,7 +138,16 @@ public:
 
 private:
     void refresh();
-    QCheckBox* ghosts_;
-    QComboBox *mode_, *method_;
+    void restore(const img::HdrPreset& preset);
+    void showExposure();
+    void edited();
+    img::HdrPreset preset_;
+    bool restoring_ = false;
+    QTimer* timer_;
+    QTabWidget* tabs_;
+    CurveEditor* curve_;
+    QCheckBox *ghosts_, *smooth_;
+    QComboBox *mode_, *method_, *names_;
+    QWidget* presets_;
     QDoubleSpinBox *radius_, *strength_, *gamma_, *exposure_, *detail_, *shadow_, *highlight_, *vibrance_, *saturation_;
 };

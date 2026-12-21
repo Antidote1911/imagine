@@ -40303,6 +40303,38 @@ private slots:
         QFile returned(out);
         QVERIFY(returned.open(QIODevice::ReadOnly));
         QCOMPARE(returned.readAll(), QByteArray(reinterpret_cast<const char*>(data.data()), qsizetype(data.size())));
+        // La fusion retrouve le préréglage de Virage HDR, y compris les deux couples exposition/gamma.
+        {
+            MergeHdrSettingsDialog merge(&w, {});
+            auto* presets = merge.findChild<QComboBox*>("hdrPresets");
+            auto* methods = merge.findChild<QComboBox*>("hdrMethod");
+            auto* tabs = merge.findChild<QTabWidget*>("hdrTabs");
+            QVERIFY(presets && methods && tabs);
+            QCOMPARE(presets->count(), 3);
+            presets->setCurrentIndex(2);
+            QCOMPARE(presets->currentText(), QStringLiteral("Soirée"));
+            QCOMPARE(img::writeHdt(merge.settings().preset()), data);
+            QVERIFY(merge.findChild<QCheckBox*>("hdrSmooth")->isChecked());
+            tabs->setCurrentIndex(1);
+            auto* curve = merge.findChild<QWidget*>("hdrCurve");
+            QTest::mouseClick(curve, Qt::LeftButton, Qt::NoModifier, QPoint(49, 159));
+            auto* corner = merge.findChild<QCheckBox*>("hdrCorner");
+            QVERIFY(corner->isEnabled() && corner->isChecked());
+            corner->click();
+            QCOMPARE(merge.settings().tone.corners[1], 0);
+            QCOMPARE(presets->currentIndex(), 1);
+            methods->setCurrentIndex(2);
+            QVERIFY(!tabs->isTabEnabled(1));
+            QCOMPARE(merge.settings().tone.exposure, 2.5f);
+            QCOMPARE(merge.settings().tone.gamma, .8f);
+            merge.findChild<QDoubleSpinBox*>("hdrGamma")->setValue(1.13);
+            methods->setCurrentIndex(0);
+            QCOMPARE(merge.settings().tone.gamma, 1.27f);
+            QCOMPARE(merge.settings().preset().globalGamma, 1.13f);
+            presets->setCurrentIndex(0);
+            QCOMPARE(merge.settings().tone.radius, 6.f);
+            QVERIFY(!merge.settings().tone.smoothEdges);
+        }
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -41971,6 +42003,23 @@ private slots:
             dlg->findChild<QComboBox*>("hdrMode")->setCurrentIndex(1);
             dlg->findChild<QDoubleSpinBox*>("hdrExposure")->setValue(0);
             QTRY_COMPARE(label->pixmap().toImage(), start);
+            auto* tabs = dlg->findChild<QTabWidget*>("hdrTabs");
+            tabs->setCurrentIndex(1);
+            auto* editor = dlg->findChild<QWidget*>("hdrCurve");
+            QTest::mousePress(editor, Qt::LeftButton, Qt::NoModifier, QPoint(120, 138));
+            const QPoint end(120, 63);
+            QMouseEvent move(QEvent::MouseMove, end, editor->mapToGlobal(end), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(editor, &move);
+            QTest::mouseRelease(editor, Qt::LeftButton, Qt::NoModifier, end);
+            auto* corner = dlg->findChild<QCheckBox*>("hdrCorner");
+            QVERIFY(corner->isEnabled());
+            corner->click();
+            QTRY_VERIFY(label->pixmap().toImage() != start);
+            QCOMPARE(dlg->settings().tone.curve.size(), size_t(3));
+            QVERIFY(dlg->settings().tone.curve[1].second > .7f);
+            QCOMPARE(dlg->settings().tone.corners[1], 1);
+            QVERIFY(qRed(label->pixmap().toImage().pixel(280, 100)) > qRed(start.pixel(280, 100)) + 15);
+            if (!dest.isEmpty()) dlg->grab().save(dest + QStringLiteral("/fusion-courbe.png"));
         });
         QVERIFY(!w.mergeToHdr(sources, false, std::vector<double>{-2, 0, 2}, {}, error, true));
         QVERIFY(error.isEmpty());
@@ -41980,6 +42029,16 @@ private slots:
         std::vector<img::hdr::Px> wide(1024 * 3, {.5f, .4f, .3f, 1.f});
         mergehdr::Preview reduced(1024, 3, {&wide, &wide}, {1, 2});
         QCOMPARE(reduced.render({}).size(), QSize(512, 1));
+        mergehdr::Settings stored;
+        stored.tone.smoothEdges = true;
+        stored.tone.curve = {{0, 0}, {100 / 255.f, 180 / 255.f}, {1, 1}};
+        stored.tone.corners = {0, 1, 0};
+        stored.otherGamma = 1.35f;
+        stored.save();
+        const auto restored = mergehdr::Settings::load();
+        QCOMPARE(img::writeHdt(restored.preset()), img::writeHdt(stored.preset()));
+        QVERIFY(preview.render(restored) != local);
+        QSettings().remove(QStringLiteral("mergeHdr"));
 
         // Boîte des sources : OK et l'alignement attendent deux fichiers ; pas de doublon
         HdrSourcesDialog src(&w, false, {});
