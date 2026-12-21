@@ -21,6 +21,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -583,6 +584,13 @@ void ContentAwareFillDialog::buildUi()
         previewStatus_->setWordWrap(true);
         row->addWidget(zoomSpin_);
         row->addWidget(previewStatus_, 1);
+        progress_ = new QProgressBar;
+        progress_->setObjectName(QStringLiteral("cafPreviewProgress"));
+        progress_->setAccessibleName(tr("Calcul de l'aperçu…"));
+        progress_->setRange(0, 100);
+        progress_->setFixedWidth(110);
+        progress_->hide();
+        row->addWidget(progress_);
         l->addLayout(row);
     }
 
@@ -1405,6 +1413,7 @@ void ContentAwareFillDialog::schedulePreview()
     if (job_) {
         job_->cancel = true;
         pending_ = true;
+        progress_->setValue(0);
         return;
     }
     startPreview();
@@ -1417,15 +1426,18 @@ void ContentAwareFillDialog::startPreview()
     // Personnalisée sans trait qui ajoute : l'image sans remplissage, avec l'indication (#10621)
     if (rq.sampling == img::CafSampling::Custom && !addsSomething(rq.strokes)) {
         unfilled_ = true;
+        progress_->hide();
         if (previewStatus_) setHint(tr(kCustomHint));
         if (previewView_) previewView_->update();
         return;
     }
     if (previewStatus_) setHint(tr("Calcul de l'aperçu…"));
-    ++runs_;
+    const int run = ++runs_;
+    progress_->setValue(0);
+    progress_->show();
     job_ = std::make_unique<Job>();
     Job* job = job_.get();
-    job->thread = std::thread([this, job, in = input(), rq] {
+    job->thread = std::thread([this, job, run, in = input(), rq] {
         auto r = std::make_shared<PreviewResult>();
         std::string why;
         const std::optional<img::CafPlan> plan = img::contentAwarePlan(in.layer, in.sample, in.selection, in.canvas, rq, &why, &job->cancel);
@@ -1437,7 +1449,12 @@ void ContentAwareFillDialog::startPreview()
             if (rq.sampling == img::CafSampling::Custom) r->unfilled = true;
             else r->error = QString::fromStdString(img::kCafNothingToSample);
         } else {
-            const std::vector<float> filled = img::contentAwareFilled(*plan, &job->cancel);
+            const auto progress = [this, run](int percent) {
+                QMetaObject::invokeMethod(this, [this, run, percent] {
+                    if (run == runs_ && job_ && !job_->cancel) progress_->setValue(std::min(percent, 99));
+                }, Qt::QueuedConnection);
+            };
+            const std::vector<float> filled = img::contentAwareFilled(*plan, &job->cancel, progress);
             if (job->cancel || filled.empty()) {
                 r->cancelled = true;
             } else {
@@ -1458,13 +1475,14 @@ void ContentAwareFillDialog::startPreview()
                 r->rect = rect;
             }
         }
-        QMetaObject::invokeMethod(this, [this, r] { finishPreview(r); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, run, r] { finishPreview(run, r); }, Qt::QueuedConnection);
     });
 }
 
-void ContentAwareFillDialog::finishPreview(std::shared_ptr<PreviewResult> r)
+void ContentAwareFillDialog::finishPreview(int run, std::shared_ptr<PreviewResult> r)
 {
-    if (!job_) return;
+    // Appliquer peut avoir lancé un autre calcul avant la livraison du résultat précédent.
+    if (!job_ || run != runs_) return;
     const bool cancelled = job_->cancel || r->cancelled;
     job_->thread.join();
     job_.reset();
@@ -1472,6 +1490,8 @@ void ContentAwareFillDialog::finishPreview(std::shared_ptr<PreviewResult> r)
         startPreview();
         return;
     }
+    if (!cancelled && !r->image.isNull()) progress_->setValue(100);
+    progress_->hide();
     if (cancelled) return;
     unfilled_ = r->unfilled;
     if (r->unfilled) {
@@ -1490,6 +1510,7 @@ void ContentAwareFillDialog::finishPreview(std::shared_ptr<PreviewResult> r)
 void ContentAwareFillDialog::stopPreview()
 {
     pending_ = false;
+    if (progress_) progress_->hide();
     if (!job_) return;
     job_->cancel = true;
     job_->thread.join();

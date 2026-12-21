@@ -123,6 +123,8 @@ struct Solver {
     const int w, h, ch, kR, kPatch;
     const ColorFit fit;
     const int unadapted;
+    const std::atomic<bool>* cancel;
+    bool cancelled() const { return cancel && cancel->load(std::memory_order_relaxed); }
     std::vector<float>& img;
     const std::vector<uint8_t>& hole;
     const std::vector<uint8_t>& voids;
@@ -132,7 +134,8 @@ struct Solver {
     std::vector<uint8_t> target;    // par case de tb : sa pièce touche le trou
 
     Solver(Level& l, int ch_, Box hb, const CompleteOptions& o)
-        : w(l.w), h(l.h), ch(ch_), kR(o.radius), kPatch(2 * o.radius + 1), fit(o.fit), unadapted(o.unadapted), img(l.img), hole(l.hole), voids(l.voids)
+        : w(l.w), h(l.h), ch(ch_), kR(o.radius), kPatch(2 * o.radius + 1), fit(o.fit), unadapted(o.unadapted),
+          cancel(o.cancel), img(l.img), hole(l.hole), voids(l.voids)
     {
         tb = {std::max(hb.x0 - kR, 0), std::max(hb.y0 - kR, 0), std::min(hb.x1 + kR, w), std::min(hb.y1 + kR, h)};
         // Tables intégrales : le trou, et ce qui ne se recopie pas (le trou et les pixels interdits)
@@ -241,6 +244,7 @@ struct Solver {
     void costs(const std::vector<std::pair<int, int>>& nnf, std::vector<float>& cost) const
     {
         parallelFor(static_cast<size_t>(tb.height()), [&](size_t row) {
+            if (cancelled()) return;
             const int y = tb.y0 + static_cast<int>(row);
             for (int x = tb.x0; x < tb.x1; ++x) {
                 const size_t k = row * tb.width() + (x - tb.x0);
@@ -263,7 +267,7 @@ struct Solver {
             Rng rng(seed ^ (static_cast<uint64_t>(band) * 0x2545F4914F6CDD1Dull) ^ (static_cast<uint64_t>(pass) << 40));
             const int ys = dir > 0 ? by0 : by1 - 1, ye = dir > 0 ? by1 : by0 - 1;
             const int xs = dir > 0 ? tb.x0 : tb.x1 - 1, xe = dir > 0 ? tb.x1 : tb.x0 - 1;
-            for (int y = ys; y != ye; y += dir)
+            for (int y = ys; y != ye && !cancelled(); y += dir)
                 for (int x = xs; x != xe; x += dir) {
                     const size_t k = static_cast<size_t>(y - tb.y0) * tw + (x - tb.x0);
                     if (!target[k]) continue;
@@ -317,6 +321,7 @@ struct Solver {
         if (!fit.none()) {
             gb.assign(cost.size() * ch, {1.0f, 0.0f});
             parallelFor(static_cast<size_t>(tb.height()), [&](size_t row) {
+                if (cancelled()) return;
                 for (int tx = 0; tx < tw; ++tx) {
                     const size_t k = row * tw + tx;
                     if (wt[k] <= 0) continue;
@@ -330,6 +335,7 @@ struct Solver {
         const int hw = hb.width(), hh = hb.height();
         std::vector<float> acc(static_cast<size_t>(hw) * hh * ch, 0.0f), wsum(static_cast<size_t>(hw) * hh, 0.0f);
         parallelFor(static_cast<size_t>(hh), [&](size_t row) {
+            if (cancelled()) return;
             const int y = hb.y0 + static_cast<int>(row);
             for (int x = hb.x0; x < hb.x1; ++x) {
                 if (!hole[static_cast<size_t>(y) * w + x]) continue;
@@ -355,8 +361,10 @@ struct Solver {
 
 // Départ du niveau le plus grossier : le trou est rempli de son bord vers l'intérieur, chaque pixel prenant le centre
 // de la pièce source la plus ressemblante sur ses pixels déjà connus (la première des meilleures)
-void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>& sources, int kR)
+void onionPeel(Level& l, int ch, Box hb, const Solver& solver)
 {
+    const auto& sources = solver.sources;
+    const int kR = solver.kR;
     std::vector<uint8_t> known(l.hole.size());
     for (size_t i = 0; i < known.size(); ++i) known[i] = !l.hole[i] && !l.isVoid(i);
     for (;;) {
@@ -375,6 +383,7 @@ void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>&
         if (front.empty()) break;
         std::vector<float> vals(front.size() * ch);
         parallelFor(front.size(), [&](size_t f) {
+            if (solver.cancelled()) return;
             const auto [x, y] = front[f];
             // Les pixels connus autour : leur décalage et leurs valeurs, relevés une fois
             std::vector<std::ptrdiff_t> offs;
@@ -402,6 +411,7 @@ void onionPeel(Level& l, int ch, Box hb, const std::vector<std::pair<int, int>>&
             }
             for (int c = 0; c < ch; ++c) vals[f * ch + c] = l.img[(static_cast<size_t>(pick.second) * l.w + pick.first) * ch + c];
         });
+        if (solver.cancelled()) return;
         for (size_t f = 0; f < front.size(); ++f) {
             const size_t i = static_cast<size_t>(front[f].second) * l.w + front[f].first;
             for (int c = 0; c < ch; ++c) l.img[i * ch + c] = vals[f * ch + c];
@@ -493,8 +503,11 @@ std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float
     return out.empty() ? membraneFill(w, h, ch, img, hole) : out;
 }
 
-std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const CompleteOptions& options)
+std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole,
+                                   const CompleteOptions& options, const FillProgress& progress)
 {
+    const auto cancelled = [&] { return options.cancel && options.cancel->load(std::memory_order_relaxed); };
+    if (cancelled()) return {};
     if (w <= 0 || h <= 0 || ch <= 0 || ch > kMaxCh) return img;
     const uint64_t seed = options.seed;
     const int kPatch = 2 * options.radius + 1;
@@ -506,37 +519,60 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
             levels[0].barred[i] = !hole[i] && ((options.source && !(*options.source)[i]) || (options.voids && (*options.voids)[i]));
     }
     if (options.voids) levels[0].voids = *options.voids;
-    const auto cancelled = [&] { return options.cancel && options.cancel->load(std::memory_order_relaxed); };
     Box hb0 = holeBounds(levels[0]);
     if (hb0.empty()) return img;
     // Pyramide : jusqu'à un trou d'environ quatre pièces
     std::vector<Box> boxes{hb0};
     std::vector<int> exts{std::max(hb0.width(), hb0.height())};
     while (exts.back() > 4 * kPatch && levels.back().w / 2 >= 3 * kPatch && levels.back().h / 2 >= 3 * kPatch) {
+        if (cancelled()) return {};
         levels.push_back(downsample(levels.back(), ch));
         boxes.push_back(holeBounds(levels.back()));
         exts.push_back((exts.back() + 1) / 2);
     }
     const int nlev = static_cast<int>(levels.size());
+    // Pondérer les passes par la surface à remplir à chaque niveau de la pyramide.
+    const auto iterations = [&](int li) {
+        if (li == nlev - 1) return std::pair{kEmIters, kPmIters};
+        if (exts[size_t(li)] > kRefineExtent) return std::pair{1, 1};
+        return std::pair{std::max(kEmIters >> (nlev - 1 - li), kMinEmIters), kPmIters};
+    };
+    double total = 0, done = 0;
+    if (progress) {
+        for (int li = 0; li < nlev; ++li) {
+            const auto [em, pm] = iterations(li);
+            const Box b = boxes[size_t(li)];
+            if (!b.empty()) total += double(b.width()) * b.height() * em * (pm + 1);
+        }
+    }
     std::vector<std::pair<int, int>> prevField;
     Box prevTb;
     int prevW = 0;
     for (int li = nlev - 1; li >= 0; --li) {
+        if (cancelled()) return {};
         Level& l = levels[static_cast<size_t>(li)];
         const Box hb = boxes[static_cast<size_t>(li)];
         if (hb.empty()) continue;
+        const auto [em, pmIters] = iterations(li);
+        const auto advance = [&](int passes) {
+            if (!progress || cancelled()) return;
+            done += double(hb.width()) * hb.height() * passes;
+            progress(int(100 * done / total));
+        };
         Solver solver(l, ch, hb, options);
         if (solver.sources.empty()) {
             if (li == 0) return {};
             // Rien à recopier à ce niveau : une membrane, puis on passe au niveau plus fin
             l.img = membraneFill(l.w, l.h, ch, l.img, l.hole);
+            advance(em * (pmIters + 1));
             prevField.clear();
             continue;
         }
         Rng rng(seed ^ (static_cast<uint64_t>(li) << 20));
         const bool coarsest = li == nlev - 1;
         if (coarsest) {
-            onionPeel(l, ch, hb, solver.sources, options.radius);
+            onionPeel(l, ch, hb, solver);
+            if (cancelled()) return {};
         } else {
             // Pixels du niveau plus grossier
             const Level& c = levels[static_cast<size_t>(li + 1)];
@@ -574,19 +610,25 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
         std::vector<float> cost(nnf.size(), std::numeric_limits<float>::infinity());
         if (upsampled) {
             solver.costs(nnf, cost);
+            if (cancelled()) return {};
             solver.vote(nnf, cost, hb);
         }
         const bool refineOnly = !coarsest && exts[static_cast<size_t>(li)] > kRefineExtent;
-        const int em = coarsest ? kEmIters : refineOnly ? 1 : std::max(kEmIters >> (nlev - 1 - li), kMinEmIters);
-        const int pmIters = refineOnly ? 1 : kPmIters;
         const int fullSearch = std::max(l.w, l.h);
         for (int it = 0; it < em; ++it) {
             if (cancelled()) return {};
             solver.costs(nnf, cost);
             const int radius = refineOnly ? 2 : (coarsest || it == 0) ? fullSearch : std::min(4 * kPatch, fullSearch);
-            for (int pass = 0; pass < pmIters; ++pass) solver.patchmatch(nnf, cost, pass + it * pmIters, seed + static_cast<uint64_t>(li * 1000 + it), radius);
+            for (int pass = 0; pass < pmIters; ++pass) {
+                if (cancelled()) return {};
+                solver.patchmatch(nnf, cost, pass + it * pmIters, seed + static_cast<uint64_t>(li * 1000 + it), radius);
+                advance(1);
+            }
+            if (cancelled()) return {};
             solver.vote(nnf, cost, hb);
+            advance(1);
         }
+        if (cancelled()) return {};
         prevField.assign(nnf.size(), {std::numeric_limits<int>::min(), 0});
         for (size_t k = 0; k < nnf.size(); ++k)
             if (solver.target[k]) prevField[k] = nnf[k];

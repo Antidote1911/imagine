@@ -16371,10 +16371,21 @@ static void testContentAwareFillWorkspace()
         o.scale = o.mirror = true;
         o.seed = 7;
         const std::vector<uint8_t> all(hole.size(), 1);
-        const std::vector<float> a = contentFill(w, h, 3, rgb, hole, all, o), b = contentFill(w, h, 3, rgb, hole, all, o);
+        std::vector<int> progress;
+        const auto a = contentFill(w, h, 3, rgb, hole, all, o);
+        const auto b = contentFill(w, h, 3, rgb, hole, all, o, nullptr, [&](int p) { progress.push_back(p); });
+        CHECK(progress.size() > 2 && progress.front() > 0 && progress.back() == 100);
+        CHECK(std::adjacent_find(progress.begin(), progress.end(), std::greater_equal<>()) == progress.end());
         CHECK(a == b && a.size() == rgb.size() && std::all_of(a.begin(), a.end(), [](float v) { return std::isfinite(v) && v >= 0 && v <= 1; }));
         std::atomic<bool> stop{true};
         CHECK(contentFill(w, h, 3, rgb, hole, all, o, &stop).empty()); // annulé
+        stop = false;
+        int last = 0;
+        const auto cancelled = contentFill(w, h, 3, rgb, hole, all, o, &stop, [&](int p) {
+            last = p;
+            if (p >= 25) stop = true;
+        });
+        CHECK(cancelled.empty() && last >= 25 && last < 100);
     }
     // Adaptation des couleurs sur une rampe : le remplissage suit la rampe
     {

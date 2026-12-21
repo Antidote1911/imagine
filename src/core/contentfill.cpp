@@ -168,8 +168,9 @@ std::vector<float> fallback(int w, int h, int ch, const std::vector<float>& img,
 } // namespace
 
 std::vector<float> contentFill(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const std::vector<uint8_t>& source,
-                               const ContentFillOptions& o, const std::atomic<bool>* cancel)
+                               const ContentFillOptions& o, const std::atomic<bool>* cancel, const FillProgress& progress)
 {
+    if (cancelled(cancel)) return {};
     if (std::none_of(hole.begin(), hole.end(), [](uint8_t v) { return v != 0; })) return img;
     std::vector<uint8_t> ok(hole.size());
     bool rectangular = true; // toute la fenêtre hors du trou sert de source
@@ -183,6 +184,12 @@ std::vector<float> contentFill(int w, int h, int ch, const std::vector<float>& i
     const ColorFit d = ColorFit::standard();
     const bool measured = o.fit.gainLo == d.gainLo && o.fit.gainHi == d.gainHi && o.fit.bias == d.bias && specs.empty() && rectangular;
     std::vector<int> radii = measured ? std::vector<int>{5, 3} : std::vector<int>{3};
+    // Un nouvel essai avec des pièces plus petites ne doit pas faire reculer la barre.
+    int last = 0;
+    FillProgress report;
+    if (progress) report = [&](int percent) {
+        if (percent > last) progress(last = percent);
+    };
     for (int radius : radii) {
         CompleteOptions c;
         c.seed = o.seed;
@@ -197,7 +204,7 @@ std::vector<float> contentFill(int w, int h, int ch, const std::vector<float>& i
         const auto [mw, mh] = specs.empty() ? std::pair{0, 0} : mosaicSize(w, h, gap, dims);
         if (mw == 0) {
             c.source = &ok;
-            std::vector<float> out = completeContent(w, h, ch, img, hole, c);
+            std::vector<float> out = completeContent(w, h, ch, img, hole, c, report);
             if (cancelled(cancel)) return {};
             if (!out.empty()) return out;
             continue;
@@ -229,7 +236,7 @@ std::vector<float> contentFill(int w, int h, int ch, const std::vector<float>& i
         }
         c.source = &mok;
         c.voids = &mvoid;
-        const std::vector<float> f = completeContent(mw, mh, ch, mimg, mhole, c);
+        const std::vector<float> f = completeContent(mw, mh, ch, mimg, mhole, c, report);
         if (cancelled(cancel)) return {};
         if (f.empty()) continue;
         std::vector<float> out = img;

@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace img {
@@ -39,7 +40,10 @@ std::vector<float> repeatingPatch(int w, int h, int ch, const std::vector<float>
 // Remplit le trou de img (w × h × ch, flottants) à partir des pixels hors du trou. Vide s'il n'y a aucune pièce
 // entièrement connue à recopier (l'appelant passe alors à un remplissage par membrane).
 std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, uint64_t seed = 1);
-std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const CompleteOptions& options);
+// Pourcentage des passes de recherche et de vote terminées, émis depuis le fil appelant.
+using FillProgress = std::function<void(int)>;
+std::vector<float> completeContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole,
+                                   const CompleteOptions& options, const FillProgress& progress = {});
 
 // Le remplissage d'après le contenu des commandes : avec l'adaptation par défaut et toute la fenêtre pour source, des
 // pièces de 11 × 11 (elles gardent la phase des bandes) ; membrane s'il n'y a rien à recopier.

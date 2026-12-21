@@ -42,7 +42,7 @@ struct ContentFillOptions {
 // Sans rien à recopier : la moyenne des échantillons permis s'il y a de la transparence autour, sinon une membrane.
 // Annulé : vide.
 std::vector<float> contentFill(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, const std::vector<uint8_t>& source,
-                               const ContentFillOptions& options, const std::atomic<bool>* cancel = nullptr);
+                               const ContentFillOptions& options, const std::atomic<bool>* cancel = nullptr, const FillProgress& progress = {});
 
 // La zone Automatique dans une fenêtre (tout le tampon) : les pixels qu'on peut recopier (jamais le trou). Tout ce qui
 // n'est pas le trou quand elle serait trop petite. Annulé : vide.

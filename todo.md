@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 69
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 70
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Remplissage d’après le contenu.**
+**Prochain point photo — Pièce.**
 
-- [ ] Afficher la progression du calcul et interrompre rapidement l’aperçu
-      quand les paramètres changent.
+- [ ] Accélérer l’aperçu des grandes sélections pendant le glisser, en
+      conservant la texture originale et le calcul exact au relâchement.
 
 ### Depuis la version 0.30.0
+
+- [x] Remplissage d’après le contenu. Progression de l’aperçu, interruption
+      du calcul et prise en compte du dernier réglage. Vérifications en série 70.
 
 - [x] Sélection › Zone de mise au point. Plage et bruit automatiques, avec
       réutilisation de la mesure de netteté. Vérifications en série 69.
@@ -547,10 +550,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
       7 × 7, vote pondéré, adaptation des couleurs), écrite plus simplement : pas de traitement particulier des trous
       fins (l'espace de travail Remplissage d'après le contenu a les variantes tournées, mises à l'échelle et en miroir)
-- [ ] Remplissage d'après le contenu… : comme le moteur de PhotoCraft, le Lasso de l'espace de travail ignore Contour
-      progressif et Lissage (la zone tracée est prise telle quelle) ; l'aperçu se calcule en entier à chaque changement,
-      sans barre de progression (PhotoCraft avance par bandes) ; l'enregistrement d'une étape vide dans une action
-      (réglages mémorisés seuls, #14254) n'est pas fait
+- [x] Remplissage d’après le contenu. Lissage et contour progressif par tracé du Lasso.
+      Progression de l’aperçu et abandon des calculs dépassés.
+- [ ] Remplissage d’après le contenu. L’image s’affiche une fois le calcul terminé.
+      Restent l’affichage par bandes et l’enregistrement des seuls réglages dans une action (#14254).
 - [ ] Pièce. L’aperçu reste en pleine résolution. PhotoCraft limite les grandes sélections à 128 × 128 cellules.
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
       PhotoCraft
@@ -4096,6 +4099,17 @@ sépare les valeurs de netteté en deux groupes dont on prend le milieu des moye
 - Sur 15 scènes synthétiques de 349 × 207 à 3 043 × 2 097, changer la plage
   ne relit aucun pixel du document. La petite mire très bruitée reste difficile
   à séparer du fond. Aucun étalonnage sur les valeurs de Photoshop.
+
+**Série 70.** Remplissage d’après le contenu. Le panneau Aperçu indique
+l’avancement des passes de recherche et de vote, pondérées par la surface
+à traiter à chaque résolution. Changer les options interrompt aussi les
+recherches en cours à l’intérieur des bandes.
+
+- Les tests comparent les pixels produits avec ou sans suivi de progression,
+  vérifient que le pourcentage augmente et interrompent le travail en cours.
+- Le test d’interface enchaîne plusieurs changements, puis Appliquer pendant
+  un calcul. Les résultats et les notifications d’un ancien aperçu sont ignorés.
+  La barre disparaît aussi en échantillonnage personnalisé sans source.
 
 ### PSD et PSB, ce qui reste
 

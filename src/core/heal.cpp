@@ -1379,9 +1379,9 @@ std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& s
     return plan;
 }
 
-std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel)
+std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel, const FillProgress& progress)
 {
-    std::vector<float> filled = contentFill(plan.rect.w, plan.rect.h, plan.ch, plan.img, plan.hole, plan.source, plan.opts, cancel);
+    std::vector<float> filled = contentFill(plan.rect.w, plan.rect.h, plan.ch, plan.img, plan.hole, plan.source, plan.opts, cancel, progress);
     if (filled.empty()) return filled;
     // Échantillonné sur toute l'image : hors de la zone de remplissage, le calque garde ses pixels
     if (!plan.layerPx.empty())

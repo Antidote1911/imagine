@@ -160,7 +160,7 @@ extern const char* const kCafNothingToSample;
 std::optional<CafPlan> contentAwarePlan(const Plane& layer, const PixelSource& sample, const Mask& selection, Rect canvas, const CafRequest& request,
                                         std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr, bool strokes = true);
 // Le remplissage du plan (vide : annulé), puis son écriture sur target, dosée par la couverture ; rend la zone modifiée
-std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel = nullptr);
+std::vector<float> contentAwareFilled(const CafPlan& plan, const std::atomic<bool>* cancel = nullptr, const FillProgress& progress = {});
 Rect writeContentAwareFill(Plane& target, const CafPlan& plan, const std::vector<float>& filled);
 
 } // namespace img

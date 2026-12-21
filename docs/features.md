@@ -559,6 +559,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Content-Aware Fill…: Photoshop's workspace on the active layer's selection, with the Sampling Brush (add or subtract), the fill-area Lasso (new, add, subtract, intersect, Expand and Contract), Hand and Zoom; Auto, Rectangular or Custom sampling area, tinted in the chosen colour and opacity, Sample All Layers; Color and Rotation Adaptation, Scale, Mirror; a Preview panel computed in the background; output to the current layer, a new layer or a duplicate layer; Apply, OK and its own undo (PhotoCraft's algorithms)
 - In this workspace, each Lasso stroke keeps its own Anti-alias and Feather settings. Edge pixels receive a
   fraction of the fill and stay out of the sampling area.
+  The Preview panel shows progress as Imagine looks for matching textures. Changing a setting during
+  the search cancels the current preview and restarts it with the latest settings.
 - Select › Select and Mask… (`Ctrl+Alt+R`): Photoshop's workspace on the selection or the layer mask, with Quick Selection, Refine Edge Brush, Brush, Object Selection, Lasso and Polygonal Lasso, Select Subject; seven views (Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers), Show Edge and Show Original; Radius, Smart Radius, Smooth, Feather, Contrast, Shift Edge, Decontaminate Colors; output to the selection, the layer mask, a new layer or a new document, with or without a mask; its own undo and Remember Settings (PhotoCraft's algorithms)
   The preview updates in the background while you refine the edge. Turn on **High Quality Preview** to see
   it at full resolution. Edits and final output always use the full resolution.

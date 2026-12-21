@@ -80,6 +80,7 @@
 #include "canvaswidget.h"
 #include "diagnostics.h"
 #include <QProcess>
+#include <QProgressBar>
 #include <cstdlib>
 #include <csignal>
 #ifdef Q_OS_LINUX
@@ -24808,6 +24809,50 @@ private slots:
         }
         s->undo();
         QCOMPARE(s->doc().layerCount(), 1);
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+    }
+
+    void contentAwarePreviewProgress()
+    {
+        QSettings().remove(QStringLiteral("contentAwareFill"));
+        MainWindow w;
+        Session* s = w.newDocument(120, 80, true)->session();
+        s->selectMask(img::Mask::rect(120, 80, {48, 28, 24, 24}), QStringLiteral("Sélection"));
+        {
+            ContentAwareFillDialog d(&w, s);
+            d.show();
+            auto* bar = d.findChild<QProgressBar*>("cafPreviewProgress");
+            QVERIFY(bar && !bar->isHidden() && bar->value() == 0);
+            QSignalSpy values(bar, &QProgressBar::valueChanged);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                connect(bar, &QProgressBar::valueChanged, &d, [&, dir](int p) {
+                    if (p == 50) d.grab().save(dir + QStringLiteral("/remplissage-progression.png"));
+                });
+            d.waitPreview();
+            QVERIFY(d.previewReady() && bar->isHidden());
+            QVERIFY(values.size() > 2);
+            QCOMPARE(bar->value(), 100);
+            int previous = 0;
+            for (const auto& args : values) {
+                QVERIFY(args.front().toInt() > previous);
+                previous = args.front().toInt();
+            }
+            // Ignorer les notifications en attente après changement d'option ou Appliquer.
+            d.setSampling(img::CafSampling::Rectangular);
+            d.setMirror(true);
+            d.setMirror(false);
+            QCOMPARE(bar->value(), 0);
+            d.waitPreview();
+            QVERIFY(d.previewReady() && bar->isHidden() && bar->value() == 100);
+            d.setColorAdaptation(img::ColorAdaptation::High);
+            QVERIFY(d.apply());
+            d.waitPreview();
+            QVERIFY(d.previewReady() && bar->isHidden() && bar->value() == 100);
+            d.setSampling(img::CafSampling::Custom);
+            d.waitPreview();
+            QVERIFY(!d.previewReady() && bar->isHidden());
+            d.reject();
+        }
         QSettings().remove(QStringLiteral("contentAwareFill"));
     }
 

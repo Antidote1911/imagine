@@ -25,6 +25,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QProgressBar;
 class QPushButton;
 class QSlider;
 class QSpinBox;
@@ -143,7 +144,7 @@ private:
     void schedulePreview();
     void startPreview();
     struct PreviewResult;
-    void finishPreview(std::shared_ptr<PreviewResult> r);
+    void finishPreview(int run, std::shared_ptr<PreviewResult> r);
     void stopPreview();
     bool addStroke(img::SamplingStroke s);
     bool addEdit(img::CafFillEdit e);
@@ -212,5 +213,6 @@ private:
     std::array<QToolButton*, 3> samplingButtons_{};
     QWidget* overlayBody_ = nullptr;
     QLabel *error_ = nullptr, *previewStatus_ = nullptr;
+    QProgressBar* progress_ = nullptr;
     bool syncing_ = false;
 };
