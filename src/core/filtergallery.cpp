@@ -542,151 +542,6 @@ struct Surface {
     }
 };
 
-// Verre réfracte les pixels entiers suivant les deux pentes d'un relief.
-// La mire de coordonnées donne la période et la dispersion du déplacement
-// pour chaque matériau. Les surfaces sont générées ici, sans fichier externe.
-struct Refraction {
-    int smooth;
-    Surface surface;
-    float sigma, bias;
-    bool lens, blocks, canvas;
-
-    explicit Refraction(const Effect& e, int size) : surface(e, size, size)
-    {
-        const auto texture = e.choice("texture");
-        lens = texture == "tinyLens";
-        blocks = texture == "blocks";
-        canvas = texture == "canvas";
-        const float scale = e.get("scaling") / 100;
-        smooth = toInt(std::round(e.get("smoothness")));
-        const float d = e.get("distortion") / 5;
-        const float gain = d * (0.94f + 0.06f * d + 0.69f * std::pow(d / 4, 5.f));
-        const float s = static_cast<float>(smooth);
-        // Le lissage atténue plus vite les grains fins que les pavés.
-        if (lens) {
-            const float a = 5 * kPi / static_cast<float>(surface.w);
-            const float response = std::sin(s * a) / (s * std::sin(a));
-            sigma = 15.4f * std::pow(response, 6.f) * (0.96f + 0.04f / s);
-        } else if (blocks) {
-            sigma = 11.5f / std::pow(s, 0.39f);
-        } else {
-            const float grain = canvas ? 13.3f : 17.7f;
-            const float cutoff = canvas ? 10.5f : 8.f;
-            sigma = smooth == 1 ? (canvas ? 19.7f : 21.f) : grain / (s * (1 + s * s / (cutoff * cutoff)));
-        }
-        sigma *= gain * std::sqrt(scale);
-        if (e.flag("invert")) sigma = -sigma;
-        // La fenêtre paire est centrée un cran plus tôt sur chaque axe.
-        bias = (smooth % 2 ? -1.f : -2.f) + (blocks || lens ? 2.f : 12.f) / (s * s * s);
-        if (smooth == 1 && !blocks && !lens) bias = 7.f;
-        if (smooth == 3 && (blocks || lens)) bias = 0;
-    }
-
-    explicit Refraction(const Effect& e) : Refraction(e, e.choice("texture") == "tinyLens" ? 111 : 128) {}
-
-    int reach() const
-    {
-        if (sigma == 0) return 0;
-        return toInt(std::ceil((blocks ? 4.5f : 3.3f) * std::abs(sigma) + std::abs(bias)));
-    }
-
-    float height(int x, int y) const
-    {
-        const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(surface.width);
-        const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(surface.height);
-        if (lens) {
-            // Cinq paires de rangées en quinconce par période.
-            const float a = 10 * kPi * u, b = 10 * kPi * v;
-            return std::cos(a) * std::cos(b) + 0.16f * (std::cos(2 * a) + std::cos(2 * b))
-                   + 0.13f * std::cos(2 * a) * std::cos(2 * b);
-        }
-        if (blocks) {
-            // Un joint bombé sépare deux pavés légèrement ondulés.
-            const auto seam = [](float t) {
-                const float f = 128 * (t - 0.5f);
-                const float edge = std::abs(f) - 5;
-                return 115 * std::exp(-0.2f * f * f) - 48 * std::exp(-0.25f * edge * edge);
-            };
-            return seam(u) + seam(v) + 16 * std::cos(4 * kPi * u) + 88 * std::cos(2 * kPi * v + 0.74f)
-                   + 30 * std::cos(4 * kPi * v - 0.2f) + 10 * std::sin(4 * kPi * (u + v));
-        }
-        const float noise = hash01(x, y, 0, 95) - 0.5f;
-        // La seconde octave adoucit les variations d'un grain à l'autre.
-        const float grain = noise + 0.31f * (hash01(x / 2, y / 2, 1, 95) - 0.5f);
-        if (!canvas) return grain;
-        const float warp = std::sin(78 * kPi * u + std::sin(4 * kPi * v));
-        const float weft = std::sin(88 * kPi * v + std::cos(2 * kPi * u));
-        return grain + 0.4f * (warp + weft);
-    }
-
-    // Trois moyennes glissantes par axe. Le prolongement est périodique
-    // avant le calcul des pentes, y compris au raccord entre deux tuiles.
-    void soften(std::vector<float>& tile) const
-    {
-        if (smooth == 1) return;
-        std::vector<float> tmp(tile.size());
-        for (int pass = 0; pass < 3; ++pass)
-            for (int axis = 0; axis < 2; ++axis) {
-                for (int j = 0; j < (axis ? surface.w : surface.h); ++j) {
-                    const auto at = [&](int i) { return axis ? surface.index(j, i) : surface.index(i, j); };
-                    const int first = -smooth / 2;
-                    double sum = 0;
-                    for (int k = 0; k < smooth; ++k) sum += tile[at(first + k)];
-                    for (int i = 0; i < (axis ? surface.h : surface.w); ++i) {
-                        tmp[at(i)] = static_cast<float>(sum / smooth);
-                        sum += tile[at(first + i + smooth)] - tile[at(first + i)];
-                    }
-                }
-                tile.swap(tmp);
-            }
-    }
-};
-
-void glass(Win& win, const Effect& e, const Rect& bounds)
-{
-    const Refraction r(e);
-    const int limit = r.reach();
-    if (!limit) return;
-    const auto& surface = r.surface;
-    auto tile = surface.make(e, 1, [&] {
-        std::vector<float> heights(static_cast<size_t>(surface.width * surface.height));
-        for (int y = 0; y < surface.height; ++y)
-            for (int x = 0; x < surface.width; ++x) heights[y * surface.width + x] = r.height(x, y);
-        return heights;
-    });
-    r.soften(tile);
-    double energy = 0;
-    const int w = surface.w, h = surface.h;
-    for (int i = 0; i < w * h; ++i) {
-        const float dx = tile[i] - tile[surface.index(i % w - 1, i / w)];
-        const float dy = tile[i] - tile[surface.index(i % w, i / w - 1)];
-        energy += dx * dx + dy * dy;
-    }
-    if (energy == 0) return;
-    const float normal = static_cast<float>(std::sqrt(2 * w * h / energy));
-    const float gain = r.sigma * normal;
-    const auto offset = [&](float slope) {
-        return std::clamp(toInt(std::round(r.bias + gain * slope)), -limit, limit);
-    };
-    std::vector<std::pair<int, int>> field(tile.size());
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const float a = tile[y * w + x];
-            field[y * w + x] = {offset(a - tile[surface.index(x - 1, y)]), offset(a - tile[surface.index(x, y - 1)])};
-        }
-    // La mire montre un prolongement côté gauche et haut et un retour
-    // en miroir à droite et en bas. Seul le bord du document intervient.
-    const auto sample = [](int v, int start, int size) {
-        const int end = start + size - 1;
-        return std::max(start, v > end ? end - (v - end) : v);
-    };
-    const Win src{win.x0, win.y0, win.w, win.h, win.c};
-    each(win, [&](size_t i, int x, int y) {
-        const auto [dx, dy] = field[surface.index(x - bounds.x, y - bounds.y)];
-        win.c[i] = src.at(sample(x + dx, bounds.x, bounds.w), sample(y + dy, bounds.y, bounds.h));
-    });
-}
-
 // Points des cellules les plus proches (distances au premier et au deuxième, et le premier)
 std::tuple<float, float, std::pair<float, float>> voronoi(float x, float y, float cell, uint32_t seed)
 {
@@ -781,7 +636,53 @@ void squareAverage(std::vector<float>& values, int w, int h, int side, int passe
     }
 }
 
-// Avec un relief importé, le gris donne l’épaisseur traversée. La pente
+// Les motifs de Verre sont des cartes de hauteurs comme celles qu'on
+// peut charger dans la galerie. La période et la dispersion du déplacement
+// sont mesurées sur la mire de coordonnées, y compris après inversion.
+Texture glassPattern(int kind)
+{
+    const int size = kind == 3 ? 111 : 128;
+    Texture tile{size, size, std::vector<uint8_t>(static_cast<size_t>(size * size))};
+    const auto height = [&](int x, int y) {
+        const float u = (static_cast<float>(x) + 0.5f) * (2 * kPi / size);
+        const float v = (static_cast<float>(y) + 0.5f) * (2 * kPi / size);
+        if (kind == 3) {
+            // Cinq paires de rangées de lentilles en quinconce.
+            const float a = std::cos(5 * u), b = std::cos(5 * v), z = a * b;
+            return 132 + z * (182 - 31 * z * z) - 16 * (a * a + b * b - 1) - 7 * (2 * a * a - 1) * (2 * b * b - 1);
+        }
+        if (kind == 1) {
+            // Les deux lèvres du joint séparent des pavés légèrement ondulés.
+            const auto seam = [](int pos) {
+                const float f = static_cast<float>(std::abs(pos - 64)), edge = f - 3.6f;
+                return 207 * std::exp(-f * f / 46) - 203 * std::exp(-edge * edge / 4.6f) - 13 * std::exp(-f * f / 130);
+            };
+            const float across = 30 * (std::cos(u) + std::sin(u)) - 6 * std::sin(2 * u);
+            const float down = 27 * std::cos(v) - 56 * std::sin(v) + 15 * std::cos(2 * v) + 14 * std::sin(2 * v);
+            return 172 + seam(x) + seam(y) + across + down + 6 * std::sin(2 * (u + v));
+        }
+        const float fine = hash01(x, y, 0, 95) - 0.5f, coarse = hash01(x / 8, y / 8, 2, 95) - 0.5f;
+        if (kind == 2) {
+            // Les fils de chaîne et de trame croisent le grain de la toile.
+            const float warp = std::sin(39 * u + std::sin(2 * v)), weft = std::sin(44 * v + std::cos(2 * u));
+            return 97 + 207 * fine + 70 * coarse + 106 * warp + 112 * weft;
+        }
+        return 127.5f + 247 * fine + 12 * (hash01(x / 2, y / 2, 1, 95) - 0.5f) + 16 * coarse;
+    };
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x)
+            tile.pixels[y * size + x] = static_cast<uint8_t>(std::clamp(std::round(height(x, y)), 0.f, 255.f));
+    return tile;
+}
+
+const Texture& glassSource(const Effect& e)
+{
+    if (e.texture()) return *e.texture();
+    static const std::array patterns{glassPattern(0), glassPattern(1), glassPattern(2), glassPattern(3)};
+    return patterns[toSize(e.get("texture"))];
+}
+
+// Le gris donne l’épaisseur traversée. La pente
 // donne l’angle d’incidence. Les deux grandeurs influencent le déplacement.
 struct GlassTexture {
     int side;
@@ -811,12 +712,13 @@ struct GlassTexture {
     }
 };
 
-void glassTexture(Win& win, const Effect& e, const Rect& bounds)
+void glass(Win& win, const Effect& e, const Rect& bounds)
 {
     const GlassTexture lens(e);
-    const Surface surface(e, 0, 0);
+    const auto& pattern = glassSource(e);
+    const Surface surface(e, pattern.w, pattern.h);
     const int margin = 2 * (lens.side / 2);
-    auto tile = scaledTexture(*e.texture(), surface.w, surface.h, 255);
+    auto tile = scaledTexture(pattern, surface.w, surface.h, 255);
     if (e.flag("invert"))
         for (auto& v : tile) v = 255 - v;
     if (margin) {
@@ -834,8 +736,13 @@ void glassTexture(Win& win, const Effect& e, const Rect& bounds)
     // Les deux moyennes suivantes portent sur les coordonnées, bornées
     // à zéro avant lissage. Calculer en relatif garde les sommes exactes
     // sur les grands documents. Un côté pair décale le centre de ½ pixel.
-    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     const int x0 = win.x0 - bounds.x - margin, y0 = win.y0 - bounds.y - margin;
+    // Au-delà du bord prolongé, les déplacements sont périodiques.
+    // Ne stocker qu'une période, même pour une grande image.
+    const int left = std::max(0, lens.reach() - (win.x0 - bounds.x));
+    const int top = std::max(0, lens.reach() - (win.y0 - bounds.y));
+    const int w = std::min(win.w, left + surface.w) + 2 * margin;
+    const int h = std::min(win.h, top + surface.h) + 2 * margin;
     const auto offsets = [&](bool vertical) {
         std::vector<float> plane(static_cast<size_t>(w) * h);
         parallelFor(static_cast<size_t>(h), [&](size_t row) {
@@ -856,7 +763,10 @@ void glassTexture(Win& win, const Effect& e, const Rect& bounds)
     };
     std::vector<Px> result(win.c.size());
     each(win, [&](size_t i, int x, int y) {
-        const size_t j = static_cast<size_t>(y - win.y0 + margin) * w + static_cast<size_t>(x - win.x0 + margin);
+        const int col = x - win.x0, row = y - win.y0;
+        const int tx = col < left + surface.w ? col : left + (col - left) % surface.w;
+        const int ty = row < top + surface.h ? row : top + (row - top) % surface.h;
+        const size_t j = static_cast<size_t>(ty + margin) * w + tx + margin;
         const int u = reflect(x - bounds.x + toInt(dx[j]), bounds.w);
         const int v = reflect(y - bounds.y + toInt(dy[j]), bounds.h);
         result[i] = win.at(bounds.x + u, bounds.y + v);
@@ -3056,7 +2966,7 @@ int reach(const std::vector<Effect>& effects)
         case InkOutlines: return 1 << 20; // histogramme sur toute l'image
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
         case SprayedStrokes: r = toInt(std::ceil(g("sprayRadius"))) + toInt(g("strokeLength") / 2) + 3; break;
-        case Glass: r = e.texture() ? GlassTexture(e).reach() : Refraction(e).reach(); break;
+        case Glass: r = GlassTexture(e).reach(); break;
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
         case PlasticWrap:
         case BasRelief: r = reliefMargin(e); break;
@@ -3169,10 +3079,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case SumiE: sumiE(win, e); break;
     // ---- Distorsion
     case DiffuseGlow: diffuseGlow(win, e, bounds); break;
-    case Glass:
-        if (e.texture()) glassTexture(win, e, bounds);
-        else glass(win, e, bounds);
-        break;
+    case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
         const float s = 2 + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;
         const Win src{win.x0, win.y0, w, h, win.c};

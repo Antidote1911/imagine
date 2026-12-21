@@ -853,7 +853,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   are scaled down proportionally. You can move the original file after loading it.
   Scaling up preserves the gray values at the ends of each row and column. Scaling down
   averages the gray values according to the area they cover.
-  In Glass, lighter grays in a loaded texture produce thicker glass. Invert swaps
+  In Glass, lighter grays in the texture produce thicker glass. Invert swaps
   peaks and valleys. Smoothness softens both the surface and the resulting shifts.
   Even at zero Distortion, a steep slope can shift the image by one or two pixels.
   Hide the effect to see the original.
@@ -899,9 +899,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   edges before the brush applies its finishing stroke. Sparkle narrows these light areas before
   emphasizing highlights. Paint Daubs brush size and both Reticulation levels remain editable
   in Photoshop after PSD or PSB export. Imagine also reads these settings from its older files.
-  Glass moves whole pixels according to the slope of the texture. Smoothness reduces distortion
-  and Invert reverses its direction. Imagine generates all four surfaces, so individual grains
-  can fall in different places than in Photoshop.
+  Glass moves whole pixels. Invert can change both the direction and the distance
+  of the shift, especially in Blocks. Sampling beyond the right or bottom edge reflects
+  back into the image. Imagine generates all four surfaces, so individual grains can
+  fall in different places than in Photoshop.
   Stained Glass uses the foreground color for the leading between panes and around the frame.
   Light Intensity brightens the center of the document, including black areas. Each pane samples
   one point in the image. Above size 40, the document area determines the number of panes.

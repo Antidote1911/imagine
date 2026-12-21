@@ -22134,7 +22134,17 @@ void testFilterGallery()
         e.set("distortion", 0);
         auto p = coord;
         g::apply({e}, p, side, side, area.x, area.y, area);
-        CHECK(p == coord && g::reach({e}) == 0);
+        CHECK(p == coord);
+        // À déformation zéro, Givré peut encore dévier les rayons de
+        // deux pixels si les pentes ne sont pas lissées.
+        e.set("smoothness", 1);
+        g::apply({e}, p, side, side, area.x, area.y, area);
+        CHECK(p != coord && g::reach({e}) == 2);
+        for (size_t i = 0; i < p.size(); i += 4) {
+            CHECK(512 * std::abs(p[i] - coord[i]) <= 2 && 512 * std::abs(p[i + 1] - coord[i + 1]) <= 2);
+            CHECK(p[i + 3] == coord[i + 3]);
+        }
+        e.set("smoothness", 3);
         e.set("distortion", 5);
         for (int type = 0; type < 4; ++type) {
             e.set("texture", float(type));
@@ -22158,6 +22168,21 @@ void testFilterGallery()
             // Écart quadratique relevé sur une période de chaque matériau.
             const double rms = std::sqrt(squares / (2 * period * period));
             CHECK(std::abs(rms - std::array{5.3, 7.1, 4.3, 12.7}[type]) < 0.5);
+            if (type == 1) {
+                // Les pavés sont plus épais sur leur face claire.
+                e.set("invert", 1);
+                auto flipped = coord;
+                g::apply({e}, flipped, side, side, area.x, area.y, area);
+                double inverted = 0;
+                for (int y = 64; y < 64 + period; ++y)
+                    for (int x = 64; x < 64 + period; ++x) {
+                        const int i = 4 * (y * side + x);
+                        const int dx = int(512 * flipped[i]) - x, dy = int(512 * flipped[i + 1]) - y;
+                        inverted += dx * dx + dy * dy;
+                    }
+                CHECK(inverted < 0.75 * squares);
+                e.set("invert", 0);
+            }
         }
         // Lissage maximal sur les lentilles, puis déformation maximale
         // avec une image plus petite que la portée, y compris sur un axe seul.
@@ -23084,6 +23109,7 @@ void testFilterGallery()
             e.set("smoothness", 14);
             e.set("light", 7);
         }
+        if (e.filter == g::find("glass")) e.set("distortion", 1);
         checkTile(e);
         if (e.filter == g::find("roughPastels")) {
             e.set("strokeLength", 3);

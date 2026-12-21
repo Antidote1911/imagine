@@ -940,7 +940,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   peut ensuite être déplacé. Chaque calque d’effet garde sa propre texture.
   Le réglage d’échelle conserve les gris des extrémités quand vous agrandissez la texture.
   Quand vous la réduisez, il moyenne les gris selon la surface qu’ils occupent.
-  Dans Verre, les gris clairs du motif chargé donnent un verre plus épais. Inverser
+  Dans Verre, les gris clairs du motif donnent un verre plus épais. Inverser
   échange les creux et les bosses. Le lissage adoucit à la fois le relief et les
   déplacements. À déformation zéro, une pente très raide peut encore décaler l’image
   d’un ou deux pixels. Masquez l’effet pour voir l’original.
@@ -982,9 +982,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de souligner les reflets. La taille du pinceau de Barbouillage et les deux niveaux de
   Réticulation restent réglables dans Photoshop après l’export en PSD ou PSB. Imagine relit
   aussi ces réglages dans ses anciens fichiers.
-  Verre déplace les pixels entiers en suivant le relief de la texture. Le lissage atténue les
-  déformations et l’inversion les fait changer de sens. Les quatre textures sont calculées par
-  Imagine. La position des grains peut différer de celle de Photoshop.
+  Verre déplace des pixels entiers. Inverser peut changer à la fois le sens et l’amplitude
+  du déplacement, surtout dans Blocs. Au bord droit et en bas, le prélèvement revient
+  en miroir vers l’intérieur de l’image. Imagine calcule ses quatre motifs. La position
+  des grains peut différer de celle de Photoshop.
   Dans Vitrail, la couleur de premier plan dessine les joints entre les morceaux de verre
   et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
   Au-delà de la taille 40, le nombre de morceaux dépend de la surface du document.

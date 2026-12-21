@@ -56,10 +56,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       380 comparaisons à la taille initiale de la série 13. Scintillement resserre les plages
       claires avant l’accentuation. La série 15 vérifie les 50 diamètres avec le champ de
       taille utilisé par Photoshop.
-- [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
-      le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
-      Avec une texture chargée, le déplacement dépend de la pente et de l’épaisseur.
-      Le lissage agit aussi sur les coordonnées du prélèvement.
+- [x] Verre. La pente et l’épaisseur du relief déterminent le déplacement des pixels.
+      Le lissage agit sur la surface puis sur les coordonnées du prélèvement. Les quatre
+      motifs standard et les textures chargées utilisent le même calcul de réfraction.
 
 - [x] Un filtre dynamique lié à une texture Photoshop conserve son rendu et son lien.
       Le double-clic permet d’en choisir une copie à incorporer dans la galerie.
@@ -3155,12 +3154,44 @@ Sur les 196 rendus avec motifs standard des séries 9 et 28, il passe de 9,43 à
 La différence de contraste à un pixel passe de 0,27 à 0,30. Le grain des matières
 générées par Imagine reste différent.
 
+**Série 32.** Verre avec les quatre motifs standard. Reprendre le plan de 1 024 × 768 px
+de la série 30. Comparer les 15 lissages, l’inversion et les changements d’échelle
+aux déformations 5 et 20. Compléter par huit autres niveaux de 0 à 19. Le programme
+décode la position du prélèvement et vérifie le canal de contrôle. Mesurer séparément
+la bande extérieure de 64 px et le centre de l’image.
+
+```bash
+banc="$outil/mesures/verre"
+for lot in diffuse forte paliers
+do
+    cible="$sortie/verre-$lot"
+    "$banc/$lot/banc" galerie "$banc/plan.png" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+Sur les 288 rendus, l’écart absolu moyen de position par axe passe de 15,42 à
+12,53 px sur les bords et de 17,18 à 14,35 px au centre. À déformation maximale,
+l’écart entre les amplitudes quadratiques moyennes au bord passe de 8,96 à 1,76 px.
+Pour Givré, il passe de 3,35 à 0,31 px sur l’ensemble des réglages.
+
+Sur les 152 rendus RVB de la série 10, l’écart moyen passe de 27,99 à 25,74 sur 255.
+Les 12 lentilles et les 12 pavés progressent. Sur Givré, l’écart des histogrammes
+descend de 0,39 à 0,32 et celui du contraste à un pixel de 0,60 à 0,19. L’écart RVB
+monte de 21,72 à 21,98. Sur les quatre motifs, 69 écarts RVB diminuent, 4 restent
+égaux et 79 augmentent, dont 74 sur Givré. Les grains sont propres à Imagine.
+
+Les 246 comparaisons de la série 30 restent identiques aux mesures précédentes.
+Après le bord, une seule période du déplacement suffit. Sur une image de
+4 096 × 3 072 px avec texture chargée, le pic mémoire du processus de mesure
+passe de 598 640 à 500 328 Kio. Les quatre canaux restent identiques bit à bit.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
 - [x] Texture incorporée. Les 35 échelles intermédiaires sont vérifiées en série 29.
 - [x] Verre. La déformation avec une texture incorporée est vérifiée en série 30.
-- [ ] Verre. Vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
+- [x] Verre. Les bords à forte déformation et le grain de Givré et de Toile sont mesurés en série 32.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
