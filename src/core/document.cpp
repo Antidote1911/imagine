@@ -1652,7 +1652,7 @@ void Document::knockout(int i, Rect r, const uint8_t* target, uint8_t* out, std:
     }
 }
 
-std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect canvas)
+static std::vector<float> maskCoverage(const VectorMask& m, Rect r, Rect canvas, bool eightBit)
 {
     std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)));
     const float d = std::isfinite(m.density) ? std::clamp(m.density, 0.f, 1.f) : 1.f;
@@ -1662,7 +1662,7 @@ std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect can
         std::vector<float> c;
         if (m.path.empty()) c.assign(static_cast<size_t>(a.w) * static_cast<size_t>(a.h), m.inverted ? 0.f : 1.f);
         else {
-            c = pathCoverage(m.path, a, true);
+            c = eightBit ? maskPathCoverage8(m.path, a) : pathCoverage(m.path, a);
             if (m.inverted)
                 for (float& v : c) v = 1.f - v;
         }
@@ -1696,9 +1696,14 @@ std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect can
     return out;
 }
 
+std::vector<float> vectorMaskCoverageExact(const VectorMask& m, Rect r, Rect canvas)
+{
+    return maskCoverage(m, r, canvas, false);
+}
+
 std::vector<uint8_t> vectorMaskCoverage(const VectorMask& m, Rect r, Rect canvas)
 {
-    const std::vector<float> v = vectorMaskCoverageExact(m, r, canvas);
+    const std::vector<float> v = maskCoverage(m, r, canvas, true);
     std::vector<uint8_t> out(v.size());
     for (size_t i = 0; i < v.size(); ++i) out[i] = static_cast<uint8_t>(std::lround(v[i] * 255.f));
     return out;

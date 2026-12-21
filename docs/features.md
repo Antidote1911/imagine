@@ -314,6 +314,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
+  In 8-bit documents, a 17 × 15 grid of samples per pixel smooths vector mask edges
+  before density and feathering are applied. In 16-bit and 32-bit documents, masks
+  retain intermediate shades.
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag

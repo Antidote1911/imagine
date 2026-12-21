@@ -214,6 +214,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       relues et réexportées en PSD et PSB. À 60 % de densité, le nombre de pixels différents de
       Photoshop passe de 35 028 à 879 sur 164 673. Pour le contour de 18 px, il passe de 3 461
       à 1 088. Pour 24 et 32 px, l’écart maximal passe respectivement de 123 et 175 à 2 sur 255.
+- [x] Masques vectoriels 8 bits. Lissage des courbes et des obliques sur une grille de
+      17 × 15 points. Sur l’ellipse à 100 %, l’écart maximal passe de 9 à 3 sur 255.
 - [x] Comparaison des 47 filtres aux réglages initiaux d’Imagine. Sur la mire RVB, deux passages
       de Photoshop donnent 29 rendus identiques entre eux et 18 variables. Le comparateur classe
       les deux groupes séparément.
@@ -3270,6 +3272,43 @@ avec les deux types `SDir` et `StrD`. Sur les 16 rendus, le plus faible contrast
 pixels voisins suit toujours la direction demandée. Les codes courts restent la forme
 d’écriture habituelle. Un paramètre inconnu ou en double conserve la pile en lecture seule.
 
+**Série 35.** Masques vectoriels 8 bits. Les rectangles à coordonnées fractionnaires
+isolent les pas de 15 et 17 sur 255. Les longues droites peu inclinées permettent de placer
+les 15 lignes de mesure de chaque pixel. Les courbes de Bézier sont subdivisées en fonction
+de leur courbure sur la grille de 17 × 15 points. La grille sert au masque avant inversion,
+densité et contour progressif. Les sélections et le calcul en 16 et 32 bits restent inchangés.
+
+Reprendre les dossiers `masques`, `contours` et `grands-contours` de la série 5. Les nouvelles
+mires comprennent des étoiles, des coins arrondis, des triangles, des obliques, des courbes
+asymétriques et 75 cercles de 6 à 460 px de diamètre.
+
+```bash
+banc="$outil/mesures/masques"
+for f in Formes.psd Fractions.psd Contours.psb Tailles.psd Variantes.psd Precision.psd
+do
+    case "$f" in
+        Tailles.psd|Variantes.psd|Precision.psd) lot=precis ;;
+        *) lot=banc-ps ;;
+    esac
+    "$banc/$lot/banc" dynamique "$banc/$f" "$sortie/ref-${f%.*}" || break
+done
+"$banc/mesurer" "$sortie"/ref-{Formes,Fractions,Contours,Tailles,Variantes,Precision}     "$sortie"/{masques,contours,grands-contours} > "$sortie/masques-et-contours.csv"
+```
+
+Par rapport à `5bba9df`, les 17 masques de densité non nulle progressent en écart moyen
+et les trois essais à densité nulle donnent les mêmes pixels. Sur l’ellipse de la série 5,
+à 100 %, 178 pixels diffèrent au lieu de 1 022 et l’écart maximal passe de 9 à 3 sur 255.
+À 60 %, 104 pixels diffèrent au lieu de 879. À 100 % sur les quatre nouvelles mires,
+le nombre de pixels différents passe de 5 553 à 1 401 sur les formes, de 70 024 à 1 136
+sur les positions fractionnaires, de 35 359 à 9 149 sur les cercles et de 14 121 à 5 523
+sur les variantes. Quelques écarts locaux atteignent 18 au lieu de 16 sur les positions
+fractionnaires et les variantes. Les 29 contours de calque sont inchangés.
+Le contrôle supplémentaire sur un carré de 4 px placé à x = 1,3 px donne exactement les
+64 pixels de Photoshop, dont 180 et 75 sur les deux bords. Les valeurs flottantes restent
+0,7 et 0,3. Pour les 50 documents, le passage par le format Imagine et les réexports PSD et PSB
+conservent le rendu et l’image fusionnée au pixel près. Au-delà de 2 048 px, le banc lit
+les plans de l’image fusionnée directement, sans passer par l’aperçu de l’accueil.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3303,8 +3342,9 @@ d’écriture habituelle. Un paramètre inconnu ou en double conserve la pile en
       vérifiés en série 23.
 - [x] Motif de demi-teintes. Les trois motifs, les seuils à Contraste 50 et la pile
       Chrome puis points sont vérifiés en série 24.
-- [ ] Vérifier les bords lissés sur d’autres formes. L’écart maximal atteint encore 9 sur 255
-      pour le masque vectoriel à 100 % et 8 pour le contour de 70 px.
+- [x] Masques vectoriels. Bords lissés, tracés fractionnaires et courbes vérifiés en série 35.
+- [ ] Contours de calque. Vérifier les grandes épaisseurs aux trois positions. L’écart maximal
+      atteint 8 sur 255 à 70 px en série 5 et 24 à 80 px en série 35.
 - [x] Galerie en PSD et PSB. Les codes courts et noms longs sont vérifiés en série 34.
       Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
 - [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.

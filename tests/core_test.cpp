@@ -12457,6 +12457,35 @@ static void testShapesAndVectorMasks()
         CHECK(arrow.subpaths.size() == 1 && arrow.subpaths[0].knots.size() == 7 && near(arrow.subpaths[0].knots[5].anchor, 14800, 2600));
         CHECK(lineShape({1.5e308, 0}, {1.5e308, 200}, 8, false, true, 1e308, 50, 0).subpaths.empty());
     }
+    // Série 35. Les bords d'un masque vectoriel 8 bits varient par pas
+    // de 15 à la verticale et de 17 à l'horizontale. Les profondeurs
+    // supérieures gardent la couverture continue sur chaque sous-ligne.
+    {
+        VectorMask mask{rectShape(2.3125, 3.875, 5.25, 4.53125)};
+        const auto alpha = [&](int x, int y) { return vectorMaskCoverage(mask, {x, y, 1, 1})[0]; };
+        CHECK(alpha(2, 5) == 180 && alpha(7, 5) == 150);
+        CHECK(alpha(4, 3) == 34 && alpha(4, 8) == 102);
+        CHECK(alpha(2, 3) == 24 && alpha(7, 8) == 60);
+        CHECK(vectorMaskCoverageExact(mask, {2, 5, 1, 1})[0] == 0.6875f);
+        mask.inverted = true;
+        CHECK(alpha(2, 5) == 75 && alpha(2, 3) == 231);
+        mask.density = 0.6f;
+        CHECK(alpha(2, 5) == 147);
+        mask = VectorMask{triangleShape(19, 269, 313, 196)};
+        CHECK(alpha(164, 282) == 73 && alpha(186, 282) == 73 && alpha(110, 350) == 145);
+        mask = VectorMask{ellipseShape(732, 268, 312, 192)};
+        const Rect region{738, 260, 282, 83};
+        const auto area = vectorMaskCoverage(mask, region);
+        CHECK(alpha(766, 303) == 56 && alpha(1009, 303) == 56);
+        CHECK(alpha(757, 311) == 147 && alpha(1018, 311) == 147);
+        // Le découpage en tuiles ne change ni les sommets ni les arrondis.
+        for (int x = 0; x < region.w; x += 31) {
+            const Rect chunk{region.x + x, region.y, std::min(region.w - x, 31), region.h};
+            const auto part = vectorMaskCoverage(mask, chunk);
+            for (int y = 0; y < region.h; ++y)
+                CHECK(std::equal(part.begin() + y * chunk.w, part.begin() + (y + 1) * chunk.w, area.begin() + y * region.w + x));
+        }
+    }
     // Masque vectoriel : le calque n'apparaît que dans le tracé ; vide : tout ; vide et inversé : rien
     {
         Document d(40, 40);
@@ -18425,8 +18454,15 @@ static void testExactMasks()
     const Rect r{0, 0, 8, 8};
     const std::vector<float> fine = vectorMaskCoverageExact(v, r, r);
     const std::vector<uint8_t> coarse = vectorMaskCoverage(v, r, r);
-    CHECK(near(fine[2 * 8 + 1], .7f, .01f) && fine[2 * 8 + 3] == 1 && fine[7 * 8 + 7] == 0);
-    for (size_t i = 0; i < fine.size(); ++i) CHECK(std::abs(coarse[i] / 255.f - fine[i]) < .003f);
+    // Sur ce carré de la série 35, Photoshop donne 12 et 5 colonnes
+    // couvertes sur 17. Le masque flottant garde les fractions exactes.
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) {
+            const int i = y * 8 + x;
+            const bool outside = y < 1 || y > 4 || x < 1 || x > 5;
+            CHECK(near(fine[i], outside ? 0.f : x == 1 ? .7f : x == 5 ? .3f : 1.f, 1e-6f));
+            CHECK(coarse[i] == (outside ? 0 : x == 1 ? 180 : x == 5 ? 75 : 255));
+        }
 }
 
 static void testTranslate()

@@ -35,6 +35,37 @@ void flattenCubic(std::vector<PathPoint>& out, PathPoint p0, PathPoint c1, PathP
     }
 }
 
+// Dans un masque 8 bits, 17 colonnes et 15 rangées donnent 255 points
+// par pixel. La série 35 mesure le décalage sur des obliques très longues.
+constexpr int maskCols = 17, maskRows = 15;
+constexpr double maskOffset = 1.0 / 32;
+
+void flattenMaskCubic(std::vector<PathPoint>& out, PathPoint a, PathPoint b, PathPoint c, PathPoint d, int depth)
+{
+    // Évaluer la courbure sur la grille, tout en gardant les coordonnées
+    // d'origine pour subdiviser la courbe et couper les lignes de balayage.
+    const auto grid = [](PathPoint p) {
+        return PathPoint{std::floor(p.x * maskCols + maskOffset), std::floor(p.y * maskRows + maskOffset)};
+    };
+    const PathPoint p = grid(a), q = grid(d);
+    const double dx = q.x - p.x, dy = q.y - p.y;
+    const double limit = std::max(std::abs(dx), std::abs(dy)) + 0.5 * std::min(std::abs(dx), std::abs(dy));
+    const auto close = [&](PathPoint control) {
+        const auto v = grid(control);
+        if (limit == 0) return v == p;
+        return std::abs((v.x - p.x) * dy - (v.y - p.y) * dx) <= limit;
+    };
+    if (depth == 0 || !std::isfinite(limit) || (close(b) && close(c))) {
+        out.push_back(d);
+        return;
+    }
+    const auto mid = [](PathPoint u, PathPoint v) { return PathPoint{(u.x + v.x) * 0.5, (u.y + v.y) * 0.5}; };
+    const auto ab = mid(a, b), bc = mid(b, c), cd = mid(c, d);
+    const auto left = mid(ab, bc), right = mid(bc, cd), split = mid(left, right);
+    flattenMaskCubic(out, a, ab, left, split, depth - 1);
+    flattenMaskCubic(out, split, right, cd, d, depth - 1);
+}
+
 bool insideComp(int w, FillRule rule)
 {
     return rule == FillRule::NonZero ? w != 0 : (w & 1) != 0;
@@ -59,7 +90,11 @@ std::optional<std::array<double, 4>> Path::controlBounds() const
     return b;
 }
 
-std::vector<PathPoint> flatten(const Subpath& s, double tol)
+namespace {
+
+enum class Sampling { Center, Smooth, Mask8 };
+
+std::vector<PathPoint> flattenPath(const Subpath& s, double tol, Sampling mode)
 {
     std::vector<PathPoint> out;
     const size_t n = s.knots.size();
@@ -70,19 +105,24 @@ std::vector<PathPoint> flatten(const Subpath& s, double tol)
         const Knot& a = s.knots[i];
         const Knot& b = s.knots[(i + 1) % n];
         if (a.out == a.anchor && b.in == b.anchor) out.push_back(b.anchor); // segment droit
-        else flattenCubic(out, a.anchor, a.out, b.in, b.anchor, tol);
+        else if (mode == Sampling::Mask8) {
+            // Même plafond de 4 096 segments par courbe que flattenCubic.
+            if (std::isfinite(a.out.x + a.out.y + b.in.x + b.in.y))
+                flattenMaskCubic(out, a.anchor, a.out, b.in, b.anchor, 12);
+            else out.push_back(b.anchor);
+        } else flattenCubic(out, a.anchor, a.out, b.in, b.anchor, tol);
     }
     return out;
 }
 
-std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
+std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
 {
     std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
     if (r.empty()) return out;
     std::vector<PathEdge> edges;
     const int comps = static_cast<int>(p.subpaths.size());
     for (int c = 0; c < comps; ++c) {
-        std::vector<PathPoint> pts = flatten(p.subpaths[static_cast<size_t>(c)]);
+        std::vector<PathPoint> pts = flattenPath(p.subpaths[static_cast<size_t>(c)], 0.05, mode);
         if (pts.size() < 2) continue;
         for (size_t i = 0; i < pts.size(); ++i) {
             const PathPoint a = pts[i], b = pts[(i + 1) % pts.size()]; // fermé implicitement
@@ -92,7 +132,8 @@ std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
     }
     if (edges.empty()) return out;
     std::sort(edges.begin(), edges.end(), [](const PathEdge& a, const PathEdge& b) { return a.y0 < b.y0; });
-    const int subRows = antialias ? kSubRows : 1;
+    const int subRows = mode == Sampling::Mask8 ? maskRows : mode == Sampling::Smooth ? kSubRows : 1;
+    const double start = mode == Sampling::Mask8 ? 0.5 - maskOffset : 0.5;
     parallelFor(static_cast<size_t>(r.h), [&](size_t row) {
         const int py = r.y + static_cast<int>(row);
         float* line = out.data() + row * static_cast<size_t>(r.w);
@@ -100,12 +141,14 @@ std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
         std::vector<int> wind(static_cast<size_t>(comps));
         const double inv = 1.0 / subRows;
         for (int sr = 0; sr < subRows; ++sr) {
-            const double sy = py + (sr + 0.5) * inv;
+            const double sy = py + (sr + start) * inv;
             xs.clear();
             for (const PathEdge& e : edges) {
                 if (e.y0 > sy) break;
                 if (sy >= e.y1) continue;
-                xs.emplace_back(e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0), &e);
+                double x = e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0);
+                if (mode == Sampling::Mask8) x = std::floor(x * maskCols + 0.5) / maskCols;
+                xs.emplace_back(x, &e);
             }
             if (xs.empty()) continue;
             std::sort(xs.begin(), xs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -128,7 +171,7 @@ std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
                 wind[static_cast<size_t>(xs[i].second->comp)] += xs[i].second->dir;
                 if (!inside()) continue;
                 double a = xs[i].first - r.x, b = xs[i + 1].first - r.x;
-                if (!antialias) {
+                if (mode == Sampling::Center) {
                     // Pixels dont le centre est dans l'intervalle
                     const int i0 = std::max(0, static_cast<int>(std::ceil(a - 0.5))), i1 = std::min(r.w, static_cast<int>(std::ceil(b - 0.5)));
                     for (int x = i0; x < i1; ++x) line[x] = 1;
@@ -151,6 +194,23 @@ std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
         for (int x = 0; x < r.w; ++x) line[x] = std::min(line[x], 1.0f);
     });
     return out;
+}
+
+} // namespace
+
+std::vector<PathPoint> flatten(const Subpath& s, double tol)
+{
+    return flattenPath(s, tol, Sampling::Smooth);
+}
+
+std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias)
+{
+    return rasterizePath(p, r, antialias ? Sampling::Smooth : Sampling::Center);
+}
+
+std::vector<float> maskPathCoverage8(const Path& p, Rect r)
+{
+    return rasterizePath(p, r, Sampling::Mask8);
 }
 
 PathPoint segmentPoint(const Subpath& s, size_t seg, double t)

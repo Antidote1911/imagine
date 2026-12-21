@@ -349,6 +349,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
+  En 8 bits, une grille de 17 × 15 points par pixel lisse les bords des masques vectoriels.
+  La densité et le contour progressif s’appliquent après ce lissage. Les documents 16 et
+  32 bits conservent les nuances intermédiaires du masque.
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
 - Fusion avancée : couches, masquage (aucun, faible, fort), fusion conditionnelle avec curseurs scindés, et les cinq options de groupe (effets intérieurs, calques écrêtés, forme définie par la transparence, masques qui masquent les effets)
 - Dans Fusion si, le curseur noir peut passer à droite du blanc. Alt sépare les moitiés d’un curseur.

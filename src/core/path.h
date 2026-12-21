@@ -87,6 +87,8 @@ std::vector<PathPoint> flatten(const Subpath& s, double tol = 0.05);
 // Couverture du remplissage (0..1) de chaque pixel du rectangle r, ligne par ligne ; les sous-tracés ouverts
 // sont fermés implicitement. antialias faux : chaque pixel est dedans ou dehors (par son centre).
 std::vector<float> pathCoverage(const Path& p, Rect r, bool antialias = true);
+// Couverture sur la grille du masque vectoriel 8 bits, avant densité et contour progressif.
+std::vector<float> maskPathCoverage8(const Path& p, Rect r);
 // La même chose en masque de width × height (sélection d'après un tracé)
 Mask pathMask(const Path& p, int width, int height, bool antialias = true);
 // Édition des points (Plume, Ajout et Suppression de point d'ancrage)
