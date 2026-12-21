@@ -1351,6 +1351,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un point, choisissez des extrémités arrondies et un tiret de longueur zéro.
   Le **Décalage** déplace le début du motif. Retrouvez ces réglages dans
   **Propriétés › Personnalisé…** ou via **Autre…** dans la barre du rectangle.
+- Faites glisser une vignette du panneau **Formes** sur l’image pour créer
+  un calque de forme centré au point de dépôt. La forme garde ses proportions
+  et prend la couleur de fond de l’outil de forme. L’outil en cours reste actif.
 - Avec l’outil **Trait**, cliquez sans glisser pour saisir la longueur,
   l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
   du centre** pour placer son milieu à cet endroit. Si un trait est actif,

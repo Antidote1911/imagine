@@ -25,9 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Panneau Formes.**
+**Prochain point photo — Organiser le panneau Formes.**
 
-- [ ] Déposer une forme prédéfinie sur l’image par glisser-déposer.
+- [ ] Renommer et supprimer directement les formes et leurs groupes.
+
+### Depuis la version 0.34.0
+
+- [x] Panneau Formes. Dépôt d’une forme personnalisée au pointeur sur un
+      nouveau calque. Vérifications en série 128.
 
 ### Version 0.34.0
 
@@ -907,8 +912,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Contour des formes. « Plus d’options… » permet de personnaliser les tirets.
 - [x] Formes. Angle du trait modifiable dans Propriétés.
 - [x] Outil Trait. Boîte de dialogue au clic.
-- [ ] Le panneau Formes ne permet ni de glisser une forme sur l’image, ni de
-      renommer, supprimer ou ranger les formes.
+- [x] Panneau Formes. Déposer une forme prédéfinie sur l’image.
+- [ ] Le panneau Formes ne permet pas de renommer, supprimer ou ranger les formes.
 - [ ] L’aperçu d’une transformation manuelle ignore la sélection.
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
       panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
@@ -4953,6 +4958,16 @@ Dans les autres cas, la première est la table composite.
 - Vérification par clic sur le canevas. Annuler laisse les calques et l’outil
   intacts. Un trait vertical de 80,5 px est centré sur le clic, puis le suivant
   part de ce point et mesure 76,25 px à 30°. Annulation et rétablissement vérifiés.
+
+**Série 128.** Dépôt d’une forme prédéfinie.
+
+- Le panneau Formes emporte une copie du tracé. Comme dans PhotoCraft,
+  le dépôt le centre sous le pointeur, à proportions constantes, dans un carré
+  de 30 % du petit côté de l’image, avec un minimum de 8 px. Le nom de la
+  forme est numéroté sur le nouveau calque. L’outil reste actif.
+- Vue tournée de 27°, en miroir et corrigée avec des pixels au rapport
+  1,25. Contrôle du tracé exact et de sa couleur, d’un dépôt hors image,
+  de deux dépôts successifs et de l’annulation puis du rétablissement.
 
 ### PSD et PSB, ce qui reste
 

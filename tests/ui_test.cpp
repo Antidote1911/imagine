@@ -17661,6 +17661,63 @@ private slots:
         c->cancelTransform();
     }
 
+    void dropShapePreset()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 200, false);
+        QTRY_VERIFY(c->width() > 350);
+        auto* s = c->session();
+        const int before = s->doc().layerCount();
+        w.setTool(Tool::Move);
+        w.tools().shape.fill = QColor(16, 49, 201);
+        w.tools().shape.mode = ToolState::ShapeMode::Pixels;
+        auto* panel = qobject_cast<ShapePicker*>(w.panel(QStringLiteral("shapes")));
+        QVERIFY(panel && panel->dragEnabled());
+        const auto group = panel->model()->index(0, 0);
+        const auto row = panel->model()->index(0, 0, group);
+        std::unique_ptr<QMimeData> mime(panel->model()->mimeData({row}));
+        const auto* preset = ShapePicker::presetFromMime(mime.get());
+        QVERIFY(preset && !preset->path.empty());
+        const auto drop = [&](QPoint p) {
+            QDragEnterEvent enter(p, Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(c, &enter);
+            QDragMoveEvent move(p, Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(c, &move);
+            QDropEvent ev(QPointF(p), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(c, &ev);
+            return enter.isAccepted() && move.isAccepted() && ev.isAccepted() && ev.dropAction() == Qt::CopyAction;
+        };
+        c->zoomActual();
+        c->centerOn({160, 100});
+        QVERIFY(!drop(c->fromDoc({-10, 100}).toPoint()));
+        QCOMPARE(s->doc().layerCount(), before);
+        c->setViewAngle(27);
+        c->setViewFlipped(true);
+        c->setPixelAspect(1.25, true);
+        const QPoint p = c->viewRotation().map(c->fromDoc({130, 70})).toPoint();
+        const QPointF at = c->toDoc(c->unrotate(p));
+        QVERIFY(QLineF(at, QPointF(130, 70)).length() < 1);
+        QVERIFY(drop(p));
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        const auto& layer = *s->doc().activeLayer();
+        QVERIFY(layer.shape && layer.fill && layer.vmask);
+        QCOMPARE(layer.name, preset->name + " 1");
+        QCOMPARE(layer.fill->color[2], 201.f / 255);
+        const auto expected = img::fitPath(preset->path, at.x() - 30, at.y() - 30, 60, 60, true);
+        QVERIFY(layer.vmask->path == expected);
+        QCOMPARE(w.tools().tool, Tool::Move);
+        QVERIFY(drop(p));
+        QCOMPARE(s->doc().activeLayer()->name, preset->name + " 2");
+        s->undo();
+        s->undo();
+        QCOMPARE(s->doc().layerCount(), before);
+        s->redo();
+        QVERIFY(s->doc().activeLayer()->vmask && s->doc().activeLayer()->vmask->path == expected);
+    }
+
     void createLineDialog()
     {
         MainWindow w;

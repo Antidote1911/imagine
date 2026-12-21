@@ -1562,6 +1562,7 @@ void MainWindow::createDocks()
     // Formes : panneau flottant, fermé par défaut ; un clic choisit la forme de l'outil Forme personnalisée
     auto* shapes = new ShapePicker;
     shapes->setObjectName(QStringLiteral("shapesPanel"));
+    shapes->enablePanelActions();
     connect(shapes, &ShapePicker::chosen, this, [this](const img::ShapePreset& shape) {
         tools_.shape.custom = shape;
         setTool(Tool::CustomShape);

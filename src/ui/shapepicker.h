@@ -44,10 +44,16 @@ class ShapePicker : public QTreeWidget {
     Q_OBJECT
 public:
     explicit ShapePicker(QWidget* parent = nullptr);
+    void enablePanelActions();
+    static const img::ShapePreset* presetFromMime(const QMimeData* data);
     void choose(int group, int index); // pour les tests
 
 signals:
     void chosen(const img::ShapePreset& shape);
+
+protected:
+    QStringList mimeTypes() const override;
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:
     void rebuild();

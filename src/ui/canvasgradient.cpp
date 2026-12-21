@@ -6,6 +6,7 @@
 
 #include "colorpicker.h"
 #include "gradientpicker.h"
+#include "shapepicker.h"
 #include "core/artboard.h"
 #include "core/document.h"
 
@@ -965,7 +966,7 @@ QPoint dropPixel(const CanvasWidget& c, QPointF widgetPos)
 
 void CanvasWidget::dragEnterEvent(QDragEnterEvent* e)
 {
-    if (!e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
+    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
         e->ignore(); // fichiers, calques : la fenêtre les prend
         return;
     }
@@ -975,12 +976,13 @@ void CanvasWidget::dragEnterEvent(QDragEnterEvent* e)
 
 void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
 {
-    if (!e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
+    if (!ShapePicker::presetFromMime(e->mimeData()) && !e->mimeData()->hasFormat(QLatin1String(GradientPicker::kMime))) {
         e->ignore();
         return;
     }
     // Hors du document (table de montage), le dépôt ne fait rien
-    if (session_->previewing() || !session_->docRect().contains(dropPixel(*this, e->position()))) {
+    if (session_->previewing() || !session_->docRect().contains(dropPixel(*this, e->position())) ||
+        (ShapePicker::presetFromMime(e->mimeData()) && (rulerAt(e->position()) || isTransforming()))) {
         e->ignore();
         return;
     }
@@ -990,6 +992,20 @@ void CanvasWidget::dragMoveEvent(QDragMoveEvent* e)
 
 void CanvasWidget::dropEvent(QDropEvent* e)
 {
+    if (const auto* shape = ShapePicker::presetFromMime(e->mimeData())) {
+        e->ignore();
+        const QRect doc = session_->docRect();
+        if (session_->previewing() || isTransforming() || rulerAt(e->position()) || !doc.contains(dropPixel(*this, e->position()))) return;
+        // PhotoCraft (shape_place) : centrer le motif sous le pointeur en gardant ses proportions.
+        const QPointF at = toDoc(unrotate(e->position()));
+        const double side = std::max(8.0, std::min(doc.width(), doc.height()) * 0.3);
+        const auto path = img::fitPath(shape->path, at.x() - side / 2, at.y() - side / 2, side, side, true);
+        const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
+        if (session_->newShapeLayer(path, session_->docColor(toRgba8(fill)), QString::fromStdString(shape->name)) < 0) return;
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+        return;
+    }
     const std::optional<img::GradientPreset> preset = GradientPicker::presetFromMime(e->mimeData());
     if (!preset) {
         e->ignore();

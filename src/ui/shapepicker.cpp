@@ -1,5 +1,6 @@
 #include "shapepicker.h"
 
+#include <QMimeData>
 #include <QPainter>
 #include <QSet>
 #include <QSettings>
@@ -7,6 +8,15 @@
 #include <algorithm>
 
 namespace {
+
+// Le glisser reste dans Imagine. Garder une copie exacte de la forme, indépendante du classement
+// de la bibliothèque et sans arrondir les coordonnées des points lors d’une conversion en texte.
+constexpr auto kShapeMime = "application/x-imagine-shape";
+class ShapeMimeData final : public QMimeData {
+public:
+    explicit ShapeMimeData(const img::ShapePreset& s) : shape(s) { setData(QLatin1String(kShapeMime), {}); }
+    img::ShapePreset shape;
+};
 
 QString mineName() { return QObject::tr("Mes formes"); }
 
@@ -199,6 +209,32 @@ ShapePicker::ShapePicker(QWidget* parent) : QTreeWidget(parent)
         const QVariant v = item->data(0, Qt::UserRole);
         if (v.isValid()) choose(v.toPoint().x(), v.toPoint().y());
     });
+}
+
+void ShapePicker::enablePanelActions()
+{
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
+    setDefaultDropAction(Qt::CopyAction);
+}
+
+QStringList ShapePicker::mimeTypes() const { return {QLatin1String(kShapeMime)}; }
+
+QMimeData* ShapePicker::mimeData(const QList<QTreeWidgetItem*>& items) const
+{
+    if (!dragEnabled() || items.size() != 1 || !items.front()->parent()) return nullptr;
+    const auto& groups = ShapeLibrary::instance().groups();
+    const QPoint pos = items.front()->data(0, Qt::UserRole).toPoint();
+    if (pos.x() < 0 || pos.x() >= int(groups.size())) return nullptr;
+    const auto& shapes = groups[pos.x()].items;
+    if (pos.y() < 0 || pos.y() >= int(shapes.size())) return nullptr;
+    return new ShapeMimeData(shapes[pos.y()]);
+}
+
+const img::ShapePreset* ShapePicker::presetFromMime(const QMimeData* data)
+{
+    const auto* payload = dynamic_cast<const ShapeMimeData*>(data);
+    return payload ? &payload->shape : nullptr;
 }
 
 void ShapePicker::rebuild()
