@@ -25,6 +25,9 @@ public:
     QStringList names() const;
     void rename(int index, const QString& name);
     void remove(int index);
+    int addGroup();
+    int moveGroup(int group, int before);
+    int moveShape(int group, int index, int toGroup, int before);
     void renameGroup(int group, const QString& name);
     void removeGroup(int group);
     void reset(); // pour les tests : les formes intégrées seules
@@ -59,11 +62,14 @@ signals:
 
 protected:
     bool event(QEvent* e) override;
+    Qt::DropActions supportedDropActions() const override { return Qt::CopyAction; }
+    bool dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction action) override;
     QStringList mimeTypes() const override;
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
 
 private:
     void rebuild();
+    bool moveShape(QModelIndex source, int destination, int before);
     void renameRow(QTreeWidgetItem* item);
     void deleteRow();
 };

@@ -1358,6 +1358,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pour le renommer, ou sélectionnez-le et appuyez sur **F2**. La touche
   **Suppr** demande confirmation. Supprimer un groupe retire aussi ses formes
   de la bibliothèque. Les formes déjà dessinées restent dans le document.
+- Dans le menu contextuel de **Formes**, choisissez **Nouveau groupe…**.
+  Faites glisser les formes pour les classer dans ce groupe, ou utilisez
+  **Déplacer vers**. Vous pouvez aussi déplacer les groupes entre eux.
+  Les groupes vides sont conservés à la fermeture.
 - Avec l’outil **Trait**, cliquez sans glisser pour saisir la longueur,
   l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
   du centre** pour placer son milieu à cet endroit. Si un trait est actif,

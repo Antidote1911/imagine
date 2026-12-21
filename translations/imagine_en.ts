@@ -25296,12 +25296,24 @@ Do you want to continue?</translation>
 <context>
     <name>ShapeLibrary</name>
     <message>
+        <source>Groupe %1</source>
+        <translation>Group %1</translation>
+    </message>
+    <message>
         <source>Forme %1</source>
         <translation>Shape %1</translation>
     </message>
 </context>
 <context>
     <name>ShapePicker</name>
+    <message>
+        <source>Nouveau groupe…</source>
+        <translation>New Group…</translation>
+    </message>
+    <message>
+        <source>Déplacer vers</source>
+        <translation>Move To</translation>
+    </message>
     <message>
         <source>Renommer le groupe…</source>
         <translation>Rename Group…</translation>

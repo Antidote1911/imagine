@@ -17661,6 +17661,76 @@ private slots:
         c->cancelTransform();
     }
 
+    void arrangeShapePresets()
+    {
+        auto& library = ShapeLibrary::instance();
+        library.reset();
+        const auto initial = library.groups();
+        QVERIFY(initial.size() >= 2 && initial[0].items.size() > 2);
+        ShapePicker panel, other;
+        panel.enablePanelActions();
+        panel.resize(420, 600);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        const int groupCount = int(initial.size());
+        QMenu menu;
+        panel.fillMenu(menu);
+        auto* create = menu.findChild<QAction*>(QStringLiteral("newShapeGroup"));
+        QVERIFY(create);
+        create->trigger();
+        QCOMPARE(panel.topLevelItemCount(), groupCount + 1);
+        auto* editor = panel.findChild<QLineEdit*>();
+        QVERIFY(editor);
+        editor->setText(QStringLiteral("À classer"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QTRY_COMPARE(library.groups().back().name, std::string("À classer"));
+        QCOMPARE(QSettings().value(QStringLiteral("shapes/library")).toStringList().last(), QStringLiteral("À classer\t\t"));
+        panel.setCurrentItem(panel.topLevelItem(0)->child(0));
+        QMenu selected;
+        panel.fillMenu(selected);
+        auto* move = selected.findChild<QMenu*>(QStringLiteral("moveShapeToGroup"));
+        QVERIFY(move && !move->actions().first()->isEnabled());
+        move->actions().last()->trigger();
+        QCOMPARE(library.groups().front().items.size(), initial[0].items.size() - 1);
+        QVERIFY(library.groups().back().items.front().path == initial[0].items[0].path);
+        QCOMPARE(other.topLevelItem(groupCount)->childCount(), 1);
+        auto* model = panel.model();
+        const auto drag = [&](int group, int row, int target, int before) {
+            const QModelIndex from = model->index(group, 0);
+            std::unique_ptr<QMimeData> data(model->mimeData({row < 0 ? from : model->index(row, 0, from)}));
+            if (!data || bool(ShapePicker::presetFromMime(data.get())) != (row >= 0)) return false;
+            const QModelIndex dest = target < 0 ? QModelIndex() : model->index(target, 0);
+            return model->dropMimeData(data.get(), Qt::CopyAction, before, 0, dest);
+        };
+        QVERIFY(drag(0, 0, groupCount, 0));
+        QCOMPARE(library.groups().back().items.size(), size_t(2));
+        QVERIFY(library.groups().back().items[0].path == initial[0].items[1].path);
+        QVERIFY(drag(groupCount, 0, groupCount, 2));
+        QVERIFY(library.groups().back().items[0].path == initial[0].items[0].path);
+        QVERIFY(drag(groupCount, -1, -1, 0));
+        QCOMPARE(other.topLevelItem(0)->text(0), QStringLiteral("À classer"));
+        QCOMPARE(other.topLevelItem(0)->childCount(), 2);
+        QCOMPARE(library.groups().size(), initial.size() + 1);
+        const auto stale = model->index(0, 0);
+        std::unique_ptr<QMimeData> old(model->mimeData({model->index(1, 0, stale)}));
+        library.renameGroup(0, QStringLiteral("Favoris"));
+        QVERIFY(!model->dropMimeData(old.get(), Qt::CopyAction, 0, 0, model->index(1, 0)));
+        QVERIFY(ShapePicker::presetFromMime(old.get())->path == initial[0].items[1].path);
+        auto saved = QSettings().value(QStringLiteral("shapes/library")).toStringList();
+        QVERIFY(saved.front().startsWith(QStringLiteral("Favoris\t") + QString::fromStdString(initial[0].items[0].name) + QLatin1Char('\t')));
+        // Relire la liste avec le même lecteur que lors de l'ouverture d'une nouvelle session.
+        QTemporaryDir tmp;
+        QSettings copy(tmp.filePath(QStringLiteral("shapes.ini")), QSettings::IniFormat);
+        copy.setValue(QStringLiteral("shapes/library"), saved << QStringLiteral("Vide\t\t"));
+        library.reset();
+        QCOMPARE(library.migrateFrom(copy), 2);
+        QCOMPARE(library.groups().back().name, std::string("Vide"));
+        QVERIFY(library.groups().back().items.empty());
+        QCOMPARE(library.groups()[groupCount].items.size(), size_t(2));
+        QCOMPARE(library.groups()[groupCount].items[0].name, initial[0].items[0].name);
+        library.reset();
+    }
+
     void organizeShapePanel()
     {
         auto& library = ShapeLibrary::instance();

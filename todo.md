@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Ranger les formes.**
+**Prochain point photo — Sélection directe.**
 
-- [ ] Créer des groupes et réordonner les formes du panneau.
+- [ ] Déplacer les points d’ancrage choisis avec les flèches du clavier.
 
 ### Depuis la version 0.34.0
 
+- [x] Panneau Formes. Nouveaux groupes, déplacement entre groupes et
+      classement par glisser-déposer. Vérifications en série 130.
 - [x] Panneau Formes. Renommer et supprimer une forme ou un groupe.
       Vérifications en série 129.
 - [x] Panneau Formes. Dépôt d’une forme personnalisée au pointeur sur un
@@ -916,7 +918,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Outil Trait. Boîte de dialogue au clic.
 - [x] Panneau Formes. Déposer une forme prédéfinie sur l’image.
 - [x] Panneau Formes. Renommer, supprimer une forme ou un groupe.
-- [ ] Panneau Formes. Créer un groupe et réordonner les formes.
+- [x] Panneau Formes. Créer un groupe et réordonner les formes.
 - [ ] L’aperçu d’une transformation manuelle ignore la sélection.
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
       panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
@@ -4980,6 +4982,16 @@ Dans les autres cas, la première est la table composite.
 - Contrôle du nom dans le sélecteur et les préférences, des noms vides et
   des collisions entre groupes, du refus puis de la confirmation d’une
   suppression et de la mise à jour des autres listes.
+
+**Série 130.** Classement des formes.
+
+- Un groupe vide possède une entrée dans les préférences. La lecture
+  accepte toujours l’ancien format. La commande Déplacer vers et le
+  glisser-déposer actualisent le sélecteur et la bibliothèque commune.
+- Vérification du classement entre groupes, à l’intérieur d’un groupe et
+  entre dossiers. Une opération commencée avant une autre modification de
+  la bibliothèque ne peut plus déplacer une ligne différente. Relecture de
+  deux groupes, dont un vide, par le lecteur de préférences.
 
 ### PSD et PSB, ce qui reste
 

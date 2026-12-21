@@ -18,8 +18,9 @@ namespace {
 constexpr auto kShapeMime = "application/x-imagine-shape";
 class ShapeMimeData final : public QMimeData {
 public:
-    explicit ShapeMimeData(const img::ShapePreset& s) : shape(s) { setData(QLatin1String(kShapeMime), {}); }
-    img::ShapePreset shape;
+    explicit ShapeMimeData(const QModelIndex& index) : source(index) { setData(QLatin1String(kShapeMime), {}); }
+    QPersistentModelIndex source;
+    std::optional<img::ShapePreset> shape;
 };
 
 QString mineName() { return QObject::tr("Mes formes"); }
@@ -44,6 +45,10 @@ std::vector<img::ShapeGroup> readShapes(const QSettings& settings, bool* edited)
         for (const QString& line : settings.value(QStringLiteral("shapes/library")).toStringList()) {
             const QStringList f = line.split(QLatin1Char('\t'));
             if (f.size() != 3) continue;
+            if (f[1].isEmpty() && f[2].isEmpty() && !f[0].isEmpty()) {
+                groups.push_back({f[0].toStdString(), {}}); // dossier vide
+                continue;
+            }
             auto path = img::parseShape(f[2].toStdString());
             if (!path) continue;
             if (groups.empty() || groups.back().name != f[0].toStdString()) groups.push_back({f[0].toStdString(), {}});
@@ -94,8 +99,9 @@ int ShapeLibrary::migrateFrom(QSettings& other)
 void ShapeLibrary::add(img::ShapePreset shape)
 {
     const std::string mine = mineName().toStdString();
-    if (groups_.empty() || groups_.back().name != mine) groups_.push_back({mine, {}});
-    groups_.back().items.push_back(std::move(shape));
+    const auto target = std::find_if(groups_.begin(), groups_.end(), [&](const auto& g) { return g.name == mine; });
+    if (target == groups_.end()) groups_.push_back({mine, {std::move(shape)}});
+    else target->items.push_back(std::move(shape));
     save();
     emit changed();
 }
@@ -105,10 +111,12 @@ void ShapeLibrary::save() const
     QSettings settings;
     if (edited_) {
         QStringList lines;
-        for (const img::ShapeGroup& g : groups_)
+        for (const img::ShapeGroup& g : groups_) {
+            if (g.items.empty()) lines << QString::fromStdString(g.name) + QStringLiteral("\t\t");
             for (const img::ShapePreset& s : g.items)
                 lines << QString::fromStdString(g.name) + QLatin1Char('\t') + QString::fromStdString(s.name) + QLatin1Char('\t') +
                              QString::fromStdString(img::shapeToText(s.path));
+        }
         settings.setValue(QStringLiteral("shapes/library"), lines);
         settings.remove(QStringLiteral("shapes/custom"));
         return;
@@ -167,6 +175,47 @@ void ShapeLibrary::saveLibrary()
     edited_ = true;
     save();
     emit changed();
+}
+
+int ShapeLibrary::addGroup()
+{
+    for (int n = 1;; ++n) {
+        const auto label = tr("Groupe %1").arg(n).toStdString();
+        if (std::any_of(groups_.begin(), groups_.end(), [&](const auto& g) { return g.name == label; })) continue;
+        groups_.push_back({label, {}});
+        saveLibrary();
+        return int(groups_.size()) - 1;
+    }
+}
+
+// Les positions d’insertion proviennent du modèle avant le déplacement. Une ligne avant
+// la destination décale donc celle-ci d’une place quand elle quitte la même liste.
+int ShapeLibrary::moveGroup(int group, int before)
+{
+    const int count = int(groups_.size());
+    if (group < 0 || group >= count || before < 0 || before > count) return -1;
+    const int at = before > group ? before - 1 : before;
+    if (group == at) return group;
+    auto folder = std::move(groups_[group]);
+    groups_.erase(groups_.begin() + group);
+    groups_.insert(groups_.begin() + at, std::move(folder));
+    saveLibrary();
+    return at;
+}
+
+int ShapeLibrary::moveShape(int group, int index, int toGroup, int before)
+{
+    if (group < 0 || group >= int(groups_.size()) || toGroup < 0 || toGroup >= int(groups_.size())) return -1;
+    auto& from = groups_[group].items;
+    auto& to = groups_[toGroup].items;
+    if (index < 0 || index >= int(from.size()) || before < 0 || before > int(to.size())) return -1;
+    const int at = group == toGroup && before > index ? before - 1 : before;
+    if (group == toGroup && at == index) return index;
+    auto shape = std::move(from[index]);
+    from.erase(from.begin() + index);
+    to.insert(to.begin() + at, std::move(shape));
+    saveLibrary();
+    return at;
 }
 
 void ShapeLibrary::renameGroup(int group, const QString& name)
@@ -242,7 +291,8 @@ ShapePicker::ShapePicker(QWidget* parent) : QTreeWidget(parent)
 void ShapePicker::enablePanelActions()
 {
     setDragEnabled(true);
-    setDragDropMode(QAbstractItemView::DragOnly);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDropIndicatorShown(true);
     setDefaultDropAction(Qt::CopyAction);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setExpandsOnDoubleClick(false);
@@ -250,7 +300,6 @@ void ShapePicker::enablePanelActions()
     rebuild();
     connect(this, &QWidget::customContextMenuRequested, this, [this](QPoint at) {
         auto* item = itemAt(at);
-        if (!item) return;
         setCurrentItem(item);
         QMenu menu(this);
         fillMenu(menu);
@@ -268,9 +317,30 @@ void ShapePicker::enablePanelActions()
 
 void ShapePicker::fillMenu(QMenu& menu)
 {
+    if (!dragEnabled()) return;
+    menu.addAction(tr("Nouveau groupe…"), this, [this] {
+        const int row = ShapeLibrary::instance().addGroup();
+        if (auto* folder = topLevelItem(row)) {
+            setCurrentItem(folder);
+            editItem(folder);
+        }
+    })->setObjectName(QStringLiteral("newShapeGroup"));
     const auto* item = currentItem();
-    if (!item || !dragEnabled()) return;
+    if (!item) return;
     const bool group = !item->parent();
+    if (!group) {
+        auto* move = menu.addMenu(tr("Déplacer vers"));
+        move->setObjectName(QStringLiteral("moveShapeToGroup"));
+        const QPersistentModelIndex source = currentIndex();
+        for (int i = 0; i < topLevelItemCount(); ++i) {
+            auto* target = topLevelItem(i);
+            auto* action = move->addAction(QString(target->text(0)).replace(QLatin1Char('&'), QStringLiteral("&&")), this, [this, source, i] {
+                if (source.isValid()) moveShape(source, i, -1);
+            });
+            action->setEnabled(target != item->parent());
+        }
+    }
+    menu.addSeparator();
     menu.addAction(group ? tr("Renommer le groupe…") : tr("Renommer la forme…"), this, [this] {
         if (currentItem()) editItem(currentItem());
     })->setObjectName(QStringLiteral("renameShapePreset"));
@@ -338,19 +408,57 @@ QStringList ShapePicker::mimeTypes() const { return {QLatin1String(kShapeMime)};
 
 QMimeData* ShapePicker::mimeData(const QList<QTreeWidgetItem*>& items) const
 {
-    if (!dragEnabled() || items.size() != 1 || !items.front()->parent()) return nullptr;
+    if (!dragEnabled() || items.size() != 1) return nullptr;
+    const QModelIndex source = indexFromItem(items.front());
+    if (!items.front()->parent()) return new ShapeMimeData(source);
     const auto& groups = ShapeLibrary::instance().groups();
     const QPoint pos = items.front()->data(0, Qt::UserRole).toPoint();
     if (pos.x() < 0 || pos.x() >= int(groups.size())) return nullptr;
     const auto& shapes = groups[pos.x()].items;
     if (pos.y() < 0 || pos.y() >= int(shapes.size())) return nullptr;
-    return new ShapeMimeData(shapes[pos.y()]);
+    auto* data = new ShapeMimeData(source);
+    data->shape = shapes[pos.y()];
+    return data;
 }
 
 const img::ShapePreset* ShapePicker::presetFromMime(const QMimeData* data)
 {
     const auto* payload = dynamic_cast<const ShapeMimeData*>(data);
-    return payload ? &payload->shape : nullptr;
+    return payload && payload->shape ? &*payload->shape : nullptr;
+}
+
+bool ShapePicker::moveShape(QModelIndex source, int destination, int before)
+{
+    auto* folder = topLevelItem(destination);
+    if (!folder || !source.isValid() || !source.parent().isValid()) return false;
+    const int at = ShapeLibrary::instance().moveShape(source.parent().row(), source.row(), destination, before < 0 ? folder->childCount() : before);
+    if (at < 0) return false;
+    folder = topLevelItem(destination);
+    folder->setExpanded(true);
+    setCurrentItem(folder->child(at));
+    return true;
+}
+
+bool ShapePicker::dropMimeData(QTreeWidgetItem* parent, int index, const QMimeData* data, Qt::DropAction action)
+{
+    const auto* payload = dynamic_cast<const ShapeMimeData*>(data);
+    if (!dragEnabled() || action != Qt::CopyAction || !payload || !payload->source.isValid()) return false;
+    // Le même glisser copie le tracé sur le canevas ou déplace sa ligne dans la bibliothèque.
+    // La bibliothèque reconstruit les vues. Qt ne doit pas supprimer une deuxième fois la source.
+    if (!payload->shape) {
+        if (parent && parent->parent()) return false;
+        const int before = parent ? indexOfTopLevelItem(parent) : index < 0 ? topLevelItemCount() : index;
+        const int at = ShapeLibrary::instance().moveGroup(payload->source.row(), before);
+        if (at < 0) return false;
+        setCurrentItem(topLevelItem(at));
+        return true;
+    }
+    if (!parent) return false;
+    if (parent->parent()) {
+        index = parent->parent()->indexOfChild(parent);
+        parent = parent->parent();
+    }
+    return moveShape(payload->source, indexOfTopLevelItem(parent), index);
 }
 
 void ShapePicker::rebuild()
@@ -364,7 +472,7 @@ void ShapePicker::rebuild()
     const auto& groups = ShapeLibrary::instance().groups();
     for (size_t g = 0; g < groups.size(); ++g) {
         auto* group = new QTreeWidgetItem(this, {QString::fromStdString(groups[g].name)});
-        group->setFlags(dragEnabled() ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemFlags(Qt::ItemIsEnabled));
+        group->setFlags(dragEnabled() ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled : Qt::ItemFlags(Qt::ItemIsEnabled));
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::ShapePreset& s = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(s.name)});

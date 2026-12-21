@@ -1239,6 +1239,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and press **F2**. Press **Delete** and confirm to remove it. Deleting a
   group removes its shapes from the library. Existing shape layers stay in
   the document.
+- Right-click in **Shapes** and choose **New Group…**. Drag shapes into
+  the group or choose **Move To**. Drag shapes and groups to reorder them.
+  Empty groups are kept when you close the application.
 - With the **Line** tool, click without dragging to set the length, angle
   and weight. The click places the start of the line. Select **From Center**
   to place its midpoint there instead. If a line is active, the dialog starts
