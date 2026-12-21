@@ -167,7 +167,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Actual Size** uses the physical screen dimensions reported by the system and falls back to the screen
   resolution setting when measurements are unavailable. Both commands change only the zoom.
 - Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image) and the text being typed; drag it by its grip, pin or reset its position
-- Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl reading), new swatch, new group, rename, delete, reset.
+- Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl and .acb import), new swatch, new group, rename, delete, reset.
   Double-click a swatch or group or press F2 to edit its name. Press Enter to
   confirm or Escape to cancel.
   Drag a swatch between colors or onto a group title to append it. Drag a title to
@@ -690,8 +690,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   If the options bar runs out of space, use the arrows to see the remaining settings for the Pattern Stamp,
   brushes and retouching tools.
 - Choose File › Open or drop a Photoshop library into Imagine to see its brushes (`.abr`),
-  gradients (`.grd`), styles (`.asl`), patterns (`.pat`) or swatches (`.aco`, `.act`, `.ase`) in the corresponding
+  gradients (`.grd`), styles (`.asl`), patterns (`.pat`) or swatches (`.acb`, `.aco`, `.act`, `.ase`) in the corresponding
   panel. Imagine selects the first imported brush and adds swatches to your existing collection.
+  Adobe color books (`.acb`) keep their RGB, CMYK or Lab values. Export as `.ase` to retain spot colors.
 - If a brush or gradient group already exists, choose **Import as New Group** to keep both versions.
   The new group gets a number, such as “Inks (2)”. **Replace** removes the old entries after
   the file loads successfully. This cannot be undone. Built-in brushes are preserved.

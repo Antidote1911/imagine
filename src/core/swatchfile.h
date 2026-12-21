@@ -31,9 +31,10 @@ enum class SwatchFormat : uint8_t {
     Gpl, // palette GIMP (texte) : RVB 8 bits nommé ; groupes en lignes de commentaire « # Group: »
     Css, // propriétés personnalisées CSS sur :root (« --brand-blue: #3e63dd; »), un commentaire par groupe ;
          // écriture seule
+    Acb, // livre de couleurs Adobe, en RVB, CMJN ou Lab (lecture seule)
 };
 
-// Tous les formats, dans l'ordre du menu Exporter
+// Formats disponibles en écriture, dans l’ordre du menu Exporter
 inline constexpr std::array<SwatchFormat, 5> kSwatchFormats = {SwatchFormat::Aco, SwatchFormat::Act, SwatchFormat::Ase, SwatchFormat::Gpl,
                                                                SwatchFormat::Css};
 
@@ -43,7 +44,7 @@ const char* swatchExtension(SwatchFormat f);
 std::optional<SwatchFormat> swatchFormatFromName(std::string_view fileName);
 // Le format se lit-il (tous sauf CSS)
 bool swatchCanRead(SwatchFormat f);
-// Format des octets : la signature ASEF, « GIMP Palette » en première ligne, un en-tête .aco qui se lit ; sinon
+// Format des octets : les signatures ASEF et 8BCB, « GIMP Palette » en première ligne, un en-tête .aco qui se lit ; sinon
 // l'extension du nom ; sinon .act par la longueur (768 ou 772 octets), les octets n'ayant pas de signature
 std::optional<SwatchFormat> sniffSwatchFormat(const std::vector<uint8_t>& bytes, std::string_view fileName);
 
@@ -168,11 +169,12 @@ struct SwatchError {
     enum class Kind : uint8_t {
         UnknownFormat, // ni le contenu ni le nom ne disent ce qu'est le fichier
         CannotRead,    // le format s'écrit seulement (CSS)
+        CannotWrite,   // le format se lit seulement (ACB)
         Malformed,     // fichier tronqué ou mal formé, avec le message de l'analyse
         Empty,         // rien à écrire (aucune nuance dans aucun groupe)
     };
     Kind kind = Kind::UnknownFormat;
-    SwatchFormat format = SwatchFormat::Aco; // CannotRead et Malformed
+    SwatchFormat format = SwatchFormat::Aco; // CannotRead, CannotWrite et Malformed
     std::string message;                     // Malformed
     bool operator==(const SwatchError&) const = default;
 };

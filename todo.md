@@ -26,10 +26,13 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Bibliothèques de couleurs.**
 
-- [ ] Lire les livres de couleurs Adobe (.acb) en RVB, CMJN et Lab, puis
-      proposer la nuance la plus proche dans le sélecteur de couleurs.
+- [ ] Proposer la nuance la plus proche dans le sélecteur de couleurs
+      et permettre la recherche par nom ou numéro d’encre.
 
 ### Depuis la version 0.34.0
+
+- [x] Livres de couleurs Adobe (.acb). Import de 12 livres et contrôle
+      de 5 158 couleurs. Vérifications en série 144.
 
 - [x] Nuancier. Glisser-déposer des nuances et des groupes.
       Vérifications en série 143.
@@ -938,6 +941,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       de texte grise torsion, perspective et déformation.
 - [x] Nuancier. Recherche par nom de nuance, groupe et code RVB.
 - [x] Nuancier. Renommer une nuance ou un groupe dans la grille.
+- [x] Nuancier. Import de livres de couleurs Adobe (.acb) en RVB, CMJN et Lab.
 - [x] Nuancier. Glisser-déposer des nuances et des groupes.
 - [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
@@ -2215,7 +2219,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | JPEG XL | absent de PhotoCraft | images fixes en gris et RVB, 8, 16 et 32 bits flottants, transparence, profil ICC |
 | JPEG 2000 | absent de PhotoCraft | JP2 en lecture et écriture, flux J2K en lecture, gris et RVB, 8 et 16 bits, transparence, profil ICC |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
-| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
+| Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits, `.acb` en lecture. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
 ### Essais Photoshop avec Lutris et Wine
 
@@ -5193,6 +5197,23 @@ Dans les autres cas, la première est la table composite.
 - Essais de déplacement d’un ton direct CMJN dans une rangée, entre
   groupes et vers un dossier vide. Vérification du premier plan, des
   positions invalides, de l’annulation et du remplacement de la bibliothèque.
+
+**Série 144.** Livres de couleurs Adobe.
+
+- Le Nuancier reconnaît la signature 8BCB et l’extension `.acb`. Ouvrir
+  ou déposer un livre ajoute un groupe. Les libellés, les affixes, les
+  encres CMJN inversées et le Lab sont lus dans leur modèle. Les cases
+  vides de mise en page sont ignorées.
+- Le marqueur final distingue quadrichromie et tons directs. En son absence,
+  Imagine suppose des tons directs. Le format ACB est en lecture seule.
+  Références utilisées pour le [format Adobe](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+  et le [codage des composantes et du marqueur](https://ates.dev/pages/acb-spec/).
+- Contrôle local des 12 livres de Photoshop 28.1 avec une seconde lecture
+  indépendante. Les 5 158 noms, modèles et types de couleur concordent,
+  avec un écart inférieur à 0,000006 sur les composantes. Les 85 cases
+  vides sont écartées. Réouverture après export ASE vérifiée pour tous les
+  livres. Essais RVB synthétiques, versions et modèles inconnus, troncatures
+  et longueurs invalides. Aucun catalogue commercial n’est distribué.
 
 ### PSD et PSB, ce qui reste
 

@@ -749,7 +749,7 @@ void SwatchesPanel::deleteSelected()
 void SwatchesPanel::importOrReplace(bool replace)
 {
     const QString path = QFileDialog::getOpenFileName(this, replace ? tr("Remplacer les nuances") : tr("Importer des nuances"), {},
-                                                      tr("Nuances (*.aco *.act *.ase *.gpl)"));
+                                                      tr("Nuances (*.acb *.aco *.act *.ase *.gpl)"));
     if (path.isEmpty()) return;
     QStringList notes;
     if (const QString error = SwatchStore::instance().importFile(path, replace, &notes); !error.isEmpty())

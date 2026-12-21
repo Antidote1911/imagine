@@ -6167,6 +6167,7 @@ static const QMap<QString, QString> presetPanels{
     {QStringLiteral("grd"), QStringLiteral("gradients")},
     {QStringLiteral("asl"), QStringLiteral("styles")},
     {QStringLiteral("pat"), QStringLiteral("patterns")},
+    {QStringLiteral("acb"), QStringLiteral("swatches")},
     {QStringLiteral("aco"), QStringLiteral("swatches")},
     {QStringLiteral("act"), QStringLiteral("swatches")},
     {QStringLiteral("ase"), QStringLiteral("swatches")},

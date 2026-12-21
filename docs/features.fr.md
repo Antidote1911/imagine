@@ -189,7 +189,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de l'image. **Taille réelle** utilise les dimensions physiques de l'écran annoncées par le système et
   se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
 - Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
-- Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
+- Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl et .acb en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
   Double-cliquez sur une nuance ou un groupe, ou appuyez sur F2, pour modifier son nom.
   Validez avec Entrée ou annulez avec Échap.
   Faites glisser une nuance entre deux couleurs ou sur un titre pour l’ajouter à la
@@ -754,9 +754,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Si la barre d'options manque de place, utilisez les flèches pour voir les autres réglages du Tampon de motif,
   des pinceaux et des outils de retouche.
 - Utilisez Fichier › Ouvrir ou déposez une bibliothèque Photoshop dans Imagine pour afficher
-  ses formes (`.abr`), dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) ou nuances (`.aco`, `.act`, `.ase`)
+  ses formes (`.abr`), dégradés (`.grd`), styles (`.asl`), motifs (`.pat`) ou nuances (`.acb`, `.aco`, `.act`, `.ase`)
   dans le panneau correspondant. La première forme importée est sélectionnée. Les nouvelles nuances
-  s'ajoutent à celles du nuancier.
+  s'ajoutent à celles du nuancier. Les livres Adobe (`.acb`) conservent leurs couleurs
+  RVB, CMJN ou Lab. Exportez en `.ase` pour garder les tons directs.
 - Si un groupe de formes ou de dégradés existe déjà, choisissez **Importer dans un nouveau groupe**
   pour conserver les deux versions. Le nouveau nom reçoit un numéro, par exemple « Encres (2) ».
   **Remplacer** supprime les anciens éléments du groupe après lecture du fichier. Cette suppression

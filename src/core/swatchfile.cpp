@@ -316,6 +316,86 @@ std::array<uint8_t, 3> rgb8(const std::array<float, 3>& c)
             static_cast<uint8_t>(std::round(unit(c[2]) * 255.f))};
 }
 
+// ---------------------------------------------------------------- .acb
+
+// Les titres et affixes peuvent être des ressources Adobe « $$$/…=texte ».
+// Les espaces de liaison du préfixe et du suffixe font partie du nom.
+std::string bookText(Reader& reader)
+{
+    std::string text = reader.units(reader.u32());
+    if (text.starts_with("$$$/")) {
+        const auto sep = text.find('=');
+        if (sep != std::string::npos) text.erase(0, sep + 1);
+    }
+    for (size_t i = 0; (i = text.find('^', i)) != std::string::npos && i + 1 < text.size(); ++i) {
+        if (text[i + 1] == 'R') text.replace(i, 2, "®");
+        else if (text[i + 1] == 'C') text.replace(i, 2, "©");
+    }
+    return text;
+}
+
+// Adobe Photoshop File Formats, « Color Books ». Les emplacements vides
+// complètent une page du livre imprimé et ne représentent pas des encres.
+std::optional<std::string> readAcb(const std::vector<uint8_t>& bytes, SwatchGroup& group)
+{
+    Reader r(bytes.data(), bytes.size());
+    const uint8_t* sig = r.bytes(4);
+    if (!sig) return r.error;
+    if (std::memcmp(sig, "8BCB", 4) != 0) return translate("core", "la signature 8BCB manque");
+    const auto version = r.u16();
+    r.u16(); // identifiant du livre
+    if (r.error) return r.error;
+    if (version != 1) return arg(translate("core", "version %1 non prise en charge"), std::to_string(version));
+    const auto title = clipName(bookText(r));
+    if (!title.empty()) group.name = title;
+    const auto prefix = bookText(r);
+    const auto suffix = bookText(r);
+    r.units(r.u32()); // description
+    const auto count = r.u16(), perPage = r.u16(), key = r.u16(), space = r.u16();
+    if (r.error) return r.error;
+    if (count > 8000 || perPage > 9 || key > perPage)
+        return translate("core", "pagination du livre de couleurs invalide");
+    if (space != 0 && space != 2 && space != 7)
+        return arg(translate("core", "modèle de couleur %1 non pris en charge"), std::to_string(space));
+    const size_t channels = space == 2 ? 4 : 3;
+    if (!r.checkCount(count, 4 + 6 + channels)) return r.error;
+    group.entries.reserve(count);
+    for (unsigned i = 0; i < count; ++i) {
+        std::string name = bookText(r);
+        const auto* code = r.bytes(6);
+        const auto* c = r.bytes(channels);
+        if (!c) return r.error;
+        if (oneLine(name).empty()) {
+            name.assign(reinterpret_cast<const char*>(code), 6);
+            const auto end = name.find(char(0));
+            if (end != std::string::npos) name.resize(end);
+            if (oneLine(name).empty()) continue;
+        }
+        SwatchColor color;
+        if (space == 0) {
+            color = SwatchColor::rgb(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f);
+        } else if (space == 2) {
+            color = SwatchColor::cmyk((255 - c[0]) / 255.f, (255 - c[1]) / 255.f, (255 - c[2]) / 255.f, (255 - c[3]) / 255.f);
+        } else {
+            color = SwatchColor::lab(c[0] * (100.f / 255.f), c[1] - 128.f, c[2] - 128.f);
+        }
+        group.entries.push_back(SwatchEntry::make(clipName(prefix + name + suffix), color));
+    }
+    // Les livres antérieurs au marqueur « spfl » décrivent par défaut des tons directs.
+    bool process = false;
+    if (r.remaining()) {
+        const auto* flags = r.bytes(8);
+        if (!flags) return r.error;
+        process = std::memcmp(flags, "spflproc", 8) == 0;
+        if (!process && std::memcmp(flags, "spflspot", 8) != 0)
+            return translate("core", "type de livre de couleurs inconnu");
+    }
+    if (group.entries.empty()) return translate("core", "le livre ne contient aucune couleur");
+    if (!process)
+        for (auto& e : group.entries) e.kind = SwatchKind::Spot;
+    return std::nullopt;
+}
+
 // ---------------------------------------------------------------- .aco
 
 // Couleur telle qu'enregistrée, sur 16 bits (CMJN en quantités d'encre)
@@ -830,6 +910,7 @@ SwatchError malformed(SwatchFormat f, std::string message) { return {SwatchError
 const char* swatchExtension(SwatchFormat f)
 {
     switch (f) {
+    case SwatchFormat::Acb: return "acb";
     case SwatchFormat::Aco: return "aco";
     case SwatchFormat::Act: return "act";
     case SwatchFormat::Ase: return "ase";
@@ -846,6 +927,7 @@ std::optional<SwatchFormat> swatchFormatFromName(std::string_view fileName)
     ext.erase(0, 1);
     for (char& c : ext)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    if (ext == swatchExtension(SwatchFormat::Acb)) return SwatchFormat::Acb;
     for (SwatchFormat f : kSwatchFormats)
         if (ext == swatchExtension(f)) return f;
     return std::nullopt;
@@ -859,6 +941,7 @@ std::optional<SwatchFormat> sniffSwatchFormat(const std::vector<uint8_t>& bytes,
     const bool actLength = bytes.size() == kActPaletteLen || bytes.size() == kActPaletteLen + kActTrailerLen;
     if (actLength && byName == SwatchFormat::Act) return SwatchFormat::Act;
     if (bytes.size() >= 4 && std::equal(kAseSignature, kAseSignature + 4, bytes.begin())) return SwatchFormat::Ase;
+    if (bytes.size() >= 4 && std::memcmp(bytes.data(), "8BCB", 4) == 0) return SwatchFormat::Acb;
     if (isGpl(bytes)) return SwatchFormat::Gpl;
     // Un .act dont la première couleur est « 0, 1, x » commence comme un .aco : aux longueurs d'un .act, l'en-tête ne
     // compte que si ses sections remplissent exactement le fichier
@@ -910,6 +993,8 @@ std::string swatchErrorText(const SwatchError& e)
 {
     switch (e.kind) {
     case SwatchError::Kind::UnknownFormat: return translate("core", "ce n'est pas un fichier de nuancier");
+    case SwatchError::Kind::CannotWrite:
+        return arg(translate("core", "les fichiers .%1 se lisent mais ne s’écrivent pas"), swatchExtension(e.format));
     case SwatchError::Kind::CannotRead:
         return arg(translate("core", "les fichiers .%1 s'écrivent mais ne se lisent pas"), swatchExtension(e.format));
     case SwatchError::Kind::Malformed: return arg(arg(translate("core", "fichier .%1 illisible : %2"), swatchExtension(e.format)), e.message);
@@ -936,6 +1021,12 @@ SwatchReadResult readSwatches(const std::vector<uint8_t>& bytes, std::string_vie
     auto& report = out.report;
     switch (format) {
     case SwatchFormat::Css: return fail({SwatchError::Kind::CannotRead, format, {}});
+    case SwatchFormat::Acb: {
+        SwatchGroup g{stem, {}};
+        if (auto error = readAcb(bytes, g)) return fail(malformed(format, *error));
+        groups.push_back(std::move(g));
+        break;
+    }
     case SwatchFormat::Aco: {
         AcoParse p = parseAco(bytes);
         if (p.error) return fail(malformed(format, *p.error));
@@ -1021,6 +1112,7 @@ SwatchWriteResult writeSwatches(const std::vector<SwatchGroup>& groups, SwatchFo
         }
     const bool flattened = groups.size() > 1;
     switch (format) {
+    case SwatchFormat::Acb: return fail({SwatchError::Kind::CannotWrite, format, {}});
     case SwatchFormat::Aco: {
         if (total > kAcoMaxSwatches) return fail(malformed(format, translate("core", "un fichier .aco contient 65535 nuances au plus")));
         std::vector<std::pair<std::string, AcoColor>> entries;

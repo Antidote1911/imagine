@@ -6436,6 +6436,14 @@ private slots:
         const auto abr = dir.filePath(QStringLiteral("Peinture.ABR"));
         const auto grd = dir.filePath(QStringLiteral("Soleil.grd"));
         const auto asl = dir.filePath(QStringLiteral("Effets.asl"));
+        const auto acb = dir.filePath(QStringLiteral("Encres.ACB"));
+        QFile book(acb);
+        QVERIFY(book.open(QIODevice::WriteOnly));
+        // Livre sans titre, une couleur RVB en ton direct.
+        const QByteArray bytes = QByteArray::fromHex("38424342 0001 0001 00000000 00000000 00000000 00000000"
+                                                    "0001 0001 0000 0000 00000002 00340032 343220202020 22aacc 7370666c73706f74");
+        QCOMPARE(book.write(bytes), bytes.size());
+        book.close();
         const auto aco = dir.filePath(QStringLiteral("Couleurs.aco"));
         const auto act = dir.filePath(QStringLiteral("Table.ACT"));
         const auto ase = dir.filePath(QStringLiteral("Nuances.ase"));
@@ -6474,6 +6482,14 @@ private slots:
         QTRY_VERIFY(w.panel(QStringLiteral("swatches"))->isVisible());
         dropFiles(w, view->mapTo(&w, view->rect().center()), {act, ase});
         QVERIFY(swatches.count() > after + colors);
+        const int beforeBook = swatches.count();
+        QVERIFY(w.openFile(acb));
+        QCOMPARE(swatches.count(), beforeBook + 1);
+        QCOMPARE(swatches.groups().back().name, std::string("Encres"));
+        const auto& entry = swatches.groups().back().entries.front();
+        QCOMPARE(entry.name, std::string("42"));
+        QCOMPARE(entry.kind, img::SwatchKind::Spot);
+        QCOMPARE(SwatchStore::display(entry), QColor(0x22, 0xaa, 0xcc));
         QCOMPARE(w.currentSession(), s);
         QCOMPARE(w.documentArea()->count(), 1);
         QCOMPARE(s->history().index(), before);

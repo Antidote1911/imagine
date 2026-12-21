@@ -25839,8 +25839,8 @@ Do you want to continue?</translation>
         <translation>Import Swatches</translation>
     </message>
     <message>
-        <source>Nuances (*.aco *.act *.ase *.gpl)</source>
-        <translation>Swatches (*.aco *.act *.ase *.gpl)</translation>
+        <source>Nuances (*.acb *.aco *.act *.ase *.gpl)</source>
+        <translation>Swatches (*.acb *.aco *.act *.ase *.gpl)</translation>
     </message>
     <message>
         <source>Les nuances n&apos;ont pas pu être importées : %1</source>
@@ -27672,6 +27672,30 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>core</name>
+    <message>
+        <source>la signature 8BCB manque</source>
+        <translation>the 8BCB signature is missing</translation>
+    </message>
+    <message>
+        <source>pagination du livre de couleurs invalide</source>
+        <translation>invalid color book pagination</translation>
+    </message>
+    <message>
+        <source>modèle de couleur %1 non pris en charge</source>
+        <translation>unsupported color model %1</translation>
+    </message>
+    <message>
+        <source>type de livre de couleurs inconnu</source>
+        <translation>unknown color book type</translation>
+    </message>
+    <message>
+        <source>le livre ne contient aucune couleur</source>
+        <translation>the book contains no colors</translation>
+    </message>
+    <message>
+        <source>les fichiers .%1 se lisent mais ne s’écrivent pas</source>
+        <translation>.%1 files are read-only</translation>
+    </message>
     <message>
         <source>Densité couleur + (Paint.NET)</source>
         <translation>Color Burn (Paint.NET)</translation>

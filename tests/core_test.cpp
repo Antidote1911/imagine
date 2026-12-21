@@ -28514,6 +28514,69 @@ static bool sameSwatchColor(const SwatchColor& a, const SwatchColor& b)
 
 static std::vector<uint8_t> u16be(uint16_t v) { return {uint8_t(v >> 8), uint8_t(v)}; }
 
+static void testSwatchAcb()
+{
+    const auto book = [](uint16_t space, std::initializer_list<uint8_t> color, std::string_view kind) {
+        std::vector<uint8_t> b{'8', 'B', 'C', 'B', 0, 1, 0, 42};
+        const auto word = [&](uint16_t x) {
+            b.push_back(uint8_t(x >> 8));
+            b.push_back(uint8_t(x));
+        };
+        const auto text = [&](std::u16string_view t) {
+            word(0);
+            word(uint16_t(t.size()));
+            for (char16_t ch : t) word(ch);
+        };
+        text(u"$$$/colorbook/demo/title=Été ^R");
+        text(u"$$$/colorbook/demo/prefix=Atelier ");
+        text(u" S");
+        text(u"^C 2026");
+        word(2);
+        word(6);
+        word(1);
+        word(space);
+        text(u"42");
+        for (char c : std::string_view("  42 S")) b.push_back(uint8_t(c));
+        b.insert(b.end(), color);
+        text(u""); // case vide en fin de page
+        b.insert(b.end(), 6, ' ');
+        b.insert(b.end(), color.size(), 0);
+        b.insert(b.end(), kind.begin(), kind.end());
+        return b;
+    };
+    const auto rgb = book(0, {255, 0, 51}, "spflspot");
+    CHECK(swatchFormatFromName("atelier.ACB") == SwatchFormat::Acb);
+    CHECK(swatchCanRead(SwatchFormat::Acb) && sniffSwatchFormat(rgb, "x.bin") == SwatchFormat::Acb);
+    const auto r = readSwatches(rgb, "test.aco");
+    CHECK(!r.error && r.groups.size() == 1 && r.groups.front().entries.size() == 1);
+    CHECK(r.groups.front().name == "Été ®");
+    const auto& spot = r.groups.front().entries.front();
+    CHECK(spot.name == "Atelier 42 S" && spot.kind == SwatchKind::Spot);
+    CHECK(sameSwatchColor(spot.color, SwatchColor::rgb(1, 0, .2f)));
+    const auto ase = writeSwatches(r.groups, SwatchFormat::Ase);
+    CHECK(!ase.error && readSwatches(ase.bytes, "retour.ase").groups == r.groups);
+    const auto unsupported = writeSwatches(r.groups, SwatchFormat::Acb);
+    CHECK(unsupported.error && unsupported.error->kind == SwatchError::Kind::CannotWrite && unsupported.bytes.empty());
+    const auto cmyk = readSwatches(book(2, {0, 255, 204, 51}, "spflproc"), "encres.acb");
+    CHECK(!cmyk.error && cmyk.groups.front().entries.front().kind == SwatchKind::Process);
+    CHECK(sameSwatchColor(cmyk.groups.front().entries.front().color, SwatchColor::cmyk(1, 0, .2f, .8f)));
+    const auto lab = readSwatches(book(7, {204, 111, 160}, ""), "ancien.acb");
+    CHECK(!lab.error && lab.groups.front().entries.front().kind == SwatchKind::Spot);
+    CHECK(sameSwatchColor(lab.groups.front().entries.front().color, SwatchColor::lab(80, -17, 32)));
+    CHECK(readSwatches(book(8, {0, 0, 0}, ""), "autre.acb").error);
+    CHECK(readSwatches(book(0, {0, 0, 0}, "spflxxxx"), "autre.acb").error);
+    for (size_t size = 0; size < rgb.size(); ++size) {
+        if (size == rgb.size() - 8) continue; // le marqueur final est facultatif
+        const auto cut = readSwatches({rgb.begin(), rgb.begin() + size}, "court.acb");
+        CHECK(cut.error && cut.groups.empty());
+    }
+    for (const int offset : {0, 4, 8}) {
+        auto bad = rgb;
+        bad[offset] = 255;
+        CHECK(readSwatches(bad, "invalide.acb").error);
+    }
+}
+
 // Un .aco avec des nuances RVB, TSL, CMJN, Lab, gris et de nuancier fait l'aller-retour, chaque couleur dans son modèle
 static void testSwatchAcoRoundTrip()
 {
@@ -28827,6 +28890,7 @@ int main()
     testLayerStyleMeasures();
     testStyleTiles();
     testActionsModel();
+    testSwatchAcb();
     testSwatchAcoRoundTrip();
     testSwatchAseGroups();
     testSwatchPaintsSkipped();
