@@ -318,6 +318,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le trait indique le retrait choisi. Un dépôt dans le vide en bas de la liste place le calque à la racine,
   au-dessus de l’éventuel Arrière-plan.
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
+- Pour déplacer une forme, appuyez sur **V** et faites-la glisser. Son fond et son contour
+  suivent le tracé bleu. Les flèches déplacent la forme d’un pixel, **Maj + flèche** de dix pixels.
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Image › Recouvrement (CMJN : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)

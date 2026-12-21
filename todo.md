@@ -18,7 +18,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 52
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 53
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -29,6 +29,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Depuis la version 0.29.0
 
+- [x] Outil Déplacement. Le fond et le contour des formes suivent le tracé bleu dès le
+      premier mouvement, à la souris et au clavier. Vérifications en série 53.
 - [x] Ouverture et enregistrement des fichiers WebP même sans le module WebP de Qt.
       Orientation EXIF, transparence, profil ICC et import des images animées en calques,
       vérifiés en série 52.
@@ -3813,6 +3815,17 @@ les deux modules coexistent, Imagine choisit le sien pour l’orientation EXIF e
 - Dans « Enregistrer pour le Web », le formulaire qui contient la ligne du cache gère
   directement sa visibilité. Le contrôle sous UBSan ne signale plus de conversion invalide
   à l’ouverture du dialogue et au changement de format.
+
+**Série 53.** Outil Déplacement sur les formes. La zone à rafraîchir était calculée d’après
+les pixels du calque. Sur un calque de forme, ces pixels sont absents et la zone était vide.
+Le tracé se déplaçait dans le document, mais la vue gardait la forme à son ancienne place.
+Seuls les calques de pixels sans masque de fusion utilisent désormais ce calcul.
+
+- Rectangle, ellipse, triangle et polygone tracés à la souris. Les quatre reproduisaient
+  le défaut. La couleur affichée suit maintenant le glisser, y compris au passage d’une tuile
+  à l’autre, au relâchement, après Annuler et après Rétablir.
+- Contrôle supplémentaire sur un rectangle avec un contour intérieur de 6 pixels déplacé
+  de 10 pixels par Maj + flèche. Mêmes résultats en rendu logiciel et en OpenGL sous Xvfb.
 
 ### PSD et PSB, ce qui reste
 

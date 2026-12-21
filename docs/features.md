@@ -285,6 +285,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Below the last child, drag left to move up one or more levels. The insertion line shows the new indent.
   Dropping in the empty space below the list moves the layer to the root, above any locked Background.
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
+- Press **V** and drag a shape to move it. Its fill and stroke follow the blue path.
+  The arrow keys move the shape by one pixel. Hold **Shift** to move it by ten pixels.
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)

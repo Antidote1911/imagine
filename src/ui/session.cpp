@@ -2050,10 +2050,14 @@ void Session::moveActiveLayerBy(int dx, int dy)
             }
     } else if (wrapMoves_) {
         doc_.moveLayerWrapped(doc_.active(), dx, dy);
-    } else {
+    } else if (layer->hasPixels() && !layer->mask) {
         const QRect before = toQRect(layer->bounds());
         doc_.moveLayerBy(doc_.active(), dx, dy);
-        if (!layer->mask) dirty = before.united(toQRect(layer->bounds()));
+        dirty = before.united(toQRect(layer->bounds()));
+    } else {
+        // Une forme est calculée à partir du masque vectoriel. Ses tuiles de pixels sont vides
+        // et ne délimitent ni son remplissage ni son contour, même après le déplacement.
+        doc_.moveLayerBy(doc_.active(), dx, dy);
     }
     // Refaire les maquettes après le déplacement de tous les calques, avant d'afficher chaque position du geste.
     const img::Rect mockups = img::refreshMockups(doc_);

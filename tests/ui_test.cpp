@@ -836,6 +836,73 @@ private slots:
         w.close();
     }
 
+    // Le tracé bleu suit immédiatement le masque vectoriel. Vérifier aussi les couleurs de la vue,
+    // déjà affichée avant le geste, pour détecter les tuiles qui garderaient l'ancienne position.
+    void moveShapeLayer_data()
+    {
+        QTest::addColumn<int>("tool");
+        QTest::newRow("rectangle") << int(Tool::Rectangle);
+        QTest::newRow("ellipse") << int(Tool::EllipseShape);
+        QTest::newRow("triangle") << int(Tool::Triangle);
+        QTest::newRow("polygone") << int(Tool::Polygon);
+    }
+
+    void moveShapeLayer()
+    {
+        QFETCH(int, tool);
+        MainWindow w;
+        w.resize(1700, 980);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(480, 240, true);
+        QTRY_VERIFY(canvas->width() > 480);
+        Session* s = canvas->session();
+        ViewExtras extras = canvas->extras();
+        extras.snap = false;
+        canvas->setExtras(extras);
+        canvas->zoomTo(1, QPointF(canvas->rect().center()));
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto seen = [&](int x, int y) { return canvasView(canvas).pixelColor(at(x, y) * canvas->devicePixelRatioF()); };
+        w.setTool(Tool(tool));
+        w.tools().shape.fill = Qt::red;
+        if (Tool(tool) == Tool::Rectangle) {
+            w.tools().shape.stroke = Qt::blue;
+            w.tools().shape.strokeWidth = 6;
+        }
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(40, 40));
+        QTest::mouseMove(canvas, at(80, 80));
+        QTest::mouseMove(canvas, at(120, 120));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(120, 120));
+        QVERIFY(s->doc().activeLayer()->shape);
+        w.setTool(Tool::Move);
+        const int states = s->history().count();
+        QCOMPARE(seen(80, 80), QColor(Qt::red));
+        QCOMPARE(seen(355, 88), QColor(Qt::white));
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(80, 80));
+        QTest::mouseMove(canvas, at(210, 100));
+        QCOMPARE(s->render().pixelColor(210, 100), QColor(Qt::red));
+        QCOMPARE(seen(80, 80), QColor(Qt::white));
+        QCOMPARE(seen(210, 100), QColor(Qt::red));
+        QTest::mouseMove(canvas, at(355, 88));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(355, 88));
+        QCOMPARE(seen(210, 100), QColor(Qt::white));
+        QCOMPARE(seen(355, 88), QColor(Qt::red));
+        QCOMPARE(s->history().count(), states + 1);
+        s->undo();
+        QCOMPARE(seen(80, 80), QColor(Qt::red));
+        QCOMPARE(seen(355, 88), QColor(Qt::white));
+        s->redo();
+        QCOMPARE(seen(80, 80), QColor(Qt::white));
+        QCOMPARE(seen(355, 88), QColor(Qt::red));
+        if (Tool(tool) == Tool::Rectangle) {
+            QCOMPARE(seen(318, 88), QColor(Qt::blue));
+            QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+            QCOMPARE(seen(318, 88), QColor(Qt::white));
+            QCOMPARE(seen(328, 88), QColor(Qt::blue));
+            QCOMPARE(seen(338, 88), QColor(Qt::red));
+        }
+    }
+
     void moveAndNativeFile()
     {
         MainWindow w;
