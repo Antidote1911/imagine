@@ -24,12 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Journal des mesures.**
+**Prochain point photo — Exporter sous au format SVG.**
 
-- [ ] Permettre de garder le journal entre deux lancements d’Imagine.
+- [ ] Exporter les formes et les images dans un SVG autonome, avec aperçu
+      et prise en compte des dimensions du canevas.
 
 ### Depuis la version 0.33.0
 
+- [x] Journal des mesures. Conservation facultative des lignes entre deux
+      lancements d’Imagine. Vérifications en série 119.
 - [x] Espaces de travail. Capture facultative des raccourcis, des menus et
       de la barre d’outils. Vérifications en série 118.
 - [x] Repères commentés. Distances au canevas et aux autres calques avec
@@ -719,7 +722,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Échelle de mesure. Mesurer une longueur directement sur l’image pendant que la boîte est ouverte.
 - [x] Les sous-menus d’Analyse donnent accès aux préréglages enregistrés
       de l’échelle de mesure et des points de données.
-- [ ] Le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
+- [x] Journal des mesures. L’utilisateur peut conserver ses mesures entre deux sessions.
+- [ ] La taille du texte du marqueur
       d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
 - [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
 
@@ -4822,6 +4826,19 @@ Dans les autres cas, la première est la table composite.
   espace complet par un espace limité aux panneaux. Vérification du rappel
   des touches effacées, des noms d’ensembles, des couleurs et du classement
   des outils après changement de fenêtre.
+
+**Série 119.** Journal des mesures.
+
+- La case Conserver le journal est décochée par défaut. Une fois cochée, elle
+  enregistre les mesures, les noms de documents et les compteurs dans un fichier
+  local à chaque modification. La décocher efface ce fichier et laisse les
+  mesures disponibles dans la session.
+- La relecture garde le choix courant des points de données. Le journal est
+  remplacé en une seule opération après écriture ou lecture complète. Un fichier
+  illisible reste en place avec un avertissement.
+- Essais de réouverture après mesures et suppressions, avec règle, unités et
+  histogrammes par couche. Les exports CSV et tabulés restent identiques.
+  Contrôle de la numérotation, d’un journal tronqué et d’une écriture impossible.
 
 ### PSD et PSB, ce qui reste
 

@@ -1,6 +1,14 @@
 #include "measurementlogpanel.h"
 
 #include "icons.h"
+#include "measurementlogstore.h"
+
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QLabel>
+#include <QSignalBlocker>
+#include <QStandardPaths>
 
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -39,7 +47,13 @@ QToolButton* toolButton(const char* icon, const QString& tip, const char* name)
 
 } // namespace
 
-MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, QWidget* parent) : QWidget(parent), log_(log)
+MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, QWidget* parent)
+    : MeasurementLogPanel(log, QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("measurements.json")), parent)
+{
+}
+
+MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, const QString& storage, QWidget* parent)
+    : QWidget(parent), storage_(storage), log_(log)
 {
     setObjectName(QStringLiteral("measurementLogPanel"));
     auto* v = new QVBoxLayout(this);
@@ -49,11 +63,17 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, QWidget* pare
     top->addWidget(record_ = new QPushButton(tr("Enregistrer les mesures")));
     record_->setObjectName(QStringLiteral("measurementLogRecord"));
     top->addStretch(1);
+    top->addWidget(keep_ = new QCheckBox(tr("Conserver le journal")));
+    keep_->setObjectName(QStringLiteral("measurementLogKeep"));
+    keep_->setToolTip(tr("Retrouver les mesures et les noms de documents au prochain lancement. Décocher efface la copie locale et garde les mesures à l’écran."));
     top->addWidget(selectAll_ = toolButton("check-check", tr("Sélectionner toutes les mesures"), "measurementLogSelectAll"));
     top->addWidget(deselectAll_ = toolButton("x", tr("Désélectionner toutes les mesures"), "measurementLogDeselectAll"));
     top->addWidget(export_ = toolButton("download", tr("Exporter les mesures sélectionnées"), "measurementLogExport"));
     top->addWidget(delete_ = toolButton("trash-2", tr("Supprimer les mesures sélectionnées"), "measurementLogDelete"));
     v->addLayout(top);
+    v->addWidget(warning_ = new QLabel);
+    warning_->setWordWrap(true);
+    warning_->hide();
     table_ = new QTableWidget;
     table_->setObjectName(QStringLiteral("measurementLogTable"));
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -72,7 +92,39 @@ MeasurementLogPanel::MeasurementLogPanel(img::MeasurementLog* log, QWidget* pare
         if (const auto ids = selectedIds(); !ids.empty()) emit deleteRequested(ids);
     });
     connect(table_, &QTableWidget::itemSelectionChanged, this, &MeasurementLogPanel::updateButtons);
+    const bool saved = QFile::exists(storage_);
+    if (saved && !measurementlog::read(storage_, *log_)) {
+        // Ne pas remplacer un journal illisible ou créé par une version plus récente.
+        keep_->setEnabled(false);
+        warning_->setText(tr("Impossible de lire le journal. Le fichier est conservé dans %1.").arg(storage_));
+        warning_->show();
+    }
     refresh();
+    keep_->setChecked(saved && keep_->isEnabled());
+    connect(keep_, &QCheckBox::toggled, this, [this](bool on) {
+        if (on) {
+            saveJournal();
+            return;
+        }
+        if (QFile::exists(storage_) && !QFile::remove(storage_)) {
+            const QSignalBlocker guard(keep_);
+            keep_->setChecked(true);
+            warning_->setText(tr("Impossible de supprimer la copie locale du journal dans %1.").arg(storage_));
+            warning_->show();
+        } else warning_->hide();
+    });
+}
+
+void MeasurementLogPanel::saveJournal()
+{
+    if (!keep_->isChecked()) return;
+    if (measurementlog::write(storage_, *log_)) warning_->hide();
+    else {
+        const QSignalBlocker guard(keep_);
+        keep_->setChecked(QFile::exists(storage_));
+        warning_->setText(tr("Impossible d’enregistrer le journal dans %1. Les dernières mesures restent disponibles à l’écran.").arg(storage_));
+        warning_->show();
+    }
 }
 
 void MeasurementLogPanel::refresh()
@@ -97,6 +149,7 @@ void MeasurementLogPanel::refresh()
     // La dernière mesure reste visible
     if (table_->rowCount() > 0) table_->scrollToBottom();
     updateButtons();
+    saveJournal();
 }
 
 std::vector<uint64_t> MeasurementLogPanel::selectedIds() const

@@ -12386,6 +12386,76 @@ private slots:
         }
     }
 
+    void measurementJournal()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("mesures/journal.json"));
+        img::Document doc(120, 80);
+        doc.addLayer("Fond");
+        doc.activeLayer()->pixels.fillRect({0, 0, 120, 80}, {80, 90, 100, 255});
+        doc.scale = {17., 2., "mm"};
+        const img::RulerLine ruler{{5, 5}, {73, 54}, {}};
+        img::MeasurementLog original;
+        QVERIFY(original.record(doc, "été, 3.psd", "08:00", {}, img::MeasureSource::Selection).empty());
+        QVERIFY(original.record(doc, "été, 3.psd", "08:01", ruler).empty());
+        QVERIFY(original.rows.front().values.contains(img::DataPoint::Histogram));
+        const auto keep = [](MeasurementLogPanel& panel) { return panel.findChild<QCheckBox*>(QStringLiteral("measurementLogKeep")); };
+        {
+            MeasurementLogPanel panel(&original, path);
+            QVERIFY(keep(panel) && !keep(panel)->isChecked());
+            QVERIFY(!QFile::exists(path));
+            keep(panel)->click();
+            QVERIFY(keep(panel)->isChecked() && QFile::exists(path));
+            QVERIFY(original.record(doc, "Autre", "08:02", ruler).empty());
+            original.remove({original.rows.back().id}); // conserver la numérotation après suppression
+            panel.refresh();
+        }
+        {
+            img::MeasurementLog next;
+            next.dataPoints[size_t(img::DataPoint::Area)] = false;
+            MeasurementLogPanel panel(&next, path);
+            QVERIFY(keep(panel)->isChecked());
+            QCOMPARE(panel.table()->rowCount(), int(original.rows.size()));
+            QVERIFY(!next.enabled(img::DataPoint::Area));
+            QCOMPARE(next.csv(), original.csv());
+            QCOMPARE(next.tsv(), original.tsv());
+            QCOMPARE(next.nextRow, original.nextRow);
+            QCOMPARE(next.nextMeasurement, 1);
+            QCOMPARE(next.nextRuler, 2);
+            for (size_t i = 0; i < original.rows.size(); ++i) {
+                QCOMPARE(next.rows[i].id, original.rows[i].id);
+                QVERIFY(next.rows[i].values == original.rows[i].values);
+            }
+            QVERIFY(next.record(doc, "Autre", "08:03", ruler).empty());
+            QCOMPARE(next.nextRuler, 3);
+            QCOMPARE(next.rows.back().id, original.nextRow + 1);
+            keep(panel)->click();
+            QVERIFY(!QFile::exists(path));
+            panel.refresh();
+            QCOMPARE(panel.table()->rowCount(), int(next.rows.size()));
+            QVERIFY(!QFile::exists(path));
+        }
+        // Un journal tronqué reste intact. Il n’efface ni les données déjà présentes ni les préférences.
+        QFile broken(path);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        const QByteArray partial = R"({"version":1,"rows":[{"values":)";
+        QCOMPARE(broken.write(partial), partial.size());
+        broken.close();
+        const auto before = original.csv();
+        MeasurementLogPanel invalid(&original, path);
+        QVERIFY(!keep(invalid)->isEnabled());
+        invalid.refresh();
+        QCOMPARE(original.csv(), before);
+        QVERIFY(broken.open(QIODevice::ReadOnly));
+        QCOMPARE(broken.readAll(), partial);
+        // Une écriture impossible ne fait pas croire que la conservation est activée.
+        MeasurementLogPanel unwritable(&original, path + QStringLiteral("/autre.json"));
+        keep(unwritable)->click();
+        QVERIFY(!keep(unwritable)->isChecked());
+        QCOMPARE(original.csv(), before);
+    }
+
     void measurementGray16()
     {
         QSettings().remove(QStringLiteral("analysis/dataPoints"));

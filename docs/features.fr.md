@@ -295,6 +295,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Ouvrez **Personnalisé…** pour modifier ou supprimer un préréglage.
   **Par défaut** rétablit une échelle de 1 pour 1 en pixels ou coche tous les points de données.
   **Annuler** laisse les mesures du document intactes. Les paramètres enregistrés restent disponibles.
+- Cochez **Conserver le journal** dans le Journal des mesures pour retrouver les mesures
+  et les noms des documents au prochain lancement. Par défaut, le journal est limité
+  à la session. Décochez la case pour supprimer la copie locale tout en gardant les
+  mesures à l’écran jusqu’à la fermeture d’Imagine.
 - Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour
   exporter le journal entier. Choisissez le texte séparé par des tabulations (`.txt`, `.tsv`) ou le CSV
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.

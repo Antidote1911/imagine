@@ -13756,6 +13756,26 @@ Do you want to continue?</translation>
 <context>
     <name>MeasurementLogPanel</name>
     <message>
+        <source>Conserver le journal</source>
+        <translation>Keep log between sessions</translation>
+    </message>
+    <message>
+        <source>Retrouver les mesures et les noms de documents au prochain lancement. Décocher efface la copie locale et garde les mesures à l’écran.</source>
+        <translation>Restore measurements and document names on the next launch. Clearing this box removes the local copy and keeps the current measurements on screen.</translation>
+    </message>
+    <message>
+        <source>Impossible de lire le journal. Le fichier est conservé dans %1.</source>
+        <translation>Could not read the log. The original file is still at %1.</translation>
+    </message>
+    <message>
+        <source>Impossible de supprimer la copie locale du journal dans %1.</source>
+        <translation>Could not delete the local copy of the log at %1.</translation>
+    </message>
+    <message>
+        <source>Impossible d’enregistrer le journal dans %1. Les dernières mesures restent disponibles à l’écran.</source>
+        <translation>Could not save the log to %1. The latest measurements are still available on screen.</translation>
+    </message>
+    <message>
         <source>Enregistrer les mesures</source>
         <translation>Record Measurements</translation>
     </message>

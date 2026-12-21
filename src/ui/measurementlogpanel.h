@@ -7,6 +7,8 @@
 
 #include <QWidget>
 
+class QCheckBox;
+class QLabel;
 class QTableWidget;
 class QToolButton;
 class QPushButton;
@@ -15,6 +17,7 @@ class MeasurementLogPanel : public QWidget {
     Q_OBJECT
 public:
     explicit MeasurementLogPanel(img::MeasurementLog* log, QWidget* parent = nullptr);
+    MeasurementLogPanel(img::MeasurementLog* log, const QString& storage, QWidget* parent = nullptr);
     void refresh(); // le tableau d'après le journal
     std::vector<uint64_t> selectedIds() const;
     QTableWidget* table() const { return table_; }
@@ -26,6 +29,11 @@ signals:
 
 private:
     void updateButtons();
+    void saveJournal();
+
+    QString storage_;
+    QCheckBox* keep_ = nullptr;
+    QLabel* warning_ = nullptr;
 
     img::MeasurementLog* log_;
     QTableWidget* table_ = nullptr;
