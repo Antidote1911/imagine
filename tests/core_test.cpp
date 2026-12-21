@@ -22602,10 +22602,10 @@ void testFilterGallery()
                 g::apply({e}, plane, 101, 51, box.x, box.y, box);
                 levels[k] = int(std::round(255 * plane[4 * (10 * 101 + 75)]));
             }
-            // Plâtre prolonge chaque axe jusqu'à 255 sur les petits documents.
-            CHECK(std::abs(levels[0] - (relief ? 51 : 245)) < 3);
-            CHECK(std::abs(levels[2] - (relief ? 64 : 75)) < 3);
-            for (int k = 0; k < 4; ++k) CHECK(std::abs(levels[k] + levels[k + 4] - 255) < 4);
+            // Les deux filtres prolongent chaque axe à 255 intervalles sur les petits documents.
+            const std::array<int, 8> fromBottom{10, 95, 180, 212, 245, 160, 75, 42};
+            for (int k = 0; k < 8; ++k)
+                CHECK(levels[k] == fromBottom[(k + (relief ? 0 : 4)) % 8]);
         }
         // Au dernier cran, Plâtre retient encore le gris 254. Le fond et
         // le premier plan contribuent séparément à la couleur du biseau.
@@ -22627,10 +22627,13 @@ void testFilterGallery()
         e.set("detail", 15);
         e.set("smoothness", 1);
         e.set("light", 6);
-        img::FloatImage steps(4 * 4, 1);
-        for (int x = 0; x < 4; ++x) std::fill_n(&steps[4 * x], 3, float(x * (x + 1) / 2) / 255);
-        g::apply({e}, steps, 4, 1, 0, 0, {0, 0, 4, 1});
-        CHECK(std::abs(255 * steps[4] - 191) < 1 && std::abs(255 * steps[8] - 217) < 1 && std::abs(255 * steps[12] - 229) < 1);
+        // La marche 6 → 255 atteint le bout de l'axe et revient à zéro.
+        const std::array<int, 8> input{0, 1, 3, 6, 255, 255, 0, 180};
+        const std::array<int, 8> expected{0, 191, 217, 229, 0, 5, 0, 0};
+        img::FloatImage steps(8 * 4, 1);
+        for (int x = 0; x < 8; ++x) std::fill_n(&steps[4 * x], 3, float(input[x]) / 255);
+        g::apply({e}, steps, 8, 1, 0, 0, {0, 0, 8, 1});
+        for (int x = 0; x < 8; ++x) CHECK(std::lround(255 * steps[4 * x]) == expected[x]);
     }
     // Seuil de Tampon sur la rampe et sur les trois primaires.
     {
@@ -22697,9 +22700,18 @@ void testFilterGallery()
         g::apply({e}, p, 192, 96, -37, 10, {-37, 10, 192, 96});
         const auto tone = [&](int x, int y) { return int(std::lround(255 * p[4 * (y * 192 + x)])); };
         CHECK(tone(96, 48) == 222);
-        CHECK(std::abs(tone(104, 56) - 163) <= 1);
+        CHECK(tone(104, 56) == 163 && tone(97, 49) == 211);
+        CHECK(tone(111, 64) == 126 && tone(84, 50) == 158);
         CHECK(tone(132, 48) == 114 && tone(60, 48) == 114);
         CHECK(tone(0, 0) == 126 && p[4 * (48 * 192 + 96) + 3] == flat[3]);
+        // Un document réduit à une ligne, une colonne ou un pixel
+        // conserve un rayon de calcul non nul et le canal alpha.
+        for (const Rect thin : {Rect{0, 0, 64, 1}, Rect{0, 0, 1, 64}, Rect{0, 0, 1, 1}}) {
+            img::FloatImage strip(4 * thin.w * thin.h, 126.f / 255);
+            g::apply({e}, strip, thin.w, thin.h, 0, 0, thin);
+            const int center = (thin.h / 2 * thin.w + thin.w / 2) * 4;
+            CHECK(std::lround(255 * strip[center]) == 222 && strip[center + 3] == flat[3]);
+        }
         e.set("highlightStrength", 0);
         p = src;
         g::apply({e}, p, w, h, 0, 0, bounds);

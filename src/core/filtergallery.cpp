@@ -879,10 +879,15 @@ inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 // supérieur de la moyenne est visible dans les pentes de Bas-relief.
 inline int sketchTone(const Px& p) { return (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3; }
 
-std::vector<float> sketchGrey(const Win& win)
+std::vector<float> sketchGrey(const Win& win, int margin = 0)
 {
-    std::vector<float> out(win.c.size());
-    each(win, [&](size_t i, int, int) { out[i] = static_cast<float>(sketchTone(win.c[i])); });
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    std::vector<float> out(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const auto* row = win.c.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - margin, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < w; ++x)
+            out[y * w + x] = static_cast<float>(sketchTone(row[std::clamp(x - margin, 0, win.w - 1)]));
+    });
     return out;
 }
 
@@ -2201,85 +2206,113 @@ void conteCrayon(Win& win, const Effect& e)
     });
 }
 
-// Sur un aplat l'éclairage parcourt tout le document. Dans une diagonale,
-// la contribution de chaque axe est proportionnelle à sa longueur.
-struct SketchLight {
-    Rect bounds;
-    float dx, dy, horizontal;
+int reliefSide(const Effect& e) { return 16 - toInt(std::round(e.get("detail"))); }
 
-    SketchLight(const Rect& box, const Effect& e) : bounds(box)
+int reliefMargin(const Effect& e)
+{
+    return 2 * (reliefSide(e) / 2 + toInt(std::round(e.get("smoothness"))) / 2) + 1;
+}
+
+// La lumière est projetée séparément sur les deux axes. Une pente
+// déplace le reflet, un aplat garde sa position dans le document.
+// Le lissage intervient après l'arrondi de chaque coordonnée.
+struct ReliefSurface {
+    Win& win;
+    const Rect& bounds;
+    int margin, smooth, w, h;
+    std::vector<float> height;
+
+    ReliefSurface(Win& src, const Rect& box, int pad, int side, std::vector<float> grey, int detail)
+        : win(src), bounds(box), margin(pad), smooth(side), w(src.w + 2 * pad), h(src.h + 2 * pad), height(std::move(grey))
     {
-        const auto dir = lightDir(e.choice("light"));
-        dx = dir.first;
-        dy = dir.second;
-        const float u = std::abs(dx) * static_cast<float>(std::max(1, box.w - 1));
-        const float v = std::abs(dy) * static_cast<float>(std::max(1, box.h - 1));
-        horizontal = u / (u + v);
+        squareAverage(height, w, h, detail, 2);
     }
 
-    static float position(int p, int start, int length)
+    ReliefSurface(Win& src, const Rect& box, const Effect& e)
+        : ReliefSurface(src, box, reliefMargin(e), toInt(std::round(e.get("smoothness"))),
+                        sketchGrey(src, reliefMargin(e)), reliefSide(e)) {}
+
+    size_t index(int x, int y) const
     {
-        return length <= 1 ? 0.5f : clamp01(static_cast<float>(p - start) / static_cast<float>(length - 1));
+        return static_cast<size_t>(y - win.y0 + margin) * w + (x - win.x0 + margin);
     }
 
-    template<class Fn> float project(int x, int y, float gx, float gy, Fn tilt) const
+    std::vector<float> project(bool vertical, int length) const
     {
-        const float a = tilt(position(x, bounds.x, bounds.w), gx);
-        const float b = tilt(position(y, bounds.y, bounds.h), gy);
-        return std::lerp(dy < 0 ? 1 - b : b, dx < 0 ? 1 - a : a, horizontal);
+        const int origin = vertical ? win.y0 - bounds.y : win.x0 - bounds.x;
+        std::array<float, 511> tilt{};
+        for (int d = -255; d <= 255; ++d) {
+            const int pos = static_cast<int>(std::round(length * (0.5 + std::atan(static_cast<double>(d)) / kPi)));
+            // Une pente très raide peut arrondir la position à l'extrémité
+            // du tour. Le reflet repart alors au début de l'axe.
+            tilt[255 + d] = static_cast<float>(pos == length ? 0 : pos);
+        }
+        std::vector<float> axis(height.size());
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (int x = 0; x < w; ++x) {
+                const size_t i = y * w + x;
+                const int pos = vertical ? static_cast<int>(y) : x;
+                const size_t prev = pos == 0 ? i : i - (vertical ? w : 1);
+                const int slope = toInt(height[i] - height[prev]);
+                axis[i] = slope == 0 ? static_cast<float>(std::max(0, origin + pos - margin)) : tilt[255 + slope];
+            }
+        });
+        squareAverage(axis, w, h, smooth, 2);
+        return axis;
+    }
+
+    // Sur une diagonale, la contribution de chaque axe dépend de sa
+    // longueur. Les deux reliefs utilisent au moins 255 intervalles.
+    template<class Tone> void illuminate(const Effect& e, Tone tone) const
+    {
+        int span = 0;
+        std::vector<int> light(win.c.size());
+        const auto add = [&](bool vertical, float direction) {
+            if (direction == 0) return;
+            const int length = std::max(255, (vertical ? bounds.h : bounds.w) - 1);
+            span += length;
+            const auto axis = project(vertical, length);
+            each(win, [&](size_t i, int x, int y) {
+                const int pos = toInt(axis[index(x, y)]);
+                light[i] += direction < 0 ? length - pos : pos;
+            });
+        };
+        const auto [dx, dy] = lightDir(e.choice("light"));
+        add(false, dx);
+        add(true, dy);
+        each(win, [&](size_t i, int x, int y) {
+            const int level = std::clamp(static_cast<int>(255LL * light[i] / span), 0, 255);
+            win.c[i] = galleryMix(e.foreground, e.background, tone(level, index(x, y)));
+        });
     }
 };
 
-int reliefSide(const Effect& e) { return 16 - toInt(std::round(e.get("detail"))); }
-
-// Sur un aplat, le reflet est centré dans le document. Une pente déplace
-// sa position sur un axe, sans modifier la projection sur l'autre axe.
-// Le lissage porte sur ces deux coordonnées avant de calculer la lumière.
 void plasticWrap(Win& win, const Effect& e, const Rect& bounds)
 {
-    const float strength = e.get("highlightStrength") / 20;
+    const int strength = toInt(std::round(e.get("highlightStrength") * 255 / 20));
     if (strength == 0) return;
-    auto grey = sketchGrey(win);
-    squareAverage(grey, win.w, win.h, reliefSide(e), 2);
-    const int side = toInt(std::round(e.get("smoothness")));
-    const auto projection = [](float slope, int x, int length) {
-        if (slope == 0) return static_cast<float>(x - length / 2);
-        return std::trunc(static_cast<float>(length) * std::atan(slope) / kPi);
-    };
-    std::vector<float> dx(grey.size()), dy(grey.size());
+    const ReliefSurface surface(win, bounds, e);
+    const auto horizontal = surface.project(false, bounds.w - 1);
+    const auto vertical = surface.project(true, bounds.h - 1);
+    const int radius = std::max(1, std::min(bounds.w, bounds.h) / 2);
     each(win, [&](size_t i, int x, int y) {
-        const float gx = x == win.x0 ? 0 : grey[i] - grey[i - 1];
-        const float gy = y == win.y0 ? 0 : grey[i] - grey[i - static_cast<size_t>(win.w)];
-        dx[i] = projection(gx, x - bounds.x, bounds.w);
-        dy[i] = projection(gy, y - bounds.y, bounds.h);
-    });
-    squareAverage(dx, win.w, win.h, side, 2);
-    squareAverage(dy, win.w, win.h, side, 2);
-    const float radius = static_cast<float>(std::max(1, std::min(bounds.w, bounds.h) / 2));
-    each(win, [&](size_t i, int, int) {
-        const float x = std::abs(dx[i]), y = std::abs(dy[i]);
-        const float distance = std::max(x, y) + std::ceil(std::min(x, y) / 2);
-        const float light = clamp01(1 - distance / radius);
-        if (light > 0) win.c[i] = map(win.c[i], [&](float v) { return std::floor(255 * std::lerp(v, light, strength * light)) / 255; });
+        const size_t j = surface.index(x, y);
+        const int dx = std::abs(toInt(horizontal[j]) - bounds.w / 2);
+        const int dy = std::abs(toInt(vertical[j]) - bounds.h / 2);
+        const int distance = std::max(dx, dy) + (std::min(dx, dy) + 1) / 2;
+        if (distance >= radius) return;
+        // La luminosité, puis son opacité, sont quantifiées avant le mélange.
+        const int light = 255 - static_cast<int>(255LL * distance / radius);
+        const int alpha = strength * light / 255;
+        win.c[i] = map(win.c[i], [&](float v) {
+            return static_cast<float>((strokeByte(v) * (255 - alpha) + light * alpha) / 255) / 255;
+        });
     });
 }
 
 void basRelief(Win& win, const Effect& e, const Rect& bounds)
 {
-    const SketchLight lamp(bounds, e);
-    auto grey = sketchGrey(win);
-    squareAverage(grey, win.w, win.h, reliefSide(e), 2);
-    std::vector<float> surface(grey.size());
-    each(win, [&](size_t i, int x, int y) {
-        const float gx = x == win.x0 ? 0 : grey[i] - grey[i - 1];
-        const float gy = y == win.y0 ? 0 : grey[i] - grey[i - static_cast<size_t>(win.w)];
-        // Les marches de 1, 2 et 3 niveaux donnent 191, 217 et 229 sur 255.
-        const auto tilt = [](float flat, float slope) { return slope == 0 ? flat : 0.5f + std::atan(slope) / kPi; };
-        const float tone = 255 * lamp.project(x, y, gx, gy, tilt);
-        surface[i] = (gx == 0 && gy == 0) ? std::floor(tone) : std::round(tone);
-    });
-    squareAverage(surface, win.w, win.h, toInt(std::round(e.get("smoothness"))), 2);
-    for (size_t i = 0; i < surface.size(); ++i) win.c[i] = mix(e.foreground, e.background, surface[i] / 255);
+    ReliefSurface(win, bounds, e).illuminate(e, [](int level, size_t) { return level; });
 }
 
 // Lissage du gris, dilatation sur 2 × 2, puis deux lissages de rayon un
@@ -2293,13 +2326,7 @@ std::vector<float> plasterMask(const Win& win, const Effect& e, int w, int h)
     const int threshold = std::min(254, toInt(e.get("imageBalance") * 255 / 50));
     std::vector<float> mask(static_cast<size_t>(w) * h);
     {
-        std::vector<float> tone(mask.size());
-        parallelFor(static_cast<size_t>(h), [&](size_t y) {
-            for (int x = 0; x < w; ++x) {
-                const auto p = win.at(win.x0 + x - plasterMargin, win.y0 + static_cast<int>(y) - plasterMargin);
-                tone[y * w + x] = static_cast<float>(sketchTone(p));
-            }
-        });
+        auto tone = sketchGrey(win, plasterMargin);
         squareAverage(tone, w, h, size, 1);
         parallelFor(static_cast<size_t>(h), [&](size_t y) {
             const float* row = tone.data() + y * w;
@@ -2319,49 +2346,10 @@ void plaster(Win& win, const Effect& e, const Rect& bounds)
 {
     const int w = win.w + 2 * plasterMargin, h = win.h + 2 * plasterMargin;
     const auto mask = plasterMask(win, e, w, h);
-    auto height = mask;
-    squareAverage(height, w, h, 5, 2);
-    const auto index = [&](int x, int y) {
-        return static_cast<size_t>(y - win.y0 + plasterMargin) * w + (x - win.x0 + plasterMargin);
-    };
-
-    // Chaque axe est projeté sur au moins 255 intervalles. Les pixels
-    // d'un aplat gardent leur position dans le document. Sur une pente,
-    // arrondir la position du reflet avant de la lisser.
-    int span = 0;
-    std::vector<int> light(win.c.size());
-    const auto project = [&](bool vertical, float direction) {
-        if (direction == 0) return;
-        const int length = std::max(255, (vertical ? bounds.h : bounds.w) - 1);
-        const int origin = vertical ? win.y0 - bounds.y : win.x0 - bounds.x;
-        span += length;
-        std::array<float, 511> tilt{};
-        for (int d = -255; d <= 255; ++d)
-            tilt[255 + d] = static_cast<float>(std::round(length * (0.5 + std::atan(static_cast<double>(d)) / kPi)));
-        std::vector<float> axis(height.size());
-        parallelFor(static_cast<size_t>(h), [&](size_t y) {
-            for (int x = 0; x < w; ++x) {
-                const size_t i = y * w + x;
-                const int pos = vertical ? static_cast<int>(y) : x;
-                const size_t prev = pos == 0 ? i : i - (vertical ? w : 1);
-                const int slope = toInt(height[i] - height[prev]);
-                axis[i] = slope == 0 ? static_cast<float>(std::max(0, origin + pos - plasterMargin)) : tilt[255 + slope];
-            }
-        });
-        squareAverage(axis, w, h, 5, 2);
-        each(win, [&](size_t i, int x, int y) {
-            const int pos = toInt(axis[index(x, y)]);
-            light[i] += direction < 0 ? length - pos : pos;
-        });
-    };
-    const auto [dx, dy] = lightDir(e.choice("light"));
-    project(false, dx);
-    project(true, dy);
-    each(win, [&](size_t i, int x, int y) {
-        const int level = std::clamp(static_cast<int>(255LL * light[i] / span), 0, 255);
-        const int opacity = toInt(mask[index(x, y)]);
-        const int tone = (level + 255 - opacity) * opacity / 255;
-        win.c[i] = galleryMix(e.foreground, e.background, tone);
+    const ReliefSurface surface(win, bounds, plasterMargin, 5, mask, 5);
+    surface.illuminate(e, [&](int level, size_t i) {
+        const int opacity = toInt(mask[i]);
+        return (level + 255 - opacity) * opacity / 255;
     });
 }
 
@@ -2725,7 +2713,7 @@ int reach(const std::vector<Effect>& effects)
         case Glass: r = Refraction(e).reach(); break;
         case OceanRipple: r = toInt(std::ceil(g("rippleMagnitude") * 0.9f)) + 2; break;
         case PlasticWrap:
-        case BasRelief: r = 2 * (reliefSide(e) / 2 + toInt(std::round(g("smoothness"))) / 2) + 1; break;
+        case BasRelief: r = reliefMargin(e); break;
         case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
         case HalftonePattern: return 1 << 20; // histogramme sur toute l'image

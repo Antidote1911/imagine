@@ -1000,6 +1000,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
   Sous-couche mélange les couleurs et laisse apparaître la texture selon le contraste local.
   Emballage plastique centre son reflet sur le document et le déforme suivant les variations de ton.
+  Le lissage adoucit le reflet avant que l’intensité règle son opacité.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier
   plan et d’arrière-plan. Chaque Néon de la pile conserve sa propre couleur de lueur en PSD et PSB.
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.
@@ -1015,7 +1016,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   de premier plan et d’arrière-plan.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le
   document. Dans Plâtre, le lissage modifie la silhouette et la lumière suit le biseau de son
-  contour. Sur les petites images, chaque axe de l’éclairage couvre au moins 256 pixels.
+  contour. Dans Bas-relief, le détail règle la finesse des pentes et le lissage adoucit leur
+  éclairage. Sur les petites images, chaque axe de l’éclairage couvre au moins 256 pixels.
   Imagine relit aussi la direction de Bas-relief des anciens PSD et PSB créés avec Imagine.
   Après modification d’un filtre dynamique, le rendu peut différer de celui de Photoshop, surtout
   sur les textures fines et les contours très contrastés.

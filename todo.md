@@ -126,6 +126,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Filtre Tampon. La balance et le lissage préservent les traits fins sur les bords
       contrastés. Les 633 comparaisons de la série 20 sont identiques à celles de Photoshop.
 
+- [x] Bas-relief et Emballage plastique. La projection des pentes et l’arrondi du reflet
+      reproduisent les 934 rendus de référence de la série 21 au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2604,6 +2607,52 @@ conserve les réglages et le rendu en .imagine, PSD et PSB. Photoshop relit la n
 balance. Après retour à 25, le PNG et le composite du PSD réenregistré correspondent
 au rendu initial.
 
+**Série 21.** Bas-relief et Emballage plastique. Les cinq mires de la série 17, le témoin
+et le carré de la série 19 et les pentes de la série 20 reçoivent chacun 54 réglages par
+filtre. La mire de pentes reçoit aussi 16 éclairages de Bas-relief en couleur avec le premier
+plan et l’arrière-plan de la série 20. Sur la ligne de 64 × 1 pixel, lancer uniquement
+Bas-relief. Photoshop 28.1 sous Wine s’est arrêté sur une division par zéro au premier
+Emballage plastique. Les 54 PNG de Bas-relief déjà produits sont exploitables.
+
+```bash
+banc="$outil/mesures/reliefs"
+for mire in rvb transitions textures rampe coins temoin carre marche pentes couleurs
+do
+    lanceur="$banc/banc"
+    mesure="$banc/mesurer"
+    source="$sortie/craie-$mire/original.png"
+    case "$mire" in
+        temoin|carre) source="$outil/mesures/encres/$mire.png" ;;
+        marche) source="$outil/mesures/encres/marche.png"
+            lanceur="$banc/ligne/banc" ;;
+        pentes) source="$outil/mesures/biseaux/pentes.png" ;;
+        couleurs) source="$outil/mesures/biseaux/pentes.png"
+            lanceur="$banc/couleurs/banc"
+            mesure="$banc/mesurer-couleurs" ;;
+    esac
+    cible="$sortie/reliefs-$mire"
+    "$lanceur" galerie "$source" "$cible" || break
+    "$mesure" "$cible" > "$cible.csv" || break
+done
+```
+
+Par rapport à `55c8266`, l’écart moyen par canal sur les cinq grandes mires passe de
+0,47 à zéro pour Bas-relief et de 0,17 à zéro pour Emballage plastique. Les 502 rendus
+de Bas-relief et les 432 d’Emballage plastique correspondent à Photoshop au pixel près.
+Les 416 rendus de Plâtre des cinq grandes et des trois petites mires restent identiques.
+Imagine teste aussi Emballage plastique sur une ligne, une colonne et un pixel, sans
+comparaison avec Photoshop pour ces trois cas.
+
+Les trois filtres projettent et lissent chaque axe avant de réunir les coordonnées.
+Une pente qui atteint le bout de l’axe revient au début. Les deux reliefs utilisent
+au moins 255 intervalles par axe. Emballage plastique emploie les dimensions du document,
+puis calcule la luminosité et l’opacité du reflet en deux étapes entières.
+
+Dans les filtres dynamiques des séries 6 et 9, la lumière passe de droite à bas droite
+et l’intensité du reflet de 15 à 6. Les réglages et le rendu sont conservés en .imagine,
+PSD et PSB. Photoshop relit les changements. Après réinitialisation, les deux PNG sont
+identiques aux originaux et aux composites des PSD réenregistrés.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2616,7 +2665,9 @@ au rendu initial.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
-      surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
+      surtout avec un pinceau large.
+- [x] Bas-relief et Emballage plastique. Les arrondis près des bords et les petits formats
+      sont vérifiés en série 21.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de
