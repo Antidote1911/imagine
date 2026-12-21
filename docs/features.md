@@ -854,9 +854,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   In PSD and PSB files, Imagine stores the copy in an extension. If Photoshop recalculates
   the Smart Filter, it uses the last built-in texture you selected. Its name appears below
   the load button. To preserve the exact appearance in Photoshop, apply the filter to a pixel layer.
-  In Chrome, Detail and Smoothness control the position and width of reflections along changes
-  in gray levels. Halftone Pattern aligns dots and lines to the document and places concentric
-  circles at its center. Contrast uses the histogram of the entire pattern.
+  In Chrome, Detail controls the sharpness of the reflected surface. Smoothness softens changes
+  in reflection direction, including at the edges of the document. Halftone Pattern aligns dots
+  and lines to the document and places concentric circles at its center. Contrast uses the
+  histogram of the entire pattern after smoothing. At 50, a pattern with multiple tones uses
+  only the foreground and background colors.
   Charcoal and Colored Pencil apply pigment along diagonals and leave the paper visible in flat areas.
   In Charcoal, Light/Dark Balance shifts the black point and Detail sets the range of grays between
   the two colors. In Colored Pencil, Paper Brightness ranges from black to white. At zero pressure,

@@ -22824,21 +22824,19 @@ void testFilterGallery()
         g::apply({chrome}, horizontal, length, 1, 0, 0, {0, 0, length, 1});
         g::apply({chrome}, vertical, 1, length, 0, 0, {0, 0, 1, length});
         for (size_t i = 0; i < horizontal.size(); ++i) CHECK(std::abs(horizontal[i] - vertical[i]) < 1e-5f);
-        const auto level = [](const img::FloatImage& px, size_t x) { return px[4 * x] * 255; };
-        CHECK(std::abs(level(horizontal, 40) - 105) < 5);
-        CHECK(std::abs(level(horizontal, 256) - 159) < 5);
-        CHECK(std::abs(level(horizontal, 480) - 214) < 5);
+        const auto level = [](const img::FloatImage& px, size_t x) { return std::lround(px[4 * x] * 255); };
+        CHECK(level(horizontal, 0) == 27 && level(horizontal, 512) == 247);
+        CHECK(level(horizontal, 40) == 105 && level(horizontal, 256) == 159 && level(horizontal, 480) == 214);
         auto coarse = steps;
         g::apply({chrome}, coarse, length, 1, 0, 0, {0, 0, length, 1});
-        CHECK(std::abs(level(coarse, 32) - 183) < 10);
-        CHECK(std::abs(level(coarse, 48) - 34) < 10);
+        CHECK(level(coarse, 32) == 183 && level(coarse, 48) == 34);
         chrome.set("detail", 7);
         g::apply({chrome}, steps, length, 1, 0, 0, {0, 0, length, 1});
-        CHECK(std::abs(level(steps, 48) - 17) < 3);
+        CHECK(level(steps, 48) == 17);
         chrome.set("detail", 2);
         chrome.set("smoothness", 10);
         g::apply({chrome}, ramp, length, 1, 0, 0, {0, 0, length, 1});
-        CHECK(std::abs(level(ramp, 0) - level(horizontal, 0)) > 1);
+        CHECK(level(ramp, 0) == 32 && level(ramp, 512) == 244);
 
         // Premier reflet de la mire de 16 plages de gris de 64 pixels.
         // À Détail 2, le maximum passe de 204 à 153 et la pente s'élargit.
@@ -22850,8 +22848,14 @@ void testFilterGallery()
         g::apply({chrome}, bands, width, 1, 0, 0, {0, 0, width, 1});
         chrome.set("smoothness", 0);
         g::apply({chrome}, sharp, width, 1, 0, 0, {0, 0, width, 1});
-        CHECK(std::abs(level(sharp, 64) - 204) < 8 && std::abs(level(bands, 64) - 153) < 8);
-        CHECK(std::abs(level(sharp, 52) - 17) < 10 && std::abs(level(bands, 52) - 51) < 10);
+        CHECK(level(sharp, 64) == 204 && level(bands, 64) == 153);
+        CHECK(level(sharp, 52) == 17 && level(bands, 52) == 51);
+        // Le gris réfléchi garde la valeur du document en profondeur native.
+        for (auto depth : {img::SampleType::U16, img::SampleType::F32}) {
+            img::FloatImage plane(64 * 32 * 4, 0.12345f);
+            g::apply({chrome}, plane, 64, 32, -3, 5, {-3, 5, 64, 32}, depth);
+            for (float v : plane) CHECK(std::abs(v - 0.12345f) < 1e-5f);
+        }
     }
     // Trame à points de taille 9. Deux rangées décalées, période de 38 px.
     {
@@ -22873,7 +22877,16 @@ void testFilterGallery()
         dots.set("contrast", 0);
         auto soft = flat;
         g::apply({dots}, soft, w, h, 0, 0, bounds);
-        CHECK(at(soft, 15, 9) > at(pattern, 15, 9) && at(soft, 22, 9) < at(pattern, 22, 9));
+        // Les deux extrémités de l’histogramme sont dissymétriques sur
+        // cette mire 64 × 48. Les deux tons montent quand le contraste passe à 12.
+        CHECK(std::lround(255 * at(soft, 15, 9)) == 35 && std::lround(255 * at(soft, 22, 9)) == 197);
+        CHECK(std::lround(255 * at(pattern, 15, 9)) == 40 && std::lround(255 * at(pattern, 22, 9)) == 228);
+        for (auto depth : {img::SampleType::U16, img::SampleType::F32}) {
+            auto fine = flat;
+            g::apply({dots}, fine, w, h, 0, 0, bounds, depth);
+            const float edge = 255 * at(fine, 15, 9);
+            CHECK(std::abs(edge - std::round(edge)) > 1e-3f && fine[3] == flat[3]);
+        }
         for (float v : {0.0f, 1.0f}) {
             img::FloatImage pixel{v, v, v, 1};
             g::apply({dots}, pixel, 1, 1, 0, 0, {0, 0, 1, 1});
@@ -22913,9 +22926,14 @@ void testFilterGallery()
             CHECK(lines[4 * y * width + 3] == 128.0f / 255);
         }
         CHECK(at(lines, 57, 9) < 0.03f && at(lines, 57, 28) > 0.97f);
-        CHECK(std::abs(255 * at(lines, 57, 19) - 134) < 16);
+        constexpr std::array<int, 12> lineProfile{12, 24, 36, 61, 85, 109, 134, 170, 194, 206, 231, 243};
+        for (size_t y = 0; y < lineProfile.size(); ++y)
+            CHECK(std::lround(255 * at(lines, 57, y + 13)) == lineProfile[y]);
         const auto circles = render(1);
-        CHECK(at(circles, 75, 57) > 0.97f && at(circles, 94, 57) < 0.03f);
+        CHECK(at(circles, 75, 57) == 1 && at(circles, 94, 57) == 0);
+        constexpr std::array<int, 10> ringProfile{243, 231, 219, 194, 170, 146, 121, 97, 73, 49};
+        for (size_t x = 0; x < ringProfile.size(); ++x)
+            CHECK(std::lround(255 * at(circles, x + 78, 57)) == ringProfile[x]);
         for (size_t k = 0; k < 50; ++k) {
             CHECK(at(circles, 75 + k, 57) == at(circles, 75, 57 + k));
             CHECK(at(circles, 75 - k, 57) == at(circles, 76 + k, 57));

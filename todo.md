@@ -132,6 +132,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Fusain et Crayon de couleur. La pression dépend des ruptures de ton sur une diagonale.
       Les 1 282 comparaisons de la série 22 correspondent à Photoshop au pixel près.
 
+- [x] Chrome et Motif de demi-teintes. Les 2 309 comparaisons des séries 23 et 24 sont
+      identiques au pixel près. Après recalcul, les cinq PSD des séries 2 et 3, y compris
+      la pile Chrome puis points, retrouvent le rendu réenregistré par Photoshop.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2713,6 +2717,64 @@ largeur du crayon de 4 à 8. Les réglages et le rendu sont conservés en .imagi
 et PSB. Photoshop relit les changements. Après retour aux réglages initiaux, le rendu
 est identique au PNG d’origine et au composite du PSD réenregistré pour les deux filtres.
 
+**Séries 23 et 24.** Chrome et Motif de demi-teintes sur les cinq grandes mires de la série 17,
+le témoin et le carré de la série 19 et les pentes de la série 20. Pour Chrome, chaque image
+reçoit les 121 combinaisons de Détail et Lissage. Pour les demi-teintes, les douze tailles
+et les trois motifs sont mesurés aux contrastes 0, 5, 12 et 50. À la taille 9, la mire RVB
+reçoit aussi les 51 contrastes pour chaque motif. Les 27 essais en couleur reprennent les
+couleurs de la série 20. Neuf essais sur le gris uniforme 128 vérifient les profils des motifs.
+
+```bash
+banc="$outil/mesures/reflets"
+for essai in chrome trame
+do
+    lanceur="$banc/banc"
+    if test "$essai" = trame
+    then
+        lanceur="$banc/variantes/banc"
+    fi
+    for mire in rvb transitions textures rampe coins temoin carre pentes
+    do
+        case "$mire" in
+            temoin|carre) source="$outil/mesures/encres/$mire.png" ;;
+            pentes) source="$outil/mesures/biseaux/pentes.png" ;;
+            *) source="$sortie/craie-$mire/original.png" ;;
+        esac
+        cible="$sortie/reflets-$essai-$mire"
+        "$lanceur" galerie "$source" "$cible" || break 2
+        "$banc/mesurer" "$cible" > "$cible.csv" || break 2
+    done
+done
+for essai in gamme couleurs uni-banc
+do
+    source="$sortie/craie-rvb/original.png"
+    mesure="$banc/mesurer"
+    case "$essai" in
+        couleurs) mesure="$banc/mesurer-couleurs" ;;
+        uni-banc) source="$banc/uni.png" ;;
+    esac
+    cible="$sortie/reflets-$essai"
+    "$banc/$essai/banc" galerie "$source" "$cible" || break
+    "$mesure" "$cible" > "$cible.csv" || break
+done
+```
+
+Par rapport à `82d3c49`, l’écart moyen par canal sur les cinq grandes mires passe de
+21,38 à zéro pour Chrome et de 3,93 à zéro pour Motif de demi-teintes. Les 968 rendus
+de Chrome et les 1 341 de Motif de demi-teintes correspondent à Photoshop au pixel près.
+
+Chrome prolonge le gris déjà lissé avant de mesurer les pentes. Chaque axe se projette
+séparément, puis deux lissages des coordonnées précèdent la lecture du gris réfléchi.
+La trame continue dans la marge du document. Sur un fond blanc, les deux plages valent
+40 et 84 avant lissage. Les seuils de contraste sont pris sur toute la trame visible.
+Sur l’aplat 64 × 48, les deux tons mesurés en (15, 9) et (22, 9) passent de 35 et 197
+à 40 et 228 quand le contraste passe de 0 à 12. L’histogramme de cet aplat est dissymétrique.
+
+Les cinq PSD réenregistrés dans Photoshop des séries 2 et 3 gardent leurs réglages et leur
+rendu à la relecture en .imagine, PSD et PSB, avant et après recalcul. L’écart maximal
+après recalcul tombe à zéro pour chacun. Il atteignait 88 sur la pile Chrome puis points
+et 255 sur les transitions de Chrome.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2735,12 +2797,10 @@ est identique au PNG d’origine et au composite du PSD réenregistré pour les 
 - [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
 - [x] Fusain et Crayon de couleur. Le grain et la pression sont vérifiés en série 22.
 - [x] Tampon. Les bords à fort contraste et les seuils de la balance sont vérifiés en série 20.
-- [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
-      Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,
-      Détail 2 et Lissage 4 passent de 9,01 à 6,52 en moyenne, avec des écarts locaux jusqu’à 255.
-- [ ] Motif de demi-teintes. À Taille 9 et Contraste 12, les écarts moyens sont de 2,87 pour
-      les lignes, 3,63 pour les cercles et 3,26 pour les points. Affiner les seuils à Contraste 50,
-      où un décalage d’un pixel peut encore inverser le noir et le blanc.
+- [x] Chrome. Les transitions franches, les bords et les 121 couples de réglages sont
+      vérifiés en série 23.
+- [x] Motif de demi-teintes. Les trois motifs, les seuils à Contraste 50 et la pile
+      Chrome puis points sont vérifiés en série 24.
 - [ ] Vérifier les bords lissés sur d’autres formes. L’écart maximal atteint encore 9 sur 255
       pour le masque vectoriel à 100 % et 8 pour le contour de 70 px.
 - [ ] Vérifier les variantes des identifiants de la galerie en PSD et PSB. Les extensions Imagine

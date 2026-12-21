@@ -941,9 +941,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   En PSD ou PSB, Imagine conserve cette copie dans une extension. Si Photoshop recalcule le filtre
   dynamique, il utilise le dernier motif standard choisi. Son nom apparaît sous le bouton de chargement.
   Pour conserver exactement le rendu dans Photoshop, appliquer le filtre sur un calque de pixels.
-  Dans Chrome, Détail et Lissage règlent la position et la largeur des reflets le long des transitions
-  entre tons de gris. Le Motif de demi-teintes aligne les points et les lignes sur le document et centre
-  les cercles sur celui-ci. Le contraste tient compte de l’histogramme de toute la trame.
+  Dans Chrome, Détail règle la finesse de la surface réfléchie. Lissage adoucit les changements
+  de direction des reflets, y compris au bord du document. Le Motif de demi-teintes aligne
+  les points et les lignes sur le document et centre les cercles sur celui-ci. Le contraste
+  tient compte de l’histogramme de toute la trame après lissage. À 50, une trame comportant
+  plusieurs tons se réduit aux couleurs de premier plan et d’arrière-plan.
   Dans Papier gaufré, la balance répartit l’image entre les teintes de premier plan et
   d’arrière-plan. Le relief accentue les variations de hauteur du papier et de son grain.
   À grain nul, il souligne les bords horizontaux. Les grains restent fixes entre l’aperçu
