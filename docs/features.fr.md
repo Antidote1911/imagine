@@ -190,6 +190,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   se rabat sur la préférence si ces mesures manquent. Ces commandes modifient seulement le zoom.
 - Barre des tâches contextuelle (Fenêtre › Barre des tâches contextuelle), sous ce qu'elle concerne : la sélection (Modifier la sélection, Inverser, Créer un masque, Remplir, Nouveau calque de réglage, Désélectionner), le masque de fusion ciblé (Soustraire du masque ou Ajouter au masque, Densité et Contour progressif, Désactiver le masque, Affichage du masque), la transformation manuelle (rotations de 90°, symétries, Annuler, Terminé), le recadrage (paramètres prédéfinis, Redresser, Annuler, Terminé), le cadre (Importer ou Remplacer l'image, ajustement, couleur, épaisseur et alignement du contour), le calque de forme rectangle dynamique (Fond, Contour, épaisseur et type du contour, Rayon des angles, de tous ou de chacun, Dupliquer le calque, Plus de propriétés), le calque d'image (Sélectionner le sujet, Transformation manuelle, Ajouter une image) et le texte saisi ; déplacée par sa poignée, position épinglée ou réinitialisée
 - Nuancier : nuances en groupes repliables, import et export .aco, .act, .ase (et .gpl en lecture), nouvelle nuance, nouveau groupe, renommer, supprimer, réinitialiser.
+  Double-cliquez sur une nuance ou un groupe, ou appuyez sur F2, pour modifier son nom.
+  Validez avec Entrée ou annulez avec Échap.
   Recherchez un nom de nuance, un groupe ou un code RVB comme `#1A73E8`.
   Échap dans le champ rétablit les groupes repliés. Pendant la recherche, vous pouvez
   supprimer une nuance individuelle. Effacez le champ pour supprimer un groupe entier.

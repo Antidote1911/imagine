@@ -168,6 +168,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   resolution setting when measurements are unavailable. Both commands change only the zoom.
 - Contextual Task Bar (Window › Contextual Task Bar), floating under what it acts on: the selection (Modify selection, Invert, Create mask, Fill, New adjustment layer, Deselect), the targeted layer mask (Subtract from or Add to mask, Density and Feather, Disable mask, Mask view), Free Transform (rotate 90°, flip, Cancel, Done), the Crop tool (presets, Straighten, Cancel, Done), a frame (Import or Replace Image, fitting, stroke colour, width and alignment), a live rectangle shape layer (Fill, Stroke, stroke width and type, Corner radius of all or each corner, Duplicate layer, More properties), the image layer (Select Subject, Free Transform, Add image) and the text being typed; drag it by its grip, pin or reset its position
 - Swatches: swatches in collapsible groups, .aco, .act and .ase import and export (and .gpl reading), new swatch, new group, rename, delete, reset.
+  Double-click a swatch or group or press F2 to edit its name. Press Enter to
+  confirm or Escape to cancel.
   Search by swatch name, group or RGB code such as `#1A73E8`. Press Escape in the
   field to restore collapsed groups. You can delete individual search results.
   Clear the search field to delete a whole group.

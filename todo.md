@@ -26,9 +26,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Nuancier.**
 
-- [ ] Renommer une nuance ou un groupe dans le panneau avec F2 ou un double-clic.
+- [ ] Réordonner les nuances et les groupes par glisser-déposer.
 
 ### Depuis la version 0.34.0
+
+- [x] Nuancier. Renommer sur place avec F2 ou un double-clic.
+      Vérifications en série 142.
 
 - [x] Nuancier. Recherche par nom, groupe ou code RVB. Vérifications en série 141.
 
@@ -930,7 +933,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
 - [x] Nuancier. Recherche par nom de nuance, groupe et code RVB.
-- [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer reste à faire.
+- [x] Nuancier. Renommer une nuance ou un groupe dans la grille.
+- [ ] Nuancier. Glisser-déposer des nuances et des groupes.
 - [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
@@ -5163,6 +5167,15 @@ Dans les autres cas, la première est la table composite.
 - Vérification du premier plan, de l’arrière-plan avec Alt, des résultats
   vides et de la suppression d’une nuance filtrée. La suppression d’un
   groupe entier est désactivée pendant la recherche.
+
+**Série 142.** Renommer dans le Nuancier.
+
+- F2 ou un double-clic ouvre un champ sur le groupe ou près de la nuance.
+  Entrée ou un clic ailleurs valide le nom. Échap annule. Les noms vides
+  sont ignorés et les doublons numérotés.
+- Essais sur une nuance filtrée et un groupe replié. La sélection disparaît
+  si le nouveau nom ne répond plus au filtre. Si une autre fenêtre remplace
+  la bibliothèque pendant la saisie, le nouveau contenu reste intact.
 
 ### PSD et PSB, ce qui reste
 

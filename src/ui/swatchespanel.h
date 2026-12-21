@@ -89,7 +89,6 @@ private:
     QString filter_;
     void refresh();
     void use(Pick p, bool background);
-    void renamePick(Pick p);
     void importOrReplace(bool replace);
     void exportAs(img::SwatchFormat format);
 };

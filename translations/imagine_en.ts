@@ -25827,12 +25827,8 @@ Do you want to continue?</translation>
         <translation>Group Name</translation>
     </message>
     <message>
-        <source>Nom du nuancier</source>
-        <translation type="unfinished">Swatch Name</translation>
-    </message>
-    <message>
-        <source>Nom :</source>
-        <translation type="unfinished">Name:</translation>
+        <source>Nom de la nuance</source>
+        <translation>Swatch Name</translation>
     </message>
     <message>
         <source>Remplacer les nuances</source>

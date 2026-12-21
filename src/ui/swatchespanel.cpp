@@ -8,7 +8,6 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHelpEvent>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
@@ -255,6 +254,14 @@ public:
     {
         setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);
+        editor_ = new QLineEdit(this);
+        editor_->setObjectName(QStringLiteral("swatchName"));
+        editor_->hide();
+        editor_->installEventFilter(this);
+        connect(editor_, &QLineEdit::returnPressed, this, [this] { finishRename(true); });
+        auto* cancel = new QShortcut(QKeySequence(Qt::Key_Escape), editor_);
+        cancel->setContext(Qt::WidgetShortcut);
+        connect(cancel, &QShortcut::activated, this, [this] { finishRename(false); });
     }
     static constexpr int kCell = 18, kHeader = 22, kMargin = 4;
     struct Item {
@@ -275,7 +282,6 @@ public:
             const auto& group = groups[static_cast<size_t>(g)];
             const bool all = filter.isEmpty() || fromStd(group.name).contains(filter, Qt::CaseInsensitive);
             const bool folded = panel_->collapsed(g);
-            const size_t header = items_.size();
             items_.push_back({QRect(kMargin, y, width() - 2 * kMargin, kHeader), {g, -1}});
             int n = 0;
             if (!folded || !all) {
@@ -291,13 +297,14 @@ public:
                 }
             }
             if (!all && n == 0) {
-                items_.resize(header);
+                items_.pop_back();
                 continue;
             }
             y += kHeader;
             if (!folded && n) y += (n + cols - 1) / cols * kCell + kMargin;
         }
         setMinimumHeight(sizeHint().height());
+        if (editing_.group >= 0) positionEditor();
         update();
     }
     QRect rectFor(SwatchesPanel::Pick pick) const
@@ -317,7 +324,14 @@ public:
         return {200, items_.empty() ? 40 : items_.back().rect.bottom() + kMargin + kCell};
     }
 
+    void cancelRename() { finishRename(false); }
+
 protected:
+    bool eventFilter(QObject* object, QEvent* e) override
+    {
+        if (object == editor_ && e->type() == QEvent::FocusOut) finishRename(true);
+        return QWidget::eventFilter(object, e);
+    }
     void resizeEvent(QResizeEvent*) override { relayout(); }
     void paintEvent(QPaintEvent*) override
     {
@@ -366,12 +380,13 @@ protected:
     }
     void mouseDoubleClickEvent(QMouseEvent* e) override
     {
-        if (const auto pick = at(e->position().toPoint())) panel_->renamePick(*pick);
+        if (e->button() != Qt::LeftButton) return;
+        if (const auto pick = at(e->position().toPoint())) startRename(*pick);
     }
     void keyPressEvent(QKeyEvent* e) override
     {
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) panel_->deleteSelected();
-        else if (e->key() == Qt::Key_F2) panel_->renamePick(panel_->selected());
+        else if (e->key() == Qt::Key_F2) startRename(panel_->selected());
         else QWidget::keyPressEvent(e);
     }
     bool event(QEvent* e) override
@@ -393,6 +408,59 @@ protected:
 private:
     SwatchesPanel* panel_;
     std::vector<Item> items_;
+    QLineEdit* editor_;
+    SwatchesPanel::Pick editing_;
+
+    void positionEditor()
+    {
+        const QRect r = rectFor(editing_);
+        if (r.isEmpty()) {
+            cancelRename();
+            return;
+        }
+        const int w = std::min(190, width() - 2 * kMargin);
+        const int x = std::min(r.left() + (editing_.index < 0 ? 40 : kCell + 2), width() - kMargin - w);
+        const int h = editor_->sizeHint().height();
+        editor_->setGeometry(x, std::max(0, r.center().y() - h / 2), w, h);
+    }
+    void startRename(SwatchesPanel::Pick pick)
+    {
+        if (rectFor(pick).isEmpty()) return;
+        panel_->select(pick);
+        editing_ = pick;
+        const auto& g = SwatchStore::instance().groups()[static_cast<size_t>(pick.group)];
+        const bool group = pick.index < 0;
+        editor_->setAccessibleName(group ? SwatchesPanel::tr("Nom du groupe") : SwatchesPanel::tr("Nom de la nuance"));
+        editor_->setText(fromStd(group ? g.name : g.entries[static_cast<size_t>(pick.index)].name));
+        positionEditor();
+        editor_->show();
+        panel_->scroll_->ensureWidgetVisible(editor_, kMargin, kMargin);
+        editor_->setFocus();
+        editor_->selectAll();
+    }
+    void finishRename(bool save)
+    {
+        if (editing_.group < 0) return;
+        const auto pick = editing_;
+        editing_ = {};
+        const QString name = editor_->text().trimmed();
+        if (editor_->hasFocus()) setFocus();
+        editor_->hide();
+        if (!save || name.isEmpty()) return;
+        auto& store = SwatchStore::instance();
+        if (pick.index < 0) {
+            const QString old = fromStd(store.groups()[static_cast<size_t>(pick.group)].name);
+            store.renameGroup(pick.group, name);
+            const QString current = fromStd(store.groups()[static_cast<size_t>(pick.group)].name);
+            for (auto* folded : {&panel_->collapsed_, &panel_->filteredCollapsed_})
+                if (folded->remove(old)) folded->insert(current);
+            relayout();
+        } else {
+            store.rename(pick.group, pick.index, name);
+        }
+        // Le nom modifié peut ne plus répondre à la recherche.
+        if (!rectFor(pick).isEmpty()) panel_->select(pick);
+    }
 };
 
 // ---------------------------------------------------------------- panneau
@@ -455,6 +523,7 @@ SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent
 
 void SwatchesPanel::refresh()
 {
+    grid_->cancelRename();
     grid_->relayout();
     select(grid_->rectFor(selected_).isEmpty() ? Pick{} : selected_);
 }
@@ -506,19 +575,6 @@ void SwatchesPanel::use(Pick p, bool background)
     if (!e.colorOf()) return;
     (background ? tools_->background : tools_->foreground) = SwatchStore::display(e);
     emit changed();
-}
-
-void SwatchesPanel::renamePick(Pick p)
-{
-    const auto& groups = SwatchStore::instance().groups();
-    if (p.group < 0 || p.group >= static_cast<int>(groups.size())) return;
-    const bool group = p.index < 0;
-    const QString old = fromStd(group ? groups[static_cast<size_t>(p.group)].name : groups[static_cast<size_t>(p.group)].entries[static_cast<size_t>(p.index)].name);
-    bool ok = false;
-    const QString name = QInputDialog::getText(this, group ? tr("Nom du groupe") : tr("Nom du nuancier"), tr("Nom :"), QLineEdit::Normal, old, &ok);
-    if (!ok) return;
-    if (group) SwatchStore::instance().renameGroup(p.group, name);
-    else SwatchStore::instance().rename(p.group, p.index, name);
 }
 
 void SwatchesPanel::newSwatch()

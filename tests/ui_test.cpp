@@ -4945,6 +4945,71 @@ private slots:
         QTRY_COMPARE(canvas->session()->thumbnail(64).pixelColor(10, 10), QColor(0, 0, 255));
     }
 
+    void swatchRename()
+    {
+        SwatchStore& store = SwatchStore::instance();
+        const auto initial = store.groups();
+        const auto restore = qScopeGuard([&] { store.setGroups(initial); });
+        const auto sky = img::SwatchEntry::make("Ciel", img::SwatchColor::rgb(0, 0, 1));
+        const auto sea = img::SwatchEntry::make("Mer", img::SwatchColor::rgb(0, 1, 1));
+        store.setGroups({{"Bleus", {sky, sea}}, {"Verts", {}}});
+        ToolState tools;
+        SwatchesPanel panel(&tools);
+        panel.resize(260, 200);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QWidget*>(QStringLiteral("swatchGrid"));
+        auto* search = panel.findChild<QLineEdit*>(QStringLiteral("swatchSearch"));
+        auto* editor = panel.findChild<QLineEdit*>(QStringLiteral("swatchName"));
+        QVERIFY(grid && search && editor);
+        QTest::mouseDClick(grid, Qt::LeftButton, {}, QPoint(31, 35));
+        QVERIFY(editor->isVisible());
+        QCOMPARE(editor->selectedText(), QStringLiteral("Mer"));
+        editor->setText(QStringLiteral("Océan"));
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(store.groups().front().entries[1].name, sea.name);
+        QTest::keyClick(grid, Qt::Key_F2);
+        QVERIFY(editor->hasFocus());
+        editor->setText(QStringLiteral(" Ciel "));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(store.groups().front().entries[1].name, std::string("Ciel 2"));
+        QCOMPARE(panel.selected().index, 1);
+        QCOMPARE(panel.swatch(1), QColor(Qt::cyan));
+        QTest::keyClick(grid, Qt::Key_F2);
+        editor->setText(QStringLiteral("  "));
+        search->setFocus();
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(store.groups().front().entries[1].name, std::string("Ciel 2"));
+        panel.setCollapsed(0, true);
+        panel.select({0, -1});
+        grid->setFocus();
+        QTest::keyClick(grid, Qt::Key_F2);
+        QCOMPARE(editor->selectedText(), QStringLiteral("Bleus"));
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            panel.grab().save(dir + QStringLiteral("/nom-groupe.png"));
+        editor->setText(QStringLiteral("Verts"));
+        search->setFocus();
+        QCOMPARE(store.groups().front().name, std::string("Verts 1"));
+        QVERIFY(panel.collapsed(0));
+        search->setText(QStringLiteral("Ciel 2"));
+        QTest::mouseDClick(grid, Qt::LeftButton, {}, QPoint(13, 35));
+        QCOMPARE(editor->selectedText(), QStringLiteral("Ciel 2"));
+        editor->setText(QStringLiteral("Lagon"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(store.groups().front().entries[1].name, std::string("Lagon"));
+        QCOMPARE(panel.selected().group, -1);
+        search->clear();
+        QVERIFY(panel.collapsed(0));
+        // Une autre fenêtre remplace la bibliothèque pendant la saisie.
+        QTest::mouseDClick(grid, Qt::LeftButton, {}, QPoint(55, 14));
+        QVERIFY(editor->isVisible());
+        editor->setText(QStringLiteral("Ancien"));
+        store.setGroups({{"Neuf", {sea}}});
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(store.groups().front().name, std::string("Neuf"));
+    }
+
     void swatchSearch()
     {
         SwatchStore& store = SwatchStore::instance();
