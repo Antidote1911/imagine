@@ -1002,10 +1002,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   couleur. Chaque cran d’intensité des ombres place le point noir huit centiles plus haut.
   Fresque accentue les contours tout en conservant la teinte et la saturation du pixel
   d’origine. Les deux filtres règlent le contraste sur toute l’image, même sans noir ni blanc.
-  Placage de texture et Crayon Conté partagent quatre reliefs calculés par Imagine.
-  Dans ces deux filtres, Sous-couche et Pastels, les dix derniers niveaux de relief
-  renforcent les ombres et les hautes lumières par paliers de plus en plus marqués.
-  Leur grain peut différer de celui de Photoshop.
+  Placage de texture, Crayon Conté, Sous-couche et Pastels partagent les mêmes matières.
+  L’éclairage souligne les fils de la toile et de la toile de jute, les joints de la brique ou
+  le grain du grès. Les dix derniers niveaux de relief renforcent les ombres et les hautes
+  lumières par paliers de plus en plus marqués. Imagine calcule ses propres motifs.
+  La position des fils et du grain peut donc différer de celle de Photoshop.
   Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
   Dans Sous-couche en RVB 8 bits, le pinceau retient le ton le plus fréquent.
   La couverture détermine la zone de comparaison avec les tons voisins. Plus le ton

@@ -22742,6 +22742,20 @@ void testFilterGallery()
         e.set("scaling", 150);
         CHECK(texture(-60, -125) == texture(132, 55));
     }
+    // Chaque lumière lit un groupe de trois voisins sur la couronne.
+    // Les diagonales et les côtés opposés doivent s’annuler exactement.
+    {
+        auto e = g::makeEffect(g::find("texturizer"));
+        CHECK(e.setTexture(3, 3, {1, 3, 7, 8, 2, 1, 9, 5, 4}));
+        const std::array slopes{7, 11, 6, 2, -7, -11, -6, -2};
+        e.set("relief", 4);
+        for (size_t i = 0; i < slopes.size(); ++i) {
+            e.set("light", float(i));
+            img::FloatImage px(4, 0.5f);
+            g::apply({e}, px, 1, 1, 1, 1, {0, 0, 3, 3});
+            CHECK(std::abs((px[0] - 0.5f) * 255 - 32.f * slopes[i] / 255) < 1e-4f);
+        }
+    }
     // Une marche de hauteur 1 garde les dix derniers niveaux sous le
     // seuil de saturation. La valeur enregistrée reste celle du curseur.
     {

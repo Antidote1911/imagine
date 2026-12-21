@@ -491,12 +491,12 @@ struct Surface {
 
     template<class Fn> std::vector<float> make(const Effect& e, float depth, Fn preset) const
     {
-        std::vector<float> original(static_cast<size_t>(width * height));
+        std::vector<float> original;
         if (const auto* texture = e.texture()) {
+            original.resize(static_cast<size_t>(width * height));
             for (size_t i = 0; i < original.size(); ++i) original[i] = texture->pixels[i] * (depth / 255);
         } else {
-            for (int y = 0; y < height; ++y)
-                for (int x = 0; x < width; ++x) original[y * width + x] = preset(x, y);
+            original = preset();
         }
         if (w == width && h == height) return original;
         return scaleSurface(original, width, height, w, h);
@@ -616,7 +616,12 @@ void glass(Win& win, const Effect& e, const Rect& bounds)
     const int limit = r.reach();
     if (!limit) return;
     const auto& surface = r.surface;
-    auto tile = surface.make(e, 1, [&](int x, int y) { return r.height(x, y); });
+    auto tile = surface.make(e, 1, [&] {
+        std::vector<float> heights(static_cast<size_t>(surface.width * surface.height));
+        for (int y = 0; y < surface.height; ++y)
+            for (int x = 0; x < surface.width; ++x) heights[y * surface.width + x] = r.height(x, y);
+        return heights;
+    });
     r.soften(tile);
     double energy = 0;
     const int w = surface.w, h = surface.h;
@@ -2049,19 +2054,49 @@ struct GalleryRelief {
                             + 0.4f * (std::sin(weft - u - 1) - std::sin(weft + 2 * u));
             const float b = std::sin(warp) - 0.5f * (std::sin(warp + u) + std::sin(39 * u))
                             + 0.35f * std::sin(warp - u);
-            return 3 * a + 3.5f * b;
+            const float twist = std::sin(warp - 3 * u + 2 * std::sin(5 * v)) * std::sin(weft + 2 * std::cos(4 * u));
+            const float fibre = std::sin(28 * v + 2 * std::sin(12 * u + v)) + std::sin(30 * u + 1.6f * std::cos(14 * v + u));
+            return 1.15f * a - 1.25f * b + 1.1f * twist + 0.5f * fibre + 4.6f * hash01(x, y, 0, 114);
         }
         if (kind == "brick") {
             const int row = y / 10;
-            const int dx = (x + 16 * (row % 2)) % 32, dy = y % 10;
+            const int dx = (x + 16 * ((row + 1) % 2)) % 32, dy = y % 10;
             const int edge = std::min({dx, 31 - dx, dy, 9 - dy});
-            return std::min(16.f, 13.f * static_cast<float>(edge)) + 3 * hash01(x, y, 0, 115);
+            // Un joint peu profond et deux grains de tailles différentes.
+            float grain = 0;
+            for (int j = -1; j <= 1; ++j)
+                for (int i = -1; i <= 1; ++i)
+                    grain += hash01((x + width + i) % width, (y + height + j) % height, 0, 117);
+            return std::min(4.8f, 4.35f * edge) + 3.2f * hash01(x, y, 0, 115) + (4.8f / 9) * grain;
         }
         if (kind == "burlap") {
-            const float crossing = std::sin(19 * u) * std::sin(17 * v);
-            return 2 * std::sin(19 * u) - 3 * std::sin(16 * v) + 2 * std::sin(17 * v + 0.8f) + 2 * crossing;
+            const float warp = 1.35f * std::sin(19 * u) + 0.75f * std::sin(23 * u + 2 * std::sin(7 * v + u))
+                               + 0.9f * std::sin(29 * u + 2.3f * std::sin(4 * v + 3 * u));
+            const float weft = 1.15f * (std::sin(17 * v + 0.8f) - std::sin(16 * v))
+                               + 0.85f * std::sin(20 * v + 2 * std::sin(8 * u - 2 * v))
+                               + 0.5f * std::sin(26 * v + 1.7f * std::sin(6 * u));
+            const float crossing = std::cos(19 * u + 0.6f * std::sin(3 * v)) * std::cos(17 * v + 0.5f * std::sin(u));
+            return warp + weft + 1.4f * crossing + 5.5f * hash01(x, y, 0, 117);
         }
         return 6.35f * hash01(x, y, 0, 116);
+    }
+
+    // Le motif de base ne dépend ni de la tuile du document ni de
+    // l’éclairage. Ne calculer les fils qu’une fois par matière.
+    static const std::vector<float>& pattern(const std::string& kind)
+    {
+        struct Tile {
+            std::once_flag ready;
+            std::vector<float> heights;
+        };
+        static Tile canvas, brick, burlap, sandstone;
+        Tile& tile = kind == "canvas" ? canvas : kind == "brick" ? brick : kind == "burlap" ? burlap : sandstone;
+        std::call_once(tile.ready, [&] {
+            tile.heights.resize(width * height);
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x) tile.heights[y * width + x] = surface(kind, x, y);
+        });
+        return tile.heights;
     }
 
     // Les quarante premiers niveaux sont linéaires. Au-delà, le
@@ -2083,24 +2118,20 @@ struct GalleryRelief {
         const Surface sheet(e, width, height);
         w = sheet.w;
         h = sheet.h;
-        const auto scaled = sheet.make(e, 24, [&](int x, int y) { return surface(kind, x, y); });
+        const auto scaled = sheet.make(e, 8, [&] { return pattern(kind); });
         const float gain = e.flag("invert") ? -relief : relief;
         const auto sample = [&](int x, int y) { return scaled[((y + h) % h) * w + (x + w) % w]; };
-        const bool sandstone = kind == "sandstone";
+
+        // Comparer les trois hauteurs tournées vers la lumière aux
+        // trois hauteurs opposées. Sur une diagonale, le coin et ses
+        // deux voisins ont le même poids.
+        const int dx = -toInt(std::round(dir.first)), dy = -toInt(std::round(dir.second));
+        const int a = std::clamp(dx + dy, -1, 1), b = std::clamp(dy - dx, -1, 1);
         light.resize(scaled.size());
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
-                float dx = sample(x + 1, y) - sample(x - 1, y);
-                float dy = sample(x, y + 1) - sample(x, y - 1);
-                // Sur le grès, la pente d'un grain se prolonge sur trois
-                // pixels dans la direction perpendiculaire à la lumière.
-                if (sandstone) {
-                    const float a = sample(x - 1, y - 1), b = sample(x + 1, y - 1);
-                    const float c = sample(x - 1, y + 1), d = sample(x + 1, y + 1);
-                    dx += b + d - a - c;
-                    dy += c + d - a - b;
-                }
-                light[y * w + x] = gain * (dx * dir.first - dy * dir.second);
+                const auto slope = [&](int i, int j) { return sample(x + i, y + j) - sample(x - i, y - j); };
+                light[y * w + x] = gain * (slope(dx, dy) + slope(a, b) + slope(-b, a));
             }
     }
 

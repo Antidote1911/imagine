@@ -919,9 +919,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the brush deposits. Each step of Shadow Intensity raises the black point by eight percentiles.
   Fresco emphasizes edges while retaining the original hue and saturation at each pixel.
   Both filters set contrast across the entire image, even without pure black or white.
-  Texturizer and Conté Crayon share four procedural textures. Their grain can differ from Photoshop’s.
-  In these two filters, Underpainting and Rough Pastels, the last ten Relief settings
-  deepen shadows and brighten highlights in increasingly large steps.
+  Texturizer, Conté Crayon, Underpainting and Rough Pastels share four textures. Lighting
+  brings out the threads in canvas and burlap, the mortar between bricks or the grain of
+  sandstone. The last ten Relief settings deepen shadows and brighten highlights in increasingly
+  large steps. Imagine generates its own patterns, so the threads and grain can appear in
+  different positions than in Photoshop.
   Rough Pastels lays strokes on one side of the surface relief. Zero relief leaves the image
   unchanged. In 8-bit RGB, Underpainting picks the most frequent tone under the brush.
   Texture Coverage controls the area used to compare that tone with its surroundings.

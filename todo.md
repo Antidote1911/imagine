@@ -3001,6 +3001,28 @@ des histogrammes baisse de 7,06 à 0,86 sur 255, avec six hausses pour Pastels.
 L’écart par pixel passe de 39,72 à 39,03, avec 92 hausses. Les 822 contrôles de 1
 à 40 n’ont pas changé. Les textures d’Imagine restent procédurales.
 
+**Série 28, éclairage et tissage.** Les trois hauteurs voisines opposées à la lumière
+se soustraient aux trois hauteurs du côté éclairé. Ce calcul garde le même poids pour
+un coin que pour un côté. Les briques de la première rangée ont un joint à mi-longueur.
+Les deux toiles combinent fils, croisements et grain. Imagine calcule chaque motif
+à sa première utilisation et le conserve pour les tuiles suivantes.
+
+```bash
+banc="$outil/mesures/matieres"
+cible="$sortie/matieres-echelles"
+"$banc/echelles/banc" galerie "$sortie/craie-rampe/original.png" "$cible"
+"$banc/mesurer" "$cible" > "$cible.csv"
+```
+
+En ajoutant ces 80 contrôles à des échelles de 55 à 197 %, les 1 116 rendus donnent
+un écart moyen de 2,04 puis 0,54 sur 255 entre histogrammes. L’écart de contraste
+à 1, 4 et 16 pixels passe de 3,82, 5,46 et 5,24 à 0,93, 1,38 et 1,72. Les 80 contrôles
+seuls passent de 2,54 à 0,51 pour les histogrammes. Les motifs ne se superposent pas
+à ceux de Photoshop. Sur l’ensemble, 108 écarts d’histogramme et 796 écarts par pixel
+augmentent. L’écart moyen par pixel passe de 23,06 à 24,79. Les 152 mesures de Verre
+de la série 10 restent inchangées après la modification de la préparation des surfaces.
+Les cinq textures de la série 11 restent modifiables dans les trois formats.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -3022,7 +3044,8 @@ L’écart par pixel passe de 39,72 à 39,03, avec 92 hausses. Les 822 contrôle
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
 - [x] Crayon Conté. Les deux couleurs et leurs niveaux sont vérifiés sans relief en série 27.
 - [x] Les dix derniers niveaux de relief des quatre matières sont vérifiés en série 28.
-- [ ] Ajuster le grain de Crayon Conté et de Placage de texture.
+- [x] Crayon Conté et Placage de texture. Le grain et le contraste des quatre matières sont
+      vérifiés à différentes échelles en série 28. Les motifs restent propres à Imagine.
 - [x] Fresque. Les aplats, les diagonales et les détails fins sont vérifiés en série 25.
 - [x] Aquarelle. Les ombres et la couleur des détails fins sont vérifiées en série 25.
 - [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
