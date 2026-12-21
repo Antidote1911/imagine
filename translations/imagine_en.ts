@@ -15207,7 +15207,7 @@ Do you want to continue?</translation>
     </message>
     <message>
         <source>Aligner les bords</source>
-        <translation>Snap Edges</translation>
+        <translation>Align Edges</translation>
     </message>
     <message>
         <source>Changer l&apos;orientation du texte</source>

@@ -626,7 +626,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         // Masque vectoriel du calque qui précède (forme d'un calque de forme)
         if (l.vmask) {
             c = w.beginChunk("LVMK");
-            w.u8(static_cast<uint8_t>((l.vmask->inverted ? 1 : 0) | (l.vmask->enabled ? 2 : 0) | (l.vmask->linked ? 4 : 0) | (l.shape ? 8 : 0)));
+            w.u8(static_cast<uint8_t>((l.vmask->inverted ? 1 : 0) | (l.vmask->enabled ? 2 : 0) | (l.vmask->linked ? 4 : 0) | (l.shape ? 8 : 0) | (l.shape && l.alignEdges ? 16 : 0)));
             writePath(w, l.vmask->path);
             // Densité et contour progressif, à la fin : une ancienne version les ignore
             w.f64(l.vmask->density);
@@ -1412,6 +1412,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             layers.back().vmask = std::move(m);
             layers.back().shape = flags & 8;
+            layers.back().alignEdges = layers.back().shape && (flags & 16);
         } else if (is("LTXT")) {
             if (layers.empty()) return fail(img::translate("core", "Le fichier est endommagé (texte sans calque)."));
             const auto text = decodeText(c.take(c.left()), static_cast<size_t>(len));

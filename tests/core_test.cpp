@@ -9203,6 +9203,46 @@ static void testSpecialLayerFill()
     }
 }
 
+static void testAlignShapeEdges()
+{
+    Layer l;
+    l.shape = true;
+    l.fill = std::make_shared<const FillContent>();
+    const Path saved = rectShape(10.5, 12.25, 20.5, 15.25);
+    l.vmask = VectorMask{saved};
+    CHECK(!alignedShapeMask(l));
+    l.alignEdges = true;
+    const auto box = [&](double x, double y, double w, double h) {
+        const auto mask = alignedShapeMask(l);
+        CHECK(mask.has_value());
+        const auto b = mask->path.controlBounds();
+        CHECK(b && std::abs((*b)[0] - x) < 1e-8 && std::abs((*b)[1] - y) < 1e-8);
+        CHECK(std::abs((*b)[2] - x - w) < 1e-8 && std::abs((*b)[3] - y - h) < 1e-8);
+    };
+    box(11, 12, 21, 15);
+    l.stroke = ShapeStroke{};
+    box(11, 12, 21, 15);
+    l.stroke->align = StrokeAlign::Center;
+    box(10.5, 12.5, 21, 15);
+    l.stroke->align = StrokeAlign::Outside;
+    box(11, 12, 21, 15);
+    CHECK(l.vmask->path == saved);
+    l.vmask->inverted = true;
+    CHECK(!alignedShapeMask(l));
+    l.vmask->inverted = false;
+    l.stroke.reset();
+    l.vmask->path = rectShape(-4.5, 2.4, 0.25, 8);
+    box(-4, 2, 0.25, 8);
+    l.vmask->path = rectShape(5, 10, 16, 20);
+    CHECK(!alignedShapeMask(l));
+    l.vmask->path = rectShape(0.5, 0.5, 20, 20);
+    auto hole = rectShape(3.125, 3.125, 7, 7).subpaths.front();
+    hole.op = PathOp::Subtract;
+    l.vmask->path.subpaths.push_back(hole);
+    const auto aligned = alignedShapeMask(l);
+    CHECK(aligned && aligned->path.subpaths.back().knots.front().anchor.x == 3.625);
+}
+
 static void testShapeStroke8()
 {
     const Rect r{0, 0, 85, 67};
@@ -28805,6 +28845,7 @@ int main()
     testSpecialLayerFill();
     testShapeStroke();
     testCompoundStroke();
+    testAlignShapeEdges();
     testShapeStroke8();
     testLinearToolGradient();
     testGradientToolRules();

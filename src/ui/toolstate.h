@@ -563,6 +563,7 @@ struct ToolState {
     struct ShapeSettings {
         ShapeMode mode = ShapeMode::Shape;
         bool newLayer = true;     // opération « Nouveau calque » (mode Forme) ; sinon pathOp sur le calque de forme actif
+        bool alignEdges = true; // Aligner les bords sur la grille des pixels à l’affichage
         QColor fill = Qt::black;  // Fond des calques de forme ; non valide : la couleur de premier plan
         // Contour des calques de forme (PhotoCraft : blanc, 0 px au départ, donc aucun ; à l'intérieur, extrémités
         // plates, angles en onglet) ; stroke non valide : pas de contour

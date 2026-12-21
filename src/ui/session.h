@@ -619,10 +619,11 @@ public:
     // commitNow faux : pas d'état d'historique (la Plume en mode Forme l'inscrit au lâcher)
     // live : la forme dynamique qui a donné shape (outils Rectangle et Ellipse)
     int newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke = std::nullopt,
-                      const QString& label = {}, bool commitNow = true, std::optional<img::LiveShape> live = std::nullopt);
+                      const QString& label = {}, bool commitNow = true, std::optional<img::LiveShape> live = std::nullopt, bool alignEdges = false);
     // « Créer : Forme » des plumes (règle de PhotoCraft) : un calque de forme « Forme n » d'après le tracé de travail ou
     // un tracé enregistré ; le tracé de travail devient la forme (il quitte le panneau Tracés). -1 : pas de tracé
-    int shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke);
+    int shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke, bool alignEdges = false);
+    void setShapeAlignEdges(int i, bool on);
     // Contour d'un calque de forme (barre d'options), un état « Modifier le calque de forme »
     void setShapeStroke(int i, std::optional<img::ShapeStroke> stroke);
     // L et H de la barre d'options : le tracé du calque de forme mis à cette taille, depuis son coin haut gauche

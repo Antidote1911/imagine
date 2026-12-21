@@ -351,6 +351,13 @@ std::vector<Block> Writing::content(const Layer& l)
         } else {
             fillBlock();
         }
+        // sn2P est distinct de strokeAdjust dans vstk. Conserver un bloc déjà équivalent.
+        const auto* aligned = find("sn2P");
+        const bool wasAligned = aligned && aligned->data->size() == 4 && Reader(*aligned->data).u32() != 0;
+        if (l.alignEdges != wasAligned) {
+            if (l.alignEdges) putBlock(raw, "sn2P", Bytes{0, 0, 0, 1});
+            else dropBlocks(raw, [](std::string_view k) { return k == "sn2P"; });
+        }
         strokeBlock(l.fillOpacity != 0);
         // Origine de la forme dynamique : réécrite quand elle a changé, retirée d'un tracé devenu normal
         const Block* origin = find("vogk");
@@ -726,7 +733,7 @@ bool sameMask(const LayerMask& a, const LayerMask& b)
 bool sameLayer(const Layer& a, const Layer& b)
 {
     const auto settings = [](const Layer& l) {
-        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.stroke, l.text, l.smart, l.group, l.frame,
+        return std::tie(l.uid, l.name, l.visible, l.opacity, l.blend, l.locks, l.vmask, l.shape, l.alignEdges, l.stroke, l.text, l.smart, l.group, l.frame,
                         l.artboard, l.depth, l.background, l.adjustment, l.filterLayer, l.fill, l.clipped, l.fillOpacity, l.color, l.link, l.style, l.advanced, l.psd);
     };
     return settings(a) == settings(b) && samePlane(a, b) && a.mask.has_value() == b.mask.has_value() && (!a.mask || sameMask(*a.mask, *b.mask));

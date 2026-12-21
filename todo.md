@@ -25,13 +25,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Aligner les bords.**
+**Prochain point photo — Transformation manuelle.**
 
-- [ ] Aligner le rendu du fond et du contour sur la grille des pixels sans
-      modifier les points du tracé.
+- [ ] Vérifier l’aperçu d’une transformation sur un calque de forme
+      lorsqu’une sélection de pixels est active.
 
 ### Depuis la version 0.34.0
 
+- [x] Aligner les bords. Rendu sur la grille des pixels avec conservation du
+      tracé d’origine. Vérifications en série 133.
 - [x] Tracés. Options de panneau pour masquer les vignettes ou choisir leur
       taille. Vérifications en série 132.
 - [x] Sélection directe. Flèches du clavier pour déplacer les points
@@ -927,7 +929,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] L’aperçu d’une transformation manuelle ignore la sélection.
 - [x] Sélection directe. Rectangle de sélection des points et déplacement
       des ancrages au clavier.
-- [ ] Tracés. « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés.
+- [x] Tracés. « Aligner les bords » pour les calques de forme.
+- [ ] Le Lasso magnétique de la Plume libre est grisé.
 - [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
 - [ ] La Plume de courbure place ses tangentes au tiers des cordes (règle
       estimée) et Alt + clic y pose un sommet. La Plume libre ajuste ses courbes
@@ -5017,6 +5020,21 @@ Dans les autres cas, la première est la table composite.
 - Contrôle de l’annulation de la boîte, de la préférence à la réouverture,
   du tracé actif et de l’historique. Ctrl + clic charge une sélection seulement
   si la vignette est visible.
+
+**Série 133.** Aligner les bords.
+
+- Comme dans PhotoCraft, la géométrie utilisée pour peindre le fond et le
+  contour est ajustée à partir des limites extérieures de la forme entière.
+  Le tracé dynamique reste intact. L’option est enregistrée dans Imagine et
+  dans le bloc `sn2P` des fichiers PSD et PSB.
+- Contrôles sur des coordonnées fractionnaires et négatives, un contour
+  intérieur, centré ou extérieur, un évidement et une forme plus fine qu’un
+  demi-pixel. Annulation, rétablissement et retour au rendu d’origine après
+  désactivation. Essais de relecture dans les trois formats.
+- Les 24 PSD produits par PhotoCraft 0.24.6 conservent leur réglage. Après
+  prémultiplication, les quatre rectangles alignés sans tirets sont identiques
+  au rendu de PhotoCraft. Sur l’ensemble des images, 2 867 pixels sur 165 888
+  diffèrent. L’écart maximal atteint 23 sur 255 sur l’ellipse en pointillé.
 
 ### PSD et PSB, ce qui reste
 

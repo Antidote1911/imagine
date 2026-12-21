@@ -1352,6 +1352,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou un motif. Le même menu figure dans la barre d’options et la barre contextuelle des rectangles.
   Ajustez l’angle, l’échelle et l’alignement sur la toile. Les tirets et l’épaisseur restent modifiables
   séparément. Annuler rétablit le contour précédent et laisse le fond intact.
+- Cochez **Aligner les bords** dans la barre d’options pour caler le rendu
+  d’une forme sur les pixels. Le fond et le contour s’ajustent ensemble.
+  La forme garde ses points d’ancrage et ses dimensions exactes. Décochez
+  l’option pour retrouver le rendu aux coordonnées d’origine.
 - Dans **Options du contour › Plus d'options…**, réglez de 1 à 32 paires
   de tirets et d’espaces. Les valeurs sont des multiples de l’épaisseur du
   contour. Avec un contour de 4 px, un tiret de 3,5 mesure 14 px. Pour obtenir

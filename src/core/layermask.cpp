@@ -344,7 +344,9 @@ void applyLayerMask(Layer& layer, Rect canvas)
 void applyVectorMask(Layer& layer)
 {
     if (!layer.vmask) return;
-    const VectorMask m = std::move(*layer.vmask);
+    auto aligned = alignedShapeMask(layer);
+    const VectorMask m = aligned ? std::move(*aligned) : std::move(*layer.vmask);
+    layer.alignEdges = false;
     layer.vmask.reset();
     layer.shape = false;
     if (!m.enabled) return;

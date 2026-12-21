@@ -127,6 +127,7 @@ signals:
     void pathShapeRequested();            // « Créer : Forme » : calque de forme d'après le tracé choisi
     void shapeFillChosen(const QColor& c); // Fond choisi (appliqué aussi au calque de forme actif)
     void shapeStrokeChanged(StrokeChange change);
+    void shapeAlignEdgesChanged(bool on);
     void shapeStrokePaintRequested(img::FillContent::Kind kind);
     void shapeSizeRequested(double width, double height); // L et H tapés : la taille du calque de forme actif
     // Outils Texte : réglages changés (au texte en cours ou au calque de texte actif), orientation, ✓ et annuler
@@ -342,6 +343,7 @@ private:
     QToolButton* pathOpButton();
     QWidget* penPage(Tool tool);
     QWidget* pathSelectPage();
+    QCheckBox* alignEdgesCheck();
     // Pages des outils de forme
     struct ShapePage {
         Tool tool{};

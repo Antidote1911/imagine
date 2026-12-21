@@ -41,7 +41,8 @@ QString color(const std::array<float, 3>& rgb)
 
 void writeShape(QXmlStreamWriter& xml, const img::Layer& l, QPoint origin)
 {
-    const img::Path& path = l.vmask->path;
+    const auto aligned = img::alignedShapeMask(l);
+    const img::Path& path = aligned ? aligned->path : l.vmask->path;
     xml.writeStartElement("path");
     xml.writeAttribute("d", QString::fromStdString(img::svgPathData(path, origin.x(), origin.y())));
     xml.writeAttribute("fill", color(l.fill->color));

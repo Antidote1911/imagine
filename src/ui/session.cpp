@@ -2790,7 +2790,8 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     if (board >= 0 && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) return false;
     int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
     if (a && l.vmask && l.vmask->enabled) {
-        const std::vector<uint8_t> cov = img::vectorMaskCoverage(*l.vmask, {p.x(), p.y(), 1, 1});
+        const auto aligned = img::alignedShapeMask(l);
+        const std::vector<uint8_t> cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, {p.x(), p.y(), 1, 1});
         a = a * (cov.empty() ? 0 : cov[0]) / 255;
     }
     if (a && l.mask && l.mask->enabled) a = a * l.mask->value(p.x(), p.y()) / 255;
@@ -3666,8 +3667,11 @@ int Session::gradientDropTarget(QPoint p) const
     const img::Rect at{p.x(), p.y(), 1, 1};
     // Les masques du calque laissent-ils voir le point ?
     const auto covers = [&](const img::Layer& l) {
-        if (l.vmask && l.vmask->enabled)
-            if (const std::vector<uint8_t> cov = img::vectorMaskCoverage(*l.vmask, at, doc_.bounds()); cov.empty() || cov[0] == 0) return false;
+        if (l.vmask && l.vmask->enabled) {
+            const auto aligned = img::alignedShapeMask(l);
+            const auto cov = img::vectorMaskCoverage(aligned ? *aligned : *l.vmask, at, doc_.bounds());
+            if (cov.empty() || cov[0] == 0) return false;
+        }
         return !(l.mask && l.mask->enabled && l.mask->value(p.x(), p.y()) == 0);
     };
     // Ce que le contenu du calque peint au point (alpha), masques compris
@@ -4543,7 +4547,9 @@ bool Session::beginTransform(bool outline, bool whole)
     f.source = *layer;
     if (layer->shape && layer->vmask && layer->fill) {
         // Calque de forme : toute la forme se transforme (son tracé) ; l'aperçu est son rendu
-        const auto cb = layer->vmask->path.controlBounds();
+        const auto aligned = img::alignedShapeMask(*layer);
+        const auto& rendered = aligned ? *aligned : *layer->vmask;
+        const auto cb = rendered.path.controlBounds();
         if (!cb) return false;
         // Le cadre de la forme, contour compris
         const double reach = layer->stroke ? img::strokeReach(*layer->stroke) : 0.0;
@@ -4552,7 +4558,7 @@ bool Session::beginTransform(bool outline, bool whole)
         f.selection = img::Mask();
         f.rect = toQRect(b);
         f.image = QImage(b.w, b.h, QImage::Format_RGBA8888_Premultiplied);
-        const std::vector<uint8_t> cov = img::vectorMaskCoverage(*layer->vmask, b);
+        const std::vector<uint8_t> cov = img::vectorMaskCoverage(rendered, b);
         const img::Rect frame = img::fillFrame(*layer, doc_.bounds());
         for (int y = 0; y < b.h; ++y) {
             uchar* line = f.image.scanLine(y);
@@ -4563,7 +4569,7 @@ bool Session::beginTransform(bool outline, bool whole)
         // L'aperçu montre aussi le contour, par-dessus le fond
         if (layer->stroke) {
             const img::ShapeStroke& st = *layer->stroke;
-            const std::vector<float> sc = img::strokeCoverage8(layer->vmask->path, st, b);
+            const std::vector<float> sc = img::strokeCoverage8(rendered.path, st, b);
             for (int y = 0; y < b.h; ++y) {
                 uchar* line = f.image.scanLine(y);
                 for (int x = 0; x < b.w; ++x) {
@@ -6246,9 +6252,11 @@ bool Session::rasterizePart(RasterizePart part)
         break;
     case RasterizePart::VectorMask: { // le masque vectoriel devient (ou rejoint) le masque de fusion
         if (!l->vmask) return false;
-        const img::VectorMask vm = *l->vmask;
+        const auto aligned = img::alignedShapeMask(*l);
+        const img::VectorMask vm = aligned ? *aligned : *l->vmask;
         l->vmask.reset();
         l->shape = false;
+        l->alignEdges = false;
         l->stroke.reset();
         if (vm.enabled) {
             const img::Rect b = doc_.bounds();
@@ -6629,17 +6637,17 @@ void Session::renderTextLayers()
         if (doc_.layer(i).text) renderTextLayer(doc_.layer(i));
 }
 
-int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke)
+int Session::shapeFromPath(int index, img::Rgba8 color, std::optional<img::ShapeStroke> stroke, bool alignEdges)
 {
     if (index < 0 || index >= static_cast<int>(doc_.paths.size())) return -1;
     const img::Path path = doc_.paths[static_cast<size_t>(index)].path;
     if (std::none_of(path.subpaths.begin(), path.subpaths.end(), [](const img::Subpath& sp) { return sp.knots.size() >= 2; })) return -1;
     if (doc_.paths[static_cast<size_t>(index)].work) doc_.paths.erase(doc_.paths.begin() + index);
-    return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"));
+    return newShapeLayer(path, color, tr("Forme"), std::move(stroke), tr("Créer une forme à partir du tracé"), true, {}, alignEdges);
 }
 
 int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QString& baseName, std::optional<img::ShapeStroke> stroke,
-                           const QString& label, bool commitNow, std::optional<img::LiveShape> live)
+                           const QString& label, bool commitNow, std::optional<img::LiveShape> live, bool alignEdges)
 {
     if (shape.empty()) return -1;
     QString name;
@@ -6656,6 +6664,7 @@ int Session::newShapeLayer(const img::Path& shape, img::Rgba8 color, const QStri
     l.vmask = img::VectorMask{shape};
     if (live) l.vmask->live = live, l.vmask->liveStamp = shape;
     l.shape = true;
+    l.alignEdges = alignEdges;
     if (stroke) stroke->color = docColor(stroke->color);
     l.stroke = std::move(stroke);
     editingMask_ = false;
@@ -6801,6 +6810,17 @@ void Session::setFrameStroke(int i, std::optional<img::ShapeStroke> stroke)
     emit pixelsChanged(docRect());
     emit layersChanged();
     commit(tr("Définir le contour du cadre"));
+}
+
+void Session::setShapeAlignEdges(int i, bool on)
+{
+    if (isTransforming() || i < 0 || i >= doc_.layerCount()) return;
+    auto& l = doc_.layer(i);
+    if (!l.shape || l.alignEdges == on || l.pixelsLocked()) return;
+    l.alignEdges = on;
+    emit pixelsChanged(docRect());
+    emit layersChanged();
+    commit(tr("Modifier le calque de forme"));
 }
 
 void Session::setShapeStroke(int i, std::optional<img::ShapeStroke> stroke)

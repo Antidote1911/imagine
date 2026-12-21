@@ -1512,7 +1512,7 @@ QWidget* OptionsBar::penPage(Tool tool)
     } else if (tool == Tool::FreeformPen) {
         l->addWidget(fixedCheck(tr("Magnétique")));
     }
-    l->addWidget(fixedCheck(tr("Aligner les bords")));
+    l->addWidget(alignEdgesCheck());
     l->addStretch();
     return w;
 }
@@ -2212,7 +2212,7 @@ QWidget* OptionsBar::shapePage(Tool tool)
         page.weight = spin(QStringLiteral("shapeWeight"), 1, 1000, tr(" px"));
         l->addWidget(page.weight);
     }
-    l->addWidget(fixedCheck(tr("Aligner les bords")));
+    l->addWidget(alignEdgesCheck());
     l->addStretch();
     connect(page.mode, &QComboBox::currentIndexChanged, this, [this] { readShapePages(); });
     connect(page.blend, &QComboBox::currentIndexChanged, this, [this] { readShapePages(); });
@@ -2264,6 +2264,25 @@ void OptionsBar::readShapePages()
     emit changed();
 }
 
+QCheckBox* OptionsBar::alignEdgesCheck()
+{
+    auto* box = new QCheckBox(tr("Aligner les bords"));
+    box->setObjectName(QStringLiteral("shapeAlignEdges"));
+    connect(box, &QCheckBox::clicked, this, [this](bool on) {
+        tools_->shape.alignEdges = on;
+        emit shapeAlignEdgesChanged(on);
+        refresh();
+    });
+    styleSyncs_.push_back([this, box] {
+        const Tool tool = tools_->tool;
+        const bool selection = tool == Tool::PathSelection || tool == Tool::DirectSelection;
+        const bool shape = ToolState::pathTool(tool) ? tools_->penShape : tools_->shape.mode == ToolState::ShapeMode::Shape;
+        box->setEnabled(selection ? shapeSize_.has_value() : shape);
+        box->setChecked(tools_->shape.alignEdges);
+    });
+    return box;
+}
+
 // Sélection de tracé, Sélection directe : Sélectionner, opérations, alignement, disposition, options, Aligner les
 // bords, Contraindre les dimensions du tracé
 QWidget* OptionsBar::pathSelectPage()
@@ -2275,7 +2294,7 @@ QWidget* OptionsBar::pathSelectPage()
     l->addWidget(pathOpButton());
     pathAlignButtons(l);
     l->addWidget(iconButton("settings", tr("Définir d'autres options de la plume et du tracé"), false));
-    l->addWidget(fixedCheck(tr("Aligner les bords")));
+    l->addWidget(alignEdgesCheck());
     l->addWidget(fixedCheck(tr("Contraindre les dimensions du tracé")));
     l->addStretch();
     return w;

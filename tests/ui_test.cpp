@@ -31580,6 +31580,79 @@ private slots:
 
     // Contour des calques de forme : couleur, épaisseur et type dans la barre d'options ; la forme suivante le prend,
     // et le calque de forme actif suit les changements
+    void alignShapeEdges()
+    {
+        MainWindow w;
+        w.resize(1600, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(180, 130, false);
+        auto* s = c->session();
+        const auto live = img::liveRect(20.5, 24.25, 100.5, 60.25, {});
+        const auto stored = img::livePath(live);
+        const int shape = s->newShapeLayer(stored, {230, 20, 10, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        w.tools().shape.mode = ToolState::ShapeMode::Shape;
+        w.setTool(Tool::Rectangle);
+        const auto check = [&] {
+            auto* page = w.findChild<OptionsBar*>()->findChild<QStackedWidget*>()->currentWidget();
+            return page->findChild<QCheckBox*>(QStringLiteral("shapeAlignEdges"));
+        };
+        QVERIFY(check() && !check()->isChecked() && check()->isEnabled());
+        const QImage original = s->render();
+        const int before = s->history().index();
+        check()->click();
+        const auto& doc = s->doc();
+        QVERIFY(doc.layer(shape).alignEdges);
+        QCOMPARE(s->history().index(), before + 1);
+        const QImage snapped = s->render();
+        QVERIFY(original != snapped);
+        QVERIFY(doc.layer(shape).vmask->path == stored && img::liveShape(*doc.layer(shape).vmask));
+        s->undo();
+        QVERIFY(!doc.layer(shape).alignEdges && s->render() == original);
+        QTRY_VERIFY(!check()->isChecked());
+        s->redo();
+        QVERIFY(doc.layer(shape).alignEdges && s->render() == snapped);
+        QVERIFY(s->rasterize(false));
+        QVERIFY(!doc.layer(shape).vmask && !doc.layer(shape).shape);
+        QVERIFY(s->render() == snapped);
+        s->undo();
+        QVERIFY(doc.layer(shape).alignEdges && doc.layer(shape).vmask->path == stored);
+        w.setTool(Tool::DirectSelection);
+        QVERIFY(check() && check()->isChecked() && check()->isEnabled());
+        const auto bytes = img::encodeDocument(doc);
+        img::Document restored;
+        std::string err;
+        QVERIFY(img::decodeDocument(bytes.data(), bytes.size(), restored, err));
+        QVERIFY(restored.layer(shape).alignEdges && restored.layer(shape).vmask->path == stored);
+        QTemporaryDir dir;
+        for (const auto& ext : {QString("psd"), QString("psb")}) {
+            const QString file = dir.filePath("forme." + ext);
+            QString error;
+            QVERIFY2(psdfiles::write(file, doc, error, nullptr, true), qPrintable(error));
+            QFile input(file);
+            QVERIFY(input.open(QIODevice::ReadOnly));
+            const auto psd = input.readAll();
+            img::Document read;
+            QVERIFY2(img::readPsd({reinterpret_cast<const uint8_t*>(psd.constData()), size_t(psd.size())}, read, err), err.c_str());
+            QVERIFY(read.layer(shape).alignEdges && read.layer(shape).vmask);
+            QVERIFY(std::abs((*read.layer(shape).vmask->path.controlBounds())[0] - 20.5) < 0.001);
+        }
+        check()->click();
+        QVERIFY(!doc.layer(shape).alignEdges && s->render() == original);
+        QSettings prefs(dir.filePath("tools.ini"), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        QVERIFY(!back.shape.alignEdges);
+        w.setTool(Tool::EllipseShape);
+        check()->click();
+        w.tools().shape.newLayer = true;
+        QTest::mousePress(c, Qt::LeftButton, {}, c->fromDoc({30, 30}).toPoint());
+        QTest::mouseMove(c, c->fromDoc({90, 90}).toPoint());
+        QTest::mouseRelease(c, Qt::LeftButton, {}, c->fromDoc({90, 90}).toPoint());
+        QVERIFY(doc.active() != shape && doc.activeLayer()->alignEdges);
+    }
+
     void customShapeDashes()
     {
         MainWindow w;

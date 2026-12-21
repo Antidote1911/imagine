@@ -1234,6 +1234,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The same menu is available in the options bar and the contextual task bar for rectangles.
   Preview the angle, scale and alignment on the canvas. You can adjust dashes and width separately.
   Cancel restores the original stroke and leaves the fill untouched.
+- Select **Align Edges** in the options bar to fit a shape’s rendered
+  edges to whole pixels. The fill and stroke move together. The original
+  anchor points and dimensions stay intact. Clear the option to restore
+  the original rendering.
 - Open **Stroke Options › More Options…** to set up to 32 dash and gap
   pairs. Lengths are multiples of the stroke width. On a 4 px stroke, a dash
   of 3.5 measures 14 px. For dots, use round caps and a dash length of zero.

@@ -184,6 +184,7 @@ struct Layer : Plane {
     // Calque de forme : calque de remplissage dont le masque vectoriel est la forme (Plume et outils de forme
     // en mode Forme). Son tracé se modifie avec les outils de tracé.
     bool shape = false;
+    bool alignEdges = false; // Aligner les bords : ajuster le rendu, sans modifier le tracé
     // Contour d'un calque de forme (barre d'options : Contour), peint par-dessus le fond le long du tracé
     std::optional<ShapeStroke> stroke;
     // Calque de texte : son texte modifiable ; ses pixels sont le rendu du texte (fait par l'interface)
@@ -230,5 +231,9 @@ struct Layer : Plane {
     bool pixelsLocked() const { return allLocks() & (LockPixels | LockAll); }
     bool positionLocked() const { return background || (allLocks() & (LockPosition | LockAll)); }
 };
+
+// Masque temporaire ajusté à la grille des pixels si le calque de forme le demande.
+// Sans valeur, le masque d’origine convient tel quel.
+std::optional<VectorMask> alignedShapeMask(const Layer& layer);
 
 } // namespace img

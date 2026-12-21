@@ -319,7 +319,10 @@ private:
     std::vector<float> masks(const Layer& l, Rect r, int use = 3) const
     {
         std::vector<float> v;
-        if ((use & 2) && l.vmask && l.vmask->enabled) v = vectorMaskCoverageExact(*l.vmask, r, doc_.bounds());
+        if ((use & 2) && l.vmask && l.vmask->enabled) {
+            const auto aligned = alignedShapeMask(l);
+            v = vectorMaskCoverageExact(aligned ? *aligned : *l.vmask, r, doc_.bounds());
+        }
         if (!(use & 1) || !l.mask || !l.mask->enabled) return v;
         std::vector<float> row(static_cast<size_t>(r.w));
         const bool both = !v.empty();
@@ -380,11 +383,13 @@ private:
     Buf strokeOf(const Layer& l, Rect r) const
     {
         const ShapeStroke& st = *l.stroke;
-        const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+        const auto aligned = alignedShapeMask(l);
+        const auto& mask = aligned ? *aligned : *l.vmask;
+        const std::vector<float> cov = strokeCoverage(mask.path, st, r);
         if (st.paint) {
             Layer source;
             source.fill = st.paint;
-            source.vmask = l.vmask;
+            source.vmask = mask;
             Buf result(r);
             fillInto(source, result);
             for (size_t i = 0; i < result.px.size(); ++i) result.px[i][3] *= std::clamp(cov[i] * st.opacity, 0.f, 1.f);

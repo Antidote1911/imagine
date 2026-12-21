@@ -7407,7 +7407,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         seed.subpaths.push_back(std::move(s));
         const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-        session_->newShapeLayer(seed, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false);
+        session_->newShapeLayer(seed, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, false, {}, tools_->shape.alignEdges);
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penSub_ = 0;
@@ -7535,7 +7535,7 @@ void CanvasWidget::pathRelease()
                 img::Path shape;
                 shape.subpaths.push_back(std::move(s));
                 const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-                session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape));
+                session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
             } else if (!s.knots.empty()) {
                 const bool fresh = !session_->pathAt(session_->activePath());
                 img::Path* p = session_->pathAt(session_->drawingPath());
@@ -7683,7 +7683,7 @@ void CanvasWidget::commitShape(const img::Path& shape, std::optional<img::LiveSh
             // Les outils de forme (sauf Forme personnalisée) donnent une forme dynamique (PhotoCraft) : ses paramètres
             // restent modifiables
             if (live) live = img::liveIfMatches(*live, shape);
-            session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s), {}, true, live);
+            session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), base, ToolState::shapeStroke(s), {}, true, live, s.alignEdges);
         }
         break;
     }

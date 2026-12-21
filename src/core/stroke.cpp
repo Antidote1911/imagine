@@ -1,5 +1,6 @@
 #include "stroke.h"
 #include "filllayer.h"
+#include "layer.h"
 #include "pathoutline.h"
 
 #include <algorithm>
@@ -200,13 +201,8 @@ float strokeReach(const ShapeStroke& s)
     return side * std::max(1.0f, s.join == LineJoin::Miter ? std::min(s.miterLimit, 8.0f) : 1.5f) + 2;
 }
 
-static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, Rect r, bool eightBit)
+static std::vector<Poly> strokeOutline(const Path& path, const ShapeStroke& s, bool sided, bool eightBit)
 {
-    if (r.empty()) return {};
-    if (!(s.width > 0) || path.empty()) return std::vector<float>(static_cast<size_t>(r.w) * r.h, 0.0f);
-    // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
-    // de côtés, son trait reste centré (PhotoCraft, CompiledShape)
-    const bool sided = s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
     const double h = sided ? s.width : s.width / 2.0;
     std::vector<double> pattern;
     for (float d : s.dashes) pattern.push_back(std::max(0.0, static_cast<double>(d)) * s.width);
@@ -226,6 +222,75 @@ static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, R
         }
         for (const Poly& d : dashed(pts, sp.closed, pattern, s.dashOffset * s.width)) strokePolyline(polys, d, false, h, s);
     }
+    return polys;
+}
+
+// Aligner les bords (PhotoCraft, align_edges). Le tracé entier subit la même transformation,
+// y compris les trous. L’épaisseur du contour reste fixe. Ni les points enregistrés ni les
+// paramètres de la forme dynamique ne sont modifiés.
+std::optional<VectorMask> alignedShapeMask(const Layer& layer)
+{
+    if (!layer.shape || !layer.alignEdges || !layer.vmask || !layer.vmask->enabled || layer.vmask->inverted) return std::nullopt;
+    const auto& mask = *layer.vmask;
+    const auto& path = mask.path;
+    if (path.empty()) return std::nullopt;
+    const auto* stroke = layer.stroke && layer.stroke->width > 0 && layer.stroke->opacity > 0 ? &*layer.stroke : nullptr;
+    // Pixelliser le calque dépose le fond dans les pixels avant d’appliquer le masque.
+    if (!layer.fill && !stroke && layer.pixels.bounds().empty()) return std::nullopt;
+    std::array<double, 4> box{1e300, 1e300, -1e300, -1e300};
+    const auto include = [&](const Poly& points) {
+        for (const auto& pt : points) {
+            if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) return false;
+            box[0] = std::min(box[0], pt.x);
+            box[1] = std::min(box[1], pt.y);
+            box[2] = std::max(box[2], pt.x);
+            box[3] = std::max(box[3], pt.y);
+        }
+        return true;
+    };
+    for (const auto& subpath : path.subpaths)
+        if (!include(flatten(subpath, 0.05))) return std::nullopt;
+    if (box[0] > box[2]) return std::nullopt;
+    const auto geometry = box;
+    if (stroke) {
+        const bool closed = std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
+        if (!closed || stroke->align != StrokeAlign::Inside)
+            for (const auto& poly : strokeOutline(path, *stroke, closed && stroke->align == StrokeAlign::Outside, false))
+                if (!include(poly)) return std::nullopt;
+    }
+    const auto fit = [&](int axis) {
+        const double size = box[axis + 2] - box[axis];
+        const double span = geometry[axis + 2] - geometry[axis];
+        const double rounded = std::floor(size + 0.5);
+        // Une forme plus fine qu’un demi-pixel ne doit pas disparaître.
+        const double target = rounded < 1 ? span : span + (rounded - size);
+        const double scale = span > 1e-9 && target > 0 ? target / span : 1.0;
+        const double delta = std::floor(box[axis] + 0.5) - box[axis] + geometry[axis] * (1 - scale);
+        return std::pair{scale, delta};
+    };
+    const auto [sx, dx] = fit(0);
+    const auto [sy, dy] = fit(1);
+    if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(dx) || !std::isfinite(dy)) return std::nullopt;
+    if (sx == 1 && sy == 1 && dx == 0 && dy == 0) return std::nullopt;
+    VectorMask result;
+    result.path = path;
+    result.density = mask.density;
+    result.feather = mask.feather;
+    result.linked = mask.linked;
+    for (auto& sp : result.path.subpaths)
+        for (auto& knot : sp.knots)
+            for (auto* pt : {&knot.anchor, &knot.in, &knot.out}) *pt = {pt->x * sx + dx, pt->y * sy + dy};
+    return result;
+}
+
+static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, Rect r, bool eightBit)
+{
+    if (r.empty()) return {};
+    if (!(s.width > 0) || path.empty()) return std::vector<float>(static_cast<size_t>(r.w) * r.h, 0.0f);
+    // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
+    // de côtés, son trait reste centré (PhotoCraft, CompiledShape)
+    const bool sided = s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
+    const auto polys = strokeOutline(path, s, sided, eightBit);
     std::vector<float> cov = strokePolygons(polys, r, eightBit);
     if (!sided) return cov;
     const std::vector<float> fill = eightBit ? maskPathCoverage8(path, r) : pathCoverage(path, r);

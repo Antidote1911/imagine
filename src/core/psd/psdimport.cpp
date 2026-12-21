@@ -350,6 +350,8 @@ Layer Reading::layer(const LayerRecord& r)
         }
         if (f && l.vmask) {
             l.shape = true;
+            if (const auto* aligned = r.block("sn2P"); aligned && aligned->data->size() == 4)
+                l.alignEdges = Reader(*aligned->data).u32() != 0;
             // Forme dynamique de Photoshop (vogk), gardée telle que lue avec le tracé du fichier
             if (const Block* origin = r.block("vogk"))
                 if (auto live = liveFromVogk(*origin->data)) {

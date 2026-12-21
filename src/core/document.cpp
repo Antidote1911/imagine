@@ -1493,8 +1493,16 @@ public:
     MaskRows(const Layer& l, Rect r, Rect canvas, int use = 3) : r_(r), canvas_(canvas)
     {
         if ((use & 1) && l.mask && l.mask->enabled) pixel_ = &*l.mask;
-        if ((use & 2) && l.vmask && l.vmask->enabled) vector_ = vectorMaskCoverage(*l.vmask, r, canvas);
+        if ((use & 2) && l.vmask && l.vmask->enabled) vector_ = vectorMaskCoverage(renderedMask(l), r, canvas);
         if (pixel_ || !vector_.empty()) values_.resize(static_cast<size_t>(r.w));
+    }
+    const VectorMask& renderedMask(const Layer& layer)
+    {
+        if (!prepared_) {
+            aligned_ = alignedShapeMask(layer);
+            prepared_ = true;
+        }
+        return aligned_ ? *aligned_ : *layer.vmask;
     }
     bool any() const { return !values_.empty(); }
     const uint8_t* row(int y)
@@ -1511,6 +1519,8 @@ public:
 
 private:
     Rect r_, canvas_;
+    bool prepared_ = false;
+    std::optional<VectorMask> aligned_;
     const LayerMask* pixel_ = nullptr;
     std::vector<uint8_t> vector_, values_;
 };
@@ -2037,8 +2047,10 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         std::vector<float> vstroke;
         if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
-            const std::vector<float> cov = strokeCoverage8(l.vmask->path, st, r);
-            StrokeRow brush(st, *l.vmask, bounds(), r);
+            const auto aligned = alignedShapeMask(l);
+            const auto& mask = aligned ? *aligned : *l.vmask;
+            const std::vector<float> cov = strokeCoverage8(mask.path, st, r);
+            StrokeRow brush(st, mask, bounds(), r);
             MaskRows pixelMask(l, r, bounds(), 1 & ~hidden);
             vstroke.resize(static_cast<size_t>(r.w) * r.h * 4);
             for (int y = 0; y < r.h; ++y) {
@@ -2099,8 +2111,9 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         std::optional<StrokeRow> brush;
         std::optional<MaskRows> pixelMask;
         if (stroked) {
-            strokeCov = strokeCoverage8(l.vmask->path, *l.stroke, r);
-            brush.emplace(*l.stroke, *l.vmask, bounds(), r);
+            const auto& mask = rows.renderedMask(l);
+            strokeCov = strokeCoverage8(mask.path, *l.stroke, r);
+            brush.emplace(*l.stroke, mask, bounds(), r);
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
         const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
@@ -2313,6 +2326,8 @@ Rect fillFrame(const Layer& l, Rect canvas)
 
 void rasterizeShapeStroke(Layer& l)
 {
+    if (auto aligned = alignedShapeMask(l)) l.vmask = std::move(aligned);
+    l.alignEdges = false;
     const std::optional<ShapeStroke> stroke = l.stroke;
     l.stroke.reset();
     const std::optional<VectorMask> vm = l.vmask;

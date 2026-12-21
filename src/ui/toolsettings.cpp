@@ -51,6 +51,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
         f(p + QLatin1String("StrokeDash"), s.strokeDash, 0, 3);
         f(p + QLatin1String("StrokeCap"), s.strokeCap, img::LineCap::Butt, img::LineCap::Square);
         f(p + QLatin1String("StrokeJoin"), s.strokeJoin, img::LineJoin::Miter, img::LineJoin::Bevel);
+        f(p + QLatin1String("AlignEdges"), s.alignEdges);
         f(p + QLatin1String("CustomDashes"), s.customDashes);
         f(p + QLatin1String("DashOffset"), s.dashOffset, -1000.f, 1000.f);
         for (size_t i = 0; i < s.radii.size(); ++i) f(p + QStringLiteral("Radius%1").arg(i), s.radii[i], 0.0, 10000.0);

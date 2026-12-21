@@ -818,7 +818,7 @@ void MainWindow::createBars()
         if (!s) return;
         if (CanvasWidget* c = currentCanvas()) c->endPath(); // le tracé en cours de dessin, terminé d'abord
         const QColor fill = tools_.shape.fill.isValid() ? tools_.shape.fill : tools_.foreground;
-        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toRgba8(fill)), ToolState::shapeStroke(tools_.shape)) < 0)
+        if (s->activePath() == Session::kLayerPath || s->shapeFromPath(s->activePath(), s->docColor(toRgba8(fill)), ToolState::shapeStroke(tools_.shape), tools_.shape.alignEdges) < 0)
             QMessageBox::warning(this, tr("Imagine"), tr("Aucun tracé pour créer une forme : dessinez-en un avec la Plume ou choisissez-en un dans le panneau Tracés."));
     });
     connect(optionsBar_, &OptionsBar::shapeFillChosen, this, [this](const QColor& c) {
@@ -834,6 +834,10 @@ void MainWindow::createBars()
             s->resizeLine(s->doc().active(), width, height);
         else
             s->resizeShape(s->doc().active(), width, height);
+    });
+    connect(optionsBar_, &OptionsBar::shapeAlignEdgesChanged, this, [this](bool on) {
+        if (Session* s = idleSession()) s->setShapeAlignEdges(s->doc().active(), on);
+        syncShapeOptions();
     });
     connect(optionsBar_, &OptionsBar::shapeStrokeChanged, this, [this](OptionsBar::StrokeChange change) {
         Session* s = idleSession();
@@ -5140,7 +5144,8 @@ void MainWindow::syncShapeOptions()
     // choisi (les formes suivantes les prennent)
     static constexpr Tool shapeTools[] = {Tool::Rectangle, Tool::EllipseShape, Tool::Triangle, Tool::Polygon, Tool::Star, Tool::Line, Tool::CustomShape};
     const bool pen = tools_.penShape && (tools_.tool == Tool::Pen || tools_.tool == Tool::FreeformPen || tools_.tool == Tool::CurvaturePen);
-    if (!pen && std::find(std::begin(shapeTools), std::end(shapeTools), tools_.tool) == std::end(shapeTools)) return;
+    const bool selection = tools_.tool == Tool::PathSelection || tools_.tool == Tool::DirectSelection;
+    if (!pen && !selection && std::find(std::begin(shapeTools), std::end(shapeTools), tools_.tool) == std::end(shapeTools)) return;
     CanvasWidget* c = currentCanvas();
     const img::Layer* l = c ? c->session()->doc().activeLayer() : nullptr;
     // L et H : la taille du calque de forme choisi
@@ -5154,6 +5159,11 @@ void MainWindow::syncShapeOptions()
         } else if (const auto cb = l->vmask->path.controlBounds()) size = QSizeF((*cb)[2] - (*cb)[0], (*cb)[3] - (*cb)[1]);
     }
     optionsBar_->setShapeSize(size, isLine);
+    if (l && l->shape) tools_.shape.alignEdges = l->alignEdges;
+    if (selection) {
+        optionsBar_->refresh();
+        return;
+    }
     if (!l || !l->shape || !l->fill) return;
     ToolState::ShapeSettings& s = tools_.shape;
     if (l->fill->kind == img::FillContent::Kind::Solid) s.fill = QColor::fromRgbF(l->fill->color[0], l->fill->color[1], l->fill->color[2]);
