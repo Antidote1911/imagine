@@ -934,8 +934,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   sandstone. The last ten Relief settings deepen shadows and brighten highlights in increasingly
   large steps. Imagine generates its own patterns, so the threads and grain can appear in
   different positions than in Photoshop.
-  Rough Pastels lays strokes on one side of the surface relief. Zero relief leaves the image
-  unchanged. In 8-bit RGB, Underpainting picks the most frequent tone under the brush.
+  Rough Pastels lays diagonal strokes on one side of the surface relief. Stroke Length
+  controls how far the pigment spreads. Stroke Detail increases the contrast between
+  the two sides of each stroke. Zero relief leaves the image unchanged. In 16-bit and
+  32-bit images, the strokes retain intermediate shades.
+  In 8-bit RGB, Underpainting picks the most frequent tone under the brush.
   Texture Coverage controls the area used to compare that tone with its surroundings.
   The farther it falls from the local average, the more paper shows through. Solid colors
   stay flat.

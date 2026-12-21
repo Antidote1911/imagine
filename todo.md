@@ -45,8 +45,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Emballage plastique. Les pentes déplacent le reflet sur les deux axes du document.
       Le lissage précède l’éclairage. À intensité nulle, l’image reste intacte.
 - [x] Pastels et Sous-couche utilisent les quatre reliefs de Placage de texture. Pastels dépose les
-      traits sur une seule face du grain. Sous-couche préserve les aplats et montre davantage de
-      texture dans les régions contrastées.
+      traits sur une seule face du grain. Les 41 longueurs de trait et les 20 niveaux de détail
+      sont vérifiés sur deux textures chargées. Sous-couche préserve les aplats et montre
+      davantage de texture dans les régions contrastées.
 - [x] Contour accentué, Croisillons et Couteau à palette. Sur les quatre mires de la série 10,
       les 436 rendus coïncident avec les PNG de Photoshop 28.1. Les essais couvrent les teintes
       saturées, les tailles paires et les passages successifs au bord du document.
@@ -3118,6 +3119,42 @@ dans la dernière colonne. L’écart moyen passe de 29,63 à 0,0021 sur 255.
 Avec les mêmes réglages sur 509 × 379 px, les 99 rendus sont exacts.
 Les 152 rendus des quatre motifs standard sont inchangés.
 
+**Série 31.** Pastels. Des bandes diagonales isolent les 256 tons du pigment.
+La texture de 3 × 3 px dépose le pigment sur une ligne sur trois. Tester les
+41 longueurs, les 20 niveaux de détail et le relief sur cinq mires. Les deux
+premières sources de la boucle sont les PNG de la série 29.
+
+```bash
+banc="$outil/mesures/pastels"
+for mire in transitions textures diagonales coins petite
+do
+    lot=liaison
+    motif=hauteur-imagine
+    entree="$banc/$mire.png"
+    case "$mire" in
+        transitions|textures) entree="$sortie/liaison-$mire/original.png" ;;
+        coins|petite) lot=traits
+                      motif=grain ;;
+    esac
+    cible="$sortie/pastels-$mire"
+    "$banc/$lot/banc" galerie "$entree" "$cible" || break
+    "$banc/mesurer" "$cible" "$banc/$motif.png" > "$cible.csv" || break
+done
+```
+
+Les moyennes diagonales tronquent le résultat après chaque passe en RVB 8 bits.
+Une longueur impaire au curseur donne une fenêtre paire. Après les deux passes,
+le centre se décale d’un pixel vers le haut et la gauche. Le détail pondère les
+deux côtés du trait séparément. Deux gains de 20 % puis le retrait de 51 niveaux
+donnent le pigment à mélanger à l’original.
+
+Avec les textures chargées, les 430 rendus et les 44 de la série 29 correspondent
+au pixel près à Photoshop 28.1. L’écart RVB moyen passe de 2,21 à 0 sur 255.
+Sur les 196 rendus avec motifs standard des séries 9 et 28, il passe de 9,43 à
+9,10 avec 186 baisses et 10 hausses. L’écart des histogrammes passe de 0,47 à 0,21.
+La différence de contraste à un pixel passe de 0,27 à 0,30. Le grain des matières
+générées par Imagine reste différent.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3133,7 +3170,7 @@ Les 152 rendus des quatre motifs standard sont inchangés.
       vérifiés en série 26.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [x] Sous-couche. Les couleurs, les grandes brosses et la couverture sont vérifiées en série 27.
-- [ ] Sur les textures fines, affiner le grain de Pastels.
+- [x] Pastels. Le dépôt du pigment sur les textures fines est vérifié en série 31.
 - [x] Bas-relief et Emballage plastique. Les arrondis près des bords et les petits formats
       sont vérifiés en série 21.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.

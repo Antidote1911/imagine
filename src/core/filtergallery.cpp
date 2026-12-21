@@ -1765,9 +1765,9 @@ void reticulationGrain(const Win& win, float density, std::vector<uint8_t>& leve
     });
 }
 
-// Chacun des deux passages gagne 20 % avec arrondi à l'octet.
-// Au second passage le gain vient après l'accentuation, avant le lissage.
-int reticulationGain(int v) { return std::clamp((6 * v + 2) / 5, 0, 255); }
+// Réticulation et Pastels augmentent deux fois le contraste de 20 %.
+// Les deux passages arrondissent séparément, même sur un aplat.
+int pigmentGain(int v, int black = 0) { return std::clamp((6 * v + 2) / 5 - black, 0, 255); }
 
 std::vector<uint8_t> reticulationPass(const std::vector<uint8_t>& src, int w, int h, int gain)
 {
@@ -1777,7 +1777,7 @@ std::vector<uint8_t> reticulationPass(const std::vector<uint8_t>& src, int w, in
         const auto sharpen = [&](size_t i) {
             const int d = 4 * src[i] - src[i - 1] - src[i + 1] - src[i - stride] - src[i + stride];
             const int v = src[i] + gain * d;
-            return gain == 1 ? std::clamp(v, 0, 255) : reticulationGain(v);
+            return gain == 1 ? std::clamp(v, 0, 255) : pigmentGain(v);
         };
         int previous = 0;
         for (int x = 0; x <= w; ++x) {
@@ -1837,7 +1837,7 @@ void reticulation(Win& win, const Effect& e)
             // Le ton le plus clair contribue moins près du blanc.
             const int weight = 191 - (3 * peak + 3) / 4;
             const int deposit = (v * (255 - weight) + peak * weight) / 255;
-            ink[y * w + x] = static_cast<uint8_t>(reticulationGain(deposit));
+            ink[y * w + x] = static_cast<uint8_t>(pigmentGain(deposit));
         }
     });
     const auto first = reticulationPass(ink, win.w + 3, win.h + 3, 1);
@@ -2272,17 +2272,25 @@ struct GalleryRelief {
 // Deux moyennes glissantes de même longueur donnent un trait diagonal
 // plus chargé au centre. Calculer aussi la couronne nécessaire au relief
 // des traits. Le prolongement intervient sur la source, avant les moyennes.
-Win pastelStrokes(const Win& win, int length)
+int pastelLength(const Effect& e) { return 9 + toInt(std::round(e.get("strokeLength"))); }
+
+Win pastelStrokes(const Win& win, int length, SampleType depth)
 {
     const int w = win.w + 2, h = win.h + 2;
     Win result{win.x0 - 1, win.y0 - 1, w, h, std::vector<Px>(static_cast<size_t>(w) * h)};
-    const float area = static_cast<float>(length * length);
+    // Deux passages de longueur paire déplacent le centre d'un pixel
+    // vers le haut et la gauche. Prolonger la source après ce décalage.
+    const int shift = length % 2 ? 0 : 1;
+    const auto average = [=](float sum) {
+        const float v = sum / static_cast<float>(length);
+        return depth == SampleType::U8 ? std::floor(v) : v;
+    };
     parallelFor(static_cast<size_t>(w + h - 1), [&](size_t line) {
         const int x = std::min(static_cast<int>(line), w - 1), y = static_cast<int>(line) - x;
         const int count = std::min(x + 1, h - y);
         const auto sample = [&](int j) {
-            const auto p = win.at(result.x0 + x - j, result.y0 + y + j);
-            return map(p, [](float v) { return static_cast<float>(strokeByte(v)); });
+            const auto p = win.at(result.x0 + x - j - shift, result.y0 + y + j - shift);
+            return map(p, [depth](float v) { return depth == SampleType::U8 ? static_cast<float>(strokeByte(v)) : 255 * v; });
         };
         std::vector<Px> sums(static_cast<size_t>(length));
         Px first{}, second{};
@@ -2295,33 +2303,43 @@ Win pastelStrokes(const Win& win, int length)
             auto& previous = sums[j % length];
             for (size_t c = 0; c < 3; ++c) {
                 first[c] += enter[c];
-                second[c] += first[c] - previous[c];
-                previous[c] = first[c];
+                const float value = average(first[c]);
+                second[c] += value - previous[c];
+                previous[c] = value;
                 first[c] -= leave[c];
             }
             const int pos = j + 1 - length;
             if (pos >= 0)
-                result.c[static_cast<size_t>(y + pos) * w + (x - pos)] = map(second, [area](float v) { return v / area; });
+                result.c[static_cast<size_t>(y + pos) * w + (x - pos)] = map(second, average);
         }
     });
     return result;
 }
 
-void roughPastels(Win& win, const Effect& e)
+void roughPastels(Win& win, const Effect& e, SampleType depth)
 {
     const GalleryRelief relief(e);
     if (relief.light.empty()) return;
-    const auto strokes = pastelStrokes(win, 9 + toInt(std::round(e.get("strokeLength"))));
-    const float detail = e.get("strokeDetail") / 2;
+    const auto strokes = pastelStrokes(win, pastelLength(e), depth);
+    const float detail = std::round(e.get("strokeDetail")) / 2;
     each(win, [&](size_t i, int x, int y) {
-        const float amount = clamp01(relief(x, y) / 85);
+        const float amount = std::clamp(relief(x, y) * 3, 0.f, 255.f);
         if (amount == 0) return;
         const size_t j = static_cast<size_t>(y - strokes.y0) * strokes.w + (x - strokes.x0);
         for (size_t c = 0; c < 3; ++c) {
-            const auto slope = [&](size_t k) { return strokes.c[k - 1][c] - strokes.c[k + 1][c]; };
-            const float edge = slope(j - strokes.w) + slope(j) + slope(j + strokes.w);
-            const float pigment = clamp01((1.44f * (strokes.c[j][c] + detail * edge) - 50) / 255);
-            win.c[i][c] = std::lerp(win.c[i][c], pigment, amount);
+            // Le détail pondère chaque colonne avant la soustraction.
+            const auto column = [&](size_t k) {
+                const float v = detail * (strokes.c[k - strokes.w][c] + strokes.c[k][c] + strokes.c[k + strokes.w][c]);
+                return depth == SampleType::U8 ? std::round(v) : v;
+            };
+            const float v = strokes.c[j][c] + column(j - 1) - column(j + 1);
+            if (depth == SampleType::U8) {
+                const int pigment = pigmentGain(pigmentGain(toInt(v)), 51);
+                win.c[i][c] = galleryMixByte(strokeByte(win.c[i][c]), pigment, toInt(std::round(amount))) / 255.f;
+            } else {
+                const float pigment = clamp01((1.44f * v - 51) / 255);
+                win.c[i][c] = std::lerp(win.c[i][c], pigment, amount / 255);
+            }
         }
     });
 }
@@ -3005,7 +3023,9 @@ int reach(const std::vector<Effect>& effects)
         case Grain:
         case Texturizer:
         case Craquelure: r = 0; break;
-        case RoughPastels: r = g("relief") == 0 ? 0 : 9 + toInt(std::round(g("strokeLength"))); break;
+        case RoughPastels:
+            if (g("relief") > 0) r = pastelLength(e) | 1;
+            break;
         case ConteCrayon: r = 2; break;
         case NeonGlow: {
             const int size = toInt(std::round(std::abs(g("glowSize"))));
@@ -3085,7 +3105,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
     case PaletteKnife: paletteKnife(win, e); break;
     case PlasticWrap: plasticWrap(win, e, bounds); break;
     case PosterEdges: posterEdges(win, e); break;
-    case RoughPastels: roughPastels(win, e); break;
+    case RoughPastels: roughPastels(win, e, sample); break;
     case SmudgeStick: {
         lineBlur3(win.c, w, h, {1, 1}, toSize(g("strokeLength") * 1.5f));
         const float area = g("highlightArea"), inten = g("intensity");

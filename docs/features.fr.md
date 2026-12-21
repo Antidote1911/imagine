@@ -1017,7 +1017,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   le grain du grès. Les dix derniers niveaux de relief renforcent les ombres et les hautes
   lumières par paliers de plus en plus marqués. Imagine calcule ses propres motifs.
   La position des fils et du grain peut donc différer de celle de Photoshop.
-  Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
+  Pastels dépose des traits diagonaux sur une face du relief. Leur longueur règle
+  l’étalement du pigment. Le détail accentue la différence de ton entre les deux
+  côtés du trait. À relief nul, l’image reste intacte. En 16 et 32 bits, les traits
+  conservent les nuances intermédiaires.
   Dans Sous-couche en RVB 8 bits, le pinceau retient le ton le plus fréquent.
   La couverture détermine la zone de comparaison avec les tons voisins. Plus le ton
   choisi s’écarte de leur moyenne, plus le papier est visible. Un aplat reste uni.

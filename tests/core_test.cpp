@@ -21913,7 +21913,7 @@ void testFilterGallery()
     // Mire RVB de dimensions impaires. Les ruptures de pente traversent
     // les quatre bords et les centiles tombent entre deux pixels.
     {
-        const auto strokes = [](const g::Effect& e) {
+        const auto strokes = [](const g::Effect& e, int top = 8) {
             img::FloatImage p(31 * 23 * 4, 0.25f);
             for (int y = 0; y < 23; ++y)
                 for (int x = 0; x < 31; ++x) {
@@ -21922,7 +21922,7 @@ void testFilterGallery()
                     p[i + 1] = static_cast<float>((13 * x + 9 * y + 65) % 256) / 255;
                     p[i + 2] = static_cast<float>((x * y + 31) % 256) / 255;
                 }
-            g::apply({e}, p, 31, 23, -15, 8, {-15, 8, 31, 23});
+            g::apply({e}, p, 31, 23, -15, top, {-15, top, 31, 23});
             return [p](int x, int y) {
                 const int i = 4 * (31 * y + x);
                 CHECK(p[i + 3] == 0.25f);
@@ -21931,6 +21931,22 @@ void testFilterGallery()
                 return rgb;
             };
         };
+        // Trois bandes horizontales isolent le pigment au sommet de
+        // chaque strie. Détail impair, trait décalé et relief partiel.
+        auto pastel = g::makeEffect(g::find("roughPastels"));
+        CHECK(pastel.setTexture(3, 3, {0, 0, 0, 10, 10, 10, 200, 200, 200}));
+        pastel.set("relief", 50);
+        CHECK((strokes(pastel, 0)(0, 0) == std::array{0, 20, 0}));
+        pastel.set("strokeDetail", 3);
+        CHECK((strokes(pastel, 0)(15, 12) == std::array{119, 0, 44}));
+        pastel.set("strokeDetail", 4);
+        pastel.set("strokeLength", 1);
+        CHECK(g::reach({pastel}) == 11);
+        CHECK((strokes(pastel, 0)(8, 15) == std::array{94, 184, 0}));
+        pastel.set("strokeLength", 6);
+        pastel.set("relief", 1);
+        CHECK((strokes(pastel, 0)(15, 12) == std::array{64, 94, 176}));
+
         auto ink = g::makeEffect(g::find("inkOutlines"));
         const auto normal = strokes(ink);
         CHECK((normal(0, 14) == std::array{0, 21, 3}));
@@ -22986,6 +23002,15 @@ void testFilterGallery()
         CHECK(p != src && inverse != src);
         for (size_t i = 0; i < p.size(); ++i)
             CHECK(p[i] == src[i] || inverse[i] == src[i]);
+        CHECK(e.setTexture(1, 3, {0, 10, 200}));
+        e.set("invert", 0);
+        e.set("relief", 50);
+        for (auto depth : {img::SampleType::U16, img::SampleType::F32}) {
+            img::FloatImage swatch{120.f / 255, 120.25f / 255, 120.5f / 255, 0.6f};
+            g::apply({e}, swatch, 1, 1, 0, 0, {0, 0, 1, 1}, depth);
+            CHECK(swatch[1] - swatch[0] > 0.3f / 255 && swatch[2] - swatch[1] > 0.3f / 255);
+            CHECK(swatch[3] == 0.6f);
+        }
     }
     // Sous-couche ne marque pas les aplats. Sans relief, la couverture
     // élargit la transition sans effacer le bord de la marche.
@@ -23060,6 +23085,12 @@ void testFilterGallery()
             e.set("light", 7);
         }
         checkTile(e);
+        if (e.filter == g::find("roughPastels")) {
+            e.set("strokeLength", 3);
+            e.set("strokeDetail", 7);
+            CHECK(e.setTexture(1, 3, {10, 200, 0}));
+            checkTile(e);
+        }
         if (e.filter == g::find("glass")) {
             CHECK(e.setTexture(3, 2, {0, 255, 70, 180, 120, 0}));
             e.set("distortion", 1);
