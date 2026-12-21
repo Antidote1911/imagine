@@ -8375,12 +8375,12 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
     const img::Document& doc = s->doc();
     const double dpi = std::max(1.0, doc.resolution);
     // Du bas vers le haut : le dernier calque « default » donne les variantes ; les fichiers des calques du haut d'abord
-    std::optional<std::vector<img::web::AssetDefault>> defaults;
+    std::vector<img::web::AssetDefault> variants;
     std::vector<std::vector<std::pair<int, img::web::AssetSpec>>> byLayer;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const img::Layer& l = doc.layer(i);
         if (auto d = img::web::parseAssetDefaults(l.name, dpi)) {
-            defaults = std::move(d);
+            variants = std::move(*d);
             continue;
         }
         if (l.adjustment || l.filterLayer) continue;
@@ -8388,7 +8388,7 @@ QStringList MainWindow::generateImageAssets(Session* s, const QString& given, QS
         for (img::web::AssetSpec& spec : img::web::parseAssetName(l.name, dpi)) specs.emplace_back(i, std::move(spec));
         byLayer.push_back(std::move(specs));
     }
-    const std::vector<img::web::AssetDefault> variants = defaults && !defaults->empty() ? *defaults : std::vector<img::web::AssetDefault>{{}};
+    if (variants.empty()) variants.emplace_back();
     QSet<QString> written;
     const QDir root(dir);
     for (auto layer = byLayer.rbegin(); layer != byLayer.rend(); ++layer)
