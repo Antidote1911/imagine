@@ -3667,6 +3667,56 @@ private slots:
         QVERIFY(darker > 0);
     }
 
+    void healingPreview()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(144, 64, true);
+        QTRY_VERIFY(c->width() > 100);
+        auto* s = c->session();
+        auto& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 144, 64}, {180, 180, 180, 255});
+        d.layer(0).pixels.fillRect({0, 0, 64, 64}, {45, 45, 45, 255});
+        for (int x : {82, 110}) d.layer(0).pixels.fillRect({x - 2, 30, 5, 5}, {20, 20, 20, 255});
+        s->notifyPixels(s->docRect());
+        s->commit(QStringLiteral("Pinceau"));
+        const int steps = s->history().index();
+        w.setTool(Tool::Healing);
+        w.tools().heal.brush.size = 18;
+        w.tools().heal.brush.hardness = 1;
+        const auto at = [&](int x) { return c->fromDoc({double(x), 32}).toPoint(); };
+        const auto gray = [&](int x) { return d.layer(0).pixels.pixel(x, 32).r; };
+        QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, at(17));
+        QTest::mousePress(c, Qt::LeftButton, {}, at(82));
+        QTRY_VERIFY_WITH_TIMEOUT(std::abs(gray(82) - 180) <= 4, 1500);
+        QCOMPARE(gray(110), 20);
+        QTest::mouseMove(c, at(110));
+        QTRY_VERIFY_WITH_TIMEOUT(std::abs(gray(110) - 180) <= 4, 1500);
+        QCOMPARE(s->history().index(), steps);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(110));
+        QCOMPARE(s->history().index(), steps + 1);
+        const auto result = d.layer(0).pixels;
+        s->undo();
+        QCOMPARE(gray(82), 20);
+        QCOMPARE(gray(110), 20);
+        // Le même geste sans attendre l’aperçu donne les mêmes pixels après le relâchement.
+        QTest::mousePress(c, Qt::LeftButton, {}, at(82));
+        QTest::mouseMove(c, at(110));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(110));
+        QTest::qWait(40);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 144; ++x)
+                QCOMPARE(d.layer(0).pixels.pixel(x, y), result.pixel(x, y));
+        s->undo();
+        w.tools().heal.replace = true;
+        QTest::mousePress(c, Qt::LeftButton, {}, at(82));
+        QTRY_COMPARE_WITH_TIMEOUT(gray(82), 45, 1500);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(82));
+        QCOMPARE(gray(82), 45);
+    }
+
     void spotHealing()
     {
         MainWindow w;

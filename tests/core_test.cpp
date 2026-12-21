@@ -10622,6 +10622,12 @@ static void testHeal()
     CHECK(!img::healStroke(layer, before, cov, source, img::BlendMode::Normal, false, false, {0, 0, 100, 60}).empty());
     const int a = layer.pixels.pixel(70, 30).r, b = layer.pixels.pixel(71, 30).r;
     CHECK(std::abs((a + b) / 2 - 200) <= 6 && std::abs(a - b) >= 15);
+    // Aperçu sur grille réduite : seule la lumière est interpolée, le damier reste à pleine résolution.
+    img::Plane preview = before;
+    CHECK(!img::healStroke(preview, before, cov, source, img::BlendMode::Normal, false, false, {0, 0, 100, 60}, 100).empty());
+    const int pa = preview.pixelAt(70, 30).r, pb = preview.pixelAt(71, 30).r;
+    CHECK(std::abs((pa + pb) / 2 - 200) <= 6 && std::abs(pa - pb) >= 15);
+    CHECK(preview.pixelAt(59, 30) == before.pixelAt(59, 30));
     // Correcteur localisé : une tache sur un fond uni disparaît, par proximité comme par création de texture
     for (img::SpotType type : {img::SpotType::ContentAware, img::SpotType::ProximityMatch, img::SpotType::CreateTexture}) {
         img::Layer spot;

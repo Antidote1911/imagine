@@ -708,8 +708,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Spot Healing Brush: the stroke is filled from around it (Content-Aware, Create Texture or Proximity Match)
   and blended in. In Content-Aware mode, a single click on an opaque texture continues its pattern
   when it repeats exactly around the repair.
-- Healing Brush: Alt+click sets the source (shared with the Clone Stamp); the copied texture takes the colour
-  and lighting around the stroke (Poisson blending, from PhotoCraft); Replace mode, Aligned, Sample
+- **Healing Brush**. Alt+click sets the source shared with the Clone Stamp. As you paint,
+  the copied texture takes on the surrounding colour and lighting. On release, Imagine blends
+  the entire stroke at full resolution. **Replace** keeps the original source colours.
+  The tool also offers **Aligned** and **Sample** options.
 - Patch: lasso a selection, then drag it to repair it from elsewhere (Source) or to copy it there
   (Destination), blended in. In Normal mode, the preview keeps full-resolution texture as you drag.
   For large selections, it estimates the lighting adjustment first and runs the full calculation on release.

@@ -280,10 +280,13 @@ Rect applyCoverage(Plane& layer, const Plane& before, Rect g, const std::vector<
     return changed;
 }
 
+std::vector<float> blendPatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
+                              const std::vector<uint8_t>& mask, int previewCells);
+
 } // namespace
 
 Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
-                bool keepAlpha, Rect clip)
+                bool keepAlpha, Rect clip, int previewCells)
 {
     const Rect covered = tightBounds(coverage, clip);
     if (covered.empty()) return {};
@@ -304,9 +307,9 @@ Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const 
             cov[i] = coverage.pixelAt(X, Y).a / 255.0f;
             mask[i] = cov[i] > 0 && src[(i + 1) * ch - 1] > 0;
         }
-    std::vector<float> healed = replace ? src : seamlessClone(w, h, static_cast<int>(ch), src, dst, mask);
+    std::vector<float> healed = replace ? std::move(src) : blendPatch(w, h, ch, src, std::move(dst), mask, previewCells);
     for (size_t i = 0; i < n; ++i)
-        if (src[(i + 1) * ch - 1] <= 0) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
+        if (!mask[i]) std::fill_n(&healed[i * ch], ch, 0.0f); // pas de source : rien à poser
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, mode);
 }
 
@@ -689,6 +692,15 @@ std::vector<float> coarsePatch(int w, int h, size_t ch, const std::vector<float>
     return dst;
 }
 
+std::vector<float> blendPatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
+                              const std::vector<uint8_t>& mask, int previewCells)
+{
+    const size_t n = mask.size();
+    const int step = previewCells > 0 ? std::clamp(int(std::ceil(std::sqrt(double(n) / previewCells))), 1, 64) : 1;
+    return step == 1 ? seamlessClone(w, h, int(ch), src, dst, mask)
+                     : coarsePatch(w, h, ch, src, std::move(dst), mask, step);
+}
+
 } // namespace
 
 Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha, int previewCells)
@@ -719,9 +731,7 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
             cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
             mask[i] = cov[i] > 0;
         }
-    const int step = previewCells > 0 ? std::clamp(int(std::ceil(std::sqrt(double(n) / previewCells))), 1, 64) : 1;
-    const auto healed = step == 1 ? seamlessClone(w, h, int(ch), src, dst, mask)
-                                  : coarsePatch(w, h, ch, src, std::move(dst), mask, step);
+    const auto healed = blendPatch(w, h, ch, src, std::move(dst), mask, previewCells);
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
 }
 

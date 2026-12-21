@@ -122,8 +122,9 @@ Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const Pix
 // opacité et sélection comprises), la source est clonée sans raccord sur before (le calque d'avant le trait), puis
 // composée sur before selon mode et la couverture. replace : la source telle quelle, sans correction (mode
 // « Remplacer »). keepAlpha : pixels transparents verrouillés. Le résultat est écrit dans layer ; rend la zone.
+// previewCells borne la grille du raccord pendant le geste. Zéro donne la réparation exacte.
 Rect healStroke(Plane& layer, const Plane& before, const Plane& coverage, const PixelSource& source, BlendMode mode, bool replace,
-                bool keepAlpha, Rect clip);
+                bool keepAlpha, Rect clip, int previewCells = 0);
 
 // Edition › Remplissage d'après le contenu… (règles de PhotoCraft, cmd/edit_menu_cmds/content_aware.rs) : ce que
 // l'espace de travail demande. La zone de remplissage est la sélection, puis les retouches du Lasso dans l'ordre ; la zone

@@ -1043,6 +1043,9 @@ private:
     void paintThrough(const img::SmoothPoint& p); // passe par le lissage
     void beginPaint(img::Layer* layer, QPointF docPos, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
     img::Rect paintStep(float x, float y, float p);
+    void showPaintChange(img::Rect changed);
+    void previewHealing();
+    img::Rect applyHealing(img::Plane& target, img::Rect clip, int previewCells);
     void finishPaint(bool commit);
     void paintSegment(float x, float y, float p); // prolonge le trait jusqu'à (x, y)
     std::optional<img::ArtHistoryStroke> art_; // Forme d'historique artistique
@@ -1060,7 +1063,9 @@ private:
         bool spot = false;
         bool remove = false; // outil Retirer : le trait peint mask, montré en incrustation
         bool singlePoint = true; // Correcteur localisé : un seul clic peut prolonger un carreau périodique
+        img::Rect pending{}, previewed{}; // partie récente du masque, puis pixels à rafraîchir au relâchement
     };
+    QTimer healPreview_;
     std::optional<Heal> heal_;
     // Outil Retirer, « Supprimer après chaque trait » décoché : les traits attendent Entrée, pour le calque où ils ont
     // été peints

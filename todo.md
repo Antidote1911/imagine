@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correcteur.**
+**Prochain point photo — Source de duplication.**
 
-- [ ] Montrer le raccord de couleur et d’éclairage pendant le trait.
+- [ ] Actualiser l’incrustation pendant le trait si le masquage automatique est désactivé.
 
 ### Depuis la version 0.33.0
 
+- [x] Correcteur. Aperçu du raccord de lumière et de couleur pendant le trait.
+      Vérifications en série 112.
 - [x] Défilement. Les barres et les limites de la vue tiennent compte de la
       largeur affichée des pixels. Vérifications en série 111.
 - [x] Format des pixels. Historique, vues partagées et enregistrement dans les
@@ -675,8 +677,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       tourne uniquement autour de son centre. Page préc. et Page suiv. ne déplacent pas le point
       d’insertion. Le lissage Windows LCD ignore les sous-pixels et la 3D reste grisée.
 - [ ] Source de duplication. L’incrustation affiche l’image d’avant le trait.
-- [ ] Correcteur : la correction est calculée au relâchement (pendant le trait, la source est dupliquée telle
-      quelle)
+- [x] Correcteur. Le raccord s’affiche pendant le trait. Au relâchement, le calcul
+      complet repart des pixels d’origine et crée une seule étape d’historique.
 - [ ] Contenu pris en compte (Remplir) : même méthode que PhotoCraft (PatchMatch à plusieurs échelles, pièces de
       7 × 7, vote pondéré, adaptation des couleurs), écrite plus simplement : pas de traitement particulier des trous
       fins (l'espace de travail Remplissage d'après le contenu a les variantes tournées, mises à l'échelle et en miroir)
@@ -4721,6 +4723,20 @@ Dans les autres cas, la première est la table composite.
 - Essais sur une image de 4 000 × 200 aux rapports 2, 0,5 et 1,4587. Les
   deux butées, le déplacement de la barre, le retour aux bords de l’image,
   le retour aux pixels carrés et la réduction à 5 % sont couverts.
+
+**Série 112.** Correcteur pendant le trait.
+
+- Le pinceau peint le masque du trait. Les mouvements se regroupent sur
+  16 ms. L’aperçu calcule le raccord autour de la dernière portion du trait.
+  Au-delà de 4 096 pixels, il réduit la grille du raccord de lumière et
+  conserve la texture et la couverture à pleine résolution.
+- Au relâchement, l’image d’origine est restaurée avant le calcul exact du
+  trait entier. L’aperçu en attente est arrêté. Le mode Remplacer conserve
+  la couleur de la source dès l’aperçu.
+- Sur une mire de 144 × 64, deux taches de niveau 20 retrouvent le gris 180
+  du fond pendant le geste, avec une source de niveau 45. Un geste rapide
+  donne les mêmes 9 216 pixels. Une seule annulation restaure les deux taches.
+  Le test du moteur conserve le damier lors du raccord sur grille réduite.
 
 ### PSD et PSB, ce qui reste
 

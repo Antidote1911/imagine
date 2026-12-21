@@ -299,6 +299,9 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         // Le zoom double en un peu plus d'une demi-seconde
         zoomToolAt(zoom_ * std::pow(2.0, (zoomOutGesture_ ? -16.0 : 16.0) / 600.0), zoomPress_);
     });
+    healPreview_.setSingleShot(true);
+    healPreview_.setInterval(16);
+    connect(&healPreview_, &QTimer::timeout, this, &CanvasWidget::previewHealing);
     // Aérographe : pointeur immobile, le trait continue de s'accumuler
     airTimer_.setInterval(25);
     connect(&airTimer_, &QTimer::timeout, this, [this] {
@@ -308,7 +311,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             return;
         }
         const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
-        session_->notifyPixels(toQRect(stroke_ ? stroke_->advanceTime(ms) : retouch_->advanceTime(ms)));
+        showPaintChange(stroke_ ? stroke_->advanceTime(ms) : retouch_->advanceTime(ms));
     });
     // Rattrapage du trait : le pointeur arrêté, le pinceau continue d'avancer avec le temps
     smoothTimer_.setInterval(16);
@@ -2797,20 +2800,17 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         strokeErases_ = false;
         strokeLabel_ = healing ? tr("Correcteur") : tr("Tampon de duplication");
         if (healing) {
-            // Pendant le trait, la source est dupliquée telle quelle ; au relâchement, elle est corrigée d'après les
-            // pixels d'avant le trait, sur la couverture du trait (relevée sur un calque à part)
-            img::BrushSettings shape = brush;
-            shape.mode = img::BlendMode::Normal;
+            // Le pinceau ne peint que la couverture. L’aperçu et le raccord final lisent la même source figée.
             brush.mode = img::BlendMode::Normal;
-            heal_.emplace(Heal{*destination, img::Plane{}, source, std::nullopt, false, false});
-            heal_->coverage.emplace(heal_->mask, shape, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
-            heal_->coverage->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure));
+            heal_.emplace(Heal{*destination, img::Plane{}, std::move(source), std::nullopt});
+            stroke_.emplace(heal_->mask, brush, img::Rgba8{255, 255, 255, 255}, false, session_->doc().bounds(), session_->doc().selection());
+        } else {
+            stroke_.emplace(*destination, brush, img::Rgba8{0, 0, 0, 255}, false, session_->doc().bounds(), session_->doc().selection());
+            stroke_->setSource(std::move(source));
+            stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
         }
-        stroke_.emplace(*destination, brush, img::Rgba8{0, 0, 0, 255}, false, session_->doc().bounds(), session_->doc().selection());
-        stroke_->setSource(std::move(source));
-        stroke_->setPreserveTransparency(!mask && layer->transparencyLocked());
         drag_ = Drag::Paint;
-        session_->notifyPixels(toQRect(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure))));
+        showPaintChange(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)));
         if (brush.buildUp) airTimer_.start();
         return;
     }
@@ -3288,6 +3288,39 @@ QPointF CanvasWidget::constrainStroke(QPointF p, bool shift)
     return o + *strokeAxis_->dir * QPointF::dotProduct(d, *strokeAxis_->dir);
 }
 
+void CanvasWidget::showPaintChange(img::Rect changed)
+{
+    if (!heal_ || heal_->spot || heal_->remove) return session_->notifyPixels(toQRect(changed));
+    if (changed.empty()) return;
+    heal_->pending = heal_->pending.united(changed);
+    if (!healPreview_.isActive()) healPreview_.start();
+}
+
+img::Rect CanvasWidget::applyHealing(img::Plane& target, img::Rect clip, int previewCells)
+{
+    const HealSettings& h = tools_->heal;
+    const auto* layer = session_->doc().activeLayer();
+    const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
+    const auto mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
+    return img::healStroke(target, heal_->before, heal_->mask, heal_->source, mode, h.replace, keepAlpha, clip, previewCells);
+}
+
+void CanvasWidget::previewHealing()
+{
+    if (!heal_ || heal_->spot || heal_->remove || drag_ != Drag::Paint) return;
+    img::Plane* target = session_->paintTarget();
+    if (!target || heal_->pending.empty()) return;
+    // Regrouper les événements d’une trame. Sur un long trait, ne recalculer que les nouveaux
+    // tampons et leur voisinage. La grille réduite ne sert qu’au raccord de lumière.
+    const auto r = heal_->pending;
+    heal_->pending = {};
+    const int pad = std::clamp(int(tools_->heal.brush.size), 16, 128);
+    const auto clip = img::Rect{r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad}.intersected(session_->doc().bounds());
+    const auto changed = applyHealing(*target, clip, 4096);
+    heal_->previewed = heal_->previewed.united(changed);
+    if (!changed.empty()) session_->notifyPixels(toQRect(changed));
+}
+
 void CanvasWidget::finishPaint(bool commit)
 {
     diagnostics::record("paint.finish", session_, tools_);
@@ -3312,7 +3345,8 @@ void CanvasWidget::finishPaint(bool commit)
         session_->notifyPixels(toQRect(art_->finish()));
         art_.reset();
     }
-    if (stroke_) session_->notifyPixels(toQRect(stroke_->finish()));
+    if (stroke_) showPaintChange(stroke_->finish());
+    healPreview_.stop();
     stroke_.reset();
     retouch_.reset();
     if (heal_ && heal_->remove) {
@@ -3327,9 +3361,9 @@ void CanvasWidget::finishPaint(bool commit)
             cloneOffset_.reset();
             return;
         }
-        const img::Layer* layer = session_->doc().activeLayer();
-        const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
         if (heal_->spot) {
+            const img::Layer* layer = session_->doc().activeLayer();
+            const bool keepAlpha = layer && !session_->grayTarget() && layer->transparencyLocked();
             const SpotHealSettings& sh = tools_->spotHeal;
             const img::BlendMode mode = usableMode(sh.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
             // L'aperçu du trait s'efface, valeurs exactes comprises
@@ -3339,10 +3373,10 @@ void CanvasWidget::finishPaint(bool commit)
                           session_->doc().bounds(), heal_->singlePoint);
             session_->notifyPixels(toQRect(all));
         } else {
-            const HealSettings& h = tools_->heal;
-            const img::BlendMode mode = usableMode(h.brush.mode, session_->targetHasTransparency(), !session_->grayTarget());
-            session_->notifyPixels(toQRect(img::healStroke(*target, heal_->before, heal_->mask, heal_->source, mode, h.replace,
-                                                           keepAlpha, session_->doc().bounds())));
+            // Le raccord définitif repart intégralement des pixels d’origine, même en 16 et 32 bits.
+            if (!heal_->previewed.empty()) target->pixels = heal_->before.pixels;
+            const auto changed = applyHealing(*target, session_->doc().bounds(), 0);
+            session_->notifyPixels(toQRect(changed.united(heal_->previewed)));
         }
         heal_.reset();
     }
@@ -3363,10 +3397,10 @@ img::Rect CanvasWidget::paintStep(float x, float y, float p)
 
 void CanvasWidget::paintSegment(float x, float y, float p)
 {
-    session_->notifyPixels(toQRect(paintStep(x, y, p)));
+    showPaintChange(paintStep(x, y, p));
     const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
-        session_->notifyPixels(toQRect(stroke_->advanceTime(ms)));
+        showPaintChange(stroke_->advanceTime(ms));
         if (!airTimer_.isActive()) airTimer_.start();
     }
     if (retouch_) session_->notifyPixels(toQRect(retouch_->advanceTime(ms)));

@@ -773,9 +773,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ou correspondance de l'approximation) et fondu dans l'image.
   En mode Contenu pris en compte, un clic sur une texture opaque régulière prolonge le motif quand il se répète
   exactement autour de la zone à corriger.
-- Correcteur : Alt + clic pose la source (commune avec le Tampon de duplication) ; la texture dupliquée prend
-  la couleur et l'éclairage autour du trait (fusion de Poisson, reprise de PhotoCraft) ; mode Remplacer,
-  Aligné, Echantillon
+- **Correcteur**. Alt + clic pose la source, commune avec le Tampon de duplication. La texture
+  copiée prend la couleur et l’éclairage du voisinage pendant le trait. Au relâchement,
+  Imagine recalcule le raccord sur tout le trait à pleine résolution. **Remplacer** garde
+  les couleurs de la source. Vous pouvez aussi régler **Aligné** et **Échantillon**.
 - Pièce : sélection au lasso, puis glisser la sélection pour la réparer avec un autre endroit (Source) ou
   la dupliquer là (Destination), fondue dans l’image. En mode Normal, l’aperçu conserve la texture
   à pleine résolution pendant le glisser. Pour les grandes sélections, le raccord de lumière est
