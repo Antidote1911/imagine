@@ -176,8 +176,21 @@ void CanvasWidget::startContentMovePreview()
     camWorker_ = std::make_shared<CamWorker>();
     // Le destructeur du travailleur attend le fil avant de libérer son témoin d'arrêt.
     camWorker_->thread = std::thread([this, serial, cancel = &camWorker_->cancel, in = std::move(*in)] {
+        auto draft = std::make_shared<img::Plane>(in.target);
+        const auto first = img::previewContentMove(*draft, in.selection, in.canvas, in.move, in.keepAlpha, in.sample, cancel);
+        auto move = in.move;
+        if (!first.empty() && !*cancel) {
+            QMetaObject::invokeMethod(this, [this, serial, draft, first] {
+                if (!camBox_ || serial != camSerial_) return;
+                session_->showContentMovePreview(*draft, first);
+                camShown_ = true;
+                update();
+            }, Qt::QueuedConnection);
+            // Reprendre les pixels d'origine et la marge de la commande de validation.
+            move.margin = img::ContentMove{}.margin;
+        }
         auto result = std::make_shared<img::Plane>(in.target);
-        const img::Rect changed = img::contentAwareMove(*result, in.selection, in.canvas, in.move, in.keepAlpha, in.sample, cancel);
+        const img::Rect changed = img::contentAwareMove(*result, in.selection, in.canvas, move, in.keepAlpha, in.sample, cancel);
         QMetaObject::invokeMethod(this, [this, serial, result, changed] { contentMovePreviewDone(serial, result, changed); }, Qt::QueuedConnection);
     });
 }
@@ -190,7 +203,11 @@ void CanvasWidget::contentMovePreviewDone(uint64_t serial, std::shared_ptr<img::
         startContentMovePreview();
         return;
     }
-    if (!camBox_ || serial != camSerial_ || changed.empty()) return;
+    if (!camBox_ || serial != camSerial_) return;
+    if (changed.empty()) {
+        hideContentMovePreview();
+        return;
+    }
     session_->showContentMovePreview(*result, changed);
     camShown_ = true;
     update();

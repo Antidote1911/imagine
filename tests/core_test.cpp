@@ -10613,6 +10613,31 @@ static void testContentMove()
     green.pixels.fillRect({400, 0, 400, 600}, {40, 160, 60, 255});
     board(green);
     const img::Mask sel = img::Mask::rect(800, 600, {120, 120, 40, 40});
+    // Réduction pour les grandes sélections. La zone exacte est conservée au retour,
+    // y compris avec une rotation, une forme non rectangulaire et des fenêtres éloignées.
+    {
+        const img::Rect frame{0, 0, 430, 170};
+        const auto ellipse = img::Mask::ellipse(frame.w, frame.h, 26, 30, 106, 90, true);
+        img::Plane original;
+        original.pixels.fillRect(frame, {90, 90, 90, 255});
+        original.pixels.fillRect({52, 48, 28, 24}, {225, 15, 25, 255});
+        for (bool extend : {false, true}) {
+            img::ContentMove move{.dx = 285, .dy = 25, .extend = extend, .rotate = extend ? 0. : 90.};
+            auto work = original;
+            CHECK(img::previewContentMove(work, ellipse, frame, move, false).empty());
+            const auto changed = img::previewContentMove(work, ellipse, frame, move, false, {}, nullptr, 1200);
+            CHECK(changed.contains(351, 85) && work.pixelAt(351, 85).r > 190);
+            CHECK((work.pixelAt(66, 60).r > 190) == extend);
+            CHECK(work.pixelAt(351, 85).a == 255);
+            CHECK(work.pixelAt(281, 85) == original.pixelAt(281, 85));
+            CHECK(work.pixelAt(324, 58) == original.pixelAt(324, 58));
+            CHECK(work.pixelAt(26, 30) == original.pixelAt(26, 30));
+        }
+        std::atomic<bool> stop{true};
+        auto work = original;
+        CHECK(img::previewContentMove(work, ellipse, frame, {.dx = 280}, false, {}, &stop, 1200).empty());
+        CHECK(work.pixelAt(66, 60) == original.pixelAt(66, 60));
+    }
     // Annuler après le dépôt, pendant la lecture de l'ancienne zone. Aucun des deux
     // changements partiels ne doit atteindre le calque.
     {

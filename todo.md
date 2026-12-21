@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 73
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 74
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Déplacement basé sur le contenu.**
+**Prochain point photo — Styles de calque.**
 
-- [ ] Pour les grandes sélections, afficher d’abord une version réduite
-      de l’aperçu de transformation, puis la remplacer par le calcul exact.
+- [ ] Conserver le réglage « Définir par défaut » de chaque effet après
+      la fermeture d’Imagine.
 
 ### Depuis la version 0.30.0
+
+- [x] Transformer en cas de dépôt. Pour une grande sélection, un premier
+      aperçu réduit précède le calcul complet. Vérifications en série 74.
 
 - [x] Déplacement basé sur le contenu. Les pixels suivent le pointeur et
       Échap annule le glisser. Les calculs dépassés sont interrompus dans
@@ -567,8 +570,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       PhotoCraft
 - [x] Déplacement basé sur le contenu. Copie sous le pointeur, annulation du glisser
       et interruption de l’aperçu quand le cadre de transformation change.
-- [ ] Transformer en cas de dépôt. L’aperçu utilise encore la pleine résolution avec une marge de 48 px.
-      Restent la première passe réduite et le calcul exact pour les sélections dépassant 256 × 256 pixels.
+- [x] Transformer en cas de dépôt. Au-delà de 65 536 pixels dans la zone de départ
+      ou d’arrivée, l’application calcule une première approximation, puis le résultat exact.
 - [x] Échantillonnage de couleur. La pipette et les points partagent leur taille, indépendante de la
       Baguette magique. Les points suivent la perspective du recadrage et les changements de géométrie
       s’annulent avec l’image. Déplacer un point seul ne crée pas d’étape d’historique.
@@ -4146,6 +4149,20 @@ modifications restent provisoires jusqu’au terme du calcul.
 - Le test interrompt la lecture de la zone d’origine après la pose sur la cible.
   Les deux zones conservent leurs pixels. Un calcul annulé avant de commencer
   n’écrit rien non plus.
+
+**Série 74.** Transformer en cas de dépôt. La première passe des grandes
+sélections travaille sur une grille d’environ 25 600 pixels au maximum pour
+la zone la plus grande. Les deux fenêtres d’échantillonnage sont traitées
+séparément. Au retour, le masque en pleine résolution fixe les limites de
+la zone déplacée. Le second calcul repart des pixels d’origine.
+
+- Le test couvre une sélection elliptique déplacée, tournée et étendue,
+  ainsi que l’annulation du calcul et les petites sélections.
+- Essais de six tailles de grille sur trois déplacements, dont une rotation
+  de 90° et une symétrie tournée de 42°. Aucune modification hors des zones
+  attendues. La grille de 160 × 160 donne un premier rendu en 140, 324 et
+  155 ms sur cette mire. Les calculs complets prennent 185, 537 et 245 ms.
+  Le premier rendu est plus doux, en particulier sur les détails fins.
 
 ### PSD et PSB, ce qui reste
 

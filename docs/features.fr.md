@@ -776,6 +776,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Étendre laisse l’original en place.
   Avec Transformer en cas de dépôt, redimensionnez ou faites pivoter la zone dans son cadre. La modification
   du cadre interrompt le calcul de l’aperçu précédent. Entrée ou ✓ valide, Échap annule le déplacement.
+  Pour les grandes sélections, un premier aperçu plus doux s’affiche pendant le calcul du rendu complet.
   Dans une fenêtre étroite, les flèches font défiler les réglages. Annuler et Valider restent visibles à droite.
 - Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
 

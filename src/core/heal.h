@@ -89,6 +89,10 @@ ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const Cont
 // En cas d'annulation, la cible reste intacte, même pendant le remplissage de l'ancienne place.
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
                       const PixelSource& sample = {}, const std::atomic<bool>* cancel = nullptr);
+// Aperçu sur une grille réduite. Vide si les zones de départ et d'arrivée tiennent déjà
+// dans le budget ou si la réduction fait disparaître la sélection ou le déplacement.
+Rect previewContentMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
+                        const PixelSource& sample = {}, const std::atomic<bool>* cancel = nullptr, uint64_t maxPixels = 256 * 256);
 // La sélection après le déplacement : elle suit le contenu (décalée, ou transformée comme par Sélection ›
 // Transformer la sélection), seulement là où il est tombé sur l'image. Vide si rien n'y tombe.
 Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move);

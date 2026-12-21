@@ -1181,6 +1181,134 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
     return finish(changed.united(replacePixels(work, win, filled, hole, keepAlpha)));
 }
 
+namespace {
+
+// Points voisins du centre d'un pixel du modèle réduit, dans le document.
+struct MoveAxis {
+    int a, b;
+    float t;
+};
+
+MoveAxis moveAxis(int p, int extent, double scale)
+{
+    const double u = std::clamp((p + .5) / scale - .5, 0., double(extent - 1));
+    return {int(u), std::min(int(u) + 1, extent - 1), float(u - int(u))};
+}
+
+Mask reducedMoveSelection(const Mask& selection, Rect area, Rect small, double scale)
+{
+    // Ne visiter que les tuiles de la sélection, même si la destination est très éloignée.
+    Mask result(small.w, small.h);
+    const int top = int(area.y * scale), left = int(area.x * scale);
+    const int bottom = std::min(small.h, int(std::ceil(area.bottom() * scale)));
+    const int right = std::min(small.w, int(std::ceil(area.right() * scale)));
+    for (int ty = top / kTile; ty * kTile < bottom; ++ty) {
+        for (int tx = left / kTile; tx * kTile < right; ++tx) {
+            auto tile = std::make_shared<MaskTile>();
+            for (int y = std::max(top, ty * kTile); y < std::min(bottom, (ty + 1) * kTile); ++y) {
+                const auto row = moveAxis(y, selection.height(), scale);
+                for (int x = std::max(left, tx * kTile); x < std::min(right, (tx + 1) * kTile); ++x) {
+                    const auto col = moveAxis(x, selection.width(), scale);
+                    const auto across = [&](int r) { return selection.at(col.a, r) * (1 - col.t) + selection.at(col.b, r) * col.t; };
+                    tile->v[size_t(y % kTile) * kTile + x % kTile] = uint8_t(std::lround(across(row.a) * (1 - row.t) + across(row.b) * row.t));
+                }
+            }
+            result.setTile(tx, ty, std::move(tile));
+        }
+    }
+    result.normalize();
+    return result;
+}
+
+} // namespace
+
+Rect previewContentMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
+                        const PixelSource& sample, const std::atomic<bool>* cancel, uint64_t maxPixels)
+{
+    const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    MovePlan full;
+    if (stopped() || !maxPixels || canvas.x || canvas.y || planMove(selection, canvas, move, full) != ContentMoveCheck::Ok) return {};
+    const auto pixels = std::max(pixelCount(full.area), pixelCount(full.dest));
+    if (pixels <= maxPixels) return {};
+    // Au voisinage du seuil, réduire trop peu coûte parfois davantage que la
+    // commande complète. Garder la première passe sous le budget mesuré.
+    constexpr uint64_t draftPixels = 160 * 160;
+    const double f = std::sqrt(double(std::min(maxPixels, draftPixels)) / double(pixels));
+    const Rect small{0, 0, std::max(1, int(std::ceil(canvas.w * f))), std::max(1, int(std::ceil(canvas.h * f)))};
+    const Mask sel = reducedMoveSelection(selection, full.area, small, f);
+    ContentMove reduced = move;
+    reduced.margin = 48;
+    reduced.dx = int(std::lround(move.dx * f));
+    reduced.dy = int(std::lround(move.dy * f));
+    MovePlan plan;
+    if (stopped() || planMove(sel, small, reduced, plan) != ContentMoveCheck::Ok) return {};
+    const Canvas px(layer);
+    const size_t ch = px.channels();
+    const PixelSource source = sample ? sample : PixelSource::of(layer);
+    Plane mini;
+    if (layer.pixels.color()) mini.pixels.setColor(layer.pixels.color());
+    // Les deux fenêtres restent indépendantes. Ne pas allouer le rectangle qui les relie.
+    const auto window = [&](Rect r) { return Rect{r.x - 50, r.y - 50, r.w + 100, r.h + 100}.intersected(small); };
+    for (const Rect r : {window(plan.area), window(plan.dest)}) {
+        if (pixelCount(r) > kContentMovePixels) return {};
+        std::vector<uint8_t> all(r.w, 1);
+        std::vector<float> line(size_t(r.w) * ch);
+        for (int y = r.y; y < r.bottom(); ++y) {
+            if (stopped()) return {};
+            const auto v = moveAxis(y, canvas.h, f);
+            for (int x = r.x; x < r.right(); ++x) {
+                const auto u = moveAxis(x, canvas.w, f);
+                float* p = &line[size_t(x - r.x) * ch];
+                std::fill_n(p, ch, 0.f);
+                const auto add = [&](int sx, int sy, float weight) {
+                    float color[5];
+                    px.read(source, sx, sy, color);
+                    const float alpha = color[ch - 1] * weight;
+                    for (size_t c = 0; c + 1 < ch; ++c) p[c] += alpha * color[c];
+                    p[ch - 1] += alpha;
+                };
+                add(u.a, v.a, (1 - u.t) * (1 - v.t));
+                add(u.b, v.a, u.t * (1 - v.t));
+                add(u.a, v.b, (1 - u.t) * v.t);
+                add(u.b, v.b, u.t * v.t);
+                if (p[ch - 1] > 0)
+                    for (size_t c = 0; c + 1 < ch; ++c) p[c] /= p[ch - 1];
+            }
+            replacePixels(mini, {r.x, y, r.w, 1}, line, all, false);
+        }
+    }
+    if (contentAwareMove(mini, sel, small, reduced, false, {}, cancel).empty() || stopped()) return {};
+
+    // Revenir aux coordonnées exactes du document, y compris si l'arrondi du
+    // décalage sur la grille réduite a déplacé le centre de la transformation.
+    Homography shrink;
+    shrink.m[0] = shrink.m[4] = f;
+    const auto placed = plan.map.value_or(shiftBy(reduced.dx, reduced.dy)) * shrink * full.inv.value_or(shiftBy(-move.dx, -move.dy));
+    Plane result = layer;
+    Rect changed;
+    const auto restore = [&](Rect bounds, Rect sampled, const Homography& map, bool destination) {
+        std::vector<float> data(size_t(sampled.w) * sampled.h * ch);
+        px.read(mini, sampled, data.data());
+        for (int y = bounds.y; y < bounds.bottom(); y += 32) {
+            if (stopped()) return;
+            const Rect band{bounds.x, y, bounds.w, std::min(32, bounds.bottom() - y)};
+            const auto values = resampleContent(data, sampled, ch, map, band);
+            std::vector<uint8_t> mask(size_t(band.w) * band.h);
+            for (int yy = band.y; yy < band.bottom(); ++yy)
+                for (int x = band.x; x < band.right(); ++x) {
+                    const bool landed = landsAt(full, selection, move, x, yy);
+                    mask[size_t(yy - band.y) * band.w + x - band.x] = destination ? landed : !landed && selection.at(x, yy);
+                }
+            changed = changed.united(replacePixels(result, band, values, mask, keepAlpha));
+        }
+    };
+    restore(full.dest, window(plan.dest), placed, true);
+    if (!move.extend && !stopped()) restore(full.area, window(plan.area), shrink, false);
+    if (stopped()) return {};
+    layer.pixels = std::move(result.pixels);
+    return changed;
+}
+
 Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move)
 {
     MovePlan plan;

@@ -711,6 +711,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   With Transform On Drop, use the box to resize or rotate the content. Adjusting the box cancels the previous
   preview calculation. Enter or ✓ applies the move, Esc cancels it. In narrow windows, use the arrows to scroll.
   Cancel and Commit stay visible on the right.
+  For large selections, a softer preview appears first while Imagine computes the full-resolution result.
 - Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
 
 ## Editing, cropping and transforming
