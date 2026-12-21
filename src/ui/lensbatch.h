@@ -3,6 +3,7 @@
 // fichier enregistré sous le même nom dans le dossier de destination).
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -12,6 +13,7 @@ class QWidget;
 
 struct LensBatchSettings {
     QString input, output, profilePath;
+    QByteArray lensfunProfile; // une fiche complète, indépendante du cache réseau
     QString format = QStringLiteral("psd"); // jpg, png, psd, tif
     bool recursive = false;
     bool matchBest = true;                   // Correspondance du meilleur profil (focale EXIF)

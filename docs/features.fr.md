@@ -1235,7 +1235,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et gamma ou Compression des tons clairs
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
 - Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
-- Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP pour tout le dossier. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
+- Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP ou Lensfun pour tout le dossier.
+  **Rechercher en ligne** permet de choisir un profil Lensfun. Imagine garde ce profil avec les réglages
+  du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.
 - Panneau Actions : ensemble « Actions par défaut » ; Planche contact II : réglages enregistrés et relus
 
 ## Fichiers, exportation et impression

@@ -18886,6 +18886,18 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Rechercher en ligne</source>
+        <translation>Search Online</translation>
+    </message>
+    <message>
+        <source>Le profil Lensfun choisi est illisible.</source>
+        <translation>Cannot read the selected Lensfun profile.</translation>
+    </message>
+    <message>
+        <source>Le profil Lensfun ne s’applique pas au fichier « %1 ».</source>
+        <translation>Cannot apply the Lensfun profile to “%1”.</translation>
+    </message>
+    <message>
         <source>Aucune couleur</source>
         <translation>No Color</translation>
     </message>

@@ -1,5 +1,6 @@
 #include "lensbatch.h"
 #include "lensprofile.h"
+#include "lenssearch.h"
 #include <QMessageBox>
 
 #include "imageprocessor.h"
@@ -68,6 +69,7 @@ void LensBatchSettings::load()
     output = s.value(QStringLiteral("lensBatch/output")).toString();
     format = s.value(QStringLiteral("lensBatch/format"), format).toString();
     profilePath = s.value(QStringLiteral("lensBatch/profilePath")).toString();
+    lensfunProfile = s.value("lensBatch/lensfunProfile").toByteArray();
     recursive = s.value("lensBatch/recursive", false).toBool();
     matchBest = s.value(QStringLiteral("lensBatch/matchBest"), matchBest).toBool();
     distortion = s.value(QStringLiteral("lensBatch/distortion"), distortion).toBool();
@@ -84,6 +86,7 @@ void LensBatchSettings::save() const
     s.setValue(QStringLiteral("lensBatch/output"), output);
     s.setValue(QStringLiteral("lensBatch/format"), format);
     s.setValue(QStringLiteral("lensBatch/profilePath"), profilePath);
+    s.setValue("lensBatch/lensfunProfile", lensfunProfile);
     s.setValue("lensBatch/recursive", recursive);
     s.setValue(QStringLiteral("lensBatch/matchBest"), matchBest);
     s.setValue(QStringLiteral("lensBatch/distortion"), distortion);
@@ -100,7 +103,12 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         return;
     }
     img::LensCalibrations custom;
-    if (!st.matchBest && !st.profilePath.isEmpty()) {
+    if (!st.matchBest && !st.lensfunProfile.isEmpty()) {
+        if (!readLensProfile(st.lensfunProfile)) {
+            errors << QObject::tr("Le profil Lensfun choisi est illisible.");
+            return;
+        }
+    } else if (!st.matchBest && !st.profilePath.isEmpty()) {
         custom = readLensCalibrations(lensProfileBytes(st.profilePath));
         if (custom.empty()) { errors << QObject::tr("Profil LCP non pris en charge ou illisible."); return; }
     }
@@ -130,6 +138,12 @@ void runLensBatch(const LensBatchSettings& st, QStringList& written, QStringList
         if (st.matchBest) {
             const auto cam = cameraInfoForFile(path);
             if (cam.bestFocal() > 0) lc.profile = img::genericLensProfile(cam.bestFocal());
+        } else if (!st.lensfunProfile.isEmpty()) {
+            lc.profile = readLensProfile(st.lensfunProfile, cameraInfoForFile(path));
+            if (!lc.profile) {
+                errors << QObject::tr("Le profil Lensfun ne s’applique pas au fichier « %1 ».").arg(info.fileName());
+                continue;
+            }
         } else if (!custom.empty()) {
             const auto cam = cameraInfoForFile(path);
             lc.profile = img::interpolateLens(custom, cam.focal > 0 ? cam.focal : cam.focal35, cam.fNumber, cam.subjectDistance);
@@ -228,24 +242,56 @@ std::optional<LensBatchSettings> askLensBatch(QWidget* parent)
     root->addWidget(dest);
 
     auto* profile = new QGroupBox(QObject::tr("Profil de correction de l'objectif"));
-    auto* profileLayout = new QHBoxLayout(profile);
+    auto* profileLayout = new QVBoxLayout(profile);
     auto* match = new QCheckBox(QObject::tr("Correspondance du meilleur profil"));
     match->setObjectName(QStringLiteral("lensBatchMatchBest"));
     match->setChecked(st.matchBest);
-    auto* lcp = new QPushButton(QObject::tr("Choisir..."));
+    auto* buttonsRow = new QHBoxLayout;
+    auto* lcp = new QPushButton(QObject::tr("Choisir un profil d’objectif"));
     lcp->setObjectName("lensBatchProfile");
-    if (!st.profilePath.isEmpty()) lcp->setText(QFileInfo(st.profilePath).fileName());
+    auto* online = new QPushButton(QObject::tr("Rechercher en ligne"));
+    online->setObjectName("lensBatchOnline");
+    auto* selected = new QLabel;
+    selected->setTextFormat(Qt::PlainText);
+    selected->setObjectName("lensBatchSelection");
+    selected->setWordWrap(true);
+    const auto showProfile = [&] {
+        QString label;
+        if (!st.lensfunProfile.isEmpty()) {
+            const auto profile = readLensProfile(st.lensfunProfile);
+            label = profile ? QString::fromStdString(profile->name) : QObject::tr("Le profil Lensfun choisi est illisible.");
+        } else label = QFileInfo(st.profilePath).fileName();
+        selected->setText(label);
+        selected->setVisible(!label.isEmpty() && !match->isChecked());
+    };
+    QObject::connect(match, &QCheckBox::toggled, &dlg, showProfile);
+    showProfile();
     QObject::connect(lcp, &QPushButton::clicked, &dlg, [&] {
         const auto path = QFileDialog::getOpenFileName(&dlg, QObject::tr("Choisir un profil d’objectif"), st.profilePath, QObject::tr("Profils d’objectif (*.lcp *.LCP)"));
         if (path.isEmpty()) return;
         if (!loadLensProfile(path)) { QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Profil LCP non pris en charge ou illisible.")); return; }
         st.profilePath = path;
-        lcp->setText(QFileInfo(path).fileName());
+        st.lensfunProfile.clear();
         match->setChecked(false);
+        showProfile();
+    });
+    QObject::connect(online, &QPushButton::clicked, &dlg, [&] {
+        const auto xml = lensfun::choose(&dlg, {});
+        if (xml.isEmpty()) return;
+        if (!readLensProfile(xml)) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Le profil Lensfun choisi est illisible."));
+            return;
+        }
+        st.lensfunProfile = xml;
+        st.profilePath.clear();
+        match->setChecked(false);
+        showProfile();
     });
     profileLayout->addWidget(match);
-    profileLayout->addWidget(lcp);
-    profileLayout->addStretch();
+    buttonsRow->addWidget(lcp);
+    buttonsRow->addWidget(online);
+    profileLayout->addLayout(buttonsRow);
+    profileLayout->addWidget(selected);
     root->addWidget(profile);
 
     auto* options = new QGroupBox(QObject::tr("Options de correction"));

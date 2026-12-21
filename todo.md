@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 67
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 68
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correction de l’objectif par lots.**
+**Prochain point photo — Zone de mise au point.**
 
-- [ ] Permettre de choisir un profil Lensfun dans l’automatisation et le
-      recalculer pour chaque photo, même hors connexion.
+- [ ] Estimer automatiquement le bruit et la plage de netteté sur l’image
+      fusionnée. Conserver les retouches au pinceau quand ces réglages changent.
 
 ### Depuis la version 0.30.0
+
+- [x] Fichier › Automatisation › Correction de l’objectif. Choix d’un profil
+      Lensfun et adaptation aux EXIF de chaque fichier. Vérifications en série 68.
 
 - [x] Filtre › Correction de l’objectif › Rechercher en ligne. Catalogue Lensfun
       consultable hors connexion après le premier téléchargement. Essais en série 67.
@@ -4067,6 +4070,17 @@ Les profils rectilinéaires choisis sont conservés avec les préréglages et le
   gain à 20. Une courbe négative en dehors du cercle utile laisse le bord noir.
   Entre les mesures, Imagine conserve son interpolation par focale, ouverture
   et distance. Les profils fisheye locaux restent accessibles au format LCP.
+
+**Série 68.** Correction de l’objectif par lots. La boîte affiche le profil
+retenu et enregistre la fiche Lensfun avec les réglages. Un profil LCP local
+ou la correspondance par focale restent disponibles.
+
+- Le test choisit un profil dans le catalogue local, rouvre les réglages, efface
+  le cache de test et vérifie que la grille est corrigée. Une fiche illisible
+  est signalée avant toute écriture.
+- Un zoom synthétique corrige deux grilles du même dossier. L’image sans EXIF
+  prend la première focale et celle dont les EXIF indiquent 16 mm retrouve
+  exactement les pixels prévus pour la mesure à cette focale.
 
 ### PSD et PSB, ce qui reste
 

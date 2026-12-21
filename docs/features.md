@@ -1129,7 +1129,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   16/8-bit one toned by Local Adaptation, Equalize Histogram, Exposure and Gamma or Highlight Compression
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
 - File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
-- File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP profile for the folder. Include All Subfolders preserves the folder structure at the destination.
+- File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP or Lensfun profile for the folder.
+  **Search Online** lets you choose a Lensfun profile. Imagine stores the profile with the batch settings
+  and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.
 - Actions panel: “Default Actions” set; Contact Sheet II: settings saved and loaded
 
 ## Files, export and printing

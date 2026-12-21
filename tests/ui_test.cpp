@@ -21023,6 +21023,23 @@ private slots:
             for (int x = 0; x < 120; x += 4)
                 if (std::abs(qGray(source.pixel(x, y)) - qGray(wide.convertToFormat(QImage::Format_RGB32).pixel(x, y))) > 60) ++moved;
         QVERIFY(moved > 10);
+
+        // Une seule fiche de zoom, première focale sans EXIF et point mesuré à 16 mm.
+        LensBatchSettings custom;
+        custom.input = in.path();
+        custom.output = out.path();
+        custom.format = "png";
+        custom.matchBest = custom.autoScale = false;
+        custom.lensfunProfile = R"(<lens source="Lensfun"><maker>ABC</maker><model>Zoom</model><cropfactor>1</cropfactor>
+            <calibration><distortion model="poly3" focal="8" k1="-0.09"/>
+            <distortion model="poly3" focal="16" k1="0"/></calibration></lens>)";
+        QStringList written, errors;
+        runLensBatch(custom, written, errors);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(' ')));
+        QCOMPARE(written.size(), 2);
+        const auto converted = QImage(out.filePath("plain.png")).convertToFormat(QImage::Format_RGB32);
+        QVERIFY(!converted.isNull() && converted != grid);
+        QCOMPARE(QImage(out.filePath("wide.png")).convertToFormat(QImage::Format_RGB32), source);
     }
 
     // Filtre › Grand-angle adaptatif… (PhotoCraft) : un tracé ajoute une contrainte, Maj la rend horizontale ;
@@ -23583,8 +23600,63 @@ private slots:
         });
         cmd->trigger();
         QVERIFY(!capture.empty());
+        // Le même profil passe dans l'automatisation et se conserve sans le catalogue.
+        QSettings prefs;
+        prefs.beginGroup("lensBatch");
+        QVariantMap backup;
+        for (const auto& k : prefs.allKeys()) backup[k] = prefs.value(k);
+        const auto restore = qScopeGuard([&] {
+            prefs.remove("");
+            for (auto i = backup.begin(); i != backup.end(); ++i) prefs.setValue(i.key(), i.value());
+        });
+        QTemporaryDir input, output;
+        QVERIFY(input.isValid() && output.isValid());
+        prefs.setValue("input", input.path());
+        prefs.setValue("output", output.path());
+        prefs.setValue("format", "png");
+        prefs.setValue("matchBest", true);
+        prefs.setValue("autoScale", false);
+        prefs.setValue("distortion", true);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* online = dlg->findChild<QPushButton*>("lensBatchOnline");
+            auto* selected = dlg->findChild<QLabel*>("lensBatchSelection");
+            auto* match = dlg->findChild<QCheckBox*>("lensBatchMatchBest");
+            QVERIFY(online && selected && match && match->isChecked());
+            QTimer::singleShot(0, dlg, [] {
+                auto* search = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (search) search->accept();
+            });
+            online->click();
+            QVERIFY(!match->isChecked());
+            QVERIFY(selected->isVisible() && selected->text().contains("Essai 12-24 mm"));
+            dlg->accept();
+        });
+        const auto settings = askLensBatch(&w);
+        QVERIFY(settings && !settings->matchBest && settings->lensfunProfile == xml);
+        LensBatchSettings reopened;
+        reopened.load();
+        QCOMPARE(reopened.lensfunProfile, xml);
         QVERIFY(cache.remove());
         QVERIFY(recordedLensCorrection({capture}));
+        QImage photo(100, 80, QImage::Format_RGB32);
+        photo.fill(Qt::black);
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 100; ++x)
+                if (x % 10 == 0) photo.setPixelColor(x, y, Qt::white);
+        QVERIFY(photo.save(input.filePath("photo.png")));
+        QStringList written, errors;
+        runLensBatch(reopened, written, errors);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join(' ')));
+        QCOMPARE(written.size(), 1);
+        const auto corrected = QImage(written.first()).convertToFormat(QImage::Format_RGB32);
+        QVERIFY(!corrected.isNull() && corrected != photo);
+        reopened.lensfunProfile = "<lens source='bad'/>";
+        written.clear();
+        runLensBatch(reopened, written, errors);
+        QVERIFY(!errors.isEmpty() && written.isEmpty());
     }
 
     void lensCalibration()
