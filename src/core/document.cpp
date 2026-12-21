@@ -817,6 +817,25 @@ Document Document::with(std::vector<Layer> layers) const
     return d;
 }
 
+bool Document::layerPaintsAt(int i, int x, int y) const
+{
+    if (i < 0 || i >= layerCount() || !bounds().contains(x, y) || !shown(i) || !layer(i).opacity) return false;
+    // Isoler le sous-arbre sans sa base d'écrêtage : celle-ci se teste séparément.
+    std::vector<Layer> isolated(layers_.begin() + subtreeStart(i), layers_.begin() + i + 1);
+    const int depth = isolated.back().depth;
+    for (Layer& l : isolated) l.depth -= depth;
+    isolated.back().clipped = false;
+    const Document one = with(std::move(isolated));
+    if (color.format.plainRgb8()) {
+        uint8_t pixel[4]{};
+        one.composite({x, y, 1, 1}, pixel, 4);
+        return pixel[3] > 0;
+    }
+    float pixel[4]{};
+    one.compositeNative({x, y, 1, 1}, pixel);
+    return pixel[3] > 0;
+}
+
 namespace {
 
 // Ce que peignent des calques, effets et contours compris, au-delà du document aussi
@@ -1224,7 +1243,17 @@ struct IsolatedScope {
     explicit IsolatedScope(bool on) : saved(insideIsolated) { insideIsolated = on; }
     ~IsolatedScope() { insideIsolated = saved; }
 };
+// Pour la forme des effets seulement, les remplissages s'arrêtent au bord du document,
+// même dans un sous-groupe. Les pixels conservés après recadrage et les ombres restent.
+thread_local const Document* effectSource = nullptr;
+struct EffectShapeScope {
+    const Document* saved = effectSource;
+    explicit EffectShapeScope(const Document* doc) { effectSource = doc; }
+    ~EffectShapeScope() { effectSource = saved; }
+};
 } // namespace
+
+bool Document::buildingEffectShape() const { return effectSource == this; }
 
 void Document::compositeInto(int parent, Rect r, uint8_t* out, std::ptrdiff_t stride) const
 {
@@ -1959,8 +1988,12 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     const Rect extent = overrideShape || frame.empty() ? bounds() : frame;
     const int reach = effectsMargin(*l.style);
     const Rect area{extent.x - reach, extent.y - reach, extent.w + 2 * reach, extent.h + 2 * reach};
-    // Loin de la forme, le style ne peint rien (le calque y est transparent, ses effets ne l'atteignent pas)
-    if (area.intersected(r).empty()) return nullptr;
+    // Au-delà de la portée des effets, un remplissage peut encore peindre hors
+    // de la zone de travail, sauf lors du calcul de la forme d'un groupe.
+    if (area.intersected(r).empty()) {
+        if (buildingEffectShape() || r.intersected(bounds()) == r) return nullptr;
+        if (std::none_of(layers_.begin() + subtreeStart(i), layers_.begin() + i + 1, [](const Layer& child) { return child.fill != nullptr; })) return nullptr;
+    }
     // L'empreinte des calques du contenu : sans redessiner la zone, on sait si les cartes gardées valent encore
     std::vector<LayerSig> layers;
     const auto addSubtree = [&](int k) {
@@ -1999,6 +2032,7 @@ std::shared_ptr<const EffectMaps> Document::styleMaps(int i, const std::vector<i
     if (compute) {
         // Cette tuile calcule ; les autres l'attendent
         try {
+            const EffectShapeScope shapeScope(this);
             made.set_value(make(area, frame));
         } catch (...) {
             made.set_exception(std::current_exception());
@@ -2037,7 +2071,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         render(area, content.data());
         const std::vector<uint8_t> shape = shapeOn(area);
         return computeEffectMaps(*l.style, light, content.data(), area, on, shape.empty() ? nullptr : shape.data(),
-                                 l.fill ? std::optional<Rect>(bounds()) : std::nullopt);
+                                 l.fill && overrideShape ? std::optional<Rect>(bounds()) : std::nullopt);
     };
     if (const auto maps = styleMaps(i, clipRun, frame, r, 0, make)) {
         const auto tile = cropEffectMaps(*maps, r);
@@ -2104,6 +2138,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
     if (l.fill) {
         // Calque de remplissage : son contenu calculé ligne par ligne, dosé par le masque
         const Rect frame = fillFrame(l, bounds());
+        const Rect input = buildingEffectShape() ? r.intersected(bounds()) : r;
         // Calque de forme avec un contour : le contour par-dessus le fond, dosé par le seul masque de fusion ; le
         // Fond du panneau Calques ne dose que le fond (PhotoCraft, merge_shape_stroke)
         const bool stroked = l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0;
@@ -2119,7 +2154,9 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         const uint8_t fillOpacity = withStyle ? l.fillOpacity : uint8_t(255);
         const bool inBlend = fillOpacity > 0 && fillOpacity < 255 && fillIsSpecial(blend);
         for (int y = 0; y < r.h; ++y) {
-            renderFillRow(*l.fill, frame, r.x, r.y + y, r.w, masked.data());
+            if (input != r) std::fill_n(masked.data(), static_cast<size_t>(r.w) * 4, uint8_t(0));
+            if (!input.empty() && r.y + y >= input.y && r.y + y < input.bottom())
+                renderFillRow(*l.fill, frame, input.x, r.y + y, input.w, masked.data() + static_cast<size_t>(input.x - r.x) * 4);
             if (const uint8_t* values = rows.row(r.y + y))
                 for (int x = 0; x < r.w; ++x)
                     for (int k = 0; k < 4; ++k) masked[static_cast<size_t>(x) * 4 + k] = mul255(masked[static_cast<size_t>(x) * 4 + k], values[x]);

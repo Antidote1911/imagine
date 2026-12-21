@@ -389,6 +389,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   On hard edges in 8-bit images, each stroke from 1 to 250 px retains its own edge coverage,
   even when several strokes overlap. A centered stroke with an odd width extends equally
   on either side of the edge.
+- To frame the image, apply an **Inside Stroke** to a group containing a fill layer that covers
+  the canvas. Where other pixels in the group extend past the canvas after cropping, the stroke
+  follows the edge of those pixels.
 - File › Scripts › Flatten All Layer Effects
 
 ## Filter layers
@@ -642,9 +645,17 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   alpha channel. In **Image › Calculations**, choose two channels and a blending mode. Send the
   result to a new channel, a new Multichannel document or a selection. The channel and document
   keep the active image’s bit depth. Selections use 8 bits.
+- **Calculations** previews the resulting channel in grayscale across the entire canvas. Press
+  **Alt+P** to compare it with the original. Click **OK** to remember the settings for this open
+  document. The blending mode carries over to other documents. Each time you open the dialog,
+  **Preview** starts on and **Mask…** starts off.
 - In either dialog, check **Mask…** to control the effect with a channel or selection from an open
   document with the same pixel dimensions and bit depth. White applies the full effect, and black
   preserves the target or Source 2. Check **Invert** to reverse the effect of the mask.
+- **Apply Image** remembers each source document’s layer and channel separately for the image
+  and the mask. If a source has closed, the image defaults to the active document and the mask to
+  the first compatible document. **Cancel** keeps the settings from the last **OK**. When
+  **Preserve Transparency** is unavailable, Imagine saves your choice for the next eligible layer.
 
 ## Painting
 
@@ -712,6 +723,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   for confirmation. Use the panel menu to import `.grd` files or export a gradient or an entire group with its folders.
 - Drag a gradient onto the image to apply it to the layer under the pointer. Imagine adds a clipped Gradient
   fill layer above pixels, replaces the fill on a shape or gradient fill layer, and adds a Gradient Overlay to type.
+  On a pixel layer in **Normal** mode with **Fill** set to 0%, drop the gradient on a visible effect to
+  target that layer. Dropping it in a transparent area targets the visible layer underneath.
   In the Gradient Editor, New adds the edited gradient to the library.
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
 - In the Color Picker, open **Color Libraries** to find the closest match to the current color.
@@ -783,6 +796,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Editing, cropping and transforming
 
 - Cut, copy, paste (system clipboard), paste in place, paste into and outside a selection, clear; fill, paint bucket, gradient
+- In the source document, **Paste** centers the painted pixels on the active selection, even if the
+  copied rectangle has transparent margins. Without a selection, the copy keeps its position if it
+  is still in view and fits on the canvas. Use **Paste in Place** to restore its original position
+  even after scrolling away.
+- In another document, Imagine keeps the transparent margins on each axis where they fit. If the
+  painted pixels themselves exceed the available width or height, the paste aligns with the left
+  or top edge.
 - Edit › Stroke (inside, center or outside, mode and opacity)
 - Edit › Fade changes the opacity and blend mode of the last filter, adjustment, fill or stroke.
   It also works on layer masks, alpha channels and in Quick Mask mode at 8, 16 and 32 bits.
@@ -808,9 +828,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Perspective Crop (`C`). Drag a box or click four corners. Side handles follow the perspective lines and snap to
   the document edges within eight screen pixels. Hold Shift to maintain proportions, Alt to also move the opposite
   edge or Ctrl to reverse snapping. Drag outside the box to rotate it. Press Enter or double-click inside to apply.
-- In **Image Size**, use the wheel to zoom from 100% to 800% and drag to pan. The preview uses a
-  merged 8-bit RGB image, downscaled first when needed. Confirming resamples each layer at the original
-  document depth. Clear **Resample** to change resolution or print size while keeping the pixel count.
+- In **Image Size**, use the wheel to zoom from 100% to 800% and drag to pan. The preview resamples
+  layers and masks in the background at the document’s bit depth, even for large reductions. It can
+  simplify effects that require a large full-frame render and sharpening when scaling up by more than
+  64 times. Confirming applies the full calculation. Clear **Resample** to change resolution or print
+  size while keeping the pixel count.
 - **Image Size** and **Canvas Size** support columns. Set the width and gutter in points under
   **Preferences › Units & Rulers**. By default, two 180-point columns and one 12-point gutter span
   372 pixels at 72 ppi. The estimated size of the flattened image accounts for color mode and bit depth.
@@ -1195,6 +1217,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 ## Type
 
 - Type: Horizontal and Vertical Type and the two Type Mask tools (`T`): a click starts point text, a drag a paragraph box; font, style, size, anti-aliasing, alignment and colour in the options bar and in the floating Contextual Task Bar under the text being typed (font, size, colour, alignment, Warp Text; drag it by its grip, pin or reset its position, Window › Contextual Task Bar); Ctrl+Enter or Esc commits, Ctrl+. cancels; text layers stay editable through resizing and transforms; Type menu: anti-aliasing, orientation, Create Work Path, Convert to Shape, point/paragraph conversion, Rasterize Type Layer
+- With **Horizontal Type Mask** or **Vertical Type Mask**, the letters reveal the image and its
+  transparency grid. The overlay around them uses the Quick Mask color and opacity. Commit the
+  text to create a selection without adding a layer.
 - Double-click a type layer's thumbnail, or a text with the Move tool, to edit it; scroll bars on the document
 - Character panel: leading, tracking, kerning, scales, baseline shift, faux bold and italic, caps, super/subscript, underline, strikethrough
 - Hover over a font family in the Contextual Task Bar, options bar or Character panel to preview it on the selected characters. Outside a text edit, the preview applies to the active type layer. Leave the list to restore the previous font or click to apply it.

@@ -433,6 +433,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Sur les bords francs en 8 bits, chaque contour de 1 à 250 px conserve son propre lissage,
   y compris quand plusieurs contours se superposent. En position centrée, une largeur impaire
   se répartit à parts égales de chaque côté du bord.
+- Pour encadrer l’image, appliquez un **Contour** en position **Intérieur** à un groupe contenant
+  un calque de remplissage qui couvre toute l’image. Là où d’autres pixels du groupe dépassent
+  après un recadrage, le contour suit le bord de ces pixels.
 - Fichier › Scripts › Aplatir tous les effets de calque
 
 ## Calques de filtre
@@ -703,9 +706,18 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   fusion. Enregistrez le résultat dans une nouvelle couche, un nouveau document Multicouche ou
   une sélection. La couche et le document gardent la profondeur de l’image active. La sélection
   utilise 8 bits.
+- Dans **Opérations**, le canevas affiche en niveaux de gris le résultat de la fusion sur toute
+  l’image. Appuyez sur **Alt+P** pour comparer avec l’original. Validez avec **OK** pour retrouver
+  les réglages à la prochaine ouverture sur ce document. Le mode de fusion est commun aux documents.
+  À chaque ouverture, **Aperçu** est coché et **Masque…** est décoché.
 - Dans les deux commandes, cochez **Masque…** pour doser l’effet avec une couche ou une sélection.
   Choisissez un document ouvert de mêmes dimensions et de même profondeur. Le blanc applique
   tout l’effet, le noir préserve la cible ou la source 2. Cochez **Inverser** pour échanger ces rôles.
+- **Appliquer une image** retrouve le calque et la couche choisis pour chaque document source,
+  séparément pour l’image et le masque. Si la source a été fermée, la commande reprend le document
+  actif pour l’image et le premier document compatible pour le masque. **Annuler** conserve les
+  réglages du dernier **OK**. Lorsque **Conserver la transparence** est grisé, votre choix reste
+  disponible pour le prochain calque qui accepte cette option.
 
 ## Peinture
 
@@ -780,7 +792,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `.grd` et d’exporter un dégradé ou un groupe entier avec ses dossiers.
 - Glissez un dégradé sur l’image pour l’appliquer au calque sous le pointeur. Sur un calque de pixels, Imagine
   ajoute un calque Dégradé écrêté. Sur une forme ou un remplissage Dégradé, il remplace le fond. Sur du texte,
-  il ajoute une Incrustation en dégradé. Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
+  il ajoute une Incrustation en dégradé. Avec un calque de pixels en mode **Normal** et un **Fond** à 0 %,
+  déposez le dégradé sur un effet visible pour cibler ce calque. Dans une zone transparente, le dépôt
+  atteint le calque visible en dessous.
+  Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
 - Dans le sélecteur, ouvrez **Bibliothèques de couleurs** pour trouver la nuance la plus proche
   de la couleur actuelle. Choisissez un groupe du Nuancier dans **Livre** ou gardez **Toutes les nuances**.
@@ -857,6 +872,13 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Édition, recadrage et transformation
 
 - Couper, copier, coller (presse-papiers du système), coller en place, coller dedans et dehors, effacer ; remplir, pot de peinture, dégradé
+- Dans le document d’origine, **Coller** centre les pixels peints sur la sélection active, même si
+  le rectangle copié comporte une marge transparente. Sans sélection, la copie garde sa position
+  si elle est encore visible et tient dans le document. Utilisez **Coller en place** pour retrouver
+  sa position d’origine même après avoir fait défiler la vue.
+- Dans un autre document, Imagine garde la marge transparente sur chaque axe où elle tient.
+  Si les pixels peints dépassent eux-mêmes la largeur ou la hauteur disponible, le collage s’aligne
+  sur le bord gauche ou supérieur.
 - Edition › Contour (intérieur, centre ou extérieur, mode et opacité)
 - Édition › Atténuer modifie l’opacité et le mode de fusion du dernier filtre, réglage, remplissage ou trait.
   La commande agit aussi sur les masques de fusion, les couches alpha et en mode Masque, en 8, 16 et 32 bits.
@@ -886,9 +908,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les proportions, Alt pour déplacer aussi le côté opposé ou Ctrl pour inverser le magnétisme. Glissez à l’extérieur
   pour faire pivoter le cadre. Entrée ou un double-clic à l’intérieur redresse l’image.
 - Dans **Taille de l’image**, la molette agrandit l’aperçu de 100 à 800 % et le glisser déplace la vue.
-  L’aperçu utilise une image fusionnée en RVB 8 bits, réduite au préalable si nécessaire. La validation
-  rééchantillonne chaque calque dans la profondeur du document. Décochez **Rééchantillonnage** pour
-  modifier la résolution ou la taille imprimée sans changer le nombre de pixels.
+  L’aperçu recalcule les calques et leurs masques en arrière-plan, dans la profondeur du document,
+  même pour une forte réduction. Il peut simplifier les effets qui exigent un rendu intégral de grande
+  taille et l’accentuation au-delà d’un agrandissement de 64 fois. La validation applique le calcul
+  complet. Décochez **Rééchantillonnage** pour modifier la résolution ou la taille imprimée sans
+  changer le nombre de pixels.
 - **Taille de l’image** et **Taille de la zone de travail** proposent les colonnes. Réglez la largeur et
   la gouttière en points dans **Préférences › Unités et règles**. Avec les valeurs initiales, deux
   colonnes de 180 points et leur gouttière de 12 points occupent 372 pixels à 72 ppp. Le poids estimé
@@ -1313,6 +1337,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 ## Texte
 
 - Texte : outils Texte horizontal et vertical et les deux Masques de texte (`T`) : un clic pose un texte de point, un glisser un cadre de paragraphe ; police, style, taille, lissage, alignement et couleur dans la barre d'options et dans la barre des tâches contextuelle qui flotte sous le texte saisi (police, corps, couleur, alignement, texte déformé ; déplacée par sa poignée, position épinglée ou réinitialisée, Fenêtre › Barre des tâches contextuelle) ; Ctrl + Entrée ou Échap valide, Ctrl + . annule ; les calques de texte restent modifiables après une taille d'image ou une transformation ; menu Texte : lissage, orientation, Créer un tracé de travail, Convertir en forme, conversion point/paragraphe, Pixelliser le calque de texte
+- Avec **Masque de texte horizontal** ou **Masque de texte vertical**, les lettres laissent voir
+  l’image et son damier de transparence. Le voile autour des lettres reprend la couleur et l’opacité
+  du mode Masque. Validez le texte pour créer une sélection sans ajouter de calque.
 - Double-clic sur la vignette d'un calque de texte, ou sur un texte avec l'outil Déplacement, pour le modifier ; barres de défilement du document
 - Panneau Caractère : interlignage, approche, crénage, échelles, décalage de la ligne de base, faux gras et italique, capitales, exposant, indice, souligné, barré
 - Survolez une famille de polices dans la barre des tâches contextuelle, la barre d’options ou le panneau Caractère pour l’essayer sur les caractères sélectionnés. Hors saisie, l’aperçu porte sur le calque de texte actif. Quittez la liste pour retrouver la police initiale ou cliquez pour valider.

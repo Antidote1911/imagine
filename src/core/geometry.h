@@ -4,6 +4,8 @@
 
 #include "document.h"
 
+#include <atomic>
+
 namespace img {
 
 // Les trois derniers ne servent qu'à la taille de l'image (Automatique : plus lisse en agrandissant, plus net en réduisant) ;
@@ -25,6 +27,11 @@ void resizeCanvas(Document& doc, Rect r);
 
 // Le document et tous ses calques sont rééchantillonnés à la nouvelle taille.
 void resizeDocument(Document& doc, int width, int height, Resample method);
+
+// Aperçu de Taille de l’image dans les coordonnées d’arrivée. La copie partage les tuiles
+// originales. Comme Document::composite, écrit du RVBA prémultiplié, avec un pas en octets.
+bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
+                      const std::atomic_bool* cancel = nullptr);
 
 // Taille d'une image de width × height ajustée pour tenir dans boxW × boxH en gardant ses proportions
 // (Fichier › Automatisation › Ajuster l'image, Processeur d'images ; règles de PhotoCraft). enlarge faux : une

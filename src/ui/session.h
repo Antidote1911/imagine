@@ -595,12 +595,20 @@ public:
     QImage copyImage(bool merged, QPoint* topLeft) const;
     // « Effacer » et « Couper ». Sur un masque, la sélection prend la couleur d'arrière-plan, comme dans Photoshop.
     bool clearSelected(const QString& label, img::Rgba8 background = {255, 255, 255, 255});
-    // Colle l'image sur un nouveau calque, son coin haut gauche à topLeft ; la sélection est retirée.
+    // Vue en coordonnées du document et origine éventuelle de la copie dans Imagine.
+    struct PastePlacement {
+        QRectF view;
+        std::optional<QPoint> origin;
+        bool sameDocument = false;
+        bool inPlace = false;
+    };
+    // Colle l'image sur un nouveau calque, puis retire la sélection.
     // into : Coller dedans (1) ou dehors (−1) : le nouveau calque reçoit un masque de fusion, non lié, qui fait
     // apparaître (ou masque) la sélection ; 0 : Coller
     // exact : les valeurs copiées dans un document d'un autre format que le RVB 8 bits (copyExact, vide sinon)
-    void pasteImage(const QImage& image, QPoint topLeft, int into = 0, const img::PixelClip* exact = nullptr);
-    img::PixelClip copyExact(bool merged) const;
+    void pasteImage(const QImage& image, const PastePlacement& placement, int into = 0, const img::PixelClip* exact = nullptr);
+    void pasteImage(const QImage& image, QPoint topLeft) { pasteImage(image, PastePlacement{{}, topLeft, false, true}); }
+    img::PixelClip copyExact(bool merged, const QRect& copied) const;
 
     // Remplissages du calque actif, limités à la sélection. false : rien n'a changé.
     // pattern : remplit avec ce motif au lieu de la couleur

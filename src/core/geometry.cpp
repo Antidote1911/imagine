@@ -7,6 +7,7 @@
 #include "layermask.h"
 #include "parallel.h"
 #include "pixelkinds.h"
+#include "pixelsource.h"
 
 #include <cmath>
 #include <cstring>
@@ -235,11 +236,41 @@ Rect scaledRect(Rect r, double sx, double sy)
     return {x0, y0, std::max(x1 - x0, 1), std::max(y1 - y0, 1)};
 }
 
-// Un passage : s, posée en `at` dans le document de rectangle canvas, réduite ou agrandie autour de l'origine
-template <class K> Image<typename K::T> resizePass(const K& kind, const Image<typename K::T>& s, Rect at, Rect canvas, double sx, double sy, const Filter& f, bool onLayer)
+Rect padded(Rect r, int margin)
 {
-    const int c = s.c;
-    const Rect dst = scaledRect(at, sx, sy), edge = at.united(canvas);
+    return {r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin};
+}
+
+struct Pass {
+    double sx, sy;
+    Filter f;
+
+    // Les centres des échantillons sont croissants. Les deux extrêmes suffisent pour
+    // retrouver le rectangle à produire au passage précédent, marge du filtre comprise.
+    Rect input(Rect dst, Rect at, Rect canvas, bool onLayer) const
+    {
+        const auto span = [&](int start, int end, double scale, int lo, int hi, int a, int b) {
+            const Span edge{std::min(lo, a), std::max(hi, b) - 1};
+            const Span centers = onLayer && a < lo && hi < b ? Span{lo, hi - 1} : edge;
+            const int first = tapsFor(start, scale, f, edge, centers).first;
+            const Taps last = tapsFor(end - 1, scale, f, edge, centers);
+            return std::pair{first, last.first + static_cast<int>(last.weights.size()) - first};
+        };
+        const auto [x, w] = span(dst.x, dst.right(), sx, at.x, at.right(), canvas.x, canvas.right());
+        const auto [y, h] = span(dst.y, dst.bottom(), sy, at.y, at.bottom(), canvas.y, canvas.bottom());
+        return Rect{x, y, w, h}.intersected(at);
+    }
+};
+
+// Le premier passage de l’aperçu lit les lignes directement dans les tuiles. Même une
+// réduction à quelques pixels ne demande pas une copie contiguë de toute la photo.
+template <class K>
+Image<typename K::T> resizePass(const K& kind, const Image<typename K::T>& s, Rect at, Rect canvas, const Pass& pass, bool onLayer,
+                                Rect dst, const Plane* source, const std::atomic_bool* cancel)
+{
+    constexpr int c = K::n;
+    const auto& [sx, sy, f] = pass;
+    const Rect edge = at.united(canvas);
     const Span ex{edge.x, edge.right() - 1}, ey{edge.y, edge.bottom() - 1};
     const bool insideX = onLayer && canvas.x < at.x && at.right() < canvas.right(), insideY = onLayer && canvas.y < at.y && at.bottom() < canvas.bottom();
     const Span cx = insideX ? Span{at.x, at.right() - 1} : ex, cy = insideY ? Span{at.y, at.bottom() - 1} : ey;
@@ -257,20 +288,35 @@ template <class K> Image<typename K::T> resizePass(const K& kind, const Image<ty
     };
     const std::vector<Taps> tx = table(dst.x, dst.w, sx, f, ex, cx, at.x, at.w), ty = table(dst.y, dst.h, sy, f, ey, cy, at.y, at.h);
 
+    int x0 = at.w, x1 = 0;
+    for (const Taps& t : tx) {
+        if (t.weights.empty()) continue;
+        x0 = std::min(x0, t.first);
+        x1 = std::max(x1, t.first + static_cast<int>(t.weights.size()));
+    }
     Image<typename K::T> out(dst.w, dst.h, c);
+    if (x1 <= x0) return out;
     parallelFor(static_cast<size_t>(dst.h), [&](size_t row) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) return;
         const int y = static_cast<int>(row);
-        std::vector<float> line(static_cast<size_t>(s.w) * static_cast<size_t>(c), 0.0f);
+        std::vector<float> line(static_cast<size_t>(x1 - x0) * c, 0.0f);
+        std::vector<typename K::T> samples(source ? line.size() : 0);
         const Taps& v = ty[row];
         for (size_t j = 0; j < v.weights.size(); ++j) {
-            const typename K::T* p = s.at(0, v.first + static_cast<int>(j));
+            const int iy = v.first + static_cast<int>(j);
+            if (source) {
+                if (cancel && cancel->load(std::memory_order_relaxed)) return;
+                kind.read(source->pixels, {at.x + x0 - source->x, at.y + iy - source->y, x1 - x0, 1}, samples.data());
+            }
+            const auto* p = source ? samples.data() : s.at(x0, iy);
             const float w = static_cast<float>(v.weights[j]);
             for (size_t k = 0; k < line.size(); ++k) line[k] += w * static_cast<float>(p[k]);
         }
         for (int x = 0; x < dst.w; ++x) {
             const Taps& h = tx[static_cast<size_t>(x)];
             float acc[K::n] = {};
-            const float* p = line.data() + static_cast<size_t>(h.first) * static_cast<size_t>(c);
+            if (h.weights.empty()) continue;
+            const float* p = line.data() + static_cast<size_t>(h.first - x0) * c;
             for (const double weight : h.weights)
                 for (int k = 0; k < c; ++k) acc[k] += static_cast<float>(weight) * *p++;
             typename K::T* o = out.at(x, y);
@@ -391,12 +437,10 @@ void preserveDetails(const K& kind, Image<typename K::T>& b, Rect at, const Imag
 // la hauteur et sert aux deux axes, le plus réduit d'abord, l'image étant arrondie entre les deux passages.
 // layer : pixels d'un calque ; à exactement la moitié en Bicubique, les échantillons restent alors centrés sur les pixels du
 // calque, qui garde la couverture de ses bords (PhotoCraft 697fcd42df, ce4f47d9c3)
-template <class K> Image<typename K::T> resampled(const K& kind, const Image<typename K::T>& s, Rect& at, Rect canvas, Resample method, double sx, double sy, bool layer)
+template <class K>
+Image<typename K::T> resampled(const K& kind, const Plane& source, Rect& at, Rect canvas, Resample method, double sx, double sy,
+                               bool layer, std::optional<Rect> clip, const std::atomic_bool* cancel)
 {
-    struct Pass {
-        double sx, sy;
-        Filter f;
-    };
     const bool grows = sx > 1 || sy > 1;
     if (method == Resample::Automatic) method = grows ? Resample::PreserveDetails : Resample::BicubicSharper;
     if (method == Resample::PreserveDetails && !grows) method = Resample::BicubicSharper;
@@ -420,15 +464,48 @@ template <class K> Image<typename K::T> resampled(const K& kind, const Image<typ
     bool onLayer = std::is_same_v<K, BytePixels> && layer && method == Resample::Bicubic && sx == 0.5 && sy == 0.5 && canvas.x < at.x && at.right() < canvas.right() &&
                    canvas.y < at.y && at.bottom() < canvas.bottom();
     const Rect from = at, area = canvas;
-    Image<typename K::T> cur = s;
-    for (const Pass& p : passes) {
-        cur = resizePass(kind, cur, at, canvas, p.sx, p.sy, p.f, onLayer);
-        at = scaledRect(at, p.sx, p.sy);
-        canvas = scaledRect(canvas, p.sx, p.sy);
-        cur = trimmed(std::move(cur), at);
+    const double scale = std::max(sx, sy);
+    // À un grossissement extrême, le rayon dépasserait la fenêtre d’aperçu elle-même.
+    const bool sharpen = method == Resample::PreserveDetails && (!clip || scale <= 64);
+    // Le noyau d’accentuation porte à trois fois le rayon (0,6 × échelle).
+    if (clip && sharpen) clip = padded(*clip, static_cast<int>(std::ceil(1.8 * scale)) + 1);
+    Image<typename K::T> cur, original;
+    if (!clip) {
+        cur = Image<typename K::T>(at.w, at.h, K::n);
+        kind.read(source.pixels, at.translated(-source.x, -source.y), cur.px.data());
+        if (sharpen && sx == 2 && sy == 2) original = cur;
     }
-    if (method == Resample::PreserveDetails) {
-        preserveDetails(kind, cur, at, s, from, area, sx, sy);
+    for (const Pass& p : passes) {
+        const Rect full = scaledRect(at, p.sx, p.sy);
+        Rect dst = full;
+        if (clip) {
+            if (&p == &passes.back()) dst = dst.intersected(*clip);
+            else {
+                const Pass& next = passes.back();
+                const Rect wanted = scaledRect(dst, next.sx, next.sy).intersected(*clip);
+                if (wanted.empty()) return {};
+                dst = next.input(wanted, dst, scaledRect(canvas, p.sx, p.sy), onLayer);
+            }
+            if (dst.empty()) return {};
+        }
+        const bool direct = clip && &p == &passes.front();
+        cur = resizePass(kind, cur, at, canvas, p, onLayer, dst, direct ? &source : nullptr, cancel);
+        if (cancel && cancel->load(std::memory_order_relaxed)) return {};
+        at = dst;
+        canvas = scaledRect(canvas, p.sx, p.sy);
+        // Une ligne transparente sur la seule portion affichée peut se prolonger
+        // ailleurs dans le calque. La couper ici déplacerait le bord du second filtre.
+        if (dst == full || &p == &passes.back()) cur = trimmed(std::move(cur), at);
+    }
+    if (sharpen) {
+        Rect detail = from;
+        if (clip && sx == 2 && sy == 2) {
+            // Le doublement exact borne chaque couleur par ses quatre voisins d’origine.
+            detail = padded(scaledRect(at, .5, .5), 1).intersected(from);
+            original = Image<typename K::T>(detail.w, detail.h, K::n);
+            kind.read(source.pixels, detail.translated(-source.x, -source.y), original.px.data());
+        }
+        preserveDetails(kind, cur, at, original, detail, area, sx, sy);
         cur = trimmed(std::move(cur), at);
     }
     return cur;
@@ -512,7 +589,12 @@ std::pair<int, int> fitSize(int width, int height, int boxW, int boxH, bool enla
     return {std::max(1, int(std::lround(width * k))), std::max(1, int(std::lround(height * k)))};
 }
 
-void resizeDocument(Document& doc, int width, int height, Resample method)
+namespace {
+
+// Une passe globale utilise plusieurs tampons flottants, en plus de la photo ouverte.
+constexpr int64_t previewPixelBudget = 4'000'000;
+
+void resizeLayers(Document& doc, int width, int height, Resample method, std::optional<Rect> clip, const std::atomic_bool* cancel)
 {
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
     const double sx = static_cast<double>(width) / doc.width(), sy = static_cast<double>(height) / doc.height();
@@ -520,18 +602,23 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
     scaleMockups(doc, sx, sy); // la Dispersion d'une maquette suit l'échelle (PhotoCraft scale_calibration)
     std::vector<Layer> layers = doc.layers();
     const auto resize = [&](Layer& l, Resample how, bool pixels) {
-        // Un objet dynamique est refait depuis son contenu à la nouvelle échelle
-        if (transformSmartObject(l, homographyOf(Affine{sx, 0, 0, sy, 0, 0}))) return;
+        // Refaire l’objet à la nouvelle échelle, sauf si le filtre exige un trop grand
+        // rendu intégral ou l’accès au cache de la fenêtre depuis le fil d’aperçu.
+        if (l.smart) {
+            const bool useRendered = clip && !l.smart->filters.empty() &&
+                (static_cast<int64_t>(width) * height > previewPixelBudget ||
+                 std::ranges::any_of(l.smart->filters, [](const SmartFilter& f) { return f.visible && !f.fn && !f.mockup && !f.displacement; }));
+            if (!useRendered && transformSmartObject(l, homographyOf(Affine{sx, 0, 0, sy, 0, 0}), clip)) return;
+        }
         Rect at = contentBounds(l);
         if (at.empty()) {
             l.x = l.y = 0;
             return;
         }
         withPixelKind(l.pixels, [&](auto kind) {
-            Image<typename decltype(kind)::T> from(at.w, at.h, kind.n);
-            kind.read(l.pixels, at.translated(-l.x, -l.y), from.px.data());
-            const auto out = resampled(kind, from, at, canvas, how, sx, sy, pixels);
+            const auto out = resampled(kind, l, at, canvas, how, sx, sy, pixels, clip, cancel);
             l.pixels.clear();
+            if (out.px.empty()) return;
             l.x = at.x;
             l.y = at.y;
             kind.write(l.pixels, {0, 0, out.w, out.h}, out.px.data());
@@ -539,12 +626,53 @@ void resizeDocument(Document& doc, int width, int height, Resample method)
         l.pixels.pruneEmpty();
     };
     for (Layer& l : layers) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) return;
+        if (clip && !l.visible) continue;
         resize(l, method, true);
+        if (cancel && cancel->load(std::memory_order_relaxed)) return;
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire
     }
     doc.setSize(width, height);
     doc.restore(std::move(layers), doc.activeOrNone(), Mask{}); // la sélection tombe, comme dans Photoshop (PhotoCraft d6475da125)
     mapDocumentPoints(doc, [&](double x, double y) { return std::pair{x * sx, y * sy}; });
+}
+
+} // namespace
+
+void resizeDocument(Document& doc, int width, int height, Resample method)
+{
+    resizeLayers(doc, width, height, method, {}, nullptr);
+}
+
+bool previewImageSize(Document doc, int width, int height, Resample method, Rect area, uint8_t* out, std::ptrdiff_t stride,
+                      const std::atomic_bool* cancel)
+{
+    const Rect target{0, 0, width, height};
+    const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    if (stopped() || !out || area.empty() || area.intersected(target) != area || doc.bounds().empty()) return false;
+    if (target != doc.bounds()) {
+        // Les réglages spatiaux, effets et contours progressifs lisent aussi les voisins.
+        int margin = doc.styleMargin();
+        for (const Layer& l : doc.layers())
+            if (l.mask && l.mask->enabled && l.mask->feather > 0)
+                margin = std::max(margin, 3 * (1 + static_cast<int>(std::ceil(featherSigma(l.mask->feather)))));
+        const int reach = doc.filterMargin();
+        margin += reach >= std::max(doc.width(), doc.height()) ? std::max(width, height) : std::max(0, reach);
+        Rect clip = padded(area, margin);
+        // Certains réglages analysent toute la photo. Si cette passe serait démesurée,
+        // rééchantillonner le composite natif d’origine, toujours sans vignette.
+        const Rect work = clip.intersected(target);
+        if (static_cast<int64_t>(work.w) * work.h > previewPixelBudget) {
+            std::vector<Layer> merged(1);
+            static_cast<Plane&>(merged.front()) = mergedPlane(doc);
+            doc.restore(std::move(merged), 0);
+            clip = area;
+        }
+        resizeLayers(doc, width, height, method, clip, cancel);
+    }
+    if (stopped()) return false;
+    doc.composite(area, out, stride);
+    return !stopped();
 }
 
 void turnDocument(Document& doc, Turn turn)

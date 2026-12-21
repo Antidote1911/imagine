@@ -309,7 +309,7 @@ Layer smartContentsImage(const SmartObject& sm, const std::shared_ptr<const Docu
     return image;
 }
 
-static void renderSmart(Layer& l, bool placing)
+static void renderSmart(Layer& l, bool placing, std::optional<Rect> clip = {})
 {
     if (!l.smart) return;
     SmartObject sm = folded(l);
@@ -332,6 +332,8 @@ static void renderSmart(Layer& l, bool placing)
                 cur.y += shift->second;
                 if (canvas.source) canvas.source = canvas.canvas = canvas.source->translated(shift->first, shift->second);
             } else {
+                // Seule la dernière projection sans filtre peut être limitée à la zone d’aperçu.
+                if (&step == &sm.steps.back() && sm.filters.empty()) canvas.clip = clip;
                 cur = projectPixels(cur, matrix, method, canvas);
                 canvas = {};
             }
@@ -482,13 +484,13 @@ bool editSmartFilters(Layer& l, const Rect& canvas, const std::function<void(Sma
     return true;
 }
 
-bool transformSmartObject(Layer& l, const Homography& h)
+bool transformSmartObject(Layer& l, const Homography& h, std::optional<Rect> clip)
 {
     if (!l.smart) return false;
     SmartObject sm = folded(l);
     appendStep(sm.steps, h);
     l.smart = std::make_shared<const SmartObject>(std::move(sm));
-    renderSmartObject(l);
+    renderSmart(l, false, clip);
     return true;
 }
 

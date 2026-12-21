@@ -286,5 +286,5 @@ void GlView::paintGL()
 
     // Contour de la sélection, tracés en cours, forme du pinceau : les mêmes que dans l'affichage logiciel
     QPainter p(this);
-    canvas_->paintOverlay(p, rect());
+    canvas_->paintOverlay(p, rect(), frame);
 }

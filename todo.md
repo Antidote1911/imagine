@@ -17,13 +17,35 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.34.0](https://github.com/Antidote1911/imagine/releases/tag/v0.34.0)
-correspond à `54ffd54` et inclut les travaux jusqu’à la série 127.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50858853107)
-a construit, testé et publié les paquets Linux et Windows de cette version.
-La version 0.35.0 est préparée pour les séries 128 à 147.
+La [version stable 0.35.0](https://github.com/Antidote1911/imagine/releases/tag/v0.35.0)
+correspond à `2b6979b` et inclut les travaux jusqu’à la série 147.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50877667440)
+a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
+
+### Depuis la version 0.35.0
+
+- [x] Dépôt d’un dégradé. À Fond nul, les effets visibles d’un calque de
+      pixels en mode Normal restent des cibles. Vérifications en série 154.
+
+- [x] Le contour intérieur d’un groupe suit le bord de l’image quand un
+      remplissage la couvre, même dans un sous-groupe. Vérifications en série 153.
+
+- [x] Masques de texte. Le voile tient compte du damier, du zoom et des options
+      du mode Masque. Vérifications en série 152.
+
+- [x] Coller. Dans le document source, les pixels peints sont centrés sur la
+      sélection même avec une marge transparente. Vérifications en série 151.
+
+- [x] Taille de l’image. Aperçu par calque dans la profondeur du document,
+      sans vignette intermédiaire. Vérifications en série 150.
+
+- [x] Appliquer une image. Rappel des choix de source et de masque après
+      fermeture ou réorganisation des documents. Vérifications en série 149.
+
+- [x] Opérations. Aperçu sur le canevas, comparaison avec Alt+P et rappel des
+      réglages validés pour chaque document. Vérifications en série 148.
 
 ### Version 0.35.0
 
@@ -885,8 +907,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 #### Dimensions, transformations et sortie
 
-- [ ] L’aperçu de Taille de l’image rééchantillonne une fusion RVB 8 bits et passe par une vignette
-      pour les fortes réductions. Le résultat final recalcule chaque calque dans la profondeur du document.
+- [ ] Taille de l’image. Pour limiter la mémoire de l’aperçu, une zone de calcul de plus de quatre
+      millions de pixels imposée par les effets peut nécessiter la fusion native avant réduction.
+      Les objets dont un filtre dynamique exige un grand rendu intégral ou l’accès au cache de la
+      fenêtre utilisent leur rendu actuel. Au-delà d’un agrandissement de 64 fois, Conserver les
+      détails garde le filtre de Lanczos sans accentuation. La validation reste complète.
 - [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
       de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de zoom dans l'aperçu, pas de
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
@@ -1106,9 +1131,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Appliquer une image et Opérations. Le groupe Masque permet de choisir une couche
       ou la sélection d’un document compatible. Appliquer une image peut cibler un calque,
       son masque de fusion ou une couche alpha. Voir la série 147.
-- [ ] Opérations. Ajouter l’aperçu en niveaux de gris et restituer les derniers réglages
-      validés pour le document. Les deux commandes proposent l’image fusionnée et les
-      calques de pixels des documents ouverts de mêmes dimensions.
+- [x] Opérations. Aperçu en niveaux de gris et derniers réglages validés pour le document.
+      Les sources proposent l’image fusionnée et les calques de pixels des documents
+      ouverts de mêmes dimensions. Voir la série 148.
+- [x] Appliquer une image. Les choix de calque et de couche suivent le document source,
+      y compris dans le groupe Masque. Voir la série 149.
 - [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
 - [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
@@ -5279,6 +5306,108 @@ Dans les autres cas, la première est la table composite.
   document conservent les 65 536 niveaux en 16 bits et les 262 144 valeurs
   testées en 32 bits. L’écart absolu maximal est inférieur à 0,0000001.
 
+**Série 148.** Aperçu et réglages d’Opérations.
+
+- Les trois destinations montrent la même couche en niveaux de gris sur
+  tout le canevas. Alt+P rétablit l’image d’origine et réactive l’aperçu.
+  Un changement de source, de fusion, d’opacité ou de masque relance le
+  calcul en arrière-plan. Un calcul dépassé ne remplace jamais le dernier.
+- OK reprend les valeurs affichées ou calcule celles du dernier réglage si
+  la validation précède le rafraîchissement. Annuler laisse intacts l’image,
+  les couches, la sélection, l’historique et les réglages précédents.
+- Essai avec un calcul mis en attente et cent changements rapides d’opacité.
+  Seul le dernier résultat apparaît. Fermer la boîte pendant le calcul laisse
+  le canevas intact, même lorsque la tâche se termine après la fermeture.
+- Le mode de fusion est partagé entre les documents. Les sources, l’inversion,
+  l’opacité, l’échelle, le décalage et la destination suivent le document ouvert.
+  Le masque repart décoché. Une couche alpha disparue laisse place au choix
+  par défaut. En RVB avec arrière-plan, Fusionné commence sur Rouge et ne
+  propose pas Transparence.
+- Sur une image RVB synthétique de 6 000 × 4 000 pixels, comparaison de Gris
+  sur Vert inversé, dosée par Bleu à 73 %. Le calcul par bandes et le calcul
+  sur les couches entières donnent les mêmes 24 millions de valeurs flottantes,
+  bit pour bit. Le pic mémoire du processus de test passe de 882 à 254 Mio.
+
+**Série 149.** Mémorisation des sources dans Appliquer une image.
+
+- Les choix de calque et de couche sont conservés par document ouvert, séparément
+  pour l’image et le masque. OK retient aussi les cases Masque et Inverser.
+  Annuler conserve les réglages validés précédemment.
+- La fermeture d’un onglet précédent ne décale plus les choix. Si la source
+  disparaît, l’image reprend le document actif et le masque le premier document
+  compatible. Une couche alpha supprimée cède la place au choix par défaut.
+- Conserver la transparence est grisé et décoché sur l’arrière-plan ou une
+  couche isolée. Valider sur cette cible conserve le choix fait sur le calque
+  précédent pour le prochain calque compatible.
+- Contrôle avec quatre documents, deux choix de masque, un nouveau calque en
+  tête de pile, la suppression d’une couche alpha et la fermeture de deux onglets.
+
+**Série 150.** Aperçu de Taille de l’image dans la profondeur du document.
+
+- Les filtres de la commande calculent les pixels visibles en coordonnées d’arrivée.
+  Chaque calque est rééchantillonné avant la fusion, avec son masque en bilinéaire.
+  Une nouvelle saisie, le zoom ou un déplacement annulent le calcul précédent.
+- Comparaison pixel par pixel avec la commande validée pour les huit méthodes du moteur,
+  les calques décalés, les masques, les objets dynamiques et les zones transparentes.
+  Les 1 024 cadrages du banc local concordent. Essai de Bilinéaire puis Au plus proche
+  sur une image RVB 32 bits avec des hautes lumières, réduite au seizième.
+- Après cent changements de largeur pendant un calcul mis en attente, seul le dernier
+  réglage s’affiche. À 400 %, les deux coins opposés de l’image correspondent au rendu
+  validé. La fermeture de la boîte avant la fin du calcul laisse le document intact.
+- Sur une photo de synthèse RVB de 6 000 × 4 000 pixels réduite à 300 × 200 avec
+  Automatique, les 60 000 pixels affichés sont identiques au résultat complet.
+  Le processus de test utilise au maximum 112 Mio pour l’aperçu et 204 Mio pour
+  le redimensionnement complet.
+
+**Série 151.** Position du collage de pixels (#21540, #12522, #6759).
+
+- Le presse-papiers reconnaît le document source tant qu’il reste ouvert.
+  Coller y centre les pixels peints sur la sélection, même déplacée. Sans sélection,
+  une copie visible qui tient dans le document garde sa position. Hors champ,
+  elle revient au centre de la vue. Coller en place conserve ses coordonnées.
+- Dans une autre image, la marge du rectangle reste sur chaque axe où elle tient.
+  Le contenu qui dépasse est calé à gauche ou en haut. Coller dedans et Coller
+  dehors centrent le rectangle entier sous le masque, même au bord du document.
+- Vérification des quatre côtés, de l’annulation, des copies avec fusion, du
+  presse-papiers externe et des encres CMJN 16 bits. La copie native reprend le
+  rectangle calculé pour le presse-papiers sans produire deux fois la même image.
+- Un essai de Couper puis Coller en 16 et 32 bits confirme qu’une opacité de
+  0,02 % compte dans le centrage, même si elle disparaît en 8 bits. Après
+  fermeture de la source, un autre document de même taille reprend bien la marge.
+
+**Série 152.** Voile des masques de texte (#12083).
+
+- Les deux outils utilisent les tuiles visibles sur le damier de la vue.
+  Le rouge par défaut se mélange en lumière linéaire après composition du damier.
+  La taille des cases reste fixe à l’écran quand le zoom change.
+- Une couleur ou une opacité personnalisée du mode Masque utilise le mélange
+  ordinaire. Les lettres restent en clair, même avec Zones sélectionnées.
+- Vérification avec Qt hors écran et OpenGL sous Xvfb avec Mesa, à 100 et 200 %,
+  sur damier noir et blanc, aplat opaque et bleu semi-transparent. Contrôle du
+  rouge à 70 %, d’un voile vert et de la sélection obtenue sans nouveau calque.
+- Même contrôle avec une échelle d’écran doublée. Le rafraîchissement par zones
+  de 47 × 61 pixels et le rendu en une seule passe concordent pixel par pixel,
+  y compris après une rotation de la vue de 90°.
+
+**Série 153.** Contour intérieur d’un groupe contenant un remplissage (#16209).
+
+- Pour calculer la forme des effets du groupe, les pixels de chaque remplissage
+  s’arrêtent au bord du document. Les calques écrêtés suivent leur base. Les
+  pixels non écrêtés et les ombres peuvent toujours dépasser après recadrage.
+- Vérification en RVB 8, 16 et 32 bits sur les quatre bords, avec sous-groupe,
+  base masquée ou cachée et calque plus grand que le document. Hors du document,
+  le remplissage garde sa couleur sans contour intérieur. L’ombre d’un remplissage
+  qui dépasse contribue encore à l’ombre du groupe.
+
+**Série 154.** Dépôt d’un dégradé sur un calque à Fond nul.
+
+- Sur un calque de pixels en mode Normal avec Masquage réglé sur Sans, Imagine
+  teste les effets au point de dépôt quand le Fond vaut 0 %. Sur un calque
+  écrêté, il vérifie aussi ce que sa base peint à ce point.
+- Vérification en RVB 8, 16 et 32 bits du dépôt sur un contour extérieur, au centre
+  transparent, au-delà du contour, sur une incrustation couleur et avec un masque noir.
+  Contrôle du calque ciblé, de l’écrêtage et de l’annulation de chaque dépôt.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5431,10 +5560,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Filtres encore limités au document quand le calque en dépasse : Extrusion, Carrelage, Nuages, Fibres, Moyenne,
       Translation, déformations, Fluidité, Correction de l'objectif, modules externes, masques
 - [ ] Moyenne : la couleur cachée des pixels transparents ne compte pas (PhotoCraft la compte) ; gardé exprès
-- [ ] Contour d’un groupe contenant un calque de remplissage à limiter à la zone de travail (#16209).
 - [ ] Sur les masques en niveaux de gris, vérifier l’écart de 2,5 niveaux du dégradé Lisse avec le profil
       Dot Gain 20 % et porter les tables d’opacité des masques 32 bits (#18672, #18673).
-- [ ] Dépôt d’un dégradé sur un calque dont le Fond est nul. La détection ignore encore ses effets.
 
 ### Peinture et retouche
 
@@ -5461,9 +5588,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Fenêtre flottante agrandie de sa rangée d'onglets (#20664) : les fenêtres flottantes d'Imagine ne tiennent qu'un
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
-- [ ] Coller dans le document source avec une marge ne centre pas les pixels peints (#21540).
 - [ ] Correspondance de police. La liste ne propose pas de filtre des familles favorites.
-- [ ] Le voile du masque de texte mêle la transparence sur du blanc. PhotoCraft utilise l’image avec son damier.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains

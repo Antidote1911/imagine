@@ -359,14 +359,16 @@ private:
             b.px[i] = {v[0], v[1], v[2], p[4]};
         }
     }
-    void fillInto(const Layer& l, Buf& b) const
+    void fillInto(const Layer& l, Buf& b, bool stroke = false) const
     {
+        const Rect part = doc_.buildingEffectShape() && !stroke ? b.rect.intersected(doc_.bounds()) : b.rect;
+        if (part.empty()) return;
         const FillPaint f(*l.fill, fillFrame(l, doc_.bounds()), c_);
         FillPaint::Color last{-1, -1, -1, -1};
         Rgb shown{};
-        for (int y = 0; y < b.rect.h; ++y) {
-            PxF* o = b.row(y);
-            f.row(b.rect.x, b.rect.y + y, b.rect.w, [&](int i, const FillPaint::Color& c, float a) {
+        for (int y = part.y; y < part.bottom(); ++y) {
+            PxF* o = b.row(y - b.rect.y) + (part.x - b.rect.x);
+            f.row(part.x, y, part.w, [&](int i, const FillPaint::Color& c, float a) {
                 if (!f.inks()) {
                     o[i] = {c[0], c[1], c[2], a};
                     return;
@@ -391,7 +393,7 @@ private:
             source.fill = st.paint;
             source.vmask = mask;
             Buf result(r);
-            fillInto(source, result);
+            fillInto(source, result, true);
             for (size_t i = 0; i < result.px.size(); ++i) result.px[i][3] *= std::clamp(cov[i] * st.opacity, 0.f, 1.f);
             return result;
         }
@@ -836,7 +838,7 @@ private:
                 for (size_t p = 0; p < own->px.size(); ++p) o[p] = own->px[p][3];
             }
             return computeEffectMaps(*l.style, doc_.light, std::move(shape), area, frame, exact.color, !l.group && !l.fill && !l.text && !l.smart,
-                                     l.fill ? std::optional<Rect>(doc_.bounds()) : std::nullopt);
+                                     l.fill && whole ? std::optional<Rect>(doc_.bounds()) : std::nullopt);
         };
         // Le format et le plan d'encres choisissent les couleurs des effets
         const uint64_t kind = 1 + static_cast<uint64_t>(planes_) + 4 * static_cast<uint64_t>(c_.format.mode) + 64 * static_cast<uint64_t>(c_.format.sample) +

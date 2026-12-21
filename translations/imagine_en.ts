@@ -11920,6 +11920,10 @@ Keyboard shortcuts, menus and the toolbar are optional.</translation>
         <translation>Calculations</translation>
     </message>
     <message>
+        <source>Impossible de calculer la couche résultat.</source>
+        <translation>Could not calculate the resulting channel.</translation>
+    </message>
+    <message>
         <source>Source %1</source>
         <translation>Source %1</translation>
     </message>

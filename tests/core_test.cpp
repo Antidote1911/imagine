@@ -12911,6 +12911,145 @@ static void testResizeFilters()
         }
 }
 
+// PhotoCraft #16209 : c'est le remplissage qui finit au bord, et non le groupe entier.
+static void testGroupFillStroke()
+{
+    const auto styled = [](Effect e) { return std::make_shared<const LayerStyle>(LayerStyle{true, {e}}); };
+    Effect stroke = defaultEffect(FxKind::Stroke);
+    stroke.color = {0, 0, 1};
+    stroke.position = StrokePosition::Inside;
+    stroke.size = 6;
+    FillContent red;
+    red.kind = FillContent::Kind::Solid;
+    red.color = {1, 0, 0};
+    for (SampleType depth : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d(120, 90);
+        std::vector<Layer> layers(5);
+        layers[0].depth = layers[1].depth = 3;
+        layers[0].fill = std::make_shared<const FillContent>(red);
+        layers[1].clipped = true;
+        layers[1].pixels.fillRect({-30, -30, 180, 150}, {0, 255, 0, 255});
+        layers[2].group = layers[3].group = layers[4].group = true;
+        layers[2].depth = 2;
+        layers[3].depth = 1;
+        layers[3].style = styled(stroke);
+        d.restore(std::move(layers), 3);
+        CHECK(d.validTree());
+        if (depth != SampleType::U8) CHECK(convertDepth(d, depth, false, "Fond", "Fusion"));
+        const auto blue = [&](int x, int y) { return compositeAt(d, x, y) == Rgba8{0, 0, 255, 255}; };
+        CHECK(blue(2, 45) && blue(117, 45) && blue(60, 2) && blue(60, 87));
+        CHECK((compositeAt(d, 60, 45) == Rgba8{0, 255, 0, 255}));
+        CHECK(d.layerPaintsAt(3, 2, 45));
+
+        // Hors de l'image, le remplissage reste visible, sans le contour intérieur.
+        d.layer(1).visible = false;
+        for (int x : {-50, -3, 122, 170}) {
+            float beyond[4]{};
+            d.layerNative(4, {x, 45, 1, 1}, beyond);
+            CHECK(beyond[0] > .99f && beyond[2] < .01f && beyond[3] > .99f);
+        }
+        CHECK(blue(2, 45) && (compositeAt(d, 60, 45) == Rgba8{255, 0, 0, 255}));
+
+        // Les pixels non écrêtés qui dépassent après recadrage comptent encore.
+        d.layer(1).visible = true;
+        d.layer(1).clipped = false;
+        CHECK((compositeAt(d, 2, 45) == Rgba8{0, 255, 0, 255}));
+        d.layer(1).clipped = true;
+        d.layer(0).mask.emplace(0);
+        d.layer(0).mask->pixels.fillRect({40, 30, 40, 30}, {255, 255, 255, 255});
+        CHECK(!d.layerPaintsAt(3, 2, 45) && blue(42, 45));
+        d.layer(0).visible = false;
+        CHECK(!d.layerPaintsAt(3, 42, 45));
+
+        // L'ombre du remplissage à gauche du document projette à son tour celle du groupe.
+        d.layer(0).visible = true;
+        d.layer(1).visible = false;
+        d.layer(0).mask.emplace(0);
+        d.layer(0).mask->pixels.fillRect({0, 20, 10, 50}, {255, 255, 255, 255});
+        Effect shadow;
+        shadow.globalLight = shadow.knocksOut = false;
+        shadow.angle = shadow.size = 0;
+        shadow.distance = 10;
+        shadow.color = {1, 0, 0};
+        d.layer(0).style = styled(shadow);
+        shadow.angle = 180;
+        shadow.distance = 20;
+        shadow.color = {0, 0, 1};
+        d.layer(3).style = styled(shadow);
+        CHECK(blue(15, 45) && blue(25, 45) && !d.layerPaintsAt(3, 15, 10));
+    }
+}
+
+// L’aperçu prend ses coordonnées dans l’image d’arrivée, avant de calculer les
+// deux passages. Ni les bords du cadrage ni le zoom ne doivent déplacer les poids.
+static void testImageSizePreview()
+{
+    const auto compare = [](const Document& doc, int w, int h, Resample method, Rect window) {
+        Document resized = doc;
+        resizeDocument(resized, w, h, method);
+        const int stride = window.w * 4 + 8;
+        std::vector<uint8_t> expected(static_cast<size_t>(stride) * window.h, 17), seen = expected;
+        resized.composite(window, expected.data(), stride);
+        CHECK(previewImageSize(doc, w, h, method, window, seen.data(), stride));
+        CHECK(seen == expected);
+    };
+    Document doc(92, 54);
+    doc.addLayer("Fond");
+    doc.layer(0).pixels.fillRect(doc.bounds(), {246, 165, 17, 255});
+    doc.layer(0).pixels.fillRect({32, 3, 21, 33}, {16, 23, 41, 79});
+    doc.addLayer("Peinture");
+    auto& top = doc.layer(1);
+    top.x = -9;
+    top.y = 3;
+    top.blend = BlendMode::Multiply;
+    top.pixels.fillRect({0, 0, 70, 38}, {14, 33, 155, 201});
+    top.mask.emplace(255);
+    top.mask->pixels.fillRect({23, 5, 28, 19}, {30, 30, 30, 255});
+    for (Resample method : {Resample::Nearest, Resample::Bilinear, Resample::Bicubic, Resample::BicubicSharper, Resample::BicubicSmoother,
+                            Resample::BicubicAutomatic, Resample::PreserveDetails, Resample::Automatic}) {
+        compare(doc, 39, 27, method, {9, 3, 17, 12});
+        compare(doc, 142, 41, method, {42, 8, 39, 20});
+        compare(doc, 21, 75, method, {0, 41, 12, 34});
+    }
+    compare(doc, 184, 108, Resample::Automatic, {55, 28, 32, 45});
+    compare(doc, 7, 5, Resample::BicubicSharper, {2, 0, 5, 3});
+    top.mask->feather = 2;
+    compare(doc, 127, 93, Resample::Bicubic, {39, 16, 30, 29});
+    CHECK(doc.width() == 92 && top.x == -9 && top.mask->value(25, 8) == 30);
+    CHECK(convertToSmartObject(doc));
+    compare(doc, 161, 98, Resample::Automatic, {48, 20, 33, 38});
+
+    // Le second carré prolonge le calque hors de la fenêtre. La dernière rangée
+    // du premier carré se mélange donc avec du transparent au second passage.
+    Document islands(32, 32);
+    islands.addLayer("Îlots");
+    islands.layer(0).pixels.fillRect({0, 0, 8, 8}, {255, 0, 0, 255});
+    islands.layer(0).pixels.fillRect({24, 24, 8, 8}, {0, 0, 255, 255});
+    compare(islands, 24, 64, Resample::Bicubic, {1, 14, 3, 6});
+
+    for (PixelFormat f : {PixelFormat{ColorMode::Grayscale, SampleType::U16}, PixelFormat{ColorMode::Cmyk, SampleType::U16},
+                          PixelFormat{ColorMode::Lab, SampleType::U16}, PixelFormat{ColorMode::Rgb, SampleType::F32}}) {
+        Document exact(2039, 23);
+        exact.color.format = f;
+        exact.addLayer("Photo");
+        std::vector<float> px(static_cast<size_t>(exact.width() * exact.height() * f.channels()));
+        for (size_t i = 0; i < px.size(); ++i) px[i] = static_cast<float>((i * 13 + 19) % 103) / (f.sample == SampleType::F32 ? 57.f : 103.f);
+        writeNative(exact.layer(0).pixels, exact.color, exact.bounds(), px.data());
+        compare(exact, 173, 5, Resample::BicubicSharper, {0, 0, 173, 5});
+        compare(exact, 4078, 46, Resample::Automatic, {507, 9, 26, 19});
+    }
+    // À la taille maximale, seuls les pixels visibles sont produits.
+    Document dot(1, 1);
+    dot.addLayer("Point");
+    dot.layer(0).pixels.fillRect(dot.bounds(), {113, 15, 41, 255});
+    uint8_t sample[4] = {};
+    CHECK(previewImageSize(dot, 300000, 300000, Resample::Automatic, {149999, 149999, 1, 1}, sample, 4));
+    CHECK(sample[0] == 113 && sample[3] == 255);
+    const std::atomic_bool cancelled{true};
+    CHECK(!previewImageSize(dot, 1, 1, Resample::Nearest, dot.bounds(), sample, 4, &cancelled));
+    CHECK(!previewImageSize(dot, 1, 1, Resample::Nearest, {1, 0, 1, 1}, sample, 4));
+}
+
 // Taille de la zone de travail : réduire coupe l'arrière-plan, pas les autres calques (valeurs de PhotoCraft, #14538)
 static void testResizeCanvas()
 {
@@ -18218,6 +18357,34 @@ static void testApplyImage()
     const auto weight = img::grayPlane(other, 0, img::kSourceSelection, false);
     CHECK(weight[0] == 1 && weight[1] == 0 && near(weight[139], 63.f / 255));
     CHECK(near(img::grayPlane(other, -1, img::kSourceSelection, true)[139], 192.f / 255));
+    // L’aperçu et le résultat par bandes retrouvent le calcul sur l’image entière, y compris au-delà de la 1re tuile.
+    {
+        constexpr int w = 277, h = 309;
+        auto source = std::make_shared<img::Document>(w, h);
+        source->addLayer("Dégradé");
+        source->layer(0).y = 3;
+        std::vector<uint8_t> levels(w * h);
+        for (int y = 0; y < h; ++y) {
+            source->layer(0).pixels.fillRect({0, y, w, 1}, {uint8_t(y), uint8_t(255 - y), 127, 255});
+            for (int x = 0; x < w; ++x) levels[static_cast<size_t>(y * w + x)] = uint8_t(x + y);
+        }
+        source->setSelection(img::Mask::fromBytes(w, h, levels.data(), w));
+        img::Calculation request;
+        request.sources[0] = {source, 0, 0, true};
+        request.sources[1] = {source, -1, 2, false};
+        request.mask = {source, -1, img::kSourceSelection, true};
+        request.opacity = .63f;
+        const auto weights = img::grayPlane(*source, -1, img::kSourceSelection, true);
+        const auto grays = img::grayPlane(*source, 0, 0, true);
+        CHECK(request.run() == img::calculations(grays, img::grayPlane(*source, -1, 2, false), request.blend, .63f, &weights));
+        request.mask = {};
+        request.sources[1] = request.sources[0];
+        CHECK(request.run() == img::calculations(grays, grays, request.blend, .63f));
+        const std::atomic_bool cancelled{true};
+        CHECK(request.run(&cancelled).empty());
+        request.sources[1].doc = std::make_shared<img::Document>(w, h - 1);
+        CHECK(request.run().empty());
+    }
     img::applyImage(other.channels[0].plane, other.bounds(), img::Mask(), std::vector<std::array<float, 3>>(140, {0.5f, 0.5f, 0.5f}), 70, mul, 1, true, nullptr, true, true);
     CHECK(other.channels[0].plane.pixelAt(3, 1).r == 153);
 }
@@ -28972,6 +29139,8 @@ int main()
     testChannelsByMode();
     testChannels();
     testResizeFilters();
+    testGroupFillStroke();
+    testImageSizePreview();
     testResizeCanvas();
     testLiftPixels();
     testPerspectiveCrop();

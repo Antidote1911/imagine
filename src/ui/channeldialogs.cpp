@@ -254,14 +254,19 @@ void fillSourceChannels(QComboBox* box, const img::Document& doc, int layer, Sou
         box->addItem(list == SourceList::Image ? compositeChannelName(mode) : QObject::tr("Gris"), 0);
         for (int k = 0; names.size() > 1 && k < names.size(); ++k) box->addItem(names[k], k + 1);
         // Une source en gris n'offre que Gris à Appliquer une image (PhotoCraft)
-        if (list != SourceList::Weight && (names.size() > 1 || list == SourceList::Gray)) {
+        // En RVB et en gris, une source Fusionné avec arrière-plan n’a pas de transparence propre (#14521).
+        const bool mergedOpaque = list == SourceList::Gray && layer < 0 && doc.hasBackground() &&
+                                  (mode == img::ColorMode::Rgb || mode == img::ColorMode::Grayscale);
+        if (!mergedOpaque && list != SourceList::Weight && (names.size() > 1 || list == SourceList::Gray)) {
             if (layer >= 0 && layer < doc.layerCount() && doc.layer(layer).mask) box->addItem(QObject::tr("Masque de fusion"), img::kSourceMask);
             box->addItem(QObject::tr("Transparence"), img::kSourceTransparency);
         }
         if (list == SourceList::Image && names.size() == 1) return;
     }
     for (size_t k = 0; k < doc.channels.size(); ++k) box->addItem(QString::fromStdString(doc.channels[k].name), img::kSourceAlpha + static_cast<int>(k));
-    box->setCurrentIndex(std::max(0, box->findData(chosen)));
+    const int initial = list == SourceList::Gray && mode == img::ColorMode::Rgb && (layer >= 0 || doc.hasBackground()) ? 1 : 0;
+    const int index = box->findData(chosen);
+    box->setCurrentIndex(index >= 0 ? index : initial);
 }
 
 std::optional<MergeChannels> askMergeChannels(QWidget* parent, const QStringList& documents)

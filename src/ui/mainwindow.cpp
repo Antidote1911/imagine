@@ -101,6 +101,7 @@
 #include "stylepicker.h"
 #include "channelspanel.h"
 #include "channeldialogs.h"
+#include "calculationspreview.h"
 #include "theme.h"
 #include "titlebar.h"
 #include "aboutdialog.h"
@@ -180,6 +181,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QToolButton>
+#include <bit>
 #include <cstring>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -2938,7 +2940,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  toolBox_->quickMaskButton()->setChecked(false);
                  return;
              }
-             s->toggleQuickMask(&quickMaskOptions_);
+             s->toggleQuickMask(&tools_.quickMaskOptions);
          }}},
         {QStringLiteral("view.zoomIn"), {onCanvas([this](CanvasWidget* c) {
              c->zoomStep(true);
@@ -5369,9 +5371,9 @@ void MainWindow::channelOptions(int index)
     if (!o || !s || s != idleSession()) return;
     QString label = tr("Options de couche");
     if (quick) {
-        quickMaskOptions_.color = o->color;
-        quickMaskOptions_.opacity = o->opacity;
-        quickMaskOptions_.selectedAreas = o->selectedAreas;
+        tools_.quickMaskOptions.color = o->color;
+        tools_.quickMaskOptions.opacity = o->opacity;
+        tools_.quickMaskOptions.selectedAreas = o->selectedAreas;
         label = selected != o->selectedAreas ? tr("Inverser le masque") : tr("Options du mode Masque");
     }
     s->setChannelOptions(index, *o, label);
@@ -6902,9 +6904,10 @@ static std::vector<int> chosenComponents(const CanvasWidget* c, Tool tool)
     return c && (tool == Tool::PathSelection || tool == Tool::DirectSelection) ? c->selectedComponents() : std::vector<int>();
 }
 
-// Valeurs exactes de la dernière copie (16 et 32 bits, CMJN, Lab, gris), communes aux fenêtres d'Imagine
+// Valeurs exactes et document source de la dernière copie, communs aux fenêtres d'Imagine.
 struct ExactClip {
     img::PixelClip pixels;
+    QPointer<Session> source;
     int id = 0;
 };
 static ExactClip& exactClip()
@@ -6931,7 +6934,7 @@ void MainWindow::copy(bool merged)
     auto* data = new QMimeData;
     data->setImageData(image.convertToFormat(QImage::Format_ARGB32));
     // Le troisième nombre dit quelles valeurs exactes vont avec l'image, si le presse-papiers n'a pas changé depuis
-    exactClip() = {s->copyExact(merged), exactClip().id + 1};
+    exactClip() = {s->copyExact(merged, QRect(origin, image.size())), s, exactClip().id + 1};
     data->setData(QLatin1String(kOriginMime), QByteArray::number(origin.x()) + ' ' + QByteArray::number(origin.y()) + ' ' + clipTag());
     QApplication::clipboard()->setMimeData(data);
 }
@@ -6957,20 +6960,15 @@ void MainWindow::paste(bool inPlace, int into)
     }
     const QImage image = QApplication::clipboard()->image();
     if (image.isNull()) return;
-    QPoint at;
     const QMimeData* data = QApplication::clipboard()->mimeData();
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
-    if (inPlace && origin.size() >= 2) {
-        at = QPoint(origin[0].toInt(), origin[1].toInt()); // l'image vient d'Imagine : elle retrouve sa place
-    } else {
-        // Centrée sur la sélection s'il y en a une, sinon sur la partie visible du document
-        QRectF target = s->doc().hasSelection() ? QRectF(toQRect(s->doc().selection().bounds()))
-                                                : QRectF(c->toDoc(QPointF(0, 0)), c->toDoc(QPointF(c->width(), c->height()))).intersected(s->docRect());
-        if (target.isEmpty()) target = s->docRect();
-        at = QPoint(static_cast<int>(std::lround(target.center().x() - image.width() / 2.0)),
-                    static_cast<int>(std::lround(target.center().y() - image.height() / 2.0)));
-    }
-    s->pasteImage(image, at, into, origin.size() == 3 && origin[2] == clipTag() ? &exactClip().pixels : nullptr);
+    const bool own = origin.size() == 3 && origin[2] == clipTag();
+    Session::PastePlacement placement;
+    placement.view = QRectF(c->toDoc({}), c->toDoc(QPointF(c->width(), c->height())));
+    if (own || (inPlace && origin.size() >= 2)) placement.origin = QPoint(origin[0].toInt(), origin[1].toInt());
+    placement.sameDocument = own && exactClip().source == s;
+    placement.inPlace = inPlace;
+    s->pasteImage(image, placement, into, own ? &exactClip().pixels : nullptr);
 }
 
 // Calque › Cache › Décontamination des couleurs… (PhotoCraft) : Quantité et Rayon, avec aperçu ; la sélection n'y
@@ -7271,16 +7269,93 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
 
 namespace {
 
+// Les rangs changent quand un onglet, un calque ou une couche disparaît. Retrouver la source par son identité.
+struct ChannelChoice {
+    QPointer<Session> document;
+    uint64_t layer = 0;
+    int channel = -1;
+    QString name;
+
+    void remember(Session* src, const QComboBox* layers, const QComboBox* channels)
+    {
+        document = src;
+        const int index = layers->currentData().toInt();
+        layer = index < 0 ? 0 : src->doc().layer(index).uid;
+        channel = channels->currentData().toInt();
+        name = channels->currentText();
+    }
+
+    void restoreLayer(QComboBox* layers) const
+    {
+        if (!document || !layer) return;
+        for (int i = 0; i < layers->count(); ++i) {
+            const int index = layers->itemData(i).toInt();
+            if (index >= 0 && document->doc().layer(index).uid == layer) {
+                layers->setCurrentIndex(i);
+                return;
+            }
+        }
+    }
+
+    void restoreChannel(QComboBox* channels) const
+    {
+        const int index = channels->findData(channel);
+        if (index >= 0 && (channel < img::kSourceAlpha || channels->itemText(index) == name)) {
+            channels->setCurrentIndex(index);
+            return;
+        }
+        if (channel < img::kSourceAlpha) return;
+        for (int i = 0; i < channels->count(); ++i)
+            if (channels->itemData(i).toInt() >= img::kSourceAlpha && channels->itemText(i) == name) {
+                channels->setCurrentIndex(i);
+                return;
+            }
+    }
+};
+
+// Dans Appliquer une image, chaque document garde des choix distincts pour la source et le masque (#23604).
+struct SourceChoices {
+    QPointer<Session> current;
+    std::vector<ChannelChoice> rows;
+
+    ChannelChoice& select(Session* src)
+    {
+        current = src;
+        for (auto& row : rows)
+            if (row.document == src) return row;
+        auto& row = rows.emplace_back();
+        row.document = src;
+        return row;
+    }
+
+    void remember(const QComboBox* layers, const QComboBox* channels)
+    {
+        std::erase_if(rows, [](const auto& row) { return !row.document; });
+        for (auto& row : rows)
+            if (row.document == current) row.remember(current, layers, channels);
+    }
+};
+
+struct ApplyImageMemory {
+    QPointer<Session> target;
+    SourceChoices source, mask;
+    int mode = static_cast<int>(img::BlendMode::Multiply), opacity = 100, offset = 0;
+    double scale = 1;
+    bool invert = false, preserve = false, masked = false, invertMask = false;
+};
+
 // Groupe « Masque… » d'Appliquer une image et d'Opérations : une case, puis Source, Calque, Couche et Inverser ; la
 // couche choisie dose l'effet
 struct ChannelMaskGroup {
     std::vector<Session*> sources;
+    SourceChoices choices;
     bool calculations = false;
     QCheckBox *on = nullptr, *invert = nullptr;
     QComboBox *document = nullptr, *layer = nullptr, *channel = nullptr;
     QWidget* box = nullptr;
 
-    void build(QFormLayout* form, const std::vector<Session*>& docs, const std::function<void()>& changed, Session* calculationsTarget = nullptr)
+    void build(QFormLayout* form, const std::vector<Session*>& docs, const std::function<void()>& changed, Session* calculationsTarget,
+               const ApplyImageMemory* last = nullptr)
     {
         calculations = calculationsTarget != nullptr;
         on = new QCheckBox(MainWindow::tr("Masque…"));
@@ -7295,7 +7370,7 @@ struct ChannelMaskGroup {
             if (calculations && src->doc().color.format.sample != calculationsTarget->doc().color.format.sample) continue;
             sources.push_back(src);
             document->addItem(src->title());
-            if (src == calculationsTarget) document->setCurrentIndex(document->count() - 1);
+            if (src == calculationsTarget || (last && last->mask.current == src)) document->setCurrentIndex(document->count() - 1);
         }
         layer = new QComboBox;
         layer->setObjectName(QStringLiteral("channelMaskLayer"));
@@ -7312,15 +7387,21 @@ struct ChannelMaskGroup {
         rows->addRow(MainWindow::tr("Source :"), document);
         rows->addRow(MainWindow::tr("Calque :"), layer);
         rows->addRow(MainWindow::tr("Couche :"), channelRow);
-        box->hide();
+        if (last) {
+            choices = last->mask;
+            on->setChecked(last->masked);
+            invert->setChecked(last->invertMask);
+        }
         form->addRow(QString(), on);
         form->addRow(QString(), box);
+        box->setHidden(!on->isChecked());
         refill();
         QObject::connect(on, &QCheckBox::toggled, box, [this, changed](bool shown) {
             box->setVisible(shown);
             changed();
         });
         QObject::connect(document, &QComboBox::currentIndexChanged, box, [this, changed] {
+            choices.remember(layer, channel);
             refill();
             changed();
         });
@@ -7332,7 +7413,9 @@ struct ChannelMaskGroup {
         const QSignalBlocker a(layer), b(channel);
         layer->clear();
         channel->clear();
-        const img::Document& d = sources[static_cast<size_t>(std::max(0, document->currentIndex()))]->doc();
+        Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
+        const auto& saved = choices.select(src);
+        const img::Document& d = src->doc();
         if (calculations || d.layerCount() != 1 || !d.layer(0).hasPixels()) layer->addItem(MainWindow::tr("Fusionné"), -1);
         for (int i = d.layerCount() - 1; i >= 0; --i)
             if (d.layer(i).hasPixels()) layer->addItem(QString::fromStdString(d.layer(i).name), i);
@@ -7341,6 +7424,8 @@ struct ChannelMaskGroup {
         // Opérations privilégie la première couche alpha, les deux commandes la première couleur à défaut.
         const int first = channel->findData(calculations && !d.channels.empty() ? img::kSourceAlpha : 1);
         if (first >= 0) channel->setCurrentIndex(first);
+        saved.restoreLayer(layer);
+        saved.restoreChannel(channel);
     }
     // La couche choisie (0 à 1), ou rien si la case est décochée
     std::shared_ptr<const std::vector<float>> plane() const
@@ -7357,12 +7442,14 @@ void MainWindow::applyImageDialog()
 {
     Session* s = idleSession();
     if (!s || !canPaint(s) || !s->paintTarget()) return;
+    auto last = property("applyImage").value<ApplyImageMemory>();
     const bool gray = s->grayTarget(); // masque de fusion ou couche alpha : une seule couche
     // Les sources : les documents ouverts de la même taille et de la même profondeur (comme dans Photoshop)
     const img::PixelFormat format = s->doc().color.format;
     std::vector<Session*> sources;
     for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() && c->session()->doc().color.format.sample == format.sample)
+        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() && c->session()->doc().color.format.sample == format.sample &&
+            std::find(sources.begin(), sources.end(), c->session()) == sources.end())
             sources.push_back(c->session());
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Appliquer une image"));
@@ -7372,7 +7459,10 @@ void MainWindow::applyImageDialog()
     auto* document = new QComboBox;
     document->setObjectName(QStringLiteral("applySource"));
     for (Session* src : sources) document->addItem(src->title());
-    document->setCurrentIndex(static_cast<int>(std::find(sources.begin(), sources.end(), s) - sources.begin()));
+    // Seule la même cible retrouve son document source, à condition qu'il soit toujours compatible.
+    auto active = std::find(sources.begin(), sources.end(), last.source.current.data());
+    if (last.target != s || active == sources.end()) active = std::find(sources.begin(), sources.end(), s);
+    document->setCurrentIndex(static_cast<int>(active - sources.begin()));
     auto* layer = new QComboBox;
     layer->setObjectName(QStringLiteral("applyLayer"));
     auto* channel = new QComboBox;
@@ -7383,13 +7473,17 @@ void MainWindow::applyImageDialog()
         fillSourceChannels(channel, sources[static_cast<size_t>(std::max(0, document->currentIndex()))]->doc(), layer->currentData().toInt(), SourceList::Image);
     };
     const auto fillLayers = [&] {
-        const QSignalBlocker block(layer);
+        const QSignalBlocker a(layer), b(channel);
         layer->clear();
+        channel->clear();
         Session* src = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
         layer->addItem(tr("Fusionné"), -1);
         for (int i = src->doc().layerCount() - 1; i >= 0; --i)
             if (src->doc().layer(i).hasPixels()) layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
+        const auto& saved = last.source.select(src);
+        saved.restoreLayer(layer);
         fillChannels();
+        saved.restoreChannel(channel);
     };
     fillLayers();
     connect(layer, &QComboBox::currentIndexChanged, &dlg, fillChannels); // avant l'aperçu, branché plus bas
@@ -7438,8 +7532,10 @@ void MainWindow::applyImageDialog()
     auto* offset = new QSpinBox;
     offset->setRange(-255, 255);
     auto* preserve = new QCheckBox(tr("Conserver la transparence"));
-    preserve->setChecked(!gray && s->doc().activeLayer()->transparencyLocked());
-    preserve->setEnabled(!gray);
+    preserve->setObjectName(QStringLiteral("applyPreserve"));
+    const bool single = !s->allColorsTargeted() && std::has_single_bit(s->colorTarget());
+    preserve->setEnabled(!gray && !s->doc().activeLayer()->background && !single);
+    preserve->setChecked(preserve->isEnabled() && (last.preserve || s->doc().activeLayer()->transparencyLocked()));
     std::function<void()> update;
     ChannelMaskGroup mask;
     auto* scaleRow = new QHBoxLayout;
@@ -7454,7 +7550,7 @@ void MainWindow::applyImageDialog()
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(QString(), scaleRow);
     blendForm->addRow(QString(), preserve);
-    mask.build(blendForm, sources, [&update] { update(); });
+    mask.build(blendForm, sources, [&update] { update(); }, nullptr, &last);
     auto* previewBox = new QCheckBox(tr("Aperçu"));
     previewBox->setChecked(true);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -7464,33 +7560,11 @@ void MainWindow::applyImageDialog()
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    // Les valeurs du dernier OK reviennent ; le document source seulement sur la même cible (PhotoCraft #14487)
-    static struct {
-        QPointer<Session> target, source;
-        QString layer;
-        int channel = 0, mode = static_cast<int>(img::BlendMode::Multiply), opacity = 100, offset = 0;
-        double scale = 1;
-        bool invert = false, preserve = false, merged = true, used = false;
-    } last;
-    if (last.used) {
-        if (const auto it = std::find(sources.begin(), sources.end(), last.source.data()); last.target == s && it != sources.end()) {
-            document->setCurrentIndex(static_cast<int>(it - sources.begin()));
-            fillLayers();
-        }
-        if (!last.merged)
-            for (int i = 1; i < layer->count(); ++i)
-                if (layer->itemText(i) == last.layer) {
-                    layer->setCurrentIndex(i);
-                    break;
-                }
-        channel->setCurrentIndex(std::max(0, channel->findData(last.channel)));
-        invert->setChecked(last.invert);
-        if (const int i = mode->findData(last.mode); i >= 0) mode->setCurrentIndex(i);
-        opacity->setValue(last.opacity);
-        scale->setValue(last.scale);
-        offset->setValue(last.offset);
-        if (last.preserve) preserve->setChecked(true);
-    }
+    invert->setChecked(last.invert);
+    if (const int i = mode->findData(last.mode); i >= 0) mode->setCurrentIndex(i);
+    opacity->setValue(last.opacity);
+    scale->setValue(last.scale);
+    offset->setValue(last.offset);
     const auto blending = [&] {
         img::ApplyBlend b;
         const int d = mode->currentData().toInt();
@@ -7539,6 +7613,7 @@ void MainWindow::applyImageDialog()
         else s->hidePreview();
     };
     connect(document, &QComboBox::currentIndexChanged, &dlg, [&] {
+        last.source.remember(layer, channel);
         fillLayers();
         update();
     });
@@ -7552,21 +7627,34 @@ void MainWindow::applyImageDialog()
         s->previewFilter(filter());
         s->endPreview(true, tr("Appliquer une image"));
         last.target = s;
-        last.source = sources[static_cast<size_t>(std::max(0, document->currentIndex()))];
-        last.merged = layer->currentIndex() <= 0;
-        last.layer = layer->currentText();
-        last.channel = channel->currentData().toInt();
+        last.source.remember(layer, channel);
+        mask.choices.remember(mask.layer, mask.channel);
+        last.mask = std::move(mask.choices);
+        last.masked = mask.on->isChecked();
+        last.invertMask = mask.invert->isChecked();
         last.invert = invert->isChecked();
         last.mode = mode->currentData().toInt();
         last.opacity = opacity->value();
         last.scale = scale->value();
         last.offset = offset->value();
-        last.preserve = preserve->isChecked();
-        last.used = true;
+        if (preserve->isEnabled()) last.preserve = preserve->isChecked();
+        setProperty("applyImage", QVariant::fromValue(last));
     } else {
         s->endPreview(false, QString());
     }
 }
+
+namespace {
+
+// Les réglages validés suivent le document ouvert. Les indices d’onglet, de calque et de couche peuvent changer.
+struct CalculationMemory {
+    std::array<ChannelChoice, 2> sources;
+    std::array<bool, 2> invert{};
+    int opacity = 100, offset = 0, result = 0;
+    double scale = 1;
+};
+
+} // namespace
 
 void MainWindow::calculationsDialog()
 {
@@ -7574,8 +7662,10 @@ void MainWindow::calculationsDialog()
     if (!s) return;
     std::vector<Session*> sources;
     for (int k = 0; k < tabs_->count(); ++k)
-        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size())
+        if (auto* c = canvasAt(k); c && c->session()->docRect().size() == s->docRect().size() &&
+            std::find(sources.begin(), sources.end(), c->session()) == sources.end())
             sources.push_back(c->session());
+    auto kept = s->property("calculations").value<CalculationMemory>();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Opérations"));
     auto* root = new QVBoxLayout(&dlg);
@@ -7594,16 +7684,19 @@ void MainWindow::calculationsDialog()
         for (Session* src : sources) r.document->addItem(src->title());
         r.document->setCurrentIndex(static_cast<int>(std::find(sources.begin(), sources.end(), s) - sources.begin()));
         r.layer = new QComboBox;
+        r.layer->setObjectName(QStringLiteral("calcLayer%1").arg(k + 1));
         r.channel = new QComboBox;
         r.channel->setObjectName(QStringLiteral("calcChannel%1").arg(k + 1));
         r.invert = new QCheckBox(tr("Inverser"));
         r.invert->setObjectName(QStringLiteral("calcInvert%1").arg(k + 1));
         const auto refill = [&r, &sources] {
             Session* src = sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))];
+            const QSignalBlocker block(r.layer);
             r.layer->clear();
             r.layer->addItem(tr("Fusionné"), -1);
             for (int i = src->doc().layerCount() - 1; i >= 0; --i)
                 if (src->doc().layer(i).hasPixels()) r.layer->addItem(QString::fromStdString(src->doc().layer(i).name), i);
+            r.channel->clear();
             fillSourceChannels(r.channel, src->doc(), -1, SourceList::Gray);
         };
         refill();
@@ -7611,6 +7704,13 @@ void MainWindow::calculationsDialog()
         connect(r.layer, &QComboBox::currentIndexChanged, &dlg, [&r, &sources] {
             fillSourceChannels(r.channel, sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))]->doc(), r.layer->currentIndex() < 0 ? -1 : r.layer->currentData().toInt(), SourceList::Gray);
         });
+        const auto& saved = kept.sources[static_cast<size_t>(k)];
+        r.invert->setChecked(kept.invert[static_cast<size_t>(k)]);
+        if (const auto it = std::find(sources.begin(), sources.end(), saved.document.data()); it != sources.end()) {
+            r.document->setCurrentIndex(static_cast<int>(it - sources.begin()));
+            saved.restoreLayer(r.layer);
+            saved.restoreChannel(r.channel);
+        }
         form->addRow(tr("Source :"), r.document);
         form->addRow(tr("Calque :"), r.layer);
         auto* channelRow = new QHBoxLayout;
@@ -7637,29 +7737,42 @@ void MainWindow::calculationsDialog()
     mode->insertItem(hardMix + 1, tr("Ajout"), 1000);
     mode->insertItem(hardMix + 2, tr("Soustraction"), 1001);
     selectBlendMode(mode, img::BlendMode::Multiply);
+    // Seule la fusion est commune aux documents (#14531).
+    const auto lastBlend = property("calculationsBlend");
+    if (lastBlend.isValid()) mode->setCurrentIndex(mode->findData(lastBlend));
     auto* opacity = new QSpinBox;
+    opacity->setObjectName(QStringLiteral("calcOpacity"));
     opacity->setRange(0, 100);
-    opacity->setValue(100);
+    opacity->setValue(kept.opacity);
     opacity->setSuffix(QStringLiteral(" %"));
     auto* scale = new QDoubleSpinBox;
+    scale->setObjectName(QStringLiteral("calcScale"));
     scale->setRange(1, 2);
     scale->setDecimals(3);
-    scale->setValue(1);
+    scale->setValue(kept.scale);
     auto* offset = new QSpinBox;
+    offset->setObjectName(QStringLiteral("calcOffset"));
     offset->setRange(-255, 255);
+    offset->setValue(kept.offset);
     ChannelMaskGroup mask;
     auto* result = new QComboBox;
     result->setObjectName(QStringLiteral("calcResult"));
     result->addItems({tr("Nouvelle couche"), tr("Nouveau document"), tr("Sélection")});
+    result->setCurrentIndex(kept.result);
     blendForm->addRow(tr("Fusion :"), mode);
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(tr("Échelle :"), scale);
     blendForm->addRow(tr("Décalage :"), offset);
-    mask.build(blendForm, sources, [] {}, s);
+    std::function<void()> update;
+    mask.build(blendForm, sources, [&update] { update(); }, s);
     blendForm->addRow(tr("Résultat :"), result);
     root->addWidget(blendBox); // Fusion, Opacité, Masque et Résultat sous les deux sources, comme dans Photoshop
     const auto showScale = [&] {
         const bool addSub = mode->currentData().toInt() >= 1000;
+        if (!addSub) {
+            scale->setValue(1);
+            offset->setValue(0);
+        }
         for (QWidget* widget : std::initializer_list<QWidget*>{scale, offset}) {
             widget->setVisible(addSub);
             if (QWidget* label = blendForm->labelForField(widget)) label->setVisible(addSub);
@@ -7667,26 +7780,66 @@ void MainWindow::calculationsDialog()
     };
     connect(mode, &QComboBox::currentIndexChanged, &dlg, showScale);
     showScale();
+    auto* previewBox = new QCheckBox(tr("Aperçu"));
+    previewBox->setObjectName(QStringLiteral("calcPreview"));
+    previewBox->setChecked(true);
+    previewBox->setShortcut(QKeySequence(Qt::ALT | Qt::Key_P));
+    root->addWidget(previewBox);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
-    const auto plane = [&](const SourceRow& r) {
-        Session* src = sources[static_cast<size_t>(std::max(0, r.document->currentIndex()))];
-        return img::grayPlane(src->doc(), r.layer->currentData().toInt(), r.channel->currentData().toInt(), r.invert->isChecked());
+    // Le masque a sa propre liste de documents. Deux sources du même document partagent leur instantané.
+    QHash<Session*, std::shared_ptr<const img::Document>> snapshots;
+    const auto source = [&](const auto& row, const std::vector<Session*>& documents) {
+        Session* src = documents[static_cast<size_t>(row.document->currentIndex())];
+        auto& copy = snapshots[src];
+        if (!copy) copy = std::make_shared<const img::Document>(src->doc());
+        return img::CalculationSource{copy, row.layer->currentData().toInt(), row.channel->currentData().toInt(), row.invert->isChecked()};
     };
-    img::ApplyBlend b;
-    const int d = mode->currentData().toInt();
-    b.kind = d == 1000 ? img::ApplyBlend::Kind::Add : d == 1001 ? img::ApplyBlend::Kind::Subtract : img::ApplyBlend::Kind::Mode;
-    if (d < 1000) b.mode = static_cast<img::BlendMode>(d);
-    b.scale = static_cast<float>(scale->value());
-    b.offset = static_cast<float>(offset->value());
-    auto values = img::calculations(plane(rows[0]), plane(rows[1]), b, static_cast<float>(opacity->value()) / 100.0f, mask.plane().get());
-    if (result->currentIndex() != 1) {
-        s->applyCalculations(values, result->currentIndex());
+    CalculationsPreview preview(currentCanvas(), [&] {
+        img::Calculation request;
+        for (size_t i = 0; i < rows.size(); ++i) request.sources[i] = source(rows[i], sources);
+        if (mask.on->isChecked()) request.mask = source(mask, mask.sources);
+        const int d = mode->currentData().toInt();
+        auto& b = request.blend;
+        b.kind = d == 1000 ? img::ApplyBlend::Kind::Add : d == 1001 ? img::ApplyBlend::Kind::Subtract : img::ApplyBlend::Kind::Mode;
+        if (d < 1000) b.mode = static_cast<img::BlendMode>(d);
+        b.scale = static_cast<float>(scale->value());
+        b.offset = static_cast<float>(offset->value());
+        request.opacity = static_cast<float>(opacity->value()) / 100.f;
+        return request;
+    });
+    update = [&] { preview.update(previewBox->isChecked()); };
+    for (const auto& r : rows) {
+        for (QComboBox* box : {r.document, r.layer, r.channel}) connect(box, &QComboBox::currentIndexChanged, &dlg, update);
+        connect(r.invert, &QCheckBox::toggled, &dlg, update);
+    }
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, update);
+    connect(opacity, &QSpinBox::valueChanged, &dlg, update);
+    connect(scale, &QDoubleSpinBox::valueChanged, &dlg, update);
+    connect(offset, &QSpinBox::valueChanged, &dlg, update);
+    connect(previewBox, &QCheckBox::toggled, &dlg, update);
+    update();
+    if (dlg.exec() != QDialog::Accepted) return;
+    auto values = preview.takeResult();
+    if (values.empty()) {
+        QMessageBox::warning(this, tr("Opérations"), tr("Impossible de calculer la couche résultat."));
         return;
     }
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        kept.sources[i].remember(sources[static_cast<size_t>(r.document->currentIndex())], r.layer, r.channel);
+        kept.invert[i] = r.invert->isChecked();
+    }
+    kept.opacity = opacity->value();
+    kept.scale = scale->value();
+    kept.offset = offset->value();
+    kept.result = result->currentIndex();
+    if (kept.result != 1 && !s->applyCalculations(values, kept.result)) return;
+    s->setProperty("calculations", QVariant::fromValue(kept));
+    setProperty("calculationsBlend", mode->currentData());
+    if (kept.result != 1) return;
     // Dans le document Multicouche, « Alpha 1 » contient la quantité d’encre noire, complément du ton calculé.
     img::Document doc(s->doc().width(), s->doc().height());
     doc.color.format = {img::ColorMode::Multichannel, s->doc().color.format.sample};
@@ -9911,6 +10064,7 @@ void MainWindow::purge(int what)
         styleClipboard_.reset();
         if (const QMimeData* m = QApplication::clipboard()->mimeData(); m && m->hasImage()) QApplication::clipboard()->clear();
         exactClip().pixels = {};
+        exactClip().source.clear();
     }
     if (what == 2 || what == 3)
         for (int i = 0; i < tabs_->count(); ++i)

@@ -11,6 +11,8 @@
 #include "nativepixels.h"
 
 #include <array>
+#include <atomic>
+#include <memory>
 #include <vector>
 
 namespace img {
@@ -61,5 +63,22 @@ float grayOf(const std::array<float, 3>& rgb);
 // rend la couche résultat (0 à 1)
 std::vector<float> calculations(const std::vector<float>& source1, const std::vector<float>& source2, const ApplyBlend& b, float opacity,
                                 const std::vector<float>* weight = nullptr);
+
+// Les instantanés partagent les tuiles des documents. L’aperçu peut ainsi se terminer après la fermeture de la boîte.
+struct CalculationSource {
+    std::shared_ptr<const Document> doc;
+    int layer = -1, channel = 0;
+    bool invert = false;
+    bool operator==(const CalculationSource&) const = default;
+};
+
+struct Calculation {
+    std::array<CalculationSource, 2> sources;
+    CalculationSource mask; // sans document si « Masque… » est décoché
+    ApplyBlend blend;
+    float opacity = 1;
+    // Même calcul par bandes pour le canevas et le résultat. Vide si annulé ou si les dimensions diffèrent.
+    std::vector<float> run(const std::atomic_bool* cancel = nullptr) const;
+};
 
 } // namespace img

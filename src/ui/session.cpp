@@ -3011,13 +3011,10 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     return out;
 }
 
-img::PixelClip Session::copyExact(bool merged) const
+img::PixelClip Session::copyExact(bool merged, const QRect& copied) const
 {
-    if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection()) return {};
-    QPoint at; // le même rectangle que l'image copiée
-    const QImage image = copyImage(merged, &at);
-    if (image.isNull()) return {};
-    const img::Rect r{at.x(), at.y(), image.width(), image.height()};
+    if (doc_.color.format.plainRgb8() || doc_.layers().empty() || !doc_.hasSelection() || copied.isEmpty()) return {};
+    const img::Rect r = toRect(copied); // reprendre le rectangle déjà calculé par copyImage
     if (merged) return img::copyPixels(visibleImage(), r, doc_.selection());
     if (grayTarget()) return img::copyPixels(*const_cast<Session*>(this)->paintTarget(), r, doc_.selection());
     img::Layer layer = doc_.layers()[static_cast<size_t>(doc_.active())];
@@ -3048,16 +3045,54 @@ bool Session::clearSelected(const QString& label, img::Rgba8 background)
     return painted(img::clearPixels(*layer, doc_.bounds(), doc_.selection(), true), label, img::History::Change::Other);
 }
 
-void Session::pasteImage(const QImage& image, QPoint topLeft, int into, const img::PixelClip* exact)
+// Le rectangle de copie peut entourer les pixels peints d’une marge transparente.
+// Coller en place et les deux collages sous masque gardent ce rectangle tel quel.
+static QPoint pastePosition(const Session::PastePlacement& p, const img::Layer& layer, QSize size, QRect canvas, QRect selection, bool masked)
+{
+    const QPoint origin = p.origin.value_or(QPoint());
+    if (p.inPlace && p.origin) return origin;
+    const QRect cell(origin, size);
+    const bool visible = p.origin && (p.view.isEmpty() || p.view.intersects(cell));
+    if (p.sameDocument && selection.isEmpty() && visible && canvas.contains(cell)) return origin;
+
+    QRectF target = visible || p.view.isEmpty() ? QRectF(canvas) : p.view;
+    if (!selection.isEmpty()) target = selection;
+    QRect bounds = cell;
+    if (!masked && p.origin) {
+        // Dans le document source, centrer l’encre sur la sélection (#21540).
+        // Ailleurs, n’écarter la marge que sur les axes où la copie déborde (#12522).
+        const bool ink = p.sameDocument && !selection.isEmpty();
+        const bool x = ink || size.width() > canvas.width(), y = ink || size.height() > canvas.height();
+        if (x || y) {
+            const QRect painted = toQRect(img::contentBounds(layer)).translated(origin);
+            if (!painted.isEmpty()) {
+                if (x) bounds.setCoords(painted.left(), bounds.top(), painted.right(), bounds.bottom());
+                if (y) bounds.setCoords(bounds.left(), painted.top(), bounds.right(), painted.bottom());
+            }
+        }
+    }
+    // Arrondir le déplacement dans le repère d’origine, notamment pour un demi-pixel vers la gauche.
+    const QPointF delta = target.center() - QRectF(bounds).center();
+    const QPoint shift(static_cast<int>(std::lround(delta.x())), static_cast<int>(std::lround(delta.y())));
+    if (masked) return origin + shift;
+    const auto clamp = [](int pos, int span, int extent) { return std::clamp(pos, 0, std::max(0, extent - span)); };
+    const QPoint at(clamp(bounds.x() + shift.x(), bounds.width(), canvas.width()),
+                    clamp(bounds.y() + shift.y(), bounds.height(), canvas.height()));
+    return at - (bounds.topLeft() - origin);
+}
+
+void Session::pasteImage(const QImage& image, const PastePlacement& placement, int into, const img::PixelClip* exact)
 {
     if (image.isNull()) return;
     const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     const int at = doc_.addLayer(tr("Calque %1").arg(++layerCounter_).toStdString());
     img::Layer& layer = doc_.layer(at);
-    layer.x = topLeft.x();
-    layer.y = topLeft.y();
     if (exact && !exact->empty() && !doc_.color.format.plainRgb8()) img::pastePixels(layer, doc_.color, *exact);
     else layer.pixels.writeRect({0, 0, rgba.width(), rgba.height()}, rgba.constBits(), rgba.bytesPerLine());
+    const QRect selection = doc_.hasSelection() ? toQRect(doc_.selection().bounds()) : QRect();
+    const QPoint topLeft = pastePosition(placement, layer, rgba.size(), docRect(), selection, into != 0);
+    layer.x = topLeft.x();
+    layer.y = topLeft.y();
     if (into != 0 && doc_.hasSelection()) {
         layer.mask = img::maskFromSelection(doc_.selection(), into > 0);
         layer.mask->linked = false; // comme dans Photoshop : l'image se déplace sous le masque
@@ -3674,17 +3709,7 @@ int Session::gradientDropTarget(QPoint p) const
         }
         return !(l.mask && l.mask->enabled && l.mask->value(p.x(), p.y()) == 0);
     };
-    // Ce que le contenu du calque peint au point (alpha), masques compris
-    const auto alpha = [&](int i) {
-        const img::Layer& l = doc_.layer(i);
-        if (!covers(l)) return 0;
-        if (l.fill) {
-            uint8_t px[4] = {};
-            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px);
-            return static_cast<int>(px[3]);
-        }
-        return l.hasPixels() ? static_cast<int>(l.pixelAt(p.x(), p.y()).a) : 0;
-    };
+    const auto paints = [&](int i) { return doc_.layerPaintsAt(i, p.x(), p.y()); };
     const auto below = [&](int k) { // frère du dessous
         const int s = doc_.subtreeStart(k) - 1;
         return s >= 0 && doc_.depth(s) == doc_.depth(k) ? s : -1;
@@ -3705,13 +3730,21 @@ int Session::gradientDropTarget(QPoint p) const
         bool hit = false;
         if (l.filterLayer || l.isAdjustment()) hit = true; // non mesuré (#17723) : un réglage arrête la recherche
         else if (l.text) hit = img::contentBounds(l).contains(p.x(), p.y()); // entre les lettres aussi
-        else hit = alpha(i) > 0;
+        else if (l.fill && l.fill->kind == img::FillContent::Kind::Gradient) {
+            uint8_t px[4]{};
+            img::renderFillRow(*l.fill, img::fillFrame(l, doc_.bounds()), p.x(), p.y(), 1, px);
+            hit = px[3] > 0;
+        } else if (l.fill) hit = paints(i);
+        else if (!l.smart && l.hasPixels() && !l.fillOpacity && l.blend == img::BlendMode::Normal && !l.advanced.knockout)
+            // À Fond nul, seuls les effets peuvent encore peindre, même en dehors des pixels.
+            hit = l.style && l.style->active() && paints(i);
+        else hit = l.hasPixels() && l.pixelAt(p.x(), p.y()).a > 0;
         if (!hit) continue;
         // Un calque écrêté ne se voit que sur sa base
         if (l.clipped) {
             int base = below(i);
             while (base >= 0 && doc_.layer(base).clipped) base = below(base);
-            if (base >= 0 && alpha(base) <= 0) continue;
+            if (base >= 0 && !paints(base)) continue;
         }
         return i;
     }

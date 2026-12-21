@@ -133,9 +133,9 @@ void writeStraight(TileBuffer& b, const DocumentColor& c, Rect r, const float* i
 float toneOf(ColorMode m, float v) { return m == ColorMode::Cmyk ? 1 - v : v; } // encre ou ton, dans les deux sens
 } // namespace
 
-SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool invert)
+static SourcePlanes sourceRows(const Document& doc, int layer, int channel, bool invert, int y0, int h)
 {
-    const int w = doc.width(), h = doc.height();
+    const int w = doc.width();
     const PixelFormat f = doc.color.format;
     const auto colors = static_cast<size_t>(f.colors()), n = static_cast<size_t>(f.channels());
     const size_t pixels = static_cast<size_t>(w) * static_cast<size_t>(h);
@@ -157,8 +157,9 @@ SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool inve
     const size_t wanted = channel == kSourceTransparency ? colors : composite || channel == 0 ? 0 : static_cast<size_t>(channel - 1);
     constexpr int kBand = 64;
     parallelFor(static_cast<size_t>((h + kBand - 1) / kBand), [&](size_t band) {
-        const Rect r{0, static_cast<int>(band) * kBand, w, std::min(kBand, h - static_cast<int>(band) * kBand)};
-        size_t at = static_cast<size_t>(r.y) * static_cast<size_t>(w);
+        const int start = static_cast<int>(band) * kBand;
+        const Rect r{0, y0 + start, w, std::min(kBand, h - start)};
+        size_t at = static_cast<size_t>(start) * static_cast<size_t>(w);
         if (channel == kSourceSelection) {
             std::vector<uint8_t> row(static_cast<size_t>(w));
             for (int y = r.y; y < r.bottom(); ++y) {
@@ -198,9 +199,14 @@ SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool inve
     return out;
 }
 
-std::vector<float> grayPlane(const Document& doc, int layer, int channel, bool invert)
+SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool invert)
 {
-    SourcePlanes s = sourcePlanes(doc, layer, channel, false);
+    return sourceRows(doc, layer, channel, invert, 0, doc.height());
+}
+
+static std::vector<float> grayRows(const Document& doc, int layer, int channel, bool invert, int y0, int h)
+{
+    SourcePlanes s = sourceRows(doc, layer, channel, false, y0, h);
     std::vector<float> out;
     if (s.planes.size() == 1) out = std::move(s.planes[0]);
     else {
@@ -226,6 +232,36 @@ std::vector<float> grayPlane(const Document& doc, int layer, int channel, bool i
     }
     if (invert)
         for (float& v : out) v = 1 - v;
+    return out;
+}
+
+std::vector<float> grayPlane(const Document& doc, int layer, int channel, bool invert)
+{
+    return grayRows(doc, layer, channel, invert, 0, doc.height());
+}
+
+std::vector<float> Calculation::run(const std::atomic_bool* cancel) const
+{
+    const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    if (stopped() || !sources[0].doc || !sources[1].doc) return {};
+    const Rect bounds = sources[0].doc->bounds();
+    if (bounds.empty() || bounds != sources[1].doc->bounds() || (mask.doc && bounds != mask.doc->bounds())) return {};
+    // Seule la couche résultat occupe toute l’image. Limiter aussi la mémoire par fil sur les grands scans.
+    const int rows = std::clamp(65536 / bounds.w, 1, 64);
+    std::vector<float> out(static_cast<size_t>(bounds.w) * static_cast<size_t>(bounds.h));
+    parallelFor(static_cast<size_t>((bounds.h + rows - 1) / rows), [&](size_t band) {
+        if (stopped()) return;
+        const int y = static_cast<int>(band) * rows, h = std::min(rows, bounds.h - y);
+        const auto read = [=](const CalculationSource& s) { return grayRows(*s.doc, s.layer, s.channel, s.invert, y, h); };
+        const auto first = read(sources[0]);
+        const bool same = sources[0] == sources[1];
+        const auto second = same ? std::vector<float>{} : read(sources[1]);
+        if (stopped()) return;
+        const auto weight = mask.doc ? read(mask) : std::vector<float>{};
+        const auto result = calculations(first, same ? first : second, blend, opacity, mask.doc ? &weight : nullptr);
+        std::copy(result.begin(), result.end(), out.data() + static_cast<size_t>(y) * static_cast<size_t>(bounds.w));
+    });
+    if (stopped()) return {};
     return out;
 }
 

@@ -2,6 +2,7 @@
 // un calque de texte le reprend. La frappe, les flèches, Maj, Ctrl + A, le presse-papiers et les touches mortes
 // (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
 #include "canvaswidget.h"
+#include "core/color.h"
 #include "core/geometry.h"
 #include "core/psd/psddata.h"
 #include "glyphalternates.h"
@@ -53,38 +54,28 @@ double polygonDistance(const QPolygonF& q, QPointF p)
 
 } // namespace
 
-// Le voile du masque de texte : chaque pixel de l'image (sur du blanc là où elle est transparente) mêlé à moitié au rouge,
-// en lumière linéaire. Une grande image est réduite d'abord : le voile n'est qu'un repère à l'écran.
-static QImage linearMaskTint(QImage image)
+// Rouge à 50 % en lumière linéaire sur le canevas, damier compris (PhotoCraft #12083).
+// Les trois composantes de chaque pixel affiché se lisent directement dans deux tables.
+static void linearMaskTint(QImage& image)
 {
-    if (image.width() > 4096 || image.height() > 4096) image = image.scaled(4096, 4096, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    image = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     static const auto tables = [] {
-        std::pair<std::array<float, 256>, std::array<uint8_t, 4097>> t;
+        std::array<std::array<uchar, 256>, 2> t{};
         for (int i = 0; i < 256; ++i) {
-            const float c = i / 255.f;
-            t.first[static_cast<size_t>(i)] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-        }
-        for (int i = 0; i <= 4096; ++i) {
-            const float l = i / 4096.f, c = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1 / 2.4f) - 0.055f;
-            t.second[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(std::clamp(c, 0.f, 1.f) * 255));
+            const float half = .5f * img::srgbToLinear(i / 255.f);
+            t[0][i] = static_cast<uchar>(std::lround(255 * img::linearToSrgb(half + .5f)));
+            t[1][i] = static_cast<uchar>(std::lround(255 * img::linearToSrgb(half)));
         }
         return t;
     }();
-    const auto& [toLinear, toSrgb] = tables;
     for (int y = 0; y < image.height(); ++y) {
         uchar* px = image.scanLine(y);
         for (int x = 0; x < image.width(); ++x, px += 4) {
-            const int a = px[3];
-            for (int c = 0; c < 3; ++c) {
-                const int over = px[c] + 255 - a; // prémultiplié, sur du blanc
-                const float l = 0.5f * toLinear[static_cast<size_t>(std::min(over, 255))] + (c == 0 ? 0.5f : 0.f);
-                px[c] = toSrgb[static_cast<size_t>(std::lround(l * 4096))];
-            }
-            px[3] = 255;
+            if (!px[3]) continue;
+            px[0] = tables[0][px[0]];
+            px[1] = tables[1][px[1]];
+            px[2] = tables[1][px[2]];
         }
     }
-    return image;
 }
 
 QTransform CanvasWidget::textToWidget() const
@@ -1479,7 +1470,7 @@ void CanvasWidget::paintSpelling(QPainter& p, const TextLayoutInfo& layout) cons
     p.restore();
 }
 
-void CanvasWidget::paintTextEdit(QPainter& p)
+void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     if (drag_ == Drag::TextBox) {
         // Cadre de texte en cours de tracé
@@ -1493,20 +1484,35 @@ void CanvasWidget::paintTextEdit(QPainter& p)
     const QTransform m = textToWidget();
     p.save();
     if (text_->mask) {
-        // Masque de texte : un voile rouge sur l'image, le texte en clair, comme le mode Masque de Photoshop. Le rouge à 50 %
-        // se mêle à l'image en lumière linéaire, comme mesuré par PhotoCraft (#12083) : 255, 187, 187 sur du blanc
-        if (text_->veil.isNull()) text_->veil = linearMaskTint(session_->render());
-        QImage veil(size(), QImage::Format_ARGB32_Premultiplied);
-        veil.fill(Qt::transparent);
-        QPainter v(&veil);
-        v.setRenderHint(QPainter::SmoothPixmapTransform);
-        v.drawImage(QRectF(fromDoc({0, 0}), fromDoc(QPointF(session_->doc().width(), session_->doc().height()))), text_->veil);
-        v.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-        v.setTransform(m);
-        const QColor black(Qt::black);
-        paintText(v, text_->t, *textLayout_, &black);
-        v.end();
-        p.drawImage(0, 0, veil);
+        // Ne calculer que la partie exposée, au zoom courant. Les glyphes découpent
+        // le voile et laissent voir le canevas d’origine, même sur un fond transparent.
+        const QRect area = picture.document.toAlignedRect().intersected(exposed);
+        QImage veil(area.size(), QImage::Format_RGBA8888_Premultiplied);
+        if (!veil.isNull()) {
+            veil.fill(Qt::transparent);
+            const auto& options = tools_->quickMaskOptions;
+            const auto& rgb = options.color;
+            if (rgb == std::array<float, 3>{1, 0, 0} && options.opacity == .5f) {
+                QPainter backdrop(&veil);
+                backdrop.translate(-area.topLeft());
+                paintPicture(backdrop, picture, area);
+                backdrop.end();
+                linearMaskTint(veil);
+            } else {
+                // Une couleur ou une opacité personnalisée utilise le mélange ordinaire
+                // du peintre. Le texte reste en clair même en mode Zones sélectionnées.
+                QPainter tint(&veil);
+                tint.fillRect(picture.document.translated(-area.topLeft()), QColor::fromRgbF(rgb[0], rgb[1], rgb[2], options.opacity));
+            }
+            QPainter v(&veil);
+            v.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            v.translate(-area.topLeft());
+            v.setTransform(m, true);
+            const QColor black(Qt::black);
+            paintText(v, text_->t, *textLayout_, &black);
+            v.end();
+            p.drawImage(area.topLeft(), veil);
+        }
     }
     p.setTransform(m, true);
     const auto& layout = familyPreview_.layout ? *familyPreview_.layout : *textLayout_;

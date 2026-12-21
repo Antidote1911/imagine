@@ -297,6 +297,8 @@ public:
     // Contenu d'un calque en RVBA flottant (comme compositeNative), ses masques compris (maskUse : 1 de fusion, 2
     // vectoriel), sans son mode, son opacité ni ses effets ; un groupe : ses enfants seuls
     void layerNative(int i, Rect r, float* out, int maskUse = 3) const;
+    // Le calque seul sur du transparent, effets et opacité de fond compris.
+    bool layerPaintsAt(int i, int x, int y) const;
 
     // Remplace toute la pile et la sélection (historique, lecture d'un fichier). repair : une imbrication
     // de groupes invalide est mise à plat (sinon elle est gardée, et validTree() la signale).
@@ -307,6 +309,7 @@ public:
 
 private:
     friend class NativeCompositor;
+    bool buildingEffectShape() const;
     int insertNewLayer(Layer layer);
     using CompositePixels = std::vector<std::array<float, 4>>;
     std::shared_ptr<const CompositePixels> spatialComposite(const std::function<CompositePixels()>& render) const;

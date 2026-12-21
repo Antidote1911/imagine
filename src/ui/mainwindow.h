@@ -597,7 +597,6 @@ private:
     class DocumentArea* area_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     ToolBox* toolBox_ = nullptr;
-    img::AlphaChannel quickMaskOptions_; // couleur, opacité et zones indiquées pour les prochains masques de la session
     QMenuBar* menuBar_ = nullptr;
     TitleBar* titleBar_ = nullptr;
     PanelIcons* panelIcons_ = nullptr;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/translate.h"
+#include "core/channels.h"
 #include "core/stroke.h"
 #include "core/arthistory.h"
 #include "core/heal.h"
@@ -466,6 +467,7 @@ struct TransformState {
 
 struct ToolState {
     Tool tool = Tool::Brush;
+    img::AlphaChannel quickMaskOptions; // options du mode Masque, aussi utilisées par les deux masques de texte
     // Menu du panneau Informations › Échantillonnages de couleur décoché : points cachés dans la vue et le panneau ;
     // poser un point les remontre (PhotoCraft, analysis.hide_color_samplers). État de la vue, pas enregistré.
     bool hideColorSamplers = false;

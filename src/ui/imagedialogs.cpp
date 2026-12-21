@@ -32,6 +32,9 @@
 #include <QSpinBox>
 #include <QToolButton>
 
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #include <QPainter>
 #include <QMouseEvent>
 #include <QTimer>
@@ -102,8 +105,8 @@ struct SizeUnits {
     }
 };
 
-// L’aperçu montre le résultat à taille réelle ou agrandi. On fusionne la zone affichée
-// avec une marge pour le filtre, sans redimensionner les calques du document ouvert.
+// Un seul calcul à la fois sur un instantané. Le zoom agrandit les pixels d’arrivée,
+// sans changer ni leur position dans le document ni le filtre de rééchantillonnage.
 class SizePreview final : public QWidget {
 public:
     explicit SizePreview(const img::Document& doc) : doc_(doc)
@@ -114,6 +117,23 @@ public:
         setToolTip(QCoreApplication::translate("ImageDialogs", "Faites glisser pour vous déplacer et tournez la molette pour zoomer."));
         refresh_.setSingleShot(true);
         connect(&refresh_, &QTimer::timeout, this, [this] { renderArea(); });
+        connect(&watcher_, &QFutureWatcher<QImage>::finished, this, [this] {
+            const bool obsolete = cancel_->load();
+            cancel_.reset();
+            if (obsolete) {
+                if (!refresh_.isActive()) renderArea();
+                return;
+            }
+            result_ = watcher_.result();
+            destination_ = pending_;
+            shownZoom_ = zoom_;
+            update();
+        });
+    }
+
+    ~SizePreview() override
+    {
+        if (cancel_) *cancel_ = true;
     }
 
     void request(QSize size, img::Resample method)
@@ -121,13 +141,13 @@ public:
         if (size == size_ && method == method_) return;
         size_ = size;
         method_ = method;
-        refresh_.start(75);
+        schedule(75);
     }
 
     void zoomBy(int steps)
     {
         zoom_ = std::clamp(zoom_ + steps, 0, 3);
-        refresh_.start(0);
+        schedule(0);
     }
 
 protected:
@@ -143,7 +163,7 @@ protected:
         const auto delta = (last_ - e->position()) / (1 << zoom_);
         last_ = e->position();
         center_ += QPointF(delta.x() / size_.width(), delta.y() / size_.height());
-        refresh_.start(16);
+        schedule(16);
     }
     void mouseReleaseEvent(QMouseEvent*) override { setCursor(Qt::OpenHandCursor); }
     void wheelEvent(QWheelEvent* e) override
@@ -162,12 +182,19 @@ protected:
         const QRect badge(6, height() - 28, 58, 22);
         p.fillRect(badge, QColor(0, 0, 0, 180));
         p.setPen(Qt::white);
-        p.drawText(badge, Qt::AlignCenter, QStringLiteral("%1 %").arg(100 << zoom_));
+        p.drawText(badge, Qt::AlignCenter, QStringLiteral("%1 %").arg(100 << shownZoom_));
     }
 
 private:
+    void schedule(int delay)
+    {
+        if (cancel_) *cancel_ = true;
+        refresh_.start(delay);
+    }
+
     void renderArea()
     {
+        if (cancel_ || size_.isEmpty()) return;
         const int zoom = 1 << zoom_;
         const auto clampCenter = [](double fraction, int extent, int visible) {
             const double half = std::min(.5, double(visible) / (2 * extent));
@@ -176,56 +203,41 @@ private:
         center_ = {clampCenter(center_.x(), size_.width(), width() / zoom), clampCenter(center_.y(), size_.height(), height() / zoom)};
         const QPoint origin(qRound(width() * .5 - center_.x() * size_.width() * zoom),
                             qRound(height() * .5 - center_.y() * size_.height() * zoom));
-        const double sx = double(size_.width()) / doc_.width(), sy = double(size_.height()) / doc_.height();
-        const auto area = [&](int sourceWidth, int sourceHeight) {
-            const double x = double(sourceWidth) / (size_.width() * zoom), y = double(sourceHeight) / (size_.height() * zoom);
-            const QRectF visible(-origin.x() * x, -origin.y() * y, width() * x, height() * y);
-            const int dx = 4 + qCeil(5 * x * zoom), dy = 4 + qCeil(5 * y * zoom);
-            return visible.toAlignedRect().adjusted(-dx, -dy, dx, dy).intersected({0, 0, sourceWidth, sourceHeight});
-        };
-        QRect part = area(doc_.width(), doc_.height());
-        QSize sourceSize(doc_.width(), doc_.height());
-        QImage source;
-        if (std::max(part.width(), part.height()) > 1536) {
-            // Très forte réduction : une seule fusion par bandes et une base réutilisable.
-            if (small_.isNull()) small_ = imageio::thumbnail(doc_, 1024);
-            if (small_.isNull()) return;
-            sourceSize = small_.size();
-            part = area(sourceSize.width(), sourceSize.height());
-            source = small_.copy(part);
-        } else {
-            source = QImage(part.size(), QImage::Format_RGBA8888_Premultiplied);
-            if (source.isNull()) return;
-            doc_.composite({part.x(), part.y(), part.width(), part.height()}, source.bits(), source.bytesPerLine());
-        }
-        if (source.isNull()) return;
-        const double rx = double(size_.width()) / sourceSize.width(), ry = double(size_.height()) / sourceSize.height();
-        const int x = qRound(part.x() * rx), y = qRound(part.y() * ry);
-        const int w = std::max(1, qRound((part.x() + part.width()) * rx) - x);
-        const int h = std::max(1, qRound((part.y() + part.height()) * ry) - y);
-        destination_ = QRect(origin + QPoint(x, y) * zoom, QSize(w, h) * zoom);
-        img::Document sample(source.width(), source.height());
-        sample.addLayer({});
-        sample.layer(0).pixels.writeRect(sample.bounds(), source.constBits(), source.bytesPerLine());
-        const int tw = std::min(w, 768), th = std::min(h, 768);
-        img::Resample how = method_;
-        if (how == img::Resample::Automatic) how = sx > 1 || sy > 1 ? img::Resample::PreserveDetails : img::Resample::BicubicSharper;
-        img::resizeDocument(sample, tw, th, how);
-        result_ = QImage(tw, th, QImage::Format_RGBA8888_Premultiplied);
-        if (!result_.isNull()) {
-            sample.composite(sample.bounds(), result_.bits(), result_.bytesPerLine());
-            imageio::convertToSrgb(result_, imageio::shownProfile(doc_));
-        }
-        update();
+        const QPoint first(img::floorDiv(-origin.x(), zoom), img::floorDiv(-origin.y(), zoom));
+        const QPoint last(img::floorDiv(width() - 1 - origin.x(), zoom), img::floorDiv(height() - 1 - origin.y(), zoom));
+        const QRect view = QRect(first, last).intersected(QRect(QPoint(), size_));
+        if (view.isEmpty()) return;
+        pending_ = QRect(origin + view.topLeft() * zoom, view.size() * zoom);
+        cancel_ = std::make_shared<std::atomic_bool>(false);
+        auto job = std::make_shared<QPromise<QImage>>();
+        job->start();
+        watcher_.setFuture(job->future());
+        QThreadPool::globalInstance()->start([job, cancel = cancel_, doc = img::Document(doc_), view, size = size_, method = method_]() mutable {
+            QImage image(view.size(), QImage::Format_RGBA8888_Premultiplied);
+            const img::Rect area{view.x(), view.y(), view.width(), view.height()};
+            try {
+                const auto profile = imageio::shownProfile(doc);
+                if (!image.isNull() && img::previewImageSize(std::move(doc), size.width(), size.height(), method, area,
+                                                            image.bits(), image.bytesPerLine(), cancel.get()))
+                    imageio::convertToSrgb(image, profile);
+                else image = {};
+            } catch (const std::bad_alloc&) {
+                image = {};
+            }
+            job->addResult(std::move(image));
+            job->finish();
+        });
     }
 
     const img::Document& doc_;
     QTimer refresh_;
-    QImage small_, result_;
+    QFutureWatcher<QImage> watcher_;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    QImage result_;
     QSize size_;
-    QRect destination_;
+    QRect destination_, pending_;
     QPointF last_, center_{.5, .5};
-    int zoom_ = 0;
+    int zoom_ = 0, shownZoom_ = 0;
     img::Resample method_ = img::Resample::Automatic;
 };
 

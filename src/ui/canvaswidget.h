@@ -316,7 +316,8 @@ public:
         update();
         if (gl_) refreshGl();
     }
-    void paintOverlay(QPainter& p, const QRect& exposed);
+    void paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture);
+    void paintOverlay(QPainter& p, const QRect& exposed) { paintOverlay(p, exposed, frame(exposed)); }
     bool usesGpu() const { return gl_ != nullptr; }
 
     QPointF toDoc(QPointF widgetPos) const { return (widgetPos - offset_) / zoom_; }
@@ -605,7 +606,6 @@ private:
         int layer = -1;       // calque de texte modifié ; -1 pour un masque de texte
         bool isNew = false;   // calque créé par ce clic : supprimé si le texte reste vide
         bool mask = false;    // Masque de texte : la sélection prendra la forme du texte
-        QImage veil;          // masque : l'image teintée de rouge en lumière linéaire, calculée une fois (le document ne change pas)
         img::TextContent t;
         QString s;
         int caret = 0, anchor = 0;
@@ -683,7 +683,7 @@ private:
     int textLayerAt(QPointF docPos) const;
     double textDistance(const img::TextContent& t, const img::Layer* l, QPointF docPos) const;
     QTransform textToWidget() const;
-    void paintTextEdit(QPainter& p);
+    void paintTextEdit(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintSpelling(QPainter& p, const TextLayoutInfo& layout) const;
     void selectTextWord(QPointF widgetPos);
     // Outils de forme : départ et fin du glisser (document), touches pendant le glisser
@@ -783,7 +783,8 @@ private:
     void syncObjectFinder(bool pixelsChanged = false);
     void paintObjectFinder(QPainter& painter);
     std::shared_ptr<const img::QuickRegion> cachedObject(QPointF point) const;
-    void paintOverlayUnrotated(QPainter& p, const QRect& exposed);
+    static void paintPicture(QPainter& p, const Frame& picture, const QRect& exposed);
+    void paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture);
     void paintCloneOverlay(QPainter& p); // incrustation de la source du Tampon de duplication et du Correcteur
     QImage selectionPreview_; // aperçu temporaire de Plage de couleurs et Zone de mise au point
     QImage cloneOverlay_;

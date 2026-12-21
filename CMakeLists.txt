@@ -473,6 +473,7 @@ add_library(imagine_ui STATIC
     src/ui/stylepicker.h src/ui/stylepicker.cpp
     src/ui/channelspanel.h src/ui/channelspanel.cpp
     src/ui/channeldialogs.h src/ui/channeldialogs.cpp
+    src/ui/calculationspreview.h src/ui/calculationspreview.cpp
     src/ui/mainwindow.h   src/ui/mainwindow.cpp
 )
 target_include_directories(imagine_ui PUBLIC src/ui)

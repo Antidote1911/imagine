@@ -742,6 +742,18 @@ static void paintTiles(QPainter& p, const CanvasWidget::Frame& f)
     }
 }
 
+// Le canevas et le voile du masque de texte partagent les mêmes tuiles et le même damier.
+void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
+{
+    const QRectF visible = f.document.intersected(shown);
+    if (!visible.isEmpty()) {
+        // Damier de transparence, aligné sur le document
+        p.setBrushOrigin(f.document.topLeft());
+        p.fillRect(visible, checkerBrush());
+        paintTiles(p, f);
+    }
+}
+
 void CanvasWidget::paintEvent(QPaintEvent* e)
 {
     if (gl_) return; // la vue OpenGL recouvre tout et dessine elle-même
@@ -754,24 +766,18 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
     p.setTransform(viewRotation());
     const QRect shown = !viewTransformed() ? exposed : viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect();
     if (!f.document.isEmpty() && !hasArtboardPasteboard()) paintShadow(p, f.document, shown);
-    const QRectF visible = f.document.intersected(shown);
-    if (!visible.isEmpty()) {
-        // Damier de transparence, aligné sur le document
-        p.setBrushOrigin(offset_);
-        p.fillRect(visible, checkerBrush());
-        paintTiles(p, f);
-    }
+    paintPicture(p, f, shown);
     p.restore();
-    paintOverlay(p, exposed);
+    paintOverlay(p, exposed, f);
     paintRulers(p);
 }
 
-void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed)
+void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
 {
-    if (!viewTransformed()) return paintOverlayUnrotated(p, exposed);
+    if (!viewTransformed()) return paintOverlayUnrotated(p, exposed, picture);
     p.save();
     p.setTransform(viewRotation(), true);
-    paintOverlayUnrotated(p, viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect());
+    paintOverlayUnrotated(p, viewRotation().inverted().mapRect(QRectF(exposed)).toAlignedRect(), picture);
     p.restore();
 }
 
@@ -1002,7 +1008,7 @@ void CanvasWidget::setSelectionPreview(const QImage& overlay)
     update();
 }
 
-void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
+void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, const Frame& picture)
 {
     paintArtboardPasteboard(p);
     if (isTransforming()) {
@@ -1126,7 +1132,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     if (ruler_ && tools_->tool == Tool::Ruler) paintRuler(p);
     paintSamplers(p);
     paintPaths(p);
-    paintTextEdit(p);
+    paintTextEdit(p, exposed, picture);
     if (drag_ == Drag::Zoom && zoomGesture_ == ZoomGesture::Marquee) {
         p.save();
         p.setPen(QPen(Qt::black, 1, Qt::DashLine));

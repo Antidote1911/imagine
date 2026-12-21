@@ -1509,7 +1509,19 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         for (size_t k = items.size(); k-- > 0;) f(*items[k], k);
     };
     const PatternPlace place{static_cast<float>(frame.x), static_cast<float>(frame.y), 1};
-    const Map& shape = M.shape;
+    // Hors de la zone de travail, le remplissage garde sa couleur. Seule la forme
+    // qui sert aux effets s'arrête au bord (PhotoCraft #16209).
+    Map visible;
+    if (!shapeOverride && big.intersected(canvas) != big) {
+        visible = M.shape;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if (!canvas.contains(big.x + x, big.y + y)) {
+                    const size_t i = static_cast<size_t>(y) * w + x;
+                    visible.v[i] = contentBuf.px[i][3];
+                }
+    }
+    const Map& shape = visible.v.empty() ? M.shape : visible;
     const auto& per = M.per;
     const auto& bevelPaint = M.bevelPaint;
 
@@ -1661,7 +1673,7 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         Map m(w, h, 0);
         const auto& band = M.strokeBands[k];
         for (size_t i = 0; i < m.v.size(); ++i)
-            if (inside(shape.v[i])) m.v[i] = band.empty() ? std::clamp(limit - din[i], 0.f, 1.f) : band[i] / 255.f;
+            if (inside(M.shape.v[i])) m.v[i] = band.empty() ? std::clamp(limit - din[i], 0.f, 1.f) : band[i] / 255.f;
         std::vector<float> t;
         if (burst(st)) {
             t.resize(m.v.size());
