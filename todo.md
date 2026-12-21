@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Sélection directe.**
+**Prochain point photo — Panneau Tracés.**
 
-- [ ] Déplacer les points d’ancrage choisis avec les flèches du clavier.
+- [ ] Activer les options du panneau pour choisir la taille des vignettes.
 
 ### Depuis la version 0.34.0
 
+- [x] Sélection directe. Flèches du clavier pour déplacer les points
+      d’ancrage et leurs tangentes. Vérifications en série 131.
 - [x] Panneau Formes. Nouveaux groupes, déplacement entre groupes et
       classement par glisser-déposer. Vérifications en série 130.
 - [x] Panneau Formes. Renommer et supprimer une forme ou un groupe.
@@ -920,11 +922,13 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Panneau Formes. Renommer, supprimer une forme ou un groupe.
 - [x] Panneau Formes. Créer un groupe et réordonner les formes.
 - [ ] L’aperçu d’une transformation manuelle ignore la sélection.
-- [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
-      panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
-      estimée) et Alt + clic y pose un sommet ;
-      la Sélection directe ne fait pas de rectangle de sélection des points ; les flèches ne déplacent pas les
-      points ; la Plume libre ajuste ses courbes par la méthode de Schneider (PhotoCraft place ses points autrement)
+- [x] Sélection directe. Rectangle de sélection des points et déplacement
+      des ancrages au clavier.
+- [ ] Tracés. « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés.
+- [ ] Panneau Tracés. « Options de panneau… » est grisé.
+- [ ] La Plume de courbure place ses tangentes au tiers des cordes (règle
+      estimée) et Alt + clic y pose un sommet. La Plume libre ajuste ses courbes
+      par la méthode de Schneider (PhotoCraft place ses points autrement).
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
@@ -4992,6 +4996,16 @@ Dans les autres cas, la première est la table composite.
   entre dossiers. Une opération commencée avant une autre modification de
   la bibliothèque ne peut plus déplacer une ligne différente. Relecture de
   deux groupes, dont un vide, par le lecteur de préférences.
+
+**Série 131.** Sélection directe au clavier.
+
+- Les flèches déplacent les ancrages sélectionnés et leurs deux tangentes.
+  Les appuis se regroupent dans l’historique selon les préférences. Un
+  segment seul ne se déplace pas par cette commande.
+- Contrôle de deux ancrages à la fois, puis d’un seul, avec annulation et
+  rétablissement. Sur une forme dynamique, la conversion en tracé normal
+  demande confirmation. Vérification du refus, de l’accord et de l’annulation.
+  Le rectangle de sélection était déjà couvert par le test des menus de tracés.
 
 ### PSD et PSB, ce qui reste
 

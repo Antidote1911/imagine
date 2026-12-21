@@ -1213,6 +1213,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 - Click the colour swatch in the Pen or Shape tool’s gear menu to change the path display colour.
   **Default** restores the theme colour and keeps the line thickness. Preferences shares these settings.
+- With **Direct Selection**, click an anchor or drag a rectangle around
+  several anchors. The arrow keys move the selected anchors and their handles
+  by 1 px, or by 10 px with **Shift**. Clicking a segment alone does not select
+  its anchors for keyboard movement.
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.

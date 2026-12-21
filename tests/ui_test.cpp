@@ -10201,6 +10201,85 @@ private slots:
         QCOMPARE(history(), before + 9);
     }
 
+    void directAnchorArrows()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(300, 180, false);
+        QTRY_VERIFY(c->width() > 100);
+        auto* s = c->session();
+        const int index = s->newPath(QStringLiteral("Courbe"));
+        img::Subpath sp;
+        sp.closed = true;
+        sp.knots = {img::Knot::corner(40, 30), img::Knot::corner(140, 30), img::Knot::corner(140, 120), img::Knot::corner(40, 120)};
+        sp.knots.front().in = {28, 48};
+        sp.knots.front().out = {55, 17};
+        s->pathAt(index)->subpaths = {sp};
+        s->pathEdited(QStringLiteral("Courbe"));
+        w.setTool(Tool::DirectSelection);
+        w.tools().bundleNudges = true;
+        w.tools().nudgeBundlePauseMs = 3000;
+        const auto click = [&](int x, int y, Qt::KeyboardModifiers mods = {}) {
+            QTest::mouseClick(c, Qt::LeftButton, mods, c->fromDoc({double(x), double(y)}).toPoint());
+        };
+        const auto& d = s->doc();
+        const auto path = [&]() -> const img::Path& { return *s->pathAt(index); };
+        const auto first = path();
+        const int before = s->history().index();
+        click(140, 75); // segment seul
+        QTest::keyClick(c, Qt::Key_Right);
+        QCOMPARE(s->history().index(), before);
+        click(40, 30);
+        click(140, 120, Qt::ShiftModifier);
+        QCOMPARE(c->pathSelection().size(), size_t(2));
+        QTest::keyClick(c, Qt::Key_Right);
+        QTest::keyClick(c, Qt::Key_Up, Qt::ShiftModifier);
+        auto expected = first;
+        for (int i : {0, 2}) {
+            auto& knot = expected.subpaths[0].knots[i];
+            for (auto* p : {&knot.anchor, &knot.in, &knot.out}) {
+                p->x += 1;
+                p->y -= 10;
+            }
+        }
+        QVERIFY(path() == expected);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->history().label(before + 1), std::string("Décaler le tracé"));
+        click(40, 120);
+        QTest::keyClick(c, Qt::Key_Left);
+        QCOMPARE(s->history().index(), before + 2);
+        s->undo();
+        QVERIFY(path() == expected);
+        s->undo();
+        QVERIFY(path() == first);
+        s->redo();
+        QVERIFY(path() == expected);
+        s->setActivePath(-1);
+        const auto rect = img::liveRect(50, 50, 90, 60, {});
+        const int layer = s->newShapeLayer(img::livePath(rect), {80, 90, 120, 255}, QStringLiteral("Rectangle"), {}, {}, true, rect);
+        QSettings().remove(QStringLiteral("dialogs/liveShapeToPathSkip"));
+        click(50, 50);
+        const auto answer = [&](bool yes) {
+            QTimer::singleShot(0, this, [yes] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            });
+            QTest::keyClick(c, Qt::Key_Down);
+        };
+        const int start = s->history().index();
+        answer(false);
+        QCOMPARE(s->history().index(), start);
+        QVERIFY(img::liveShape(*d.layer(layer).vmask));
+        answer(true);
+        QCOMPARE(s->history().index(), start + 1);
+        QVERIFY(!img::liveShape(*d.layer(layer).vmask));
+        s->undo();
+        QVERIFY(img::liveShape(*d.layer(layer).vmask));
+    }
+
     void arrowBundlePreferences()
     {
         const Preferences saved = Preferences::load();

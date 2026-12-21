@@ -2512,6 +2512,10 @@
         <translation>Duplicate Path</translation>
     </message>
     <message>
+        <source>Décaler le tracé</source>
+        <translation>Nudge Path</translation>
+    </message>
+    <message>
         <source>Déplacer le tracé</source>
         <translation>Move Path</translation>
     </message>

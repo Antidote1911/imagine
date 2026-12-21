@@ -5986,7 +5986,8 @@ bool CanvasWidget::event(QEvent* e)
     }
     if (e->type() == QEvent::ShortcutOverride && ToolState::pathTool(tools_->tool)) {
         const int key = static_cast<QKeyEvent*>(e)->key();
-        if ((tools_->tool == Tool::PathSelection && !pathSel_.empty() && componentArrow(static_cast<QKeyEvent*>(e))) ||
+        if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
+             componentArrow(static_cast<QKeyEvent*>(e))) ||
             ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || session_->pathAt(session_->activePath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
@@ -6059,6 +6060,33 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 {
     img::Path* p = currentPath();
     if (!p || pathSel_.empty()) return false;
+    if (tools_->tool == Tool::DirectSelection) {
+        // Un segment seul ne choisit ses extrémités que pour le glisser. Les flèches visent les ancrages.
+        if (pathSegment_) return true;
+        const int active = session_->activePath();
+        if (active == Session::kLayerPath) {
+            const auto* l = session_->doc().activeLayer();
+            if (!l || l->positionLocked() || l->pixelsLocked()) return true;
+        }
+        if (!liveShapeEditAllowed(tr("Sélection directe")) || p != currentPath() || pathSel_.empty()) return true;
+        QString key = QStringLiteral("anchors/%1").arg(active);
+        for (const auto& [si, ki] : pathSel_) {
+            if (si < 0 || si >= int(p->subpaths.size()) || ki < 0 || ki >= int(p->subpaths[si].knots.size())) return true;
+            key += QStringLiteral("/%1.%2").arg(si).arg(ki);
+        }
+        session_->nudge(key, nudgePause(), [&] {
+            dropLiveShape();
+            for (const auto& [si, ki] : pathSel_) {
+                auto& knot = p->subpaths[si].knots[ki];
+                for (auto* point : {&knot.anchor, &knot.in, &knot.out}) {
+                    point->x += delta.x();
+                    point->y += delta.y();
+                }
+            }
+            session_->pathEdited(tr("Décaler le tracé"));
+        });
+        return true;
+    }
     const auto parts = selectedComponents();
     QString key = QStringLiteral("path/%1").arg(session_->activePath());
     size_t count = 0;
@@ -6528,7 +6556,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             session_->selectionFromPath(session_->activePath(), 0, true, img::Mask::Op::Replace);
             return;
         }
-        if (tools_->tool == Tool::PathSelection && !isTransforming() && !text_ && !camBox_ && componentArrow(e) && nudgeComponents(arrowDelta(e))) return;
+        if ((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !isTransforming() && !text_ && !camBox_ &&
+            componentArrow(e) && nudgeComponents(arrowDelta(e))) return;
         if (pathEndKey(e)) return;
         if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
             if (deleteSelectedPathParts()) return;
