@@ -987,7 +987,7 @@ inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[
 
 template <class T> std::vector<T> diagonalRank(const Win& win, int length, int rank, int direction, int margin = 0, int columns = 2)
 {
-    constexpr bool mono = std::is_same_v<T, float>;
+    constexpr bool mono = std::is_same_v<T, uint8_t>;
     const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     std::vector<T> result(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(w + h - 1), [&](size_t line) {
@@ -1009,7 +1009,7 @@ template <class T> std::vector<T> diagonalRank(const Win& win, int length, int r
         for (int j = 0; j < length; ++j) update(begin + j, 1);
         for (;;) {
             auto& out = result[static_cast<size_t>(y) * w + x];
-            if constexpr (mono) out = static_cast<float>(hist[0].select(rank)) / 255;
+            if constexpr (mono) out = static_cast<uint8_t>(hist[0].select(rank));
             else
                 for (size_t c = 0; c < 3; ++c) out[c] = static_cast<float>(hist[c].select(rank)) / 255;
             if (y + 1 == h || x + direction < 0 || x + direction == w) break;
@@ -1381,6 +1381,20 @@ std::vector<uint8_t> localMode(const std::vector<uint8_t>& src, int w, int h, in
     return out;
 }
 
+// Chaque canal est lu en entier avant sa réécriture. La destination
+// peut donc être la source, ou une fenêtre élargie pour l'adoucissement.
+void averageColors(const Win& win, Win& color, int size)
+{
+    std::vector<float> channel(color.c.size());
+    for (size_t c = 0; c < 3; ++c) {
+        each(color, [&](size_t i, int x, int y) {
+            channel[i] = static_cast<float>(strokeByte(win.at(x, y)[c]));
+        });
+        squareAverage(channel, color.w, color.h, size, 1);
+        for (size_t i = 0; i < channel.size(); ++i) color.c[i][c] = channel[i] / 255;
+    }
+}
+
 void paletteKnife(Win& win, const Effect& e)
 {
     const int size = toInt(std::round(e.get("strokeSize")));
@@ -1403,14 +1417,7 @@ void paletteKnife(Win& win, const Effect& e)
     // La couleur provient d'une seule moyenne des canaux de la source,
     // quel que soit le nombre de passages sur la valeur.
     Win color{win.x0 - margin, win.y0 - margin, w, h, std::vector<Px>(value.size())};
-    std::vector<float> channel(value.size());
-    for (size_t c = 0; c < 3; ++c) {
-        each(color, [&](size_t i, int x, int y) {
-            channel[i] = static_cast<float>(strokeByte(win.at(x, y)[c]));
-        });
-        squareAverage(channel, w, h, size, 1);
-        for (size_t i = 0; i < channel.size(); ++i) color.c[i][c] = channel[i] / 255;
-    }
+    averageColors(win, color, size);
     each(color, [&](size_t i, int, int) { color.c[i] = galleryTint(color.c[i], value[i]); });
     if (softness == 0) {
         win.c.swap(color.c);
@@ -1940,27 +1947,60 @@ void darkStrokes(Win& win, const Effect& e)
     strokeLevels(win.c, 5 * e.get("blackIntensity"), 5 * e.get("whiteIntensity"));
 }
 
+// Le retour du pinceau suit la diagonale descendante sur trois lignes
+// et deux colonnes. Il retient le deuxième ton le plus sombre des six.
+int sumiReturn(const float* center, int stride)
+{
+    float first = 255, second = 255;
+    for (int j = -1; j <= 1; ++j) {
+        const float* p = center + j * (stride + 1);
+        for (int k = -1; k <= 0; ++k) {
+            second = std::min(second, std::max(first, p[k]));
+            first = std::min(first, p[k]);
+        }
+    }
+    return toInt(second);
+}
+
 void sumiE(Win& win, const Effect& e)
 {
     const int width = toInt(std::round(e.get("strokeWidth")));
-    const float pressure = e.get("strokePressure");
+    const int pressure = toInt(std::round(e.get("strokePressure")));
     const float contrast = e.get("contrast");
-    // Le trait est tracé sur la valeur TSV. Garder la couleur séparée
-    // évite le noir à la jonction de deux primaires de même valeur.
-    auto tone = diagonalRank<float>(win, 15, 12, -1);
-    strokeLevels(tone, contrast, contrast);
-    for (auto& v : tone) v *= 255;
-    if (pressure > 0) {
-        // La pression dépose l'encre du côté sombre des ruptures de pente.
-        auto paper = tone;
-        squareAverage(paper, win.w, win.h, width, 1);
-        for (size_t i = 0; i < tone.size(); ++i)
-            tone[i] = std::max(0.f, tone[i] - 4 * pressure * std::max(0.f, paper[i] - tone[i]));
+    // Les marches de gris montrent deux changements de pente, à 5 et 7.
+    const int gain = std::max({5 * pressure, 10 * pressure - 25, 20 * pressure - 95});
+    // Le retour lit deux pixels à gauche, après un lissage de rayon un.
+    constexpr int pad = 3;
+    const int w = win.w + 2 * pad, h = win.h + 2 * pad;
+    std::vector<float> ink(static_cast<size_t>(w) * h);
+    {
+        const auto tone = diagonalRank<uint8_t>(win, 15, 14, -1);
+        const auto levels = toneRamp(tone, [](uint8_t v) { return v; }, contrast, 1.5f * contrast);
+        const auto paddedTones = [&](auto visit) {
+            parallelFor(static_cast<size_t>(h), [&](size_t y) {
+                const auto* row = tone.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+                for (int x = 0; x < w; ++x)
+                    visit(y * w + x, row[std::clamp(x - pad, 0, win.w - 1)]);
+            });
+        };
+        paddedTones([&](size_t i, uint8_t v) { ink[i] = levels[v]; });
+        squareAverage(ink, w, h, 3, 1);
+        if (gain > 0) {
+            // Le dépôt entre les deux lissages dépend du trait avant
+            // contraste. La largeur règle le voisinage utilisé pour le mesurer.
+            std::vector<float> paper(ink.size());
+            paddedTones([&](size_t i, uint8_t v) { paper[i] = v; });
+            squareAverage(paper, w, h, width, 1);
+            paddedTones([&](size_t i, uint8_t v) {
+                ink[i] = std::max(0.f, ink[i] - static_cast<float>(gain) * std::max(0.f, paper[i] - v));
+            });
+        }
     }
-    squareAverage(tone, win.w, win.h, 3, 2);
-    blur3(win.c, win.w, win.h, 2);
-    each(win, [&](size_t i, int, int) {
-        win.c[i] = withValue(win.c[i], tone[i] / 255);
+    squareAverage(ink, w, h, 3, 1);
+    averageColors(win, win, 15);
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + pad) * w + (x - win.x0 + pad);
+        win.c[i] = galleryTint(win.c[i], sumiReturn(ink.data() + j, w));
     });
 }
 

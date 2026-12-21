@@ -1005,8 +1005,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Contour encré, Noir/Blanc et Sumi-e calculent leur contraste sur l’ensemble de l’image.
   Dans Contour encré, les traits changent de diagonale selon le contraste des pixels voisins.
   Les intensités de noir et de blanc agissent après l’accentuation des contours.
-  La pression de Sumi-e assombrit les bords du côté des ombres. Crayon Conté dépose deux couleurs
-  sur un papier gris. Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
+  Dans Sumi-e, la pression assombrit le côté ombré des contours avant le retour du pinceau
+  sur la diagonale opposée. La largeur règle l’étendue du dépôt d’encre. À pression nulle,
+  elle ne change pas le rendu. Crayon Conté dépose deux couleurs sur un papier gris.
+  Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
   de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le

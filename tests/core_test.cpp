@@ -21836,6 +21836,22 @@ void testFilterGallery()
         ink.set("darkIntensity", 0);
         ink.set("lightIntensity", 0);
         CHECK((strokes(ink)(11, 5) == std::array{144, 255, 78}));
+
+        auto sumi = g::makeEffect(g::find("sumiE"));
+        const auto wash = strokes(sumi);
+        CHECK((wash(0, 14) == std::array{182, 224, 77}));
+        CHECK((wash(30, 15) == std::array{8, 6, 9}));
+        CHECK((wash(15, 12) == std::array{72, 67, 77}));
+        sumi.set("strokePressure", 6);
+        CHECK((strokes(sumi)(14, 22) == std::array{77, 69, 65}));
+        sumi.set("strokePressure", 7);
+        sumi.set("strokeWidth", 6);
+        sumi.set("contrast", 9);
+        CHECK((strokes(sumi)(11, 5) == std::array{90, 95, 65}));
+        sumi.set("strokePressure", 15);
+        sumi.set("strokeWidth", 15);
+        sumi.set("contrast", 40);
+        CHECK((strokes(sumi)(14, 22) == std::array{33, 29, 27}));
     }
     // Diagonales, damier noir et blanc de pas 8. La balance des directions
     // se mélange aux intersections, même avec la netteté à zéro.

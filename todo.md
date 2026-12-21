@@ -117,6 +117,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Contour encré. Le contraste local oriente le trait entre les deux diagonales. Les 382
       comparaisons de la série 19 correspondent à Photoshop au pixel près.
 
+- [x] Sumi-e. Le trait revient sur la diagonale opposée après le dépôt d’encre. Les 464
+      comparaisons de la série 19 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2504,16 +2507,17 @@ différer, surtout quand il ne reste que quelques cellules.
 **Série 19.** Contour encré et Sumi-e. Le banc local reprend les cinq mires de la série 17,
 deux mires couleur de 31 × 23 et 20 × 20 pixels et une marche grise de 64 × 1 pixel. Deux
 mires de gris supplémentaires isolent les seuils dans les dégradés, les aplats et le bruit.
+La dernière mire contient des traits de différentes pentes et des plages de points aléatoires.
 
 ```bash
 banc="$outil/mesures/encres"
-for mire in rvb transitions textures rampe coins temoin carre marche seuils gris
+for mire in rvb transitions textures rampe coins temoin carre marche seuils gris obliques
 do
     lanceur="$banc/banc"
     source="$banc/$mire.png"
     case "$mire" in
         rvb|transitions|textures|rampe|coins) source="$sortie/craie-$mire/original.png" ;;
-        seuils|gris) lanceur="$banc/seuil/banc" ;;
+        seuils|gris|obliques) lanceur="$banc/seuil/banc" ;;
     esac
     cible="$sortie/encres-$mire"
     "$lanceur" galerie "$source" "$cible" || break
@@ -2529,6 +2533,20 @@ de prolonger le masque jusqu’au bord de l’accentuation. Les seuils de noir e
 retirent chacun un nombre entier de pixels à leur extrémité de l’histogramme. Les 297 rendus
 de Diagonales sur les neuf mires de la série 9 restent identiques à ceux de Photoshop.
 
+Sumi-e, par rapport à `43feb44`. L’écart moyen par canal passe de 10,66 à zéro sur les
+275 rendus principaux. Les 165 rendus des trois petites images et les 24 sur les mires de gris
+et de traits obliques sont exacts. La pression dépend du trait avant correction du contraste.
+Elle agit entre deux lissages, avec deux changements de pente aux positions 5 et 7. Le retour
+du pinceau suit l’autre diagonale. La couleur est celle de la source moyennée sur 15 × 15.
+Les 210 rendus de Couteau à palette sur les six mires de la série 10 restent exacts.
+
+Les PSD dynamiques de la série 7 ont été modifiés dans Imagine. La longueur de Contour encré
+passe de 4 à 17 et la pression de Sumi-e de 2 à 7. Les deux fichiers conservent leurs réglages
+et leur rendu en .imagine, PSD et PSB, avant et après modification. Le banc local
+`encres/controle/banc` en mode `dynamique` vérifie les valeurs modifiées dans Photoshop, puis
+rétablit les valeurs d’origine. Les PNG correspondent aux composites des PSD réenregistrés et
+aux deux rendus initiaux de Photoshop.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2543,8 +2561,9 @@ de Diagonales sur les neuf mires de la série 9 restent identiques à ceux de Ph
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
-- [ ] Ajuster le dépôt de Sumi-e sur les textures et le grain de Crayon Conté et de Placage de
-      texture. Contrôler aussi les tons de Fresque et d’Aquarelle sur les détails fins.
+- [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
+- [ ] Ajuster le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de
+      Fresque et d’Aquarelle sur les détails fins.
 - [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
       Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
