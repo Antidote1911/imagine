@@ -6776,6 +6776,79 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
     }
 
+    void freeformContinuation()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::FreeformPen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QTest::mouseMove(c, (a + b) / 2);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        };
+        drag(at(40, 100), at(180, 100));
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto path = [&]() -> const img::Path& { return s->paths().front().path; };
+        const auto original = path();
+        QCOMPARE(original.subpaths.size(), size_t(1));
+        QCOMPARE(original.subpaths.front().knots.size(), size_t(2));
+        QCOMPARE(original.subpaths.front().knots.back().anchor, (img::PathPoint{180, 100}));
+        const int before = s->history().index();
+        drag(at(180, 100), at(270, 50));
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(path() == original);
+        QTest::mouseClick(c, Qt::LeftButton, Qt::ControlModifier, at(100, 100));
+        QVERIFY(c->pathSelection().count({0, 1}));
+        const QPoint end = at(180, 100);
+        QMouseEvent move(QEvent::MouseMove, end, c->mapToGlobal(end), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(c, &move);
+        QCOMPARE(c->cursor().shape(), Qt::BitmapCursor);
+        drag(at(180, 100), at(270, 50));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        const auto& joined = path().subpaths.front().knots;
+        QCOMPARE(joined.size(), size_t(3));
+        QCOMPARE(joined[0], original.subpaths.front().knots[0]);
+        QCOMPARE(joined[1].in, original.subpaths.front().knots[1].in);
+        QCOMPARE(joined[1].out, joined[1].anchor);
+        QCOMPARE(joined[2].anchor, (img::PathPoint{270, 50}));
+        s->undo();
+        QVERIFY(path() == original);
+        drag(at(195, 110), at(270, 50));
+        QCOMPARE(path().subpaths.size(), size_t(2));
+        s->undo();
+        QTest::mousePress(c, Qt::LeftButton, {}, at(50, 50));
+        QTest::mouseMove(c, at(95, 50));
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(100, 70));
+        QVERIFY(path() == original);
+        QCOMPARE(s->history().index(), before);
+        // Le seuil de fermeture est un carré de trois pixels écran, même à fort grossissement.
+        for (const double zoom : {1., 2.}) {
+            c->zoomTo(zoom, c->rect().center());
+            c->centerOn({160, 110});
+            const QPoint start = at(75, 50);
+            for (const auto delta : {QPoint(3, 3), QPoint(4, 0), QPoint(0, -4)}) {
+                QTest::mousePress(c, Qt::LeftButton, {}, start);
+                QTest::mouseMove(c, start + QPoint(40, 0));
+                QTest::mouseMove(c, start + QPoint(40, 40));
+                QTest::mouseMove(c, start + QPoint(0, 40));
+                QTest::mouseRelease(c, Qt::LeftButton, {}, start + delta);
+                QCOMPARE(path().subpaths.size(), size_t(2));
+                QCOMPARE(path().subpaths.back().closed, delta == QPoint(3, 3));
+                s->undo();
+            }
+        }
+    }
+
     void curvaturePen()
     {
         MainWindow w;

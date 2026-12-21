@@ -1205,6 +1205,7 @@ private:
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
     void pathRelease();
+    PathGrab freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const;
     void commitFreeform(img::Subpath path);
     void finishMagneticPen(bool closed, bool straight);
     void paintPaths(QPainter& p);

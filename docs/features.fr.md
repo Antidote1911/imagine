@@ -1349,6 +1349,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec la **Plume libre**, ouvrez la roue dentée et réglez **Ajustement de courbe**.
   Une petite valeur suit les détails du geste. Une valeur plus élevée atténue les irrégularités.
   Les sommets marqués et les changements de direction guident le placement des points.
+- Pour prolonger un tracé de travail avec la **Plume libre**, faites Ctrl + clic sur son dernier
+  point ou son dernier segment, puis dessinez depuis cette extrémité. Appuyez sur Échap pour
+  abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
 - Avec la **Plume libre**, cochez **Magnétique** et cliquez près d’un bord. Suivez-le avec le
   pointeur et cliquez pour fixer des points. Entrée termine un tracé ouvert. Cliquez sur le premier
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.

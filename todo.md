@@ -26,10 +26,13 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Plume libre.**
 
-- [ ] Reprendre un tracé ouvert par son dernier point sélectionné et fermer
-      précisément une boucle au relâchement du pointeur.
+- [ ] Alterner dessin à main levée et segments droits avec Alt, sans
+      changer de tracé pendant le geste.
 
 ### Depuis la version 0.34.0
+
+- [x] Plume libre. Prolongement d’un tracé ouvert et fermeture au
+      relâchement de la souris ou du stylet. Vérifications en série 138.
 
 - [x] Plume libre. Ancrages et poignées comparés sur 347 gestes avec
       PhotoCraft. Vérifications en série 137.
@@ -946,7 +949,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
 - [x] Plume de courbure. Tangentes, déplacement et double-clic sur les points.
 - [x] Plume libre. Placement des points et tangentes selon le geste.
-- [ ] Plume libre. Fermeture au relâchement et reprise du dernier point.
+- [x] Plume libre. Fermeture au relâchement et reprise du dernier point.
+- [ ] Plume libre. Segments droits avec Alt au milieu du tracé.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
@@ -5102,6 +5106,18 @@ Dans les autres cas, la première est la table composite.
   et leurs poignées concordent maintenant à moins de 2 × 10⁻¹² pixel.
 - Les tests du cœur couvrent un L à trois points, un trait irrégulier,
   une parabole, un cercle, les coordonnées invalides et 50 001 échantillons.
+
+**Série 138.** Fin et reprise d’un tracé à main levée.
+
+- La position du relâchement est prise en compte même si aucun événement
+  de mouvement ne l’a précédée. Un geste de plus de 24 pixels écran se
+  ferme à trois pixels du départ sur chaque axe. Échap abandonne le geste.
+- Sur un tracé de travail affiché, Ctrl + clic sélectionne le dernier
+  point ou le dernier segment. Au survol du dernier point, la plume
+  indique qu’un glissement va prolonger le tracé. Sans sélection, partir
+  de la même extrémité laisse le tracé inchangé.
+- Contrôles à 100 % et 200 %, avec des écarts de trois et quatre pixels
+  écran, un raccord sans doublon et une seule étape d’annulation.
 
 ### PSD et PSB, ce qui reste
 

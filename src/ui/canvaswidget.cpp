@@ -1641,6 +1641,10 @@ void CanvasWidget::toolChanged()
 {
     emit infoHintChanged();
     if (drag_ == Drag::Patch) endPatchDrag();
+    if (drag_ == Drag::Freeform && (tools_->tool != Tool::FreeformPen || tools_->penMagnetic)) {
+        drag_ = Drag::None;
+        freeform_.clear();
+    }
     if (drag_ == Drag::SelectBrush && tools_->tool != Tool::SelectionBrush) {
         selectBrushStroke_.reset();
         path_.clear();
@@ -3725,6 +3729,23 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         }
         if (tools_->tool == Tool::PerspectiveCrop) perspectiveCursor(pos);
         else if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
+        if (tools_->tool == Tool::FreeformPen && !spaceDown_ && !isTransforming() && !camBox_) {
+            if (freeformEndAt(pos, mods).part == 0) {
+                static const QCursor resume = [] {
+                    QPixmap nib(28, 26);
+                    nib.fill(Qt::transparent);
+                    QPainter p(&nib);
+                    p.drawPixmap(0, 0, icons::pixmap(QStringLiteral("pen-tool"), 21, Qt::white));
+                    p.setPen(QPen(Qt::black, 4));
+                    p.drawLine(18, 19, 25, 19);
+                    p.setPen(QPen(Qt::white, 2));
+                    p.drawLine(18, 19, 25, 19);
+                    p.end();
+                    return QCursor(nib, 2, 19);
+                }();
+                setCursor(resume);
+            } else setCursor(Qt::CrossCursor);
+        }
         if (tools_->tool == Tool::Gradient && !spaceDown_ && !(mods & (Qt::AltModifier | Qt::ControlModifier)) && !isTransforming())
             setCursor(liveCursor(pos)); // parties de la ligne du dégradé dynamique
         if (extras_.guides && !extras_.lockGuides && (tools_->tool == Tool::Move || (mods & Qt::ControlModifier))) {
@@ -5999,7 +6020,7 @@ bool CanvasWidget::event(QEvent* e)
         const int key = static_cast<QKeyEvent*>(e)->key();
         if (((tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection) && !pathSel_.empty() &&
              componentArrow(static_cast<QKeyEvent*>(e))) ||
-            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || session_->pathAt(session_->activePath()))) ||
+            ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape) && (penSub_ >= 0 || drag_ == Drag::Freeform || session_->pathAt(session_->activePath()))) ||
             ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && (!pathSel_.empty() || deletableTargetPath()))) {
             e->accept();
             return true;
@@ -6415,6 +6436,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
         if (end != lastPos_) puppetMove(end, e->modifiers());
     }
     if (magnetic_ && e->button() == Qt::LeftButton) magneticRelease(unrotate(e->position()), e->modifiers());
+    if (drag_ == Drag::Freeform && e->buttons() == Qt::NoButton) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
     if (drag_ == Drag::Count && e->buttons() == Qt::NoButton) lastPos_ = unrotate(e->position());
     if (drag_ == Drag::SelectBrush && e->buttons() == Qt::NoButton) {
         const auto end = toDoc(unrotate(e->position()));
@@ -6460,6 +6482,7 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         emit hoverChanged(toDoc(unrotate(e->position())));
         break;
     case QEvent::TabletRelease:
+        if (drag_ == Drag::Freeform) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
         if (magnetic_) magneticRelease(unrotate(e->position()), e->modifiers());
         if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
         mods_ = e->modifiers();
@@ -6581,6 +6604,12 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     // Outil Annotation : Suppr ou Retour arrière supprime la note choisie (après une question), jamais le calque
     if (tools_->tool == Tool::Note && (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) && session_->selectedNote() >= 0) {
         emit deleteNoteRequested(session_->selectedNote());
+        return;
+    }
+    if (drag_ == Drag::Freeform && e->key() == Qt::Key_Escape) {
+        freeform_.clear();
+        drag_ = Drag::None;
+        update();
         return;
     }
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
@@ -7437,8 +7466,14 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
     }
 
     if (tool == Tool::FreeformPen) {
+        pathGrab_ = freeformEndAt(pos, mods);
+        if (pathGrab_.sub >= 0 && pathGrab_.part < 0) {
+            drag_ = Drag::None; // extrémité non sélectionnée
+            return;
+        }
         freeform_ = {at};
         drag_ = Drag::Freeform;
+        updateCursorShape();
         return;
     }
 
@@ -7515,7 +7550,8 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
 void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
 {
     if (drag_ == Drag::Freeform) {
-        freeform_.push_back({docPos.x(), docPos.y()});
+        const img::PathPoint point{docPos.x(), docPos.y()};
+        if (freeform_.empty() || freeform_.back() != point) freeform_.push_back(point);
         update();
         return;
     }
@@ -7598,6 +7634,31 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     update();
 }
 
+// En mode Tracé, seul le dernier point d’un sous-tracé ouvert du tracé de travail affiché
+// peut être repris. À distance égale, le point sélectionné prime (PhotoCraft #12836).
+CanvasWidget::PathGrab CanvasWidget::freeformEndAt(QPointF pos, Qt::KeyboardModifiers mods) const
+{
+    const int active = session_->activePath();
+    if (tools_->penShape || tools_->penMagnetic || !showTargetPath_ || active < 0 ||
+        active >= static_cast<int>(session_->paths().size()) || (mods & (Qt::AltModifier | Qt::ControlModifier))) return {};
+    const auto& target = session_->paths()[static_cast<size_t>(active)];
+    if (!target.work) return {};
+    PathGrab hit;
+    double best = 5;
+    for (int i = 0; i < static_cast<int>(target.path.subpaths.size()); ++i) {
+        const auto& sp = target.path.subpaths[static_cast<size_t>(i)];
+        if (sp.closed || sp.knots.size() < 2) continue;
+        const int last = static_cast<int>(sp.knots.size()) - 1;
+        const auto anchor = sp.knots.back().anchor;
+        const double d = QLineF(pos, fromDoc({anchor.x, anchor.y})).length();
+        const bool selected = pathSel_.contains({i, last});
+        if (d > best || (d == best && hit.sub >= 0 && (!selected || hit.part == 0))) continue;
+        hit = {i, last, selected ? 0 : -1};
+        best = d;
+    }
+    return hit;
+}
+
 void CanvasWidget::finishMagneticPen(bool closed, bool straight)
 {
     if (!magnetic_) return;
@@ -7652,10 +7713,27 @@ void CanvasWidget::pathRelease()
     if (drag_ == Drag::Freeform) {
         drag_ = Drag::None;
         if (freeform_.size() >= 2) {
-            // Fermé si le tracé revient près de son départ
-            const bool closed = QLineF(fromDoc(QPointF(freeform_.front().x, freeform_.front().y)), fromDoc(QPointF(freeform_.back().x, freeform_.back().y))).length() <= 6 &&
-                                freeform_.size() > 3;
-            commitFreeform(img::fitFreehand(freeform_, tools_->curveFit, closed));
+            // Le seuil de fermeture est un carré de 3 px écran par axe (PhotoCraft #12830).
+            const double scale = std::max(zoom_, 0.01);
+            const auto nearEnd = [&](img::PathPoint a) {
+                const auto b = freeform_.back();
+                return std::abs(a.x - b.x) * scale <= 3.000001 && std::abs(a.y - b.y) * scale <= 3.000001;
+            };
+            double length = 0;
+            for (size_t i = 1; i < freeform_.size(); ++i)
+                length += std::hypot(freeform_[i].x - freeform_[i - 1].x, freeform_[i].y - freeform_[i - 1].y);
+            const bool closed = length * scale > 24 && nearEnd(freeform_.front());
+            auto stroke = img::fitFreehand(freeform_, tools_->curveFit, closed);
+            auto* path = currentPath();
+            if (pathGrab_.part == 0 && path && *path == pathStart_ && !closed && stroke.knots.size() >= 2 &&
+                !nearEnd(path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.front().anchor)) {
+                auto& knots = path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots;
+                knots.back().out = knots.back().anchor;
+                knots.back().smooth = false;
+                knots.insert(knots.end(), stroke.knots.begin() + 1, stroke.knots.end());
+                session_->pathEdited(tr("Plume libre"));
+                freeformAt_ = session_->history().index();
+            } else commitFreeform(std::move(stroke));
         }
         freeform_.clear();
         update();
