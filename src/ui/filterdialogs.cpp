@@ -24,6 +24,7 @@
 #include <QGroupBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QFile>
@@ -54,6 +55,7 @@
 #include <array>
 #include <memory>
 #include <cmath>
+#include <numbers>
 
 namespace {
 
@@ -518,7 +520,7 @@ struct Choice {
     }
 };
 
-Choice addChoice(AdjustDialog& dlg, const QString& title, const QStringList& labels, int current)
+Choice addChoice(AdjustDialog& dlg, const QString& title, const QStringList& labels, int current, QVBoxLayout* column = nullptr)
 {
     Choice c{new QGroupBox(title), {}};
     auto* box = new QVBoxLayout(c.group);
@@ -529,41 +531,97 @@ Choice addChoice(AdjustDialog& dlg, const QString& title, const QStringList& lab
         QObject::connect(b, &QRadioButton::toggled, &dlg, &AdjustDialog::changed);
     }
     c.buttons[static_cast<size_t>(std::clamp(current, 0, static_cast<int>(labels.size()) - 1))]->setChecked(true);
-    dlg.addRow(c.group);
+    if (column) column->addWidget(c.group);
+    else dlg.addRow(c.group);
     return c;
 }
 
-// « Centre du flou » du Flou radial : un carré où un clic place le centre
+// Les lignes suivent les trajectoires de prélèvement du filtre, sur une grille
+// de points repères. L’intensité et le centre restent indépendants de la qualité.
 class CenterBox : public QWidget {
 public:
-    explicit CenterBox(std::function<void()> changed) : changed_(std::move(changed)) { setFixedSize(120, 120); }
-    float cx = 0.5f, cy = 0.5f;
+    explicit CenterBox(std::function<void()> changed) : changed_(std::move(changed))
+    {
+        setObjectName(QStringLiteral("radialCenter"));
+        setAccessibleName(QObject::tr("Centre du flou"));
+        setFixedSize(130, 130);
+        setCursor(Qt::CrossCursor);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+    float cx = .5f, cy = .5f;
+    void setBlur(double amount, bool zoom)
+    {
+        amount_ = amount;
+        zoom_ = zoom;
+        update();
+    }
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
         p.fillRect(rect(), palette().base());
-        p.setPen(palette().mid().color());
+        p.setPen(hasFocus() ? palette().highlight().color() : palette().mid().color());
         p.drawRect(rect().adjusted(0, 0, -1, -1));
-        const QPointF c(cx * width(), cy * height());
+        p.translate(1, 1);
+        p.setClipRect(0, 0, 128, 128);
+        const QPointF center(cx * 128, cy * 128);
         p.setPen(palette().text().color());
-        for (int i = 1; i <= 4; ++i) p.drawEllipse(c, i * 12.0, i * 12.0);
-        p.drawLine(c - QPointF(4, 0), c + QPointF(4, 0));
-        p.drawLine(c - QPointF(0, 4), c + QPointF(0, 4));
+        for (int y = 0; y <= 128; y += 8) {
+            for (int x = 0; x <= 128; x += 8) {
+                if (y % 32 && x % 32) continue;
+                const QPointF point(x, y), delta = point - center;
+                const double r = std::hypot(delta.x(), delta.y());
+                p.drawPoint(point);
+                if (r < .5) continue;
+                if (zoom_) {
+                    p.drawLine(point, point - delta * (amount_ / 200.));
+                } else {
+                    const double a = std::atan2(-delta.y(), delta.x()) * 180 / std::numbers::pi;
+                    p.drawArc(QRectF(center.x() - r, center.y() - r, 2 * r, 2 * r), qRound((a - amount_ / 2) * 16),
+                              qRound(amount_ * 16));
+                }
+            }
+        }
+        p.drawLine(center - QPointF(3, 0), center + QPointF(3, 0));
+        p.drawLine(center - QPointF(0, 3), center + QPointF(0, 3));
     }
-    void mousePressEvent(QMouseEvent* e) override { place(e->position()); }
-    void mouseMoveEvent(QMouseEvent* e) override { place(e->position()); }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton) place(e->position());
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (e->buttons() & Qt::LeftButton) place(e->position());
+    }
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        QPointF pos(1 + 128 * cx, 1 + 128 * cy);
+        switch (e->key()) {
+        case Qt::Key_Left: pos.rx() -= 1; break;
+        case Qt::Key_Right: pos.rx() += 1; break;
+        case Qt::Key_Up: pos.ry() -= 1; break;
+        case Qt::Key_Down: pos.ry() += 1; break;
+        case Qt::Key_Home: pos = QPointF(65, 65); break;
+        default: QWidget::keyPressEvent(e); return;
+        }
+        place(pos);
+    }
 
 private:
     void place(QPointF pos)
     {
-        cx = std::clamp(static_cast<float>(pos.x() / width()), 0.0f, 1.0f);
-        cy = std::clamp(static_cast<float>(pos.y() / height()), 0.0f, 1.0f);
+        const float x = std::clamp(float((pos.x() - 1) / 128), 0.f, 1.f);
+        const float y = std::clamp(float((pos.y() - 1) / 128), 0.f, 1.f);
+        if (cx == x && cy == y) return;
+        cx = x;
+        cy = y;
         update();
         changed_();
     }
     std::function<void()> changed_;
+    double amount_ = 10;
+    bool zoom_ = false;
 };
 
 } // namespace
@@ -593,14 +651,27 @@ std::optional<LastFilter> runRadialBlur(QWidget* parent, Session* session)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Flou radial"));
     QDoubleSpinBox* amount = dlg.addSlider(QObject::tr("Quantité :"), 1, 100, remembered(QStringLiteral("radialAmount"), 10), 0);
+    amount->setObjectName(QStringLiteral("radialAmount"));
+    auto* options = new QWidget;
+    auto* row = new QHBoxLayout(options);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* column = new QVBoxLayout;
+    row->addLayout(column, 1);
+    const Choice method = addChoice(dlg, QObject::tr("Méthode"), {QObject::tr("Rotation"), QObject::tr("Zoom radial")},
+                                    static_cast<int>(remembered(QStringLiteral("radialMethod"), 0)), column);
+    const Choice quality = addChoice(dlg, QObject::tr("Qualité"), {QObject::tr("Brouillon"), QObject::tr("Bonne"), QObject::tr("Supérieure")},
+                                     static_cast<int>(remembered(QStringLiteral("radialQuality"), 1)), column);
     auto* center = new CenterBox([&dlg] { dlg.changed(); });
     auto* centerGroup = new QGroupBox(QObject::tr("Centre du flou"));
-    (new QVBoxLayout(centerGroup))->addWidget(center);
-    dlg.addRow(centerGroup);
-    const Choice method = addChoice(dlg, QObject::tr("Méthode"), {QObject::tr("Rotation"), QObject::tr("Zoom radial")},
-                                    static_cast<int>(remembered(QStringLiteral("radialMethod"), 0)));
-    const Choice quality = addChoice(dlg, QObject::tr("Qualité"), {QObject::tr("Brouillon"), QObject::tr("Bonne"), QObject::tr("Supérieure")},
-                                     static_cast<int>(remembered(QStringLiteral("radialQuality"), 1)));
+    (new QVBoxLayout(centerGroup))->addWidget(center, 0, Qt::AlignCenter);
+    row->addWidget(centerGroup);
+    dlg.addRow(options);
+    auto* zoom = method.buttons[1];
+    zoom->setObjectName(QStringLiteral("radialZoom"));
+    const auto refresh = [=] { center->setBlur(amount->value(), zoom->isChecked()); };
+    QObject::connect(zoom, &QRadioButton::toggled, center, refresh);
+    QObject::connect(amount, &QDoubleSpinBox::valueChanged, center, refresh);
+    refresh();
     const img::Rect frame = frameOf(session);
     const auto r = runFilter(dlg, session, QObject::tr("Flou radial"), [=] {
         const float a = static_cast<float>(amount->value()), cx = center->cx, cy = center->cy;

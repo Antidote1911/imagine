@@ -38708,6 +38708,74 @@ private slots:
         QCOMPARE(s->render(), before);
     }
 
+    void radialBlurCenter()
+    {
+        QSettings prefs;
+        const QStringList keys{QStringLiteral("filter/radialAmount"), QStringLiteral("filter/radialMethod"), QStringLiteral("filter/radialQuality")};
+        QVariantList saved;
+        for (const auto& k : keys) {
+            saved.append(prefs.value(k));
+            prefs.remove(k);
+        }
+        const auto restore = qScopeGuard([&] {
+            for (int i = 0; i < keys.size(); ++i) {
+                if (saved[i].isValid()) prefs.setValue(keys[i], saved[i]);
+                else prefs.remove(keys[i]);
+            }
+        });
+        MainWindow w;
+        auto* s = w.newDocument(64, 64, true)->session();
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect({0, 0, 32, 64}, {0, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 64, 64));
+        s->commit(QStringLiteral("Mire"));
+        const auto before = doc.layer(0).pixels;
+        const int steps = s->history().count();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            auto* center = dlg->findChild<QWidget*>("radialCenter");
+            auto* amount = dlg->findChild<QDoubleSpinBox*>("radialAmount");
+            auto* zoom = dlg->findChild<QRadioButton*>("radialZoom");
+            QVERIFY(center && amount && zoom);
+            center->setFocus();
+            const auto view = [center] { return center->grab().toImage().copy(1, 1, 128, 128); };
+            const auto initial = view();
+            amount->setValue(100);
+            const auto spin = view();
+            QVERIFY(initial != spin);
+            zoom->click();
+            const auto radial = view();
+            QVERIFY(radial != spin);
+            QTest::mouseClick(center, Qt::RightButton, Qt::NoModifier, QPoint(33, 65));
+            QCOMPARE(view(), radial);
+            QTest::mouseClick(center, Qt::LeftButton, Qt::NoModifier, QPoint(33, 65));
+            const auto shifted = view();
+            QVERIFY(shifted != radial);
+            QTest::keyClick(center, Qt::Key_Left);
+            QVERIFY(view() != shifted);
+            QTest::keyClick(center, Qt::Key_Home);
+            QCOMPARE(view(), radial);
+            QTest::mousePress(center, Qt::LeftButton, Qt::NoModifier, QPoint(65, 65));
+            const QPoint at(33, 65);
+            QMouseEvent move(QEvent::MouseMove, at, center->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(center, &move);
+            QTest::mouseRelease(center, Qt::LeftButton, Qt::NoModifier, at);
+            QCOMPARE(view(), shifted);
+            QTRY_VERIFY(doc.layer(0).pixels.pixel(33, 32).r < 155);
+            if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                dlg->grab().save(dest + QStringLiteral("/flou-radial.png"));
+            dlg->accept();
+        });
+        w.command(QStringLiteral("filter.blur.radialBlur"))->trigger();
+        QCOMPARE(s->history().count(), steps + 1);
+        QVERIFY(doc.layer(0).pixels.pixel(33, 32).r < 155);
+        QCOMPARE(doc.layer(0).pixels.pixel(16, 32), before.pixel(16, 32));
+        s->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(33, 32), before.pixel(33, 32));
+    }
+
     void filters()
     {
         MainWindow w;

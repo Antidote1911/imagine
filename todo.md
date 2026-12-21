@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Flou radial.**
+**Prochain point photo — Onde.**
 
-- [ ] Afficher les lignes du flou selon la quantité, le centre et la méthode.
+- [ ] Régler séparément l’échelle horizontale et l’échelle verticale.
 
 ### Depuis la version 0.31.0
+
+- [x] Flou radial. Visualiser la trajectoire selon la quantité et la méthode,
+      déplacer le centre avec la souris ou le clavier. Vérifications en série 93.
 
 - [x] Fusion HDR Pro. Retrouver les fichiers `.hdt` de Virage HDR, la courbe
       de tonalité, ses sommets et le lissage des contours. Vérifications en série 92.
@@ -657,9 +660,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : « Echelle » grisée (absente de
       PhotoCraft) ; Netteté optimisée : version de base de PhotoCraft
       (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
-      (CMJN) est grisée ; Flou radial : le centre se place dans le carré, sans aperçu des lignes du flou ; Dernier
-      filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage répètent les pixels du bord du
-      document
+      (CMJN) est grisée ; Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
+      répètent les pixels du bord du document
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -4422,6 +4424,17 @@ tonalité sont sans effet sur la radiance 32 bits.
 - Ajout d’un point sur la courbe avec actualisation de l’aperçu. Vérification
   de la relecture des réglages et du retour aux valeurs précédentes après
   annulation.
+
+**Série 93.** Filtre › Flou › Flou radial. Le carré du centre montre
+des arcs pour la rotation et des segments dirigés vers le centre pour
+le zoom. Leurs longueurs suivent les valeurs du filtre. La méthode et la
+qualité sont placées à gauche du carré.
+
+- Comparaison visuelle dans Photoshop 28.1 pour les deux méthodes aux
+  quantités 1, 10, 30, 55 et 100, au centre et après déplacement.
+- Essais du clic, du glisser, des flèches et de la touche Début. Sur une
+  mire noire et blanche, contrôle du flou après décentrage, à l’aperçu,
+  à la validation et après annulation.
 
 ### PSD et PSB, ce qui reste
 

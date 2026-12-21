@@ -891,6 +891,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the center. Move it toward the center to raise it. Surface and texture settings apply to all lights.
   Clear White Is High to invert the texture relief. On a Smart Object, double-click the filter to edit
   the lights again.
+- In **Filter › Blur › Radial Blur**, the **Blur Center** box shows the paths for Spin or Zoom.
+  Change Amount to adjust their length. Click or drag inside the box to place the center.
+  Use the arrow keys to fine-tune its position and **Home** to recenter it.
 - In Blur Gallery, check the effects to combine and select one to edit it directly on the image. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
   change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.
