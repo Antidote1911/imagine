@@ -1100,8 +1100,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     TIF files in TIFF. Save the per-file report as a text file.
 - File › Scripts › Load Files into Stack (one layer per file, first file on top)
 - **File › Scripts › Load Multiple DICOM Files…** loads files from one folder, excluding subfolders.
-  Imagine reads uncompressed, lossless RLE and 8-bit baseline JPEG frames in grayscale or color, even
-  when a JPEG frame spans several fragments. Imagine sorts `.dcm`, `.dc3`, `.dic`, `.dicom` and extensionless files with
+  Imagine reads uncompressed and lossless RLE frames, 8-bit baseline JPEG and 8- or 16-bit JPEG 2000
+  with or without loss. JPEG and JPEG 2000 frames can span multiple fragments. Signed grayscale samples
+  are mapped to the document range. Imagine sorts `.dcm`, `.dc3`, `.dic`, `.dicom` and extensionless files with
   a DICM signature by name in natural numeric order. Each frame becomes a numbered layer with the first
   frame on top. **File › Open** also loads all frames from a single file. The stack stays grayscale unless
   a color image requires RGB. Any 16-bit image makes the stack 16-bit. Canceling or encountering a read
@@ -1231,7 +1232,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   that estimate without rounding it to the displayed step. The `.imagine` document keeps the value even
   if you move or replace the original JPEG.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF and Netpbm (PBM, PGM, PPM, PAM, PFM): opened and saved (flattened image);
-  QOI, PCX and DICOM (uncompressed, lossless RLE or baseline JPEG): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
+  QOI, PCX and DICOM (uncompressed, lossless RLE, baseline JPEG or JPEG 2000): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
   only alpha channel is saved as the 32-bit Targa alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
   DPX: 8 to 16 bits
 - FITS keeps observation details such as the object, telescope, exposure time and successive comments.

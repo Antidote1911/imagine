@@ -27023,6 +27023,10 @@ Do you want to continue?</translation>
         <translation>DICOM: cannot read a baseline JPEG frame.</translation>
     </message>
     <message>
+        <source>DICOM : paramètres ou fragments JPEG 2000 invalides.</source>
+        <translation>DICOM: invalid JPEG 2000 parameters or fragments.</translation>
+    </message>
+    <message>
         <source>DICOM : segment RLE illisible.</source>
         <translation>DICOM: cannot read an RLE segment.</translation>
     </message>

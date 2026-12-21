@@ -1,4 +1,5 @@
 #include "jp2file.h"
+#include "rastercodecs.h"
 #include "translate.h"
 
 #include <openjpeg.h>
@@ -136,21 +137,26 @@ std::vector<uint8_t> container(const FlatImage& f, std::span<const uint8_t> stre
     return bytes;
 }
 
-} // namespace
-
-bool isJp2(std::span<const uint8_t> data)
+bool matchesDicom(const opj_image_t& image, const DicomJ2k& format)
 {
-    return (data.size() >= sizeof(kSignature) && !std::memcmp(data.data(), kSignature, sizeof(kSignature))) ||
-           (data.size() >= 4 && !std::memcmp(data.data(), "\xff\x4f\xff\x51", 4));
+    if (format.width != image.x1 - image.x0 || format.height != image.y1 - image.y0 ||
+        image.numcomps != format.channels || (format.channels != 1 && format.channels != 3) ||
+        (format.bits != 8 && format.bits != 16) || format.stored > format.bits) return false;
+    for (uint32_t i = 0; i < image.numcomps; ++i) {
+        const auto& c = image.comps[i];
+        if (c.w != format.width || c.h != format.height || c.prec != format.stored ||
+            bool(c.sgnd) != format.isSigned || c.alpha) return false;
+    }
+    return true;
 }
 
-bool decodeJp2(std::span<const uint8_t> data, FlatImage& out, std::string& error)
+bool readJp2Image(std::span<const uint8_t> data, Image& image, std::string& error, const DicomJ2k* dicom = nullptr)
 {
     const auto bad = [&] {
         error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
         return false;
     };
-    if (!isJp2(data)) return bad();
+    if (!isJp2(data) || (dicom && data[0] != 0xff)) return bad();
     const bool bare = data[0] == 0xff;
     Memory mem;
     mem.input = data;
@@ -162,14 +168,66 @@ bool decodeJp2(std::span<const uint8_t> data, FlatImage& out, std::string& error
     opj_codec_set_threads(codec.get(), std::clamp(opj_get_num_cpus(), 1, 8));
     opj_image_t* raw = nullptr;
     const bool header = opj_read_header(stream.get(), codec.get(), &raw);
-    Image image(raw, opj_image_destroy);
+    image.reset(raw);
     if (!header || !image) return bad();
     const uint32_t width = image->x1 - image->x0, height = image->y1 - image->y0;
     if (image->x1 <= image->x0 || image->y1 <= image->y0 || !validSize(width, height) || !validComponents(*image)) {
         error = translate("core", "Dimensions, couches ou profondeur JPEG 2000 non prises en charge.");
         return false;
     }
+    if (dicom && !matchesDicom(*image, *dicom)) return bad();
     if (!opj_decode(codec.get(), stream.get(), image.get()) || !opj_end_decompress(codec.get(), stream.get()) || !validComponents(*image)) return bad();
+    if (dicom && !matchesDicom(*image, *dicom)) return bad();
+    for (uint32_t i = 0; i < image->numcomps; ++i)
+        if (!image->comps[i].data) return bad();
+    return true;
+}
+
+} // namespace
+
+bool isJp2(std::span<const uint8_t> data)
+{
+    return (data.size() >= sizeof(kSignature) && !std::memcmp(data.data(), kSignature, sizeof(kSignature))) ||
+           (data.size() >= 4 && !std::memcmp(data.data(), "\xff\x4f\xff\x51", 4));
+}
+
+bool decodeDicomJ2k(std::span<const uint8_t> data, const DicomJ2k& format, RasterImage& out, std::string& error)
+{
+    Image image(nullptr, opj_image_destroy);
+    if (!readJp2Image(data, image, error, &format)) return false;
+    const auto layout = format.channels == 1 ? RasterImage::Layout::Gray : RasterImage::Layout::Rgb;
+    const auto sample = format.bits == 8 ? RasterImage::Sample::U8 : RasterImage::Sample::U16;
+    if (!out.allocate(int(format.width), int(format.height), layout, sample)) {
+        error = translate("core", "Image trop grande.");
+        return false;
+    }
+    // OpenJPEG a déjà inversé la transformation de couleur RCT ou ICT.
+    // Les gris signés et les profondeurs intermédiaires occupent toute la plage de sortie.
+    const uint32_t sourceMax = (1u << format.stored) - 1, destMax = (1u << format.bits) - 1;
+    const int64_t bias = format.isSigned ? 1u << (format.stored - 1) : 0;
+    for (uint32_t k = 0; k < format.channels; ++k) {
+        const auto* values = image->comps[k].data;
+        for (size_t i = 0; i < size_t(format.width) * format.height; ++i) {
+            uint32_t v = uint32_t(std::clamp<int64_t>(values[i] + bias, 0, sourceMax));
+            if (format.inverted) v = sourceMax - v;
+            v = (v * destMax + sourceMax / 2) / sourceMax;
+            const size_t at = i * format.channels + k;
+            if (format.bits == 8) out.data[at] = uint8_t(v);
+            else out.setU16(at, uint16_t(v));
+        }
+    }
+    return true;
+}
+
+bool decodeJp2(std::span<const uint8_t> data, FlatImage& out, std::string& error)
+{
+    Image image(nullptr, opj_image_destroy);
+    if (!readJp2Image(data, image, error)) return false;
+    const uint32_t width = image->x1 - image->x0, height = image->y1 - image->y0;
+    const auto bad = [&] {
+        error = translate("core", "Image JPEG 2000 illisible ou incomplète.");
+        return false;
+    };
     FlatImage f;
     if (image->icc_profile_buf) {
         if (!image->icc_profile_len || image->icc_profile_len > kMaxProfile) return bad();
@@ -188,7 +246,6 @@ bool decodeJp2(std::span<const uint8_t> data, FlatImage& out, std::string& error
     bool deep = false;
     for (uint32_t i = 0; i < image->numcomps; ++i) {
         const auto& c = image->comps[i];
-        if (!c.data) return bad();
         deep |= c.prec > 8;
         if (c.alpha || n == colors) {
             if (alpha) return bad();

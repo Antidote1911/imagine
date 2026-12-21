@@ -2,6 +2,7 @@
 #include "rastercodecs.h"
 #include "number.h"
 #include "jpegpixels.h"
+#include "jp2file.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -465,7 +466,7 @@ struct DicomFragments {
         }
     }
 
-    bool indexJpeg(size_t frames)
+    bool indexJpeg(size_t frames, uint8_t startMarker)
     {
         if (frames > parts.size()) return false;
         if (first.empty()) {
@@ -476,7 +477,7 @@ struct DicomFragments {
                 const auto part = parts[i - 1];
                 const size_t end = part.size() - (part.back() == 0);
                 if (end >= 2 && part[end - 2] == 0xff && part[end - 1] == 0xd9 &&
-                    parts[i][0] == 0xff && parts[i][1] == 0xd8) first.push_back(i);
+                    parts[i][0] == 0xff && parts[i][1] == startMarker) first.push_back(i);
             }
         }
         if (first.size() != frames) return false;
@@ -718,7 +719,8 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     DicomSyntax syn{false, false}; // sans méta : VR implicite petit-boutiste, l'ancien défaut
     const bool rle = ts && *ts == "1.2.840.10008.1.2.5";
     const bool jpeg = ts && *ts == "1.2.840.10008.1.2.4.50";
-    const bool compressed = rle || jpeg;
+    const bool j2k = ts && (*ts == "1.2.840.10008.1.2.4.90" || *ts == "1.2.840.10008.1.2.4.91");
+    const bool compressed = rle || jpeg || j2k;
     if (ts) {
         if (*ts == "1.2.840.10008.1.2") syn = {false, false};
         else if (*ts == "1.2.840.10008.1.2.1" || compressed) syn = {false, true};
@@ -773,7 +775,8 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
         return fail(error, "DICOM : échantillons de " + std::to_string(bits) + " bits alloués et " + std::to_string(stored) + " bits gardés non pris en charge.");
     const bool mono = photometric == "MONOCHROME1" || photometric == "MONOCHROME2", rgb = photometric == "RGB";
     const bool ybr = photometric == "YBR_FULL" || (jpeg && photometric == "YBR_FULL_422");
-    if (!(mono || rgb || ybr)) return fail(error, "DICOM : interprétation photométrique " + photometric + " non prise en charge.");
+    const bool transformed = j2k && (photometric == "YBR_RCT" || photometric == "YBR_ICT");
+    if (!(mono || rgb || ybr || transformed)) return fail(error, "DICOM : interprétation photométrique " + photometric + " non prise en charge.");
     if (samples != (mono ? 1u : 3u)) return fail(error, "DICOM : " + std::to_string(samples) + " échantillons par pixel avec " + photometric + " non pris en charge.");
     if (ybr && bits != 8) return fail(error, "DICOM : " + photometric + " sur " + std::to_string(bits) + " bits non pris en charge (8 bits seulement).");
     const RasterImage::Layout layout = mono ? RasterImage::Layout::Gray : RasterImage::Layout::Rgb;
@@ -792,15 +795,24 @@ bool decodeDicom(const std::vector<uint8_t>& b, RasterImage& out, std::string& e
     // Les images se suivent sans remplissage intermédiaire. Ne pas lire les balises
     // suivantes comme des pixels si la longueur de Pixel Data est insuffisante.
     const size_t frameBytes = n * bytesPer;
-    if (jpeg) {
-        if (bits != 8 || stored != 8 || high != 7 || isSigned || !fragments.indexJpeg(frames))
+    if (jpeg || j2k) {
+        if (jpeg && (bits != 8 || stored != 8 || high != 7 || isSigned || !fragments.indexJpeg(frames, 0xd8)))
             return fail(error, translate("core", "DICOM : paramètres ou fragments JPEG de base invalides."));
+        if (j2k && (ybr || (!mono && isSigned) || high + 1 != stored || !fragments.indexJpeg(frames, 0x4f)))
+            return fail(error, translate("core", "DICOM : paramètres ou fragments JPEG 2000 invalides."));
         std::vector<uint8_t> joined;
         for (size_t i = 0; i < frames; ++i) {
-            if (!decodeDicomJpeg(fragments.image(i, joined), int(cols), int(rows), int(samples), ybr, out))
-                return fail(error, translate("core", "DICOM : image JPEG de base illisible."));
-            if (photometric == "MONOCHROME1")
-                for (uint8_t& v : out.data) v = 255 - v;
+            const auto stream = fragments.image(i, joined);
+            if (j2k) {
+                const DicomJ2k format{uint32_t(cols), uint32_t(rows), uint32_t(samples), bits, stored,
+                                      isSigned, photometric == "MONOCHROME1"};
+                if (!decodeDicomJ2k(stream, format, out, error)) return false;
+            } else {
+                if (!decodeDicomJpeg(stream, int(cols), int(rows), int(samples), ybr, out))
+                    return fail(error, translate("core", "DICOM : image JPEG de base illisible."));
+                if (photometric == "MONOCHROME1")
+                    for (uint8_t& v : out.data) v = 255 - v;
+            }
             if (!frame) break;
             if (!frame(i, frames)) return false;
         }

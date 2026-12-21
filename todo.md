@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 63
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 64
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — DICOM à compression JPEG 2000.**
+**Prochain point photo — textures DDS BC6H et BC7.**
 
-- [ ] Ouvrir les flux JPEG 2000 en gris et en RVB, avec ou sans perte. Vérifier
-      les échantillons signés et les images réparties sur plusieurs fragments.
+- [ ] Lire les textures BC7 avec transparence et les textures HDR BC6H, y compris
+      les valeurs signées et les bords qui coupent un bloc de quatre pixels.
 
 ### Depuis la version 0.30.0
+
+- [x] JPEG 2000 en DICOM sur 8 et 16 bits, avec ou sans perte. Comparaisons des
+      gris signés, des couleurs et des fichiers à plusieurs images en série 64.
 
 - [x] JPEG de base en DICOM sur 8 bits, en gris et en couleur. Un calque par
       image, même si elle occupe plusieurs fragments. Comparaisons en série 63.
@@ -460,8 +463,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
       vérifiés en série 56.
 - [x] Options TIFF. Compression JPEG de l’image fusionnée et calques en ordre Intel ou Macintosh.
-- [ ] Imagine ne lit pas encore les DICOM en JPEG 2000, les DDS BC6H, BC7
-      ni les textures cubiques. La lecture des XPM passe par Qt.
+- [ ] Imagine ne lit pas encore les DDS BC6H, BC7 ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
       documents 32 bits (PhotoCraft garde les valeurs telles quelles, ce qui fausse l'affichage) ; le commentaire du XCF
       va dans Fichier › Informations › Description ; un profil ICC illisible ou d'un autre mode est ignoré avec un
@@ -1061,7 +1063,7 @@ de Photoshop, à relire avec un vrai Photoshop français sous les yeux).
 - [x] Gestionnaire d'événements de script… (PhotoCraft : huit événements, script ou action du panneau Actions, case
       d'activation ; la boîte suit la disposition de Photoshop)
 - [x] Chargement des fichiers dans une pile…
-- [x] Chargement de plusieurs fichiers DICOM… (images non compressées, RLE ou JPEG de base, un calque par image)
+- [x] Chargement de plusieurs fichiers DICOM… (images non compressées, RLE, JPEG de base ou JPEG 2000, un calque par image)
 - [x] Statistiques…
 - [x] Parcourir… (PhotoCraft : JSON ou une commande par ligne, ExtendScript refusé, une étape d'action qui nomme le
       fichier. Écart : les réglages d'une étape sont ceux des actions d'Imagine (liste des champs de la boîte), pas les
@@ -1960,7 +1962,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Paint.NET `.pdn` | lecture | lecture (`core/pdn.h`, craft-pdn de PhotoCraft, avec son lecteur NRBF) : PDN3, calques de pixels BVRA 8 bits, noms, visibilité, opacité, modes (champ `blendMode` ou anciennes `UserBlendOps`) ; métadonnées signalées |
 | Affinity `.af`, `.afphoto`, `.afdesign`, `.afpub` | lecture | à faire (PhotoCraft le lit : `crates/io/src/affinity.rs` et craft-affinity) |
 | Targa, DDS, FITS, DPX/Cineon, Amiga IFF, Netpbm (PBM/PGM/PPM/PAM/PFM) | lecture et écriture | lecture et écriture, image aplatie (`core/rastercodecs.h`, codecs de PhotoCraft) : Targa 8 bits gris, RVB et RVBA, palettes et RLE (un RVBA s'ouvre en arrière-plan avec la couche « Alpha 1 ») ; DDS BC1 à BC5 et non compressé (8 et 16 bits) ; FITS 8, 16, 32 et 64 bits entiers ou flottants, extensions IMAGE ; DPX 8, 10, 12 et 16 bits (écrit en 8 ou 16 bits selon le document), Cineon 10 bits ; IFF ILBM et PBM 1 à 8 et 24 plans ; Netpbm P1 à P7 et PFM, 8, 16 et 32 bits, CMJN en PAM |
-| QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits |
+| QOI, PCX, DICOM | lecture | lecture : QOI RVB et RVBA ; PCX 1 à 8 bits, palettes EGA et VGA, 24 bits ; DICOM sans compression ou RLE (gris et RVB en 8 et 16 bits, YBR_FULL en 8 bits, fichiers à plusieurs images et dossiers), JPEG de base sur 8 bits, JPEG 2000 sur 8 et 16 bits |
 | HEIF/HEIC | lecture | lecture de l’image principale avec transparence et profil ICC |
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
 | EPS, `.ai` PostScript | lecture | à faire |
@@ -4000,6 +4002,19 @@ la lecture des lignes.
   chargement du dossier produit 360 calques.
 - Les tests couvrent les gris inversés, le décodage couleur, les dimensions qui
   contredisent le JPEG, les décalages incorrects et les fichiers incomplets.
+
+**Série 64.** DICOM en JPEG 2000, avec ou sans perte. Le décodeur vérifie les
+dimensions, les composantes, la précision et le signe du flux J2K avant de lire
+les pixels. Il conserve les gris inversés et laisse OpenJPEG restituer les
+couleurs des images YBR_RCT et YBR_ICT.
+
+- Les 112 fichiers produits avec pydicom et OpenJPEG contiennent 336 images sur
+  un ou trois fragments, avec ou sans table de décalages. La pile a 336 calques.
+  Les pixels correspondent aux sources en mode sans perte et aux plans PGX
+  d’OpenJPEG en mode avec perte, y compris les gris signés sur 12 bits.
+- Les tests du moteur vérifient les gris et le RVB sur 8 et 16 bits. Les conteneurs
+  JP2 placés dans les fragments, les canaux alpha et les dimensions incohérentes
+  sont refusés.
 
 ### PSD et PSB, ce qui reste
 

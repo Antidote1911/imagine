@@ -19053,6 +19053,34 @@ static void testJp2Files()
                 const auto bare = std::span(at + 4, bytes.end());
                 CHECK(isJp2(bare) && decodeJp2(bare, back, error));
                 CHECK(back.px == f.px && back.format == f.format && back.alpha == alpha && back.icc.empty());
+                // Le DICOM incorpore le flux nu. Il fixe le nombre de composantes sans alpha.
+                const uint16_t bits = sample == SampleType::U8 ? 8 : 16;
+                const auto dicom = [&](const std::vector<uint8_t>& parts, uint16_t w = 37) {
+                    return dicomFixture("1.2.840.10008.1.2.4.90", true, 0, 19, w, gray ? 1 : 3, bits,
+                                        gray ? "MONOCHROME2" : "YBR_RCT", parts, "2", true);
+                };
+                RasterImage raster;
+                const std::vector<uint8_t> j2k(bare.begin(), bare.end());
+                for (bool offsets : {false, true}) {
+                    const auto parts = dicomFragments({j2k, j2k}, offsets, true);
+                    if (alpha) {
+                        CHECK(!decodeDicom(dicom(parts), raster, error));
+                        continue;
+                    }
+                    size_t seen = 0;
+                    CHECK(decodeDicom(dicom(parts), raster, error, [&](size_t i, size_t count) {
+                        CHECK(count == 2 && i == seen);
+                        CHECK(raster.width == f.width && raster.height == f.height);
+                        CHECK(raster.channels() == f.format.colors() && raster.pixelBytes() == size_t(f.format.colors() * bits / 8));
+                        for (size_t j = 0; j < f.pixels(); ++j)
+                            CHECK(!std::memcmp(raster.data.data() + j * raster.pixelBytes(), f.at(j), raster.pixelBytes()));
+                        ++seen;
+                        return true;
+                    }));
+                    CHECK(seen == 2);
+                    CHECK(!decodeDicom(dicom(parts, 38), raster, error));
+                    CHECK(!decodeDicom(dicom(dicomFragments({bytes, bytes}, offsets)), raster, error));
+                }
                 CHECK(!decodeJp2(bare.first(8), back, error) && !error.empty());
                 CHECK(!decodeJp2(std::span(bytes).first(bytes.size() / 2), back, error));
                 CHECK(back.px == f.px);
