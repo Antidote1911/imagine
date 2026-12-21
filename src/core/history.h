@@ -148,6 +148,7 @@ private:
         GlobalLight light;
         std::vector<AlphaChannel> channels;
         double resolution = 72.0;
+        Document::PixelAspect pixelAspect;
         MeasurementScale scale;
         LayerComps comps;
         TextStyles textStyles;

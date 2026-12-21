@@ -718,6 +718,18 @@ std::array<int, 13> inkCurve(const DuotoneInk* ink)
     return out;
 }
 
+constexpr uint16_t kPixelAspect = 1064;
+
+std::optional<double> parsePixelAspect(View b)
+{
+    if (b.size() < 12) return {};
+    Reader r(b);
+    const auto version = r.u32();
+    const double ratio = r.f64();
+    if ((version != 1 && version != 2) || !Document::PixelAspect::valid(ratio)) return {};
+    return ratio;
+}
+
 const Resource* stored(const Document& doc, uint16_t id)
 {
     if (doc.psd)
@@ -978,6 +990,8 @@ void readDocumentExtras(Import& in)
                 ++ordinal; // même une ressource illisible occupe sa place dans « pths »
             }
             if (!p.path.empty()) doc.paths.push_back(std::move(p));
+        } else if (r.id == kPixelAspect) {
+            if (const auto ratio = parsePixelAspect(b)) doc.pixelAspect.ratio = *ratio;
         } else if (r.id == kScale) {
             if (auto s = parseScale(b)) doc.scale = std::move(*s);
         } else if (r.id == kCount) {
@@ -1212,6 +1226,16 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
     const Resource* slices = stored(doc, kSlices);
     const auto oldSlices = slices ? parseSlices(*slices->data, layersById(doc)) : std::nullopt;
     const bool slicesKept = slices ? (oldSlices ? oldSlices->list == doc.slices : doc.slices.empty()) : doc.slices.empty();
+    // Garder les données d’origine (dont les anciens formats vidéo) tant que le rapport n’a pas changé.
+    const Resource* aspect = stored(doc, kPixelAspect);
+    const auto oldAspect = aspect ? parsePixelAspect(*aspect->data) : std::nullopt;
+    const bool aspectKept = oldAspect.value_or(1.) == doc.pixelAspect.ratio;
+    if (!aspectKept && Document::PixelAspect::valid(doc.pixelAspect.ratio)) {
+        Writer w;
+        w.u32(2);
+        w.f64(doc.pixelAspect.ratio);
+        add(kPixelAspect, std::move(w.out));
+    }
     const Resource* scale = stored(doc, kScale);
     const auto oldScale = scale ? parseScale(*scale->data) : std::nullopt;
     const bool scaleKept = oldScale.value_or(MeasurementScale{}) == doc.scale;
@@ -1221,6 +1245,7 @@ void writeDocumentExtras(Export& out, const MergedInfo& merged)
             if ((r.id == kSamplers || r.id == kOldSamplers) && !samplesKept) continue;
             if (r.id == kSlices && !slicesKept) continue;
             if (r.id == kScale && !scaleKept) continue;
+            if (r.id == kPixelAspect && !aspectKept) continue;
             if (r.id == kComps && out.freshComps) continue;
             if (r.id == kClipping && !namesClip(r)) continue;
             if (r.id == kClipping && flatnessEdit) {

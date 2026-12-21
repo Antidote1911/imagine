@@ -3092,7 +3092,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
     // Affichage › Format des pixels : la largeur des pixels du document actif ; Correction : étirés à l'écran
     for (const auto& [id, ratio] : kPixelAspects)
         h.insert(QLatin1String(id), {[this, r = ratio] {
-                     if (CanvasWidget* c = currentCanvas()) c->setPixelAspect(r, aspectCorrection_);
+                     if (CanvasWidget* c = currentCanvas()) c->session()->setPixelAspect(r, {}, tr("Format des pixels"));
                      updateActions();
                  }});
     h.insert(QStringLiteral("view.pixelAspectRatio.custom"), {[this] {
@@ -3102,7 +3102,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  dlg.setObjectName(QStringLiteral("pixelAspectDialog"));
                  dlg.setWindowTitle(tr("Enregistrer le format des pixels"));
                  auto* form = new QFormLayout(&dlg);
-                 auto* name = new QLineEdit(tr("Format des pixels personnalisé"));
+                 const auto& savedName = c->session()->doc().pixelAspect.name;
+                 auto* name = new QLineEdit(savedName.empty() ? tr("Format des pixels personnalisé") : QString::fromStdString(savedName));
+                 name->setObjectName(QStringLiteral("pixelAspectName"));
+                 name->setMaxLength(1024);
                  auto* factor = new QDoubleSpinBox;
                  factor->setObjectName(QStringLiteral("pixelAspectFactor"));
                  factor->setRange(0.1, 10);
@@ -3116,8 +3119,9 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
                  form->addRow(buttons);
                  if (dlg.exec() != QDialog::Accepted) return;
-                 c->setPixelAspect(factor->value(), aspectCorrection_);
-                 if (const QString n = name->text().trimmed(); !n.isEmpty()) { // rejoint le sous-menu (PhotoCraft)
+                 const QString n = name->text().trimmed();
+                 c->session()->setPixelAspect(factor->value(), n, tr("Format des pixels"));
+                 if (!n.isEmpty()) { // rejoint le sous-menu (PhotoCraft)
                      QSettings st;
                      QVariantMap saved = st.value(QStringLiteral("view/pixelAspects")).toMap();
                      saved.insert(n, factor->value());
@@ -5313,6 +5317,13 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
         }
     }
     auto* canvas = new CanvasWidget(session, &tools_);
+    // Toutes les vues du document suivent le rapport enregistré et son historique.
+    // La correction reste un choix d’affichage, sans effet sur les pixels enregistrés.
+    const auto syncAspect = [this, canvas, session] {
+        canvas->setPixelAspect(session->doc().pixelAspect.ratio, aspectCorrection_);
+    };
+    syncAspect();
+    connect(session, &Session::historyChanged, canvas, syncAspect);
     diagnostics::record("document.created", session, &tools_);
     connect(session, &Session::layersChanged, canvas, [this, session] {
         diagnostics::record("target.changed", session, &tools_);
@@ -6161,6 +6172,7 @@ void MainWindow::newDialog()
     if (!spec) return;
     img::Document doc(spec->width, spec->height);
     doc.resolution = spec->resolution;
+    doc.pixelAspect = {spec->pixelAspect, spec->pixelAspectName.toStdString()};
     doc.light = newDocumentLight();
     doc.color.format = {spec->mode, spec->depth};
     if (!spec->profile.isEmpty()) doc.color.setProfile(img::resolveProfile(spec->profile.toStdString()));
@@ -6192,7 +6204,6 @@ void MainWindow::newDialog()
     ++untitledCounter_;
     session->setUntitledName(spec->name);
     auto* canvas = addCanvas(session);
-    canvas->setPixelAspect(spec->pixelAspect, aspectCorrection_);
     if (canvas->viewStretch() != 1.) canvas->fitToWindow();
     updateActions();
     fireScriptEvent(QStringLiteral("newDocument"));
@@ -12027,8 +12038,8 @@ void MainWindow::fillPixelAspectMenu()
     const QVariantMap saved = QSettings().value(QStringLiteral("view/pixelAspects")).toMap();
     for (auto it = saved.begin(); it != saved.end(); ++it) {
         const double ratio = it.value().toDouble();
-        QAction* a = menu->addAction(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(ratio, 'g', 6)), this, [this, ratio] {
-            if (CanvasWidget* c = currentCanvas()) c->setPixelAspect(ratio, aspectCorrection_);
+        QAction* a = menu->addAction(QStringLiteral("%1 (%2)").arg(it.key(), QLocale().toString(ratio, 'g', 6)), this, [this, ratio, name = it.key()] {
+            if (CanvasWidget* c = currentCanvas()) c->session()->setPixelAspect(ratio, name, tr("Format des pixels"));
             updateActions();
         });
         a->setCheckable(true);

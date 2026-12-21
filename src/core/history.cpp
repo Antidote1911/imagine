@@ -22,7 +22,7 @@ void restoreChannels(Document& doc, const std::vector<AlphaChannel>& saved)
 
 History::State History::capture(const Document& doc)
 {
-    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
+    State s{{}, 0, doc.layers(), doc.activeOrNone(), doc.selection(), doc.width(), doc.height(), doc.countGroups, doc.activeCountGroup, doc.notes, doc.samplers, doc.paths, doc.activePath, doc.slices, doc.guides, doc.light, doc.channels, doc.resolution, doc.pixelAspect, doc.scale, doc.comps, doc.textStyles, doc.color, doc.variables};
     for (Layer& l : s.layers) doc.tagged(l); // relus tels quels : les formes d'historique y prennent les valeurs exactes
     return s;
 }
@@ -41,6 +41,7 @@ void History::apply(const State& s, Document& doc)
     doc.guides = s.guides;
     doc.light = s.light;
     doc.resolution = s.resolution;
+    doc.pixelAspect = s.pixelAspect;
     doc.scale = s.scale;
     doc.comps = s.comps;
     doc.textStyles = s.textStyles;

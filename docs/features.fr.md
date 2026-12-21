@@ -193,6 +193,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pour changer la couleur du cadre, ouvrez **Options de panneau…** dans le menu du panneau ou par clic droit
   sur la vignette. Imagine mémorise la couleur choisie parmi les sept teintes proposées ou avec **Personnalisée…**.
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
+- Le **format des pixels** est commun à toutes les vues d’un document. Il suit
+  Annuler et Rétablir et se conserve dans les fichiers Imagine, PSD et PSB.
+  Un fichier Imagine garde aussi le nom du format personnalisé. Vous pouvez
+  désactiver **Affichage › Correction du format des pixels** pour afficher des pixels
+  carrés sans modifier le rapport enregistré ni rééchantillonner l’image.
 - Affichage › Format des pixels propose les préréglages et les formats personnalisés dans le même ordre que la boîte de suppression. Supprimer un format de la liste conserve la correction affichée dans le document.
 - Affichage › Aperçu du motif (le document répété tout autour, les déplacements bouclent aux bords de la zone de travail, règle de PhotoCraft ; Affichage › Afficher › Limites des carreaux de l'aperçu du motif entoure le document lui-même en bleu) et Aperçu pixel art (pixels nets à tous les zooms)
 - Affichage › Format d'épreuve et Couleurs d'épreuve (`Ctrl+Y`) : CMJN de travail ou profil personnalisé, plaques CMJN, RVB Macintosh hérité, daltonisme (protanopie, deutéranopie), par fenêtre (règles de PhotoCraft)

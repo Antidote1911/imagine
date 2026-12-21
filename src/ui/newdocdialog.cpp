@@ -759,7 +759,11 @@ std::optional<NewDocumentSpec> askNewDocument(QWidget* parent, const QString& na
     spec.height = pxH;
     spec.resolution = ppi;
     spec.artboard = artboards->isChecked();
-    if (aspect->currentIndex() > 0) spec.pixelAspect = aspects[aspect->currentIndex() - 1].ratio;
+    if (aspect->currentIndex() > 0) {
+        const auto& choice = aspects[aspect->currentIndex() - 1];
+        spec.pixelAspect = choice.ratio;
+        if (choice.key.startsWith(QLatin1String("custom:"))) spec.pixelAspectName = choice.label;
+    }
     switch (content->currentIndex()) {
     case 0: spec.background = QColor(Qt::white); break;
     case 1: spec.background = QColor(Qt::black); break;

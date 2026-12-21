@@ -172,6 +172,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   To change the frame color, choose **Panel Options…** from the panel menu or right-click the thumbnail.
   Imagine remembers your choice of seven preset colors or a **Custom…** color.
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
+- **Pixel Aspect Ratio** applies to all views of the document. You can undo and
+  redo changes. Imagine, PSD and PSB files retain the ratio. Imagine files also
+  keep the custom preset name. Turn off **View › Pixel Aspect Ratio Correction**
+  to display square pixels without changing the saved ratio or resampling the image.
 - View › Pixel Aspect Ratio lists built-in and custom presets in the same order as the Delete dialog. Deleting a preset keeps the current aspect ratio correction in the document view.
 - View › Pattern Preview (the document tiled around itself, moves wrap at the canvas edges, PhotoCraft's rule; View › Show › Pattern Preview Tile Bounds outlines the document itself in blue) and Pixel Art Preview (crisp pixels at every zoom)
 - View › Proof Setup and Proof Colors (`Ctrl+Y`): working CMYK or a custom profile, CMYK plates, Legacy Macintosh RGB, colour blindness (protanopia, deuteranopia), per window (PhotoCraft's rules)

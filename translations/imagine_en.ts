@@ -11159,6 +11159,10 @@ or drop a file in the window.</translation>
         <translation>Save Pixel Aspect Ratio</translation>
     </message>
     <message>
+        <source>Format des pixels</source>
+        <translation>Pixel Aspect Ratio</translation>
+    </message>
+    <message>
         <source>Format des pixels personnalisé</source>
         <translation>Custom Pixel Aspect Ratio</translation>
     </message>

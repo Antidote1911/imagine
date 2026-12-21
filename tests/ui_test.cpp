@@ -10748,6 +10748,73 @@ private slots:
         w.command(QStringLiteral("view.show.smartGuides"))->trigger();
     }
 
+    void pixelAspectFiles()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* first = w.newDocument(60, 40, false);
+        auto* s = first->session();
+        const auto original = s->render();
+        const auto before = s->history().index();
+        const auto key = QStringLiteral("view/pixelAspects");
+        const auto saved = QSettings().value(key);
+        const auto restore = qScopeGuard([&] {
+            if (saved.isValid()) QSettings().setValue(key, saved);
+            else QSettings().remove(key);
+        });
+        QTimer::singleShot(0, &w, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->findChild<QLineEdit*>("pixelAspectName")->setText(QStringLiteral("Cinéma"));
+            dialog->findChild<QDoubleSpinBox*>("pixelAspectFactor")->setValue(1.25);
+            dialog->accept();
+        });
+        w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
+        QCOMPARE(s->doc().pixelAspect.ratio, 1.25);
+        QCOMPARE(s->doc().pixelAspect.name, std::string("Cinéma"));
+        QCOMPARE(s->history().index(), before + 1);
+        w.command(QStringLiteral("window.arrange.newWindowForDocument"))->trigger();
+        auto* second = w.currentCanvas();
+        QVERIFY(second != first && second->session() == s);
+        QCOMPARE(second->viewStretch(), 1.25);
+        s->undo();
+        QCOMPARE(first->pixelAspect(), 1.);
+        QCOMPARE(second->viewStretch(), 1.);
+        s->redo();
+        QCOMPARE(first->viewStretch(), 1.25);
+        QCOMPARE(second->pixelAspect(), 1.25);
+        w.command(QStringLiteral("view.pixelAspectRatioCorrection"))->trigger();
+        QCOMPARE(first->viewStretch(), 1.);
+        QCOMPARE(second->viewStretch(), 1.);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->render(), original);
+        QTemporaryDir dir;
+        const auto file = dir.filePath(QStringLiteral("Cinema.imagine"));
+        const auto psd = dir.filePath(QStringLiteral("Cinema.psd"));
+        QString error;
+        QVERIFY2(psdfiles::write(psd, s->doc(), error), qPrintable(error));
+        QVERIFY(w.writeFile(second, file));
+        QVERIFY(w.openFile(psd));
+        QCOMPARE(w.currentCanvas()->pixelAspect(), 1.25);
+        QCOMPARE(w.currentCanvas()->viewStretch(), 1.);
+        w.command(QStringLiteral("view.pixelAspectRatioCorrection"))->trigger();
+        QCOMPARE(w.currentCanvas()->viewStretch(), 1.25);
+        const auto copy = dir.filePath(QStringLiteral("Copie.imagine"));
+        QVERIFY(QFile::copy(file, copy));
+        QVERIFY(w.openFile(copy));
+        QCOMPARE(w.currentCanvas()->viewStretch(), 1.25);
+        QCOMPARE(w.currentSession()->doc().pixelAspect.name, std::string("Cinéma"));
+        QTimer::singleShot(0, &w, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            QCOMPARE(dialog->findChild<QLineEdit*>("pixelAspectName")->text(), QStringLiteral("Cinéma"));
+        });
+        w.command(QStringLiteral("view.pixelAspectRatio.custom"))->trigger();
+    }
+
     void pixelAspectRatio()
     {
         MainWindow w;

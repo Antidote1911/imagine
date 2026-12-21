@@ -31,6 +31,7 @@ struct NewDocumentSpec {
     int width = 0, height = 0;
     double resolution = 72; // pixels par pouce
     bool artboard = false;
+    QString pixelAspectName;
     double pixelAspect = 1; // largeur d'un pixel pour une hauteur de 1
     std::optional<QColor> background; // rien : transparent (« Calque 1 ») ; sinon le calque Arrière-plan
     img::ColorMode mode = img::ColorMode::Rgb;

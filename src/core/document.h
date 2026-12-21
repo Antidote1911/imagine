@@ -145,6 +145,14 @@ public:
     bool maskTint = false;
     GlobalLight light; // Éclairage global des styles de calque
     DocumentColor color;      // mode, profondeur, profil ICC (Image › Mode) ; dans l'historique et le fichier
+    // Largeur d’un pixel pour une hauteur de 1. La correction d’affichage reste propre à la vue.
+    struct PixelAspect {
+        double ratio = 1;
+        std::string name; // nom du format personnalisé, si présent
+        static bool valid(double value) { return value >= 0.1 && value <= 10; }
+        bool operator==(const PixelAspect&) const = default;
+    };
+    PixelAspect pixelAspect;
     double resolution = 72.0; // pixels par pouce (Taille de l'image, Nouveau document)
     MeasurementScale scale;   // Image › Analyse › Définir l'échelle de mesure (dans l'historique et le fichier)
     Variables variables;      // Image › Variables : variables et ensembles de données (dans l'historique et le fichier)

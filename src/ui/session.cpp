@@ -6456,6 +6456,15 @@ int Session::newTextLayer(const img::TextContent& t, bool provisionalName)
     return at;
 }
 
+void Session::setPixelAspect(double ratio, const QString& name, const QString& label)
+{
+    if (!img::Document::PixelAspect::valid(ratio)) return;
+    img::Document::PixelAspect aspect{ratio, name.toStdString()};
+    if (doc_.pixelAspect == aspect) return;
+    doc_.pixelAspect = std::move(aspect);
+    commit(label);
+}
+
 void Session::setMeasurementScale(const img::MeasurementScale& scale, const QString& label)
 {
     if (doc_.scale == scale) return;

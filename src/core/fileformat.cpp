@@ -554,6 +554,12 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         w.bytes(thumbnailPng.data(), thumbnailPng.size());
         w.endChunk(c);
     }
+    if (doc.pixelAspect != Document::PixelAspect{} && Document::PixelAspect::valid(doc.pixelAspect.ratio)) {
+        c = w.beginChunk("PASP");
+        w.f64(doc.pixelAspect.ratio);
+        writeString(w, doc.pixelAspect.name);
+        w.endChunk(c);
+    }
     if (doc.sourceJpegQuality >= 1 && doc.sourceJpegQuality <= 100) {
         c = w.beginChunk("JPGQ");
         w.u8(static_cast<uint8_t>(doc.sourceJpegQuality));
@@ -1227,6 +1233,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::vector<AlphaChannel> channels;
     GlobalLight light;
     double resolution = 72.0;
+    Document::PixelAspect pixelAspect;
     DocumentColor color;
     MeasurementScale scale;
     std::optional<Document::RulerLine> ruler;
@@ -1265,6 +1272,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
             }
             noActiveLayer = c.left() && (c.u8() & 1);
             haveHead = true;
+        } else if (is("PASP") && c.left() >= 12) {
+            const double ratio = c.f64();
+            const auto name = readString(c);
+            if (name && Document::PixelAspect::valid(ratio)) pixelAspect = {ratio, *name};
         } else if (is("JPGQ") && c.left()) {
             const int quality = c.u8();
             if (quality >= 1 && quality <= 100) sourceJpegQuality = quality;
@@ -2061,6 +2072,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.channels = std::move(channels);
     doc.light = light;
     doc.resolution = resolution;
+    doc.pixelAspect = std::move(pixelAspect);
     doc.color = color;
     doc.scale = scale;
     doc.ruler = ruler;

@@ -25,11 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Format des pixels.**
+**Prochain point photo — Défilement et format des pixels.**
 
-- [ ] Conserver le rapport largeur sur hauteur des pixels dans les fichiers Imagine, PSD et PSB.
+- [ ] Tenir compte du rapport corrigé pour limiter le défilement et régler les barres.
 
 ### Depuis la version 0.33.0
+
+- [x] Format des pixels. Historique, vues partagées et enregistrement dans les
+      fichiers Imagine, PSD et PSB. Vérifications en série 110.
 
 - [x] Dernier filtre. Alt + clic rouvre Dispersion avec sa carte et ses réglages
       après fermeture de la source. Vérifications en série 109.
@@ -738,8 +741,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Les options Raccourcis clavier, Menus et Barre d’outils restent grisées.
 - [ ] Repères commentés : seulement au déplacement d'un calque avec l'outil Déplacement (pas des sélections,
       formes ni tracés) ; pas de mesure des distances ni des intervalles égaux
-- [ ] Format des pixels : réglage de la vue (pas enregistré dans le fichier) ; le nom d'un format personnalisé
-      n'est pas gardé ; avec la correction, l'image ne bute plus contre les bords en défilant (comme la rotation)
+- [ ] Format des pixels. Avec la correction, le défilement peut sortir des bords de l’image.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
       sélection pendant la saisie)
 - [ ] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes. Une variante
@@ -4691,6 +4693,21 @@ Dans les autres cas, la première est la table composite.
   clic simple conservent le décalage initial de deux pixels. Le passage de
   10 à 20 % le porte à quatre pixels. Sur un objet dynamique, 15 % déplace
   le contenu de trois pixels et une annulation n’ajoute aucun filtre.
+
+**Série 110.** Affichage › Format des pixels.
+
+- Le rapport largeur sur hauteur des pixels appartient au document. Il suit
+  son historique et ses vues. Désactiver la correction reste un choix
+  d’affichage indépendant. Le bloc facultatif `PASP` du fichier Imagine
+  conserve le rapport et le nom du format personnalisé.
+- Les fichiers PSD et PSB utilisent la ressource 1064, versions 1 et 2.
+  Un rapport modifié s’écrit en version 2. Une ressource inchangée est
+  conservée, y compris si sa valeur ne permet pas de corriger l’affichage.
+  Le format Adobe ne conserve que le rapport.
+- Photoshop 28.1 a ouvert les mires de 256 × 128 pixels produites par Imagine
+  aux rapports 1,25 en PSD et 2 en PSB. Imagine a relu chaque rapport après
+  réenregistrement en PSD, puis 1,4587 après modification dans Photoshop.
+  Les dimensions et les pixels du document ne sont pas rééchantillonnés.
 
 ### PSD et PSB, ce qui reste
 

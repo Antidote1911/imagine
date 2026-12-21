@@ -638,6 +638,7 @@ public:
     // ou cancelText (retour à l'état validé)
     int newTextLayer(const img::TextContent& t, bool provisionalName = false);
     // Image › Analyse › Définir l'échelle de mesure (un état d'historique)
+    void setPixelAspect(double ratio, const QString& name, const QString& label);
     void setMeasurementScale(const img::MeasurementScale& scale, const QString& label);
     // Image › Analyse › Placer le marqueur d'échelle : en haut de la pile, un groupe « Marqueur d'échelle de mesure »
     // avec la barre (« Barre d'échelle ») et, si label, le calque de texte ; un seul état d'historique

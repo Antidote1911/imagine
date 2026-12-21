@@ -18453,6 +18453,55 @@ static void testCurveFiles()
     CHECK(img::writeAcv(channels).empty());
 }
 
+static void testPixelAspect()
+{
+    Document d(13, 9);
+    d.addLayer("Image");
+    d.layer(0).pixels.fillRect(d.bounds(), {70, 61, 43, 255});
+    std::string error;
+    Document back;
+    const auto square = encodeDocument(d);
+    d.pixelAspect = {1.25, "Cinéma 5 sur 4"};
+    const auto native = encodeDocument(d);
+    CHECK(decodeDocument(native.data(), native.size(), back, error));
+    CHECK(back.pixelAspect == d.pixelAspect && encodeDocument(back) == native);
+    CHECK(decodeDocument(square.data(), square.size(), back, error) && back.pixelAspect == Document::PixelAspect{});
+    const auto aspects = [](const std::vector<uint8_t>& file) {
+        std::vector<psd::Bytes> out;
+        for (const psd::Resource& r : psd::parseFile(file).resources)
+            if (r.id == 1064) out.push_back(*r.data);
+        return out;
+    };
+    for (const bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto psdFile = [&](const Document& doc) { return writePsd(doc, error, nullptr, options); };
+        const auto file = psdFile(d);
+        const psd::Bytes ratio{0, 0, 0, 2, 0x3f, 0xf4, 0, 0, 0, 0, 0, 0};
+        CHECK(aspects(file) == std::vector<psd::Bytes>{ratio});
+        CHECK(readPsd(file, back, error) && back.pixelAspect.ratio == 1.25 && back.pixelAspect.name.empty());
+        CHECK(back.width() == d.width() && back.height() == d.height() && compositeAt(back, 4, 4) == compositeAt(d, 4, 4));
+        auto old = psd::parseFile(file);
+        for (auto& r : old.resources)
+            if (r.id == 1064) {
+                auto bytes = ratio;
+                bytes[3] = 1;
+                r.data = psd::share(std::move(bytes));
+            }
+        const auto v1 = psd::writeFile(old);
+        CHECK(readPsd(v1, back, error) && back.pixelAspect.ratio == 1.25 && aspects(psdFile(back)) == aspects(v1));
+        back.pixelAspect = {2, {}};
+        auto edited = psdFile(back);
+        CHECK(aspects(edited).size() == 1 && readPsd(edited, back, error) && back.pixelAspect.ratio == 2);
+        back.pixelAspect = {};
+        CHECK(readPsd(psdFile(back), back, error) && back.pixelAspect.ratio == 1.);
+        for (auto& r : old.resources)
+            if (r.id == 1064) r.data = psd::share({0, 0, 0, 2, 0x7f, 0xf8, 0, 0, 0, 0, 0, 0});
+        const auto unknown = psd::writeFile(old);
+        CHECK(readPsd(unknown, back, error) && back.pixelAspect.ratio == 1. && aspects(psdFile(back)) == aspects(unknown));
+    }
+}
+
 static void testAdjustmentPresets()
 {
     using Space = img::Adjustment::ToneSpace;
@@ -28578,6 +28627,7 @@ int main()
     testExactMerge();
     testPencilFiles();
     testCurveFiles();
+    testPixelAspect();
     testAdjustmentPresets();
     testLevelsFiles();
     testAutoLevels();
