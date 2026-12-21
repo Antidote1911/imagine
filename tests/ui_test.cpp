@@ -16042,8 +16042,23 @@ private slots:
     {
         MainWindow w;
         w.show();
+        auto* action = w.command(QStringLiteral("file.export.colorLookupTables"));
+        QVERIFY(!action->isEnabled());
+        const auto refuse = [&](const QString& why) {
+            QVERIFY(action->isEnabled());
+            QString message;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (auto* box = qobject_cast<QMessageBox*>(dlg)) message = box->text();
+                if (dlg) dlg->reject();
+            });
+            action->trigger();
+            QVERIFY2(message.contains(why), qPrintable(message));
+        };
+        w.newDocument(20, 20, false);
+        refuse(QStringLiteral("arrière-plan"));
         CanvasWidget* c = w.newDocument(20, 20, true);
-        QVERIFY(!w.command(QStringLiteral("file.export.colorLookupTables"))->isEnabled()); // sans calque de réglage
+        refuse(QStringLiteral("calque de réglage"));
         c->session()->newAdjustmentLayer(img::Adjustment{}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
         QVERIFY(w.command(QStringLiteral("file.export.colorLookupTables"))->isEnabled());
         QTemporaryDir dir;
@@ -16121,6 +16136,9 @@ private slots:
                 } else if (!configured) {
                     configured = true;
                     const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                    auto* scope = dlg->findChild<QComboBox*>("lutScope");
+                    QVERIFY(scope && scope->count() == 2);
+                    QCOMPARE(scope->currentIndex(), 1);
                     auto* grid = dlg->findChild<QSpinBox*>();
                     auto* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
                     auto* hint = dlg->findChild<QLabel*>("lutHint");
@@ -16138,6 +16156,9 @@ private slots:
                         box->setChecked(true);
                     }
                     grid->setValue(256);
+                    scope->setCurrentIndex(0);
+                    QVERIFY(!ok->isEnabled() && hint->text().contains("trop petite"));
+                    scope->setCurrentIndex(1);
                     QVERIFY(ok->isEnabled() && hint->isVisible() && hint->text().contains("255") && hint->text().contains("3DL"));
                     if (const auto shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
                         dlg->grab().save(shots + QStringLiteral("/export-tables.png"));
@@ -16170,6 +16191,22 @@ private slots:
         QCOMPARE(QSettings().value("lut/copyright").toString(), QStringLiteral("© Chloé"));
         QCOMPARE(QSettings().value("lut/formats").toStringList(), (QStringList{"3DL", "CUBE", "CSP", "ICC"}));
         QCOMPARE(session->history().index(), history);
+        // Une sélection mixte ne permet que la pile complète, les réglages de la boîte sont mémorisés.
+        session->doc().setLayerSelected(0, true);
+        bool shown = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* scope = dlg->findChild<QComboBox*>("lutScope");
+            QVERIFY(scope && scope->currentIndex() == 0);
+            QVERIFY(!(scope->model()->flags(scope->model()->index(1, 0)) & Qt::ItemIsEnabled));
+            QCOMPARE(dlg->findChild<QSpinBox*>()->value(), 7);
+            for (auto* choice : dlg->findChildren<QCheckBox*>()) QVERIFY(choice->isChecked());
+            shown = true;
+        });
+        action->trigger();
+        QVERIFY(shown);
     }
 
     void pathsToIllustrator()

@@ -1247,9 +1247,15 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - File › Export › Artboards to Files and Artboards to PDF (one multi-page document or
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides
-- **File › Export › Color Lookup Tables** applies visible top-level adjustment layers without their
-  masks. Select one or more formats (3DL, CUBE, CSP or ICC Profile) and enter a shared file name.
+- **File › Export › Color Lookup Tables** requires a background and at least one adjustment layer.
+  Select one or more formats (3DL, CUBE, CSP or ICC Profile) and enter a shared file name.
   Imagine asks before replacing existing files.
+  - In RGB, **All Visible Layers** replaces the background with a color grid during export.
+    Pixels, groups and masks affect the result at each grid point. If the image is too small,
+    reduce the grid size or select the adjustments.
+  - **Selected Adjustments** is the default when only visible top-level adjustments are selected.
+    This option ignores their masks and clipping. In Lab and CMYK, choose all visible top-level
+    adjustments or just the selection. The resulting table is always RGB.
   - Choose 7 to 256 grid points per axis (32 by default). At 256, only the RGB device link profile
     uses 255 points. To reload CUBE or 3DL files in Imagine, use 129 points or fewer.
   - For dark looks, choose CUBE or CSP. Some 3DL readers infer bit depth from the highest value

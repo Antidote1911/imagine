@@ -18218,9 +18218,10 @@ static void testColorLookupExport()
 {
     img::Document d(10, 10);
     d.addLayer("Arrière-plan");
+    d.layer(0).background = true;
     const int inv = d.addLayer("Négatif 1");
     d.layer(inv).adjustment = std::make_shared<const img::Adjustment>();
-    d.layer(inv).mask = img::LayerMask{}; // le masque est ignoré
+    d.layer(inv).mask = img::LayerMask{};
     const int hidden = d.addLayer("Isohélie 1");
     auto post = std::make_shared<img::Adjustment>();
     post->kind = img::Adjustment::Kind::Posterize;
@@ -18230,13 +18231,13 @@ static void testColorLookupExport()
     const auto table = img::bakeLut(d, 3);
     CHECK(table.size() == 27);
     CHECK((table[0] == std::array<float, 3>{1, 1, 1}));  // noir inversé
-    CHECK((table[1] == std::array<float, 3>{127 / 255.0f, 1, 1})); // rouge 128 → 127, rouge le plus rapide
+    CHECK((table[1] == std::array<float, 3>{0.5f, 1, 1})); // demi-ton exact, rouge le plus rapide
     CHECK((table[26] == std::array<float, 3>{0, 0, 0})); // blanc
-    CHECK((table[3] == std::array<float, 3>{1, 127 / 255.0f, 1})); // puis le vert
+    CHECK((table[3] == std::array<float, 3>{1, 0.5f, 1})); // puis le vert
     const std::string cube = img::cubeText(table, 3, "Essai", "Moi");
     CHECK(cube.starts_with("TITLE \"Essai\"\n"));
     CHECK(cube.find("# Copyright Moi\n") != std::string::npos);
-    CHECK(cube.find("LUT_3D_SIZE 3\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n1.000000 1.000000 1.000000\n0.498039 1.000000 1.000000\n") != std::string::npos);
+    CHECK(cube.find("LUT_3D_SIZE 3\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n1.000000 1.000000 1.000000\n0.500000 1.000000 1.000000\n") != std::string::npos);
 
     // Le mélangeur envoie le bleu dans le rouge, le rouge dans le vert et le vert dans le bleu.
     // Les deux dernières rampes n'atteignent même pas les maxima de 10 et de 8 bits en 3DL.
@@ -18288,17 +18289,101 @@ static void testColorLookupExport()
             const uint16_t rgb[3] = {0, 32768, 65535};
             uint16_t out[3]{};
             cmsDoTransform(transform, rgb, out, 1);
-            CHECK(out[0] == peak * 257 && out[1] == 0 && std::abs(out[2] - std::lround(128 * k) * 257) <= 2);
+            const float coefficient = std::trunc(k * 1024) / 1024; // Mélangeur de couches en virgule flottante
+            CHECK(std::abs(out[0] - coefficient * 65535) <= 1 && out[1] == 0 && std::abs(out[2] - coefficient * 32768) <= 2);
             cmsDeleteTransform(transform);
         }
         cmsCloseProfile(link);
     }
+    // Au maximum un code sur 4095. Sans la mention de profondeur, 1 serait pris pour du blanc.
+    std::string dark;
+    CHECK(writeLut(LutExportFormat::ThreeDl, LutTable(8, {1.f / 4095, 0, 0}), 2, {}, [&](std::string_view s) {
+        dark += s;
+        return true;
+    }));
+    const auto marked = parse3dl(dark), unmarked = parse3dl(dark.substr(dark.find('\n') + 1));
+    CHECK(marked && marked->data.front() == 1.f / 4095);
+    CHECK(unmarked && unmarked->data.front() == 1.f);
     const auto stop = [](std::string_view) { return false; };
     CHECK(!writeLut(LutExportFormat::Csp, table, 3, meta, stop));
     CHECK(!writeLut(LutExportFormat::Cube, table, 7, meta, [](std::string_view) { return true; }));
     CHECK(lutLinkProfile(256, [](int, int, int) { return LutColor{}; }, &meta).empty());
     CHECK(cubeText(table, 3, "Titre \"1\"\nLUT", "x\r#").starts_with("TITLE \"Titre '1''LUT\"\n"));
+}
 
+// Fichier › Exportation › Tables de correspondance des couleurs. Mires de PhotoCraft #13742, #13743 et #13750.
+static void testColorLookupStack()
+{
+    Document d(200, 150);
+    d.addLayer("Arrière-plan");
+    d.color.format.mode = ColorMode::Grayscale;
+    CHECK(lutExportError(d).find("RVB") != std::string::npos);
+    d.color.format.mode = ColorMode::Rgb;
+    CHECK(lutExportError(d).find("arrière-plan") != std::string::npos);
+    d.layer(0).background = true;
+    d.layer(0).pixels.fillRect(d.bounds(), {200, 30, 30, 255});
+    CHECK(lutExportError(d).find("calque de réglage") != std::string::npos);
+    const int inv = d.addLayer("Négatif");
+    d.layer(inv).adjustment = std::make_shared<const Adjustment>();
+    const auto near = [](LutColor v, LutColor expected) {
+        for (int c = 0; c < 3; ++c)
+            if (std::abs(v[c] - expected[c]) > 1.f / 4096) return false;
+        return true;
+    };
+    const auto inverse = bakeLut(d, 7);
+    CHECK(inverse.size() == 343 && near(inverse[171], {0.5f, 0.5f, 0.5f}));
+    CHECK(inverse[1][0] == 27307 / 32768.f && inverse[5][0] == 5461 / 32768.f);
+    d.color.format.sample = SampleType::U16;
+    CHECK(bakeLut(d, 7) == inverse);
+    d.color.format.sample = SampleType::F32;
+    CHECK(std::abs(bakeLut(d, 7)[1][0] - 5.f / 6) < 1e-6f);
+    d.color.format.sample = SampleType::U8;
+    d.layer(inv).visible = false;
+    CHECK(lutExportError(d).empty() && lutLayers(d, LutScope::Selected).empty());
+    const auto identity = bakeLut(d, 7);
+    CHECK(near(identity.front(), {0, 0, 0}) && near(identity.back(), {1, 1, 1}));
+    d.layer(inv).visible = true;
+    d.layer(inv).mask = LayerMask{};
+    d.layer(inv).mask->pixels.fillRect({0, 0, 100, 150}, {0, 0, 0, 255});
+    const auto masked = bakeLut(d, 7);
+    int inverted = 0, unchanged = 0;
+    for (size_t i = 0; i < masked.size(); ++i) {
+        if (near(masked[i], inverse[i])) ++inverted;
+        else if (near(masked[i], identity[i])) ++unchanged;
+    }
+    CHECK(inverted == 169 && unchanged == 174);
+    CHECK(bakeLut(d, 7, LutScope::Selected) == inverse);
+    CHECK(d.layer(inv).mask && d.layer(inv).mask->value(10, 10) == 0 && d.layer(0).pixelAt(0, 0).r == 200);
+    d.layer(inv).mask.reset();
+    const int green = d.addLayer("Vert");
+    d.layer(green).pixels.fillRect(d.bounds(), {0, 160, 0, 255});
+    d.layer(green).opacity = 128;
+    const auto overlay = bakeLut(d, 7);
+    CHECK(near(overlay.front(), {0.498047f, 0.812988f, 0.498047f}) && near(overlay.back(), {0.f, 0.314941f, 0.f}));
+    d.setLayerSelected(inv, true);
+    CHECK(bakeLut(d, 7, LutScope::Selected).empty());
+    d.setActive(inv);
+    CHECK(bakeLut(d, 7, LutScope::Selected) == inverse);
+    d.color.format.mode = ColorMode::Lab;
+    CHECK(lutExportError(d).empty() && bakeLut(d, 7) == inverse);
+    d.color.format.mode = ColorMode::Cmyk;
+    CHECK(lutExportError(d).empty() && bakeLut(d, 7) == inverse);
+    d.color.format.mode = ColorMode::Rgb;
+    d.layer(green).opacity = 255;
+    d.layer(green).advanced.knockout = 2;
+    d.layer(green).fillOpacity = 0;
+    CHECK(d.moveLayer(green, inv));
+    CHECK(bakeLut(d, 7) == inverse);
+
+    Document small(1, 1);
+    small.addLayer("Arrière-plan");
+    small.layer(0).background = true;
+    small.layer(small.addLayer("Négatif")).adjustment = std::make_shared<const Adjustment>();
+    CHECK(bakeLut(small, 7) == inverse);
+    CHECK(!lutGridFits(small, 129, LutScope::All) && bakeLut(small, 129).empty());
+    CHECK(lutGridFits(small, 256, LutScope::Selected));
+    small.setSize(200000, 150000);
+    CHECK(bakeLut(small, 7) == inverse);
 }
 
 static void testMeasureFeatures()
@@ -27233,6 +27318,7 @@ int main()
     testMeasureFeatures();
     testMeasureShapes();
     testColorLookupExport();
+    testColorLookupStack();
     testFlatImageFiles();
     testHeifFiles();
     testLayeredTiff();

@@ -10,6 +10,7 @@
 #include "cameraraw.h"
 #include "blendnative.h"
 #include "layermask.h"
+#include "lutexport.h"
 #include "parallel.h"
 
 #include <algorithm>
@@ -181,9 +182,25 @@ class NativeCompositor {
 public:
     // Cmy et K : les tampons RVB portent la luminosité de trois encres
     enum class Planes : uint8_t { None, Cmy, K };
-    NativeCompositor(const Document& d, Planes p)
-        : doc_(d), c_(d.color), planes_(p), space_(p == Planes::None ? BlendSpace::of(d.color.format) : BlendSpace{}), quantum_(quantumOf(d.color.format.sample))
+    NativeCompositor(const Document& d, Planes p) : NativeCompositor(d, p, d.color) {}
+    NativeCompositor(const Document& d, Planes p, const DocumentColor& color)
+        : doc_(d), c_(color), planes_(p), space_(p == Planes::None ? BlendSpace::of(color.format) : BlendSpace{}), quantum_(quantumOf(color.format.sample))
     {
+    }
+
+    // La grille remplace le fond, y compris pour un masquage fort. Les autres calques gardent
+    // leurs pixels natifs et leur position dans le document. Aucune tuile du fond n'est allouée.
+    void lutRow(int y, std::vector<PxF>& row)
+    {
+        Buf band({0, y, static_cast<int>(row.size()), 1});
+        band.px = row;
+        auto layers = doc_.childrenOf(-1);
+        if (doc_.hasBackground() && !layers.empty() && layers.front() == 0) layers.erase(layers.begin());
+        lutBackground_ = &row;
+        lutY_ = y;
+        stack(layers, band, {true, false});
+        lutBackground_ = nullptr;
+        row.swap(band.px);
     }
 
     // Une seule traversée de la pile, même pour plusieurs filtres successifs.
@@ -325,7 +342,8 @@ private:
     {
         const Rect local = b.rect.translated(-l.x, -l.y);
         if (planes_ == Planes::None) {
-            readRgba(l.pixels, &c_, local, b.px.front().data());
+            const auto* source = lutBackground_ && doc_.color.format.plainRgb8() ? nullptr : &doc_.color;
+            readRgba(l.pixels, source, local, b.px.front().data());
             return;
         }
         if (local.intersected(l.pixels.bounds()).empty()) return;
@@ -453,7 +471,10 @@ private:
         if (!l.advanced.knockout) return std::nullopt;
         if (l.advanced.knockout == 1 && floor) return *floor;
         Buf t(r);
-        if (!scope.isolated && doc_.hasBackground() && shown(0)) composite(0, {}, t, nullptr, {true, false});
+        if (!scope.isolated && lutBackground_) {
+            const Rect in = r.intersected({0, lutY_, static_cast<int>(lutBackground_->size()), 1});
+            if (!in.empty()) std::copy_n(lutBackground_->data() + in.x, in.w, t.row(in.y - r.y) + (in.x - r.x));
+        } else if (!scope.isolated && doc_.hasBackground() && shown(0)) composite(0, {}, t, nullptr, {true, false});
         return t;
     }
 
@@ -948,8 +969,17 @@ private:
     Planes planes_;
     BlendSpace space_;
     float quantum_;
+    const std::vector<PxF>* lutBackground_ = nullptr;
+    int lutY_ = 0;
     int blendIfGroups_ = 0; // groupes rendus pour leur propre couleur (Fusion si), imbriqués
 };
+
+void compositeLutRow(const Document& doc, int y, std::vector<PxF>& row)
+{
+    DocumentColor rgb;
+    rgb.format.sample = SampleType::F32;
+    NativeCompositor(doc, NativeCompositor::Planes::None, rgb).lutRow(y, row);
+}
 
 // Piles qui se fusionnent sur les valeurs mêmes du document (encres, ou L, a et b)
 class ChannelStack {

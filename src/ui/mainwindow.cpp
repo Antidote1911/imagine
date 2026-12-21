@@ -41,7 +41,6 @@
 #include "core/stack.h"
 #include "core/pathexport.h"
 #include "i18n.h"
-#include "core/lutexport.h"
 
 #include "valuescrub.h"
 #include "newdocdialog.h"
@@ -11001,7 +11000,6 @@ void MainWindow::updateActions()
     commands_[QStringLiteral("file.revert")]->setEnabled(s && !s->path().isEmpty() && s->isModified());
     updateSaveAll();
     commands_[QStringLiteral("file.closeOthers")]->setEnabled(tabs_->count() > 1);
-    commands_[QStringLiteral("file.export.colorLookupTables")]->setEnabled(s && !img::lutLayers(s->doc()).empty());
     commands_[QStringLiteral("type.pasteLoremIpsum")]->setEnabled(currentCanvas() && currentCanvas()->isEditingText());
     commands_[QStringLiteral("select.isolateLayers")]->setCheckable(true);
     commands_[QStringLiteral("select.isolateLayers")]->setChecked(s && layersPanel_->isolating());
@@ -12002,9 +12000,12 @@ std::optional<img::LutExportFormat> lutFormat(const QString& suffix)
 
 void MainWindow::exportColorLookupDialog()
 {
-    Session* s = idleSession();
-    if (!s || img::lutLayers(s->doc()).empty()) return;
-    // La boîte de Photoshop : description, copyright, points de grille, formats
+    QPointer<Session> s = idleSession();
+    if (!s) return;
+    if (const auto why = img::lutExportError(s->doc()); !why.empty()) {
+        QMessageBox::information(this, tr("Exporter les tables de correspondance des couleurs"), QString::fromStdString(why));
+        return;
+    }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Exporter les tables de correspondance des couleurs"));
     auto* form = new QFormLayout(&dlg);
@@ -12018,6 +12019,14 @@ void MainWindow::exportColorLookupDialog()
     copyright->setObjectName(QStringLiteral("lutCopyright"));
     form->addRow(tr("Description :"), description);
     form->addRow(tr("Copyright :"), copyright);
+    auto* scope = new QComboBox;
+    scope->setObjectName(QStringLiteral("lutScope"));
+    scope->addItem(s->doc().color.format.mode == img::ColorMode::Rgb ? tr("Tous les calques visibles") : tr("Tous les réglages visibles du premier niveau"));
+    scope->addItem(tr("Réglages sélectionnés"));
+    if (!img::lutLayers(s->doc(), img::LutScope::Selected).empty()) scope->setCurrentIndex(1);
+    else if (auto* model = qobject_cast<QStandardItemModel*>(scope->model())) model->item(1)->setEnabled(false);
+    form->addRow(tr("Portée :"), scope);
+    const auto selectedScope = [scope] { return scope->currentIndex() == 1 ? img::LutScope::Selected : img::LutScope::All; };
     auto* quality = new QGroupBox(tr("Qualité"));
     auto* ql = new QFormLayout(quality);
     auto* grid = new QSpinBox;
@@ -12052,8 +12061,12 @@ void MainWindow::exportColorLookupDialog()
     };
     const auto refresh = [&] {
         const auto checked = selected();
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty());
+        const bool iccOnly = checked.size() == 1 && checked.first() == QLatin1String("ICC");
+        const int n = iccOnly ? std::min(grid->value(), 255) : grid->value();
+        const bool fits = s && img::lutGridFits(s->doc(), n, selectedScope());
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!checked.isEmpty() && fits);
         QStringList notes;
+        if (!fits) notes << tr("L’image est trop petite pour cette grille. Réduisez le nombre de points ou agrandissez l’image.");
         if (checked.contains(QStringLiteral("3DL")))
             notes << tr("Certains lecteurs 3DL éclaircissent ou refusent les tables sombres. Pour ces tables, choisissez CUBE ou CSP.");
         if (checked.contains(QStringLiteral("ICC")) && grid->value() == 256)
@@ -12064,6 +12077,7 @@ void MainWindow::exportColorLookupDialog()
     };
     for (auto* box : choices) connect(box, &QCheckBox::toggled, &dlg, refresh);
     connect(grid, &QSpinBox::valueChanged, &dlg, refresh);
+    connect(scope, &QComboBox::currentIndexChanged, &dlg, refresh);
     refresh();
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -12094,10 +12108,10 @@ void MainWindow::exportColorLookupDialog()
         const auto message = tr("Remplacer les fichiers existants ?\n%1").arg(existing.join(QLatin1Char('\n')));
         if (QMessageBox::question(this, dlg.windowTitle(), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
     }
-    if (idleSession() != s) return;
+    if (!s || idleSession() != s) return;
     QString failed;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const bool ok = exportColorLookup(files, grid->value(), description->text(), copyright->text(), &failed);
+    const bool ok = exportColorLookup(files, grid->value(), description->text(), copyright->text(), &failed, selectedScope());
     QApplication::restoreOverrideCursor();
     if (!ok) {
         QMessageBox::warning(this, tr("Imagine"), tr("Impossible d'enregistrer « %1 ».").arg(QFileInfo(failed).fileName()));
@@ -12109,11 +12123,12 @@ void MainWindow::exportColorLookupDialog()
     settings.setValue(QStringLiteral("files/lastDir"), QFileInfo(file).absolutePath());
 }
 
-bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright, QString* failed)
+bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright,
+                                   QString* failed, img::LutScope scope)
 {
     Session* s = currentSession();
     if (failed) *failed = files.value(0);
-    if (!s || files.isEmpty() || img::lutLayers(s->doc()).empty()) return false;
+    if (!s || files.isEmpty() || !img::lutExportError(s->doc()).empty()) return false;
     // Préparer tous les fichiers temporaires avant de remplacer la première destination.
     struct Output {
         img::LutExportFormat format;
@@ -12143,7 +12158,7 @@ bool MainWindow::exportColorLookup(const QStringList& files, int gridPoints, con
             const int side = format == img::LutExportFormat::Icc ? std::min(n, 255) : n;
             if (current != side) {
                 table = img::LutTable{};
-                table = img::bakeLut(s->doc(), side);
+                table = img::bakeLut(s->doc(), side, scope);
                 current = side;
             }
             const auto write = [&](std::string_view block) {

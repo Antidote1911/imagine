@@ -6,6 +6,7 @@
 #include "core/channelshortcuts.h"
 #include "core/colormanage.h"
 #include "core/measure.h"
+#include "core/lutexport.h"
 #include "pathdialogs.h"
 #include "pathspanel.h"
 #include "core/adjust.h"
@@ -185,7 +186,7 @@ public:
     bool exportPathsToIllustrator(int choice, const QString& file);
     // Fichier › Exportation › Tables de correspondance des couleurs
     bool exportColorLookup(const QStringList& files, int gridPoints, const QString& description, const QString& copyright,
-                           QString* failed = nullptr);
+                           QString* failed = nullptr, img::LutScope scope = img::LutScope::All);
     // Edition › Barre d'outils… : la disposition choisie, enregistrée
     void setToolbarLayout(const struct ToolbarLayout& layout);
     void rebuildToolShortcuts(); // d'après toolKey()

@@ -497,7 +497,9 @@ std::optional<LutFile> parse3dl(std::string_view text, std::string* error, Three
         n = static_cast<size_t>(std::llround(std::cbrt(static_cast<double>(rows.size()))));
         if (n < 2 || n * n * n != rows.size()) return bad(arg(translate("core", "%1 lignes ne font pas un cube"), std::to_string(rows.size())));
         const double max = peak(nodes);
-        if (scalePolicy == ThreeDlScale::Standard) {
+        if (max <= 4095.0 && trim(text.substr(0, text.find('\n'))) == kThreeDl12BitHeader) {
+            scale = 4095.0;
+        } else if (scalePolicy == ThreeDlScale::Standard) {
             scale = inferred3dlScale(max, header);
         } else {
             scale = max;

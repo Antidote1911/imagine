@@ -18,18 +18,20 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 48
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 49
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Tables de correspondance des couleurs, choix des calques et précision.**
+**Prochain point photo — Export AVIF.**
 
-- [ ] Reprendre la portée de PhotoCraft. En RVB, calculer toute la pile visible sur la grille à
-      la place de l’arrière-plan, ou les seuls réglages sélectionnés. Vérifier la précision des
-      demi-tons, les masques et les petites images.
+- [ ] Enregistrer une copie AVIF avec transparence, profil ICC et qualité réglable. Contrôler
+      l’ouverture avec un lecteur indépendant et le comportement sans encodeur AV1.
 
 ### Depuis la version 0.29.0
 
+- [x] Tables de correspondance des couleurs. Calcul en virgule flottante sur les calques
+      visibles en RVB, ou sur les seuls réglages sélectionnés au premier niveau. En Lab et en
+      CMJN, tous les réglages visibles du premier niveau ou la sélection. Essais en série 49.
 - [x] Fichier › Exportation › Tables de correspondance des couleurs. Export simultané en
       3DL, CUBE, CSP et Profil ICC sous le même nom. Les fichiers à remplacer sont énumérés
       avant l’écriture. Contrôles de lecture, des gris sombres et des grilles en série 48.
@@ -581,9 +583,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
       de Photoshop n'est pas lu
 - [ ] Personnaliser la barre d'outils : fichiers .tbr lus et écrits, non essayés avec Photoshop
-- [ ] Tables de correspondance des couleurs. Seuls les réglages visibles du premier niveau
-      s’appliquent à la grille RVB 8 bits, sans masque. PhotoCraft propose aussi la sélection et
-      toute la pile visible en RVB, en virgule flottante. Voir la série 48 pour les limites de lecture.
+- [x] Tables de correspondance des couleurs. Grille flottante, pile visible en RVB ou réglages
+      sélectionnés. Voir les séries 48 et 49 pour les limites de lecture et les essais.
 - [ ] Alignement et Fusion automatiques des calques, Photomerge : correspondances vérifiées contre PhotoCraft. « Carte de
       profondeur » et « Contrôle des halos » ne sont pas dans la boîte (comme PhotoCraft) ; les photos d'un document à
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
@@ -3747,6 +3748,21 @@ sur 255. Les titres, les noms de fichier et les mentions de copyright comportent
 - Le lien ICC autonome v4 conserve les deux textes en Unicode. Lecture de la grille binaire
   et transformation RVB avec Little CMS jusqu’à 255 points par axe. À 256, seul le profil
   est recalculé à 255. Les liens incorporés en PSD et PSB restent en v2.1 (série 45).
+
+**Série 49.** Portée des tables et précision de la grille. Les réglages sélectionnés se calculent
+sans masque ni écrêtage. Pour la pile RVB, la grille remplace le fond ligne par ligne, y compris
+en cas de masquage fort. Au-delà de 65 536 lignes à fusionner, la boîte propose de réduire la grille.
+
+- Mires de PhotoCraft. Sur 200 × 150 pixels avec un Négatif masqué à moitié, 169 nœuds sur
+  343 sont inversés, 174 restent intacts. Le gris moyen vaut exactement 0,5. Contrôles sur une
+  image de 1 × 1 et une autre de 200 000 × 150 000, un calque vert à demi opaque, les réglages
+  cachés, les sélections mixtes, le masquage fort et les profondeurs de 8, 16 et 32 bits.
+- Mêmes essais de lecture qu’en série 48 sur la grille flottante. Sur 255, les écarts mesurés
+  restent sous 0,001 en CUBE et CSP et sous 0,032 en 3DL sur la rampe complète avec OpenColorIO.
+  Le problème des rampes sombres de ce lecteur persiste. FFmpeg reste à un niveau près à 17 points.
+  Dans Imagine, la mention de profondeur en tête d’un export 3DL distingue un maximum de 1 sur
+  4 095 d’un blanc normalisé. Les six grandes grilles texte ont les comptes et les 343 nœuds
+  attendus. La lecture directe du lien ICC donne un écart inférieur à 0,002 sur 255.
 
 ### PSD et PSB, ce qui reste
 

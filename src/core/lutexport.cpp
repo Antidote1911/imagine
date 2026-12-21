@@ -1,6 +1,8 @@
 #include "lutexport.h"
 
 #include "document.h"
+#include "lutfile.h"
+#include "translate.h"
 
 #include <lcms2.h>
 
@@ -11,52 +13,89 @@
 
 namespace img {
 
-std::vector<int> lutLayers(const Document& doc)
+std::vector<int> lutLayers(const Document& doc, LutScope scope)
 {
     std::vector<int> out;
     for (int i = 0; i < doc.layerCount(); ++i) {
+        if (scope == LutScope::Selected && !doc.isSelected(i)) continue;
         const Layer& l = doc.layer(i);
         if (l.visible && l.isAdjustment() && l.depth == 0) out.push_back(i);
+        else if (scope == LutScope::Selected) return {};
     }
     return out;
 }
 
-LutTable bakeLut(const Document& doc, int n)
+std::string lutExportError(const Document& doc)
 {
-    n = std::clamp(n, 2, 256);
-    // La grille : colonne b·n + r, rangée g
-    const int w = n * n, h = n;
-    Document lattice(w, h);
-    const int base = lattice.addLayer("Grille");
-    std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
-    const auto level = [n](int i) { return static_cast<uint8_t>(std::lround(i * 255.0 / (n - 1))); };
-    for (int g = 0; g < n; ++g)
-        for (int b = 0; b < n; ++b)
-            for (int r = 0; r < n; ++r) {
-                uint8_t* p = &px[(static_cast<size_t>(g) * w + static_cast<size_t>(b) * n + r) * 4];
-                p[0] = level(r);
-                p[1] = level(g);
-                p[2] = level(b);
-                p[3] = 255;
-            }
-    lattice.layer(base).pixels.writeRect({0, 0, w, h}, px.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    for (int i : lutLayers(doc)) {
-        Layer copy = doc.layer(i);
-        copy.mask.reset(); // une table n'a pas de position : ni masque ni écrêtage
-        copy.vmask.reset();
-        copy.clipped = false;
-        const int k = lattice.addLayer(copy.name);
-        lattice.layer(k) = std::move(copy);
+    const auto mode = doc.color.format.mode;
+    if (mode != ColorMode::Rgb && mode != ColorMode::Lab && mode != ColorMode::Cmyk)
+        return translate("core", "Seuls les modes RVB, Lab et CMJN permettent d’exporter des tables de correspondance des couleurs.");
+    if (!doc.hasBackground()) return translate("core", "Ce document ne comporte pas d’arrière-plan.");
+    if (std::ranges::none_of(doc.layers(), [](const Layer& l) { return l.isAdjustment(); }))
+        return translate("core", "Ce document ne comporte pas de calque de réglage.");
+    return {};
+}
+
+bool lutGridFits(const Document& doc, int n, LutScope scope)
+{
+    if (n < 2 || n > 256 || doc.width() <= 0 || doc.height() <= 0) return false;
+    if (scope == LutScope::Selected || doc.color.format.mode != ColorMode::Rgb) return true;
+    // Au plus 65 536 lignes à fusionner (#15045). Chaque ligne de vert prend autant de
+    // passes que la colonne du document la plus chargée, même si plusieurs verts tombent au même y.
+    return n * (1 + (n * n - 1) / doc.width()) <= 65536;
+}
+
+LutTable bakeLut(const Document& doc, int n, LutScope scope)
+{
+    if (!lutGridFits(doc, n, scope)) return {};
+    const int columns = n * n;
+    Document adjustments(columns, n);
+    const bool full = scope == LutScope::All && doc.color.format.mode == ColorMode::Rgb;
+    if (!full) {
+        const auto layers = lutLayers(doc, scope);
+        if (scope == LutScope::Selected && layers.empty()) return {};
+        for (int i : layers) {
+            Layer copy = doc.layer(i);
+            copy.mask.reset();
+            copy.vmask.reset();
+            copy.clipped = false;
+            const int index = adjustments.addLayer(copy.name);
+            adjustments.layer(index) = std::move(copy);
+        }
     }
-    lattice.composite(lattice.bounds(), px.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    LutTable table;
-    table.reserve(static_cast<size_t>(n) * n * n);
-    for (int b = 0; b < n; ++b)
-        for (int g = 0; g < n; ++g)
-            for (int r = 0; r < n; ++r) {
-                const uint8_t* p = &px[(static_cast<size_t>(g) * w + static_cast<size_t>(b) * n + r) * 4];
-                table.push_back({p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f});
+    const auto& stack = full ? doc : adjustments;
+    // PhotoCraft #13742 : chaque nœud lit le premier pixel de son bloc. Deux colonnes
+    // au même x sont traitées successivement. La répartition est la même pour tous les verts.
+    struct Column { int c, x; };
+    std::vector<std::vector<Column>> passes;
+    int previous = -1, pass = 0;
+    for (int c = 0; c < columns; ++c) {
+        const int x = static_cast<int>(int64_t(c) * stack.width() / columns);
+        if (x != previous) pass = 0;
+        previous = x;
+        if (pass == static_cast<int>(passes.size())) passes.emplace_back();
+        passes[pass++].push_back({c, x});
+    }
+
+    const float step = 1.f / (n - 1);
+    const bool integer = doc.color.format.sample != SampleType::F32;
+    LutTable table(size_t(columns) * n);
+    std::vector<std::array<float, 4>> row(stack.width());
+    for (int g = 0; g < n; ++g) {
+        const int y = static_cast<int>(int64_t(g) * stack.height() / n);
+        for (const auto& cells : passes) {
+            std::fill(row.begin(), row.end(), std::array<float, 4>{});
+            for (const auto [c, x] : cells) row[x] = {(c % n) * step, g * step, (c / n) * step, 1.f};
+            compositeLutRow(stack, y, row);
+            for (const auto [c, x] : cells) {
+                auto& color = table[((c / n) * n + g) * n + c % n];
+                for (int k = 0; k < 3; ++k) {
+                    const float v = std::clamp(row[x][k], 0.f, 1.f);
+                    color[k] = integer ? std::round(v * 32768.f) / 32768.f : v;
+                }
             }
+        }
+    }
     return table;
 }
 
@@ -89,7 +128,8 @@ std::string textHeader(LutExportFormat format, int n, const LutMetadata& info)
     }
     // 3DL Flame : sans directive Mesh (elle imposerait une arête de 2^k + 1).
     // Photoshop lit alors les sorties sur 12 bits même si le blanc reste sombre.
-    s = "# 3DL - 12 bits (0-4095)\n";
+    s = kThreeDl12BitHeader;
+    s += '\n';
     if (!title.empty()) s += "# " + title + "\n";
     if (!copyright.empty()) s += "# Copyright " + copyright + "\n";
     // Une rampe de trois valeurs serait lue comme un nœud RVB.

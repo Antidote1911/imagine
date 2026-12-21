@@ -29,6 +29,8 @@ struct LutFile {
 
 // Plus grande arête acceptée (64³ est le maximum pratique de Photoshop ; 129 laisse de la marge)
 constexpr int kLutMaxSize = 129;
+// Distingue les sorties 12 bits très sombres d'une table normalisée dont le maximum vaut 1.
+constexpr std::string_view kThreeDl12BitHeader = "# 3DL - 12 bits (0-4095)";
 
 enum class LutFormat { Cube, ThreeDl, Look };
 

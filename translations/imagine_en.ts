@@ -11112,6 +11112,26 @@ or drop a file in the window.</translation>
         <translation>Unable to save &quot;%1&quot;.</translation>
     </message>
     <message>
+        <source>Portée :</source>
+        <translation>Scope:</translation>
+    </message>
+    <message>
+        <source>Tous les calques visibles</source>
+        <translation>All Visible Layers</translation>
+    </message>
+    <message>
+        <source>Tous les réglages visibles du premier niveau</source>
+        <translation>All Visible Top-Level Adjustments</translation>
+    </message>
+    <message>
+        <source>Réglages sélectionnés</source>
+        <translation>Selected Adjustments</translation>
+    </message>
+    <message>
+        <source>L’image est trop petite pour cette grille. Réduisez le nombre de points ou agrandissez l’image.</source>
+        <translation>The image is too small for this grid. Use fewer grid points or a larger image.</translation>
+    </message>
+    <message>
         <source>Exporter les tables de correspondance des couleurs</source>
         <translation>Export Color Lookup Tables</translation>
     </message>
@@ -29350,6 +29370,18 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>Préréglage du module incorrect « %1 ».</source>
         <translation>Invalid plug-in preset “%1”.</translation>
+    </message>
+    <message>
+        <source>Seuls les modes RVB, Lab et CMJN permettent d’exporter des tables de correspondance des couleurs.</source>
+        <translation>Color Lookup Tables can only be exported in RGB, Lab, or CMYK mode.</translation>
+    </message>
+    <message>
+        <source>Ce document ne comporte pas d’arrière-plan.</source>
+        <translation>This document has no background.</translation>
+    </message>
+    <message>
+        <source>Ce document ne comporte pas de calque de réglage.</source>
+        <translation>This document has no adjustment layers.</translation>
     </message>
 </context>
 <context>

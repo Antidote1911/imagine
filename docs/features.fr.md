@@ -1365,10 +1365,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
   repères du plan de travail sélectionné
-- **Fichier › Exportation › Tables de correspondance des couleurs** applique les calques de réglage
-  visibles du premier niveau, sans leurs masques. Cochez un ou plusieurs formats (3DL, CUBE, CSP ou
-  Profil ICC) et donnez un nom commun aux fichiers. Imagine demande confirmation avant de remplacer
-  les fichiers existants.
+- **Fichier › Exportation › Tables de correspondance des couleurs** demande un arrière-plan et au
+  moins un calque de réglage. Cochez un ou plusieurs formats (3DL, CUBE, CSP ou Profil ICC) et
+  donnez un nom commun aux fichiers. Imagine demande confirmation avant de remplacer les fichiers existants.
+  - En RVB, **Tous les calques visibles** remplace l’arrière-plan par une grille de couleurs pour
+    le calcul. Les pixels, les groupes et les masques influencent le résultat à chaque point de la
+    grille. Si l’image est trop petite, réduisez le nombre de points ou sélectionnez les réglages.
+  - **Réglages sélectionnés** est proposé par défaut si la sélection ne contient que des réglages
+    visibles du premier niveau. Cette portée ignore leurs masques et l’écrêtage. En Lab et en CMJN,
+    le choix porte sur tous ces réglages ou sur la sélection. La table produite reste en RVB.
   - Choisissez de 7 à 256 points par axe (32 par défaut). À 256, seul le profil de liaison ICC RVB
     est limité à 255 points. Pour relire une table CUBE ou 3DL dans Imagine, restez à 129 ou moins.
   - Pour les rendus sombres, préférez CUBE ou CSP. Certains lecteurs 3DL déduisent la profondeur

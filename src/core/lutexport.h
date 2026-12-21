@@ -1,5 +1,5 @@
-// Fichier › Exportation › Tables de correspondance des couleurs. Comme bake_cube_layers de PhotoCraft,
-// les calques de réglage visibles du niveau supérieur s'appliquent à une grille identité, sans masques.
+// Fichier › Exportation › Tables de correspondance des couleurs. Portage de PhotoCraft
+// (file_cmds/export.rs, bake_cube_stack et bake_cube_layers).
 #pragma once
 
 #include <array>
@@ -15,15 +15,22 @@ class Document;
 using LutColor = std::array<float, 3>;
 using LutTable = std::vector<LutColor>;
 
+enum class LutScope { All, Selected };
 enum class LutExportFormat { ThreeDl, Cube, Csp, Icc };
 struct LutMetadata {
     std::string title, copyright;
 };
 
-// Les calques que la table reprend (indices, du bas vers le haut)
-std::vector<int> lutLayers(const Document& doc);
-// Les n³ couleurs de sortie, rouge le plus rapide, puis vert, puis bleu (ordre du format CUBE), valeurs 0..1
-LutTable bakeLut(const Document& doc, int n);
+// Réglages visibles du premier niveau, du bas vers le haut. Une sélection mixte ne convient pas.
+std::vector<int> lutLayers(const Document& doc, LutScope scope = LutScope::All);
+std::string lutExportError(const Document& doc);
+bool lutGridFits(const Document& doc, int n, LutScope scope);
+// Les n³ couleurs de sortie, rouge le plus rapide, puis vert, puis bleu (ordre du format CUBE), valeurs 0..1.
+// Toute la pile en RVB, les seuls réglages sans masque pour la sélection ou les autres modes.
+LutTable bakeLut(const Document& doc, int n, LutScope scope = LutScope::All);
+
+// Fusion en virgule flottante sur une ligne de la grille à la place du fond (compositenative.cpp).
+void compositeLutRow(const Document& doc, int y, std::vector<std::array<float, 4>>& row);
 
 // Écriture par blocs pour les grandes grilles. Le destinataire renvoie false en cas d'erreur.
 bool writeLut(LutExportFormat format, const LutTable& table, int n, const LutMetadata& info,
