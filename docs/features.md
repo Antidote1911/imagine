@@ -814,6 +814,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   read the three values on each line (RGB by default). **Table Order** sets
   which channel changes fastest (red in BGR, blue in RGB). The default is BGR.
   Adjustment layers keep the original file and both settings.
+- In **Match Color**, choose a source, its layer or the merged image, and
+  optionally its selection. **Save Statistics…** writes Lab means and standard
+  deviations to an Imagine JSON file. With **None** selected, it measures the
+  target before the preview. Use **Load Statistics…** to reuse the measurements
+  after closing the source. The file contains no image or file path.
 - In Shadows/Highlights, use **Save…** and **Load…** to exchange all ten settings as
   JSON with PhotoCraft’s `image.adjustments.shadowsHighlights` command. Select
   **Show More Options**, then **Save as Defaults** to reuse the current settings

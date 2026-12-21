@@ -19662,6 +19662,18 @@ Do you want to continue?</translation>
         <translation>Layer:</translation>
     </message>
     <message>
+        <source>Statistiques de couleur Imagine (*.json)</source>
+        <translation>Imagine Color Statistics (*.json)</translation>
+    </message>
+    <message>
+        <source>Aucun pixel visible pour calculer les statistiques.</source>
+        <translation>No visible pixels to calculate statistics.</translation>
+    </message>
+    <message>
+        <source>Le fichier de statistiques de couleur est invalide.</source>
+        <translation>The color statistics file is invalid.</translation>
+    </message>
+    <message>
         <source>Charger les statistiques…</source>
         <translation>Load Statistics…</translation>
     </message>

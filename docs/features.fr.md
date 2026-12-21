@@ -896,6 +896,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   (RVB par défaut). **Ordre de la table** indique quel canal varie le plus vite
   (le rouge en BVR, le bleu en RVB). L’ordre initial est BVR. Imagine conserve
   le fichier d’origine et ces deux choix dans les calques de réglage.
+- Dans **Correspondance de la couleur**, choisissez la source, son calque ou
+  l’image fusionnée et, si nécessaire, sa sélection. **Enregistrer les statistiques…**
+  écrit les moyennes et écarts types Lab dans un fichier JSON d’Imagine. Avec
+  **Aucun** comme source, le calcul porte sur la cible avant l’aperçu.
+  **Charger les statistiques…** permet de réutiliser ces mesures même après
+  fermeture de la source. Le fichier ne contient ni image ni chemin d’accès.
 - Dans Tons foncés/Tons clairs, **Enregistrer…** et **Charger…** échangent les dix
   réglages au format JSON avec la commande `image.adjustments.shadowsHighlights` de
   PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour

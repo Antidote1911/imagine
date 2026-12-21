@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correspondance de la couleur.**
+**Prochain point photo — Virage HDR.**
 
-- [ ] Enregistrer et recharger les statistiques d’une source.
+- [ ] Charger et enregistrer les paramètres prédéfinis du virage HDR.
 
 ### Depuis la version 0.31.0
+
+- [x] Correspondance de la couleur. Enregistrer et recharger les six mesures Lab
+      d’une source, y compris après sa fermeture. Vérifications en série 87.
 
 - [x] Correspondance de couleurs. Appliquer un profil ICC abstrait ou un lien
       de périphérique RVB vers RVB. Vérifications en série 86.
@@ -652,10 +655,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; profils de liaison RVB vers RVB uniquement ;
       un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
-      bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : pas de chargement ni
-      d'enregistrement des statistiques ; Virage HDR : seule la méthode Adaptation locale (les trois autres,
-      absentes de PhotoCraft, sont grisées), pas de « Contours plus lisses » ni de paramètres prédéfinis ;
-      calcul en 8 bits seulement
+      bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : les statistiques
+      sont au format JSON d’Imagine, les fichiers Photoshop `.sta` restent à étudier ;
+      Virage HDR : les quatre méthodes sont disponibles, « Contours plus lisses » et les paramètres
+      prédéfinis restent à faire
 
 #### Espaces de travail et typographie
 
@@ -4325,6 +4328,18 @@ d’origine dans le calque de réglage.
   donnent les mêmes pixels. Sur le profil abstrait en sRVB, l’écart moyen
   est de 0,52 niveau et le maximum de 9. Le retour du document Display P3
   est en sRVB 2014 sur le banc, ce qui empêche une comparaison à profil égal.
+
+**Série 87.** Correspondance de la couleur. Le fichier JSON de statistiques
+contient les moyennes et écarts types Lab D50 utilisés par Imagine. La source
+peut être un document, un calque, une sélection ou un fichier de statistiques.
+Les changements de curseur réutilisent les mesures. Si la cible est aussi la
+source, le calcul se fait sur les pixels d’origine, avant l’aperçu.
+
+- Test avec et sans contrôle mémoire. Sur une mire bicolore, mesure du seul
+  aplat vert malgré la neutralisation en cours, fermeture du document et
+  chargement sur une image grise. L’aplat retrouve le vert à un niveau près.
+- Un écart type négatif est refusé sans perdre les mesures déjà chargées.
+  L’annulation restaure le gris de départ.
 
 ### PSD et PSB, ce qui reste
 

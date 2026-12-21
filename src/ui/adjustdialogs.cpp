@@ -29,6 +29,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -3148,6 +3149,39 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     return ok;
 }
 
+namespace {
+
+// Le fichier ne conserve que les six mesures Lab D50 utilisées par le transfert.
+QByteArray matchStatistics(const img::LabStats& stats)
+{
+    const auto triplet = [](const std::array<float, 3>& a) { return QJsonArray{a[0], a[1], a[2]}; };
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("imagine.matchColor")},
+                                     {QStringLiteral("version"), 1},
+                                     {QStringLiteral("mean"), triplet(stats.mean)},
+                                     {QStringLiteral("stddev"), triplet(stats.std)}}).toJson();
+}
+
+std::optional<img::LabStats> readMatchStatistics(const QByteArray& bytes)
+{
+    const auto data = QJsonDocument::fromJson(bytes).object();
+    if (data.value(QStringLiteral("format")) != QStringLiteral("imagine.matchColor") || data.value(QStringLiteral("version")) != 1) return {};
+    const auto mean = data.value(QStringLiteral("mean")).toArray();
+    const auto deviation = data.value(QStringLiteral("stddev")).toArray();
+    if (mean.size() != 3 || deviation.size() != 3) return {};
+    img::LabStats stats;
+    for (int c = 0; c < 3; ++c) {
+        if (!mean[c].isDouble() || !deviation[c].isDouble()) return {};
+        const double m = mean[c].toDouble(), s = deviation[c].toDouble();
+        // Laisser de la marge pour les sources flottantes hors de l'intervalle d'affichage.
+        if (!std::isfinite(m) || !std::isfinite(s) || s < 0 || std::abs(m) > 1e6 || s > 1e6) return {};
+        stats.mean[c] = static_cast<float>(m);
+        stats.std[c] = static_cast<float>(s);
+    }
+    return stats;
+}
+
+} // namespace
+
 bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pair<QString, Session*>>& documents)
 {
     AdjustDialog dlg(parent, session, QObject::tr("Correspondance de la couleur"));
@@ -3187,11 +3221,14 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     st->addWidget(source, 2, 1);
     st->addWidget(new QLabel(QObject::tr("Calque :")), 3, 0);
     st->addWidget(layer, 3, 1);
-    for (const QString& b : {QObject::tr("Charger les statistiques…"), QObject::tr("Enregistrer les statistiques…")}) {
-        auto* button = new QPushButton(b);
-        button->setEnabled(false); // pas encore fait
-        st->addWidget(button, st->rowCount(), 0, 1, 2);
-    }
+    auto* loadStats = new QPushButton(QObject::tr("Charger les statistiques…"));
+    auto* saveStats = new QPushButton(QObject::tr("Enregistrer les statistiques…"));
+    loadStats->setObjectName(QStringLiteral("matchLoad"));
+    saveStats->setObjectName(QStringLiteral("matchSave"));
+    useSourceSelection->setObjectName(QStringLiteral("matchSourceSelection"));
+    useTargetSelection->setObjectName(QStringLiteral("matchTargetSelection"));
+    st->addWidget(loadStats, 4, 0, 1, 2);
+    st->addWidget(saveStats, 5, 0, 1, 2);
     dlg.addRow(stats);
     const auto sourceSession = [source]() -> Session* { return static_cast<Session*>(source->currentData().value<void*>()); };
     // Calques de la source : « Fusionné » puis chaque calque de pixels, du haut vers le bas
@@ -3212,29 +3249,83 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     });
     QObject::connect(layer, &QComboBox::currentIndexChanged, &dlg, &AdjustDialog::changed);
     for (QCheckBox* c : {ignoreSelection, neutralize, useSourceSelection, useTargetSelection}) QObject::connect(c, &QCheckBox::toggled, &dlg, &AdjustDialog::changed);
+    // L'aperçu peut déjà avoir modifié le calque cible quand il sert aussi de source.
+    // Les tuiles d'origine restent partagées jusqu'à la première écriture.
+    const img::Document original = session->doc();
+    struct Cached {
+        int source = -1, layer = -1;
+        bool selected = false;
+        std::optional<img::LabStats> stats;
+    } cache;
+    const auto sourceStats = [=, &cache, &original]() -> std::optional<img::LabStats> {
+        const auto choice = source->currentData();
+        if (choice.metaType() == QMetaType::fromType<img::LabStats>()) return choice.value<img::LabStats>();
+        auto* src = sourceSession();
+        if (!src) return {};
+        const auto& doc = src == session ? original : src->doc();
+        const int index = layer->currentData().toInt();
+        const bool selected = useSourceSelection->isChecked() && doc.hasSelection();
+        if (cache.source == source->currentIndex() && cache.layer == index && cache.selected == selected) return cache.stats;
+        cache = {source->currentIndex(), index, selected, {}};
+        const img::Mask* sel = selected ? &doc.selection() : nullptr;
+        if (index >= 0 && index < doc.layerCount()) {
+            cache.stats = img::labStats(doc.layer(index), doc.bounds(), sel);
+        } else {
+            img::Plane merged;
+            const auto b = doc.bounds();
+            const auto stride = static_cast<std::ptrdiff_t>(b.w) * 4;
+            std::vector<uint8_t> buf(static_cast<size_t>(stride) * b.h);
+            doc.composite(b, buf.data(), stride);
+            merged.pixels.writeRect(b, buf.data(), stride);
+            cache.stats = img::labStats(merged, b, sel);
+        }
+        return cache.stats;
+    };
+    const auto filter = QObject::tr("Statistiques de couleur Imagine (*.json)");
+    QObject::connect(saveStats, &QPushButton::clicked, &dlg, [=, &dlg, &original] {
+        const auto values = source->currentIndex() != 0 ? sourceStats() :
+            img::labStats(original.layer(original.active()), original.bounds(), useTargetSelection->isChecked() ? &original.selection() : nullptr);
+        if (!values) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Aucun pixel visible pour calculer les statistiques."));
+            return;
+        }
+        const auto path = QFileDialog::getSaveFileName(&dlg, saveStats->text(), QStringLiteral("Couleurs.json"), filter);
+        if (path.isEmpty()) return;
+        QSaveFile file(path);
+        const auto bytes = matchStatistics(*values);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
+    });
+    QObject::connect(loadStats, &QPushButton::clicked, &dlg, [=, &dlg] {
+        const auto path = QFileDialog::getOpenFileName(&dlg, loadStats->text(), {}, filter);
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), file.errorString());
+            return;
+        }
+        constexpr int limit = 64 * 1024;
+        const auto bytes = file.read(limit + 1);
+        const auto values = bytes.size() <= limit ? readMatchStatistics(bytes) : std::nullopt;
+        if (!values) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Le fichier de statistiques de couleur est invalide."));
+            return;
+        }
+        const auto info = QFileInfo(path);
+        const int found = source->findData(info.absoluteFilePath(), Qt::ToolTipRole);
+        if (found >= 0) source->removeItem(found);
+        source->addItem(info.fileName(), QVariant::fromValue(*values));
+        const int row = source->count() - 1;
+        source->setItemData(row, info.absoluteFilePath(), Qt::ToolTipRole);
+        source->setCurrentIndex(row);
+    });
     dlg.setFilter([=]() -> Session::Filter {
         img::MatchColor o;
         o.luminance = static_cast<float>(luminance->value());
         o.intensity = static_cast<float>(intensity->value());
         o.fade = static_cast<float>(fade->value());
         o.neutralize = neutralize->isChecked();
-        // Statistiques de la source : le calque choisi ou l'image fusionnée, dans sa sélection si demandé
-        std::optional<img::LabStats> src;
-        if (Session* s = sourceSession()) {
-            const img::Document& doc = s->doc();
-            const img::Mask* sel = useSourceSelection->isChecked() && doc.hasSelection() ? &doc.selection() : nullptr;
-            const int index = layer->currentData().toInt();
-            if (index >= 0 && index < doc.layerCount()) {
-                src = img::labStats(doc.layer(index), doc.bounds(), sel);
-            } else {
-                img::Plane merged;
-                const img::Rect b = doc.bounds();
-                std::vector<uint8_t> buf(static_cast<size_t>(b.w) * b.h * 4);
-                doc.composite(b, buf.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-                merged.pixels.writeRect(b, buf.data(), static_cast<std::ptrdiff_t>(b.w) * 4);
-                src = img::labStats(merged, b, sel);
-            }
-        }
+        const auto src = sourceStats();
         const bool targetSel = useTargetSelection->isChecked();
         const bool ignore = ignoreSelection->isChecked();
         return [=](img::Plane& plane, const img::Rect& doc, const img::Mask& sel) -> img::Rect {

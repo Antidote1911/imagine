@@ -40130,6 +40130,123 @@ private slots:
         QCOMPARE(int(d.layer(2).opacity), 255);
     }
 
+    void matchColorStatistics()
+    {
+        const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto cleanup = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Forêt.json"));
+        const auto choose = [](QDialog* owner, const QString& fileName) {
+            QTimer::singleShot(0, owner, [fileName] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* field = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(field);
+                field->setText(fileName);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        const img::Rgba8 green{33, 176, 86, 255};
+        {
+            MainWindow w;
+            w.show();
+            auto* s = w.newDocument(40, 20, false)->session();
+            auto& doc = s->doc();
+            doc.layer(0).pixels.fillRect(doc.bounds(), {15, 20, 200, 255});
+            doc.layer(0).pixels.fillRect({0, 0, 20, 20}, green);
+            doc.setSelection(img::Mask::rect(40, 20, {0, 0, 20, 20}));
+            s->pixelsChanged(QRect(0, 0, 40, 20));
+            s->commit(QStringLiteral("Deux couleurs"));
+            const auto stats = img::labStats(doc.layer(0), doc.bounds(), &doc.selection());
+            QVERIFY(stats);
+            const int count = s->history().count();
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->reject(); });
+                auto* source = dlg->findChild<QComboBox*>("source");
+                auto* layer = dlg->findChild<QComboBox*>("layer");
+                auto* save = dlg->findChild<QPushButton*>("matchSave");
+                auto* selection = dlg->findChild<QCheckBox*>("matchSourceSelection");
+                QVERIFY(source && layer && save && selection);
+                dlg->findChild<QCheckBox*>("matchTargetSelection")->setChecked(true);
+                dlg->findChild<QCheckBox*>("neutralize")->setChecked(true);
+                QTRY_VERIFY(doc.layer(0).pixels.pixel(2, 2) != green);
+                source->setCurrentIndex(1);
+                layer->setCurrentIndex(1);
+                QVERIFY(selection->isEnabled());
+                selection->setChecked(true);
+                choose(dlg, path);
+                save->click();
+                QVERIFY(QFileInfo::exists(path));
+            });
+            w.command(QStringLiteral("image.adjustments.matchColor"))->trigger();
+            QCOMPARE(s->history().count(), count);
+            QVERIFY(doc.layer(0).pixels.pixel(2, 2) == green);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto data = QJsonDocument::fromJson(file.readAll()).object();
+            QCOMPARE(data.size(), 4);
+            for (int c = 0; c < 3; ++c) {
+                QCOMPARE(float(data.value("mean").toArray()[c].toDouble()), stats->mean[c]);
+                QCOMPARE(data.value("stddev").toArray()[c].toDouble(), 0.);
+            }
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                file.copy(out + QStringLiteral("/statistiques.json"));
+        }
+        // La source est fermée. Même une erreur de chargement ultérieure doit préserver les mesures.
+        const auto invalid = dir.filePath(QStringLiteral("invalide.json"));
+        QFile broken(invalid);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write(R"({"format":"imagine.matchColor","version":1,"mean":[0,0,0],"stddev":[0,-1,2]})");
+        broken.close();
+        MainWindow w;
+        w.show();
+        auto* s = w.newDocument(16, 16, false)->session();
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {128, 128, 128, 255});
+        s->pixelsChanged(QRect(0, 0, 16, 16));
+        s->commit(QStringLiteral("Gris"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* load = dlg->findChild<QPushButton*>("matchLoad");
+            auto* source = dlg->findChild<QComboBox*>("source");
+            QVERIFY(load && source);
+            choose(dlg, path);
+            load->click();
+            QCOMPARE(source->currentText(), QStringLiteral("Forêt.json"));
+            QVERIFY(!dlg->findChild<QComboBox*>("layer")->isEnabled());
+            QVERIFY(!dlg->findChild<QCheckBox*>("matchSourceSelection")->isEnabled());
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                dlg->grab().save(out + QStringLiteral("/statistiques.png"));
+            QTimer dismiss;
+            bool warning = false;
+            QObject::connect(&dismiss, &QTimer::timeout, &w, [&] {
+                if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    warning = true;
+                    message->accept();
+                }
+            });
+            dismiss.start(10);
+            choose(dlg, invalid);
+            load->click();
+            QVERIFY(warning);
+            QCOMPARE(source->currentText(), QStringLiteral("Forêt.json"));
+            close.dismiss();
+            dlg->accept();
+        });
+        w.command(QStringLiteral("image.adjustments.matchColor"))->trigger();
+        const auto result = doc.layer(0).pixels.pixel(4, 4);
+        QVERIFY(std::abs(result.r - green.r) <= 1 && std::abs(result.g - green.g) <= 1 && std::abs(result.b - green.b) <= 1);
+        s->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(4, 4).r, 128);
+    }
+
     void shadowsHighlightsSettings()
     {
         const auto key = QStringLiteral("adjustments/shadowsHighlights");
@@ -40429,7 +40546,8 @@ private slots:
             inDialog([&](QDialog* dlg) {
                 auto* luts = dlg->findChild<QComboBox*>(QStringLiteral("luts"));
                 QCOMPARE(luts->count(), 12); // Charger…, séparateur, Aucun, les huit looks intégrés, le fichier
-                QVERIFY(dlg->findChildren<QRadioButton*>().isEmpty()); // la table 3D seule (PhotoCraft)
+                auto* modes = dlg->findChild<QButtonGroup*>("lookupType");
+                QVERIFY(modes && modes->buttons().size() == 3 && modes->checkedId() == 0);
                 emit luts->activated(11);
                 for (QCheckBox* c : dlg->findChildren<QCheckBox*>())
                     if (c->text() == QStringLiteral("Simuler")) c->setChecked(false);
