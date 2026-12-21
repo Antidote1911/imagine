@@ -886,7 +886,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   can fall in different places than in Photoshop.
   Stained Glass uses the foreground color for the leading between panes and around the frame.
   Light Intensity brightens the center of the document, including black areas. Each pane samples
-  one point in the image. Large panes can differ considerably in color from Photoshop because
+  one point in the image. Above size 40, the document area determines the number of panes.
+  Large panes can differ considerably in color from Photoshop because
   the sampling points fall in different places.
   In Diffuse Glow, bright tones spread the background color into nearby areas. Increase
   Clear Amount to restrict the glow to brighter highlights. Graininess adds noise to the

@@ -22103,6 +22103,38 @@ void testFilterGallery()
         p = pane(0, 0);
         CHECK(p[4 * 40] == 1 && p[4 * 40 + 1] == 0 && p[4 * 40 + 2] == 0);
     }
+    // La surface seule pourrait donner deux morceaux alors qu'aucun
+    // axe ne tient deux centres. Le verre blanc reste uni hors du cadre.
+    {
+        auto e = g::makeEffect(g::find("stainedGlass"));
+        e.set("cellSize", 41);
+        e.set("lightIntensity", 0);
+        constexpr int w = 130, h = 100;
+        img::FloatImage p(4 * w * h, 1.f);
+        g::apply({e}, p, w, h, 0, 0, {0, 0, w, h});
+        for (int j = 3; j < h - 3; ++j)
+            for (int i = 3; i < w - 3; ++i) CHECK(p[4 * (j * w + i)] == 1);
+    }
+    // À la taille 43, ces deux documents ont la surface de cinq
+    // cellules. Les deux autres canaux identifient le point échantillonné.
+    for (const Rect area : {Rect{-5, 7, 315, 223}, Rect{7, -5, 223, 315}}) {
+        auto e = g::makeEffect(g::find("stainedGlass"));
+        e.set("cellSize", 43);
+        e.set("lightIntensity", 0);
+        img::FloatImage p(size_t(4 * area.w * area.h), 1.f);
+        for (int j = 0; j < area.w * area.h; ++j) {
+            p[4 * j] = 0.8f;
+            p[4 * j + 1] = 0.6f * float(j % area.w) / area.w;
+            p[4 * j + 2] = 0.6f * float(j / area.w) / area.h;
+        }
+        g::apply({e}, p, area.w, area.h, area.x, area.y, area);
+        std::set<std::pair<int, int>> colors;
+        for (size_t j = 0; j < p.size(); j += 4) {
+            if (p[j] < 0.86f) continue;
+            colors.emplace(std::lround(255 * p[j + 1] / p[j]), std::lround(255 * p[j + 2] / p[j]));
+        }
+        CHECK(colors.size() == 5);
+    }
     // Réticulation. Les niveaux déplacent les seuils dans l'histogramme
     // avant la mise en couleur. À densité nulle, les aplats restent unis.
     {

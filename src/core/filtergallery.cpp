@@ -2412,7 +2412,7 @@ void patchwork(Win& win, const Effect& e, const Rect& bounds)
 float glassCell(const Effect& e)
 {
     const int size = toInt(std::round(e.get("cellSize")));
-    static constexpr int large[] = {86, 98, 112, 132, 160, 196, 244, 320, 480, 960};
+    static constexpr int large[] = {90, 97, 117, 148, 178, 212, 286, 366, 550, 890};
     return static_cast<float>(size <= 40 ? 2 * (size + 1) : large[size - 41]);
 }
 
@@ -2420,9 +2420,19 @@ void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
 {
     const float step = glassCell(e);
     const int w = std::max(bounds.w, 1), h = std::max(bounds.h, 1);
-    const int cols = std::max(1, toInt(std::round(w / step)));
     const int rows = std::max(1, toInt(std::round(h / step)));
-    const float sx = static_cast<float>(w) / cols, sy = static_cast<float>(h) / rows;
+    const float sy = static_cast<float>(h) / rows;
+    // Sur les grandes cellules, arrondir les deux dimensions séparément
+    // change trop la surface des morceaux. Répartir le nombre de centres
+    // estimé sur tout le document entre les rangées, à une unité près.
+    const int columns = std::max(1, toInt(std::round(w / step)));
+    const double perRow = std::max(1., (double(w) / step) * std::max(1., double(h) / step) / rows);
+    const auto rowColumns = [&](int row) {
+        // Si les deux axes tiennent dans une seule case, conserver un
+        // morceau unique même quand son aire dépasse une case et demie.
+        if (step <= 82 || (rows == 1 && columns == 1)) return columns;
+        return static_cast<int>(std::round((row + 1) * perRow) - std::round(row * perRow));
+    };
     const int thickness = toInt(std::round(e.get("borderThickness")));
     // Largeur des joints relevée perpendiculairement à une arête, en pixels.
     const float width = thickness == 1 ? 0.85f : thickness <= 6 ? 0.5f * thickness + 0.6f
@@ -2432,13 +2442,16 @@ void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
     const Win src{win.x0, win.y0, win.w, win.h, win.c};
     each(win, [&](size_t i, int x, int y) {
         const float fx = static_cast<float>(x - bounds.x) + 0.5f, fy = static_cast<float>(y - bounds.y) + 0.5f;
-        const int col = std::clamp(toInt(fx / sx), 0, cols - 1), row = std::clamp(toInt(fy / sy), 0, rows - 1);
+        const int row = std::clamp(toInt(fy / sy), 0, rows - 1);
         // Une graine par case, légèrement décentrée. Les centres du verre
         // restent les mêmes dans une tuile et dans le document entier.
         struct Point { float x, y, d2; };
         std::array<Point, 9> points;
         int n = 0, nearest = 0;
-        for (int v = std::max(0, row - 1); v <= std::min(row + 1, rows - 1); ++v)
+        for (int v = std::max(0, row - 1); v <= std::min(row + 1, rows - 1); ++v) {
+            const int cols = rowColumns(v);
+            const float sx = static_cast<float>(w) / cols;
+            const int col = std::clamp(toInt(fx / sx), 0, cols - 1);
             for (int u = std::max(0, col - 1); u <= std::min(col + 1, cols - 1); ++u) {
                 const float px = (u + 0.19f + 0.62f * hash01(u, v, 11, 241)) * sx;
                 const float py = (v + 0.19f + 0.62f * hash01(u, v, 12, 241)) * sy;
@@ -2447,6 +2460,7 @@ void stainedGlass(Win& win, const Effect& e, const Rect& bounds)
                 if (d2 < points[nearest].d2) nearest = n;
                 ++n;
             }
+        }
         const auto& p = points[nearest];
         // La distance à la médiatrice donne une épaisseur constante, même
         // entre deux cellules très inégales. Le cadre suit le bord du document.

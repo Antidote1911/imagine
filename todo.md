@@ -110,6 +110,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       rendus de la série 17, les 276 du complément et les 25 essais avec un arrière-plan
       coloré sont identiques à ceux de Photoshop au pixel près.
 
+- [x] Vitrail. Au-delà de la taille 40, la surface du document détermine le nombre de cellules.
+      L’écart moyen sur le nombre de morceaux passe de 22,38 % à 4,66 % sur les cinq dimensions
+      de la série 18.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2464,6 +2468,36 @@ essais avec grain progressent pour les histogrammes, les trois contrastes et l�
 Lueur diffuse. Les 276 rendus sans grain du complément sont identiques au pixel près.
 Les 40 rendus avec grain progressent sur les cinq mesures.
 
+**Série 18.** Vitrail sur les grands documents. Les cinq images blanches vont de 800 × 600 à
+2 501 × 1 709, dont une en portrait de 1 333 × 2 111. Chaque série couvre 18 réglages, dont
+les tailles 41 à 50 avec un joint de 4 sans lumière. Le décompte retient les zones connexes
+de plus de 80 pixels au-dessus de 128 sur les fonds blancs. Les deux mires en couleur sont
+traitées deux fois dans des sessions distinctes.
+
+```bash
+banc="$outil/mesures/mosaiques/grands"
+for mire in large-blanc haut-blanc blanc-800 blanc-1280 blanc-1920 large-couleur haut-couleur large-couleur2 haut-couleur2
+do
+    cible="$sortie/vitrail-$mire"
+    "$banc/banc" galerie "$banc/${mire%2}.png" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+Par rapport à `f60ea20`, l’écart relatif moyen du nombre de cellules passe de 22,38 % à 4,66 %
+sur les 50 décomptes. Il baisse à chacune des cinq dimensions. Les 65 essais sur fond blanc
+au-delà de la taille 40 passent de 0,70 à 0,49 sur 255 pour les histogrammes, avec 21 reculs.
+Les 52 essais en couleur passent de 11,75 à 11,03, avec 28 reculs. Les différences de contraste
+à 1, 4 et 16 pixels passent de 0,21, 0,60 et 0,84 à 0,07, 0,29 et 0,48. La position des cellules
+change encore les couleurs prélevées. Sur ces grandes mires, deux passages de Photoshop
+diffèrent déjà de 10,63 sur 255 pour les histogrammes. Les tailles jusqu’à 40 sont inchangées.
+
+Sur les petites mires de la série 16, les cinq séries en couleur restent identiques aux
+résultats précédents. Sur le fond blanc de 640 × 480, au-delà de la taille 40, l’écart moyen
+des histogrammes augmente de 0,77 à 1,04 sur les 24 variantes et de 0,66 à 0,95 sur les dix
+tailles avec un joint de 4. Le nombre de morceaux et le contraste des joints peuvent encore
+différer, surtout quand il ne reste que quelques cellules.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2474,7 +2508,7 @@ Les 40 rendus avec grain progressent sur les cinq mesures.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
-- [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
+- [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

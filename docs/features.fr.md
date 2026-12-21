@@ -973,6 +973,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine. La position des grains peut différer de celle de Photoshop.
   Dans Vitrail, la couleur de premier plan dessine les joints entre les morceaux de verre
   et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
+  Au-delà de la taille 40, le nombre de morceaux dépend de la surface du document.
   Chaque morceau prend la couleur d’un point de l’image. À grande taille, le changement de
   position des cellules peut modifier de larges zones par rapport à Photoshop.
   Dans Lueur diffuse, les tons clairs répandent la couleur d’arrière-plan sur les zones
