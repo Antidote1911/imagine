@@ -2981,6 +2981,7 @@ QImage Session::copyImage(bool merged, QPoint* topLeft) const
     if ((!layer && !merged && !grayTarget()) || !doc_.hasSelection()) return {};
     const img::Rect r = doc_.selection().bounds();
     QImage out(r.w, r.h, QImage::Format_RGBA8888_Premultiplied);
+    if (out.isNull()) return {};
     if (merged) doc_.composite(r, out.bits(), out.bytesPerLine());
     else if (grayTarget()) { // le masque ou la couche alpha, en gris
         const img::Plane* g = const_cast<Session*>(this)->paintTarget();

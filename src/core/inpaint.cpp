@@ -483,9 +483,12 @@ ColorFit ColorFit::amount(int color)
 }
 
 std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
-                                   const std::vector<uint8_t>* source)
+                                   const std::vector<uint8_t>* source, const std::atomic<bool>* cancel)
 {
+    const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    if (cancelled()) return {};
     CompleteOptions o;
+    o.cancel = cancel;
     o.seed = seed;
     o.fit = fit;
     o.source = source;
@@ -496,10 +499,12 @@ std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float
     if (whole && fit.gainLo == d.gainLo && fit.gainHi == d.gainHi && fit.bias == d.bias) {
         o.radius = 5;
         std::vector<float> out = completeContent(w, h, ch, img, hole, o);
+        if (cancelled()) return {};
         if (!out.empty()) return out;
         o.radius = 3;
     }
     std::vector<float> out = completeContent(w, h, ch, img, hole, o);
+    if (cancelled()) return {};
     return out.empty() ? membraneFill(w, h, ch, img, hole) : out;
 }
 

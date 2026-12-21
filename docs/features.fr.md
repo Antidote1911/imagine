@@ -771,11 +771,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et de remplissage. Pour remplacer une couleur, sélectionnez toutes les composantes de l’image.
 - Contenu pris en compte (correspondance de pièces à plusieurs échelles, sur le modèle de PhotoCraft) :
   Edition › Remplir › Contenu pris en compte, Correcteur localisé (son type par défaut) et outil Pièce
-- Déplacement basé sur le contenu : glisser une sélection ; sa place d'origine est remplie d'après son
-  entourage (Déplacer) ou gardée (Etendre). Transformer en cas de dépôt : une boîte sur la pièce déposée la met à
-  l'échelle et la fait pivoter, avec un aperçu quand la boîte se repose ; Entrée ou ✓ valide, Échap abandonne tout le
-  déplacement. Dans une fenêtre étroite, les flèches font défiler les réglages. Les boutons Annuler et Valider
-  restent visibles à droite.
+- Déplacement basé sur le contenu. Les pixels sélectionnés suivent le pointeur. Échap annule le geste,
+  y compris avec l’outil Pièce. Au dépôt, Déplacer remplit la zone d’origine avec les pixels voisins.
+  Étendre laisse l’original en place.
+  Avec Transformer en cas de dépôt, redimensionnez ou faites pivoter la zone dans son cadre. La modification
+  du cadre interrompt le calcul de l’aperçu précédent. Entrée ou ✓ valide, Échap annule le déplacement.
+  Dans une fenêtre étroite, les flèches font défiler les réglages. Annuler et Valider restent visibles à droite.
 - Supprimer : traits en attente, ajouter et soustraire, incrustation réglable, résultat sur un nouveau calque
 
 ## Édition, recadrage et transformation

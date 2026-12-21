@@ -86,8 +86,9 @@ enum class ContentMoveCheck {
 };
 constexpr uint64_t kContentMovePixels = uint64_t{16} << 20; // la plus grande zone (pixels de son rectangle)
 ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const ContentMove& move);
+// En cas d'annulation, la cible reste intacte, même pendant le remplissage de l'ancienne place.
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
-                      const PixelSource& sample = {});
+                      const PixelSource& sample = {}, const std::atomic<bool>* cancel = nullptr);
 // La sélection après le déplacement : elle suit le contenu (décalée, ou transformée comme par Sélection ›
 // Transformer la sélection), seulement là où il est tombé sur l'image. Vide si rien n'y tombe.
 Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move);

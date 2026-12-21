@@ -18,8 +18,10 @@
 
 struct CanvasWidget::CamWorker {
     std::thread thread;
+    std::atomic<bool> cancel{false};
     ~CamWorker()
     {
+        cancel = true;
         if (thread.joinable()) thread.join();
     }
 };
@@ -113,6 +115,7 @@ void CanvasWidget::cancelContentMoveBox()
     camBox_.reset();
     camSettle_.stop();
     camPending_ = false;
+    if (camWorker_) camWorker_->cancel = true;
     ++camSerial_; // un aperçu en cours de calcul ne sera pas montré
     hideContentMovePreview();
     if (drag_ == Drag::ContentMoveBox) drag_ = Drag::None;
@@ -142,6 +145,8 @@ void CanvasWidget::commitContentMoveBox()
 
 void CanvasWidget::contentMoveBoxEdited()
 {
+    if (camWorker_) camWorker_->cancel = true;
+    camPending_ = false;
     ++camSerial_;
     hideContentMovePreview();
     update();
@@ -169,9 +174,10 @@ void CanvasWidget::startContentMovePreview()
     if (!in) return;
     const uint64_t serial = camSerial_;
     camWorker_ = std::make_shared<CamWorker>();
-    camWorker_->thread = std::thread([this, serial, in = std::move(*in)] {
+    // Le destructeur du travailleur attend le fil avant de libérer son témoin d'arrêt.
+    camWorker_->thread = std::thread([this, serial, cancel = &camWorker_->cancel, in = std::move(*in)] {
         auto result = std::make_shared<img::Plane>(in.target);
-        const img::Rect changed = img::contentAwareMove(*result, in.selection, in.canvas, in.move, in.keepAlpha, in.sample);
+        const img::Rect changed = img::contentAwareMove(*result, in.selection, in.canvas, in.move, in.keepAlpha, in.sample, cancel);
         QMetaObject::invokeMethod(this, [this, serial, result, changed] { contentMovePreviewDone(serial, result, changed); }, Qt::QueuedConnection);
     });
 }

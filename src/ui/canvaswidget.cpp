@@ -223,9 +223,10 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         if (drag_ == Drag::Paint) {
             drag_ = Drag::None;
             finishPaint(true);
-        } else if (drag_ == Drag::Patch || drag_ == Drag::RedEye || (drag_ == Drag::Gradient && !gradientLive_)) {
+        } else if (drag_ == Drag::Patch) {
+            endPatchDrag();
+        } else if (drag_ == Drag::RedEye || (drag_ == Drag::Gradient && !gradientLive_)) {
             drag_ = Drag::None;
-            patchOffset_ = {};
             update();
         }
     });
@@ -958,6 +959,16 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     }
     if (selectionPreview_.isNull()) {
         paintObjectFinder(p);
+        if (drag_ == Drag::Patch && !contentMoveDrag_.isNull() && !patchOffset_.isNull()) {
+            // Le déplacement est provisoire. Ne pas modifier le calque avant le dépôt.
+            const auto& doc = session_->doc();
+            const QPointF origin(contentMoveOrigin_ + patchOffset_);
+            p.save();
+            p.setClipRect(QRectF(offset_, QSizeF(doc.width() * zoom_, doc.height() * zoom_)), Qt::IntersectClip);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 1.);
+            p.drawImage(QRectF(fromDoc(origin), QSizeF(contentMoveDrag_.size()) * zoom_), displayed(contentMoveDrag_));
+            p.restore();
+        }
         paintSelection(p, exposed);
     } else {
         const auto& doc = session_->doc();
@@ -1556,9 +1567,19 @@ void CanvasWidget::updateCursorShape()
     else setCursor(Qt::CrossCursor);
 }
 
+void CanvasWidget::endPatchDrag()
+{
+    drag_ = Drag::None;
+    patchOffset_ = {};
+    contentMoveDrag_ = {};
+    session_->endContentMovePreview();
+    update();
+}
+
 void CanvasWidget::toolChanged()
 {
     emit infoHintChanged();
+    if (drag_ == Drag::Patch) endPatchDrag();
     if (drag_ == Drag::SelectBrush && tools_->tool != Tool::SelectionBrush) {
         selectBrushStroke_.reset();
         path_.clear();
@@ -2363,6 +2384,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
                 return;
             }
             patchOffset_ = {};
+            if (tools_->tool == Tool::ContentAwareMove) {
+                const bool merged = tools_->patch.moveAllLayers && !session_->grayTarget();
+                contentMoveDrag_ = session_->copyImage(merged, &contentMoveOrigin_);
+            }
             drag_ = Drag::Patch;
             return;
         }
@@ -3523,7 +3548,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             patchPreviewPending_ = true;
             QTimer::singleShot(0, this, [this] {
                 patchPreviewPending_ = false;
-                if (drag_ == Drag::Patch && session_) session_->previewPatch(patchOffset_, tools_->patch);
+                if (drag_ == Drag::Patch && session_ && tools_->tool == Tool::Patch) session_->previewPatch(patchOffset_, tools_->patch);
             });
         }
         update();
@@ -3879,9 +3904,7 @@ void CanvasWidget::pointerRelease()
     switch (was) {
     case Drag::Patch: {
         const QPoint off = patchOffset_;
-        patchOffset_ = {};
-        session_->endContentMovePreview(); // l'aperçu part ; le calcul exact suit
-        update();
+        endPatchDrag(); // le calcul exact repart des pixels d'origine
         if (!off.isNull()) {
             const QString why = session_->grayTarget() ? QString() : formatRefusal(tools_->tool, session_->doc().color.format);
             if (!why.isEmpty()) {
@@ -6368,6 +6391,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     }
     if (isPerspectiveWarping() && drag_ == Drag::PerspectiveWarp) {
         if (e->key() == Qt::Key_Escape) perspectiveCancelDrag();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && drag_ == Drag::Patch) {
+        endPatchDrag();
         return;
     }
     if (e->key() == Qt::Key_Escape && drag_ == Drag::Gradient) { // #17522

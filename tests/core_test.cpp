@@ -10613,6 +10613,22 @@ static void testContentMove()
     green.pixels.fillRect({400, 0, 400, 600}, {40, 160, 60, 255});
     board(green);
     const img::Mask sel = img::Mask::rect(800, 600, {120, 120, 40, 40});
+    // Annuler après le dépôt, pendant la lecture de l'ancienne zone. Aucun des deux
+    // changements partiels ne doit atteindre le calque.
+    {
+        img::Plane work = green;
+        int visits = 0;
+        std::atomic<bool> stop{false};
+        const img::PixelSource source = [&](int x, int y) {
+            if (x == 93 && y == 80 && ++visits == 2) stop = true;
+            return green.pixelAt(x, y);
+        };
+        CHECK(img::contentAwareMove(work, sel, canvas, {.dx = 460, .dy = 280, .margin = 48}, false, source, &stop).empty());
+        CHECK(stop.load());
+        CHECK(work.pixelAt(600, 420) == green.pixelAt(600, 420));
+        CHECK(work.pixelAt(140, 140) == green.pixelAt(140, 140));
+        CHECK(img::contentAwareMove(work, sel, canvas, {.dx = 460, .extend = true}, false, {}, &stop).empty());
+    }
     const std::pair<int, int> middle[] = {{590, 200}, {595, 200}, {600, 60}, {605, 60}, {610, 200}};
     for (const int color : {0, 10}) {
         img::Layer l = green;

@@ -706,9 +706,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Select all color channels to use Color Replacement.
 - Content-Aware fill (multi-scale PatchMatch, after PhotoCraft): Edit › Fill › Content-Aware, Spot Healing Brush
   (its default type) and the Patch tool
-- Content-Aware Move: drag a selection; its old place is filled from its surroundings (Move) or kept (Extend).
-  Transform On Drop: a box on the dropped patch scales and rotates it, with a preview once the box rests; Enter or ✓
-  applies, Esc cancels the whole move. In narrow windows, use the arrows to scroll through the settings.
+- Content-Aware Move. The selected pixels follow the pointer. Esc cancels the drag in both Content-Aware Move
+  and Patch. On drop, Move fills the original area from its surroundings. Extend keeps the original in place.
+  With Transform On Drop, use the box to resize or rotate the content. Adjusting the box cancels the previous
+  preview calculation. Enter or ✓ applies the move, Esc cancels it. In narrow windows, use the arrows to scroll.
   Cancel and Commit stay visible on the right.
 - Remove: pending strokes, add and subtract, adjustable overlay, result on a new layer
 

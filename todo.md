@@ -18,16 +18,20 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 71
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 73
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Déplacement basé sur le contenu.**
 
-- [ ] Montrer les pixels sélectionnés sous le pointeur pendant le glisser
-      et permettre d’annuler le geste avec Échap.
+- [ ] Pour les grandes sélections, afficher d’abord une version réduite
+      de l’aperçu de transformation, puis la remplacer par le calcul exact.
 
 ### Depuis la version 0.30.0
+
+- [x] Déplacement basé sur le contenu. Les pixels suivent le pointeur et
+      Échap annule le glisser. Les calculs dépassés sont interrompus dans
+      Transformer en cas de dépôt. Vérifications en séries 72 et 73.
 
 - [x] Pièce. Raccord de lumière accéléré pour l’aperçu des grandes sélections
       et texture à pleine résolution. Vérifications en série 71.
@@ -561,11 +565,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       La texture et le masque restent à pleine résolution. Calcul exact au dépôt.
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
       PhotoCraft
-- [ ] Déplacement selon le contenu › Transformer en cas de dépôt : l'aperçu de la boîte se calcule toujours en pleine
-      résolution avec la marge réduite de PhotoCraft (48 px), sans son passage grossier puis exact pour une sélection de
-      plus de 256 × 256 pixels (la réduction de la zone et de la sélection n'est pas portée) ; un aperçu en cours n'est
-      pas interrompu (le calcul n'a pas d'arrêt : il finit, puis est écarté) ; pas de copie des pixels sous le pointeur
-      pendant le glisser (seul le contour suit, comme pour la Pièce)
+- [x] Déplacement basé sur le contenu. Copie sous le pointeur, annulation du glisser
+      et interruption de l’aperçu quand le cadre de transformation change.
+- [ ] Transformer en cas de dépôt. L’aperçu utilise encore la pleine résolution avec une marge de 48 px.
+      Restent la première passe réduite et le calcul exact pour les sélections dépassant 256 × 256 pixels.
 - [x] Échantillonnage de couleur. La pipette et les points partagent leur taille, indépendante de la
       Baguette magique. Les points suivent la perspective du recadrage et les changements de géométrie
       s’annulent avec l’image. Déplacer un point seul ne crée pas d’étape d’historique.
@@ -4126,6 +4129,23 @@ PhotoCraft. Le résultat interpolé s’ajoute à la texture source d’origine.
   calcul complet est d’un niveau sur 255. Pour la mire de 1 024 pixels,
   les médianes de trois passages sur la machine de test sont de 59 ms
   en aperçu et 493 ms au calcul complet.
+
+**Série 72.** Déplacement basé sur le contenu. Les pixels de la sélection
+suivent le pointeur sans modifier le document. L’aperçu tient compte du masque
+et du choix d’échantillonner tous les calques. Échap restaure aussi la zone
+d’origine pendant un glisser avec la Pièce.
+
+- Le test lit les pixels affichés sur la toile et ceux du calque pendant le
+  geste, annule, recommence et vérifie le dépôt. L’historique reste intact
+  jusqu’à la validation.
+
+**Série 73.** Transformer en cas de dépôt. Modifier ou fermer le cadre interrompt
+la recherche de textures et le remplissage de l’ancienne position. Les deux
+modifications restent provisoires jusqu’au terme du calcul.
+
+- Le test interrompt la lecture de la zone d’origine après la pose sur la cible.
+  Les deux zones conservent leurs pixels. Un calcul annulé avant de commencer
+  n’écrit rien non plus.
 
 ### PSD et PSB, ce qui reste
 

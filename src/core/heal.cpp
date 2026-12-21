@@ -1047,14 +1047,22 @@ ContentMoveCheck checkContentMove(const Mask& selection, Rect canvas, const Cont
 }
 
 Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const ContentMove& move, bool keepAlpha,
-                      const PixelSource& sample)
+                      const PixelSource& sample, const std::atomic<bool>* cancel)
 {
+    const auto stopped = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+    if (stopped()) return {};
     MovePlan plan;
     if (planMove(selection, canvas, move, plan) != ContentMoveCheck::Ok) return {};
     const Rect area = plan.area;
     const auto chosen = [&](int x, int y) { return area.contains(x, y) && selection.at(x, y) > 0; };
     const auto landed = [&](int x, int y) { return landsAt(plan, selection, move, x, y); };
     const Plane before = layer;
+    Plane work = layer;
+    const auto finish = [&](Rect damage) {
+        if (stopped()) return Rect{};
+        layer.pixels = std::move(work.pixels);
+        return damage;
+    };
     const Canvas px(layer);
     const size_t ch = px.channels(), alpha = ch - 1;
     const PixelSource from = sample ? sample : PixelSource::of(before);
@@ -1080,15 +1088,19 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
             Rect src = mappedPixelBounds(*plan.inv, around).intersected(margin).intersected(canvas);
             if (src.empty()) src = area;
             std::vector<float> source(static_cast<size_t>(src.w) * src.h * ch);
-            for (int y = 0; y < src.h; ++y)
+            for (int y = 0; y < src.h; ++y) {
+                if (stopped()) return {};
                 for (int x = 0; x < src.w; ++x) read(src.x + x, src.y + y, &source[(static_cast<size_t>(y) * src.w + x) * ch]);
+            }
+            if (stopped()) return {};
             content = resampleContent(source, src, ch, *plan.inv, win);
             // La couleur de la bande du bord est mélangée selon l'alpha : les voisins transparents n'y mettent rien
             if (move.structure >= 3) bandColour = resampleContent(source, src, ch, *plan.inv, win, static_cast<int>(alpha));
         }
         std::vector<uint8_t> moved(n), allowed(n);
         int bx0 = w, by0 = h, bx1 = 0, by1 = 0;
-        for (int y = 0; y < h; ++y)
+        for (int y = 0; y < h; ++y) {
+            if (stopped()) return {};
             for (int x = 0; x < w; ++x) {
                 const size_t i = static_cast<size_t>(y) * w + x;
                 const int X = win.x + x, Y = win.y + y;
@@ -1098,6 +1110,8 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 if (!(moved[i] = landed(X, Y))) continue;
                 bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x + 1), by1 = std::max(by1, y + 1);
             }
+        }
+        if (stopped()) return {};
         const std::vector<float>& kept = bandColour.empty() ? content : bandColour;
         const int bandWidth = contentMoveBand(move.structure, std::min(bx1 - bx0, by1 - by0));
         const std::vector<uint8_t> core = erode(w, h, moved, bandWidth);
@@ -1116,7 +1130,8 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
             img[i * ch + alpha] = content[i * ch + alpha];
         }
         if (any) {
-            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed);
+            const std::vector<float> filled = fillFromContent(w, h, static_cast<int>(ch), img, band, ColorFit::amount(move.color), kMoveSeed, &allowed, cancel);
+            if (filled.empty() || stopped()) return {};
             // Structure 3 et plus : la bande garde une part du contenu, 8 % par pixel de profondeur
             std::vector<int> depth(n, 0);
             if (move.structure >= 3)
@@ -1135,17 +1150,20 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
                 img[i * ch + alpha] = filled[i * ch + alpha];
             }
         }
-        changed = replacePixels(layer, win, img, moved, keepAlpha);
+        if (stopped()) return {};
+        changed = replacePixels(work, win, img, moved, keepAlpha);
     }
-    if (move.extend) return changed;
+    if (move.extend) return finish(changed);
+    if (stopped()) return {};
     // L'ancienne place, là où le contenu n'est pas retombé : remplie sans puiser dans le contenu posé
     const Rect win = moveWindow(area, canvas, move.margin);
     const size_t n = static_cast<size_t>(win.w) * win.h;
     std::vector<float> img(n * ch), posed(n * ch);
-    px.read(layer, win, posed.data());
+    px.read(work, win, posed.data());
     std::vector<uint8_t> hole(n), allowed(n);
     bool any = false;
-    for (int y = 0; y < win.h; ++y)
+    for (int y = 0; y < win.h; ++y) {
+        if (stopped()) return {};
         for (int x = 0; x < win.w; ++x) {
             const size_t i = static_cast<size_t>(y) * win.w + x;
             const int X = win.x + x, Y = win.y + y;
@@ -1156,8 +1174,11 @@ Rect contentAwareMove(Plane& layer, const Mask& selection, Rect canvas, const Co
             allowed[i] = !on;
             any = any || hole[i];
         }
-    if (!any) return changed;
-    return changed.united(replacePixels(layer, win, fillFromContent(win.w, win.h, static_cast<int>(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed), hole, keepAlpha));
+    }
+    if (!any) return finish(changed);
+    const auto filled = fillFromContent(win.w, win.h, int(ch), img, hole, ColorFit::standard(), kMoveSeed, &allowed, cancel);
+    if (filled.empty() || stopped()) return {};
+    return finish(changed.united(replacePixels(work, win, filled, hole, keepAlpha)));
 }
 
 Mask contentMoveSelection(const Mask& selection, Rect canvas, const ContentMove& move)

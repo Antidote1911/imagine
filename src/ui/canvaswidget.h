@@ -1091,6 +1091,9 @@ private:
     void removeFinish(bool alt);
     void paintRemove(QPainter& p);
     void removeChanged();
+    void endPatchDrag();
+    QImage contentMoveDrag_;
+    QPoint contentMoveOrigin_;
     QPoint patchOffset_; // outil Pièce : décalage de la sélection glissée, en pixels du document
     bool patchPreviewPending_ = false; // un aperçu de la Pièce attend son tour (les mouvements se regroupent)
     enum class RulerPart { Start, End, Protractor } rulerPart_ = RulerPart::End;

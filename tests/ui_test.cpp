@@ -8340,6 +8340,13 @@ private slots:
         QTest::mouseMove(canvas, at(340));
         QTRY_COMPARE(red(340), 230);
         QCOMPARE(s->history().index(), before);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(340));
+        QCOMPARE(red(340), 100);
+        QCOMPARE(s->history().index(), before);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(120));
+        QTest::mouseMove(canvas, at(340));
+        QTRY_COMPARE(red(340), 230);
         QTest::mouseMove(canvas, at(400));
         QTRY_COMPARE(red(400), 230);
         QCOMPARE(red(340), 100);
@@ -8373,9 +8380,29 @@ private slots:
         w.setTool(Tool::ContentAwareMove);
         w.tools().patch.transformOnDrop = false; // le dépôt déplace tout de suite (la boîte : contentMoveTransform)
         const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        w.command(QStringLiteral("window.panel.contextualTaskBar"))->setChecked(false);
+        canvas->fitToWindow();
+        const auto displayedRed = [&](int x) { return canvas->grab().toImage().pixelColor(at(x, 55)).red(); };
+        const int before = s->history().index();
+        QVERIFY(displayedRed(95) < 120);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(45, 55));
+        QTest::mouseMove(canvas, at(95, 55));
+        QTRY_VERIFY(displayedRed(95) > 200);
+        QCOMPARE(d.layer(0).pixelAt(95, 55).r, 90);
+        QCOMPARE(s->history().index(), before);
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(95, 55));
+        QTRY_VERIFY(displayedRed(95) < 120);
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(d.selection().at(45, 55) > 0);
         QTest::mousePress(canvas, Qt::LeftButton, {}, at(45, 55));
         QTest::mouseMove(canvas, at(95, 55));
         QTest::mouseMove(canvas, at(145, 55));
+        QTRY_VERIFY(displayedRed(145) > 200);
+        QVERIFY(displayedRed(95) < 120);
+        QCOMPARE(d.layer(0).pixelAt(145, 55).r, 90);
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            canvas->grab().save(dir + QStringLiteral("/deplacement-contenu.png"));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(145, 55));
         QCOMPARE(s->history().label(s->history().index()), QStringLiteral("Déplacement basé sur le contenu"));
         // La tache est partie de sa place, elle est à l'endroit visé, la sélection l'a suivie

@@ -48,6 +48,6 @@ std::vector<float> completeContent(int w, int h, int ch, const std::vector<float
 // Le remplissage d'après le contenu des commandes : avec l'adaptation par défaut et toute la fenêtre pour source, des
 // pièces de 11 × 11 (elles gardent la phase des bandes) ; membrane s'il n'y a rien à recopier.
 std::vector<float> fillFromContent(int w, int h, int ch, const std::vector<float>& img, const std::vector<uint8_t>& hole, ColorFit fit, uint64_t seed,
-                                   const std::vector<uint8_t>* source = nullptr);
+                                   const std::vector<uint8_t>* source = nullptr, const std::atomic<bool>* cancel = nullptr);
 
 } // namespace img
