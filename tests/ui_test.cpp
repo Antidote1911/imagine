@@ -5664,6 +5664,95 @@ private slots:
     }
 
     // Menu du panneau Styles : vues, Nouveau groupe…, Charger… et Enregistrer… (.asl), groupes gardés
+    void stylesPanelGrid()
+    {
+        auto& library = StyleLibrary::instance();
+        library.resetForTests();
+        const auto key = QStringLiteral("styles/gridView");
+        QSettings settings;
+        const auto saved = settings.value(key);
+        settings.remove(key);
+        const auto restore = qScopeGuard([&] {
+            library.resetForTests();
+            if (saved.isValid()) settings.setValue(key, saved);
+            else settings.remove(key);
+        });
+        auto preset = library.groups().front().items.front();
+        preset.name = "Ciel de nuit";
+        library.add(preset);
+        StylePicker picker;
+        picker.resize(340, 450);
+        picker.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&picker));
+        QMenu menu;
+        picker.fillMenu(menu);
+        auto* gridAction = menu.findChild<QAction*>("stylesGridView");
+        auto* listAction = menu.findChild<QAction*>("stylesListView");
+        auto* grid = picker.findChild<QListWidget*>("styleGrid");
+        auto* filter = picker.findChild<QComboBox*>("styleGridGroup");
+        auto* tree = picker.findChild<QTreeWidget*>();
+        auto* remove = picker.findChild<QToolButton*>("deleteStyle");
+        QVERIFY(gridAction && listAction && grid && filter && tree && remove);
+        QVERIFY(gridAction->isEnabled() && listAction->isChecked() && grid->isHidden());
+        gridAction->trigger();
+        QTRY_VERIFY(grid->isVisible() && filter->isVisible() && tree->isHidden());
+        QVERIFY(gridAction->isChecked() && !listAction->isChecked());
+        QCOMPARE(filter->count(), int(library.groups().size()) + 1);
+        QCOMPARE(filter->currentIndex(), 0);
+        QVERIFY(grid->count() > 2);
+        QTRY_VERIFY(grid->visualItemRect(grid->item(1)).x() > grid->visualItemRect(grid->item(0)).x());
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            picker.grab().save(dir + QStringLiteral("/styles-grille.png"));
+        int clicks = 0;
+        QString name;
+        bool additive = false;
+        connect(&picker, &StylePicker::chosen, &picker, [&](const img::StylePreset& style, bool add) {
+            ++clicks;
+            additive = add;
+            name = QString::fromStdString(style.name);
+        });
+        filter->setCurrentIndex(filter->count() - 1);
+        QCOMPARE(grid->count(), 1);
+        QCOMPARE(grid->item(0)->data(Qt::AccessibleTextRole).toString(), QStringLiteral("Ciel de nuit"));
+        QVERIFY(!grid->item(0)->icon().isNull());
+        QTest::mouseClick(grid->viewport(), Qt::LeftButton, {}, grid->visualItemRect(grid->item(0)).center());
+        QCOMPARE(clicks, 1);
+        QVERIFY(!additive);
+        QCOMPARE(name, QStringLiteral("Ciel de nuit"));
+        QVERIFY(remove->isEnabled() && picker.selectedStyle());
+        listAction->trigger();
+        QVERIFY(tree->isVisible() && !grid->isVisible());
+        QCOMPARE(tree->currentItem()->text(0), name);
+        gridAction->trigger();
+        QVERIFY(grid->currentItem() && grid->currentItem()->toolTip().endsWith(name));
+        QCOMPARE(clicks, 1);
+        {
+            StylePicker again;
+            QVERIFY(!again.findChild<QListWidget*>("styleGrid")->isHidden());
+            StylePicker dialog(nullptr, false);
+            QVERIFY(dialog.findChild<QListWidget*>("styleGrid")->isHidden());
+        }
+        grid->setFocus();
+        QTRY_VERIFY(grid->hasFocus());
+        QTimer::singleShot(0, &picker, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue(QStringLiteral("Clair de lune"));
+                dialog->accept();
+            }
+        });
+        QTest::keyClick(grid, Qt::Key_F2);
+        QVERIFY(grid->currentItem());
+        QCOMPARE(grid->currentItem()->data(Qt::AccessibleTextRole).toString(), QStringLiteral("Clair de lune"));
+        QVERIFY(picker.selectedStyle());
+        QCOMPARE(picker.selectedStyle()->name, std::string("Clair de lune"));
+        remove->click();
+        QVERIFY(!picker.selectedStyle());
+        QVERIFY(!remove->isEnabled());
+        QCOMPARE(filter->currentIndex(), 0);
+        QVERIFY(grid->count() > 1);
+        QCOMPARE(clicks, 1);
+    }
+
     void stylesPanelRename()
     {
         auto& library = StyleLibrary::instance();

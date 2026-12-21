@@ -5,7 +5,9 @@
 
 #include "core/psd/asl.h"
 
+#include <QActionGroup>
 #include <QApplication>
+#include <QComboBox>
 #include <QCheckBox>
 #include <QDialog>
 #include <QFile>
@@ -16,7 +18,9 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
@@ -317,7 +321,7 @@ std::optional<NewStyle> askNewStyle(QWidget* parent, const QString& name, const 
     return NewStyle{field->text().trimmed(), effects->isChecked(), blending->isChecked()};
 }
 
-StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
+StylePicker::StylePicker(QWidget* parent, bool panel) : QWidget(parent)
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -327,6 +331,24 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
     tree_->setIconSize(QSize(32, 32));
     tree_->setIndentation(14);
     root->addWidget(tree_, 1);
+    groupFilter_ = new QComboBox;
+    groupFilter_->setObjectName(QStringLiteral("styleGridGroup"));
+    groupFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    groupFilter_->setAccessibleName(tr("Groupe de styles"));
+    root->addWidget(groupFilter_);
+    grid_ = new QListWidget;
+    grid_->setObjectName(QStringLiteral("styleGrid"));
+    grid_->setViewMode(QListView::IconMode);
+    grid_->setMovement(QListView::Static);
+    grid_->setResizeMode(QListView::Adjust);
+    grid_->setIconSize({42, 42});
+    grid_->setGridSize({52, 52});
+    grid_->setUniformItemSizes(true);
+    grid_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    grid_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    root->addWidget(grid_, 1);
+    grid_->hide();
+    groupFilter_->hide();
     auto* foot = new QHBoxLayout;
     foot->setContentsMargins(6, 0, 6, 4);
     foot->addStretch();
@@ -354,6 +376,18 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
     rename->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     rename->setEnabled(false);
     tree_->addAction(rename);
+    grid_->addAction(rename);
+    groupFilter_->addAction(rename);
+    grid_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(grid_, &QListWidget::customContextMenuRequested, this, [this, rename](QPoint pos) {
+        auto* item = grid_->itemAt(pos);
+        if (!item) return;
+        grid_->setCurrentItem(item);
+        if (!rename->isEnabled()) return;
+        QMenu menu(this);
+        menu.addAction(rename);
+        menu.exec(grid_->viewport()->mapToGlobal(pos));
+    });
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this, rename](QPoint pos) {
         auto* item = tree_->itemAt(pos);
@@ -365,7 +399,7 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
         menu.exec(tree_->viewport()->mapToGlobal(pos));
     });
     connect(rename, &QAction::triggered, this, [this] {
-        auto* item = tree_->currentItem();
+        auto* item = groupFilter_->hasFocus() ? tree_->topLevelItem(groupFilter_->currentIndex() - 1) : tree_->currentItem();
         if (!item) return;
         auto* parent = item->parent();
         const int group = tree_->indexOfTopLevelItem(parent ? parent : item);
@@ -380,6 +414,10 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
         if (!row) return;
         row->setExpanded(expanded);
         tree_->setCurrentItem(index < 0 ? row : row->child(index));
+        if (!grid_->isHidden()) {
+            if (index < 0) groupFilter_->setCurrentIndex(group + 1);
+            else rebuildGrid();
+        }
     });
     connect(tree_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         const QVariant v = item->data(0, Qt::UserRole);
@@ -398,6 +436,63 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
         if (v.isValid()) StyleLibrary::instance().remove(v.toPoint().x(), v.toPoint().y());
     });
     remove_->setEnabled(false);
+    // La liste reste la référence pour la sélection, la suppression et l'export.
+    connect(groupFilter_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        tree_->setCurrentItem(index > 0 ? tree_->topLevelItem(index - 1) : nullptr);
+        rebuildGrid();
+    });
+    connect(grid_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item) {
+        if (!item) return;
+        const QPoint at = item->data(Qt::UserRole).toPoint();
+        if (auto* group = tree_->topLevelItem(at.x())) tree_->setCurrentItem(group->child(at.y()));
+    });
+    connect(grid_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        const QPoint at = item->data(Qt::UserRole).toPoint();
+        choose(at.x(), at.y(), QApplication::keyboardModifiers() & Qt::ShiftModifier);
+    });
+    if (panel) showGrid(QSettings().value(QStringLiteral("styles/gridView"), false).toBool());
+}
+
+void StylePicker::showGrid(bool enabled)
+{
+    tree_->setVisible(!enabled);
+    groupFilter_->setVisible(enabled);
+    grid_->setVisible(enabled);
+    if (enabled) {
+        if (auto* item = tree_->currentItem(); item && (item->parent() ? groupFilter_->currentIndex() > 0 : item->isSelected())) {
+            const QSignalBlocker block(groupFilter_);
+            groupFilter_->setCurrentIndex(tree_->indexOfTopLevelItem(item->parent() ? item->parent() : item) + 1);
+        }
+        rebuildGrid();
+    } else if (auto* item = tree_->currentItem()) {
+        if (item->parent()) item->parent()->setExpanded(true);
+        tree_->scrollToItem(item);
+    }
+}
+
+void StylePicker::rebuildGrid()
+{
+    const QSignalBlocker block(grid_);
+    grid_->clear();
+    const auto* selected = tree_->currentItem();
+    const int filter = groupFilter_->currentIndex() - 1;
+    const auto& groups = StyleLibrary::instance().groups();
+    for (int group = 0; group < tree_->topLevelItemCount(); ++group) {
+        if (filter >= 0 && filter != group) continue;
+        auto* row = tree_->topLevelItem(group);
+        for (int i = 0; i < row->childCount(); ++i) {
+            auto* entry = row->child(i);
+            // Garder les vignettes jusqu'à la prochaine modification de la bibliothèque.
+            if (!entry->data(0, Qt::UserRole + 1).isValid())
+                entry->setData(0, Qt::UserRole + 1, styleIcon(groups[size_t(group)].items[size_t(i)], 42));
+            auto* item = new QListWidgetItem(entry->data(0, Qt::UserRole + 1).value<QIcon>(), QString(), grid_);
+            item->setData(Qt::UserRole, entry->data(0, Qt::UserRole));
+            item->setData(Qt::AccessibleTextRole, entry->text(0));
+            item->setToolTip(row->text(0) + QStringLiteral(" › ") + entry->text(0));
+            if (entry == selected) grid_->setCurrentItem(item);
+        }
+    }
+    if (grid_->currentItem()) grid_->scrollToItem(grid_->currentItem());
 }
 
 std::optional<img::StylePreset> StylePicker::selectedStyle() const
@@ -419,11 +514,19 @@ void StylePicker::fillMenu(QMenu& menu)
     QAction* grid = menu.addAction(tr("Vue en grille"));
     grid->setObjectName(QStringLiteral("stylesGridView"));
     grid->setCheckable(true);
-    grid->setEnabled(false); // le panneau est une liste (écart noté dans todo.md)
+    grid->setChecked(!grid_->isHidden());
     QAction* list = menu.addAction(tr("Vue en liste"));
     list->setObjectName(QStringLiteral("stylesListView"));
     list->setCheckable(true);
-    list->setChecked(true);
+    list->setChecked(grid_->isHidden());
+    auto* views = new QActionGroup(&menu);
+    views->addAction(grid);
+    views->addAction(list);
+    connect(views, &QActionGroup::triggered, this, [this, grid](QAction* selected) {
+        const bool enabled = selected == grid;
+        QSettings().setValue(QStringLiteral("styles/gridView"), enabled);
+        showGrid(enabled);
+    });
     menu.addSeparator();
     QAction* group = menu.addAction(tr("Nouveau groupe…"));
     group->setObjectName(QStringLiteral("stylesNewGroup"));
@@ -480,10 +583,16 @@ void StylePicker::rebuild()
     for (int g = 0; g < tree_->topLevelItemCount(); ++g)
         if (tree_->topLevelItem(g)->isExpanded()) open.insert(tree_->topLevelItem(g)->text(0));
     const bool first = tree_->topLevelItemCount() == 0;
+    const QSignalBlocker block(groupFilter_);
+    const QString name = groupFilter_->currentIndex() > 0 ? groupFilter_->currentText() : QString();
+    groupFilter_->clear();
+    groupFilter_->addItem(tr("Tous les styles"));
     tree_->clear();
     const auto& groups = StyleLibrary::instance().groups();
     for (size_t g = 0; g < groups.size(); ++g) {
         auto* group = new QTreeWidgetItem(tree_, {QString::fromStdString(groups[g].name)});
+        groupFilter_->addItem(group->text(0));
+        if (!name.isEmpty() && group->text(0) == name) groupFilter_->setCurrentIndex(int(g) + 1);
         group->setFlags(StyleLibrary::instance().isUser(int(g)) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::ItemIsEnabled);
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::StylePreset& s = groups[g].items[i];
@@ -493,6 +602,7 @@ void StylePicker::rebuild()
         }
         group->setExpanded(first ? g == 0 : open.contains(group->text(0)) || g + 1 == groups.size());
     }
+    if (!grid_->isHidden()) rebuildGrid();
 }
 
 void StylePicker::choose(int group, int index, bool add)

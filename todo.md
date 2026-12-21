@@ -22,9 +22,14 @@ correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La versio
 est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Panneau Styles.**
+**Prochain point photo — Repères.**
 
-- [ ] Proposer la vue en grille et conserver la vue choisie à la prochaine ouverture.
+- [ ] Sélectionner plusieurs repères avec Ctrl + clic et l’outil Déplacement.
+
+### Depuis la version 0.31.0
+
+- [x] Panneau Styles. Parcourir les vignettes en grille et filtrer par groupe.
+      Imagine mémorise le choix entre grille et liste. Vérifications en série 77.
 
 ### Version 0.31.0
 
@@ -542,11 +547,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Les barres de défilement recouvrent le bord de la vue au lieu d'être à côté.
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
-      propres dessins, pas ceux de Photoshop) ; présentation en liste seulement (« Vue en grille » grisée dans le menu
-      du panneau) ; groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
+      propres dessins, pas ceux de Photoshop). Groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
       (`.asl`, `core/psd/asl.h` avec importation des motifs). La boîte ne propose que des contours prédéfinis. Le biseau ciselé n’a pas les bords nets au
       sous-pixel de PhotoCraft. Les contours de calques vectoriels ne sont pas traités comme des tracés.
-- [x] Renommage des groupes et des styles de l’utilisateur dans le panneau Styles.
+- [x] Panneau Styles. Vue en grille avec filtre par groupe, vue en liste et
+      renommage des groupes et des styles de l’utilisateur.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
       « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
 - [ ] Règles et repères : les règles sont dessinées par-dessus la vue (dans Photoshop, elles la bordent) ; pas de
@@ -4186,6 +4191,15 @@ sélection dans la liste. Un nom déjà pris reçoit un numéro comme à l’imp
 - Les tests vérifient les noms accentués, les homonymes, le refus d’un nom vide,
   l’annulation, la protection des styles fournis et les données enregistrées.
   Renommer un style ne l’applique pas au document.
+
+**Série 77.** Vue en grille du panneau Styles. Le menu bascule entre grille
+et liste. Les vignettes se répartissent selon la largeur du panneau.
+Le filtre propose tous les styles ou un groupe. La boîte Style de calque
+garde sa liste indépendante du choix du panneau.
+
+- Le test passe de la liste à la grille, filtre un groupe, applique un style,
+  change de vue, vérifie la mémorisation à la réouverture, renomme le style
+  avec F2 et le supprime. Changer de vue ne réapplique pas le style.
 
 ### PSD et PSB, ce qui reste
 

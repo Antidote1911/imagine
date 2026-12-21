@@ -12,6 +12,8 @@
 
 #include <optional>
 
+class QComboBox;
+class QListWidget;
 class QMenu;
 class QToolButton;
 class QTreeWidget;
@@ -62,7 +64,7 @@ std::optional<NewStyle> askNewStyle(QWidget* parent, const QString& name, const 
 class StylePicker : public QWidget {
     Q_OBJECT
 public:
-    explicit StylePicker(QWidget* parent = nullptr);
+    explicit StylePicker(QWidget* parent = nullptr, bool panel = true);
     void choose(int group, int index, bool add); // pour les tests
     void setStyleable(bool on);                  // un calque actif peut-il recevoir un style
     std::optional<img::StylePreset> selectedStyle() const; // style choisi dans la liste
@@ -76,6 +78,10 @@ signals:
 
 private:
     void rebuild();
+    void rebuildGrid();
+    void showGrid(bool enabled);
     QTreeWidget* tree_;
+    QComboBox* groupFilter_;
+    QListWidget* grid_;
     QToolButton *clear_, *add_, *remove_;
 };

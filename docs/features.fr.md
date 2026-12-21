@@ -372,6 +372,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vers l’extérieur. Le relief reste visible même à 0 % d’opacité du contour.
 - Les lueurs interne et externe en mode Précise arrondissent la largeur de la partie pleine au pixel
   le plus proche. Le bruit de la lueur externe varie dans les limites du curseur et s’atténue au bord.
+- Dans le menu du panneau Styles, choisissez **Vue en grille** pour parcourir les vignettes.
+  Vous pouvez afficher tous les styles ou filtrer par groupe. Le survol indique le groupe et le nom du style.
+  **Vue en liste** retrouve le style sélectionné. Imagine conserve la vue choisie au prochain démarrage.
 - Dans le panneau Styles, sélectionnez un de vos styles ou groupes, puis appuyez sur F2
   ou choisissez **Renommer…** dans le menu contextuel. Imagine ajoute un numéro si le nom existe déjà.
 - Dans Style de calque, **Définir par défaut** mémorise les réglages de l’effet courant, même après

@@ -1056,7 +1056,7 @@ void LayerStyleDialog::buildPages()
     // --- Styles : un clic remplace les effets et les options de fusion par ceux du style (Maj : les ajoute)
     {
         QVBoxLayout* v = page(kStyles, tr("Styles"));
-        auto* picker = new StylePicker;
+        auto* picker = new StylePicker(nullptr, false);
         picker->setObjectName(QStringLiteral("dialogStyles"));
         v->addWidget(picker, 1);
         connect(picker, &StylePicker::chosen, this, [this](const img::StylePreset& preset, bool add) {

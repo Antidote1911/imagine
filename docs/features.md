@@ -336,6 +336,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   remains visible even at 0% stroke opacity.
 - Precise inner and outer glows round the width of the solid area to the nearest pixel. Outer Glow noise
   stays within the selected amount and tapers off at the edge.
+- Choose **Grid View** in the Styles panel menu to browse thumbnails. Show all styles or filter
+  by group. Hover over a style to see its group and name. **List View** keeps the current selection.
+  Imagine remembers your view the next time it starts.
 - In the Styles panel, select one of your styles or groups and press F2, or right-click it and
   choose **Rename…**. Imagine adds a number if the name is already in use.
 - In Layer Style, **Make Default** saves the settings for the current effect across restarts.
