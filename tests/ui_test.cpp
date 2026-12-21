@@ -28227,6 +28227,50 @@ private slots:
         QCOMPARE(QString::fromStdString(s->history().label(s->history().index())), QStringLiteral("Symétrie"));
     }
 
+    void stationarySelectionEdges()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 200, false);
+        auto* s = c->session();
+        w.setTool(Tool::Move);
+        c->zoomActual();
+        c->centerOn({160, 100});
+        const int shape = s->newShapeLayer(img::rectShape(20, 20, 80, 90), {200, 30, 0, 255}, QStringLiteral("Rectangle"));
+        s->combineSelection(img::Mask::rect(320, 200, {40, 35, 40, 55}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        const auto bounds = s->doc().selection().bounds();
+        const auto edge = [&](bool visible) {
+            auto extras = c->extras();
+            extras.selectionEdges = visible;
+            c->setExtras(extras);
+            QImage overlay(c->size(), QImage::Format_ARGB32_Premultiplied);
+            overlay.fill(Qt::transparent);
+            QPainter p(&overlay);
+            c->paintOverlay(p, c->rect());
+            p.end();
+            return overlay.copy(QRect(c->fromDoc({40, 62}).toPoint() - QPoint(5, 5), QSize(11, 11)));
+        };
+        const auto initial = edge(true);
+        QVERIFY(initial != edge(false));
+        QVERIFY(c->beginTransform());
+        QVERIFY(!s->transformingSelection());
+        w.tools().transform.x += 130;
+        const auto stationary = edge(true);
+        QVERIFY(stationary != edge(false));
+        QTRY_VERIFY_WITH_TIMEOUT(edge(true) != stationary, 800);
+        c->commitTransform();
+        QCOMPARE(s->doc().selection().bounds(), bounds);
+        QCOMPARE(s->doc().layer(shape).vmask->path.controlBounds()->at(0), 150.);
+        s->undo();
+        QVERIFY(c->beginTransform(CanvasWidget::TransformMode::Warp));
+        const auto warped = edge(true);
+        QVERIFY(warped != edge(false));
+        c->cancelTransform();
+        QCOMPARE(s->doc().selection().bounds(), bounds);
+    }
+
     void transformedSelectionEdges()
     {
         MainWindow w;

@@ -344,7 +344,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     connect(&antsTimer_, &QTimer::timeout, this, [this] {
         antsPhase_ = (antsPhase_ + 1) & 7;
         if (!isVisible()) return;
-        if (isTransforming() || camBox_) {
+        if (session_->transformingSelection() || camBox_) {
             if (extras_.selectionEdges && !transformedAnts_.isEmpty()) update(transformedAnts_);
         } else updateSelectionArea();
     });
@@ -1001,6 +1001,8 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed)
     paintArtboardPasteboard(p);
     if (isTransforming()) {
         paintTransform(p);
+        // Une forme ou un groupe se transforme en entier. La sélection de pixels reste sur place.
+        if (!session_->transformingSelection() && session_->doc().hasSelection()) paintSelection(p, exposed);
         return;
     }
     if (camBox_) {

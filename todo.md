@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Transformation manuelle.**
+**Prochain point photo — Plume libre.**
 
-- [ ] Vérifier l’aperçu d’une transformation sur un calque de forme
-      lorsqu’une sélection de pixels est active.
+- [ ] Activer le mode magnétique pour suivre les bords d’une image.
 
 ### Depuis la version 0.34.0
+
+- [x] Transformation manuelle et Déformation. Le contour de la sélection
+      reste visible quand la forme se déplace. Vérifications en série 134.
 
 - [x] Aligner les bords. Rendu sur la grille des pixels avec conservation du
       tracé d’origine. Vérifications en série 133.
@@ -926,7 +928,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Panneau Formes. Déposer une forme prédéfinie sur l’image.
 - [x] Panneau Formes. Renommer, supprimer une forme ou un groupe.
 - [x] Panneau Formes. Créer un groupe et réordonner les formes.
-- [ ] L’aperçu d’une transformation manuelle ignore la sélection.
+- [x] L’aperçu de transformation projette la sélection de pixels quand elle
+      se déplace et la maintient en place avec une forme ou un groupe.
 - [x] Sélection directe. Rectangle de sélection des points et déplacement
       des ancrages au clavier.
 - [x] Tracés. « Aligner les bords » pour les calques de forme.
@@ -5035,6 +5038,16 @@ Dans les autres cas, la première est la table composite.
   prémultiplication, les quatre rectangles alignés sans tirets sont identiques
   au rendu de PhotoCraft. Sur l’ensemble des images, 2 867 pixels sur 165 888
   diffèrent. L’écart maximal atteint 23 sur 255 sur l’ellipse en pointillé.
+
+**Série 134.** Transformation avec une sélection de pixels.
+
+- Le contour de la sélection disparaissait pendant la transformation d’une
+  forme. Il reste animé à sa position initiale pendant le déplacement et la
+  déformation. Le réglage Affichage › Afficher › Contours de la sélection
+  permet de le masquer.
+- Contrôle avant et après correction sur un rectangle déplacé de 130 pixels,
+  annulation et passage à la grille de déformation. Les tests de transformation
+  des pixels et du contour seul vérifient que le contour projeté est unique.
 
 ### PSD et PSB, ce qui reste
 

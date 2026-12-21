@@ -801,7 +801,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves
-  the pixel selection in place.
+  the pixel selection in place. Its outline stays visible throughout Free Transform and Warp.
+  When you transform selected pixels, the outline follows them.
 - Edit › Transform › Distort and Perspective (Ctrl-drag a corner for free corners)
 - Edit › Transform › Warp: Bézier grid with splits, 3 × 3 to 5 × 5 grids or a custom one (Custom Grid Size), several
   anchors chosen with Shift-click or a Shift-drag rectangle and moved together, the fifteen warp styles and Cylinder
