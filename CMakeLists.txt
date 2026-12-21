@@ -527,6 +527,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt licenses/LICENSE-aom.txt licenses/PATENTS-aom.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

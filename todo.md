@@ -18,17 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 49
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 50
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Export AVIF.**
+**Prochain point photo — Transparence DDS.**
 
-- [ ] Enregistrer une copie AVIF avec transparence, profil ICC et qualité réglable. Contrôler
-      l’ouverture avec un lecteur indépendant et le comportement sans encodeur AV1.
+- [ ] Vérifier séparément la transparence des calques et les couches alpha, du fichier non
+      compressé à BC3 et dans les mipmaps. Signaler les pertes en BC4 et BC5.
 
 ### Depuis la version 0.29.0
 
+- [x] Enregistrer sous et Enregistrer une copie. Export AVIF en 8 ou 10 bits, qualité de 1 à
+      100, transparence et profil ICC facultatif. Contrôles de compatibilité en série 50.
 - [x] Tables de correspondance des couleurs. Calcul en virgule flottante sur les calques
       visibles en RVB, ou sur les seuls réglages sélectionnés au premier niveau. En Lab et en
       CMJN, tous les réglages visibles du premier niveau ou la sélection. Essais en série 49.
@@ -1920,7 +1922,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | PDF, Illustrator `.ai` avec PDF | lecture des pages en pixels, écriture | lecture (une page par plan de travail, 16 au plus) et écriture (fond aplati, formes et textes simples du haut en vecteurs, texte sélectionnable) |
 | EPS, `.ai` PostScript | lecture | à faire |
 | Camera Raw (DNG, NEF, CR2, CR3, ARW, RAF, 3FR…) | partiel | lecture selon les boîtiers pris en charge par LibRaw |
-| AVIF | absent de PhotoCraft | lecture de l’image principale |
+| AVIF | absent de PhotoCraft | lecture de l’image principale, écriture en RVB 8 et 10 bits avec transparence et profil ICC |
 | JPEG XL, JPEG 2000 | absents de PhotoCraft | à faire |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
@@ -3764,6 +3766,22 @@ en cas de masquage fort. Au-delà de 65 536 lignes à fusionner, la boîte propo
   4 095 d’un blanc normalisé. Les six grandes grilles texte ont les comptes et les 343 nœuds
   attendus. La lecture directe du lien ICC donne un écart inférieur à 0,002 sur 255.
 
+**Série 50.** Export AVIF d’une image fusionnée avec libheif. Le module AOM de l’AppImage
+produit du 4:4:4, avec compression sans perte de l’alpha. Les autres encodeurs AV1 peuvent
+avoir des options différentes. Le format reste lisible sans encodeur et disparaît alors des
+choix d’enregistrement. Un document de 16 ou 32 bits est ramené à 10 bits par composante.
+
+- Deux séries de 32 fichiers, libheif 1.23.7 et 1.17.6 (Ubuntu 24.04). Quatre tailles de
+  1 × 3 à 96 × 98, 8 et 10 bits, avec ou sans alpha, qualités 19 et 92, profil Display P3.
+  Relecture avec Imagine et avec avifdec. Le profil, les dimensions et la profondeur sont
+  conservés. Les 64 images relues en 8 bits ont la transparence attendue au niveau près,
+  avec un écart maximal de 8 sur 255 pour les couleurs sur l’ensemble des deux qualités.
+- Avec et sans les modules d’Ubuntu, les formats proposés et les options d’enregistrement
+  correspondent à la présence de l’encodeur. Sans module, le moteur refuse l’écriture avec un
+  message explicite. Les fichiers sources HEIC et HEIF restent en lecture seule.
+- Les boîtes d’options d’enregistrement utilisaient deux noms pour un même contexte de traduction.
+  Le catalogue anglais emploie désormais le même nom que les boîtes.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3880,7 +3898,9 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Aperçu en direct dans tous les filtres
 - [ ] Fichiers PSD relus sans erreur par Photoshop
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
-- [ ] Export AVIF, lecture et écriture JPEG XL, DDS avec transparence
+- [x] Export AVIF avec transparence et profil ICC, série 50.
+- [ ] Lecture et écriture JPEG XL
+- [ ] DDS avec transparence
 
 ## 7. Écarts avec PhotoCraft
 

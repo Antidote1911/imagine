@@ -1278,6 +1278,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   EXIF passent par le lecteur Qt.
 - HEIF, HEIC et AVIF. Imagine ouvre l’image principale avec sa transparence et son profil ICC.
   Les sources 10 et 12 bits s’ouvrent en 16 bits. Les transferts HDR PQ et HLG ne sont pas reproduits.
+- Pour exporter en **AVIF**, choisissez **Fichier › Enregistrer une copie**, puis AVIF. Réglez la
+  qualité de 1 à 100 et choisissez d’inclure ou non le profil ICC. L’image fusionnée conserve la
+  transparence. La sortie est en RVB 8 bits pour les documents 8 bits et en RVB 10 bits pour les
+  autres. Sans profil, les couleurs sont converties en sRVB. Le format est proposé à l’enregistrement
+  si libheif dispose d’un encodeur AV1.
 - Les TIFF conservent les calques, groupes et masques dans les blocs Photoshop, ainsi qu’une image
   fusionnée pour les autres lecteurs. Dans Options TIFF, choisissez RLE ou ZIP pour les calques, ou
   « Supprimer les calques et enregistrer une copie ». Le Processeur d’images conserve les calques.

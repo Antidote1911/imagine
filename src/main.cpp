@@ -26,7 +26,7 @@ int main(int argc, char** argv)
     format.setBlueBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
-    // Dans les distributions portables, les décodeurs libheif accompagnent le programme.
+    // Dans les distributions portables, les modules libheif accompagnent le programme.
     if (!qEnvironmentVariableIsSet("LIBHEIF_PLUGIN_PATH")) {
         const QDir bin(QCoreApplication::applicationDirPath());
         for (const auto& relative : {QStringLiteral("../lib/libheif"), QStringLiteral("libheif")}) {

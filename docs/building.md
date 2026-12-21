@@ -17,8 +17,8 @@ This page is for people who want to compile Imagine or change its code. To just 
 - LibRaw (camera raw input, `libraw-dev` on Ubuntu)
 - On Linux, optional libunwind (`libunwind-dev` on Ubuntu) for crash stacks. Without it, native
   capture records only the faulting instruction.
-- libheif with HEVC and AV1 decoders (`libheif-dev`, `libheif-plugin-libde265` and
-  `libheif-plugin-dav1d` on Ubuntu 24.04)
+- libheif with HEVC and AV1 decoders and an AV1 encoder for AVIF export. On Ubuntu 24.04, install
+  `libheif-dev`, `libheif-plugin-libde265`, `libheif-plugin-dav1d` and `libheif-plugin-aomenc`.
 - HarfBuzz 2.0 or newer (OpenType menus)
 - Little CMS 2 (ICC profiles); downloaded and built when the system does not have it
 
@@ -152,6 +152,7 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | zlib | zlib license |
 | libjpeg-turbo | [IJG](../licenses/README-ijg.txt), [BSD](../licenses/LICENSE-libjpeg-turbo.txt) |
 | libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
+| libaom | [BSD](../licenses/LICENSE-aom.txt) · [AOMedia](../licenses/PATENTS-aom.txt) |
 | LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |
 | HarfBuzz | Old MIT ([text](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([text](../licenses/LICENSE-lcms2.txt)) |

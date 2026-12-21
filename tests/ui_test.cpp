@@ -10,6 +10,7 @@
 #include "colordialogs.h"
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
+#include "core/heiffile.h"
 #include "core/pdfwriter.h"
 #include "pdfsave.h"
 #include "krafile.h"
@@ -22091,6 +22092,79 @@ private slots:
         s->setActivePath(axisIndex);
         panel->findChild<QToolButton*>(QStringLiteral("pathDelete"))->click();
         QVERIFY(!w.tools().symmetry);
+    }
+
+    void saveAvif()
+    {
+        const QString avif = QStringLiteral("avif");
+        QCOMPARE(imageio::writableSuffixes().contains(avif), img::canEncodeAvif());
+        QCOMPARE(saveformats::ids().contains(avif), img::canEncodeAvif());
+        if (!img::canEncodeAvif()) return;
+        const QString key = QStringLiteral("saveOptions/avifQuality");
+        QSettings().remove(key);
+        img::Document doc(35, 29);
+        doc.layer(doc.addLayer("Photo")).pixels.fillRect(doc.bounds(), {210, 80, 55, 128});
+        doc.color.setProfile(img::IccProfile::builtin("display-p3"));
+        QCOMPARE(saveoptions::kindFor(doc, QStringLiteral("AVIF")), saveoptions::Kind::Avif);
+        imageio::WriteOptions options;
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto* quality = dialog->findChild<QSpinBox*>(QStringLiteral("avifQuality"));
+            auto* profile = dialog->findChild<QCheckBox*>(QStringLiteral("avifProfile"));
+            QVERIFY(quality && profile && profile->isChecked());
+            QCOMPARE(quality->value(), 83);
+            quality->setValue(91);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                dialog->grab().save(shots + QStringLiteral("/options-avif.png"));
+        });
+        QVERIFY(saveoptions::ask(nullptr, doc, avif, 83, options));
+        QCOMPARE(options.quality, 91);
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->reject(); });
+            auto* quality = dialog->findChild<QSpinBox*>(QStringLiteral("avifQuality"));
+            QCOMPARE(quality->value(), 91);
+            quality->setValue(10);
+            dialog->findChild<QCheckBox*>(QStringLiteral("avifProfile"))->setChecked(false);
+        });
+        QVERIFY(!saveoptions::ask(nullptr, doc, avif, 83, options));
+        QCOMPARE(QSettings().value(key).toInt(), 91);
+        QCOMPARE(options.quality, 91);
+        QVERIFY(options.embed);
+        QSettings().remove(key);
+        QString error;
+        const QByteArray bytes = imageio::write(doc, avif, options, error);
+        QVERIFY2(!bytes.isEmpty(), qPrintable(error));
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("Forêt.AVIF"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        img::Document back;
+        QVERIFY2(imageio::read(path, {}, back, error), qPrintable(error));
+        QCOMPARE(back.width(), doc.width());
+        QCOMPARE(back.height(), doc.height());
+        QCOMPARE(back.layer(0).pixelAt(20, 10).a, 128);
+        QVERIFY(back.color.profile && back.color.profile->bytes() == doc.color.profile->bytes());
+        options.embed = false;
+        const QByteArray untagged = imageio::write(doc, avif, options, error);
+        QVERIFY(!untagged.isEmpty() && !untagged.contains("prof"));
+        img::Document gray(1, 3);
+        gray.color.format.mode = img::ColorMode::Grayscale;
+        gray.layer(gray.addLayer("Gris")).pixels.fillRect(gray.bounds(), {83, 83, 83, 128});
+        options.embed = true;
+        const auto grayBytes = imageio::write(gray, avif, options, error);
+        QVERIFY2(!grayBytes.isEmpty(), qPrintable(error));
+        img::FlatImage flat;
+        std::string why;
+        QVERIFY(img::decodeHeif({reinterpret_cast<const uint8_t*>(grayBytes.constData()), size_t(grayBytes.size())}, flat, why));
+        QVERIFY(flat.icc == img::IccProfile::builtin("srgb")->bytes());
+        QCOMPARE(flat.at(0)[3], 128);
+        QVERIFY(std::abs(flat.at(0)[0] - flat.at(0)[2]) <= 2);
     }
 
     // Options JPEG, Options TIFF, Options Targa et Options DDS (PhotoCraft format_prompts) : Fichier › Enregistrer les

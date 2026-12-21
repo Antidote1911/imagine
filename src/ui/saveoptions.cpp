@@ -32,7 +32,7 @@ namespace {
 
 QString tr(const char* text)
 {
-    return QCoreApplication::translate("SaveOptions", text);
+    return QCoreApplication::translate("saveoptions", text);
 }
 
 bool isJpegSuffix(const QString& s)
@@ -95,6 +95,41 @@ QString sizeText(qint64 bytes)
     return tr("%1 Mo").arg(l.toString(bytes / (1024.0 * 1024.0), 'f', 1));
 }
 
+// ---------------------------------------------------------------- Options AVIF
+
+bool askAvif(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options)
+{
+    QVBoxLayout* column = nullptr;
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options AVIF"), column));
+    QSettings settings;
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("Qualité :")));
+    auto* slider = new QSlider(Qt::Horizontal);
+    auto* quality = new QSpinBox;
+    quality->setObjectName(QStringLiteral("avifQuality"));
+    quality->setRange(1, 100);
+    quality->setSuffix(QStringLiteral(" %"));
+    slider->setRange(1, 100);
+    slider->setMinimumWidth(160);
+    QObject::connect(slider, &QSlider::valueChanged, quality, &QSpinBox::setValue);
+    QObject::connect(quality, &QSpinBox::valueChanged, slider, &QSlider::setValue);
+    quality->setValue(settings.value(QStringLiteral("saveOptions/avifQuality"), fallbackPercent).toInt());
+    row->addWidget(slider);
+    row->addWidget(quality);
+    column->addLayout(row);
+    auto* profile = new QCheckBox(tr("Inclure le profil ICC"));
+    profile->setObjectName(QStringLiteral("avifProfile"));
+    profile->setChecked(options.embed);
+    column->addWidget(profile);
+    const int bits = doc.color.format.sample == img::SampleType::U8 ? 8 : 10;
+    column->addWidget(new QLabel(tr("Image fusionnée en RVB, %1 bits par couche.").arg(bits)));
+    if (!finish(dlg.get(), column)) return false;
+    options.quality = quality->value();
+    options.embed = profile->isChecked();
+    settings.setValue(QStringLiteral("saveOptions/avifQuality"), options.quality);
+    return true;
+}
+
 // ---------------------------------------------------------------- Options JPEG
 
 bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, imageio::WriteOptions& options, QColor foreground, QColor background)
@@ -131,8 +166,8 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     auto* preset = new QComboBox;
     preset->setObjectName(QStringLiteral("jpegPreset"));
     const int presets[] = {3, 5, 8, 10};
-    for (const char* name : {QT_TRANSLATE_NOOP("SaveOptions", "Faible"), QT_TRANSLATE_NOOP("SaveOptions", "Moyenne"), QT_TRANSLATE_NOOP("SaveOptions", "Élevée"),
-                             QT_TRANSLATE_NOOP("SaveOptions", "Maximum")})
+    for (const char* name : {QT_TRANSLATE_NOOP("saveoptions", "Faible"), QT_TRANSLATE_NOOP("saveoptions", "Moyenne"), QT_TRANSLATE_NOOP("saveoptions", "Élevée"),
+                             QT_TRANSLATE_NOOP("saveoptions", "Maximum")})
         preset->addItem(tr(name));
     auto* slider = new QSlider(Qt::Horizontal);
     slider->setObjectName(QStringLiteral("jpegQualitySlider"));
@@ -380,6 +415,7 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
 {
     const QString s = suffix.toLower();
     if (isJpegSuffix(s)) return Kind::Jpeg;
+    if (s == QLatin1String("avif")) return Kind::Avif;
     if (s == QLatin1String("tif") || s == QLatin1String("tiff")) return Kind::Tiff;
     const img::RasterFormat raster = img::rasterFormatForSuffix(s.toStdString());
     if (raster == img::RasterFormat::Dds) return Kind::Dds;
@@ -406,6 +442,7 @@ bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int f
 {
     switch (kindFor(doc, suffix)) {
     case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options, foreground, background);
+    case Kind::Avif: return askAvif(parent, doc, fallbackPercent, options);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
     case Kind::Dds: return askDds(parent, options);

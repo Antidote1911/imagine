@@ -238,6 +238,8 @@ QStringList writableSuffixes()
 {
     QStringList out;
     for (const QByteArray& f : QImageWriter::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
+    out.removeAll(QStringLiteral("avif"));
+    if (img::canEncodeAvif()) out << QStringLiteral("avif");
     for (const char* s : {"tif", "tiff", "exr", "hdr", "gif"})
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     for (const char* s : kRasterSuffixes)
@@ -456,19 +458,32 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     if (hdr || jpeg || bmp) t.alpha = false;
     if (jpeg) t.matte = options.jpegMatte;
     if (tiff && options.tiffTransparency == false) t.alpha = false; // Enregistrer la transparence décoché : posée sur du blanc
-    if (png) t.deep16 = true;
+    const bool avif = suffix == QLatin1String("avif");
+    if (png || avif) t.deep16 = true;
     if (png || bmp || gif) t.palette = true;
     if (bmp || gif) t.icc = false;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     if (jpeg) t.cmyk = true;
 #endif
     img::FlatImage flat = img::forFile(doc, t);
-    if (!options.embed) flat.icc.clear();
     if (flat.px.empty()) {
         error = tr("Image trop grande.");
         return {};
     }
+    // L'AVIF est toujours RVB. Les gris passent en sGray et les couleurs sans profil en sRVB.
+    if (avif && (flat.format.colors() == 1 || !options.embed)) {
+        img::convertFlatToSrgb(flat);
+        // La conversion retire le profil source. Les gris sont ensuite répétés sur les trois composantes.
+        if (options.embed) flat.icc = img::IccProfile::builtin("srgb")->bytes();
+    }
+    if (!options.embed) flat.icc.clear();
     std::vector<uint8_t> bytes;
+    if (avif) {
+        std::string why;
+        bytes = img::encodeAvif(flat, options.quality, why);
+        if (bytes.empty()) error = QString::fromStdString(why);
+        return arrayOf(bytes);
+    }
     if (tiff) {
         img::TiffLayers layers;
         const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);

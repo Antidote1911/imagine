@@ -26,7 +26,7 @@ bool read(const QString& path, const QByteArray& format, img::Document& doc, QSt
 // Options JPEG : Options de format (PhotoCraft JpegFormat)
 enum class JpegFormat { Baseline, Optimized, Progressive }; // Standard de la ligne de base, Ligne de base optimisée, Progressif
 struct WriteOptions {
-    int quality = 92; // JPEG et WebP
+    int quality = 92; // JPEG, AVIF et WebP
     JpegFormat jpegFormat = JpegFormat::Baseline;
     img::TiffCompression tiff = img::TiffCompression::None;
     std::optional<bool> tiffTransparency; // Enregistrer la transparence ; faux : posée sur du blanc, vide : gardée

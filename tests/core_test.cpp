@@ -18912,6 +18912,37 @@ static void testHeifFiles()
         CHECK(std::abs(readSample(f.at(20 * 32 + 4), f.format.sample, 3) - (avif ? .5f : 1.f)) < .04f);
         CHECK(!decodeHeif(std::span(bytes).first(16), f, error) && !error.empty());
     }
+    std::string error;
+    CHECK(encodeAvif({}, 90, error).empty() && !error.empty());
+    FlatImage f;
+    const auto p3 = IccProfile::builtin("display-p3");
+    for (const auto sample : {SampleType::U8, SampleType::U16}) {
+        CHECK(f.allocate(33, 17, {ColorMode::Rgb, sample}));
+        f.icc = p3->bytes();
+        for (const bool alpha : {false, true}) {
+            f.alpha = alpha;
+            for (size_t i = 0; i < f.pixels(); ++i) {
+                writeSample(f.at(i), sample, 0, 0.89f);
+                writeSample(f.at(i), sample, 1, 0.35f);
+                writeSample(f.at(i), sample, 2, 0.09f);
+                writeSample(f.at(i), sample, 3, alpha ? float(i % 256) / 255 : 1.f);
+            }
+            error.clear();
+            const auto bytes = encodeAvif(f, 92, error);
+            if (!canEncodeAvif()) {
+                CHECK(bytes.empty() && error.find("AV1") != std::string::npos);
+                continue;
+            }
+            CHECK(error.empty() && isHeif(bytes));
+            FlatImage back;
+            if (!decodeHeif(bytes, back, error)) { CHECK(false); continue; }
+            CHECK(back.alpha == alpha && back.icc == f.icc && back.format.sample == sample);
+            if (back.width != f.width || back.height != f.height) { CHECK(false); continue; }
+            for (size_t i = 0; i < f.pixels(); ++i)
+                for (int c = 0; c < 4; ++c)
+                    CHECK(std::abs(readSample(back.at(i), sample, c) - readSample(f.at(i), sample, c)) < (c == 3 ? 0.01f : 0.04f));
+        }
+    }
 }
 
 static void testLayeredTiff()

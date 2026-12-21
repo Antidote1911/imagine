@@ -1,6 +1,7 @@
 #include "heiffile.h"
 #include "translate.h"
 #include <libheif/heif.h>
+#include <cmath>
 #include <cstring>
 #include <string_view>
 #include <memory>
@@ -129,5 +130,88 @@ bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& erro
     }
     out = std::move(f);
     return true;
+}
+
+bool canEncodeAvif() { return heif_have_encoder_for_format(heif_compression_AV1) != 0; }
+
+std::vector<uint8_t> encodeAvif(const FlatImage& f, int quality, std::string& error)
+{
+    const int w = f.width, h = f.height;
+    const bool deep = f.format.sample == SampleType::U16;
+    const bool gray = f.format.colors() == 1;
+    if (w <= 0 || h <= 0 || w > 65536 || h > 65536 || f.pixels() > 256u * 1024 * 1024 ||
+        (!gray && f.format.mode != ColorMode::Rgb) || (!deep && f.format.sample != SampleType::U8) ||
+        f.px.size() != f.pixels() * f.format.pixelBytes()) {
+        error = translate("core", "Dimensions ou profondeur AVIF incorrectes.");
+        return {};
+    }
+    if (!canEncodeAvif()) {
+        error = translate("core", "Aucun encodeur AV1 disponible pour enregistrer au format AVIF.");
+        return {};
+    }
+    const auto ok = [&](heif_error status) {
+        if (status.code == heif_error_Ok) return true;
+        error = arg(translate("core", "Encodage AVIF impossible (%1)."), status.message ? status.message : "");
+        return false;
+    };
+    std::unique_ptr<heif_context, decltype(&heif_context_free)> context(heif_context_alloc(), heif_context_free);
+    if (!context) {
+        error = translate("core", "Mémoire insuffisante pour l’encodage AVIF.");
+        return {};
+    }
+    heif_encoder* encoder = nullptr;
+    if (!ok(heif_context_get_encoder_for_format(context.get(), heif_compression_AV1, &encoder))) return {};
+    std::unique_ptr<heif_encoder, decltype(&heif_encoder_release)> codec(encoder, heif_encoder_release);
+    if (!ok(heif_encoder_set_lossy_quality(encoder, std::clamp(quality, 1, 100)))) return {};
+    // Options de l'encodeur AOM. D'autres modules AV1 peuvent ne pas les proposer.
+    heif_encoder_set_parameter_string(encoder, "chroma", "444");
+    if (f.alpha) heif_encoder_set_parameter_boolean(encoder, "lossless-alpha", 1);
+    const auto chroma = deep ? (f.alpha ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RRGGBB_LE)
+                             : (f.alpha ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB);
+    heif_image* raw = nullptr;
+    if (!ok(heif_image_create(w, h, heif_colorspace_RGB, chroma, &raw))) return {};
+    std::unique_ptr<heif_image, decltype(&heif_image_release)> image(raw, heif_image_release);
+    if (!ok(heif_image_add_plane(raw, heif_channel_interleaved, w, h, deep ? 10 : 8))) return {};
+    int stride = 0;
+    auto* data = heif_image_get_plane(raw, heif_channel_interleaved, &stride);
+    const int channels = f.alpha ? 4 : 3;
+    if (!data || stride < w * channels * (deep ? 2 : 1)) {
+        error = translate("core", "Mémoire insuffisante pour l’encodage AVIF.");
+        return {};
+    }
+    for (int y = 0; y < h; ++y) {
+        auto* dst = data + size_t(y) * stride;
+        const auto* src = f.at(size_t(y) * w);
+        if (!deep && !gray && f.alpha) {
+            std::memcpy(dst, src, size_t(w) * 4);
+            continue;
+        }
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < channels; ++c) {
+                const int i = gray ? x * 2 + (c == 3) : x * 4 + c;
+                if (deep) {
+                    const auto value = static_cast<unsigned>(std::lround(readSample(src, SampleType::U16, i) * 1023.f));
+                    *dst++ = static_cast<uint8_t>(value);
+                    *dst++ = static_cast<uint8_t>(value >> 8);
+                } else *dst++ = src[i];
+            }
+    }
+    if (!f.icc.empty() && !ok(heif_image_set_raw_color_profile(raw, "prof", f.icc.data(), f.icc.size()))) return {};
+    if (!ok(heif_context_encode_image(context.get(), raw, encoder, nullptr, nullptr))) return {};
+    std::vector<uint8_t> bytes;
+    heif_writer writer{};
+    writer.writer_api_version = 1;
+    writer.write = [](heif_context*, const void* chunk, size_t size, void* user) -> heif_error {
+        auto& out = *static_cast<std::vector<uint8_t>*>(user);
+        const auto* p = static_cast<const uint8_t*>(chunk);
+        try {
+            if (size) out.insert(out.end(), p, p + size);
+        } catch (...) {
+            return {heif_error_Memory_allocation_error, heif_suberror_Unspecified, "AVIF"};
+        }
+        return {heif_error_Ok, heif_suberror_Unspecified, "OK"};
+    };
+    if (!ok(heif_context_write(context.get(), &writer, &bytes))) return {};
+    return bytes;
 }
 } // namespace img

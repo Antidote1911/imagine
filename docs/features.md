@@ -1168,6 +1168,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
 - HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
   opens 10-bit and 12-bit sources at 16 bits. It does not reproduce PQ or HLG HDR transfer functions.
+- To export **AVIF**, choose **File › Save a Copy**, then AVIF. Set quality from 1 to 100 and
+  choose whether to embed the ICC profile. The flattened image retains transparency. Output is
+  8-bit RGB for 8-bit documents and 10-bit RGB otherwise. Saving without a profile converts colors
+  to sRGB. AVIF appears in the save dialog when libheif has an AV1 encoder.
 - TIFF files retain layers, groups and masks in Photoshop data blocks and include a composite for other
   readers. In TIFF Options, choose RLE or ZIP for the layers or select Discard Layers and Save a Copy.
   Image Processor also keeps layers. Photoshop TIFFs with Intel byte order and RLE or ZIP compression

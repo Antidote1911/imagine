@@ -1,4 +1,5 @@
 #include "saveformats.h"
+#include "core/heiffile.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -28,6 +29,7 @@ const Entry kFormats[] = {{"imagine", "Imagine (*.imagine)"},
                           {"png", "PNG (*.png)"},
                           {"jpg", "JPEG (*.jpg *.jpeg)"},
                           {"webp", "WebP (*.webp)"},
+                          {"avif", "AVIF (*.avif)"},
                           {"tif", "TIFF (*.tif *.tiff)"},
                           {"bmp", "BMP (*.bmp)"},
                           {"gif", "GIF (*.gif)"},
@@ -51,12 +53,14 @@ QString tr(const char* text) { return QCoreApplication::translate("SaveFormats",
 QStringList ids()
 {
     QStringList out;
-    for (const Entry& e : kFormats) out << QLatin1String(e.id);
+    for (const Entry& e : kFormats)
+        if (QLatin1String(e.id) != QLatin1String("avif") || img::canEncodeAvif()) out << QLatin1String(e.id);
     return out;
 }
 
 QString filter(const QString& id)
 {
+    if (id == QLatin1String("avif") && !img::canEncodeAvif()) return {};
     for (const Entry& e : kFormats)
         if (id == QLatin1String(e.id)) return tr(e.filter);
     return {};

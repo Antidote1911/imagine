@@ -26,7 +26,7 @@ jobs:
       - name: Dépendances
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build zlib1g-dev libjpeg-dev libraw-dev libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libharfbuzz-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
+          sudo apt-get install -y ninja-build zlib1g-dev libjpeg-dev libraw-dev libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libheif-plugin-aomenc libharfbuzz-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxkbcommon-x11-0 libfuse2 libunwind-dev zip
       - name: Construction
@@ -45,16 +45,17 @@ jobs:
           objcopy --only-keep-debug build/imagine build/imagine.debug
           strip --strip-debug AppDir/usr/bin/imagine
           zip -qj "dist/Imagine-$VERSION-linux-x86_64-symbols.zip" build/imagine.debug
-          # Les modules de décodage sont chargés à la demande par libheif.
+          # Les décodeurs et l’encodeur AV1 sont chargés à la demande par libheif.
           mkdir -p AppDir/usr/lib/libheif
-          for package in libheif-plugin-libde265 libheif-plugin-dav1d; do
+          for package in libheif-plugin-libde265 libheif-plugin-dav1d libheif-plugin-aomenc; do
             cp "$(dpkg -L "$package" | grep -E '/libheif/.*[.]so$' | head -1)" AppDir/usr/lib/libheif/
           done
           # Avec plusieurs modules, ldd affiche aussi un en-tête « libheif-libde265.so: » sans chemin de dépendance.
-          ldd AppDir/usr/lib/libheif/*.so | awk '$1 ~ /^lib(de265|dav1d)[.]so/ && $2 == "=>" && $3 ~ /^\// {print $3}' | sort -u |
+          ldd AppDir/usr/lib/libheif/*.so | awk '$1 ~ /^lib(de265|dav1d|aom)[.]so/ && $2 == "=>" && $3 ~ /^\// {print $3}' | sort -u |
             while read -r lib; do cp -L "$lib" AppDir/usr/lib/; done
           compgen -G "AppDir/usr/lib/libde265.so.*" >/dev/null
           compgen -G "AppDir/usr/lib/libdav1d.so.*" >/dev/null
+          compgen -G "AppDir/usr/lib/libaom.so.*" >/dev/null
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage

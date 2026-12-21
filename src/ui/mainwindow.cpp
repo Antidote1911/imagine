@@ -59,6 +59,7 @@
 #include "core/applyimage.h"
 #include "core/colormode.h"
 #include "core/imagefile.h"
+#include "core/heiffile.h"
 #include "canvaswidget.h"
 #include "colordialogs.h"
 #include "colorpanel.h"
@@ -6376,7 +6377,8 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     const QString dir = s->path().isEmpty() ? QSettings().value(QStringLiteral("files/lastDir")).toString() : QFileInfo(s->path()).path();
     const QString base = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     const QString own = QFileInfo(s->path()).suffix().toLower();
-    const QString suffix = s->path().isEmpty() || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(own)) ? QString::fromLatin1(kNativeSuffix) : own;
+    const bool readOnlyAvif = own == QLatin1String("avif") && !img::canEncodeAvif();
+    const QString suffix = s->path().isEmpty() || readOnlyAvif || (s->doc().layerCount() > 1 && !psdfiles::isSuffix(own)) ? QString::fromLatin1(kNativeSuffix) : own;
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
     const QStringList filters = saveformats::dialogFilters(wanted, &filter);
@@ -6388,7 +6390,7 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
         path += QLatin1Char('.') + filter.mid(star + 2).section(QRegularExpression(QStringLiteral("[ )]")), 0, 0);
     }
     if (refuseMockupExport(s, path)) return false;
-    imageio::WriteOptions options; // Options JPEG, TIFF, Targa ou DDS d'abord (PhotoCraft save_a_copy)
+    imageio::WriteOptions options; // Options du format avant l'écriture (PhotoCraft save_a_copy)
     if (!askSaveOptions(s, path, options)) return false;
     return writeFile(canvas, path, true, nullptr, &options);
 }
@@ -6438,7 +6440,7 @@ bool MainWindow::saveAs(CanvasWidget* canvas, QString* failure)
     QString suffix = info.suffix().toLower();
     const bool layeredTiff = (suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) && imageio::tiffCanKeepLayers(s->doc());
     if (s->path().isEmpty() || img::rawSuffix(suffix.toStdString()) ||
-        suffix == QLatin1String("heic") || suffix == QLatin1String("heif") || suffix == QLatin1String("avif") ||
+        suffix == QLatin1String("heic") || suffix == QLatin1String("heif") || (suffix == QLatin1String("avif") && !img::canEncodeAvif()) ||
         (s->doc().layerCount() > 1 && !psdfiles::isSuffix(suffix) && !orafile::isSuffix(suffix) && !layeredTiff))
         suffix = QLatin1String(kNativeSuffix);
     if (img::hasMockups(s->doc())) suffix = QLatin1String(kNativeSuffix); // le seul format qui garde une maquette (PhotoCraft)

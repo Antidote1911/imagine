@@ -23144,65 +23144,6 @@ Do you want to continue?</translation>
     </message>
 </context>
 <context>
-    <name>SaveOptions</name>
-    <message>
-        <source>Faible</source>
-        <translation>Low</translation>
-    </message>
-    <message>
-        <source>Moyenne</source>
-        <translation>Medium</translation>
-    </message>
-    <message>
-        <source>Élevée</source>
-        <translation>High</translation>
-    </message>
-    <message>
-        <source>Maximum</source>
-        <translation type="unfinished">Maximum</translation>
-    </message>
-    <message>
-        <source>Couleur de premier plan</source>
-        <translation>Foreground Color</translation>
-    </message>
-    <message>
-        <source>Couleur d’arrière-plan</source>
-        <translation>Background Color</translation>
-    </message>
-    <message>
-        <source>Blanc</source>
-        <translation>White</translation>
-    </message>
-    <message>
-        <source>Noir</source>
-        <translation>Black</translation>
-    </message>
-    <message>
-        <source>Autre…</source>
-        <translation>Other…</translation>
-    </message>
-    <message>
-        <source>Couleur du cache</source>
-        <translation>Matte Color</translation>
-    </message>
-    <message>
-        <source>Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh.</source>
-        <translation>Keeping layers increases file size and requires Macintosh byte order.</translation>
-    </message>
-    <message>
-        <source>5 bits par couleur, sans couche alpha.</source>
-        <translation>5 bits per color, no alpha channel.</translation>
-    </message>
-    <message>
-        <source>BC4 (niveaux de gris)</source>
-        <translation>BC4 (grayscale)</translation>
-    </message>
-    <message>
-        <source>BC5 (rouge et vert)</source>
-        <translation>BC5 (red and green)</translation>
-    </message>
-</context>
-<context>
     <name>ScriptEventsDialog</name>
     <message>
         <source>Gestionnaire d&apos;événements de script</source>
@@ -27034,6 +26975,22 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Dimensions ou profondeur AVIF incorrectes.</source>
+        <translation>Invalid AVIF dimensions or bit depth.</translation>
+    </message>
+    <message>
+        <source>Aucun encodeur AV1 disponible pour enregistrer au format AVIF.</source>
+        <translation>No AV1 encoder is available to save AVIF files.</translation>
+    </message>
+    <message>
+        <source>Encodage AVIF impossible (%1).</source>
+        <translation>Cannot encode the AVIF image (%1).</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante pour l’encodage AVIF.</source>
+        <translation>Insufficient memory to encode the AVIF image.</translation>
+    </message>
+    <message>
         <source>Impossible de créer le profil ICC de la table de couleurs.</source>
         <translation>Could not create the color lookup table’s ICC profile.</translation>
     </message>
@@ -30521,6 +30478,74 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>saveoptions</name>
+    <message>
+        <source>Faible</source>
+        <translation>Low</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Élevée</source>
+        <translation>High</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation type="unfinished">Maximum</translation>
+    </message>
+    <message>
+        <source>Couleur de premier plan</source>
+        <translation>Foreground Color</translation>
+    </message>
+    <message>
+        <source>Couleur d’arrière-plan</source>
+        <translation>Background Color</translation>
+    </message>
+    <message>
+        <source>Blanc</source>
+        <translation>White</translation>
+    </message>
+    <message>
+        <source>Noir</source>
+        <translation>Black</translation>
+    </message>
+    <message>
+        <source>Autre…</source>
+        <translation>Other…</translation>
+    </message>
+    <message>
+        <source>Couleur du cache</source>
+        <translation>Matte Color</translation>
+    </message>
+    <message>
+        <source>Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh.</source>
+        <translation>Keeping layers increases file size and requires Macintosh byte order.</translation>
+    </message>
+    <message>
+        <source>5 bits par couleur, sans couche alpha.</source>
+        <translation>5 bits per color, no alpha channel.</translation>
+    </message>
+    <message>
+        <source>BC4 (niveaux de gris)</source>
+        <translation>BC4 (grayscale)</translation>
+    </message>
+    <message>
+        <source>BC5 (rouge et vert)</source>
+        <translation>BC5 (red and green)</translation>
+    </message>
+    <message>
+        <source>Options AVIF</source>
+        <translation>AVIF Options</translation>
+    </message>
+    <message>
+        <source>Inclure le profil ICC</source>
+        <translation>Embed Color Profile</translation>
+    </message>
+    <message>
+        <source>Image fusionnée en RVB, %1 bits par couche.</source>
+        <translation>Flattened RGB image, %1 bits per channel.</translation>
+    </message>
     <message>
         <source>%1 octets</source>
         <translation>%1 bytes</translation>

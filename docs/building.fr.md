@@ -17,8 +17,8 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - LibRaw (lecture des RAW, paquet `libraw-dev` sous Ubuntu)
 - Sous Linux, libunwind (`libunwind-dev` sous Ubuntu) pour remonter la pile d’appels en cas de
   plantage. Sans cette bibliothèque facultative, la capture native se limite à l’instruction fautive.
-- libheif et ses décodeurs HEVC et AV1 (sous Ubuntu 24.04, `libheif-dev`, `libheif-plugin-libde265`
-  et `libheif-plugin-dav1d`)
+- libheif avec ses décodeurs HEVC et AV1 et un encodeur AV1 pour l’export AVIF. Sous Ubuntu 24.04,
+  installez `libheif-dev`, `libheif-plugin-libde265`, `libheif-plugin-dav1d` et `libheif-plugin-aomenc`.
 - HarfBuzz 2.0 ou plus récent (menus OpenType)
 - Little CMS 2 (profils ICC) ; téléchargé et construit si le système ne l'a pas
 
@@ -158,6 +158,7 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | zlib | licence zlib |
 | libjpeg-turbo | [IJG](../licenses/README-ijg.txt), [BSD](../licenses/LICENSE-libjpeg-turbo.txt) |
 | libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
+| libaom | [BSD](../licenses/LICENSE-aom.txt) · [AOMedia](../licenses/PATENTS-aom.txt) |
 | LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |
 | HarfBuzz | Old MIT ([texte](../licenses/LICENSE-harfbuzz.txt)) |
 | Little CMS | MIT ([texte](../licenses/LICENSE-lcms2.txt)) |

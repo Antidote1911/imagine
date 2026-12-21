@@ -192,6 +192,10 @@ This software is based in part on the work of the Independent JPEG Group.
 Voir licenses/LICENSE-libjpeg-turbo.txt et licenses/README-ijg.txt.
 
 libheif, Copyright (c) Dirk Farin et les contributeurs de libheif.
-Bibliothèque liée dynamiquement pour la lecture de HEIF, HEIC et AVIF, sous GNU LGPL 3
+Bibliothèque liée dynamiquement pour la lecture de HEIF, HEIC et AVIF et l’écriture AVIF, sous GNU LGPL 3
 (licenses/LICENSE-LGPL-3.0.txt et licenses/LICENSE-GPL-3.0.txt).
 Sources et versions disponibles sur https://github.com/strukturag/libheif.
+
+libaom, Copyright (c) 2016, Alliance for Open Media.
+Encodeur AV1 utilisé par libheif pour les fichiers AVIF.
+Voir licenses/LICENSE-aom.txt et licenses/PATENTS-aom.txt.
