@@ -25,12 +25,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Panneau Tracés.**
+**Prochain point photo — Aligner les bords.**
 
-- [ ] Activer les options du panneau pour choisir la taille des vignettes.
+- [ ] Aligner le rendu du fond et du contour sur la grille des pixels sans
+      modifier les points du tracé.
 
 ### Depuis la version 0.34.0
 
+- [x] Tracés. Options de panneau pour masquer les vignettes ou choisir leur
+      taille. Vérifications en série 132.
 - [x] Sélection directe. Flèches du clavier pour déplacer les points
       d’ancrage et leurs tangentes. Vérifications en série 131.
 - [x] Panneau Formes. Nouveaux groupes, déplacement entre groupes et
@@ -925,7 +928,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Sélection directe. Rectangle de sélection des points et déplacement
       des ancrages au clavier.
 - [ ] Tracés. « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés.
-- [ ] Panneau Tracés. « Options de panneau… » est grisé.
+- [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
 - [ ] La Plume de courbure place ses tangentes au tiers des cordes (règle
       estimée) et Alt + clic y pose un sommet. La Plume libre ajuste ses courbes
       par la méthode de Schneider (PhotoCraft place ses points autrement).
@@ -5006,6 +5009,14 @@ Dans les autres cas, la première est la table composite.
   rétablissement. Sur une forme dynamique, la conversion en tracé normal
   demande confirmation. Vérification du refus, de l’accord et de l’annulation.
   Le rectangle de sélection était déjà couvert par le test des menus de tracés.
+
+**Série 132.** Options du panneau Tracés.
+
+- Vignettes masquées ou de 24, 36 et 64 px. La taille par défaut reste 36 px.
+  Les tracés du document et celui du calque actif suivent le même réglage.
+- Contrôle de l’annulation de la boîte, de la préférence à la réouverture,
+  du tracé actif et de l’historique. Ctrl + clic charge une sélection seulement
+  si la vignette est visible.
 
 ### PSD et PSB, ce qui reste
 

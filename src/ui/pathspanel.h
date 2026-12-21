@@ -40,6 +40,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void panelOptions();
     void rebuild();
     void updateButtons();
     QImage thumbnail(const img::Path& path) const;

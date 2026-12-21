@@ -16800,6 +16800,30 @@ Do you want to continue?</translation>
 <context>
     <name>PathsPanel</name>
     <message>
+        <source>Options du panneau Tracés</source>
+        <translation>Paths Panel Options</translation>
+    </message>
+    <message>
+        <source>Taille des vignettes</source>
+        <translation>Thumbnail Size</translation>
+    </message>
+    <message>
+        <source>Aucune</source>
+        <translation>None</translation>
+    </message>
+    <message>
+        <source>Petite</source>
+        <translation>Small</translation>
+    </message>
+    <message>
+        <source>Moyenne</source>
+        <translation>Medium</translation>
+    </message>
+    <message>
+        <source>Grande</source>
+        <translation>Large</translation>
+    </message>
+    <message>
         <source>Nouveau tracé…</source>
         <translation>New Path...</translation>
     </message>

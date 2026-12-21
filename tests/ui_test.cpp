@@ -10201,6 +10201,78 @@ private slots:
         QCOMPARE(history(), before + 9);
     }
 
+    void pathsPanelOptions()
+    {
+        const auto key = QStringLiteral("paths/thumbnailSize");
+        QSettings prefs;
+        const QVariant original = prefs.value(key);
+        const auto restore = qScopeGuard([&] {
+            if (original.isValid()) prefs.setValue(key, original);
+            else prefs.remove(key);
+        });
+        prefs.remove(key);
+        MainWindow w;
+        auto* s = w.newDocument(180, 120, false)->session();
+        const int index = s->newPath(QStringLiteral("Contour"));
+        *s->pathAt(index) = img::rectShape(20, 20, 60, 40);
+        s->pathEdited(QStringLiteral("Tracé"));
+        s->newShapeLayer(img::rectShape(70, 40, 50, 20), {255, 0, 0, 255}, QStringLiteral("Forme"));
+        PathsPanel panel;
+        panel.setSession(s);
+        panel.resize(320, 400);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QListWidget*>(QStringLiteral("pathsList"));
+        QVERIFY(list && list->count() == 2);
+        QCOMPARE(list->iconSize().height(), 36);
+        const int before = s->history().index();
+        QMenu menu;
+        panel.fillPanelMenu(menu);
+        auto* action = menu.findChild<QAction*>(QStringLiteral("pathPanelOptions"));
+        QVERIFY(action && action->isEnabled());
+        const auto choose = [&](int option, bool yes) {
+            QTimer::singleShot(0, this, [option, yes] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* radio = dlg->findChild<QRadioButton*>(QStringLiteral("thumbnailSize%1").arg(option));
+                if (!radio) {
+                    dlg->reject();
+                    QFAIL("Taille de vignette absente");
+                }
+                radio->click();
+                if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty() && option == 3)
+                    dlg->grab().save(shots + QStringLiteral("/options-traces.png"));
+                if (yes) dlg->accept();
+                else dlg->reject();
+            });
+            action->trigger();
+        };
+        choose(3, false);
+        QCOMPARE(list->iconSize().height(), 36);
+        QVERIFY(!prefs.contains(key));
+        choose(3, true);
+        QCOMPARE(list->iconSize(), QSize(64, 64));
+        QCOMPARE(list->item(0)->sizeHint().height(), 70);
+        QCOMPARE(list->item(1)->sizeHint().height(), 70);
+        QVERIFY(!list->item(0)->icon().isNull() && !list->item(1)->icon().isNull());
+        choose(0, true);
+        QVERIFY(list->item(0)->icon().isNull() && list->item(1)->icon().isNull());
+        QVERIFY(list->item(0)->sizeHint().height() < 42);
+        QCOMPARE(s->activePath(), Session::kLayerPath);
+        QCOMPARE(s->history().index(), before);
+        const auto click = [&] {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, QPoint(10, list->visualItemRect(list->item(0)).center().y()));
+        };
+        click();
+        QVERIFY(!s->doc().hasSelection());
+        choose(1, true);
+        PathsPanel reopened;
+        QCOMPARE(reopened.findChild<QListWidget*>(QStringLiteral("pathsList"))->iconSize(), QSize(24, 24));
+        click();
+        QVERIFY(s->doc().hasSelection());
+        QCOMPARE(s->doc().selection().bounds(), (img::Rect{20, 20, 60, 40}));
+    }
+
     void directAnchorArrows()
     {
         MainWindow w;

@@ -5,19 +5,45 @@
 
 #include <QApplication>
 #include <QBoxLayout>
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QGroupBox>
 #include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRadioButton>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QToolButton>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace {
 
-constexpr int kThumb = 36; // hauteur des vignettes
+constexpr std::array<int, 4> kThumbSides{0, 24, 36, 64};
+
+QIcon samplePath(int side)
+{
+    QPixmap pix(side, side);
+    pix.fill(Qt::white);
+    QPainter painter(&pix);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setWindow(0, 0, 64, 64);
+    QPainterPath leaf;
+    leaf.moveTo(9, 55);
+    leaf.cubicTo(5, 23, 24, 10, 55, 9);
+    leaf.cubicTo(54, 35, 44, 54, 15, 54);
+    leaf.lineTo(40, 25);
+    leaf.closeSubpath();
+    painter.fillPath(leaf, QColor(80, 80, 80));
+    painter.end();
+    return QIcon(pix);
+}
 
 QToolButton* footButton(const char* icon, const QString& tip)
 {
@@ -43,7 +69,9 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     root->setSpacing(0);
     list_ = new QListWidget;
     list_->setObjectName(QStringLiteral("pathsList"));
-    list_->setIconSize({kThumb * 2, kThumb});
+    const int size = QSettings().value(QStringLiteral("paths/thumbnailSize"), 2).toInt();
+    const int side = kThumbSides[size >= 0 && size < int(kThumbSides.size()) ? size : 2];
+    list_->setIconSize({side, side});
     list_->setFrameShape(QFrame::NoFrame);
     list_->setStyleSheet(QStringLiteral("QListWidget { background: #323232; border: none; }"));
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -113,7 +141,7 @@ int PathsPanel::indexOfRow(int row) const
 QImage PathsPanel::thumbnail(const img::Path& path) const
 {
     const img::Document& doc = session_->doc();
-    const double scale = static_cast<double>(kThumb) / std::max(doc.width(), doc.height());
+    const double scale = static_cast<double>(list_->iconSize().height()) / std::max(doc.width(), doc.height());
     const int w = std::max(1, static_cast<int>(std::lround(doc.width() * scale))), h = std::max(1, static_cast<int>(std::lround(doc.height() * scale)));
     // Le tracé, réduit, en gris foncé sur blanc
     img::Path small = path;
@@ -136,9 +164,14 @@ void PathsPanel::rebuild()
     const QSignalBlocker block(list_);
     list_->clear();
     if (session_) {
+        const int side = list_->iconSize().height();
+        const int height = std::max(side, list_->fontMetrics().height()) + 6;
+        const auto icon = [&](const img::Path& path) {
+            return side ? QIcon(QPixmap::fromImage(thumbnail(path))) : QIcon();
+        };
         const auto& paths = session_->paths();
         for (int i = 0; i < static_cast<int>(paths.size()); ++i) {
-            auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(thumbnail(paths[static_cast<size_t>(i)].path))),
+            auto* item = new QListWidgetItem(icon(paths[static_cast<size_t>(i)].path),
                                              QString::fromStdString(paths[static_cast<size_t>(i)].name), list_);
             QFont f = item->font();
             f.setItalic(paths[static_cast<size_t>(i)].work); // tracé de travail en italique
@@ -147,15 +180,15 @@ void PathsPanel::rebuild()
             // Le tracé d'où vient la symétrie de peinture : en bulle d'aide « Tracé de symétrie »
             if (symmetry_ && *symmetry_ && (*symmetry_)->mode == img::SymmetryMode::Path && (*symmetry_)->source == paths[static_cast<size_t>(i)].name)
                 item->setToolTip(tr("Tracé de symétrie"));
-            item->setSizeHint({0, kThumb + 6});
+            item->setSizeHint({0, height});
         }
         // Le tracé du calque actif, en dernier et en italique, comme dans Photoshop
         if (session_->hasLayerPath()) {
-            auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(thumbnail(*session_->pathAt(Session::kLayerPath)))), session_->layerPathName(), list_);
+            auto* item = new QListWidgetItem(icon(*session_->pathAt(Session::kLayerPath)), session_->layerPathName(), list_);
             QFont f = item->font();
             f.setItalic(true);
             item->setFont(f);
-            item->setSizeHint({0, kThumb + 6});
+            item->setSizeHint({0, height});
         }
         const int active = session_->activePath();
         list_->setCurrentRow(active == Session::kLayerPath ? (session_->hasLayerPath() ? static_cast<int>(paths.size()) : -1) : active);
@@ -186,7 +219,7 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
             return true;
         }
         // Ctrl + clic sur la vignette : le tracé devient la sélection
-        if ((e->modifiers() & Qt::ControlModifier) && e->position().x() < kThumb * 2 + 8) {
+        if ((e->modifiers() & Qt::ControlModifier) && !item->icon().isNull() && e->position().x() < list_->iconSize().width() + 8) {
             session_->selectionFromPath(indexOfRow(list_->row(item)), 0, true, img::Mask::Op::Replace);
             return true;
         }
@@ -215,8 +248,46 @@ void PathsPanel::fillPanelMenu(QMenu& menu)
         clip->setObjectName(QStringLiteral("pathClipping"));
         clip->setEnabled(saved && !session_->isTransforming());
         menu.addSeparator();
-        menu.addAction(tr("Options de panneau…"))->setEnabled(false); // pas encore fait
+        menu.addAction(tr("Options de panneau…"), this, &PathsPanel::panelOptions)->setObjectName(QStringLiteral("pathPanelOptions"));
     }
+}
+
+void PathsPanel::panelOptions()
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Options du panneau Tracés"));
+    dlg.setObjectName(QStringLiteral("pathsPanelOptions"));
+    auto* layout = new QVBoxLayout(&dlg);
+    auto* box = new QGroupBox(tr("Taille des vignettes"));
+    auto* sizes = new QHBoxLayout(box);
+    QButtonGroup buttons(&dlg);
+    const QStringList labels{tr("Aucune"), tr("Petite"), tr("Moyenne"), tr("Grande")};
+    for (int i = 0; i < int(kThumbSides.size()); ++i) {
+        const int side = kThumbSides[i];
+        auto* radio = new QRadioButton;
+        radio->setObjectName(QStringLiteral("thumbnailSize%1").arg(i));
+        radio->setAccessibleName(labels[i]);
+        radio->setToolTip(labels[i]);
+        if (side == 0) radio->setText(labels[i]);
+        else {
+            radio->setIcon(samplePath(side));
+            radio->setIconSize({side, side});
+        }
+        buttons.addButton(radio, i);
+        radio->setChecked(list_->iconSize().height() == side);
+        sizes->addWidget(radio);
+    }
+    layout->addWidget(box);
+    auto* actions = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(actions, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(actions, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    layout->addWidget(actions);
+    if (dlg.exec() != QDialog::Accepted || buttons.checkedId() < 0) return;
+    const int side = kThumbSides[buttons.checkedId()];
+    if (list_->iconSize().height() == side) return;
+    QSettings().setValue(QStringLiteral("paths/thumbnailSize"), buttons.checkedId());
+    list_->setIconSize({side, side});
+    rebuild();
 }
 
 void PathsPanel::setSymmetry(const std::optional<img::Symmetry>* symmetry)

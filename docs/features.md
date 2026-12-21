@@ -1217,6 +1217,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   several anchors. The arrow keys move the selected anchors and their handles
   by 1 px, or by 10 px with **Shift**. Clicking a segment alone does not select
   its anchors for keyboard movement.
+- Open **Panel Options…** in the **Paths** panel menu to hide thumbnails or
+  choose small, medium or large previews. **Ctrl-click** a thumbnail to load
+  the path as a selection.
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.
