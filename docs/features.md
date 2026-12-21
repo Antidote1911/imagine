@@ -876,7 +876,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   contrast by drawing on the lightest and darkest colors nearby.
   In Paint Daubs, Brush Size controls how far light tones spread. Sharpness strengthens their
   edges before the brush applies its finishing stroke. Sparkle narrows these light areas before
-  emphasizing highlights. Results can differ from Photoshop when the brush size changes.
+  emphasizing highlights. Paint Daubs brush size and both Reticulation levels remain editable
+  in Photoshop after PSD or PSB export. Imagine also reads these settings from its older files.
   Glass moves whole pixels according to the slope of the texture. Smoothness reduces distortion
   and Invert reverses its direction. Imagine generates all four surfaces, so individual grains
   can fall in different places than in Photoshop.

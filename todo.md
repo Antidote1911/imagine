@@ -53,7 +53,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 - [x] Barbouillage. Les six brosses donnent les mêmes pixels que Photoshop 28.1 pour les
       380 comparaisons à la taille initiale de la série 13. Scintillement resserre les plages
-      claires avant l’accentuation. La taille reste réglable dans Imagine.
+      claires avant l’accentuation. La série 15 vérifie les 50 diamètres avec le champ de
+      taille utilisé par Photoshop.
 - [x] Verre. Le relief déplace des pixels entiers. Le lissage agit sur les pentes avant
       le déplacement. Les quatre motifs se répètent sans raccord visible dans une sélection.
 
@@ -77,6 +78,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       avant la mise en couleur. Sur les cinq mires de la série 14, les 140 rendus sans grain
       reproduisent les pixels de Photoshop. Avec grain, l’écart moyen des histogrammes descend
       à 0,09 sur 255. Le placement des grains diffère entre deux passages de Photoshop.
+
+- [x] PSD et PSB. Photoshop tient compte de la taille de Barbouillage et des niveaux de
+      Réticulation à la réouverture. Imagine conserve la lecture des anciennes clés et écrit
+      les nouveaux champs à la sauvegarde. Les doublons contradictoires restent en lecture seule.
 
 ### Version 0.28.0
 
@@ -2106,7 +2111,8 @@ Le 21 décembre, les 148 essais de Barbouillage font passer l’écart moyen de 
 sur 255 par rapport à `b5fcee2`. La brosse Simple au réglage initial passe de 10,86 à 0 sur
 la mire couleur. Dans Photoshop 28.1 sous Wine, les appels directs `PntD` et la galerie
 `GEfc` produisent les mêmes pixels aux tailles 1, 8, 15, 32 et 50, bien que `BrsS` change
-dans le PSD. Imagine garde un diamètre variable. Sur 27 essais, l’écart augmente.
+dans le PSD. Sur 27 essais, l’écart augmente. La série 15 a identifié la cause. Photoshop
+attend `Sz  ` pour Barbouillage. Les essais de cette série 10 à taille variable sont obsolètes.
 
 La mire de coordonnées de Verre code x en rouge, y en vert et x + 3y en bleu, modulo 256.
 Elle permet de vérifier où le filtre prélève un pixel et s’il mélange des voisins.
@@ -2204,6 +2210,7 @@ sur 255 pour les 205 essais. Les 175 autres essais à la taille 8 restent identi
 rendus Photoshop aux tailles 1, 2, 4, 10, 19, 32, 49 et 50 reproduisent ceux de la taille 8
 sous Wine. Sur ces essais, l’écart moyen d’Imagine passe de 24,83 à 16,18. Seule la mire des
 textures à la taille 49 se dégrade de 0,09. Les tests de tuiles couvrent les six brosses.
+Pour les diamètres différents de 8, utiliser désormais les résultats de la série 15.
 
 **Série 14.** Papier gaufré, le 21 décembre 2026. Le banc principal compare 75 réglages
 sur les mêmes cinq mires que la série 13. Le comparateur local ajoute aux écarts par pixel
@@ -2243,12 +2250,51 @@ Imagine, puis revient à 0 dans Photoshop. Le format natif, le PSD et le PSB con
 réglages et les pixels après chaque sauvegarde dans Imagine. Le PNG et le composite PSD après
 réinitialisation dans Photoshop sont identiques au départ.
 
+**Série 15.** Le 21 décembre 2026, reprise des tailles de Barbouillage et des niveaux de
+Réticulation. Le code de lecture des actions de PhotoCraft a permis de repérer les champs
+à vérifier dans Photoshop. Dans `PntD`, `Sz  ` commande bien la taille. `BrsS` est enregistré
+dans le PSD mais ignoré au recalcul. Dans `Rtcl`, le premier plan utilise `BlcL` et le fond
+`WhtL`. Les anciens champs `FrgL` et `BckL` restent corrects pour Crayon Conté.
+
+Le banc de la série 5 contient les trois corrections. Les deux nouveaux passages sur la mire
+couleur donnent toujours 29 effets fixes et 18 variables. Les bancs historiques des séries 10
+et 13 sont conservés pour reproduire le diagnostic. Pour les nouveaux essais, exécuter le bloc
+suivant avec les mires de la série 14.
+
+```bash
+for nom in diametres reticulation
+do
+    banc="$outil/mesures/$nom"
+    "$banc/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/$nom-rvb"
+    "$banc/banc" galerie "$outil/mesures/transitions.png" "$sortie/$nom-transitions"
+    "$banc/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/$nom-textures"
+    "$banc/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/$nom-rampe"
+    "$banc/banc" galerie "$outil/mesures/decoupage/coins.png" "$sortie/$nom-coins"
+    for mire in rvb transitions textures rampe coins
+    do
+        "$banc/mesurer" "$sortie/$nom-$mire" > "$sortie/$nom-$mire.csv" || break
+    done
+done
+```
+
+Barbouillage parcourt les 50 diamètres pour Simple à netteté nulle et Scintillement à 7.
+Les cinq premières brosses sont aussi mesurées à la netteté 7 avec sept tailles. Pour
+le premier passage, prendre les quatre cinquièmes de l’effectif entier avant de choisir
+le dernier ton conservé. Cela décale le rang d’une unité pour 19 diamètres. Par rapport à
+`2034803` mesuré sur ces références corrigées, les 190 écarts disparaissent et les 485
+autres rendus restent identiques. Les 675 comparaisons concordent au pixel près.
+
+Sur les deux filtres dynamiques, Imagine passe le diamètre de 8 à 18 et le niveau du premier
+plan de 40 à 18. Le document natif, le PSD et le PSB conservent les valeurs et les composites.
+Après réinitialisation de ces deux champs dans Photoshop, les PNG et les composites des PSD
+retrouvent les pixels de départ. La densité de Réticulation est nulle pour rendre ce contrôle
+reproductible. Le corpus de relecture comprend maintenant 120 fichiers.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
       L’extension Imagine conserve la tuile, mais seul Imagine l’utilise lors du recalcul.
-- [ ] Barbouillage. Contrôler le diamètre dans l’interface de Photoshop, hors script.
-      Pour Verre, vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
+- [ ] Verre. Vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les

@@ -883,7 +883,7 @@ const GallerySpec kGallerySpecs[] = {
     {"filmGrain", "FlmG", {"Grn ", "HghA", "Intn"}},
     {"fresco", "Frsc", {"BrsS", "BrsD", "Txtr"}},
     {"neonGlow", "NGlw", {"Sz  ", "Brgh"}},
-    {"paintDaubs", "PntD", {"BrsS", "Shrp", "BrsT"}},
+    {"paintDaubs", "PntD", {"Sz  ", "Shrp", "BrsT"}},
     {"paletteKnife", "PltK", {"StrS", "StDt", "Sftn"}},
     {"plasticWrap", "PlsW", {"HghS", "Dtl ", "Smth"}},
     {"posterEdges", "PstE", {"EdgT", "EdgI", "Pstr"}},
@@ -913,7 +913,7 @@ const GallerySpec kGallerySpecs[] = {
     {"notePaper", "NtPr", {"ImgB", "Grns", "Rlf "}},
     {"photocopy", "Phtc", {"Dtl ", "Drkn"}},
     {"plaster", "Plst", {"ImgB", "Smth", "LghP"}},
-    {"reticulation", "Rtcl", {"Dnst", "FrgL", "BckL"}},
+    {"reticulation", "Rtcl", {"Dnst", "BlcL", "WhtL"}},
     {"stamp", "Stmp", {"LgDr", "Smth"}},
     {"tornEdges", "TrnE", {"ImgB", "Smth", "Cntr"}},
     {"waterPaper", "WtrP", {"FbrL", "Brgh", "Cntr"}},
@@ -980,6 +980,13 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d)
         // utilisent pourtant cette clé de Plâtre et les valeurs LP correspondantes.
         if (key == "LghD" && e.filter == gallery::find("basRelief") && !d.get(key) && d.get("LghP")) key = "LghP";
         const Value* v = d.get(key);
+        // Les anciens PSD d'Imagine ont repris les clés de Pinceau à sec
+        // et de Crayon Conté. Ne les accepter que pour les effets concernés.
+        if (!v && key == "Sz  " && std::string_view(spec->code) == "PntD") v = d.get("BrsS");
+        if (!v && std::string_view(spec->code) == "Rtcl") {
+            if (key == "BlcL") v = d.get("FrgL");
+            if (key == "WhtL") v = d.get("BckL");
+        }
         if (!v) v = d.get(p.key);
         if (!v && p.key == "darkness") v = d.get("darken");
         if (!v && std::string_view(spec->code) == "Chrm") continue;

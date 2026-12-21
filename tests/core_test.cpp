@@ -19652,6 +19652,45 @@ static void testPsdSmartFilters()
             const auto item = itemOf({half});
             CHECK(item && item->obj("Fltr")->enumValue("ScrT") == codes[i]);
         }
+        // Les anciens fichiers Imagine partageaient ces clés avec Pinceau
+        // à sec et Crayon Conté. Photoshop les ignore dans les deux autres effets.
+        auto daubs = gallery::makeEffect(gallery::find("paintDaubs"));
+        daubs.set("brushSize", 18);
+        auto reticulation = gallery::makeEffect(gallery::find("reticulation"));
+        reticulation.set("foregroundLevel", 13);
+        reticulation.set("backgroundLevel", 37);
+        roundTrip({daubs, reticulation});
+        auto oldDaubs = itemOf({daubs});
+        CHECK(oldDaubs && oldDaubs->obj("Fltr") && oldDaubs->obj("Fltr")->number("Sz  ") == 18);
+        if (oldDaubs && oldDaubs->obj("Fltr")) {
+            auto fx = *oldDaubs->obj("Fltr");
+            CHECK(!fx.get("BrsS"));
+            fx.set("BrsS", psd::Value::integer(9));
+            oldDaubs->set("Fltr", psd::Value::obj(fx));
+            CHECK(psd::filterFromItem(*oldDaubs).command == "psd.unsupportedFilter");
+            fx.erase("Sz  ");
+            oldDaubs->set("Fltr", psd::Value::obj(fx));
+            const auto imported = psd::filterFromItem(*oldDaubs);
+            const auto stack = gallery::recorded(imported.values);
+            CHECK(stack.size() == 1 && stack.front().get("brushSize") == 9);
+        }
+        auto oldReticulation = itemOf({reticulation});
+        CHECK(oldReticulation && oldReticulation->obj("Fltr"));
+        if (oldReticulation && oldReticulation->obj("Fltr")) {
+            auto fx = *oldReticulation->obj("Fltr");
+            CHECK(fx.number("BlcL") == 13 && fx.number("WhtL") == 37);
+            CHECK(!fx.get("FrgL") && !fx.get("BckL"));
+            fx.erase("BlcL");
+            fx.erase("WhtL");
+            fx.set("FrgL", psd::Value::integer(7));
+            fx.set("BckL", psd::Value::integer(21));
+            oldReticulation->set("Fltr", psd::Value::obj(fx));
+            const auto imported = psd::filterFromItem(*oldReticulation);
+            const auto stack = gallery::recorded(imported.values);
+            CHECK(stack.size() == 1 && stack.front().get("foregroundLevel") == 7 && stack.front().get("backgroundLevel") == 21);
+            const auto saved = psd::filterToItem(imported);
+            CHECK(saved && saved->obj("Fltr") && saved->obj("Fltr")->number("BlcL") == 7 && saved->obj("Fltr")->number("WhtL") == 21);
+        }
         // Bas-relief lit la direction de la lumière. Seul Plâtre utilise sa position.
         auto relief = gallery::makeEffect(gallery::find("basRelief"));
         relief.set("light", 7);
@@ -21967,6 +22006,12 @@ void testFilterGallery()
         e.set("sharpness", 0);
         e.set("brushSize", 1);
         CHECK((step(0) == std::array{119, 119, 119, 119, 136, 136}));
+        e.set("brushSize", 4);
+        e.set("brushType", 0);
+        img::FloatImage ramp(4 * 4 * 4, 1);
+        for (int j = 0; j < 16; ++j) std::fill_n(&ramp[4 * j], 3, float(j) / 255);
+        g::apply({e}, ramp, 4, 4, 0, 0, {0, 0, 4, 4});
+        CHECK(ramp[4 * 10] == 11.f / 255);
         e.set("brushSize", 50);
         CHECK(g::reach({e}) == 26);
         CHECK((step(0) == std::array{136, 136, 136, 136, 136, 136}));

@@ -962,7 +962,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   des touches en puisant les couleurs dans les tons extrêmes du voisinage.
   Dans Barbouillage, la taille du pinceau règle la zone où les tons clairs s’étendent. La netteté
   renforce leurs contours avant la finition de la brosse. Scintillement resserre ces zones avant
-  de souligner les reflets. Le résultat peut différer de Photoshop quand la taille change.
+  de souligner les reflets. La taille du pinceau de Barbouillage et les deux niveaux de
+  Réticulation restent réglables dans Photoshop après l’export en PSD ou PSB. Imagine relit
+  aussi ces réglages dans ses anciens fichiers.
   Verre déplace les pixels entiers en suivant le relief de la texture. Le lissage atténue les
   déformations et l’inversion les fait changer de sens. Les quatre textures sont calculées par
   Imagine. La position des grains peut différer de celle de Photoshop.

@@ -330,22 +330,6 @@ void gaussBlurN(float* buf, size_t w, size_t h, size_t n, float sigma)
 void blur1(std::vector<float>& p, int w, int h, float sigma) { gaussBlurN(p.data(), static_cast<size_t>(w), static_cast<size_t>(h), 1, sigma); }
 void blur3(std::vector<Px>& c, int w, int h, float sigma) { gaussBlurN(c.data()->data(), static_cast<size_t>(w), static_cast<size_t>(h), 3, sigma); }
 
-// Gradient de Sobel (bords prolongés)
-void sobel(const std::vector<float>& p, int w, int h, std::vector<float>& gx, std::vector<float>& gy)
-{
-    gx.assign(p.size(), 0);
-    gy.assign(p.size(), 0);
-    const auto at = [&](int x, int y) { return p[static_cast<size_t>(std::clamp(y, 0, h - 1)) * static_cast<size_t>(w) + static_cast<size_t>(std::clamp(x, 0, w - 1))]; };
-    parallelFor(static_cast<size_t>(h), [&](size_t yy) {
-        const int y = static_cast<int>(yy);
-        for (int x = 0; x < w; ++x) {
-            const size_t i = yy * static_cast<size_t>(w) + static_cast<size_t>(x);
-            gx[i] = ((at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1))) / 8;
-            gy[i] = ((at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1))) / 8;
-        }
-    });
-}
-
 // Moyenne glissante de rayon r pas le long de la direction d ((1,0), (0,1), (1,1) ou (1,-1)), n couches
 void lineBlur(float* buf, size_t n, int w, int h, std::pair<int, int> d, size_t r)
 {
@@ -1228,7 +1212,9 @@ void dryBrush(Win& win, const Effect& e)
 void paintDaubs(Win& win, const Effect& e)
 {
     const int size = toInt(std::round(e.get("brushSize")));
-    const int rank = (4 * (size * size - 1) + 2) / 5;
+    // Garder les quatre cinquièmes de l'effectif entier, puis prendre
+    // le dernier de ces échantillons. À 4 × 4, c'est le douzième sur 16.
+    const int rank = std::max(0, 4 * size * size / 5 - 1);
     const float sharp = e.get("sharpness") / 4;
     const auto brush = e.choice("brushType");
     const bool simple = brush == "simple";
