@@ -29253,6 +29253,60 @@ private slots:
         QVERIFY(live() && *live() == first);
     }
 
+    void editLineAngle()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* s = w.newDocument(240, 200, false)->session();
+        const auto first = img::liveLine({40, 70}, {160, 130}, 6, false, true, 12, 16, -25);
+        img::ShapeStroke stroke;
+        stroke.dashes = {3.5, 1.75, 0, 2};
+        stroke.dashOffset = -1.25;
+        const int index = s->newShapeLayer(img::livePath(first), {0, 0, 200, 255}, QStringLiteral("Trait"), stroke, {}, true, first);
+        auto* props = w.findChild<PropertiesPanel*>();
+        QVERIFY(props);
+        const auto field = [&] {
+            props->refresh();
+            return props->findChild<QDoubleSpinBox*>(QStringLiteral("transformAngle"));
+        };
+        const auto live = [&] { return img::liveShape(*s->doc().layer(index).vmask); };
+        const int before = s->history().index();
+        auto* angle = field();
+        QVERIFY(angle && angle->isEnabled() && !angle->isReadOnly());
+        QCOMPARE(angle->value(), 26.57);
+        emit angle->editingFinished();
+        QCOMPARE(s->history().index(), before);
+        QVERIFY(live() && *live() == first);
+        angle->setValue(-90);
+        emit angle->editingFinished();
+        QCOMPARE(s->history().index(), before + 1);
+        QVERIFY(live() && img::lineAngle(*live()) == -90);
+        const double half = std::hypot(60., 30.);
+        img::LiveShape expected = first;
+        expected.from = {100, 100 + half};
+        expected.to = {100, 100 - half};
+        QVERIFY(*live() == expected);
+        QVERIFY(s->doc().layer(index).stroke == stroke);
+        s->undo();
+        QVERIFY(live() && *live() == first);
+        s->redo();
+        QVERIFY(live() && *live() == expected);
+        angle = field();
+        QVERIFY(angle);
+        QCOMPARE(angle->value(), -90.);
+        angle->setValue(37.25);
+        emit angle->editingFinished();
+        QVERIFY(live() && std::abs(img::lineAngle(*live()) - 37.25) < 1e-9);
+        QVERIFY(std::abs(img::lineFrameSize(*live())->first - 2 * half) < 1e-9);
+        s->setLayerLocks(index, img::LockPosition);
+        angle = field();
+        QVERIFY(angle && !angle->isEnabled());
+        angle->setValue(0);
+        emit angle->editingFinished();
+        QVERIFY(live() && std::abs(img::lineAngle(*live()) - 37.25) < 1e-9);
+    }
+
     void liveShapes()
     {
         QSettings().remove(QStringLiteral("taskBar"));

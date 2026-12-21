@@ -1232,6 +1232,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   of 3.5 measures 14 px. For dots, use round caps and a dash length of zero.
   **Offset** shifts the start of the pattern. You can also choose **Custom…**
   in Properties or on the rectangle’s contextual task bar.
+- To rotate a line, select its layer and enter the **Angle** in
+  **Properties › Transform**. The line pivots about its midpoint and keeps its
+  length. At 0° it points right and at −90° it points up.
 - Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
 - Compound shapes and frames are stroked along the edges left by a union, subtraction or intersection.
   Merging closed polygons preserves the coordinates of their vertices and intersections.

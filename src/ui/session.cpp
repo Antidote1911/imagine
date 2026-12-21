@@ -6926,6 +6926,12 @@ bool Session::editLiveShape(int i, const img::LiveShape& s)
     only = *live;
     only.sides = n.sides;
     if (only == n && n.sides != live->sides && polygon) label = tr("Modifier les côtés du polygone");
+    if (line) {
+        only = *live;
+        only.from = n.from;
+        only.to = n.to;
+        if (only == n && img::lineAngle(*live) != img::lineAngle(n)) label = tr("Modifier l’angle du trait");
+    }
     const auto arrow = [&](auto field, const QString& name) {
         img::LiveShape o = *live;
         o.*field = n.*field;

@@ -49,6 +49,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <numbers>
 
 namespace {
 
@@ -271,6 +272,8 @@ void PropertiesPanel::transformStateChanged()
     if (!l) return;
     for (const char* name : {"width", "height", "x", "y"})
         if (QDoubleSpinBox* f = field(QLatin1String(name))) f->setEnabled(!transformBox_ && !session_->isTransforming() && !l->positionLocked());
+    if (auto* angle = field(QStringLiteral("transformAngle")))
+        angle->setEnabled(!transformBox_ && !session_->isTransforming() && !l->positionLocked() && !l->pixelsLocked());
     if (auto* box = body_->findChild<QComboBox*>(QStringLiteral("propertiesSmartInterpolation")))
         box->parentWidget()->setEnabled(!session_->isTransforming() && img::canSetSmartInterpolation(*l));
 }
@@ -1037,10 +1040,31 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
         angle->setRange(-180, 180);
         angle->setDecimals(2);
         angle->setSuffix(QStringLiteral(" °"));
-        angle->setReadOnly(true);
-        angle->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        angle->setKeyboardTracking(false);
         angle->setValue(img::lineAngle(*live));
         angle->setToolTip(tr("Angle"));
+        angle->setAccessibleName(angle->toolTip());
+        angle->setEnabled(!transformBox_ && !s->isTransforming() && !l->positionLocked() && !l->pixelsLocked());
+        connect(angle, &QDoubleSpinBox::editingFinished, this, [this, angle, uid = l->uid] {
+            Session* ss = session_;
+            if (!ss || transformBox_ || ss->isTransforming()) return;
+            const auto* layer = ss->doc().activeLayer();
+            if (!layer || layer->uid != uid || layer->positionLocked() || layer->pixelsLocked() || !layer->vmask) return;
+            const auto* line = img::liveShape(*layer->vmask);
+            const auto frame = line ? img::lineFrameSize(*line) : std::nullopt;
+            // Une simple prise de focus ne doit pas arrondir la direction aux deux décimales du champ.
+            if (!frame || std::abs(std::remainder(angle->value() - img::lineAngle(*line), 360.0)) <= 0.005000001) return;
+            img::LiveShape next = *line;
+            const double a = angle->value() * std::numbers::pi / 180;
+            const double dir[] = {std::cos(a), std::sin(a)};
+            for (int k = 0; k < 2; ++k) {
+                const double centre = (line->from[k] + line->to[k]) / 2;
+                const double half = std::abs(dir[k]) < 1e-12 ? 0 : dir[k] * frame->first / 2;
+                next.from[k] = centre - half;
+                next.to[k] = centre + half;
+            }
+            ss->editLiveShape(ss->doc().active(), next);
+        });
         grid->addWidget(new QLabel(tr("Angle")), 2, 0);
         grid->addWidget(angle, 2, 1);
         auto* flips = new QHBoxLayout;

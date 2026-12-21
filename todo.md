@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Angle du trait.**
+**Prochain point photo — Créer un trait au clic.**
 
-- [ ] Permettre de saisir l’angle du trait dynamique dans le panneau Propriétés.
+- [ ] Proposer la longueur et l’angle du trait au clic sans glisser.
 
 ### Depuis la version 0.33.0
 
+- [x] Propriétés. Saisie de l’angle du trait autour de son centre.
+      Vérifications en série 126.
 - [x] Contour des formes. Tirets et espaces personnalisés, décalage et aperçu.
       Vérifications en série 125.
 - [x] Exporter sous. WebP avec ou sans perte pour le document et les calques
@@ -900,7 +902,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       et « Lâche bouclé long » restent grisés. Le moteur de PhotoCraft ne les implémente pas.
 - [x] Contour des formes. Couleur unie, dégradé et motif. Une transformation garde l’épaisseur.
 - [x] Contour des formes. « Plus d’options… » permet de personnaliser les tirets.
-- [ ] Formes. L’angle du trait est en lecture seule dans Propriétés. Le panneau Formes ne permet ni de
+- [x] Formes. Angle du trait modifiable dans Propriétés.
+- [ ] Le panneau Formes ne permet ni de
       glisser une forme sur l’image, ni de renommer, supprimer ou ranger les formes. Le Trait n’a pas de
       boîte de dialogue au clic. L’aperçu d’une transformation manuelle ignore la sélection.
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
@@ -4926,6 +4929,16 @@ Dans les autres cas, la première est la table composite.
 - Contrôle de trois paires avec un décalage de −1,25 après annulation,
   rétablissement, relecture des préférences et aller-retour Imagine, PSD et
   PSB. Le moteur répète les listes impaires sans invalider ses itérateurs.
+
+**Série 126.** Angle du trait.
+
+- L’angle du trait actif se règle au centième de degré, autour de son milieu.
+  Un simple passage dans le champ préserve la direction exacte. Le champ se
+  désactive pendant une transformation ou si la position ou les pixels sont
+  verrouillés.
+- Vérification à −90° et 37,25° avec une pointe et un contour personnalisé.
+  La longueur, le centre et l’épaisseur restent fixes. L’annulation et le
+  rétablissement retrouvent les extrémités exactes.
 
 ### PSD et PSB, ce qui reste
 

@@ -1351,6 +1351,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un point, choisissez des extrémités arrondies et un tiret de longueur zéro.
   Le **Décalage** déplace le début du motif. Retrouvez ces réglages dans
   **Propriétés › Personnalisé…** ou via **Autre…** dans la barre du rectangle.
+- Pour orienter un trait, sélectionnez son calque et saisissez son **Angle**
+  dans **Propriétés › Transformer**. Le trait tourne autour de son milieu.
+  À 0° il pointe à droite et à −90° vers le haut. Sa longueur reste inchangée.
 - Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
 - Le contour d’une forme ou d’un cadre composé suit les bords qui subsistent après une réunion,
   une soustraction ou une intersection. En fusionnant des polygones fermés, Imagine conserve les

@@ -25138,6 +25138,10 @@ Do you want to continue?</translation>
         <translation>Edit Polygon Sides</translation>
     </message>
     <message>
+        <source>Modifier l’angle du trait</source>
+        <translation>Edit Line Angle</translation>
+    </message>
+    <message>
         <source>Modifier la pointe de départ</source>
         <translation>Edit Start Arrowhead</translation>
     </message>
