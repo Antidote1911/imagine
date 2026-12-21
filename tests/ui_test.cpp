@@ -48588,6 +48588,73 @@ private slots:
         (void)s;
     }
 
+    void exportQuickSvg()
+    {
+        QSettings().remove("prefs");
+        QSettings().remove("exportAs");
+        const auto reset = qScopeGuard([] {
+            QSettings().remove("prefs");
+            QSettings().remove("exportAs");
+        });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        auto* canvas = w.newDocument(120, 80, false);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({0, 0, 16, 80}, {0, 255, 0, 255});
+        s->newShapeLayer(img::rectShape(20, 10, 36, 20), {255, 0, 0, 255}, "Rectangle");
+        s->doc().info.copyright = "Atelier & Cie";
+        s->doc().info.description = "Privé";
+        QVERIFY(w.writeFile(canvas, dir.filePath("logo.imagine")));
+        auto* preferences = w.command("file.export.exportPreferences");
+        auto* quick = w.command("file.export.quickExportAsPng");
+        bool done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* format = dlg->findChild<QComboBox*>("prefsQuickFormat");
+            const int svg = format->findText("SVG");
+            QVERIFY(svg >= 0 && format->model()->flags(format->model()->index(svg, 0)).testFlag(Qt::ItemIsEnabled));
+            auto* srgb = dlg->findChild<QCheckBox*>("prefsQuickSrgb");
+            auto* alpha = dlg->findChild<QCheckBox*>("prefsQuickTransparency");
+            format->setCurrentIndex(1);
+            QVERIFY(srgb->isVisible() && !alpha->isVisible());
+            format->setCurrentIndex(svg);
+            QVERIFY(!srgb->isVisible() && alpha->isVisible());
+            QVERIFY(!dlg->findChild<QSpinBox*>("prefsQuickQuality")->isVisible());
+            alpha->setChecked(false);
+            dlg->findChild<QRadioButton*>("prefsQuickAssets")->setChecked(true);
+            dlg->findChild<QRadioButton*>("prefsQuickCopyright")->setChecked(true);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg->grab().save(shots + "/rapide-svg.png");
+            done = true;
+            dlg->accept();
+        });
+        preferences->trigger();
+        QVERIFY(done);
+        QCOMPARE(quick->text(), "Exportation rapide au format SVG");
+        QCOMPARE(Preferences::load().quickSuffix(), "svg");
+        quick->trigger();
+        QFile file(dir.filePath("logo-assets/logo.svg"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto bytes = file.readAll();
+        QVERIFY(bytes.contains("<path ") && bytes.contains("data:image/png;base64,"));
+        QVERIFY(bytes.contains("Atelier &amp; Cie") && !bytes.contains("Privé"));
+        ExportAsDialog dlg(&w, s);
+        dlg.findChild<QComboBox*>("exportFormat")->setCurrentText("SVG");
+        dlg.findChild<QCheckBox*>("exportTransparency")->setChecked(false);
+        dlg.findChild<QRadioButton*>("exportCopyright")->setChecked(true);
+        QImage preview;
+        QCOMPARE(dlg.encoded(1, &preview), bytes);
+        QCOMPARE(preview.pixelColor(5, 40), QColor(Qt::green));
+        QCOMPARE(preview.pixelColor(40, 20), QColor(Qt::red));
+        QCOMPARE(preview.pixelColor(80, 50), QColor(Qt::white));
+        // La commande rapide du menu Calque conserve son format PNG.
+        QVERIFY(w.quickExportPng(canvas, dir.filePath("calque.png"), true));
+        QCOMPARE(QImage(dir.filePath("calque.png")).size(), QSize(36, 20));
+    }
+
     void jpegBands()
     {
         const auto encode = [](const QImage& image, bool progressive = false) {

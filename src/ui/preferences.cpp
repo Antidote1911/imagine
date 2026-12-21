@@ -217,7 +217,7 @@ Preferences Preferences::load()
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
     p.cacheLevels = std::clamp(s.value(QStringLiteral("prefs/cacheLevels"), p.cacheLevels).toInt(), 1, img::kMaxHistogramLevel);
-    p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 2);
+    p.quickFormat = std::clamp(s.value(QStringLiteral("prefs/quickFormat"), p.quickFormat).toInt(), 0, 3);
     p.quickTransparency = s.value(QStringLiteral("prefs/quickTransparency"), p.quickTransparency).toBool();
     p.quickSmaller = s.value(QStringLiteral("prefs/quickSmaller"), p.quickSmaller).toBool();
     p.quickQuality = std::clamp(s.value(QStringLiteral("prefs/quickQuality"), p.quickQuality).toInt(), 1, 100);
@@ -663,7 +663,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* quickFormat = new QComboBox;
     quickFormat->setObjectName(QStringLiteral("prefsQuickFormat"));
     quickFormat->addItems({QStringLiteral("PNG"), QStringLiteral("JPG"), QStringLiteral("GIF"), QStringLiteral("SVG")});
-    if (auto* model = qobject_cast<QStandardItemModel*>(quickFormat->model())) model->item(3)->setEnabled(false);
     quickFormat->setCurrentIndex(prefs.quickFormat);
     auto* quickTransparency = check(QCoreApplication::translate("Preferences", "Transparence"), prefs.quickTransparency);
     auto* quickSmaller = check(QCoreApplication::translate("Preferences", "Fichier plus petit (8 bits)"), prefs.quickSmaller);
@@ -678,15 +677,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     formatRow->addWidget(quickQualityLabel);
     formatRow->addWidget(quickQuality);
     formatRow->addStretch();
-    const auto formatShown = [=] {
-        const int f = quickFormat->currentIndex();
-        quickTransparency->setVisible(f == 0 || f == 2);
-        quickSmaller->setVisible(f == 0);
-        quickQualityLabel->setVisible(f == 1);
-        quickQuality->setVisible(f == 1);
-    };
-    QObject::connect(quickFormat, &QComboBox::currentIndexChanged, &dlg, formatShown);
-    formatShown();
     auto* askLocation = new QRadioButton(QCoreApplication::translate("Preferences", "Demander où exporter à chaque fois"));
     auto* assetsLocation = new QRadioButton(QCoreApplication::translate("Preferences", "Exporter les fichiers dans un dossier de ressources à côté du document actuel"));
     assetsLocation->setObjectName(QStringLiteral("prefsQuickAssets"));
@@ -701,6 +691,21 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     metadataGroup->addButton(noMetadata);
     metadataGroup->addButton(copyrightMetadata);
     auto* quickSrgb = check(QCoreApplication::translate("Preferences", "Convertir en sRVB"), prefs.quickSrgb);
+    auto* colorLabel = new QLabel(QCoreApplication::translate("Preferences", "Espace colorimétrique d'exportation rapide :"));
+    quickSrgb->setObjectName(QStringLiteral("prefsQuickSrgb"));
+    quickTransparency->setObjectName(QStringLiteral("prefsQuickTransparency"));
+    copyrightMetadata->setObjectName(QStringLiteral("prefsQuickCopyright"));
+    const auto formatShown = [=] {
+        const int f = quickFormat->currentIndex();
+        quickTransparency->setVisible(f != 1);
+        quickSrgb->setVisible(f != 3);
+        colorLabel->setVisible(f != 3);
+        quickSmaller->setVisible(f == 0);
+        quickQualityLabel->setVisible(f == 1);
+        quickQuality->setVisible(f == 1);
+    };
+    QObject::connect(quickFormat, &QComboBox::currentIndexChanged, &dlg, formatShown);
+    formatShown();
     auto* quick = new QVBoxLayout;
     quick->addLayout(formatRow);
     quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Emplacement d'exportation rapide :")));
@@ -709,7 +714,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Métadonnées d'exportation rapide :")));
     quick->addWidget(noMetadata);
     quick->addWidget(copyrightMetadata);
-    quick->addWidget(new QLabel(QCoreApplication::translate("Preferences", "Espace colorimétrique d'exportation rapide :")));
+    quick->addWidget(colorLabel);
     quick->addWidget(quickSrgb);
     auto* exportAs = new QVBoxLayout;
     exportAs->addWidget(check(QCoreApplication::translate("Preferences", "Utiliser l'ancienne fonction « Exporter sous »"), false, false));
@@ -1312,7 +1317,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.pdfLastPage = pdfLast->value();
     prefs.historyStates = history->value();
     prefs.cacheLevels = cacheLevels->value();
-    prefs.quickFormat = std::min(quickFormat->currentIndex(), 2);
+    prefs.quickFormat = quickFormat->currentIndex();
     prefs.quickTransparency = quickTransparency->isChecked();
     prefs.quickSmaller = quickSmaller->isChecked();
     prefs.quickQuality = quickQuality->value();

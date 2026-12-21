@@ -121,6 +121,7 @@
 #include "matchfontdialog.h"
 #include "variablesdialogs.h"
 #include "exportdialog.h"
+#include "exportsvg.h"
 #include "printdialog.h"
 #include "fileinfodialog.h"
 #include "findreplace.h"
@@ -6531,7 +6532,8 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     }
     QSaveFile out(path);
     QString error;
-    const QByteArray bytes = encodeExport(image, e, nullptr, &error);
+    const QByteArray bytes = e.format == QLatin1String("svg") ? svgexport::quick(s->doc(), image, e, &error)
+                                                              : encodeExport(image, e, nullptr, &error);
     if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
         QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? error : out.errorString()));
         return false;

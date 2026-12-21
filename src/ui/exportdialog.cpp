@@ -649,17 +649,15 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     if (original) *original = image;
     if (!svg) return encodeExport(image, e, decoded, error);
 
-    const auto artwork = svgexport::artwork(session_->doc(), asset, target, canvas);
-    QByteArray png;
+    auto artwork = svgexport::artwork(session_->doc(), asset, target, canvas);
     if (!artwork.pixels.isNull()) {
-        const QImage background = artwork.paths.isEmpty() && !image.isNull() ? image : rendered(artwork.pixels, target, canvas, transparent);
-        ExportEncoding raster;
-        raster.profile = e.profile;
-        raster.transparency = transparent;
-        png = encodeExport(background, raster, nullptr, error);
-        if (png.isEmpty()) return {};
+        artwork.pixels = artwork.paths.isEmpty() && !image.isNull() ? image : rendered(artwork.pixels, target, canvas, transparent);
+        if (artwork.pixels.isNull()) {
+            if (error) *error = tr("Impossible de redimensionner l’image.");
+            return {};
+        }
     }
-    return svgexport::encode(artwork.paths, png, source.size(), target, canvas, transparent, e.metadata, decoded, error);
+    return svgexport::encode(artwork, source.size(), target, canvas, e, decoded, error);
 }
 
 void ExportAsDialog::viewChanged()

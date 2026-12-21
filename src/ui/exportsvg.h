@@ -4,6 +4,8 @@
 
 #include "session.h"
 
+struct ExportEncoding;
+
 namespace svgexport {
 
 struct Artwork {
@@ -11,7 +13,9 @@ struct Artwork {
     QByteArray paths;
 };
 Artwork artwork(const img::Document& doc, const Session::LayerAsset& asset, QRect target, QSize canvas);
-QByteArray encode(const QByteArray& paths, const QByteArray& png, QSize source, QRect target, QSize canvas, bool transparent,
-                  const img::Document::FileInfo& metadata, QImage* decoded, QString* error);
+QByteArray encode(const Artwork& artwork, QSize source, QRect target, QSize canvas, const ExportEncoding& options,
+                  QImage* decoded, QString* error);
+// Exportation rapide du document à sa taille d’origine.
+QByteArray quick(const img::Document& doc, const QImage& image, const ExportEncoding& options, QString* error);
 
 } // namespace svgexport

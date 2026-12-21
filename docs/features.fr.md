@@ -1581,6 +1581,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   y compris avec un contour centré continu. Les calques sous ces formes, les photos
   et les effets complexes sont intégrés dans une image PNG. Utilisez **Calque ›
   Exporter sous** pour obtenir un fichier par calque, rogné à ses limites visibles.
+- Dans **Fichier › Exportation › Préférences d’exportation**, choisissez **SVG** pour
+  exporter le document en une commande. Décochez **Transparence** pour placer les
+  zones transparentes sur un fond blanc. L’exportation rapide du menu Calque reste en PNG.
 - Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,

@@ -52,14 +52,22 @@ struct Preferences {
     // Écriture des PSD et PSB : 0 toujours, 1 jamais, 2 demander (PhotoCraft n'a pas de question : comme toujours)
     int imagePreviews = 0, maximizePsd = 0;
     // Exportation : exportation rapide (valeurs par défaut de PhotoCraft)
-    int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF
+    int quickFormat = 0; // 0 PNG, 1 JPG, 2 GIF, 3 SVG
     bool quickTransparency = true;
     bool quickSmaller = false;
     int quickQuality = 85;
     bool quickAskLocation = true; // sinon : un dossier « nom-assets » à côté du document
     bool quickCopyright = false;  // métadonnées « Copyright et coordonnées »
     bool quickSrgb = true;
-    QString quickSuffix() const { return quickFormat == 1 ? QStringLiteral("jpg") : quickFormat == 2 ? QStringLiteral("gif") : QStringLiteral("png"); }
+    QString quickSuffix() const
+    {
+        switch (quickFormat) {
+        case 1: return QStringLiteral("jpg");
+        case 2: return QStringLiteral("gif");
+        case 3: return QStringLiteral("svg");
+        default: return QStringLiteral("png");
+        }
+    }
     // Performances
     int historyStates = 50;
     int cacheLevels = 4;

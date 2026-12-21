@@ -5092,6 +5092,10 @@ or drop a file in the window.</translation>
 <context>
     <name>ExportAsDialog</name>
     <message>
+        <source>Impossible de redimensionner l’image.</source>
+        <translation>Could not resize the image.</translation>
+    </message>
+    <message>
         <source>Exporter sous</source>
         <translation>Export As</translation>
     </message>

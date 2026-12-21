@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Exportation rapide en SVG.**
+**Prochain point photo — Palettes GIF et PNG-8.**
 
-- [ ] Proposer le SVG dans les préférences d’exportation rapide du document.
+- [ ] Aligner les couleurs et la transparence d’Exporter sous et d’Exportation
+      rapide sur celles de PhotoCraft.
 
 ### Depuis la version 0.33.0
 
+- [x] Exportation rapide du document en SVG. Vérifications en série 121.
 - [x] Fichier et Calque › Exporter sous. SVG autonome avec tracés et images
       intégrées. Vérifications en série 120.
 - [x] Journal des mesures. Conservation facultative des lignes entre deux
@@ -872,7 +874,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 #### Préférences et commandes
 
 - [ ] Préférences. Les pages Intégrations IA, Journal de l’historique et Disques de travail ne contiennent
-      qu’une note. L’exportation rapide en SVG et l’ancienne fonction « Exporter sous » restent grisées.
+      qu’une note. L’ancienne fonction « Exporter sous » reste grisée.
+- [x] Le SVG est disponible dans les préférences d’exportation rapide du document.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
 - [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer et la recherche restent à faire.
@@ -4857,6 +4860,16 @@ Dans les autres cas, la première est la table composite.
   à chaque calque et du lot à deux tailles. Comparaison du rendu pixellisé
   à celui du document avant et après rognage. Trois SVG relus avec librsvg
   et vérification d’un agrandissement vectoriel à 1 600 %.
+
+**Série 121.** Exportation rapide au format SVG.
+
+- La page Exportation des préférences enregistre le format SVG. La commande
+  de Fichier en reprend le nom, l’emplacement, la transparence et les champs
+  de copyright et de contact. L’espace de sortie est toujours le sRVB.
+- Sur un document contenant des pixels et un rectangle éditable, contrôle
+  du fichier créé dans le dossier de ressources, du fond blanc demandé et
+  de l’absence de description privée. Les deux commandes produisent le même
+  SVG octet pour octet. La commande rapide du menu Calque reste en PNG.
 
 ### PSD et PSB, ce qui reste
 

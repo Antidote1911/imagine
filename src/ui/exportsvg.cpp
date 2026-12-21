@@ -2,6 +2,7 @@
 
 #include "core/artboard.h"
 #include "core/layersvg.h"
+#include "exportdialog.h"
 #include "fileinfodialog.h"
 #include "imageio.h"
 
@@ -109,10 +110,32 @@ Artwork artwork(const img::Document& doc, const Session::LayerAsset& asset, QRec
     return result;
 }
 
-QByteArray encode(const QByteArray& paths, const QByteArray& png, QSize source, QRect target, QSize canvas, bool transparent,
-                  const img::Document::FileInfo& metadata, QImage* decoded, QString* error)
+QByteArray quick(const img::Document& doc, const QImage& image, const ExportEncoding& options, QString* error)
+{
+    Session::LayerAsset document;
+    document.image = image;
+    if (const img::Rect r = img::artboardArea(doc); !r.empty()) {
+        document.image = image.copy(r.x, r.y, r.w, r.h);
+        document.origin = {r.x, r.y};
+    }
+    const QRect target = document.image.rect();
+    return encode(artwork(doc, document, target, target.size()), target.size(), target, target.size(), options, nullptr, error);
+}
+
+QByteArray encode(const Artwork& artwork, QSize source, QRect target, QSize canvas, const ExportEncoding& options,
+                  QImage* decoded, QString* error)
 {
     if (error) error->clear();
+    const auto& paths = artwork.paths;
+    const auto& metadata = options.metadata;
+    QByteArray png;
+    if (!artwork.pixels.isNull()) {
+        ExportEncoding raster;
+        raster.profile = options.profile;
+        raster.transparency = options.transparency;
+        png = encodeExport(artwork.pixels, raster, nullptr, error);
+        if (png.isEmpty()) return {};
+    }
     const QByteArray w = QByteArray::number(canvas.width()), h = QByteArray::number(canvas.height());
     const QByteArray size = "width=\"" + w + "\" height=\"" + h + "\"";
     QByteArray data = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" " + size
@@ -126,7 +149,7 @@ QByteArray encode(const QByteArray& paths, const QByteArray& png, QSize source, 
         data += "<image " + size + " preserveAspectRatio=\"none\" xlink:href=\"data:image/png;base64,";
         data += png.toBase64();
         data += "\"/>\n";
-    } else if (!transparent) {
+    } else if (!options.transparency) {
         data += "<rect " + size + " fill=\"white\"/>\n";
     }
     if (!paths.isEmpty()) {
