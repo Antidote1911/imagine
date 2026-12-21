@@ -673,7 +673,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Invalid input keeps the last valid value. Out-of-range numbers are set to the nearest limit.
 - With painting tools, including the Pencil, Mixer Brush and Pattern Stamp, right-click outside the image
   to change the pasteboard colour.
-- Brushes panel with the General Brushes presets; Edit › Define Brush Preset turns the selection into a sampled tip
+- The brush outline switches between white and black according to the tones under the pointer, even
+  when viewing a single channel. It keeps the same color throughout the stroke.
+- **Edit › Define Brush Preset** turns the selection into a sampled tip. The pointer traces the tip at
+  50% coverage, including holes, and follows its angle, roundness and flips. If there is no usable
+  outline, the usual ring appears.
+- In the **Brushes** panel, double-click the name of a brush, group or subfolder to rename it.
+  Press Enter to confirm or Esc to cancel. Tools using a renamed brush keep it under its new name.
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
   supported brush dynamics are available after restarting. Imported tips are limited to 8 bits and 2,500 pixels per side.

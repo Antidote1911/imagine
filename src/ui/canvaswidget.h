@@ -19,6 +19,7 @@
 #include "core/mixer.h"
 
 #include <QImage>
+#include <QPainterPath>
 #include <QPointer>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -937,7 +938,11 @@ private:
     void onPixelsChanged(const QRect& r);
     void updateCursorShape();
     void updateBrushOutline(QPointF pos);
-    QRectF brushOutline(QPointF pos) const;
+    QRect brushCursorRect(QPointF pos) const;
+    void paintBrushCursor(QPainter& painter);
+    bool darkBrushCursor_ = false;
+    std::weak_ptr<const img::BrushTip> outlineTip_;
+    QPainterPath tipOutline_; // en unités du rayon, avant rotation et retournements
 
     Session* session_;
     ToolState* tools_;

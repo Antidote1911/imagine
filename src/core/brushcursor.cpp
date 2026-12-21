@@ -1,0 +1,176 @@
+#include "brushcursor.h"
+
+#include "brush.h"
+#include "pyramid.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace img {
+
+bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double checkerGray)
+{
+    // PhotoCraft : gris 102 -> blanc, gris 103 -> noir. Le voisinage fait au plus
+    // 65 × 65 pixels du document et rétrécit quand on grossit l'image.
+    constexpr double threshold = 102.1;
+    const int reach = zoom > 1 ? static_cast<int>(std::ceil(32 / zoom)) : 32;
+    const int side = 2 * reach + 1;
+    const Rect canvas = view.extent(0);
+    if (x < -reach || y < -reach || x >= canvas.w + reach || y >= canvas.h + reach) return false;
+    const Rect sample = Rect{x - reach, y - reach, side, side}.intersected(canvas);
+    // Ce qui dépasse du document compte comme le fond sombre de la fenêtre.
+    int total = side * side, light = 0;
+    for (int ty = sample.y / kTile; ty * kTile < sample.bottom(); ++ty) {
+        for (int tx = sample.x / kTile; tx * kTile < sample.right(); ++tx) {
+            const int ox = tx * kTile, oy = ty * kTile;
+            const Rect part = sample.intersected({ox, oy, kTile, kTile});
+            const auto* slot = view.slot(0, tx, ty);
+            if (!slot) {
+                // Tuile hors de la vue : ne pas lancer de fusion au mouvement du pointeur.
+                total -= part.w * part.h;
+            } else if (!slot->tile) {
+                if (checkerGray >= threshold) light += part.w * part.h;
+            } else {
+                for (int row = part.y; row < part.bottom(); ++row) {
+                    const uint8_t* p = slot->tile->at(part.x - ox, row - oy);
+                    for (int col = 0; col < part.w; ++col, p += 4) {
+                        // RVBA prémultiplié après affichage des couches et conversion écran.
+                        const double gray = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] + checkerGray * (255 - p[3]) / 255;
+                        if (gray >= threshold) ++light;
+                    }
+                }
+            }
+        }
+    }
+    return light * 2 > total;
+}
+
+namespace {
+
+using Ring = std::vector<Point2>;
+
+// Chaque intersection à 50 % est partagée par deux cases. L'indice de l'arête
+// de la grille les relie exactement, sans comparer des coordonnées flottantes.
+struct Crossing {
+    Point2 point;
+    int first = -1, second = -1;
+    void link(int other) { (first < 0 ? first : second) = other; }
+};
+
+std::vector<Ring> trace(const BrushTip& tip, double scale)
+{
+    // Une ligne et une colonne transparentes de chaque côté ferment les bords peints.
+    const int w = static_cast<int>(std::ceil(tip.width * scale)) + 2;
+    const int h = static_cast<int>(std::ceil(tip.height * scale)) + 2;
+    std::vector<float> coverage(static_cast<size_t>(w * h));
+    for (int y = 1; y < h - 1; ++y)
+        for (int x = 1; x < w - 1; ++x)
+            coverage[static_cast<size_t>(y * w + x)] = tip.at(static_cast<float>((x - 0.5) / scale), static_cast<float>((y - 0.5) / scale));
+    std::vector<int> edges(static_cast<size_t>(2 * w * h), -1);
+    std::vector<Crossing> nodes;
+    const auto crossing = [&](int base, bool vertical) {
+        int& id = edges[static_cast<size_t>(2 * base + vertical)];
+        if (id >= 0) return id;
+        const float a = coverage[static_cast<size_t>(base)], b = coverage[static_cast<size_t>(base + (vertical ? w : 1))];
+        const double t = (0.5 - a) / (b - a);
+        id = static_cast<int>(nodes.size());
+        nodes.push_back({{base % w + (vertical ? 0 : t), base / w + (vertical ? t : 0)}});
+        return id;
+    };
+    const auto connect = [&](int a, int b) {
+        nodes[static_cast<size_t>(a)].link(b);
+        nodes[static_cast<size_t>(b)].link(a);
+    };
+    for (int y = 0; y + 1 < h; ++y) {
+        for (int x = 0; x + 1 < w; ++x) {
+            const int i = y * w + x;
+            const float* p = coverage.data() + i;
+            const bool a = p[0] >= .5f, b = p[1] >= .5f, c = p[w + 1] >= .5f, d = p[w] >= .5f;
+            int cut[4], n = 0;
+            if (a != b) cut[n++] = crossing(i, false);
+            if (b != c) cut[n++] = crossing(i + 1, true);
+            if (d != c) cut[n++] = crossing(i + w, false);
+            if (a != d) cut[n++] = crossing(i, true);
+            if (n == 2) connect(cut[0], cut[1]);
+            if (n == 4) {
+                // Deux diagonales possibles : la valeur au centre départage les deux.
+                if (a == (p[0] + p[1] + p[w] + p[w + 1] >= 2)) std::swap(cut[1], cut[3]);
+                connect(cut[0], cut[1]);
+                connect(cut[2], cut[3]);
+            }
+        }
+    }
+    std::vector<Ring> rings;
+    for (size_t start = 0; start < nodes.size(); ++start) {
+        if (nodes[start].first < 0) continue;
+        Ring ring;
+        int previous = -1, current = static_cast<int>(start);
+        while (current >= 0) {
+            Crossing& node = nodes[static_cast<size_t>(current)];
+            if (node.first < 0) break;
+            ring.push_back(node.point);
+            const int next = node.first == previous ? node.second : node.first;
+            node.first = -1;
+            previous = current;
+            current = next;
+        }
+        if (ring.size() >= 3) rings.push_back(std::move(ring));
+    }
+    return rings;
+}
+
+double area(const Ring& r)
+{
+    double sum = 0;
+    Point2 prev = r.back();
+    for (const auto& p : r) {
+        sum += prev.first * p.second - prev.second * p.first;
+        prev = p;
+    }
+    return std::abs(sum) / 2;
+}
+
+} // namespace
+
+std::vector<Ring> sampledTipOutline(const BrushTip& tip)
+{
+    if (tip.width <= 0 || tip.height <= 0 || tip.data.size() != static_cast<size_t>(tip.width) * tip.height) return {};
+    const double size = std::max(tip.width, tip.height);
+    const double scale = size <= 160 ? 2 : 160 / size;
+    auto rings = trace(tip, scale);
+    std::erase_if(rings, [&](const Ring& r) { return area(r) < 0.9 * scale * scale; });
+    std::stable_sort(rings.begin(), rings.end(), [](const Ring& a, const Ring& b) { return area(a) > area(b); });
+    // Simplifier les boucles fermées, en gardant les plus grandes en priorité.
+    constexpr size_t budget = 512;
+    for (Ring& ring : rings) ring.push_back(ring.front());
+    std::vector<Ring> result;
+    for (double tolerance = 0.5;; tolerance *= 1.5) {
+        std::vector<Ring> candidate;
+        size_t used = 0;
+        bool overflow = false;
+        for (const Ring& ring : rings) {
+            Ring reduced = ring.size() <= 5 ? ring : simplifyPolyline(ring, tolerance);
+            reduced.pop_back();
+            if (reduced.size() < 3) continue;
+            if (used + reduced.size() > budget) {
+                overflow = true;
+                continue;
+            }
+            used += reduced.size();
+            candidate.push_back(std::move(reduced));
+        }
+        // Si tous les grains disparaissent au même seuil, garder les plus grands
+        // du passage précédent plutôt que de perdre la silhouette entière.
+        if (!candidate.empty()) result = std::move(candidate);
+        if (!overflow || tolerance >= 8) break;
+    }
+    // Même centre de pixel et même diamètre de référence que BrushStroke::dab.
+    for (Ring& ring : result)
+        for (auto& [x, y] : ring) {
+            x = ((x - 0.5) / scale - tip.width / 2.0) * 2 / size;
+            y = ((y - 0.5) / scale - tip.height / 2.0) * 2 / size;
+        }
+    return result;
+}
+
+} // namespace img

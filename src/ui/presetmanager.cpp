@@ -141,14 +141,7 @@ bool PresetManagerDialog::renameAt(int index, const QString& name)
 {
     bool ok = !name.trimmed().isEmpty();
     switch (kind()) {
-    case Brushes: {
-        const img::BrushPreset* p = BrushLibrary::instance().at(index);
-        if (!p) return false;
-        const QString from = QString::fromStdString(p->name);
-        ok = BrushLibrary::instance().rename(index, name);
-        if (ok && from != name.trimmed()) emit brushRenamed(from, name.trimmed());
-        break;
-    }
+    case Brushes: ok = BrushLibrary::instance().rename(index, name); break;
     case CustomShapes:
         if (ok) ShapeLibrary::instance().rename(index, name);
         break;

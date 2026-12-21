@@ -26,6 +26,15 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Depuis la version 0.35.0
 
+- [x] Panneau Formes. Double-clic sur le nom d’une forme, d’un groupe ou
+      d’un sous-dossier pour le renommer. Vérifications en série 157.
+
+- [x] Le pointeur suit la silhouette des pointes échantillonnées, leurs
+      retournements, leur angle et leur arrondi. Vérifications en série 156.
+
+- [x] Le contour du pointeur de peinture prend sa couleur d’après les couches
+      affichées et la garde pendant le trait. Vérifications en série 155.
+
 - [x] Dépôt d’un dégradé. À Fond nul, les effets visibles d’un calque de
       pixels en mode Normal restent des cibles. Vérifications en série 154.
 
@@ -1044,8 +1053,6 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; un choix du
       papillon ne crée pas de tracé de symétrie dans le panneau Tracés (la symétrie d'après un tracé du panneau est
       faite) ; l'axe reste au centre du document où il a été choisi
-- [ ] Pointes échantillonnées : le curseur reste un cercle (Photoshop montre le contour de la pointe) ; le gris est
-      tiré de la luminance, pas de l'espace de travail Gris ; pas de dossiers ni de renommage dans le panneau Formes
 - [ ] Paramètres de forme : Texture, Forme double, Pose du pinceau et
       Protéger la texture présents et grisés ; « Échelle d'inclinaison » et « Projection du pinceau » grisés ;
       sans stylet, l'inclinaison est nulle, la molette à 1, la rotation à 0 ; les réglages ne sont pas enregistrés
@@ -5408,6 +5415,40 @@ Dans les autres cas, la première est la table composite.
   transparent, au-delà du contour, sur une incrustation couleur et avec un masque noir.
   Contrôle du calque ciblé, de l’écrêtage et de l’annulation de chaque dépôt.
 
+**Série 155.** Contraste du pointeur de peinture.
+
+- Imagine lit les tuiles d’affichage en vraie grandeur, après choix des couches et
+  conversion pour l’écran. La transparence prend le gris moyen du damier. Le fond
+  autour du document compte comme sombre. Les tuiles hors vue qui ne sont pas
+  encore calculées sont ignorées pour éviter une fusion au déplacement du pointeur.
+- Comme dans PhotoCraft, la majorité des pixels sur un carré de 65 × 65 décide
+  du contraste. Au-delà de 100 %, son rayon diminue avec le zoom. Vérification
+  du seuil entre les gris 102 et 103, du vert à 174, du bord d’image, du damier
+  et du passage du composite aux couches Rouge et Vert. Un masque seul et une
+  conversion écran modifient aussi le contour à pointeur fixe. La couleur reste
+  fixe pendant le trait et se met à jour au relâchement et à l’annulation.
+
+**Série 156.** Contour des pointes échantillonnées.
+
+- Tracé à 50 % de couverture, avec îlots et trous. La vue garde le contour de
+  la pointe en mémoire et lui applique les transformations du tampon. Le tracé
+  est limité à 512 sommets et les raccords arrondis évitent les pics (#23897).
+- Contrôle d’une pointe creuse, de deux îlots, des niveaux 127 et 128 et d’une
+  pointe texturée dont les grains restent visibles après simplification.
+  En fenêtre, comparaison avec le tampon déposé après écrasement,
+  retournement et rotation de 90°, puis changement de taille et retour au rond.
+- La définition d’une pointe utilise déjà le gris de travail à 20 % de gain de
+  point. Les dossiers des formes importées sont repris dans le panneau Formes.
+
+**Série 157.** Renommage dans le panneau Formes (#17655).
+
+- Le double-clic sur le nom ouvre la saisie dans la liste. La vignette choisit
+  la forme. Le panneau et le gestionnaire mettent à jour les noms pour tous
+  les outils qui ont choisi cette forme.
+- Vérification d’Entrée, d’Échap, d’un nom vide et de noms déjà pris. Après
+  rechargement, le groupe intégré et les dossiers renommés gardent leurs noms,
+  y compris quand les formes d’un dossier sont séparées par un autre dossier.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5566,7 +5607,6 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 ### Peinture et retouche
 
 - [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes
-- [ ] Contour du pointeur d'après la couche affichée
 - [ ] Formes `.abr` encore limitées par le moteur de peinture. Texture, Forme double et Pose du pinceau signalées
       à l’import. Pointes ramenées à 8 bits et à 2 500 pixels de côté au maximum.
 - [ ] L’alerte de symétrie du Pinceau mélangeur arrive au relâchement du premier trait.

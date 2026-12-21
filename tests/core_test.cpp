@@ -104,6 +104,7 @@
 #include "core/maxflow.h"
 #include "core/quickselect.h"
 #include "core/brush.h"
+#include "core/brushcursor.h"
 #include "core/brushpresets.h"
 #include "core/symmetry.h"
 #include "core/document.h"
@@ -6620,6 +6621,105 @@ static void testFills()
     std::vector<uint8_t> px(4 * 2 * 4, 255);
     maskPixels(px.data(), {98, 50, 4, 2}, 16, sel);
     CHECK(px[3] == 0 && px[7] == 0 && px[11] == 255 && px[15] == 255);
+}
+
+static void testBrushCursor()
+{
+    Document d(2 * kTile, 128);
+    d.addLayer("Fond");
+    Pyramid view;
+    view.reset(d.width(), d.height());
+    const auto refresh = [&] {
+        view.invalidate(d.bounds());
+        view.prepare(d, 1, view.extent(1)); // les tuiles en vraie grandeur sont aussi prêtes
+    };
+    const auto dark = [&](double zoom = 1, double clear = 255) { return darkBrushCursor(view, kTile, 64, zoom, clear); };
+    refresh();
+    CHECK(dark() && !dark(1, 50)); // damier clair ou sombre, sans tuile de pixels
+    CHECK(!darkBrushCursor(view, 0, 0, 1, 255)); // le pourtour du document est sombre
+    auto& pixels = d.layer(0).pixels;
+    const auto fill = [&](Rgba8 color) {
+        pixels.fillRect(d.bounds(), color);
+        refresh();
+    };
+    fill({102, 102, 102, 255});
+    CHECK(!dark());
+    fill({103, 103, 103, 255});
+    CHECK(dark());
+    fill({0, 174, 0, 255});
+    CHECK(dark());
+    fill({0, 0, 0, 128});
+    CHECK(dark() && !dark(1, 180));
+    fill({0, 0, 0, 255});
+    pixels.fillRect({kTile - 5, 59, 10, 10}, {255, 255, 255, 255});
+    refresh();
+    CHECK(!dark(0.5) && !dark() && dark(8));
+    pixels.fillRect({kTile - 30, 34, 60, 60}, {255, 255, 255, 255});
+    refresh();
+    CHECK(dark());
+    fill({255, 0, 0, 255});
+    CHECK(!dark());
+    d.colorShown = {true, false, false};
+    refresh();
+    CHECK(dark()); // le rouge seul est blanc
+    d.colorShown = {false, true, false};
+    refresh();
+    CHECK(!dark());
+    const auto version = view.slot(0, 1, 0)->version;
+    CHECK(!dark() && view.slot(0, 1, 0)->version == version);
+    d.colorShown = {true, true, true};
+    d.maskView = 1;
+    d.layer(0).mask.emplace(255);
+    refresh();
+    CHECK(dark());
+    d.layer(0).mask.emplace(0);
+    refresh();
+    CHECK(!dark());
+    d.maskView = 0;
+    d.layer(0).mask.reset();
+    fill({235, 235, 235, 255});
+    CHECK(dark());
+    view.setDisplayFilter([](uint8_t* px, int w, int h, std::ptrdiff_t stride) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) std::fill_n(px + y * stride + x * 4, 3, 0);
+    });
+    refresh();
+    CHECK(!dark()); // conversion pour l'écran, sans déplacement
+
+    // Deux îlots dont l'un est creux. La bordure de l'image de la pointe ferme les trois boucles.
+    BrushTip tip{40, 20, std::vector<uint8_t>(800)};
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 40; ++x)
+            if (x >= 36 || (x < 20 && (x < 5 || x >= 15 || y < 5 || y >= 15))) tip.data[static_cast<size_t>(40 * y + x)] = 255;
+    const auto rings = sampledTipOutline(tip);
+    CHECK(rings.size() == 3);
+    if (rings.size() == 3) {
+        const auto bounds = [](const std::vector<Point2>& loop, double left, double top, double right, double bottom) {
+            double x0 = 2, y0 = 2, x1 = -2, y1 = -2;
+            for (auto [x, y] : loop) {
+                x0 = std::min(x, x0);
+                x1 = std::max(x, x1);
+                y0 = std::min(y, y0);
+                y1 = std::max(y, y1);
+            }
+            return std::abs(x0 - left) < .03 && std::abs(x1 - right) < .03 && std::abs(y0 - top) < .03 && std::abs(y1 - bottom) < .03;
+        };
+        CHECK(bounds(rings[0], -1, -.5, 0, .5));
+        CHECK(bounds(rings[1], -.75, -.25, -.25, .25));
+        CHECK(bounds(rings[2], .8, -.5, 1, .5));
+    }
+    std::fill(tip.data.begin(), tip.data.end(), uint8_t(127));
+    CHECK(sampledTipOutline(tip).empty());
+    std::fill(tip.data.begin(), tip.data.end(), uint8_t(128));
+    CHECK(sampledTipOutline(tip).size() == 1);
+    tip.data.pop_back();
+    CHECK(sampledTipOutline(tip).empty());
+    // La complexité du tracé reste bornée pour une grande pointe texturée.
+    BrushTip grain{640, 320, std::vector<uint8_t>(640 * 320)};
+    for (size_t i = 0; i < grain.data.size(); ++i) grain.data[i] = ((i / 640 / 12) % 2 && (i % 640 / 12) % 2) ? 255 : 0;
+    size_t vertices = 0;
+    for (const auto& loop : sampledTipOutline(grain)) vertices += loop.size();
+    CHECK(vertices >= 3 && vertices <= 512);
 }
 
 static void testPyramid()
@@ -29273,6 +29373,7 @@ int main()
     testDisplayColor();
     testFills();
     testOutlineFill();
+    testBrushCursor();
     testPyramid();
     testGeometry();
     testProjection();

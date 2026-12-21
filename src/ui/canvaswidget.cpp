@@ -6,6 +6,7 @@
 #include "diagnostics.h"
 
 #include "core/artboard.h"
+#include "core/brushcursor.h"
 #include "core/frame.h"
 #include "core/nativepixels.h"
 
@@ -250,7 +251,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
     const auto paintCursor = [this] {
         if (!tools_->painting() && tools_->tool != Tool::MagicEraser) return;
         updateCursorShape();
-        if (tools_->painting()) update(brushOutline(lastPos_).toAlignedRect().adjusted(-3, -3, 3, 3));
+        if (tools_->painting()) update(brushCursorRect(lastPos_));
     };
     connect(session_, &Session::historyChanged, this, [this, paintCursor] {
         if (tools_->tool == Tool::HistoryBrush) paintCursor();
@@ -579,6 +580,8 @@ void CanvasWidget::onPixelsChanged(const QRect& changed)
     pyramid_.invalidate(toRect(r));
     const QRectF view(fromDoc(r.topLeft()), QSizeF(r.width() * zoom_, r.height() * zoom_));
     update(view.toAlignedRect().adjusted(-2, -2, 2, 2));
+    // Une retouche au centre peut inverser la couleur de tout le contour.
+    if (hover_ && drag_ == Drag::None && showsBrush() && view.adjusted(-33, -33, 33, 33).contains(lastPos_)) update(brushCursorRect(lastPos_));
 }
 
 // Recomposer seulement si la boîte, la grille ou le rééchantillonnage a changé. La pyramide
@@ -1067,39 +1070,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         p.restore();
     }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
-    else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) {
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF c = brushOutline(lastPos_);
-        p.setBrush(Qt::NoBrush);
-        // Pointe elliptique (Paramètres de forme) : le contour suit l'angle et l'arrondi
-        const img::BrushSettings& b = tools_->activeBrush();
-        const bool tipShape = tools_->painting() && !b.square && b.roundness < 0.999f;
-        p.save();
-        QRectF e = c;
-        if (tipShape) {
-            p.translate(c.center());
-            p.rotate(-(b.flipX != b.flipY ? -b.angle : b.angle));
-            e = QRectF(-c.width() / 2, -c.height() / 2 * b.roundness, c.width(), c.height() * b.roundness);
-        }
-        p.setPen(QPen(QColor(0, 0, 0, 160), 1));
-        p.drawEllipse(e.adjusted(-1, -1, 1, 1));
-        p.setPen(QPen(QColor(255, 255, 255, 220), 1));
-        p.drawEllipse(e);
-        const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
-                                (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
-        if (tools_->tool == Tool::SelectionBrush || quickMinus) {
-            // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
-            const bool plus = !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_);
-            const double half = std::clamp(c.width() / 4, 1.0, 4.0);
-            const QLineF lines[] = {{c.center() - QPointF(half, 0), c.center() + QPointF(half, 0)},
-                                    {c.center() - QPointF(0, half), c.center() + QPointF(0, half)}};
-            p.setPen(QPen(QColor(0, 0, 0, 180), 3));
-            p.drawLines(lines, plus ? 2 : 1);
-            p.setPen(QPen(Qt::white, 1));
-            p.drawLines(lines, plus ? 2 : 1);
-        }
-        p.restore();
-    }
+    else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintBrushCursor(p);
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
@@ -1391,11 +1362,79 @@ void CanvasWidget::resizeEvent(QResizeEvent*)
     emit viewChanged();
 }
 
-QRectF CanvasWidget::brushOutline(QPointF pos) const
+QRect CanvasWidget::brushCursorRect(QPointF pos) const
 {
+    const img::BrushSettings& b = tools_->activeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
-    const double d = block ? 16.0 : std::max(2.0, tools_->activeBrush().size * zoom_);
-    return {pos.x() - d / 2, pos.y() - d / 2, d, d};
+    // Une pointe échantillonnée tournée peut atteindre les coins du carré du tampon.
+    const double r = block ? 8.0 : std::max(1.0, b.size * zoom_ / 2) * (b.tip ? std::sqrt(2.0) : 1.0);
+    return QRectF(pos.x() - r, pos.y() - r, 2 * r, 2 * r).toAlignedRect().adjusted(-3, -3, 3, 3);
+}
+
+void CanvasWidget::paintBrushCursor(QPainter& p)
+{
+    // La couleur de départ reste fixe pendant le trait, même quand on repeint sous le pointeur.
+    if (drag_ == Drag::None) {
+        const Checkerboard& checker = Checkerboard::current;
+        const auto gray = [](QColor c) { return 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue(); };
+        const double clear = checker.cell ? (gray(checker.light) + gray(checker.dark)) / 2 : 255;
+        const QPointF at = toDoc(lastPos_);
+        darkBrushCursor_ = img::darkBrushCursor(pyramid_, qFloor(at.x()), qFloor(at.y()), zoom_, clear);
+    }
+    const img::BrushSettings& b = tools_->activeBrush();
+    const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
+    const double diameter = block ? 16.0 : std::max(2.0, b.size * zoom_);
+    const double radius = diameter / 2;
+    QTransform place;
+    place.translate(lastPos_.x(), lastPos_.y());
+    QPainterPath outline;
+    if (tools_->painting() && !block && !b.square && b.tip) {
+        // La géométrie locale ne change ni avec le zoom, ni avec l'angle ou la taille.
+        if (outlineTip_.lock() != b.tip) {
+            outlineTip_ = b.tip;
+            tipOutline_.clear();
+            for (const auto& ring : img::sampledTipOutline(*b.tip)) {
+                tipOutline_.moveTo(ring.front().first, ring.front().second);
+                for (size_t i = 1; i < ring.size(); ++i) tipOutline_.lineTo(ring[i].first, ring[i].second);
+                tipOutline_.closeSubpath();
+            }
+        }
+        if (!tipOutline_.isEmpty()) {
+            place.rotate(-b.angle);
+            place.scale(b.flipX ? -radius : radius, (b.flipY ? -radius : radius) * std::clamp(b.roundness, 0.01f, 1.f));
+            outline = place.map(tipOutline_);
+        }
+    }
+    if (outline.isEmpty()) {
+        const bool ellipse = tools_->painting() && !block && !b.square && b.roundness < 0.999f;
+        if (ellipse) place.rotate(b.flipX != b.flipY ? b.angle : -b.angle);
+        outline.addEllipse(QPointF(), radius, ellipse ? std::max(0.5, radius * b.roundness) : radius);
+        outline = place.map(outline);
+    }
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(Qt::NoBrush);
+    // Les raccords arrondis évitent les pics aux angles aigus des pointes fines.
+    const int value = darkBrushCursor_ ? 0 : 255;
+    const int edge = 255 - value;
+    p.setPen(QPen(QColor(edge, edge, edge, 100), 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(outline);
+    p.setPen(QPen(QColor(value, value, value), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(outline);
+    const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
+                            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
+    if (tools_->tool == Tool::SelectionBrush || quickMinus) {
+        // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
+        const bool plus = !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_);
+        const double half = std::clamp(diameter / 4, 1.0, 4.0);
+        const QLineF lines[] = {{lastPos_ - QPointF(half, 0), lastPos_ + QPointF(half, 0)},
+                                {lastPos_ - QPointF(0, half), lastPos_ + QPointF(0, half)}};
+        p.setPen(QPen(QColor(0, 0, 0, 180), 3));
+        p.drawLines(lines, plus ? 2 : 1);
+        p.setPen(QPen(Qt::white, 1));
+        p.drawLines(lines, plus ? 2 : 1);
+    }
+    p.restore();
 }
 
 std::optional<QLineF> CanvasWidget::linePreview() const
@@ -1471,8 +1510,8 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
         update();
         return;
     }
-    update(brushOutline(lastPos_).toAlignedRect().adjusted(-3, -3, 3, 3));
-    update(brushOutline(pos).toAlignedRect().adjusted(-3, -3, 3, 3));
+    update(brushCursorRect(lastPos_));
+    update(brushCursorRect(pos));
 }
 
 // Outils où Alt donne la Pipette pour cet appui (PhotoCraft #417, #11906, Gomme magique #11998)

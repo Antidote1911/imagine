@@ -147,6 +147,7 @@ add_library(imagine_core STATIC
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp
+    src/core/brushcursor.h src/core/brushcursor.cpp
     src/core/pencilrim.h
     src/core/smoothing.h src/core/smoothing.cpp
     src/core/brushpresets.h src/core/brushpresets.cpp

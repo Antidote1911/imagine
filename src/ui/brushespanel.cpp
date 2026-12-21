@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QSaveFile>
 #include <QSet>
 
@@ -19,11 +20,14 @@
 #include <QHeaderView>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QSettings>
 #include <QPixmap>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -71,6 +75,50 @@ QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h)
     return QPixmap::fromImage(image);
 }
 
+namespace {
+constexpr int kFolderPath = Qt::UserRole + 1;
+
+class BrushList final : public QTreeWidget {
+protected:
+    bool edit(const QModelIndex& index, EditTrigger trigger, QEvent* event) override
+    {
+        // Le double-clic dans la vignette ou le blanc de la ligne choisit simplement la forme.
+        if (trigger == DoubleClicked && event && event->isPointerEvent()) {
+            QStyleOptionViewItem option;
+            initViewItemOption(&option);
+            option.rect = visualRect(index);
+            option.text = index.data().toString();
+            option.features |= QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration;
+            const QRect label = style()->subElementRect(QStyle::SE_ItemViewItemText, &option, this);
+            const QRect text = style()->itemTextRect(option.fontMetrics, label, Qt::AlignLeft | Qt::AlignVCenter, true, option.text);
+            if (!text.intersected(label).contains(static_cast<QPointerEvent*>(event)->point(0).position().toPoint())) return false;
+        }
+        return QTreeWidget::edit(index, trigger, event);
+    }
+};
+
+// Qt gère Entrée et Échap. La bibliothèque valide le nom avant toute modification
+// de la liste. Attendre la fermeture de l'éditeur car changed() recrée les lignes.
+class BrushNameDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override
+    {
+        const auto* line = qobject_cast<QLineEdit*>(editor);
+        if (!line) return;
+        const QString name = line->text().trimmed();
+        if (name.isEmpty() || name == index.data().toString()) return;
+        QTimer::singleShot(0, model, [row = QPersistentModelIndex(index), name] {
+            if (!row.isValid()) return;
+            const QVariant preset = row.data(Qt::UserRole);
+            if (preset.isValid()) BrushLibrary::instance().rename(preset.toInt(), name);
+            else BrushLibrary::instance().renameGroup(row.data(kFolderPath).toStringList(), name);
+        });
+    }
+};
+} // namespace
+
 BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
 {
     setObjectName(QStringLiteral("brushesPanel"));
@@ -111,19 +159,27 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
         emit changed();
     });
 
-    list_ = new QTreeWidget;
+    list_ = new BrushList;
     list_->setObjectName(QStringLiteral("brushesList"));
     list_->setHeaderHidden(true);
     list_->setIconSize(QSize(120, 30));
     list_->setRootIsDecorated(true);
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    fillBrushPresetList(list_, 120, 30);
+    list_->setExpandsOnDoubleClick(false);
+    list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+    list_->setItemDelegate(new BrushNameDelegate(list_));
+    fillBrushPresetList(list_, 120, 30, true);
+    connect(&BrushLibrary::instance(), &BrushLibrary::presetRenamed, this, [this](const QString& from, const QString& to) {
+        // Chaque outil garde la forme qu'il avait choisie, même si un autre outil est actif.
+        for (auto& [tool, name] : tools_->brushPresets)
+            if (name == from.toStdString()) name = to.toStdString();
+    });
     connect(&BrushLibrary::instance(), &BrushLibrary::presetsRemoved, this, [this](const QSet<QString>& names) {
         // Une nouvelle forme de même nom ne remplace pas celle qu'un autre outil avait choisie.
         std::erase_if(tools_->brushPresets, [&](const auto& entry) { return names.contains(QString::fromStdString(entry.second)); });
     });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
-        fillBrushPresetList(list_, 120, 30);
+        fillBrushPresetList(list_, 120, 30, true);
         refresh();
     });
     v->addWidget(list_, 1);
@@ -262,6 +318,11 @@ void BrushLibrary::readSettings()
                 if (const img::BrushPreset* b = builtinBrush(origin)) {
                     Entry e{*b, origin};
                     e.preset.name = m.value(QStringLiteral("name"), QString::fromStdString(origin)).toString().toStdString();
+                    if (m.contains(QStringLiteral("group"))) e.preset.group = m.value(QStringLiteral("group")).toString().toStdString();
+                    if (m.contains(QStringLiteral("folder"))) {
+                        e.preset.folder.clear();
+                        for (const QString& name : m.value(QStringLiteral("folder")).toStringList()) e.preset.folder.push_back(name.toStdString());
+                    }
                     all_.push_back(std::move(e));
                 }
                 continue;
@@ -313,13 +374,20 @@ void BrushLibrary::save() const
         m.insert(QStringLiteral("name"), QString::fromStdString(p.name));
         if (!e.builtin.empty()) {
             m.insert(QStringLiteral("builtin"), QString::fromStdString(e.builtin));
-            out << m;
-            continue;
+            // Garder les noms traduits des dossiers d'origine tant qu'ils n'ont pas été renommés.
+            if (const auto* original = builtinBrush(e.builtin); original && p.group == original->group && p.folder == original->folder) {
+                out << m;
+                continue;
+            }
         }
         m.insert(QStringLiteral("group"), QString::fromStdString(p.group));
         QStringList folder;
         for (const auto& name : p.folder) folder.append(QString::fromStdString(name));
         m.insert(QStringLiteral("folder"), folder);
+        if (!e.builtin.empty()) {
+            out << m;
+            continue;
+        }
         m.insert(QStringLiteral("capturesSize"), p.capturesSize);
         m.insert(QStringLiteral("capturesTool"), p.capturesToolSettings);
         if (const auto& c = p.foreground)
@@ -495,13 +563,40 @@ void BrushLibrary::addConverted(std::vector<img::BrushPreset> presets, const QSt
 bool BrushLibrary::rename(int index, const QString& name)
 {
     const QString text = name.trimmed();
-    if (index < 0 || index >= count() || text.isEmpty()) return false;
+    if (index < 0 || index >= count() || text.isEmpty() || text.toUcs4().size() > 255) return false;
     for (int i = 0; i < count(); ++i)
         if (i != index && QString::fromStdString(all_[static_cast<size_t>(i)].preset.name).compare(text, Qt::CaseInsensitive) == 0) return false;
     img::BrushPreset& p = all_[static_cast<size_t>(index)].preset;
     if (p.name == text.toStdString()) return true;
+    const QString previous = QString::fromStdString(p.name);
     p.name = text.toStdString();
     // Une forme intégrée renommée est une forme de l'utilisateur : elle garde sa place, sa pointe et son groupe
+    save();
+    emit presetRenamed(previous, text);
+    emit changed();
+    return true;
+}
+
+bool BrushLibrary::renameGroup(const QStringList& path, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (path.isEmpty() || path.last().isEmpty() || text.isEmpty() || text.toUcs4().size() > 255) return false;
+    if (text == path.last()) return true;
+    // Un dossier est le préfixe commun des chemins de ses formes, même si elles
+    // ne sont pas contiguës. Vérifier les noms voisins avant de le modifier.
+    const auto group = path.first().toStdString(), old = path.last().toStdString(), next = text.toStdString();
+    std::vector<std::string> parent;
+    for (qsizetype i = 1; i + 1 < path.size(); ++i) parent.push_back(path[i].toStdString());
+    std::vector<std::string*> targets;
+    for (auto& e : all_) {
+        auto& p = e.preset;
+        if (path.size() > 1 && (p.group != group || p.folder.size() <= parent.size() || !std::equal(parent.begin(), parent.end(), p.folder.begin()))) continue;
+        auto& leaf = path.size() == 1 ? p.group : p.folder[parent.size()];
+        if (leaf == next) return false;
+        if (leaf == old) targets.push_back(&leaf);
+    }
+    if (targets.empty()) return false;
+    for (auto* target : targets) *target = next;
     save();
     emit changed();
     return true;
@@ -575,7 +670,7 @@ void markBrushPreset(QTreeWidget* list, const std::string& name)
     if (!found) list->clearSelection();
 }
 
-void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
+void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable)
 {
     list->clear();
     const BrushLibrary& lib = BrushLibrary::instance();
@@ -586,16 +681,21 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
     painter.end();
     const QIcon icon(pad);
     // L’ordre des formes est celui de la bibliothèque. Une suite de chemins voisins partage ses dossiers parents.
+    QSet<QString> seen;
     for (int i = 0; i < lib.count(); ++i) {
         const img::BrushPreset& p = *lib.at(i);
         auto* folder = list->invisibleRootItem();
+        QStringList path;
+        if (p.group.empty()) path.append(QString());
         const auto enter = [&](const std::string& name) {
             const QString label = QString::fromStdString(name);
+            path.append(label);
             auto* last = folder->childCount() ? folder->child(folder->childCount() - 1) : nullptr;
-            if (last && !last->data(0, Qt::UserRole).isValid() && last->text(0) == label) folder = last;
+            if (last && last->data(0, kFolderPath).toStringList() == path) folder = last;
             else {
                 folder = new QTreeWidgetItem(folder, {label});
-                folder->setFlags(Qt::ItemIsEnabled);
+                folder->setData(0, kFolderPath, path);
+                folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsEditable : Qt::ItemIsEnabled);
                 folder->setIcon(0, icon);
                 folder->setExpanded(true);
             }
@@ -603,6 +703,11 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight)
         if (!p.group.empty()) enter(p.group);
         for (const auto& name : p.folder) enter(name);
         auto* item = new QTreeWidgetItem(folder, {QString::fromStdString(p.name)});
+        if (editable) {
+            const auto key = item->text(0).toCaseFolded();
+            if (!seen.contains(key)) item->setFlags(item->flags() | Qt::ItemIsEditable);
+            seen.insert(key);
+        }
         item->setIcon(0, lib.thumbnail(i, iconWidth, iconHeight));
         item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));

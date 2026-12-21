@@ -8365,12 +8365,6 @@ void MainWindow::migratePresets()
 void MainWindow::presetManager()
 {
     PresetManagerDialog dialog(this);
-    connect(&dialog, &PresetManagerDialog::brushRenamed, this, [this](const QString& from, const QString& to) {
-        // Les outils qui portaient la forme gardent la forme sous son nouveau nom (rename_preset_refs de PhotoCraft)
-        for (auto& [tool, name] : tools_.brushPresets)
-            if (name == from.toStdString()) name = to.toStdString();
-        if (brushesPanel_) brushesPanel_->refresh();
-    });
     dialog.exec();
 }
 

@@ -21,10 +21,6 @@ public:
     bool renameAt(int index, const QString& name);
     void removeAt(int index);
 
-signals:
-    // Une forme renommée : les outils qui la portaient prennent le nouveau nom
-    void brushRenamed(const QString& from, const QString& to);
-
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 

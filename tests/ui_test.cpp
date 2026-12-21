@@ -6780,6 +6780,111 @@ private slots:
         }
     }
 
+    void brushCursorBackdrop()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(320, 220, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        canvas->zoomActual();
+        w.setTool(Tool::Brush);
+        w.tools().foreground = Qt::black;
+        auto& b = w.tools().brush;
+        b = img::BrushSettings{};
+        b.size = 100;
+        b.hardness = 1;
+        b.pressureSize = false;
+        Session* s = canvas->session();
+        const auto fill = [&](img::Rgba8 color) {
+            s->doc().layer(0).pixels.fillRect(s->doc().bounds(), color);
+            s->notifyPixels(s->docRect());
+            s->commit(QStringLiteral("Fond"));
+        };
+        fill({255, 0, 0, 255});
+        const QPoint center = canvas->fromDoc({160, 110}).toPoint();
+        QEnterEvent enter(center, center, canvas->mapToGlobal(QPointF(center)));
+        QApplication::sendEvent(canvas, &enter);
+        const auto tone = [&] {
+            QImage overlay(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            overlay.fill(Qt::transparent);
+            QPainter p(&overlay);
+            canvas->paintOverlay(p, canvas->rect());
+            p.end();
+            const QColor ring = overlay.pixelColor(center + QPoint(50, 0));
+            return ring.alpha() < 120 ? -1 : ring.red() > 127 ? 1 : 0;
+        };
+        QCOMPARE(tone(), 1); // rouge sur le composite, anneau blanc
+        s->selectChannel(0, false);
+        QCOMPARE(tone(), 0); // la couche Rouge seule montre du blanc
+        s->selectChannel(1, false);
+        QCOMPARE(tone(), 1);
+        s->selectChannel(-1, false);
+        fill({255, 255, 255, 255});
+        QCOMPARE(tone(), 0);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, center);
+        QVERIFY(s->doc().layer(0).pixelAt(160, 110).r < 10);
+        QCOMPARE(tone(), 0); // couleur figée pendant le trait
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, center);
+        QCOMPARE(tone(), 1);
+        s->undo();
+        QCOMPARE(tone(), 0);
+    }
+
+    void brushCursorTip()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(320, 220, false);
+        QTRY_VERIFY(canvas->width() > 200);
+        canvas->zoomActual();
+        w.setTool(Tool::Brush);
+        auto& b = w.tools().brush;
+        b = img::BrushSettings{};
+        b.size = 80;
+        b.pressureSize = false;
+        b.roundness = .5f;
+        img::BrushTip tip{40, 20, std::vector<uint8_t>(800)};
+        for (int y = 0; y < 20; ++y) std::fill_n(tip.data.begin() + y * 40, 12, uint8_t(255));
+        b.tip = std::make_shared<const img::BrushTip>(tip);
+        const QPoint center = canvas->fromDoc({160, 110}).toPoint();
+        QEnterEvent enter(center, center, canvas->mapToGlobal(QPointF(center)));
+        QApplication::sendEvent(canvas, &enter);
+        const auto bounds = [&] {
+            QImage overlay(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+            overlay.fill(Qt::transparent);
+            QPainter p(&overlay);
+            canvas->paintOverlay(p, canvas->rect());
+            p.end();
+            QRect box;
+            for (int y = -60; y <= 60; ++y)
+                for (int x = -60; x <= 60; ++x)
+                    if (qAlpha(overlay.pixel(center + QPoint(x, y))) >= 120) box |= QRect(x, y, 1, 1);
+            return box;
+        };
+        const auto near = [](QRect box, QRect expected) {
+            return box.adjusted(-2, -2, 2, 2).contains(expected) && expected.adjusted(-2, -2, 2, 2).contains(box);
+        };
+        QVERIFY(near(bounds(), {-40, -10, 24, 20}));
+        b.flipX = true;
+        QVERIFY(near(bounds(), {16, -10, 24, 20}));
+        b.angle = 90;
+        QVERIFY(near(bounds(), {-10, -40, 20, 24}));
+        // Le prochain tampon se place bien à l'intérieur du contour retourné puis tourné.
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, center);
+        const auto& layer = canvas->session()->doc().layer(0);
+        QVERIFY(layer.pixelAt(160, 82).a > 240 && layer.pixelAt(160, 138).a == 0);
+        canvas->session()->undo();
+        b.size = 40;
+        QVERIFY(near(bounds(), {-5, -20, 10, 12}));
+        b.tip.reset();
+        b.roundness = 1;
+        QVERIFY(near(bounds(), {-20, -20, 40, 40}));
+    }
+
     void quickSelection()
     {
         MainWindow w;
@@ -45921,6 +46026,76 @@ private slots:
         }
         QSettings().remove(QStringLiteral("saveForWeb"));
         s->markSaved(QStringLiteral("/tmp/essai.png"));
+    }
+
+    // Double-clic sur le nom d'une forme ou d'un dossier (PhotoCraft #17655).
+    void brushInlineRename()
+    {
+        BrushLibrary& lib = BrushLibrary::instance();
+        lib.reset();
+        const int base = lib.count();
+        img::BrushPreset ink, dry, other;
+        ink.name = "Plume";
+        ink.folder = {"Encres", "Fines"};
+        ink.brush.tip = img::makeBrushTip({1, 0, 0, 1}, 2, 2);
+        dry.name = "Craie";
+        dry.folder = {"Sec"};
+        other.name = "Pinceau fin";
+        other.folder = {"Encres", "Larges"};
+        lib.addConverted({ink, dry, other}, QStringLiteral("Croquis"));
+        ToolState tools;
+        tools.tool = Tool::Brush;
+        tools.brushPresets[Tool::Eraser] = ink.name;
+        BrushesPanel panel(&tools);
+        panel.resize(550, 630);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* list = panel.findChild<QTreeWidget*>(QStringLiteral("brushesList"));
+        QVERIFY(list);
+        const auto group = [&] { return list->topLevelItem(list->topLevelItemCount() - 1); };
+        const auto first = [&] { return group()->child(0)->child(0)->child(0); };
+        const auto dbl = [&](QTreeWidgetItem* item, int dx) {
+            list->scrollToItem(item);
+            const QRect rect = list->visualItemRect(item);
+            const QPoint at(rect.left() + dx, rect.center().y());
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at);
+            QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at);
+        };
+        const auto rename = [&](QTreeWidgetItem* item, const QString& text, Qt::Key key = Qt::Key_Return) {
+            dbl(item, list->iconSize().width() + 14);
+            QTRY_VERIFY(list->findChild<QLineEdit*>());
+            auto* edit = list->findChild<QLineEdit*>();
+            edit->setText(text);
+            QTest::keyClick(edit, key);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        dbl(first(), 35);
+        QVERIFY(!list->findChild<QLineEdit*>());
+        QCOMPARE(tools.brushPreset(), ink.name);
+        rename(first(), QStringLiteral("  Trait  "));
+        QCOMPARE(lib.at(base)->name, std::string("Trait"));
+        QCOMPARE(tools.brushPreset(), std::string("Trait"));
+        QCOMPARE(tools.brushPresets.at(Tool::Eraser), std::string("Trait"));
+        QCOMPARE(tools.brush.tip, ink.brush.tip);
+        rename(first(), QStringLiteral("Annulé"), Qt::Key_Escape);
+        rename(first(), QStringLiteral("    "));
+        rename(first(), QStringLiteral("CRAIE"));
+        QCOMPARE(first()->text(0), QStringLiteral("Trait"));
+        rename(group()->child(0), QStringLiteral("Sec"));
+        QCOMPARE(group()->child(0)->text(0), QStringLiteral("Encres"));
+        rename(group()->child(0), QStringLiteral("Noirs"));
+        rename(group(), QStringLiteral("Dessin"));
+        rename(list->topLevelItem(0), QStringLiteral("Mes formes"));
+        lib.reload();
+        QCOMPARE(lib.at(0)->group, std::string("Mes formes"));
+        QCOMPARE(lib.at(base)->name, std::string("Trait"));
+        QCOMPARE(lib.at(base)->group, std::string("Dessin"));
+        QCOMPARE(lib.at(base)->folder, (std::vector<std::string>{"Noirs", "Fines"}));
+        QCOMPARE(lib.at(base + 1)->folder, (std::vector<std::string>{"Sec"}));
+        QCOMPARE(lib.at(base + 2)->folder, (std::vector<std::string>{"Noirs", "Larges"}));
+        QVERIFY(lib.at(base)->brush.tip && lib.at(base)->brush.tip->data == ink.brush.tip->data);
+        lib.reset();
     }
 
     // Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis… (PhotoCraft) : formes, formes

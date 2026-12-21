@@ -736,7 +736,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Une saisie incorrecte conserve la dernière valeur valide. Un dépassement ramène la valeur à la limite du champ.
 - Avec les outils de peinture, y compris le Crayon, le Pinceau mélangeur et le Tampon de motif, faites un clic droit
   autour de l’image pour changer la couleur de la zone de travail.
-- Panneau Formes avec les formes prédéfinies générales ; Edition › Définir une forme prédéfinie fait une pointe de la sélection
+- Le contour du pointeur passe du blanc au noir selon les tons sous la pointe, y compris quand une seule
+  couche est affichée. Il garde sa couleur pendant le trait.
+- **Édition › Définir une forme prédéfinie** crée une pointe à partir de la sélection. Le pointeur suit
+  les contours de la pointe à 50 % de couverture, y compris les trous, et tient compte de l’angle, de
+  l’arrondi et des retournements. Si aucun contour ne se dégage, il garde l’anneau habituel.
+- Dans le panneau **Formes**, double-cliquez sur le nom d’une forme, d’un groupe ou d’un sous-dossier
+  pour le modifier. Validez avec Entrée ou annulez avec Échap. Les outils qui utilisent une forme
+  renommée la conservent sous son nouveau nom.
 - Dans le panneau Formes ou le sélecteur de la barre d’options, importez des formes Photoshop (`.abr`, versions 1, 2 et 6 à 10)
   ou exportez les formes sélectionnées (version 6.2). Le bouton Charger du Gestionnaire des paramètres prédéfinis accepte
   aussi ces fichiers. Les dossiers, les pointes et les dynamiques prises en charge restent disponibles après redémarrage.

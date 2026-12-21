@@ -17,7 +17,7 @@ class QTreeWidget;
 class ToolState;
 
 // Formes prédéfinies : les formes intégrées, puis celles de l'utilisateur (Edition › Définir une forme prédéfinie…), hors
-// des groupes, comme dans Photoshop. La liste se renomme et se raccourcit par le Gestionnaire des paramètres prédéfinis ;
+// des groupes, comme dans Photoshop. Le panneau et le Gestionnaire des paramètres prédéfinis partagent la liste ;
 // elle est gardée d'une séance à l'autre (une forme intégrée par son nom d'origine)
 class BrushLibrary : public QObject {
     Q_OBJECT
@@ -40,12 +40,14 @@ public:
     // Gestionnaire des paramètres prédéfinis (règles de PhotoCraft) : un nom déjà pris (sans tenir compte de la casse)
     // est refusé ; une forme intégrée renommée devient une forme de l'utilisateur
     bool rename(int index, const QString& name);
+    bool renameGroup(const QStringList& path, const QString& name); // groupe puis éventuels sous-dossiers
     void remove(int index);
     void move(int index, int to);
     void reset(); // pour les tests : les formes intégrées seules
 
 signals:
     void changed();
+    void presetRenamed(const QString& from, const QString& to);
     void presetsRemoved(const QSet<QString>& names);
 
 private:
@@ -62,7 +64,7 @@ private:
 
 // Remplit une liste (panneau Formes, sélecteur de la barre d'options) : groupes intégrés, puis formes de
 // l'utilisateur ; chaque élément porte son numéro (BrushLibrary::at) dans Qt::UserRole
-void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight);
+void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable = false);
 
 // Marque dans une de ces listes la forme nommée, ou aucune
 void markBrushPreset(QTreeWidget* list, const std::string& name);
