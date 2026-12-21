@@ -52,6 +52,19 @@ and exports it back to its original format in memory. It compares dimensions, gr
 recognized layer types. It also checks that editing text on a path preserves the path reference.
 The original files stay untouched.
 
+## Publishing a release
+
+Prepare a commit titled `Release Imagine X.Y.Z` on `master`. Update the version number in
+CMake, the PKGBUILD, the NSIS file, the AppStream metadata and the bilingual notes in
+`packaging/release-notes.md`. Record the changes in `todo.md`.
+
+Every two hours, at 32 minutes past odd UTC hours, the
+[release scheduler](https://github.com/Antidote1911/imagine/actions/workflows/release-clock.yml)
+checks the latest prepared version. It tags that commit as `vX.Y.Z` and starts
+[Release](https://github.com/Antidote1911/imagine/actions/workflows/release.yml) for Linux and
+Windows. Later commits wait for the next version. Existing tags are left untouched.
+If the build fails, rerun **Release** on that tag.
+
 ## Comparing Filter Gallery output
 
 Use a build with tests and the user interface enabled. Run `tools/photoshop_gallery.jsx` twice on

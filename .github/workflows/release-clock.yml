@@ -1,0 +1,50 @@
+name: Publication périodique
+
+on:
+  schedule:
+    - cron: "32 1-23/2 * * *" # Toutes les deux heures en UTC
+  workflow_dispatch:
+
+concurrency:
+  group: release-clock
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            packaging
+      - name: Lancer la construction de la dernière version préparée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Les modifications poussées après la préparation attendent la version suivante.
+          commit=$(git log -1 --first-parent --format=%H --extended-regexp --grep='^Release Imagine [0-9]+\.[0-9]+\.[0-9]+$')
+          test -n "$commit"
+          version=$(git show -s --format=%s "$commit" | sed -nE 's/^Release Imagine ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
+          test -n "$version"
+          tag="v$version"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "$tag existe déjà."
+            exit 0
+          fi
+          git show "$commit:CMakeLists.txt" | grep -Fx "project(Imagine VERSION $version LANGUAGES CXX)"
+          git show "$commit:packaging/arch/PKGBUILD" | grep -Fx "pkgver=$version"
+          git show "$commit:packaging/windows/imagine.nsi" | grep -F -- "-DVERSION=$version "
+          git show "$commit:packaging/linux/io.github.antidote1911.Imagine.metainfo.xml" | grep -F "<release version=\"$version\""
+          git show "$commit:packaging/release-notes.md" | grep -F "Imagine-$version-windows-x64-setup.exe"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$tag" "$commit" -m "Imagine $version"
+          git push origin "refs/tags/$tag"
+          # Une étiquette poussée avec GITHUB_TOKEN ne produit pas un second événement push.
+          gh workflow run release.yml --ref "$tag" -f platform=both

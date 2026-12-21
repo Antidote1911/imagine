@@ -29,6 +29,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Depuis la version 0.29.0
 
+- [x] Publications dans GitHub Actions. Toutes les deux heures, le workflow vérifie la
+      dernière version préparée sur `master`, contrôle ses numéros de version et lance
+      la construction Linux et Windows si l’étiquette est nouvelle. Voir le
+      [guide de publication](docs/building.fr.md#publier-une-version).
 - [x] JPEG XL. Lecture et écriture des images fixes en 8, 16 et 32 bits flottants, en gris
       ou en RVB, avec transparence et profil ICC. À 100 %, l’image fusionnée est enregistrée
       sans perte. Contrôles de compatibilité en série 54.
