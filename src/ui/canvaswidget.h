@@ -33,6 +33,7 @@
 #include <vector>
 
 class GlView;
+class QMessageBox;
 struct TextLayoutInfo;
 
 class ColorHud;
@@ -228,6 +229,8 @@ public:
     // Le tracé transformé tel que la boîte le montre (aperçu ; celui de la validation)
     img::Path pathTransformPreview() const;
     bool isTransforming() const { return session_->isTransforming(); }
+    // Navigation garde les deux parties fixes de la pile entre les mouvements de la boîte.
+    QImage navigatorThumbnail(int maxSide, QImage& below, QImage& above);
     // Traits de l'outil Retirer en attente : les appliquer, les abandonner, ou reprendre le dernier (Annuler)
     // Déplacement basé sur le contenu › Transformer en cas de dépôt (canvascontentmove.cpp, PhotoCraft cam_transform) :
     // après le dépôt, une boîte sur la pièce (déplacer, mettre à l'échelle, faire pivoter) ; Entrée, ✓ ou un
@@ -295,7 +298,7 @@ public:
 
     // Ce qu'il faut dessiner pour une zone de la vue : rectangle du document et tuiles visibles.
     struct TileQuad {
-        const img::Tile* tile;
+        std::shared_ptr<const img::Tile> tile; // une répétition du motif peut entre-temps évincer la tuile
         uint64_t key;     // identifie la tuile (niveau et position) pour le cache de textures
         uint64_t version; // change quand la tuile est recalculée
         QRectF source;    // partie utile de la tuile, en pixels de la tuile
@@ -862,7 +865,9 @@ private:
     const img::Document& displayDocument();
     int warpPartAt(QPointF pos) const;
     void dragWarp(QPointF mouse);
-    void paintWarp(QPainter& p, const QTransform& view, const img::Warp& w, bool showGrid);
+    void paintTransformImage(QPainter& p, const QTransform& view, QSize target);
+    void paintWarpImage(QPainter& p, const QTransform& view, const img::Warp& w);
+    void paintWarpGrid(QPainter& p, const img::Warp& w);
     void rememberWarpStep();
     std::vector<std::pair<TransformMode, TransformState>> warpSteps_;
     size_t warpStep_ = 0;
@@ -1026,8 +1031,8 @@ private:
     QTimer airTimer_; // aérographe : des tampons tombent tant que le bouton est enfoncé
     qint64 moveNs_ = 0; // dernier déplacement du pointeur pendant le trait (strokeClock_)
     bool pen_ = false;  // l'événement en cours vient d'un stylet
-    // Alerte « symétrie non prise en charge » du Pinceau mélangeur : une fois par session, après le premier trait
-    bool symmetryWarned_ = false, symmetryAlertPending_ = false;
+    // Visible dès le premier tampon, interactive une fois le trait terminé.
+    QPointer<QMessageBox> symmetryAlert_;
     void showSymmetryAlert();
     img::SmoothingSettings strokeSmoothing() const;
     bool strokeTimed() const;

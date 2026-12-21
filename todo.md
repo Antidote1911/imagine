@@ -26,6 +26,18 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Depuis la version 0.35.0
 
+- [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
+      et la déformation. Vérifications en série 161.
+
+- [x] Pyramide d’affichage. Chaque vue limite son cache à 128 Mio de pixels
+      et conserve la zone visible. Vérifications en série 160.
+
+- [x] Pinceau mélangeur. L’alerte de symétrie apparaît dès le premier tampon
+      et laisse le trait se terminer. Vérifications en série 159.
+
+- [x] Pot de peinture. Recherche par tuiles sur le calque actif ou l’image
+      fusionnée, sans copie intégrale. Vérifications en série 158.
+
 - [x] Panneau Formes. Double-clic sur le nom d’une forme, d’un groupe ou
       d’un sous-dossier pour le renommer. Vérifications en série 157.
 
@@ -1081,7 +1093,6 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Exporter : fichiers .grd) ;
       lissage à 0 % par défaut hors Courbe de transfert du menu Image (Photoshop ouvre ses dégradés à 100 %) ;
       dans la Courbe de transfert et les calques de remplissage, premier plan et arrière-plan deviennent des couleurs fixes
-- [ ] Pot de peinture : la région est cherchée sur tout le document en mémoire
 - [ ] Icône « Sélectionner l'intersection » dessinée pour Imagine (pas dans le jeu Lucide installé)
 
 ## 1. Moteur
@@ -1167,7 +1178,6 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Sortie HDR
 - [ ] Carte graphique pour les aperçus en direct (transformation, calques de réglage, filtres) ; le calcul
       final reste sur le processeur
-- [ ] Pyramide d'affichage : limite de mémoire (aujourd'hui toutes les tuiles vues sont gardées)
 - [ ] Très grands documents (PSB, plus de 30 000 px) sans tout charger en mémoire
 
 ## 2. Outils (72)
@@ -5449,6 +5459,57 @@ Dans les autres cas, la première est la table composite.
   rechargement, le groupe intégré et les dossiers renommés gardent leurs noms,
   y compris quand les formes d’un dossier sont séparées par un autre dossier.
 
+**Série 158.** Pot de peinture par tuiles.
+
+- En mode contigu, la recherche ne franchit un bord de tuile que si la région
+  l’atteint. Elle peut revenir par un autre côté. Les pixels partiellement
+  couverts par le lissage ne propagent pas le remplissage. En mode non contigu,
+  une bordure d’un pixel par tuile suffit pour lisser les raccords.
+- Comparaison pixel par pixel avec le calcul précédent sur 48 cas, avec et sans
+  lissage, sur les pixels contigus ou toute l’image, pour le pot, la transparence
+  verrouillée et la règle de la baguette. Contrôle du décalage du calque, de la
+  sélection en deux morceaux, de la fusion et de l’annulation.
+- Sur un document de 100 000 × 85 000 pixels, la recherche d’un point isolé
+  lit sa couleur et une seule tuile. Remplissage et annulation vérifiés avec
+  une limite de 1 Gio en session hors écran, avec et sans Tous les calques.
+
+**Série 159.** Alerte de symétrie du Pinceau mélangeur (#17385, #21614).
+
+- Le premier tampon affiche l’alerte sans prendre le focus ni capter les
+  mouvements. La boîte prend la main à la fin du geste. Alt pour prélever
+  une couleur ne déclenche pas l’alerte.
+- Essais à la souris et au stylet simulés, puis glisser sous X11 avec Xvfb.
+  Le trait continue sans copie symétrique et crée un seul état d’historique.
+  L’alerte ne revient plus dans la session. Seule la case « Ne plus afficher »
+  enregistre ce choix pour les prochaines sessions.
+
+**Série 160.** Limite de mémoire de la pyramide d’affichage.
+
+- Chaque vue garde jusqu’à 512 tuiles de 256 × 256 pixels, tous niveaux
+  confondus. La zone demandée reste disponible même quand elle dépasse ce
+  budget. Les réductions se calculent par lots. Les répétitions d’un motif
+  gardent leurs tuiles jusqu’au dessin. Quand la tuile d’origine n’est plus
+  en mémoire, le pointeur du pinceau lit le contraste sur la réduction affichée.
+- Comparaison avec la version `692f0b7` sur 400 demandes d’affichage, après retouches
+  et changements de filtre. Les 1 020 tuiles visibles sont identiques.
+  Essais avec deux tuiles de cache, des bords impairs et des zones transparentes.
+  Vérification de 768 tuiles dans une même vue en mode Aperçu du motif.
+- Image uniforme de 16 384 × 16 384 pixels. Vue d’ensemble, parcours complet
+  à 100 %, retouche et retour à la vue d’ensemble. Le processus d’essai du
+  moteur a atteint 159 Mio de mémoire résidente sous Linux.
+
+**Série 161.** Transformation manuelle dans le panneau Navigation (#17186).
+
+- Le canevas et la vignette dessinent les mêmes pixels mobiles, y compris
+  pendant une torsion ou une déformation. Le panneau réutilise les vignettes
+  du fond et des calques supérieurs entre deux mouvements. Avec un masque
+  fixe, il reprend la composition du canevas.
+- Essais hors écran et sous X11 avec Xvfb et Openbox. Contrôle avant le
+  relâchement, avec un calque opaque ou translucide au-dessus, un écrêtage
+  et un masque fixe. Saisie d’une largeur de 40 % dans la barre d’options,
+  réouverture du panneau pendant le geste, abandon, validation et annulation
+  par l’historique.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5588,8 +5649,8 @@ d’aplatissement du contraste et de création d’un groupe écrêté ont été
       (#20772, #25398, `172075ac56`).
 - [ ] **Fichiers.** Vérifier l’avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées
       (#25339), ainsi que le nombre de segments des symétries radiales et mandalas enregistrées en PSD (#25447).
-- [ ] **Aperçus et styles.** Comparer le Navigateur pendant une transformation manuelle (#17186), le rendu
-      aux zooms intermédiaires (#24460), le déplacement de l’incrustation de motif sur l’image (#14966)
+- [ ] **Aperçus et styles.** Comparer le rendu aux zooms intermédiaires (#24460),
+      le déplacement de l’incrustation de motif sur l’image (#14966)
       et la mise à l’échelle des motifs lors du rééchantillonnage (`8ccefb9731`).
 
 Imagine propose déjà le motif et l’exclusion des calques de réglage dans le Correcteur (#12104, #12105),
@@ -5609,8 +5670,6 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes
 - [ ] Formes `.abr` encore limitées par le moteur de peinture. Texture, Forme double et Pose du pinceau signalées
       à l’import. Pointes ramenées à 8 bits et à 2 500 pixels de côté au maximum.
-- [ ] L’alerte de symétrie du Pinceau mélangeur arrive au relâchement du premier trait.
-      L’ouvrir pendant l’appui intercepterait le relâchement (#17385, #21614).
 
 ### Sélections, recadrage, tracés et transformations
 

@@ -103,12 +103,7 @@ NavigatorPanel::NavigatorPanel(QWidget* parent) : QWidget(parent)
     v->addLayout(row);
     timer_ = new QTimer(this);
     timer_->setSingleShot(true);
-    timer_->setInterval(150);
-    // Panneau caché : la vignette attend qu'il se montre
-    connect(timer_, &QTimer::timeout, this, [this] {
-        if (canvas_ && !isVisible()) stale_ = true;
-        else refreshThumbnail();
-    });
+    connect(timer_, &QTimer::timeout, this, &NavigatorPanel::refreshThumbnail);
     connect(slider_, &QSlider::valueChanged, this, [this](int value) {
         if (syncing_ || !canvas_) return;
         canvas_->zoomTo(zoomFromSlider(value), QRectF(canvas_->rect()).center());
@@ -196,20 +191,29 @@ void NavigatorPanel::setCanvas(CanvasWidget* canvas)
     timer_->stop();
     if (canvas_) {
         disconnect(canvas_, nullptr, this, nullptr);
-        disconnect(canvas_->session(), nullptr, timer_, nullptr);
         disconnect(canvas_->session(), nullptr, this, nullptr);
     }
     canvas_ = canvas;
     setEnabled(canvas != nullptr);
-    thumb_ = {};
+    thumb_ = below_ = above_ = {};
+    stale_ = false;
     if (canvas) {
         connect(canvas, &CanvasWidget::viewChanged, this, [this] {
             syncZoom();
             proxy_->update();
         });
-        connect(canvas->session(), &Session::pixelsChanged, timer_, qOverload<>(&QTimer::start));
+        const auto invalidate = [this] {
+            below_ = above_ = {};
+            timer_->start(150);
+        };
+        connect(canvas->session(), &Session::pixelsChanged, this, invalidate);
         connect(canvas->session(), &Session::sizeChanged, this, &NavigatorPanel::cancelDrag);
-        connect(canvas->session(), &Session::sizeChanged, timer_, qOverload<>(&QTimer::start));
+        connect(canvas->session(), &Session::sizeChanged, this, invalidate);
+        connect(canvas, &CanvasWidget::transformChanged, this, [this] {
+            // Un mouvement continu ne doit pas repousser indéfiniment l'affichage.
+            if (!canvas_->isTransforming() && !timer_->isActive()) return;
+            if (!timer_->isActive() || timer_->remainingTime() > 16) timer_->start(16);
+        });
         refreshThumbnail();
     }
     syncZoom();
@@ -224,8 +228,12 @@ void NavigatorPanel::showEvent(QShowEvent* e)
 
 void NavigatorPanel::refreshThumbnail()
 {
+    if (canvas_ && !isVisible()) {
+        stale_ = true;
+        return;
+    }
     stale_ = false;
-    thumb_ = canvas_ ? canvas_->session()->thumbnail(kThumbSide) : QImage();
+    thumb_ = canvas_ ? canvas_->navigatorThumbnail(kThumbSide, below_, above_) : QImage();
     proxy_->update();
 }
 

@@ -1053,6 +1053,7 @@ public:
     bool maskTransformTarget() const;
     bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const;
+    int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
     QRect floatingRect() const { return floating_->rect; }
     // Le groupe d'écrêtage du calque qui se transforme, pour l'aperçu : sa base, ou les calques écrêtés sur lui (au

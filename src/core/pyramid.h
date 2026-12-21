@@ -17,6 +17,10 @@ namespace img {
 
 class Pyramid {
 public:
+    // 512 tuiles de 256 × 256 pixels RVBA, soit 128 Mio de pixels par vue au maximum
+    // hors calcul et hors zone affichée si elle dépasse à elle seule cette limite.
+    explicit Pyramid(size_t maxTiles = 512) : maxTiles_(maxTiles) {}
+
     struct Slot {
         std::shared_ptr<Tile> tile; // nullptr : tuile entièrement transparente
         uint64_t version = 0;       // change à chaque recalcul (pour les textures de la carte graphique)
@@ -36,7 +40,8 @@ public:
     void invalidate(Rect docRect);
     // Calcule les tuiles du niveau qui touchent levelRect (en pixels de ce niveau).
     void prepare(const Document& doc, int level, Rect levelRect);
-    // Tuile préparée, ou nullptr si prepare() ne l'a pas encore calculée.
+    // Tuile préparée, ou nullptr si elle est absente du cache. Le pointeur reste
+    // valable jusqu'au prochain prepare() ou reset(). Garder tile pour un dessin différé.
     const Slot* slot(int level, int tx, int ty) const;
 
     size_t allocatedTiles() const;
@@ -49,13 +54,21 @@ public:
     void setDisplayFilter(DisplayFilter filter, Source source = {});
 
 private:
+    struct Entry : Slot {
+        uint64_t use = 0;
+        bool needed = false;
+    };
+    void prepareTiles(const Document& doc, int level, const std::vector<uint64_t>& keys);
+    void trim();
     void compute(const Document& doc, int level, int tx, int ty, Slot& slot) const;
 
     int w_ = 0, h_ = 0;
+    size_t maxTiles_;
+    uint64_t clock_ = 0;
     uint64_t counter_ = 0;
     DisplayFilter filter_;
     Source source_;
-    std::vector<std::unordered_map<uint64_t, Slot>> levels_;
+    std::vector<std::unordered_map<uint64_t, Entry>> levels_;
 };
 
 } // namespace img

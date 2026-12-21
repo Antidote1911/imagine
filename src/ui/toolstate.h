@@ -503,6 +503,7 @@ struct ToolState {
     bool autoErase = false;            // crayon : « Effacement automatique »
     // Symétrie de peinture (pinceau, crayon, gomme) : active si présente
     std::optional<img::Symmetry> symmetry;
+    bool mixerSymmetryWarned = false; // une alerte par session, tous documents confondus
     bool symmetryTool() const { return tool == Tool::Brush || tool == Tool::Pencil || tool == Tool::Eraser; }
     img::BrushSettings historyBrush = penBrush(21, 0, 0); // Pinceau d'historique
     // Pinceau mélangeur : forme, réglages (valeurs de départ de PhotoCraft) et peinture portée entre les traits

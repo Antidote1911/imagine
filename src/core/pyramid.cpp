@@ -83,30 +83,80 @@ void Pyramid::prepare(const Document& doc, int level, Rect r)
     if (level < 0 || level >= levels()) return;
     r = r.intersected(extent(level));
     if (r.empty()) return;
+    std::vector<uint64_t> keys;
+    for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty)
+        for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) keys.push_back(tileKey(tx, ty));
+    prepareTiles(doc, level, keys);
+}
+
+// Une tuile réduite a besoin de quatre tuiles du niveau précédent. Descendre par
+// petits lots pour ne jamais construire le niveau entier à la première vue d'ensemble.
+void Pyramid::prepareTiles(const Document& doc, int level, const std::vector<uint64_t>& keys)
+{
     auto& map = levels_[static_cast<size_t>(level)];
     struct Job {
         int tx, ty;
         Slot* slot;
     };
     std::vector<Job> jobs;
-    Rect needed; // en pixels de ce niveau
-    for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty) {
-        for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) {
-            Slot& s = map[tileKey(tx, ty)]; // créée ici : la table ne change plus pendant le calcul en parallèle
-            if (s.valid) continue;
-            jobs.push_back({tx, ty, &s});
-            needed = needed.united({tx * kTile, ty * kTile, kTile, kTile});
-        }
+    for (uint64_t key : keys) {
+        Entry& entry = map[key];
+        entry.needed = true; // protéger aussi les tuiles déjà prêtes pendant la descente
+        if (!entry.valid) jobs.push_back({tileKeyX(key), tileKeyY(key), &entry});
     }
-    if (jobs.empty()) return;
-    // Un niveau réduit se calcule à partir du niveau précédent, qui doit être prêt
-    if (level > 0) prepare(doc, level - 1, {needed.x * 2, needed.y * 2, needed.w * 2, needed.h * 2});
-
-    parallelFor(jobs.size(), [&](size_t i) { compute(doc, level, jobs[i].tx, jobs[i].ty, *jobs[i].slot); });
+    // Jusqu'à 64 tuiles à taille réelle par lot, même à très faible zoom.
+    const size_t batch = level == 0 ? jobs.size() : level == 1 ? 16 : level == 2 ? 4 : 1;
+    for (size_t first = 0; first < jobs.size(); first += batch) {
+        const size_t n = std::min(batch, jobs.size() - first);
+        if (level > 0) {
+            const Rect below = extent(level - 1);
+            std::vector<uint64_t> children;
+            children.reserve(n * 4);
+            for (size_t i = first; i < first + n; ++i) {
+                const int x = jobs[i].tx * 2, y = jobs[i].ty * 2;
+                for (int ty = y; ty < y + 2 && ty * kTile < below.h; ++ty)
+                    for (int tx = x; tx < x + 2 && tx * kTile < below.w; ++tx) children.push_back(tileKey(tx, ty));
+            }
+            prepareTiles(doc, level - 1, children);
+        }
+        parallelFor(n, [&](size_t i) {
+            const auto& job = jobs[first + i];
+            compute(doc, level, job.tx, job.ty, *job.slot);
+        });
+    }
     for (const Job& j : jobs) {
         j.slot->version = ++counter_;
         j.slot->valid = true;
     }
+    trim();
+    for (uint64_t key : keys) {
+        Entry& entry = map.at(key);
+        entry.needed = false;
+        entry.use = ++clock_;
+    }
+}
+
+void Pyramid::trim()
+{
+    size_t count = 0;
+    for (const auto& map : levels_) count += map.size();
+    if (count <= maxTiles_) return;
+
+    // Écarter en priorité les tuiles périmées, puis les moins récemment demandées,
+    // tous niveaux confondus. Compter aussi les entrées transparentes, sans pixels.
+    struct Candidate {
+        size_t level;
+        uint64_t key, use;
+    };
+    std::vector<Candidate> old;
+    for (size_t i = 0; i < levels_.size(); ++i)
+        for (const auto& [key, entry] : levels_[i])
+            if (!entry.needed) old.push_back({i, key, entry.valid ? entry.use : 0});
+    const size_t remove = std::min(count - maxTiles_, old.size());
+    if (remove < old.size())
+        std::nth_element(old.begin(), old.begin() + static_cast<std::ptrdiff_t>(remove), old.end(),
+                         [](const Candidate& a, const Candidate& b) { return a.use < b.use; });
+    for (size_t i = 0; i < remove; ++i) levels_[old[i].level].erase(old[i].key);
 }
 
 void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot) const

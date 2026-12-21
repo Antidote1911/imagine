@@ -2893,7 +2893,6 @@ QWidget* OptionsBar::transformPage()
             if (syncing_ || !tools_->transform.active) return;
             apply(tools_->transform, v);
             emit transformEdited();
-            refresh();
         };
     };
     connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.x = v; }));

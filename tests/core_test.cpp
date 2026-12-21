@@ -6787,6 +6787,62 @@ static void testPyramid()
     CHECK(op.levels() == 1); // tient déjà dans une tuile
 }
 
+static void testPyramidCache()
+{
+    Document doc(9 * kTile + 3, 5 * kTile + 1);
+    doc.addLayer("Fond");
+    auto& pixels = doc.layer(0).pixels;
+    pixels.fillRect(doc.bounds(), {240, 240, 240, 255});
+    pixels.fillRect({2 * kTile - 3, kTile - 7, 1031, 773}, {10, 20, 30, 255});
+    Pyramid small(2), reference;
+    for (auto* p : {&small, &reference}) p->reset(doc.width(), doc.height());
+    const auto visit = [&](int x) { small.prepare(doc, 0, {x * kTile, 0, 1, 1}); };
+    visit(0);
+    visit(1);
+    const auto old = small.slot(0, 1, 0)->version;
+    const auto kept = small.slot(0, 1, 0)->tile;
+    visit(0);
+    visit(2);
+    CHECK(small.allocatedTiles() == 2 && small.slot(0, 0, 0) && !small.slot(0, 1, 0));
+    pixels.fillRect({kTile, 0, 1, 1}, {0, 0, 0, 255});
+    small.invalidate({kTile, 0, 1, 1});
+    visit(1);
+    CHECK(small.slot(0, 1, 0)->version > old && small.slot(0, 1, 0)->tile->px[0] == 0);
+    CHECK(kept->px[0] == 240); // dessin précédent encore en cours
+
+    // Même si la vue dépasse le budget, tous ses pixels doivent être prêts.
+    // Le calcul passe par plusieurs lots, avec des tuiles de bord impaires.
+    const auto compare = [&](int level) {
+        const Rect r = small.extent(level);
+        for (auto* p : {&small, &reference}) p->prepare(doc, level, r);
+        for (int y = 0; y * kTile < r.h; ++y)
+            for (int x = 0; x * kTile < r.w; ++x) {
+                const auto* a = small.slot(level, x, y);
+                const auto* b = reference.slot(level, x, y);
+                CHECK(a && b && a->tile && b->tile && a->tile->px == b->tile->px);
+            }
+    };
+    compare(1);
+    CHECK(small.allocatedTiles() == 15);
+    compare(3);
+    CHECK(small.allocatedTiles() == 2 && !small.slot(0, 0, 0));
+    CHECK(darkBrushCursor(small, 100, 100, 0.125, 255));
+    CHECK(!darkBrushCursor(small, 990, 377, 0.125, 255));
+    const auto right = small.slot(3, 1, 0)->version;
+    pixels.fillRect({60, 60, 100, 100}, {0, 0, 0, 255});
+    for (auto* p : {&small, &reference}) p->invalidate({60, 60, 100, 100});
+    compare(3);
+    CHECK(small.slot(3, 1, 0)->version == right && !darkBrushCursor(small, 100, 100, 0.125, 255));
+    compare(4);
+    CHECK(small.allocatedTiles() <= 2);
+
+    // Les entrées du damier sont elles aussi limitées.
+    pixels.clear();
+    small.reset(doc.width(), doc.height());
+    for (int x = 0; x < 10; ++x) visit(x);
+    CHECK(!small.slot(0, 7, 0) && small.slot(0, 8, 0) && small.slot(0, 9, 0) && !small.allocatedTiles());
+}
+
 static void testGeometry()
 {
     // Document de 400 × 300 : fond blanc, carré rouge de 100 px en (50, 20), point bleu en (60, 30)
@@ -7581,6 +7637,58 @@ static void testSelectModify()
     // Tolérance 0 : seulement la couleur exacte (le bruit de la couche verte arrête la progression)
     const Mask exact = growSelection(Mask::rect(50, 50, {6, 5, 1, 3}), img.data(), 50 * 4, 0, true);
     CHECK(exact.at(6, 40) == 255 && exact.at(7, 20) == 0 && exact.at(20, 20) == 0);
+}
+
+static void testTiledBucket()
+{
+    // Un mur coupe la première tuile en deux. Pour passer de gauche à droite,
+    // la région doit aller jusqu'à la deuxième rangée de tuiles puis remonter.
+    const int w = kTile * 2 + 7, h = kTile + 9, stride = w * 4 + 8;
+    std::vector<uint8_t> image(static_cast<size_t>(stride) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            uint8_t* px = image.data() + y * stride + x * 4;
+            const bool wall = (x == 95 && y < kTile + 2) || x == kTile || (x == kTile * 2 && y != kTile);
+            px[0] = wall ? 145 : 80;
+            px[1] = wall ? 45 : 75;
+            px[2] = wall ? 55 : 65;
+            px[3] = 255;
+            if (x > kTile && y % 7 == 0) px[3] = 160;
+            if (x > kTile && y > 200 && x % 4 == 0) std::fill_n(px, 4, uint8_t(0));
+        }
+    const auto read = [&](Rect r, uint8_t* out, std::ptrdiff_t pitch) {
+        CHECK(r.w <= kTile + 2 && r.h <= kTile + 2 && (r.intersected({0, 0, w, h}) == r));
+        for (int y = 0; y < r.h; ++y) std::memcpy(out + y * pitch, image.data() + (y + r.y) * stride + 4 * r.x, static_cast<size_t>(r.w) * 4);
+    };
+    for (bool contiguous : {false, true})
+        for (bool aa : {false, true})
+            for (auto rule : {BucketRule::Color, BucketRule::Locked, BucketRule::Wand})
+                for (auto [x, y] : {std::pair{12, 12}, std::pair{kTile + 9, 21}, std::pair{kTile + 8, 201}, std::pair{w - 1, h - 1}}) {
+                    const Mask expected = rule == BucketRule::Wand ? wandRegion(image.data(), w, h, stride, x, y, 32, contiguous, aa)
+                                                                  : bucketRegion(image.data(), w, h, stride, x, y, 32, contiguous, aa, rule == BucketRule::Locked);
+                    const Mask region = bucketRegion(w, h, x, y, 32, contiguous, aa, rule, read);
+                    CHECK(region == expected);
+                    if (contiguous && x == 12) {
+                        CHECK(region.at(150, 12) == 255 && region.at(kTile + 1, 12) == 0);
+                        CHECK((region.at(kTile, 12) > 0) == aa);
+                    }
+                }
+
+    // Un point isolé sur une très grande image ne demande que sa couleur et sa tuile.
+    size_t readPixels = 0;
+    const auto isolated = [&](Rect r, uint8_t* out, std::ptrdiff_t pitch) {
+        readPixels += static_cast<size_t>(r.w) * r.h;
+        for (int y = 0; y < r.h; ++y) std::memset(out + y * pitch, 255, static_cast<size_t>(r.w) * 4);
+        if (r.contains(70000, 60000)) std::memset(out + (60000 - r.y) * pitch + (70000 - r.x) * 4, 0, 4);
+    };
+    const Mask point = bucketRegion(100000, 85000, 70000, 60000, 0, true, true, BucketRule::Color, isolated);
+    CHECK((point.bounds() == Rect{70000, 60000, 1, 1}));
+    CHECK(readPixels <= 1 + kTile * kTile);
+    const auto blank = [](Rect r, uint8_t* out, std::ptrdiff_t pitch) {
+        for (int y = 0; y < r.h; ++y) std::memset(out + y * pitch, 0, static_cast<size_t>(r.w) * 4);
+    };
+    const Mask all = bucketRegion(2 * kTile, kTile, 0, 0, 0, true, false, BucketRule::Color, blank);
+    CHECK(all.sharpRect() && all.bounds() == all.extent() && all.tile(0, 0) == all.tile(1, 0));
 }
 
 static void testWandRegion()
@@ -29301,6 +29409,7 @@ int main()
     testFadeSelection();
     testFadeCoverage();
     testSelectModify();
+    testTiledBucket();
     testWandRegion();
     testPencilRim();
     testPencilAndBlock();
@@ -29375,6 +29484,7 @@ int main()
     testOutlineFill();
     testBrushCursor();
     testPyramid();
+    testPyramidCache();
     testGeometry();
     testProjection();
     testProjectionBounds();

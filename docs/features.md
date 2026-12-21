@@ -179,11 +179,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Window › Arrange: tile documents (2-up to 6-up, tile all), cascade or float them; documents already split keep their panes; Fit on Screen and Fill Screen size a floating window to the document area
 - Window › Arrange: Match Zoom, Location, Rotation and All across open documents
 - Window › Arrange › New Window: a second view of the same document (own zoom, scroll and rotation)
+- As you pan across a large photo, each view caches up to 128 MiB of recently
+  displayed pixels. The visible area stays available even if it exceeds this limit.
+  Imagine redraws discarded tiles when you return to them.
 - In **Window › Navigator**, click or drag in the thumbnail to pan the view. Use the field or slider to set
   the zoom level. Hold **Ctrl** and drag a rectangle to fit the selected area in the window on release.
   **Esc** cancels the rectangle. **Ctrl-click** zooms in one step and centers the view on that point.
   To change the frame color, choose **Panel Options…** from the panel menu or right-click the thumbnail.
   Imagine remembers your choice of seven preset colors or a **Custom…** color.
+  During **Free Transform**, the thumbnail follows the pixels as you move or warp them
+  and shows the layers covering them. The handles and grid stay on the canvas.
 - View › Flip Horizontal: mirrors the view of a document without changing its pixels
 - **Pixel Aspect Ratio** applies to all views of the document. You can undo and
   redo changes. Imagine, PSD and PSB files retain the ratio. Imagine files also
@@ -688,6 +693,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
+- With the **Paint Bucket**, turn on **Contiguous Pixels** to fill the area connected to the point you click.
+  Turn it off to find similar colors throughout the image. **All Layers** samples the composite.
+  A selection limits where the paint goes. Imagine reads tiles without keeping a full copy of the
+  image in memory.
 - In Indexed Color, the Paint Bucket offers **Threshold** and **Dissolve**. In Threshold mode,
   foreground color fills the region at 50% opacity and above. Below 50%, the click creates a history
   step without changing the pixels. Convert the image to RGB before clearing pixels.
@@ -699,6 +708,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - The Mixer Brush (`B`) picks up and blends colors from the layer. `Alt` + click to sample the image under the
   brush tip. The swatch shows the load for the next stroke. In its menu, enable Load Solid Colors Only to sample
   just the color under the pointer. The same menu lets you clean the brush or load it with the foreground color.
+  If symmetry is on, a warning appears as soon as the first stroke starts. Finish the stroke, which
+  paints without symmetry, then check **Don't Show Again** to hide the warning in future sessions.
 - The Art History Brush (`Y`) paints from the source history state using ten styles of oriented dabs.
   The two long curl styles space the dabs farther apart. **Darken** and **Lighten** compare
   the source and layer channel by channel in 8-bit RGB, grayscale and CMYK.

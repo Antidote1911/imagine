@@ -4911,6 +4911,96 @@ private slots:
         QVERIFY(hasFrame(&reopened, custom));
     }
 
+    void navigatorTransform()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(400, 240, true);
+        QTRY_VERIFY(canvas->width() > 400);
+        w.setTool(Tool::Move);
+        auto* s = canvas->session();
+        auto& doc = s->doc();
+        s->addLayer();
+        const int moving = doc.active();
+        doc.layer(moving).pixels.fillRect({20, 50, 100, 140}, {255, 0, 0, 255});
+        s->addLayer();
+        doc.activeLayer()->pixels.fillRect({190, 0, 40, 240}, {0, 0, 255, 255});
+        doc.activeLayer()->pixels.fillRect({150, 0, 30, 240}, {0, 0, 128, 128});
+        s->setActiveLayer(moving);
+        s->commit(QStringLiteral("Deux bandes"));
+        const int history = s->history().index();
+        const auto snapshot = s->render();
+        auto* command = w.command(QStringLiteral("window.panel.navigator"));
+        command->trigger();
+        auto* nav = w.findChild<NavigatorPanel*>();
+        QTRY_VERIFY(nav && nav->isVisible());
+        auto* proxy = nav->findChild<QWidget*>(QStringLiteral("navigatorPreview"));
+        QVERIFY(proxy);
+        const auto seen = [&](int x) {
+            const auto view = proxy->grab().toImage();
+            const QRectF rect = nav->thumbnailRect();
+            return view.pixelColor((QPointF(rect.left() + rect.width() * x / 400., rect.center().y()) * view.devicePixelRatio()).toPoint());
+        };
+        const QColor red(Qt::red), white(Qt::white), blue(Qt::blue);
+        QTRY_COMPARE(seen(70), red);
+        const QColor translucent = seen(165);
+        QCOMPARE(translucent, snapshot.pixelColor(165, 120));
+        QVERIFY(canvas->beginTransform());
+        const auto at = [&](int x) { return canvas->fromDoc({double(x), 100}).toPoint(); };
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, at(55));
+        QTest::mouseMove(canvas, at(175));
+        QTRY_COMPARE(seen(145), red); // avant même de relâcher la souris
+        QCOMPARE(seen(70), white);
+        QCOMPARE(seen(210), blue);
+        QCOMPARE(seen(165), QColor(127, 0, 128));
+        QTest::mouseMove(canvas, at(295));
+        QTRY_COMPARE(seen(320), red);
+        QCOMPARE(seen(165), translucent); // le calque supérieur n’est composé qu’une fois
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, at(295));
+        auto* width = w.findChild<QDoubleSpinBox*>(QStringLiteral("transformWidth"));
+        QVERIFY(width);
+        QCOMPARE(seen(275), red);
+        width->setValue(40);
+        QTRY_COMPARE(seen(275), white); // saisie dans la barre d'options
+        QCOMPARE(seen(310), red);
+        QCOMPARE(s->history().index(), history);
+        canvas->cancelTransform();
+        QTRY_COMPARE(seen(70), red);
+        QCOMPARE(seen(320), white);
+        QCOMPARE(s->render(), snapshot);
+        QCOMPARE(s->history().index(), history);
+
+        // Réouverture pendant le geste, puis validation et annulation par l'historique.
+        command->trigger();
+        QTRY_VERIFY(!nav->isVisible());
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Distort));
+        for (auto& corner : *w.tools().transform.quad) corner.rx() += 240;
+        canvas->warpChanged();
+        command->trigger();
+        QTRY_VERIFY(nav->isVisible());
+        QTRY_COMPARE(seen(320), red);
+        QCOMPARE(seen(70), white);
+        canvas->commitTransform();
+        QCOMPARE(s->history().index(), history + 1);
+        QCOMPARE(s->render().pixelColor(320, 120), red);
+        s->undo();
+        QTRY_COMPARE(seen(70), red);
+        QCOMPARE(seen(320), white);
+
+        // La grille se déplace avec les pixels, sans ses poignées dans la vignette.
+        QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Warp));
+        auto& warp = w.tools().transform.warp;
+        QVERIFY(warp && warp->mesh);
+        for (auto& point : warp->mesh->points) point[0] += 240;
+        canvas->warpChanged();
+        QTRY_COMPARE(seen(320), red);
+        QCOMPARE(seen(70), white);
+        canvas->cancelTransform();
+        QTRY_COMPARE(seen(70), red);
+    }
+
     void navigatorPanel()
     {
         MainWindow w;
@@ -10772,11 +10862,16 @@ private slots:
         const int top = square({80, 40, 60, 60}, {0, 0, 255, 255});
         s->doc().layer(top).clipped = true;
         const auto seen = [&](double x, double y) { return canvasView(canvas).pixelColor(canvas->fromDoc({x, y}).toPoint() * canvas->devicePixelRatioF()); };
+        const auto thumbnail = [&] {
+            QImage below, above;
+            return canvas->navigatorThumbnail(256, below, above);
+        };
         w.setTool(Tool::Move);
         // Le calque écrêté ne se montre qu'à travers sa base
         QVERIFY(canvas->beginTransform(CanvasWidget::TransformMode::Free));
         QCOMPARE(seen(90, 70), QColor(Qt::blue));
         QCOMPARE(seen(120, 90), QColor(Qt::white));
+        QCOMPARE(thumbnail().pixelColor(120, 90), QColor(Qt::white));
         canvas->cancelTransform();
         // La base emporte le calque écrêté, qui reste en place
         s->setActiveLayer(base);
@@ -10787,6 +10882,10 @@ private slots:
         canvas->update();
         QCOMPARE(seen(120, 90), QColor(Qt::blue));
         QCOMPARE(seen(50, 90), QColor(Qt::white));
+        const QImage moved = thumbnail();
+        QCOMPARE(moved.pixelColor(120, 90), QColor(Qt::blue));
+        QCOMPARE(moved.pixelColor(50, 90), QColor(Qt::white));
+        QCOMPARE(moved.pixelColor(135, 90), QColor(Qt::white));
         canvas->cancelTransform();
         // Le masque fixe de la base cache également ce qui est écrêté dessus.
         auto& d = s->doc();
@@ -10798,6 +10897,9 @@ private slots:
         canvas->update();
         QCOMPARE(seen(90, 85), QColor(Qt::white));
         QCOMPARE(seen(120, 85), QColor(Qt::blue));
+        const QImage masked = thumbnail();
+        QCOMPARE(masked.pixelColor(90, 85), QColor(Qt::white));
+        QCOMPARE(masked.pixelColor(120, 85), QColor(Qt::blue));
         canvas->cancelTransform();
         // Sur le calque écrêté, c'est la base qui se révèle dans l'ouverture.
         d.layer(base).mask.reset();
@@ -46297,6 +46399,48 @@ private slots:
         w.close();
     }
 
+    void mixerSymmetryTablet()
+    {
+        const QString key = QStringLiteral("symmetry/skipUnsupportedTool");
+        QSettings().remove(key);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(240, 150, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        w.setTool(Tool::Brush);
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2);
+        w.setTool(Tool::MixerBrush);
+        const auto alert = [&] { return canvas->findChild<QMessageBox*>(QStringLiteral("symmetryUnsupported")); };
+        const auto pen = [&](QEvent::Type type, int x, Qt::KeyboardModifiers mods = {}) {
+            const QPointF pos = canvas->fromDoc({double(x), 75});
+            QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), pos, canvas->mapToGlobal(pos), 1, 0, 0, 0, 0, 0, mods,
+                               type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton, type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton);
+            QApplication::sendEvent(canvas, &event);
+        };
+        // Alt échantillonne la couleur sans consommer l'alerte.
+        pen(QEvent::TabletPress, 25, Qt::AltModifier);
+        pen(QEvent::TabletRelease, 25, Qt::AltModifier);
+        QVERIFY(!alert());
+        const int before = canvas->session()->history().count();
+        pen(QEvent::TabletPress, 35);
+        QTRY_VERIFY(alert() && alert()->isVisible());
+        pen(QEvent::TabletMove, 64);
+        pen(QEvent::TabletRelease, 64);
+        QCOMPARE(canvas->session()->history().count(), before + 1);
+        QTRY_VERIFY(alert() && alert()->isModal());
+        alert()->checkBox()->setChecked(true);
+        alert()->accept();
+        QTRY_VERIFY(!alert());
+        QVERIFY(QSettings().value(key).toBool());
+        w.tools().mixerSymmetryWarned = false; // nouvelle session, même préférence
+        pen(QEvent::TabletPress, 80);
+        pen(QEvent::TabletRelease, 80);
+        QVERIFY(!alert());
+        QSettings().remove(key);
+    }
+
     // Symétrie de peinture : menu du papillon (ordre de Photoshop), trait copié de l'autre côté de l'axe, radial à 4
     // segments, désactivation
     void paintSymmetry()
@@ -46337,29 +46481,32 @@ private slots:
         QVERIFY(l.pixels.pixel(100, 30).a == 255 && l.pixels.pixel(169, 100).a == 255 && l.pixels.pixel(100, 169).a == 255 && l.pixels.pixel(30, 100).a == 255);
         const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES");
         if (!shots.isEmpty()) w.grab().save(shots + QStringLiteral("/symetrie.png"));
-        // Pinceau mélangeur : son premier trait peint sans symétrie, puis l'alerte une seule fois (PhotoCraft #17385, #21614)
+        // Alerte dès le premier tampon, sans interrompre le trait (PhotoCraft #17385, #21614).
         QSettings().remove(QStringLiteral("symmetry/skipUnsupportedTool"));
+        w.chooseSymmetry(static_cast<int>(img::SymmetryMode::Vertical), 2);
         w.setTool(Tool::MixerBrush);
         w.tools().mixerBrush.size = 6;
         w.tools().mixerBrush.hardness = 1;
-        int alerts = 0;
-        const auto watch = [&] {
-            QTimer::singleShot(0, &w, [&] {
-                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->objectName() == QStringLiteral("symmetryUnsupported")) {
-                    ++alerts;
-                    box->accept();
-                }
-            });
-        };
+        const auto alert = [&] { return canvas->findChild<QMessageBox*>(QStringLiteral("symmetryUnsupported")); };
         const int before = s->history().count();
-        watch();
-        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(60.5, 150.5));
-        QCOMPARE(alerts, 1);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(60.5, 150.5));
+        QTRY_VERIFY(alert() && alert()->isVisible());
+        QVERIFY(!alert()->isModal() && alert()->windowFlags().testFlag(Qt::WindowTransparentForInput));
+        QCOMPARE(s->history().count(), before);
+        const QPoint end = at(84.5, 150.5);
+        QMouseEvent move(QEvent::MouseMove, QPointF(end), canvas->mapToGlobal(QPointF(end)), Qt::NoButton, Qt::LeftButton, {});
+        QApplication::sendEvent(canvas, &move);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, end);
+        QTRY_VERIFY(alert() && QApplication::activeModalWidget() == alert());
+        QVERIFY(!alert()->windowFlags().testFlag(Qt::WindowTransparentForInput));
         QCOMPARE(s->history().count(), before + 1);
-        watch();
+        QVERIFY(l.pixelAt(60, 150).a > 0 && l.pixelAt(76, 150).a > 0 && !l.pixelAt(139, 150).a);
+        alert()->accept();
+        QTRY_VERIFY(!alert());
+        QVERIFY(!QSettings().contains(QStringLiteral("symmetry/skipUnsupportedTool")));
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(70.5, 150.5));
-        QTest::qWait(20);
-        QCOMPARE(alerts, 1);
+        QVERIFY(!alert());
+        QCOMPARE(s->history().count(), before + 2);
         w.setTool(Tool::Brush);
         // Désactiver : la gomme et le pinceau peignent seuls
         acts.last()->trigger();
@@ -46646,6 +46793,40 @@ private slots:
         QVERIFY(corner(230) < 8); // le bord lissé de la pointe, sans plus
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
+    }
+
+    void bucketTileBoundary()
+    {
+        // La sélection limite la peinture. Le trajet entre ses deux morceaux passe hors de la sélection.
+        const int t = img::kTile;
+        for (bool allLayers : {true, false}) {
+            img::Document doc(2 * t + 5, t + 8);
+            doc.addLayer("Source");
+            auto& base = doc.layer(0);
+            base.x = -17;
+            base.y = 5;
+            base.pixels.fillRect({17, 0, 2 * t + 5, t + 3}, {32, 32, 32, 255});
+            base.pixels.fillRect({17 + t, 0, 1, t - 5}, {112, 112, 112, 255});
+            if (allLayers) doc.addLayer("Cible");
+            auto sel = img::Mask::rect(doc.width(), doc.height(), {t - 4, 40, 5, 10});
+            sel.combine(img::Mask::rect(doc.width(), doc.height(), {t + 20, 40, 5, 10}), img::Mask::Op::Add);
+            doc.setSelection(sel);
+            Session s(std::move(doc), QStringLiteral("Source"));
+            const auto before = s.doc().activeLayer()->pixelAt(t + 22, 43);
+            const int states = s.history().count();
+            QVERIFY(s.bucketFill({t - 2, 43}, {255, 0, 0, 255}, 10, true, true, allLayers, {}));
+            const auto& layer = *s.doc().activeLayer();
+            QCOMPARE(layer.pixelAt(t - 2, 43).r, 255);
+            QCOMPARE(layer.pixelAt(t + 22, 43).r, 255);
+            QCOMPARE(layer.pixelAt(t + 12, 43), before);
+            const auto edge = layer.pixelAt(t, 43);
+            if (allLayers) QCOMPARE(edge.a, 175);
+            else QVERIFY(edge.r > 112 && edge.r < 255);
+            QCOMPARE(s.history().count(), states + 1);
+            s.undo();
+            QCOMPARE(s.doc().activeLayer()->pixelAt(t + 22, 43), before);
+            QVERIFY(s.doc().selection() == sel);
+        }
     }
 
     void bucketAllLayersRule()

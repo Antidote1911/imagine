@@ -3534,19 +3534,15 @@ bool Session::bucketFill(QPoint at, img::Rgba8 color, int tolerance, bool contig
     if (indexed && options.mode == img::BlendMode::Clear) return false;
     const bool threshold = indexed && !pattern && (options.opacity <= .49f || options.opacity >= .5f);
     if (threshold) antialias = false;
-    // La région se cherche dans le calque actif, ou dans l'image fusionnée avec « Tous les calques »
-    QImage sample(doc_.width(), doc_.height(), QImage::Format_RGBA8888_Premultiplied);
-    if (sample.isNull()) return false;
-    if (allLayers) doc_.composite(doc_.bounds(), sample.bits(), sample.bytesPerLine());
-    else layer->pixels.readRect(doc_.bounds().translated(-layer->x, -layer->y), sample.bits(), sample.bytesPerLine());
+    // La région se cherche sur le calque actif ou sur la fusion, avant toute écriture.
     const bool locked = !grayTarget() && doc_.activeLayer()->transparencyLocked();
-    // « Tous les calques » : la règle du pot sur l'image fusionnée ; avec le lissage ou les pixels transparents
-    // verrouillés, celle de la baguette (PhotoCraft)
-    const bool wand = allLayers && (antialias || locked || indexed);
-    img::Mask region = wand ? img::wandRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
-                                              contiguous, antialias)
-                            : img::bucketRegion(sample.constBits(), sample.width(), sample.height(), sample.bytesPerLine(), at.x(), at.y(), tolerance,
-                                                contiguous, antialias, locked && !allLayers);
+    const auto rule = allLayers && (antialias || locked || indexed) ? img::BucketRule::Wand
+                    : locked ? img::BucketRule::Locked : img::BucketRule::Color;
+    const auto read = [&](img::Rect area, uint8_t* out, std::ptrdiff_t stride) {
+        if (allLayers) doc_.composite(area, out, stride);
+        else layer->pixels.readRect(area.translated(-layer->x, -layer->y), out, stride);
+    };
+    img::Mask region = img::bucketRegion(doc_.width(), doc_.height(), at.x(), at.y(), tolerance, contiguous, antialias, rule, read);
     if (doc_.hasSelection()) region.combine(doc_.selection(), img::Mask::Op::Intersect);
     if (region.empty()) return false;
     img::FillOptions o = options;
@@ -4458,6 +4454,12 @@ bool Session::straighten(QPointF start, QPointF end, bool crop)
 }
 
 // ---------------------------------------------------------------- transformation manuelle
+
+int Session::floatingTop() const
+{
+    const auto& members = floating_->members;
+    return members.empty() ? floating_->layer : *std::max_element(members.begin(), members.end());
+}
 
 void Session::renderClipGroup(Floating& f) const
 {

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
 
 namespace img {
 
@@ -455,13 +456,18 @@ Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int s
     return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, [](int, int) { return true; });
 }
 
-Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
-                  bool transparencyLocked)
+namespace {
+
+int bucketDistance(const uint8_t* rgba, const int t[4], int tolerance, BucketRule rule)
 {
-    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
-    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
-    int t[4];
-    straight(at(seedX, seedY), t);
+    int p[4];
+    straight(rgba, p);
+    if (rule == BucketRule::Wand) {
+        // Baguette sur la fusion : l'alpha compte comme une composante.
+        int d = 0;
+        for (int c = 0; c < 4; ++c) d = std::max(d, std::abs(p[c] - t[c]));
+        return d;
+    }
     // Ecart de couleur de PhotoCraft (ColorDistance::HalvedPairs, mesuré sur Photoshop) : la plus grande
     // différence d'une couche, ou deux fois le plus grand changement d'un demi-écart entre couches
     // ⌊(R − G) / 2⌋, ⌊(G − B) / 2⌋, ⌊(B − R) / 2⌋ ; seulement entre couleurs opaques
@@ -478,22 +484,145 @@ Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int 
         return std::max(largest, 2 * pairs);
     };
     constexpr int kNo = 256; // hors région, quel que soit l'écart
-    const auto far = [&](int x, int y) {
-        int p[4];
-        straight(at(x, y), p);
-        const bool visible = p[3] != 0;
-        // Règle du pot de PhotoCraft (#12529, #17733) : un point de départ transparent ne prend que les pixels
-        // transparents (leur couleur cachée ne compte pas)
-        if (t[3] == 0) return visible ? kNo : 0;
-        if (!transparencyLocked) return visible ? colourDistance(p, t) : kNo;
-        // Pixels transparents verrouillés : l'alpha compte aussi, dans une bande de la tolérance
-        if (!visible && t[3] != 255) return kNo;
-        const int d = colourDistance(p, t);
-        const bool sameColour = p[0] == t[0] && p[1] == t[1] && p[2] == t[2];
-        if (std::abs(p[3] - t[3]) <= tolerance || (t[3] != 255 && sameColour)) return d;
-        return kNo;
-    };
+    const bool visible = p[3] != 0;
+    // Règle du pot de PhotoCraft (#12529, #17733) : un point de départ transparent ne prend que les pixels
+    // transparents (leur couleur cachée ne compte pas)
+    if (t[3] == 0) return visible ? kNo : 0;
+    if (rule != BucketRule::Locked) return visible ? colourDistance(p, t) : kNo;
+    // Pixels transparents verrouillés : l'alpha compte aussi, dans une bande de la tolérance
+    if (!visible && t[3] != 255) return kNo;
+    const int d = colourDistance(p, t);
+    const bool sameColour = p[0] == t[0] && p[1] == t[1] && p[2] == t[2];
+    if (std::abs(p[3] - t[3]) <= tolerance || (t[3] != 255 && sameColour)) return d;
+    return kNo;
+}
+
+} // namespace
+
+Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
+                  bool transparencyLocked)
+{
+    if (w <= 0 || h <= 0 || seedX < 0 || seedY < 0 || seedX >= w || seedY >= h) return Mask(w, h);
+    const auto at = [&](int x, int y) { return rgba + y * stride + static_cast<std::ptrdiff_t>(x) * 4; };
+    int t[4];
+    straight(at(seedX, seedY), t);
+    const auto rule = transparencyLocked ? BucketRule::Locked : BucketRule::Color;
+    const auto far = [&](int x, int y) { return bucketDistance(at(x, y), t, tolerance, rule); };
     return regionBy(w, h, seedX, seedY, tolerance, contiguous, antialias, far, [](int, int) { return true; });
+}
+
+Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, BucketRule rule, const BucketSource& read)
+{
+    Mask region(w, h);
+    if (!region.extent().contains(seedX, seedY)) return region;
+    uint8_t seed[4];
+    read({seedX, seedY, 1, 1}, seed, 4);
+    int target[4];
+    straight(seed, target);
+    // Une seule tuile source, avec une bordure d'un pixel pour le lissage non contigu.
+    constexpr int stride = (kTile + 2) * 4;
+    std::vector<uint8_t> pixels(static_cast<size_t>(stride) * (kTile + 2));
+    std::shared_ptr<MaskTile> solid;
+    const auto store = [&](int tx, int ty, std::shared_ptr<MaskTile> tile) {
+        if (std::all_of(tile->v.begin(), tile->v.end(), [](uint8_t v) { return v == 255; })) {
+            if (!solid) solid = tile;
+            tile = solid;
+        }
+        region.setTile(tx, ty, std::move(tile));
+    };
+    const auto area = [&](int tx, int ty) { return Rect{tx * kTile, ty * kTile, kTile, kTile}.intersected(region.extent()); };
+    const auto far = [&](int x, int y) { return bucketDistance(pixels.data() + y * stride + x * 4, target, tolerance, rule); };
+    if (!contiguous) {
+        // Toutes les couleurs proches comptent. La bordure permet de décider du lissage
+        // de chaque pixel avant de passer à la tuile suivante, sans image intermédiaire.
+        const int border = antialias ? 1 : 0;
+        for (int ty = 0; ty < region.tilesY(); ++ty) {
+            for (int tx = 0; tx < region.tilesX(); ++tx) {
+                const Rect r = area(tx, ty);
+                const Rect sample = Rect{r.x - border, r.y - border, r.w + 2 * border, r.h + 2 * border}.intersected(region.extent());
+                read(sample, pixels.data(), stride);
+                auto tile = std::make_shared<MaskTile>();
+                bool any = false;
+                for (int y = 0; y < r.h; ++y) {
+                    for (int x = 0; x < r.w; ++x) {
+                        const int u = x + r.x - sample.x, v = y + r.y - sample.y;
+                        const int d = far(u, v);
+                        if (d > tolerance) {
+                            if (!antialias || d >= 255) continue;
+                            if (!(u && far(u - 1, v) <= tolerance) && !(u + 1 < sample.w && far(u + 1, v) <= tolerance) &&
+                                !(v && far(u, v - 1) <= tolerance) && !(v + 1 < sample.h && far(u, v + 1) <= tolerance)) continue;
+                        }
+                        tile->v[static_cast<size_t>(y * kTile + x)] = d <= tolerance ? 255 : static_cast<uint8_t>(255 - d);
+                        any = true;
+                    }
+                }
+                if (any) store(tx, ty, std::move(tile));
+            }
+        }
+    } else {
+        // Une tuile peut être rejointe par plusieurs côtés, notamment si la région
+        // en sort puis y revient. Ses pixels à 255 sont déjà visités. Les valeurs
+        // intermédiaires adoucissent le bord sans donner accès à un autre pixel.
+        const int cols = region.tilesX();
+        std::vector<bool> queued(static_cast<size_t>(cols) * region.tilesY());
+        std::deque<int> pending;
+        const auto enqueue = [&](int x, int y) {
+            if (!region.extent().contains(x, y) || region.at(x, y)) return;
+            const int key = y / kTile * cols + x / kTile;
+            if (queued[static_cast<size_t>(key)]) return;
+            queued[static_cast<size_t>(key)] = true;
+            pending.push_back(key);
+        };
+        enqueue(seedX, seedY);
+        std::vector<int> stack;
+        while (!pending.empty()) {
+            const int key = pending.front();
+            pending.pop_front();
+            queued[static_cast<size_t>(key)] = false;
+            const int tx = key % cols, ty = key / cols;
+            const Rect r = area(tx, ty);
+            read(r, pixels.data(), stride);
+            auto tile = std::make_shared<MaskTile>();
+            if (const auto* old = region.tile(tx, ty)) *tile = *old;
+            bool changed = false;
+            const auto visit = [&](int x, int y) {
+                if (x < 0 || x >= r.w || y < 0 || y >= r.h) {
+                    enqueue(r.x + x, r.y + y);
+                    return;
+                }
+                const int index = y * kTile + x;
+                uint8_t& value = tile->v[static_cast<size_t>(index)];
+                if (value) return;
+                const int d = far(x, y);
+                if (d <= tolerance) {
+                    value = 255;
+                    stack.push_back(index);
+                } else if (antialias && d < 255) value = static_cast<uint8_t>(255 - d);
+                changed |= value != 0;
+            };
+            if (r.contains(seedX, seedY)) visit(seedX - r.x, seedY - r.y);
+            for (int x = 0; x < r.w; ++x) {
+                if (region.at(r.x + x, r.y - 1) == 255) visit(x, 0);
+                if (region.at(r.x + x, r.bottom()) == 255) visit(x, r.h - 1);
+            }
+            for (int y = 0; y < r.h; ++y) {
+                if (region.at(r.x - 1, r.y + y) == 255) visit(0, y);
+                if (region.at(r.right(), r.y + y) == 255) visit(r.w - 1, y);
+            }
+            while (!stack.empty()) {
+                const int index = stack.back();
+                stack.pop_back();
+                const int x = index % kTile, y = index / kTile;
+                visit(x - 1, y);
+                visit(x + 1, y);
+                visit(x, y - 1);
+                visit(x, y + 1);
+            }
+            if (changed) store(tx, ty, std::move(tile));
+        }
+    }
+    region.normalize();
+    return region;
 }
 
 Mask wandRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,

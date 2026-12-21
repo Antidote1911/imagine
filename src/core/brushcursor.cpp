@@ -20,11 +20,19 @@ bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double chec
     const Rect sample = Rect{x - reach, y - reach, side, side}.intersected(canvas);
     // Ce qui dépasse du document compte comme le fond sombre de la fenêtre.
     int total = side * side, light = 0;
+    const int shown = view.levelFor(zoom);
     for (int ty = sample.y / kTile; ty * kTile < sample.bottom(); ++ty) {
         for (int tx = sample.x / kTile; tx * kTile < sample.right(); ++tx) {
             const int ox = tx * kTile, oy = ty * kTile;
             const Rect part = sample.intersected({ox, oy, kTile, kTile});
+            // Au zoom arrière, la tuile d'origine a pu sortir du cache. Son
+            // emplacement dans la réduction affichée donne alors le contraste.
+            int level = 0;
             const auto* slot = view.slot(0, tx, ty);
+            if (!slot && shown > 0) {
+                level = shown;
+                slot = view.slot(level, tx >> level, ty >> level);
+            }
             if (!slot) {
                 // Tuile hors de la vue : ne pas lancer de fusion au mouvement du pointeur.
                 total -= part.w * part.h;
@@ -32,8 +40,8 @@ bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double chec
                 if (checkerGray >= threshold) light += part.w * part.h;
             } else {
                 for (int row = part.y; row < part.bottom(); ++row) {
-                    const uint8_t* p = slot->tile->at(part.x - ox, row - oy);
-                    for (int col = 0; col < part.w; ++col, p += 4) {
+                    for (int col = part.x; col < part.right(); ++col) {
+                        const uint8_t* p = slot->tile->at((col >> level) % kTile, (row >> level) % kTile);
                         // RVBA prémultiplié après affichage des couches et conversion écran.
                         const double gray = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] + checkerGray * (255 - p[3]) / 255;
                         if (gray >= threshold) ++light;

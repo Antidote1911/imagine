@@ -15,6 +15,7 @@
 
 #include "blendcombo.h"
 #include "imagedialogs.h"
+#include "imageio.h"
 #include "core/selectmodify.h"
 
 #include "glview.h"
@@ -633,7 +634,7 @@ static void appendTiles(CanvasWidget::Frame& f, img::Pyramid& pyramid, const img
             const img::Pyramid::Slot* slot = pyramid.slot(level, tx, ty);
             if (!slot || !slot->tile) continue; // tuile transparente : le damier suffit
             const img::Rect part = img::Rect{tx * img::kTile, ty * img::kTile, img::kTile, img::kTile}.intersected(extent);
-            f.tiles.push_back({slot->tile.get(), (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
+            f.tiles.push_back({slot->tile, (static_cast<uint64_t>(level) << 48) | (static_cast<uint64_t>(ty) << 24) | static_cast<uint64_t>(tx),
                                slot->version, QRectF(0, 0, part.w, part.h),
                                QRectF(origin.x() + part.x * scale, origin.y() + part.y * scale, part.w * scale, part.h * scale)});
         }
@@ -2916,14 +2917,6 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         return;
     }
     strokeErases_ = eraserTip || tools_->tool == Tool::Eraser;
-    if (tools_->tool == Tool::MixerBrush && !eraserTip && !(mods & Qt::AltModifier) && tools_->symmetry && !symmetryWarned_ &&
-        !QSettings().value(QStringLiteral("symmetry/skipUnsupportedTool")).toBool()) {
-        // Premier trait du Pinceau mélangeur avec une symétrie : il peint sans elle, puis l'alerte de Photoshop, une fois
-        // par session, avec « Ne plus afficher » (PhotoCraft #17385, #21614). Montrée au relâchement : une boîte ouverte
-        // pendant l'appui prendrait le relâchement
-        symmetryWarned_ = true;
-        symmetryAlertPending_ = true;
-    }
     if (tools_->tool == Tool::MixerBrush && !eraserTip) {
         // Alt + clic charge l'image sous la forme ou la seule couleur du point cliqué.
         const img::Plane& target = *destination;
@@ -2955,6 +2948,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         strokeLabel_ = tr("Pinceau mélangeur");
         drag_ = Drag::Paint;
         session_->notifyPixels(toQRect(mixer_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()))));
+        if (tools_->symmetry && !tools_->mixerSymmetryWarned) showSymmetryAlert();
         return;
     }
     const bool art = tools_->tool == Tool::ArtHistoryBrush && !eraserTip;
@@ -3484,6 +3478,14 @@ void CanvasWidget::finishPaint(bool commit)
     if (cloneOffset_) update();
     cloneOffset_.reset();
     if (commit) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
+    if (auto* box = symmetryAlert_.data()) {
+        symmetryAlert_.clear();
+        // La souris ou le stylet a fini son trait. La boîte peut maintenant prendre le focus.
+        box->hide();
+        box->setWindowFlags(box->windowFlags() & ~(Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus));
+        box->setAttribute(Qt::WA_ShowWithoutActivating, false);
+        box->open();
+    }
 }
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p)
@@ -5660,8 +5662,8 @@ void CanvasWidget::warpChanged()
 }
 
 // Aperçu de la déformation : les pixels flottants passés par la grille, calculés à la taille de l'affichage (au
-// plus), puis la grille, ses repères et ses points.
-void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::Warp& w, bool showGrid)
+// plus). La vue et la vignette du panneau Navigation partagent ce calcul.
+void CanvasWidget::paintWarpImage(QPainter& p, const QTransform& view, const img::Warp& w)
 {
     const img::Layer& layer = session_->floatingLayer();
     const QImage& src = session_->floatingImage();
@@ -5697,7 +5699,6 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::War
             }
         }
     }
-    p.save();
     if (!session_->transformingOutline() && layer.visible && !maskedPreview_.shown && !warpPreview_.isNull()) {
         p.save();
         p.setTransform(view, true);
@@ -5706,11 +5707,11 @@ void CanvasWidget::paintWarp(QPainter& p, const QTransform& view, const img::War
         p.drawImage(warpPreviewRect_, displayed(warpPreview_));
         p.restore();
     }
-    paintTransformSelection(p, &w);
-    if (!showGrid) {
-        p.restore();
-        return;
-    }
+}
+
+void CanvasWidget::paintWarpGrid(QPainter& p, const img::Warp& w)
+{
+    p.save();
     // Grille : les bornes des carreaux ; sur la grille par défaut, les tiers en repères
     const img::BezierMesh m = w.toMesh();
     const auto curve = [&](bool alongT, double at) {
@@ -5875,21 +5876,50 @@ void CanvasWidget::paintTransformSelection(QPainter& p, const img::Warp* warp)
     p.restore();
 }
 
-// Aperçu : les pixels flottants dessinés transformés (par la carte graphique quand la vue l'utilise), puis la
-// boîte, ses poignées et le point de référence.
-void CanvasWidget::paintTransform(QPainter& p)
+// Le fond et les calques qui recouvrent la transformation restent fixes pendant le
+// geste. Navigation les réduit une seule fois, à la taille de sa vignette (#17186).
+QImage CanvasWidget::navigatorThumbnail(int maxSide, QImage& below, QImage& above)
 {
     const TransformState& t = tools_->transform;
-    if (t.puppet) {
-        paintPuppet(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
-        return;
+    if (!isTransforming() || session_->transformingOutline() || session_->transformingPath() || frameTransform_ || t.puppet || t.perspective)
+        return session_->thumbnail(maxSide);
+
+    refreshDisplay();
+    const auto miniature = [&](const img::Document& doc) { return displayed(imageio::thumbnail(doc, maxSide)); };
+    // Le canevas a déjà recomposé la pile avec le masque resté en place.
+    if (session_->needsMaskedTransformPreview() && !t.contentAware) return miniature(displayDocument());
+
+    const img::Document& doc = session_->doc();
+    if (below.isNull()) {
+        const int top = session_->floatingTop();
+        if (top + 1 == doc.layerCount()) {
+            below = miniature(doc);
+        } else {
+            img::Document part = doc;
+            part.hideLayersAbove(top);
+            below = miniature(part);
+            part = doc;
+            for (int i = 0; i <= top; ++i) part.layer(i).visible = false;
+            above = miniature(part);
+        }
     }
-    if (t.perspective) {
-        paintPerspective(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()));
-        return;
-    }
+    QImage out = below;
+    if (out.isNull()) return {};
+    QPainter p(&out);
+    const QTransform view = QTransform::fromScale(double(out.width()) / doc.width(), double(out.height()) / doc.height());
+    paintTransformImage(p, view, out.size());
+    if (!above.isNull()) p.drawImage(0, 0, above);
+    p.end();
+    return out;
+}
+
+// Uniquement les pixels mobiles. Les poignées, la grille et le contour de
+// sélection restent réservés au canevas.
+void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSize target)
+{
+    const TransformState& t = tools_->transform;
     if (t.warp) {
-        paintWarp(p, QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y()), *t.warp, true);
+        paintWarpImage(p, view, *t.warp);
         return;
     }
     const img::Affine m = t.matrix();
@@ -5899,12 +5929,10 @@ void CanvasWidget::paintTransform(QPainter& p)
         for (const QPointF& c : *t.quad) to << c;
         QTransform::quadToQuad(QPolygonF(t.box).mid(0, 4), to, world);
     }
-    const QTransform view = QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y());
     const img::Layer& layer = session_->floatingLayer();
-    p.save();
     const bool overlay = !session_->transformingOutline() && layer.visible && !maskedPreview_.shown;
     if (t.held) {
-        if (const auto w = t.carriedWarp()) paintWarp(p, view, *w, false);
+        if (const auto w = t.carriedWarp()) paintWarpImage(p, view, *w);
     } else if (overlay && t.contentAware) {
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
@@ -5924,7 +5952,7 @@ void CanvasWidget::paintTransform(QPainter& p)
         // Groupe d'écrêtage : le calque ne se montre qu'à travers sa base, qui reste ; une base emporte les calques
         // écrêtés sur elle, qui restent en place et se montrent à travers elle (PhotoCraft)
         const double dpr = p.device()->devicePixelRatioF();
-        QImage group((QSizeF(size()) * dpr).toSize(), QImage::Format_RGBA8888_Premultiplied);
+        QImage group((QSizeF(target) * dpr).toSize(), QImage::Format_RGBA8888_Premultiplied);
         group.setDevicePixelRatio(dpr);
         group.fill(Qt::transparent);
         const auto draw = [&](QImage& to, const QTransform& m, QPointF at, const QImage& image, QPainter::CompositionMode mode) {
@@ -5954,7 +5982,31 @@ void CanvasWidget::paintTransform(QPainter& p)
         p.drawImage(QPointF(session_->floatingRect().topLeft()), displayed(session_->floatingImage()));
         p.restore();
     }
-    if (!t.held && !t.contentAware) paintTransformSelection(p);
+}
+
+void CanvasWidget::paintTransform(QPainter& p)
+{
+    const TransformState& t = tools_->transform;
+    const QTransform view = QTransform::fromScale(zoom_, zoom_) * QTransform::fromTranslate(offset_.x(), offset_.y());
+    if (t.puppet) {
+        paintPuppet(p, view);
+        return;
+    }
+    if (t.perspective) {
+        paintPerspective(p, view);
+        return;
+    }
+    p.save();
+    paintTransformImage(p, view, size());
+    if (t.warp) {
+        paintTransformSelection(p, &*t.warp);
+        paintWarpGrid(p, *t.warp);
+        p.restore();
+        return;
+    }
+    if (t.held) {
+        if (const auto w = t.carriedWarp()) paintTransformSelection(p, &*w);
+    } else if (!t.contentAware) paintTransformSelection(p);
     QPolygonF quad;
     for (int i = 0; i < 8; i += 2) quad << fromDoc(t.map(boxHandle(t.box, i)));
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -6518,23 +6570,31 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* e)
     }
     mods_ = e->modifiers(); // Alt au relâchement du lasso
     if (e->buttons() == Qt::NoButton) pointerRelease();
-    showSymmetryAlert();
 }
 
 void CanvasWidget::showSymmetryAlert()
 {
-    if (!symmetryAlertPending_ || drag_ != Drag::None) return;
-    symmetryAlertPending_ = false;
-    QMessageBox box(QMessageBox::Warning, tr("Imagine"),
-                    tr("La symétrie et l'aperçu du motif ne sont pas pris en charge avec cet outil. Le tracé de symétrie est "
-                       "masqué avec les outils non pris en charge. Le mode Aperçu du motif n'effectue pas de bouclage avec les "
-                       "outils non pris en charge."),
-                    QMessageBox::Ok, this);
+    if (QSettings().value(QStringLiteral("symmetry/skipUnsupportedTool")).toBool()) return;
+    tools_->mixerSymmetryWarned = true;
+    // Premier tampon du Pinceau mélangeur (PhotoCraft #17385, #21614). L'alerte laisse passer
+    // les mouvements et le relâchement, sans interrompre le trait par une boucle modale.
+    auto* box = new QMessageBox(QMessageBox::Warning, tr("Imagine"),
+                                tr("La symétrie et l'aperçu du motif ne sont pas pris en charge avec cet outil. Le tracé de symétrie est "
+                                   "masqué avec les outils non pris en charge. Le mode Aperçu du motif n'effectue pas de bouclage avec les "
+                                   "outils non pris en charge."),
+                                QMessageBox::Ok, this);
     auto* skip = new QCheckBox(tr("Ne plus afficher"));
-    box.setCheckBox(skip);
-    box.setObjectName(QStringLiteral("symmetryUnsupported"));
-    box.exec();
-    if (skip->isChecked()) QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
+    box->setCheckBox(skip);
+    box->setObjectName(QStringLiteral("symmetryUnsupported"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setAttribute(Qt::WA_ShowWithoutActivating);
+    box->setWindowModality(Qt::NonModal);
+    box->setWindowFlags(box->windowFlags() | Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
+    connect(box, &QDialog::finished, box, [skip] {
+        if (skip->isChecked()) QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
+    });
+    symmetryAlert_ = box;
+    box->show();
 }
 
 void CanvasWidget::tabletEvent(QTabletEvent* e)
@@ -6557,7 +6617,6 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         if (drag_ == Drag::Count) lastPos_ = unrotate(e->position());
         mods_ = e->modifiers();
         pointerRelease();
-        QTimer::singleShot(0, this, [this] { showSymmetryAlert(); });
         break;
     default:
         break;

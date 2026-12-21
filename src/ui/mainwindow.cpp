@@ -681,7 +681,10 @@ void MainWindow::createBars()
         if (CanvasWidget* c = currentCanvas()) c->zoomActual();
     });
     connect(optionsBar_, &OptionsBar::transformEdited, this, [this] {
-        if (CanvasWidget* c = currentCanvas()) c->update();
+        if (CanvasWidget* c = currentCanvas()) {
+            c->update();
+            emit c->transformChanged(); // une valeur saisie déplace aussi la boîte dans Navigation
+        }
     });
     // Barre des tâches contextuelle du texte : posée sur la vue du document en cours
     ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};

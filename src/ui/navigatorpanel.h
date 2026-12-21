@@ -43,6 +43,7 @@ private:
     QPointer<CanvasWidget> canvas_;
     QWidget* proxy_;
     QImage thumb_;
+    QImage below_, above_;
     QDoubleSpinBox* field_;
     QSlider* slider_;
     QTimer* timer_;

@@ -202,11 +202,16 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Fenêtre › Disposition : documents en mosaïque (2 à 6 vignettes, tout en mosaïque), en cascade ou flottants ; les documents déjà répartis gardent leurs cadres ; Ajuster à l'écran et Remplir l'écran redimensionnent une fenêtre flottante dans la zone des documents
 - Fenêtre › Disposition : faire correspondre le zoom, la position, la rotation ou tout entre les documents ouverts
 - Fenêtre › Disposition › Nouvelle fenêtre : une deuxième vue du même document (zoom, défilement et rotation propres)
+- Pour parcourir une grande photo, chaque vue garde en mémoire les tuiles les plus
+  récentes, jusqu’à 128 Mio de pixels. La zone visible reste disponible même si elle
+  dépasse cette limite. Revenir sur une zone oubliée recalcule son affichage.
 - Dans **Fenêtre › Navigation**, cliquez ou faites glisser la souris dans la vignette pour déplacer la vue.
   Le champ et le curseur règlent le zoom. Maintenez **Ctrl** et tracez un rectangle pour afficher toute
   la zone au relâchement. **Échap** annule le tracé et **Ctrl + clic** agrandit d’un cran autour du point choisi.
   Pour changer la couleur du cadre, ouvrez **Options de panneau…** dans le menu du panneau ou par clic droit
   sur la vignette. Imagine mémorise la couleur choisie parmi les sept teintes proposées ou avec **Personnalisée…**.
+  Pendant une **Transformation manuelle**, la vignette suit les pixels déplacés ou déformés
+  et montre les calques qui les recouvrent. Les poignées et la grille restent sur le canevas.
 - Affichage › Symétrie axe horizontal : la vue d'un document en miroir, sans changer ses pixels
 - Le **format des pixels** est commun à toutes les vues d’un document. Il suit
   Annuler et Rétablir et se conserve dans les fichiers Imagine, PSD et PSB.
@@ -753,6 +758,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
+- Avec le **Pot de peinture**, cochez **Pixels contigus** pour remplir la zone reliée au point cliqué.
+  Décochez cette option pour chercher les couleurs proches dans toute l’image. **Tous les calques**
+  échantillonne l’image fusionnée. La sélection limite la peinture. Imagine lit les pixels par tuiles
+  sans garder une copie complète de l’image en mémoire.
 - En couleurs indexées, le Pot de peinture propose **Seuil** et **Fondu**. En mode Seuil, une couleur
   de premier plan remplit la région dès 50 % d’opacité. En dessous, le clic reste dans l’historique
   sans modifier les pixels. Pour effacer des pixels, convertissez d’abord l’image en RVB.
@@ -766,6 +775,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la forme. Sa vignette montre la charge du prochain trait. Dans son menu, cochez « Charger uniquement les
   couleurs unies » pour prélever la seule couleur sous le pointeur. Le même menu permet de nettoyer la forme
   ou de la charger avec la couleur de premier plan.
+  Si la symétrie est active, une alerte apparaît dès le début du premier trait. Vous pouvez terminer
+  le trait, qui reste sans symétrie, puis cocher **Ne plus afficher** pour les prochaines sessions.
 - La Forme d'historique artistique (`Y`) peint l'état d'historique source avec dix styles de touches orientées.
   Les deux styles bouclés longs espacent davantage les touches. **Obscurcir** et **Éclaircir**
   comparent la source et le calque composante par composante en RVB, niveaux de gris et CMJN 8 bits.

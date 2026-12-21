@@ -71,6 +71,11 @@ Mask floodRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int s
 Mask bucketRegion(const uint8_t* rgba, int w, int h, std::ptrdiff_t stride, int seedX, int seedY, int tolerance, bool contiguous, bool antialias,
                   bool transparencyLocked = false);
 
+// Pot de peinture par tuiles. La source fournit un rectangle du document en RVBA prémultiplié.
+enum class BucketRule { Color, Locked, Wand };
+using BucketSource = std::function<void(Rect, uint8_t*, std::ptrdiff_t)>;
+Mask bucketRegion(int w, int h, int seedX, int seedY, int tolerance, bool contiguous, bool antialias, BucketRule rule, const BucketSource& read);
+
 // Région de la baguette magique (règle de PhotoCraft) : couleurs non prémultipliées, la composante RGB qui diffère
 // le plus et l'alpha chacun à moins de tolerance de reference (ou du pixel cliqué) ; deux pixels entièrement
 // transparents se valent. within (soustraire, intersection) : la région contiguë ne passe que par les pixels
