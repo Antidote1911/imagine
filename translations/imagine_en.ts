@@ -26975,6 +26975,18 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Image JPEG 2000 illisible ou incomplète.</source>
+        <translation>The JPEG 2000 image is unreadable or incomplete.</translation>
+    </message>
+    <message>
+        <source>Dimensions, couches ou profondeur JPEG 2000 non prises en charge.</source>
+        <translation>Unsupported JPEG 2000 dimensions, channels or bit depth.</translation>
+    </message>
+    <message>
+        <source>Impossible d’encoder l’image JPEG 2000.</source>
+        <translation>Cannot encode the JPEG 2000 image.</translation>
+    </message>
+    <message>
         <source>Image JPEG XL illisible ou incomplète.</source>
         <translation>The JPEG XL image is unreadable or incomplete.</translation>
     </message>
@@ -30518,6 +30530,14 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>saveoptions</name>
+    <message>
+        <source>Options JPEG 2000</source>
+        <translation>JPEG 2000 Options</translation>
+    </message>
+    <message>
+        <source>L’image sera convertie en 16 bits par couche.</source>
+        <translation>The image will be converted to 16 bits per channel.</translation>
+    </message>
     <message>
         <source>Source de l’alpha :</source>
         <translation>Alpha Source:</translation>

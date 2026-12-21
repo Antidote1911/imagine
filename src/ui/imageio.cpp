@@ -7,6 +7,7 @@
 
 #include "core/gif.h"
 #include "core/heiffile.h"
+#include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/tifflayers.h"
 #include "core/parallel.h"
@@ -228,7 +229,7 @@ QStringList readableSuffixes()
     QStringList out;
     for (const QByteArray& f : QImageReader::supportedImageFormats())
         if (f != kWebpFormat) out << QString::fromLatin1(f).toLower();
-    for (const char* s : {"tif", "tiff", "exr", "hdr", "heic", "heif", "avif", "jxl"})
+    for (const char* s : {"tif", "tiff", "exr", "hdr", "heic", "heif", "avif", "jxl", "jp2", "j2k", "j2c", "jpc"})
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     for (const char* s : img::rawExtensions)
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
@@ -244,7 +245,7 @@ QStringList writableSuffixes()
         if (f != kWebpFormat) out << QString::fromLatin1(f).toLower();
     out.removeAll(QStringLiteral("avif"));
     if (img::canEncodeAvif()) out << QStringLiteral("avif");
-    for (const char* s : {"tif", "tiff", "exr", "hdr", "gif", "jxl"})
+    for (const char* s : {"tif", "tiff", "exr", "hdr", "gif", "jxl", "jp2"})
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     for (const char* s : kRasterSuffixes)
         if (img::rasterWritable(img::rasterFormatForSuffix(s)) && !out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
@@ -265,10 +266,13 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     img::FlatImage flat;
     const std::vector<uint8_t> head = bytesOf(data.first(std::min<qsizetype>(data.size(), 16)));
     const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size()));
-    const bool jxl = format.isEmpty() ? img::isJxl(bytes) : format == "jxl";
-    if (jxl || (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif")) {
+    decltype(&img::decodeJp2) decode = nullptr;
+    if (format.isEmpty() ? img::isJp2(bytes) : format == "jp2" || format == "j2k" || format == "j2c" || format == "jpc") decode = img::decodeJp2;
+    else if (format.isEmpty() ? img::isJxl(bytes) : format == "jxl") decode = img::decodeJxl;
+    else if (format.isEmpty() ? img::isHeif(bytes) : format == "heic" || format == "heif" || format == "avif") decode = img::decodeHeif;
+    if (decode) {
         std::string why;
-        if (!(jxl ? img::decodeJxl(bytes, flat, why) : img::decodeHeif(bytes, flat, why))) { error = QString::fromStdString(why); return false; }
+        if (!decode(bytes, flat, why)) { error = QString::fromStdString(why); return false; }
         if (warnings) for (const auto& w : flat.warnings) *warnings << QString::fromStdString(w);
         doc = img::documentFromFlat(flat, background, layer);
         return true;
@@ -468,11 +472,12 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     if (tiff && options.tiffTransparency == false) t.alpha = false; // Enregistrer la transparence décoché : posée sur du blanc
     const bool avif = suffix == QLatin1String("avif");
     if (png || avif) t.deep16 = true;
-    const bool jxl = suffix == QLatin1String("jxl");
-    if (jxl) {
-        t.deep16 = t.deep32 = true;
+    const bool jxl = suffix == QLatin1String("jxl"), jp2 = suffix == QLatin1String("jp2");
+    if (jxl || jp2) {
+        t.deep16 = true;
+        t.deep32 = jxl;
         t.icc = options.embed;
-        t.linear = !options.embed && doc.color.format.sample == img::SampleType::F32;
+        t.linear = jxl && !options.embed && doc.color.format.sample == img::SampleType::F32;
     }
     if (png || bmp || gif) t.palette = true;
     if (bmp || gif) t.icc = false;
@@ -492,9 +497,11 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     }
     if (!options.embed) flat.icc.clear();
     std::vector<uint8_t> bytes;
-    if (avif || jxl) {
+    if (avif || jxl || jp2) {
         std::string why;
-        bytes = jxl ? img::encodeJxl(flat, options.jxlQuality, why) : img::encodeAvif(flat, options.quality, why);
+        if (jp2) bytes = img::encodeJp2(flat, options.jp2Quality, why);
+        else if (jxl) bytes = img::encodeJxl(flat, options.jxlQuality, why);
+        else bytes = img::encodeAvif(flat, options.quality, why);
         if (bytes.empty()) error = QString::fromStdString(why);
         return arrayOf(bytes);
     }

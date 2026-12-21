@@ -207,3 +207,7 @@ Voir licenses/LICENSE-libwebp.txt.
 libjxl, Copyright (c) the JPEG XL Project Authors.
 Lecture et écriture des images JPEG XL.
 Voir licenses/LICENSE-libjxl.txt et licenses/PATENTS-libjxl.txt.
+
+OpenJPEG, Copyright (c) 2001-2014, Université catholique de Louvain et contributeurs.
+Lecture et écriture des images JPEG 2000.
+Voir licenses/LICENSE-openjpeg.txt.

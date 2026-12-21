@@ -11,6 +11,7 @@
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
 #include "core/heiffile.h"
+#include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/pdfwriter.h"
 #include "pdfsave.h"
@@ -22276,6 +22277,68 @@ private slots:
         choose(1, 0);
         channel("Opacité", 204);
         choose(0, 2);
+    }
+
+    void jpeg2000Files()
+    {
+        const QString jp2 = QStringLiteral("jp2");
+        const auto sources = imageio::readableSuffixes();
+        for (const char* ext : {"jp2", "j2k", "j2c", "jpc"}) QVERIFY(sources.contains(QLatin1String(ext)));
+        QVERIFY(imageio::writableSuffixes().contains(jp2) && saveformats::ids().contains(jp2));
+        // JP2 gris et alpha de 3 × 2 pixels produit par FFmpeg, sans bloc cdef.
+        const auto fixture = QByteArray::fromBase64(
+            "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAAgAAAAMAAggHAAAAAAAPY29scg"
+            "EAAAAAABIAAACtanAyY/9P/1EALAAAAAAAAwAAAAIAAAAAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAgcBAQcBAf9SAAwAAAAB"
+            "AAYCAgAB/1wAFiBASEhQSEhQSEhQSEhQSEhQSEhQ/2QAEQABTGF2YzYzLjI0LjEwMP+QAAoAAAAAADoAAf+TwfCCA8fOBA"
+            "IAAAAAAAAAAM+0BAPfgBABi8D4Qb8AOB8gEAkCdO8Jp9oEBSX/2Q==");
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("Gris sans extension"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(fixture), fixture.size());
+        file.close();
+        img::Document doc;
+        QString error;
+        QVERIFY2(imageio::read(path, {}, doc, error), qPrintable(error));
+        QCOMPARE(doc.width(), 3);
+        QCOMPARE(doc.height(), 2);
+        QCOMPARE(doc.color.format.mode, img::ColorMode::Grayscale);
+        QCOMPARE(doc.layer(0).pixelAt(1, 0).a, 128);
+        QCOMPARE(doc.layer(0).pixelAt(0, 1).a, 85);
+        QCOMPARE(saveoptions::kindFor(doc, QStringLiteral("JP2")), saveoptions::Kind::Jp2);
+        const QString key = QStringLiteral("saveOptions/jp2Quality");
+        QSettings().remove(key);
+        const auto clean = qScopeGuard([&] { QSettings().remove(key); });
+        imageio::WriteOptions options;
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto* quality = dialog->findChild<QSpinBox*>(QStringLiteral("jp2Quality"));
+            auto* profile = dialog->findChild<QCheckBox*>(QStringLiteral("jp2Profile"));
+            QVERIFY(quality && profile && profile->isChecked());
+            QCOMPARE(quality->value(), 100);
+            profile->setChecked(false);
+            quality->setValue(87);
+        });
+        QVERIFY(saveoptions::ask(nullptr, doc, jp2, 77, options));
+        QCOMPARE(options.jp2Quality, 87);
+        QCOMPARE(options.jxlQuality, 100);
+        QCOMPARE(QSettings().value(key).toInt(), 87);
+        QVERIFY(!options.embed);
+        const auto data = imageio::write(doc, jp2, options, error);
+        QVERIFY2(!data.isEmpty(), qPrintable(error));
+        img::FlatImage f;
+        std::string why;
+        QVERIFY(img::decodeJp2({reinterpret_cast<const uint8_t*>(data.constData()), size_t(data.size())}, f, why));
+        QVERIFY(f.alpha && f.icc.empty() && f.format.mode == img::ColorMode::Grayscale);
+        const auto offset = fixture.indexOf("jp2c");
+        QVERIFY(offset >= 0);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write(fixture.mid(offset + 4)) > 0);
+        file.close();
+        QVERIFY2(imageio::read(path, "J2K", doc, error), qPrintable(error));
+        QCOMPARE(doc.layer(0).pixelAt(1, 1).a, 170);
     }
 
     void saveJxl()

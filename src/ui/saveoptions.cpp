@@ -95,15 +95,16 @@ QString sizeText(qint64 bytes)
     return tr("%1 Mo").arg(l.toString(bytes / (1024.0 * 1024.0), 'f', 1));
 }
 
-// ---------------------------------------------------------------- Options AVIF et JPEG XL
+// ---------------------------------------------------------------- Options AVIF, JPEG 2000 et JPEG XL
 
 bool askQuality(QWidget* parent, const img::Document& doc, Kind kind, int fallbackPercent, imageio::WriteOptions& options)
 {
-    const bool jxl = kind == Kind::Jxl;
-    const auto prefix = jxl ? QStringLiteral("jxl") : QStringLiteral("avif");
+    const bool jxl = kind == Kind::Jxl, jp2 = kind == Kind::Jp2;
+    const auto prefix = jxl ? QStringLiteral("jxl") : jp2 ? QStringLiteral("jp2") : QStringLiteral("avif");
+    const auto title = jxl ? tr("Options JPEG XL") : jp2 ? tr("Options JPEG 2000") : tr("Options AVIF");
     const auto key = QStringLiteral("saveOptions/") + prefix + QStringLiteral("Quality");
     QVBoxLayout* column = nullptr;
-    std::unique_ptr<QDialog> dlg(makeDialog(parent, jxl ? tr("Options JPEG XL") : tr("Options AVIF"), column));
+    std::unique_ptr<QDialog> dlg(makeDialog(parent, title, column));
     QSettings settings;
     auto* row = new QHBoxLayout;
     row->addWidget(new QLabel(tr("Qualité :")));
@@ -116,7 +117,7 @@ bool askQuality(QWidget* parent, const img::Document& doc, Kind kind, int fallba
     slider->setMinimumWidth(160);
     QObject::connect(slider, &QSlider::valueChanged, quality, &QSpinBox::setValue);
     QObject::connect(quality, &QSpinBox::valueChanged, slider, &QSlider::setValue);
-    quality->setValue(settings.value(key, jxl ? options.jxlQuality : fallbackPercent).toInt());
+    quality->setValue(settings.value(key, jxl ? options.jxlQuality : jp2 ? options.jp2Quality : fallbackPercent).toInt());
     row->addWidget(slider);
     row->addWidget(quality);
     column->addLayout(row);
@@ -124,7 +125,9 @@ bool askQuality(QWidget* parent, const img::Document& doc, Kind kind, int fallba
     profile->setObjectName(prefix + QStringLiteral("Profile"));
     profile->setChecked(options.embed);
     column->addWidget(profile);
-    if (jxl) {
+    if (jxl || jp2) {
+        if (jp2 && doc.color.format.sample == img::SampleType::F32)
+            column->addWidget(new QLabel(tr("L’image sera convertie en 16 bits par couche.")));
         column->addWidget(new QLabel(tr("À 100 %, l’image fusionnée est enregistrée sans perte.")));
     } else {
         const int bits = doc.color.format.sample == img::SampleType::U8 ? 8 : 10;
@@ -132,6 +135,7 @@ bool askQuality(QWidget* parent, const img::Document& doc, Kind kind, int fallba
     }
     if (!finish(dlg.get(), column)) return false;
     if (jxl) options.jxlQuality = quality->value();
+    else if (jp2) options.jp2Quality = quality->value();
     else options.quality = quality->value();
     options.embed = profile->isChecked();
     settings.setValue(key, quality->value());
@@ -462,6 +466,7 @@ Kind kindFor(const img::Document& doc, const QString& suffix)
     const QString s = suffix.toLower();
     if (isJpegSuffix(s)) return Kind::Jpeg;
     if (s == QLatin1String("avif")) return Kind::Avif;
+    if (s == QLatin1String("jp2")) return Kind::Jp2;
     if (s == QLatin1String("jxl")) return Kind::Jxl;
     if (s == QLatin1String("tif") || s == QLatin1String("tiff")) return Kind::Tiff;
     const img::RasterFormat raster = img::rasterFormatForSuffix(s.toStdString());
@@ -491,6 +496,7 @@ bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int f
     switch (kind) {
     case Kind::Jpeg: return askJpeg(parent, doc, fallbackPercent, options, foreground, background);
     case Kind::Avif:
+    case Kind::Jp2:
     case Kind::Jxl: return askQuality(parent, doc, kind, fallbackPercent, options);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);

@@ -37,6 +37,7 @@ struct WriteOptions {
     bool embed = true; // Inclure le profil ICC
     img::TiffLayout tiffLayout;
     img::Rgba8 jpegMatte{255, 255, 255, 255};
+    int jp2Quality = 100; // JPEG 2000 : 100 sans perte, 1 à 99 avec perte
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
 };
 bool tiffCanKeepLayers(const img::Document& doc);

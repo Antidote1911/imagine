@@ -16,6 +16,7 @@
 #include "core/cameraraw.h"
 #include "core/rawfile.h"
 #include "core/heiffile.h"
+#include "core/jp2file.h"
 #include "core/jxlfile.h"
 #include "core/tifflayers.h"
 #include "core/camerasettings.h"
@@ -18956,6 +18957,54 @@ static int worstGap(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b
     return worst;
 }
 
+static void testJp2Files()
+{
+    FlatImage back;
+    std::string error;
+    CHECK(!isJp2({}) && !decodeJp2({}, back, error) && !error.empty());
+    CHECK(encodeJp2({}, 100, error).empty());
+    FlatImage f;
+    CHECK(f.allocate(1, 1, {ColorMode::Rgb, SampleType::F32}));
+    CHECK(encodeJp2(f, 100, error).empty());
+    for (auto sample : {SampleType::U8, SampleType::U16}) {
+        for (bool gray : {true, false}) {
+            CHECK(f.allocate(37, 19, {gray ? ColorMode::Grayscale : ColorMode::Rgb, sample}));
+            f.icc = IccProfile::builtin(gray ? "sgray" : "display-p3")->bytes();
+            for (bool alpha : {false, true}) {
+                f.alpha = alpha;
+                for (size_t i = 0; i < f.pixels(); ++i) {
+                    for (int c = 0; c < f.format.colors(); ++c)
+                        writeSample(f.at(i), sample, c, float((i * 2183 + c * 1619 + 173) % 65536) / 65535.f);
+                    writeSample(f.at(i), sample, f.format.colors(), alpha ? float(i % 89) / 88 : 1.f);
+                }
+                error.clear();
+                const auto bytes = encodeJp2(f, 100, error);
+                CHECK(error.empty() && isJp2(bytes));
+                if (!decodeJp2(bytes, back, error)) { CHECK(false); continue; }
+                CHECK(back.width == f.width && back.height == f.height && back.format == f.format && back.alpha == alpha);
+                CHECK(back.px == f.px && back.icc == f.icc);
+                // Même image dans le flux nu. Le profil appartient seulement au conteneur.
+                const auto at = std::search(bytes.begin(), bytes.end(), std::begin("jp2c"), std::end("jp2c") - 1);
+                if (at == bytes.end()) { CHECK(false); continue; }
+                const auto bare = std::span(at + 4, bytes.end());
+                CHECK(isJp2(bare) && decodeJp2(bare, back, error));
+                CHECK(back.px == f.px && back.format == f.format && back.alpha == alpha && back.icc.empty());
+                CHECK(!decodeJp2(bare.first(8), back, error) && !error.empty());
+                CHECK(!decodeJp2(std::span(bytes).first(bytes.size() / 2), back, error));
+                CHECK(back.px == f.px);
+            }
+        }
+    }
+    f.icc.clear();
+    const auto lossy = encodeJp2(f, 65, error);
+    CHECK(isJp2(lossy) && decodeJp2(lossy, back, error));
+    CHECK(back.width == f.width && back.height == f.height && back.format == f.format && back.icc.empty());
+    CHECK(f.allocate(1, 1, {ColorMode::Grayscale, SampleType::U8}));
+    f.alpha = true;
+    f.px = {71, 0};
+    CHECK(decodeJp2(encodeJp2(f, 100, error), back, error) && back.px == f.px);
+}
+
 static void testJxlFiles()
 {
     std::string error;
@@ -27469,6 +27518,7 @@ int main()
     testColorLookupStack();
     testFlatImageFiles();
     testHeifFiles();
+    testJp2Files();
     testJxlFiles();
     testLayeredTiff();
     testFlatImageDocument();

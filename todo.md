@@ -18,17 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 54
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 55
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — JPEG 2000.**
+**Prochain point photo — Options JPEG.**
 
-- [ ] Lire et écrire les fichiers photo JP2. Vérifier les flux J2K, les profondeurs de 8 et
-      16 bits, les gris, les couleurs, la transparence et les profils ICC.
+- [ ] Activer les trois choix de balayages progressifs. Vérifier la succession des passes
+      et des composantes dans les fichiers de Photoshop en gris, RVB et CMJN.
 
 ### Depuis la version 0.29.0
 
+- [x] JPEG 2000. Lecture des JP2 et des flux J2K, J2C et JPC. Enregistrement JP2 avec
+      qualité réglable et profil ICC facultatif en 8 et 16 bits. Contrôles en série 55.
 - [x] Publications dans GitHub Actions. Toutes les deux heures, le workflow vérifie la
       dernière version préparée sur `master`, contrôle ses numéros de version et lance
       la construction Linux et Windows si l’étiquette est nouvelle. Voir le
@@ -1938,7 +1940,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 | Camera Raw (DNG, NEF, CR2, CR3, ARW, RAF, 3FR…) | partiel | lecture selon les boîtiers pris en charge par LibRaw |
 | AVIF | absent de PhotoCraft | lecture de l’image principale, écriture en RVB 8 et 10 bits avec transparence et profil ICC |
 | JPEG XL | absent de PhotoCraft | images fixes en gris et RVB, 8, 16 et 32 bits flottants, transparence, profil ICC |
-| JPEG 2000 | absent de PhotoCraft | à faire |
+| JPEG 2000 | absent de PhotoCraft | JP2 en lecture et écriture, flux J2K en lecture, gris et RVB, 8 et 16 bits, transparence, profil ICC |
 | Filtres Filter Factory : `.8bf` autonomes, réglages `.afs`, `.txt`, `.pff` | absents de PhotoCraft | formules lues et interprétées (Filtre › catégorie) |
 | Préréglages | partiel | `.abr` formes, `.asl` styles, `.grd` dégradés, `.aco`/`.act`/`.ase`/`.gpl` nuanciers faits. `.pat` motifs en lecture et en écriture. Restent les actions `.atn` |
 
@@ -3849,6 +3851,19 @@ sont refusées et un message signale les couches supplémentaires qui ne sont pa
   ou modifier des valeurs. Avec la prédiction nulle à 100 %, chacune des deux versions restitue
   bit pour bit les 456 mires HDR, y compris les valeurs négatives et supérieures à 1.
 
+**Série 55.** JPEG 2000. Les fichiers JP2 conservent les gris, les couleurs, la transparence
+et le profil ICC. À 100 %, l’encodage réversible conserve les composantes de l’image fusionnée
+en 8 et 16 bits. Un message prévient de la conversion des documents 32 bits en 16 bits.
+Dans un flux J2K sans conteneur, Imagine interprète la dernière composante comme une opacité
+si le fichier en a deux ou quatre. Les DICOM compressés restent hors de cet essai.
+
+- Les versions 2.5.0 et 2.5.4 d’OpenJPEG relisent les 128 sorties de chacune, de 1 × 1
+  à 260 × 260 pixels, avec et sans profil, aux qualités 86 et 100.
+- Le décodeur JPEG 2000 de FFmpeg restitue les pixels des 32 JP2 de 51 × 29 pixels
+  enregistrés sans perte. Dans l’autre sens, les deux versions lisent sans écart huit JP2
+  et huit J2K produits par FFmpeg. Les JP2 gris et alpha de FFmpeg sont marqués sYCC malgré
+  l’absence de chrominance. Une mire indépendante de 3 × 2 pixels couvre ce cas dans l’interface.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3967,7 +3982,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
 - [x] Lecture et écriture JPEG XL, série 54.
-- [ ] Lecture et écriture JPEG 2000.
+- [x] Lecture et écriture JPEG 2000, série 55.
 - [x] DDS avec transparence, choix de l’alpha et contrôle des mipmaps en série 51.
 
 ## 7. Écarts avec PhotoCraft

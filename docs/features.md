@@ -1171,6 +1171,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a separate layer, use **File › Import › Video Frames to Layers**.
 - Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
   Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
+- For **JPEG 2000**, Imagine opens `.jp2` files and raw `.j2k`, `.j2c` and `.jpc` codestreams.
+  Raw codestreams omit profiles and channel roles. Imagine treats them as grayscale or RGB,
+  with alpha for two or four components. **File › Save a Copy › JPEG 2000** creates a grayscale
+  or RGB JP2 file with transparency and an optional ICC profile. At **100%**, the flattened 8-bit
+  or 16-bit image is saved losslessly. Imagine converts 32-bit documents to 16 bits.
 - Imagine opens and saves **JPEG XL** still images (`.jxl`) in RGB or grayscale with transparency
   at 8, 16 or 32 floating-point bits per channel. Choose **File › Save a Copy › JPEG XL**.
   At **100%** quality, the flattened image is saved losslessly. Lower the quality for a smaller

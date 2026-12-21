@@ -1281,6 +1281,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
   limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
   EXIF passent par le lecteur Qt.
+- Pour **JPEG 2000**, Imagine ouvre les fichiers `.jp2` et les flux bruts `.j2k`, `.j2c` et `.jpc`.
+  Les flux bruts ne précisent ni le profil ni le rôle des couches. Imagine les interprète en gris
+  ou en RVB, avec une transparence pour les flux à deux ou quatre composantes.
+  **Fichier › Enregistrer une copie › JPEG 2000** crée un fichier JP2 en gris ou en RVB avec
+  transparence et profil ICC facultatif. À **100 %**, les valeurs de l’image fusionnée en 8 ou
+  16 bits sont conservées sans perte. Les documents 32 bits sont convertis en 16 bits.
 - Imagine ouvre et enregistre les images fixes **JPEG XL** (`.jxl`) en RVB ou en niveaux de gris,
   avec transparence, en 8, 16 ou 32 bits flottants par couche. Choisissez **Fichier › Enregistrer
   une copie › JPEG XL**. La qualité **100 %** conserve sans perte les valeurs de l’image fusionnée.

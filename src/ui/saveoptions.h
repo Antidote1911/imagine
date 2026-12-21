@@ -1,5 +1,5 @@
 #pragma once
-// Les boîtes Options JPEG, AVIF, JPEG XL, TIFF, Targa et DDS que Fichier › Enregistrer, Enregistrer sous et
+// Les boîtes Options JPEG, AVIF, JPEG 2000, JPEG XL, TIFF, Targa et DDS que Fichier › Enregistrer, Enregistrer sous et
 // Enregistrer une copie ouvrent avant d'écrire (PhotoCraft format_prompts, jpeg_options_ui, tiff_options_ui,
 // targa_options_ui, dds_options_ui). Le traitement par lots, les scripts et les tests écrivent sans elles
 // (MainWindow::writeFile avec des options données, ou sans : les réglages par défaut).
@@ -12,7 +12,7 @@ class QWidget;
 
 namespace saveoptions {
 
-enum class Kind { None, Jpeg, Avif, Jxl, Tiff, Targa, Dds };
+enum class Kind { None, Jpeg, Avif, Jp2, Jxl, Tiff, Targa, Dds };
 // La boîte qu'enregistrer doc sous l'extension suffix demande (PhotoCraft wants_prompt) : tout JPEG, tout TIFF, tout
 // DDS, et un Targa sauf en gris ou en bitmap (un Targa en gris n'a que 8 bits, rien à choisir)
 Kind kindFor(const img::Document& doc, const QString& suffix);

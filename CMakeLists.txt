@@ -23,6 +23,8 @@ find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
 find_package(Threads REQUIRED)
 find_path(HEIF_INCLUDE_DIR libheif/heif.h REQUIRED)
 find_library(HEIF_LIBRARY NAMES heif libheif REQUIRED)
+find_path(OPENJPEG_INCLUDE_DIR openjpeg.h PATH_SUFFIXES openjpeg-2.6 openjpeg-2.5 openjpeg-2.4 REQUIRED)
+find_library(OPENJPEG_LIBRARY NAMES openjp2 libopenjp2 REQUIRED)
 find_path(JXL_INCLUDE_DIR jxl/decode.h REQUIRED)
 find_library(JXL_LIBRARY NAMES jxl libjxl REQUIRED)
 find_library(JXL_THREADS_LIBRARY NAMES jxl_threads libjxl_threads REQUIRED)
@@ -125,6 +127,7 @@ add_library(imagine_core STATIC
     src/core/paintnative.h src/core/paintnative.cpp
     src/core/readout.h src/core/readout.cpp
     src/core/heiffile.h src/core/heiffile.cpp
+    src/core/jp2file.h src/core/jp2file.cpp
     src/core/jxlfile.h src/core/jxlfile.cpp
     src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/tifflayers.cpp src/core/tifflayers.h src/core/hdrfile.cpp
     src/core/blend.h      src/core/blend.cpp src/core/paintnetblend.h
@@ -253,8 +256,8 @@ add_library(imagine_core STATIC
     src/core/pyramid.h    src/core/pyramid.cpp
 )
 target_include_directories(imagine_core PUBLIC src)
-target_include_directories(imagine_core SYSTEM PRIVATE ${LIBRAW_INCLUDE_DIR} ${HEIF_INCLUDE_DIR} ${JXL_INCLUDE_DIR})
-target_link_libraries(imagine_core PRIVATE ${LIBRAW_LIBRARY} ${HEIF_LIBRARY} ${JXL_LIBRARY} ${JXL_THREADS_LIBRARY} ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
+target_include_directories(imagine_core SYSTEM PRIVATE ${LIBRAW_INCLUDE_DIR} ${HEIF_INCLUDE_DIR} ${OPENJPEG_INCLUDE_DIR} ${JXL_INCLUDE_DIR})
+target_link_libraries(imagine_core PRIVATE ${LIBRAW_LIBRARY} ${HEIF_LIBRARY} ${OPENJPEG_LIBRARY} ${JXL_LIBRARY} ${JXL_THREADS_LIBRARY} ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
 endif()
@@ -542,6 +545,6 @@ if(UNIX AND NOT APPLE)
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
     install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt licenses/LICENSE-libwebp.txt licenses/LICENSE-aom.txt licenses/PATENTS-aom.txt
-            licenses/LICENSE-libjxl.txt licenses/PATENTS-libjxl.txt
+            licenses/LICENSE-libjxl.txt licenses/PATENTS-libjxl.txt licenses/LICENSE-openjpeg.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

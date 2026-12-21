@@ -49,10 +49,10 @@ UI Language, then restart Imagine.
 
 ## File formats
 
-- **Open photos and documents** in PNG, JPEG, JPEG XL, WebP, TIFF, BMP, GIF, OpenEXR, HDR, PDF or PSD format.
+- **Open photos and documents** in PNG, JPEG, JPEG 2000, JPEG XL, WebP, TIFF, BMP, GIF, OpenEXR, HDR, PDF or PSD format.
   Imagine also opens raw files from supported cameras, along with HEIF, HEIC and AVIF images.
 - **Keep your layers** in an `.imagine`, PSD or layered TIFF file. The `.imagine` format also keeps masks and selections.
-- **Export a flattened image** as PNG, JPEG, JPEG XL, AVIF, WebP, TIFF, BMP or PDF.
+- **Export a flattened image** as PNG, JPEG, JPEG 2000, JPEG XL, AVIF, WebP, TIFF, BMP or PDF.
 
 ## Good to know
 
