@@ -11,20 +11,25 @@ constexpr int kMaxDepth = 64;
 // Ce lecteur ne revient jamais en arrière. Chaque champ numérique est inversé une seule fois.
 class IntelReader : public Reader {
     std::span<uint8_t> data_;
-    void flip(size_t n)
+    IntelDirection direction_;
+    template<class T> T field(size_t n, T (Reader::*read)())
     {
         if (n > remaining()) throw PsdError(translate("core", "fin de fichier inattendue"));
-        auto field = data_.subspan(pos(), n);
-        std::reverse(field.begin(), field.end());
+        auto bytes = data_.subspan(pos(), n);
+        // Reader interprète le champ en ordre PSD, avant ou après l'inversion.
+        if (direction_ == IntelDirection::Read) std::reverse(bytes.begin(), bytes.end());
+        T value = (this->*read)();
+        if (direction_ == IntelDirection::Write) std::reverse(bytes.begin(), bytes.end());
+        return value;
     }
 public:
-    explicit IntelReader(std::span<uint8_t> data) : Reader(data), data_(data) {}
-    uint16_t u16() { flip(2); return Reader::u16(); }
-    uint32_t u32() { flip(4); return Reader::u32(); }
-    int32_t i32() { flip(4); return Reader::i32(); }
-    uint64_t u64() { flip(8); return Reader::u64(); }
-    double f64() { flip(8); return Reader::f64(); }
-    std::string tag() { flip(4); return Reader::tag(); }
+    IntelReader(std::span<uint8_t> data, IntelDirection direction) : Reader(data), data_(data), direction_(direction) {}
+    uint16_t u16() { return field(2, &Reader::u16); }
+    uint32_t u32() { return field(4, &Reader::u32); }
+    int32_t i32() { return field(4, &Reader::i32); }
+    uint64_t u64() { return field(8, &Reader::u64); }
+    double f64() { return field(8, &Reader::f64); }
+    std::string tag() { return field(4, &Reader::tag); }
 };
 
 template<class R> std::string readId(R& r)
@@ -371,9 +376,9 @@ std::optional<std::string> Descriptor::text(std::string_view key) const
     return v->text;
 }
 
-size_t convertIntelDescriptor(std::span<uint8_t> data)
+size_t convertIntelDescriptor(std::span<uint8_t> data, IntelDirection direction)
 {
-    IntelReader reader(data);
+    IntelReader reader(data, direction);
     readAt(reader, 0);
     return reader.pos();
 }

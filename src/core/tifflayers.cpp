@@ -18,6 +18,7 @@ using namespace psd;
 struct Intel {
     std::span<uint8_t> data;
     bool big;
+    IntelDirection direction;
     size_t pos = 0;
     size_t left() const { return data.size() - pos; }
     void require(bool ok) const
@@ -34,17 +35,20 @@ struct Intel {
     uint64_t number(size_t n)
     {
         auto bytes = take(n);
-        std::reverse(bytes.begin(), bytes.end());
+        if (direction == IntelDirection::Read) std::reverse(bytes.begin(), bytes.end());
         uint64_t v = 0;
         for (uint8_t byte : bytes)
             v = v * 256 + byte;
+        if (direction == IntelDirection::Write) std::reverse(bytes.begin(), bytes.end());
         return v;
     }
     std::string key()
     {
         auto bytes = take(4);
-        std::reverse(bytes.begin(), bytes.end());
-        return {bytes.begin(), bytes.end()};
+        if (direction == IntelDirection::Read) std::reverse(bytes.begin(), bytes.end());
+        std::string value(bytes.begin(), bytes.end());
+        if (direction == IntelDirection::Write) std::reverse(bytes.begin(), bytes.end());
+        return value;
     }
     int height()
     {
@@ -59,7 +63,7 @@ struct Intel {
     {
         const auto n = number(wide ? 8 : 4);
         require(n <= left());
-        return {take(size_t(n)), big};
+        return {take(size_t(n)), big, direction};
     }
     void fields(size_t count, size_t width)
     {
@@ -70,7 +74,7 @@ struct Intel {
     void descriptor()
     {
         require(number(4) == 16);
-        pos += convertIntelDescriptor(data.subspan(pos));
+        pos += convertIntelDescriptor(data.subspan(pos), direction);
     }
     void padding()
     {
@@ -98,7 +102,7 @@ struct Intel {
         number(4);
         while (left() >= 26) {
             auto selector = number(2);
-            Intel record{take(24), big};
+            Intel record{take(24), big, direction};
             if (selector == 0 || selector == 3) record.fields(3, 2); // nombre de nœuds, opération, indicateur du sous-tracé
             else if (selector >= 1 && selector <= 5) record.fields(6, 4);
             else if (selector == 7) record.fields(5, 4); // cadre et résolution
@@ -352,6 +356,7 @@ struct Intel {
         } else if (id == "expA") {
             require(number(2) == 1);
             fields(3, 4);
+            if (left()) take(1); // indicateur facultatif après les trois flottants
         } else if (id == "phfl") {
             const auto version = number(2);
             require(version == 2 || version == 3);
@@ -398,8 +403,8 @@ struct Intel {
                 body.fields(6, 2);
                 if (id == "LMsk") body.take(2);
                 body.padding();
-            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
-                       id == "artb" || id == "artd" || id == "abdd" || id == "TlpD" || id == "CgEd" || id == "vibA" || id == "blwh") {
+            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "OCIO" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb" ||
+                       id == "pths" || id == "artb" || id == "artd" || id == "abdd" || id == "TlpD" || id == "CgEd" || id == "vibA" || id == "blwh") {
                 body.descriptor();
                 body.padding();
             } else if (id == "CAI ") {
@@ -420,6 +425,11 @@ struct Intel {
                 } else if (id != "clbl" && id != "infx" && id != "knko" && id != "iOpa" && id != "tsly")
                     while (body.left() >= 4)
                         body.number(4);
+            } else if (id == "sn2P") {
+                body.number(4);
+                body.padding();
+            } else if (id == "Txt2" || id == "pcFr") {
+                // Texte du moteur typographique et JSON de cadre. Leur encodage est indépendant du TIFF.
             } else if (id == "lclr") {
                 while (body.left() >= 2)
                     body.number(2);
@@ -477,14 +487,41 @@ struct Intel {
         }
         for (const auto& ch : channels) {
             require(ch.n <= left());
-            Intel plane{take(size_t(ch.n)), big};
+            Intel plane{take(size_t(ch.n)), big, direction};
             if (ch.n && plane.number(2) == 1)
                 for (int i = 0; i < ch.rows; ++i)
                     plane.number(big ? 4 : 2);
         }
     }
 };
+
+bool layerHeader(View data, bool& big)
+{
+    if (data.size() < 48 || data[35]) return false;
+    const std::string_view header(reinterpret_cast<const char*>(data.data()), 35);
+    big = header == "Adobe Photoshop Document Data V0002";
+    return big || header == "Adobe Photoshop Document Data Block";
+}
 } // namespace
+
+bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian)
+{
+    using namespace psd;
+    if (layers.layers.empty()) return true;
+    bool big;
+    if (!layerHeader(layers.layers, big)) return false;
+    auto data = std::span(layers.layers).subspan(36);
+    const std::string_view sig(reinterpret_cast<const char*>(data.data()), 4);
+    const bool intel = sig == "MIB8" || sig == "46B8";
+    if (!intel && sig != "8BIM" && sig != "8B64") return false;
+    if (intel == !bigEndian) return true;
+    try {
+        Intel{data, big, intel ? IntelDirection::Read : IntelDirection::Write}.blocks();
+        return true;
+    } catch (const PsdError&) {
+        return false;
+    }
+}
 
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options)
 {
@@ -496,10 +533,8 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
     };
     try {
         View data(layers.layers);
-        if (data.size() < 48 || data[35]) return fallback();
-        const std::string_view header(reinterpret_cast<const char*>(data.data()), 35);
-        const bool big = header == "Adobe Photoshop Document Data V0002";
-        if (!big && header != "Adobe Photoshop Document Data Block") return fallback();
+        bool big;
+        if (!layerHeader(data, big)) return fallback();
         data = data.subspan(36);
         const auto f = flat.color.format;
         const auto mode = f.mode == ColorMode::Cmyk ? Mode::Cmyk : f.mode == ColorMode::Lab ? Mode::Lab : f.colors() == 1 ? Mode::Gray : Mode::Rgb;
@@ -523,7 +558,7 @@ bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std
         w.u32(0);
         auto begin = w.out.size();
         w.bytes(data);
-        if (!std::memcmp(data.data(), "MIB8", 4) || !std::memcmp(data.data(), "46B8", 4)) Intel{std::span(w.out).subspan(begin), big}.blocks();
+        if (!std::memcmp(data.data(), "MIB8", 4) || !std::memcmp(data.data(), "46B8", 4)) Intel{std::span(w.out).subspan(begin), big, IntelDirection::Read}.blocks();
         w.end(section, big);
         Document doc;
         std::string error;

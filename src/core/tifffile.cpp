@@ -1,5 +1,5 @@
 // TIFF à plat (règles de craft image-codecs, codecs/tiff) : lecture de la première image, en bandes ou en tuiles, 1 à 64
-// bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique, gros-boutiste avec calques Photoshop.
+// bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique dans les deux ordres, avec ou sans calques Photoshop.
 #include "imagefile.h"
 #include "tiffjpeg.h"
 #include "tifflayers.h"
@@ -797,7 +797,7 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
     return encodeTiff(src, compression, pyramid, nullptr);
 }
 
-std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout)
+std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout, std::string* error)
 {
     if (src.width <= 0 || src.height <= 0 || src.px.empty()) return {};
     FlatImage converted;
@@ -808,7 +808,12 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
         image = &converted;
     }
     std::vector<uint8_t> out{'I', 'I', 42, 0, 0, 0, 0, 0};
-    if (layers || layout.bigEndian) out = {'M', 'M', 0, 42, 0, 0, 0, 0};
+    const bool bigEndian = layout.bigEndian(layers != nullptr);
+    if (layers && !setTiffLayerByteOrder(*layers, bigEndian)) {
+        if (error) *error = translate("core", "Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.");
+        return {};
+    }
+    if (bigEndian) out = {'M', 'M', 0, 42, 0, 0, 0, 0};
     size_t link = appendTiffImage(out, image, src.dpi, compression, false, 4, layout, layers);
     if (!link) return {};
     // La pyramide d'images : chaque niveau la moitié du précédent, jusqu'à 64 pixels sur le grand côté

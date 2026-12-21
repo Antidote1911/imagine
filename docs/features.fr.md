@@ -1326,8 +1326,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     la pyramide d’images et la transparence. Le JPEG compresse avec perte l’image fusionnée, à une qualité
     de 0 à 12. Il accepte les images entrelacées en gris, RVB ou CMJN 8 bits de 65 500 pixels de large
     au maximum, sans transparence ni couche supplémentaire. Décochez **Enregistrer la transparence**
-    pour placer l’image fusionnée sur du blanc. Les calques restent en RLE ou ZIP. Avec les calques,
-    l’ordre des octets est Macintosh. Une image aplatie peut aussi utiliser l’ordre IBM PC.
+    pour placer l’image fusionnée sur du blanc. Les calques restent en RLE ou ZIP. Vous pouvez choisir
+    l’ordre IBM PC (Intel) ou Macintosh, avec ou sans calques. Si un bloc de calques inconnu empêche
+    la conversion en ordre Intel, choisissez Macintosh pour le conserver.
   - **Targa** enregistre les images couleur en 16, 24 ou 32 bits par pixel, avec ou sans compression RLE.
     Le mode 16 bits utilise cinq bits par couleur. Seul le mode 32 bits conserve la couche alpha.
   - **DDS** permet de choisir la transparence des calques ou une couche alpha. Avec une couche

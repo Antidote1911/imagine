@@ -39,10 +39,12 @@ struct FlatImage {
 
 // ---------------------------------------------------------------- fichiers
 enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits, Jpeg };
+enum class TiffByteOrder : uint8_t { Automatic, Intel, Macintosh };
 struct TiffLayout {
     bool planar = false;
-    bool bigEndian = false; // les calques Photoshop imposent l'ordre Macintosh
+    TiffByteOrder byteOrder = TiffByteOrder::Automatic;
     int jpegQuality = 8; // 0 à 12, pour l'image fusionnée uniquement
+    bool bigEndian(bool layers) const { return byteOrder == TiffByteOrder::Automatic ? layers : byteOrder == TiffByteOrder::Macintosh; }
 };
 bool supportsTiffJpeg(PixelFormat format, int width);
 // Rendent faux avec la raison en français. Les flottants de 16 bits s'ouvrent en 32 bits.

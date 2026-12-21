@@ -514,8 +514,8 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         }
         img::TiffLayers layers;
         const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
+        std::string why;
         if (keep) {
-            std::string why;
             std::vector<std::string> messages;
             std::string xmp;
             if (doc.info != fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)))) xmp = fileInfoXmp(doc.info).toStdString();
@@ -525,7 +525,11 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
             }
             if (notes) for (const auto& m : messages) *notes << QString::fromStdString(m);
         }
-        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout);
+        bytes = img::encodeTiff(flat, options.tiff, options.tiffPyramid, keep ? &layers : nullptr, options.tiffLayout, &why);
+        if (bytes.empty() && !why.empty()) {
+            error = QString::fromStdString(why);
+            return {};
+        }
     }
     if (exr) bytes = img::encodeExr(flat);
     if (hdr) bytes = img::encodeHdr(flat);

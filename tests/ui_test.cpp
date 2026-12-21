@@ -22705,19 +22705,19 @@ private slots:
         save();
         QVERIFY(remembered);
 
-        // Une copie aplatie autorise les deux ordres d'octets. L'ordre des couches est indépendant.
+        // Les deux ordres sont disponibles avec ou sans calques. L'ordre des couches est indépendant.
         imageio::WriteOptions settings;
         answer([](QDialog* d) {
             auto* intel = d->findChild<QRadioButton*>("tiffIbmPc");
             auto* mac = d->findChild<QRadioButton*>("tiffMacintosh");
-            QVERIFY(!intel->isEnabled() && mac->isChecked());
+            QVERIFY(intel->isEnabled() && mac->isChecked());
             d->findChild<QRadioButton*>("tiffDiscardLayers")->click();
             QVERIFY(intel->isEnabled() && mac->isEnabled());
             mac->click();
             d->findChild<QRadioButton*>("tiffPerChannel")->click();
         });
         QVERIFY(saveoptions::ask(&w, t->doc(), "tif", 92, settings));
-        QVERIFY(!settings.tiffLayers && settings.tiffLayout.planar && settings.tiffLayout.bigEndian);
+        QVERIFY(!settings.tiffLayers && settings.tiffLayout.planar && settings.tiffLayout.byteOrder == img::TiffByteOrder::Macintosh);
         const auto planar = imageio::write(t->doc(), "tif", settings, error);
         QVERIFY(planar.startsWith("MM"));
         QVERIFY(img::decodeTiff({planar.begin(), planar.end()}, flat, why));
@@ -22744,12 +22744,16 @@ private slots:
             d->findChild<QRadioButton*>("tiffInterleaved")->click();
             jpeg->click();
             d->findChild<QRadioButton*>("tiffLayersZip")->click();
+            auto* intel = d->findChild<QRadioButton*>("tiffIbmPc");
+            QVERIFY(intel->isEnabled());
+            intel->click();
         });
         QVERIFY(saveoptions::ask(&w, t->doc(), "tif", 92, settings));
         QVERIFY(settings.tiff == img::TiffCompression::Jpeg && settings.tiffLayers && settings.tiffLayerZip);
         QCOMPARE(settings.tiffLayout.jpegQuality, 11);
         const auto compressed = imageio::write(t->doc(), "tif", settings, error);
-        QVERIFY2(compressed.startsWith("MM"), qPrintable(error));
+        QVERIFY2(compressed.startsWith("II"), qPrintable(error));
+        QVERIFY(compressed.contains("MIB8ryaL"));
         QVERIFY(compressed.contains(QByteArray::fromHex("ffd8ff")));
         QVERIFY(img::decodeTiff({compressed.begin(), compressed.end()}, flat, why) && !flat.alpha);
         img::Document opaque(40, 30);
@@ -22759,6 +22763,7 @@ private slots:
             QVERIFY(d->findChild<QRadioButton*>("tiffJpeg")->isChecked());
             auto* q = d->findChild<QSpinBox*>("tiffJpegQuality");
             QCOMPARE(q->value(), 11);
+            QVERIFY(d->findChild<QRadioButton*>("tiffIbmPc")->isChecked());
             q->setValue(1);
         }, false);
         QVERIFY(!saveoptions::ask(&w, opaque, "tif", 92, settings));

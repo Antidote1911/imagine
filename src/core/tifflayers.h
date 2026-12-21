@@ -10,7 +10,9 @@ struct TiffLayers {
     std::vector<uint8_t> resources, layers;
 };
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error, TiffLayers* layers);
-std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {});
+std::vector<uint8_t> encodeTiff(const FlatImage& image, TiffCompression compression, bool pyramid, TiffLayers* layers, TiffLayout layout = {}, std::string* error = nullptr);
 bool tiffLayerData(const Document& doc, bool zip, bool alpha, bool embed, TiffLayers& out, std::string& error, std::vector<std::string>& warnings, const std::string& xmp = {});
+// Convertit en place une copie de travail. En cas d'échec, abandonner cette copie.
+bool setTiffLayerByteOrder(TiffLayers& layers, bool bigEndian);
 bool restoreTiffLayers(const TiffLayers& layers, Document& flat, std::vector<std::string>& warnings, PsdReadOptions options = {});
 } // namespace img

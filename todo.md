@@ -22,13 +22,15 @@ correspond à `50314c8` et inclut les travaux jusqu’à la série 45. La versio
 regroupe les séries 46 à 57. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — TIFF à calques en ordre Intel.**
+**Prochain point photo — Fichier › Scripts › Chargement de plusieurs fichiers DICOM.**
 
-- [ ] Proposer les deux ordres d’octets en conservant les calques. Vérifier la réouverture
-      dans Photoshop et le retour dans Imagine, y compris les groupes, masques et réglages.
+- [ ] Importer les images DICOM non compressées d’un dossier en calques. Contrôler les
+      fichiers à plusieurs images, la profondeur des gris et les erreurs de lecture.
 
 ### Depuis la version 0.30.0
 
+- [x] Options TIFF. L’ordre IBM PC est disponible avec les calques, y compris les groupes,
+      masques, textes, réglages et objets dynamiques. Vérifications en série 60.
 - [x] Calques vers fichiers. Exporter un TIFF compressé en JPEG par calque sur fond
       blanc, avec qualité réglable. Contrôles en série 59.
 - [x] Options TIFF. Compression JPEG de l’image fusionnée en gris, RVB et CMJN 8 bits
@@ -444,7 +446,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Ils sont déduits de l'anglais.
 - [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
       vérifiés en série 56.
-- [ ] Options TIFF. La compression JPEG est disponible. Les calques exigent encore l’ordre Macintosh.
+- [x] Options TIFF. Compression JPEG de l’image fusionnée et calques en ordre Intel ou Macintosh.
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
       ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
@@ -3926,6 +3928,25 @@ dialogue passe de TIFF à Targa puis à PNG-8 et vérifie que la qualité cesse 
 Sur un calque rouge entouré de transparence, les TIFF JPEG aux crans 1 et 12 ont des
 tailles différentes. Le cran 12 conserve le rouge à cinq niveaux près, sur fond blanc
 avec profil ICC. Le TIFF ZIP du même calque conserve ses pixels transparents.
+
+**Série 60.** Écriture des TIFF à calques en ordre Intel. Les tailles, les signatures,
+les champs numériques et les descripteurs de calques sont convertis dans les deux sens.
+Les images incorporées, les données brutes et les chaînes conservent leur encodage.
+Un bloc non reconnu interrompt la conversion et propose de choisir Macintosh.
+
+- Sur 446 PSD et PSB, les 892 blocs de calques produits en RLE et ZIP sont identiques
+  octet par octet après conversion en ordre Intel et retour en ordre Macintosh.
+- Pour dix mires (réglages, texte, masque vectoriel, style, traits, liens en 8, 16 et
+  32 bits, galerie et cadres), les deux compressions conservent les pixels de l’image
+  fusionnée et le nombre de calques à la relecture. Photoshop 28.1 ouvre et réenregistre
+  une variante de chaque mire. Imagine retrouve les mêmes nombres de calques et les
+  mêmes profondeurs sur les dix copies.
+- Les trois mires à liens sont aussi vérifiées avec le lecteur d’images de l’application.
+  Le PNG incorporé reste un objet dynamique aux trois profondeurs. Seuls les deux liens
+  externes sans source sont signalés, avant et après le passage par Photoshop.
+- Les tests automatiques vérifient les deux ordres, le choix par défaut, le refus d’un
+  bloc inconnu, les groupes, le masque, l’opacité, le mode de fusion et une image
+  fusionnée compressée en JPEG avec calques ZIP.
 
 ### PSD et PSB, ce qui reste
 

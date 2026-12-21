@@ -64,7 +64,8 @@ struct Descriptor {
 Descriptor readDescriptor(Reader& r);
 // TIFF Intel : convertir en place les nombres et codes d'un descripteur PSD, sans réécrire les chaînes et données brutes.
 // Rend le nombre d'octets consommés. En cas d'erreur, abandonner la copie en cours.
-size_t convertIntelDescriptor(std::span<uint8_t> data);
+enum class IntelDirection { Read, Write };
+size_t convertIntelDescriptor(std::span<uint8_t> data, IntelDirection direction = IntelDirection::Read);
 void writeDescriptor(Writer& w, const Descriptor& d);
 // Précédé de sa version, toujours 16.
 Descriptor readVersioned(Reader& r);

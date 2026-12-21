@@ -343,12 +343,7 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     auto* bytesGroup = new QButtonGroup(dlg.get());
     auto* intel = radio(tr("IBM PC"), "tiffIbmPc", bytesGroup, bytesColumn);
     auto* mac = radio(tr("Macintosh"), "tiffMacintosh", bytesGroup, bytesColumn);
-    const auto setOrder = [intel, mac, start](bool flat) {
-        intel->setEnabled(flat);
-        mac->setEnabled(flat);
-        (!flat || start.layout.bigEndian ? mac : intel)->setChecked(true);
-    };
-    setOrder(!imageio::tiffCanKeepLayers(doc));
+    (start.layout.bigEndian(imageio::tiffCanKeepLayers(doc)) ? mac : intel)->setChecked(true);
     column->addWidget(bytes);
 
     auto* pyramid = new QCheckBox(tr("Enregistrer la pyramide d'images"));
@@ -383,13 +378,12 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
         discard->setObjectName(QStringLiteral("tiffDiscardLayers"));
         (options.tiffLayerZip ? layerZip : rle)->setChecked(true);
         layersGroup->addButton(discard);
-        QObject::connect(discard, &QRadioButton::toggled, dlg.get(), setOrder);
         layersColumn->addWidget(discard);
         column->addWidget(layers);
     }
 
     if (discard) {
-        auto* note = new QLabel(tr("Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh."));
+        auto* note = new QLabel(tr("Conserver les calques augmente la taille du fichier."));
         note->setWordWrap(true);
         column->addWidget(note);
     }
@@ -400,9 +394,8 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     options.tiffLayerZip = layerZip && layerZip->isChecked();
     options.tiffPyramid = pyramid->isChecked();
     options.tiffTransparency = transparent ? std::optional<bool>(transparency->isChecked()) : std::nullopt;
-    options.tiffLayout = {planar->isChecked(), mac->isChecked(), quality->value()};
+    options.tiffLayout = {planar->isChecked(), mac->isChecked() ? img::TiffByteOrder::Macintosh : img::TiffByteOrder::Intel, quality->value()};
     tiffRemembered() = {options.tiff, options.tiffPyramid, options.tiffLayout};
-    if (options.tiffLayers) tiffRemembered().layout.bigEndian = start.layout.bigEndian;
     return true;
 }
 

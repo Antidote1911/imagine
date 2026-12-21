@@ -26987,6 +26987,10 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Impossible de convertir les calques TIFF dans cet ordre d’octets. Choisissez l’ordre Macintosh.</source>
+        <translation>Cannot convert the TIFF layers to this byte order. Choose Macintosh byte order.</translation>
+    </message>
+    <message>
         <source>Image JPEG 2000 illisible ou incomplète.</source>
         <translation>The JPEG 2000 image is unreadable or incomplete.</translation>
     </message>
@@ -30647,8 +30651,8 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Matte Color</translation>
     </message>
     <message>
-        <source>Conserver les calques augmente la taille du fichier et impose l’ordre des octets Macintosh.</source>
-        <translation>Keeping layers increases file size and requires Macintosh byte order.</translation>
+        <source>Conserver les calques augmente la taille du fichier.</source>
+        <translation>Keeping layers increases the file size.</translation>
     </message>
     <message>
         <source>5 bits par couleur, sans couche alpha.</source>

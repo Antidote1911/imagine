@@ -18123,9 +18123,9 @@ static void testFlatImageFiles()
                     CHECK(img::decodeTiff(img::encodeTiff(f, c), back, error));
                     CHECK(back.format == f.format && back.alpha == alpha && back.width == 37 && back.height == 21);
                     CHECK(std::abs(back.dpi - 300) < 1e-6 && back.icc == f.icc);
-                    for (const img::TiffLayout layout : {img::TiffLayout{true, false}, {true, true}, {false, true}}) {
+                    for (const img::TiffLayout layout : {img::TiffLayout{true, img::TiffByteOrder::Intel}, {true, img::TiffByteOrder::Macintosh}, {false, img::TiffByteOrder::Macintosh}}) {
                         const auto bytes = img::encodeTiff(f, c, false, nullptr, layout);
-                        CHECK(bytes.size() > 8 && bytes[0] == (layout.bigEndian ? 'M' : 'I'));
+                        CHECK(bytes.size() > 8 && bytes[0] == (layout.bigEndian(false) ? 'M' : 'I'));
                         img::FlatImage other;
                         CHECK(img::decodeTiff(bytes, other, error) && other.format == back.format && other.alpha == back.alpha);
                         CHECK(other.px == back.px && other.icc == back.icc && other.dpi == back.dpi);
@@ -18146,12 +18146,12 @@ static void testFlatImageFiles()
     for (size_t i = 0; i < big.px.size(); ++i) big.px[i] = i % 4 == 3 ? 255 : static_cast<uint8_t>((seed = seed * 1103515245u + 12345u) >> (i % 1000 < 500 ? 16 : 28));
     img::FlatImage again;
     CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw), again, error) && again.px == big.px);
-    CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw, true, nullptr, {true, true}), again, error) && again.px == big.px);
+    CHECK(img::decodeTiff(img::encodeTiff(big, img::TiffCompression::Lzw, true, nullptr, {true, img::TiffByteOrder::Macintosh}), again, error) && again.px == big.px);
     // Couches alpha du document : des échantillons de plus
     img::FlatImage extra = flatSample(ColorMode::Rgb, SampleType::U16, true);
     extra.extras.push_back({"Contour", std::vector<float>(extra.pixels(), 20001 / 65535.f)});
     CHECK(img::decodeTiff(img::encodeTiff(extra), again, error) && again.alpha && again.extras.size() == 1 && again.extras[0].a == extra.extras[0].a && again.px == extra.px);
-    CHECK(img::decodeTiff(img::encodeTiff(extra, img::TiffCompression::Deflate, false, nullptr, {true, true}), again, error));
+    CHECK(img::decodeTiff(img::encodeTiff(extra, img::TiffCompression::Deflate, false, nullptr, {true, img::TiffByteOrder::Macintosh}), again, error));
     CHECK(again.alpha && again.extras.size() == 1 && again.extras[0].a == extra.extras[0].a && again.px == extra.px);
     CHECK(img::decodeTiff(img::encodeTiff(big), again, error) && !again.alpha && again.extras.empty());
 
@@ -19125,7 +19125,8 @@ static void testLayeredTiff()
             f.at(i)[colors] = 255;
         }
         for (bool big : {false, true}) {
-            const auto jpeg = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, big, 12});
+            const auto order = big ? TiffByteOrder::Macintosh : TiffByteOrder::Intel;
+            const auto jpeg = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, order, 12});
             CHECK(!jpeg.empty() && jpeg.front() == (big ? 'M' : 'I'));
             FlatImage photo;
             std::string error;
@@ -19138,10 +19139,10 @@ static void testLayeredTiff()
                     for (int c = 0; c < colors; ++c) CHECK(std::abs(int(photo.at(i)[c]) - f.at(i)[c]) <= 2);
                 }
             }
-            const auto low = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, big, 4});
+            const auto low = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, order, 4});
             CHECK(!low.empty() && low.size() < jpeg.size() && decodeTiff(low, photo, error));
         }
-        CHECK(encodeTiff(f, TiffCompression::Jpeg, false, nullptr, {true, false}).empty());
+        CHECK(encodeTiff(f, TiffCompression::Jpeg, false, nullptr, {true, TiffByteOrder::Intel}).empty());
         f.alpha = true;
         CHECK(encodeTiff(f, TiffCompression::Jpeg).empty());
         f.alpha = false;
@@ -19382,25 +19383,41 @@ static void testLayeredTiff()
             std::string error;
             std::vector<std::string> notes;
             CHECK(tiffLayerData(d, zip, flat.alpha, true, layers, error, notes));
-            const auto bytes = encodeTiff(flat, zip ? TiffCompression::Deflate : TiffCompression::Lzw, true, &layers);
-            FlatImage composite;
-            CHECK(decodeTiff(bytes, composite, error) && composite.px == flat.px);
-            TiffLayers recovered;
-            CHECK(decodeTiff(bytes, composite, error, &recovered));
-            CHECK(!recovered.resources.empty() && recovered.layers.size() > 48);
-            auto back = documentFromFlat(composite, "Fond", "Image");
-            auto shortData = recovered;
-            shortData.layers.resize(47);
-            CHECK(!restoreTiffLayers(shortData, back, notes) && !notes.empty() && back.layerCount() == 1);
-            notes.clear();
-            CHECK(restoreTiffLayers(recovered, back, notes));
-            if (back.layerCount() != 3) { CHECK(false); continue; }
-            CHECK(back.color.format.sample == sample && back.validTree());
-            CHECK(back.layer(2).group && back.layer(2).name == "Groupe" && back.layer(1).depth == 1);
-            CHECK(back.layer(1).name == "Détail" && back.layer(1).opacity == 169 && back.layer(1).blend == BlendMode::Multiply);
-            CHECK(back.layer(1).mask && back.layer(1).mask->value(2, 7) == 0 && back.layer(1).mask->value(8, 8) == 255);
-            CHECK(back.layer(1).pixelAt(-1, 4).a == 255);
-            CHECK(worstGap(flatPixels(back), flatPixels(d)) <= 1);
+            for (auto order : {TiffByteOrder::Automatic, TiffByteOrder::Intel, TiffByteOrder::Macintosh}) {
+                auto source = layers;
+                const auto bytes = encodeTiff(flat, zip ? TiffCompression::Deflate : TiffCompression::Lzw, true, &source, {false, order});
+                const bool intel = order == TiffByteOrder::Intel;
+                CHECK(bytes.size() > 8 && bytes[0] == (intel ? 'I' : 'M'));
+                FlatImage composite;
+                CHECK(decodeTiff(bytes, composite, error) && composite.px == flat.px);
+                TiffLayers recovered;
+                CHECK(decodeTiff(bytes, composite, error, &recovered));
+                CHECK(!recovered.resources.empty() && recovered.layers.size() > 48);
+                CHECK(recovered.layers.size() > 48 && recovered.layers[36] == (intel ? 'M' : '8'));
+                auto roundTrip = recovered;
+                CHECK(setTiffLayerByteOrder(roundTrip, true));
+                CHECK(roundTrip.layers == layers.layers && roundTrip.resources == layers.resources);
+                auto back = documentFromFlat(composite, "Fond", "Image");
+                auto shortData = recovered;
+                shortData.layers.resize(47);
+                CHECK(!restoreTiffLayers(shortData, back, notes) && !notes.empty() && back.layerCount() == 1);
+                notes.clear();
+                CHECK(restoreTiffLayers(recovered, back, notes));
+                if (back.layerCount() != 3) { CHECK(false); continue; }
+                CHECK(back.color.format.sample == sample && back.validTree());
+                CHECK(back.layer(2).group && back.layer(2).name == "Groupe" && back.layer(1).depth == 1);
+                CHECK(back.layer(1).name == "Détail" && back.layer(1).opacity == 169 && back.layer(1).blend == BlendMode::Multiply);
+                CHECK(back.layer(1).mask && back.layer(1).mask->value(2, 7) == 0 && back.layer(1).mask->value(8, 8) == 255);
+                CHECK(back.layer(1).pixelAt(-1, 4).a == 255);
+                CHECK(worstGap(flatPixels(back), flatPixels(d)) <= 1);
+            }
+            // Un bloc inconnu ne doit jamais être écrit dans le mauvais ordre.
+            if (layers.layers.size() >= 48) {
+                layers.layers[40] = '?';
+                error.clear();
+                CHECK(encodeTiff(flat, TiffCompression::Lzw, false, &layers, {false, TiffByteOrder::Intel}, &error).empty());
+                CHECK(!error.empty());
+            }
         }
 }
 
