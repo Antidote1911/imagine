@@ -1171,6 +1171,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   a separate layer, use **File › Import › Video Frames to Layers**.
 - Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
   Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
+- In **JPEG Options**, choose **Progressive**, then select **3**, **4** or **5** scans. The
+  file size estimate updates as you change this setting. More scans let compatible viewers
+  display the image in more stages as it loads. At the same quality, the final image matches
+  baseline JPEG. Imagine remembers the last confirmed scan count.
 - For **JPEG 2000**, Imagine opens `.jp2` files and raw `.j2k`, `.j2c` and `.jpc` codestreams.
   Raw codestreams omit profiles and channel roles. Imagine treats them as grayscale or RGB,
   with alpha for two or four components. **File › Save a Copy › JPEG 2000** creates a grayscale

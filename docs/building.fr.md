@@ -13,7 +13,7 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - des compilateurs C et C++ 20
 - Qt 6.5 ou plus récent
 - zlib
-- libjpeg-turbo (lecture des grands JPEG par bandes, paquet `libjpeg-dev` sous Ubuntu)
+- libjpeg-turbo (écriture JPEG et lecture des grands JPEG par bandes, paquet `libjpeg-dev` sous Ubuntu)
 - libwebp avec les bibliothèques de multiplexage et de démultiplexage (`libwebp-dev` sous Ubuntu)
 - libjxl et libjxl_threads pour les images JPEG XL (`libjxl-dev` sous Ubuntu)
 - OpenJPEG pour les images JPEG 2000 (`libopenjp2-7-dev` sous Ubuntu)

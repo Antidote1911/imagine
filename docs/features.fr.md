@@ -1281,6 +1281,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
   limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
   EXIF passent par le lecteur Qt.
+- Dans **Options JPEG**, choisissez **Progressif** puis **3**, **4** ou **5** balayages. La taille
+  estimée suit ce choix. Plus il y a de balayages, plus l’image apparaît par étapes dans un lecteur
+  qui affiche le JPEG en cours de chargement. À qualité égale, le rendu final est le même qu’avec
+  la ligne de base. Imagine mémorise le dernier nombre de balayages validé.
 - Pour **JPEG 2000**, Imagine ouvre les fichiers `.jp2` et les flux bruts `.j2k`, `.j2c` et `.jpc`.
   Les flux bruts ne précisent ni le profil ni le rôle des couches. Imagine les interprète en gris
   ou en RVB, avec une transparence pour les flux à deux ou quatre composantes.

@@ -215,12 +215,18 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     QRadioButton* optimized = radio(tr("Ligne de base optimisée"), "jpegOptimized", group, formatColumn);
     auto* progressiveRow = new QHBoxLayout;
     QRadioButton* progressive = radio(tr("Progressif"), "jpegProgressive", group, progressiveRow);
-    // Balayages : le codeur JPEG de Qt n'en choisit pas le nombre (grisé)
-    progressiveRow->addWidget(new QLabel(tr("Balayages :")));
+    auto* label = new QLabel(tr("Balayages :"));
+    progressiveRow->addWidget(label);
     auto* scans = new QComboBox;
     scans->setObjectName(QStringLiteral("jpegScans"));
     scans->addItems({QStringLiteral("3"), QStringLiteral("4"), QStringLiteral("5")});
+    const int previousScans = QSettings().value(QStringLiteral("saveOptions/jpegScans"), 3).toInt();
+    scans->setCurrentIndex(previousScans >= 3 && previousScans <= 5 ? previousScans - 3 : 0);
+    label->setBuddy(scans);
+    label->setEnabled(false);
     scans->setEnabled(false);
+    QObject::connect(progressive, &QRadioButton::toggled, label, &QLabel::setEnabled);
+    QObject::connect(progressive, &QRadioButton::toggled, scans, &QComboBox::setEnabled);
     progressiveRow->addWidget(scans);
     progressiveRow->addStretch(1);
     formatColumn->addLayout(progressiveRow);
@@ -239,7 +245,7 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     auto* timer = new QTimer(dlg.get());
     timer->setSingleShot(true);
     timer->setInterval(150);
-    QObject::connect(timer, &QTimer::timeout, dlg.get(), [&doc, size, quality, chosenFormat, chosenMatte, percentFor, options] {
+    QObject::connect(timer, &QTimer::timeout, dlg.get(), [&doc, size, quality, scans, chosenFormat, chosenMatte, percentFor, options] {
         if (static_cast<qint64>(doc.width()) * doc.height() > 40'000'000) {
             size->setText(QStringLiteral("—"));
             return;
@@ -247,6 +253,7 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
         imageio::WriteOptions o = options;
         o.quality = percentFor(quality->value());
         o.jpegFormat = chosenFormat();
+        o.jpegScans = scans->currentIndex() + 3;
         o.jpegMatte = chosenMatte();
         QString error;
         const QByteArray bytes = imageio::write(doc, QStringLiteral("jpg"), o, error);
@@ -260,6 +267,7 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     QObject::connect(slider, &QSlider::valueChanged, dlg.get(), later);
     QObject::connect(preset, &QComboBox::activated, dlg.get(), later);
     QObject::connect(group, &QButtonGroup::buttonToggled, dlg.get(), later);
+    QObject::connect(scans, &QComboBox::currentIndexChanged, dlg.get(), later);
     QObject::connect(matte, &QComboBox::activated, dlg.get(), [matte, later, previous = 3](int i) mutable {
         if (i == 5) {
             const auto color = ColorPickerDialog::getColor(matte->itemData(i).value<QColor>(), matte->window(), tr("Couleur du cache"));
@@ -276,11 +284,14 @@ bool askJpeg(QWidget* parent, const img::Document& doc, int fallbackPercent, ima
     const int q = quality->value();
     options.quality = percentFor(q);
     options.jpegFormat = chosenFormat();
+    options.jpegScans = scans->currentIndex() + 3;
     options.jpegMatte = chosenMatte();
     // La réponse sert de départ à la suivante ; une qualité laissée sur celle du fichier ouvert n'en est pas une
     QSettings settings;
     if (options.quality != start.ownPercent || !start.ownPercent) settings.setValue(QStringLiteral("saveOptions/jpegQuality"), q);
     settings.setValue(QStringLiteral("saveOptions/jpegFormat"), QLatin1String(formatName(options.jpegFormat)));
+    if (options.jpegFormat == imageio::JpegFormat::Progressive)
+        settings.setValue(QStringLiteral("saveOptions/jpegScans"), options.jpegScans);
     return true;
 }
 

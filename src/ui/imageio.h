@@ -1,5 +1,6 @@
 // Lecture et écriture des images à plat sans perdre le mode, la profondeur ni le profil. PNG, JPEG, BMP… passent par
-// Qt, sauf les grands JPEG séquentiels (jpegreader.h) ; TIFF, OpenEXR et Radiance HDR par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent) ; Targa,
+// Qt, sauf la lecture des grands JPEG séquentiels et l’écriture JPEG (jpegreader.h et jpegwriter.h).
+// TIFF, OpenEXR et Radiance HDR passent par core/imagefile.h (Qt ne les lit pas, ou dépend d'un module absent). Targa,
 // DDS, QOI, FITS, DICOM, DPX, Cineon, Amiga IFF, PCX et Netpbm par core/rastercodecs.h.
 #pragma once
 
@@ -37,6 +38,7 @@ struct WriteOptions {
     bool embed = true; // Inclure le profil ICC
     img::TiffLayout tiffLayout;
     img::Rgba8 jpegMatte{255, 255, 255, 255};
+    int jpegScans = 3;   // balayages du mode progressif, de 3 à 5
     int jp2Quality = 100; // JPEG 2000 : 100 sans perte, 1 à 99 avec perte
     int jxlQuality = 100; // JPEG XL : 100 sans perte, 1 à 99 avec perte
 };

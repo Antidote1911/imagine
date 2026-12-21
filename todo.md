@@ -18,17 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 55
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 56
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Options JPEG.**
+**Prochain point photo — Compression JPEG dans les TIFF.**
 
-- [ ] Activer les trois choix de balayages progressifs. Vérifier la succession des passes
-      et des composantes dans les fichiers de Photoshop en gris, RVB et CMJN.
+- [ ] Lire les bandes et tuiles JPEG des TIFF, y compris les tables partagées. Vérifier
+      les fichiers en gris, RVB et CMJN avec Photoshop et libtiff, puis activer l’écriture.
 
 ### Depuis la version 0.29.0
 
+- [x] Options JPEG. Choix de 3, 4 ou 5 balayages progressifs, estimation de taille et
+      mémorisation. Comparaison des passes de 195 JPEG avec Photoshop en série 56.
 - [x] JPEG 2000. Lecture des JP2 et des flux J2K, J2C et JPC. Enregistrement JP2 avec
       qualité réglable et profil ICC facultatif en 8 et 16 bits. Contrôles en série 55.
 - [x] Publications dans GitHub Actions. Toutes les deux heures, le workflow vérifie la
@@ -430,9 +432,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       En traitement non interactif, « Demander » conserve la vignette et l’image fusionnée.
 - [ ] Maquettes. Les libellés français de la boîte « Paramètres de la maquette » restent à vérifier.
       Ils sont déduits de l'anglais.
-- [ ] Options JPEG. Le codeur Qt ne permet pas de choisir le nombre de balayages progressifs.
-      La ligne de base optimisée ajuste aussi les tables de Huffman en 4:2:0. Options TIFF.
-      La compression JPEG reste à faire. Les calques exigent encore l’ordre Macintosh.
+- [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
+      vérifiés en série 56.
+- [ ] Options TIFF. La compression JPEG reste à faire. Les calques exigent encore l’ordre Macintosh.
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
       ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
@@ -3863,6 +3865,19 @@ si le fichier en a deux ou quatre. Les DICOM compressés restent hors de cet ess
   enregistrés sans perte. Dans l’autre sens, les deux versions lisent sans écart huit JP2
   et huit J2K produits par FFmpeg. Les JP2 gris et alpha de FFmpeg sont marqués sYCC malgré
   l’absence de chrominance. Une mire indépendante de 3 × 2 pixels couvre ce cas dans l’interface.
+
+**Série 56.** Options JPEG. Le nombre de balayages s’active en mode Progressif, modifie
+l’estimation du poids et se mémorise après validation. Annuler laisse intacts le fichier
+et le dernier choix. La ligne de base optimisée ajuste les tables de Huffman, y compris en 4:2:0.
+
+- Essai sur une mire de 513 × 321 pixels. Photoshop 28.1 et Imagine produisent chacun 195 JPEG,
+  soit treize crans de qualité, trois modes (gris, RVB et CMJN) et cinq choix de format (standard,
+  optimisé, progressif à 3, 4 et 5 balayages). Les séquences de passes, le sous-échantillonnage et
+  les intervalles de redémarrage concordent. Les tables de quantification peuvent différer.
+- En RVB, les choix 3, 4 et 5 donnent respectivement 7, 10 et 14 marqueurs SOS. Les hautes
+  fréquences sont transmises séparément pour chaque composante. Le passage de 4:2:0 à 4:4:4
+  se fait entre les crans 6 et 7. Pillow retrouve, pour les 156 variantes d’Imagine, les
+  pixels de la version standard correspondante.
 
 ### PSD et PSB, ce qui reste
 

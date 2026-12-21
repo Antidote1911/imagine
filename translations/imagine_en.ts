@@ -10836,6 +10836,10 @@ or drop a file in the window.</translation>
         <translation>Could not decode this JPEG image.</translation>
     </message>
     <message>
+        <source>Impossible d’encoder cette image JPEG.</source>
+        <translation>Could not encode this JPEG image.</translation>
+    </message>
+    <message>
         <source>Image trop grande.</source>
         <translation type="unfinished">Image too large.</translation>
     </message>

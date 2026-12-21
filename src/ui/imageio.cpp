@@ -1,6 +1,7 @@
 #include "imageio.h"
 #include "webpformat.h"
 #include "jpegreader.h"
+#include "jpegwriter.h"
 #include "rawopen.h"
 #include "psdfiles.h"
 #include "fileinfodialog.h"
@@ -528,6 +529,11 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         if (bytes.empty()) error = tr("Image trop grande.");
         return arrayOf(bytes);
     }
+    if (jpeg) {
+        const QByteArray encoded = encodeJpeg(flat, options);
+        if (encoded.isEmpty()) error = tr("Impossible d’encoder cette image JPEG.");
+        return jpegWithIcc(encoded, arrayOf(flat.icc));
+    }
     QImage image = imageOf(flat);
     if (image.isNull()) {
         error = tr("Image trop grande.");
@@ -545,24 +551,19 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         for (int y = 0; y < image.height(); ++y) indices.insert(indices.end(), image.constScanLine(y), image.constScanLine(y) + image.width());
         return arrayOf(img::encodeGif(image.width(), image.height(), indices, palette, clear));
     }
-    if (!flat.icc.empty() && !jpeg) tag(image, img::IccProfile::parse(flat.icc));
+    if (!flat.icc.empty()) tag(image, img::IccProfile::parse(flat.icc));
     QByteArray out;
     QBuffer buffer(&out);
     buffer.open(QIODevice::WriteOnly);
     const bool webp = suffix == QLatin1String("webp");
-    QImageWriter writer(&buffer, jpeg ? "jpeg" : webp ? kWebpFormat : suffix.toLatin1());
-    if (jpeg || webp) writer.setQuality(options.quality);
-    // Options de format : tables de Huffman ajustées à l'image (ligne de base optimisée), ou balayages progressifs
-    if (jpeg) {
-        writer.setOptimizedWrite(options.jpegFormat == JpegFormat::Optimized);
-        writer.setProgressiveScanWrite(options.jpegFormat == JpegFormat::Progressive);
-    }
+    QImageWriter writer(&buffer, webp ? kWebpFormat : suffix.toLatin1());
+    if (webp) writer.setQuality(options.quality);
     if (!options.comment.isEmpty()) writer.setText(QStringLiteral("Copyright"), options.comment);
     if (!writer.write(image)) {
         error = writer.errorString();
         return {};
     }
-    return jpeg ? jpegWithIcc(out, arrayOf(flat.icc)) : out;
+    return out;
 }
 
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error)

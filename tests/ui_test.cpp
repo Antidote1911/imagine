@@ -22477,6 +22477,53 @@ private slots:
         QVERIFY(std::abs(flat.at(0)[0] - flat.at(0)[2]) <= 2);
     }
 
+    // Balayages de Photoshop. Une passe DC peut réunir toutes les composantes, les passes AC
+    // n'en contiennent qu'une. Compter les marqueurs SOS sans profil ni commentaire.
+    void jpegProgressiveScans()
+    {
+        using namespace img;
+        const auto jpg = QStringLiteral("jpg");
+        for (const auto mode : {ColorMode::Grayscale, ColorMode::Rgb, ColorMode::Cmyk}) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+            if (mode == ColorMode::Cmyk) continue;
+#endif
+            FlatImage f;
+            QVERIFY(f.allocate(73, 51, {mode, SampleType::U8}));
+            const int n = f.format.colors();
+            for (size_t i = 0; i < f.pixels(); ++i) {
+                for (int c = 0; c < n; ++c) f.at(i)[c] = uint8_t(i * 19 + 27 * c);
+                f.at(i)[n] = 255;
+            }
+            const auto doc = documentFromFlat(f, "a", "b");
+            for (int q : {6, 7}) {
+                imageio::WriteOptions o;
+                o.quality = jpegQualityPercent(q);
+                o.embed = false;
+                QString error;
+                const auto baseline = imageio::write(doc, jpg, o, error);
+                const auto reference = QImage::fromData(baseline, "jpeg");
+                QVERIFY2(!reference.isNull(), qPrintable(error));
+                QCOMPARE(baseline.count("\xff\xda"), 1);
+                o.jpegFormat = imageio::JpegFormat::Optimized;
+                const auto optimized = imageio::write(doc, jpg, o, error);
+                QCOMPARE(optimized.count("\xff\xda"), 1);
+                QCOMPARE(QImage::fromData(optimized, "jpeg"), reference);
+                o.jpegFormat = imageio::JpegFormat::Progressive;
+                for (int scans = 3; scans <= 5; ++scans) {
+                    o.jpegScans = scans;
+                    const auto data = imageio::write(doc, jpg, o, error);
+                    QVERIFY2(!data.isEmpty(), qPrintable(error));
+                    const auto frame = data.indexOf("\xff\xc2");
+                    QVERIFY(frame >= 0 && frame + 10 + n * 3 <= data.size());
+                    QCOMPARE(data[frame + 9], char(n));
+                    QCOMPARE(data[frame + 11], char(n > 1 && q == 6 ? 0x22 : 0x11));
+                    QCOMPARE(data.count("\xff\xda"), scans == 3 ? 1 + 2 * n : scans == 4 ? 1 + 3 * n : 2 + 4 * n);
+                    QCOMPARE(QImage::fromData(data, "jpeg"), reference);
+                }
+            }
+        }
+    }
+
     // Options JPEG, Options TIFF, Options Targa et Options DDS (PhotoCraft format_prompts) : Fichier › Enregistrer les
     // ouvre avant d'écrire le fichier du document ; écrire sans options (lots, scripts) ne demande rien
     void saveFormatOptions()
@@ -22556,6 +22603,12 @@ private slots:
             afterPreset = d->findChild<QSlider*>(QStringLiteral("jpegQualitySlider"))->value();
             d->findChild<QSpinBox*>(QStringLiteral("jpegQuality"))->setValue(3);
             d->findChild<QRadioButton*>(QStringLiteral("jpegProgressive"))->setChecked(true);
+            auto* scans = d->findChild<QComboBox*>(QStringLiteral("jpegScans"));
+            QVERIFY(scans->isEnabled());
+            QCOMPARE(scans->currentText(), QStringLiteral("3"));
+            scans->setCurrentIndex(2);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                d->grab().save(shots + QStringLiteral("/options-jpeg-progressif.png"));
         });
         save();
         QCOMPARE(afterPreset, 5);
@@ -22569,6 +22622,7 @@ private slots:
         QVERIFY(marker(file, 0xC2) && !marker(file, 0xC0));
         QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegQuality")).toInt(), 3);
         QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegFormat")).toString(), QStringLiteral("progressive"));
+        QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegScans")).toInt(), 5);
         // Le JPEG sur disque est maintenant au cran 3. La boîte garde la qualité d'ouverture et le dernier format.
         int again = -1;
         bool progressive = false;
@@ -22576,11 +22630,16 @@ private slots:
             [&](QDialog* d) {
                 again = d->findChild<QSpinBox*>(QStringLiteral("jpegQuality"))->value();
                 progressive = d->findChild<QRadioButton*>(QStringLiteral("jpegProgressive"))->isChecked();
+                auto* scans = d->findChild<QComboBox*>(QStringLiteral("jpegScans"));
+                QVERIFY(scans->isEnabled());
+                QCOMPARE(scans->currentText(), QStringLiteral("5"));
+                scans->setCurrentIndex(1);
             },
             false);
         w.command(QStringLiteral("image.adjustments.invert"))->trigger();
         save();
         QVERIFY(again == 11 && progressive && s->isModified());
+        QCOMPARE(QSettings().value(QStringLiteral("saveOptions/jpegScans")).toInt(), 5);
         QCOMPARE(saveoptions::jpegStart(img::Document{}, 92).quality, 3); // un document neuf reprend la dernière réponse
         QCOMPARE(bytes(jpg), file);
         QCOMPARE(w.statusBar()->currentMessage(), QStringLiteral("Enregistrement annulé."));

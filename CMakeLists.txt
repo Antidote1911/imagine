@@ -287,7 +287,7 @@ endif()
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport Network LinguistTools)
-find_package(JPEG REQUIRED) # grands JPEG séquentiels, par bandes
+find_package(JPEG REQUIRED) # lecture des grands JPEG par bandes et écriture standard, optimisée ou progressive
 if(UNIX AND NOT APPLE)
     # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)
@@ -411,6 +411,7 @@ add_library(imagine_ui STATIC
     src/ui/session.h      src/ui/session.cpp
     src/ui/imageio.h      src/ui/imageio.cpp
     src/ui/jpegreader.h   src/ui/jpegreader.cpp
+    src/ui/jpegwriter.h   src/ui/jpegwriter.cpp
     src/ui/glview.h       src/ui/glview.cpp
     src/ui/imagedialogs.h src/ui/imagedialogs.cpp
     src/ui/preferences.h src/ui/preferences.cpp
