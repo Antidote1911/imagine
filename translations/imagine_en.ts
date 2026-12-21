@@ -18942,6 +18942,22 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Commande</source>
+        <translation>Command</translation>
+    </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Importer</source>
+        <translation>Import</translation>
+    </message>
+    <message>
+        <source>Ligne</source>
+        <translation>Line</translation>
+    </message>
+    <message>
         <source>Options du contour</source>
         <translation>Stroke Options</translation>
     </message>
@@ -27578,6 +27594,34 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Densité couleur + (Paint.NET)</source>
+        <translation>Color Burn (Paint.NET)</translation>
+    </message>
+    <message>
+        <source>Densité couleur − (Paint.NET)</source>
+        <translation>Color Dodge (Paint.NET)</translation>
+    </message>
+    <message>
+        <source>Le mode « %1 » sera enregistré en Normal dans le PSD. Enregistrez au format .imagine pour le conserver.</source>
+        <translation>The “%1” blend mode will be saved as Normal in the PSD. Save in .imagine format to preserve it.</translation>
+    </message>
+    <message>
+        <source>Lueur</source>
+        <translation>Glow</translation>
+    </message>
+    <message>
+        <source>Négation</source>
+        <translation>Negation</translation>
+    </message>
+    <message>
+        <source>Ou exclusif</source>
+        <translation>XOR</translation>
+    </message>
+    <message>
+        <source>Réflexion</source>
+        <translation>Reflect</translation>
+    </message>
+    <message>
         <source>taille de profil ICC invalide</source>
         <translation>invalid ICC profile size</translation>
     </message>
@@ -30085,7 +30129,54 @@ Data points must be set before measurements can be recorded.</translation>
     </message>
 </context>
 <context>
+    <name>dicom::Stack</name>
+    <message>
+        <source>Ce dossier ne contient aucune image DICOM.</source>
+        <translation>This folder contains no DICOM images.</translation>
+    </message>
+    <message>
+        <source>Image %1</source>
+        <translation>Image %1</translation>
+    </message>
+    <message>
+        <source>La série DICOM est trop volumineuse pour un seul document.</source>
+        <translation>The DICOM series is too large for a single document.</translation>
+    </message>
+</context>
+<context>
     <name>imageio</name>
+    <message>
+        <source>Cube %1 · %2</source>
+        <translation>Cube %1 · %2</translation>
+    </message>
+    <message>
+        <source>Face %1</source>
+        <translation>Face %1</translation>
+    </message>
+    <message>
+        <source>Impossible de décoder cette image JPEG.</source>
+        <translation>Could not decode this JPEG image.</translation>
+    </message>
+    <message>
+        <source>Impossible d’encoder cette image JPEG.</source>
+        <translation>Could not encode this JPEG image.</translation>
+    </message>
+    <message>
+        <source>La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.</source>
+        <translation>JPEG compression in TIFF requires an interleaved 8-bit grayscale, RGB or CMYK image up to 65,500 pixels wide, with no transparency or extra channels.</translation>
+    </message>
+    <message>
+        <source>La série de textures DDS est trop volumineuse pour un seul document.</source>
+        <translation>The DDS texture array is too large for a single document.</translation>
+    </message>
+    <message>
+        <source>Mémoire insuffisante pour ouvrir cette image JPEG.</source>
+        <translation>Not enough memory to open this JPEG image.</translation>
+    </message>
+    <message>
+        <source>Texture %1</source>
+        <translation>Texture %1</translation>
+    </message>
     <message>
         <source>Image trop grande.</source>
         <translation>Image too large.</translation>
