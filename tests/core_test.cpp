@@ -22832,6 +22832,24 @@ void testFilterGallery()
         g::apply({e}, gray, 1, 1, 1, 1, {0, 0, 3, 3});
         CHECK(gray[0] == 0.5f);
     }
+    // La réduction et l'agrandissement arrondissent d'abord les lignes.
+    // Les bords de la texture se rejoignent seulement après ces deux passes.
+    {
+        auto e = g::makeEffect(g::find("texturizer"));
+        CHECK(e.setTexture(5, 5, {8, 21, 6, 40, 25, 44, 38, 51, 29, 55, 14, 9, 23, 45, 19, 38, 58, 8, 2, 11, 27, 44, 55, 60, 8}));
+        e.set("relief", 40);
+        const auto change = [&](int scale, int x, int y) {
+            e.set("scaling", float(scale));
+            img::FloatImage px(4, 0.5f);
+            g::apply({e}, px, 1, 1, x, y, {0, 0, 12, 12});
+            return std::lround((px[0] - 0.5f) * 255);
+        };
+        CHECK(change(75, 0, 0) == 9 && change(75, 2, 1) == -20);
+        CHECK(change(150, 0, 0) == 29 && change(150, 5, 4) == -81);
+        CHECK(change(150, 7, 7) == 4 && change(150, 8, 8) == 29);
+        CHECK(e.setTexture(1, 1, {157}));
+        CHECK(change(50, 0, 0) == 0 && change(200, 1, 1) == 0);
+    }
     // Une marche de hauteur 4 garde les dix derniers niveaux sous le
     // seuil de saturation. La valeur enregistrée reste celle du curseur.
     {

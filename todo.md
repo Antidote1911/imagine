@@ -3064,10 +3064,34 @@ opération. Les 102 essais à 100 % de Placage de texture, Crayon Conté et Sous
 sont exacts, y compris les huit éclairages. Le grain des Pastels et la déformation
 de Verre restent à vérifier séparément.
 
+**Série 29, mise à l’échelle.** Sur un fond à 128, tester 35 échelles de 50 à 200 %
+avec lumière du haut, de droite et de la diagonale inversée. Photoshop sous Wine
+s’est arrêté au neuvième rendu du lot complet. Le journal reste dans
+`serie29/tentative-taille`. Les deux lots séparés ont abouti.
+
+```bash
+banc="$outil/mesures/liens"
+for lot in taille1 taille2
+do
+    cible="$sortie/liaison-$lot"
+    "$banc/$lot/banc" galerie "$outil/mesures/matieres/uni.png" "$cible" || break
+    "$banc/mesurer" "$cible" > "$cible.csv" || break
+done
+```
+
+La réduction pondère les pixels par la surface couverte. L’agrandissement aligne
+les extrémités et interpole les gris avec deux poids calculés en simple précision.
+Dans les deux cas, le gris est arrondi après chaque axe, en commençant par la largeur.
+Les 105 rendus sont identiques au pixel près. Avec les deux mires précédentes, les
+149 rendus de Placage de texture, 44 de Crayon Conté et 44 de Sous-couche sont exacts.
+Sur les mêmes essais, l’écart moyen de Pastels passe de 0,21 à 0,17 sur 255. Celui de
+Verre reste proche de 34,7. Ces chiffres portent sur le motif externe de 31 × 23 px.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
-- [ ] Vérifier les échelles intermédiaires des textures incorporées et la déformation de Verre.
+- [x] Texture incorporée. Les 35 échelles intermédiaires sont vérifiées en série 29.
+- [ ] Verre. Vérifier la déformation avec une texture incorporée.
 - [ ] Verre. Vérifier les bords aux fortes déformations et le grain de Givré et de Toile.
 - [ ] Découpage. Affiner les raccords sur les textures à deux niveaux et les contours à faible
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.

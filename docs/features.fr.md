@@ -938,6 +938,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   en niveaux de gris dans le filtre. La transparence correspond au gris moyen. Au-delà de 512 px
   sur le côté le plus long, la copie est réduite en gardant ses proportions. Le fichier d’origine
   peut ensuite être déplacé. Chaque calque d’effet garde sa propre texture.
+  Le réglage d’échelle conserve les gris des extrémités quand vous agrandissez la texture.
+  Quand vous la réduisez, il moyenne les gris selon la surface qu’ils occupent.
   Si un PSD ou un PSB créé avec Photoshop pour Windows indique un fichier externe, Imagine
   conserve le lien et l’aperçu sans ouvrir ce fichier. Double-cliquez sur le filtre dynamique
   dans le panneau Calques et choisissez une copie pour chaque texture demandée. Validez la

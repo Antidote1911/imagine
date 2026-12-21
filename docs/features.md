@@ -851,6 +851,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   an image, including a PSD or PSB, as a height map. Imagine embeds a grayscale copy in each
   effect layer and treats transparency as middle gray. Images over 512 px on the longest side
   are scaled down proportionally. You can move the original file after loading it.
+  Scaling up preserves the gray values at the ends of each row and column. Scaling down
+  averages the gray values according to the area they cover.
   If a PSD or PSB from Photoshop for Windows references an external texture, Imagine keeps
   the link and preview without opening the file. Double-click the Smart Filter in the Layers
   panel and select a copy of each requested texture. Confirm the gallery to replace the links

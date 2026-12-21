@@ -475,6 +475,44 @@ std::vector<float> scaleSurface(const std::vector<float>& original, int width, i
     return scaled;
 }
 
+// Une texture importée se redimensionne d'abord en largeur, puis en
+// hauteur. Chaque passe arrondit le gris avant la suivante. En réduction,
+// pondérer les pixels par la fraction de leur surface qui reste visible.
+template<class Read> int textureSample(int i, int src, int dst, Read read)
+{
+    if (src == dst) return read(i);
+    if (dst < src) {
+        const int begin = i * src, end = begin + src;
+        int sum = 0;
+        for (int j = begin / dst; j * dst < end; ++j) {
+            const int overlap = std::min(end, (j + 1) * dst) - std::max(begin, j * dst);
+            sum += read(j) * overlap;
+        }
+        return (sum + src / 2) / src;
+    }
+    // En agrandissement, les extrémités coïncident. Les deux poids
+    // sont flottants, leur application aux gris se fait en double.
+    const int pos = i * (src - 1), left = pos / (dst - 1);
+    const float t = static_cast<float>(pos % (dst - 1)) / (dst - 1);
+    return static_cast<int>(std::round(double(1.f - t) * read(left) + double(t) * read(std::min(left + 1, src - 1))));
+}
+
+std::vector<float> scaledTexture(const Texture& texture, int w, int h, float depth)
+{
+    std::vector<uint8_t> rows(static_cast<size_t>(w) * texture.h);
+    for (int y = 0; y < texture.h; ++y) {
+        const auto read = [&](int x) { return texture.pixels[y * texture.w + x]; };
+        for (int x = 0; x < w; ++x) rows[y * w + x] = static_cast<uint8_t>(textureSample(x, texture.w, w, read));
+    }
+    std::vector<float> result(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const auto read = [&](int j) { return rows[j * w + x]; };
+            result[y * w + x] = textureSample(y, texture.h, h, read) * (depth / 255);
+        }
+    return result;
+}
+
 // Une texture importée garde ses proportions et son contraste. Les gris
 // décrivent des hauteurs, avant éclairage ou déformation de la surface.
 struct Surface {
@@ -491,13 +529,8 @@ struct Surface {
 
     template<class Fn> std::vector<float> make(const Effect& e, float depth, Fn preset) const
     {
-        std::vector<float> original;
-        if (const auto* texture = e.texture()) {
-            original.resize(static_cast<size_t>(width * height));
-            for (size_t i = 0; i < original.size(); ++i) original[i] = texture->pixels[i] * (depth / 255);
-        } else {
-            original = preset();
-        }
+        if (const auto* texture = e.texture()) return scaledTexture(*texture, w, h, depth);
+        auto original = preset();
         if (w == width && h == height) return original;
         return scaleSurface(original, width, height, w, h);
     }
