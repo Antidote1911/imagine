@@ -1001,8 +1001,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   focal length, falling back to the actual focal length. Choose Lens Profile loads rectilinear or fisheye
   `.lcp` profiles. Select multiple files to compare them. Filter your 16 most recent local profiles by
   camera make, model and lens. Imagine uses focal length, aperture and subject distance when the profile
-  and EXIF metadata provide them. Under Custom, use the dial or keyboard to adjust the angle.
-  The Settings menu saves and loads JSON presets with LCP data, recalculated for each photo.
+  and EXIF metadata provide them. **Search Online** downloads the [Lensfun](https://lensfun.github.io/)
+  catalog from GitHub. Search by manufacturer, lens, or mount on your computer. Photos and EXIF data
+  stay local. The catalog of rectilinear profiles works offline after the first download.
+  Use **Refresh Catalog** to check for updates. Under Custom, use the dial or keyboard to adjust the angle.
+  The Settings menu saves and loads JSON presets with LCP or Lensfun data, recalculated for each photo.
   On a Smart Object, double-click the filter to edit it. Actions and Imagine files keep a copy
   of the profile so you can still use it after moving the LCP file.
 - Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)

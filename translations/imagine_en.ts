@@ -8914,7 +8914,62 @@ or drop a file in the window.</translation>
     </message>
 </context>
 <context>
+    <name>lensfun::LensSearch</name>
+    <message>
+        <source>Actualiser le catalogue</source>
+        <translation>Refresh Catalog</translation>
+    </message>
+    <message>
+        <source>Utiliser ce profil</source>
+        <translation>Use Profile</translation>
+    </message>
+    <message>
+        <source>Aucun profil ne correspond à la recherche.</source>
+        <translation>No profiles match your search.</translation>
+    </message>
+    <message>
+        <source>Profils affichés %1 / %2</source>
+        <translation>Showing %1 of %2 profiles</translation>
+    </message>
+    <message>
+        <source>Téléchargement du catalogue Lensfun…</source>
+        <translation>Downloading the Lensfun catalog…</translation>
+    </message>
+    <message>
+        <source>Téléchargement impossible. Vérifiez la connexion et réessayez.</source>
+        <translation>Download failed. Check your connection and try again.</translation>
+    </message>
+    <message>
+        <source>Le catalogue reçu est illisible.</source>
+        <translation>Cannot read the downloaded catalog.</translation>
+    </message>
+    <message>
+        <source>Catalogue disponible pour cette session seulement.</source>
+        <translation>The catalog is only available for this session.</translation>
+    </message>
+    <message>
+        <source>Profils d’objectif Lensfun</source>
+        <translation>Lensfun Lens Profiles</translation>
+    </message>
+    <message>
+        <source>Fabricant, objectif ou monture</source>
+        <translation>Manufacturer, lens, or mount</translation>
+    </message>
+    <message>
+        <source>Profils rectilinéaires de &lt;a href="https://lensfun.github.io/"&gt;Lensfun&lt;/a&gt; · &lt;a href="https://creativecommons.org/licenses/by-sa/3.0/"&gt;CC BY-SA 3.0&lt;/a&gt;</source>
+        <translation>Rectilinear profiles by &lt;a href="https://lensfun.github.io/"&gt;Lensfun&lt;/a&gt; · &lt;a href="https://creativecommons.org/licenses/by-sa/3.0/"&gt;CC BY-SA 3.0&lt;/a&gt;</translation>
+    </message>
+</context>
+<context>
     <name>LensDialog</name>
+    <message>
+        <source>Rechercher dans le catalogue Lensfun. La photo et ses données EXIF restent sur cet ordinateur.</source>
+        <translation>Search the Lensfun catalog. The photo and its EXIF data stay on this computer.</translation>
+    </message>
+    <message>
+        <source>Ce profil Lensfun ne peut pas être appliqué.</source>
+        <translation>This Lensfun profile cannot be applied.</translation>
+    </message>
     <message>
         <source>Correction de l&apos;objectif</source>
         <translation>Lens Correction</translation>

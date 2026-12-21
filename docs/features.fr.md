@@ -1094,8 +1094,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `.lcp` rectilinéaire ou fisheye. Sélectionnez plusieurs fichiers pour les comparer. Filtrez les
   16 derniers profils locaux par fabricant, boîtier et objectif. La correction tient compte de la
   focale, de l’ouverture et de la distance du sujet si les EXIF et le profil les indiquent.
+  **Rechercher en ligne** télécharge le catalogue de [Lensfun](https://lensfun.github.io/) depuis GitHub.
+  La recherche par fabricant, objectif ou monture se fait sur cet ordinateur. La photo et ses données
+  EXIF restent locales. Les profils rectilinéaires du catalogue restent disponibles hors connexion.
+  Utilisez **Actualiser le catalogue** pour récupérer les mises à jour.
   Sous Personnalisé, réglez l’angle au cadran ou au clavier. Le menu Paramètres enregistre et
-  charge les réglages au format JSON avec le profil LCP, réévalué pour chaque photo.
+  charge les réglages au format JSON avec le profil LCP ou Lensfun, réévalué pour chaque photo.
   Sur un objet dynamique, double-cliquez sur le filtre pour le modifier. Les actions et les fichiers
   Imagine conservent une copie du profil qui reste utilisable si vous déplacez le fichier LCP.
 - Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)

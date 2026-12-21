@@ -72,7 +72,8 @@ std::array<double, 2> LensModel::map(std::array<double, 2> p, Rect f) const
         return {cx + dx * focal[0] * factor, cy + dy * focal[1] * factor};
     }
     const double r2 = x * x + y * y;
-    const double k = 1 + r2 * (radial[0] + r2 * (radial[1] + r2 * radial[2]));
+    double k = 1 + r2 * (radial[0] + r2 * (radial[1] + r2 * radial[2]));
+    if (oddRadial[0] || oddRadial[1]) k += std::sqrt(r2) * (oddRadial[0] + r2 * oddRadial[1]);
     const auto [a, b] = tangential;
     return {cx + d * focal[0] * scale * (x * k + 2 * a * x * y + b * (r2 + 2 * x * x)),
             cy + d * focal[1] * scale * (y * k + 2 * b * x * y + a * (r2 + 2 * y * y))};
@@ -88,6 +89,7 @@ LensModel blendModels(const LensModel& a, const LensModel& b, double t)
     mix(out.focal, b.focal);
     mix(out.center, b.center);
     mix(out.radial, b.radial);
+    mix(out.oddRadial, b.oddRadial);
     mix(out.tangential, b.tangential);
     out.scale = std::lerp(a.scale, b.scale, t);
     return out;
@@ -160,6 +162,8 @@ LensMap::LensMap(const LensCorrection& lc, Rect frame)
     const LensProfile prof = lc.profile.value_or(LensProfile{});
     frame_ = frame;
     models_ = prof.models;
+    for (auto& m : models_)
+        if (m && m->halfDiagonal) m->focal.fill(r_ / std::max({1, frame.w, frame.h}));
     const bool d = lc.correctDistortion;
     if (lc.correctCa && models_[GreenModel]) models_[GeometryModel] = models_[GreenModel];
     if (!d) models_[GeometryModel].reset();
@@ -218,7 +222,11 @@ std::optional<LensSample> LensMap::sample(double x, double y) const
     if (const auto& m = models_[VignetteModel]) {
         const double q = m->radiusSquared(s.p, frame_);
         const auto [a, b, c] = m->radial;
-        s.gain /= static_cast<float>(std::max(.05, 1 + q * (a + q * (b + q * c))));
+        const double response = 1 + q * (a + q * (b + q * c));
+        // Certaines courbes Lensfun passent sous zéro hors du cercle utile.
+        // Dans cette zone, le bord reste noir au lieu d'être amplifié vingt fois.
+        if (m->halfDiagonal && response <= 0) s.gain = 0;
+        else s.gain /= static_cast<float>(std::max(.05, response));
     }
     for (double v : {s.p[0], s.p[1], s.pr[0], s.pr[1], s.pb[0], s.pb[1]})
         if (!std::isfinite(v) || std::abs(v) > 1e9) return std::nullopt;

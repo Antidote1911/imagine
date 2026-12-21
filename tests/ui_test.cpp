@@ -55,6 +55,7 @@
 #include <QColorSpace>
 #include "lensbatch.h"
 #include "lensprofile.h"
+#include "lensfun.h"
 #include "lensdialog.h"
 #include <numbers>
 #include "printdialog.h"
@@ -23462,6 +23463,128 @@ private slots:
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
         });
         QVERIFY(!w.openFile(q.fileName(), QStringLiteral("pcx")));
+    }
+
+    void lensfunProfiles()
+    {
+        const QByteArray database = R"(<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">
+            <lensdatabase version="2">
+              <lens><maker>ABC</maker><model>Essai 12-24 mm</model><model lang="en">Other</model>
+                <mount>XL</mount><cropfactor>1.5</cropfactor><aspect-ratio>4:3</aspect-ratio>
+                <calibration>
+                  <distortion model="ptlens" focal="12" b="-0.1"/>
+                  <distortion model="poly5" focal="24" k1="-0.01" k2="0.001"/>
+                  <vignetting model="pa" focal="12" aperture="4" distance="10" k1="-0.2" k2="0" k3="0"/>
+                  <tca model="poly3" focal="12" vr="1.001" vb="0.998"/>
+                </calibration>
+              </lens>
+              <lens><maker>XYZ</maker><model>Autre 35 mm</model><cropfactor>1</cropfactor>
+                <calibration><distortion model="poly3" focal="35" k1="-0.04"/></calibration></lens>
+              <lens><model>Fisheye</model><type>fisheye</type><cropfactor>1</cropfactor>
+                <calibration><distortion model="poly3" focal="12" k1="-0.2"/></calibration></lens>
+            </lensdatabase>)";
+        const auto archive = [](const QByteArray& data) {
+            img::ZipWriter zip;
+            zip.add("lensfun-master/data/db/test.xml", {data.begin(), data.end()});
+            zip.add("lensfun-master/tests/other.xml", {'x'});
+            const auto bytes = zip.finish();
+            return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()));
+        };
+        const auto bytes = archive(database);
+        const auto entries = lensfun::catalog(bytes);
+        QCOMPARE(entries.size(), size_t(2));
+        QCOMPARE(entries[0].model, QStringLiteral("Essai 12-24 mm"));
+        QCOMPARE(entries[0].mounts, QStringList{"XL"});
+        QVERIFY(lensfun::catalog(bytes.first(40)).empty());
+        QVERIFY(lensfun::catalog(archive("<!DOCTYPE x [<!ENTITY x 'test'>]><lensdatabase/>")).empty());
+        const auto xml = entries.front().xml;
+        QVERIFY(xml.contains("CC BY-SA 3.0"));
+        QVERIFY(!readLensProfile(QByteArray(xml).replace("-0.1", "nan")));
+        QVERIFY(!readLensProfile(QByteArray(xml).replace("1.5</cropfactor>", "0</cropfactor>")));
+        img::CameraInfo camera;
+        camera.focal = 12;
+        camera.focal35 = 18;
+        camera.fNumber = 4;
+        img::LensCorrection c;
+        c.profile = readLensProfile(xml, camera);
+        QVERIFY(c.profile && c.profile->make == "ABC" && c.profile->lens == "Essai 12-24 mm");
+        const auto sample = img::LensMap(c, {0, 0, 400, 300}).sample(200, 300);
+        QVERIFY(sample);
+        const double radius = 150 * (1. - .1 / std::pow(1.1, 3));
+        QVERIFY(std::abs(sample->p[1] - (150 + radius)) < 1e-6);
+        QVERIFY(std::abs(sample->pr[1] - (150 + radius * 1.001)) < 1e-6);
+        QVERIFY(std::abs(sample->pb[1] - (150 + radius * .998)) < 1e-6);
+        QVERIFY(std::abs(sample->gain - 1. / (1. - .2 * std::pow(radius / 250, 2))) < 1e-5);
+        // Hors du cercle utile, une courbe de réponse négative donne du noir.
+        c.profile = readLensProfile(QByteArray(xml).replace("-0.2", "-2"), camera);
+        c.correctDistortion = false;
+        const auto corner = img::LensMap(c, {0, 0, 400, 300}).sample(0, 0);
+        QVERIFY(corner && corner->gain == 0);
+        LensPreset preset;
+        preset.xml = xml;
+        camera.focal = 24;
+        camera.focal35 = 36;
+        const auto back = decodeLensPreset(encodeLensPreset(preset), camera);
+        QVERIFY(back && back->xml == xml && back->correction.profile);
+        const auto zoomed = img::LensMap(back->correction, {0, 0, 300, 400}).sample(300, 200);
+        QVERIFY(zoomed && std::abs(zoomed->p[0] - (150 + 150 * .991)) < 1e-6);
+
+        // Le cache de test suffit : aucun accès au réseau pour ces contrôles.
+        QVERIFY(QStandardPaths::isTestModeEnabled());
+        const auto path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        QVERIFY(!path.isEmpty() && QDir().mkpath(path));
+        QFile cache(QDir(path).filePath("lensfun.zip"));
+        QTemporaryDir bak;
+        QVERIFY(bak.isValid());
+        const auto saved = bak.filePath("ancien.zip");
+        if (cache.exists()) QVERIFY(QFile::rename(cache.fileName(), saved));
+        const auto cleanup = qScopeGuard([&] {
+            cache.remove();
+            if (QFileInfo::exists(saved)) QFile::rename(saved, cache.fileName());
+        });
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        QCOMPARE(cache.write(bytes), bytes.size());
+        cache.close();
+
+        MainWindow w;
+        w.show();
+        auto* s = w.newDocument(120, 80, false)->session();
+        s->doc().activeLayer()->pixels.fillRect(s->doc().bounds(), {80, 120, 150, 255});
+        s->notifyPixels(QRect(0, 0, 120, 80));
+        s->commit(QStringLiteral("Photo"));
+        auto* cmd = w.command(QStringLiteral("filter.lensCorrection"));
+        QTRY_VERIFY(cmd->isEnabled());
+        std::string capture;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = currentLensDialog();
+            if (!dlg) return;
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* online = dlg->findChild<QPushButton*>("lensOnline");
+            QVERIFY(online && online->isEnabled());
+            QTimer::singleShot(0, dlg, [&] {
+                auto* search = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!search) return;
+                const auto cancel = qScopeGuard([&] { if (search->isVisible()) search->reject(); });
+                auto* query = search->findChild<QLineEdit*>("lensQuery");
+                auto* list = search->findChild<QListWidget*>("lensMatches");
+                auto* use = search->findChild<QPushButton*>("lensUse");
+                QVERIFY(list && query && use);
+                QCOMPARE(list->count(), 2);
+                query->setText("inconnu");
+                QVERIFY(!use->isEnabled());
+                query->setText("abc XL 12-24");
+                QVERIFY(use->isEnabled() && list->currentItem()->text().contains("Essai"));
+                use->click();
+            });
+            online->click();
+            const auto settings = currentLensSettings();
+            QVERIFY(settings.profile && settings.profile->lens == "Essai 12-24 mm");
+            capture = captureLensCorrection();
+        });
+        cmd->trigger();
+        QVERIFY(!capture.empty());
+        QVERIFY(cache.remove());
+        QVERIFY(recordedLensCorrection({capture}));
     }
 
     void lensCalibration()

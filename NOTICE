@@ -215,3 +215,8 @@ Voir licenses/LICENSE-openjpeg.txt.
 bcdec 0.985, Copyright (c) 2022 Sergii Kudlai, licence MIT.
 Lecture des blocs BC6H et BC7 des textures DDS. Source : https://github.com/iOrange/bcdec
 (révision 80859ed3b7afb1c527a2a99d70c61457bea72d0c). Voir licenses/LICENSE-bcdec.txt.
+
+Profils d’objectif Lensfun, contributeurs de Lensfun, licence CC BY-SA 3.0
+(https://creativecommons.org/licenses/by-sa/3.0/). Le catalogue se télécharge à la demande depuis
+https://github.com/lensfun/lensfun/tree/master/data/db. Imagine extrait les données de calibration
+des profils rectilinéaires choisis et conserve leur provenance et leur licence dans les préréglages.

@@ -1,5 +1,6 @@
 #include "lensdialog.h"
 #include "lensprofile.h"
+#include "lenssearch.h"
 #include "angledial.h"
 #include <QFileDialog>
 #include <QFileInfo>
@@ -577,7 +578,18 @@ LensDialog::LensDialog(QWidget* parent, Session* session, const img::Plane& targ
     });
     profLayout->addWidget(load);
     auto* online = new QPushButton(tr("Rechercher en ligne"));
-    online->setEnabled(false);
+    online->setObjectName("lensOnline");
+    online->setToolTip(tr("Rechercher dans le catalogue Lensfun. La photo et ses données EXIF restent sur cet ordinateur."));
+    connect(online, &QPushButton::clicked, this, [this, addProfile] {
+        const auto xml = lensfun::choose(this, camera_);
+        if (xml.isEmpty()) return;
+        const auto p = readLensProfile(xml, camera_);
+        if (!p) {
+            QMessageBox::warning(this, windowTitle(), tr("Ce profil Lensfun ne peut pas être appliqué."));
+            return;
+        }
+        selectProfile(addProfile(*p, 0, xml));
+    });
     profLayout->addWidget(online);
     autoLayout->addWidget(profBox, 1);
     tabs->addTab(autoPage, tr("Correction automatique"));
@@ -853,6 +865,10 @@ std::string LensDialog::capture() const
     if (!p.xml.isEmpty() && profiles_->currentRow() > 0) {
         const auto& camera = available_[size_t(profiles_->currentRow() - 1)].calibration;
         json["focal"] = camera.focal > 0 ? camera.focal : camera.focal35;
+        if (p.xml.startsWith("<lens ")) {
+            json["focal"] = camera.focal;
+            json["focal35"] = camera.focal35;
+        }
         json["fNumber"] = camera.fNumber;
         json["distance"] = std::min(camera.subjectDistance, 1.e9);
     }
@@ -868,6 +884,7 @@ std::optional<LensPreset> recordedPreset(const std::vector<std::string>& values,
     if (scale < 50 || scale > 500) return {};
     img::CameraInfo source;
     source.focal = info["focal"].toDouble();
+    source.focal35 = info["focal35"].toDouble();
     source.fNumber = info["fNumber"].toDouble();
     source.subjectDistance = info["distance"].toDouble();
     auto p = decodeLensPreset(json, source);

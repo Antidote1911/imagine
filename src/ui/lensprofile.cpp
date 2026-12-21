@@ -1,4 +1,5 @@
 #include "lensprofile.h"
+#include "lensfun.h"
 #include "core/heiffile.h"
 #include "rawopen.h"
 #include <QFile>
@@ -182,6 +183,7 @@ img::LensCalibrations readLensCalibrations(const QByteArray& data)
 
 std::optional<img::LensProfile> readLensProfile(const QByteArray& data, const img::CameraInfo& camera)
 {
+    if (data.startsWith("<lens ")) return lensfun::profile(data, camera);
     return img::interpolateLens(readLensCalibrations(data), camera.focal > 0 ? camera.focal : camera.focal35, camera.fNumber, camera.subjectDistance);
 }
 

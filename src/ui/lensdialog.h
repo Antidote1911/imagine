@@ -13,7 +13,7 @@ class QDialog;
 
 std::optional<LastFilter> runLensCorrection(QWidget* parent, Session* session);
 
-// Le préréglage complet comprend le profil LCP. La reconstruction ne consulte aucun fichier.
+// Le préréglage complet comprend le profil LCP ou Lensfun. La reconstruction ne consulte aucun fichier.
 std::string captureLensCorrection();
 bool restoreLensCorrection(const std::vector<std::string>& values);
 std::optional<FilterFn> recordedLensCorrection(const std::vector<std::string>& values);

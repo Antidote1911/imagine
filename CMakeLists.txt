@@ -351,6 +351,8 @@ add_library(imagine_ui STATIC
     src/ui/wideangledialog.h src/ui/wideangledialog.cpp
     src/ui/vanishingdialog.h src/ui/vanishingdialog.cpp
     src/ui/lensprofile.h src/ui/lensprofile.cpp
+    src/ui/lensfun.h src/ui/lensfun.cpp
+    src/ui/lenssearch.h src/ui/lenssearch.cpp
     src/ui/rawopen.h src/ui/rawopen.cpp
     src/ui/camerarawdialog.h src/ui/camerarawdialog.cpp src/ui/camerarawview.h src/ui/camerarawview.cpp
     src/ui/lensbatch.h src/ui/lensbatch.cpp

@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 66
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 67
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Correction de l’objectif.**
+**Prochain point photo — Correction de l’objectif par lots.**
 
-- [ ] Rendre la recherche de profils en ligne utilisable depuis le filtre, en
-      conservant le chargement des profils LCP locaux.
+- [ ] Permettre de choisir un profil Lensfun dans l’automatisation et le
+      recalculer pour chaque photo, même hors connexion.
 
 ### Depuis la version 0.30.0
+
+- [x] Filtre › Correction de l’objectif › Rechercher en ligne. Catalogue Lensfun
+      consultable hors connexion après le premier téléchargement. Essais en série 67.
 
 - [x] Textures cubiques DDS et tableaux DX10. Un calque nommé par face ou
       texture, dans l’ordre du fichier. Vérifications en série 66.
@@ -490,9 +493,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 #### Correction, sélection et effets
 
-- [ ] Correction de l’objectif. La recherche en ligne reste à faire. Sans EXIF, Imagine prend la plus
+- [x] Correction de l’objectif. Recherche des profils rectilinéaires dans le catalogue Lensfun.
+- [ ] Sans EXIF, Imagine prend la plus
       courte focale, la plus grande ouverture et la plus grande distance mesurées. Pour garder la correction
-      comme filtre dynamique avec son profil LCP, enregistrer en Imagine. Le PSD ne conserve que le rendu.
+      comme filtre dynamique avec son profil LCP ou Lensfun, enregistrer en Imagine. Le PSD ne conserve que le rendu.
 - [ ] Sélection › Ciel : Photoshop emploie un modèle appris ; Imagine suit PhotoCraft (vraisemblance de couleur et de
       texture, croissance depuis le haut, mélange de gaussiennes, filtre guidé), toujours sur l'image fusionnée
 - [x] Zone de mise au point. Sept affichages, raccourcis et pinceaux d’ajout et de soustraction sur l’image.
@@ -4045,6 +4049,24 @@ L’écriture DDS reste limitée à une texture 2D.
   ces 95 fichiers, les noms, l’ordre, la visibilité et les pixels correspondent.
 - Les tests vérifient les décalages entre les faces en BC1 et BC4, les tableaux de
   deux cubes, les dimensions impaires, les niveaux de mip et les données tronquées.
+
+**Série 67.** Filtre › Correction de l’objectif › Rechercher en ligne. Le premier
+accès télécharge le catalogue Lensfun depuis GitHub. La recherche par fabricant,
+objectif ou monture se fait localement, sans envoyer la photo ni les EXIF.
+Les profils rectilinéaires choisis sont conservés avec les préréglages et les actions.
+
+- Le catalogue du 21 décembre 2026 contient 1 512 profils rectilinéaires avec
+  des mesures de distorsion. Le téléchargement réel et la réouverture dans un
+  environnement sans accès au réseau retrouvent le Canon EF-S 10–22 mm.
+- La comparaison avec Lensfun 0.3.99 porte sur les 1 334 références dont le nom
+  correspond sans ambiguïté. Aux focales mesurées, les écarts restent inférieurs
+  à 0,001 pixel sur 117 820 points de géométrie et 62 120 positions de couleur.
+  Pour le Tamron 35–70 mm, le banc sélectionne explicitement les deux mesures
+  PTLens mêlées au modèle poly3 dans la même fiche.
+- Les 103 660 mesures de vignetage concordent à 0,00003 près après limitation du
+  gain à 20. Une courbe négative en dehors du cercle utile laisse le bord noir.
+  Entre les mesures, Imagine conserve son interpolation par focale, ouverture
+  et distance. Les profils fisheye locaux restent accessibles au format LCP.
 
 ### PSD et PSB, ce qui reste
 

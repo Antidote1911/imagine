@@ -31,6 +31,10 @@ struct LensModel {
     std::array<double, 3> radial{};
     double scale = 1;
     bool fisheye = false;
+    // Lensfun fournit aussi des termes en r et r³. Ses mesures sont ramenées à
+    // la demi-diagonale, puis converties dans le repère du cadre par LensMap.
+    std::array<double, 2> oddRadial{};
+    bool halfDiagonal = false;
     double radiusSquared(std::array<double, 2> p, Rect frame) const;
     std::array<double, 2> map(std::array<double, 2> p, Rect frame) const;
 };
