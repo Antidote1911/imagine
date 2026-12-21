@@ -19717,6 +19717,77 @@ static void testPsdSmartFilters()
             const auto item = itemOf({half});
             CHECK(item && item->obj("Fltr")->enumValue("ScrT") == codes[i]);
         }
+        // Photoshop 28.1, série 34. La direction peut avoir deux types.
+        // Le nom long de SprS désigne aussi la séparation des couleurs.
+        for (const auto* code : {"GraP", "separationSetup"}) {
+            const bool pen = std::string_view(code) == "GraP";
+            for (const auto* type : {"SDir", "StrD", "strokeDirection", "strokeDirectionType"}) {
+                psd::Descriptor fx("GEfc");
+                fx.with("GEfk", psd::Value::enumeration("GEft", code))
+                    .with("strokeLength", psd::Value::integer(9))
+                    .with(pen ? "lightDark" : "SprR", psd::Value::integer(7))
+                    .with("strokeDirection", psd::Value::enumeration(type, "strokeDirLeftDiag"));
+                psd::Descriptor item("filterFX");
+                item.with("filter", psd::Value::obj(fx));
+                const auto effect = psd::filterFromItem(item);
+                const auto stack = gallery::recorded(effect.values);
+                CHECK(stack.size() == 1 && stack[0].filter == gallery::find(pen ? "graphicPen" : "sprayedStrokes"));
+                CHECK(stack.size() == 1 && stack[0].choice("strokeDirection") == "leftDiagonal");
+                const auto canonical = psd::filterToItem(effect);
+                CHECK(canonical && canonical->obj("Fltr") && canonical->obj("Fltr")->enumValue("SDir") == "SDLD");
+                fx.set("strokeDirection", psd::Value::enumeration("brushType", "strokeDirLeftDiag"));
+                item.set("filter", psd::Value::obj(fx));
+                CHECK(psd::filterFromItem(item).command == "psd.unsupportedFilter");
+            }
+        }
+        // Des noms longs de quatre lettres restent des chaînes. Le code
+        // Grn renvoie « grain », y compris dans un triplet de couleur.
+        {
+            using psd::Descriptor;
+            using psd::Value;
+            Descriptor rgb("RGBColor");
+            rgb.with("red", Value::dbl(214)).with("grain", Value::dbl(90)).with("blue", Value::dbl(37));
+            Descriptor glow("GEfc"), pattern("GEfc"), stack("GEfc"), item("filterFX");
+            glow.with("GEfk", Value::enumeration("GEft", "neonGlow")).with("size", Value::integer(-13))
+                .with("brightness", Value::integer(28)).with("color", Value::obj(rgb));
+            pattern.with("GEfk", Value::enumeration("GEft", "halftoneScreen")).with("halftoneSize", Value::integer(4))
+                .with("center", Value::integer(35)).with("screenType", Value::enumeration("screenType", "scratchDisks"))
+                .with("GELv", Value::boolean(false));
+            stack.with("GEfs", Value::listOf({Value::obj(glow), Value::obj(pattern)}));
+            item.with("filter", Value::obj(stack)).with("foregroundColor", Value::obj(rgb));
+            psd::Writer bytes;
+            psd::writeDescriptor(bytes, item);
+            const std::string data(bytes.out.begin(), bytes.out.end());
+            CHECK(data.find(std::string("\x00\x00\x00\x04" "size", 8)) != std::string::npos);
+            CHECK(data.find(std::string("\x00\x00\x00\x04" "blue", 8)) != std::string::npos);
+            psd::Reader reader(bytes.out);
+            auto result = gallery::recorded(psd::filterFromItem(psd::readDescriptor(reader)).values);
+            CHECK(result.size() == 2);
+            if (result.size() == 2) {
+                CHECK(result[0].get("glowSize") == -13 && result[0].get("glowBrightness") == 28);
+                CHECK((result[0].color == psd::Rgb{214.f / 255, 90.f / 255, 37.f / 255}));
+                CHECK(result[1].foreground == result[0].color);
+                CHECK(!result[1].visible && result[1].choice("patternType") == "dot" && result[1].get("contrast") == 35);
+            }
+            const auto preserve = [&](const Descriptor& invalid) {
+                const auto kept = psd::filterFromItem(invalid);
+                CHECK(kept.command == "psd.unsupportedFilter");
+                const auto back = psd::filterToItem(kept);
+                psd::Writer before, after;
+                psd::writeDescriptor(before, invalid);
+                if (back) psd::writeDescriptor(after, *back);
+                CHECK(before.out == after.out);
+            };
+            auto duplicate = item;
+            duplicate.with("Fltr", Value::obj(stack));
+            preserve(duplicate);
+            duplicate = item;
+            duplicate.with("FrgC", Value::obj(rgb));
+            preserve(duplicate);
+            glow.with("Sz  ", Value::integer(6));
+            item.set("filter", Value::obj(glow));
+            preserve(item);
+        }
         // Les anciens fichiers Imagine partageaient ces clés avec Pinceau
         // à sec et Crayon Conté. Photoshop les ignore dans les deux autres effets.
         auto daubs = gallery::makeEffect(gallery::find("paintDaubs"));

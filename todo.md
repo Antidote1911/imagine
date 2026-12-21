@@ -208,6 +208,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       et de 15,71 à 7,47 sur les transitions franches. La pile Chrome puis points passe de 6,16
       à 5,85. Les cinq filtres dynamiques conservent leurs paramètres et leur image lors des
       réexports PSD et PSB avant et après recalcul, y compris via le format Imagine.
+- [x] Galerie en PSD et PSB. Lecture des identifiants longs et des deux types de direction
+      de Plume calligraphique et Aérographe. Les 47 effets restent modifiables en série 34.
 - [x] Masques et styles. Six densités de masque vectoriel et seize variantes d’ombre et de contour
       relues et réexportées en PSD et PSB. À 60 % de densité, le nombre de pixels différents de
       Photoshop passe de 35 028 à 879 sur 164 673. Pour le contour de 18 px, il passe de 3 461
@@ -3230,6 +3232,44 @@ Le filtre dynamique reste modifiable dans le document Imagine, le PSD et le PSB.
 28.1 relit les 7 niveaux et retrouve son PNG et son composite PSD initiaux au pixel près
 au retour à 4 niveaux avec le mode `dynamique` du banc de contrôle.
 
+**Série 34.** Identifiants de la Galerie de filtres. Photoshop 28.1 fournit un nom long
+réversible pour 178 des 183 codes interrogés. Les cinq clés de structure `GEfc`, `GEfs`,
+`GEfk`, `GEft` et `GELv` restent des codes à quatre caractères. Interpréter les noms dans
+leur contexte. Par exemple, `colorPalette` désigne Crayon de couleur, `numberOfLayers`
+le nombre de niveaux de Découpage et `scratchDisks` les points du Motif de demi-teintes.
+Les chaînes `size` et `blue` gardent leur longueur explicite de quatre octets. Avec une
+longueur nulle, Photoshop relit `size` comme un code différent de `Sz  `.
+
+```bash
+banc="$outil/mesures/identifiants"
+serie="$sortie/identifiants"
+mkdir -p "$serie"
+"$banc/lecture/banc" galerie "$outil/mesures/contours-decoupage/pente.png" "$serie/natif"
+"$banc/directions/banc" galerie "$outil/mesures/esquisses/textures.png" "$serie/directions"
+"$banc/mesurer" "$serie" directions directions
+"$banc/mesurer" "$serie"
+for f in codes.psd codes.psb noms.psd noms.psb
+do
+    "$banc/pile-banc/banc" galerie "$serie/piles/$f" "$serie/retour-$f" || break
+    cmp "$serie/retour-codes.psd/rapport.txt" "$serie/retour-$f/rapport.txt" || break
+    magick compare -metric AE "$serie/retour-codes.psd/rendu.png" "$serie/retour-$f/rendu.png" null: || break
+done
+"$banc/mesurer" "$serie" "$serie"/retour-*/retour.psd
+```
+
+Deux essais d’ouverture successive sous Wine se sont arrêtés après le premier fichier.
+Exécuter chaque pile dans une session isolée. Les 47 effets sont présents et seul Découpage
+est visible. Les quatre journaux des réglages et les quatre rendus sont identiques. Imagine
+retrouve aussi les réglages et les pixels après réenregistrement des quatre piles dans
+Photoshop, puis passage par les formats Imagine, PSD et PSB.
+
+Sur les 47 PSD individuels de Photoshop, 45 étaient modifiables avant ce travail et les 47
+le sont maintenant. Les 94 variantes PSD et PSB à noms longs conservent leurs réglages et
+leur rendu. Dans Plume calligraphique et Aérographe, les quatre directions sont reconnues
+avec les deux types `SDir` et `StrD`. Sur les 16 rendus, le plus faible contraste entre
+pixels voisins suit toujours la direction demandée. Les codes courts restent la forme
+d’écriture habituelle. Un paramètre inconnu ou en double conserve la pile en lecture seule.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3265,8 +3305,8 @@ au retour à 4 niveaux avec le mode `dynamique` du banc de contrôle.
       Chrome puis points sont vérifiés en série 24.
 - [ ] Vérifier les bords lissés sur d’autres formes. L’écart maximal atteint encore 9 sur 255
       pour le masque vectoriel à 100 % et 8 pour le contour de 70 px.
-- [ ] Vérifier les variantes des identifiants de la galerie en PSD et PSB. Les extensions Imagine
-      ne sont modifiables que dans Imagine.
+- [x] Galerie en PSD et PSB. Les codes courts et noms longs sont vérifiés en série 34.
+      Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
 - [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
       Le format propre aux cadres de Photoshop reste à identifier.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.

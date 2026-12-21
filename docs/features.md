@@ -846,7 +846,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   enable **Show all Filter Gallery groups and names**. Each entry opens one effect with its
   last settings. The **Filter Gallery…** command remembers its own stack separately.
   Imagine reads and writes all 47 effects in PSD and PSB files, including settings, shared colors,
-  order and visibility. An unknown option keeps the entire stack intact and read-only.
+  order and visibility. Effects remain editable with Photoshop’s short codes and long names,
+  including all four directions in Graphic Pen and Sprayed Strokes. If a setting is unknown
+  or appears twice, Imagine keeps the entire stack intact and read-only.
   In Texturizer, Underpainting, Rough Pastels, Conté Crayon and Glass, **Load Texture…** uses
   an image, including a PSD or PSB, as a height map. Imagine embeds a grayscale copy in each
   effect layer and treats transparency as middle gray. Images over 512 px on the longest side

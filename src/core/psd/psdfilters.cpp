@@ -162,6 +162,14 @@ std::optional<std::string> extra(const SmartFilter& f, std::string_view key)
 }
 
 // « #aarrggbb » ↔ RGBC
+std::string rgbText(const Rgb& c)
+{
+    char b[16];
+    std::snprintf(b, sizeof b, "#ff%02x%02x%02x", static_cast<unsigned>(std::lround(std::clamp(c[0], 0.f, 1.f) * 255)),
+                  static_cast<unsigned>(std::lround(std::clamp(c[1], 0.f, 1.f) * 255)), static_cast<unsigned>(std::lround(std::clamp(c[2], 0.f, 1.f) * 255)));
+    return b;
+}
+
 std::optional<std::string> colorText(const Descriptor& item, const char* key, bool strict)
 {
     const Descriptor* d = item.obj(key);
@@ -175,10 +183,7 @@ std::optional<std::string> colorText(const Descriptor& item, const char* key, bo
     }
     const auto c = colorFromDesc(*d, nullptr);
     if (!c) return std::nullopt;
-    char b[16];
-    std::snprintf(b, sizeof b, "#ff%02x%02x%02x", static_cast<unsigned>(std::lround(std::clamp((*c)[0], 0.f, 1.f) * 255)),
-                  static_cast<unsigned>(std::lround(std::clamp((*c)[1], 0.f, 1.f) * 255)), static_cast<unsigned>(std::lround(std::clamp((*c)[2], 0.f, 1.f) * 255)));
-    return b;
+    return rgbText(*c);
 }
 
 Value colorValue(const std::optional<std::string>& text, float usual)
@@ -926,6 +931,70 @@ const GallerySpec kGallerySpecs[] = {
     {"texturizer", "Txtz", {"TxtT", "Scln", "Rlf ", "LghD", "InvT"}},
 };
 
+// Les noms longs renvoyés par Photoshop 28.1 sont parfois ceux d'une autre
+// commande (ClrP, ScrD…). Ne les interpréter que dans leur champ de la
+// Galerie. Les noms identiques aux clés d'Imagine sont déjà lus directement.
+std::string_view galleryAlias(std::string_view code)
+{
+    static constexpr std::pair<std::string_view, std::string_view> aliases[] = {
+        {"BckC", "backgroundColor"}, {"BckL", "backgroundLayer"}, {"Bl  ", "blue"}, {"BlcL", "blackLevel"},
+        {"BrDR", "brushDarkRough"}, {"BrSm", "brushSimple"}, {"BrSp", "brushSparkle"}, {"BrbW", "brushWideBlurry"},
+        {"Brgh", "brightness"}, {"BrsL", "brushLightRough"}, {"BrsT", "brushType"}, {"BrsW", "brushWideSharp"},
+        {"ChAm", "charcoalAmount"}, {"Drkn", "darken"},
+        {"Clr ", "color"}, {"ClrP", "colorPalette"}, {"CntC", "centerCropMarks"}, {"Cntr", "center"},
+        {"Dstr", "distort"}, {"Fltr", "filter"}, {"FrgC", "foregroundColor"}, {"GrCn", "grainContrasty"},
+        {"GrSf", "grainSoft"}, {"GrSp", "grainSpeckle"}, {"GrSr", "grainSprinkles"}, {"GrSt", "grainStippled"},
+        {"Grn ", "grain"}, {"GrnC", "grainClumped"}, {"GrnE", "grainEnlarged"}, {"GrnH", "grainHorizontal"},
+        {"GrnR", "grainRegular"}, {"GrnV", "grainVertical"}, {"Grnt", "grainType"}, {"HlSz", "halftoneSize"},
+        {"HlfS", "halftoneScreen"}, {"Intn", "intensity"}, {"InvT", "invertTexture"},
+        {"LDBL", "lightDirBottomLeft"}, {"LDBR", "lightDirBottomRight"}, {"LDBt", "lightDirBottom"},
+        {"LDLf", "lightDirLeft"}, {"LDRg", "lightDirRight"}, {"LDTL", "lightDirTopLeft"},
+        {"LDTR", "lightDirTopRight"}, {"LDTp", "lightDirTop"}, {"LPBL", "lightPosBottomLeft"},
+        {"LPBr", "lightPosBottomRight"}, {"LPBt", "lightPosBottom"}, {"LPLf", "lightPosLeft"},
+        {"LPRg", "lightPosRight"}, {"LPTL", "lightPosTopLeft"}, {"LPTR", "lightPosTopRight"},
+        {"LPTp", "lightPosTop"}, {"LgDr", "lightDark"}, {"LghD", "lightDirection"}, {"LghP", "lightPosition"},
+        {"MscT", "mosaicPlugin"}, {"NmbL", "numberOfLayers"}, {"Pncl", "pencilEraser"}, {"RGBC", "RGBColor"},
+        {"Rd  ", "red"}, {"SDHz", "strokeDirHorizontal"}, {"SDLD", "strokeDirLeftDiag"},
+        {"SDRD", "strokeDirRightDiag"}, {"SDVt", "strokeDirVertical"}, {"SDir", "strokeDirection"},
+        {"ScrC", "screenCircle"}, {"ScrD", "scratchDisks"}, {"ScrL", "screenLine"}, {"ScrT", "screenType"},
+        {"ShdI", "shadingIntensity"}, {"Shrp", "sharpen"}, {"Smie", "sumie"}, {"SprS", "separationSetup"},
+        {"StrD", "strokeDirectionType"}, {"Strg", "strengthPlugin"}, {"Sz  ", "size"}, {"TxBl", "texTypeBlocks"},
+        {"TxBr", "texTypeBrick"}, {"TxBu", "texTypeBurlap"}, {"TxCa", "texTypeCanvas"}, {"TxFr", "texTypeFrosted"},
+        {"TxSt", "texTypeSandstone"}, {"TxTL", "texTypeTinyLens"}, {"TxtC", "textClickPoint"},
+        {"TxtT", "textureType"}, {"WhtL", "whiteLevel"},
+    };
+    for (const auto& [key, name] : aliases)
+        if (key == code) return name;
+    return {};
+}
+
+bool galleryId(std::string_view id, std::string_view code)
+{
+    return id == code || (!id.empty() && id == galleryAlias(code));
+}
+
+const Value* galleryValue(const Descriptor& d, std::string_view code)
+{
+    if (const auto* v = d.get(code)) return v;
+    const auto alias = galleryAlias(code);
+    return alias.empty() ? nullptr : d.get(alias);
+}
+
+std::optional<Rgb> galleryColor(const Descriptor& d)
+{
+    if (!galleryId(d.classId, "RGBC") || d.get("redFloat")) return colorFromDesc(d, nullptr);
+    Rgb rgb{};
+    size_t i = 0;
+    for (const auto code : {"Rd  ", "Grn ", "Bl  "}) {
+        const auto* v = galleryValue(d, code);
+        if (!v || !v->isNumber() || (d.get(code) && d.get(galleryAlias(code)))) return {};
+        const float value = static_cast<float>(v->number / 255);
+        if (!std::isfinite(value)) return {};
+        rgb[i++] = value;
+    }
+    return rgb;
+}
+
 struct GalleryChoices {
     const char* type;
     std::vector<std::string_view> codes;
@@ -977,7 +1046,9 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* l
     const auto* visible = d.get("GELv");
     if (d.classId != "GEfc" || !filter || filter->type != Value::Type::Enum || filter->text != "GEft" ||
         (visible && visible->type != Value::Type::Boolean)) return {};
-    const auto* spec = std::find_if(std::begin(kGallerySpecs), std::end(kGallerySpecs), [&](const auto& s) { return filter->id == s.code || filter->id == s.name; });
+    const auto* spec = std::find_if(std::begin(kGallerySpecs), std::end(kGallerySpecs), [&](const auto& s) {
+        return filter->id == s.name || galleryId(filter->id, s.code);
+    });
     if (spec == std::end(kGallerySpecs)) return {};
     const int index = gallery::find(spec->name);
     if (index < 0) return {};
@@ -988,10 +1059,10 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* l
     size_t read = 1 + bool(visible);
     // Chaque Néon possède sa couleur, même dans une pile qui partage
     // l'encre et le papier. Les anciens fichiers Imagine ne la précisent pas.
-    if (gallery::filters()[size_t(index)].glow && d.get("Clr ")) {
-        const auto* color = d.obj("Clr ");
-        if (!color || color->classId != "RGBC" || color->items.size() != 3) return {};
-        const auto rgb = colorFromDesc(*color, nullptr);
+    if (const auto* ink = galleryValue(d, "Clr "); gallery::filters()[size_t(index)].glow && ink) {
+        const auto* color = ink->desc();
+        if (!color || !galleryId(color->classId, "RGBC") || color->items.size() != 3) return {};
+        const auto rgb = galleryColor(*color);
         if (!rgb || !std::all_of(rgb->begin(), rgb->end(), [](float v) { return v >= 0 && v <= 1; })) return {};
         e.color = *rgb;
         ++read;
@@ -1001,8 +1072,9 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* l
         auto key = spec->fields[i];
         // Photoshop ignore LghP pour Bas-relief. Les anciens fichiers Imagine
         // utilisent pourtant cette clé de Plâtre et les valeurs LP correspondantes.
-        if (key == "LghD" && e.filter == gallery::find("basRelief") && !d.get(key) && d.get("LghP")) key = "LghP";
-        const Value* v = d.get(key);
+        if (key == "LghD" && e.filter == gallery::find("basRelief") && !galleryValue(d, key) && galleryValue(d, "LghP"))
+            key = "LghP";
+        const Value* v = galleryValue(d, key);
         // Les anciens PSD d'Imagine ont repris les clés de Pinceau à sec
         // et de Crayon Conté. Ne les accepter que pour les effets concernés.
         if (!v && key == "Sz  " && std::string_view(spec->code) == "PntD") v = d.get("BrsS");
@@ -1011,19 +1083,21 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* l
             if (key == "WhtL") v = d.get("BckL");
         }
         if (!v) v = d.get(p.key);
-        if (!v && p.key == "darkness") v = d.get("darken");
         if (!v && std::string_view(spec->code) == "Chrm") continue;
         if (!v) return {};
         ++read;
         if (p.kind == gallery::ParamKind::Choice) {
-            if (linked && key == "TxtT" && v == d.get("TxtT") && v->type == Value::Type::Path) {
+            if (linked && key == "TxtT" && v == galleryValue(d, "TxtT") && v->type == Value::Type::Path) {
                 *linked = textureName(v->raw);
                 if (linked->empty() || d.get("imagineTexture")) return {};
                 continue;
             }
             const auto choices = galleryChoices(key, p);
-            if (v->type != Value::Type::Enum || v->text != choices.type || choices.codes.size() != p.choices.size()) return {};
-            const auto at = std::find(choices.codes.begin(), choices.codes.end(), v->id);
+            // Plume calligraphique et Aérographe acceptent les types StrD
+            // et SDir pour la même série de quatre directions.
+            if (v->type != Value::Type::Enum || choices.codes.size() != p.choices.size()) return {};
+            if (!galleryId(v->text, choices.type) && !(key == "SDir" && galleryId(v->text, "SDir"))) return {};
+            const auto at = std::find_if(choices.codes.begin(), choices.codes.end(), [&](auto code) { return galleryId(v->id, code); });
             if (at == choices.codes.end()) return {};
             e.set(p.key, float(at - choices.codes.begin()));
         } else {
@@ -1047,8 +1121,12 @@ std::optional<gallery::Effect> galleryEffect(const Descriptor& d, std::string* l
     return e;
 }
 
-std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, const Descriptor& d, PendingGallery* pending = nullptr)
+std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, PendingGallery* pending = nullptr)
 {
+    const auto* filterField = galleryValue(item, "Fltr");
+    if (!filterField || !filterField->desc() || filterField->desc()->classId != "GEfc") return {};
+    if (item.get("Fltr") && item.get("filter")) return {};
+    const auto& d = *filterField->desc();
     std::vector<gallery::Effect> stack;
     const auto append = [&](const Descriptor& effect) {
         std::string name;
@@ -1067,13 +1145,14 @@ std::optional<std::vector<std::string>> galleryFields(const Descriptor& item, co
     }
     std::vector<std::string> values{"-", {}};
     for (const auto key : {"FrgC", "BckC"}) {
-        const auto* color = item.obj(key);
-        if (!color) continue;
-        const auto rgb = colorFromDesc(*color, nullptr);
+        const auto* field = galleryValue(item, key);
+        if (!field) continue;
+        if (!field->desc() || (item.get(key) && item.get(galleryAlias(key)))) return {};
+        const auto rgb = galleryColor(*field->desc());
         if (!rgb) return {};
         const bool fg = std::string_view(key) == "FrgC";
         for (auto& e : stack) (fg ? e.foreground : e.background) = *rgb;
-        if (const auto text = colorText(item, key, false)) values.push_back((fg ? "x:fg=" : "x:bg=") + *text);
+        values.push_back((fg ? "x:fg=" : "x:bg=") + rgbText(*rgb));
     }
     values[1] = "l:" + std::to_string(stack.size() - 1) + "#" + gallery::encode(stack);
     return values;
@@ -1259,12 +1338,10 @@ SmartFilter filterFromItem(const Descriptor& item)
             }
         }
     }
-    if (d && d->classId == "GEfc") {
-        if (auto fields = galleryFields(item, *d)) {
-            f.command = kGallery;
-            f.values = std::move(*fields);
-            return f;
-        }
+    if (auto fields = galleryFields(item)) {
+        f.command = kGallery;
+        f.values = std::move(*fields);
+        return f;
     }
     if (d && d->classId == "LnsF") {
         if (auto fields = flareFields(*d)) {
@@ -1395,10 +1472,9 @@ std::optional<PendingGallery> pendingGallery(const SmartFilter& f)
 {
     if (f.command != kUnsupported) return {};
     const auto item = filterToItem(f);
-    const auto* d = item ? item->obj("Fltr") : nullptr;
-    if (!d || d->classId != "GEfc") return {};
+    if (!item) return {};
     PendingGallery result;
-    auto fields = galleryFields(*item, *d, &result);
+    auto fields = galleryFields(*item, &result);
     if (!fields || result.textures.empty()) return {};
     result.fields = std::move(*fields);
     return result;

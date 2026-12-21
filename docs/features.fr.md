@@ -932,7 +932,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Chaque entrée ouvre un effet seul et retrouve ses derniers réglages. La commande
   **Galerie de filtres…** garde sa pile séparément.
   Imagine relit et enregistre les 47 effets dans les PSD et PSB avec leurs paramètres, les couleurs de la pile,
-  leur ordre et leur visibilité. Une option inconnue conserve la pile complète en lecture seule.
+  leur ordre et leur visibilité. Les effets restent modifiables avec les codes courts et les noms
+  longs de Photoshop, y compris les quatre directions de Plume calligraphique et d’Aérographe.
+  Si un réglage est inconnu ou figure en double, Imagine conserve la pile complète en lecture seule.
   Dans Placage de texture, Sous-couche, Pastels, Crayon Conté et Verre, **Charger une texture…**
   utilise une image, y compris un PSD ou un PSB, comme relief. Imagine en incorpore une copie
   en niveaux de gris dans le filtre. La transparence correspond au gris moyen. Au-delà de 512 px
