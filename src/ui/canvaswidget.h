@@ -62,10 +62,7 @@ public:
     void setPixelAspect(double ratio, bool correction);
     double pixelAspect() const { return pixelAspect_; }
     double viewStretch() const { return aspectCorrection_ ? pixelAspect_ : 1.0; }
-    bool viewTransformed() const {
-        return viewAngle_ != 0 || viewStretch() != 1.0 || viewFlipped_ ||
-               (cropPending() && !tools_->crop.classic && (crop_.angle != 0 || !cropShift_.isNull()));
-    }
+    bool viewTransformed() const { return viewStretch() != 1.0 || !scrollAxesAligned(); }
     // Affichage › Symétrie axe horizontal : la vue en miroir (gauche-droite), les pixels ne changent pas
     bool viewFlipped() const { return viewFlipped_; }
     void setViewFlipped(bool on);
@@ -940,6 +937,10 @@ private:
     class QScrollBar* hbar_ = nullptr;
     class QScrollBar* vbar_ = nullptr;
     bool syncingBars_ = false;
+    bool scrollAxesAligned() const {
+        return viewAngle_ == 0 && !viewFlipped_ &&
+               !(cropPending() && !tools_->crop.classic && (crop_.angle != 0 || !cropShift_.isNull()));
+    }
     void updateScrollBars();
 public:
     QScrollBar* horizontalScrollBar() const { return hbar_; }

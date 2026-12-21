@@ -161,6 +161,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - **Taille écran** ajuste la vue au document tourné, y compris avec des pixels non carrés.
   **Remplir l’écran** garde les quatre coins de la vue dans l’image. Vous pouvez aussi ajuster
   les calques sélectionnés ou le plan de travail actif.
+  En vue droite, les barres de défilement suivent la largeur corrigée. Si vous déplacez
+  l’image au-delà de ses bords, une partie reste visible.
 - Dans **Préférences › Commandes améliorées**, le pincement pour zoomer est activé au départ.
   Cochez **Faire pivoter l’affichage avec le pavé tactile** pour tourner la vue à deux doigts.
   Les gestes disponibles dépendent du pilote. Le zoom conserve le point situé sous les doigts.

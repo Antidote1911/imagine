@@ -198,7 +198,7 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         connect(b, &QScrollBar::valueChanged, this, [this, b](int value) {
             if (syncingBars_) return;
             // La vue suit la barre : son bord gauche (haut) est à value pixels du bord de l'image
-            if (b == hbar_) offset_.setX(-value);
+            if (b == hbar_) offset_.setX(scrollAxesAligned() ? unrotate(QPointF(-value, 0)).x() : -value);
             else offset_.setY(-value);
             update();
             emit viewChanged();
@@ -379,10 +379,12 @@ void CanvasWidget::zoomToRect(const QRectF& box)
 
 void CanvasWidget::keepInEdges()
 {
-    if (viewTransformed()) return;
+    if (!scrollAxesAligned()) return;
     const int t = hbar_ ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this) : 0;
     const auto keep = [](double offset, double image, double view) { return std::clamp(offset, std::min(0.0, view - image), std::max(0.0, view - image)); };
-    offset_ = {keep(offset_.x(), session_->doc().width() * zoom_, width() - t), keep(offset_.y(), session_->doc().height() * zoom_, height() - t)};
+    const auto shown = viewRotation().map(offset_);
+    offset_ = unrotate({keep(shown.x(), session_->doc().width() * zoom_ * viewStretch(), width() - t),
+                        keep(shown.y(), session_->doc().height() * zoom_, height() - t)});
     update();
     emit viewChanged();
 }
@@ -1288,20 +1290,28 @@ void CanvasWidget::updateScrollBars()
     hbar_->raise();
     vbar_->raise();
     const img::Document& doc = session_->doc();
-    const QSizeF image(doc.width() * zoom_, doc.height() * zoom_);
+    // Les barres et les marges se mesurent en pixels d’écran. L’étirement se
+    // fait autour du centre de la vue, il déplace aussi le bord gauche.
+    const bool aligned = scrollAxesAligned();
+    const double stretch = aligned ? viewStretch() : 1.;
+    const QSizeF image(doc.width() * zoom_ * stretch, doc.height() * zoom_);
     const QSizeF view(width() - t, height() - t);
-    // Une image qui tient dans la vue y est centrée ; si elle dépasse sur un axe, elle défile sur les deux jusqu'à ce
-    // qu'il en reste 100 pixels visibles (pas quand l'affichage est tourné) (PhotoCraft)
-    const bool overflows = !viewTransformed() && (image.width() > view.width() || image.height() > view.height());
+    QPointF shown = aligned ? viewRotation().map(offset_) : offset_;
+    const bool overflows = aligned && (image.width() > view.width() || image.height() > view.height());
     const auto kept = [](double imageSize) { return std::min(100.0, imageSize); };
-    if (!viewTransformed() && view.width() > 0 && view.height() > 0) {
+    if (aligned && view.width() > 0 && view.height() > 0) {
         const auto constrain = [&](double offset, double imageSize, double viewSize) {
-            if (!overflows) return std::round((viewSize - imageSize) / 2);
+            if (!overflows) {
+                // Garder le point sous le centre lors d’un changement de format, si toute l’image reste visible.
+                if (stretch != 1. && offset >= 0 && offset + imageSize <= viewSize) return offset;
+                return std::round((viewSize - imageSize) / 2);
+            }
             return std::clamp(offset, kept(imageSize) - imageSize, std::max(kept(imageSize) - imageSize, viewSize - kept(imageSize)));
         };
-        const QPointF o(constrain(offset_.x(), image.width(), view.width()), constrain(offset_.y(), image.height(), view.height()));
-        if (o != offset_) {
-            offset_ = o;
+        const QPointF o(constrain(shown.x(), image.width(), view.width()), constrain(shown.y(), image.height(), view.height()));
+        if (o != shown) {
+            shown = o;
+            offset_ = unrotate(shown);
             update();
         }
     }
@@ -1317,8 +1327,8 @@ void CanvasWidget::updateScrollBars()
         b->setValue(value);
         b->setEnabled(imageSize > viewSize + 0.5 || b->minimum() != b->maximum());
     };
-    set(hbar_, image.width(), view.width(), -offset_.x());
-    set(vbar_, image.height(), view.height(), -offset_.y());
+    set(hbar_, image.width(), view.width(), -shown.x());
+    set(vbar_, image.height(), view.height(), -shown.y());
     syncingBars_ = false;
 }
 

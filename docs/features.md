@@ -151,6 +151,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and the clipboard keep their pixel dimensions at the screen resolution.
 - **Fit on Screen** accounts for view rotation and non-square pixels. **Fill Screen** keeps all four
   corners of the view covered. You can also fit selected layers or the active artboard.
+  In an unrotated, unflipped view, the scroll bars track the corrected width. Part of the
+  image stays visible even when you scroll past its edges.
 - Under **Preferences › Enhanced Controls**, pinch to zoom is on by default. Enable **Rotate View
   with Trackpad** for two-finger rotation. Available gestures depend on the driver. Pinching keeps
   the point under your fingers in place.

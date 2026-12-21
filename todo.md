@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Défilement et format des pixels.**
+**Prochain point photo — Correcteur.**
 
-- [ ] Tenir compte du rapport corrigé pour limiter le défilement et régler les barres.
+- [ ] Montrer le raccord de couleur et d’éclairage pendant le trait.
 
 ### Depuis la version 0.33.0
 
+- [x] Défilement. Les barres et les limites de la vue tiennent compte de la
+      largeur affichée des pixels. Vérifications en série 111.
 - [x] Format des pixels. Historique, vues partagées et enregistrement dans les
       fichiers Imagine, PSD et PSB. Vérifications en série 110.
 
@@ -741,7 +743,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Les options Raccourcis clavier, Menus et Barre d’outils restent grisées.
 - [ ] Repères commentés : seulement au déplacement d'un calque avec l'outil Déplacement (pas des sélections,
       formes ni tracés) ; pas de mesure des distances ni des intervalles égaux
-- [ ] Format des pixels. Avec la correction, le défilement peut sortir des bords de l’image.
+- [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
+      sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
       sélection pendant la saisie)
 - [ ] Polices manquantes : Qt fournit la police de repli. Imagine détecte les familles absentes. Une variante
@@ -4708,6 +4711,16 @@ Dans les autres cas, la première est la table composite.
   aux rapports 1,25 en PSD et 2 en PSB. Imagine a relu chaque rapport après
   réenregistrement en PSD, puis 1,4587 après modification dans Photoshop.
   Les dimensions et les pixels du document ne sont pas rééchantillonnés.
+
+**Série 111.** Défilement et correction du format des pixels.
+
+- En vue droite, la barre horizontale mesure la largeur après correction.
+  Le déplacement inverse conserve la position dans le document. Si l’image
+  dépasse la vue, au moins 100 pixels d’écran de chaque axe restent visibles,
+  ou l’axe entier s’il est plus court.
+- Essais sur une image de 4 000 × 200 aux rapports 2, 0,5 et 1,4587. Les
+  deux butées, le déplacement de la barre, le retour aux bords de l’image,
+  le retour aux pixels carrés et la réduction à 5 % sont couverts.
 
 ### PSD et PSB, ce qui reste
 

@@ -17158,6 +17158,43 @@ private slots:
     }
 
     // Une image qui dépasse la vue sur un axe défile sur les deux, jusqu'à 100 pixels visibles (PhotoCraft 42820ae13a)
+    void aspectScrollBounds()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(4000, 200, true);
+        QTRY_VERIFY(c->width() > 100);
+        auto* h = c->findChild<QScrollBar*>("canvasHScroll");
+        auto* v = c->findChild<QScrollBar*>("canvasVScroll");
+        QVERIFY(h && v);
+        const auto display = [&](QPointF p) { return c->viewRotation().map(c->fromDoc(p)); };
+        c->zoomTo(1., QRectF(c->rect()).center());
+        for (const double ratio : {2., .5, 1.4587}) {
+            c->setPixelAspect(ratio, true);
+            c->centerOn({-9000, -9000});
+            QVERIFY(std::abs(display({0, 0}).x() - (h->width() - 100)) < .001);
+            QVERIFY(std::abs(display({0, 0}).y() - (v->height() - 100)) < .001);
+            c->centerOn({9000, 9000});
+            QVERIFY(std::abs(display({4000, 200}).x() - 100) < .001);
+            h->setValue(400);
+            QVERIFY(std::abs(display({0, 0}).x() + 400) < .001);
+            h->setValue(h->maximum());
+            QVERIFY(std::abs(display({4000, 200}).x() - 100) <= .51);
+            c->keepInEdges();
+            QVERIFY(std::abs(display({4000, 200}).x() - h->width()) < .001);
+        }
+        c->setPixelAspect(2., false);
+        c->centerOn({9000, 9000});
+        QCOMPARE(display({4000, 200}).x(), 100.);
+        c->setPixelAspect(.5, true);
+        c->zoomTo(.05, QRectF(c->rect()).center());
+        c->centerOn({900000, 900000});
+        QVERIFY(std::abs(display({2000, 100}).x() - h->width() / 2.) <= 1);
+        QVERIFY(!h->isEnabled() && !v->isEnabled());
+    }
+
     void imageScrollBounds()
     {
         MainWindow w;
