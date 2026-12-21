@@ -8,12 +8,12 @@
 #pragma once
 
 #include <array>
-#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace img {
 
-class Mask;
+class Document;
 
 struct FoundPhoto {
     std::array<double, 2> center{};
@@ -26,14 +26,12 @@ struct FoundPhoto {
 // rgba : pixels non prémultipliés en 0 … 1, w × h ; les photos dans l'ordre de lecture
 std::vector<FoundPhoto> findPhotos(int w, int h, const std::vector<std::array<float, 4>>& rgba);
 
-// Les photos de l'image fusionnée (premultipliée, 8 bits) dans le rectangle de la sélection, ou de tout le document ;
-// hors sélection, les pixels prennent la couleur du bord de la sélection. Chaque photo est rendue droite et
-// opaque. Rien si aucun pixel n'est sélectionné à plus de 50 %.
-struct CroppedPhoto {
-    int width = 0, height = 0;
-    std::vector<uint8_t> rgba; // prémultipliés (opaques)
-    FoundPhoto photo;
-};
-std::vector<CroppedPhoto> cropAndStraighten(const std::vector<uint8_t>& merged, int w, int h, const Mask* selection, bool* noneSelected = nullptr);
+// Le calque actif doit être visible et ses pixels déverrouillés, groupes compris.
+bool canCropAndStraighten(const Document& doc);
+
+// Sur l'image fusionnée, la sélection limite la recherche. Chaque photo redressée
+// garde le format, le profil et la résolution du scan, avec un arrière-plan opaque.
+// noneSelected : une sélection existe mais aucun pixel n'est couvert à 50 %.
+std::vector<Document> cropAndStraighten(const Document& doc, const std::string& background, bool* noneSelected = nullptr);
 
 } // namespace img

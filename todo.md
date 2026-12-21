@@ -24,12 +24,17 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Bibliothèques de couleurs.**
-
-- [ ] Proposer la nuance la plus proche dans le sélecteur de couleurs
-      et permettre la recherche par nom ou numéro d’encre.
-
 ### Depuis la version 0.34.0
+
+- [x] Opérations. Les résultats en couche ou en document gardent la profondeur
+      du document actif. La sélection peut servir de masque dans Opérations
+      et Appliquer une image. Vérifications en série 147.
+
+- [x] Rogner et redresser les photos. Chaque photo conserve le mode, la profondeur,
+      le profil et la résolution du scan. Vérifications en série 146.
+
+- [x] Bibliothèques de couleurs. Le sélecteur propose la nuance la plus
+      proche et permet la recherche par nom ou numéro d’encre. Vérifications en série 145.
 
 - [x] Livres de couleurs Adobe (.acb). Import de 12 livres et contrôle
       de 5 158 couleurs. Vérifications en série 144.
@@ -916,8 +921,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
       point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
-- [ ] Rogner et redresser les photos (règles de PhotoCraft) : cherche sur l'image fusionnée, pas sur le calque
-      actif ; les documents s'appellent « … copie 1 », « … copie 2 »
+- [x] Rogner et redresser les photos. Recherche sur l’image fusionnée, dans la sélection
+      si elle existe. Les copies sont numérotées dans l’ordre de lecture. Voir la série 146.
 - [ ] Déformation (règles et styles de PhotoCraft ; Cylindre et ses cinq poignées, grille Personnalisée… et choix de
       plusieurs ancres faits) : les flèches déplacent tout le cylindre (PhotoCraft choisit une poignée par Page
       précédente et suivante, sans place pour ce focus dans le canevas d'Imagine) ; un cylindre vertical ou distordu
@@ -943,7 +948,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Nuancier. Renommer une nuance ou un groupe dans la grille.
 - [x] Nuancier. Import de livres de couleurs Adobe (.acb) en RVB, CMJN et Lab.
 - [x] Nuancier. Glisser-déposer des nuances et des groupes.
-- [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
+- [x] Sélecteur de couleurs. « Bibliothèques de couleurs » propose la nuance
+      la plus proche dans l’ensemble du Nuancier ou dans le livre choisi.
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
 - [ ] Réglages : icônes de Lucide, pas celles de Photoshop ; pas de « Paramètres prédéfinis de réglage » (version
@@ -1096,9 +1102,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Plans de travail vers fichiers et en PDF. Les Options de nom ne proposent pas le style de police.
       Les plans qui se chevauchent sont fusionnés dans l’image. Les libellés français des deux boîtes
       restent à vérifier dans Photoshop.
-- [ ] Appliquer une image et Opérations : pas de Masque (case présente et grisée) ; sources limitées aux
-      calques de pixels et aux documents ouverts de même taille ; Appliquer une image cible le calque, pas
-      une couche ni un masque
+- [x] Appliquer une image et Opérations. Le groupe Masque permet de choisir une couche
+      ou la sélection d’un document compatible. Appliquer une image peut cibler un calque,
+      son masque de fusion ou une couche alpha. Voir la série 147.
+- [ ] Opérations. Ajouter l’aperçu en niveaux de gris et restituer les derniers réglages
+      validés pour le document. Les deux commandes proposent l’image fusionnée et les
+      calques de pixels des documents ouverts de mêmes dimensions.
 - [x] Plage de couleurs. Charger et Enregistrer conservent les réglages et les prélèvements en JSON Imagine.
 - [ ] Plage de couleurs. Détecter les visages reste grisé faute de détecteur dans PhotoCraft.
       Les fichiers de réglages de Photoshop ne sont pas pris en charge.
@@ -5214,6 +5223,60 @@ Dans les autres cas, la première est la table composite.
   vides sont écartées. Réouverture après export ASE vérifiée pour tous les
   livres. Essais RVB synthétiques, versions et modèles inconnus, troncatures
   et longueurs invalides. Aucun catalogue commercial n’est distribué.
+
+**Série 145.** Bibliothèques de couleurs.
+
+- Le sélecteur compare la couleur actuelle aux nuances du livre choisi
+  ou de tous les groupes du Nuancier. La recherche filtre les noms et
+  les numéros d’encre sans distinguer les majuscules. La nuance la plus
+  proche est présélectionnée parmi les résultats.
+- La distance ΔE76 se calcule en Lab D50, avec les valeurs d’origine des
+  nuances Lab, y compris hors du gamut sRVB. Le sélecteur utilise le profil
+  CMJN du document ou, à défaut, celui de l’espace de travail.
+- Les tons directs sont signalés. Valider reprend la couleur dans le
+  sélecteur sans créer de couche de ton direct ni modifier le Nuancier.
+  Les motifs, les dégradés et les couleurs de modèle inconnu sont écartés.
+- Contrôle des encres CMJN après validation, de l’annulation et des listes
+  vides. À 100 %, 150 % et 200 %, la surbrillance de la ligne laisse
+  intacte la couleur de la vignette sélectionnée.
+- Essai local sur 5 158 nuances de 12 livres Adobe. Pour 32 couleurs de
+  départ, les 448 choix concordent avec un second calcul sur chaque livre,
+  sur le Nuancier complet et sur les 106 résultats de la recherche « 42 ».
+
+**Série 146.** Rogner et redresser les photos.
+
+- La commande tient compte de la visibilité et du verrouillage des pixels du
+  calque actif et de ses groupes parents. Elle reste grisée en couleurs indexées.
+- La recherche porte sur l’image fusionnée. Dans une sélection discontinue,
+  les pixels couverts à moins de 50 % prennent la couleur du fond pour la
+  détection. Le redressement bicubique utilise les pixels d’origine.
+- Chaque copie a un arrière-plan opaque et reprend le mode de couleur,
+  la profondeur, le profil et la résolution du scan. Contrôle en RVB 16 et
+  32 bits, y compris au-delà du blanc, gris, CMJN, Lab et bichromie.
+- Sur un scan synthétique de 6 000 × 4 000 pixels, la lecture ligne par ligne
+  pendant la détection a réduit le pic de mémoire du processus de 526 à 241 Mio.
+  Les six photos ont gardé leur ordre, leurs dimensions et leur couleur au centre.
+
+**Série 147.** Précision d’Opérations et choix du masque dans les deux commandes.
+
+- Dans Opérations, le masque part du document actif et du calque Fusionné,
+  même avec un seul calque. La première couche alpha est proposée si elle
+  existe. Appliquer une image part du premier document compatible.
+- Les masques des deux commandes acceptent les documents ouverts de mêmes
+  dimensions et de même profondeur. La sélection du document choisi figure
+  dans la liste des couches si elle existe. Contrôle du changement de source,
+  de l’inversion et des couvertures à 0, 128 et 255. Le libellé « Sélection »
+  reste lisible après un changement de source à 100 %, 150 % et 200 %.
+- Nouvelle couche écrit le résultat à la profondeur du document. Auparavant,
+  les 16 et 32 bits passaient par une sélection à 8 bits. Nouveau document
+  écrit directement la densité d’encre noire dans la couche « Alpha 1 » du
+  document Multicouche et garde la résolution. Sélection reste en 8 bits.
+- Vérification du Produit du rouge sur le vert dosé par le bleu, pour les
+  trois destinations en 8, 16 et 32 bits. Annuler et Rétablir conservent
+  les valeurs de la couche. Vérification complémentaire en CMJN 16 bits.
+- Sur un dégradé multiplié par du blanc, la nouvelle couche et le nouveau
+  document conservent les 65 536 niveaux en 16 bits et les 262 144 valeurs
+  testées en 32 bits. L’écart absolu maximal est inférieur à 0,0000001.
 
 ### PSD et PSB, ce qui reste
 

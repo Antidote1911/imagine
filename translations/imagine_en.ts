@@ -3731,6 +3731,29 @@
     </message>
 </context>
 <context>
+    <name>ColorLibraries</name>
+    <message>
+        <source>Livre</source>
+        <translation>Book</translation>
+    </message>
+    <message>
+        <source>Toutes les nuances</source>
+        <translation>All Swatches</translation>
+    </message>
+    <message>
+        <source>Rechercher un nom ou un numéro d’encre</source>
+        <translation>Search by name or ink number</translation>
+    </message>
+    <message>
+        <source>Aucune couleur trouvée</source>
+        <translation>No colors found</translation>
+    </message>
+    <message>
+        <source>Ton direct</source>
+        <translation>Spot color</translation>
+    </message>
+</context>
+<context>
     <name>ColorPickerDialog</name>
     <message>
         <source>Sélecteur de couleurs</source>

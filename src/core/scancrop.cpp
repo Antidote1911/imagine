@@ -1,13 +1,14 @@
 // Portage de PhotoCraft (crates/algo/src/scancrop.rs, crates/engine-core/src/cmd/photo_cmds.rs).
 #include "scancrop.h"
 
-#include "layer.h"
-#include "mask.h"
+#include "document.h"
 #include "perspective.h"
+#include "pixelsource.h"
 #include "transform.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numbers>
 
@@ -21,7 +22,7 @@ float otsu(const std::vector<float>& v)
 {
     constexpr int B = 256;
     std::array<double, B> hist{};
-    for (float x : v) hist[static_cast<size_t>(std::clamp(x, 0.0f, 1.0f) * (B - 1))] += 1;
+    for (float x : v) hist[static_cast<size_t>(std::min(1.f, std::max(0.f, x)) * (B - 1))] += 1;
     double total = 0, sum = 0;
     for (int i = 0; i < B; ++i) total += hist[static_cast<size_t>(i)], sum += i * hist[static_cast<size_t>(i)];
     double wb = 0, sb = 0, best = 0;
@@ -122,36 +123,49 @@ std::array<std::array<double, 2>, 4> FoundPhoto::corners() const
     return out;
 }
 
-std::vector<FoundPhoto> findPhotos(int w, int h, const std::vector<std::array<float, 4>>& rgba)
+namespace {
+
+using Rgb = std::array<float, 3>;
+using Rgba = std::array<float, 4>;
+
+Rgb median(const std::vector<Rgb>& edge)
 {
-    if (w < 8 || h < 8 || rgba.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) return {};
-    // Calcul sur 800 px au plus
+    Rgb bg{};
+    std::vector<float> channel(edge.size());
+    const auto mid = channel.begin() + static_cast<std::ptrdiff_t>(edge.size() / 2);
+    for (size_t c = 0; c < 3; ++c) {
+        std::transform(edge.begin(), edge.end(), channel.begin(), [c](const Rgb& p) { return p[c]; });
+        std::nth_element(channel.begin(), mid, channel.end());
+        bg[c] = *mid;
+    }
+    return bg;
+}
+
+std::vector<FoundPhoto> findPhotosByRow(int w, int h, const std::function<const Rgba*(int)>& readRow)
+{
+    if (w < 8 || h < 8) return {};
+    // Réduction en lisant une seule ligne du scan à la fois, puis calcul sur 800 px au plus.
     const int k = std::max(1, (std::max(w, h) + 799) / 800);
     const int sw = (w + k - 1) / k, sh = (h + k - 1) / k;
     const size_t sn = static_cast<size_t>(sw) * static_cast<size_t>(sh);
-    std::vector<std::array<float, 3>> small(sn, {0, 0, 0});
+    std::vector<Rgb> small(sn, {0, 0, 0});
     std::vector<uint32_t> cnt(sn, 0);
-    for (int y = 0; y < h; ++y)
+    for (int y = 0; y < h; ++y) {
+        const Rgba* row = readRow(y);
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y / k) * static_cast<size_t>(sw) + static_cast<size_t>(x / k);
-            const auto& p = rgba[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
-            for (size_t c = 0; c < 3; ++c) small[i][c] += p[c];
+            for (size_t c = 0; c < 3; ++c) small[i][c] += row[x][c];
             ++cnt[i];
         }
+    }
     for (size_t i = 0; i < sn; ++i)
         for (float& v : small[i]) v /= static_cast<float>(std::max<uint32_t>(cnt[i], 1));
     // Fond : médiane du bord, couche par couche
-    std::vector<std::array<float, 3>> border;
+    std::vector<Rgb> border;
     for (int x = 0; x < sw; ++x) border.push_back(small[static_cast<size_t>(x)]), border.push_back(small[static_cast<size_t>(sh - 1) * static_cast<size_t>(sw) + static_cast<size_t>(x)]);
     for (int y = 0; y < sh; ++y)
         border.push_back(small[static_cast<size_t>(y) * static_cast<size_t>(sw)]), border.push_back(small[static_cast<size_t>(y) * static_cast<size_t>(sw) + static_cast<size_t>(sw - 1)]);
-    std::array<float, 3> bg{};
-    for (size_t c = 0; c < 3; ++c) {
-        std::vector<float> v;
-        for (const auto& p : border) v.push_back(p[c]);
-        std::sort(v.begin(), v.end());
-        bg[c] = v[v.size() / 2];
-    }
+    const auto bg = median(border);
     std::vector<float> dist(sn);
     for (size_t i = 0; i < sn; ++i)
         dist[i] = std::sqrt((small[i][0] - bg[0]) * (small[i][0] - bg[0]) + (small[i][1] - bg[1]) * (small[i][1] - bg[1]) + (small[i][2] - bg[2]) * (small[i][2] - bg[2])) /
@@ -213,78 +227,133 @@ std::vector<FoundPhoto> findPhotos(int w, int h, const std::vector<std::array<fl
     return out;
 }
 
-std::vector<CroppedPhoto> cropAndStraighten(const std::vector<uint8_t>& merged, int w, int h, const Mask* selection, bool* noneSelected)
+// Le fond blanc ne sert qu'à la détection. La découpe relit les composantes d'origine.
+std::vector<FoundPhoto> selectedPhotos(const TileBuffer& scan, Rect area, const Mask& selection, bool* noneSelected)
+{
+    const size_t width = static_cast<size_t>(area.w);
+    std::vector<float> pixels(width * 4);
+    std::vector<Rgba> row(width);
+    const auto read = [&](int y) {
+        readRgba(scan, scan.color().get(), {area.x, y, area.w, 1}, pixels.data());
+        for (size_t x = 0; x < width; ++x) {
+            const float* p = pixels.data() + x * 4;
+            for (size_t c = 0; c < 3; ++c) row[x][c] = std::isfinite(p[c]) ? p[c] * p[3] + (1 - p[3]) : 1.f;
+            row[x][3] = 1.f;
+        }
+    };
+
+    // Pour les trous et les intervalles entre régions, prendre la médiane du bord de la sélection.
+    std::vector<uint8_t> mask;
+    Rgb bg{};
+    if (!selection.empty() && !selection.sharpRect()) {
+        mask.resize(width);
+        std::vector<Rgb> edge;
+        for (int y = area.y; y < area.bottom(); ++y) {
+            selection.readRow(y, area.x, area.w, mask.data());
+            bool loaded = false;
+            for (size_t i = 0; i < width; ++i) {
+                if (mask[i] < 128) continue;
+                const int x = area.x + static_cast<int>(i);
+                if (i > 0 && i + 1 < width && mask[i - 1] >= 128 && mask[i + 1] >= 128 &&
+                    selection.at(x, y - 1) >= 128 && selection.at(x, y + 1) >= 128) continue;
+                if (!loaded) read(y);
+                loaded = true;
+                edge.push_back({row[i][0], row[i][1], row[i][2]});
+            }
+        }
+        if (edge.empty()) {
+            if (noneSelected) *noneSelected = true;
+            return {};
+        }
+        bg = median(edge);
+    }
+    auto found = findPhotosByRow(area.w, area.h, [&](int y) {
+        read(area.y + y);
+        if (!mask.empty()) {
+            selection.readRow(area.y + y, area.x, area.w, mask.data());
+            for (size_t x = 0; x < width; ++x)
+                if (mask[x] < 128) row[x] = {bg[0], bg[1], bg[2], 1.f};
+        }
+        return row.data();
+    });
+    for (auto& f : found) f.center = {f.center[0] + area.x, f.center[1] + area.y};
+    return found;
+}
+
+// Comme PhotoCraft, rendre l'épreuve opaque après le rééchantillonnage, sans éclaircir ses couleurs.
+void makeOpaque(TileBuffer& pixels, Rect bounds)
+{
+    const auto* color = pixels.color().get();
+    const auto n = static_cast<size_t>(color ? color->format.channels() : 4);
+    std::vector<float> px;
+    for (int y = 0; y < bounds.h; y += kTile) {
+        const Rect band{0, y, bounds.w, std::min(kTile, bounds.h - y)};
+        px.resize(static_cast<size_t>(band.w) * static_cast<size_t>(band.h) * n);
+        if (color) readNative(pixels, *color, band, px.data());
+        else readRgba(pixels, nullptr, band, px.data());
+        bool changed = false;
+        for (size_t i = n - 1; i < px.size(); i += n) {
+            if (px[i] == 1.f) continue;
+            px[i] = 1.f;
+            changed = true;
+        }
+        if (!changed) continue;
+        if (color) writeNative(pixels, *color, band, px.data());
+        else writeRgba(pixels, nullptr, band, px.data());
+    }
+}
+
+} // namespace
+
+std::vector<FoundPhoto> findPhotos(int w, int h, const std::vector<std::array<float, 4>>& rgba)
+{
+    if (w < 8 || h < 8 || rgba.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) return {};
+    return findPhotosByRow(w, h, [&](int y) { return rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(w); });
+}
+
+bool canCropAndStraighten(const Document& doc)
+{
+    const Layer* active = doc.activeLayer();
+    return active && doc.color.format.mode != ColorMode::Indexed && doc.shown(doc.active()) && !active->pixelsLocked();
+}
+
+std::vector<Document> cropAndStraighten(const Document& doc, const std::string& background, bool* noneSelected)
 {
     if (noneSelected) *noneSelected = false;
-    // Comme Photoshop, seule la zone sélectionnée est cherchée
-    Rect area{0, 0, w, h};
-    if (selection && !selection->empty()) area = selection->bounds().intersected(area);
+    if (!canCropAndStraighten(doc)) return {};
+    const Rect area = doc.hasSelection() ? doc.selection().bounds().intersected(doc.bounds()) : doc.bounds();
     if (area.empty()) {
         if (noneSelected) *noneSelected = true;
         return {};
     }
-    const size_t n = static_cast<size_t>(area.w) * static_cast<size_t>(area.h);
-    std::vector<std::array<float, 4>> rgba(n);
-    for (int y = 0; y < area.h; ++y)
-        for (int x = 0; x < area.w; ++x) {
-            const uint8_t* p = merged.data() + (static_cast<size_t>(area.y + y) * static_cast<size_t>(w) + static_cast<size_t>(area.x + x)) * 4;
-            const float a = p[3] / 255.0f;
-            // Prémultiplié : un pixel transparent compte comme du blanc (fond)
-            rgba[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = {p[0] / 255.0f + (1 - a), p[1] / 255.0f + (1 - a), p[2] / 255.0f + (1 - a), 1};
-        }
-    if (selection && !selection->empty()) {
-        std::vector<uint8_t> inside(n), row(static_cast<size_t>(area.w));
-        for (int y = 0; y < area.h; ++y) {
-            selection->readRow(area.y + y, area.x, area.w, row.data());
-            for (int x = 0; x < area.w; ++x) inside[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = row[static_cast<size_t>(x)] >= 128;
-        }
-        if (std::none_of(inside.begin(), inside.end(), [](uint8_t b) { return b; })) {
-            if (noneSelected) *noneSelected = true;
-            return {};
-        }
-        if (!std::all_of(inside.begin(), inside.end(), [](uint8_t b) { return b; })) {
-            // Hors de la sélection : la couleur médiane du bord de la sélection
-            const auto in = [&](int x, int y) { return x >= 0 && y >= 0 && x < area.w && y < area.h && inside[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)]; };
-            std::vector<std::array<float, 4>> edge;
-            for (int y = 0; y < area.h; ++y)
-                for (int x = 0; x < area.w; ++x)
-                    if (in(x, y) && (!in(x - 1, y) || !in(x + 1, y) || !in(x, y - 1) || !in(x, y + 1)))
-                        edge.push_back(rgba[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)]);
-            std::array<float, 4> bg{1, 1, 1, 1};
-            for (size_t c = 0; c < 4 && !edge.empty(); ++c) {
-                std::vector<float> v;
-                for (const auto& p : edge) v.push_back(p[c]);
-                std::sort(v.begin(), v.end());
-                bg[c] = v[v.size() / 2];
-            }
-            for (size_t i = 0; i < n; ++i)
-                if (!inside[i]) rgba[i] = bg;
-        }
-    }
-    std::vector<FoundPhoto> found = findPhotos(area.w, area.h, rgba);
-    Layer scan;
-    scan.pixels.writeRect({0, 0, w, h}, merged.data(), static_cast<std::ptrdiff_t>(w) * 4);
-    std::vector<CroppedPhoto> out;
-    for (FoundPhoto& f : found) {
-        f.center = {f.center[0] + area.x, f.center[1] + area.y};
+    const Plane scan = mergedPlane(doc);
+    const auto found = selectedPhotos(scan.pixels, area, doc.selection(), noneSelected);
+    std::vector<Document> out;
+    out.reserve(found.size());
+    for (const FoundPhoto& f : found) {
         const int pw = std::max(1, static_cast<int>(std::lround(f.width))), ph = std::max(1, static_cast<int>(std::lround(f.height)));
-        const auto c = f.corners();
-        Quad q;
-        for (size_t i = 0; i < 4; ++i) q[i] = {c[i][0], c[i][1]};
+        const Quad q = f.corners();
         const auto hm = Homography::rectToQuad({0, 0, static_cast<double>(pw), static_cast<double>(ph)}, q);
         if (!hm) continue;
-        const Layer up = warpedLayer(scan, {0, 0, pw, ph}, [&hm](double x, double y) { return hm->apply(x, y); }, Resample::Bicubic);
-        CroppedPhoto p;
-        p.width = pw, p.height = ph, p.photo = f;
-        p.rgba.resize(static_cast<size_t>(pw) * static_cast<size_t>(ph) * 4);
-        up.pixels.readRect({-up.x, -up.y, pw, ph}, p.rgba.data(), static_cast<std::ptrdiff_t>(pw) * 4);
-        // Opaque, comme une épreuve scannée (le fond blanc sous les rares pixels transparents du bord)
-        for (size_t i = 0; i < p.rgba.size(); i += 4) {
-            const int a = p.rgba[i + 3];
-            for (size_t k = 0; k < 3; ++k) p.rgba[i + k] = static_cast<uint8_t>(std::min(255, p.rgba[i + k] + 255 - a));
-            p.rgba[i + 3] = 255;
+        // Ne déplier que les tuiles de la photo, avec les deux pixels nécessaires au bicubique.
+        Rect region;
+        for (const auto& [x, y] : q)
+            region = region.united({static_cast<int>(std::floor(x)) - 2, static_cast<int>(std::floor(y)) - 2, 5, 5});
+        Layer source;
+        source.pixels.setColor(scan.pixels.color());
+        for (const auto& [key, tile] : scan.pixels.tiles()) {
+            const int tx = tileKeyX(key), ty = tileKeyY(key);
+            if (!region.intersected({tx * kTile, ty * kTile, kTile, kTile}).empty()) source.pixels.setTile(tx, ty, tile);
         }
-        out.push_back(std::move(p));
+
+        Document& photo = out.emplace_back(pw, ph);
+        photo.color = doc.color;
+        photo.resolution = doc.resolution;
+        photo.addLayer(background);
+        Layer& bg = photo.layer(0);
+        bg.pixels = warpedLayer(source, photo.bounds(), [&hm](double x, double y) { return hm->apply(x, y); }, Resample::Bicubic).pixels;
+        makeOpaque(bg.pixels, photo.bounds());
+        bg.background = true;
     }
     return out;
 }

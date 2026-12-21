@@ -18977,6 +18977,104 @@ private slots:
         w.setStatusInfo(MainWindow::StatusInfo::DocumentSizes);
     }
 
+    void colorLibraries()
+    {
+        auto& store = SwatchStore::instance();
+        const auto initial = store.groups();
+        const auto restore = qScopeGuard([&] { store.setGroups(initial); });
+        auto blue = img::SwatchEntry::make("Bleu 130", img::SwatchColor::rgb(0, 0, 1));
+        blue.kind = img::SwatchKind::Spot;
+        const auto red = img::SwatchEntry::make("Rouge 42", img::SwatchColor::rgb(1, 0, 0));
+        const auto ink = img::SwatchEntry::make("Encre 17", img::SwatchColor::cmyk(.25f, .43f, .12f, .53f));
+        const auto paper = img::SwatchEntry::make("Papier", img::SwatchColor::lab(100, 0, 0));
+        const auto saturated = img::SwatchEntry::make("Outremer", img::SwatchColor::lab(29, 78, -128));
+        const auto azure = img::SwatchEntry::make("Azur", img::SwatchColor::lab(32, 65, -110));
+        const auto paint = img::SwatchEntry::withPaint("Motif", img::SwatchPaint::Pattern);
+        const auto unknown = img::SwatchEntry::make("Inconnue", img::SwatchColor::book(99, {}));
+        store.setGroups({{"Impression", {ink, paper}}, {"Vide", {paint, unknown}}, {"Studio", {red, blue}}, {"Lab", {saturated, azure}}});
+        const auto saved = store.groups();
+        const QColor before(2, 4, 250);
+        ColorPickerDialog picker(before, nullptr, {});
+        auto* button = picker.findChild<QPushButton*>(QStringLiteral("pickerLibraries"));
+        QVERIFY(button && button->isEnabled());
+        QSignalSpy changes(&picker, &ColorPickerDialog::currentColorChanged);
+        const auto choose = [&](int pass) {
+            bool opened = false;
+            QTimer::singleShot(0, &picker, [&] {
+                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
+                QCOMPARE(d->objectName(), QStringLiteral("colorLibraries"));
+                opened = true;
+                auto* combo = d->findChild<QComboBox*>(QStringLiteral("colorBook"));
+                auto* search = d->findChild<QLineEdit*>(QStringLiteral("colorBookSearch"));
+                auto* list = d->findChild<QListWidget*>(QStringLiteral("bookColors"));
+                auto* info = d->findChild<QLabel*>(QStringLiteral("bookColorInfo"));
+                auto* ok = d->findChild<QPushButton*>(QStringLiteral("useBookColor"));
+                QVERIFY(combo && search && list && info && ok);
+                if (pass == 3) {
+                    QCOMPARE(list->count(), 0);
+                    QVERIFY(!ok->isEnabled());
+                    return;
+                }
+                QCOMPARE(combo->count(), 4);
+                QCOMPARE(list->count(), 6);
+                QVERIFY(list->currentItem());
+                QCOMPARE(list->currentItem()->text(), QStringLiteral("Bleu 130"));
+                QVERIFY(info->text().contains(QStringLiteral("Ton direct")));
+                QVERIFY(info->text().contains(QStringLiteral("ΔE76")));
+                if (pass == 0) {
+                    // La surbrillance de la ligne ne doit pas teinter la nuance.
+                    const QImage view = list->viewport()->grab().toImage();
+                    const QPoint chip(list->iconSize().width() / 2, list->visualItemRect(list->currentItem()).center().y());
+                    QCOMPARE(view.pixelColor(chip * view.devicePixelRatio()), QColor(Qt::blue));
+                    if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+                        d->grab().save(dir + QStringLiteral("/bibliotheques.png"));
+                    // Outremer s'affiche en bleu pur, mais Azur est plus proche en Lab avant écrêtage.
+                    combo->setCurrentIndex(3);
+                    QCOMPARE(list->currentItem()->text(), QStringLiteral("Azur"));
+                    list->setCurrentRow(0);
+                    QVERIFY(info->text().startsWith(QStringLiteral("Outremer\n")));
+                    QVERIFY(info->text().contains(QStringLiteral("#0000FF")));
+                    combo->setCurrentIndex(1);
+                    QCOMPARE(list->count(), 2);
+                    search->setText(QStringLiteral("42"));
+                    QVERIFY(!ok->isEnabled());
+                    QCOMPARE(list->count(), 0);
+                    combo->setCurrentIndex(2);
+                    QVERIFY(ok->isEnabled());
+                    QCOMPARE(list->currentItem()->text(), QStringLiteral("Rouge 42"));
+                    QTest::keyClick(search, Qt::Key_Escape);
+                } else if (pass == 1) {
+                    search->setText(QStringLiteral(" BLEU "));
+                    QCOMPARE(list->count(), 1);
+                    ok->click();
+                } else {
+                    search->setText(QStringLiteral("17"));
+                    QCOMPARE(list->count(), 1);
+                    QTest::keyClick(list, Qt::Key_Return);
+                }
+            });
+            button->click();
+            QVERIFY(opened);
+        };
+        choose(0);
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(picker.color(), before);
+        choose(1);
+        QCOMPARE(picker.color(), QColor(Qt::blue));
+        QCOMPARE(changes.count(), 1);
+        choose(2);
+        QCOMPARE(changes.count(), 2);
+        QCOMPARE(picker.findChild<QSpinBox*>(QStringLiteral("pickerC"))->value(), 25);
+        QCOMPARE(picker.findChild<QSpinBox*>(QStringLiteral("pickerM"))->value(), 43);
+        QCOMPARE(picker.findChild<QSpinBox*>(QStringLiteral("pickerY"))->value(), 12);
+        QCOMPARE(picker.findChild<QSpinBox*>(QStringLiteral("pickerK"))->value(), 53);
+        QCOMPARE(store.groups(), saved);
+        store.setGroups({});
+        choose(3);
+    }
+
     void colorPicker()
     {
         ColorPickerDialog dlg(QColor(255, 0, 0), nullptr, QStringLiteral("Sélecteur de couleurs (couleur de premier plan)"));
@@ -47731,11 +47829,36 @@ private slots:
                     if (std::abs(u) < 100 && std::abs(v) < 60) bg.pixels.fillRect({x, y, 1, 1}, color);
                 }
         }
+        s->doc().resolution = 600;
+        s->doc().color.format.sample = img::SampleType::U16;
+        s->doc().color.setProfile(img::IccProfile::builtin("display-p3"));
         s->pixelsChanged(QRect(0, 0, 600, 440));
         s->commit(QStringLiteral("Scan"));
+        // Le calque sélectionné autorise la commande, la détection porte sur toute l'image fusionnée.
+        auto* crop = w.command(QStringLiteral("file.automate.cropAndStraightenPhotos"));
+        QTRY_VERIFY(crop->isEnabled());
+        s->addLayer();
+        QVERIFY(s->groupSelected(QStringLiteral("Dossier")));
+        const int group = s->doc().active();
+        s->setActiveLayer(1);
+        s->setLayerVisible(group, false);
+        QTRY_VERIFY(!crop->isEnabled());
+        s->setLayerVisible(group, true);
+        QTRY_VERIFY(crop->isEnabled());
+        s->setLayerLocks(group, img::LockAll);
+        QTRY_VERIFY(!crop->isEnabled());
+        s->setLayerLocks(group, 0);
+        QTRY_VERIFY(crop->isEnabled());
+        s->setLayerLocks(1, img::LockPixels);
+        QTRY_VERIFY(!crop->isEnabled());
+        s->setLayerLocks(1, img::LockPosition);
+        QTRY_VERIFY(crop->isEnabled());
+        s->deselectLayers();
+        QTRY_VERIFY(!crop->isEnabled());
+        s->setActiveLayer(1);
+        QTRY_VERIFY(crop->isEnabled());
         const int before = s->history().index();
-        QTRY_VERIFY(w.command(QStringLiteral("file.automate.cropAndStraightenPhotos"))->isEnabled());
-        w.command(QStringLiteral("file.automate.cropAndStraightenPhotos"))->trigger();
+        crop->trigger();
         // Deux nouveaux documents, droits, de la taille des photos ; le scan ne change pas
         QTabWidget* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
         QCOMPARE(tabs->count(), 3);
@@ -47744,6 +47867,9 @@ private slots:
         QVERIFY(last != s && last->title().endsWith(QStringLiteral(" copie 2")));
         QVERIFY(std::abs(last->doc().width() - 200) <= 4 && std::abs(last->doc().height() - 120) <= 4);
         QVERIFY(last->doc().layer(0).background);
+        QCOMPARE(last->doc().resolution, 600.);
+        QCOMPARE(last->doc().color.format.sample, img::SampleType::U16);
+        QCOMPARE(last->doc().color.profile, s->doc().color.profile);
         const img::Rgba8 mid = last->doc().layer(0).pixelAt(last->doc().width() / 2, last->doc().height() / 2);
         QVERIFY(mid.r > 150 && mid.b < 80);
         // Un fond uni : rien à découper
@@ -51546,6 +51672,118 @@ private slots:
         QTRY_COMPARE(s->doc().color.format.mode, img::ColorMode::Grayscale);
         QCOMPARE(list("image.adjustments.curves", channel), QStringList{QStringLiteral("Gris")});
         QVERIFY(!w.command(QStringLiteral("image.adjustments.channelMixer"))->isEnabled());
+    }
+
+    // Opérations : le Produit du rouge sur le vert, dosé par le bleu, dans les trois destinations.
+    void calculationsPrecision()
+    {
+        for (const auto depth : {img::SampleType::U16, img::SampleType::F32, img::SampleType::U8}) {
+            MainWindow w;
+            Session* s = w.newDocument(8, 6, true)->session();
+            auto& doc = s->doc();
+            doc.color.format.sample = depth;
+            doc.resolution = 360;
+            const float color[] = {0.3072f, 0.7163f, 0.4291f, 1.f};
+            const img::Rect pixel{2, 1, 1, 1};
+            img::writeNative(doc.layer(0).pixels, doc.color, pixel, color);
+            s->commit(QStringLiteral("Couleur"));
+            float p[4];
+            img::readNative(doc.layer(0).pixels, doc.color, pixel, p);
+            const float expected = p[1] + (p[0] * p[1] - p[1]) * p[2];
+            const float tolerance = depth == img::SampleType::U8 ? 0.51f / 255 : depth == img::SampleType::U16 ? 1.f / 65535 : 1e-6f;
+            const auto calculate = [&](int result) {
+                QTimer::singleShot(0, [result] {
+                    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    QVERIFY(dlg);
+                    dlg->findChild<QComboBox*>(QStringLiteral("calcChannel1"))->setCurrentIndex(1);
+                    dlg->findChild<QComboBox*>(QStringLiteral("calcChannel2"))->setCurrentIndex(2);
+                    dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"))->setChecked(true);
+                    dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"))->setCurrentIndex(3);
+                    dlg->findChild<QComboBox*>(QStringLiteral("calcResult"))->setCurrentIndex(result);
+                    dlg->accept();
+                });
+                w.command(QStringLiteral("image.calculations"))->trigger();
+            };
+            const auto read = [](const img::AlphaChannel& c) {
+                float v;
+                img::readCoverage(c.plane.pixels, 2, 1, 1, &v);
+                return v;
+            };
+            calculate(0);
+            QCOMPARE(doc.channels.size(), size_t(1));
+            const float actual = read(doc.channels[0]);
+            QVERIFY2(std::abs(actual - expected) <= tolerance, qPrintable(QStringLiteral("%1 au lieu de %2").arg(actual).arg(expected)));
+            QCOMPARE(s->alphaTarget(), 0);
+            s->undo();
+            QVERIFY(doc.channels.empty());
+            s->redo();
+            QCOMPARE(read(doc.channels.at(0)), actual);
+            s->undo();
+            calculate(2);
+            QCOMPARE(int(doc.selection().at(2, 1)), int(std::lround(255 * expected)));
+            s->undo();
+            QVERIFY(!doc.hasSelection());
+            calculate(1);
+            const auto& out = w.currentSession()->doc();
+            QCOMPARE(out.color.format.mode, img::ColorMode::Multichannel);
+            QCOMPARE(out.color.format.sample, depth);
+            QCOMPARE(out.resolution, doc.resolution);
+            QCOMPARE(out.channels.size(), size_t(1));
+            QVERIFY(out.channels[0].spot && out.channels[0].visible);
+            QVERIFY(std::abs(read(out.channels[0]) - (1.f - expected)) <= tolerance);
+            QVERIFY(doc.channels.empty());
+        }
+    }
+
+    // Le masque d'Opérations part du document actif, celui d'Appliquer une image du premier compatible.
+    void calculationsMask()
+    {
+        MainWindow w;
+        w.newDocument(3, 2, true);
+        w.newDocument(3, 2, true)->session()->doc().color.format.sample = img::SampleType::U16;
+        Session* s = w.newDocument(3, 2, true)->session();
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {51, 204, 0, 255});
+        doc.channels.emplace_back().name = "Réserve";
+        const uint8_t bytes[] = {0, 128, 255, 0, 128, 255};
+        doc.setSelection(img::Mask::fromBytes(3, 2, bytes, 3));
+        s->commit(QStringLiteral("Sélection"));
+        for (bool calculations : {false, true}) {
+            QTimer::singleShot(0, [calculations] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* on = dlg->findChild<QCheckBox*>(QStringLiteral("channelMask"));
+                QVERIFY(!on->isChecked());
+                on->setChecked(true);
+                auto* source = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskSource"));
+                auto* layer = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskLayer"));
+                auto* channel = dlg->findChild<QComboBox*>(QStringLiteral("channelMaskChannel"));
+                QCOMPARE(source->count(), 2);
+                QCOMPARE(source->currentIndex(), calculations ? 1 : 0);
+                QCOMPARE(layer->currentData().toInt(), calculations ? -1 : 0);
+                QCOMPARE(channel->currentText(), calculations ? QStringLiteral("Réserve") : QStringLiteral("Rouge"));
+                source->setCurrentIndex(0);
+                QCOMPARE(channel->findText(QStringLiteral("Sélection")), -1);
+                source->setCurrentIndex(1);
+                const int selection = channel->findText(QStringLiteral("Sélection"));
+                QVERIFY(selection >= 0);
+                channel->setCurrentIndex(selection);
+                dlg->findChild<QCheckBox*>(QStringLiteral("channelMaskInvert"))->setChecked(true);
+                if (!calculations) return; // annuler l’aperçu
+                dlg->findChild<QComboBox*>(QStringLiteral("calcChannel1"))->setCurrentIndex(1);
+                dlg->findChild<QComboBox*>(QStringLiteral("calcChannel2"))->setCurrentIndex(2);
+                dlg->accept();
+            });
+            w.command(calculations ? QStringLiteral("image.calculations") : QStringLiteral("image.applyImage"))->trigger();
+            QCOMPARE(doc.layer(0).pixelAt(1, 0).g, uint8_t(204));
+        }
+        QCOMPARE(doc.channels.size(), size_t(2));
+        const auto& result = doc.channels.back().plane;
+        QCOMPARE(int(result.pixelAt(0, 0).r), 41);  // 20 % × 80 %
+        QCOMPARE(int(result.pixelAt(1, 0).r), 123); // masque inversé à 127/255
+        QCOMPARE(int(result.pixelAt(2, 0).r), 204); // source 2 intacte
+        QCOMPARE(doc.selection().at(1, 0), uint8_t(128));
     }
 
     // Appliquer une image et Opérations d'un document CMJN 16 bits : ses couches, ses valeurs ; nouveau document Multicouche

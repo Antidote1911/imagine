@@ -7275,13 +7275,14 @@ namespace {
 // couche choisie dose l'effet
 struct ChannelMaskGroup {
     std::vector<Session*> sources;
+    bool calculations = false;
     QCheckBox *on = nullptr, *invert = nullptr;
     QComboBox *document = nullptr, *layer = nullptr, *channel = nullptr;
     QWidget* box = nullptr;
 
-    void build(QFormLayout* form, const std::vector<Session*>& docs, const std::function<void()>& changed)
+    void build(QFormLayout* form, const std::vector<Session*>& docs, const std::function<void()>& changed, Session* calculationsTarget = nullptr)
     {
-        sources = docs;
+        calculations = calculationsTarget != nullptr;
         on = new QCheckBox(MainWindow::tr("Masque…"));
         on->setObjectName(QStringLiteral("channelMask"));
         box = new QWidget;
@@ -7289,11 +7290,20 @@ struct ChannelMaskGroup {
         rows->setContentsMargins(0, 0, 0, 0);
         document = new QComboBox;
         document->setObjectName(QStringLiteral("channelMaskSource"));
-        for (Session* src : sources) document->addItem(src->title());
+        // Les deux sources d’Opérations peuvent avoir une autre profondeur, son masque doit avoir celle de la cible.
+        for (Session* src : docs) {
+            if (calculations && src->doc().color.format.sample != calculationsTarget->doc().color.format.sample) continue;
+            sources.push_back(src);
+            document->addItem(src->title());
+            if (src == calculationsTarget) document->setCurrentIndex(document->count() - 1);
+        }
         layer = new QComboBox;
         layer->setObjectName(QStringLiteral("channelMaskLayer"));
         channel = new QComboBox;
         channel->setObjectName(QStringLiteral("channelMaskChannel"));
+        // Une autre source peut ajouter « Sélection » ou des couches alpha après l’ouverture.
+        channel->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        channel->setMinimumContentsLength(12);
         invert = new QCheckBox(MainWindow::tr("Inverser"));
         invert->setObjectName(QStringLiteral("channelMaskInvert"));
         auto* channelRow = new QHBoxLayout;
@@ -7323,10 +7333,14 @@ struct ChannelMaskGroup {
         layer->clear();
         channel->clear();
         const img::Document& d = sources[static_cast<size_t>(std::max(0, document->currentIndex()))]->doc();
-        if (d.layerCount() > 1 || !d.layer(0).hasPixels()) layer->addItem(MainWindow::tr("Fusionné"), -1);
+        if (calculations || d.layerCount() != 1 || !d.layer(0).hasPixels()) layer->addItem(MainWindow::tr("Fusionné"), -1);
         for (int i = d.layerCount() - 1; i >= 0; --i)
             if (d.layer(i).hasPixels()) layer->addItem(QString::fromStdString(d.layer(i).name), i);
         fillSourceChannels(channel, d, -1, SourceList::Weight); // pas de Transparence ici (PhotoCraft)
+        if (d.hasSelection()) channel->addItem(MainWindow::tr("Sélection"), img::kSourceSelection);
+        // Opérations privilégie la première couche alpha, les deux commandes la première couleur à défaut.
+        const int first = channel->findData(calculations && !d.channels.empty() ? img::kSourceAlpha : 1);
+        if (first >= 0) channel->setCurrentIndex(first);
     }
     // La couche choisie (0 à 1), ou rien si la case est décochée
     std::shared_ptr<const std::vector<float>> plane() const
@@ -7641,7 +7655,7 @@ void MainWindow::calculationsDialog()
     blendForm->addRow(tr("Opacité :"), opacity);
     blendForm->addRow(tr("Échelle :"), scale);
     blendForm->addRow(tr("Décalage :"), offset);
-    mask.build(blendForm, sources, [] {});
+    mask.build(blendForm, sources, [] {}, s);
     blendForm->addRow(tr("Résultat :"), result);
     root->addWidget(blendBox); // Fusion, Opacité, Masque et Résultat sous les deux sources, comme dans Photoshop
     const auto showScale = [&] {
@@ -7668,24 +7682,24 @@ void MainWindow::calculationsDialog()
     if (d < 1000) b.mode = static_cast<img::BlendMode>(d);
     b.scale = static_cast<float>(scale->value());
     b.offset = static_cast<float>(offset->value());
-    const std::vector<float> values = img::calculations(plane(rows[0]), plane(rows[1]), b, static_cast<float>(opacity->value()) / 100.0f, mask.plane().get());
+    auto values = img::calculations(plane(rows[0]), plane(rows[1]), b, static_cast<float>(opacity->value()) / 100.0f, mask.plane().get());
     if (result->currentIndex() != 1) {
         s->applyCalculations(values, result->currentIndex());
         return;
     }
-    // Nouveau document : Multicouche, le résultat dans sa couche « Alpha 1 » (PhotoCraft)
-    img::FlatImage flat;
-    if (!flat.allocate(s->doc().width(), s->doc().height(), {img::ColorMode::Grayscale, s->doc().color.format.sample})) return;
-    const bool linear = img::linearLight(flat.format);
-    for (size_t i = 0; i < flat.pixels(); ++i) {
-        img::writeSample(flat.at(i), flat.format.sample, 0, linear ? img::srgbToLinear(values[i]) : values[i]);
-        img::writeSample(flat.at(i), flat.format.sample, 1, 1);
-    }
-    flat.dpi = s->doc().resolution;
-    const std::string background = tr("Arrière-plan").toStdString();
-    img::Document doc = img::documentFromFlat(flat, background, background);
-    const std::string name = tr("Alpha %1").arg(1).toStdString();
-    img::convertToMultichannel(doc, {name, name, name, name, name}, background);
+    // Dans le document Multicouche, « Alpha 1 » contient la quantité d’encre noire, complément du ton calculé.
+    img::Document doc(s->doc().width(), s->doc().height());
+    doc.color.format = {img::ColorMode::Multichannel, s->doc().color.format.sample};
+    doc.resolution = s->doc().resolution;
+    doc.addLayer(tr("Arrière-plan").toStdString());
+    doc.layer(0).background = true;
+    auto& ink = doc.channels.emplace_back();
+    ink.name = tr("Alpha %1").arg(1).toStdString();
+    ink.color = {0, 0, 0};
+    ink.opacity = 0;
+    ink.spot = ink.visible = true;
+    for (float& v : values) v = 1.f - v;
+    img::writeCoverage(ink.plane.pixels, doc.color.format.sample, doc.bounds(), values.data());
     auto* session = new Session(std::move(doc), tr("Opérations"));
     session->setUntitledName(tr("Sans titre %1").arg(++untitledCounter_));
     addCanvas(session);
@@ -7784,15 +7798,10 @@ void MainWindow::layersToFiles()
 void MainWindow::cropAndStraightenPhotos()
 {
     Session* s = idleSession();
-    if (!s) return;
-    const QImage merged = s->render();
-    std::vector<uint8_t> px(static_cast<size_t>(merged.width()) * static_cast<size_t>(merged.height()) * 4);
-    for (int y = 0; y < merged.height(); ++y)
-        std::memcpy(px.data() + static_cast<size_t>(y) * static_cast<size_t>(merged.width()) * 4, merged.constScanLine(y), static_cast<size_t>(merged.width()) * 4);
+    if (!s || !img::canCropAndStraighten(s->doc())) return;
     bool none = false;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const std::vector<img::CroppedPhoto> photos =
-        img::cropAndStraighten(px, merged.width(), merged.height(), s->doc().hasSelection() ? &s->doc().selection() : nullptr, &none);
+    auto photos = img::cropAndStraighten(s->doc(), tr("Arrière-plan").toStdString(), &none);
     QApplication::restoreOverrideCursor();
     if (none) {
         QMessageBox::warning(this, tr("Imagine"), tr("Aucun pixel n'est sélectionné à plus de 50 %."));
@@ -7804,12 +7813,7 @@ void MainWindow::cropAndStraightenPhotos()
     }
     const QString source = QFileInfo(s->title()).completeBaseName().isEmpty() ? s->title() : QFileInfo(s->title()).completeBaseName();
     for (size_t k = 0; k < photos.size(); ++k) {
-        const img::CroppedPhoto& p = photos[k];
-        img::Document doc(p.width, p.height);
-        doc.addLayer(tr("Arrière-plan").toStdString());
-        doc.layer(0).pixels.writeRect({0, 0, p.width, p.height}, p.rgba.data(), static_cast<std::ptrdiff_t>(p.width) * 4);
-        doc.layer(0).background = true;
-        auto* session = new Session(std::move(doc), tr("Ouvrir"));
+        auto* session = new Session(std::move(photos[k]), tr("Ouvrir"));
         session->setUntitledName(tr("%1 copie %2").arg(source).arg(k + 1));
         addCanvas(session);
     }
@@ -11841,6 +11845,7 @@ void MainWindow::updateActions()
     }
     // Correspondance de police : un document ouvert, sans saisie de texte en cours
     commands_[QStringLiteral("type.matchFont")]->setEnabled(currentCanvas() && !currentCanvas()->isEditingText());
+    commands_[QStringLiteral("file.automate.cropAndStraightenPhotos")]->setEnabled(s && img::canCropAndStraighten(s->doc()));
     commands_[QStringLiteral("edit.contentAwareFill")]->setEnabled(s && !s->isTransforming() && s->contentAwareFillUnavailable().isEmpty());
     commands_[QStringLiteral("select.reselect")]->setEnabled(s && s->canReselect());
     // Aucun calque actif (Sélection › Désélectionner les calques) : les commandes qui portent sur le calque ou les calques
@@ -11853,7 +11858,7 @@ void MainWindow::updateActions()
             "edit.transform.skew", "edit.transform.distort", "edit.transform.perspective", "edit.transform.warp",
             "edit.transform.rotate180", "edit.transform.rotate90Cw", "edit.transform.rotate90Ccw", "edit.transform.flipHorizontal",
             "edit.transform.flipVertical", "edit.transform.splitWarpCrosswise", "edit.transform.splitWarpHorizontally",
-            "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit", "file.automate.cropAndStraightenPhotos",
+            "edit.transform.splitWarpVertically", "edit.transform.removeWarpSplit",
             "filter.filterGallery", "filter.lensCorrection", "filter.adaptiveWideAngle", "filter.vanishingPoint", "filter.cameraRaw", "filter.liquify", "image.autoColor", "image.autoContrast", "image.autoTone",
             "layer.arrange.bringForward", "layer.arrange.bringToFront", "layer.arrange.sendBackward", "layer.arrange.sendToBack",
             "layer.createClippingMask", "layer.delete", "layer.duplicate", "layer.exportAs", "layer.quickExportAsPng", "layer.groupLayers",

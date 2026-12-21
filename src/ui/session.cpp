@@ -291,10 +291,10 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
 {
     const int w = doc_.width(), h = doc_.height();
     if (values.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) return false;
-    std::vector<uint8_t> bytes(values.size());
-    for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(values[i] * 255.0f));
-    img::Mask m = img::Mask::fromBytes(w, h, bytes.data(), w);
     if (result == 2) {
+        std::vector<uint8_t> bytes(values.size());
+        for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(values[i] * 255.0f));
+        img::Mask m = img::Mask::fromBytes(w, h, bytes.data(), w);
         if (m.empty()) doc_.clearSelection();
         else doc_.setSelection(std::move(m));
         emit selectionChanged();
@@ -303,7 +303,7 @@ bool Session::applyCalculations(const std::vector<float>& values, int result)
     }
     img::AlphaChannel c;
     c.name = nextChannelName().toStdString();
-    c.plane = img::channelFromSelection(m);
+    img::writeCoverage(c.plane.pixels, doc_.color.format.sample, doc_.bounds(), values.data());
     // Comme Nouvelle couche : la couche devient la cible, seule visible (PhotoCraft #14514)
     selectChannel(img::alphaBase(doc_) + insertChannel(std::move(c)), false);
     commit(tr("Opérations"));

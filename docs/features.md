@@ -638,7 +638,13 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select **Use Legacy Channel Shortcuts** and click **OK** to change the channel keys immediately.
   The Channels panel shows the new numbers. Hold Alt as well to load the corresponding selection.
   Custom shortcuts take priority. See [channel shortcuts](shortcuts.md#channels).
-- Image › Apply Image and Calculations (new channel, new document or selection)
+- **Image › Apply Image** blends a source with the active layer, its layer mask or the targeted
+  alpha channel. In **Image › Calculations**, choose two channels and a blending mode. Send the
+  result to a new channel, a new Multichannel document or a selection. The channel and document
+  keep the active image’s bit depth. Selections use 8 bits.
+- In either dialog, check **Mask…** to control the effect with a channel or selection from an open
+  document with the same pixel dimensions and bit depth. White applies the full effect, and black
+  preserves the target or Source 2. Check **Invert** to reverse the effect of the mask.
 
 ## Painting
 
@@ -708,6 +714,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   fill layer above pixels, replaces the fill on a shape or gradient fill layer, and adds a Gradient Overlay to type.
   In the Gradient Editor, New adds the edited gradient to the library.
 - Photoshop's Color Picker (field and slider for H, S, B, L, a, b, R, G, B; HSB, Lab, RGB, CMYK and hex fields; Only Web Colors; warnings for colors that cannot be printed or are not web colors)
+- In the Color Picker, open **Color Libraries** to find the closest match to the current color.
+  Choose a Swatches group under **Book** or keep **All Swatches** selected. Type part of a name or
+  ink number to filter the list. A lower ΔE76 means a closer match. Click **OK** to bring the
+  selected color back to the picker.
 - Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding
   Shift shows the straight line the click will draw
 - Each tool remembers its brush preset; `,` and `.` go to the previous or next one, ← and → rotate the tip
@@ -1348,7 +1358,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   to smooth edges and edit the curve. The histogram shows the tonal distribution of the preview.
   Select an interior point and tick **Corner** to make an angle.
 - File › Automate › Contact Sheet II (folder, files or open documents; captions as type layers; optional flattening; inches, cm or pixels; grayscale, RGB, CMYK or Lab, 8 or 16 bits)
-- File › Automate › Crop and Straighten Photos (each photo of a scan opens upright in its own document)
+- **File › Automate › Crop and Straighten Photos** finds photos spaced apart on a uniform background
+  in the merged image. Select part of the scan to limit the search. Each straightened photo opens in
+  a numbered copy with the scan’s color mode, bit depth, profile and resolution. The original stays
+  unchanged. The command is unavailable in Indexed Color mode or when the active layer or any of
+  its parent groups is hidden or has its pixels locked.
 - File › Automate › Lens Correction: corrects a folder of images, using each file’s EXIF focal length or a single LCP or Lensfun profile for the folder.
   **Search Online** lets you choose a Lensfun profile. Imagine stores the profile with the batch settings
   and adapts it to each file’s EXIF data, even offline. Include All Subfolders preserves the folder structure at the destination.

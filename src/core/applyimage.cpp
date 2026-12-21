@@ -159,6 +159,14 @@ SourcePlanes sourcePlanes(const Document& doc, int layer, int channel, bool inve
     parallelFor(static_cast<size_t>((h + kBand - 1) / kBand), [&](size_t band) {
         const Rect r{0, static_cast<int>(band) * kBand, w, std::min(kBand, h - static_cast<int>(band) * kBand)};
         size_t at = static_cast<size_t>(r.y) * static_cast<size_t>(w);
+        if (channel == kSourceSelection) {
+            std::vector<uint8_t> row(static_cast<size_t>(w));
+            for (int y = r.y; y < r.bottom(); ++y) {
+                doc.selection().readRow(y, 0, w, row.data());
+                for (uint8_t v : row) out.planes[0][at++] = v / 255.f;
+            }
+            return;
+        }
         if (mask) {
             std::vector<float> row(static_cast<size_t>(w));
             for (int y = r.y; y < r.bottom(); ++y) {

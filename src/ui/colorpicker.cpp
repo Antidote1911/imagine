@@ -1,26 +1,33 @@
 #include "colorpicker.h"
 
 #include "core/adjust.h"
-#include "colorpanel.h"
 #include "icons.h"
+#include "swatchespanel.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpressionValidator>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <vector>
 
 namespace {
 
@@ -142,6 +149,172 @@ private:
     std::function<void()> clicked_;
 };
 
+namespace {
+
+// Le style de Qt teinte l'icône de la ligne sélectionnée avec la couleur de surbrillance.
+class BookColorDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (option->state & QStyle::State_Selected)
+            option->icon.addPixmap(option->icon.pixmap(option->decorationSize), QIcon::Selected);
+    }
+};
+
+class ColorLibraries : public QDialog {
+    Q_DECLARE_TR_FUNCTIONS(ColorLibraries)
+
+public:
+    explicit ColorLibraries(const QColor& initial, QWidget* parent) : QDialog(parent), reference_(labOf(initial))
+    {
+        setObjectName(QStringLiteral("colorLibraries"));
+        setWindowTitle(ColorPickerDialog::tr("Bibliothèques de couleurs"));
+        auto* main = new QVBoxLayout(this);
+        auto* header = new QHBoxLayout;
+        main->addLayout(header);
+        auto* label = new QLabel(tr("Livre"));
+        books_ = new QComboBox;
+        books_->setObjectName(QStringLiteral("colorBook"));
+        books_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        label->setBuddy(books_);
+        books_->addItem(tr("Toutes les nuances"));
+        header->addWidget(label);
+        header->addWidget(books_, 1);
+
+        search_ = new QLineEdit;
+        search_->setObjectName(QStringLiteral("colorBookSearch"));
+        search_->setPlaceholderText(tr("Rechercher un nom ou un numéro d’encre"));
+        search_->setClearButtonEnabled(true);
+        search_->addAction(icons::get(QStringLiteral("search")), QLineEdit::LeadingPosition);
+        main->addWidget(search_);
+        auto* body = new QHBoxLayout;
+        main->addLayout(body, 1);
+        list_ = new QListWidget;
+        list_->setObjectName(QStringLiteral("bookColors"));
+        list_->setItemDelegate(new BookColorDelegate(list_));
+        list_->setIconSize(QSize(64, 26));
+        list_->setUniformItemSizes(true);
+        list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        body->addWidget(list_, 1);
+        auto* side = new QVBoxLayout;
+        body->addLayout(side);
+        side->addWidget(new QLabel(ColorPickerDialog::tr("nouveau")), 0, Qt::AlignHCenter);
+        preview_ = new Swatch([this] { return choice() ? choice()->rgb : palette().color(QPalette::Base); }, {});
+        side->addWidget(preview_, 0, Qt::AlignHCenter);
+        side->addWidget(new Swatch([initial] { return initial; }, {}), 0, Qt::AlignHCenter);
+        side->addWidget(new QLabel(ColorPickerDialog::tr("actuel")), 0, Qt::AlignHCenter);
+        side->addStretch();
+        ok_ = new QPushButton(ColorPickerDialog::tr("OK"));
+        ok_->setObjectName(QStringLiteral("useBookColor"));
+        ok_->setDefault(true);
+        side->addWidget(ok_);
+        auto* cancel = new QPushButton(ColorPickerDialog::tr("Annuler"));
+        side->addWidget(cancel);
+        info_ = new QLabel;
+        info_->setObjectName(QStringLiteral("bookColorInfo"));
+        info_->setTextFormat(Qt::PlainText);
+        info_->setWordWrap(true);
+        info_->setMinimumHeight(2 * fontMetrics().lineSpacing());
+        main->addWidget(info_);
+        connect(ok_, &QPushButton::clicked, this, &QDialog::accept);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(list_, &QListWidget::itemActivated, this, [this] { if (choice()) accept(); });
+        connect(list_, &QListWidget::currentRowChanged, this, [this] { updatePreview(); });
+        for (const auto& group : SwatchStore::instance().groups()) addBook(group);
+        connect(books_, &QComboBox::currentIndexChanged, this, [this] { filter(); });
+        connect(search_, &QLineEdit::textChanged, this, [this] { filter(); });
+        filter();
+        resize(480, 430);
+        search_->setFocus();
+    }
+    struct Choice {
+        int book;
+        QString name;
+        img::SwatchColor color;
+        bool spot;
+        QColor rgb;
+        float distance;
+    };
+    const Choice* choice() const
+    {
+        const auto* item = list_->currentItem();
+        return item ? &colors_[item->data(Qt::UserRole).toUInt()] : nullptr;
+    }
+
+private:
+    void addBook(const img::SwatchGroup& group)
+    {
+        const int book = books_->count();
+        const size_t start = colors_.size();
+        const auto* space = inkSpace();
+        for (const auto& entry : group.entries) {
+            const auto* c = entry.colorOf();
+            if (!c || c->model == img::SwatchColor::Model::Book) continue;
+            const auto rgb = c->toSrgb(space);
+            // ΔE76 en Lab D50. Une encre Lab hors gamut ne doit pas être ramenée au sRVB avant comparaison.
+            const auto lab = c->model == img::SwatchColor::Model::Lab ? std::array<float, 3>{c->v[0], c->v[1], c->v[2]} : img::srgbToLab(rgb.data());
+            const float distance = std::hypot(lab[0] - reference_[0], lab[1] - reference_[1], lab[2] - reference_[2]);
+            // Même arrondi que le sélecteur pour conserver les encres CMJN à la validation.
+            const auto bytes = to8(rgb);
+            const QColor display(bytes[0], bytes[1], bytes[2]);
+            colors_.push_back({book, QString::fromStdString(entry.name), *c, entry.kind == img::SwatchKind::Spot, display, distance});
+        }
+        if (colors_.size() > start) books_->addItem(QString::fromStdString(group.name));
+    }
+    void filter()
+    {
+        const int book = books_->currentIndex();
+        const QString query = search_->text().trimmed();
+        const QSignalBlocker guard(list_);
+        list_->clear();
+        QListWidgetItem* closest = nullptr;
+        float best = 0;
+        for (size_t i = 0; i < colors_.size(); ++i) {
+            const auto& c = colors_[i];
+            if (book && c.book != book) continue;
+            if (!query.isEmpty() && !c.name.contains(query, Qt::CaseInsensitive)) continue;
+            auto* item = new QListWidgetItem(c.name, list_);
+            item->setData(Qt::UserRole, static_cast<unsigned>(i));
+            item->setData(Qt::DecorationRole, c.rgb);
+            if (!closest || c.distance < best) {
+                best = c.distance;
+                closest = item;
+            }
+        }
+        list_->setCurrentItem(closest);
+        if (closest) list_->scrollToItem(closest, QAbstractItemView::PositionAtCenter);
+        updatePreview();
+    }
+    void updatePreview()
+    {
+        const auto* c = choice();
+        ok_->setEnabled(c);
+        preview_->update();
+        if (!c) {
+            info_->setText(tr("Aucune couleur trouvée"));
+            return;
+        }
+        QString details = books_->itemText(c->book);
+        if (c->spot) details += QStringLiteral(" · ") + tr("Ton direct");
+        details += QStringLiteral(" · ") + c->rgb.name().toUpper();
+        details += QStringLiteral(" · ΔE76 %1").arg(locale().toString(c->distance, 'f', 1));
+        info_->setText(c->name + QLatin1Char('\n') + details);
+    }
+    std::array<float, 3> reference_;
+    std::vector<Choice> colors_;
+    QComboBox* books_;
+    QLineEdit* search_;
+    QListWidget* list_;
+    Swatch* preview_;
+    QPushButton* ok_;
+    QLabel* info_;
+};
+
+} // namespace
+
 ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, const QString& title) : QDialog(parent), initial_(initial.isValid() ? initial : Qt::black)
 {
     setWindowTitle(title.isEmpty() ? tr("Sélecteur de couleurs") : title);
@@ -209,7 +382,15 @@ ColorPickerDialog::ColorPickerDialog(const QColor& initial, QWidget* parent, con
         if (ok) SwatchStore::instance().add(color(), name.trimmed().isEmpty() ? SwatchStore::instance().nextName() : name.trimmed());
     });
     auto* libraries = new QPushButton(tr("Bibliothèques de couleurs"));
-    libraries->setEnabled(false); // pas encore fait
+    libraries->setObjectName(QStringLiteral("pickerLibraries"));
+    connect(libraries, &QPushButton::clicked, this, [this] {
+        ColorLibraries dialog(color(), this);
+        if (dialog.exec() != QDialog::Accepted || !dialog.choice()) return;
+        const auto& entry = *dialog.choice();
+        if (entry.color.model == img::SwatchColor::Model::Cmyk)
+            for (size_t i = 0; i < 4; ++i) inks_[i] = 100.0 * entry.color.v[i];
+        setColor(entry.rgb);
+    });
     for (QPushButton* b : {ok, cancel, addSwatch, libraries}) buttons->addWidget(b);
     buttons->addStretch();
     top->addLayout(buttons);

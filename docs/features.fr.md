@@ -698,7 +698,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Cochez **Utiliser les anciens raccourcis des couches** et validez avec **OK**. Le panneau Couches
   affiche immédiatement la nouvelle numérotation. Ajoutez Alt pour récupérer la sélection correspondante.
   Vos raccourcis personnels restent prioritaires. Voir les [raccourcis des couches](shortcuts.fr.md#couches).
-- Image › Appliquer une image et Opérations (nouvelle couche, nouveau document ou sélection)
+- **Image › Appliquer une image** combine une source avec le calque actif, son masque de fusion
+  ou la couche alpha ciblée. Dans **Image › Opérations**, choisissez deux couches et un mode de
+  fusion. Enregistrez le résultat dans une nouvelle couche, un nouveau document Multicouche ou
+  une sélection. La couche et le document gardent la profondeur de l’image active. La sélection
+  utilise 8 bits.
+- Dans les deux commandes, cochez **Masque…** pour doser l’effet avec une couche ou une sélection.
+  Choisissez un document ouvert de mêmes dimensions et de même profondeur. Le blanc applique
+  tout l’effet, le noir préserve la cible ou la source 2. Cochez **Inverser** pour échanger ces rôles.
 
 ## Peinture
 
@@ -775,6 +782,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ajoute un calque Dégradé écrêté. Sur une forme ou un remplissage Dégradé, il remplace le fond. Sur du texte,
   il ajoute une Incrustation en dégradé. Dans l’éditeur de dégradé, Nouveau ajoute le dégradé à la bibliothèque.
 - Sélecteur de couleurs de Photoshop (carré et bande pour T, S, L, L, a, b, R, V, B ; champs TSL, Lab, RVB, CMJN et hexadécimal ; Couleurs Web uniquement ; alertes de couleur non imprimable ou non Web)
+- Dans le sélecteur, ouvrez **Bibliothèques de couleurs** pour trouver la nuance la plus proche
+  de la couleur actuelle. Choisissez un groupe du Nuancier dans **Livre** ou gardez **Toutes les nuances**.
+  Saisissez une partie du nom ou du numéro d’encre pour filtrer la liste. Plus la valeur ΔE76 est faible,
+  plus la nuance est proche. Validez avec **OK** pour la reprendre dans le sélecteur.
 - Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de
   couleurs sur l'image ; Maj tenue montre le segment que tracera le clic
 - Chaque outil retient sa forme prédéfinie ; `,` et `.` passent à la précédente ou à la suivante, ← et → tournent la pointe
@@ -1477,7 +1488,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pour lisser les contours et modifier la courbe. L’histogramme montre la répartition des tons de l’aperçu.
   Sélectionnez un point intérieur puis cochez **Sommet** pour créer un angle.
 - Fichier › Automatisation › Planche contact II (dossier, fichiers ou documents ouverts ; légendes en calques de texte ; aplatissement au choix ; pouces, cm ou pixels ; niveaux de gris, RVB, CMJN ou Lab, 8 ou 16 bits)
-- Fichier › Automatisation › Rogner et redresser les photos (chaque photo d'un scan s'ouvre droite dans son document)
+- **Fichier › Automatisation › Rogner et redresser les photos** repère les photos espacées sur un fond
+  uniforme dans l’image fusionnée. Pour limiter la recherche, sélectionnez une partie du scan.
+  Chaque photo s’ouvre redressée dans une copie numérotée, avec le mode, la profondeur, le profil
+  et la résolution du scan. L’original reste intact. La commande est grisée en couleurs indexées
+  ou si le calque actif ou l’un de ses groupes est masqué ou verrouillé pour les pixels.
 - Fichier › Automatisation › Correction de l'objectif : corrige un dossier d'images, avec un profil générique choisi selon la focale EXIF de chaque fichier ou un même profil LCP ou Lensfun pour tout le dossier.
   **Rechercher en ligne** permet de choisir un profil Lensfun. Imagine garde ce profil avec les réglages
   du lot et l’adapte aux EXIF de chaque fichier, même sans connexion. « Inclure tous les sous-dossiers » reproduit leur arborescence dans le dossier de destination.

@@ -12135,18 +12135,73 @@ static void testScanCrop()
     std::vector<uint8_t> merged(static_cast<size_t>(w * h) * 4);
     for (size_t i = 0; i < px.size(); ++i)
         for (size_t c = 0; c < 4; ++c) merged[i * 4 + c] = static_cast<uint8_t>(std::lround(px[i][c] * 255));
-    const auto photos = cropAndStraighten(merged, w, h, nullptr);
-    CHECK(photos.size() == 3 && std::abs(photos[0].width - 180) < 6 && std::abs(photos[0].height - 120) < 6);
+    Document scan(w, h);
+    scan.addLayer("Scan");
+    scan.layer(0).pixels.writeRect(scan.bounds(), merged.data(), w * 4);
+    const auto photos = cropAndStraighten(scan, "Papier");
+    CHECK(photos.size() == 3 && std::abs(photos[0].width() - 180) < 6 && std::abs(photos[0].height() - 120) < 6);
     if (!photos.empty()) {
-        const uint8_t* mid = photos[0].rgba.data() + (static_cast<size_t>(photos[0].height / 2) * static_cast<size_t>(photos[0].width) + static_cast<size_t>(photos[0].width / 2)) * 4;
-        CHECK(mid[3] == 255 && mid[2] > mid[1]); // texture bleutée de la photo, pas le fond
+        const auto mid = photos[0].layer(0).pixelAt(photos[0].width() / 2, photos[0].height() / 2);
+        CHECK(mid.a == 255 && mid.b > mid.g); // texture bleutée de la photo, pas le fond
     }
     // Avec une sélection autour de la seconde photo seulement
     const Mask sel = Mask::rect(w, h, {340, 20, 220, 220});
-    CHECK(cropAndStraighten(merged, w, h, &sel).size() == 1);
+    scan.setSelection(sel);
+    CHECK(cropAndStraighten(scan, "Papier").size() == 1);
+    CHECK(scan.selection() == sel);
     bool none = true;
-    const Mask background = Mask::rect(w, h, {0, 400, 600, 40}); // une bande de fond seulement
-    CHECK(cropAndStraighten(merged, w, h, &background, &none).empty() && !none);
+    scan.setSelection(Mask::rect(w, h, {0, 400, 600, 40})); // une bande de fond seulement
+    CHECK(cropAndStraighten(scan, "Papier", &none).empty() && !none);
+    // Le rectangle englobant les deux zones contient aussi la photo en haut à droite.
+    Mask two = Mask::rect(w, h, {15, 20, 260, 200});
+    two.combine(Mask::rect(w, h, {150, 247, 295, 188}), Mask::Op::Add);
+    scan.setSelection(two);
+    CHECK(cropAndStraighten(scan, "Papier").size() == 2);
+    std::vector<uint8_t> faint(static_cast<size_t>(w * h), 127);
+    scan.setSelection(Mask::fromBytes(w, h, faint.data(), w));
+    CHECK(cropAndStraighten(scan, "Papier", &none).empty() && none);
+    scan.clearSelection();
+    scan.color.format.mode = ColorMode::Indexed;
+    CHECK(!canCropAndStraighten(scan) && cropAndStraighten(scan, "Papier").empty());
+
+    // Même les valeurs qui n'ont pas d'équivalent RVB 8 bits doivent survivre au redressement.
+    for (const auto& [mode, depth, profile, ink] : std::initializer_list<std::tuple<ColorMode, SampleType, const char*, std::array<float, 4>>>{
+             {ColorMode::Rgb, SampleType::U16, "display-p3", {.1327f, .3367f, .7208f}},
+             {ColorMode::Rgb, SampleType::F32, "linear-srgb", {1.375f, .25f, .0625f}},
+             {ColorMode::Grayscale, SampleType::U16, "sgray", {.2786f}},
+             {ColorMode::Cmyk, SampleType::U16, "coated-cmyk", {.721f, .615f, .347f, .234f}},
+             {ColorMode::Lab, SampleType::U16, "lab-d50", {.542f, .91f, .95f}},
+             {ColorMode::Duotone, SampleType::U8, "sgray", {.243f}}}) {
+        Document original(220, 150);
+        original.resolution = 600;
+        original.color.format = {mode, depth};
+        original.color.setProfile(IccProfile::builtin(profile));
+        if (mode == ColorMode::Duotone) {
+            auto duo = std::make_shared<Duotone>();
+            duo->inks.push_back({"Sépia", {.36f, .18f, .09f}});
+            original.color.duotone = duo;
+        }
+        original.addLayer("Scan");
+        const int n = original.color.format.channels();
+        std::vector<float> data(static_cast<size_t>(120 * 80 * n));
+        for (size_t i = 0; i < data.size(); i += static_cast<size_t>(n)) {
+            std::copy_n(ink.data(), n - 1, data.data() + i);
+            data[i + static_cast<size_t>(n - 1)] = mode == ColorMode::Grayscale ? .75f : 1.f;
+        }
+        writeNative(original.layer(0).pixels, original.color, {50, 30, 120, 80}, data.data());
+        const auto copies = cropAndStraighten(original, "Papier");
+        CHECK(copies.size() == 1);
+        if (copies.empty()) continue;
+        const Document& d = copies.front();
+        CHECK(d.width() == 118 && d.height() == 78 && d.resolution == 600);
+        CHECK(d.color == original.color && d.layerCount() == 1 && d.hasBackground() && d.layer(0).name == "Papier");
+        float actual[5], expected[5];
+        readNative(d.layer(0).pixels, d.color, {50, 25, 1, 1}, actual);
+        readNative(original.layer(0).pixels, original.color, {101, 56, 1, 1}, expected);
+        for (int c = 0; c < n - 1; ++c) CHECK(std::abs(actual[c] - expected[c]) < 1.e-6f);
+        CHECK(actual[n - 1] == 1.f);
+        if (mode == ColorMode::Grayscale) CHECK(expected[n - 1] < .76f);
+    }
 }
 
 static void testSeamCarve()
@@ -18155,6 +18210,14 @@ static void testApplyImage()
     spot.plane.pixels.fillRect({0, 0, 70, 2}, {51, 51, 51, 255});
     other.channels.push_back(spot);
     CHECK(near(img::grayPlane(other, -1, img::kSourceAlpha, false)[3], 0.8f));
+    // La sélection lue comme masque est indépendante du calque et garde les valeurs intermédiaires.
+    std::array<uint8_t, 140> selection{};
+    selection[0] = 255;
+    selection[139] = 63;
+    other.setSelection(img::Mask::fromBytes(70, 2, selection.data(), 70));
+    const auto weight = img::grayPlane(other, 0, img::kSourceSelection, false);
+    CHECK(weight[0] == 1 && weight[1] == 0 && near(weight[139], 63.f / 255));
+    CHECK(near(img::grayPlane(other, -1, img::kSourceSelection, true)[139], 192.f / 255));
     img::applyImage(other.channels[0].plane, other.bounds(), img::Mask(), std::vector<std::array<float, 3>>(140, {0.5f, 0.5f, 0.5f}), 70, mul, 1, true, nullptr, true, true);
     CHECK(other.channels[0].plane.pixelAt(3, 1).r == 153);
 }

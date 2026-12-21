@@ -36,7 +36,7 @@ Rect applyImage(Plane& layer, const Rect& area, const Mask& selection, const std
 
 // ---------------------------------------------------------------- sources et cibles de tous les modes (PhotoCraft refs.rs)
 // Couche lue dans un document : 0 la composite, 1… les couleurs, puis :
-inline constexpr int kSourceTransparency = 100, kSourceMask = 101, kSourceAlpha = 200; // kSourceAlpha + k : couche alpha k
+inline constexpr int kSourceTransparency = 100, kSourceMask = 101, kSourceSelection = 102, kSourceAlpha = 200; // kSourceAlpha + k : couche alpha k
 struct SourcePlanes {
     ColorMode mode = ColorMode::Rgb; // du document source : les plans d'une composite en ont les valeurs (encres en CMJN)
     bool rgb8 = true;
