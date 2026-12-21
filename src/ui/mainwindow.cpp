@@ -3446,11 +3446,15 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                                             "Les raccourcis clavier, les menus et la barre d'outils sont facultatifs."));
                  note->setWordWrap(true);
                  cl->addWidget(note);
-                 for (const QString& label : {tr("Raccourcis clavier"), tr("Menus"), tr("Barre d'outils")}) {
+                 const auto option = [&](const QString& label, const char* id) {
                      auto* box = new QCheckBox(label);
-                     box->setEnabled(false); // pas encore fait : seule la disposition des panneaux est gardée
+                     box->setObjectName(QLatin1String(id));
                      cl->addWidget(box);
-                 }
+                     return box;
+                 };
+                 auto* shortcuts = option(tr("Raccourcis clavier"), "workspaceShortcuts");
+                 auto* menus = option(tr("Menus"), "workspaceMenus");
+                 auto* toolbar = option(tr("Barre d'outils"), "workspaceToolbar");
                  form->addRow(capture);
                  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
                  buttons->button(QDialogButtonBox::Ok)->setText(tr("Enregistrer"));
@@ -3463,7 +3467,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  if (customWorkspaces().contains(n) &&
                      QMessageBox::question(this, tr("Imagine"), tr("Un espace de travail nommé « %1 » existe déjà. Voulez-vous le remplacer ?").arg(n)) != QMessageBox::Yes)
                      return;
-                 newWorkspace(n);
+                 newWorkspace(n, {shortcuts->isChecked(), menus->isChecked(), toolbar->isChecked()});
              },
                                                   false});
     h.insert(QStringLiteral("workspace.delete"), {[this] {
@@ -3712,7 +3716,40 @@ QString MainWindow::workspaceTitle(const QString& id) const
 
 QStringList MainWindow::shownIconPanels() const { return panelIcons_->shown(); }
 
-QVariantList MainWindow::captureWorkspace() const { return {dm_->saveState(), panelIcons_->shown()}; }
+namespace {
+
+// Les lettres des outils suivent les raccourcis. La barre ne contient que les groupes et les outils supplémentaires.
+const QStringList kWorkspaceMenus{QStringLiteral("menus/hidden"), QStringLiteral("menus/colors"), QStringLiteral("menus/set")};
+const QStringList kWorkspaceToolbar{QStringLiteral("toolbar/groups"), QStringLiteral("toolbar/extras")};
+const QStringList kWorkspaceKeyboard{QStringLiteral("keyboard/set"), QStringLiteral("prefs/useLegacyChannelShortcuts")};
+
+} // namespace
+
+QVariantList MainWindow::captureWorkspace(WorkspaceCapture capture) const
+{
+    QVariantList state{dm_->saveState(), panelIcons_->shown()};
+    const QSettings settings;
+    const auto values = [&](const QStringList& keys) {
+        QVariantMap result;
+        for (const auto& key : keys)
+            if (settings.contains(key)) result.insert(key, settings.value(key));
+        return result;
+    };
+    // Une rubrique vide restaure ses valeurs par défaut. Une rubrique absente laisse les réglages en place.
+    QVariantMap options;
+    if (capture.shortcuts) {
+        QVariantMap keys = values(kWorkspaceKeyboard);
+        QVariantMap bindings;
+        for (const auto& entry : shortcutEntries())
+            if (entry.bindings() != entry.defaultBindings()) bindings.insert(entry.id, entry.bindings());
+        keys.insert(QStringLiteral("bindings"), bindings);
+        options.insert(QStringLiteral("shortcuts"), keys);
+    }
+    if (capture.menus) options.insert(QStringLiteral("menus"), values(kWorkspaceMenus));
+    if (capture.toolbar) options.insert(QStringLiteral("toolbar"), values(kWorkspaceToolbar));
+    if (!options.isEmpty()) state.append(options);
+    return state;
+}
 
 void MainWindow::applyWorkspaceState(const QVariantList& state)
 {
@@ -3722,6 +3759,33 @@ void MainWindow::applyWorkspaceState(const QVariantList& state)
     syncIconPanels();
     panelIcons_->setShown(state[1].toStringList());
     fitIconColumn();
+
+    const auto options = state.value(2).toMap();
+    if (options.isEmpty()) return; // compatibilité avec les dispositions à deux champs
+    QSettings settings;
+    const auto restore = [&](const QStringList& keys, const QVariantMap& values) {
+        for (const auto& key : keys) {
+            if (values.contains(key)) settings.setValue(key, values.value(key));
+            else settings.remove(key);
+        }
+    };
+    if (options.contains(QStringLiteral("shortcuts"))) {
+        const auto keys = options.value(QStringLiteral("shortcuts")).toMap();
+        restore(kWorkspaceKeyboard, keys);
+        const auto bindings = keys.value(QStringLiteral("bindings")).toMap();
+        auto entries = shortcutEntries();
+        for (auto& entry : entries)
+            entry.setBindings(bindings.contains(entry.id) ? bindings.value(entry.id).toStringList() : entry.defaultBindings());
+        applyShortcutKeys(entries);
+    }
+    if (options.contains(QStringLiteral("menus"))) {
+        restore(kWorkspaceMenus, options.value(QStringLiteral("menus")).toMap());
+        applyMenuCustomization();
+    }
+    if (options.contains(QStringLiteral("toolbar"))) {
+        restore(kWorkspaceToolbar, options.value(QStringLiteral("toolbar")).toMap());
+        setToolbarLayout(ToolbarLayout::load());
+    }
 }
 
 void MainWindow::applyWorkspacePreset(const QString& id)
@@ -3759,7 +3823,11 @@ void MainWindow::storeWorkspaceChanges()
 {
     QSettings s;
     QVariantMap modified = s.value(QStringLiteral("workspace/modified")).toMap();
-    modified[workspace_] = captureWorkspace();
+    const auto options = workspace_.startsWith(QLatin1String("custom:"))
+                             ? s.value(QStringLiteral("workspace/saved")).toMap().value(workspace_.mid(7)).toList().value(2).toMap()
+                             : QVariantMap{};
+    modified[workspace_] = captureWorkspace({options.contains(QStringLiteral("shortcuts")), options.contains(QStringLiteral("menus")),
+                                            options.contains(QStringLiteral("toolbar"))});
     s.setValue(QStringLiteral("workspace/modified"), modified);
 }
 
@@ -3787,14 +3855,14 @@ void MainWindow::resetWorkspace()
 
 QStringList MainWindow::customWorkspaces() const { return QSettings().value(QStringLiteral("workspace/custom")).toStringList(); }
 
-void MainWindow::newWorkspace(const QString& name)
+void MainWindow::newWorkspace(const QString& name, WorkspaceCapture capture)
 {
     QSettings s;
     QStringList names = customWorkspaces();
     if (!names.contains(name)) names << name;
     s.setValue(QStringLiteral("workspace/custom"), names);
     QVariantMap saved = s.value(QStringLiteral("workspace/saved")).toMap();
-    saved[name] = captureWorkspace();
+    saved[name] = captureWorkspace(capture);
     s.setValue(QStringLiteral("workspace/saved"), saved);
     // Le nouvel espace devient l'espace actif, sans modification
     QVariantMap modified = s.value(QStringLiteral("workspace/modified")).toMap();

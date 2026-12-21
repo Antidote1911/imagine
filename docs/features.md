@@ -37,6 +37,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
+- In **Window › Workspace › New Workspace**, choose what to save with the panels.
+  **Keyboard Shortcuts** includes tool keys, **Menus** stores colours and hidden commands,
+  and **Toolbar** remembers tool groups and extra tools. Unchecked settings stay unchanged
+  when you switch to this workspace.
 - **New Document** opens on Recent. The initial size is 1920 × 1080 pixels at 72 ppi. An image on the
   clipboard takes precedence. The six categories offer 44 presets. Choose a physical unit before changing
   resolution to keep the paper size. In pixels, width and height stay fixed.

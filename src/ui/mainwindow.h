@@ -265,7 +265,10 @@ public:
     QString workspace() const { return workspace_; }
     void selectWorkspace(const QString& id);
     void resetWorkspace();
-    void newWorkspace(const QString& name); // remplace un espace de même nom
+    struct WorkspaceCapture {
+        bool shortcuts, menus, toolbar;
+    };
+    void newWorkspace(const QString& name, WorkspaceCapture capture = {}); // remplace un espace de même nom
     bool deleteWorkspace(const QString& name);
     QStringList customWorkspaces() const;
     void setWorkspaceLocked(bool locked);
@@ -606,7 +609,7 @@ private:
     void dragIconPanel(const QString& id, const QPoint& globalPress);
     void syncIconPanels();
     void setIconDockContent(ads::CDockWidget* d, QWidget* content);
-    QVariantList captureWorkspace() const;           // {disposition des panneaux, panneaux réduits montrés}
+    QVariantList captureWorkspace(WorkspaceCapture capture) const; // panneaux, icônes et réglages facultatifs
     void applyWorkspaceState(const QVariantList& state);
     void applyWorkspacePreset(const QString& id);
     void applyWorkspace(const QString& id);         // l'état modifié s'il y en a un, sinon l'original

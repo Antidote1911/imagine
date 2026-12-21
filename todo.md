@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Espaces de travail.**
+**Prochain point photo — Journal des mesures.**
 
-- [ ] Enregistrer les raccourcis clavier, les menus et la barre d’outils au choix avec les panneaux.
+- [ ] Permettre de garder le journal entre deux lancements d’Imagine.
 
 ### Depuis la version 0.33.0
 
+- [x] Espaces de travail. Capture facultative des raccourcis, des menus et
+      de la barre d’outils. Vérifications en série 118.
 - [x] Repères commentés. Distances au canevas et aux autres calques avec
       Ctrl et Déplacement. Vérifications en série 117.
 - [x] Repères commentés. Magnétisme et affichage des intervalles égaux
@@ -751,8 +753,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 #### Espaces de travail et typographie
 
-- [ ] Les espaces de travail personnalisés ne mémorisent que la disposition des panneaux.
-      Les options Raccourcis clavier, Menus et Barre d’outils restent grisées.
+- [x] Espaces de travail personnalisés. Raccourcis clavier, menus et barre d’outils
+      peuvent accompagner la disposition des panneaux.
 - [x] Repères commentés. Bords et centres des formes et des sélections géométriques,
       déplacement des calques, des pixels sélectionnés et du contour de sélection.
 - [x] Repères commentés. Déplacement des composants et des ancrages d’un tracé.
@@ -4806,6 +4808,20 @@ Dans les autres cas, la première est la table composite.
   L’objet à droite se situe à 140 pixels. Celui en diagonale est décalé de
   160 pixels en largeur et de 85 en hauteur. Vérification des captures,
   du masquage des repères et du nombre d’étapes d’historique.
+
+**Série 118.** Nouvel espace de travail.
+
+- Les trois cases de capture sont indépendantes et décochées par défaut.
+  Les raccourcis comprennent les lettres des outils et les touches secondaires.
+  Les menus gardent la visibilité et la couleur des commandes. La barre
+  conserve ses groupes et les outils supplémentaires.
+- L’espace retrouve ses modifications en revenant d’un autre espace.
+  Réinitialiser le ramène aux réglages enregistrés. Les anciennes dispositions
+  à deux champs continuent de ne rappeler que les panneaux.
+- Essai de chaque option seule, des trois ensemble et du remplacement d’un
+  espace complet par un espace limité aux panneaux. Vérification du rappel
+  des touches effacées, des noms d’ensembles, des couleurs et du classement
+  des outils après changement de fenêtre.
 
 ### PSD et PSB, ce qui reste
 

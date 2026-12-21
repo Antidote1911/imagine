@@ -40,6 +40,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
+- Dans **Fenêtre › Espace de travail › Nouvel espace de travail**, choisissez les réglages
+  à conserver avec les panneaux. **Raccourcis clavier** inclut les lettres des outils,
+  **Menus** garde les couleurs et les commandes masquées, et **Barre d’outils** conserve
+  les groupes et les outils supplémentaires. Les cases décochées laissent les réglages
+  en cours inchangés quand vous passez à cet espace.
 - **Nouveau document** s'ouvre sur les éléments récents. Au premier lancement, les champs proposent
   1 920 × 1 080 pixels à 72 ppp. Si le presse-papiers contient une image, ses dimensions sont prioritaires.
   Les six catégories regroupent 44 formats. Choisissez une unité physique avant de changer la résolution

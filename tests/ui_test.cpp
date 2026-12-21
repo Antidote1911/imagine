@@ -17689,6 +17689,105 @@ private slots:
         QCOMPARE(a->viewAngle(), 0.0);
     }
 
+    void workspaceCapture()
+    {
+        QSettings settings;
+        const auto move = toolBindings(Tool::Move);
+        const auto clean = qScopeGuard([&] {
+            setToolBindings({{Tool::Move, move}});
+            settings.clear();
+        });
+        settings.clear();
+        const auto rulers = QStringLiteral("view.rulers");
+        const auto duplicate = QStringLiteral("image.duplicate");
+        const auto open = QStringLiteral("file.open");
+        const QString base = QStringLiteral("custom:Défaut");
+        const QString custom = QStringLiteral("custom:Retouche");
+        {
+            MainWindow w;
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            w.newWorkspace(QStringLiteral("Défaut"), {true, true, true});
+            w.selectWorkspace(QStringLiteral("essentials"));
+            w.close();
+        }
+        // Un autre ensemble, avec une commande sans touche, un raccourci secondaire et un outil masqué.
+        settings.setValue(QStringLiteral("shortcuts/") + rulers, QStringLiteral("Ctrl+Alt+F11"));
+        settings.setValue(QStringLiteral("alternateShortcuts/") + rulers, QStringList{QStringLiteral("Ctrl+Alt+F12")});
+        settings.setValue(QStringLiteral("shortcuts/") + open, QString());
+        settings.setValue(QStringLiteral("menus/hidden"), QStringList{duplicate});
+        settings.setValue(QStringLiteral("menus/colors"), QVariantMap{{open, 2}});
+        settings.setValue(QStringLiteral("menus/set"), QStringLiteral("Photo"));
+        settings.setValue(QStringLiteral("keyboard/set"), QStringLiteral("Touches photo"));
+        setToolBindings({{Tool::Move, {}}});
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        ToolbarLayout bar = ToolbarLayout::defaults();
+        bar.groups.erase(std::find(bar.groups.begin(), bar.groups.end(), std::vector<Tool>{Tool::Frame}));
+        bar.extras.push_back(Tool::Frame);
+        w.setToolbarLayout(bar);
+        const auto keys = w.command(rulers)->shortcuts();
+        QCOMPARE(keys.size(), 2);
+        QVERIFY(w.command(open)->shortcuts().isEmpty());
+        w.newWorkspace(QStringLiteral("Touches"), {true, false, false});
+        w.newWorkspace(QStringLiteral("Menus"), {false, true, false});
+        w.newWorkspace(QStringLiteral("Barre"), {false, false, true});
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto finish = qScopeGuard([&] { dlg->accept(); });
+            dlg->findChild<QLineEdit*>(QStringLiteral("workspaceName"))->setText(QStringLiteral("Retouche"));
+            for (const char* id : {"workspaceShortcuts", "workspaceMenus", "workspaceToolbar"}) {
+                auto* box = dlg->findChild<QCheckBox*>(QLatin1String(id));
+                QVERIFY(box && box->isEnabled() && !box->isChecked());
+                box->click();
+            }
+        });
+        w.command(QStringLiteral("workspace.new"))->trigger();
+        QCOMPARE(w.workspace(), custom);
+        w.selectWorkspace(base);
+        QCOMPARE(w.command(rulers)->shortcuts(), QList<QKeySequence>{QKeySequence(QStringLiteral("Ctrl+R"))});
+        QVERIFY(!w.command(open)->shortcuts().isEmpty() && w.command(duplicate)->isVisible());
+        QCOMPARE(toolBindings(Tool::Move), move);
+        QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
+        w.selectWorkspace(QStringLiteral("custom:Menus"));
+        QVERIFY(!w.command(duplicate)->isVisible());
+        QCOMPARE(w.command(open)->property(ColorMenu::kColor).toInt(), 2);
+        QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
+        QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
+        w.selectWorkspace(base);
+        w.selectWorkspace(QStringLiteral("custom:Touches"));
+        QCOMPARE(w.command(rulers)->shortcuts(), keys);
+        QVERIFY(w.command(open)->shortcuts().isEmpty() && w.command(duplicate)->isVisible());
+        QVERIFY(toolBindings(Tool::Move).isEmpty());
+        QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
+        w.selectWorkspace(base);
+        w.selectWorkspace(QStringLiteral("custom:Barre"));
+        QCOMPARE(w.toolBox()->toolbarLayout(), bar);
+        QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
+        QVERIFY(w.command(duplicate)->isVisible());
+        w.selectWorkspace(custom);
+        QCOMPARE(w.command(rulers)->shortcuts(), keys);
+        QCOMPARE(settings.value(QStringLiteral("keyboard/set")).toString(), QStringLiteral("Touches photo"));
+        QCOMPARE(settings.value(QStringLiteral("menus/set")).toString(), QStringLiteral("Photo"));
+        QVERIFY(!w.command(duplicate)->isVisible());
+        QCOMPARE(w.toolBox()->toolbarLayout(), bar);
+        w.setToolbarLayout(ToolbarLayout::defaults());
+        w.selectWorkspace(base);
+        w.selectWorkspace(custom);
+        QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
+        w.resetWorkspace();
+        QCOMPARE(w.toolBox()->toolbarLayout(), bar);
+        // Un espace limité aux panneaux, même en remplacement, laisse les réglages courants en place.
+        w.newWorkspace(QStringLiteral("Retouche"));
+        w.selectWorkspace(base);
+        w.selectWorkspace(custom);
+        QCOMPARE(w.toolBox()->toolbarLayout(), ToolbarLayout::defaults());
+        QCOMPARE(w.command(rulers)->shortcuts().size(), 1);
+        QVERIFY(w.command(duplicate)->isVisible());
+    }
+
     void workspaces()
     {
         QSettings().remove(QStringLiteral("workspace"));
