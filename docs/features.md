@@ -888,6 +888,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Light Intensity brightens the center of the document, including black areas. Each pane samples
   one point in the image. Large panes can differ considerably in color from Photoshop because
   the sampling points fall in different places.
+  Chalk & Charcoal sets both ranges from the distribution of tones in the document. Chalk
+  and charcoal strokes follow opposite diagonals. Charcoal covers the chalk where the ranges
+  overlap. The paper between the strokes stays gray even when you draw in color.
   Mosaic Tiles keeps the hue of the image in the grout. Lighten Grout has the strongest
   effect on light tones. The relief also brings out details inside each tile. Grout lines
   can fall in different places than in Photoshop.

@@ -975,6 +975,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
   Chaque morceau prend la couleur d’un point de l’image. À grande taille, le changement de
   position des cellules peut modifier de larges zones par rapport à Photoshop.
+  Dans Craie/Fusain, les deux plages se règlent selon la répartition des tons du document.
+  La craie et le fusain suivent des diagonales opposées. Le fusain recouvre la craie quand
+  les plages se croisent. Entre les traits, le papier reste gris même si on dessine en couleur.
   Dans Effet mosaïque, les joints conservent la teinte des pixels qu’ils recouvrent.
   Leur éclaircissement agit surtout sur les tons clairs. Le relief souligne aussi les
   détails à l’intérieur des carreaux. Le tracé des joints peut différer de celui de Photoshop.

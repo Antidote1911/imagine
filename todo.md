@@ -99,6 +99,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       du ton de départ. Le relief agit aussi dans les carreaux. L’écart moyen des histogrammes
       passe de 35,86 à 0,56 sur 255 sur les 265 essais de la série 16.
 
+- [x] Craie/Fusain. Les seuils suivent les tons de l’image, la pression agit sur les deux
+      diagonales et le fusain recouvre la craie sur du papier gris. Les 380 essais progressent
+      pour les tons et l’écart par pixel.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2378,6 +2382,43 @@ sur la taille de Vitrail (10 à 5), de Patchwork (4 à 8) et d’Effet mosaïque
 Photoshop a confirmé les trois nouvelles valeurs dans les PSD. Après réinitialisation, chaque
 PNG correspond à son propre composite PSD. La position des motifs varie au recalcul.
 
+**Série 17.** Le 21 décembre 2026, 76 réglages de Craie/Fusain, 79 de Lueur diffuse et
+78 de Grain photo sur cinq mires. Les 256 gris, le dessin en couleur et les aplats unis
+servent à vérifier séparément les seuils, le grain et la couleur du papier.
+
+```bash
+banc="$outil/mesures/craie"
+"$banc/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/craie-rvb"
+"$banc/banc" galerie "$outil/mesures/transitions.png" "$sortie/craie-transitions"
+"$banc/banc" galerie "$outil/mesures/esquisses/textures.png" "$sortie/craie-textures"
+"$banc/banc" galerie "$outil/mesures/traits/seuils.png" "$sortie/craie-rampe"
+"$banc/banc" galerie "$outil/mesures/decoupage/coins.png" "$sortie/craie-coins"
+for mire in rvb transitions textures rampe coins
+do
+    "$banc/mesurer" "$sortie/craie-$mire" > "$sortie/craie-$mire.csv" || break
+done
+for test in aplats couleurs
+do
+    "$banc/$test/banc" galerie "$banc/aplats.png" "$sortie/craie-$test"
+done
+for gris in 0 128 255
+do
+    "$banc/gris/banc" galerie "$outil/mesures/mosaiques/gris-$gris.png" "$sortie/craie-$gris"
+done
+```
+
+Craie/Fusain, par rapport à `808ffd3`. Sur les 380 comparaisons, l’écart moyen par pixel
+passe de 52,77 à 8,01 et celui des histogrammes de 34,80 à 1,41 sur 255. Les deux mesures
+progressent pour chaque essai. Les écarts de contraste à 1, 4 et 16 pixels passent de 24,59,
+29,15 et 25,72 à 1,24, 1,19 et 0,53. Deux cas reculent à 1 pixel et quatre à 4 pixels.
+La craie et le fusain suivent des diagonales opposées. La position des traits et leur
+étalement sur les textures fines diffèrent encore.
+
+Les trois filtres dynamiques ont été modifiés dans Imagine, puis relus en .imagine, PSD et
+PSB. Photoshop a confirmé dans les PSD la pression de Craie/Fusain (1 à 5), l’atténuation de
+Lueur diffuse (15 à 7) et la zone de lumière de Grain photo (0 à 10). Les trois PNG issus de
+la réinitialisation correspondent aux composites des PSD réenregistrés par Photoshop.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2389,7 +2430,7 @@ PNG correspond à son propre composite PSD. La position des motifs varie au reca
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
-- [ ] Affiner le contraste des traits de Craie/Fusain.
+- [ ] Affiner les hautes lumières de Grain photo et la diffusion de Lueur diffuse.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

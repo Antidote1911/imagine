@@ -21923,6 +21923,42 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Craie/Fusain. Avec cinq bandes de même largeur, les gris du
+    // milieu restent sans traits. La pression renforce les deux extrêmes.
+    {
+        auto e = g::makeEffect(g::find("chalkCharcoal"));
+        CHECK(g::reach({e}) >= 1 << 20);
+        constexpr int w = 120, h = 16;
+        const auto draw = [&](int pressure, int x0) {
+            img::FloatImage p(4 * w * h, 0.75f);
+            for (int j = 0; j < w * h; ++j) {
+                const float tone = static_cast<float>((j % w) / 24) / 4;
+                std::fill_n(&p[j * 4], 3, tone);
+            }
+            e.set("strokePressure", float(pressure));
+            g::apply({e}, p, w, h, x0, -5, {x0, -5, w, h});
+            return p;
+        };
+        auto light = draw(0, -17), heavy = draw(5, -17);
+        CHECK(light == draw(0, 0));
+        for (int row = 0; row < h; ++row) {
+            const int i = row * w * 4;
+            CHECK(heavy[i + 4 * 12] < light[i + 4 * 12]);
+            CHECK(heavy[i + 4 * 108] > light[i + 4 * 108]);
+            CHECK(heavy[i + 4 * 60] == 128.f / 255 && heavy[i + 4 * 60 + 3] == 0.75f);
+        }
+        e.foreground = {1, 0, 0};
+        e.background = {0, 0, 1};
+        const auto color = draw(5, -17);
+        CHECK(color[4 * 12] == 1 && color[4 * 12 + 2] == 0);
+        CHECK(color[4 * 108] == 0 && color[4 * 108 + 2] == 1);
+        CHECK(color[4 * 60] == 128.f / 255 && color[4 * 60 + 1] == color[4 * 60]);
+        e.foreground = {0, 0, 0};
+        e.background = {1, 1, 1};
+        e.set("charcoalArea", 20);
+        const auto wide = draw(5, -17);
+        CHECK(wide[4 * 60] < heavy[4 * 60]);
+    }
     // Effet mosaïque. Un joint ne peut pas éclaircir un aplat noir.
     // Sur du bleu pur, sa valeur va de 102 à 255 sans passer par le gris.
     {

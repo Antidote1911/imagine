@@ -1468,6 +1468,16 @@ void galleryEdges(Win& win, const Effect& e)
     }
 }
 
+int toneQuantile(const std::array<size_t, 256>& counts, size_t total, float percent)
+{
+    size_t rank = static_cast<size_t>(static_cast<double>(total - 1) * percent / 100);
+    for (int v = 0; v < 256; ++v) {
+        if (rank < counts[v]) return v;
+        rank -= counts[v];
+    }
+    return 255;
+}
+
 // Le contraste porte sur la valeur TSV après le tracé. Même à intensité
 // nulle, les extrémités de la gamme se calent sur les tons présents.
 template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float light)
@@ -1478,14 +1488,7 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
     };
     std::array<size_t, 256> counts{};
     for (const T& p : pixels) ++counts[value(p)];
-    const auto quantile = [&](float percent) {
-        size_t rank = static_cast<size_t>(static_cast<double>(pixels.size() - 1) * percent / 100);
-        for (int v = 0; v < 256; ++v) {
-            if (rank < counts[v]) return v;
-            rank -= counts[v];
-        }
-        return 255;
-    };
+    const auto quantile = [&](float percent) { return toneQuantile(counts, pixels.size(), percent); };
     const int low = std::min(254, quantile(dark)), high = quantile(100 - light);
     if (low == 0 && high == 255) return;
     std::array<float, 256> scale{};
@@ -1498,6 +1501,58 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
         if constexpr (std::is_same_v<T, float>) pixel = clamp01(k * pixel);
         else pixel = map(pixel, [k](float v) { return clamp01(k * v); });
     }
+}
+
+// Craie/Fusain. Chaque outil prend ses seuils dans l'histogramme du
+// document. Les deux plages peuvent se recouvrir. Le fusain est déposé
+// par-dessus la craie, particulièrement visible à forte pression.
+void chalkCharcoal(Win& win, const Effect& e, const Rect& bounds)
+{
+    std::array<size_t, 256> counts{};
+    for (const Px& pixel : win.c) ++counts[sketchTone(pixel)];
+    const auto level = [&](float percent) { return toneQuantile(counts, win.c.size(), percent); };
+    const int black = level(5), white = level(95);
+    const int dark = level(20 + 3 * std::round(e.get("charcoalArea")));
+    const int light = level(80 - 3 * std::round(e.get("chalkArea")));
+    const float pressure = (1 + std::round(e.get("strokePressure"))) * 0.5f;
+    struct Marks { float coal, chalk; };
+    std::array<Marks, 256> scale;
+    for (int v = 0; v < 256; ++v) {
+        scale[v] = {clamp01(float(dark - v) / std::max(1, dark - black)),
+                    clamp01(float(v - light) / std::max(1, white - light))};
+    }
+    std::vector<Marks> paper(win.c.size());
+    each(win, [&](size_t i, int, int) { paper[i] = scale[sketchTone(win.c[i])]; });
+    each(win, [&](size_t i, int x, int y) {
+        const int col = x - win.x0, row = y - win.y0;
+        const auto mark = [&](int dx, int dy) {
+            const int j = std::clamp(row + dy, 0, win.h - 1);
+            return paper[static_cast<size_t>(j) * win.w + std::clamp(col + dx, 0, win.w - 1)];
+        };
+        // Les traits sombres descendent vers la droite. La craie monte
+        // et s'étale plus loin. Les poids suivent la progression du trait
+        // au bord d'une marche de gris de la série 17.
+        const auto [baseDark, baseLight] = paper[i];
+        float coal = baseDark, chalk = baseLight;
+        constexpr float down[] = {0.25f, 0.22f, 0.33f, 0.06f};
+        constexpr float up[] = {0.09f, 0.09f, 0.13f, 0.21f, 0.21f, 0.12f};
+        for (int d = 1; d <= 4; ++d)
+            coal += down[d - 1] * (std::max({baseDark, mark(-d, -d).coal, mark(d, d).coal}) - baseDark);
+        for (int d = 1; d <= 6; ++d)
+            chalk += up[d - 1] * (std::max({baseLight, mark(-d, d).chalk, mark(d, -d).chalk}) - baseLight);
+
+        // Sur les aplats, la couverture varie par quarts pour le fusain
+        // et par neuvièmes pour la craie. Le grain suit chaque diagonale.
+        const int u = x - bounds.x, v = y - bounds.y;
+        const float a = strokes(u, v, {1, 1}, 5.f, 1.7f, 121);
+        const float b = strokes(u, v, {1, -1}, 10.f, 2.4f, 122);
+        const int darkCount = a < 0.048f ? 2 : a < 0.318f ? 3 : 4;
+        const int lightCount = b < 0.025f ? 5 : b < 0.14f ? 6 : b < 0.39f ? 7 : b < 0.69f ? 8 : 9;
+        coal = clamp01(coal * pressure * darkCount / 4);
+        chalk = clamp01(chalk * pressure * lightCount / 9);
+        const Px sheet = mix(grey(128.f / 255), e.background, chalk);
+        win.c[i] = mix(sheet, e.foreground, coal);
+    });
 }
 
 // Réticulation. Sur les aplats de la série 15, le grain est maximal aux
@@ -2351,7 +2406,6 @@ int reach(const std::vector<Effect>& effects)
         case DryBrush: r = std::max(5 + toInt(std::round(g("brushSize"))), 15 - toInt(std::round(g("brushDetail")))) / 2; break;
         case FilmGrain:
         case DiffuseGlow:
-        case ChalkCharcoal:
         case Grain:
         case Texturizer:
         case Craquelure: r = 0; break;
@@ -2381,6 +2435,7 @@ int reach(const std::vector<Effect>& effects)
         case Crosshatch: r = (toInt(std::round(g("strokeLength"))) / 2 + 2) * toInt(std::round(g("strength"))); break;
         case DarkStrokes:
         case SumiE:
+        case ChalkCharcoal:
         case Reticulation:
         case InkOutlines: return 1 << 20; // histogramme sur toute l'image
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
@@ -2517,18 +2572,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     }
     // ---- Esquisse (premier plan : encre ; arrière-plan : papier)
     case BasRelief: basRelief(win, e, bounds); break;
-    case ChalkCharcoal: {
-        const float ca = g("charcoalArea") / 20, ch = g("chalkArea") / 20, pr = g("strokePressure") / 5;
-        const Px mid = mix(fg, bg, 0.5f);
-        each(win, [&](size_t i, int x, int y) {
-            const float l = lum(win.c[i]);
-            const float cn = strokes(x, y, {1, 1}, 9, 0.9f, 121) - 0.5f, kn = strokes(x, y, {1, -1}, 9, 0.9f, 122) - 0.5f;
-            const float cc = smoothstep(0.25f, 0.6f, (1 - l) * (0.4f + ca * 1.2f) + cn * (0.6f + pr * 0.4f) - 0.15f);
-            const float kc = smoothstep(0.25f, 0.6f, l * (0.4f + ch * 1.2f) + kn * (0.6f + pr * 0.4f) - 0.15f);
-            win.c[i] = mix(mix(mid, fg, cc), bg, kc * (1 - cc));
-        });
-        break;
-    }
+    case ChalkCharcoal: chalkCharcoal(win, e, bounds); break;
     case Charcoal: sketchMarks(win, e); break;
     case Chrome: chrome(win, e); break;
     case ConteCrayon: conteCrayon(win, e); break;
