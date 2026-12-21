@@ -103,6 +103,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       diagonales et le fusain recouvre la craie sur du papier gris. Les 380 essais progressent
       pour les tons et l’écart par pixel.
 
+- [x] Grain photo. La zone de lumière se règle sur les valeurs de l’image avant le grain.
+      Les 125 rendus sans grain de la série 17 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2414,10 +2417,37 @@ progressent pour chaque essai. Les écarts de contraste à 1, 4 et 16 pixels pas
 La craie et le fusain suivent des diagonales opposées. La position des traits et leur
 étalement sur les textures fines diffèrent encore.
 
+Grain photo, par rapport à `c3340c7`. Les 125 essais sans grain sont identiques au pixel
+près. Sur les 265 essais avec grain, l’écart moyen des histogrammes passe de 24,18 à 0,12
+sur 255 et l’écart par pixel de 34,76 à 18,64. Trois écarts par pixel augmentent avec une
+intensité de 1 et une zone de lumière de 0. Sur la mire couleur au réglage initial, l’écart
+par pixel est de 9,29 contre 9,27 entre deux rendus de Photoshop.
+
 Les trois filtres dynamiques ont été modifiés dans Imagine, puis relus en .imagine, PSD et
 PSB. Photoshop a confirmé dans les PSD la pression de Craie/Fusain (1 à 5), l’atténuation de
 Lueur diffuse (15 à 7) et la zone de lumière de Grain photo (0 à 10). Les trois PNG issus de
 la réinitialisation correspondent aux composites des PSD réenregistrés par Photoshop.
+
+**Complément de la série 17.** Sur les quatre premières mires, 66 réglages de Grain photo
+et 79 de Lueur diffuse. Les séries se recoupent, les totaux se lisent séparément. Sur la mire
+des textures, Photoshop sous Wine s’est arrêté avant la fin de la série commune. Le journal
+est conservé dans `build/photocraft-1220/serie17/tentative-textures`. La reprise en deux
+sessions neuves a produit tous les rendus. Les deux originaux ont les mêmes pixels.
+
+```bash
+for mire in rvb transitions rampe textures
+do
+    for filtre in film-seul lueur-seule
+    do
+        cible="$sortie/$filtre-$mire"
+        "$banc/$filtre/banc" galerie "$sortie/craie-$mire/original.png" "$cible" || break 2
+        "$banc/mesurer" "$cible" > "$cible.csv" || break 2
+    done
+done
+```
+
+Grain photo. Les 184 essais sans grain du complément sont identiques au pixel près. Les 80
+essais avec grain progressent pour les histogrammes, les trois contrastes et l’écart par pixel.
 
 ### PSD et PSB, ce qui reste
 
@@ -2430,7 +2460,7 @@ la réinitialisation correspondent aux composites des PSD réenregistrés par Ph
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
-- [ ] Affiner les hautes lumières de Grain photo et la diffusion de Lueur diffuse.
+- [ ] Affiner la diffusion de Lueur diffuse.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

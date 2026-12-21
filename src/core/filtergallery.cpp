@@ -673,7 +673,7 @@ std::tuple<float, float, std::pair<float, float>> voronoi(float x, float y, floa
     return {d1, d2, p1};
 }
 
-// Éclaircit les hautes lumières (« Zone de lumière » et « Intensité » de Grain photo et d'Étalement)
+// Éclaircit les hautes lumières (« Zone de lumière » et « Intensité » d'Étalement)
 Px highlights(const Px& p, float l, float area, float intensity)
 {
     if (area <= 0) return p;
@@ -1501,6 +1501,34 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
         if constexpr (std::is_same_v<T, float>) pixel = clamp01(k * pixel);
         else pixel = map(pixel, [k](float v) { return clamp01(k * v); });
     }
+}
+
+// Grain photo. La zone de lumière déplace une plage de 35 points
+// de centile sur la valeur TSV de l'image avant l'ajout du grain.
+void filmGrain(Win& win, const Effect& e, const Rect& bounds)
+{
+    const int grain = toInt(std::round(e.get("grain")));
+    const double intensity = std::round(e.get("intensity")) / 10.0;
+    std::array<int, 256> extra{};
+    if (intensity > 0) {
+        std::array<size_t, 256> counts{};
+        for (const Px& p : win.c) ++counts[strokeValue(p)];
+        const float start = 60 - 2.75f * std::round(e.get("highlightArea"));
+        const int low = std::min(254, toneQuantile(counts, win.c.size(), start));
+        const int high = toneQuantile(counts, win.c.size(), start + 35);
+        const int span = std::max(1, high - low);
+        for (int v = low + 1; v <= 255; ++v) {
+            // Le contraste est arrondi à l'octet avant de régler l'intensité.
+            const int light = std::min(255, ((v - low) * 255 + span / 2) / span);
+            extra[v] = static_cast<int>(light * intensity + 0.5);
+        }
+    }
+    each(win, [&](size_t i, int x, int y) {
+        const int v = strokeValue(win.c[i]);
+        const int noise = grain ? toInt(256 * hash01(x - bounds.x, y - bounds.y, 0, 31)) : 0;
+        const int level = (v * (20 - grain) + noise * grain + 10) / 20;
+        win.c[i] = galleryTint(win.c[i], level + extra[v]);
+    });
 }
 
 // Craie/Fusain. Chaque outil prend ses seuils dans l'histogramme du
@@ -2404,7 +2432,7 @@ int reach(const std::vector<Effect>& effects)
         case Charcoal: r = std::max(markRadius(e) + 1, gs(1.5f) + 3); break;
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
         case DryBrush: r = std::max(5 + toInt(std::round(g("brushSize"))), 15 - toInt(std::round(g("brushDetail")))) / 2; break;
-        case FilmGrain:
+        case FilmGrain: r = g("intensity") >= 0.5f ? 1 << 20 : 0; break;
         case DiffuseGlow:
         case Grain:
         case Texturizer:
@@ -2480,15 +2508,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     case ColoredPencil: sketchMarks(win, e); break;
     case Cutout: cutout(win.c, win.w, win.h, static_cast<int>(std::round(g("numberOfLevels"))), g("edgeSimplicity"), g("edgeFidelity")); break;
     case DryBrush: dryBrush(win, e); break;
-    case FilmGrain: {
-        const float grain = g("grain") / 20, area = g("highlightArea"), inten = g("intensity");
-        each(win, [&](size_t i, int x, int y) {
-            const float l = lum(win.c[i]);
-            const float n = (hash01(x, y, 0, 31) - 0.5f) * grain * 0.5f * (0.3f + 2.8f * l * (1 - l));
-            win.c[i] = highlights(map(win.c[i], [n](float v) { return v + n; }), l, area, inten);
-        });
-        break;
-    }
+    case FilmGrain: filmGrain(win, e, bounds); break;
     case NeonGlow: neonGlow(win, e); break;
     case PaintDaubs: paintDaubs(win, e); break;
     case PaletteKnife: paletteKnife(win, e); break;

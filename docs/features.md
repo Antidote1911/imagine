@@ -888,6 +888,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Light Intensity brightens the center of the document, including black areas. Each pane samples
   one point in the image. Large panes can differ considerably in color from Photoshop because
   the sampling points fall in different places.
+  In Film Grain, Highlight Area selects which tones to brighten based on the image.
+  Intensity controls the amount of brightening. Grain changes brightness without moving
+  the thresholds. Set Grain to zero to keep just the highlight adjustment.
   Chalk & Charcoal sets both ranges from the distribution of tones in the document. Chalk
   and charcoal strokes follow opposite diagonals. Charcoal covers the chalk where the ranges
   overlap. The paper between the strokes stays gray even when you draw in color.

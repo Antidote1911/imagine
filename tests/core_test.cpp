@@ -21923,6 +21923,33 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Grain photo. Sans grain, la zone de lumière se lit directement
+    // sur une rampe de 256 gris. L'intensité nulle laisse la rampe intacte.
+    {
+        auto e = g::makeEffect(g::find("filmGrain"));
+        constexpr int w = 256;
+        const auto ramp = [&](int x0) {
+            img::FloatImage p(4 * w, 0.75f);
+            for (int j = 0; j < w; ++j) std::fill_n(&p[j * 4], 3, float(j) / 255);
+            g::apply({e}, p, w, 1, x0, 7, {x0, 7, w, 1});
+            for (int j = 0; j < w; ++j) CHECK(p[j * 4 + 3] == 0.75f);
+            return p;
+        };
+        e.set("grain", 0);
+        CHECK(g::reach({e}) >= 1 << 20);
+        auto p = ramp(0);
+        CHECK(p[4 * 153] == 153.f / 255 && p[4 * 154] == 157.f / 255);
+        e.set("highlightArea", 20);
+        p = ramp(0);
+        CHECK(p[4 * 12] == 12.f / 255 && p[4 * 13] == 16.f / 255 && p[4 * 80] == 1);
+        e.set("intensity", 0);
+        CHECK(g::reach({e}) == 0);
+        p = ramp(0);
+        for (int j = 0; j < w; ++j) CHECK(p[4 * j] == float(j) / 255);
+        e.set("grain", 20);
+        const auto noisy = ramp(0);
+        CHECK(noisy != p && noisy == ramp(-35));
+    }
     // Craie/Fusain. Avec cinq bandes de même largeur, les gris du
     // milieu restent sans traits. La pression renforce les deux extrêmes.
     {
