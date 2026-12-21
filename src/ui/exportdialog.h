@@ -64,12 +64,14 @@ private:
 
 // Réglages d'encodage communs à Exporter sous et à l'exportation rapide
 struct ExportEncoding {
-    QString format = QStringLiteral("png"); // png, jpg, gif
+    QString format = QStringLiteral("png"); // png, jpg, gif, webp
     bool transparency = true, smaller = false, embed = false;
     bool srgb = true;           // Convertir en sRVB
     img::IccProfilePtr profile; // profil des nombres de l'image (nullptr : sRVB)
     bool layer = false; // PNG d'un calque : les pixels vides sont blancs, 255, 255, 255, 0 (PhotoCraft 50c932a044)
     int quality = 90;
+    bool webpLossless = true;
+    bool progressive = false; // JPEG de l’exportation rapide
     img::Document::FileInfo metadata; // vide : aucune métadonnée
 };
 // Le fichier encodé ; decoded : l'image relue (aperçu)

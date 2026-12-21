@@ -10,6 +10,7 @@
 #include "icons.h"
 #include "imageio.h"
 #include "session.h"
+#include "webpformat.h"
 
 #include <QBuffer>
 #include <QCheckBox>
@@ -583,7 +584,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     const bool indexed = f == QLatin1String("gif") || (f == QLatin1String("png") && e.smaller);
     img::IccProfilePtr profile = e.profile;
     // La palette est en RVB, même pour une image en niveaux de gris.
-    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || image.hasAlphaChannel())))) {
+    if (profile && (e.srgb || (profile->space() == img::IccSpace::Gray && (indexed || f == QLatin1String("webp") || image.hasAlphaChannel())))) {
         imageio::convertToSrgb(image, profile);
         profile = nullptr;
     }
@@ -594,9 +595,15 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     } else {
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::WriteOnly);
-        QImageWriter writer(&buffer, f == QLatin1String("jpg") ? "jpeg" : "png");
+        const bool webp = f == QLatin1String("webp");
+        QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : f == QLatin1String("jpg") ? "jpeg" : "png");
         if (f == QLatin1String("jpg")) {
             image = image.convertToFormat(gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
+            writer.setQuality(e.quality);
+            writer.setProgressiveScanWrite(e.progressive);
+        } else if (webp) {
+            image = image.convertToFormat(QImage::Format_RGBA8888);
+            writer.setSubType(e.webpLossless ? "lossless" : "lossy");
             writer.setQuality(e.quality);
         } else {
             image = image.convertToFormat(transparent ? QImage::Format_RGBA8888 : gray ? QImage::Format_Grayscale8 : QImage::Format_RGB888);
@@ -616,7 +623,8 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         if (e.embed) imageio::tag(image, profile ? profile : img::IccProfile::builtin("srgb"));
         // Conserver aussi le commentaire de copyright pour les lecteurs JPEG sans XMP.
         const bool meta = !e.metadata.empty();
-        if (meta && f != QLatin1String("png") && !e.metadata.copyright.empty())
+        if (webp && meta) image.setText(QString::fromLatin1(kXmpKey), fileInfoXmp(e.metadata));
+        if (meta && f == QLatin1String("jpg") && !e.metadata.copyright.empty())
             writer.setText(QStringLiteral("Copyright"), QString::fromStdString(e.metadata.copyright));
         if (!writer.write(image)) {
             if (error) *error = writer.errorString();
@@ -628,7 +636,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
     }
     if (decoded) {
         QImage back;
-        back.loadFromData(bytes);
+        back.loadFromData(bytes, f == QLatin1String("webp") ? imageio::kWebpFormat : nullptr);
         if (back.isNull() && f == QLatin1String("gif")) { // sans lecteur GIF dans Qt : notre propre lecture
             int w = 0, h = 0, tr = -1;
             std::vector<uint8_t> idx;

@@ -19,6 +19,8 @@
 
 namespace {
 
+const auto kWebpXmp = QStringLiteral("XML:com.adobe.xmp");
+
 bool looksLikeWebp(QIODevice* device)
 {
     if (!device || !device->isReadable()) return false;
@@ -72,6 +74,7 @@ public:
             std::memcpy(out.bits(), rgba, out.sizeInBytes());
         }
         if (color_.isValid()) out.setColorSpace(color_);
+        if (!xmp_.isEmpty()) out.setText(kWebpXmp, QString::fromUtf8(xmp_));
         current_ = next_++;
         *image = std::move(out);
         return true;
@@ -84,15 +87,23 @@ public:
         if (rgba.isNull()) return false;
         uint8_t* bytes = nullptr;
         const int stride = static_cast<int>(rgba.bytesPerLine());
-        const size_t n = quality_ == 100 ? WebPEncodeLosslessRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, &bytes)
-                                        : WebPEncodeRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, quality_, &bytes);
+        // Qualité 100 reste sans perte pour les anciens appels. Un sous-type
+        // explicite permet aussi de demander le niveau 100 du mode avec perte.
+        const bool lossless = subtype_ == "lossless" || (subtype_.isEmpty() && quality_ == 100);
+        const size_t n = lossless ? WebPEncodeLosslessRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, &bytes)
+                                  : WebPEncodeRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, quality_, &bytes);
         std::unique_ptr<uint8_t, decltype(&WebPFree)> buffer(bytes, WebPFree);
         if (!n || !bytes) return false;
         const QByteArray profile = image.colorSpace().iccProfile();
-        if (profile.isEmpty()) return writeBytes({bytes, n});
+        const QByteArray xmp = image.text(kWebpXmp).toUtf8();
+        if (profile.isEmpty() && xmp.isEmpty()) return writeBytes({bytes, n});
         const WebPData encoded{bytes, n}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
         std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&encoded, 0), WebPMuxDelete);
-        if (!mux || WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK) return false;
+        if (!mux || (!profile.isEmpty() && WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK)) return false;
+        if (!xmp.isEmpty()) {
+            const WebPData packet{reinterpret_cast<const uint8_t*>(xmp.constData()), static_cast<size_t>(xmp.size())};
+            if (WebPMuxSetChunk(mux.get(), "XMP ", &packet, 0) != WEBP_MUX_OK) return false;
+        }
         WebPData joined{};
         if (WebPMuxAssemble(mux.get(), &joined) != WEBP_MUX_OK) return false;
         const bool ok = writeBytes(joined);
@@ -102,11 +113,12 @@ public:
 
     bool supportsOption(ImageOption option) const override
     {
-        return option == Size || option == Quality || option == ImageFormat || option == ImageTransformation || (option == Animation && load() && animated_);
+        return option == Size || option == Quality || option == SubType || option == ImageFormat || option == ImageTransformation || (option == Animation && load() && animated_);
     }
     QVariant option(ImageOption option) const override
     {
         if (option == Quality) return quality_;
+        if (option == SubType) return subtype_;
         if (!load()) return {};
         if (option == Size) return size_;
         if (option == Animation) return animated_;
@@ -116,6 +128,7 @@ public:
     }
     void setOption(ImageOption option, const QVariant& value) override
     {
+        if (option == SubType) subtype_ = value.toByteArray();
         if (option == Quality) quality_ = value.toInt() < 0 ? 75 : std::min(value.toInt(), 100);
     }
     int imageCount() const override { return load() ? count_ : 0; }
@@ -155,6 +168,7 @@ private:
         loops_ = static_cast<int>(WebPDemuxGetI(demux.get(), WEBP_FF_LOOP_COUNT)) - 1;
         const auto icc = chunk(demux.get(), "ICCP");
         if (!icc.isEmpty()) color_ = QColorSpace::fromIccProfile(icc);
+        xmp_ = chunk(demux.get(), "XMP ");
         const auto exif = chunk(demux.get(), "EXIF");
         if (!exif.isEmpty()) {
             const auto info = img::readCameraInfo(reinterpret_cast<const uint8_t*>(exif.constData()), static_cast<size_t>(exif.size()));
@@ -165,7 +179,8 @@ private:
         return count_ > 0;
     }
 
-    mutable QByteArray file_;
+    QByteArray subtype_;
+    mutable QByteArray file_, xmp_;
     mutable WebPData data_{};
     mutable QSize size_;
     mutable QColorSpace color_;

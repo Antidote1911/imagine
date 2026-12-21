@@ -6473,8 +6473,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     Session* s = canvas->session();
     // Calque › Exportation rapide : le calque actif seul, rogné, sous son nom, toujours en PNG (PhotoCraft)
     const std::vector<Session::LayerAsset> assets = layer ? s->selectedAssets() : std::vector<Session::LayerAsset>();
-    const QImage image = !layer ? s->render() : assets.empty() ? QImage() : assets.front().image;
-    if (layer && image.isNull()) {
+    if (layer && assets.empty()) {
         QMessageBox::warning(this, tr("Exportation impossible"), tr("Le calque n'a aucun pixel visible."));
         return false;
     }
@@ -6530,10 +6529,35 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
         if (path.isEmpty()) return false;
         if (QFileInfo(path).suffix().isEmpty()) path += QLatin1Char('.') + e.format;
     }
+    // Le nom saisi peut changer le format de la commande rapide du document.
+    if (!layer) {
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (suffix.isEmpty()) path += QLatin1Char('.') + e.format;
+        else if (suffix == QLatin1String("jpeg")) e.format = QStringLiteral("jpg");
+        else if (suffix == QLatin1String("png") || suffix == QLatin1String("jpg") || suffix == QLatin1String("gif")
+                 || suffix == QLatin1String("svg") || suffix == QLatin1String("webp") || suffix == QLatin1String("exr")) e.format = suffix;
+        else {
+            QMessageBox::warning(this, tr("Exportation impossible"),
+                                 tr("Extension « %1 » non prise en charge pour l’exportation rapide. Choisissez PNG, JPEG, GIF, SVG, WebP ou OpenEXR.").arg(suffix));
+            return false;
+        }
+    }
     QSaveFile out(path);
     QString error;
-    const QByteArray bytes = e.format == QLatin1String("svg") ? svgexport::quick(s->doc(), image, e, &error)
-                                                              : encodeExport(image, e, nullptr, &error);
+    QByteArray bytes;
+    if (e.format == QLatin1String("exr")) {
+        // La fusion linéaire conserve les hautes lumières et les valeurs négatives.
+        bytes = imageio::write(s->doc(), e.format, {}, error);
+    } else {
+        const QImage image = layer ? assets.front().image : s->render();
+        if (e.format == QLatin1String("webp")) {
+            e.webpLossless = prefs_.quickWebpLossless;
+            e.quality = prefs_.quickWebpQuality;
+            e.embed = true;
+        }
+        e.progressive = e.format == QLatin1String("jpg");
+        bytes = e.format == QLatin1String("svg") ? svgexport::quick(s->doc(), image, e, &error) : encodeExport(image, e, nullptr, &error);
+    }
     if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
         QMessageBox::warning(this, tr("Exportation impossible"), tr("« %1 » n'a pas pu être exporté :\n%2").arg(QFileInfo(path).fileName(), bytes.isEmpty() ? error : out.errorString()));
         return false;
@@ -11329,7 +11353,9 @@ void MainWindow::updateActions()
         const std::optional<QString> fade = s ? s->fadeable() : std::nullopt;
         commands_[QStringLiteral("edit.fade")]->setEnabled(fade.has_value());
         commands_[QStringLiteral("file.export.quickExportAsPng")]->setText(
-            tr("Exportation rapide au format %1").arg(prefs_.quickFormat == 0 && prefs_.quickSmaller ? QStringLiteral("PNG-8") : prefs_.quickSuffix().toUpper()) +
+            tr("Exportation rapide au format %1").arg(prefs_.quickFormat == 0 && prefs_.quickSmaller ? QStringLiteral("PNG-8")
+                                                     : prefs_.quickFormat == 4 ? QStringLiteral("WebP")
+                                                     : prefs_.quickFormat == 5 ? QStringLiteral("OpenEXR") : prefs_.quickSuffix().toUpper()) +
             (prefs_.quickAskLocation ? QStringLiteral("…") : QString())); // des points quand une boîte s'ouvre
         commands_[QStringLiteral("edit.fade")]->setText(fade ? tr("Atténuer %1…").arg(*fade) : tr("Atténuer…"));
         // Mode Masque : la commande est cochée, le bouton de la barre d'outils aussi

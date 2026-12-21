@@ -48655,6 +48655,141 @@ private slots:
         QCOMPARE(QImage(dir.filePath("calque.png")).size(), QSize(36, 20));
     }
 
+    void exportQuickFormats()
+    {
+        QSettings().remove("prefs");
+        const auto reset = qScopeGuard([] { QSettings().remove("prefs"); });
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTemporaryDir dir;
+        auto* canvas = w.newDocument(120, 80, false);
+        Session* s = canvas->session();
+        s->doc().layer(0).pixels.fillRect({16, 10, 68, 42}, {16, 92, 123, 255});
+        s->doc().info.author = "Alix";
+        s->doc().info.copyright = "Atelier & Cie";
+        s->doc().info.description = "Privé";
+        QVERIFY(w.writeFile(canvas, dir.filePath("mire.imagine")));
+        auto* preferences = w.command("file.export.exportPreferences");
+        auto* quick = w.command("file.export.quickExportAsPng");
+        bool done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* format = dlg->findChild<QComboBox*>("prefsQuickFormat");
+            auto* lossless = dlg->findChild<QCheckBox*>("prefsQuickWebpLossless");
+            auto* quality = dlg->findChild<QSpinBox*>("prefsQuickWebpQuality");
+            auto* copyright = dlg->findChild<QRadioButton*>("prefsQuickCopyright");
+            auto* jpeg = dlg->findChild<QSpinBox*>("prefsQuickQuality");
+            QVERIFY(format && lossless && quality && copyright && jpeg);
+            format->setCurrentText("JPG");
+            jpeg->setValue(92);
+            format->setCurrentText("OpenEXR");
+            QVERIFY(!lossless->isVisible() && !quality->isVisible() && !copyright->isVisible() && !jpeg->isVisible());
+            QVERIFY(!dlg->findChild<QCheckBox*>("prefsQuickSrgb")->isVisible());
+            QVERIFY(!dlg->findChild<QCheckBox*>("prefsQuickTransparency")->isVisible());
+            format->setCurrentText("WebP");
+            QVERIFY(lossless->isVisible() && lossless->isChecked() && quality->isVisible() && !quality->isEnabled());
+            lossless->click();
+            QVERIFY(quality->isEnabled());
+            quality->setValue(71);
+            lossless->click();
+            QVERIFY(copyright->isVisible());
+            copyright->setChecked(true);
+            dlg->findChild<QRadioButton*>("prefsQuickAssets")->setChecked(true);
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg->grab().save(shots + "/rapide-webp.png");
+            done = true;
+            dlg->accept();
+        });
+        preferences->trigger();
+        QVERIFY(done);
+        QCOMPARE(quick->text(), "Exportation rapide au format WebP");
+        auto saved = Preferences::load();
+        QCOMPARE(saved.quickSuffix(), "webp");
+        QCOMPARE(saved.quickQuality, 92);
+        QCOMPARE(saved.quickWebpQuality, 71);
+        QVERIFY(saved.quickWebpLossless);
+        const auto read = [&](const QString& name) {
+            QFile f(dir.filePath(name));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        quick->trigger();
+        const auto bytes = read("mire-assets/mire.webp");
+        QVERIFY(bytes.startsWith("RIFF") && bytes.mid(8, 4) == "WEBP");
+        QVERIFY(bytes.contains("VP8L") && bytes.contains("ICCP") && bytes.contains("XMP "));
+        QVERIFY(bytes.contains("Alix") && bytes.contains("Atelier &amp; Cie") && !bytes.contains("Privé"));
+        QVERIFY(w.openFile(dir.filePath("mire-assets/mire.webp")));
+        QCOMPARE(w.currentSession()->doc().info.copyright, std::string("Atelier & Cie"));
+        QCOMPARE(w.currentSession()->render(), s->render());
+        QVERIFY(w.quickExportPng(canvas, dir.filePath("test.JPEG")));
+        const auto jpeg = read("test.JPEG");
+        QVERIFY(jpeg.startsWith("\xff\xd8") && jpeg.contains("\xff\xc2"));
+        QVERIFY(w.quickExportPng(canvas, dir.filePath("test.png")));
+        QVERIFY(read("test.png").startsWith("\x89PNG"));
+        QVERIFY(w.quickExportPng(canvas, dir.filePath("test")));
+        QCOMPARE(read("test.webp"), bytes);
+        bool warning = false;
+        QTimer::singleShot(0, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                warning = box->text().contains("imagine");
+                box->accept();
+            }
+        });
+        const auto before = read("mire.imagine");
+        QVERIFY(!w.quickExportPng(canvas, dir.filePath("mire.imagine")));
+        QVERIFY(warning);
+        QCOMPARE(read("mire.imagine"), before);
+
+        ExportEncoding options;
+        options.format = "webp";
+        options.webpLossless = false;
+        options.quality = 100;
+        QImage source = s->render();
+        source.setText("XML:com.adobe.xmp", "Privé");
+        QImage decoded;
+        const auto lossy = encodeExport(source, options, &decoded);
+        QVERIFY(lossy.contains("VP8 ") && !lossy.contains("XMP ") && !lossy.contains("ICCP"));
+        QCOMPARE(decoded.size(), source.size());
+        QCOMPARE(decoded.pixelColor(5, 5).alpha(), 0);
+
+        // Le trajet OpenEXR ne passe pas par l’aperçu 8 bits du document.
+        img::FlatImage hdr;
+        QVERIFY(hdr.allocate(8, 6, {img::ColorMode::Rgb, img::SampleType::F32}));
+        hdr.alpha = true;
+        const std::array<float, 4> scene{3.5f, -0.5f, 0.125f, 0.5f};
+        for (size_t i = 0; i < hdr.pixels(); ++i)
+            for (int c = 0; c < 4; ++c) img::writeSample(hdr.at(i), hdr.format.sample, c, scene[size_t(c)]);
+        const auto encoded = img::encodeExr(hdr);
+        QFile file(dir.filePath("source.exr"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(reinterpret_cast<const char*>(encoded.data()), qsizetype(encoded.size())), qsizetype(encoded.size()));
+        file.close();
+        QVERIFY(w.openFile(file.fileName()));
+        done = false;
+        QTimer::singleShot(0, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+            auto* format = dlg->findChild<QComboBox*>("prefsQuickFormat");
+            QCOMPARE(format->currentText(), "WebP");
+            format->setCurrentText("OpenEXR");
+            done = true;
+            dlg->accept();
+        });
+        preferences->trigger();
+        QVERIFY(done);
+        QCOMPARE(quick->text(), "Exportation rapide au format OpenEXR");
+        QCOMPARE(Preferences::load().quickSuffix(), "exr");
+        quick->trigger();
+        const auto exr = read("source-assets/source.exr");
+        img::FlatImage back;
+        std::string error;
+        QVERIFY2(img::decodeExr({exr.begin(), exr.end()}, back, error), error.c_str());
+        QVERIFY(back.format == hdr.format && back.alpha);
+        for (int c = 0; c < 4; ++c) QCOMPARE(img::readSample(back.at(0), back.format.sample, c), scene[size_t(c)]);
+    }
+
     void jpegBands()
     {
         const auto encode = [](const QImage& image, bool progressive = false) {

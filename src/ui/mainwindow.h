@@ -252,7 +252,7 @@ public:
     bool queuePdfPages(Session* s, const QString& path);
     void placeNextFile();
     bool placingFile_ = false;
-    // Fichier › Exportation › Exportation rapide au format PNG : image fusionnée, transparence gardée
+    // Fichier › Exportation rapide : format et destination des préférences. Calque : un PNG par calque choisi.
     bool quickExportPng(CanvasWidget* canvas, QString path = {}, bool layer = false); // layer : le calque actif seul, rogné
     ToolState& tools() { return tools_; }
     void setTool(Tool tool);

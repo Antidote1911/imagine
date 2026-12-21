@@ -24,13 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Exportation rapide en WebP et OpenEXR.**
+**Prochain point photo — Exporter sous en WebP.**
 
-- [ ] Ajouter le WebP et l’OpenEXR de PhotoCraft aux préférences d’exportation
-      rapide et respecter le format indiqué par le nom du fichier.
+- [ ] Proposer le WebP dans Exporter sous pour les documents et les calques,
+      avec aperçu des modes avec et sans perte.
 
 ### Depuis la version 0.33.0
 
+- [x] Exportation rapide du document. WebP et OpenEXR, JPEG progressif et
+      choix du format par l’extension. Vérifications en série 123.
 - [x] Exporter sous et Exportation rapide. Palette sélective et tramage du GIF
       et du PNG-8. Vérifications en série 122.
 - [x] Exportation rapide du document en SVG. Vérifications en série 121.
@@ -878,7 +880,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 - [ ] Préférences. Les pages Intégrations IA, Journal de l’historique et Disques de travail ne contiennent
       qu’une note. L’ancienne fonction « Exporter sous » reste grisée.
-- [x] Le SVG est disponible dans les préférences d’exportation rapide du document.
+- [x] Le SVG, le WebP et l’OpenEXR sont disponibles dans les préférences
+      d’exportation rapide du document.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
 - [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer et la recherche restent à faire.
@@ -4888,6 +4891,20 @@ Dans les autres cas, la première est la table composite.
   des pixels semi-transparents de l’original.
 - Contrôle du seuil à 127 et 128 sur 255, du cache, du profil, de la taille
   limite du GIF et du premier écart de diffusion observé sur le dégradé.
+
+**Série 123.** Exportation rapide WebP et OpenEXR.
+
+- Le WebP propose le mode sans perte par défaut et sa propre qualité de 1 à 100.
+  Le réglage 100 avec perte produit bien un fichier VP8. Le lecteur WebP intégré
+  et Enregistrer pour le web gèrent aussi le paquet XMP.
+- L’OpenEXR passe par le rendu linéaire en 32 bits. Les options de métadonnées
+  et de conversion en sRVB sont masquées pour ce format. Les JPEG rapides
+  sont progressifs. L’extension saisie pour le document détermine le format,
+  y compris en majuscules. Une extension inconnue préserve le fichier existant.
+- Essai de réouverture d’un WebP transparent avec profil et copyright, sans
+  description privée. Contrôle du dossier de ressources, des préférences
+  séparées pour le JPEG et le WebP et des valeurs EXR 3,5, −0,5, 0,125 et
+  0,5 pour l’alpha.
 
 ### PSD et PSB, ce qui reste
 

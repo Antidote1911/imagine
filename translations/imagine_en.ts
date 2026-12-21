@@ -9533,6 +9533,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Extension « %1 » non prise en charge pour l’exportation rapide. Choisissez PNG, JPEG, GIF, SVG, WebP ou OpenEXR.</source>
+        <translation>Quick Export does not support the “%1” extension. Choose PNG, JPEG, GIF, SVG, WebP or OpenEXR.</translation>
+    </message>
+    <message>
         <source>Alt + clic pour modifier les réglages du dernier filtre.</source>
         <translation>Alt-click to edit the last filter settings.</translation>
     </message>
@@ -17005,6 +17009,10 @@ Do you want to continue?</translation>
 </context>
 <context>
     <name>Preferences</name>
+    <message>
+        <source>Sans perte</source>
+        <translation>Lossless</translation>
+    </message>
     <message>
         <source>Général</source>
         <translation>General</translation>

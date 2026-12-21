@@ -1588,6 +1588,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Fichier › Exportation › Préférences d’exportation**, choisissez **SVG** pour
   exporter le document en une commande. Décochez **Transparence** pour placer les
   zones transparentes sur un fond blanc. L’exportation rapide du menu Calque reste en PNG.
+- Dans les mêmes préférences, choisissez **WebP** pour conserver la transparence
+  et le profil. Le mode **Sans perte** est activé au départ. Décochez-le pour régler
+  la qualité de 1 à 100. Le réglage JPEG reste indépendant. Choisissez **OpenEXR**
+  pour conserver les valeurs HDR en lumière linéaire. Si vous saisissez une extension
+  différente dans la boîte de destination, elle détermine le format du document exporté.
 - Fichier › Générer › Fichiers d'image (avec Préférences › Modules externes › Activer le générateur) : les calques
   nommés comme des fichiers (`logo.png`, `200% logo@2x.png`, `48x48 icones/a.png8`, `photo.jpg80%`, plusieurs séparés
   par des virgules ; un calque `default 50% bas/` pour des variantes) sont écrits dans un dossier `<document>-assets`,

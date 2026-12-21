@@ -1448,6 +1448,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select **SVG** in **File › Export › Export Preferences** to export the document
   in one step. Clear **Transparency** to put transparent areas on a white background.
   Quick Export in the Layer menu still writes PNG files.
+- In the same preferences, choose **WebP** to keep transparency and the colour profile.
+  **Lossless** is on by default. Clear it to adjust quality from 1 to 100 independently
+  of JPEG quality. Choose **OpenEXR** to preserve HDR values in linear light.
+  If you type a different file extension in the destination dialog, Quick Export uses
+  that format for the document.
 - File › Generate › Image Assets (with Preferences › Plug-ins › Enable Generator): layers named like files
   (`logo.png`, `200% logo@2x.png`, `48x48 icons/a.png8`, `photo.jpg80%`, several separated by commas; a `default 50% low/`
   layer for variants) are written into a `<document>-assets` folder, now and on every save

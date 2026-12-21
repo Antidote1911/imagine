@@ -977,9 +977,12 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
         QBuffer buffer(&e.bytes);
         buffer.open(QIODevice::WriteOnly);
         QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : "jpeg");
-        // Qualité 0 à 100 de la boîte → 1 à 100 pour le JPEG ; WebP sans perte : qualité 100 de l'écriture de Qt
-        writer.setQuality(webp ? (s.lossless ? 100 : s.quality) : std::max(1, s.quality));
-        if (!webp) {
+        if (webp) {
+            writer.setSubType(s.lossless ? "lossless" : "lossy");
+            writer.setQuality(s.quality);
+            if (!xmp.isEmpty()) out.setText(QString::fromLatin1(kXmpKey), QString::fromUtf8(xmp));
+        } else {
+            writer.setQuality(std::max(1, s.quality));
             writer.setProgressiveScanWrite(s.progressive);
             writer.setOptimizedWrite(s.optimized);
         }
