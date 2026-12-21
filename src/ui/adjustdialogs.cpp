@@ -13,6 +13,7 @@
 #include "icons.h"
 #include "gradienteditor.h"
 #include "imagepick.h"
+#include "sampletools.h"
 #include "preferences.h"
 
 #include <QAbstractItemView>
@@ -2867,7 +2868,6 @@ public:
     PickPreview(QImage image, std::function<void(QColor, QPointF, Qt::KeyboardModifiers)> picked) : image_(std::move(image)), picked_(std::move(picked))
     {
         setFixedSize(200, 200);
-        setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     }
     void setShown(const QImage& shown)
     {
@@ -2890,7 +2890,7 @@ protected:
     void mousePressEvent(QMouseEvent* e) override
     {
         const QRect r = imageRect();
-        if (!r.contains(e->position().toPoint()) || image_.isNull()) return;
+        if (e->button() != Qt::LeftButton || !r.contains(e->position().toPoint()) || image_.isNull()) return;
         const double fx = (e->position().x() - r.x()) / std::max(1, r.width()), fy = (e->position().y() - r.y()) / std::max(1, r.height());
         const int x = std::clamp(static_cast<int>(fx * image_.width()), 0, image_.width() - 1);
         const int y = std::clamp(static_cast<int>(fy * image_.height()), 0, image_.height() - 1);
@@ -2950,6 +2950,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         tl->addWidget(tools[k]);
     }
     tools[0]->setChecked(true);
+    imagepick::SampleTools keys(group);
     tl->addSpacing(12);
     auto* localized = new QCheckBox(QObject::tr("Couleurs localisées"));
     localized->setObjectName(QStringLiteral("replaceLocalized"));
@@ -2978,7 +2979,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     const auto refreshPreview = [&] {
         if (!preview || !showSelection || !fuzz) return;
         range->setEnabled(localized->isChecked());
-        if (!showSelection->isChecked() || thumb.isNull()) {
+        if (showSelection->isChecked() == keys.mods.testFlag(Qt::ControlModifier) || thumb.isNull()) {
             preview->setShown({});
             return;
         }
@@ -3036,9 +3037,7 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
     range->setObjectName(QStringLiteral("replaceRange"));
     // Un prélèvement : outil choisi, Maj ajoute, Alt soustrait ; at : pixel du document (absent : pas de position)
     const auto pick = [&](QColor c, std::optional<QPointF> at, Qt::KeyboardModifiers mods) {
-        int tool = group->checkedId();
-        if (mods & Qt::ShiftModifier) tool = 1;
-        if (mods & Qt::AltModifier) tool = 2;
+        const int tool = keys.toolFor(mods);
         Samples next = samples;
         const auto lab = toLab(c);
         if (tool == 0) {
@@ -3067,17 +3066,15 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         pick(c, QPointF(std::floor(area.x + f.x() * area.w), std::floor(area.y + f.y() * area.h)), mods);
     });
     preview->setObjectName(QStringLiteral("replacePreview"));
-    // Comme Photoshop, les pipettes prennent aussi sur l'image
-    for (QToolButton* t : tools)
-        QObject::connect(t, &QToolButton::clicked, &dlg, [&, pick] {
-            imagepick::start(
-                &dlg,
-                [&, pick](QPoint at, Qt::KeyboardModifiers mods) {
-                    if (const auto c = dlg.sampleImage(at))
-                        pick(QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]), QPointF(at), mods);
-                },
-                [] {});
-        });
+    auto* overlay = imagepick::attachPick(&dlg, [&dlg, pick](QPoint at, Qt::KeyboardModifiers mods) {
+        if (const auto c = dlg.sampleImage(at))
+            pick(QColor::fromRgbF((*c)[0], (*c)[1], (*c)[2]), QPointF(at), mods);
+    });
+    const auto updateCursor = [&] {
+        preview->setCursor(keys.cursor());
+        if (overlay) overlay->setCursor(keys.cursor());
+    };
+    QObject::connect(group, &QButtonGroup::idClicked, &dlg, updateCursor);
     auto* previewRow = new QWidget;
     auto* pl = new QHBoxLayout(previewRow);
     pl->setContentsMargins(0, 0, 0, 0);
@@ -3145,9 +3142,10 @@ bool runReplaceColor(QWidget* parent, Session* session, const QColor& initial)
         a.lightness = li;
         return [a](img::Plane& p, const img::Rect& doc, const img::Mask& sel) { return img::applyAdjustment(p, doc, a, sel); };
     });
-    const bool ok = dlg.run(QObject::tr("Remplacement de couleur"));
-    imagepick::stop();
-    return ok;
+    keys.changed = [&] { updateCursor(); refreshPreview(); };
+    keys.watch(&dlg);
+    updateCursor();
+    return dlg.run(QObject::tr("Remplacement de couleur"));
 }
 
 namespace {

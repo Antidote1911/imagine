@@ -39546,30 +39546,72 @@ private slots:
             const auto closeAnyway = qScopeGuard([dlg] {
                 if (dlg->isVisible()) dlg->reject();
             });
-            dlg->findChild<QToolButton*>(QStringLiteral("replacePick0"))->click();
-            imagepick::clickAt(screenAt(5, 5));
-            QTest::qWait(10);
-            dlg->findChild<QToolButton*>(QStringLiteral("replacePick1"))->click();
-            imagepick::clickAt(screenAt(30, 5));
-            QTest::qWait(10);
-            imagepick::stop();
+            auto* overlay = dlg->findChild<QWidget*>("canvasPick");
+            auto* preview = dlg->findChild<QWidget*>("replacePreview");
+            auto* single = dlg->findChild<QToolButton*>("replacePick0");
+            auto* plus = dlg->findChild<QToolButton*>("replacePick1");
+            auto* minus = dlg->findChild<QToolButton*>("replacePick2");
+            auto* color = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>("color"));
+            QVERIFY(overlay && preview && single && plus && minus && color);
+            QTRY_VERIFY(overlay->isVisible());
+            const auto sample = [&](int x, Qt::KeyboardModifiers mods = {}) {
+                QTest::mouseClick(overlay, Qt::LeftButton, mods, overlay->mapFromGlobal(screenAt(x, 5)));
+            };
+            // Aucun clic préalable sur un bouton. Ctrl révèle l’image sous le masque.
+            sample(5);
+            QCOMPARE(color->color(), QColor(60, 80, 100));
+            const auto shown = [&] { return preview->grab().toImage().pixelColor(40, 100); };
+            QCOMPARE(shown(), QColor(Qt::white));
+            QTest::keyPress(dlg, Qt::Key_Control);
+            QCOMPARE(shown(), color->color());
+            QTest::keyRelease(dlg, Qt::Key_Control);
+            QCOMPARE(shown(), QColor(Qt::white));
+            const auto cursor = [&] { return overlay->cursor().pixmap().toImage(); };
+            const auto normal = cursor();
+            QTest::keyPress(dlg, Qt::Key_Shift);
+            const auto add = cursor();
+            QVERIFY(add != normal);
+            QCOMPARE(add, preview->cursor().pixmap().toImage());
+            sample(30, Qt::ShiftModifier);
+            QTest::keyRelease(dlg, Qt::Key_Shift);
+            QCOMPARE(cursor(), normal);
+            QVERIFY(single->isChecked());
+            QCOMPARE(color->color(), QColor(200, 150, 120));
             const QList<QDoubleSpinBox*> spins = dlg->findChildren<QDoubleSpinBox*>();
             for (QDoubleSpinBox* b : spins)
                 if (b->minimum() == -180) b->setValue(180);
             dlg->findChild<QDoubleSpinBox*>(QStringLiteral("replaceRange"))->setValue(10);
             QTRY_VERIFY(d.layer(0).pixels.pixel(5, 5) != before.pixel(5, 5) && d.layer(0).pixels.pixel(30, 5) != before.pixel(30, 5));
+            // Avec une tolérance de 40, Alt réduit progressivement la couverture à droite.
+            const auto fullRight = d.layer(0).pixels.pixel(30, 5);
+            const auto fullLeft = d.layer(0).pixels.pixel(5, 5);
+            plus->click();
+            QCOMPARE(cursor(), add);
+            QTest::keyPress(dlg, Qt::Key_Alt);
+            const auto subtract = cursor();
+            QVERIFY(subtract != normal && subtract != add);
+            sample(30, Qt::AltModifier);
+            QTest::keyRelease(dlg, Qt::Key_Alt);
+            QCOMPARE(cursor(), add);
+            QTRY_VERIFY(d.layer(0).pixels.pixel(30, 5) != fullRight);
+            QCOMPARE(d.layer(0).pixels.pixel(5, 5), fullLeft);
+            const int coverage = preview->grab().toImage().pixelColor(150, 100).red();
+            QVERIFY(coverage > 0 && coverage < 255);
+            QCOMPARE(shown(), QColor(Qt::white));
+            minus->click();
+            QCOMPARE(cursor(), subtract);
+            sample(30);
+            QVERIFY(preview->grab().toImage().pixelColor(150, 100).red() < coverage);
             // Localisé : un clic à gauche seulement, le rayon (10 % de 40 = 4 px) ne touche pas la droite
-            dlg->findChild<QToolButton*>(QStringLiteral("replacePick0"))->click();
-            imagepick::clickAt(screenAt(2, 5));
-            imagepick::stop();
+            single->click();
+            sample(2);
             dlg->findChild<QCheckBox*>(QStringLiteral("replaceLocalized"))->setChecked(true);
-            QTRY_VERIFY(d.layer(0).pixels.pixel(30, 5) == before.pixel(30, 5));
+            QTRY_VERIFY(d.layer(0).pixels.pixel(30, 5) == before.pixel(30, 5) &&
+                        d.layer(0).pixels.pixel(15, 5) == before.pixel(15, 5));
             QVERIFY(d.layer(0).pixels.pixel(2, 5) != before.pixel(2, 5));
-            QVERIFY(d.layer(0).pixels.pixel(15, 5) == before.pixel(15, 5));
             // Résultat : le sélecteur règle les curseurs pour mener la couleur choisie sur la sienne
             auto* result = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("replaceResult")));
             result->setColor(QColor(60, 100, 80));
-            auto* color = static_cast<ColorSwatch*>(dlg->findChild<QPushButton*>(QStringLiteral("color")));
             QCOMPARE(color->color(), QColor(60, 80, 100));
             dlg->accept();
         });

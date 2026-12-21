@@ -4,6 +4,7 @@
 #include "core/colormanage.h"
 #include "icons.h"
 #include "imagepick.h"
+#include "sampletools.h"
 #include "session.h"
 #include "selectionpreview.h"
 
@@ -18,10 +19,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QHBoxLayout>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
-#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSaveFile>
@@ -44,48 +43,6 @@ protected:
         if (e->button() == Qt::LeftButton && picked) picked(e->position().toPoint(), e->modifiers());
     }
 };
-
-// Les touches changent temporairement la vignette ou la pipette sans modifier les boutons choisis.
-class RangeKeys : public QObject {
-public:
-    Qt::KeyboardModifiers mods;
-    std::function<void()> changed;
-protected:
-    bool eventFilter(QObject*, QEvent* e) override
-    {
-        Qt::KeyboardModifiers next = mods;
-        if (e->type() == QEvent::WindowDeactivate) next = {};
-        else if (e->type() == QEvent::KeyPress || e->type() == QEvent::KeyRelease) {
-            const auto* key = static_cast<QKeyEvent*>(e);
-            if (key->isAutoRepeat()) return false;
-            const bool down = e->type() == QEvent::KeyPress;
-            if (key->key() == Qt::Key_Control) next.setFlag(Qt::ControlModifier, down);
-            if (key->key() == Qt::Key_Shift) next.setFlag(Qt::ShiftModifier, down);
-            if (key->key() == Qt::Key_Alt) next.setFlag(Qt::AltModifier, down);
-        }
-        if (mods != next) {
-            mods = next;
-            changed();
-        }
-        return false;
-    }
-};
-
-QCursor pickCursor(int mode)
-{
-    QPixmap pm(28, 24);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.drawPixmap(0, 0, icons::pixmap(QStringLiteral("pipette"), 22, Qt::white));
-    if (mode != 0) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(Qt::black);
-        p.drawEllipse(15, 11, 12, 12);
-        p.drawPixmap(15, 11, icons::pixmap(mode == 1 ? QStringLiteral("plus") : QStringLiteral("minus"), 12, Qt::white));
-    }
-    p.end();
-    return QCursor(pm, 2, 20);
-}
 
 QImage thumbnail(const img::RangeImage& source, const img::DocumentColor& color)
 {
@@ -398,7 +355,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         if (mask.empty()) mask = proxy.coverage(options());
         canvas->setSelectionPreview(selectionOverlay(proxy.width, proxy.height, mask, static_cast<SelectionPreview>(mode)));
     };
-    RangeKeys keys;
+    imagepick::SampleTools keys(group);
     const auto updateThumbnail = [&] {
         if (loading) return;
         if (showImage->isChecked() != keys.mods.testFlag(Qt::ControlModifier)) {
@@ -411,15 +368,9 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
             std::copy_n(cover.data() + static_cast<size_t>(y) * static_cast<size_t>(small.width), small.width, gray.scanLine(y));
         preview->setPixmap(QPixmap::fromImage(gray.scaled(shown)));
     };
-    const auto toolFor = [&](Qt::KeyboardModifiers mods) {
-        if (mods & Qt::ShiftModifier) return 1;
-        if (mods & Qt::AltModifier) return 2;
-        return group->checkedId();
-    };
     QWidget* overlay = nullptr;
-    const QCursor cursors[] = {pickCursor(0), pickCursor(1), pickCursor(2)};
     const auto updateCursor = [&] {
-        const QCursor cursor = kind() == Kind::Sampled ? cursors[toolFor(keys.mods)] : QCursor(Qt::ArrowCursor);
+        const QCursor cursor = kind() == Kind::Sampled ? keys.cursor() : QCursor(Qt::ArrowCursor);
         preview->setCursor(cursor);
         if (overlay) overlay->setCursor(cursor);
     };
@@ -455,7 +406,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         if (kind() != Kind::Sampled || !doc.bounds().contains(dx, dy)) return;
         const auto lab = img::rangeLab(img::rangeSample(doc, dx, dy), o);
         // Maj ajoute, Alt soustrait, comme les pipettes de Photoshop
-        const int tool = toolFor(mods);
+        const int tool = keys.toolFor(mods);
         if (tool == 0) {
             samples.clear();
             foreground = img::LabRange::point(initial);
@@ -534,8 +485,7 @@ std::optional<img::ColorRangeOptions> askColorRange(QWidget* parent, CanvasWidge
         refresh();
     });
     keys.changed = [&] { updateThumbnail(); updateCursor(); };
-    dlg.installEventFilter(&keys);
-    for (QWidget* child : dlg.findChildren<QWidget*>()) child->installEventFilter(&keys);
+    keys.watch(&dlg);
     rebuild();
     QObject::connect(select, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(fuzziness.box, &QSpinBox::valueChanged, &dlg, [&] { rebuild(); refresh(); });

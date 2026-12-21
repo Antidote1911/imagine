@@ -882,6 +882,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Balance des couleurs remet les trois plages à zéro et sélectionne les tons moyens en conservant votre
   choix pour la luminosité. La Courbe de transfert de dégradé reprend les couleurs de premier plan et
   d’arrière-plan, la méthode Classique et le lissage à 100 %.
+- Dans **Image › Réglages › Remplacement de couleur**, cliquez directement
+  sur l’image ou la vignette pour prélever une couleur. **Maj + clic** ajoute
+  un échantillon et **Alt + clic** en retire un. Le curseur indique le mode
+  actif. Maintenez **Ctrl** pour alterner entre l’image et le masque dans la
+  vignette. En relâchant la touche, vous retrouvez l’affichage choisi.
 - Dans **Image › Réglages › Virage HDR**, ouvrez le menu à côté de
   **Paramètre prédéfini** pour charger ou enregistrer un fichier Photoshop
   `.hdt`. Retirer un préréglage de la liste conserve le fichier sur le disque.

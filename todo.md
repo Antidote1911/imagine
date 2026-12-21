@@ -24,11 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Remplacement de couleur.**
+**Prochain point photo — Échelle de mesure.**
 
-- [ ] Prélever sur l’image dès l’ouverture de la boîte de dialogue.
+- [ ] Retrouver les paramètres enregistrés dans les sous-menus d’Analyse.
 
 ### Depuis la version 0.31.0
+
+- [x] Remplacement de couleur. Prélever sur l’image dès l’ouverture,
+      ajouter ou retirer des échantillons et basculer temporairement
+      entre l’image et le masque. Vérifications en série 89.
 
 - [x] Virage HDR. Charger et enregistrer les préréglages Photoshop `.hdt`,
       régler le lissage des contours et marquer les sommets de la courbe.
@@ -658,8 +662,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ;
       Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; profils de liaison RVB vers RVB uniquement ;
-      un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
-      bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : les statistiques
+      un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ;
+      Correspondance de la couleur : les statistiques
       sont au format JSON d’Imagine, les fichiers Photoshop `.sta` restent à étudier ;
       Virage HDR : le lissage des contours utilise un filtre guidé sur la log-luminance.
       Le rendu peut différer de celui de Photoshop
@@ -4358,6 +4362,17 @@ de valeurs. Retirer un préréglage de la liste conserve son fichier.
   rejet des fichiers tronqués, des points désordonnés et des valeurs hors
   limites. Essais de la liste, des changements de méthode et de la remise
   à zéro avec et sans contrôle mémoire.
+
+**Série 89.** Remplacement de couleur. La pipette reste disponible sur
+la vue pendant toute la durée de la boîte. Elle partage avec Plage de
+couleurs le curseur, les touches temporaires et la prise sur la vignette.
+
+- Sur une image bicolore, prélèvement direct du premier aplat, ajout du
+  second avec Maj, retrait avec Alt et retour au bouton sélectionné.
+  Ctrl montre l’image sous le masque tant que la touche reste enfoncée.
+- Contrôle des couleurs d’origine sous l’aperçu et du rayon localisé.
+  La validation produit une seule étape d’historique. Les tests de la
+  pipette passent aussi sous X11 sur un écran virtuel.
 
 ### PSD et PSB, ce qui reste
 
