@@ -15,6 +15,24 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
+### Point de reprise du 21 décembre 2026
+
+La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 et 47
+sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
+donne les commandes, les résultats attendus et les limites des comparaisons.
+
+**Prochain point photo — Fichier › Exportation › Tables de correspondance des couleurs.**
+
+- [ ] Ajouter 3DL, CSP et Profil ICC à l’export CUBE et permettre de sélectionner plusieurs
+      formats pour un même nom. L’ébauche locale est mise de côté, non compilée et non testée.
+- [ ] Vérifier les canaux, les gris sombres, les grilles de 7 à 256 points, les accents et
+      le remplacement des fichiers existants. Comparer les tables avec un lecteur indépendant.
+      Sur une rampe sombre, OpenColorIO 2.6.0 a interprété des valeurs 3DL de 12 bits comme
+      des valeurs de 10 bits. Vérifier aussi la limite de 255 points par axe du profil ICC.
+      La série 45 porte sur les tables **incorporées aux PSD et PSB**. Elle ne valide pas
+      l’export de ces formats en fichiers séparés.
+
 ### Depuis la version 0.29.0
 
 - [x] TIFF à calques. Les références aux objets liés ne forcent plus l’ouverture de la seule
@@ -22,9 +40,25 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Objets dynamiques. Rééditer le lien au fichier fonctionne aussi sur les aperçus sans
       copie. Un seul choix et une seule annulation pour toutes les occurrences intactes.
       La copie partagée d’Imagine survit au réenregistrement des liens dans Photoshop.
+      Si Photoshop refuse de réenregistrer un ancien lien créé par Imagine (erreur −32005),
+      ouvrir le fichier dans une version qui inclut `16c0300` et en enregistrer une copie.
+      Cette correction est postérieure à la 0.29.0.
+- [x] Contrôles sur `16c0300`. Les 567 tests d’interface passent, ainsi que les tests
+      du moteur avec 446 PSD et PSB. Les essais ciblés sur les liens et les TIFF passent
+      sous AddressSanitizer et UndefinedBehaviorSanitizer.
 
 ### Version 0.29.0
 
+- [x] Publication du 21 décembre 2026. Construction et tests Linux et Windows réussis.
+      Les six fichiers téléchargés correspondent aux empreintes publiées. Les symboles
+      de débogage correspondent aux exécutables et l’AppImage annonce la version 0.29.0.
+- [x] PSD et PSB. Les 47 filtres de la galerie reconnaissent les noms courts et longs.
+      Les cadres restent modifiables dans Photoshop et PhotoCraft. Les contours des formes
+      acceptent dégradés et motifs. Le lissage des courbes peut encore différer.
+- [x] TIFF en ordre Intel. Lecture des calques de texte, plans de travail, formes, cadres,
+      styles, objets incorporés, filtres dynamiques et réglages avec compression RLE et ZIP.
+- [x] Correspondance de couleurs. Le profil de liaison ICC accompagne la table 3D dans
+      les PSD et PSB et restaure le rendu dans Photoshop quand la table d’origine est présente.
 - [x] Néon. La taille négative inverse les tons. Deux flous règlent la part du papier et
       l’étendue de la lueur. Chaque Néon garde sa propre couleur en PSD et PSB, y compris dans
       une pile. Les anciens fichiers sans couleur explicite retrouvent le bleu initial.
@@ -1901,7 +1935,7 @@ enregistre les résultats dans un nouveau dossier. Les originaux et les référe
 restent dans `~/Public/Imagine-Photoshop-2027{,-Serie-2,-Serie-3}`, respectivement sous
 `01-Imagine` et `02-Photoshop`. Ne jamais remplacer une référence Windows par une sortie Wine.
 
-**Configuration validée le 20 décembre 2026.** Photoshop 2027 (28.1.0), préfixe Lutris
+**Configuration validée les 20 et 21 décembre 2026.** Photoshop 2027 (28.1.0), préfixe Lutris
 `~/Games/adobe-photoshop-2027`, Wine 64 bits `wine-11.23-gecko-x86_64`, DXVK 2.6.2
 et VKD3D 2.14. Dans le profil Lutris de Photoshop uniquement, conserver `wine.overrides.dxcore`
 à `disabled` (équivalent Wine `dxcore=`). Sans ce réglage, la fenêtre disparaissait au démarrage
@@ -1915,15 +1949,54 @@ script avant de la valider avec xdotool. Laisser les avertissements de scripts a
 de l’installateur local n’a pas pu être validée. Conserver cette isolation et utiliser des mires
 synthétiques. L’interface interactive sous Wine reste peu fiable. Inutile de cliquer sur « Jouer ».
 
+**Choisir l’essai.** Le lanceur dépend de la série. Chacun utilise le script de son propre
+dossier `scripts/`. Les lanceurs locaux et le préfixe Lutris ne sont pas livrés avec le dépôt.
+
+| À vérifier | Lanceur ou dossier sous `$outil` | Résultat à contrôler |
+| --- | --- | --- |
+| Ouverture et réenregistrement simples | `banc retour` | `retour.psd`, `rendu.png` et journal complet |
+| Chrome et motifs de demi-teintes | `serie` puis `mesurer` | Cinq retours Windows et 40 rendus |
+| Les 47 effets de la galerie | `filtres/banc galerie` deux fois, série 5 | Comparer les deux passages avant d’interpréter un écart |
+| Calques TIFF Intel et Macintosh | `mesures/tiff-intel`, `mesures/tiff-reglages`, séries 43 et 44 | Comparer les blocs convertis et le rendu pour RLE et ZIP |
+| Tables 3D incorporées | `mesures/tables-3d`, série 45 | Contrôler les six réglages après deux lectures et les douze cas anciens |
+| Liens TIFF et réédition depuis un aperçu | `mesures/tiff-liens` et `mesures/relier`, séries 46 et 47 | Vérifier les liens et les placements, puis réenregistrer dans Photoshop |
+
 **Depuis la racine d’Imagine**, lancer la série complète ou l’un des essais ciblés ci-dessous.
 Chaque destination doit être nouvelle. Pour mesurer la version de travail, utiliser un dossier
-`build` configuré et une bibliothèque `build/libimagine_core.a` à jour.
+`build` configuré et une bibliothèque `build/libimagine_core.a` à jour. Exécuter d’abord ce
+bloc dans Bash. Garder le même terminal pour que les variables restent définies.
 
 ```bash
 outil="$HOME/.local/share/imagine/validation-photoshop"
 corpus="$HOME/Public/Imagine-Photoshop-2027"
+test -x "$outil/banc" && test -r "$corpus/01-Imagine/01-Mire.psd"
+command -v bwrap Xvfb openbox xdotool xwininfo import magick timeout sha256sum
+cmake --build build --target imagine_core measure_gallery
 sortie=$(mktemp -d "$PWD/build/essai-photoshop.XXXXXXXX")
+git rev-parse HEAD > "$sortie/revision.txt"
+git status --short > "$sortie/modifications.txt"
+printf 'Résultats dans %s\n' "$sortie"
+```
 
+**Essai rapide.** Utiliser une nouvelle destination à chaque passage. Le lanceur doit sortir
+avec le code zéro, le rapport finir par `Succes` et les deux fichiers être présents.
+
+```bash
+"$outil/banc" retour "$corpus/01-Imagine/01-Mire.psd" "$sortie/lecture" &&
+    test -s "$sortie/lecture/retour.psd" &&
+    test -s "$sortie/lecture/rendu.png" &&
+    tr -d '\r' < "$sortie/lecture/rapport.txt" | tail -n 1 | grep -Fx Succes
+```
+
+**En cas d’arrêt de Wine**, conserver le dossier incomplet, en particulier `lancement.log`,
+`wine.log`, `rapport.txt`, `entrees.sha256` et l’éventuel `echec.jpg`. Rejouer le même
+document dans une nouvelle destination. Pour une longue série, séparer les lots et vérifier
+les entrées et le nombre de sorties de chacun. Ne pas mélanger deux essais incomplets.
+La comparaison de la série 45 avec `rendu.py` demande NumPy et Pillow.
+
+**Série complète et variantes ciblées**
+
+```bash
 # Rejouer les cinq modifications, comparer à Windows et produire les 40 variantes.
 "$outil/serie" "$sortie/serie" &&
     "$outil/mesurer" "$sortie/serie/galerie" > "$sortie/mesures.csv"
@@ -1931,7 +2004,6 @@ sortie=$(mktemp -d "$PWD/build/essai-photoshop.XXXXXXXX")
 # Exemples indépendants pour ne rejouer qu’un seul essai.
 "$outil/banc" dynamique "$corpus-Serie-3/01-Imagine/03-Chrome-mire.psd" "$sortie/transitions"
 "$outil/banc" galerie "$corpus/01-Imagine/01-Mire.psd" "$sortie/variantes"
-"$outil/banc" retour "$corpus/01-Imagine/01-Mire.psd" "$sortie/lecture"
 ```
 
 - `dynamique` modifie le filtre existant de l’objet dynamique. Série 2, Chrome passe à Détail 2
