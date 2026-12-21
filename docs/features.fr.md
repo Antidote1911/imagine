@@ -1352,6 +1352,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pour prolonger un tracé de travail avec la **Plume libre**, faites Ctrl + clic sur son dernier
   point ou son dernier segment, puis dessinez depuis cette extrémité. Appuyez sur Échap pour
   abandonner le geste. Pour fermer une boucle, relâchez le pointeur sur le point de départ.
+- Pour ajouter des segments droits, maintenez Alt en relâchant le bouton de la souris,
+  puis cliquez aux endroits voulus. Un clic droit ou Retour arrière retire le dernier
+  segment. Relâchez Alt pour valider l’ensemble du tracé.
 - Avec la **Plume libre**, cochez **Magnétique** et cliquez près d’un bord. Suivez-le avec le
   pointeur et cliquez pour fixer des points. Entrée termine un tracé ouvert. Cliquez sur le premier
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.

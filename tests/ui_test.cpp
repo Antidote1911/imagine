@@ -6776,6 +6776,87 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
     }
 
+    void freeformStraight()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::FreeformPen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto alt = [&](double x, double y) { QTest::mouseClick(c, Qt::LeftButton, Qt::AltModifier, at(x, y)); };
+        const int before = s->history().index();
+        QTest::mousePress(c, Qt::LeftButton, {}, at(50, 50));
+        QTest::mouseMove(c, at(90, 40));
+        QTest::mouseMove(c, at(120, 50));
+        QTest::keyPress(c, Qt::Key_Alt);
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::AltModifier, at(120, 50));
+        QCOMPARE(s->history().index(), before);
+        alt(180, 100);
+        QCOMPARE(s->history().index(), before);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto& mixed = s->paths().front().path.subpaths;
+        QCOMPARE(mixed.size(), size_t(1));
+        const auto& knots = mixed.front().knots;
+        QVERIFY(!mixed.front().closed && knots.size() >= 3);
+        QCOMPARE(knots.back().anchor, (img::PathPoint{180, 100}));
+        QCOMPARE(knots.back().in, knots.back().anchor);
+        QCOMPARE(knots[knots.size() - 2].out, (img::PathPoint{120, 50}));
+        s->undo();
+        QVERIFY(s->paths().empty());
+        QTest::keyPress(c, Qt::Key_Alt);
+        alt(40, 40);
+        alt(140, 40);
+        alt(160, 70);
+        QTest::keyClick(c, Qt::Key_Backspace);
+        alt(120, 120);
+        alt(40, 40);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto& polygon = s->paths().front().path.subpaths.front();
+        QVERIFY(polygon.closed && polygon.knots.size() == 3);
+        QCOMPARE(polygon.knots[2].anchor, (img::PathPoint{120, 120}));
+        for (const auto& k : polygon.knots) QVERIFY(!k.smooth && k.in == k.anchor && k.out == k.anchor);
+        s->undo();
+        QTest::keyPress(c, Qt::Key_Alt);
+        alt(40, 40);
+        alt(140, 40);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QVERIFY(s->paths().empty());
+        QCOMPARE(s->history().index(), before);
+        // Un changement de cible abandonne le geste. Il ne doit pas être ajouté au nouveau tracé.
+        const int first = s->newPath(QStringLiteral("Premier"));
+        const int second = s->newPath(QStringLiteral("Second"));
+        s->setActivePath(first);
+        const int history = s->history().index();
+        QTest::keyPress(c, Qt::Key_Alt);
+        alt(50, 50);
+        alt(100, 50);
+        s->setActivePath(second);
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(s->history().index(), history);
+        QVERIFY(s->pathAt(first)->empty() && s->pathAt(second)->empty());
+        QTest::keyPress(c, Qt::Key_Alt);
+        alt(40, 100);
+        alt(80, 120);
+        alt(100, 130);
+        QTest::mouseClick(c, Qt::RightButton, Qt::AltModifier, at(130, 120));
+        QTest::keyRelease(c, Qt::Key_Alt);
+        QCOMPARE(s->history().index(), history + 1);
+        QVERIFY(s->pathAt(first)->empty());
+        QCOMPARE(s->pathAt(second)->subpaths.size(), size_t(1));
+        QCOMPARE(s->pathAt(second)->subpaths.front().knots.size(), size_t(2));
+        QCOMPARE(s->pathAt(second)->subpaths.front().knots.back().anchor, (img::PathPoint{80, 120}));
+    }
+
     void freeformContinuation()
     {
         MainWindow w;

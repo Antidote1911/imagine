@@ -1200,6 +1200,12 @@ private:
     QString pathLabel_;
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
     std::vector<img::PathPoint> freeform_;
+    std::vector<size_t> freeformStraights_; // indices des points atteints par un segment droit
+    int freeformTarget_ = -1, freeformLayer_ = -1;
+    bool freeformShape_ = false;
+    void finishFreeform();
+    void cancelFreeform();
+    void retractFreeform();
     PathGrab pathHit(QPointF pos, bool handles) const;
     img::Path* currentPath() const;
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);

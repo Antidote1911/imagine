@@ -281,8 +281,14 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
         update();
     });
     connect(this, &CanvasWidget::pathSelectionChanged, session_, &Session::endNudges);
+    // Le trait de Plume libre appartient au document et au tracé choisis au départ.
+    connect(session_, &Session::historyChanged, this, &CanvasWidget::cancelFreeform);
+    connect(session_, &Session::layersChanged, this, [this] {
+        if (!freeform_.empty() && session_->doc().activeOrNone() != freeformLayer_) cancelFreeform();
+    });
     connect(session_, &Session::pathsChanged, this, [this] {
         const img::Path* p = currentPath();
+        if (!freeform_.empty() && (session_->activePath() != freeformTarget_ || (p && *p != pathStart_))) cancelFreeform();
         if (drag_ != Drag::PathEdit) {
             if (anchorsHidden_ != session_->activePath()) anchorsHidden_ = -1;
             if (!p || penSub_ >= static_cast<int>(p->subpaths.size()) || (penSub_ >= 0 && p->subpaths[static_cast<size_t>(penSub_)].closed)) penSub_ = -1;
@@ -1641,10 +1647,8 @@ void CanvasWidget::toolChanged()
 {
     emit infoHintChanged();
     if (drag_ == Drag::Patch) endPatchDrag();
-    if (drag_ == Drag::Freeform && (tools_->tool != Tool::FreeformPen || tools_->penMagnetic)) {
-        drag_ = Drag::None;
-        freeform_.clear();
-    }
+    if (!freeform_.empty() && (tools_->tool != Tool::FreeformPen || tools_->penMagnetic || tools_->penShape != freeformShape_))
+        cancelFreeform();
     if (drag_ == Drag::SelectBrush && tools_->tool != Tool::SelectionBrush) {
         selectBrushStroke_.reset();
         path_.clear();
@@ -2381,6 +2385,16 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         dragOp_ = opFor(mods);
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
         drag_ = Drag::Marquee;
+        return;
+    }
+    if (!freeform_.empty() && tools_->tool == Tool::FreeformPen) {
+        const img::PathPoint point{docPos.x(), docPos.y()};
+        if (freeform_.back() != point) {
+            freeformStraights_.push_back(freeform_.size());
+            freeform_.push_back(point);
+        }
+        drag_ = Drag::Freeform;
+        update();
         return;
     }
     if (tools_->usingMagneticPen() && (magnetic_ || !(mods & Qt::ControlModifier))) {
@@ -3730,7 +3744,10 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (tools_->tool == Tool::PerspectiveCrop) perspectiveCursor(pos);
         else if (tools_->tool == Tool::Crop || isTransforming() || camBox_) updateCursorShape();
         if (tools_->tool == Tool::FreeformPen && !spaceDown_ && !isTransforming() && !camBox_) {
-            if (freeformEndAt(pos, mods).part == 0) {
+            if (!freeform_.empty()) {
+                currentDoc_ = toDoc(pos);
+                update();
+            } else if (freeformEndAt(pos, mods).part == 0) {
                 static const QCursor resume = [] {
                     QPixmap nib(28, 26);
                     nib.fill(Qt::transparent);
@@ -6044,7 +6061,7 @@ bool CanvasWidget::event(QEvent* e)
         e->accept();
         return true;
     }
-    if (e->type() == QEvent::ShortcutOverride && polygon_) {
+    if (e->type() == QEvent::ShortcutOverride && (polygon_ || !freeform_.empty())) {
         switch (static_cast<QKeyEvent*>(e)->key()) {
         case Qt::Key_Return:
         case Qt::Key_Enter:
@@ -6312,13 +6329,17 @@ void CanvasWidget::paintSamplers(QPainter& p)
 
 void CanvasWidget::mousePressEvent(QMouseEvent* e)
 {
+    if (e->button() == Qt::RightButton && !freeform_.empty() && drag_ == Drag::None) {
+        retractFreeform();
+        return;
+    }
     if (e->button() == Qt::RightButton && e->modifiers() == Qt::NoModifier && gradientDrawRight()) return; // #18703
     pointerPress(unrotate(e->position()), 1.0, e->button(), e->modifiers(), false);
 }
 
 void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
 {
-    if (drag_ != Drag::None) return; // pas pendant un glisser
+    if (drag_ != Drag::None || !freeform_.empty()) return; // pas pendant un glisser ou un tracé à main levée
     if (rulerAt(unrotate(QPointF(e->pos())))) {
         emit rulerMenuRequested(e->globalPos()); // clic droit sur une règle : son unité
         e->accept();
@@ -6386,6 +6407,10 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::Crop && cropPartAt(unrotate(e->position())) == CropMove) {
         drag_ = Drag::None; // le premier clic avait commencé un déplacement du cadre
         commitCrop();       // double-clic dans le cadre : valider
+        return;
+    }
+    if (e->button() == Qt::LeftButton && !freeform_.empty()) {
+        finishFreeform();
         return;
     }
     if (e->button() == Qt::LeftButton && tools_->tool == Tool::CurvaturePen && !isTransforming() && showTargetPath_ &&
@@ -6606,11 +6631,15 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         emit deleteNoteRequested(session_->selectedNote());
         return;
     }
-    if (drag_ == Drag::Freeform && e->key() == Qt::Key_Escape) {
-        freeform_.clear();
-        drag_ = Drag::None;
-        update();
-        return;
+    if (!freeform_.empty()) {
+        switch (e->key()) {
+        case Qt::Key_Escape: cancelFreeform(); return;
+        case Qt::Key_Backspace:
+        case Qt::Key_Delete: retractFreeform(); return;
+        case Qt::Key_Return:
+        case Qt::Key_Enter: finishFreeform(); return;
+        default: break;
+        }
     }
     if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
         // Ctrl + Entrée : le tracé choisi devient la sélection
@@ -6810,6 +6839,10 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* e)
         return;
     }
     selectionBrushModifier(e->key(), false);
+    if (e->key() == Qt::Key_Alt && !e->isAutoRepeat() && drag_ == Drag::None && !freeform_.empty()) {
+        finishFreeform();
+        return;
+    }
     if (magnetic_ && e->key() == Qt::Key_Alt && !e->isAutoRepeat()) {
         mods_.setFlag(Qt::AltModifier, false);
         magnetic_->altChanged(false);
@@ -7471,6 +7504,9 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             drag_ = Drag::None; // extrémité non sélectionnée
             return;
         }
+        freeformTarget_ = session_->activePath();
+        freeformLayer_ = session_->doc().activeOrNone();
+        freeformShape_ = tools_->penShape;
         freeform_ = {at};
         drag_ = Drag::Freeform;
         updateCursorShape();
@@ -7708,35 +7744,92 @@ void CanvasWidget::commitFreeform(img::Subpath s)
     }
 }
 
+// Alt relie des portions ajustées indépendamment. Les deux poignées qui bordent
+// un segment droit restent sur leur ancre, y compris à la fermeture.
+static img::Subpath fitFreeform(const std::vector<img::PathPoint>& points, const std::vector<size_t>& straight, double tolerance, bool closed)
+{
+    if (straight.empty()) return img::fitFreehand(points, tolerance, closed);
+    img::Subpath result;
+    auto& knots = result.knots;
+    size_t start = 0;
+    for (size_t i = 0; i <= straight.size(); ++i) {
+        const size_t end = i < straight.size() ? straight[i] : points.size();
+        const auto first = points.begin() + static_cast<std::ptrdiff_t>(start);
+        const auto last = points.begin() + static_cast<std::ptrdiff_t>(end);
+        auto part = img::fitFreehand({first, last}, tolerance, false);
+        if (part.knots.empty()) knots.push_back(img::Knot::corner(first->x, first->y));
+        else knots.insert(knots.end(), part.knots.begin(), part.knots.end());
+        start = end;
+    }
+    if (closed && knots.size() > 3) {
+        result.closed = true;
+        const auto last = knots.back();
+        knots.pop_back();
+        auto& first = knots.front();
+        first.in = {first.anchor.x + last.in.x - last.anchor.x, first.anchor.y + last.in.y - last.anchor.y};
+        first.smooth = false;
+    }
+    return result;
+}
+
+void CanvasWidget::cancelFreeform()
+{
+    if (freeform_.empty()) return;
+    if (drag_ == Drag::Freeform) drag_ = Drag::None;
+    freeform_.clear();
+    freeformStraights_.clear();
+    update();
+}
+
+void CanvasWidget::retractFreeform()
+{
+    if (freeformStraights_.empty()) {
+        cancelFreeform();
+        return;
+    }
+    freeform_.resize(freeformStraights_.back());
+    freeformStraights_.pop_back();
+    update();
+}
+
+void CanvasWidget::finishFreeform()
+{
+    drag_ = Drag::None;
+    const auto points = std::exchange(freeform_, {});
+    const auto straight = std::exchange(freeformStraights_, {});
+    update();
+    if (points.size() < 2) return;
+    // Le seuil de fermeture est un carré de 3 px écran par axe (PhotoCraft #12830).
+    const double scale = std::max(zoom_, 0.01);
+    const auto nearEnd = [&](img::PathPoint a) {
+        const auto b = points.back();
+        return std::abs(a.x - b.x) * scale <= 3.000001 && std::abs(a.y - b.y) * scale <= 3.000001;
+    };
+    double length = 0;
+    for (size_t i = 1; i < points.size(); ++i)
+        length += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    const bool closed = length * scale > 24 && nearEnd(points.front());
+    auto stroke = fitFreeform(points, straight, tools_->curveFit, closed);
+    auto* path = currentPath();
+    if (pathGrab_.part == 0 && path && *path == pathStart_ && !closed && stroke.knots.size() >= 2 &&
+        !nearEnd(path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.front().anchor)) {
+        auto& knots = path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots;
+        knots.back().out = knots.back().anchor;
+        knots.back().smooth = false;
+        knots.insert(knots.end(), stroke.knots.begin() + 1, stroke.knots.end());
+        session_->pathEdited(tr("Plume libre"));
+        freeformAt_ = session_->history().index();
+    } else commitFreeform(std::move(stroke));
+}
+
 void CanvasWidget::pathRelease()
 {
     if (drag_ == Drag::Freeform) {
         drag_ = Drag::None;
-        if (freeform_.size() >= 2) {
-            // Le seuil de fermeture est un carré de 3 px écran par axe (PhotoCraft #12830).
-            const double scale = std::max(zoom_, 0.01);
-            const auto nearEnd = [&](img::PathPoint a) {
-                const auto b = freeform_.back();
-                return std::abs(a.x - b.x) * scale <= 3.000001 && std::abs(a.y - b.y) * scale <= 3.000001;
-            };
-            double length = 0;
-            for (size_t i = 1; i < freeform_.size(); ++i)
-                length += std::hypot(freeform_[i].x - freeform_[i - 1].x, freeform_[i].y - freeform_[i - 1].y);
-            const bool closed = length * scale > 24 && nearEnd(freeform_.front());
-            auto stroke = img::fitFreehand(freeform_, tools_->curveFit, closed);
-            auto* path = currentPath();
-            if (pathGrab_.part == 0 && path && *path == pathStart_ && !closed && stroke.knots.size() >= 2 &&
-                !nearEnd(path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots.front().anchor)) {
-                auto& knots = path->subpaths[static_cast<size_t>(pathGrab_.sub)].knots;
-                knots.back().out = knots.back().anchor;
-                knots.back().smooth = false;
-                knots.insert(knots.end(), stroke.knots.begin() + 1, stroke.knots.end());
-                session_->pathEdited(tr("Plume libre"));
-                freeformAt_ = session_->history().index();
-            } else commitFreeform(std::move(stroke));
-        }
-        freeform_.clear();
-        update();
+        if (mods_ & Qt::AltModifier) {
+            currentDoc_ = {freeform_.back().x, freeform_.back().y};
+            update();
+        } else finishFreeform();
         return;
     }
     drag_ = Drag::None;
@@ -7951,6 +8044,7 @@ void CanvasWidget::paintPaths(QPainter& p)
     if (!freeform_.empty()) {
         QPolygonF poly;
         for (const img::PathPoint& q : freeform_) poly << pt(q);
+        if (drag_ == Drag::None) poly << fromDoc(currentDoc_);
         p.drawPolyline(poly);
     }
     // Plume › Élastique : du dernier point du tracé en cours au pointeur, avec la tangente sortante de ce point

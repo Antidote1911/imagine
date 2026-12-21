@@ -1234,6 +1234,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - To extend a work path with the **Freeform Pen**, Ctrl-click its last anchor or segment,
   then draw from that endpoint. Press Escape to cancel the stroke. To close a loop, release
   the pointer over the starting point.
+- To add straight segments, hold Alt as you release the mouse button, then click to
+  place each point. Right-click or press Backspace to remove the last segment.
+  Release Alt to finish the entire path.
 - With the **Freeform Pen**, enable **Magnetic** and click near an edge. Follow the edge with
   the pointer and click to pin points. Press Enter to finish an open path. Click the first point
   or double-click to close the path. Alt-double-click closes it with a straight line. Backspace

@@ -24,12 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Plume libre.**
+**Prochain point photo — Forme d’historique artistique.**
 
-- [ ] Alterner dessin à main levée et segments droits avec Alt, sans
-      changer de tracé pendant le geste.
+- [ ] Ajouter les modes Obscurcir et Éclaircir, puis les deux styles
+      bouclés longs.
 
 ### Depuis la version 0.34.0
+
+- [x] Plume libre. Alt ajoute des segments droits pendant un tracé à
+      main levée. Vérifications en série 139.
 
 - [x] Plume libre. Prolongement d’un tracé ouvert et fermeture au
       relâchement de la souris ou du stylet. Vérifications en série 138.
@@ -950,7 +953,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Plume de courbure. Tangentes, déplacement et double-clic sur les points.
 - [x] Plume libre. Placement des points et tangentes selon le geste.
 - [x] Plume libre. Fermeture au relâchement et reprise du dernier point.
-- [ ] Plume libre. Segments droits avec Alt au milieu du tracé.
+- [x] Plume libre. Segments droits avec Alt au milieu du tracé.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
@@ -5118,6 +5121,17 @@ Dans les autres cas, la première est la table composite.
   de la même extrémité laisse le tracé inchangé.
 - Contrôles à 100 % et 200 %, avec des écarts de trois et quatre pixels
   écran, un raccord sans doublon et une seule étape d’annulation.
+
+**Série 139.** Segments droits de la Plume libre.
+
+- Maintenir Alt au relâchement du bouton permet de poursuivre à la souris
+  ou au stylet par des segments droits. Chaque portion à main levée garde
+  son ajustement. Les poignées d’un segment droit restent sur les ancrages.
+- Un clic droit ou Retour arrière retire le dernier segment. Relâcher Alt
+  termine le tracé en une seule opération. Échap ou un changement de cible
+  abandonne le geste.
+- Essais sur une courbe prolongée par une droite, un triangle fermé,
+  l’annulation et deux tracés enregistrés dans le même document.
 
 ### PSD et PSB, ce qui reste
 
