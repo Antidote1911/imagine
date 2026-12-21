@@ -83,6 +83,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Réticulation à la réouverture. Imagine conserve la lecture des anciennes clés et écrit
       les nouveaux champs à la sauvegarde. Les doublons contradictoires restent en lecture seule.
 
+- [x] Réticulation. Les niveaux de premier plan et d’arrière-plan règlent les seuils
+      de l’histogramme. La densité règle le ton et le contraste du grain. Sur 410 essais,
+      l’écart moyen des histogrammes passe de 57,42 à 4,00 sur 255.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2290,6 +2294,27 @@ Après réinitialisation de ces deux champs dans Photoshop, les PNG et les compo
 retrouvent les pixels de départ. La densité de Réticulation est nulle pour rendre ce contrôle
 reproductible. Le corpus de relecture comprend maintenant 120 fichiers.
 
+Pour Réticulation, compléter les cinq mires avec les 256 gris de la mire d’aplats.
+
+```bash
+niveaux="$outil/mesures/reticulation"
+"$niveaux/densites/banc" galerie "$niveaux/aplats.png" "$sortie/reticulation-aplats"
+"$niveaux/mesurer" "$sortie/reticulation-aplats" > "$sortie/reticulation-aplats.csv"
+```
+
+Le banc complémentaire couvre les 51 densités et sept paires de niveaux supplémentaires.
+Les aplats permettent d’estimer le ton moyen, la dispersion et la corrélation entre grains
+voisins. Imagine conserve le même grain au recalcul. Les essais de référence avec les clés
+corrigées sont dans `build/photocraft-1220/serie15/niveaux-*`. Écarter les dossiers `images-*`
+qui utilisent les anciennes clés de niveau.
+
+Sur les 82 réglages des cinq mires, par rapport à `cafc57d`, les 410 écarts d’histogrammes
+diminuent. Les écarts de contraste à 1, 4 et 16 pixels passent respectivement de 19,66, 26,35
+et 26,75 à 1,70, 2,20 et 1,65. L’écart par pixel passe de 74,43 à 44,08. Il augmente dans
+18 cas, surtout sur la mire couleur à la densité 25 et aux niveaux 0 et 25 (+10,83).
+Au réglage initial sur cette même mire, il reste de 54,44 contre une variation de 50,31
+entre les deux références. À densité nulle, les 50 essais passent de 73,00 à 10,10.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2299,8 +2324,9 @@ reproductible. Le corpus de relecture comprend maintenant 120 fichiers.
       fidélité. Vérifier en priorité les 17 cas en retrait de la série 12.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
-- [ ] Affiner les tons de Réticulation, Vitrail et Effet mosaïque. Contrôler le
-      contraste des traits fins de Craie/Fusain.
+- [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
+- [ ] Affiner les tons de Vitrail et Effet mosaïque. Contrôler le contraste des traits fins
+      de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

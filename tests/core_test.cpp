@@ -21923,6 +21923,39 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Réticulation. Les niveaux déplacent les seuils dans l'histogramme
+    // avant la mise en couleur. À densité nulle, les aplats restent unis.
+    {
+        auto e = g::makeEffect(g::find("reticulation"));
+        CHECK(g::reach({e}) >= 1 << 20);
+        e.set("density", 0);
+        e.set("foregroundLevel", 0);
+        e.set("backgroundLevel", 0);
+        constexpr int w = 80;
+        img::FloatImage src(w * 4, 0.75f);
+        for (int i = 0; i < w; ++i) std::fill_n(&src[i * 4], 3, float(std::min(255, i / 16 * 64)) / 255);
+        const auto line = [&] {
+            auto p = src;
+            g::apply({e}, p, w, 1, -3, 5, {-3, 5, w, 1});
+            for (int j = 0; j < w; ++j) CHECK(p[4 * j + 3] == 0.75f);
+            return p;
+        };
+        auto p = line();
+        constexpr int levels[] = {0, 55, 96, 136, 185};
+        for (int j = 0; j < 5; ++j) CHECK(int(std::lround(255 * p[4 * (j * 16 + 8)])) == levels[j]);
+        e.set("foregroundLevel", 25);
+        CHECK(line()[4 * 24] == 0);
+        e.set("backgroundLevel", 25);
+        CHECK(line()[4 * 56] == 185.f / 255);
+        e.foreground = {1, 0, 0};
+        e.background = {0, 0, 1};
+        e.set("density", 12);
+        p = line();
+        CHECK(p == line());
+        for (int i = 0; i < w; ++i) CHECK(p[4 * i + 1] == 0 && std::abs(p[4 * i] + p[4 * i + 2] - 1) < 1e-6f);
+        e.set("density", 50);
+        CHECK(line() != p);
+    }
     // Papier gaufré. À la balance 25, le gris 127 passe sur la
     // feuille claire. Seules les marches horizontales portent une ombre.
     {

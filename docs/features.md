@@ -863,6 +863,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Relief emphasizes changes in the height of the paper and its grain. With Graininess at zero,
   it brings out horizontal edges. Grain stays in place between preview and final rendering,
   but its position may differ from Photoshop.
+  Reticulation uses the foreground and background levels to set shadow and highlight cutoffs
+  from the entire image histogram. Density changes ink coverage and grain contrast.
+  The grain pattern is approximate.
   Photocopy fills flat areas with the background color and draws edges in the foreground color.
   In Poster Edges, posterization adjusts the number of tones while preserving hue.
   Edge intensity controls the proportion of edges that turn black.

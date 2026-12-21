@@ -872,16 +872,17 @@ void halftone(Win& win, const Effect& e, const Rect& bounds)
 }
 
 float fiberLength(const Effect& e) { return std::clamp(e.get("fiberLength"), 3.0f, 50.0f); }
+
+inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
+
 // Les trois primaires pures donnent 85 sur les mires de la galerie. L'arrondi
 // supérieur de la moyenne est visible dans les pentes de Bas-relief.
+inline int sketchTone(const Px& p) { return (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3; }
+
 std::vector<float> sketchGrey(const Win& win)
 {
     std::vector<float> out(win.c.size());
-    each(win, [&](size_t i, int, int) {
-        int sum = 0;
-        for (float v : win.c[i]) sum += toInt(clamp01(v) * 255 + 0.5f);
-        out[i] = static_cast<float>((sum + 2) / 3);
-    });
+    each(win, [&](size_t i, int, int) { out[i] = static_cast<float>(sketchTone(win.c[i])); });
     return out;
 }
 
@@ -981,8 +982,6 @@ struct StrokeHistogram {
         return v;
     }
 };
-
-inline int strokeByte(float v) { return toInt(clamp01(v) * 255 + 0.5f); }
 
 inline int strokeValue(const Px& p) { return strokeByte(std::max({p[0], p[1], p[2]})); }
 
@@ -1195,8 +1194,7 @@ void dryBrush(Win& win, const Effect& e)
     // trois canaux. L'égalité conserve le côté sombre, même en aplat.
     std::vector<uint8_t> light(win.c.size());
     const int n = size * size;
-    const auto gray = [](const Px& p) { return (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3; };
-    squareHistogram(paddedPlane(win, size, 0, gray), win.w, win.h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
+    squareHistogram(paddedPlane(win, size, 0, sketchTone), win.w, win.h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
         light[i] = hist.select((n - 1) / 2) * n > sum;
     });
     for (size_t c = 0; c < 3; ++c) {
@@ -1306,8 +1304,7 @@ void notePaper(Win& win, const Effect& e)
     struct Paper { uint8_t height; bool ink; };
     std::vector<Paper> sheet(win.c.size());
     each(win, [&](size_t i, int x, int y) {
-        const auto& p = win.c[i];
-        const bool ink = (strokeByte(p[0]) + strokeByte(p[1]) + strokeByte(p[2]) + 2) / 3 < threshold;
+        const bool ink = sketchTone(win.c[i]) < threshold;
         const int base = ink ? 179 : 255;
         const int noise = grain ? toInt(256 * hash01(x, y, 0, 161)) : 0;
         const int height = base - (base * grain + 50) / 100 + (noise * grain + 50) / 100;
@@ -1493,6 +1490,109 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
         if constexpr (std::is_same_v<T, float>) pixel = clamp01(k * pixel);
         else pixel = map(pixel, [k](float v) { return clamp01(k * v); });
     }
+}
+
+// Réticulation. Sur les aplats de la série 15, le grain est maximal aux
+// densités moyennes. Sa force et le ton du papier varient ensemble.
+// Chaque ligne décrit la moyenne et l'écart type avant écrêtage aux gris
+// 0, 64, 128, 192 et 255. Interpoler les niveaux après le réglage des seuils.
+struct ReticulationTone { float mean, spread; };
+
+std::array<ReticulationTone, 256> reticulationTones(float density)
+{
+    struct Row {
+        int density;
+        ReticulationTone tone[5];
+    };
+    static constexpr Row rows[] = {
+        { 0, {{ 0,  0}, { 55,  0}, { 96,  0}, {136,  0}, {185,  0}}},
+        { 1, {{ 4, 14}, { 59, 24}, {100, 29}, {138, 30}, {182, 24}}},
+        { 3, {{11, 22}, { 68, 40}, {110, 48}, {145, 46}, {183, 42}}},
+        { 7, {{24, 31}, { 85, 54}, {123, 63}, {154, 62}, {184, 58}}},
+        {12, {{35, 38}, {100, 61}, {138, 70}, {163, 68}, {193, 63}}},
+        {16, {{44, 41}, {110, 64}, {147, 72}, {173, 71}, {195, 68}}},
+        {25, {{59, 44}, {131, 69}, {166, 76}, {189, 75}, {219, 69}}},
+        {33, {{71, 44}, {146, 65}, {184, 72}, {212, 70}, {249, 72}}},
+        {40, {{81, 38}, {166, 60}, {206, 68}, {237, 67}, {295, 74}}},
+        {47, {{89, 24}, {187, 43}, {244, 58}, {306, 68}, {370, 53}}},
+        {50, {{92,  0}, {196,  8}, {255,  8}, {305,  5}, {380,  0}}},
+    };
+    const auto interpolate = [](ReticulationTone a, ReticulationTone b, float t) {
+        return ReticulationTone{std::lerp(a.mean, b.mean, t), std::lerp(a.spread, b.spread, t)};
+    };
+    size_t i = 1;
+    while (i + 1 < std::size(rows) && rows[i].density < density) ++i;
+    const auto& a = rows[i - 1];
+    const auto& b = rows[i];
+    const float t = (density - a.density) / static_cast<float>(b.density - a.density);
+    ReticulationTone points[5];
+    for (int j = 0; j < 5; ++j) points[j] = interpolate(a.tone[j], b.tone[j], t);
+    std::array<ReticulationTone, 256> result;
+    for (size_t j = 0; j < result.size(); ++j) {
+        const size_t k = j / 64;
+        result[j] = interpolate(points[k], points[k + 1], static_cast<float>(j % 64) / (k == 3 ? 63.f : 64.f));
+    }
+    return result;
+}
+
+void reticulation(Win& win, const Effect& e)
+{
+    const float density = e.get("density");
+    const auto curve = reticulationTones(density);
+    std::vector<float> tone(win.c.size());
+    each(win, [&](size_t i, int, int) {
+        tone[i] = static_cast<float>(sketchTone(win.c[i])) / 255;
+    });
+    strokeLevels(tone, e.get("foregroundLevel"), e.get("backgroundLevel"));
+    std::vector<uint8_t> levels(tone.size());
+    for (size_t i = 0; i < tone.size(); ++i) {
+        levels[i] = static_cast<uint8_t>(strokeByte(tone[i]));
+        tone[i] = std::round(curve[levels[i]].mean);
+    }
+
+    // Le lissage de taille paire décale d'un demi-pixel les transitions.
+    squareAverage(tone, win.w, win.h, 2, 1);
+    auto blurred = tone;
+    boxBlurN(blurred, win.w, win.h, 1, 2);
+
+    // Les grains forment de petits amas. Une couronne de signe opposé
+    // limite leur étalement. Les poids sont ajustés sur les corrélations
+    // des aplats dans les axes et les diagonales, puis normalisés en énergie.
+    static constexpr int weights[4][4] = {
+        {587, 309, -69, -127}, {309, 178, -58, -52}, {-69, -58, -27, -26}, {-127, -52, -26, -42}
+    };
+    static constexpr int weightSum = [] {
+        int sum = 0;
+        for (int j = 0; j < 4; ++j)
+            for (int k = 0; k < 4; ++k) sum += weights[j][k] * (j ? 2 : 1) * (k ? 2 : 1);
+        return sum;
+    }();
+    const float p = std::clamp(density / 50, 0.012f, 0.988f);
+    const int stride = win.w + 6;
+    std::vector<uint8_t> dots;
+    if (density > 0) {
+        dots.resize(static_cast<size_t>(stride) * (win.h + 6));
+        parallelFor(static_cast<size_t>(win.h + 6), [&](size_t y) {
+            for (int x = 0; x < stride; ++x)
+                dots[y * stride + x] = hash01(win.x0 + x - 3, win.y0 + static_cast<int>(y) - 3, 0, 171) < p;
+        });
+    }
+    const float norm = 0.001f / std::sqrt(p * (1 - p));
+    each(win, [&](size_t i, int x, int y) {
+        float value = tone[i] + 1.25f * (tone[i] - blurred[i]);
+        if (!dots.empty()) {
+            const auto* start = dots.data() + static_cast<size_t>(y - win.y0) * stride + (x - win.x0);
+            int sum = 0;
+            for (int dy = 0; dy < 7; ++dy) {
+                const auto* row = start + static_cast<size_t>(dy) * stride;
+                const auto* weight = weights[std::abs(dy - 3)];
+                sum += row[3] * weight[0];
+                for (int dx = 1; dx <= 3; ++dx) sum += (row[3 - dx] + row[3 + dx]) * weight[dx];
+            }
+            value += curve[levels[i]].spread * norm * (static_cast<float>(sum) - weightSum * p);
+        }
+        win.c[i] = mix(e.foreground, e.background, clamp01(std::round(value) / 255));
+    });
 }
 
 // Régler la valeur en conservant la teinte et la saturation du pixel.
@@ -2086,7 +2186,6 @@ int reach(const std::vector<Effect>& effects)
         case FilmGrain:
         case DiffuseGlow:
         case ChalkCharcoal:
-        case Reticulation:
         case Grain:
         case MosaicTiles:
         case Texturizer:
@@ -2117,6 +2216,7 @@ int reach(const std::vector<Effect>& effects)
         case Crosshatch: r = (toInt(std::round(g("strokeLength"))) / 2 + 2) * toInt(std::round(g("strength"))); break;
         case DarkStrokes:
         case SumiE:
+        case Reticulation:
         case InkOutlines: return 1 << 20; // histogramme sur toute l'image
         case Spatter: r = toInt(std::ceil(g("sprayRadius") * 1.5f)) + 2; break;
         case SprayedStrokes: r = toInt(std::ceil(g("sprayRadius"))) + toInt(g("strokeLength") / 2) + 3; break;
@@ -2284,16 +2384,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     case NotePaper: notePaper(win, e); break;
     case Photocopy: photocopy(win, e); break;
     case Plaster: plaster(win, e, bounds); break;
-    case Reticulation: {
-        const float den = g("density") / 50, fl = g("foregroundLevel") / 50, bl = g("backgroundLevel") / 50;
-        const Px inkC = mix(bg, fg, 0.3f + fl * 0.7f), paper = mix(bg, fg, bl * 0.6f);
-        each(win, [&](size_t i, int x, int y) {
-            const float n = 0.5f * hash01(x, y, 0, 171) + 0.5f * vnoise(static_cast<float>(x) / 1.8f, static_cast<float>(y) / 1.8f, 172);
-            const float t = (1 - lum(win.c[i])) + (n - 0.5f) * (0.4f + den * 1.2f);
-            win.c[i] = mix(paper, inkC, smoothstep(0.45f, 0.55f, t));
-        });
-        break;
-    }
+    case Reticulation: reticulation(win, e); break;
     case Stamp: stamp(win, e); break;
     case TornEdges: {
         const float bal = g("imageBalance") / 50, sm = g("smoothness"), con = g("contrast");
