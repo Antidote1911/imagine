@@ -17661,6 +17661,75 @@ private slots:
         c->cancelTransform();
     }
 
+    void createLineDialog()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 240, false);
+        QTRY_VERIFY(c->width() > 100);
+        auto* s = c->session();
+        const int before = s->doc().layerCount();
+        w.setTool(Tool::Line);
+        auto& settings = w.tools().shape;
+        settings.mode = ToolState::ShapeMode::Shape;
+        settings.newLayer = true;
+        settings.weight = 4;
+        settings.arrowEnd = true;
+        settings.arrowLength = 12;
+        settings.arrowWidth = 9;
+        bool visited = false;
+        const auto open = [&](bool accept, bool center, double length, double angle) {
+            visited = false;
+            QTimer::singleShot(0, this, [&, accept, center, length, angle] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* len = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lineLength"));
+                auto* dir = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lineAngle"));
+                auto* thick = dlg->findChild<QDoubleSpinBox*>(QStringLiteral("lineWeight"));
+                auto* centred = dlg->findChild<QCheckBox*>(QStringLiteral("fromCenter"));
+                if (!len || !dir || !thick || !centred) {
+                    dlg->reject();
+                    QFAIL("Champs du trait absents");
+                }
+                visited = len->value() == length && dir->value() == angle && thick->value() == settings.weight && !centred->isChecked();
+                len->setValue(center ? 80.5 : 76.25);
+                dir->setValue(center ? -90 : 30);
+                thick->setValue(accept ? 6.5 : 99);
+                centred->setChecked(center);
+                if (accept) dlg->accept();
+                else dlg->reject();
+            });
+            QTest::mouseClick(c, Qt::LeftButton, {}, c->fromDoc({150, 100}).toPoint());
+        };
+        const auto live = [&] { return img::liveShape(*s->doc().activeLayer()->vmask); };
+        open(false, false, 100, 0);
+        QVERIFY(visited);
+        QCOMPARE(s->doc().layerCount(), before);
+        QCOMPARE(settings.weight, 4.);
+        open(true, true, 100, 0);
+        QVERIFY(visited);
+        QCOMPARE(s->doc().layerCount(), before + 1);
+        QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd && live()->weight == 6.5);
+        const auto first = *live();
+        QCOMPARE(first.from[0], first.to[0]);
+        QCOMPARE(first.from[1] - first.to[1], 80.5);
+        const QPointF mid(first.from[0], (first.from[1] + first.to[1]) / 2);
+        QVERIFY(QLineF(mid, QPointF(150, 100)).length() < 1);
+        open(true, false, 80.5, -90);
+        QVERIFY(visited);
+        QCOMPARE(s->doc().layerCount(), before + 2);
+        QVERIFY(s->doc().activeLayer()->vmask && live() && live()->arrowEnd);
+        QVERIFY(std::abs(img::lineAngle(*live()) - 30) < 1e-9);
+        QVERIFY(std::abs(img::lineFrameSize(*live())->first - 76.25) < 1e-9);
+        QCOMPARE(QPointF(live()->from[0], live()->from[1]), mid);
+        s->undo();
+        QVERIFY(live() && *live() == first);
+        s->redo();
+        QVERIFY(live() && std::abs(img::lineAngle(*live()) - 30) < 1e-9);
+    }
+
     // Créer un rectangle : 100 × 100 à chaque fois, et une largeur de 0 ne crée rien (PhotoCraft 409d9424a5)
     void createRectangleDialog()
     {

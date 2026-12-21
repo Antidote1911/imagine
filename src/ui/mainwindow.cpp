@@ -5494,8 +5494,32 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::shapeDialogRequested, this, [this, canvas](QPointF at) {
         // Clic sans glisser : la taille dans une boîte de dialogue, la forme posée au point cliqué
         const Tool tool = tools_.tool;
+        if (tool == Tool::Line) {
+            ToolState::ShapeSettings& settings = tools_.shape;
+            LineSizeChoice initial;
+            initial.weight = settings.weight;
+            const auto* l = canvas->session()->doc().activeLayer();
+            if (const auto* line = l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr) {
+                if (const auto size = img::lineFrameSize(*line)) {
+                    initial.length = size->first;
+                    initial.angle = img::lineAngle(*line);
+                }
+            }
+            const auto choice = askLineSize(this, initial);
+            if (!choice) return;
+            settings.weight = choice->weight;
+            optionsBar_->refresh();
+            // QLineF compte les angles positifs vers le haut, le document vers le bas.
+            QPointF delta = QLineF::fromPolar(choice->length, -choice->angle).p2();
+            if (std::abs(choice->angle) == 90) delta.setX(0);
+            if (choice->angle == 0 || std::abs(choice->angle) == 180) delta.setY(0);
+            const QPointF start = choice->fromCenter ? at - delta / 2 : at;
+            canvas->commitShape(ToolState::shapePath(tool, settings, start.x(), start.y(), delta.x(), delta.y()),
+                                ToolState::shapeLive(tool, settings, start.x(), start.y(), delta.x(), delta.y()));
+            return;
+        }
         const int kind = tool == Tool::Rectangle ? 0 : tool == Tool::EllipseShape ? 1 : tool == Tool::Triangle ? 2 : tool == Tool::Polygon ? 3 : tool == Tool::Star ? 4 : -1;
-        if (kind < 0) return; // le Trait n'a pas de boîte
+        if (kind < 0) return;
         ToolState::ShapeSettings& s = tools_.shape;
         ShapeSizeChoice last = shapeSize_;
         // Créer un rectangle repart de 100 × 100 à chaque fois ; une largeur de 0 ne crée rien (PhotoCraft)

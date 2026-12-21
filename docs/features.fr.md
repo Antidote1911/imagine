@@ -1351,6 +1351,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   un point, choisissez des extrémités arrondies et un tiret de longueur zéro.
   Le **Décalage** déplace le début du motif. Retrouvez ces réglages dans
   **Propriétés › Personnalisé…** ou via **Autre…** dans la barre du rectangle.
+- Avec l’outil **Trait**, cliquez sans glisser pour saisir la longueur,
+  l’angle et l’épaisseur. Le clic place le début du trait. Cochez **À partir
+  du centre** pour placer son milieu à cet endroit. Si un trait est actif,
+  la boîte reprend sa longueur et son angle.
 - Pour orienter un trait, sélectionnez son calque et saisissez son **Angle**
   dans **Propriétés › Transformer**. Le trait tourne autour de son milieu.
   À 0° il pointe à droite et à −90° vers le haut. Sa longueur reste inchangée.

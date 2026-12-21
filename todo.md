@@ -24,12 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Créer un trait au clic.**
+**Prochain point photo — Panneau Formes.**
 
-- [ ] Proposer la longueur et l’angle du trait au clic sans glisser.
+- [ ] Déposer une forme prédéfinie sur l’image par glisser-déposer.
 
 ### Depuis la version 0.33.0
 
+- [x] Outil Trait. Création au clic avec longueur, angle, épaisseur et
+      placement depuis le centre. Vérifications en série 127.
 - [x] Propriétés. Saisie de l’angle du trait autour de son centre.
       Vérifications en série 126.
 - [x] Contour des formes. Tirets et espaces personnalisés, décalage et aperçu.
@@ -903,9 +905,10 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Contour des formes. Couleur unie, dégradé et motif. Une transformation garde l’épaisseur.
 - [x] Contour des formes. « Plus d’options… » permet de personnaliser les tirets.
 - [x] Formes. Angle du trait modifiable dans Propriétés.
-- [ ] Le panneau Formes ne permet ni de
-      glisser une forme sur l’image, ni de renommer, supprimer ou ranger les formes. Le Trait n’a pas de
-      boîte de dialogue au clic. L’aperçu d’une transformation manuelle ignore la sélection.
+- [x] Outil Trait. Boîte de dialogue au clic.
+- [ ] Le panneau Formes ne permet ni de glisser une forme sur l’image, ni de
+      renommer, supprimer ou ranger les formes.
+- [ ] L’aperçu d’une transformation manuelle ignore la sélection.
 - [ ] Tracés : « Aligner les bords » et le Lasso magnétique de la Plume libre sont grisés ; le menu du panneau n'a pas « Options de
       panneau… » ; la Plume de courbure place ses tangentes au tiers des cordes (règle
       estimée) et Alt + clic y pose un sommet ;
@@ -4939,6 +4942,16 @@ Dans les autres cas, la première est la table composite.
 - Vérification à −90° et 37,25° avec une pointe et un contour personnalisé.
   La longueur, le centre et l’épaisseur restent fixes. L’annulation et le
   rétablissement retrouvent les extrémités exactes.
+
+**Série 127.** Créer un trait.
+
+- Un clic sans glisser propose les dimensions du trait actif ou, à défaut,
+  100 px à 0°. L’épaisseur vient de l’outil. Le point cliqué sert de départ
+  ou de milieu au choix. Les pointes et le mode de dessin restent ceux de
+  l’outil.
+- Vérification par clic sur le canevas. Annuler laisse les calques et l’outil
+  intacts. Un trait vertical de 80,5 px est centré sur le clic, puis le suivant
+  part de ce point et mesure 76,25 px à 30°. Annulation et rétablissement vérifiés.
 
 ### PSD et PSB, ce qui reste
 

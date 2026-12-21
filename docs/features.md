@@ -1232,6 +1232,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   of 3.5 measures 14 px. For dots, use round caps and a dash length of zero.
   **Offset** shifts the start of the pattern. You can also choose **Custom…**
   in Properties or on the rectangle’s contextual task bar.
+- With the **Line** tool, click without dragging to set the length, angle
+  and weight. The click places the start of the line. Select **From Center**
+  to place its midpoint there instead. If a line is active, the dialog starts
+  with its length and angle.
 - To rotate a line, select its layer and enter the **Angle** in
   **Properties › Transform**. The line pivots about its midpoint and keeps its
   length. At 0° it points right and at −90° it points up.

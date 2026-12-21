@@ -21922,6 +21922,14 @@ Do you want to continue?</translation>
         <translation>Arrowhead:</translation>
     </message>
     <message>
+        <source>Créer un trait</source>
+        <translation>Create Line</translation>
+    </message>
+    <message>
+        <source>Épaisseur :</source>
+        <translation>Weight:</translation>
+    </message>
+    <message>
         <source>Créer un rectangle</source>
         <translation>Create Rectangle</translation>
     </message>

@@ -79,3 +79,10 @@ struct ShapeSizeChoice {
 };
 // kind : 0 rectangle, 1 ellipse, 2 triangle, 3 polygone, 4 étoile
 std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const ShapeSizeChoice& last);
+
+// Le Trait se définit par sa longueur et sa direction, indépendamment de la taille des autres formes.
+struct LineSizeChoice {
+    double length = 100, angle = 0, weight = 1;
+    bool fromCenter = false;
+};
+std::optional<LineSizeChoice> askLineSize(QWidget* parent, const LineSizeChoice& initial);

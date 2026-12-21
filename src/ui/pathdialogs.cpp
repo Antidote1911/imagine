@@ -369,3 +369,32 @@ std::optional<ShapeSizeChoice> askShapeSize(QWidget* parent, int kind, const Sha
     c.fromCenter = center->isChecked();
     return c;
 }
+
+std::optional<LineSizeChoice> askLineSize(QWidget* parent, const LineSizeChoice& initial)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("createLineDialog"));
+    dlg.setWindowTitle(QObject::tr("Créer un trait"));
+    auto* form = new QFormLayout(&dlg);
+    const auto field = [&](const QString& name, const QString& label, double value, double lo, double hi, const QString& suffix) {
+        auto* sp = new QDoubleSpinBox;
+        sp->setObjectName(name);
+        sp->setDecimals(2);
+        sp->setRange(lo, hi);
+        sp->setValue(value);
+        sp->setSuffix(suffix);
+        form->addRow(label, sp);
+        return sp;
+    };
+    auto* length = field(QStringLiteral("lineLength"), QObject::tr("Longueur :"), initial.length, 0.01, 300000, QObject::tr(" px"));
+    auto* angle = field(QStringLiteral("lineAngle"), QObject::tr("Angle :"), initial.angle, -180, 180, QStringLiteral(" °"));
+    auto* weight = field(QStringLiteral("lineWeight"), QObject::tr("Épaisseur :"), initial.weight, 1, 1000, QObject::tr(" px"));
+    auto* center = new QCheckBox(QObject::tr("À partir du centre"));
+    center->setObjectName(QStringLiteral("fromCenter"));
+    center->setChecked(initial.fromCenter);
+    form->addRow(QString(), center);
+    form->addRow(okCancel(dlg));
+    length->selectAll();
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    return LineSizeChoice{length->value(), angle->value(), weight->value(), center->isChecked()};
+}
