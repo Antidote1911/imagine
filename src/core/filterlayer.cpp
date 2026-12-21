@@ -18,7 +18,8 @@ bool FilterLayer::valid() const
     const auto [a, b, c] = params;
     const auto integer = [](float v, float lo, float hi) { return v >= lo && v <= hi && v == std::floor(v); };
     if (kind > Maximum || (kind != AddNoise && seed)) return false;
-    if (kind != SmartSharpen && tones != SharpenTones{}) return false;
+    if (kind != SmartSharpen && (tones != SharpenTones{} || remove != SharpenBlur::Gaussian)) return false;
+    if (remove > SharpenBlur::Motion || angle < -180 || angle > 180 || (remove != SharpenBlur::Motion && angle != 0)) return false;
     switch (kind) {
     case GaussianBlur:
     case HighPass: return a >= 0.1f && a <= 1000 && b == 0 && c == 0;
@@ -66,6 +67,8 @@ int FilterLayer::reach() const
     case UnsharpMask: return static_cast<int>(std::ceil(3 * b));
     case SmartSharpen: {
         int reach = static_cast<int>(std::ceil(3 * b));
+        if (remove == SharpenBlur::Lens) reach = static_cast<int>(std::ceil(b)) + 1;
+        if (remove == SharpenBlur::Motion) reach = static_cast<int>(std::ceil(b / 2)) + 1;
         for (const auto& t : tones)
             if (t.fade) reach = std::max(reach, 3 * t.radius);
         return reach;
@@ -92,7 +95,7 @@ void FilterLayer::apply(std::vector<float>& px, Rect area) const
     case SharpenMore: unsharpMask(px, w, h, 150, 0.6f, 0, true); break;
     case SharpenEdges: unsharpMask(px, w, h, 100, 0.8f, 6, true); break;
     case UnsharpMask: unsharpMask(px, w, h, a, b, c, true); break;
-    case SmartSharpen: smartSharpen(px, w, h, a, b, c, tones); break;
+    case SmartSharpen: smartSharpen(px, w, h, a, b, c, tones, remove, angle); break;
     case AddNoise: addNoise(px, w, h, area.x, area.y, a, b != 0, c != 0, seed); break;
     case Despeckle: surfaceBlur(px, w, h, 2, 12, true); break;
     case Median: median(px, w, h, static_cast<int>(a), -1, true); break;

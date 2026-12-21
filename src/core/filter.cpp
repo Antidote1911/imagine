@@ -1906,13 +1906,28 @@ std::vector<float> sharpenFade(const FloatImage& px, int w, int h, const Sharpen
 
 } // namespace
 
-void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones)
+void smartSharpen(FloatImage& px, int w, int h, float amount, float radius, float reduceNoise, const SharpenTones& tones,
+                  SharpenBlur remove, int angle)
 {
     if (w <= 0 || h <= 0) return;
     FloatImage blurred = px;
-    premultiply(blurred);
-    convolveSeparable(blurred, w, h, gaussianKernel(radius));
-    const float gain = amount / 100, nr = std::clamp(reduceNoise / 100, 0.0f, 1.0f);
+    float gain = amount / 100;
+    if (remove == SharpenBlur::Motion) {
+        motionBlur(blurred, w, h, static_cast<float>(angle), std::max(radius, 1.f));
+        gain *= radius / (radius + .5f);
+        premultiply(blurred);
+    } else if (remove == SharpenBlur::Lens) {
+        LensSpec lens;
+        lens.curvature = 100;
+        lens.radius = std::sqrt(1.f + .64f * radius * radius);
+        lensBlur(blurred, w, h, 0, 0, lens);
+        gain *= std::min(1.f, radius + .25f);
+        premultiply(blurred);
+    } else {
+        premultiply(blurred);
+        convolveSeparable(blurred, w, h, gaussianKernel(radius));
+    }
+    const float nr = std::clamp(reduceNoise / 100, 0.0f, 1.0f);
     const auto fade = sharpenFade(px, w, h, tones);
     for (size_t i = 0; i < px.size(); i += 4) {
         if (px[i + 3] <= 0) continue;

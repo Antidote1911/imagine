@@ -8981,6 +8981,9 @@ static void testFilterLayers()
         {K::Sharpen}, {K::SharpenMore}, {K::SharpenEdges}, {K::UnsharpMask, {230, 1.7f, 4}}, {K::SmartSharpen, {120, 0.8f, 32}},
         {K::SmartSharpen, {120, 1.5f, 10}, 0, {{{54, 22, 51}, {38, 73, 15}}}},
         {K::SmartSharpen, {150, 2, 0}, 0, {{{5, 50, 3}, {80, 20, 3}}}},
+        {K::SmartSharpen, {120, 4.f, 10}, 0, {}, SharpenBlur::Lens},
+        {K::SmartSharpen, {175, 6.f, 20}, 0, {{{33, 75, 4}, {42, 30, 2}}}, SharpenBlur::Motion, -45},
+        {K::SmartSharpen, {95, 4.f, 0}, 0, {}, SharpenBlur::Motion, 0},
         {K::AddNoise, {80, 1, 0}, 987654}, {K::Despeckle}, {K::Median, {2}}, {K::DustAndScratches, {3, 10}}, {K::Mosaic, {11}},
         {K::Emboss, {-28, 4, 97}}, {K::FindEdges}, {K::Solarize}, {K::HighPass, {1.8f}}, {K::Minimum, {2.7f, 1}}, {K::Maximum, {3, 0}}
     };
@@ -10081,6 +10084,29 @@ static void testFilters()
         const auto before = hidden;
         img::smartSharpen(hidden, 64, 3, 150, 2, 0, {{{100, 50, 1}, {100, 50, 2}}});
         CHECK(hidden == before);
+    }
+    {
+        // Une correction horizontale n'agit pas sur le bord horizontal d'un aplat.
+        FloatImage point = flat(41, 41, .5f, .5f, .5f);
+        const auto at = [](int x, int y) { return 4 * (41 * y + x); };
+        point[at(20, 20)] = .65f;
+        const auto sharpen = [&](img::SharpenBlur remove, int angle) {
+            auto out = point;
+            img::smartSharpen(out, 41, 41, 100, 4, 0, {}, remove, angle);
+            return out;
+        };
+        const auto h = sharpen(img::SharpenBlur::Motion, 0);
+        const auto v = sharpen(img::SharpenBlur::Motion, 90);
+        const auto d = sharpen(img::SharpenBlur::Motion, 45);
+        const auto lens = sharpen(img::SharpenBlur::Lens, 0);
+        const auto gaussian = sharpen(img::SharpenBlur::Gaussian, 0);
+        CHECK(h[at(20, 20)] > .65f && h[at(19, 20)] < .5f && h[at(20, 19)] == .5f);
+        CHECK(v[at(20, 19)] < .5f && v[at(19, 20)] == .5f);
+        CHECK(d[at(21, 19)] < .5f && d[at(21, 21)] == .5f);
+        CHECK(lens[at(20, 20)] > .65f && lens[at(19, 20)] < .5f && lens[at(20, 19)] == lens[at(19, 20)]);
+        CHECK(lens[at(25, 20)] == .5f && gaussian[at(25, 20)] < .5f);
+        for (const auto& pixels : {h, v, d, lens})
+            for (size_t i = 0; i < pixels.size(); i += 4) CHECK(pixels[i + 3] == 1);
     }
     // Carrelage sans décalage : l'image ne change pas ; avec décalage, des vides prennent l'arrière-plan
     FloatImage ti = flat(20, 20, 0.2f, 0.2f, 0.2f), ti0 = ti;
@@ -21434,6 +21460,20 @@ static void testPsdSmartFilters()
         CHECK(light && light->number("Amnt") == 38 && light->number("Wdth") == 73 && light->number("Rds ") == 15);
         const auto back = psd::filterFromItem(*item);
         CHECK(back.command == f.command && back.values == f.values);
+        for (const auto mode : {1, 2}) {
+            auto other = f;
+            other.values[7] = "c:" + std::to_string(mode);
+            other.values.push_back("s:-45");
+            const auto saved = psd::filterToItem(other);
+            CHECK(saved && saved->obj("Fltr"));
+            if (!saved || !saved->obj("Fltr")) return;
+            CHECK(saved->obj("Fltr")->enumValue("blur") == (mode == 1 ? "lensBlur" : "MtnB"));
+            CHECK(saved->obj("Fltr")->number("Angl") == -45);
+            const auto read = psd::filterFromItem(*saved);
+            CHECK(read.command == other.command && read.values == other.values);
+            other.values.back() = "s:190";
+            CHECK(!psd::filterToItem(other));
+        }
         if (!dark) return;
         auto invalid = *dark;
         invalid.set("Rds ", psd::Value::integer(0));

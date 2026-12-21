@@ -25,7 +25,7 @@ constexpr const char* kUnsupported = "psd.unsupportedFilter";
 constexpr const char* kRaw = "x:psd=";
 
 // Un champ de la boîte, dans l'ordre où ActionsPanel les relève (après la case Aperçu) :
-// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher, p point relatif, t plage de tons.
+// s nombre et son curseur (pas : k), n nombre seul, c liste, r boutons radio, b case à cocher, p point relatif, t plage de tons, a angle de correction.
 // type : « int », « dbl » ou l'unité du nombre ; le type de l'énumération pour c et r.
 struct Field {
     char kind;
@@ -89,8 +89,8 @@ const std::vector<Known>& table()
           {'b', "ExtM"}}},
         {"Tls ", 0, "Tiles...", "filter.stylize.tiles", {{'n', "TlNm", "int"}, {'n', "TlOf", "int"}, {'r', "FlCl", "FlCl", 1, {"FlBc", "FlFr", "FlIn", "FlSm"}}}, nullptr, true},
         {"smartSharpen", 1131, "Smart Sharpen...", "filter.sharpen.smartSharpen",
-         {{'s', "Amnt", "#Prc", 1}, {'s', "Rds ", "#Pxl", 10}, {'s', "noiseReduction", "#Prc", 1}, {'c', "blur", "blurType", 1, {"GsnB"}},
-          {'t', "sdwM"}, {'t', "hglM"}}, nullptr, false, true},
+         {{'s', "Amnt", "#Prc", 1}, {'s', "Rds ", "#Pxl", 10}, {'s', "noiseReduction", "#Prc", 1}, {'c', "blur", "blurType", 1, {"GsnB", "lensBlur", "MtnB"}},
+          {'t', "sdwM"}, {'t', "hglM"}, {'a', "Angl"}}, nullptr, false, true},
         {"Pnch", 0, "Pinch...", "filter.distort.pinch", {{'s', "Amnt", "int", 1}}, nullptr, false, true},
         {"Twrl", 0, "Twirl...", "filter.distort.twirl", {{'s', "Angl", "int", 1}}, nullptr, false, true},
         {"Rple", 0, "Ripple...", "filter.distort.ripple", {{'s', "Amnt", "int", 1}, {'c', "RplS", "RplS", 1, {"Sml ", "Mdm ", "Lrg "}}}, nullptr, false, true},
@@ -220,7 +220,10 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
             out.push_back("s:" + numberText(*v));
             if (f.kind == 's') out.push_back("r:" + std::to_string(std::lround(std::clamp(*v * f.k, -1e9, 1e9))));
         } else if (f.kind == 't') {
-            if (!d.get("sdwM") && !d.get("hglM")) continue; // ancienne boîte sans estompage
+            if (!d.get("sdwM") && !d.get("hglM")) {
+                if (d.get("Angl")) out.insert(out.end(), {"s:0", "r:0", "s:50", "r:50", "s:1", "r:1"});
+                continue;
+            }
             const auto* tone = d.obj(f.key);
             if (!tone || tone->classId != "adaptCorrectTones" || tone->items.size() != 3) return {};
             for (const char* key : {"Amnt", "Wdth", "Rds "}) {
@@ -231,6 +234,15 @@ std::optional<std::vector<std::string>> fieldsOf(const Known& k, const Descripto
                 out.push_back("s:" + numberText(v->number));
                 out.push_back("r:" + numberText(v->number));
             }
+        } else if (f.kind == 'a') {
+            // Un angle peut subsister avec lensBlur dans un PSD de Photoshop 28.1.
+            // Seul le mode MtnB l'applique au rendu.
+            const auto* kind = d.get("blur");
+            if (!kind || kind->type != Value::Type::Enum || kind->text != "blurType") return {};
+            const auto* angle = d.get(f.key);
+            if (!angle && kind->id != "MtnB") continue;
+            if (kind->id == "GsnB" || !angle || angle->type != Value::Type::Integer || angle->number < -180 || angle->number > 180) return {};
+            out.push_back("s:" + numberText(angle->number));
         } else if (f.kind == 'p') {
             if (!d.get(f.key)) continue; // anciens fichiers Imagine, centre par défaut
             const auto* pos = d.obj(f.key);
@@ -334,6 +346,12 @@ std::optional<Descriptor> descOf(const Known& k, const SmartFilter& f)
                 tone.with(key, radius ? Value::integer(static_cast<int>(*v)) : Value::unit("#Prc", *v));
             }
             d.with(x.key, Value::obj(std::move(tone)));
+        } else if (x.kind == 'a') {
+            const auto mode = d.enumValue("blur");
+            if (c.ended() && mode != "MtnB") continue;
+            const auto angle = c.number('s');
+            if (!angle || *angle < -180 || *angle > 180 || std::floor(*angle) != *angle) return {};
+            if (mode != "GsnB") d.with(x.key, Value::integer(static_cast<int>(*angle)));
         } else if (x.kind == 'p') {
             if (c.ended()) continue;
             auto p = c.point();

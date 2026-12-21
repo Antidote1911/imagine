@@ -38794,6 +38794,127 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(44, 44), source.pixel(44, 44));
     }
 
+    void smartSharpenRemove()
+    {
+        QSettings prefs;
+        prefs.beginGroup(QStringLiteral("filter"));
+        const QStringList keys{QStringLiteral("smartSharpenAmount"), QStringLiteral("smartSharpenRadius"), QStringLiteral("smartSharpenNoise"),
+                               QStringLiteral("smartSharpenRemove"), QStringLiteral("smartSharpenAngle")};
+        QVariantList saved;
+        for (const auto& k : keys) {
+            saved.append(prefs.value(k));
+            prefs.remove(k);
+        }
+        const auto restore = qScopeGuard([&] {
+            for (int i = 0; i < keys.size(); ++i) {
+                if (saved[i].isValid()) prefs.setValue(keys[i], saved[i]);
+                else prefs.remove(keys[i]);
+            }
+        });
+        MainWindow w;
+        auto* s = w.newDocument(100, 72, true)->session();
+        const auto cmd = [&](const char* id) { return w.command(QLatin1String(id)); };
+        const auto modal = [&](std::function<void(QDialog*)> edit) {
+            QTimer::singleShot(0, &w, [edit] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                edit(dlg);
+            });
+        };
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect({0, 0, 100, 72}, {128, 128, 128, 255});
+        doc.layer(0).pixels.fillRect({50, 36, 1, 1}, {168, 168, 168, 255});
+        s->pixelsChanged(QRect(0, 0, 100, 72));
+        s->commit(QStringLiteral("Mire"));
+        const auto original = s->render();
+        std::vector<std::string> values, details;
+        modal([&](QDialog* dlg) {
+            auto* remove = dlg->findChild<QComboBox*>("sharpenRemove");
+            auto* angle = dlg->findChild<QSpinBox*>("sharpenAngle");
+            auto* dial = dlg->findChild<QWidget*>("sharpenDial");
+            QVERIFY(remove && remove->isEnabled() && angle && dial);
+            QCOMPARE(remove->currentIndex(), 0);
+            QVERIFY(!angle->isEnabled() && !dial->isEnabled());
+            dlg->findChildren<QDoubleSpinBox*>().at(1)->setValue(4);
+            remove->setCurrentIndex(1);
+            QVERIFY(!angle->isEnabled());
+            remove->setCurrentIndex(2);
+            QVERIFY(angle->isEnabled() && dial->isEnabled());
+            QTest::keyClick(dial, Qt::Key_PageDown);
+            QCOMPARE(angle->value(), -45);
+            QTest::keyClick(dial, Qt::Key_PageUp);
+            QCOMPARE(angle->value(), 0);
+            angle->setValue(90);
+            ActionsPanel::captureDialog(dlg, values, details);
+            QCOMPARE(values.size(), size_t(21));
+            QCOMPARE(values[7], std::string("c:2"));
+            QCOMPARE(values.back(), std::string("s:90"));
+            if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                dlg->grab().save(dest + QStringLiteral("/direction.png"));
+            dlg->accept();
+        });
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        const auto vertical = s->render();
+        QVERIFY(vertical.pixelColor(50, 35).red() < 128);
+        QCOMPARE(vertical.pixelColor(51, 36).red(), 128);
+        s->undo();
+        QCOMPARE(s->render(), original);
+        const auto check = [&](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QComboBox*>("sharpenRemove")->currentIndex(), 2);
+            QCOMPARE(dlg->findChild<QSpinBox*>("sharpenAngle")->value(), 90);
+            dlg->findChild<QComboBox*>("sharpenRemove")->setCurrentIndex(1);
+            dlg->reject();
+        };
+        modal(check);
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        QCOMPARE(s->render(), original);
+        modal([](QDialog* dlg) { dlg->accept(); });
+        cmd("layer.newFilterLayer.sharpen.smartSharpen")->trigger();
+        QCOMPARE(doc.layerCount(), 2);
+        const auto filter = doc.layer(1).filterLayer;
+        QVERIFY(filter && filter->remove == img::SharpenBlur::Motion && filter->angle == 90);
+        QCOMPARE(s->render(), vertical);
+        modal(check);
+        cmd("layer.layerContentOptions")->trigger();
+        QCOMPARE(s->render(), vertical);
+        s->undo();
+        cmd("layer.smartObjects.convertToSmartObject")->trigger();
+        modal([&](QDialog* dlg) {
+            ActionsPanel::applyDialog(dlg, values);
+            dlg->accept();
+        });
+        cmd("filter.sharpen.smartSharpen")->trigger();
+        const int index = doc.active();
+        QVERIFY(doc.layer(index).smart && doc.layer(index).smart->filters.size() == 1);
+        QCOMPARE(s->render(), vertical);
+        modal(check);
+        w.editSmartFilter(index, 0);
+        QTemporaryDir directory;
+        QString error;
+        const auto file = directory.filePath(QStringLiteral("direction.psb"));
+        QVERIFY2(psdfiles::write(file, doc, error, nullptr, true), qPrintable(error));
+        QVERIFY(w.openFile(file));
+        auto* reopened = w.currentSession();
+        reopened->setActiveLayer(index);
+        const auto& object = reopened->doc().layer(index);
+        QVERIFY(object.smart && object.smart->filters.size() == 1 && object.smart->filters[0].fn);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), original);
+        cmd("layer.smartFilter.disableSmartFilters")->trigger();
+        QCOMPARE(reopened->render(), vertical);
+        modal([](QDialog* dlg) {
+            QCOMPARE(dlg->findChild<QSpinBox*>("sharpenAngle")->value(), 90);
+            dlg->findChild<QComboBox*>("sharpenRemove")->setCurrentIndex(1);
+            dlg->accept();
+        });
+        w.editSmartFilter(index, 0);
+        const auto lens = reopened->render();
+        QVERIFY(lens != vertical && lens.pixelColor(51, 36).red() < 128);
+        reopened->undo();
+        QCOMPARE(reopened->render(), vertical);
+    }
+
     void smartSharpenTones()
     {
         MainWindow w;
@@ -38830,7 +38951,7 @@ private slots:
                 box->setValue(expected[i]);
             }
             ActionsPanel::captureDialog(dlg, values, details);
-            QCOMPARE(values.size(), size_t(20));
+            QCOMPARE(values.size(), size_t(21));
             if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
                 dlg->grab().save(dest + QStringLiteral("/nettete.png"));
             dlg->accept();

@@ -8,6 +8,8 @@
 
 namespace img {
 
+enum class SharpenBlur : uint8_t { Gaussian, Lens, Motion };
+
 struct SharpenTone {
     int fade = 0, width = 50, radius = 1; // %, %, px
     bool operator==(const SharpenTone&) const = default;
@@ -28,6 +30,8 @@ struct FilterLayer {
     uint32_t seed = 0;            // un bruit stable, même après réouverture
 
     SharpenTones tones{}; // Netteté optimisée
+    SharpenBlur remove = SharpenBlur::Gaussian;
+    int angle = 0;
 
     bool operator==(const FilterLayer&) const = default;
     bool configurable() const;

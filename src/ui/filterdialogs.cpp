@@ -1,6 +1,7 @@
 #include "filterdialogs.h"
 
 #include "adjustdialogs.h"
+#include "angledial.h"
 #include "canvaswidget.h"
 #include "imagepick.h"
 #include "icons.h"
@@ -2203,11 +2204,17 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     QDoubleSpinBox* amount = field(dlg, QObject::tr("Gain :"), 1, 500, remembered(QStringLiteral("smartSharpenAmount"), 100), 0, QStringLiteral("%"));
     QDoubleSpinBox* radius = field(dlg, QObject::tr("Rayon :"), 0.1, 64, remembered(QStringLiteral("smartSharpenRadius"), 1), 1, QStringLiteral("px"));
     QDoubleSpinBox* noise = field(dlg, QObject::tr("Réduire le bruit :"), 0, 100, remembered(QStringLiteral("smartSharpenNoise"), 10), 0, QStringLiteral("%"));
-    // Supprimer : seul le flou gaussien est fait
+    auto* panel = new QWidget;
+    auto* grid = new QGridLayout(panel);
+    grid->setContentsMargins(0, 0, 0, 0);
     auto* remove = new QComboBox;
+    remove->setObjectName(QStringLiteral("sharpenRemove"));
     remove->addItems({QObject::tr("Flou gaussien"), QObject::tr("Flou de l'objectif"), QObject::tr("Flou directionnel")});
-    remove->setEnabled(false);
-    dlg.addRow(QObject::tr("Supprimer :"), remove);
+    const bool edit = layer && !layer->creating;
+    const auto initial = edit ? int(layer->filter.remove) : int(remembered(QStringLiteral("smartSharpenRemove"), 0));
+    remove->setCurrentIndex(std::clamp(initial, 0, 2));
+    grid->addWidget(new QLabel(QObject::tr("Supprimer :")), 0, 0);
+    grid->addWidget(remove, 0, 1, 1, 2);
     // Les six champs suivent les réglages des anciennes actions. Le bouton
     // de déploiement n'est pas un paramètre du filtre.
     auto* expand = new QToolButton;
@@ -2216,7 +2223,7 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     expand->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     expand->setAutoRaise(true);
     expand->setCheckable(true);
-    dlg.addRow(expand);
+    grid->addWidget(expand, 2, 0, 1, 3, Qt::AlignLeft);
     auto* extra = new QWidget;
     auto* layout = new QGridLayout(extra);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -2258,7 +2265,41 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     };
     section(0, QObject::tr("Tons foncés"), QStringLiteral("sharpenShadow"), tones[0]);
     section(4, QObject::tr("Tons clairs"), QStringLiteral("sharpenHighlight"), tones[1]);
-    dlg.addRow(extra);
+    grid->addWidget(extra, 3, 0, 1, 3);
+    // L'angle vient en dernier dans les actions, après les champs d'estompage.
+    auto* label = new QLabel(QObject::tr("Angle :"));
+    auto* angle = new QSpinBox;
+    angle->setObjectName(QStringLiteral("sharpenAngle"));
+    angle->setAccessibleName(label->text());
+    angle->setSuffix(QStringLiteral("°"));
+    angle->setRange(-180, 180);
+    angle->setWrapping(true);
+    angle->setValue(edit ? layer->filter.angle : int(remembered(QStringLiteral("smartSharpenAngle"), 0)));
+    auto* dial = new AngleDial;
+    dial->setObjectName(QStringLiteral("sharpenDial"));
+    dial->setAccessibleName(label->text());
+    dial->setAngle(angle->value());
+    grid->addWidget(label, 1, 0);
+    grid->addWidget(angle, 1, 1);
+    grid->addWidget(dial, 1, 2);
+    dlg.addRow(panel);
+    const auto method = [=, &dlg] {
+        const auto mode = static_cast<img::SharpenBlur>(remove->currentIndex());
+        const bool motion = mode == img::SharpenBlur::Motion;
+        label->setEnabled(motion);
+        angle->setEnabled(motion);
+        dial->setEnabled(motion);
+        if (layer) {
+            layer->filter.remove = mode;
+            layer->filter.angle = motion ? angle->value() : 0;
+        }
+        dlg.changed();
+    };
+    QObject::connect(dial, &AngleDial::moved, angle, [angle](double v) { angle->setValue(qRound(v)); });
+    QObject::connect(angle, &QSpinBox::valueChanged, dial, &AngleDial::setAngle);
+    QObject::connect(angle, &QSpinBox::valueChanged, &dlg, method);
+    QObject::connect(remove, &QComboBox::currentIndexChanged, &dlg, method);
+    method();
     const auto showTones = [=, &dlg](bool open) {
         expand->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
         extra->setVisible(open);
@@ -2267,14 +2308,19 @@ static std::optional<LastFilter> configureSmartSharpen(QWidget* parent, Session*
     QObject::connect(expand, &QToolButton::toggled, &dlg, showTones);
     showTones(false);
     if (tones != img::SharpenTones{}) expand->setChecked(true);
-    const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise, &tones] {
+    const auto r = runFilter(dlg, session, QObject::tr("Netteté optimisée"), [amount, radius, noise, &tones, remove, angle] {
         const float a = static_cast<float>(amount->value()), rv = static_cast<float>(radius->value()), n = static_cast<float>(noise->value());
-        return Fn([a, rv, n, tones](img::FloatImage& px, int w, int h, int, int) { img::smartSharpen(px, w, h, a, rv, n, tones); }, kLayer, kChannels);
+        const auto mode = static_cast<img::SharpenBlur>(remove->currentIndex());
+        return Fn([a, rv, n, tones, mode, degrees = angle->value()](img::FloatImage& px, int w, int h, int, int) {
+            img::smartSharpen(px, w, h, a, rv, n, tones, mode, degrees);
+        }, kLayer, kChannels);
     }, layer, {amount, radius, noise});
     if (r) {
         remember(QStringLiteral("smartSharpenAmount"), amount->value());
         remember(QStringLiteral("smartSharpenRadius"), radius->value());
         remember(QStringLiteral("smartSharpenNoise"), noise->value());
+        remember(QStringLiteral("smartSharpenRemove"), remove->currentIndex());
+        if (angle->isEnabled()) remember(QStringLiteral("smartSharpenAngle"), angle->value());
     }
     return r;
 }

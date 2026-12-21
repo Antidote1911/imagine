@@ -17,19 +17,21 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.31.0](https://github.com/Antidote1911/imagine/releases/tag/v0.31.0)
-correspond à `995e62d` et inclut les travaux jusqu’à la série 76. La version 0.32.0
-est préparée pour les séries 77 à 93.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50791265140)
+La [version stable 0.32.0](https://github.com/Antidote1911/imagine/releases/tag/v0.32.0)
+correspond à `9a24a34` et inclut les travaux jusqu’à la série 93.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50811905744)
 a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Netteté optimisée.**
+**Prochain point photo — Demi-teintes couleur.**
 
-- [ ] Compléter le menu Supprimer avec les corrections de flou de l’objectif et de flou directionnel.
+- [ ] Vérifier séparément les quatre angles de trame en CMJN, notamment le noir.
 
-### Après la préparation de la version 0.32.0
+### Depuis la version 0.32.0
+
+- [x] Netteté optimisée. Choisir le flou à corriger et orienter la correction
+      directionnelle avec le cadran. Vérifications en série 97.
 
 - [x] Netteté optimisée. Régler séparément l’estompage des tons foncés et des
       tons clairs. Vérifications en série 96.
@@ -670,7 +672,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
 - [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
-      de 64 générateurs de PhotoCraft. Dans Netteté optimisée, Supprimer se limite au flou gaussien.
+      de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
+      diffère de celle de Photoshop sur les points isolés.
       Demi-teintes couleur : vérifier les quatre angles en CMJN.
       Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
       répètent les pixels du bord du document
@@ -4491,6 +4494,22 @@ sur les deux plages, le calcul reste celui de PhotoCraft.
 - Tests sur le calque de filtre en 8, 16 et 32 bits, sur toute l’image et
   à cheval sur deux tuiles. Le bloc facultatif `LSTN` complète `LFTR` dans
   les fichiers Imagine sans changer la lecture des anciens calques.
+
+**Série 97.** Filtre › Renforcement › Netteté optimisée. Le menu Supprimer
+propose les flous gaussien, de l’objectif et directionnel. La correction
+du flou de l’objectif emploie une ouverture circulaire. Le flou directionnel
+suit le cadran de −180 à 180°. La méthode et l’angle sont enregistrés
+dans les actions, les filtres dynamiques et les calques de filtre.
+
+- Vingt-huit rendus sur une mire de points et de bords dans Photoshop 28.1.
+  Contrôle de la direction à 0, 45 et 90°, du rayon et du bruit. Les noyaux
+  restent des approximations. La réduction du bruit à 50 % atténue les points
+  isolés plus fortement dans Photoshop.
+- Onze PSD issus de Photoshop, relus après écriture en PSD et en PSB. Dans
+  ces objets créés par script, Photoshop a parfois enregistré `lensBlur`
+  avec un angle. Le rendu reste alors celui de l’objectif. Pour `MtnB`,
+  Photoshop a conservé la correction directionnelle à −45° en réenregistrant
+  le PSD et le PSB d’Imagine.
 
 ### PSD et PSB, ce qui reste
 

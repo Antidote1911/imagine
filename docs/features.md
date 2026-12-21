@@ -894,7 +894,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In **Filter › Distort › Wave**, adjust the horizontal and vertical scales from 1 to 100%.
   At 50%, the pixels move half as far along that axis. The wavelength stays the same.
   Choose **Randomize** to generate another pattern.
-- In **Filter › Sharpen › Smart Sharpen**, expand **Shadows/Highlights**.
+- In **Filter › Sharpen › Smart Sharpen**, open **Remove**. Choose **Gaussian Blur**
+  for general sharpening, **Lens Blur** for narrower halos, or **Motion Blur** to
+  correct blur along a direction. For Motion Blur, enter an angle or drag the dial.
+  Arrow keys move the dial one degree at a time. Page Up and Page Down use 45° steps.
+  Expand **Shadows/Highlights** to adjust the effect by brightness.
   Increase **Fade Amount** to reduce sharpening in shadows or highlights. Increase
   **Tonal Width** to include more midtones. **Radius** controls the area used to estimate
   local brightness. Leave both fade amounts at zero to sharpen all tones equally.
