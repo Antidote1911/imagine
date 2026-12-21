@@ -21923,6 +21923,35 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Effet mosaïque. Un joint ne peut pas éclaircir un aplat noir.
+    // Sur du bleu pur, sa valeur va de 102 à 255 sans passer par le gris.
+    {
+        auto e = g::makeEffect(g::find("mosaicTiles"));
+        CHECK(g::reach({e}) == 1);
+        constexpr int w = 64;
+        const Rect area{-30, 7, w, w};
+        const auto tiles = [&](float blue, int light) {
+            e.set("lightenGrout", float(light));
+            img::FloatImage p(4 * w * w, 0.f);
+            for (int j = 0; j < w * w; ++j) {
+                p[4 * j + 2] = blue;
+                p[4 * j + 3] = 0.75f;
+            }
+            g::apply({e}, p, w, w, area.x, area.y, area);
+            return p;
+        };
+        const auto dark = tiles(0, 10), low = tiles(1, 0), high = tiles(1, 10);
+        int joints = 0;
+        for (int j = 0; j < w * w; ++j) {
+            const int i = j * 4;
+            CHECK(dark[i] == 0 && dark[i + 1] == 0 && dark[i + 2] == 0);
+            CHECK(high[i] == 0 && high[i + 1] == 10.f / 255 && high[i + 2] == 1);
+            CHECK(low[i] == 0 && low[i + 3] == 0.75f);
+            if (low[i + 2] == 102.f / 255 && low[i + 1] == 4.f / 255) ++joints;
+        }
+        CHECK(joints > w * w / 5 && joints < w * w / 2);
+        CHECK(low == tiles(1, 0));
+    }
     // Patchwork. À la taille 4 les coutures se répètent tous les neuf
     // pixels et le relief éclaire leur bord inférieur.
     {
@@ -22467,7 +22496,7 @@ void testFilterGallery()
         for (int c = 0; c < 4; ++c)
             CHECK(std::abs(whole[4 * (23 * w + 32) + c] - part[4 * (r * side + r) + c]) < 1e-5f);
     };
-    for (const char* key : {"glass", "stainedGlass", "patchwork", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
+    for (const char* key : {"glass", "stainedGlass", "mosaicTiles", "patchwork", "dryBrush", "notePaper", "paintDaubs", "paletteKnife", "crosshatch", "accentedEdges", "plasticWrap", "roughPastels", "underpainting", "basRelief", "plaster", "stamp", "charcoal", "coloredPencil", "neonGlow", "conteCrayon", "photocopy"}) {
         auto e = g::makeEffect(g::find(key));
         if (e.filter == g::find("basRelief")) {
             e.set("detail", 10);

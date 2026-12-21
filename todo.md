@@ -95,6 +95,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       Le relief éclaire les coutures et les changements de ton. Les 280 essais de la série 16
       progressent à la fois pour les histogrammes et pour l’écart par pixel.
 
+- [x] Effet mosaïque. Les joints gardent la teinte de l’image et leur éclaircissement dépend
+      du ton de départ. Le relief agit aussi dans les carreaux. L’écart moyen des histogrammes
+      passe de 35,86 à 0,56 sur 255 sur les 265 essais de la série 16.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2361,6 +2365,14 @@ passent de 9,63, 20,45 et 14,76 à 2,33, 3,71 et 2,05. Ils augmentent respective
 8 et 5 cas. La plus petite taille garde le plus d’écart. La variation de hauteur des carrés
 est calculée par Imagine et reste stable quand on se déplace dans l’image.
 
+Effet mosaïque, par rapport à `3e84720`. Sur les cinq mires et les 53 réglages, l’écart moyen
+des histogrammes baisse pour chaque essai, de 35,86 à 0,56 sur 255 en moyenne. Les différences
+de contraste à 1, 4 et 16 pixels passent de 7,51, 12,97 et 13,93 à 0,49, 0,81 et 0,65. Deux
+essais reculent à 16 pixels. L’écart par pixel passe de 50,60 à 21,02 et augmente dans neuf
+cas, notamment avec de petits carreaux et des joints fins et sombres. Sur la mire couleur
+au réglage initial, il vaut 24,92 contre 24,10 entre deux rendus de Photoshop. Les joints
+sont dessinés par Imagine et restent en place à chaque recalcul.
+
 Les trois filtres dynamiques ont été relus et modifiés dans Imagine. Les contrôles portent
 sur la taille de Vitrail (10 à 5), de Patchwork (4 à 8) et d’Effet mosaïque (12 à 20).
 Photoshop a confirmé les trois nouvelles valeurs dans les PSD. Après réinitialisation, chaque
@@ -2377,7 +2389,7 @@ PNG correspond à son propre composite PSD. La position des motifs varie au reca
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
-- [ ] Affiner les tons d’Effet mosaïque et le contraste des traits de Craie/Fusain.
+- [ ] Affiner le contraste des traits de Craie/Fusain.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures

@@ -888,6 +888,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Light Intensity brightens the center of the document, including black areas. Each pane samples
   one point in the image. Large panes can differ considerably in color from Photoshop because
   the sampling points fall in different places.
+  Mosaic Tiles keeps the hue of the image in the grout. Lighten Grout has the strongest
+  effect on light tones. The relief also brings out details inside each tile. Grout lines
+  can fall in different places than in Photoshop.
   Patchwork fills each square with the average color of the area it covers. Square Size sets
   the side length from 5 to 15 pixels. Relief increases the contrast between the two sides
   of each seam. The grid stays in place as you pan the preview.

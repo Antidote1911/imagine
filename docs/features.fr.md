@@ -975,6 +975,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
   Chaque morceau prend la couleur d’un point de l’image. À grande taille, le changement de
   position des cellules peut modifier de larges zones par rapport à Photoshop.
+  Dans Effet mosaïque, les joints conservent la teinte des pixels qu’ils recouvrent.
+  Leur éclaircissement agit surtout sur les tons clairs. Le relief souligne aussi les
+  détails à l’intérieur des carreaux. Le tracé des joints peut différer de celui de Photoshop.
   Dans Patchwork, chaque carré prend la couleur moyenne de la zone qu’il recouvre. La taille
   règle son côté de 5 à 15 pixels. Le relief accentue la différence de lumière entre les
   deux bords des coutures. Le quadrillage reste fixe quand on déplace l’aperçu.

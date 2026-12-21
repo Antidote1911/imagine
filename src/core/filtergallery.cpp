@@ -2172,6 +2172,42 @@ void sketchMarks(Win& win, const Effect& e)
     });
 }
 
+// Effet mosaïque. Le pas comprend le carreau et le joint. Deux échelles
+// de déformation donnent les irrégularités du tracé et des arêtes. Les
+// dimensions et la couverture sont estimées sur des aplats de la série 16.
+void mosaicTiles(Win& win, const Effect& e, const Rect& bounds)
+{
+    const int size = toInt(std::round(e.get("tileSize")));
+    const int width = toInt(std::round(e.get("groutWidth")));
+    const int light = (255 * toInt(std::round(e.get("lightenGrout"))) + 5) / 10;
+    const float pitch = static_cast<float>(size + width);
+    const float sx = pitch * (1 + 7.5f / std::max(bounds.w, 1));
+    const float sy = pitch * (1 + 7.5f / std::max(bounds.h, 1));
+    const float half = std::min(pitch * 0.48f, 0.39f + 0.61f * width);
+    std::vector<uint8_t> height(win.c.size());
+    each(win, [&](size_t i, int x, int y) {
+        const float fx = static_cast<float>(x - bounds.x), fy = static_cast<float>(y - bounds.y);
+        const auto edge = [&](float pos, float step, uint32_t seed) {
+            const float wide = vnoise(fx / 14, fy / 14, seed) - 0.5f;
+            const float fine = vnoise(fx / 5.5f, fy / 5.5f, seed + 2) - 0.5f;
+            const float offset = pos + 3 + 9.5f * wide + 2.6f * fine;
+            return std::abs(remEuclid(offset + step / 2, step) - step / 2);
+        };
+        int v = strokeValue(win.c[i]);
+        if (edge(fx, sx, 221) < half || edge(fy, sy, 222) < half) {
+            // Le joint garde la teinte du pixel. Plus le pixel est clair,
+            // plus il réagit au curseur. Les deux divisions tronquent.
+            const int base = v * 2 / 5;
+            v = base + (v - base) * (v * light / 255) / 255;
+        }
+        height[i] = static_cast<uint8_t>(v);
+    });
+    each(win, [&](size_t i, int x, int y) {
+        const int shade = paperShade(win, x, y, 10, [&](size_t k) { return height[k]; });
+        win.c[i] = galleryTint(win.c[i], height[i] + shade);
+    });
+}
+
 int patchSize(const Effect& e) { return 5 + toInt(std::round(e.get("squareSize"))); }
 
 // Patchwork. Chaque carré prend la couleur moyenne de sa surface. Les
@@ -2317,7 +2353,6 @@ int reach(const std::vector<Effect>& effects)
         case DiffuseGlow:
         case ChalkCharcoal:
         case Grain:
-        case MosaicTiles:
         case Texturizer:
         case Craquelure: r = 0; break;
         case RoughPastels: r = g("relief") == 0 ? 0 : 9 + toInt(std::round(g("strokeLength"))); break;
@@ -2357,6 +2392,7 @@ int reach(const std::vector<Effect>& effects)
         case Chrome: return 1 << 20; // un reflet peut venir du bord opposé
         case GraphicPen: r = toInt(g("strokeLength") / 2) + 2; break;
         case HalftonePattern: return 1 << 20; // histogramme sur toute l'image
+        case MosaicTiles: r = 1; break;
         case NotePaper: r = g("relief") > 0 ? 1 : 0; break;
         case Photocopy: r = 2 * toInt(std::round(g("detail"))); break;
         case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + gs(3.8f) + 1 + gs(1.05f); break;
@@ -2580,24 +2616,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
         });
         break;
     }
-    case MosaicTiles: {
-        const float ts = g("tileSize"), gw = g("groutWidth"), lg = g("lightenGrout") / 10;
-        const auto edge = [&](float x, float y) {
-            const float jx = x + (vnoise(x / ts * 0.7f, y / ts * 0.7f, 221) - 0.5f) * ts * 0.3f;
-            const float jy = y + (vnoise(x / ts * 0.7f, y / ts * 0.7f, 222) - 0.5f) * ts * 0.3f;
-            const float u = remEuclid(jx, ts), v = remEuclid(jy, ts);
-            return std::min(std::min(u, ts - u), std::min(v, ts - v));
-        };
-        each(win, [&](size_t i, int x, int y) {
-            const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
-            const float grout = smoothstep(gw * 0.5f + 0.7f, gw * 0.5f - 0.3f, edge(fx, fy));
-            const auto hgt = [&](float xx, float yy) { return smoothstep(gw * 0.5f, gw * 0.5f + 2.5f, edge(xx, yy)); };
-            const float s = (hgt(fx - 1, fy - 1) - hgt(fx + 1, fy + 1)) * 0.35f;
-            const Px gc = grey(clamp01(lum(win.c[i]) * 0.5f + lg * 0.45f));
-            win.c[i] = mix(map(win.c[i], [s](float v) { return v * (1 + s); }), gc, grout);
-        });
-        break;
-    }
+    case MosaicTiles: mosaicTiles(win, e, bounds); break;
     case Patchwork: patchwork(win, e, bounds); break;
     case StainedGlass: stainedGlass(win, e, bounds); break;
     case Texturizer: galleryTexture(win, e); break;
