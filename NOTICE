@@ -199,3 +199,7 @@ Sources et versions disponibles sur https://github.com/strukturag/libheif.
 libaom, Copyright (c) 2016, Alliance for Open Media.
 Encodeur AV1 utilisé par libheif pour les fichiers AVIF.
 Voir licenses/LICENSE-aom.txt et licenses/PATENTS-aom.txt.
+
+libwebp, Copyright (c) 2010, Google Inc. All rights reserved.
+Lecture et écriture WebP, y compris le décodage des images animées.
+Voir licenses/LICENSE-libwebp.txt.

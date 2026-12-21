@@ -14,6 +14,7 @@ télécharger une [version prête à l'emploi](https://github.com/Antidote1911/i
 - Qt 6.5 ou plus récent
 - zlib
 - libjpeg-turbo (lecture des grands JPEG par bandes, paquet `libjpeg-dev` sous Ubuntu)
+- libwebp avec les bibliothèques de multiplexage et de démultiplexage (`libwebp-dev` sous Ubuntu)
 - LibRaw (lecture des RAW, paquet `libraw-dev` sous Ubuntu)
 - Sous Linux, libunwind (`libunwind-dev` sous Ubuntu) pour remonter la pile d’appels en cas de
   plantage. Sans cette bibliothèque facultative, la capture native se limite à l’instruction fautive.
@@ -157,6 +158,7 @@ L'interface des modules externes est décrite dans [plugins.fr.md](plugins.fr.md
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | licence zlib |
 | libjpeg-turbo | [IJG](../licenses/README-ijg.txt), [BSD](../licenses/LICENSE-libjpeg-turbo.txt) |
+| libwebp | [BSD](../licenses/LICENSE-libwebp.txt) |
 | libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
 | libaom | [BSD](../licenses/LICENSE-aom.txt) · [AOMedia](../licenses/PATENTS-aom.txt) |
 | LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |

@@ -315,6 +315,16 @@ FetchContent_MakeAvailable(qtads)
 target_compile_options(qtadvanceddocking-qt6 PRIVATE -w)
 
 # ---------------------------------------------------------------- interface (partagée avec les tests)
+# Le lecteur et le codeur WebP restent disponibles sans le module facultatif qtimageformats.
+find_path(WEBP_INCLUDE_DIR webp/decode.h REQUIRED)
+find_library(WEBP_LIBRARY NAMES webp libwebp REQUIRED)
+find_library(WEBPDEMUX_LIBRARY NAMES webpdemux libwebpdemux REQUIRED)
+find_library(WEBPMUX_LIBRARY NAMES webpmux libwebpmux REQUIRED)
+qt_add_plugin(imagine_webp STATIC CLASS_NAME ImagineWebpPlugin PLUGIN_TYPE imageformats)
+target_sources(imagine_webp PRIVATE src/ui/webpplugin.cpp src/ui/webpformat.h src/ui/webp.json)
+target_include_directories(imagine_webp SYSTEM PRIVATE ${WEBP_INCLUDE_DIR})
+target_link_libraries(imagine_webp PRIVATE Qt6::Gui imagine_core ${WEBPDEMUX_LIBRARY} ${WEBPMUX_LIBRARY} ${WEBP_LIBRARY})
+
 add_library(imagine_ui STATIC
     src/ui/theme.h        src/ui/theme.cpp
     src/ui/titlebar.h     src/ui/titlebar.cpp
@@ -460,7 +470,7 @@ set(IMAGINE_REVISION "" CACHE STRING "Révision de la construction pour les rapp
 if(IMAGINE_REVISION MATCHES "^[0-9a-fA-F]+$")
     target_compile_definitions(imagine_ui PRIVATE IMAGINE_REVISION="${IMAGINE_REVISION}")
 endif()
-target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB JPEG::JPEG harfbuzz::harfbuzz)
+target_link_libraries(imagine_ui PRIVATE ZLIB::ZLIB JPEG::JPEG harfbuzz::harfbuzz imagine_webp)
 if(UNIX AND NOT APPLE AND TARGET Qt6::GuiPrivate)
     # QX11Info pour les pipettes sur un bureau X11 sans compositeur.
     target_link_libraries(imagine_ui PRIVATE Qt6::GuiPrivate)
@@ -527,6 +537,6 @@ if(UNIX AND NOT APPLE)
         install(FILES resources/app/imagine-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
                 RENAME ${IMAGINE_APP_ID}.png)
     endforeach()
-    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt licenses/LICENSE-aom.txt licenses/PATENTS-aom.txt
+    install(FILES LICENSE-MIT LICENSE-APACHE NOTICE licenses/LICENSE-LGPL-2.1.txt licenses/LICENSE-LGPL-3.0.txt licenses/LICENSE-GPL-3.0.txt licenses/LICENSE-harfbuzz.txt licenses/LICENSE-lucide.txt licenses/LICENSE-wamr.txt licenses/LICENSE-pdfium.txt licenses/LICENSE-lcms2.txt licenses/LICENSE-libjpeg-turbo.txt licenses/README-ijg.txt licenses/LICENSE-libwebp.txt licenses/LICENSE-aom.txt licenses/PATENTS-aom.txt
             DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/imagine)
 endif()

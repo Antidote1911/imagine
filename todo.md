@@ -18,7 +18,7 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 51
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 52
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -29,6 +29,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 ### Depuis la version 0.29.0
 
+- [x] Ouverture et enregistrement des fichiers WebP même sans le module WebP de Qt.
+      Orientation EXIF, transparence, profil ICC et import des images animées en calques,
+      vérifiés en série 52.
 - [x] Options DDS. Choisir la transparence des calques ou une couche alpha, même si le document
       en contient plusieurs. Les couleurs invisibles ne créent plus de liseré dans les mipmaps.
 - [x] Enregistrer sous et Enregistrer une copie. Export AVIF en 8 ou 10 bits, qualité de 1 à
@@ -1908,7 +1911,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 
 | Format | PhotoCraft | Imagine |
 |---|---|---|
-| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Pas de compression JPEG |
+| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Pas de compression JPEG |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
 | GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
@@ -3796,6 +3799,20 @@ composantes par l’opacité, à la différence de la moyenne simple de PhotoCra
   Les 2 132 pixels des 64 niveaux, de 1 à 17 pixels de côté, gardent la couleur visible et
   l’opacité attendue compte tenu de la compression. Contrôles complémentaires en gris avec alpha,
   sur une colonne seule et avec une couche manquante ou de taille incorrecte.
+
+**Série 52.** Ouverture WebP. Sans le module WebP facultatif de Qt, les listes de formats
+l’omettaient et l’ouverture renvoyait « Unsupported image format ». Le lecteur et le codeur
+liés à Imagine utilisent libwebp pour la lecture, les aperçus et les exportations. Lorsque
+les deux modules coexistent, Imagine choisit le sien pour l’orientation EXIF et l’animation.
+
+- Le WebP RVB de 1 024 × 1 024 pixels qui reproduisait la panne s’ouvre dans la fenêtre
+  principale. Les 1 048 576 pixels décodés sont identiques à ceux de Pillow.
+- Contrôles avec et sans le module WebP de Qt. Huit orientations EXIF sur une mire de 17 × 9
+  pixels avec transparence et profil ICC. Les trois images d’un WebP animé de 7 × 5 pixels
+  conservent leurs couleurs et leur opacité. Durées lues de 90, 120 et 150 ms.
+- Dans « Enregistrer pour le Web », le formulaire qui contient la ligne du cache gère
+  directement sa visibilité. Le contrôle sous UBSan ne signale plus de conversion invalide
+  à l’ouverture du dialogue et au changement de format.
 
 ### PSD et PSB, ce qui reste
 

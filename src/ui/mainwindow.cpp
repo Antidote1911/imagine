@@ -132,6 +132,7 @@
 #include "toolbox.h"
 #include "icons.h"
 #include "imageio.h"
+#include "webpformat.h"
 #include "jpegreader.h"
 
 #include <DockAreaTitleBar.h>
@@ -8155,9 +8156,15 @@ bool MainWindow::videoFramesToLayers(const QString& given)
         const QString suffix = QFileInfo(path).suffix().toLower();
         if (suffix == QLatin1String("gif") || suffix == QLatin1String("webp") || suffix == QLatin1String("tif") || suffix == QLatin1String("tiff")) {
             QImageReader reader(path);
+            if (suffix == QLatin1String("webp")) {
+                reader.setFormat(imageio::kWebpFormat);
+                reader.setAutoDetectImageFormat(false);
+                reader.setAutoTransform(true);
+            }
             if (reader.imageCount() > 1 || suffix == QLatin1String("gif")) {
                 std::vector<img::Document> pages;
                 const int count = reader.imageCount();
+                if (count > 10000 - int(frames.size())) return refuse(tr("Le métrage a plus de 10 000 images."));
                 for (;;) {
                     const QImage frame = reader.read();
                     if (frame.isNull()) break;

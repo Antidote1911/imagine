@@ -14,6 +14,7 @@ This page is for people who want to compile Imagine or change its code. To just 
 - Qt 6.5 or newer
 - zlib
 - libjpeg-turbo (banded JPEG decoding, `libjpeg-dev` on Ubuntu)
+- libwebp with its mux and demux libraries (`libwebp-dev` on Ubuntu)
 - LibRaw (camera raw input, `libraw-dev` on Ubuntu)
 - On Linux, optional libunwind (`libunwind-dev` on Ubuntu) for crash stacks. Without it, native
   capture records only the faulting instruction.
@@ -151,6 +152,7 @@ The plug-in interface is described in [plugins.md](plugins.md).
 | Qt Advanced Docking System | LGPL 2.1 |
 | zlib | zlib license |
 | libjpeg-turbo | [IJG](../licenses/README-ijg.txt), [BSD](../licenses/LICENSE-libjpeg-turbo.txt) |
+| libwebp | [BSD](../licenses/LICENSE-libwebp.txt) |
 | libheif | [LGPL 3](../licenses/LICENSE-LGPL-3.0.txt) ([GPL 3](../licenses/LICENSE-GPL-3.0.txt)) |
 | libaom | [BSD](../licenses/LICENSE-aom.txt) · [AOMedia](../licenses/PATENTS-aom.txt) |
 | LibRaw | LGPL 2.1 ([LGPL](../licenses/LICENSE-LGPL-2.1.txt)) |

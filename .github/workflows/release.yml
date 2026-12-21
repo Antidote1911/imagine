@@ -26,7 +26,7 @@ jobs:
       - name: Dépendances
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build zlib1g-dev libjpeg-dev libraw-dev libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libheif-plugin-aomenc libharfbuzz-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
+          sudo apt-get install -y ninja-build zlib1g-dev libjpeg-dev libwebp-dev libraw-dev libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libheif-plugin-aomenc libharfbuzz-dev libgl-dev libegl-dev libxkbcommon-dev libxcb1-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxkbcommon-x11-0 libfuse2 libunwind-dev zip
       - name: Construction
@@ -84,7 +84,7 @@ jobs:
           update: true
           install: git zip
           pacboy: >-
-            gcc:p cmake:p ninja:p zlib:p libjpeg-turbo:p libraw:p libheif:p lcms2:p harfbuzz:p
+            gcc:p cmake:p ninja:p zlib:p libjpeg-turbo:p libwebp:p libraw:p libheif:p lcms2:p harfbuzz:p
             qt6-base:p qt6-svg:p qt6-tools:p qt6-translations:p qt6-imageformats:p nsis:p
       - name: Construction
         run: |

@@ -1,0 +1,200 @@
+// Le module WebP de Qt est facultatif. En liant ce lecteur à Imagine, les boîtes de fichier,
+// les aperçus, l'import en calques et les exportations ont les mêmes capacités partout.
+#include "core/exif.h"
+#include "webpformat.h"
+
+#include <QColorSpace>
+#include <QIODevice>
+#include <QImageIOPlugin>
+#include <QVariant>
+
+#include <webp/decode.h>
+#include <webp/demux.h>
+#include <webp/encode.h>
+#include <webp/mux.h>
+
+#include <algorithm>
+#include <cstring>
+#include <memory>
+
+namespace {
+
+bool looksLikeWebp(QIODevice* device)
+{
+    if (!device || !device->isReadable()) return false;
+    return imageio::isWebp(device->peek(12));
+}
+
+QByteArray chunk(const WebPDemuxer* demux, const char* name)
+{
+    WebPChunkIterator it{};
+    if (!WebPDemuxGetChunk(demux, name, 1, &it)) return {};
+    QByteArray bytes;
+    if (it.chunk.size <= 16 * 1024 * 1024)
+        bytes = QByteArray(reinterpret_cast<const char*>(it.chunk.bytes), static_cast<qsizetype>(it.chunk.size));
+    WebPDemuxReleaseChunkIterator(&it);
+    return bytes;
+}
+
+class WebpHandler final : public QImageIOHandler {
+public:
+    bool canRead() const override
+    {
+        if (loaded_) return next_ < count_;
+        return looksLikeWebp(device());
+    }
+
+    bool read(QImage* image) override
+    {
+        if (!image || !load() || next_ >= count_) return false;
+        QImage out;
+        if (!allocateImage(size_, pixelFormat_, &out)) return false;
+        if (!animated_) {
+            if (!WebPDecodeRGBAInto(data_.bytes, data_.size, out.bits(), out.sizeInBytes(), static_cast<int>(out.bytesPerLine()))) return false;
+        } else {
+            if (!decoder_) decoder_.reset(WebPAnimDecoderNew(&data_, nullptr));
+            if (!decoder_) return false;
+            if (next_ <= current_) {
+                WebPAnimDecoderReset(decoder_.get());
+                current_ = -1;
+                time_ = 0;
+            }
+            uint8_t* rgba = nullptr;
+            while (current_ < next_) {
+                int end = 0;
+                if (!WebPAnimDecoderGetNext(decoder_.get(), &rgba, &end)) return false;
+                delay_ = end - time_;
+                time_ = end;
+                ++current_;
+            }
+            // Le décodeur compose chaque image sur le canevas et réutilise sa mémoire au prochain appel.
+            if (!rgba) return false;
+            std::memcpy(out.bits(), rgba, out.sizeInBytes());
+        }
+        if (color_.isValid()) out.setColorSpace(color_);
+        current_ = next_++;
+        *image = std::move(out);
+        return true;
+    }
+
+    bool write(const QImage& image) override
+    {
+        if (image.isNull() || image.width() > WEBP_MAX_DIMENSION || image.height() > WEBP_MAX_DIMENSION || !device()) return false;
+        const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+        if (rgba.isNull()) return false;
+        uint8_t* bytes = nullptr;
+        const int stride = static_cast<int>(rgba.bytesPerLine());
+        const size_t n = quality_ == 100 ? WebPEncodeLosslessRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, &bytes)
+                                        : WebPEncodeRGBA(rgba.constBits(), rgba.width(), rgba.height(), stride, quality_, &bytes);
+        std::unique_ptr<uint8_t, decltype(&WebPFree)> buffer(bytes, WebPFree);
+        if (!n || !bytes) return false;
+        const QByteArray profile = image.colorSpace().iccProfile();
+        if (profile.isEmpty()) return writeBytes({bytes, n});
+        const WebPData encoded{bytes, n}, icc{reinterpret_cast<const uint8_t*>(profile.constData()), static_cast<size_t>(profile.size())};
+        std::unique_ptr<WebPMux, decltype(&WebPMuxDelete)> mux(WebPMuxCreate(&encoded, 0), WebPMuxDelete);
+        if (!mux || WebPMuxSetChunk(mux.get(), "ICCP", &icc, 0) != WEBP_MUX_OK) return false;
+        WebPData joined{};
+        if (WebPMuxAssemble(mux.get(), &joined) != WEBP_MUX_OK) return false;
+        const bool ok = writeBytes(joined);
+        WebPDataClear(&joined);
+        return ok;
+    }
+
+    bool supportsOption(ImageOption option) const override
+    {
+        return option == Size || option == Quality || option == ImageFormat || option == ImageTransformation || (option == Animation && load() && animated_);
+    }
+    QVariant option(ImageOption option) const override
+    {
+        if (option == Quality) return quality_;
+        if (!load()) return {};
+        if (option == Size) return size_;
+        if (option == Animation) return animated_;
+        if (option == ImageFormat) return pixelFormat_;
+        if (option == ImageTransformation) return int(transform_);
+        return {};
+    }
+    void setOption(ImageOption option, const QVariant& value) override
+    {
+        if (option == Quality) quality_ = value.toInt() < 0 ? 75 : std::min(value.toInt(), 100);
+    }
+    int imageCount() const override { return load() ? count_ : 0; }
+    int currentImageNumber() const override { return current_; }
+    int nextImageDelay() const override { return delay_; }
+    int loopCount() const override { return load() && animated_ ? loops_ : 0; }
+    bool jumpToNextImage() override { return jumpToImage(current_ + 1); }
+    bool jumpToImage(int number) override
+    {
+        if (!load() || number < 0 || number >= count_) return false;
+        next_ = number;
+        return true;
+    }
+
+private:
+    bool writeBytes(WebPData bytes)
+    {
+        return device()->write(reinterpret_cast<const char*>(bytes.bytes), static_cast<qint64>(bytes.size)) == static_cast<qint64>(bytes.size);
+    }
+    bool load() const
+    {
+        if (loaded_) return count_ > 0;
+        loaded_ = true;
+        if (!looksLikeWebp(device())) return false;
+        file_ = device()->readAll();
+        data_ = {reinterpret_cast<const uint8_t*>(file_.constData()), static_cast<size_t>(file_.size())};
+        WebPBitstreamFeatures features{};
+        if (WebPGetFeatures(data_.bytes, data_.size, &features) != VP8_STATUS_OK || features.width <= 0 || features.height <= 0 ||
+            int64_t(features.width) * features.height > 256LL * 1024 * 1024)
+            return false;
+        std::unique_ptr<WebPDemuxer, decltype(&WebPDemuxDelete)> demux(WebPDemux(&data_), WebPDemuxDelete);
+        if (!demux) return false;
+        size_ = QSize(features.width, features.height);
+        animated_ = features.has_animation;
+        pixelFormat_ = features.has_alpha || animated_ ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888;
+        count_ = static_cast<int>(WebPDemuxGetI(demux.get(), WEBP_FF_FRAME_COUNT));
+        loops_ = static_cast<int>(WebPDemuxGetI(demux.get(), WEBP_FF_LOOP_COUNT)) - 1;
+        const auto icc = chunk(demux.get(), "ICCP");
+        if (!icc.isEmpty()) color_ = QColorSpace::fromIccProfile(icc);
+        const auto exif = chunk(demux.get(), "EXIF");
+        if (!exif.isEmpty()) {
+            const auto info = img::readCameraInfo(reinterpret_cast<const uint8_t*>(exif.constData()), static_cast<size_t>(exif.size()));
+            static constexpr Transformation transforms[] = {TransformationNone, TransformationMirror, TransformationRotate180, TransformationFlip,
+                                                             TransformationFlipAndRotate90, TransformationRotate90, TransformationMirrorAndRotate90, TransformationRotate270};
+            if (info.orientation >= 1 && info.orientation <= 8) transform_ = transforms[info.orientation - 1];
+        }
+        return count_ > 0;
+    }
+
+    mutable QByteArray file_;
+    mutable WebPData data_{};
+    mutable QSize size_;
+    mutable QColorSpace color_;
+    mutable QImage::Format pixelFormat_ = QImage::Format_Invalid;
+    mutable Transformation transform_ = TransformationNone;
+    mutable int count_ = 0, loops_ = 0;
+    mutable bool loaded_ = false, animated_ = false;
+    std::unique_ptr<WebPAnimDecoder, decltype(&WebPAnimDecoderDelete)> decoder_{nullptr, WebPAnimDecoderDelete};
+    int next_ = 0, current_ = -1, delay_ = 0, time_ = 0, quality_ = 75;
+};
+
+} // namespace
+
+class ImagineWebpPlugin final : public QImageIOPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QImageIOHandlerFactoryInterface_iid FILE "webp.json")
+public:
+    Capabilities capabilities(QIODevice* device, const QByteArray& format) const override
+    {
+        if (format == "webp" || format == imageio::kWebpFormat) return CanRead | CanWrite;
+        return format.isEmpty() && looksLikeWebp(device) ? CanRead : Capabilities{};
+    }
+    QImageIOHandler* create(QIODevice* device, const QByteArray&) const override
+    {
+        auto* handler = new WebpHandler;
+        handler->setDevice(device);
+        handler->setFormat("webp");
+        return handler;
+    }
+};
+
+#include "webpplugin.moc"

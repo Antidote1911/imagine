@@ -3,6 +3,7 @@
 #include "fileinfodialog.h"
 #include "icons.h"
 #include "imageio.h"
+#include "webpformat.h"
 #include "session.h"
 
 #include "core/geometry.h"
@@ -579,6 +580,7 @@ void SaveForWebDialog::buildSettings(QWidget* column)
 
     // Cache, sRVB, métadonnées, tranches
     auto* out = new QFormLayout;
+    outputForm_ = out;
     matteRow_ = new QWidget;
     {
         auto* h = new QHBoxLayout(matteRow_);
@@ -704,8 +706,7 @@ void SaveForWebDialog::syncControls()
     lossless_->setChecked(s.lossless);
     tableSection_->setVisible(idx);
     // Cache : sauf PNG-24 et WebP transparents (règle de PhotoCraft, has_matte)
-    matteRow_->setVisible(!(s.format == Format::Png24 || s.format == Format::Webp) || !s.transparency);
-    if (QWidget* label = static_cast<QFormLayout*>(matteRow_->parentWidget()->layout())->labelForField(matteRow_)) label->setVisible(matteRow_->isVisible());
+    outputForm_->setRowVisible(matteRow_, !(s.format == Format::Png24 || s.format == Format::Webp) || !s.transparency);
     const img::Rgb8 m = s.matte.value_or(img::Rgb8{255, 255, 255});
     QPixmap swatch(32, 16);
     swatch.fill(QColor(m[0], m[1], m[2]));
@@ -975,7 +976,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
         if (embedded) imageio::tag(out, embedded);
         QBuffer buffer(&e.bytes);
         buffer.open(QIODevice::WriteOnly);
-        QImageWriter writer(&buffer, webp ? "webp" : "jpeg");
+        QImageWriter writer(&buffer, webp ? imageio::kWebpFormat : "jpeg");
         // Qualité 0 à 100 de la boîte → 1 à 100 pour le JPEG ; WebP sans perte : qualité 100 de l'écriture de Qt
         writer.setQuality(webp ? (s.lossless ? 100 : s.quality) : std::max(1, s.quality));
         if (!webp) {

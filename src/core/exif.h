@@ -16,6 +16,7 @@ struct CameraInfo {
     double exposureTime = 0, fNumber = 0, iso = 0; // ExposureTime (s), FNumber, ISOSpeedRatings ; 0 : absents
     std::string make, model, lensMake, lensModel;
     double subjectDistance = 0; // distance du sujet en mètres, 0 si inconnue
+    int orientation = 1; // orientation EXIF du premier répertoire
     // Fusion HDR Pro : t × ISO/100 / N² (N = 1, ISO 100 s'ils manquent) ; 0 sans durée d'exposition (PhotoCraft)
     double exposureFactor() const
     {

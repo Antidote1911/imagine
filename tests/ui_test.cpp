@@ -22094,10 +22094,74 @@ private slots:
         QVERIFY(!w.tools().symmetry);
     }
 
+    void webpFiles()
+    {
+        const auto webp = QStringLiteral("webp");
+        QCOMPARE(imageio::readableSuffixes().count(webp), 1);
+        QCOMPARE(imageio::writableSuffixes().count(webp), 1);
+        QVERIFY(!imageio::readableSuffixes().contains(QStringLiteral("imagine-webp")));
+        QVERIFY(!imageio::writableSuffixes().contains(QStringLiteral("imagine-webp")));
+        QTemporaryDir dir;
+        const auto put = [](const QString& path, const QByteArray& data) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        // Mires indépendantes de l'encodeur d'Imagine. VP8X avec EXIF, orientation 6, 5 × 3.
+        const auto rotated = QByteArray::fromBase64("UklGRmoAAABXRUJQVlA4WAoAAAAIAAAABAAAAgAAVlA4ICoAAACwAQCdASoFAAMAAcAuJaACdLoABDAAAP7v3l/ELvY23/5mj9JvpN3MAABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA");
+        const QString path = dir.filePath(QStringLiteral("Mire tournée.WEBP"));
+        QVERIFY(put(path, rotated));
+        MainWindow w;
+        QVERIFY(w.openFile(path));
+        Session* s = w.currentSession();
+        QVERIFY(s);
+        QCOMPARE(s->doc().width(), 3);
+        QCOMPARE(s->doc().height(), 5);
+        const auto pixel = s->doc().layer(0).pixelAt(0, 0);
+        QVERIFY(pixel.r > 140 && pixel.g < 72 && pixel.b < 72 && pixel.a == 255);
+        const QString other = dir.filePath(QStringLiteral("sans-extension"));
+        QVERIFY(put(other, rotated));
+        img::Document back;
+        QString error;
+        QVERIFY2(imageio::read(other, "WEBP", back, error), qPrintable(error));
+        QCOMPARE(back.width(), 3);
+        QVERIFY(put(other, rotated.left(32)));
+        QVERIFY(!imageio::read(other, {}, back, error) && !error.isEmpty());
+
+        // Les tuiles d’Imagine stockent les composantes prémultipliées.
+        img::Document doc(17, 9);
+        doc.layer(doc.addLayer("Couleur")).pixels.fillRect(doc.bounds(), {87, 40, 16, 128});
+        doc.color.setProfile(img::IccProfile::builtin("display-p3"));
+        imageio::WriteOptions options;
+        options.quality = 100;
+        const auto encoded = imageio::write(doc, webp, options, error);
+        QVERIFY2(encoded.startsWith("RIFF") && encoded.mid(8, 4) == "WEBP" && encoded.contains("VP8L"), qPrintable(error));
+        QVERIFY(put(other, encoded));
+        QVERIFY2(imageio::read(other, {}, back, error), qPrintable(error));
+        QCOMPARE(back.layer(0).pixelAt(2, 4), (img::Rgba8{87, 40, 16, 128}));
+        QVERIFY(back.color.profile && back.color.profile->bytes() == doc.color.profile->bytes());
+        options.quality = 82;
+        options.embed = false;
+        const auto lossy = imageio::write(doc, webp, options, error);
+        QVERIFY(lossy.contains("VP8 ") && !lossy.contains("ICCP"));
+        QCOMPARE(QImage::fromData(lossy).pixelColor(4, 2).alpha(), 128);
+
+        // Trois images composées dont une semi-transparente. Le premier calque vient du premier canevas.
+        const auto animation = QByteArray::fromBase64("UklGRrYAAABXRUJQVlA4WAoAAAASAAAABgAABAAAQU5JTQYAAAAAAAAAAwBBTk1GKAAAAAAAAAAAAAYAAAQAAFoAAAJWUDhMDwAAAC8GAAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAYAAAQAAHgAAAJWUDhMEAAAAC8GAAEQB1DA6H8BAxHR/wBBTk1GKgAAAAAAAAAAAAYAAAQAAJYAAABWUDhMEQAAAC8GAAEAB1C8ohS+/4GI6H8AAA==");
+        QTemporaryDir frames;
+        QVERIFY(put(frames.filePath(QStringLiteral("reprise.webp")), animation));
+        s = w.newDocument(7, 5, true)->session();
+        const int before = s->doc().layerCount();
+        QVERIFY(w.videoFramesToLayers(frames.path()));
+        QCOMPARE(s->doc().layerCount(), before + 3);
+        QCOMPARE(s->doc().layer(before).pixelAt(2, 2), (img::Rgba8{255, 0, 0, 255}));
+        QCOMPARE(s->doc().layer(before + 1).pixelAt(2, 2), (img::Rgba8{0, 64, 128, 128}));
+        QCOMPARE(s->doc().layer(before + 2).pixelAt(2, 2), (img::Rgba8{40, 120, 240, 255}));
+    }
+
     void saveDdsAlpha()
     {
         img::Document doc(4, 4);
-        doc.layer(doc.addLayer("Texture")).pixels.fillRect(doc.bounds(), {210, 80, 55, 96});
+        doc.layer(doc.addLayer("Texture")).pixels.fillRect(doc.bounds(), {79, 30, 21, 96});
         auto channel = [&](const char* name, uint8_t level) -> img::AlphaChannel& {
             auto& c = doc.channels.emplace_back();
             c.name = name;
@@ -22155,7 +22219,7 @@ private slots:
         const QString key = QStringLiteral("saveOptions/avifQuality");
         QSettings().remove(key);
         img::Document doc(35, 29);
-        doc.layer(doc.addLayer("Photo")).pixels.fillRect(doc.bounds(), {210, 80, 55, 128});
+        doc.layer(doc.addLayer("Photo")).pixels.fillRect(doc.bounds(), {105, 40, 28, 128});
         doc.color.setProfile(img::IccProfile::builtin("display-p3"));
         QCOMPARE(saveoptions::kindFor(doc, QStringLiteral("AVIF")), saveoptions::Kind::Avif);
         imageio::WriteOptions options;
@@ -40318,6 +40382,12 @@ private slots:
         SaveForWebDialog::Encoded e = d.encode(d.settings());
         QVERIFY(e.bytes.startsWith("\x89PNG"));
         QCOMPARE(e.look.pixelColor(10, 10), QColor(255, 0, 0));
+        auto webp = d.settings();
+        webp.format = img::web::Format::Webp;
+        webp.lossless = true;
+        const auto webImage = d.encode(webp);
+        QVERIFY(webImage.bytes.startsWith("RIFF") && webImage.bytes.contains("VP8L"));
+        QCOMPARE(webImage.look.pixelColor(10, 10), QColor(255, 0, 0));
         // GIF 32 sans simulation : deux couleurs, légende avec le poids et le nombre de couleurs
         auto* preset = d.findChild<QComboBox*>(QStringLiteral("webPreset"));
         preset->setCurrentIndex(preset->findData(QStringLiteral("GIF 32 No Dither")));

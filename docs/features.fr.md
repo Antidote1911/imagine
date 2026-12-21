@@ -1272,7 +1272,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Le panneau Calques affiche les modes propres à Paint.NET quand le calque sélectionné les utilise.
   Le format `.imagine` les conserve tous. OpenRaster garde Réflexion, Lueur et Négation. En PSD ou PSB,
   Imagine signale les modes sans équivalent et les enregistre en Normal.
-- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, WebP, TIFF et BMP.
+- Ouverture des formats lus par Qt et enregistrement en PNG, JPEG, TIFF et BMP.
+- Imagine ouvre et enregistre les **WebP** même si le module WebP de Qt est absent. L’ouverture
+  tient compte de l’orientation EXIF, de la transparence et du profil ICC. Pour charger chaque image
+  d’un WebP animé dans un calque, utilisez **Fichier › Importation › Images vidéo dans des calques**.
 - Les grands JPEG séquentiels se chargent par bandes directement dans les tuiles du calque pour
   limiter la mémoire nécessaire. Les JPEG progressifs et les images à réorienter d’après les données
   EXIF passent par le lecteur Qt.

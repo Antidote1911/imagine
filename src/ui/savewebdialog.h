@@ -17,6 +17,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QSlider;
 class QSpinBox;
@@ -134,6 +135,7 @@ private:
               *srgb_ = nullptr, *link_ = nullptr, *htmlBox_ = nullptr;
     QToolButton* matte_ = nullptr;
     QStackedWidget* formatPages_ = nullptr;
+    QFormLayout* outputForm_ = nullptr;
     QWidget *tableSection_ = nullptr, *matteRow_ = nullptr, *trRows_ = nullptr, *trAmountRow_ = nullptr, *slicesRows_ = nullptr;
     saveweb::ColorTableView* tableView_ = nullptr;
     QLabel* tableCount_ = nullptr;

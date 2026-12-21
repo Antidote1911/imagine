@@ -1,4 +1,5 @@
 #include "imageio.h"
+#include "webpformat.h"
 #include "jpegreader.h"
 #include "rawopen.h"
 #include "psdfiles.h"
@@ -224,7 +225,8 @@ constexpr const char* kRasterSuffixes[] = {"iff", "lbm", "ilbm", "dds", "dcm", "
 QStringList readableSuffixes()
 {
     QStringList out;
-    for (const QByteArray& f : QImageReader::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
+    for (const QByteArray& f : QImageReader::supportedImageFormats())
+        if (f != kWebpFormat) out << QString::fromLatin1(f).toLower();
     for (const char* s : {"tif", "tiff", "exr", "hdr", "heic", "heif", "avif"})
         if (!out.contains(QLatin1String(s))) out << QString::fromLatin1(s);
     for (const char* s : img::rawExtensions)
@@ -237,7 +239,8 @@ QStringList readableSuffixes()
 QStringList writableSuffixes()
 {
     QStringList out;
-    for (const QByteArray& f : QImageWriter::supportedImageFormats()) out << QString::fromLatin1(f).toLower();
+    for (const QByteArray& f : QImageWriter::supportedImageFormats())
+        if (f != kWebpFormat) out << QString::fromLatin1(f).toLower();
     out.removeAll(QStringLiteral("avif"));
     if (img::canEncodeAvif()) out << QStringLiteral("avif");
     for (const char* s : {"tif", "tiff", "exr", "hdr", "gif"})
@@ -314,7 +317,10 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     buffer.setData(data);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
-    if (!format.isEmpty()) { // Ouvrir sous : le format choisi, quelle que soit l'extension
+    if (format == "webp" || (format.isEmpty() && isWebp(data))) {
+        reader.setFormat(kWebpFormat);
+        reader.setAutoDetectImageFormat(false);
+    } else if (!format.isEmpty()) { // Ouvrir sous : le format choisi, quelle que soit l'extension
         reader.setFormat(format);
         reader.setDecideFormatFromContent(false);
     }
@@ -528,8 +534,9 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
     QByteArray out;
     QBuffer buffer(&out);
     buffer.open(QIODevice::WriteOnly);
-    QImageWriter writer(&buffer, jpeg ? "jpeg" : suffix.toLatin1());
-    if (jpeg || suffix == QLatin1String("webp")) writer.setQuality(options.quality);
+    const bool webp = suffix == QLatin1String("webp");
+    QImageWriter writer(&buffer, jpeg ? "jpeg" : webp ? kWebpFormat : suffix.toLatin1());
+    if (jpeg || webp) writer.setQuality(options.quality);
     // Options de format : tables de Huffman ajustées à l'image (ligne de base optimisée), ou balayages progressifs
     if (jpeg) {
         writer.setOptimizedWrite(options.jpegFormat == JpegFormat::Optimized);

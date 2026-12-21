@@ -50,6 +50,9 @@ void readIfd(const Tiff& t, size_t ifd, CameraInfo& info, int depth)
         switch (tag) {
         case 0x010F: info.make = ascii(t, e); break;
         case 0x0110: info.model = ascii(t, e); break;
+        case 0x0112:
+            if (depth == 0 && type == 3 && t.u32(e + 4) == 1) info.orientation = t.u16(e + 8);
+            break;
         case 0xA433: if (type == 2) info.lensMake = ascii(t, e); break;
         case 0xA434: if (type == 2) info.lensModel = ascii(t, e); break;
         case 0x8769: readIfd(t, t.u32(e + 8), info, depth + 1); break; // répertoire EXIF
@@ -103,6 +106,7 @@ CameraInfo readTiff(const uint8_t* p, size_t n)
 
 CameraInfo readCameraInfo(const uint8_t* p, size_t n)
 {
+    if (n >= 6 && std::memcmp(p, "Exif\0\0", 6) == 0) return readTiff(p + 6, n - 6);
     if (n >= 4 && ((p[0] == 'I' && p[1] == 'I') || (p[0] == 'M' && p[1] == 'M'))) return readTiff(p, n);
     if (n < 4 || p[0] != 0xFF || p[1] != 0xD8) return {};
     // JPEG : segments jusqu'au début de l'image ; APP1 « Exif\0\0 » porte un bloc TIFF

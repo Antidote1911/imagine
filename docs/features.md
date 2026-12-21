@@ -1163,7 +1163,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Layers panel shows a Paint.NET-specific mode when the selected layer uses it. The `.imagine`
   format keeps all of them. OpenRaster preserves Reflect, Glow and Negation. When saving a PSD or PSB,
   Imagine warns you about modes with no equivalent and saves them as Normal.
-- Opens the formats Qt can read and saves PNG, JPEG, WebP, TIFF and BMP.
+- Opens the formats Qt can read and saves PNG, JPEG, TIFF and BMP.
+- Imagine opens and saves **WebP** files even when the Qt WebP plugin is missing. It reads EXIF
+  orientation, transparency and embedded ICC profiles. To load each frame of an animated WebP into
+  a separate layer, use **File › Import › Video Frames to Layers**.
 - Large sequential JPEGs load in bands directly into layer tiles to reduce memory use.
   Progressive JPEGs and images that need EXIF orientation correction use the Qt reader.
 - HEIF, HEIC and AVIF import opens the primary image with its transparency and ICC profile. The editor
