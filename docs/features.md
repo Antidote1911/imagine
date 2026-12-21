@@ -916,9 +916,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   channel and highlights local differences using the selected edge width and brightness.
   Watercolor starts with Dry Brush colors. Brush Detail and Texture control how much color
   the brush deposits. Each step of Shadow Intensity raises the black point by eight percentiles.
-  Fresco and Watercolor set contrast across the entire image, even without pure black or white.
-  Texturizer and Conté Crayon share four procedural
-  textures. Their grain can differ from Photoshop’s.
+  Fresco emphasizes edges while retaining the original hue and saturation at each pixel.
+  Both filters set contrast across the entire image, even without pure black or white.
+  Texturizer and Conté Crayon share four procedural textures. Their grain can differ from Photoshop’s.
   Rough Pastels lays strokes on one side of the surface relief. Zero relief leaves the image
   unchanged. Underpainting blends colors and reveals texture according to local contrast.
   Plastic Wrap centers the reflection on the document and bends it as tones change.

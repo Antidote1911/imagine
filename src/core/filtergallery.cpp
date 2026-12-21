@@ -1043,12 +1043,12 @@ std::vector<uint8_t> rankPlane(const Win& win, size_t channel, int side, int ran
     return squareRank(first, w, h, side, secondRank);
 }
 
-// Aquarelle reprend le dépôt de Pinceau à sec sur deux couronnes
-// supplémentaires. La teinte vient du dépôt, ombres comprises.
-template <class Write> void brushPigment(const Win& win, const Effect& e, int margin, Write write)
+// Le choix du côté clair se fait sur un seul plan. Pinceau à sec et
+// Aquarelle déposent ensuite les trois canaux, Fresque la valeur seule.
+template <class Read, class Write>
+void brushPigment(const Effect& e, int w, int h, int channels, Read read, Write write)
 {
     const bool wash = e.filter == Watercolor;
-    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
     const int size = wash ? 7 : 5 + toInt(std::round(e.get("brushSize")));
     const int detail = toInt(std::round(e.get("brushDetail"))) - (wash ? 1 : 0);
     const int side = 15 - detail;
@@ -1060,24 +1060,31 @@ template <class Write> void brushPigment(const Win& win, const Effect& e, int ma
     const int texture = toInt(std::round(e.get("texture")));
     const auto ranks = texture == 1 ? fine[detail] : texture == 2 ? coarse[detail] : Ranks{0, side * side - 1};
 
-    // La taille choisit le côté clair ou sombre une seule fois pour les
-    // trois canaux. L'égalité conserve le côté sombre, même en aplat.
+    // L'égalité entre médiane et moyenne conserve le côté sombre.
     std::vector<uint8_t> light(static_cast<size_t>(w) * h);
     const int n = size * size;
-    squareHistogram(paddedPlane(win, size, margin, sketchTone), w, h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
+    squareHistogram(read(size, -1), w, h, size, [&](size_t i, const StrokeHistogram& hist, int sum) {
         light[i] = hist.select((n - 1) / 2) * n > sum;
     });
-    for (size_t c = 0; c < 3; ++c) {
-        const auto src = paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[c]); });
-        squareHistogram(src, w, h, side, [&](size_t i, const StrokeHistogram& hist, int) {
+    for (int c = 0; c < channels; ++c) {
+        squareHistogram(read(side, c), w, h, side, [&](size_t i, const StrokeHistogram& hist, int) {
             write(i, c, static_cast<uint8_t>(hist.select(light[i] ? ranks.high : ranks.low)));
         });
     }
 }
 
+template <class Write> void colorPigment(const Win& win, const Effect& e, int margin, Write write)
+{
+    const auto read = [&](int side, int channel) {
+        if (channel < 0) return paddedPlane(win, side, margin, sketchTone);
+        return paddedPlane(win, side, margin, [=](const Px& p) { return strokeByte(p[channel]); });
+    };
+    brushPigment(e, win.w + 2 * margin, win.h + 2 * margin, 3, read, write);
+}
+
 void dryBrush(Win& win, const Effect& e)
 {
-    brushPigment(win, e, 0, [&](size_t i, size_t c, uint8_t v) { win.c[i][c] = static_cast<float>(v) / 255; });
+    colorPigment(win, e, 0, [&](size_t i, size_t c, uint8_t v) { win.c[i][c] = static_cast<float>(v) / 255; });
 }
 
 // La brosse simple retient les tons clairs du voisinage. La taille
@@ -1757,11 +1764,55 @@ void posterEdges(Win& win, const Effect& e)
     });
 }
 
+// Le minimum sur 2 × 2 relit la ligne du haut et la colonne de gauche.
+// Accentuer ces deux voisins sur la source prolongée avant de recadrer.
+std::vector<uint8_t> frescoShade(const Win& win)
+{
+    const int stride = win.w + 3;
+    const auto src = paddedPlane(win, 4, 0, strokeValue);
+    std::vector<uint8_t> sharp(static_cast<size_t>(win.w + 1) * (win.h + 1));
+    parallelFor(static_cast<size_t>(win.h + 1), [&](size_t y) {
+        for (int x = 0; x <= win.w; ++x) {
+            const size_t j = (y + 1) * stride + x + 1;
+            const int d = 4 * src[j] - src[j - 1] - src[j + 1] - src[j - stride] - src[j + stride];
+            sharp[y * (win.w + 1) + x] = static_cast<uint8_t>(std::clamp(src[j] + 3 * d, 0, 255));
+        }
+    });
+    return squareRank(sharp, win.w, win.h, 2, 0);
+}
+
+void fresco(Win& win, const Effect& e)
+{
+    // Mesurer le contraste sur la seule partie visible. Prolonger ensuite
+    // les tons corrigés pour le lissage et les deux fenêtres du pinceau.
+    const auto shade = frescoShade(win);
+    const auto levels = toneRamp(shade, [](uint8_t v) { return v; }, 20, 20);
+    constexpr int pad = 7; // diamètre maximal de 15 pixels
+    const int w = win.w + 2 * pad, h = win.h + 2 * pad;
+    std::vector<float> blurred(static_cast<size_t>(w) * h);
+    parallelFor(static_cast<size_t>(h), [&](size_t y) {
+        const auto* row = shade.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - pad, 0, win.h - 1)) * win.w;
+        for (int x = 0; x < w; ++x) blurred[y * w + x] = levels[row[std::clamp(x - pad, 0, win.w - 1)]];
+    });
+    squareAverage(blurred, w, h, 5, 1);
+    const auto read = [&](int side, int) {
+        const int stride = win.w + side - 1, rows = win.h + side - 1;
+        const int offset = pad - side / 2;
+        std::vector<uint8_t> plane(static_cast<size_t>(stride) * rows);
+        parallelFor(static_cast<size_t>(rows), [&](size_t y) {
+            const auto* row = blurred.data() + (y + offset) * w + offset;
+            for (int x = 0; x < stride; ++x) plane[y * stride + x] = static_cast<uint8_t>(row[x]);
+        });
+        return plane;
+    };
+    brushPigment(e, win.w, win.h, 1, read, [&](size_t i, int, uint8_t v) { win.c[i] = galleryTint(win.c[i], v); });
+}
+
 void watercolor(Win& win, const Effect& e)
 {
     const int w = win.w + 4, h = win.h + 4;
     std::vector<uint8_t> value(static_cast<size_t>(w) * h);
-    brushPigment(win, e, 2, [&](size_t i, size_t c, uint8_t v) {
+    colorPigment(win, e, 2, [&](size_t i, size_t c, uint8_t v) {
         value[i] = std::max(value[i], v);
         const size_t x = i % w, y = i / w;
         if (x >= 2 && x < static_cast<size_t>(w - 2) && y >= 2 && y < static_cast<size_t>(h - 2))
@@ -2853,7 +2904,10 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         break;
     }
     case Underpainting: underpainting(win, e); break;
-    case Fresco: paintStrokes(win, e); break;
+    case Fresco:
+        if (sample == SampleType::U8) fresco(win, e);
+        else paintStrokes(win, e);
+        break;
     case Watercolor:
         if (sample == SampleType::U8) watercolor(win, e);
         else paintStrokes(win, e);

@@ -139,6 +139,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Aquarelle. Les ombres suivent les détails fins jusqu’aux bords du document.
       Les 774 comparaisons de la série 25 correspondent à Photoshop au pixel près.
 
+- [x] Fresque. Les contrastes sont mesurés avant le lissage et la couleur reste celle
+      du pixel d’origine. Les 750 rendus de la série 25 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2782,23 +2785,27 @@ et 255 sur les transitions de Chrome.
 mires de la série 19 reçoivent chacune 63 réglages d’Aquarelle et 50 de Fresque. Les
 bandes, les formes sur fond gris et les variations d’un niveau isolent les détails fins.
 Le témoin et le carré passent aussi par les 14 détails d’Aquarelle avec les trois textures,
-ombres à zéro. Certaines combinaisons sont ainsi vérifiées dans deux sessions distinctes.
+ombres à zéro, et 48 réglages de Fresque. Deux autres mires de 59 réglages de Fresque
+isolent les pentes, les impulsions et les diagonales. Le noir et le blanc couvrent chacun
+au moins un quart de ces deux mires afin de neutraliser la correction de contraste.
+Certaines combinaisons sont vérifiées dans deux sessions distinctes.
 
 ```bash
 banc="$outil/mesures/lavis"
-for essai in gamme formes extras
+for essai in gamme formes extras variations
 do
     lanceur="$banc/banc"
     mires="rvb transitions textures rampe coins temoin carre gris seuils obliques"
     case "$essai" in
         formes) lanceur="$banc/formes/banc"; mires="fond bandes dependance" ;;
         extras) lanceur="$banc/extras/banc"; mires="temoin carre" ;;
+        variations) lanceur="$banc/variations/banc"; mires="pigment nuance" ;;
     esac
     for mire in $mires
     do
         case "$mire" in
             temoin|carre|gris|seuils|obliques) source="$outil/mesures/encres/$mire.png" ;;
-            fond|bandes|dependance) source="$banc/$mire.png" ;;
+            fond|bandes|dependance|pigment|nuance) source="$banc/$mire.png" ;;
             *) source="$sortie/craie-$mire/original.png" ;;
         esac
         cible="$sortie/lavis-$essai-$mire"
@@ -2820,6 +2827,15 @@ dans `3d536d7` à zéro. Les 774 comparaisons RVB 8 bits et les 218 contrôles d
 son rendu en .imagine, PSD et PSB après passage des ombres de 1 à 5. Le retour à 1
 dans Photoshop retrouve l’image initiale.
 
+Fresque accentue les écarts avec les quatre voisins directs et retient le minimum sur
+2 × 2 pixels. Les deux seuils de contraste écartent chacun 20 % des valeurs de la partie
+visible. Le lissage sur 5 × 5 précède le dépôt de Pinceau à sec. Seule la valeur change,
+la teinte et la saturation proviennent du pixel d’origine. L’écart moyen par canal sur
+les cinq grandes mires passe de 14,25 sur 255 dans `2f4420f` à zéro. Les 750 rendus RVB
+8 bits sont identiques au pixel près, y compris les coins du carré de 20 × 20.
+Le PSD dynamique de la série 8 conserve le détail réglé à 4 en .imagine, PSD et PSB.
+En revenant à 8 dans Photoshop, le PNG et le composite retrouvent l’image initiale.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2838,7 +2854,7 @@ dans Photoshop retrouve l’image initiale.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture.
-- [ ] Contrôler les tons de Fresque sur les détails fins.
+- [x] Fresque. Les aplats, les diagonales et les détails fins sont vérifiés en série 25.
 - [x] Aquarelle. Les ombres et la couleur des détails fins sont vérifiées en série 25.
 - [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
 - [x] Fusain et Crayon de couleur. Le grain et la pression sont vérifiés en série 22.

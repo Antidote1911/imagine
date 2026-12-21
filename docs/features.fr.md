@@ -998,9 +998,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   puis éclaire les écarts locaux selon la largeur et la luminosité choisies.
   Aquarelle reprend les couleurs de Pinceau à sec. Détail et Texture règlent le dépôt de
   couleur. Chaque cran d’intensité des ombres place le point noir huit centiles plus haut.
-  Fresque et Aquarelle ajustent le contraste sur toute l’image, même sans noir ni blanc.
-  Placage de texture et Crayon
-  Conté partagent quatre reliefs calculés par Imagine. Leur grain peut différer de celui de Photoshop.
+  Fresque accentue les contours tout en conservant la teinte et la saturation du pixel
+  d’origine. Les deux filtres règlent le contraste sur toute l’image, même sans noir ni blanc.
+  Placage de texture et Crayon Conté partagent quatre reliefs calculés par Imagine.
+  Leur grain peut différer de celui de Photoshop.
   Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
   Sous-couche mélange les couleurs et laisse apparaître la texture selon le contraste local.
   Emballage plastique centre son reflet sur le document et le déforme suivant les variations de ton.
