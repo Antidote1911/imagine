@@ -21909,6 +21909,18 @@ void testFilterGallery()
         fresco.set("texture", 3);
         CHECK((strokes(fresco)(14, 22) == std::array{255, 202, 88}));
 
+        auto base = g::makeEffect(g::find("underpainting"));
+        base.set("relief", 0);
+        const auto coat = strokes(base);
+        CHECK((coat(0, 14) == std::array{126, 175, 51}));
+        CHECK((coat(15, 12) == std::array{158, 165, 204}));
+        base.set("brushSize", 0);
+        base.set("textureCoverage", 0);
+        CHECK((strokes(base)(14, 22) == std::array{231, 203, 154}));
+        base.set("brushSize", 40);
+        base.set("textureCoverage", 40);
+        CHECK((strokes(base)(0, 0) == std::array{45, 104, 34}));
+
         auto conte = g::makeEffect(g::find("conteCrayon"));
         conte.set("relief", 0);
         const auto chalk = strokes(conte);
@@ -22827,7 +22839,7 @@ void testFilterGallery()
         for (int x = 0; x < 96; ++x) std::fill_n(&flat[4 * x], 3, x < 48 ? 0.f : 1.f);
         p = flat;
         g::apply({e}, p, 96, 1, 0, 0, {0, 0, 96, 1});
-        CHECK(std::abs(255 * p[4 * 47] - 97) < 3 && std::abs(255 * p[4 * 48] - 156) < 3);
+        CHECK(std::lround(255 * p[4 * 47]) == 97 && std::lround(255 * p[4 * 48]) == 156);
         CHECK(p[4 * 40] > 0.1f && p[4 * 34] == 0);
         e.set("textureCoverage", 0);
         g::apply({e}, flat, 96, 1, 0, 0, {0, 0, 96, 1});
@@ -22893,6 +22905,11 @@ void testFilterGallery()
                 e.set("squareSize", float(size));
                 checkTile(e);
             }
+        }
+        if (e.filter == g::find("underpainting")) {
+            e.set("brushSize", 7);
+            e.set("textureCoverage", 5);
+            checkTile(e);
         }
         if (e.filter == g::find("paintDaubs")) {
             for (int type = 1; type <= 5; ++type) {

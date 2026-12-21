@@ -1221,7 +1221,7 @@ void notePaper(Win& win, const Effect& e)
 // nécessaire, qui est consommée à chaque passage.
 std::vector<uint8_t> localMode(const std::vector<uint8_t>& src, int w, int h, int side)
 {
-    const int stride = w + 2 * (side / 2);
+    const int stride = w + side - 1;
     std::vector<uint8_t> out(static_cast<size_t>(w) * h);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         std::array<int, 256> counts{};
@@ -1253,14 +1253,14 @@ std::vector<uint8_t> localMode(const std::vector<uint8_t>& src, int w, int h, in
 
 // Chaque canal est lu en entier avant sa réécriture. La destination
 // peut donc être la source, ou une fenêtre élargie pour l'adoucissement.
-void averageColors(const Win& win, Win& color, int size)
+void averageColors(const Win& win, Win& color, int size, int passes = 1)
 {
     std::vector<float> channel(color.c.size());
     for (size_t c = 0; c < 3; ++c) {
         each(color, [&](size_t i, int x, int y) {
             channel[i] = static_cast<float>(strokeByte(win.at(x, y)[c]));
         });
-        squareAverage(channel, color.w, color.h, size, 1);
+        squareAverage(channel, color.w, color.h, size, passes);
         for (size_t i = 0; i < channel.size(); ++i) color.c[i][c] = channel[i] / 255;
     }
 }
@@ -1271,18 +1271,11 @@ void paletteKnife(Win& win, const Effect& e)
     const int passes = 4 - toInt(std::round(e.get("strokeDetail")));
     const int softness = toInt(std::round(e.get("softness")));
     const int margin = softness > 0 ? 1 : 0;
-    int pad = passes * (size / 2) + margin;
-    int w = win.w + 2 * pad, h = win.h + 2 * pad;
-    std::vector<uint8_t> value(static_cast<size_t>(w) * h);
-    parallelFor(static_cast<size_t>(h), [&](size_t y) {
-        for (int x = 0; x < w; ++x)
-            value[y * w + x] = static_cast<uint8_t>(strokeValue(win.at(win.x0 + x - pad, win.y0 + static_cast<int>(y) - pad)));
-    });
-    for (int pass = 0; pass < passes && size > 1; ++pass) {
-        pad -= size / 2;
-        w = win.w + 2 * pad;
-        h = win.h + 2 * pad;
-        value = localMode(value, w, h, size);
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    auto value = paddedPlane(win, size, margin, strokeValue, passes);
+    for (int pass = passes - 1; pass >= 0 && size > 1; --pass) {
+        const int extra = pass * (size - 1);
+        value = localMode(value, w + extra, h + extra, size);
     }
     // La couleur provient d'une seule moyenne des canaux de la source,
     // quel que soit le nombre de passages sur la valeur.
@@ -2165,15 +2158,39 @@ void roughPastels(Win& win, const Effect& e)
     });
 }
 
-// La sous-couche étale les couleurs, mais conserve les variations de
-// valeur des zones lisses. Dans les détails, le contraste local dose à la
-// fois le mélange de valeurs et la part de toile qui transparaît.
-int coverageRadius(const Effect& e) { return 4 + toInt(std::round(e.get("textureCoverage") / 2)); }
+int underpaintingBrush(const Effect& e) { return 9 + toInt(std::round(e.get("brushSize"))); }
+int coverageSide(const Effect& e) { return 9 + toInt(std::round(e.get("textureCoverage"))); }
 
+// Le pinceau dépose la valeur la plus fréquente. Sa différence avec la
+// moyenne locale règle la part de toile visible, avant ajout du relief.
+// La teinte dépend seulement de deux lissages de la source en couleur.
 void underpainting(Win& win, const Effect& e)
 {
+    const int brush = underpaintingBrush(e), coverage = coverageSide(e);
+    const int pad = coverage / 2, w = win.w + 2 * pad, h = win.h + 2 * pad;
+    const auto paint = localMode(paddedPlane(win, brush, pad, strokeValue), w, h, brush);
+    std::vector<float> mean(paint.begin(), paint.end());
+    squareAverage(mean, w, h, coverage, 1);
+
+    Win color{win.x0 - 4, win.y0 - 4, win.w + 8, win.h + 8, {}};
+    color.c.resize(static_cast<size_t>(color.w) * color.h);
+    averageColors(win, color, 9, 2);
     const GalleryRelief relief(e);
-    const int radius = coverageRadius(e);
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + pad) * w + (x - win.x0 + pad);
+        const int tone = toInt(mean[j]);
+        const int amount = std::min(204, 8 * std::abs(tone - paint[j]));
+        const int paper = std::clamp(tone + toInt(std::round(relief(x, y))), 0, 255);
+        const int value = ((255 - amount) * paint[j] + amount * paper) / 255;
+        win.c[i] = galleryTint(color.at(x, y), value);
+    });
+}
+
+// En haute profondeur, conserver les nuances entre deux niveaux 8 bits.
+void underpaintingFloat(Win& win, const Effect& e)
+{
+    const GalleryRelief relief(e);
+    const int radius = coverageSide(e) / 2;
     const float brush = 4 + e.get("brushSize") / 2;
     const auto value = [](const Px& p) { return std::max({p[0], p[1], p[2]}); };
     auto base = win.c;
@@ -2839,7 +2856,7 @@ int reach(const std::vector<Effect>& effects)
         case PosterEdges: return 1 << 20; // seuil des contours sur toute l'image
         case SmudgeStick: r = toInt(g("strokeLength") * 1.5f) + 2; break;
         case Sponge: r = kuwaharaReach(1 + toSize(g("brushSize"))); break;
-        case Underpainting: r = std::max(7, coverageRadius(e)); break;
+        case Underpainting: r = underpaintingBrush(e) / 2 + coverageSide(e) / 2; break;
         case Fresco:
         case Watercolor: return 1 << 20; // contraste sur toute l'image
         case AngledStrokes: r = toInt(std::round(g("strokeLength"))) / 2 + 2; break;
@@ -2920,7 +2937,10 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds, SampleType sampl
         });
         break;
     }
-    case Underpainting: underpainting(win, e); break;
+    case Underpainting:
+        if (sample == SampleType::U8) underpainting(win, e);
+        else underpaintingFloat(win, e);
+        break;
     case Fresco:
         if (sample == SampleType::U8) fresco(win, e);
         else paintStrokes(win, e);

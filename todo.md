@@ -2955,6 +2955,18 @@ Après modification du premier niveau, le filtre reste éditable dans les trois
 formats. Dans Photoshop, rétablir sa valeur initiale redonne le PNG témoin et
 le composite du PSD au pixel près.
 
+**Série 27, Sous-couche.** Le ton le plus fréquent du pinceau l’emporte, avec priorité
+au plus sombre en cas d’égalité. L’écart entre ce ton et la moyenne sur la zone de
+couverture dose le papier texturé. La teinte vient de deux moyennes successives
+sur 9 × 9. Les marges prolongent les pixels de la source avant les deux opérations.
+Les 205 rendus RVB 8 bits sans relief passent de 7,71 à 0 sur 255. Les 99 essais
+sur les onze mires de formes sont également exacts. Avec relief, les 80 rendus
+progressent de 18,39 à 12,82 en moyenne. L’écart des histogrammes baisse de 3,33
+à 1,70, avec 17 hausses. Les 210 rendus de Couteau à palette restent exacts après
+la mise en commun du calcul des marges. La taille du pinceau reste modifiable en
+`.imagine`, PSD et PSB. Rétablir sa valeur initiale dans Photoshop reproduit le PNG
+témoin et le composite du PSD au pixel près.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2968,8 +2980,8 @@ le composite du PSD au pixel près.
 - [x] Réticulation avec grain. Les tons aux niveaux 0 et 25 et le contraste des grains sont
       vérifiés en série 26.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
-- [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
-      surtout avec un pinceau large.
+- [x] Sous-couche. Les couleurs, les grandes brosses et la couverture sont vérifiées en série 27.
+- [ ] Sur les textures fines, affiner le grain de Pastels.
 - [x] Bas-relief et Emballage plastique. Les arrondis près des bords et les petits formats
       sont vérifiés en série 21.
 - [x] Contour encré. Le changement de diagonale et les seuils de contraste sont vérifiés en série 19.

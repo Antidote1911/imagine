@@ -1005,7 +1005,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Placage de texture et Crayon Conté partagent quatre reliefs calculés par Imagine.
   Leur grain peut différer de celui de Photoshop.
   Pastels dépose les traits sur une face du relief et laisse l’image intacte avec un relief nul.
-  Sous-couche mélange les couleurs et laisse apparaître la texture selon le contraste local.
+  Dans Sous-couche en RVB 8 bits, le pinceau retient le ton le plus fréquent.
+  La couverture détermine la zone de comparaison avec les tons voisins. Plus le ton
+  choisi s’écarte de leur moyenne, plus le papier est visible. Un aplat reste uni.
   Emballage plastique centre son reflet sur le document et le déforme suivant les variations de ton.
   Le lissage adoucit le reflet avant que l’intensité règle son opacité.
   Dans Néon, une taille négative inverse les tons. La lueur se diffuse entre les couleurs de premier

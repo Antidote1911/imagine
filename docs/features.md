@@ -921,7 +921,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Both filters set contrast across the entire image, even without pure black or white.
   Texturizer and Conté Crayon share four procedural textures. Their grain can differ from Photoshop’s.
   Rough Pastels lays strokes on one side of the surface relief. Zero relief leaves the image
-  unchanged. Underpainting blends colors and reveals texture according to local contrast.
+  unchanged. In 8-bit RGB, Underpainting picks the most frequent tone under the brush.
+  Texture Coverage controls the area used to compare that tone with its surroundings.
+  The farther it falls from the local average, the more paper shows through. Solid colors
+  stay flat.
   Plastic Wrap centers the reflection on the document and bends it as tones change.
   Smoothness softens the reflection before Highlight Strength sets its opacity.
   In Neon Glow, a negative size inverts the tones. The glow spreads between the foreground and
