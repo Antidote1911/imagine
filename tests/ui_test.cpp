@@ -6776,6 +6776,93 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
     }
 
+    void curvaturePen()
+    {
+        MainWindow w;
+        w.resize(1430, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(320, 220, true);
+        auto* s = c->session();
+        c->zoomActual();
+        c->centerOn({160, 110});
+        w.setTool(Tool::CurvaturePen);
+        w.tools().penShape = false;
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y) { QTest::mouseClick(c, Qt::LeftButton, {}, at(x, y)); };
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QTest::mouseMove(c, b);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        };
+        const auto path = [&]() -> const img::Path& { return s->paths().front().path; };
+        click(20, 150);
+        click(100, 40);
+        click(180, 150);
+        click(260, 60);
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto start = path().subpaths.front().knots;
+        QCOMPARE(start.size(), size_t(4));
+        const auto checkEnd = [](img::PathPoint p, img::PathPoint h, img::PathPoint aim, img::PathPoint next) {
+            const double x = h.x - p.x, y = h.y - p.y;
+            QVERIFY(std::abs(std::hypot(x, y) * 3 - std::hypot(next.x - p.x, next.y - p.y)) < 1e-8);
+            QVERIFY(std::abs(x * (aim.y - p.y) - y * (aim.x - p.x)) < 1e-8);
+            QVERIFY(x * (aim.x - p.x) + y * (aim.y - p.y) > 0);
+        };
+        checkEnd(start[0].anchor, start[0].out, start[1].in, start[1].anchor);
+        checkEnd(start[3].anchor, start[3].in, start[2].out, start[2].anchor);
+        QCOMPARE(start[0].in, start[0].anchor);
+        QCOMPARE(start[3].out, start[3].anchor);
+        drag(at(260, 60), at(250, 70));
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(4));
+        QCOMPARE(path().subpaths.front().knots[3].anchor, (img::PathPoint{250, 70}));
+        QVERIFY(path().subpaths.front().knots[2].in != start[2].in);
+        click(20, 150);
+        QVERIFY(path().subpaths.front().closed);
+        const auto loop = path();
+        const int before = s->history().index();
+        drag(at(100, 40), at(90, 30));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        const auto& moved = path().subpaths.front().knots;
+        QCOMPARE(moved[1].anchor, (img::PathPoint{90, 30}));
+        QVERIFY(moved[0].out != loop.subpaths.front().knots[0].out);
+        QVERIFY(moved[2].in != loop.subpaths.front().knots[2].in);
+        s->undo();
+        QVERIFY(path() == loop);
+        // Ctrl active temporairement la Sélection directe. Les tangentes des voisins restent en place.
+        QTest::mousePress(c, Qt::LeftButton, Qt::ControlModifier, at(100, 40));
+        QTest::mouseMove(c, at(90, 30));
+        QTest::mouseRelease(c, Qt::LeftButton, {}, at(90, 30));
+        const auto& direct = path().subpaths.front().knots;
+        QCOMPARE(direct[1].anchor, (img::PathPoint{90, 30}));
+        QCOMPARE(direct[0].out, loop.subpaths.front().knots[0].out);
+        QCOMPARE(direct[2].in, loop.subpaths.front().knots[2].in);
+        s->undo();
+        QVERIFY(path() == loop);
+        QTest::mouseDClick(c, Qt::LeftButton, {}, at(100, 40));
+        const auto& corner = path().subpaths.front().knots[1];
+        QVERIFY(!corner.smooth && corner.in == corner.anchor && corner.out == corner.anchor);
+        QTest::mouseDClick(c, Qt::LeftButton, {}, at(100, 40));
+        QVERIFY(path() == loop);
+        // Une arête droite d’un tracé terminé reçoit un seul point, déplaçable pendant le même geste.
+        auto* square = s->pathAt(s->activePath());
+        QVERIFY(square);
+        *square = img::rectShape(40, 40, 120, 120);
+        s->pathEdited(QStringLiteral("Carré"));
+        const int add = s->history().index();
+        drag(at(100, 40), at(100, 10));
+        QCOMPARE(s->history().index(), add + 1);
+        QCOMPARE(path().subpaths.size(), size_t(1));
+        const auto& split = path().subpaths.front().knots;
+        QCOMPARE(split.size(), size_t(5));
+        QVERIFY(std::abs(split[1].anchor.x - 100) < 0.1);
+        QVERIFY(std::abs(split[1].anchor.y - 10) < 0.1);
+        QCOMPARE(split[2].anchor, (img::PathPoint{160, 40}));
+        s->undo();
+        QCOMPARE(path().subpaths.front().knots.size(), size_t(4));
+    }
+
     void magneticPen()
     {
         MainWindow w;

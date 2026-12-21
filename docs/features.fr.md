@@ -1342,6 +1342,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Choisissez parmi 17 outils de peinture et de retouche, chacun avec ses propres réglages.
   « Simuler la pression » fait varier la pression de zéro aux extrémités à son maximum au milieu de chaque sous-tracé.
   Une seule annulation retire tous les contours de l’opération.
+- Avec la **Plume de courbure**, faites glisser un point pour ajuster la courbe. Maintenez Ctrl
+  pour déplacer le point sans recalculer les tangentes voisines. Un double-clic sur un point
+  le transforme en sommet ou en point lisse. Cliquez sur un segment d’un tracé terminé pour
+  y ajouter un point et faites-le glisser dans le même geste.
 - Avec la **Plume libre**, cochez **Magnétique** et cliquez près d’un bord. Suivez-le avec le
   pointeur et cliquez pour fixer des points. Entrée termine un tracé ouvert. Cliquez sur le premier
   point ou double-cliquez pour fermer le tracé. Alt + double-clic le ferme par une droite.

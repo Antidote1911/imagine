@@ -1200,7 +1200,6 @@ private:
     QString pathLabel_;
     bool pathNewKnot_ = false, pathMoved_ = false, pathDuplicate_ = false;
     std::vector<img::PathPoint> freeform_;
-    std::vector<bool> curvatureCorner_; // Plume de courbure : points posés en sommet
     PathGrab pathHit(QPointF pos, bool handles) const;
     img::Path* currentPath() const;
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);

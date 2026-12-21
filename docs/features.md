@@ -1224,6 +1224,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - In the Paths panel, the stroke button uses the Brush. Alt-click to open Stroke Path and choose from 17 painting
   and retouching tools, each with its own settings. Simulate Pressure increases pressure from zero to full at the
   midpoint of each subpath and reduces it back to zero at the end. Undo removes all the strokes in one step.
+- With the **Curvature Pen**, drag an anchor to reshape the curve. Hold Ctrl to move it
+  without recalculating the neighbouring handles. Double-click an anchor to switch between
+  a corner and a smooth point. Click a segment of a finished path to add an anchor and drag
+  it into place in the same gesture.
 - With the **Freeform Pen**, enable **Magnetic** and click near an edge. Follow the edge with
   the pointer and click to pin points. Press Enter to finish an open path. Click the first point
   or double-click to close the path. Alt-double-click closes it with a straight line. Backspace

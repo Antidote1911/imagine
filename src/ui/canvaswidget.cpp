@@ -6367,6 +6367,29 @@ void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
         commitCrop();       // double-clic dans le cadre : valider
         return;
     }
+    if (e->button() == Qt::LeftButton && tools_->tool == Tool::CurvaturePen && !isTransforming() && showTargetPath_ &&
+        !(e->modifiers() & Qt::ControlModifier)) {
+        const auto g = pathHit(unrotate(e->position()), false);
+        if (g.part == 0) {
+            const QString label = tr("Convertir le point d'ancrage");
+            if (!liveShapeEditAllowed(label)) return;
+            auto* path = currentPath();
+            if (!path || g.sub >= static_cast<int>(path->subpaths.size())) return;
+            auto& sp = path->subpaths[static_cast<size_t>(g.sub)];
+            if (g.knot >= static_cast<int>(sp.knots.size())) return;
+            dropLiveShape();
+            auto& k = sp.knots[static_cast<size_t>(g.knot)];
+            if (k.smooth) k = img::Knot::corner(k.anchor.x, k.anchor.y);
+            else k.smooth = true;
+            updateCurvature(sp);
+            pathSel_ = {{g.sub, g.knot}};
+            drag_ = Drag::None;
+            session_->pathEdited(label);
+            emit pathSelectionChanged();
+            update();
+            return;
+        }
+    }
     // Le premier clic du double-clic a déjà posé le sommet
     if (e->button() == Qt::LeftButton && polygon_) closePolygon(e->modifiers() & Qt::AltModifier);
     else mousePressEvent(e);
@@ -6903,7 +6926,6 @@ void CanvasWidget::endPath()
 {
     if (penSub_ < 0 && freeform_.empty()) return;
     penSub_ = -1;
-    curvatureCorner_.clear();
     update();
 }
 
@@ -7213,27 +7235,34 @@ bool CanvasWidget::deleteSelectedPathParts()
     return true;
 }
 
-// Plume de courbure : la courbe passe par les points posés ; chaque point lisse reçoit des tangentes parallèles à
-// la corde de ses voisins (au tiers des segments), un sommet garde des segments droits
+// Plume de courbure (PhotoCraft, vector/edit.rs). Conserver les tangentes des sommets déjà édités.
+// Chaque point lisse prend la direction de la corde voisine, avec une longueur propre à chaque côté.
 void CanvasWidget::updateCurvature(img::Subpath& s)
 {
-    const size_t n = s.knots.size();
-    curvatureCorner_.resize(n, false);
+    auto& knots = s.knots;
+    const size_t n = knots.size();
+    const auto distance = [](img::PathPoint a, img::PathPoint b) { return std::hypot(b.x - a.x, b.y - a.y); };
+    const auto handle = [&](img::PathPoint anchor, img::PathPoint a, img::PathPoint b, double length) {
+        const double norm = distance(a, b);
+        if (norm < 1e-12) return anchor;
+        return img::PathPoint{anchor.x + (b.x - a.x) / norm * length, anchor.y + (b.y - a.y) / norm * length};
+    };
     for (size_t i = 0; i < n; ++i) {
-        img::Knot& k = s.knots[i];
-        const bool hasPrev = s.closed || i > 0, hasNext = s.closed || i + 1 < n;
-        if (curvatureCorner_[i] || !hasPrev || !hasNext || n < 3) {
-            k.in = k.out = k.anchor;
-            k.smooth = false;
-            continue;
-        }
-        const img::PathPoint a = s.knots[(i + n - 1) % n].anchor, b = s.knots[(i + 1) % n].anchor;
-        const double dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
-        if (len < 1e-9) continue;
-        const double lin = std::hypot(k.anchor.x - a.x, k.anchor.y - a.y) / 3, lout = std::hypot(b.x - k.anchor.x, b.y - k.anchor.y) / 3;
-        k.in = {k.anchor.x - dx / len * lin, k.anchor.y - dy / len * lin};
-        k.out = {k.anchor.x + dx / len * lout, k.anchor.y + dy / len * lout};
-        k.smooth = true;
+        auto& k = knots[i];
+        if (!k.smooth) continue;
+        k.in = k.out = k.anchor;
+        if (n < 3 || (!s.closed && (i == 0 || i + 1 == n))) continue;
+        const auto prev = knots[(i + n - 1) % n].anchor, next = knots[(i + 1) % n].anchor;
+        const auto from = distance(prev, next) < 1e-12 ? k.anchor : prev;
+        k.in = handle(k.anchor, next, from, distance(prev, k.anchor) / 3);
+        k.out = handle(k.anchor, from, next, distance(k.anchor, next) / 3);
+    }
+    // Une extrémité vise la tangente la plus proche du point voisin.
+    if (!s.closed && n >= 3) {
+        auto& first = knots.front();
+        auto& last = knots.back();
+        if (first.smooth) first.out = handle(first.anchor, first.anchor, knots[1].in, distance(first.anchor, knots[1].anchor) / 3);
+        if (last.smooth) last.in = handle(last.anchor, last.anchor, knots[n - 2].out, distance(last.anchor, knots[n - 2].anchor) / 3);
     }
 }
 
@@ -7316,6 +7345,39 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         return;
     }
 
+    if (tool == Tool::CurvaturePen && p && showTargetPath_) {
+        const PathGrab g = pathHit(pos, false);
+        const bool close = g.knot == 0 && g.sub == penSub_ && g.part == 0 &&
+                           p->subpaths[static_cast<size_t>(g.sub)].knots.size() >= 2;
+        if (g.part == 0 && !close) {
+            // Le déplacement d’un ancrage existant ne doit pas ajouter un point.
+            pathGrab_ = g;
+            pathSel_ = {{g.sub, g.knot}};
+            pathLabel_ = tr("Faire glisser le point d'ancrage");
+            pathLiveAsk_ = editingLiveShape();
+            update();
+            return;
+        }
+        if (g.part == 4 && penSub_ < 0) {
+            drag_ = Drag::None;
+            if (!liveShapeEditAllowed(tr("Ajouter un point d'ancrage"))) return;
+            p = currentPath();
+            if (!p || g.sub >= static_cast<int>(p->subpaths.size())) return;
+            dropLiveShape();
+            auto& sp = p->subpaths[static_cast<size_t>(g.sub)];
+            const auto idx = img::insertKnot(sp, static_cast<size_t>(g.knot), g.t);
+            pathGrab_ = {g.sub, static_cast<int>(idx), 0};
+            pathSel_ = {{g.sub, pathGrab_.knot}};
+            pathStart_ = *p;
+            pathMoved_ = true;
+            drag_ = Drag::PathEdit;
+            pathLabel_ = tr("Ajouter un point d'ancrage");
+            session_->pathEdited(pathLabel_, false);
+            update();
+            return;
+        }
+    }
+
     if (tool == Tool::ConvertPoint) {
         const PathGrab g = pathHit(pos, true);
         if (g.part < 0 || g.part == 4) {
@@ -7394,7 +7456,6 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
             pathLabel_ = tr("Fermer le tracé");
             pathMoved_ = true; // la fermeture compte même sans glisser
             penSub_ = -1;
-            curvatureCorner_.clear();
             session_->pathEdited(pathLabel_, false);
             update();
             return;
@@ -7408,7 +7469,7 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         }
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         if (curvature) {
-            curvatureCorner_.push_back(mods & Qt::AltModifier); // Alt + clic : un sommet
+            s.knots.back().smooth = !(mods & Qt::AltModifier);
             updateCurvature(s);
         }
         pathGrab_ = {penSub_, static_cast<int>(s.knots.size()) - 1, curvature ? 0 : 2};
@@ -7425,7 +7486,6 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         p = session_->pathAt(Session::kLayerPath);
         pathStart_ = img::Path{};
         penSub_ = 0;
-        curvatureCorner_ = {false};
         pathGrab_ = {0, 0, curvature ? 0 : 2};
         pathLabel_ = tr("Nouveau calque de forme");
     } else {
@@ -7438,9 +7498,12 @@ void CanvasWidget::pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers 
         s.knots.push_back(img::Knot::corner(at.x, at.y));
         p->subpaths.push_back(std::move(s));
         penSub_ = static_cast<int>(p->subpaths.size()) - 1;
-        curvatureCorner_ = {false};
         pathGrab_ = {penSub_, 0, curvature ? 0 : 2};
         pathLabel_ = fresh ? tr("Nouveau tracé de travail") : tr("Nouveau point d'ancrage");
+    }
+    if (curvature && p) {
+        if (pathGrab_.knot == 0) p->subpaths[static_cast<size_t>(penSub_)].knots.front().smooth = !(mods & Qt::AltModifier);
+        pathStart_ = *p;
     }
     pathNewKnot_ = !curvature;
     pathMoved_ = true; // un point posé compte même sans glisser
@@ -7529,7 +7592,7 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
         }
         if (extras_.smartGuides && (tools_->tool == Tool::PathSelection || tools_->tool == Tool::DirectSelection))
             pathAlignmentGuides(*p, true);
-        if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0) updateCurvature(s);
+        if (tools_->tool == Tool::CurvaturePen && pathGrab_.part == 0 && !(pressMods_ & Qt::ControlModifier)) updateCurvature(s);
     }
     session_->pathEdited(pathLabel_, false);
     update();
@@ -7637,8 +7700,8 @@ bool CanvasWidget::liveShapeEditAllowed(const QString& title)
     QMessageBox box(QMessageBox::Question, title, tr("Cette opération va transformer une forme dynamique en tracé normal. Continuer ?"),
                     QMessageBox::Yes | QMessageBox::No, this);
     box.setObjectName(QStringLiteral("liveShapePrompt"));
-    box.setButtonText(QMessageBox::Yes, tr("Oui"));
-    box.setButtonText(QMessageBox::No, tr("Non"));
+    box.button(QMessageBox::Yes)->setText(tr("Oui"));
+    box.button(QMessageBox::No)->setText(tr("Non"));
     box.setDefaultButton(QMessageBox::Yes);
     auto* skip = new QCheckBox(tr("Ne plus afficher"));
     box.setCheckBox(skip);

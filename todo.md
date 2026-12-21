@@ -24,12 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Plume de courbure.**
+**Prochain point photo — Plume libre.**
 
-- [ ] Reprendre les tangentes des extrémités ouvertes et la conversion des
-      points par double-clic de PhotoCraft.
+- [ ] Faire coïncider les ancrages d’un tracé à main levée avec ceux de
+      PhotoCraft, y compris les sommets et les extrémités.
 
 ### Depuis la version 0.34.0
+
+- [x] Plume de courbure. Ajustement des extrémités, déplacement d’un point
+      existant et conversion par double-clic. Vérifications en série 136.
 
 - [x] Plume libre. Le mode Magnétique suit les bords de l’image, pour un
       tracé ou une forme. Vérifications en série 135.
@@ -938,9 +941,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Tracés. « Aligner les bords » pour les calques de forme.
 - [x] Plume libre. Mode Magnétique avec largeur, contraste, fréquence et pression.
 - [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
-- [ ] La Plume de courbure place ses tangentes au tiers des cordes (règle
-      estimée) et Alt + clic y pose un sommet. La Plume libre ajuste ses courbes
-      par la méthode de Schneider (PhotoCraft place ses points autrement).
+- [x] Plume de courbure. Tangentes, déplacement et double-clic sur les points.
+- [ ] La Plume libre ajuste ses courbes par la méthode de Schneider.
+      PhotoCraft place ses points autrement.
 - [ ] Outil Plan de travail. Comme dans PhotoCraft, les trois autres options de l’engrenage restent grisées.
 - [ ] Barre des tâches contextuelle (disposition de PhotoCraft) : texte saisi, transformation manuelle, sélection,
       masque de fusion ciblé, recadrage, cadre, calque de forme (rectangle dynamique), calque de remplissage dégradé
@@ -5071,6 +5074,18 @@ Dans les autres cas, la première est la table composite.
 - Essai sur un carré noir en suivant les bords à quatre pixels de distance.
   Contrôle du tracé ouvert, du calque de forme fermé, de la fermeture droite
   avec Alt, des préférences, de l’annulation et de la sélection inchangée.
+
+**Série 136.** Plume de courbure.
+
+- Les deux extrémités d’un tracé ouvert visent les poignées voisines.
+  Un point existant peut être déplacé sans ajouter d’ancrage. La courbe se
+  recalcule autour des points lisses, en préservant les sommets.
+- Le double-clic alterne entre sommet et point lisse. Sur un tracé terminé,
+  cliquer sur un segment puis glisser y insère et déplace un point en une
+  seule étape d’historique.
+- Contrôles sur une courbe ouverte à quatre points, la boucle obtenue en
+  cliquant au départ et un carré terminé. Le test initial reproduisait deux
+  tangentes manquantes et l’ajout d’un cinquième point lors du déplacement.
 
 ### PSD et PSB, ce qui reste
 
