@@ -12,11 +12,17 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -43,6 +49,80 @@ QPushButton* greyed(const QString& text)
     return b;
 }
 
+// Les deux boîtes réservent les deux premières places à Par défaut et Personnalisé.
+// On garde les noms dans les valeurs, car une barre oblique délimite les groupes de QSettings.
+constexpr int kCustom = 1, kFirstSaved = 2;
+
+void presetControls(QDialog& dlg, QVBoxLayout* column, QComboBox* preset, const QString& key,
+                    std::function<QVariantMap()> values, std::function<bool(const QVariantMap&)> valid,
+                    std::function<void(const QVariantMap&)> apply)
+{
+    auto* save = new QPushButton(QObject::tr("Enregistrer le paramètre prédéfini..."));
+    save->setObjectName(QStringLiteral("analysisSavePreset"));
+    auto* remove = new QPushButton(QObject::tr("Supprimer le paramètre prédéfini"));
+    remove->setObjectName(QStringLiteral("analysisDeletePreset"));
+    column->addWidget(save);
+    column->addWidget(remove);
+    column->addStretch(1);
+    const auto current = values();
+    for (const auto& entry : QSettings().value(key).toList()) {
+        auto data = entry.toMap();
+        const auto name = data.take(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty() || preset->findText(name) >= 0 || !valid(data)) continue;
+        preset->addItem(name, data);
+        if (data == current && preset->currentIndex() == kCustom) preset->setCurrentIndex(preset->count() - 1);
+    }
+    const auto persist = [preset, key] {
+        QVariantList entries;
+        for (int i = kFirstSaved; i < preset->count(); ++i) {
+            auto data = preset->itemData(i).toMap();
+            data.insert(QStringLiteral("name"), preset->itemText(i));
+            entries.append(data);
+        }
+        QSettings().setValue(key, entries);
+    };
+    remove->setEnabled(preset->currentIndex() >= kFirstSaved);
+    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [preset, remove, apply](int index) {
+        remove->setEnabled(index >= kFirstSaved);
+        if (index != kCustom && index >= 0) apply(preset->itemData(index).toMap());
+    });
+    QObject::connect(save, &QPushButton::clicked, &dlg, [=, &dlg] {
+        const auto data = values();
+        if (!valid(data)) {
+            QMessageBox::warning(&dlg, dlg.windowTitle(), QObject::tr("Indiquez des unités logiques."));
+            return;
+        }
+        const auto initial = preset->currentIndex() >= kFirstSaved ? preset->currentText() : QString();
+        const auto name = QInputDialog::getText(&dlg, save->text(), QObject::tr("Nom :"), QLineEdit::Normal, initial).trimmed();
+        if (name.isEmpty()) return;
+        int index = preset->findText(name);
+        if (index < 0) {
+            index = preset->count();
+            preset->addItem(name, data);
+        } else if (index < kFirstSaved) {
+            QMessageBox::warning(&dlg, save->text(), QObject::tr("Ce nom est réservé. Choisissez un autre nom."));
+            return;
+        } else {
+            if (QMessageBox::question(&dlg, save->text(), QObject::tr("Remplacer le paramètre prédéfini « %1 » ?").arg(name),
+                                      QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                return;
+            preset->setItemData(index, data);
+        }
+        preset->setCurrentIndex(index);
+        persist();
+    });
+    QObject::connect(remove, &QPushButton::clicked, &dlg, [=, &dlg] {
+        const int index = preset->currentIndex();
+        if (index < kFirstSaved) return;
+        if (QMessageBox::question(&dlg, remove->text(), QObject::tr("Supprimer le paramètre prédéfini « %1 » ?").arg(preset->currentText()),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        preset->setCurrentIndex(kCustom);
+        preset->removeItem(index);
+        persist();
+    });
+}
+
 } // namespace
 
 std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const img::MeasurementScale& current)
@@ -60,14 +140,14 @@ std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const 
     form->addRow(QObject::tr("Paramètres prédéfinis :"), preset);
     auto* pixels = new QDoubleSpinBox;
     pixels->setObjectName(QStringLiteral("measurementScalePixels"));
-    pixels->setRange(0.0001, 1e9);
     pixels->setDecimals(4);
+    pixels->setRange(0.0001, 1e9);
     pixels->setValue(current.pixelLength);
     form->addRow(QObject::tr("Longueur en pixels :"), pixels);
     auto* logical = new QDoubleSpinBox;
     logical->setObjectName(QStringLiteral("measurementScaleLogical"));
-    logical->setRange(0.0001, 1e9);
     logical->setDecimals(4);
+    logical->setRange(0.0001, 1e9);
     logical->setValue(current.logicalLength);
     form->addRow(QObject::tr("Longueur logique :"), logical);
     auto* units = new QLineEdit(QString::fromStdString(current.units));
@@ -80,29 +160,32 @@ std::optional<img::MeasurementScale> askMeasurementScale(QWidget* parent, const 
                            .arg(QLocale().toString(pixels->value(), 'g', 6), QLocale().toString(logical->value(), 'f', 4), units->text()));
     };
     update();
-    // Choisir « Par défaut » remet 1 pixel = 1 pixel ; toucher une valeur passe en « Personnalisé »
-    bool setting = false;
-    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, [&](int i) {
-        if (i != 0) return;
-        setting = true;
-        pixels->setValue(1);
-        logical->setValue(1);
-        units->setText(QStringLiteral("pixels"));
-        setting = false;
-        update();
-    });
     const auto edited = [&] {
-        if (!setting) preset->setCurrentIndex(1);
+        preset->setCurrentIndex(kCustom);
         update();
     };
     QObject::connect(pixels, &QDoubleSpinBox::valueChanged, &dlg, edited);
     QObject::connect(logical, &QDoubleSpinBox::valueChanged, &dlg, edited);
-    QObject::connect(units, &QLineEdit::textEdited, &dlg, edited);
-    QVBoxLayout* col = buttonColumn(dlg, root);
+    QObject::connect(units, &QLineEdit::textChanged, &dlg, edited);
+    const auto values = [=] {
+        return QVariantMap{{QStringLiteral("pixels"), pixels->value()}, {QStringLiteral("logical"), logical->value()},
+                           {QStringLiteral("units"), units->text().trimmed()}};
+    };
+    const auto valid = [](const QVariantMap& data) {
+        const auto length = [](double n) { return n >= 0.0001 && n <= 1e9; };
+        return length(data.value(QStringLiteral("pixels")).toDouble()) && length(data.value(QStringLiteral("logical")).toDouble()) &&
+               !data.value(QStringLiteral("units")).toString().trimmed().isEmpty();
+    };
+    const auto apply = [&](const QVariantMap& data) {
+        const QSignalBlocker p(pixels), l(logical), u(units);
+        pixels->setValue(data.value(QStringLiteral("pixels"), 1.).toDouble());
+        logical->setValue(data.value(QStringLiteral("logical"), 1.).toDouble());
+        units->setText(data.value(QStringLiteral("units"), QStringLiteral("pixels")).toString());
+        update();
+    };
+    auto* col = buttonColumn(dlg, root);
     col->addWidget(greyed(QObject::tr("Charger...")));
-    col->addWidget(greyed(QObject::tr("Enregistrer le paramètre prédéfini...")));
-    col->addWidget(greyed(QObject::tr("Supprimer le paramètre prédéfini")));
-    col->addStretch(1);
+    presetControls(dlg, col, preset, QStringLiteral("analysis/scalePresets"), values, valid, apply);
     while (dlg.exec() == QDialog::Accepted) {
         if (units->text().trimmed().isEmpty()) {
             QMessageBox::warning(&dlg, QObject::tr("Échelle de mesure"), QObject::tr("Indiquez des unités logiques."));
@@ -125,8 +208,9 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
     auto* presetRow = new QHBoxLayout;
     presetRow->addWidget(new QLabel(QObject::tr("Paramètre prédéfini du point de données :")));
     auto* preset = new QComboBox;
-    preset->addItem(QObject::tr("Personnalisé"));
-    preset->setEnabled(false);
+    preset->setObjectName(QStringLiteral("dataPointsPreset"));
+    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
+    preset->setCurrentIndex(std::all_of(points.begin(), points.end(), [](bool on) { return on; }) ? 0 : kCustom);
     presetRow->addWidget(preset, 1);
     left->addLayout(presetRow);
     // Quatre groupes, comme dans Photoshop ; « Nombre » est partagé par les trois sources
@@ -164,7 +248,8 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
     left->addLayout(grid);
     // Les cases d'un même point restent d'accord
     for (auto& [p, b] : boxes)
-        QObject::connect(b, &QCheckBox::toggled, &dlg, [&boxes, p, &next](bool on) {
+        QObject::connect(b, &QCheckBox::toggled, &dlg, [&boxes, p, &next, preset](bool on) {
+            preset->setCurrentIndex(kCustom);
             next[static_cast<size_t>(p)] = on;
             for (auto& [q, c] : boxes)
                 if (q == p && c->isChecked() != on) {
@@ -172,10 +257,24 @@ bool askDataPoints(QWidget* parent, std::array<bool, img::kDataPointCount>& poin
                     c->setChecked(on);
                 }
         });
-    QVBoxLayout* col = buttonColumn(dlg, root);
-    col->addWidget(greyed(QObject::tr("Enregistrer le paramètre prédéfini...")));
-    col->addWidget(greyed(QObject::tr("Supprimer le paramètre prédéfini")));
-    col->addStretch(1);
+    const auto values = [&next] {
+        QStringList keys;
+        for (int k = 0; k < img::kDataPointCount; ++k)
+            if (next[size_t(k)]) keys.append(QLatin1String(img::dataPointKey(static_cast<DataPoint>(k))));
+        return QVariantMap{{QStringLiteral("points"), keys}};
+    };
+    const auto valid = [](const QVariantMap& data) {
+        return data.value(QStringLiteral("points")).metaType().id() == QMetaType::QStringList;
+    };
+    const auto apply = [&](const QVariantMap& data) {
+        const QStringList keys = data.value(QStringLiteral("points")).toStringList();
+        for (auto& [p, box] : boxes) {
+            const QSignalBlocker blocked(box);
+            next[size_t(p)] = data.isEmpty() || keys.contains(QLatin1String(img::dataPointKey(p)));
+            box->setChecked(next[size_t(p)]);
+        }
+    };
+    presetControls(dlg, buttonColumn(dlg, root), preset, QStringLiteral("analysis/pointPresets"), values, valid, apply);
     if (dlg.exec() != QDialog::Accepted) return false;
     points = next;
     return true;
@@ -194,8 +293,8 @@ std::optional<ScaleMarkerOptions> askScaleMarker(QWidget* parent, const img::Doc
     auto* lengthRow = new QHBoxLayout;
     auto* length = new QDoubleSpinBox;
     length->setObjectName(QStringLiteral("scaleMarkerLength"));
-    length->setRange(0.0001, 1e9);
     length->setDecimals(4);
+    length->setRange(0.0001, 1e9);
     length->setValue(start.length > 0 ? start.length : img::niceScaleLength(doc));
     lengthRow->addWidget(length, 1);
     lengthRow->addWidget(new QLabel(QString::fromStdString(doc.scale.units)));

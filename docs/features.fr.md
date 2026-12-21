@@ -262,6 +262,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Image › Analyse (règles de PhotoCraft) : Définir l'échelle de mesure, Sélectionner des points de données,
   Enregistrer les mesures (sélection : surface, périmètre, circularité, valeurs de gris par élément 4-connexe ;
   règle : longueur et angle ; comptage), panneau Journal des mesures, Placer le marqueur d'échelle
+- Dans **Image › Analyse**, enregistrez une échelle ou un choix de points de données sous un nom.
+  Le menu des paramètres prédéfinis de chaque boîte permet de les retrouver dans les autres documents.
+  **Par défaut** rétablit une échelle de 1 pour 1 en pixels ou coche tous les points de données.
+  **Annuler** laisse les mesures du document intactes. Les paramètres enregistrés restent disponibles.
 - Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour
   exporter le journal entier. Choisissez le texte séparé par des tabulations (`.txt`, `.tsv`) ou le CSV
   (`.csv`). Les deux formats conservent les colonnes utilisées par les lignes exportées.

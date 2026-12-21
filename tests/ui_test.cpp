@@ -11994,6 +11994,134 @@ private slots:
         QCOMPARE(histogram[0][128], uint64_t(16));
     }
 
+    void analysisPresets()
+    {
+        QSettings settings;
+        const auto scaleKey = QStringLiteral("analysis/scalePresets");
+        const auto pointKey = QStringLiteral("analysis/pointPresets");
+        const auto dataKey = QStringLiteral("analysis/dataPoints");
+        const auto oldPoints = settings.value(dataKey);
+        settings.remove(dataKey);
+        const auto restore = qScopeGuard([&] {
+            settings.remove(scaleKey);
+            settings.remove(pointKey);
+            if (oldPoints.isValid()) settings.setValue(dataKey, oldPoints);
+            else settings.remove(dataKey);
+        });
+        // Un réglage illisible ne doit pas introduire d'échelle nulle dans la liste.
+        settings.setValue(scaleKey, QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("Ancien")},
+                                                            {QStringLiteral("pixels"), -1}, {QStringLiteral("logical"), 2},
+                                                            {QStringLiteral("units"), QStringLiteral("cm")}}});
+        MainWindow w;
+        QVERIFY(w.newDocument(320, 200, true));
+        const auto scale = w.command(QStringLiteral("image.analysis.setMeasurementScale.custom"));
+        const auto points = w.command(QStringLiteral("image.analysis.selectDataPoints"));
+        const auto save = [](QDialog* dlg, const QString& name) {
+            QTimer::singleShot(0, dlg, [name] {
+                auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(input);
+                input->setTextValue(name);
+                input->accept();
+            });
+            dlg->findChild<QPushButton*>("analysisSavePreset")->click();
+        };
+        const auto answer = [](QDialog* dlg, QMessageBox::StandardButton button) {
+            QTimer::singleShot(0, dlg, [button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->button(button));
+                box->button(button)->click();
+            });
+        };
+        const auto name = QStringLiteral("Éprouvette / 5");
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* presets = dlg->findChild<QComboBox*>("measurementScalePreset");
+            auto* pixels = dlg->findChild<QDoubleSpinBox*>("measurementScalePixels");
+            auto* logical = dlg->findChild<QDoubleSpinBox*>("measurementScaleLogical");
+            auto* units = dlg->findChild<QLineEdit*>("measurementScaleUnits");
+            auto* remove = dlg->findChild<QPushButton*>("analysisDeletePreset");
+            QCOMPARE(presets->count(), 2);
+            QVERIFY(!remove->isEnabled());
+            pixels->setValue(75.5);
+            logical->setValue(5);
+            units->setText(QStringLiteral("mm"));
+            save(dlg, name);
+            QCOMPARE(presets->currentText(), name);
+            QVERIFY(remove->isEnabled());
+            presets->setCurrentIndex(0);
+            QCOMPARE(pixels->value(), 1.);
+            QCOMPARE(units->text(), QStringLiteral("pixels"));
+            presets->setCurrentIndex(2);
+            QCOMPARE(pixels->value(), 75.5);
+            QCOMPARE(units->text(), QStringLiteral("mm"));
+            pixels->setValue(100.);
+            QCOMPARE(presets->currentIndex(), 1);
+            QVERIFY(!remove->isEnabled());
+        });
+        scale->trigger();
+        QVERIFY(w.currentSession()->doc().scale.isDefault());
+        QCOMPARE(settings.value(scaleKey).toList().size(), 1);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            dlg->findChild<QComboBox*>("measurementScalePreset")->setCurrentIndex(2);
+            dlg->accept();
+        });
+        scale->trigger();
+        QCOMPARE(w.currentSession()->doc().scale, (img::MeasurementScale{75.5, 5, "mm"}));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* preset = dlg->findChild<QComboBox*>("measurementScalePreset");
+            QCOMPARE(preset->currentText(), name);
+            auto* remove = dlg->findChild<QPushButton*>("analysisDeletePreset");
+            answer(dlg, QMessageBox::No);
+            remove->click();
+            QCOMPARE(preset->count(), 3);
+            answer(dlg, QMessageBox::Yes);
+            remove->click();
+            QCOMPARE(preset->count(), 2);
+            QCOMPARE(preset->currentIndex(), 1);
+            QCOMPARE(dlg->findChild<QDoubleSpinBox*>("measurementScalePixels")->value(), 75.5);
+        });
+        scale->trigger();
+        QVERIFY(settings.value(scaleKey).toList().isEmpty());
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* presets = dlg->findChild<QComboBox*>("dataPointsPreset");
+            auto* area = dlg->findChild<QCheckBox*>("dataPoint_area");
+            const auto counts = dlg->findChildren<QCheckBox*>("dataPoint_count");
+            QCOMPARE(counts.size(), 3);
+            area->setChecked(false);
+            counts.first()->setChecked(false);
+            save(dlg, name);
+            QCOMPARE(presets->currentText(), name);
+            presets->setCurrentIndex(0);
+            QVERIFY(area->isChecked());
+            for (const auto* box : counts) QVERIFY(box->isChecked());
+        });
+        points->trigger();
+        QVERIFY(w.measurementLog().enabled(img::DataPoint::Area));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto* presets = dlg->findChild<QComboBox*>("dataPointsPreset");
+            presets->setCurrentIndex(2);
+            dlg->accept();
+            QCOMPARE(presets->currentText(), name);
+            for (const auto* box : dlg->findChildren<QCheckBox*>("dataPoint_count")) QVERIFY(!box->isChecked());
+        });
+        points->trigger();
+        QVERIFY(!w.measurementLog().enabled(img::DataPoint::Area));
+        QVERIFY(!w.measurementLog().enabled(img::DataPoint::Count));
+        QVERIFY(w.measurementLog().enabled(img::DataPoint::Height));
+    }
+
     void analysisCommands()
     {
         QSettings().remove(QStringLiteral("analysis/dataPoints"));

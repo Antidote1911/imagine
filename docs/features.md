@@ -233,6 +233,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Image › Analysis (rules from PhotoCraft): Set Measurement Scale, Select Data Points, Record Measurements (selection: area,
   perimeter, circularity, gray values per 4-connected feature; ruler: length and angle; count), Measurement Log panel,
   Place Scale Marker
+- In **Image › Analysis**, save a scale or data point selection under a name. Each dialog has its own
+  presets, available across documents. **Default** restores a 1:1 pixel scale or selects every data point.
+  **Cancel** leaves the document unchanged and keeps any presets you saved.
 - In the Measurement Log, select the rows to export or leave them all unselected to export the entire log.
   Choose tab-delimited text (`.txt`, `.tsv`) or CSV (`.csv`). Both formats include the columns used by the exported rows.
 - In the Measurement Log, white reads as 255 in 8-bit documents, 32,768 in 16-bit documents and 1 in 32-bit

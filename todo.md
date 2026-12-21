@@ -24,9 +24,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Analyse.**
 
-- [ ] Enregistrer et retrouver les paramètres prédéfinis d’échelle et de points de données.
+- [ ] Mesurer la longueur en pixels avec la règle quand la boîte Échelle de mesure est ouverte.
 
 ### Depuis la version 0.31.0
+
+- [x] Analyse. Mémoriser les échelles et les choix de points de données sous
+      des noms et les retrouver d’un document à l’autre. Vérifications en série 80.
 
 - [x] Journal des mesures. Export en texte séparé par des tabulations ou en CSV.
       Vérifications en série 79.
@@ -597,9 +600,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Maintenir une lettre pour un outil temporaire. Durée de 200 à 2 000 ms dans Préférences › Outils.
 - [ ] Les gestes de pincement et de rotation dépendent des événements transmis par Qt et le pilote.
       Le sens positif est horaire en vue normale. À confirmer sur pavé tactile physique.
-- [ ] Analyse (règles de PhotoCraft) : Échelle de mesure sans mesure de la longueur en pixels à la règle pendant que
-      la boîte est ouverte ; paramètres prédéfinis d'échelle et de points de données grisés ;
-      le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
+- [x] Analyse. Enregistrer, réutiliser, remplacer et supprimer les paramètres prédéfinis
+      de l’échelle de mesure et des points de données.
+- [ ] Échelle de mesure. Mesurer une longueur directement sur l’image pendant que la boîte est ouverte.
+      Le bouton Charger de la boîte reste grisé.
+- [ ] Le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
       d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
 - [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
 
@@ -4222,6 +4227,15 @@ tableurs. Imagine vérifie l’écriture avant de remplacer le fichier.
   noms accentués et textes pouvant être interprétés comme des formules.
 - Dans l’interface, l’export du journal complet en CSV puis d’une seule mesure
   en `.txt` et `.TSV` conserve le facteur et les unités de l’échelle.
+
+**Série 80.** Analyse. Les échelles et les points de données ont chacun
+leurs paramètres prédéfinis. Les longueurs minimales valent 0,0001.
+Le nom peut contenir des accents et des barres obliques. Les points de
+données utilisent leurs clés indépendantes de la langue de l’interface.
+
+- Le test enregistre une échelle, annule la boîte, la rouvre puis applique
+  l’échelle. Il refuse puis accepte la suppression, ignore une échelle
+  invalide et vérifie que les trois cases Nombre restent synchronisées.
 
 ### PSD et PSB, ce qui reste
 

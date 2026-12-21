@@ -19794,6 +19794,18 @@ Do you want to continue?</translation>
         <translation>Delete Preset</translation>
     </message>
     <message>
+        <source>Ce nom est réservé. Choisissez un autre nom.</source>
+        <translation>This name is reserved. Choose another name.</translation>
+    </message>
+    <message>
+        <source>Remplacer le paramètre prédéfini « %1 » ?</source>
+        <translation>Replace the preset “%1”?</translation>
+    </message>
+    <message>
+        <source>Supprimer le paramètre prédéfini « %1 » ?</source>
+        <translation>Delete the preset “%1”?</translation>
+    </message>
+    <message>
         <source>Indiquez des unités logiques.</source>
         <translation>Enter logical units.</translation>
     </message>
