@@ -18,8 +18,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 57
-sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. La version 0.30.0
+regroupe les séries 46 à 57. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Compression JPEG dans les TIFF.**
@@ -27,7 +27,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Activer l’écriture de l’image fusionnée en JPEG dans Options TIFF. Vérifier les
       bandes en gris, RVB et CMJN, ainsi que la réouverture des calques dans Photoshop.
 
-### Depuis la version 0.29.0
+### Version 0.30.0
 
 - [x] TIFF compressés en JPEG. Ouverture des bandes et tuiles en gris, RVB et CMJN
       8 bits, y compris avec tables JPEG partagées. Comparaisons en série 57.
