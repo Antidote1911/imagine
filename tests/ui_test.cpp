@@ -14141,6 +14141,58 @@ private slots:
         QTRY_COMPARE(panel.rowCount(), 0);
     }
 
+    void relinkSmartPreview()
+    {
+        QFile fixture(QStringLiteral(IMAGINE_TEST_FIXTURES "/psd/objet_bibliotheque.psd"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        auto bytes = fixture.readAll();
+        // Sans référence de bibliothèque, ce fichier contient un lien externe sans copie.
+        QVERIFY(bytes.contains("elementReference"));
+        bytes.replace("elementReference", "ignoredReference");
+        img::Document doc(1, 1);
+        std::string error;
+        QVERIFY(img::readPsd({reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size())}, doc, error));
+        doc.setActive(1);
+        QCOMPARE(img::psd::cachedSmartSource(doc.layer(1)), img::psd::SmartSource::Linked);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Été.png"));
+        QImage replacement(25, 16, QImage::Format_RGB32);
+        replacement.fill(Qt::cyan);
+        QVERIFY(replacement.save(path));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(doc.width(), doc.height(), false)->session();
+        QVERIFY(s->editLayers([&](img::Document& d) { d = std::move(doc); return true; }, QStringLiteral("PSD")));
+        const auto before = s->render();
+        auto* panel = w.findChild<LayersPanel*>();
+        QVERIFY(panel);
+        panel->collapseEffects(s->doc());
+        panel->setFilter(LayersPanel::Filter::SmartObject);
+        panel->smartButton(2)->setChecked(true);
+        QTRY_COMPARE(panel->rowCount(), 1);
+        auto* relink = w.command(QStringLiteral("layer.smartObjects.relinkToFile"));
+        auto* edit = w.command(QStringLiteral("layer.smartObjects.editContents"));
+        QVERIFY(relink->isEnabled() && !edit->isEnabled());
+        panel->setFilter(LayersPanel::Filter::Kind);
+        const int index = s->history().index();
+        w.relinkSmartObject(path);
+        QCOMPARE(s->history().index(), index + 1);
+        auto linked = [&]() { return s->doc().layer(1).smart; };
+        QVERIFY(linked() && linked()->linkedPath == path.toStdString() && !linked()->pendingLink);
+        QCOMPARE(linkState(*linked()), LinkState::UpToDate);
+        QVERIFY(relink->isEnabled() && edit->isEnabled());
+        const auto after = s->render();
+        QVERIFY(after != before);
+        s->undo();
+        QVERIFY(!linked() && !edit->isEnabled() && relink->isEnabled());
+        QCOMPARE(s->render(), before);
+        s->redo();
+        QVERIFY(linked() && linked()->linkedPath == path.toStdString());
+        QCOMPARE(s->render(), after);
+    }
+
     void layerFilterAttributes()
     {
         using Filter = LayersPanel::Filter;

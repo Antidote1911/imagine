@@ -5,7 +5,9 @@
 #include "psdfile.h"
 
 namespace img {
+class Document;
 struct Layer;
+struct LinkedFileStamp;
 struct SmartObject;
 }
 
@@ -16,6 +18,8 @@ enum class SmartSource { None, Embedded, Linked, Library };
 bool originalPixels(const Layer& layer);
 bool originalSmart(const Layer& layer);
 SmartSource cachedSmartSource(const Layer& layer);
+// Source choisie par l'utilisateur pour le calque actif et ses autres occurrences encore intactes.
+bool relinkCachedObjects(Document& doc, std::shared_ptr<const Document> contents, const std::string& path, const std::string& name, LinkedFileStamp stamp);
 
 struct LayerData {
     uint32_t id = 0;

@@ -69,5 +69,9 @@ void writeDescriptor(Writer& w, const Descriptor& d);
 // Précédé de sa version, toujours 16.
 Descriptor readVersioned(Reader& r);
 void writeVersioned(Writer& w, const Descriptor& d);
+// Un gros champ tdta de premier niveau peut rester dans le tampon d'origine. Le descripteur
+// rendu ne contient pas ce champ. À l'écriture, on l'ajoute directement dans le flux.
+Descriptor readVersionedWithData(Reader& r, std::string_view key, View& data);
+void writeVersionedWithData(Writer& w, const Descriptor& d, const std::string& key, View data);
 
 } // namespace img::psd

@@ -88,7 +88,7 @@ std::optional<LinkState> smartState(const img::Layer& l, const Session* session)
     using Source = img::psd::SmartSource;
     switch (img::psd::cachedSmartSource(l)) {
     case Source::Embedded: return LinkState::Embedded;
-    case Source::Linked: return LinkState::UpToDate;
+    case Source::Linked: return LinkState::Missing;
     case Source::Library: return LinkState::Library;
     case Source::None: return std::nullopt;
     }

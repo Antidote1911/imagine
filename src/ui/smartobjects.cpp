@@ -11,6 +11,7 @@
 #include "core/pdfimport.h"
 #include "core/frame.h"
 #include "core/geometry.h"
+#include "core/psd/psddata.h"
 #include "core/smartobject.h"
 #include "core/mockup.h"
 #include "colorpicker.h"
@@ -760,8 +761,9 @@ void MainWindow::updateLinkedContent(bool all)
 void MainWindow::relinkSmartObject(const QString& given)
 {
     Session* s = idleSession();
-    const img::Layer* l = activeSmart(s);
-    if (!l) return;
+    const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+    if (!l || (!l->smart && img::psd::cachedSmartSource(*l) != img::psd::SmartSource::Linked)) return;
+    const auto uid = l->uid;
     const QString path = given.isEmpty() ? QFileDialog::getOpenFileName(this, tr("Rééditer le lien au fichier"), lastDir(), openFilters()) : given;
     if (path.isEmpty()) return;
     QString why;
@@ -770,8 +772,16 @@ void MainWindow::relinkSmartObject(const QString& given)
         QMessageBox::warning(this, tr("Imagine"), tr("« %1 » n'a pas pu être ouvert :\n%2").arg(QFileInfo(path).fileName(), why));
         return;
     }
-    const uint64_t id = l->smart->contentsId;
+    if (idleSession() != s || !(l = s->doc().activeLayer()) || l->uid != uid) return;
     const std::string abs = QFileInfo(path).absoluteFilePath().toStdString(), fileName = QFileInfo(path).fileName().toStdString();
+    const auto stamp = linkedFileStamp(path);
+    if (!l->smart) {
+        if (!s->editLayers([&](img::Document& d) { return img::psd::relinkCachedObjects(d, c, abs, fileName, stamp); },
+                           tr("Rééditer le lien au fichier")))
+            QMessageBox::warning(this, tr("Imagine"), tr("Impossible de restituer tous les placements et filtres de cet objet. Les aperçus sont conservés."));
+        return;
+    }
+    const uint64_t id = l->smart->contentsId;
     s->editLayers(
         [&](img::Document& d) {
             return editInstances(
@@ -781,7 +791,7 @@ void MainWindow::relinkSmartObject(const QString& given)
                     sm.raw.reset();
                     sm.pendingLink = false;
                     sm.linkedPath = abs;
-                    sm.linkedStamp = linkedFileStamp(path);
+                    sm.linkedStamp = stamp;
                     sm.fileName = fileName;
                 },
                 true);

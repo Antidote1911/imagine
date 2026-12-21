@@ -17,6 +17,7 @@
 #include "core/blendnative.h"
 #include "core/filtergallery.h"
 #include "core/psd/psd.h"
+#include "core/psd/psddata.h"
 #include "core/pdfimport.h"
 #include "core/pdn.h"
 #include "core/xcf.h"
@@ -11335,9 +11336,11 @@ void MainWindow::updateActions()
             commands_[QStringLiteral("layer.smartFilter.clearSmartFilters")]->setEnabled(filtered);
         }
         for (const char* id : {"layer.smartObjects.newSmartObjectViaCopy", "layer.smartObjects.editContents", "layer.smartObjects.resetTransform",
-                               "layer.smartObjects.relinkToFile", "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
+                               "layer.smartObjects.replaceContents", "layer.smartObjects.exportContents",
                                "layer.smartObjects.convertToLayers", "layer.smartObjects.rasterize", "layer.rasterize.smartObject"})
             commands_[QLatin1String(id)]->setEnabled(sm);
+        commands_[QStringLiteral("layer.smartObjects.relinkToFile")]->setEnabled(
+            sm || (active && img::psd::cachedSmartSource(*active) == img::psd::SmartSource::Linked));
         for (const char* id : {"layer.smartObjects.revealInFinder", "layer.smartObjects.updateModifiedContent"})
             commands_[QLatin1String(id)]->setEnabled(linked);
         commands_[QStringLiteral("layer.smartObjects.convertToEmbedded")]->setEnabled(sm && sm->linked());
@@ -12854,6 +12857,9 @@ std::vector<MainWindow::ContextItem> MainWindow::layerContextItems(int i, int pa
         cmd("layer.smartObjects.convertToLayers");
         if (common) cmd("layer.maskAllObjects");
         cmd("layer.rasterize.smartObject", tr("Pixelliser le calque"));
+    } else if (img::psd::cachedSmartSource(l) == img::psd::SmartSource::Linked) {
+        cmd("layer.smartObjects.relinkToFile");
+        if (common) cmd("layer.maskAllObjects");
     } else if (l.shape) cmd("layer.rasterize.shape", tr("Pixelliser le calque"));
     else if (l.fill) cmd("layer.rasterize.fillContent", tr("Pixelliser le calque"));
     else if (!l.text) {

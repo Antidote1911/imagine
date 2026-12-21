@@ -1241,9 +1241,15 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les échantillonnages de couleur, les groupes et les débords des tranches sont repris à l’enregistrement.
   Dans les préférences de gestion des fichiers, choisissez **Demander** pour décider à chaque enregistrement
   interactif si le PSD ou le PSB doit contenir une image fusionnée.
-- Un objet lié enregistré dans un PSD conserve une copie du contenu et le nom du fichier source.
-  **Calque › Objets dynamiques › Rééditer le lien au fichier** permet de choisir la source à suivre.
-  Imagine ne consulte pas de fichier externe à l’ouverture du PSD. Le mode d’empilement et les réglages
+- Un objet lié enregistré par Imagine dans un PSD ou un PSB conserve une copie du contenu et le nom
+  du fichier source. Imagine ne consulte pas les fichiers externes à l’ouverture.
+  Si Photoshop n’a enregistré qu’un aperçu, repérez le lien manquant dans le panneau Calques et
+  choisissez **Calque › Objets dynamiques › Rééditer le lien au fichier**. La source choisie
+  remplace tous ses aperçus intacts avec leurs placements respectifs. Une seule annulation les rétablit.
+  Si une transformation ou un filtre ne peut pas être restitué, Imagine conserve les aperçus.
+  Pour un ancien lien créé dans Imagine que Photoshop refuse de réenregistrer (erreur −32005),
+  ouvrez le document dans Imagine et enregistrez une copie.
+  Le mode d’empilement et les réglages
   supplémentaires d’étalonnage et de vignettage de Camera Raw sont propres à Imagine.
 - Les formes sans fond restent vectorielles. Les dégradés et les motifs des contours restent modifiables.
   Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.

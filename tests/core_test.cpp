@@ -19538,6 +19538,106 @@ static void testPsdLinkedCache()
         const auto result = psd::parseFile(embedded);
         CHECK(!result.block("lnkE") && result.block("lnk2"));
     }
+    // Deux occurrences du même fichier, dont Photoshop n'a laissé que les aperçus.
+    auto other = layer;
+    other.uid = newLayerUid();
+    other.x += 3;
+    other.y += 5;
+    other.opacity = 178;
+    host.restore({layer, other}, 0);
+    const auto hostBytes = savePsd(host);
+    auto source = psd::parseFile(hostBytes);
+    const auto* link = source.block("lnkE");
+    CHECK(link && link->data);
+    if (!link || !link->data) return;
+    psd::Reader old(*link->data);
+    old.skip(8);
+    CHECK(old.tag() == "liFE" && old.u32() == 7);
+    const auto uuid = old.bytes(old.u8());
+    CHECK(psd::readUnicode(old) == "source.psd");
+    old.skip(8);
+    CHECK(old.u64() == 0 && !old.u8());
+    psd::View cache;
+    const auto fields = psd::readVersionedWithData(old, "imagineLinkedContents", cache);
+    CHECK(fields.text("fullPath") == "" && fields.text("originalPath") == "" && fields.text("relPath") == "source.psd");
+    CHECK(isPsd(cache) && !fields.get("imagineLinkedContents"));
+    old.skip(16);
+    CHECK(old.u64() == cache.size());
+    // L'ancien lien, valide dans Imagine, provoquait une erreur -32005 à l'enregistrement dans Photoshop.
+    {
+        psd::Writer legacy;
+        const auto at = legacy.begin(true);
+        legacy.tag("liFE"); legacy.u32(2);
+        legacy.u8(uint8_t(uuid.size())); legacy.bytes(uuid);
+        psd::writeUnicode(legacy, "source.psd", true);
+        legacy.tag("8BPB8BIM"); legacy.u64(0); legacy.u8(0);
+        psd::writeVersioned(legacy, fields);
+        legacy.u64(cache.size()); legacy.bytes(cache);
+        legacy.end(at, true); legacy.pad(4);
+        auto file = psd::parseFile(hostBytes);
+        psd::putBlock(file.blocks, "lnkE", std::move(legacy.out));
+        auto restored = openPsd(psd::writeFile(file));
+        CHECK(restored.layer(0).smart && restored.layer(0).smart->pendingLink);
+        const auto upgraded = savePsd(restored);
+        const auto fixed = psd::parseFile(upgraded);
+        const auto* migrated = fixed.block("lnkE");
+        CHECK(migrated && *migrated->data == *link->data);
+    }
+    psd::Writer external;
+    auto start = external.begin(true);
+    external.tag("liFE"); external.u32(7);
+    external.u8(uint8_t(uuid.size())); external.bytes(uuid);
+    psd::writeUnicode(external, "source.psd", true);
+    external.tag("8BPS8BIM"); external.u64(0); external.u8(0);
+    psd::writeVersioned(external, psd::Descriptor("ExternalFileLink").with("fullPath", psd::Value::str("file:///original/source.psd")));
+    external.u32(2026); external.u32(0); external.f64(0);
+    external.u64(500000); external.u32(0); external.f64(0); external.u8(0);
+    external.end(start, true); external.pad(4);
+    psd::putBlock(source.blocks, "lnkE", std::move(external.out));
+    Document missing = openPsd(psd::writeFile(source));
+    for (const auto& l : missing.layers()) CHECK(!l.smart && psd::cachedSmartSource(l) == psd::SmartSource::Linked);
+    const auto native = encodeDocument(missing);
+    std::string err;
+    CHECK(decodeDocument(native.data(), native.size(), missing, err));
+    auto replacement = std::make_shared<Document>(6, 4);
+    replacement->addLayer("Jaune");
+    replacement->layer(0).pixels.fillRect(replacement->bounds(), {255, 201, 15, 255});
+    const auto relink = [&](Document& doc) { return psd::relinkCachedObjects(doc, replacement, "/choisi/été.png", "été.png", {123, 456}); };
+    Document edited = missing;
+    edited.layer(edited.active()).x++;
+    CHECK(!relink(edited));
+    auto broken = missing;
+    broken.setActive(0);
+    auto raw = std::make_shared<psd::LayerData>(*broken.layer(1).psd);
+    auto* placement = psd::findBlock(raw->blocks, "SoLE");
+    auto desc = placement ? psd::versionedPrefix(psd::View(*placement->data).subspan(8)) : std::nullopt;
+    CHECK(desc);
+    if (desc) {
+        desc->erase("Trnf"); desc->erase("nonAffineTransform");
+        psd::Writer w;
+        w.tag("soLD"); w.u32(4); psd::writeVersioned(w, *desc);
+        psd::putBlock(raw->blocks, "SoLE", std::move(w.out));
+        broken.layer(1).psd = raw;
+        const auto before = encodeDocument(broken);
+        CHECK(!relink(broken) && encodeDocument(broken) == before);
+    }
+    CHECK(relink(missing));
+    const auto& a = missing.layer(0);
+    const auto& b = missing.layer(1);
+    CHECK(a.smart && b.smart && a.smart->contentsId == b.smart->contentsId);
+    if (!a.smart || !b.smart) return;
+    CHECK(a.smart->contents == replacement && b.smart->contents == replacement && !a.smart->pendingLink);
+    CHECK(a.smart->stackMode == StackStat::Maximum && b.smart->fileName == "été.png" && a.smart->linkedPath == "/choisi/été.png");
+    CHECK(b.smart->linkedStamp.milliseconds == 123 && a.smart->linkedStamp.size == 456);
+    CHECK(b.opacity == 178 && contentBounds(b).x - contentBounds(a).x == 3 && contentBounds(b).y - contentBounds(a).y == 5);
+    CHECK(contentBounds(a).w == 12 && contentBounds(a).h == 8 && a.pixelAt(3, 3).g == 201);
+    for (bool big : {false, true}) {
+        PsdWriteOptions options;
+        options.big = big;
+        const auto back = openPsd(savePsd(missing, options));
+        CHECK(back.layer(0).smart && back.layer(1).smart && back.layer(0).smart->pendingLink &&
+              back.layer(0).smart->contentsId == back.layer(1).smart->contentsId && back.layer(1).smart->fileName == "été.png");
+    }
 }
 
 static void testPsdNativeTones()

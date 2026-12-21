@@ -42,6 +42,7 @@ struct LinkedRecord {
     std::string uuid, name;
     View raw, data;
     SmartSource source = SmartSource::None;
+    bool legacyCopy = false;
 };
 
 std::vector<LinkedRecord> linkedRecords(View block)
@@ -62,9 +63,10 @@ std::vector<LinkedRecord> linkedRecords(View block)
                 const View id = q.bytes(q.u8());
                 const std::string uuid(id.begin(), id.end());
                 rec.name = readUnicode(q);
-                q.skip(8); // type et créateur
+                const auto type = q.tag(), creator = q.tag();
                 const uint64_t size = q.u64();
-                if (q.u8()) readVersioned(q);
+                const auto open = q.u8();
+                if (open) readVersioned(q);
                 if (kind == "liFD") {
                     rec.data = q.bytes(size);
                     rec.source = SmartSource::Embedded;
@@ -74,10 +76,18 @@ std::vector<LinkedRecord> linkedRecords(View block)
                     // descripteur externe, jamais par le nom du fichier ni par le seul type liFE.
                     if (kind == "liFE") {
                         try {
-                            const auto ref = readVersioned(q).text("elementReference");
+                            View copy;
+                            const auto desc = readVersionedWithData(q, "imagineLinkedContents", copy);
+                            const auto ref = desc.text("elementReference");
                             if (ref && !ref->empty()) rec.source = SmartSource::Library;
-                            // Seule la version 2 porte une copie du contenu après la taille du fichier.
-                            else if (version == 2) rec.data = q.bytes(q.u64());
+                            else if (version == 2) {
+                                rec.data = q.bytes(q.u64());
+                                // Ne mettre à niveau que les anciens liens d'Imagine, sans option externe.
+                                rec.legacyCopy = !open && !size && q.atEnd() && isPsd(rec.data) && creator == "8BIM" &&
+                                    (type == "8BPB" || type == "8BPS") && desc.classId == "ExternalFileLink" &&
+                                    desc.items.size() == 5 && desc.number("descVersion") == 2 && desc.text("Nm  ") == rec.name &&
+                                    desc.text("relPath") == rec.name && desc.text("fullPath") == "" && desc.text("originalPath") == "";
+                            } else if (isPsd(copy)) rec.data = copy;
                         } catch (const PsdError&) { // lien ancien ou incomplet, garder le bloc d'origine
                         }
                     }
@@ -99,7 +109,7 @@ Bytes linkedRecord(const std::string& uuid, const std::string& name, View data, 
     Writer w;
     const size_t start = w.begin(true);
     w.tag(linked ? "liFE" : "liFD");
-    w.u32(linked ? 2 : 7);
+    w.u32(7);
     w.u8(static_cast<uint8_t>(uuid.size()));
     w.tag(uuid);
     writeUnicode(w, name, true);
@@ -108,21 +118,22 @@ Bytes linkedRecord(const std::string& uuid, const std::string& name, View data, 
     w.u64(linked ? 0 : data.size());
     w.u8(0);
     if (linked) {
-        // Ne pas diffuser le chemin absolu de la machine d'origine.
-        writeVersioned(w, Descriptor("ExternalFileLink")
+        // Photoshop refuse de réenregistrer l'ancien lien v2 avec sa copie à la fin.
+        // Le lien v7 conserve la copie dans le descripteur, sans publier de chemin absolu.
+        writeVersionedWithData(w, Descriptor("ExternalFileLink")
                              .with("descVersion", Value::integer(2))
                              .with("Nm  ", Value::str(name))
                              .with("fullPath", Value::str(""))
                              .with("originalPath", Value::str(""))
-                             .with("relPath", Value::str(name)));
+                             .with("relPath", Value::str(name)), "imagineLinkedContents", data);
+        w.u32(0); // date de la source inconnue
+        w.u32(0);
+        w.f64(0);
         w.u64(data.size());
-    }
-    w.bytes(data);
-    if (!linked) {
-        w.u32(0); // document enfant
-        w.f64(0); // date
-        w.u8(0);  // verrou
-    }
+    } else w.bytes(data);
+    w.u32(0); // document enfant
+    w.f64(0); // date
+    w.u8(0);  // verrou
     w.end(start, true);
     w.pad(4);
     return std::move(w.out);
@@ -784,15 +795,117 @@ bool originalSmart(const Layer& layer)
 
 // ---------------------------------------------------------------- lecture
 
+// À l'ouverture et à la réédition d'un lien, le même placement restitue la transformation,
+// la pile de filtres et son masque. Le nom indiqué dans le fichier ne sert jamais à ouvrir la source.
+static std::shared_ptr<SmartObject> fromPlacement(const Placed& p, const LinkedFile& file, Layer& l, const Document& doc,
+                                                   const std::vector<Block>& blocks, uint64_t budget, std::vector<std::string>& warnings)
+{
+    const auto give = [&](const char* message) {
+        warnings.push_back(layerNote(l.name, message));
+        return nullptr;
+    };
+    const auto& contents = file.contents;
+    if (!contents && file.source == SmartSource::Linked)
+        return give(translate("core", "seul l’aperçu du fichier lié est disponible. Utilisez Rééditer le lien au fichier pour choisir la source.").c_str());
+    if (!contents) return give(translate("core", "le contenu de cet objet dynamique ne s'ouvre pas ; gardé comme des pixels").c_str());
+    if (!p.corners) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
+    if (!p.warpReadable) return give(translate("core", "déformation inconnue de cet objet dynamique ; gardé comme des pixels").c_str());
+
+    const double cw = contents->width(), ch = contents->height();
+    const auto [w, h] = p.size.value_or(std::pair(cw, ch));
+    const auto placement = homographyFrom(*p.corners, p.warp ? &*p.warp : nullptr, w, h);
+    if (!placement) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
+    auto sm = std::make_shared<SmartObject>();
+    sm->contents = contents;
+    sm->contentsId = file.id;
+    sm->fileName = file.name;
+    sm->pendingLink = file.source == SmartSource::Linked;
+    if (sm->pendingLink) warnings.push_back(layerNote(l.name, translate("core", "copie du fichier lié ouverte. Rééditez le lien pour suivre les modifications du fichier source")));
+    if (p.desc) {
+        const auto* stat = p.desc->get("imagineStackMode");
+        if (stat && stat->type == Value::Type::Integer && stat->number >= 0 && stat->number <= static_cast<int>(StackStat::Variance))
+            sm->stackMode = static_cast<StackStat>(int(stat->number));
+    }
+    Homography scale;
+    scale.m = {w / cw, 0, 0, 0, h / ch, 0, 0, 0, 1};
+    const bool scaled = std::abs(w - cw) > 1e-6 || std::abs(h - ch) > 1e-6;
+    if (p.warp) {
+        if (scaled) sm->steps.emplace_back(scale);
+        sm->steps.emplace_back(*p.warp);
+        sm->steps.emplace_back(*placement);
+    } else {
+        sm->steps.emplace_back(scaled ? *placement * scale : *placement);
+    }
+    sm->filterCanvas = doc.bounds();
+    sm->originX = l.x;
+    sm->originY = l.y;
+
+    if (const Descriptor* fx = p.desc ? p.desc->obj("filterFX") : nullptr) {
+        sm->filtersEnabled = fx->flag("enab", true);
+        if (const auto* list = fx->list("filterFXList"))
+            for (const Value& v : *list)
+                if (const Descriptor* d = v.desc()) sm->filters.push_back(filterFromItem(*d));
+        for (const SmartFilter& f : sm->filters) {
+            if (f.name.empty()) continue;
+            const auto message = pendingGallery(f)
+                ? translate("core", "le filtre « %1 » utilise une texture externe. Double-cliquez sur le filtre pour en incorporer une copie.")
+                : translate("core", "le filtre dynamique « %1 » n'est pas refait ; il reste dans le fichier");
+            warnings.push_back(layerNote(l.name, arg(message, f.name)));
+        }
+        // Le masque filtrant et les pixels d'avant les filtres
+        std::vector<EffectItem> items;
+        if (!sm->filters.empty())
+            for (const Block& b : blocks)
+                if (holds(kEffectKeys, b.key)) try {
+                        for (EffectItem& e : effectItems(*b.data))
+                            if (e.id == p.placed) items.push_back(std::move(e));
+                    } catch (const PsdError&) {
+                        warnings.push_back(layerNote(l.name, translate("core", "son masque filtrant est illisible")));
+                    }
+        const DocumentColor& color = doc.color;
+        const int depth = sampleDepth(color.format.sample);
+        const bool enabled = fx->flag("filterMaskEnable", true), linked = fx->flag("filterMaskLinked", false);
+        LayerMask mask(255);
+        mask.enabled = enabled;
+        mask.linked = linked;
+        mask.pixels.setColor(coverageColor(color.format.sample));
+        if (!items.empty() && items.front().mask && items.front().depth == static_cast<uint32_t>(depth)) {
+            const auto& [r, plane] = *items.front().mask;
+            if (!r.empty()) try {
+                    fillMask(mask.pixels, r.w, r.h, decodePlanes(plane.compression, plane.data, r.w, r.h, 1, depth, true), depth, false, true);
+                    mask.x = r.x, mask.y = r.y;
+                } catch (const PsdError&) {
+                    warnings.push_back(layerNote(l.name, translate("core", "son masque filtrant est illisible")));
+                }
+        }
+        const bool white = mask.pixels.tiles().empty();
+        if (!sm->filters.empty() && !(white && enabled && !linked)) sm->filterMask = std::move(mask);
+        if (masked(*sm) && !white && !items.empty()) {
+            if (auto base = unfiltered(items.front(), color); !base.empty()) {
+                const Rect from = contentBounds(l), all = from.empty() ? items.front().rect : from.united(items.front().rect);
+                if (static_cast<uint64_t>(all.w) * static_cast<uint64_t>(all.h) * 16 <= budget) {
+                    std::vector<Bytes> px = takePlanes(l.pixels, color, all.translated(-l.x, -l.y));
+                    mixPlanes(px, widened(base, items.front().rect, all, depth), *sm->filterMask, all, depth, false);
+                    l.pixels = TileBuffer();
+                    const std::vector<View> views(px.begin(), px.end());
+                    fillTiles(l.pixels, color, all.w, all.h, views);
+                    l.x = sm->originX = all.x;
+                    l.y = sm->originY = all.y;
+                }
+            }
+        }
+    }
+    return sm;
+}
+
 std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec, Layer& l, SmartSource& source)
 {
     const Block* block = placedBlock(rec.blocks);
     const auto p = block ? parsePlaced(*block) : std::nullopt;
-    const auto give = [&](const char* message) {
-        in.warn(layerNote(l.name, message));
-        return nullptr;
-    };
-    if (!p || !p->corners) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
+    if (!p || !p->corners) {
+        in.warn(layerNote(l.name, translate("core", "objet dynamique illisible ; gardé comme des pixels")));
+        return {};
+    }
     auto found = in.contents.find(p->uuid);
     if (found == in.contents.end()) {
         LinkedFile file;
@@ -834,95 +947,39 @@ std::shared_ptr<const SmartObject> readSmart(Import& in, const LayerRecord& rec,
     }
     const LinkedFile& file = found->second;
     source = file.source;
-    const auto& contents = file.contents;
-    if (!contents) return give(translate("core", "le contenu de cet objet dynamique ne s'ouvre pas ; gardé comme des pixels").c_str());
-    if (!p->warpReadable) return give(translate("core", "déformation inconnue de cet objet dynamique ; gardé comme des pixels").c_str());
+    return fromPlacement(*p, file, l, in.doc, in.file.blocks, in.budget, in.warnings);
+}
 
-    const double cw = contents->width(), ch = contents->height();
-    const auto [w, h] = p->size.value_or(std::pair(cw, ch));
-    const auto placement = homographyFrom(*p->corners, p->warp ? &*p->warp : nullptr, w, h);
-    if (!placement) return give(translate("core", "objet dynamique illisible ; gardé comme des pixels").c_str());
-    auto sm = std::make_shared<SmartObject>();
-    sm->contents = contents;
-    sm->contentsId = file.id;
-    sm->fileName = file.name;
-    sm->pendingLink = file.source == SmartSource::Linked;
-    if (sm->pendingLink) in.warn(layerNote(l.name, translate("core", "copie du fichier lié ouverte. Rééditez le lien pour suivre les modifications du fichier source")));
-    if (p->desc) {
-        const auto* stat = p->desc->get("imagineStackMode");
-        if (stat && stat->type == Value::Type::Integer && stat->number >= 0 && stat->number <= static_cast<int>(StackStat::Variance))
-            sm->stackMode = static_cast<StackStat>(int(stat->number));
+bool relinkCachedObjects(Document& doc, std::shared_ptr<const Document> contents, const std::string& path, const std::string& name, LinkedFileStamp stamp)
+{
+    const Layer* active = doc.activeLayer();
+    if (!active || cachedSmartSource(*active) != SmartSource::Linked || !doc.psd || !contents || path.empty()) return false;
+    const auto placement = [](const Layer& l) {
+        const auto* block = placedBlock(l.psd->blocks);
+        return block ? parsePlaced(*block) : std::nullopt;
+    };
+    const auto selected = placement(*active);
+    if (!selected || selected->uuid.empty()) return false;
+    LinkedFile file;
+    file.name = name;
+    file.contents = std::move(contents);
+    std::vector<Layer> layers = doc.layers();
+    std::vector<std::string> warnings;
+    for (Layer& l : layers) {
+        if (cachedSmartSource(l) != SmartSource::Linked) continue;
+        const auto p = placement(l);
+        if (!p || p->uuid != selected->uuid) continue;
+        auto sm = fromPlacement(*p, file, l, doc, doc.psd->blocks, PsdReadOptions{}.pixelBudget, warnings);
+        // Une occurrence illisible ou un filtre inconnu doit conserver son rendu d'origine.
+        // On remplace toutes les occurrences ensemble, ou aucune.
+        if (!sm || !warnings.empty()) return false;
+        sm->linkedPath = path;
+        sm->linkedStamp = stamp;
+        l.smart = std::move(sm);
+        renderSmartObject(doc.tagged(l));
     }
-    Homography scale;
-    scale.m = {w / cw, 0, 0, 0, h / ch, 0, 0, 0, 1};
-    const bool scaled = std::abs(w - cw) > 1e-6 || std::abs(h - ch) > 1e-6;
-    if (p->warp) {
-        if (scaled) sm->steps.emplace_back(scale);
-        sm->steps.emplace_back(*p->warp);
-        sm->steps.emplace_back(*placement);
-    } else {
-        sm->steps.emplace_back(scaled ? *placement * scale : *placement);
-    }
-    sm->filterCanvas = in.doc.bounds();
-    sm->originX = l.x;
-    sm->originY = l.y;
-
-    if (const Descriptor* fx = p->desc ? p->desc->obj("filterFX") : nullptr) {
-        sm->filtersEnabled = fx->flag("enab", true);
-        if (const auto* list = fx->list("filterFXList"))
-            for (const Value& v : *list)
-                if (const Descriptor* d = v.desc()) sm->filters.push_back(filterFromItem(*d));
-        for (const SmartFilter& f : sm->filters) {
-            if (f.name.empty()) continue;
-            const auto message = pendingGallery(f)
-                ? translate("core", "le filtre « %1 » utilise une texture externe. Double-cliquez sur le filtre pour en incorporer une copie.")
-                : translate("core", "le filtre dynamique « %1 » n'est pas refait ; il reste dans le fichier");
-            in.warn(layerNote(l.name, arg(message, f.name)));
-        }
-        // Le masque filtrant et les pixels d'avant les filtres
-        std::vector<EffectItem> items;
-        if (!sm->filters.empty())
-            for (const Block& b : in.file.blocks)
-                if (holds(kEffectKeys, b.key)) try {
-                        for (EffectItem& e : effectItems(*b.data))
-                            if (e.id == p->placed) items.push_back(std::move(e));
-                    } catch (const PsdError&) {
-                        in.warn(layerNote(l.name, translate("core", "son masque filtrant est illisible")));
-                    }
-        const DocumentColor& color = in.doc.color;
-        const int depth = sampleDepth(color.format.sample);
-        const bool enabled = fx->flag("filterMaskEnable", true), linked = fx->flag("filterMaskLinked", false);
-        LayerMask mask(255);
-        mask.enabled = enabled;
-        mask.linked = linked;
-        mask.pixels.setColor(coverageColor(color.format.sample));
-        if (!items.empty() && items.front().mask && items.front().depth == static_cast<uint32_t>(depth)) {
-            const auto& [r, plane] = *items.front().mask;
-            if (!r.empty()) try {
-                    fillMask(mask.pixels, r.w, r.h, decodePlanes(plane.compression, plane.data, r.w, r.h, 1, depth, true), depth, false, true);
-                    mask.x = r.x, mask.y = r.y;
-                } catch (const PsdError&) {
-                    in.warn(layerNote(l.name, translate("core", "son masque filtrant est illisible")));
-                }
-        }
-        const bool white = mask.pixels.tiles().empty();
-        if (!sm->filters.empty() && !(white && enabled && !linked)) sm->filterMask = std::move(mask);
-        if (masked(*sm) && !white && !items.empty()) {
-            if (auto base = unfiltered(items.front(), color); !base.empty()) {
-                const Rect from = contentBounds(l), all = from.empty() ? items.front().rect : from.united(items.front().rect);
-                if (static_cast<uint64_t>(all.w) * static_cast<uint64_t>(all.h) * 16 <= in.budget) {
-                    std::vector<Bytes> px = takePlanes(l.pixels, color, all.translated(-l.x, -l.y));
-                    mixPlanes(px, widened(base, items.front().rect, all, depth), *sm->filterMask, all, depth, false);
-                    l.pixels = TileBuffer();
-                    const std::vector<View> views(px.begin(), px.end());
-                    fillTiles(l.pixels, color, all.w, all.h, views);
-                    l.x = sm->originX = all.x;
-                    l.y = sm->originY = all.y;
-                }
-            }
-        }
-    }
-    return sm;
+    doc.restore(std::move(layers), doc.activeOrNone(), doc.selection(), false);
+    return true;
 }
 
 // ---------------------------------------------------------------- écriture
@@ -1179,8 +1236,13 @@ void finishSmart(Export& out)
         if (holds(kLinkKeys, b.key)) {
             // Les contenus que plus rien ne montre s'en vont ; ce qui est illisible reste
             Bytes kept;
-            for (const LinkedRecord& r : linkedRecords(*b.data))
-                if (!state.prune || r.uuid.empty() || state.used.contains(r.uuid)) kept.insert(kept.end(), r.raw.begin(), r.raw.end());
+            for (const LinkedRecord& r : linkedRecords(*b.data)) {
+                if (state.prune && !r.uuid.empty() && !state.used.contains(r.uuid)) continue;
+                if (b.key == "lnkE" && r.legacyCopy) {
+                    const auto current = linkedRecord(r.uuid, r.name, r.data, true);
+                    kept.insert(kept.end(), current.begin(), current.end());
+                } else kept.insert(kept.end(), r.raw.begin(), r.raw.end());
+            }
             if (b.key == "lnkE" && !state.links.empty()) {
                 kept.insert(kept.end(), state.links.begin(), state.links.end());
                 state.links.clear();

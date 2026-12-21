@@ -19,6 +19,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 - [x] TIFF à calques. Les références aux objets liés ne forcent plus l’ouverture de la seule
       image fusionnée en ordre Intel. Les sources ne sont jamais consultées à l’ouverture.
+- [x] Objets dynamiques. Rééditer le lien au fichier fonctionne aussi sur les aperçus sans
+      copie. Un seul choix et une seule annulation pour toutes les occurrences intactes.
+      La copie partagée d’Imagine survit au réenregistrement des liens dans Photoshop.
 
 ### Version 0.29.0
 
@@ -3633,6 +3636,33 @@ donnent des blocs de calques et des pixels identiques après conversion. Les dou
 fichiers gardent leurs deux liens et le même rendu après passage par `.imagine`,
 PSD et PSB. Avec une longueur invalide, le document initial reste intact.
 
+**Série 47.** Rééditer un lien depuis son aperçu. Le PSD de Photoshop et ses quatre
+TIFF contiennent deux exemplaires du même PSD, dont un tourné de 23° à 68 % d’opacité,
+et un autre lien vers un PNG. Rééditer le lien du second rétablit les deux placements
+et laisse le PNG intact. L’écart avec l’aperçu Photoshop vaut 0,51 sur 255 en moyenne,
+74 au maximum après recalcul. Le rendu d’Imagine reste identique après passage par
+`.imagine`, PSD et PSB.
+
+```bash
+banc="$outil/mesures/relier"
+serie="$sortie/relier"
+"$outil/mesures/tiff-reglages/generer" "$serie/mires"
+"$banc/photoshop/banc" retour "$serie/mires/texte.psd" "$serie/repere"
+"$banc/verifier" "$serie/repere" "$serie/exports"
+"$banc/controle/banc" retour "$serie/exports/liens.psd.psd" "$serie/psd"
+"$banc/controle/banc" retour "$serie/exports/intel-zip.tif.psb" "$serie/psb"
+"$banc/archives" "$serie"/{psd,psb}/relus.psd
+"$banc/remplacer/banc" retour "$serie/exports/liens.psd.psd" "$serie/autre"
+```
+
+Le format de lien v2 d’Imagine donnait une source sans nom puis une erreur −32005
+à l’enregistrement dans Photoshop 28.1. Avec le lien v7, la copie est rangée dans
+`imagineLinkedContents` du descripteur externe. Photoshop conserve les 196 526
+octets à l’identique et remplace correctement les deux occurrences si on change
+ensuite la source dans Photoshop. Les dix anciens exports de la mire sont mis
+à niveau à l’enregistrement. Les liens de bibliothèque et les options étrangères
+restent intacts. Si le placement d’une occurrence est incomplet, aucune n’est remplacée.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3692,9 +3722,10 @@ PSD et PSB. Avec une longueur invalide, le document initial reste intact.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
 - [ ] Formes. La fusion des courbes reste approchée.
 - [x] Cylindre. Orientation et distorsions génériques vérifiées en série 41.
-- [ ] Un lien sans copie lisible ou un élément de bibliothèque conserve le rendu et les blocs originaux
-      tant que les pixels restent intacts et en place.
-      La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
+- [x] Lien sans copie lisible. Réédition manuelle depuis l’aperçu et copie partagée vérifiées en série 47.
+- [ ] Pour un élément de bibliothèque, le rendu et les blocs originaux restent conservés
+      tant que les pixels sont intacts et en place.
+- [ ] La grille des transformations composées est approchée, dans la limite de 16 × 16 carreaux.
 - [ ] Texte. Réglages de paragraphe pour tout le calque. La référence du cadre sur tracé reste dans
       le PSD, la composition de texte sur la courbe reste à faire dans Imagine.
 

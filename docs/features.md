@@ -1136,9 +1136,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - An intermediate save in `.imagine` preserves unknown PSD blocks, resources and unsupported settings.
   Color samplers, slice groups and slice bounds survive edits. Set Maximize Compatibility to **Ask** in
   File Handling preferences to choose whether to include a composite image when saving interactively.
-- A linked Smart Object saved in a PSD includes a copy of the contents and the source file name.
-  Choose **Layer › Smart Objects › Relink to File** to select the source to track. Imagine does not
-  access external sources when opening a PSD. Stack mode and additional Camera Raw calibration and
+- A linked Smart Object saved by Imagine in a PSD or PSB includes a copy of the contents and the source
+  file name. Imagine does not access external sources when opening the document.
+  If Photoshop saved only a preview, find the missing link in the Layers panel and choose
+  **Layer › Smart Objects › Relink to File**. The selected file replaces all intact previews of that
+  source at their respective positions. One undo restores them. If a transform or filter cannot be
+  restored, Imagine keeps the previews. If Photoshop refuses to save an older Imagine document with
+  a linked object (error −32005), open it in Imagine and save a copy.
+  Stack mode and additional Camera Raw calibration and
   vignette settings are specific to Imagine.
 - Unfilled shapes remain editable. Gradient and pattern strokes remain editable. Type on a path keeps its
   path reference in the PSD. Imagine displays a straight baseline during editing.

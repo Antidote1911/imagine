@@ -52,9 +52,9 @@ template<class R> std::string readText(R& r, bool& nul)
     return fromUtf16(units);
 }
 
-template<class R> Descriptor readAt(R& r, int depth);
+template<class R> Descriptor readAt(R& r, int depth, std::string_view dataKey = {}, View* data = nullptr);
 
-template<class R> Value readValue(R& r, int depth)
+template<class R> Value readValue(R& r, int depth, View* data = nullptr)
 {
     if (depth > kMaxDepth) throw PsdError(translate("core", "descripteur trop profond"));
     const std::string t = r.tag();
@@ -111,7 +111,8 @@ template<class R> Value readValue(R& r, int depth)
         raw();
     } else if (t == "tdta") {
         v.type = Value::Type::Raw;
-        raw();
+        if (data) *data = r.bytes(r.u32());
+        else raw();
     } else if (t == "ObAr") {
         v.type = Value::Type::ObjectArray;
         v.large = r.u32();
@@ -141,7 +142,7 @@ template<class R> Value readValue(R& r, int depth)
     return v;
 }
 
-template<class R> Descriptor readAt(R& r, int depth)
+template<class R> Descriptor readAt(R& r, int depth, std::string_view dataKey, View* data)
 {
     if (depth > kMaxDepth) throw PsdError(translate("core", "descripteur trop profond"));
     Descriptor d;
@@ -150,7 +151,10 @@ template<class R> Descriptor readAt(R& r, int depth)
     const size_t n = r.count(r.u32(), 10);
     for (size_t i = 0; i < n; ++i) {
         std::string key = readId(r);
-        d.items.emplace_back(std::move(key), readValue(r, depth));
+        if (data && key == dataKey) {
+            const auto v = readValue(r, depth, data);
+            if (v.type != Value::Type::Raw) throw PsdError(translate("core", "valeur de descripteur inconnue"));
+        } else d.items.emplace_back(std::move(key), readValue(r, depth));
     }
     return d;
 }
@@ -379,16 +383,38 @@ Descriptor readDescriptor(Reader& r)
     return readAt(r, 0);
 }
 
-void writeDescriptor(Writer& w, const Descriptor& d)
+static void writeItems(Writer& w, const Descriptor& d, uint32_t extra)
 {
     // Un nom vide s'écrit comme Photoshop : un seul zéro.
     writeUnicode(w, d.name, d.nul);
     writeId(w, d.classId);
-    w.u32(static_cast<uint32_t>(d.items.size()));
+    w.u32(static_cast<uint32_t>(d.items.size()) + extra);
     for (const auto& [k, v] : d.items) {
         writeId(w, k);
         writeValue(w, v);
     }
+}
+
+void writeDescriptor(Writer& w, const Descriptor& d)
+{
+    writeItems(w, d, 0);
+}
+
+Descriptor readVersionedWithData(Reader& r, std::string_view key, View& data)
+{
+    if (r.u32() != 16) throw PsdError(translate("core", "version de descripteur inconnue"));
+    data = {};
+    return readAt(r, 0, key, &data);
+}
+
+void writeVersionedWithData(Writer& w, const Descriptor& d, const std::string& key, View data)
+{
+    w.u32(16);
+    writeItems(w, d, 1);
+    writeId(w, key);
+    w.tag("tdta");
+    w.length(data.size(), false);
+    w.bytes(data);
 }
 
 Descriptor readVersioned(Reader& r)

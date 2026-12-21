@@ -13195,6 +13195,10 @@ Do you want to continue?</translation>
         <translation>Relink to File</translation>
     </message>
     <message>
+        <source>Impossible de restituer tous les placements et filtres de cet objet. Les aperçus sont conservés.</source>
+        <translation>Some placements or filters for this object could not be restored. All previews have been kept.</translation>
+    </message>
+    <message>
         <source>Incorporer tous les objets liés</source>
         <translation>Embed All Linked</translation>
     </message>
@@ -29300,6 +29304,10 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>copie du fichier lié ouverte. Rééditez le lien pour suivre les modifications du fichier source</source>
         <translation>opened a copy of the linked file. Relink it to track changes to the source file</translation>
+    </message>
+    <message>
+        <source>seul l’aperçu du fichier lié est disponible. Utilisez Rééditer le lien au fichier pour choisir la source.</source>
+        <translation>only a preview of the linked file is available. Use Relink to File to select the source.</translation>
     </message>
     <message>
         <source>lien enregistré avec le nom du fichier et une copie du contenu. Placez la source à côté du PSD ou rééditez le lien</source>
