@@ -24,13 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Exporter sous en WebP.**
+**Prochain point photo — Contour des formes.**
 
-- [ ] Proposer le WebP dans Exporter sous pour les documents et les calques,
-      avec aperçu des modes avec et sans perte.
+- [ ] Rendre « Plus d’options… » disponible pour définir les longueurs des
+      tirets, les espaces et le décalage d’un contour.
 
 ### Depuis la version 0.33.0
 
+- [x] Exporter sous. WebP avec ou sans perte pour le document et les calques
+      choisis, avec aperçu du fichier relu. Vérifications en série 124.
 - [x] Exportation rapide du document. WebP et OpenEXR, JPEG progressif et
       choix du format par l’extension. Vérifications en série 123.
 - [x] Exporter sous et Exportation rapide. Palette sélective et tramage du GIF
@@ -855,7 +857,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       laisse aux paramètres de l'imprimante) ; « Enregistrer au format PDF » est ajouté à la liste des imprimantes
 - [x] Exporter sous. Zoom, déplacement et comparaison synchronisée de l’original à la taille de sortie
       et du fichier relu. Choix de la taille et du calque prévisualisés. La conversion en sRVB est active.
-- [x] Exporter sous. SVG autonome, avec aperçu du fichier relu.
+- [x] Exporter sous. SVG autonome et WebP avec aperçu du fichier relu.
 - [x] Exporter sous et Exportation rapide. La palette du GIF et du PNG-8
       est calculée sur l’image selon les réglages de PhotoCraft.
 - [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
@@ -895,8 +897,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 - [ ] Forme d'historique artistique. Les modes Obscurcir et Éclaircir et les styles « Serré bouclé long »
       et « Lâche bouclé long » restent grisés. Le moteur de PhotoCraft ne les implémente pas.
-- [ ] Contour des formes : couleur unie seulement (pas de dégradé ni de motif), « Plus d'options… » grisé
-      (tirets personnalisés) ; une transformation garde l'épaisseur du contour, comme Photoshop
+- [x] Contour des formes. Couleur unie, dégradé et motif. Une transformation garde l’épaisseur.
+- [ ] Contour des formes. « Plus d’options… » reste grisé pour les tirets personnalisés.
 - [ ] Formes. L’angle du trait est en lecture seule dans Propriétés. Le panneau Formes ne permet ni de
       glisser une forme sur l’image, ni de renommer, supprimer ou ranger les formes. Le Trait n’a pas de
       boîte de dialogue au clic. L’aperçu d’une transformation manuelle ignore la sélection.
@@ -4905,6 +4907,15 @@ Dans les autres cas, la première est la table composite.
   description privée. Contrôle du dossier de ressources, des préférences
   séparées pour le JPEG et le WebP et des valeurs EXR 3,5, −0,5, 0,125 et
   0,5 pour l’alpha.
+
+**Série 124.** Exporter sous au format WebP.
+
+- Qualité de 1 à 100 et case Sans perte propres à la boîte, indépendantes du
+  JPEG et de l’exportation rapide. Le fichier relu sert à la comparaison avec
+  l’original, y compris après redimensionnement et ajout de marges.
+- Contrôle des blocs WebP de profil et de copyright, du rendu sans perte
+  avec opacité partielle, du retour à la qualité choisie et de la sortie
+  d’un calque rogné en deux tailles sur un fond blanc.
 
 ### PSD et PSB, ce qui reste
 

@@ -49202,6 +49202,72 @@ private slots:
         QCOMPARE(QSettings().value(QStringLiteral("exportAs/format")).toString(), QStringLiteral("png"));
     }
 
+    void exportWebp()
+    {
+        QSettings().remove("exportAs");
+        const auto reset = qScopeGuard([] { QSettings().remove("exportAs"); });
+        QTemporaryDir dir;
+        MainWindow w;
+        Session* s = w.newDocument(120, 80, false)->session();
+        s->doc().layer(0).name = "Logo";
+        s->doc().layer(0).pixels.fillRect({16, 10, 68, 42}, {16, 92, 123, 255});
+        s->doc().layer(0).pixels.fillRect({32, 12, 16, 12}, {64, 0, 0, 128});
+        s->doc().info.author = "Alix";
+        s->doc().info.description = "Privé";
+        {
+            ExportAsDialog dlg(&w, s);
+            dlg.show();
+            auto* format = dlg.findChild<QComboBox*>("exportFormat");
+            auto* quality = dlg.findChild<QSpinBox*>("exportWebpQuality");
+            auto* lossless = dlg.findChild<QCheckBox*>("exportWebpLossless");
+            auto* jpeg = dlg.findChild<QSpinBox*>("exportQuality");
+            QVERIFY(format && lossless && quality && jpeg);
+            format->setCurrentText("WebP");
+            QVERIFY(lossless->isVisible() && lossless->isChecked() && quality->isVisible() && !quality->isEnabled());
+            QVERIFY(!jpeg->isVisible());
+            QImage preview;
+            auto bytes = dlg.encoded(1, &preview);
+            QVERIFY(bytes.contains("VP8L") && !bytes.contains("XMP ") && !bytes.contains("ICCP"));
+            QCOMPARE(preview.convertToFormat(QImage::Format_RGBA8888_Premultiplied), s->render());
+            lossless->click();
+            QVERIFY(quality->isEnabled());
+            quality->setValue(73);
+            dlg.findChild<QRadioButton*>("exportCopyright")->setChecked(true);
+            dlg.findChild<QCheckBox*>("exportEmbed")->setChecked(true);
+            dlg.findChild<QDoubleSpinBox*>("exportScale")->setValue(200);
+            dlg.findChild<QSpinBox*>("exportCanvasWidth")->setValue(280);
+            bytes = dlg.encoded(1, &preview);
+            QVERIFY(bytes.contains("VP8 ") && bytes.contains("XMP ") && bytes.contains("ICCP"));
+            QVERIFY(bytes.contains("Alix") && !bytes.contains("Privé"));
+            QCOMPARE(preview.size(), QSize(280, 160));
+            QCOMPARE(preview.pixelColor(5, 5).alpha(), 0);
+            QTRY_VERIFY(dlg.findChild<QLabel*>("exportInfo")->text().contains("280 × 160"));
+            if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) dlg.grab().save(shots + "/export-webp.png");
+            format->setCurrentText("JPG");
+            jpeg->setValue(4);
+            format->setCurrentText("WebP");
+            QCOMPARE(quality->value(), 73);
+            QVERIFY(dlg.exportTo(dir.filePath("mire")));
+            QFile file(dir.filePath("mire.webp"));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), bytes);
+        }
+        {
+            ExportAsDialog dlg(&w, s, true);
+            QCOMPARE(dlg.suffix(), "webp");
+            QCOMPARE(dlg.findChild<QSpinBox*>("exportQuality")->value(), 4);
+            QCOMPARE(dlg.findChild<QSpinBox*>("exportWebpQuality")->value(), 73);
+            QVERIFY(!dlg.findChild<QCheckBox*>("exportWebpLossless")->isChecked());
+            dlg.findChild<QCheckBox*>("exportTransparency")->setChecked(false);
+            dlg.findChild<QToolButton*>("addScale")->click();
+            QVERIFY(dlg.exportTo(dir.path()));
+            const QImage a(dir.filePath("Logo.webp")), b(dir.filePath("Logo@0.5x.webp"));
+            QCOMPARE(a.size(), QSize(68, 42));
+            QCOMPARE(b.size(), QSize(34, 21));
+            QCOMPARE(a.pixelColor(21, 7).alpha(), 255);
+        }
+    }
+
     void exportIndexed()
     {
         QImage source(80, 8, QImage::Format_RGBA8888);

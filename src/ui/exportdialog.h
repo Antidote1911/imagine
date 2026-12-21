@@ -1,6 +1,6 @@
 // Fichier › Exportation › Exporter sous… : la boîte de Photoshop. À gauche « Tout mettre à l'échelle » (une taille
 // et un suffixe par fichier), au milieu l'aperçu du fichier tel qu'il sera écrit, à droite les paramètres du
-// fichier (PNG, JPG, GIF, SVG), la taille de l'image, la taille de la zone de travail, les métadonnées et l'espace
+// fichier (PNG, JPG, GIF, SVG, WebP), la taille de l'image, la taille de la zone de travail, les métadonnées et l'espace
 // colorimétrique. L'image exportée est l'image fusionnée du document.
 #pragma once
 
@@ -50,6 +50,8 @@ private:
     QComboBox* format_ = nullptr;
     class QRadioButton* copyright_ = nullptr;
     QCheckBox *transparency_ = nullptr, *smaller_ = nullptr, *embed_ = nullptr, *srgb_ = nullptr;
+    QCheckBox* webpLossless_ = nullptr;
+    QSpinBox* webpQuality_ = nullptr;
     QDoubleSpinBox* scale_ = nullptr;
     QSpinBox *quality_ = nullptr, *width_ = nullptr, *height_ = nullptr, *canvasW_ = nullptr, *canvasH_ = nullptr;
     QComboBox* resample_ = nullptr;
@@ -57,7 +59,7 @@ private:
     exportui::Pane *preview_ = nullptr, *original_ = nullptr;
     QComboBox *zoom_ = nullptr, *previewScale_ = nullptr, *previewLayer_ = nullptr;
     QLabel* info_ = nullptr;
-    QWidget *pngOptions_ = nullptr, *jpgOptions_ = nullptr;
+    QWidget *alphaOptions_ = nullptr, *jpgOptions_ = nullptr, *webpOptions_ = nullptr;
     QVBoxLayout* rows_ = nullptr; // Tout mettre à l'échelle
     bool syncing_ = false;
 };

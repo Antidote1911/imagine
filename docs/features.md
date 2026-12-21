@@ -1431,11 +1431,14 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   If a JPEG packet exceeds 65,504 bytes, Imagine reports the error before replacing the file.
   **Export As** and **Quick Export** can omit these fields or keep only the author, position and rights.
   Image Processor keeps the copyright notice and status in JPEG files.
-- File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG; image and canvas size, Scale All with suffixes)
+- File › Export › Export As and Layer › Export As (PNG, JPG, GIF, SVG, WebP; image and canvas size, Scale All with suffixes)
   When exporting multiple files, choose which layer and size to preview. Side by Side compares
   the image before compression with the decoded file at the same dimensions. Scroll to zoom around
   the pointer and drag to pan both views together. Use 100% to inspect individual pixels or double-click
   to fit. Navigating the preview does not change the exported files.
+- For **WebP**, clear **Lossless** to set the quality from 1 to 100. Quality 100
+  can still change colours. Use **Lossless** to preserve them. The preview decodes
+  the file at the chosen output size.
 - For **GIF** and **PNG** with **Smaller File (8-bit)**, Imagine chooses up to
   256 colours from the image. With **Transparency** on, pixels below 50% opacity
   become transparent. The remaining pixels become opaque, blended over white in GIF

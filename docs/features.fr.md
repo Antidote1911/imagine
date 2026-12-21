@@ -1571,11 +1571,14 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et les JPEG. Pour un JPEG, un paquet dépassant 65 504 octets est signalé avant de remplacer le fichier.
   Dans **Exporter sous** et **Exportation rapide**, vous pouvez retirer ces informations ou ne garder que
   l’auteur, sa fonction et les droits. Le Processeur d’images garde la mention de copyright et son statut en JPEG.
-- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
+- Fichier › Exportation › Exporter sous et Calque › Exporter sous (PNG, JPG, GIF, SVG, WebP ; taille de l'image et de la zone de travail, Tout mettre à l'échelle avec suffixes)
   Choisissez le calque et la taille à examiner quand plusieurs fichiers sont prévus. « Côte à côte »
   compare l’image avant compression au fichier relu, aux mêmes dimensions. La molette zoome autour du
   pointeur et le glisser déplace les deux vues ensemble. « 100 % » montre les pixels du fichier.
   Un double-clic ajuste l’image à la vue. Ces commandes ne modifient pas l’exportation.
+- En **WebP**, décochez **Sans perte** pour régler la qualité de 1 à 100.
+  Le réglage 100 peut encore modifier les couleurs. Utilisez **Sans perte** pour
+  les conserver. L’aperçu montre le fichier relu à la taille choisie.
 - En **GIF** et en **PNG** avec **Fichier plus petit (8 bits)**, Imagine calcule
   une palette de 256 couleurs au maximum. Avec **Transparence**, les pixels à moins
   de 50 % d’opacité deviennent transparents. Les autres deviennent opaques sur

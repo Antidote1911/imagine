@@ -242,31 +242,43 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     format_->addItem(QStringLiteral("JPG"), QStringLiteral("jpg"));
     format_->addItem(QStringLiteral("GIF"), QStringLiteral("gif"));
     format_->addItem(QStringLiteral("SVG"), QStringLiteral("svg"));
+    format_->addItem(QStringLiteral("WebP"), QStringLiteral("webp"));
     fileForm->addRow(tr("Format :"), format_);
-    pngOptions_ = new QWidget;
-    auto* pngLayout = new QVBoxLayout(pngOptions_);
-    pngLayout->setContentsMargins(0, 0, 0, 0);
+    alphaOptions_ = new QWidget;
+    auto* alphaLayout = new QVBoxLayout(alphaOptions_);
+    alphaLayout->setContentsMargins(0, 0, 0, 0);
     transparency_ = new QCheckBox(tr("Transparence"));
     transparency_->setObjectName(QStringLiteral("exportTransparency"));
     smaller_ = new QCheckBox(tr("Fichier plus petit (8 bits)"));
     smaller_->setObjectName(QStringLiteral("exportSmaller"));
-    pngLayout->addWidget(transparency_);
-    pngLayout->addWidget(smaller_);
-    fileForm->addRow(pngOptions_);
-    jpgOptions_ = new QWidget;
-    auto* jpgLayout = new QHBoxLayout(jpgOptions_);
-    jpgLayout->setContentsMargins(0, 0, 0, 0);
-    jpgLayout->addWidget(new QLabel(tr("Qualité :")));
-    auto* slider = new QSlider(Qt::Horizontal);
-    slider->setRange(1, 7);
-    quality_ = new QSpinBox;
-    quality_->setObjectName(QStringLiteral("exportQuality"));
-    quality_->setRange(1, 7);
-    connect(slider, &QSlider::valueChanged, quality_, &QSpinBox::setValue);
-    connect(quality_, &QSpinBox::valueChanged, slider, &QSlider::setValue);
-    jpgLayout->addWidget(slider, 1);
-    jpgLayout->addWidget(quality_);
+    alphaLayout->addWidget(transparency_);
+    alphaLayout->addWidget(smaller_);
+    fileForm->addRow(alphaOptions_);
+    const auto qualityRow = [this](QSpinBox*& spin, const QString& name, int maximum) {
+        auto* row = new QWidget;
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(new QLabel(tr("Qualité :")));
+        auto* slider = new QSlider(Qt::Horizontal);
+        slider->setRange(1, maximum);
+        spin = new QSpinBox;
+        spin->setObjectName(name);
+        spin->setRange(1, maximum);
+        spin->setKeyboardTracking(false);
+        connect(slider, &QSlider::valueChanged, spin, &QSpinBox::setValue);
+        connect(spin, &QSpinBox::valueChanged, slider, &QSlider::setValue);
+        layout->addWidget(slider, 1);
+        layout->addWidget(spin);
+        return row;
+    };
+    jpgOptions_ = qualityRow(quality_, QStringLiteral("exportQuality"), 7);
     fileForm->addRow(jpgOptions_);
+    webpLossless_ = new QCheckBox(tr("Sans perte"));
+    webpLossless_->setObjectName(QStringLiteral("exportWebpLossless"));
+    alphaLayout->addWidget(webpLossless_);
+    webpOptions_ = qualityRow(webpQuality_, QStringLiteral("exportWebpQuality"), 100);
+    connect(webpLossless_, &QCheckBox::toggled, webpOptions_, &QWidget::setDisabled);
+    fileForm->addRow(webpOptions_);
     right->addWidget(file);
 
     auto* size = new QGroupBox(tr("Taille de l'image"));
@@ -367,7 +379,8 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     transparency_->setChecked(settings.value(QStringLiteral("exportAs/transparency"), true).toBool());
     smaller_->setChecked(settings.value(QStringLiteral("exportAs/smaller"), false).toBool());
     quality_->setValue(jpgStep(settings.value(QStringLiteral("exportAs/quality"), 6).toInt()));
-    slider->setValue(quality_->value());
+    webpLossless_->setChecked(settings.value(QStringLiteral("exportAs/webpLossless"), true).toBool());
+    webpQuality_->setValue(settings.value(QStringLiteral("exportAs/webpQuality"), 85).toInt());
     srgb_->setChecked(settings.value(QStringLiteral("exportAs/srgb"), true).toBool());
     embed_->setChecked(settings.value(QStringLiteral("exportAs/embed"), false).toBool());
     copyright_->setChecked(settings.value(QStringLiteral("exportAs/copyright"), false).toBool());
@@ -382,8 +395,9 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
     connect(copyright_, &QRadioButton::toggled, this, later);
     connect(previewLayer_, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
     connect(previewScale_, &QComboBox::currentIndexChanged, this, &ExportAsDialog::updatePreview);
-    for (QCheckBox* c : {transparency_, smaller_, srgb_, embed_}) connect(c, &QCheckBox::toggled, this, later);
+    for (QCheckBox* c : {transparency_, smaller_, srgb_, embed_, webpLossless_}) connect(c, &QCheckBox::toggled, this, later);
     connect(quality_, &QSpinBox::valueChanged, this, later);
+    connect(webpQuality_, &QSpinBox::valueChanged, this, later);
     connect(resample_, &QComboBox::currentIndexChanged, this, later);
     connect(width_, &QSpinBox::valueChanged, this, [this, later] {
         sizeEdited(true);
@@ -440,9 +454,11 @@ ExportAsDialog::ExportAsDialog(QWidget* parent, Session* session, bool layer) : 
         const QString f = format_->currentData().toString();
         meta->setEnabled(f != QLatin1String("gif"));
         color->setVisible(f != QLatin1String("svg")); // les couleurs SVG sont toujours en sRVB
-        pngOptions_->setVisible(f != QLatin1String("jpg"));
+        alphaOptions_->setVisible(f != QLatin1String("jpg"));
         smaller_->setVisible(f == QLatin1String("png"));
         jpgOptions_->setVisible(f == QLatin1String("jpg"));
+        webpLossless_->setVisible(f == QLatin1String("webp"));
+        webpOptions_->setVisible(f == QLatin1String("webp"));
     });
     emit format_->currentIndexChanged(format_->currentIndex());
     updatePreview();
@@ -621,6 +637,7 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         }
         image.setColorSpace(QColorSpace());
         if (e.embed) imageio::tag(image, profile ? profile : img::IccProfile::builtin("srgb"));
+        else if (image.colorSpace().isValid()) image.setColorSpace({});
         // Conserver aussi le commentaire de copyright pour les lecteurs JPEG sans XMP.
         const bool meta = !e.metadata.empty();
         if (webp && meta) image.setText(QString::fromLatin1(kXmpKey), fileInfoXmp(e.metadata));
@@ -674,7 +691,8 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     e.format = suffix();
     e.transparency = transparency_->isChecked();
     e.smaller = smaller_->isChecked();
-    e.quality = kJpgQuality[std::clamp(quality_->value(), 1, 7) - 1];
+    e.webpLossless = webpLossless_->isChecked();
+    e.quality = e.format == QLatin1String("webp") ? webpQuality_->value() : kJpgQuality[std::clamp(quality_->value(), 1, 7) - 1];
     e.embed = embed_->isChecked();
     e.srgb = srgb_->isChecked();
     e.profile = imageio::shownProfile(session_->doc());
@@ -754,6 +772,8 @@ bool ExportAsDialog::exportTo(const QString& target, QString* error)
     settings.setValue(QStringLiteral("exportAs/transparency"), transparency_->isChecked());
     settings.setValue(QStringLiteral("exportAs/smaller"), smaller_->isChecked());
     settings.setValue(QStringLiteral("exportAs/quality"), quality_->value());
+    settings.setValue(QStringLiteral("exportAs/webpQuality"), webpQuality_->value());
+    settings.setValue(QStringLiteral("exportAs/webpLossless"), webpLossless_->isChecked());
     settings.setValue(QStringLiteral("exportAs/embed"), embed_->isChecked());
     settings.setValue(QStringLiteral("exportAs/srgb"), srgb_->isChecked());
     settings.setValue(QStringLiteral("exportAs/copyright"), copyright_->isChecked());
