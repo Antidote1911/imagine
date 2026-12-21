@@ -225,6 +225,11 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("penShape", t.penShape);
     OPTION("penAutoAddDelete", t.autoAddDelete);
     OPTION("penCurveFit", t.curveFit, 0.5, 10.0);
+    OPTION("penMagnetic", t.penMagnetic);
+    OPTION("penMagneticWidth", t.magneticPen.width, 1, 256);
+    OPTION("penMagneticContrast", t.magneticPen.contrast, 1, 100);
+    OPTION("penMagneticFrequency", t.magneticPen.frequency, 0, 100);
+    OPTION("penMagneticPressureWidth", t.magneticPen.pressureWidth);
     OPTION("penRubberBand", t.rubberBand);
     OPTION("pathThickness", t.pathThickness, 0.5, 8.0);
     OPTION("pathColor", t.pathColor);

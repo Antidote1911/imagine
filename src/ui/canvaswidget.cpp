@@ -1243,7 +1243,8 @@ void CanvasWidget::paintSelection(QPainter& p, const QRect& exposed)
         return;
     }
     static const QBrush brush = antsBrush();
-    const bool tracing = drag_ == Drag::Marquee || drag_ == Drag::Lasso || drag_ == Drag::Gradient || polygon_;
+    const bool tracing = drag_ == Drag::Marquee || drag_ == Drag::Lasso || drag_ == Drag::Gradient ||
+                         (polygon_ && polygonTool_ != Tool::FreeformPen);
     if (ants_.empty() && !tracing) return;
     if (!extras_.selectionEdges && !tracing) return; // Affichage › Afficher › Contours de la sélection, ou Extras
     p.save();
@@ -1669,7 +1670,7 @@ void CanvasWidget::toolChanged()
         pclicks_.clear();
     }
     if (tools_->tool != Tool::Pen && tools_->tool != Tool::CurvaturePen) endPath(); // changer d'outil finit le tracé en cours
-    if (polygon_ && (tools_->tool != polygonTool_ ||
+    if (polygon_ && (tools_->tool != polygonTool_ || (polygonTool_ == Tool::FreeformPen && !tools_->penMagnetic) ||
                      (polygonTool_ == Tool::OutlineFill && tools_->outlineFill.shape != OutlineFillSettings::Shape::Freehand))) cancelPolygon();
     if (outlineGesture_ && (tools_->tool != Tool::OutlineFill || *outlineGesture_ != tools_->outlineFill.shape)) {
         drag_ = Drag::None;
@@ -2376,6 +2377,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         dragOp_ = opFor(mods);
         // Rangée et colonne d'un pixel : elles suivent le pointeur et se posent au relâchement (marqueeRect())
         drag_ = Drag::Marquee;
+        return;
+    }
+    if (tools_->usingMagneticPen() && (magnetic_ || !(mods & Qt::ControlModifier))) {
+        magneticClick(pos, mods, pressure);
         return;
     }
     if (ToolState::pathTool(tools_->tool)) {
@@ -3732,7 +3737,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (polygon_) {
             currentDoc_ = toDoc(pos);
             if (magnetic_) magnetic_->move({currentDoc_.x(), currentDoc_.y()}, magneticSettings(pressure),
-                                             img::MagneticOutline::spacing(tools_->magnetic.frequency, zoom_));
+                                             img::MagneticOutline::spacing(tools_->magneticSettings().frequency, zoom_));
             update();
         }
         if (tools_->tool == Tool::Pen && tools_->rubberBand && penSub_ >= 0) {
@@ -4414,6 +4419,10 @@ void CanvasWidget::polygonClick(QPointF pos, Qt::KeyboardModifiers mods)
 void CanvasWidget::closePolygon(bool straight)
 {
     if (!polygon_) return;
+    if (polygonTool_ == Tool::FreeformPen) {
+        finishMagneticPen(true, straight);
+        return;
+    }
     polygon_ = false;
     if (magnetic_) {
         const auto points = magnetic_->close(straight, magneticSettings());
@@ -4439,7 +4448,7 @@ void CanvasWidget::cancelPolygon()
 
 img::MagneticSettings CanvasWidget::magneticSettings(double pressure) const
 {
-    const auto& m = tools_->magnetic;
+    const auto& m = tools_->magneticSettings();
     const img::MagneticSettings settings{double(m.width), m.contrast / 100.0f};
     return pen_ && m.pressureWidth && pressure >= 0 ? settings.withPressure(pressure) : settings;
 }
@@ -4474,7 +4483,7 @@ void CanvasWidget::magneticClick(QPointF pos, Qt::KeyboardModifiers mods, double
     const img::Point2 point{docPos.x(), docPos.y()};
     if (!magnetic_) {
         polygon_ = true;
-        polygonTool_ = Tool::MagneticLasso;
+        polygonTool_ = tools_->tool;
         dragOp_ = opFor(mods);
         path_.clear();
         const auto& doc = session_->doc();
@@ -6551,7 +6560,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
         emit deleteNoteRequested(session_->selectedNote());
         return;
     }
-    if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None) {
+    if (ToolState::pathTool(tools_->tool) && drag_ == Drag::None && !polygon_) {
         // Ctrl + Entrée : le tracé choisi devient la sélection
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier) && session_->pathAt(session_->activePath())) {
             endPath();
@@ -6688,7 +6697,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
     if (polygon_) {
         switch (e->key()) {
         case Qt::Key_Return:
-        case Qt::Key_Enter: closePolygon(e->modifiers() & Qt::AltModifier); return;
+        case Qt::Key_Enter:
+            if (polygonTool_ == Tool::FreeformPen) finishMagneticPen(false, false);
+            else closePolygon(e->modifiers() & Qt::AltModifier);
+            return;
         case Qt::Key_Escape: cancelPolygon(); return;
         case Qt::Key_Backspace:
         case Qt::Key_Delete:
@@ -7523,6 +7535,55 @@ void CanvasWidget::pathDrag(QPointF docPos, Qt::KeyboardModifiers mods)
     update();
 }
 
+void CanvasWidget::finishMagneticPen(bool closed, bool straight)
+{
+    if (!magnetic_) return;
+    // Le lasso referme implicitement le dernier segment droit. Entrée termine au dernier point.
+    auto points = magnetic_->close(!closed || straight, magneticSettings());
+    auto anchors = magnetic_->anchors();
+    cancelPolygon();
+    if (points.size() < 2) return;
+    if (closed && !straight && points.back() != points.front()) points.push_back(points.front());
+    if (anchors.back() < points.size() - 1) anchors.push_back(points.size() - 1);
+
+    // Ajuster séparément les portions entre ancrages pour conserver les points fixés par le geste.
+    img::Subpath result;
+    result.closed = closed;
+    std::vector<img::PathPoint> segment;
+    for (size_t i = 1; i < anchors.size(); ++i) {
+        segment.clear();
+        for (size_t j = anchors[i - 1]; j <= anchors[i]; ++j) segment.push_back({points[j].first, points[j].second});
+        auto fit = img::fitFreehand(segment, tools_->curveFit, false);
+        if (fit.knots.empty()) continue;
+        if (result.knots.empty()) result.knots.push_back(fit.knots.front());
+        else result.knots.back().out = fit.knots.front().out;
+        result.knots.insert(result.knots.end(), fit.knots.begin() + 1, fit.knots.end());
+    }
+    if (closed && result.knots.size() >= 2 && result.knots.front().anchor == result.knots.back().anchor) {
+        result.knots.front().in = result.knots.back().in;
+        result.knots.pop_back();
+    }
+    if (result.knots.size() >= 2) commitFreeform(std::move(result));
+}
+
+void CanvasWidget::commitFreeform(img::Subpath s)
+{
+    if (!s.knots.empty() && penStartsShapeLayer()) {
+        // Mode Forme : un calque de forme d'après le tracé dessiné
+        img::Path shape;
+        shape.subpaths.push_back(std::move(s));
+        const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
+        session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
+    } else if (!s.knots.empty()) {
+        const bool fresh = !session_->pathAt(session_->activePath());
+        img::Path* p = session_->pathAt(session_->drawingPath());
+        s.op = tools_->pathOp;
+        p->subpaths.push_back(std::move(s));
+        session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : tr("Plume libre"));
+        freeformAt_ = session_->history().index();
+    }
+}
+
 void CanvasWidget::pathRelease()
 {
     if (drag_ == Drag::Freeform) {
@@ -7531,21 +7592,7 @@ void CanvasWidget::pathRelease()
             // Fermé si le tracé revient près de son départ
             const bool closed = QLineF(fromDoc(QPointF(freeform_.front().x, freeform_.front().y)), fromDoc(QPointF(freeform_.back().x, freeform_.back().y))).length() <= 6 &&
                                 freeform_.size() > 3;
-            img::Subpath s = img::fitFreehand(freeform_, tools_->curveFit, closed);
-            if (!s.knots.empty() && penStartsShapeLayer()) {
-                // Mode Forme : un calque de forme d'après le tracé dessiné
-                img::Path shape;
-                shape.subpaths.push_back(std::move(s));
-                const QColor fill = tools_->shape.fill.isValid() ? tools_->shape.fill : tools_->foreground;
-                session_->newShapeLayer(shape, session_->docColor(toRgba8(fill)), tr("Forme"), ToolState::shapeStroke(tools_->shape), {}, true, {}, tools_->shape.alignEdges);
-            } else if (!s.knots.empty()) {
-                const bool fresh = !session_->pathAt(session_->activePath());
-                img::Path* p = session_->pathAt(session_->drawingPath());
-                s.op = tools_->pathOp;
-                p->subpaths.push_back(std::move(s));
-                session_->pathEdited(fresh ? tr("Nouveau tracé de travail") : tr("Plume libre"));
-                freeformAt_ = session_->history().index();
-            }
+            commitFreeform(img::fitFreehand(freeform_, tools_->curveFit, closed));
         }
         freeform_.clear();
         update();
@@ -7731,7 +7778,8 @@ void CanvasWidget::paintPaths(QPainter& p)
     const bool pathTransforming = session_->transformingPath();
     if (pathTransforming) path = &transformed;
     const bool tool = ToolState::pathTool(tools_->tool) && !pathTransforming;
-    if ((!path || path->empty() || !showTargetPath_) && freeform_.empty()) return;
+    const bool magneticPen = magnetic_ && polygonTool_ == Tool::FreeformPen;
+    if ((!path || path->empty() || !showTargetPath_) && freeform_.empty() && !magneticPen) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
     // Couleur et épaisseur des Options de tracé (les points gardent 1 px)
@@ -7747,6 +7795,17 @@ void CanvasWidget::paintPaths(QPainter& p)
             if (s.closed) p.drawPolygon(poly);
             else p.drawPolyline(poly);
         }
+    }
+    if (magneticPen) {
+        QPolygonF poly;
+        for (const QPointF& point : magneticOutline()) poly << fromDoc(point);
+        p.drawPolyline(poly);
+        p.save();
+        p.setPen(QPen(blue, 1));
+        p.setBrush(Qt::white);
+        for (const size_t index : magnetic_->anchors())
+            p.drawRect(QRectF(poly[static_cast<qsizetype>(index)] - QPointF(2, 2), QSizeF(4, 4)));
+        p.restore();
     }
     if (!freeform_.empty()) {
         QPolygonF poly;

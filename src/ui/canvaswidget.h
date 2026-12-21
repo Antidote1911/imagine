@@ -1122,7 +1122,7 @@ private:
     img::Mask::Op dragOp_ = img::Mask::Op::Replace;
     std::vector<QPointF> path_;          // points du lasso ou du lasso polygonal (document)
     bool altPolygon_ = false; // lasso passé en lasso polygonal par Alt (Photoshop) : relâcher Alt ferme
-    bool polygon_ = false;               // un lasso polygonal ou magnétique est en cours (entre deux clics)
+    bool polygon_ = false;               // lasso polygonal, lasso magnétique ou plume magnétique entre deux clics
     Tool polygonTool_ = Tool::PolygonLasso;
     std::optional<OutlineFillSettings::Shape> outlineGesture_;
     std::unique_ptr<img::MagneticOutline> magnetic_;
@@ -1206,6 +1206,8 @@ private:
     void pathPress(QPointF pos, QPointF docPos, Qt::KeyboardModifiers mods);
     void pathDrag(QPointF docPos, Qt::KeyboardModifiers mods);
     void pathRelease();
+    void commitFreeform(img::Subpath path);
+    void finishMagneticPen(bool closed, bool straight);
     void paintPaths(QPainter& p);
     void updateCurvature(img::Subpath& s);
     std::optional<img::Quad> pquad_;

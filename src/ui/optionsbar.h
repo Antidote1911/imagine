@@ -342,6 +342,9 @@ private:
     std::vector<QToolButton*> pathOpButtons_;
     QToolButton* pathOpButton();
     QWidget* penPage(Tool tool);
+    QCheckBox *penMagnetic_ = nullptr, *penMagneticMenu_ = nullptr, *penPressure_ = nullptr;
+    QSpinBox *penWidth_ = nullptr, *penContrast_ = nullptr, *penFrequency_ = nullptr;
+    void refreshMagneticPen();
     QWidget* pathSelectPage();
     QCheckBox* alignEdgesCheck();
     // Pages des outils de forme

@@ -6776,6 +6776,122 @@ private slots:
         QCOMPARE(s->history().index(), before + 1);
     }
 
+    void magneticPen()
+    {
+        MainWindow w;
+        w.resize(1480, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(220, 200, true);
+        auto* s = c->session();
+        s->addLayer();
+        auto& doc = s->doc();
+        doc.layer(1).pixels.fillRect({50, 50, 100, 100}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Carré noir"));
+        s->pixelsChanged(QRect(0, 0, 220, 200));
+        c->zoomActual();
+        c->centerOn({110, 100});
+        w.setTool(Tool::FreeformPen);
+        w.tools().penShape = false;
+        auto* bar = w.findChild<QCheckBox*>(QStringLiteral("penMagnetic"));
+        auto* menu = w.findChild<QCheckBox*>(QStringLiteral("penMagneticMenu"));
+        auto* width = w.findChild<QSpinBox*>(QStringLiteral("penMagneticWidth"));
+        auto* contrast = w.findChild<QSpinBox*>(QStringLiteral("penMagneticContrast"));
+        auto* freq = w.findChild<QSpinBox*>(QStringLiteral("penMagneticFrequency"));
+        auto* pressure = w.findChild<QCheckBox*>(QStringLiteral("penMagneticPressureWidth"));
+        QVERIFY(bar && menu && width && contrast && freq && pressure);
+        QVERIFY(bar->isEnabled() && !bar->isChecked() && !width->isEnabled());
+        bar->click();
+        QVERIFY(w.tools().usingMagneticPen() && menu->isChecked() && width->isEnabled());
+        const int lassoWidth = w.tools().magnetic.width;
+        width->setValue(12);
+        QTest::keyClick(&w, Qt::Key_BracketRight);
+        QCOMPARE(width->value(), 13);
+        QCOMPARE(w.tools().magnetic.width, lassoWidth);
+        contrast->setValue(18);
+        freq->setValue(70);
+        pressure->setChecked(true);
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QSettings prefs(tmp.filePath(QStringLiteral("pen.ini")), QSettings::IniFormat);
+        saveToolSettings(prefs, w.tools());
+        ToolState back;
+        loadToolSettings(prefs, back);
+        QVERIFY(back.penMagnetic && back.magneticPen.pressureWidth);
+        QCOMPARE(back.magneticPen.width, 13);
+        QCOMPARE(back.magneticPen.contrast, 18);
+        QCOMPARE(back.magneticPen.frequency, 70);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        const auto click = [&](double x, double y, Qt::KeyboardModifiers mods = {}) { QTest::mouseClick(c, Qt::LeftButton, mods, at(x, y)); };
+        const int history = s->history().index();
+        click(65, 46);
+        for (int x = 70; x <= 135; x += 5) QTest::mouseMove(c, at(x, 46));
+        const auto anchors = c->magneticAnchors();
+        QVERIFY(anchors >= 2);
+        QCOMPARE(s->history().index(), history);
+        QTest::keyClick(c, Qt::Key_Backspace);
+        QCOMPARE(c->magneticAnchors(), anchors - 1);
+        QTest::mouseMove(c, at(139, 46));
+        QTest::keyClick(c, Qt::Key_Return);
+        QCOMPARE(c->magneticAnchors(), size_t(0));
+        QCOMPARE(s->history().index(), history + 1);
+        QVERIFY(!doc.hasSelection());
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto& open = s->paths().front().path.subpaths.front();
+        QVERIFY(!open.closed && open.knots.size() >= anchors);
+        for (const auto& k : open.knots) QVERIFY(std::abs(k.anchor.y - 50) <= 1);
+        QVERIFY(open.knots.back().anchor.x > 135);
+        click(65, 60);
+        click(135, 80);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QCOMPARE(c->magneticAnchors(), size_t(0));
+        QCOMPARE(s->history().index(), history + 1);
+        QCOMPARE(s->paths().front().path.subpaths.size(), size_t(1));
+        s->undo();
+        QVERIFY(s->paths().empty());
+        // L’option peut être désactivée en cours de tracé, sans créer de calque.
+        click(60, 45);
+        menu->click();
+        QVERIFY(!bar->isChecked() && !width->isEnabled() && c->magneticOutline().empty());
+        bar->click();
+        w.tools().penShape = true;
+        w.tools().shape.newLayer = true;
+        const int layers = doc.layerCount();
+        w.findChild<OptionsBar*>()->refresh();
+        click(46, 46);
+        click(154, 46);
+        click(154, 154);
+        click(46, 154);
+        if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            w.grab().save(dir + QStringLiteral("/plume-magnetique.png"));
+        click(46, 46);
+        QCOMPARE(doc.layerCount(), layers + 1);
+        QVERIFY(doc.activeLayer()->shape && doc.activeLayer()->vmask);
+        const auto& shape = doc.activeLayer()->vmask->path.subpaths.front();
+        QVERIFY(shape.closed && shape.knots.size() >= 4);
+        QVERIFY(shape.knots.front().anchor != shape.knots.back().anchor);
+        for (const auto& k : shape.knots) {
+            const double dx = std::min(std::abs(k.anchor.x - 50), std::abs(k.anchor.x - 150));
+            const double dy = std::min(std::abs(k.anchor.y - 50), std::abs(k.anchor.y - 150));
+            QVERIFY(std::min(dx, dy) <= 1.5);
+        }
+        QVERIFY(!doc.hasSelection());
+        s->undo();
+        QCOMPARE(doc.layerCount(), layers);
+        w.tools().penShape = false;
+        click(15, 15);
+        click(95, 15, Qt::AltModifier);
+        click(95, 35, Qt::AltModifier);
+        QTest::mouseDClick(c, Qt::LeftButton, Qt::AltModifier, at(95, 35));
+        QCOMPARE(s->paths().size(), size_t(1));
+        const auto& straight = s->paths().front().path.subpaths.front();
+        QVERIFY(straight.closed);
+        QCOMPARE(straight.knots.size(), size_t(3));
+        QCOMPARE(straight.knots.front().in, straight.knots.front().anchor);
+        QCOMPARE(straight.knots.back().out, straight.knots.back().anchor);
+        bar->click();
+    }
+
     void magneticLassoGestures()
     {
         MainWindow w;

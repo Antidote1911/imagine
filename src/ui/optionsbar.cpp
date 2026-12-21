@@ -1437,6 +1437,21 @@ QToolButton* OptionsBar::pathOpButton()
 // Plume, Plume libre, Plume de courbure, dans l'ordre de Photoshop : mode, Créer : Sélection… Masque Forme,
 // opérations, alignement, disposition, options (engrenage), puis Ajout/suppression auto (Plume) ou Magnétique
 // (Plume libre), Aligner les bords
+void OptionsBar::refreshMagneticPen()
+{
+    const auto& m = tools_->magneticPen;
+    const bool enabled = tools_->penMagnetic;
+    const QSignalBlocker bar(penMagnetic_), menu(penMagneticMenu_);
+    penMagnetic_->setChecked(enabled);
+    penMagneticMenu_->setChecked(enabled);
+    for (auto* field : {penWidth_, penContrast_, penFrequency_}) field->setEnabled(enabled);
+    penPressure_->setEnabled(enabled);
+    penWidth_->setValue(m.width);
+    penContrast_->setValue(m.contrast);
+    penFrequency_->setValue(m.frequency);
+    penPressure_->setChecked(m.pressureWidth);
+}
+
 QWidget* OptionsBar::penPage(Tool tool)
 {
     auto* w = new QWidget;
@@ -1491,6 +1506,35 @@ QWidget* OptionsBar::penPage(Tool tool)
         fit->setValue(tools_->curveFit);
         connect(fit, &QDoubleSpinBox::valueChanged, this, [this](double v) { tools_->curveFit = v; });
         form->addRow(tr("Ajustement de courbe :"), fit);
+        penMagnetic_ = new QCheckBox(tr("Magnétique"));
+        penMagnetic_->setObjectName(QStringLiteral("penMagnetic"));
+        penMagneticMenu_ = new QCheckBox(tr("Magnétique"));
+        penMagneticMenu_->setObjectName(QStringLiteral("penMagneticMenu"));
+        form->addRow(penMagneticMenu_);
+        const auto field = [&](const char* name, const QString& label, int lo, int hi, const QString& unit, int& value) {
+            auto* spin = new QSpinBox;
+            spin->setObjectName(QLatin1String(name));
+            spin->setRange(lo, hi);
+            spin->setSuffix(unit);
+            form->addRow(label, spin);
+            connect(spin, &QSpinBox::valueChanged, this, [&value](int v) { value = v; });
+            return spin;
+        };
+        auto& m = tools_->magneticPen;
+        penWidth_ = field("penMagneticWidth", tr("Largeur :"), 1, 256, tr(" px"), m.width);
+        penContrast_ = field("penMagneticContrast", tr("Contraste :"), 1, 100, QStringLiteral(" %"), m.contrast);
+        penFrequency_ = field("penMagneticFrequency", tr("Fréquence :"), 0, 100, {}, m.frequency);
+        penPressure_ = new QCheckBox(tr("Pression du stylet"));
+        penPressure_->setObjectName(QStringLiteral("penMagneticPressureWidth"));
+        form->addRow(penPressure_);
+        connect(penPressure_, &QCheckBox::toggled, this, [this](bool on) { tools_->magneticPen.pressureWidth = on; });
+        for (auto* box : {penMagnetic_, penMagneticMenu_})
+            connect(box, &QCheckBox::toggled, this, [this](bool on) {
+                tools_->penMagnetic = on;
+                refreshMagneticPen();
+                emit changed();
+            });
+        refreshMagneticPen();
     } else {
         auto* rubber = new QCheckBox(tr("Élastique"));
         rubber->setObjectName(QStringLiteral("rubberBand"));
@@ -1510,7 +1554,7 @@ QWidget* OptionsBar::penPage(Tool tool)
         connect(autoAdd, &QCheckBox::toggled, this, [this](bool on) { tools_->autoAddDelete = on; });
         l->addWidget(autoAdd);
     } else if (tool == Tool::FreeformPen) {
-        l->addWidget(fixedCheck(tr("Magnétique")));
+        l->addWidget(penMagnetic_);
     }
     l->addWidget(alignEdgesCheck());
     l->addStretch();
@@ -5423,6 +5467,7 @@ void OptionsBar::refresh()
     magneticContrast_->setValue(tools_->magnetic.contrast);
     magneticFrequency_->setValue(tools_->magnetic.frequency);
     magneticPressure_->setChecked(tools_->magnetic.pressureWidth);
+    refreshMagneticPen();
     const WandSettings& w = tools_->wand;
     wandSample_->setCurrentIndex(std::max(0, wandSample_->findData(w.sampleSize)));
     for (QComboBox* c : {eyedropperSize_, samplerSize_}) c->setCurrentIndex(std::max(0, c->findData(tools_->eyedropperSize)));

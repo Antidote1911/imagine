@@ -5286,9 +5286,10 @@ void MainWindow::resizeBrush(bool larger)
 {
     // Le pavé de la Gomme ne suit pas la forme : [ ] et Maj + [ ] n'y font rien (PhotoCraft #17695)
     if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) return;
-    if (tools_.tool == Tool::MagneticLasso) {
-        // [ et ] : largeur de détection du lasso magnétique, d'un pixel, comme dans Photoshop
-        tools_.magnetic.width = std::clamp(tools_.magnetic.width + (larger ? 1 : -1), 1, 256);
+    if (tools_.tool == Tool::MagneticLasso || tools_.usingMagneticPen()) {
+        // [ et ] modifient la largeur de détection du lasso ou de la plume d’un pixel.
+        auto& width = tools_.magneticSettings().width;
+        width = std::clamp(width + (larger ? 1 : -1), 1, 256);
         optionsBar_->refresh();
         return;
     }
@@ -5302,8 +5303,8 @@ void MainWindow::resizeBrush(bool larger)
 
 void MainWindow::hardenBrush(bool harder)
 {
-    if (tools_.tool == Tool::MagneticLasso) {
-        tools_.magnetic.width = harder ? 256 : 1;
+    if (tools_.tool == Tool::MagneticLasso || tools_.usingMagneticPen()) {
+        tools_.magneticSettings().width = harder ? 256 : 1;
         optionsBar_->refresh();
         return;
     }

@@ -25,11 +25,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Plume libre.**
+**Prochain point photo — Plume de courbure.**
 
-- [ ] Activer le mode magnétique pour suivre les bords d’une image.
+- [ ] Reprendre les tangentes des extrémités ouvertes et la conversion des
+      points par double-clic de PhotoCraft.
 
 ### Depuis la version 0.34.0
+
+- [x] Plume libre. Le mode Magnétique suit les bords de l’image, pour un
+      tracé ou une forme. Vérifications en série 135.
 
 - [x] Transformation manuelle et Déformation. Le contour de la sélection
       reste visible quand la forme se déplace. Vérifications en série 134.
@@ -933,7 +937,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Sélection directe. Rectangle de sélection des points et déplacement
       des ancrages au clavier.
 - [x] Tracés. « Aligner les bords » pour les calques de forme.
-- [ ] Le Lasso magnétique de la Plume libre est grisé.
+- [x] Plume libre. Mode Magnétique avec largeur, contraste, fréquence et pression.
 - [x] Panneau Tracés. « Options de panneau… » règle les vignettes.
 - [ ] La Plume de courbure place ses tangentes au tiers des cordes (règle
       estimée) et Alt + clic y pose un sommet. La Plume libre ajuste ses courbes
@@ -5038,6 +5042,13 @@ Dans les autres cas, la première est la table composite.
   prémultiplication, les quatre rectangles alignés sans tirets sont identiques
   au rendu de PhotoCraft. Sur l’ensemble des images, 2 867 pixels sur 165 888
   diffèrent. L’écart maximal atteint 23 sur 255 sur l’ellipse en pointillé.
+- Photoshop 28.1 a ouvert les mêmes 24 fichiers et confirmé les 24 états
+  d’alignement. Les deux rectangles sans contour sont identiques au pixel
+  près. Sur le lot complet, 3 403 pixels diffèrent entre Photoshop et
+  Imagine. L’écart atteint 255 sur 255 sur certains tirets et sur le
+  contour extérieur de l’ellipse.
+- [ ] Rapprocher de Photoshop la position des tirets et les contours
+  extérieurs, en vérifiant aussi les rendus de référence de PhotoCraft.
 
 **Série 134.** Transformation avec une sélection de pixels.
 
@@ -5048,6 +5059,19 @@ Dans les autres cas, la première est la table composite.
 - Contrôle avant et après correction sur un rectangle déplacé de 130 pixels,
   annulation et passage à la grille de déformation. Les tests de transformation
   des pixels et du contour seul vérifient que le contour projeté est unique.
+
+**Série 135.** Plume magnétique.
+
+- L’option Magnétique de la Plume libre utilise le détecteur de bords du
+  Lasso magnétique. Largeur, contraste, fréquence et pression sont mémorisés
+  séparément. Le réglage est disponible dans la barre et dans l’engrenage.
+- Le tracé se construit par portions entre les points fixés. Entrée le garde
+  ouvert. Le premier point ou un double-clic le ferme. Alt permet de tracer
+  des segments droits ou de dessiner à main levée. Retour arrière retire
+  un point et Échap abandonne le geste.
+- Essai sur un carré noir en suivant les bords à quatre pixels de distance.
+  Contrôle du tracé ouvert, du calque de forme fermé, de la fermeture droite
+  avec Alt, des préférences, de l’annulation et de la sélection inchangée.
 
 ### PSD et PSB, ce qui reste
 

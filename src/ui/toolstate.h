@@ -713,7 +713,10 @@ struct ToolState {
     struct MagneticLassoSettings {
         int width = 10, contrast = 10, frequency = 57;
         bool pressureWidth = false;
-    } magnetic;
+    } magnetic, magneticPen;
+    bool penMagnetic = false;
+    bool usingMagneticPen() const { return tool == Tool::FreeformPen && penMagnetic; }
+    MagneticLassoSettings& magneticSettings() { return usingMagneticPen() ? magneticPen : magnetic; }
     // Outil Annotation : auteur et couleur des nouvelles notes (jaune pâle)
     QString noteAuthor;
     QColor noteColor{255, 255, 131};
