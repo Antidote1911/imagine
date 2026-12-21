@@ -21393,6 +21393,10 @@ static void testPsdFrames()
             stroke.color = {0, 0, 1};
             const int f = makeFrame(d, rectShape(30, 20, 60, 40), stroke, "Cadre", child);
             CHECK(d.layer(child).smart);
+            // Un fichier PhotoCraft à deux groupes garde sa structure à l'enregistrement.
+            auto source = std::make_shared<psd::LayerData>();
+            psd::putBlock(source->blocks, "pcFr", psd::writeFrame(d.layer(f)));
+            d.layer(f).psd = source;
             d.layer(f).mask.emplace();
             d.layer(f).mask->linked = false;
             d.layer(f).mask->pixels.fillRect({40, 35, 7, 7}, {0, 0, 0, 255});
@@ -21482,6 +21486,78 @@ static void testPsdFrames()
     CHECK(back.layer(oval + 1).frame && !back.layer(oval + 1).stroke && frameContent(back, oval + 1) < 0);
     CHECK(back.layer(2).group && !back.layer(2).frame && back.parentOf(oval) == 2);
     CHECK(compositeAt(doc, 48, 10) == compositeAt(back, 48, 10));
+}
+
+static void testPsdNewFrames()
+{
+    using namespace img;
+    std::string err;
+    for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        Document d(173, 129);
+        d.color.format = {ColorMode::Rgb, sample};
+        const int c = d.addLayer("Photo");
+        d.layer(c).pixels.fillRect(d.bounds(), {220, 100, 0, 255});
+        const auto shape = rectShape(20.5, 15.375, 104.25, 85.125);
+        const int f = makeFrame(d, shape, {}, "Cadre", c);
+        d.layer(f).mask.emplace();
+        d.layer(f).mask->pixels.fillRect({31, 24, 10, 10}, {0, 0, 0, 255});
+        ShapeStroke stroke;
+        stroke.width = 3.5f;
+        auto curve = ellipseShape(12, 8, 118, 94);
+        auto hole = rectShape(42, 27, 21, 19).subpaths.front();
+        hole.op = PathOp::Subtract;
+        curve.subpaths.push_back(hole);
+        const int empty = makeFrame(d, curve, stroke, "Anneau", -1);
+        d.layer(empty).link = d.layer(c).link = 11;
+        for (bool big : {false, true}) {
+            PsdWriteOptions options;
+            options.big = big;
+            const auto data = writePsd(d, err, nullptr, options);
+            auto file = psd::parseFile(data);
+            CHECK(file.layers.size() == 5 && file.header.big == big);
+            if (file.layers.size() != 5) continue;
+            for (int i : {2, 4}) {
+                const auto& group = file.layers[i];
+                CHECK(group.block("vsms") && group.block("vstk") && group.block("pcFr") && group.block("frgb"));
+                const auto* marker = group.block("frgb");
+                auto desc = marker ? psd::readPhotoshopFrame(*marker->data) : std::nullopt;
+                CHECK(desc && desc->number("framedGroupType", 0) == (i == 2 ? 1 : 4));
+                if (desc && i == 4) {
+                    const auto* path = desc->obj("framedGroupPath");
+                    const auto* parts = path ? path->list("pathComponents") : nullptr;
+                    CHECK(parts && parts->size() == 2 && parts->back().desc() && parts->back().desc()->enumValue("shapeOperation") == "Sbtr");
+                }
+            }
+            Document back;
+            CHECK(readPsd(data, back, err) && back.validTree() && back.layerCount() == 3);
+            if (back.layerCount() != 3) continue;
+            CHECK(back.layer(f).frame && back.layer(f).vmask && back.layer(f).vmask->path == shape && back.layer(c).smart);
+            CHECK(back.layer(f).mask && back.layer(f).mask->value(33, 25) == 0);
+            CHECK(back.layer(empty).frame && back.layer(empty).stroke == stroke && frameContent(back, empty) < 0);
+            CHECK(back.layer(c).link && back.layer(c).link == back.layer(empty).link && back.active() == empty);
+            // Un éditeur qui ne connaît pas pcFr a déplacé le masque.
+            VectorMask moved;
+            moved.path = rectShape(14, 17, 100, 90);
+            psd::putBlock(file.layers[2].blocks, "vsms", psd::writeVectorMask(moved, d.width(), d.height()));
+            Document external;
+            CHECK(readPsd(psd::writeFile(file), external, err) && external.layer(f).frame && external.layer(f).vmask);
+            const auto bounds = external.layer(f).vmask->path.controlBounds();
+            CHECK(bounds && std::abs((*bounds)[0] - 14) < 0.001);
+        }
+    }
+
+    // Un groupe d'images dans le cadre doit conserver tous ses enfants.
+    Document many(20, 20);
+    many.addLayer("A");
+    many.addLayer("B");
+    many.layer(0).selected = true;
+    const int group = many.groupSelected("Groupe");
+    const int frame = makeFrame(many, rectShape(2, 2, 16, 16), {}, "Cadre", group);
+    const auto bytes = writePsd(many, err);
+    auto file = psd::parseFile(bytes);
+    CHECK(file.layers.back().block("pcFr") && !file.layers.back().block("frgb"));
+    Document back;
+    CHECK(readPsd(bytes, back, err) && back.layerCount() == 4 && back.layer(frame).frame && back.childrenOf(group).size() == 2);
 }
 
 static void testPsdPhotoshopFrames()
@@ -26878,6 +26954,7 @@ int main()
     testFrames();
     testDecimalLocale();
     testPsdFrames();
+    testPsdNewFrames();
     testPsdPhotoshopFrames();
     testSmartObjects();
     testSmartFilters();

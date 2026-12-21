@@ -140,19 +140,32 @@ std::optional<Descriptor> readPhotoshopFrame(View data)
 
 std::optional<Bytes> writePhotoshopFrame(const Layer& layer, const Context& ctx)
 {
-    if (!layer.psd || !layer.vmask) return {};
-    const auto& blocks = layer.psd->blocks;
-    const auto* tag = findBlock(blocks, "frgb");
-    if (!tag) return {};
-    auto frame = readPhotoshopFrame(*tag->data);
-    if (!frame) return {};
+    if (!layer.vmask) return {};
+    const auto block = [&](const char* key) { return layer.psd ? findBlock(layer.psd->blocks, key) : nullptr; };
+    const auto* tag = block("frgb");
+    // Garder les deux groupes des fichiers PhotoCraft d'origine. Les cadres
+    // neufs réunissent les deux descriptions sur le même groupe.
+    if (!tag && block("pcFr")) return {};
     const Path& path = layer.vmask->path;
-    const auto* mask = findBlock(blocks, "vsms");
-    if (!mask) mask = findBlock(blocks, "vmsk");
-    if (mask) {
-        const auto old = parseVectorMask(*mask->data, ctx.width, ctx.height);
-        if (old && old->path == path) return Bytes{};
+    std::optional<Descriptor> frame;
+    if (tag) {
+        frame = readPhotoshopFrame(*tag->data);
+        if (!frame) return {};
+        const auto* mask = block("vsms");
+        if (!mask) mask = block("vmsk");
+        if (mask) {
+            const auto old = parseVectorMask(*mask->data, ctx.width, ctx.height);
+            if (old && old->path == path) return Bytes{};
+        }
+    } else {
+        frame.emplace("framedGroup");
+        frame->with("framedGroupRect", Value::obj(Descriptor("classFloatRect")))
+            .with("framedGroupType", Value::integer(1))
+            .with("LockPPI", Value::boolean(false))
+            .with("PreferredResolution", Value::dbl(300))
+            .with("SavedIteratedName", Value::str(""));
     }
+    if (layer.vmask->inverted || !layer.vmask->enabled || path.subpaths.empty() || path.subpaths.front().op != PathOp::Combine) return {};
     const auto bounds = path.controlBounds();
     if (!bounds) return {};
     for (double v : *bounds)

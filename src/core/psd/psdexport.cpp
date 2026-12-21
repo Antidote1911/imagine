@@ -263,6 +263,7 @@ void Writing::mask(LayerRecord& r, const Layer& l)
 std::vector<Block> Writing::content(const Layer& l)
 {
     std::vector<Block> raw = l.psd ? l.psd->blocks : std::vector<Block>();
+    const bool photoCraftFrame = l.frame && (!findBlock(raw, "frgb") || findBlock(raw, "pcFr"));
     // Après conversion en groupe ordinaire, le bloc d'origine ne doit pas recréer le cadre.
     dropBlocks(raw, [](std::string_view k) { return k == "pcFr"; });
     std::vector<Block> made;
@@ -305,11 +306,15 @@ std::vector<Block> Writing::content(const Layer& l)
         const auto old = vstk ? parseStroke(*vstk->data, ctx) : std::nullopt;
         const bool same = old ? old->fillEnabled == fillEnabled && (old->stroke == l.stroke ||
                                 (old->stroke && l.stroke && encodeStroke(*old->stroke) == encodeStroke(*l.stroke))) : !l.stroke && fillEnabled;
-        if (!same) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, fillEnabled, out_.ctx));
+        if (!same || (l.frame && !vstk)) putBlock(raw, "vstk", writeStroke(l.stroke ? &*l.stroke : nullptr, fillEnabled, out_.ctx));
     };
     if (l.group) {
         if (l.frame && l.vmask) {
             strokeBlock(true);
+            if (photoCraftFrame) {
+                Bytes data = writeFrame(l);
+                if (!data.empty()) putBlock(raw, "pcFr", std::move(data));
+            }
         } else if (const auto* tag = find("frgb"); tag && readPhotoshopFrame(*tag->data)) {
             dropBlocks(raw, [](std::string_view k) { return k == "frgb" || k == "vstk" || k == "vogk" || k == "vowv"; });
         }
@@ -401,7 +406,7 @@ std::vector<Block> Writing::content(const Layer& l)
     flag("lmgm", l.advanced.maskHidesEffects, normal.maskHidesEffects);
     flag("vmgm", l.advanced.vmaskHidesEffects, normal.vmaskHidesEffects);
 
-    const char* vectorKey = find("vsms") ? "vsms" : "vmsk";
+    const char* vectorKey = find("vsms") || (l.frame && !find("vmsk")) ? "vsms" : "vmsk";
     if (l.vmask) {
         const Block* b = find(vectorKey);
         auto old = b ? parseVectorMask(*b->data, ctx.width, ctx.height) : std::nullopt;
@@ -626,7 +631,8 @@ void Writing::layers()
         if (!l.frame) continue;
         // Un cadre Photoshop n'a pas le groupe de découpe auxiliaire de PhotoCraft.
         // Si un autre calque s'y est ajouté, conserver toute la pile dans les deux groupes.
-        if (i - start <= 1) {
+        const bool imported = l.psd && findBlock(l.psd->blocks, "frgb");
+        if (i == start || (i == start + 1 && (imported || doc_.layer(start).smart))) {
             if (auto data = writePhotoshopFrame(l, out_.ctx)) {
                 if (!data->empty()) native.emplace(i, std::move(*data));
                 continue;

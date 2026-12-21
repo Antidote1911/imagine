@@ -519,6 +519,16 @@ void Reading::layers()
                 l.expanded = false;
                 if (const auto* b = r.block("vstk"))
                     if (auto parsed = parseStroke(*b->data, in_.ctx)) l.stroke = std::move(parsed->stroke);
+                // Le bloc PhotoCraft des nouveaux cadres garde les coordonnées
+                // précises. Une retouche externe du masque reste prioritaire.
+                if (const auto* b = r.block("pcFr")) {
+                    if (auto info = readFrame(*b->data); info && info->inverted == l.vmask->inverted) {
+                        VectorMask exact = *l.vmask;
+                        exact.path = std::move(info->path);
+                        if (writeVectorMask(exact, h_.width, h_.height) == writeVectorMask(*l.vmask, h_.width, h_.height))
+                            l.vmask->path = std::move(exact.path);
+                    }
+                }
             }
         }
         if (l.group && depth > 0) --depth;

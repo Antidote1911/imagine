@@ -1235,9 +1235,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Un texte sur tracé garde la référence au tracé dans le PSD. Dans Imagine, son édition se fait à plat.
 - Dans les fichiers PSD et PSB, Imagine reconnaît les cadres de Photoshop, vides ou avec une image.
   Après modification du tracé ou du contour dans Imagine, Photoshop retrouve un cadre modifiable.
-  Le lissage des contours courbes peut différer. Les cadres créés dans Imagine ou PhotoCraft conservent
-  leur image, leur tracé, leur masque de fusion et leur contour dans des groupes avec un masque vectoriel
-  et un contour séparé.
+  Les cadres dessinés dans Imagine, vides ou contenant un objet dynamique, sont aussi modifiables
+  dans Photoshop et PhotoCraft. Le lissage des courbes et les contours de formes composées peuvent différer.
+  Les anciens cadres de PhotoCraft, les cadres contenant plusieurs calques et les tracés incompatibles
+  conservent leurs groupes, leur masque vectoriel et leur contour séparé.
 - Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),
   positions, noms, opacité, visibilité, modes de fusion (noms SVG et Krita) et verrous ; les autres calques sont enregistrés
   comme leurs pixels, masques appliqués

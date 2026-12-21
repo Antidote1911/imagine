@@ -3371,6 +3371,45 @@ du canevas et les deux cadres distincts. Sur les retours, les pixels prémultipl
 documents rectangulaires correspondent à l’image fusionnée de Photoshop. Écart maximal de
 2 sur 255 en rotation et de 36 sur 255 sur le contour de l’ellipse.
 
+**Série 38.** Cadres neufs d’Imagine. Un même groupe porte le masque, le contour,
+le descripteur Photoshop et le bloc PhotoCraft. Les deux témoins sans `pcFr` sont restés
+des groupes ordinaires dans PhotoCraft. Ne reprendre la précision du tracé `pcFr` que si
+sa conversion aux coordonnées fixes du PSD donne encore le masque du fichier. Garder les
+deux groupes pour les anciens cadres PhotoCraft, les groupes d’images et les tracés qui
+ne peuvent pas être décrits par un cadre Photoshop.
+
+```bash
+banc="$outil/mesures/cadres-neufs"
+serie="$sortie/cadres-neufs"
+"$banc/mesurer" "$serie"
+"$banc/photocraft" "$serie"/[0-3].ps?
+for f in "$serie"/[0-3].ps?
+do
+    "$banc/controler" "$f" "$serie/pc-${f##*/}" || break
+done
+for f in 0.psd 1.psb 2.psd 3.psb
+do
+    "$banc/unitaire/banc" retour "$serie/$f" "$serie/retour-$f" || break
+    "$banc/controler" "$serie/$f" "$serie/retour-$f/retour.psd" || break
+done
+for f in 0.psb 1.psd 2.psb 3.psd
+do
+    "$banc/deplacer/banc" retour "$serie/$f" "$serie/deplace-$f" || break
+    DEPLACE=1 "$banc/controler" "$serie/$f" "$serie/deplace-$f/retour.psd" || break
+done
+```
+
+Le lecteur local de PhotoCraft (`1406730458`, dépendances Cargo en cache) retrouve les
+32 cadres, les 24 images et les 24 contours des huit fichiers sans avertissement. Après
+réenregistrement, les huit rendus dans Imagine sont identiques aux originaux. Photoshop
+28.1 reconnaît également les 32 cadres. Dans les quatre fichiers simplement réenregistrés,
+le masque de fusion, l’image et les opérations sur les tracés reviennent dans Imagine avec
+un écart maximal de 1 sur 255 sur deux à six pixels par document. Dans les quatre autres,
+Photoshop déplace chaque tracé de 3 px à droite et de 6 px vers le bas et incorpore le
+calque ordinaire « Fond » dans le cadre vide. Sur la quatrième mire, le contour de
+l’intersection dans l’image fusionnée de Photoshop suit seulement le bord commun.
+Le rendu d’Imagine trace aussi les segments éliminés, avec un écart maximal de 190 sur 255.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3410,7 +3449,9 @@ documents rectangulaires correspondent à l’image fusionnée de Photoshop. Éc
 - [x] Galerie en PSD et PSB. Les codes courts et noms longs sont vérifiés en série 34.
       Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
 - [x] Cadres natifs de Photoshop. Lecture et réenregistrement en PSD et PSB vérifiés en série 37.
-- [ ] Créer aussi des cadres natifs de Photoshop à partir des cadres dessinés dans Imagine.
+- [x] Cadres créés dans Imagine. Modification dans Photoshop et PhotoCraft vérifiée en série 38.
+- [ ] Contour des formes et cadres composés. Écarter les segments éliminés par les opérations
+      sur les sous-tracés, comme l’intersection de la série 38.
 - [ ] Affiner le lissage des contours vectoriels courbes, notamment sur l’ellipse de la série 37.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent

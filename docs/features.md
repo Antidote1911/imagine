@@ -1131,9 +1131,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Unfilled shapes remain editable. Strokes can retain a gradient or pattern. Type on a path keeps its
   path reference in the PSD. Imagine displays a straight baseline during editing.
 - Imagine opens Photoshop frames in PSD and PSB files, either empty or containing an image.
-  After you edit the path or stroke in Imagine, Photoshop can still edit the frame. Curved strokes
-  can differ slightly at the edges. Frames created in Imagine or PhotoCraft keep their image,
-  clipping path, layer mask and stroke in groups with a vector mask and a separate border.
+  After you edit the path or stroke in Imagine, Photoshop can still edit the frame. New frames made
+  in Imagine, either empty or containing a Smart Object, are editable in both Photoshop and PhotoCraft.
+  Strokes on curves and compound paths can look different. Older PhotoCraft frames, frames containing
+  multiple layers and unsupported paths keep their groups, vector mask and separate border.
 - OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
   opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied
 - Krita files (`.kra`, `.krz`): opened with their paint layers (RGB and grayscale, 8 and 16 bits), groups, transparency masks,
