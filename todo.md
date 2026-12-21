@@ -18,7 +18,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.31.0](https://github.com/Antidote1911/imagine/releases/tag/v0.31.0)
-correspond à `995e62d` et inclut les travaux jusqu’à la série 76.
+correspond à `995e62d` et inclut les travaux jusqu’à la série 76. La version 0.32.0
+est préparée pour les séries 77 à 93.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50791265140)
 a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
@@ -28,7 +29,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 - [ ] Régler séparément l’échelle horizontale et l’échelle verticale.
 
-### Depuis la version 0.31.0
+### Version 0.32.0
 
 - [x] Flou radial. Visualiser la trajectoire selon la quantité et la méthode,
       déplacer le centre avec la souris ou le clavier. Vérifications en série 93.
