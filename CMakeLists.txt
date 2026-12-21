@@ -139,6 +139,7 @@ add_library(imagine_core STATIC
     src/core/selectmodify.h src/core/selectmodify.cpp
     src/core/selectioncoverage.h
     src/core/adjust.h src/core/adjust.cpp
+    src/core/alv.h src/core/alv.cpp
     src/core/hdt.h src/core/hdt.cpp
     src/core/adjustnative.h src/core/adjustnative.cpp
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
@@ -340,6 +341,7 @@ add_library(imagine_ui STATIC
     src/ui/colordialogs.h src/ui/colordialogs.cpp src/ui/colorcommands.cpp
     src/ui/panelicons.h   src/ui/panelicons.cpp
     src/ui/curvepresets.h src/ui/curvepresets.cpp
+    src/ui/tonalpresetrow.h src/ui/levelpresets.h src/ui/levelpresets.cpp
     src/ui/hdrpresets.h src/ui/hdrpresets.cpp
     src/ui/adjustdialogs.h src/ui/adjustdialogs.cpp src/ui/curveeditor.h src/ui/curveeditor.cpp src/ui/adjusticon.h src/ui/imagepick.h src/ui/imagepick.cpp src/ui/sampletools.h
     src/ui/filterdialogs.h src/ui/filterdialogs.cpp src/ui/blurgallery.cpp src/ui/lightingdialog.cpp

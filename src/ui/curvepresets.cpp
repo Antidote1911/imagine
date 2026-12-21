@@ -1,6 +1,6 @@
 #include "curvepresets.h"
 
-#include "icons.h"
+#include "tonalpresetrow.h"
 
 #include <QComboBox>
 #include <QFile>
@@ -188,31 +188,8 @@ QString uniqueName(const QComboBox* names, const QString& base)
 
 void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> current, std::function<void(const Adjustment&)> apply)
 {
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto* names = new QComboBox;
-    names->setObjectName(QStringLiteral("curvePreset"));
-    names->setAccessibleName(QObject::tr("Paramètres prédéfinis de Courbes"));
-    names->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    names->setMinimumContentsLength(12);
+    const auto [names, gear, save, load, remove] = makeTonalPresetRow(row, QStringLiteral("curvePreset"), QObject::tr("Paramètres prédéfinis de Courbes"));
     names->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
-    layout->addWidget(names, 1);
-    auto* gear = new QToolButton;
-    gear->setObjectName(QStringLiteral("curvePresetMenu"));
-    gear->setIcon(icons::get(QStringLiteral("settings")));
-    gear->setAutoRaise(true);
-    gear->setPopupMode(QToolButton::InstantPopup);
-    gear->setToolTip(QObject::tr("Paramètres prédéfinis de Courbes"));
-    auto* menu = new QMenu(gear);
-    gear->setMenu(menu);
-    auto* save = menu->addAction(QObject::tr("Enregistrer le paramètre prédéfini…"));
-    auto* load = menu->addAction(QObject::tr("Charger le paramètre prédéfini…"));
-    menu->addSeparator();
-    auto* remove = menu->addAction(QObject::tr("Supprimer le paramètre prédéfini actif"));
-    save->setObjectName(QStringLiteral("curvePresetSave"));
-    load->setObjectName(QStringLiteral("curvePresetLoad"));
-    remove->setObjectName(QStringLiteral("curvePresetDelete"));
-    layout->addWidget(gear);
 
     unsigned mask = 0;
     for (int i = 0; i < channels->count(); ++i) mask |= 1u << channels->itemData(i).toUInt();

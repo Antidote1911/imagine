@@ -3,6 +3,7 @@
 #include "curveeditor.h"
 #include "curvepresets.h"
 #include "hdrpresets.h"
+#include "levelpresets.h"
 #include "core/smartadjustment.h"
 #include "gradientpicker.h"
 #include "colorpicker.h"
@@ -1433,7 +1434,9 @@ bool runLevels(QWidget* parent, Session* session)
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::Levels));
     const auto hist = dlg.editingLayer() ? belowHistograms(session, dlg.editedLayer(), state->toneSpace) : channelHistograms(session);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
     dlg.addRow(new QLabel(QObject::tr("Niveaux d'entrée :")));
@@ -1451,6 +1454,20 @@ bool runLevels(QWidget* parent, Session* session)
         const int k = channel->currentData().toInt();
         return k == 0 ? state->levelsMaster : k == 4 ? state->levelsBlack : state->levelsChannels[static_cast<size_t>(k - 1)];
     };
+    // Les anciennes actions gardent les champs de la couche affichée. Les nouvelles gardent aussi
+    // les autres couches, indépendamment du nom du préréglage et de sa présence dans la liste.
+    auto* recorded = new QLineEdit(&dlg);
+    recorded->setObjectName(QStringLiteral("levelsRecorded"));
+    recorded->hide();
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto edited = [=, &dlg] {
+        levelpresets::edited(presets);
+        record();
+        dlg.changed();
+    };
     // Les champs et les curseurs écrivent la couche affichée
     const auto store = [=, &dlg] {
         if (loading) return;
@@ -1462,7 +1479,7 @@ bool runLevels(QWidget* parent, Session* session)
         c.outWhite = outWhite->value() / 255.0f;
         input->set(static_cast<float>(inBlack->value()), static_cast<float>(inWhite->value()), c.gamma);
         output->set(static_cast<float>(outBlack->value()), static_cast<float>(outWhite->value()), 1);
-        dlg.changed();
+        edited();
     };
     input = new LevelsBar(true, [=] {
         loading = true;
@@ -1516,13 +1533,27 @@ bool runLevels(QWidget* parent, Session* session)
         input->set(static_cast<float>(inBlack->value()), static_cast<float>(inWhite->value()), c.gamma);
         output->set(static_cast<float>(outBlack->value()), static_cast<float>(outWhite->value()), 1);
     });
+    const auto applyPreset = [=, &dlg](const Adjustment& a) {
+        *state = a;
+        channel->currentIndexChanged(channel->currentIndex());
+        record();
+        dlg.changed();
+    };
+    levelpresets::populate(presets, channel, [state] { return *state; }, applyPreset);
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::Levels || a->toneSpace != state->toneSpace) return;
+        levelpresets::edited(presets);
+        applyPreset(*a);
+    });
+    record();
     // Auto : les options de correction automatique enregistrées ; Options… les règle, avec le résultat en direct
     const auto applyAuto = [=, &dlg](const img::AutoOptions& o) {
         const img::Adjustment a = img::autoLevels(autoHistograms(dlg, session), o);
         state->levelsChannels = a.levelsChannels;
         state->levelsMaster = img::LevelsChannel{};
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
-        dlg.changed();
+        edited();
     };
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
     autoButton->setObjectName(QStringLiteral("levelsAuto"));
@@ -1536,10 +1567,11 @@ bool runLevels(QWidget* parent, Session* session)
     });
     QObject::connect(optionsButton, &QPushButton::clicked, &dlg, [=, &dlg] {
         const img::Adjustment before = *state;
+        auto* names = presets->findChild<QComboBox*>(QStringLiteral("levelsPreset"));
+        const int initial = names->currentIndex();
         if (!askAutoOptions(&dlg, savedAutoOptions(), applyAuto)) {
-            *state = before;
-            channel->currentIndexChanged(channel->currentIndex());
-            dlg.changed();
+            names->setCurrentIndex(initial);
+            applyPreset(before);
         }
     });
     // Pipettes : point noir, gris, blanc (règles de PhotoCraft)
@@ -1549,13 +1581,15 @@ bool runLevels(QWidget* parent, Session* session)
     if (rgb) dlg.buttons()->insertWidget(dlg.buttons()->count() - 2, dlg.pointPickers([=, &dlg](img::PointPicker picker, const std::array<float, 3>& c) {
         img::levelsEyedropper(*state, picker, c);
         channel->currentIndexChanged(channel->currentIndex()); // champs et curseurs
-        dlg.changed();
+        edited();
     }));
     channel->currentIndexChanged(0); // champs et curseurs d'après les réglages de départ
     dlg.setReset([=] {
+        presets->findChild<QComboBox*>(QStringLiteral("levelsPreset"))->setCurrentIndex(0);
         *state = Adjustment{.kind = Adjustment::Kind::Levels, .toneSpace = state->toneSpace};
         if (channel->currentIndex() == 0) channel->currentIndexChanged(0);
         else channel->setCurrentIndex(0);
+        record();
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Niveaux"));

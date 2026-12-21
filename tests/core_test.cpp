@@ -7,6 +7,7 @@
 #include "core/variables.h"
 #include "core/webexport.h"
 #include "core/hdrmerge.h"
+#include "core/alv.h"
 #include "core/hdt.h"
 #include "core/wideangle.h"
 #include "core/vanishing.h"
@@ -18375,6 +18376,39 @@ static void testStrokeBand()
     CHECK(frame.at(0, 30) == 255 && frame.at(1, 30) == 255 && frame.at(2, 30) == 0 && frame.at(30, 30) == 0);
 }
 
+static void testLevelsFiles()
+{
+    img::LevelRecords levels{};
+    levels[0] = {15 / 255.f, 239 / 255.f, 1.56f, 9 / 255.f, 247 / 255.f};
+    levels[1] = {30 / 255.f, 168 / 255.f, .86f, 25 / 255.f, 135 / 255.f};
+    levels[2] = {6 / 255.f, 214 / 255.f, 1.34f, 14 / 255.f, 228 / 255.f};
+    levels[3] = {25 / 255.f, 233 / 255.f, 1.16f, 200 / 255.f, 35 / 255.f};
+    levels[4] = {1 / 255.f, 254 / 255.f, 9.99f, 0, 1};
+    const auto data = img::writeAlv(levels);
+    CHECK(data.size() == 630);
+    if (data.size() != 630) return;
+    CHECK(data[1] == 2 && data[3] == 15 && data[5] == 239 && data[7] == 9 && data[9] == 247 && data[11] == 156);
+    CHECK(std::string(data.begin() + 292, data.begin() + 296) == "Lvls" && data[297] == 3 && data[299] == 62);
+    const auto full = img::readAlv(data);
+    CHECK(full && img::writeAlv(*full) == data);
+    // Format initial à 29 entrées, sans extension.
+    const auto legacy = img::readAlv(std::span(data).first(292));
+    CHECK(legacy && img::writeAlv(*legacy) == data);
+    for (size_t size = 0; size < data.size(); ++size)
+        if (size != 292) CHECK(!img::readAlv(std::span(data).first(size)));
+    for (const auto& [pos, value] : std::array<std::pair<int, int>, 10>{{{1, 3}, {3, 240}, {4, 1}, {6, 1}, {11, 9}, {53, 5},
+                                                                         {292, 0}, {297, 4}, {299, 61}, {629, 101}}}) {
+        auto wrong = data;
+        wrong[pos] = static_cast<uint8_t>(value);
+        CHECK(!img::readAlv(wrong));
+    }
+    auto reserved = data;
+    std::fill(reserved.begin() + 272, reserved.begin() + 292, 0);
+    CHECK(img::readAlv(reserved));
+    levels[2].gamma = std::numeric_limits<float>::quiet_NaN();
+    CHECK(img::writeAlv(levels).empty());
+}
+
 static void testAutoLevels()
 {
     // Un dégradé gris de 50 à 200 : Ton et Contraste l'étirent sur 0..255 ; une dominante rouge (+30 en
@@ -28340,6 +28374,7 @@ int main()
     testStackStats();
     testMergeVisible();
     testExactMerge();
+    testLevelsFiles();
     testAutoLevels();
     testStrokeBand();
     testMatting();

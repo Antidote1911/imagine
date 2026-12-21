@@ -921,6 +921,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour
   les retrouver dès la prochaine ouverture, même si vous annulez le réglage de l’image.
   Pour retrouver les valeurs d’origine, maintenez **Alt** et cliquez sur **Réinitialiser**.
+- Dans **Niveaux**, choisissez parmi huit préréglages pour assombrir, éclaircir ou
+  renforcer le contraste. La roue dentée permet de charger et d’enregistrer un réglage
+  Photoshop (`.alv`). Sur une couche isolée, Imagine utilise le réglage de la composite
+  du fichier. Les réglages personnels restent disponibles à la prochaine ouverture.
+  Les supprimer de la liste conserve leurs fichiers.
 - Dans Courbes, le menu de la roue dentée charge et enregistre les paramètres prédéfinis
   PhotoCraft (`.pcrv`). Les courbes par points ou au crayon sont conservées par couche.
   Si le fichier modifie une couche indisponible, Imagine signale l’incompatibilité.

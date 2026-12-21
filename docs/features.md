@@ -835,6 +835,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Show More Options**, then **Save as Defaults** to reuse the current settings
   next time, even if you cancel the image adjustment. Hold **Alt** and click
   **Reset** to restore the original values.
+- In **Levels**, choose from eight presets to darken, lighten or increase contrast.
+  Use the gear menu to load and save Photoshop Levels files (`.alv`). On a single
+  channel, Imagine uses the file’s composite settings. Your presets are available
+  the next time you open Levels. Removing a preset from the list keeps its file.
 - In Curves, use the gear menu to load and save PhotoCraft presets (`.pcrv`). Each channel
   retains its point or pencil curve. Imagine warns when a file changes a channel that is unavailable.
   The preset list keeps the curves you save and load. Deleting a preset from the list leaves

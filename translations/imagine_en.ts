@@ -18894,6 +18894,50 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Paramètres prédéfinis de Niveaux</source>
+        <translation>Levels Presets</translation>
+    </message>
+    <message>
+        <source>Plus foncé</source>
+        <translation>Darker</translation>
+    </message>
+    <message>
+        <source>Augmenter le contraste %1</source>
+        <translation>Increase Contrast %1</translation>
+    </message>
+    <message>
+        <source>Éclaircir les tons foncés</source>
+        <translation>Lighten Shadows</translation>
+    </message>
+    <message>
+        <source>Plus clair</source>
+        <translation>Lighter</translation>
+    </message>
+    <message>
+        <source>Tons moyens plus lumineux</source>
+        <translation>Midtones Brighter</translation>
+    </message>
+    <message>
+        <source>Tons moyens plus foncés</source>
+        <translation>Midtones Darker</translation>
+    </message>
+    <message>
+        <source>La liste des paramètres prédéfinis de Niveaux est pleine.</source>
+        <translation>The Levels preset list is full.</translation>
+    </message>
+    <message>
+        <source>Niveaux Photoshop (*.alv)</source>
+        <translation>Photoshop Levels (*.alv)</translation>
+    </message>
+    <message>
+        <source>Vérifiez les niveaux d’entrée et le gamma (0,10 à 9,99) avant l’enregistrement.</source>
+        <translation>Check the input levels and gamma (0.10 to 9.99) before saving.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de niveaux est invalide ou incompatible avec les couches disponibles.</source>
+        <translation>This Levels file is invalid or incompatible with the available channels.</translation>
+    </message>
+    <message>
         <source>Réglages Tons foncés/Tons clairs (*.json)</source>
         <translation>Shadows/Highlights settings (*.json)</translation>
     </message>

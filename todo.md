@@ -24,11 +24,15 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Niveaux.**
+**Prochain point photo — Courbes.**
 
-- [ ] Choisir un préréglage de Niveaux et échanger les fichiers `.alv` avec Photoshop.
+- [ ] Échanger les courbes par points avec Photoshop au format `.acv` et conserver
+      le format PhotoCraft pour les courbes au crayon.
 
 ### Depuis la version 0.32.0
+
+- [x] Niveaux. Huit préréglages et échange de fichiers Photoshop `.alv`.
+      Vérifications en série 101.
 
 - [x] Corrections automatiques. Utiliser les couleurs cibles et les écrêtages
       enregistrés pour Ton, Contraste et Couleur automatiques. Vérifications en série 100.
@@ -4556,6 +4560,20 @@ Alt + clic sur Auto ouvre les options dans les deux boîtes.
   des cibles colorées et l’alignement des tons moyens activé puis désactivé.
 - Sans préférence enregistrée, les commandes conservent leur comportement
   initial. La méthode de calcul des tons moyens repose sur les médianes.
+
+**Série 101.** Image › Réglages › Niveaux. Huit préréglages dans la liste
+et commandes de chargement, d’enregistrement et de suppression dans la roue
+dentée. Les actions retrouvent les valeurs des couches même si le préréglage
+a été retiré de la liste.
+
+- Fichiers Photoshop `.alv` de 29 entrées et extension `Lvls` jusqu’à 62.
+  Le réglage composite et quatre couches sont disponibles. Une couche unique
+  utilise le premier enregistrement. Les réglages supplémentaires non neutres
+  sont refusés. Le gamma du format va de 0,10 à 9,99.
+- Les huit fichiers de Photoshop 28.1 se réécrivent à l’octet près.
+  Photoshop a chargé puis réenregistré à l’identique les 630 octets d’un
+  fichier d’Imagine comportant une composite et trois réglages RVB distincts,
+  dont une sortie bleue inversée.
 
 ### PSD et PSB, ce qui reste
 

@@ -11,6 +11,7 @@
 #include "colorrangedialog.h"
 #include "core/pdfimport.h"
 #include "core/lutexport.h"
+#include "core/alv.h"
 #include "core/hdt.h"
 #include "core/heiffile.h"
 #include "core/jp2file.h"
@@ -40584,6 +40585,130 @@ private slots:
                 QCOMPARE(dest.write(bytes), bytes.size());
             }
         }
+    }
+
+    void levelsPresetMenu()
+    {
+        const bool previousDialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([&] { QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previousDialogs); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto key = QStringLiteral("levels/presets");
+        QSettings settings;
+        const auto previous = settings.value(key);
+        settings.remove(key);
+        const auto cleanup = qScopeGuard([&] {
+            if (previous.isValid()) settings.setValue(key, previous);
+            else settings.remove(key);
+        });
+        MainWindow w;
+        w.resize(1350, 850);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* session = w.newDocument(80, 60, false)->session();
+        auto& doc = session->doc();
+        doc.layer(0).pixels.fillRect({0, 0, 80, 60}, {128, 128, 128, 255});
+        session->pixelsChanged(QRect(0, 0, 80, 60));
+        session->commit(QStringLiteral("Remplir"));
+        const auto initial = session->render();
+        img::LevelRecords levels{};
+        levels[0].gamma = 1.56f;
+        levels[1].inBlack = 45 / 255.f;
+        levels[2].outWhite = 121 / 255.f;
+        levels[3].gamma = .62f;
+        const auto raw = img::writeAlv(levels);
+        const QByteArray bytes(reinterpret_cast<const char*>(raw.data()), qsizetype(raw.size()));
+        const auto path = dir.filePath(QStringLiteral("Lumière.alv"));
+        const auto copy = dir.filePath(QStringLiteral("Copie.alv"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        const auto choose = [&w](const QString& name) {
+            QTimer::singleShot(0, &w, [name] {
+                auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                QTimer::singleShot(3000, dlg, &QDialog::reject);
+                auto* edit = dlg->findChild<QLineEdit*>("fileNameEdit");
+                QVERIFY(edit);
+                edit->setText(name);
+                QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+            });
+        };
+        auto* command = w.command(QStringLiteral("image.adjustments.levels"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto* names = dialog->findChild<QComboBox*>("levelsPreset");
+            auto* remove = dialog->findChild<QAction*>("levelsPresetDelete");
+            auto* load = dialog->findChild<QAction*>("levelsPresetLoad");
+            auto* save = dialog->findChild<QAction*>("levelsPresetSave");
+            auto* channel = dialog->findChild<QComboBox*>("channel");
+            auto* gamma = dialog->findChild<QDoubleSpinBox*>();
+            QVERIFY(names && remove && load && save && !remove->isEnabled() && gamma && channel);
+            QCOMPARE(names->count(), 10);
+            QCOMPARE(names->currentIndex(), 0);
+            names->setCurrentIndex(5);
+            QCOMPARE(gamma->value(), 1.6);
+            gamma->setValue(1.7);
+            QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
+            choose(path);
+            load->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Lumière"));
+            QCOMPARE(gamma->value(), 1.56);
+            channel->setCurrentIndex(3);
+            QCOMPARE(gamma->value(), .62);
+            QCOMPARE(names->currentText(), QStringLiteral("Lumière"));
+            if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
+                dialog->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/niveaux.png"));
+            choose(copy);
+            save->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Copie"));
+            QVERIFY(remove->isEnabled());
+            remove->trigger();
+            QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
+            QVERIFY(QFileInfo::exists(copy));
+            QVERIFY(!remove->isEnabled());
+        });
+        command->trigger();
+        QCOMPARE(session->render(), initial);
+        QFile result(copy);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), bytes);
+        QCOMPARE(settings.value(key).toList().size(), 1);
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        auto sets = ActionsPanel::defaultSets();
+        sets[0].actions.push_back(img::Action{.name = "Niveaux"});
+        panel->setSets(std::move(sets));
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* names = dialog->findChild<QComboBox*>("levelsPreset");
+            QCOMPARE(names->count(), 11);
+            names->setCurrentIndex(names->findText(QStringLiteral("Lumière")));
+            QCOMPARE(dialog->findChild<QDoubleSpinBox*>()->value(), 1.56);
+            dialog->accept();
+        });
+        command->trigger();
+        panel->stop();
+        const auto adjusted = session->render();
+        QVERIFY(adjusted != initial);
+        const auto color = adjusted.pixelColor(10, 10);
+        QVERIFY(color.red() != color.green() && color.blue() != color.red());
+        session->undo();
+        settings.remove(key);
+        QCOMPARE(session->render(), initial);
+        panel->select({0, 0, -1});
+        panel->play();
+        QCOMPARE(session->render(), adjusted);
+        session->undo();
+        QCOMPARE(session->render(), initial);
     }
 
     void curvesPresetMenu()
