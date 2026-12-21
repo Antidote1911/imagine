@@ -13960,6 +13960,43 @@ static std::vector<Rgba8> renderAll(const Document& d)
     return px;
 }
 
+// Contours sur fond noir et transparent, mires de la série 36 dans Photoshop 28.1.
+static void testStrokeBands()
+{
+    const auto stroke = [](float size, StrokePosition position) {
+        auto st = defaultEffect(FxKind::Stroke);
+        st.size = size;
+        st.position = position;
+        st.color = {1, 1, 1};
+        st.opacity = 1;
+        return st;
+    };
+    constexpr int side = 384;
+    const auto render = [&](std::vector<Effect> strokes, bool transparent = false) {
+        Document d(side, side);
+        if (!transparent) d.layer(d.addLayer("Fond")).pixels.fillRect(d.bounds(), {0, 0, 0, 255});
+        auto& l = d.layer(d.addLayer("Carré"));
+        l.pixels.fillRect({96, 96, 192, 192}, {0, 0, 0, 255});
+        l.style = std::make_shared<const LayerStyle>(LayerStyle{true, std::move(strokes)});
+        return renderAll(d);
+    };
+    const auto outer = stroke(80, StrokePosition::Outside);
+    const auto transparent = render({outer}, true);
+    CHECK(transparent[192 * side + 15].a == 24 && transparent[192 * side + 14].a == 0);
+    CHECK(transparent[95 * side + 16].a == 218 && transparent[94 * side + 16].a == 158);
+    const auto inner = render({stroke(70, StrokePosition::Inside)});
+    CHECK(inner[192 * side + 165].r == 255 && inner[192 * side + 166].r == 9 && inner[192 * side + 167].r == 0);
+    const auto center = render({stroke(79, StrokePosition::Center)});
+    CHECK(center[192 * side + 56].r == 140 && center[192 * side + 135].r == 140);
+    CHECK(center[192 * side + 55].r == 0 && center[192 * side + 136].r == 0);
+    // Deux épaisseurs sur le même bord gardent leurs propres arrondis.
+    auto blue = stroke(70, StrokePosition::Outside);
+    blue.color = {0, 0, 1};
+    const auto stack = render({blue, outer});
+    CHECK(stack[192 * side + 15].r == 24 && stack[192 * side + 25].r == 246);
+    CHECK(stack[192 * side + 26].r == 0 && stack[192 * side + 26].b == 255);
+}
+
 // L'estampage d'un contour extérieur part du bord de la forme (#24006), même quand le contour est transparent.
 static void testOutsideStrokeEmboss()
 {
@@ -13997,7 +14034,7 @@ static void testOutsideStrokeEmboss()
     const auto full = render(10, 1, true, false);
     CHECK(at(full, 38).g > at(full, 34).g + 12);
     CHECK(at(full, 81).g + 12 < at(full, 85).g);
-    CHECK(at(full, 29).a == 0 && at(full, 45).g == 128);
+    CHECK(at(full, 28).a == 0 && at(full, 29).a == 1 && at(full, 45).g == 128);
     for (BlendMode mode : {BlendMode::Normal, BlendMode::Dissolve})
         for (float opacity : {0.f, 0.5f, 1.f}) {
             const auto px = render(10, opacity, true, true, mode);
@@ -14665,15 +14702,15 @@ static void testLayerStyles()
         const auto p = pixel(d, 302, 150);
         CHECK(p.r == 116 && p.g == 118);
     }
-    // À quatre pixels de l'angle, la même fraction du dernier pixel
-    // est couverte de part et d'autre de l'ancienne limite de 20 px.
-    for (int width : {18, 20, 24, 32, 64}) {
+    // À quatre pixels de l'angle, la couverture varie avec l'arrondi
+    // de chaque pas, même pour les fortes épaisseurs (série 36).
+    for (const auto& [width, green] : {std::pair{18, 240}, {20, 239}, {24, 240}, {32, 240}, {64, 235}}) {
         Effect stroke = defaultEffect(FxKind::Stroke);
         stroke.color = {1, 0, 0};
         stroke.size = static_cast<float>(width);
         const Document d = make(stroke);
         const auto corner = pixel(d, 96, 75 - width);
-        CHECK(corner.r == 255 && std::abs(int(corner.g) - 241) <= 1 && corner.g == corner.b);
+        CHECK(corner.r == 255 && corner.g == green && corner.g == corner.b);
         CHECK((pixel(d, 100, 75 - width) == Rgba8{255, 0, 0, 255}));
     }
     // Contour extérieur de 3 px, rouge, opaque
@@ -26540,6 +26577,7 @@ int main()
     testGuides();
     testLayerStyles();
     testGlowDetails();
+    testStrokeBands();
     testOutsideStrokeEmboss();
     testGroupStrokeFrame();
     testGradientStrokeDither();

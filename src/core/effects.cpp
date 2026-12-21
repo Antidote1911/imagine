@@ -314,19 +314,21 @@ std::pair<std::vector<float>, std::vector<size_t>> edtNearest(const std::vector<
     return {g, nearest};
 }
 
-// Chanfrein 5 × 5 (pas exacts 1, √2, √5) depuis des valeurs de départ (kChamferInf : pas une graine)
-std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<size_t>* nearest = nullptr)
+// Chanfrein 5 × 5 depuis des valeurs de départ (kChamferInf : pas une graine).
+// Les trois pas sont les distances 1, √2, √5 ou leurs coûts entiers pour un contour.
+std::vector<float> chamferFrom(std::vector<float> d, int w, int h, std::vector<size_t>* nearest = nullptr,
+                               std::array<float, 3> costs = {1.f, 1.41421356f, 2.236068f})
 {
     if (nearest) {
         nearest->resize(d.size());
         for (size_t i = 0; i < d.size(); ++i) (*nearest)[i] = i;
     }
-    constexpr float S2 = 1.41421356f, S5 = 2.236068f;
+    const auto [S1, S2, S5] = costs;
     struct Step {
         int ox, oy;
         float wt;
     };
-    constexpr Step fwd[8] = {{-1, 0, 1.f}, {-1, -1, S2}, {0, -1, 1.f}, {1, -1, S2}, {-1, -2, S5}, {1, -2, S5}, {-2, -1, S5}, {2, -1, S5}};
+    const Step fwd[8] = {{-1, 0, S1}, {-1, -1, S2}, {0, -1, S1}, {1, -1, S2}, {-1, -2, S5}, {1, -2, S5}, {-2, -1, S5}, {2, -1, S5}};
     const auto relax = [&](int x, int y, int sign) {
         const size_t i = static_cast<size_t>(y) * w + x;
         float best = d[i];
@@ -1059,6 +1061,36 @@ std::pair<float, float> strokeWidths(const Effect& st)
 
 bool burst(const Effect& st) { return st.fill == FxFill::Gradient && st.shapeBurst; }
 
+// Contour 8 bits sur un bord franc (série 36). L'épaisseur fixe le
+// coût de chaque pas avant propagation. Un contour centré partage la
+// portée en deux, y compris pour les épaisseurs impaires.
+std::vector<uint8_t> strokeBand8(const Map& shape, const Effect& st)
+{
+    constexpr int full = 255 * 256;
+    const int sides = st.position == StrokePosition::Center ? 2 : 1;
+    const int limit = full / sides;
+    const double scale = double(full) / (static_cast<int>(st.size) + sides);
+    const auto cost = [scale](double distance) { return static_cast<float>(std::floor(scale * distance)); };
+    const std::array<float, 3> costs{cost(1), cost(std::sqrt(2.)), cost(std::sqrt(5.))};
+    const int step = static_cast<int>(costs[0]);
+    std::vector<uint8_t> band(shape.v.size());
+    const auto paint = [&](bool inner) {
+        std::vector<float> distance(shape.v.size());
+        for (size_t i = 0; i < distance.size(); ++i)
+            distance[i] = inside(shape.v[i]) == inner ? static_cast<float>(limit) : 0.f;
+        distance = chamferFrom(std::move(distance), shape.w, shape.h, nullptr, costs);
+        for (size_t i = 0; i < distance.size(); ++i) {
+            if (inside(shape.v[i]) != inner) continue;
+            const int left = limit - static_cast<int>(distance[i]);
+            const int alpha = std::min(255, (left * 255 + step - 1) / step);
+            band[i] = static_cast<uint8_t>(alpha);
+        }
+    };
+    if (st.position != StrokePosition::Outside) paint(true);
+    if (st.position != StrokePosition::Inside) paint(false);
+    return band;
+}
+
 void replaceUnderStroke(Px& pixel, const Px* backdrop, const Px& paint, float coverage)
 {
     if (paint[3] <= 0) return;
@@ -1144,6 +1176,7 @@ struct Maps : EffectMaps {
     std::vector<std::vector<Map>> per;
     std::vector<BevelPaint> bevelPaint;
     std::vector<float> din, dout, doutExact; // distances au bord des contours
+    std::vector<std::vector<uint8_t>> strokeBands; // une couverture par contour à bord franc, dans l'ordre des contours
     std::optional<Rect> strokeBox;           // rectangle de la forme, masques compris, où s'étend un contour en dégradé (tampons flottants)
 };
 
@@ -1435,13 +1468,23 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
                         x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
             M->strokeBox = x1 > x0 ? Rect{big.x + x0, big.y + y0, x1 - x0, y1 - y0} : big;
         }
+        // Les contours d'épaisseurs différentes ont chacun leur arrondi.
+        // Un dégradé de forme utilise aussi la distance géométrique.
+        const bool binary = !color && std::all_of(shape.v.begin(), shape.v.end(), [](float a) { return a == 0 || a == 1; });
         float in = 0, chamfer = 0, exact = 0;
-        for (const Effect* s : strokes) {
+        M->strokeBands.resize(strokes.size());
+        for (size_t k = 0; k < strokes.size(); ++k) {
+            const Effect* s = strokes[k];
+            if (binary && s->size >= 1 && s->size <= 250 && s->size == std::round(s->size)) {
+                M->strokeBands[k] = strokeBand8(shape, *s);
+                if (!burst(*s)) continue;
+            }
             const auto [iw, ow] = strokeWidths(*s);
             in = std::max(in, iw);
             float& out = strokeOutsideExact(ow) ? exact : chamfer;
             out = std::max(out, ow);
         }
+        if (in <= 0 && chamfer <= 0 && exact <= 0) return M;
         const StrokeEdges edges(shape.v, w, h);
         if (in > 0) din = strokeInsideDistance(shape, edges, in, raster);
         if (chamfer > 0) dout = strokeOutsideDistance(shape, edges, chamfer);
@@ -1616,7 +1659,9 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         if (inW <= 0) continue;
         const float limit = inW + 0.5f;
         Map m(w, h, 0);
-        for (size_t i = 0; i < m.v.size(); ++i) m.v[i] = inside(shape.v[i]) ? std::clamp(limit - din[i], 0.f, 1.f) : 0.f;
+        const auto& band = M.strokeBands[k];
+        for (size_t i = 0; i < m.v.size(); ++i)
+            if (inside(shape.v[i])) m.v[i] = band.empty() ? std::clamp(limit - din[i], 0.f, 1.f) : band[i] / 255.f;
         std::vector<float> t;
         if (burst(st)) {
             t.resize(m.v.size());
@@ -1653,14 +1698,16 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         std::vector<float> cover(work.px.size(), 0);
         const bool emboss = std::find(bevelPaint.begin(), bevelPaint.end(), BevelPaint::OutsideStroke) != bevelPaint.end();
         std::vector<float> geometry(emboss ? cover.size() : 0, 0);
-        for (const Effect* stp : strokes) {
-            const Effect& st = *stp;
+        for (size_t index = 0; index < strokes.size(); ++index) {
+            const Effect& st = *strokes[index];
             const float outW = strokeWidths(st).second;
             if (outW <= 0) continue;
             const std::vector<float>& d = strokeOutsideExact(outW) ? doutExact : dout;
+            const auto& pixels = M.strokeBands[index];
             std::vector<float> share(work.px.size(), 0);
             for (size_t i = 0; i < share.size(); ++i) {
-                const float band = std::clamp(outW + 0.5f - d[i], 0.f, 1.f);
+                const float band = pixels.empty() ? std::clamp(outW + 0.5f - d[i], 0.f, 1.f)
+                                                  : inside(shape.v[i]) ? 1.f : pixels[i] / 255.f;
                 float extent = band;
                 if (inside(shape.v[i]) && !premerge) extent *= outlineShare(shape.v[i], lay.px[i][3]);
                 if (emboss) geometry[i] = std::max(geometry[i], extent);
@@ -1800,11 +1847,11 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
             for (int x = 0; x < r.w; ++x) o.v[static_cast<size_t>(y) * r.w + x] = m.get(r.x - M.area.x + x, r.y - M.area.y + y);
         return o;
     };
-    // Distances : hors de la zone, loin de tout
-    const auto cropDist = [&](const std::vector<float>& d) {
-        std::vector<float> o;
+    // Hors de la zone, la distance est grande et la couverture est nulle.
+    const auto cropField = [&]<class T>(const std::vector<T>& d, T outside) {
+        std::vector<T> o;
         if (d.empty()) return o;
-        o.assign(static_cast<size_t>(r.w) * r.h, 1e9f);
+        o.assign(static_cast<size_t>(r.w) * r.h, outside);
         for (int y = 0; y < r.h; ++y)
             for (int x = 0; x < r.w; ++x) {
                 const int sx = r.x - M.area.x + x, sy = r.y - M.area.y + y;
@@ -1818,9 +1865,10 @@ std::shared_ptr<const EffectMaps> cropEffectMaps(const EffectMaps& maps, Rect r)
         for (const Map& m : list) out.push_back(cropMap(m));
         C->per.push_back(std::move(out));
     }
-    C->din = cropDist(M.din);
-    C->dout = cropDist(M.dout);
-    C->doutExact = cropDist(M.doutExact);
+    C->din = cropField(M.din, 1e9f);
+    C->dout = cropField(M.dout, 1e9f);
+    C->doutExact = cropField(M.doutExact, 1e9f);
+    for (const auto& band : M.strokeBands) C->strokeBands.push_back(cropField(band, uint8_t{0}));
     return C;
 }
 

@@ -216,6 +216,8 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
       à 1 088. Pour 24 et 32 px, l’écart maximal passe respectivement de 123 et 175 à 2 sur 255.
 - [x] Masques vectoriels 8 bits. Lissage des courbes et des obliques sur une grille de
       17 × 15 points. Sur l’ellipse à 100 %, l’écart maximal passe de 9 à 3 sur 255.
+- [x] Contours de calque. Les épaisseurs entières sur bords francs des séries 35 et 36
+      donnent les mêmes pixels que Photoshop 28.1 sur les 438 essais sans ombre.
 - [x] Comparaison des 47 filtres aux réglages initiaux d’Imagine. Sur la mire RVB, deux passages
       de Photoshop donnent 29 rendus identiques entre eux et 18 variables. Le comparateur classe
       les deux groupes séparément.
@@ -3309,6 +3311,36 @@ Le contrôle supplémentaire sur un carré de 4 px placé à x = 1,3 px donne ex
 conservent le rendu et l’image fusionnée au pixel près. Au-delà de 2 048 px, le banc lit
 les plans de l’image fusionnée directement, sans passer par l’aperçu de l’accueil.
 
+**Série 36.** Contour de calque, en RVB 8 bits sur des bords francs. Photoshop 28.1
+arrondit les coûts des trois pas du chanfrein avant de les additionner. Sur la mire à angle
+droit, l’épaisseur de 80 px laisse ainsi une opacité de 24 sur 255 sur le pixel suivant.
+En position centrée, les côtés intérieur et extérieur se partagent la portée. Chaque contour
+de la pile conserve sa couverture sur un octet par pixel. Les bords translucides, les tailles
+fractionnaires et les grandes profondeurs gardent leur calcul des distances.
+
+```bash
+banc="$outil/mesures/contours-calque"
+serie="$sortie/contours-calque"
+mkdir -p "$serie"
+for i in 1 2
+do
+    "$banc/g$i/banc" dynamique "$banc/Angle.psd" "$serie/ref-$i" || break
+done
+for position in InsF CtrF OutF
+do
+    "$banc/$position/banc" dynamique "$banc/Positions.psd" "$serie/ref-$position" || break
+done
+"$banc/transparence/banc" dynamique "$banc/Alpha.psd" "$serie/ref-alpha"
+"$banc/mesurer" "$serie"/ref-{1,2,InsF,CtrF,OutF,alpha} > "$serie/contours.csv"
+```
+
+Les 250 épaisseurs extérieures de 1 à 250 px, les 52 épaisseurs aux trois positions
+et les 19 essais sur fond transparent donnent les mêmes pixels prémultipliés que Photoshop,
+soit 425 comparaisons. Les 13 variantes de formes de la série 35 sont aussi identiques.
+Par rapport à `476ae05`, sur la mire avec ombre de la série 5, l’écart maximal à 70 px
+passe de 8 à 0 sur 255. Il reste au plus 2 sur les 16 réglages avec ombre. Les 50 retours
+de la série 35 conservent leurs images après les passages par Imagine, PSD et PSB.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3343,8 +3375,8 @@ les plans de l’image fusionnée directement, sans passer par l’aperçu de l�
 - [x] Motif de demi-teintes. Les trois motifs, les seuils à Contraste 50 et la pile
       Chrome puis points sont vérifiés en série 24.
 - [x] Masques vectoriels. Bords lissés, tracés fractionnaires et courbes vérifiés en série 35.
-- [ ] Contours de calque. Vérifier les grandes épaisseurs aux trois positions. L’écart maximal
-      atteint 8 sur 255 à 70 px en série 5 et 24 à 80 px en série 35.
+- [x] Contours de calque. Les épaisseurs de 1 à 250 px et les trois positions sont
+      vérifiées en série 36 sur des bords francs.
 - [x] Galerie en PSD et PSB. Les codes courts et noms longs sont vérifiés en série 34.
       Les extensions propres à Imagine restent modifiables uniquement dans Imagine.
 - [ ] Les cadres utilisent les blocs de PhotoCraft et des groupes avec masque et contour vectoriels.
