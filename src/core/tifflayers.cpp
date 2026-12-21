@@ -1,5 +1,6 @@
 #include "tifflayers.h"
 #include "psd/psd.h"
+#include "psd/descriptor.h"
 #include "psd/psdfile.h"
 #include "translate.h"
 #include <cstring>
@@ -60,6 +61,190 @@ struct Intel {
         require(n <= left());
         return {take(size_t(n)), big};
     }
+    void fields(size_t count, size_t width)
+    {
+        require(count <= left() / width);
+        for (size_t i = 0; i < count; ++i) number(width);
+    }
+    void unicode() { fields(size_t(number(4)), 2); }
+    void descriptor()
+    {
+        require(number(4) == 16);
+        pos += convertIntelDescriptor(data.subspan(pos));
+    }
+    void padding()
+    {
+        require(left() <= 3);
+        for (uint8_t b : take(left())) require(!b);
+    }
+    void metadata()
+    {
+        const auto count = number(4);
+        require(count <= left() / 16);
+        for (size_t i = 0; i < count; ++i) {
+            require(key() == "8BIM");
+            auto id = key();
+            take(4);
+            auto item = part();
+            require(id == "cust" || id == "cmls" || id == "mlst" || id == "mdyn");
+            item.descriptor();
+            item.padding();
+        }
+        padding();
+    }
+    void path()
+    {
+        require(number(4) == 3);
+        number(4);
+        while (left() >= 26) {
+            auto selector = number(2);
+            Intel record{take(24), big};
+            if (selector == 0 || selector == 3) record.fields(3, 2); // nombre de nœuds, opération, indicateur du sous-tracé
+            else if (selector >= 1 && selector <= 5) record.fields(6, 4);
+            else if (selector == 7) record.fields(5, 4); // cadre et résolution
+            else if (selector == 8) record.number(2);
+            else require(selector == 6);
+        }
+        padding();
+    }
+    void patterns()
+    {
+        while (left() >= 4) {
+            auto p = part();
+            require(p.number(4) == 1);
+            const auto mode = p.number(4);
+            p.fields(2, 2);
+            p.unicode();
+            p.take(size_t(p.number(1)));
+            if (mode == 2) p.take(768);
+            require(p.number(4) == 3);
+            auto planes = p.part();
+            planes.height();
+            const auto count = planes.number(4);
+            require(count <= 64);
+            for (size_t i = 0; i < count + 2 && planes.left() >= 4; ++i) {
+                if (!planes.number(4)) continue;
+                auto channel = planes.part();
+                if (!channel.left()) continue;
+                channel.number(4);
+                const auto rows = channel.height();
+                const auto depth = channel.number(2);
+                const auto compression = channel.number(1);
+                require((depth == 1 || depth == 8) && compression <= 1);
+                // Les longueurs des rangées RLE suivent l'ordre du TIFF, les pixels restent tels quels.
+                if (compression) channel.fields(size_t(rows), 2);
+            }
+            planes.padding();
+            p.padding();
+            take((4 - p.data.size() % 4) % 4);
+        }
+        padding();
+    }
+    // Les styles actuels (lfx2) ont aussi une copie de compatibilité lrFX, en champs de taille fixe.
+    void effects()
+    {
+        require(number(2) == 0);
+        const auto count = number(2);
+        require(count <= left() / 12);
+        for (size_t i = 0; i < count; ++i) {
+            require(key() == "8BIM");
+            const auto id = key();
+            auto fx = part();
+            const auto version = fx.number(4);
+            require(version <= 2);
+            if (id == "cmnS") fx.take(3);
+            else if (id == "sofi") {
+                fx.fields(2, 4);
+                fx.fields(5, 2);
+                fx.take(2);
+            } else if (id == "bevl") {
+                fx.fields(7, 4);
+                fx.fields(10, 2);
+                fx.take(6);
+            } else {
+                const bool shadow = id == "dsdw" || id == "isdw";
+                require(shadow || id == "oglw" || id == "iglw");
+                fx.fields(shadow ? 4 : 2, 4);
+                fx.fields(5, 2);
+                fx.fields(2, 4);
+                fx.take(shadow || (id == "iglw" && version == 2) ? 3 : 2);
+            }
+            if (fx.left()) fx.fields(id == "bevl" ? 10 : 5, 2);
+            require(!fx.left());
+        }
+        padding();
+    }
+    void placed()
+    {
+        require(key() == "plcL" && number(4) == 3);
+        take(size_t(number(1)));
+        fields(4, 4);
+        fields(8, 8);
+        if (left() >= 4) {
+            number(4);
+            if (left() >= 4) descriptor();
+        }
+        padding();
+    }
+    void embedded()
+    {
+        while (left() >= 8) {
+            auto item = part(true);
+            require(item.key() == "liFD");
+            auto version = item.number(4);
+            require(version >= 1 && version <= 8);
+            item.take(size_t(item.number(1)));
+            item.unicode();
+            item.fields(2, 4); // type, créateur
+            const auto size = item.number(8);
+            if (item.number(1)) item.descriptor();
+            // Le contenu incorporé a son propre ordre d'octets, indépendant de celui du TIFF.
+            require(size <= item.left());
+            item.take(size_t(size));
+            if (version >= 5) item.unicode();
+            if (version >= 6) item.number(8);
+            if (version >= 7) item.take(1);
+            if (version == 8) item.descriptor();
+            item.padding();
+            take((4 - item.data.size() % 4) % 4);
+        }
+        padding();
+    }
+    // FEid et FXid gardent les pixels antérieurs aux filtres dynamiques et leur éventuel masque.
+    // Les longueurs des lignes RLE y sont sur quatre octets, même dans un document de taille ordinaire.
+    void filterPlane(int rows)
+    {
+        auto plane = part(true);
+        const auto compression = plane.number(2);
+        require(compression <= 3);
+        if (compression == 1) plane.fields(size_t(rows), 4);
+    }
+    void filters()
+    {
+        const auto version = number(4);
+        require(version >= 1 && version <= 3);
+        while (left() >= 8) {
+            auto section = part(true);
+            while (section.left()) {
+                section.take(size_t(section.number(1)));
+                section.number(4);
+                auto planes = section.part(true);
+                const int rows = planes.height();
+                planes.number(4);
+                const auto count = planes.number(4);
+                require(count <= kMaxChannels);
+                for (size_t i = 0; i < count + 2; ++i)
+                    if (planes.number(4)) planes.filterPlane(rows);
+                planes.padding();
+                if (section.left() && section.number(1)) {
+                    const int maskRows = section.height();
+                    section.filterPlane(maskRows);
+                }
+            }
+            take((4 - section.data.size() % 4) % 4);
+        }
+        padding();
+    }
     void blocks(bool layer = false)
     {
         while (left() >= 12) {
@@ -68,12 +253,37 @@ struct Intel {
             auto body = part(big && longLength(id));
             if (!layer && (id == "Layr" || id == "Lr16" || id == "Lr32"))
                 body.records();
-            else if (id == "luni") {
-                uint64_t n = body.number(4);
-                body.require(n <= body.left() / 2);
-                for (size_t i = 0; i < n; ++i)
-                    body.number(2);
-            } else if (id == "lsct" || id == "lsdk" || id == "lyid" || id == "lspf" || id == "lnsr" || id == "lyvr" || id == "clbl" || id == "infx" ||
+            else if (id == "luni") body.unicode();
+            else if (id == "shmd") body.metadata();
+            else if (id == "vmsk" || id == "vsms") body.path();
+            else if (id == "lrFX") body.effects();
+            else if (id == "FEid" || id == "FXid") body.filters();
+            else if (id == "PlLd") body.placed();
+            else if (id == "SoLd" || id == "SoLE") {
+                body.require(body.key() == "soLD");
+                body.number(4);
+                body.descriptor();
+                body.padding();
+            } else if (id == "lnk2" || id == "lnk3" || id == "lnkD") body.embedded();
+            else if (id == "Patt" || id == "Pat2" || id == "Pat3") body.patterns();
+            else if (id == "LMsk" || id == "FMsk") {
+                body.fields(6, 2);
+                if (id == "LMsk") body.take(2);
+                body.padding();
+            } else if (id == "vstk" || id == "cinf" || id == "GenI" || id == "SoCo" || id == "GdFl" || id == "PtFl" || id == "frgb") {
+                body.descriptor();
+                body.padding();
+            } else if (id == "CAI ") {
+                body.require(body.number(4) == 3);
+                body.descriptor();
+                // Les deux champs de provenance vides observés sur les TIFF de Photoshop 28.1.
+                body.require(body.number(8) == 0);
+                body.padding();
+            } else if (id == "vscg" || id == "lfx2" || id == "lmfx" || id == "vogk") {
+                body.number(4);
+                body.descriptor();
+                body.padding();
+            } else if (id == "lsct" || id == "lsdk" || id == "lyid" || id == "lspf" || id == "lnsr" || id == "lyvr" || id == "vowv" || id == "clbl" || id == "infx" ||
                        id == "knko" || id == "iOpa" || id == "tsly" || id == "brst" || id == "fxrp") {
                 if (id == "fxrp") {
                     body.number(8);

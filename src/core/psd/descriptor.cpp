@@ -7,10 +7,31 @@ namespace {
 
 constexpr int kMaxDepth = 64;
 
-std::string readId(Reader& r)
+// Le parcours est commun au PSD et aux descripteurs de calques des TIFF Intel.
+// Ce lecteur ne revient jamais en arrière. Chaque champ numérique est inversé une seule fois.
+class IntelReader : public Reader {
+    std::span<uint8_t> data_;
+    void flip(size_t n)
+    {
+        if (n > remaining()) throw PsdError(translate("core", "fin de fichier inattendue"));
+        auto field = data_.subspan(pos(), n);
+        std::reverse(field.begin(), field.end());
+    }
+public:
+    explicit IntelReader(std::span<uint8_t> data) : Reader(data), data_(data) {}
+    uint16_t u16() { flip(2); return Reader::u16(); }
+    uint32_t u32() { flip(4); return Reader::u32(); }
+    int32_t i32() { flip(4); return Reader::i32(); }
+    uint64_t u64() { flip(8); return Reader::u64(); }
+    double f64() { flip(8); return Reader::f64(); }
+    std::string tag() { flip(4); return Reader::tag(); }
+};
+
+template<class R> std::string readId(R& r)
 {
     const uint32_t n = r.u32();
-    const View v = r.bytes(n ? n : 4);
+    if (!n) return r.tag();
+    const View v = r.bytes(n);
     return std::string(v.begin(), v.end());
 }
 
@@ -23,7 +44,7 @@ void writeId(Writer& w, const std::string& id)
     w.tag(id);
 }
 
-std::string readText(Reader& r, bool& nul)
+template<class R> std::string readText(R& r, bool& nul)
 {
     std::vector<uint16_t> units(r.count(r.u32(), 2));
     for (uint16_t& u : units) u = r.u16();
@@ -31,9 +52,9 @@ std::string readText(Reader& r, bool& nul)
     return fromUtf16(units);
 }
 
-Descriptor readAt(Reader& r, int depth);
+template<class R> Descriptor readAt(R& r, int depth);
 
-Value readValue(Reader& r, int depth)
+template<class R> Value readValue(R& r, int depth)
 {
     if (depth > kMaxDepth) throw PsdError(translate("core", "descripteur trop profond"));
     const std::string t = r.tag();
@@ -110,7 +131,7 @@ Value readValue(Reader& r, int depth)
             else if (kind == "Enmr") {
                 readId(r);
                 readId(r);
-            } else if (kind == "rele" || kind == "Idnt" || kind == "indx") r.skip(4);
+            } else if (kind == "rele" || kind == "Idnt" || kind == "indx") r.u32();
             else if (kind == "name") readText(r, nul);
             else if (kind != "Clss") throw PsdError(translate("core", "référence inconnue"));
         }
@@ -120,7 +141,7 @@ Value readValue(Reader& r, int depth)
     return v;
 }
 
-Descriptor readAt(Reader& r, int depth)
+template<class R> Descriptor readAt(R& r, int depth)
 {
     if (depth > kMaxDepth) throw PsdError(translate("core", "descripteur trop profond"));
     Descriptor d;
@@ -344,6 +365,13 @@ std::optional<std::string> Descriptor::text(std::string_view key) const
     const Value* v = get(key);
     if (!v || v->type != Value::Type::Text) return std::nullopt;
     return v->text;
+}
+
+size_t convertIntelDescriptor(std::span<uint8_t> data)
+{
+    IntelReader reader(data);
+    readAt(reader, 0);
+    return reader.pos();
 }
 
 Descriptor readDescriptor(Reader& r)

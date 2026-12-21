@@ -18709,21 +18709,57 @@ static void testLayeredTiff()
         ascii("Adobe Photoshop Document Data Block");
         le(0, 1);
         ascii("MIB8ryaL");
-        le(75); // nombre, rectangle, plans, fusion, extras et trois valeurs de couche
+        constexpr unsigned maskSize = 8 + 5 * 26; // en-tête, contour fermé et quatre sommets
+        le(75 + 12 + maskSize); // nombre, rectangle, plans, fusion, extras et trois valeurs de couche
         le(1, 2);
         le(0); le(0); le(1); le(1);
         le(3, 2);
         for (int i = 0; i < 3; ++i) { le(i, 2); le(3); }
         ascii("MIB8mron");
         le(255);
-        le(12); le(0); le(0);
+        le(12 + 12 + maskSize); le(0); le(0);
         le(1, 1); ascii("A"); le(0, 2);
+        ascii("MIB8ksmv");
+        le(maskSize); le(3); le(0);
+        le(0, 2); le(4, 2); le(1, 2);
+        for (int i = 0; i < 5; ++i) le(0);
+        for (int i = 0; i < 4; ++i) {
+            le(2, 2);
+            for (int j = 0; j < 3; ++j) {
+                le(i >= 2 ? 1u << 24 : 0);
+                le(i == 1 || i == 2 ? 3u << 22 : 0);
+            }
+        }
         for (int value : {120, 45, 70}) { le(0, 2); le(value, 1); }
-        le(0, 1);
+        while (b.size() % 4) le(0, 1);
         Document flat(1, 1);
         std::vector<std::string> notes;
         CHECK(restoreTiffLayers(intel, flat, notes));
         CHECK(flat.layerCount() == 1 && flat.layer(0).pixelAt(0, 0).r == 120);
+        if (flat.layerCount() != 1) return;
+        const auto& mask = flat.layer(0).vmask;
+        CHECK(mask && mask->path.subpaths.size() == 1 && mask->path.subpaths[0].knots.size() == 4 &&
+              mask->path.subpaths[0].knots[2].anchor.x == 0.75 && mask->path.subpaths[0].knots[2].anchor.y == 1);
+        // Codes de quatre octets inversés, identifiants longs dans l'ordre normal et texte UTF-16.
+        ascii("MIB8fnic");
+        auto length = b.size();
+        le(0);
+        auto start = b.size();
+        le(16); le(1); le(0, 2); le(0); ascii("llun"); le(2);
+        le(0); ascii("  mN"); ascii("TXET"); le(2); le(0xe9, 2); le(0, 2);
+        le(7); ascii("visible"); ascii("loob"); le(1, 1);
+        b[length] = uint8_t(b.size() - start);
+        auto copy = psd::Bytes(b.begin() + static_cast<ptrdiff_t>(start), b.end());
+        CHECK(psd::convertIntelDescriptor(std::span(copy).subspan(4)) == copy.size() - 4);
+        psd::Reader reader(psd::View(copy).subspan(4));
+        const auto desc = psd::readDescriptor(reader);
+        CHECK(desc.classId == "null" && desc.text("Nm  ") == "é" && desc.flag("visible", false) && reader.atEnd());
+        while (b.size() % 4) le(0, 1);
+        CHECK(restoreTiffLayers(intel, flat, notes));
+        const auto native = encodeDocument(flat);
+        b[length] -= 2; // la fin du descripteur empiéterait sur le bloc suivant
+        CHECK(!restoreTiffLayers(intel, flat, notes) && !notes.empty());
+        CHECK(encodeDocument(flat) == native);
     }
     for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32})
         for (bool zip : {false, true}) {

@@ -3524,6 +3524,34 @@ et PSB. Après translation de chaque forme de 3 px à droite et 2 px vers le bas
 réenregistrement, Imagine retrouve les types, angles, échelles et inversions des
 dégradés ainsi que les dimensions du motif, sans avertissement.
 
+**Série 43.** TIFF Photoshop en ordre Intel. La conversion des champs de calque conserve
+les données brutes, les identifiants longs et le contenu des objets incorporés. Elle
+réutilise le lecteur des descripteurs PSD pour les champs numériques, les codes courts
+et le texte UTF-16. Un bloc inconnu ou tronqué laisse l’image fusionnée intacte.
+
+```bash
+banc="$outil/mesures/tiff-intel"
+serie="$sortie/tiff-intel"
+mkdir -p "$serie"
+for f in "$banc"/mires/*.ps{d,b}
+do
+    nom=$(basename "$f")
+    "$banc/photoshop/banc" retour "$f" "$serie/${nom%.*}" || break
+done
+"$banc/photoshop16/banc" retour "$banc/mires/masque.psd" "$serie/masque16"
+"$banc/photoshop32/banc" retour "$banc/mires/masque.psd" "$serie/copie32"
+"$banc/mesurer" "$serie"/{contours,cylindres,masque,style,cadres,galerie,masque16,copie32}
+```
+
+Huit planches, deux compressions de calques (RLE et ZIP), deux ordres d’octets. Sur
+les 16 paires produites par Photoshop 28.1, le bloc de calques Intel converti et son
+équivalent Macintosh coïncident octet par octet. Les rendus des deux lectures dans
+Imagine sont identiques. Les mires comprennent les huit contours de la série 42, les
+douze cylindres de la série 41, quatre cadres, un masque vectoriel, des styles et la
+galerie en filtre dynamique. En 16 bits, le masque vectoriel est toujours présent.
+La conversion en 32 bits aplatit la mire dans Photoshop. Le script duplique alors
+le calque et déplace la copie pour vérifier les deux plans de pixels en virgule flottante.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3573,7 +3601,9 @@ dégradés ainsi que les dimensions du motif, sans avertissement.
       non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.
       L’essai d’exposition de la deuxième série reste à faire sur un poste avec accélération
       graphique. Camera Raw ne s’est pas ouvert dans la machine virtuelle QEMU utilisée.
-- [ ] TIFF. Les blocs Intel complexes non reconnus ouvrent l’image fusionnée avec un avertissement.
+- [x] TIFF Intel. Formes, cadres, masques, styles, objets incorporés et filtres dynamiques vérifiés en série 43.
+- [ ] TIFF Intel. Étendre la lecture aux textes, aux réglages et aux autres blocs complexes.
+      L’image fusionnée reste disponible avec un avertissement si la conversion est incomplète.
 - [x] Fusionner les composants de forme. Intersections de polygones vérifiées en série 39.
 - [x] Formes. Édition des contours en dégradé ou en motif vérifiée en série 42.
 - [ ] Formes. La fusion des courbes reste approchée.

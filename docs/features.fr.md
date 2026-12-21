@@ -1271,6 +1271,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Les TIFF conservent les calques, groupes et masques dans les blocs Photoshop, ainsi qu’une image
   fusionnée pour les autres lecteurs. Dans Options TIFF, choisissez RLE ou ZIP pour les calques, ou
   « Supprimer les calques et enregistrer une copie ». Le Processeur d’images conserve les calques.
+  L’ouverture des TIFF Photoshop en ordre Intel conserve aussi les formes, les cadres, les styles,
+  les objets dynamiques incorporés et les filtres de la galerie, en compression RLE ou ZIP.
   Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
