@@ -2366,45 +2366,62 @@ void plaster(Win& win, const Effect& e, const Rect& bounds)
 }
 
 // Sur la rampe de gris, la balance de Tampon avance par cinq niveaux,
-// puis par deux entre 11 et 46. Les quatre dernières positions couvrent
-// à elles seules la seconde moitié des tons.
-float stampThreshold(float balance)
+// puis par deux entre 11 et 46. Le premier gris égal au seuil reste blanc.
+int stampThreshold(int balance)
 {
-    if (balance <= 2) return std::max(0.f, 4 * balance - 3);
+    if (balance <= 2) return std::max(0, 4 * balance - 3);
     if (balance <= 11) return 5 * balance - 5;
     if (balance <= 46) return 2 * balance + 28;
-    if (balance <= 47) return 5 * balance - 110;
-    if (balance <= 48) return 25 * balance - 1050;
-    return std::min(254.f, 50 * balance - 2250);
+    if (balance <= 47) return 125;
+    if (balance <= 48) return 150;
+    return balance == 49 ? 200 : 255;
 }
 
-float stampSigma(const Effect& e) { return std::max(1.25f, e.get("smoothness") * 0.44f - 0.8f); }
+constexpr int stampRadius = 5, stampRankRadius = 2;
 
 void stamp(Win& win, const Effect& e)
 {
-    if (e.get("lightDarkBalance") == 0) {
+    const int threshold = stampThreshold(toInt(std::round(e.get("lightDarkBalance"))));
+    if (threshold == 0) {
         std::fill(win.c.begin(), win.c.end(), e.background);
         return;
     }
-    const float threshold = stampThreshold(e.get("lightDarkBalance"));
-    auto ink = sketchGrey(win);
+    const int smooth = toInt(std::round(e.get("smoothness")));
+    const int margin = 2 * (smooth / 2);
+    const int w = win.w + 2 * margin, h = win.h + 2 * margin;
+    std::vector<float> paper(static_cast<size_t>(w) * h);
     {
-        auto fine = ink, wide = ink;
-        blur1(fine, win.w, win.h, 1.f);
-        blur1(wide, win.w, win.h, 4.5f);
-        for (size_t i = 0; i < ink.size(); ++i) {
-            // Le côté sombre d'une marche garde un filet d'encre même
-            // lorsque les deux plages sont plus claires que le seuil.
-            const float edge = fine[i] - wide[i];
-            const float tone = fine[i] + 3 * edge - 4 * std::abs(edge) - 6 * std::abs(ink[i] - fine[i]);
-            ink[i] = tone > threshold + 0.001f ? 1.f : 0.f;
+        const int stride = w + 2 * stampRankRadius, rows = h + 2 * stampRankRadius;
+        std::vector<uint8_t> tone(static_cast<size_t>(stride) * rows);
+        {
+            // Les deux moyennes portent sur la source prolongée. Seule
+            // une rupture vers un ton plus sombre ajoute de l'encre.
+            constexpr int side = 2 * stampRadius + 1;
+            const auto src = paddedPlane(win, side, margin + stampRankRadius, sketchTone);
+            const int pitch = stride + 2 * stampRadius;
+            std::vector<float> wide(src.begin(), src.end());
+            squareAverage(wide, pitch, rows + 2 * stampRadius, side, 2);
+            parallelFor(static_cast<size_t>(rows), [&](size_t y) {
+                for (int x = 0; x < stride; ++x) {
+                    const size_t j = (y + stampRadius) * pitch + x + stampRadius;
+                    const int value = toInt(wide[j]);
+                    const int ink = 8 * std::max(0, value - src[j]);
+                    tone[y * stride + x] = static_cast<uint8_t>(std::max(0, value - ink));
+                }
+            });
         }
+        // Un point isolé disparaît. Il faut cinq pixels sombres dans
+        // le carré de 5 × 5 pour que le trait atteigne le centre.
+        squareHistogram(tone, w, h, 2 * stampRankRadius + 1, [&](size_t i, const StrokeHistogram& hist, int) {
+            paper[i] = hist.select(4) >= threshold ? 255.f : 0.f;
+        });
     }
-    blur1(ink, win.w, win.h, stampSigma(e));
-    const float smooth = e.get("smoothness");
-    const float cut = std::clamp(0.6f - 0.02f * smooth, 0.39f, 0.6f);
-    const float aa = smooth <= 1 ? 0 : 0.008f;
-    for (size_t i = 0; i < ink.size(); ++i) win.c[i] = mix(e.foreground, e.background, smoothstep(cut - aa, cut + aa, ink[i]));
+    squareAverage(paper, w, h, smooth, 2);
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + margin) * w + (x - win.x0 + margin);
+        const int amount = std::clamp(24 * toInt(paper[j]) - 7 * 255, 0, 255);
+        win.c[i] = galleryMix(e.foreground, e.background, amount);
+    });
 }
 
 // Sur les mires à gradins, Fusain et Crayon de couleur laissent le papier
@@ -2716,7 +2733,7 @@ int reach(const std::vector<Effect>& effects)
         case NotePaper: r = g("relief") > 0 ? 1 : 0; break;
         case Photocopy: r = 2 * toInt(std::round(g("detail"))); break;
         case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + plasterMargin; break;
-        case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
+        case Stamp: r = 2 * stampRadius + stampRankRadius + 2 * (toInt(std::round(g("smoothness"))) / 2); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;
         case AccentedEdges:

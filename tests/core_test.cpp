@@ -21864,6 +21864,18 @@ void testFilterGallery()
         plaster.set("smoothness", 9);
         plaster.set("light", 3);
         CHECK((strokes(plaster)(19, 16) == std::array{162, 162, 162}));
+
+        auto stamp = g::makeEffect(g::find("stamp"));
+        const auto initial = strokes(stamp);
+        CHECK((initial(8, 0) == std::array{87, 87, 87}));
+        CHECK((initial(13, 0) == std::array{135, 135, 135}));
+        stamp.set("smoothness", 10);
+        CHECK((strokes(stamp)(12, 1) == std::array{15, 15, 15}));
+        stamp.set("smoothness", 50);
+        CHECK((strokes(stamp)(19, 16) == std::array{111, 111, 111}));
+        stamp.foreground = {240.f / 255, 32.f / 255, 100.f / 255};
+        stamp.background = {20.f / 255, 180.f / 255, 210.f / 255};
+        CHECK((strokes(stamp)(19, 16) == std::array{145, 96, 147}));
     }
     // Diagonales, damier noir et blanc de pas 8. La balance des directions
     // se mélange aux intersections, même avec la netteté à zéro.
@@ -22629,8 +22641,10 @@ void testFilterGallery()
             g::apply({e}, pixel, 1, 1, 0, 0, {0, 0, 1, 1});
             return pixel[0];
         };
-        CHECK(tone(0, 0) == 1 && tone(25, 78) == 0 && tone(25, 79) == 1);
-        CHECK(tone(48, 150) == 0 && tone(48, 151) == 1 && tone(50, 255) == 1);
+        CHECK(tone(0, 0) == 1 && tone(1, 0) == 0 && tone(1, 1) == 1);
+        CHECK(tone(25, 77) == 0 && tone(25, 78) == 1);
+        CHECK(tone(48, 149) == 0 && tone(48, 150) == 1);
+        CHECK(tone(50, 254) == 0 && tone(50, 255) == 1);
         e.set("lightDarkBalance", 25);
         img::FloatImage primaries{1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1};
         g::apply({e}, primaries, 3, 1, 0, 0, {0, 0, 3, 1});

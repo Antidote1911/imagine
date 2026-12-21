@@ -123,6 +123,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Plâtre. Les huit éclairages suivent le biseau, y compris au bord du document. Les
       464 comparaisons de la série 20 correspondent à Photoshop au pixel près.
 
+- [x] Filtre Tampon. La balance et le lissage préservent les traits fins sur les bords
+      contrastés. Les 633 comparaisons de la série 20 sont identiques à celles de Photoshop.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2557,7 +2560,7 @@ est aussi traitée avec une encre rose (240, 32, 100) et un fond bleu-vert (20, 
 
 ```bash
 banc="$outil/mesures/biseaux"
-for mire in rvb transitions textures rampe coins temoin carre marche biseau pentes couleurs
+for mire in rvb transitions textures rampe coins temoin carre marche biseau pentes couleurs encrage
 do
     lanceur="$banc/banc"
     mesure="$banc/mesurer"
@@ -2566,6 +2569,7 @@ do
         rvb|transitions|textures|rampe|coins) source="$sortie/craie-$mire/original.png" ;;
         temoin|carre|marche) source="$outil/mesures/encres/$mire.png" ;;
         biseau|pentes) lanceur="$banc/formes/banc" ;;
+        encrage) lanceur="$banc/seuil/banc" ;;
         couleurs) source="$banc/pentes.png"
             lanceur="$banc/couleurs/banc"
             mesure="$banc/mesurer-couleurs" ;;
@@ -2588,6 +2592,18 @@ La lumière du PSD dynamique de la série 6 passe de droite à bas droite. La re
 en .imagine, PSD et PSB conserve le rendu et le réglage. Après réinitialisation dans
 Photoshop, le PNG correspond à l’original et au composite du PSD réenregistré.
 
+Tampon, par rapport à `64c7c18`. L’écart moyen par canal passe de 8,15 à zéro sur les 315
+rendus principaux. Les 189 rendus des petites images, les 78 essais sur les formes et les 51
+positions de la balance sur la mire d’encrage sont identiques au pixel près. La mire couvre
+les 256 gris, des marches de différentes hauteurs, des points isolés et des traits fins.
+Un gris égal au seuil reste blanc. Après deux lissages de 11 × 11, l’encre renforce le côté
+sombre des ruptures de ton. Le cinquième gris le plus sombre dans un carré de 5 × 5 détermine
+la marque. Deux lissages de la largeur choisie précèdent la mise en couleur. La relecture
+du filtre dynamique de la série 6 avant et après le passage de la balance de 25 à 30
+conserve les réglages et le rendu en .imagine, PSD et PSB. Photoshop relit la nouvelle
+balance. Après retour à 25, le PNG et le composite du PSD réenregistré correspondent
+au rendu initial.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2607,7 +2623,7 @@ Photoshop, le PNG correspond à l’original et au composite du PSD réenregistr
       Fresque et d’Aquarelle sur les détails fins.
 - [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
 - [ ] Affiner le grain de Fusain et de Crayon de couleur sur les textures.
-- [ ] Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
+- [x] Tampon. Les bords à fort contraste et les seuils de la balance sont vérifiés en série 20.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
       Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,
       Détail 2 et Lissage 4 passent de 9,01 à 6,52 en moyenne, avec des écarts locaux jusqu’à 255.

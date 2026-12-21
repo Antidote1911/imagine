@@ -1010,7 +1010,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   elle ne change pas le rendu. Crayon Conté dépose deux couleurs sur un papier gris.
   Les niveaux de premier plan et d’arrière-plan règlent chaque couleur séparément.
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
-  de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
+  de Crayon de couleur va du noir au blanc. Le filtre Tampon renforce le côté sombre des contours
+  et élimine les points isolés. Le lissage arrondit les traits avant l’application des couleurs
+  de premier plan et d’arrière-plan.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le
   document. Dans Plâtre, le lissage modifie la silhouette et la lumière suit le biseau de son
   contour. Sur les petites images, chaque axe de l’éclairage couvre au moins 256 pixels.
