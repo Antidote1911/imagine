@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+class QLineEdit;
 class QMenu;
 class QScrollArea;
 class QToolButton;
@@ -79,10 +80,13 @@ private:
     friend class SwatchGrid;
     ToolState* tools_;
     class SwatchGrid* grid_;
+    QLineEdit* search_;
     QScrollArea* scroll_;
     QToolButton* delete_;
     Pick selected_;
     QSet<QString> collapsed_; // groupes repliés, par nom
+    QSet<QString> filteredCollapsed_;
+    QString filter_;
     void refresh();
     void use(Pick p, bool background);
     void renamePick(Pick p);

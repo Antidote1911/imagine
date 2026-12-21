@@ -4945,6 +4945,73 @@ private slots:
         QTRY_COMPARE(canvas->session()->thumbnail(64).pixelColor(10, 10), QColor(0, 0, 255));
     }
 
+    void swatchSearch()
+    {
+        SwatchStore& store = SwatchStore::instance();
+        const auto initial = store.groups();
+        const auto restore = qScopeGuard([&] { store.setGroups(initial); });
+        const auto red = img::SwatchEntry::make("Carmine", img::SwatchColor::rgb(1, 0, 0));
+        const auto blue = img::SwatchEntry::make("Bleu nuit", img::SwatchColor::rgb(0, 0, 1));
+        const auto green = img::SwatchEntry::make("Forêt", img::SwatchColor::rgb(0, 1, 0));
+        store.setGroups({{"Chauds", {red}}, {"Paysage", {blue, green}}});
+        ToolState tools;
+        SwatchesPanel panel(&tools);
+        panel.resize(260, 200);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* grid = panel.findChild<QWidget*>(QStringLiteral("swatchGrid"));
+        auto* search = panel.findChild<QLineEdit*>(QStringLiteral("swatchSearch"));
+        auto* remove = panel.findChild<QToolButton*>(QStringLiteral("swatchDelete"));
+        QVERIFY(grid && search && remove);
+        const QPoint first(13, 35);
+        panel.setCollapsed(1, true);
+        search->setText(QStringLiteral("  FORÊT "));
+        QVERIFY(!panel.collapsed(1));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first);
+        QCOMPARE(tools.foreground, QColor(Qt::green));
+        QCOMPARE(panel.selected().group, 1);
+        QCOMPARE(panel.selected().index, 1);
+        QVERIFY(remove->isEnabled());
+        search->setText(QStringLiteral("inconnu"));
+        QCOMPARE(panel.selected().group, -1);
+        QVERIFY(!remove->isEnabled());
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first);
+        QTest::keyClick(grid, Qt::Key_Delete);
+        QCOMPARE(store.count(), 3);
+        search->setText(QStringLiteral("pays"));
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::AltModifier, first);
+        QCOMPARE(tools.background, QColor(Qt::blue));
+        QCOMPARE(tools.foreground, QColor(Qt::green));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first + QPoint(18, 0));
+        QCOMPARE(panel.selected().index, 1);
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
+            panel.grab().save(dir + QStringLiteral("/recherche-nuancier.png"));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, QPoint(12, 14));
+        QVERIFY(panel.collapsed(1));
+        QVERIFY(!remove->isEnabled());
+        QTest::keyClick(grid, Qt::Key_Delete);
+        QCOMPARE(store.count(), 3);
+        search->setText(QStringLiteral("#00ff00"));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first);
+        QCOMPARE(panel.selected().index, 1);
+        search->setText(QStringLiteral("0000FF"));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first);
+        QCOMPARE(tools.foreground, QColor(Qt::blue));
+        search->setFocus();
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(search->text().isEmpty());
+        QVERIFY(panel.collapsed(1));
+        QCOMPARE(panel.selected().group, -1);
+        search->setText(QStringLiteral("nuit"));
+        QTest::mouseClick(grid, Qt::LeftButton, {}, first);
+        QTest::keyClick(grid, Qt::Key_Delete);
+        QCOMPARE(store.count(), 2);
+        QCOMPARE(store.groups().back().entries.front().name, green.name);
+        panel.newSwatch();
+        QVERIFY(search->text().isEmpty());
+        QCOMPARE(store.count(), 3);
+    }
+
     void swatchesPanel()
     {
         SwatchStore& store = SwatchStore::instance();

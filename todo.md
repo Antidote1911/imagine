@@ -26,9 +26,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Nuancier.**
 
-- [ ] Rechercher une nuance ou un groupe dans le panneau Nuancier.
+- [ ] Renommer une nuance ou un groupe dans le panneau avec F2 ou un double-clic.
 
 ### Depuis la version 0.34.0
+
+- [x] Nuancier. Recherche par nom, groupe ou code RVB. Vérifications en série 141.
 
 - [x] Forme d’historique artistique. Obscurcir, Éclaircir et les deux
       styles bouclés longs. Vérifications en série 140.
@@ -927,7 +929,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       d’exportation rapide du document.
 - [ ] Groupes. Remplir et l’échelle basée sur le contenu restent grisés sur un groupe. La présence d’un calque
       de texte grise torsion, perspective et déformation.
-- [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer et la recherche restent à faire.
+- [x] Nuancier. Recherche par nom de nuance, groupe et code RVB.
+- [ ] Nuancier. Renommer passe par une boîte de dialogue. Le glisser-déposer reste à faire.
 - [ ] Sélecteur de couleurs : « Bibliothèques de couleurs » grisé
 - [ ] Icônes : jeu Lucide en attendant des icônes dessinées sur celles de Photoshop ; plusieurs outils d'un
       même groupe partagent une icône
@@ -5148,6 +5151,18 @@ Dans les autres cas, la première est la table composite.
 - Essais en RVB, niveaux de gris et CMJN, sur fond transparent et
   semi-transparent, avec opacité réduite ou transparence verrouillée.
   Les contrôles de la barre suivent la cible et conservent le mode choisi.
+
+**Série 141.** Recherche dans le Nuancier.
+
+- Le champ accepte une partie du nom de la nuance ou du groupe sans
+  distinguer les majuscules. Il reconnaît aussi le code RVB affiché dans
+  l’infobulle, avec ou sans le signe `#`.
+- Les groupes correspondants s’ouvrent pendant la recherche. Échap dans
+  le champ rétablit la disposition précédente. Créer une nuance ou un
+  groupe efface le filtre pour rendre le nouvel élément visible.
+- Vérification du premier plan, de l’arrière-plan avec Alt, des résultats
+  vides et de la suppression d’une nuance filtrée. La suppression d’un
+  groupe entier est désactivée pendant la recherche.
 
 ### PSD et PSB, ce qui reste
 

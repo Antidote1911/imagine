@@ -25799,6 +25799,18 @@ Do you want to continue?</translation>
 <context>
     <name>SwatchesPanel</name>
     <message>
+        <source>Aucune nuance trouvée</source>
+        <translation>No swatches found</translation>
+    </message>
+    <message>
+        <source>Rechercher des nuances</source>
+        <translation>Search swatches</translation>
+    </message>
+    <message>
+        <source>Nom de nuance, groupe ou code RVB (#RRGGBB)</source>
+        <translation>Swatch name, group or RGB code (#RRGGBB)</translation>
+    </message>
+    <message>
         <source>Créer un groupe</source>
         <translation>Create new group</translation>
     </message>

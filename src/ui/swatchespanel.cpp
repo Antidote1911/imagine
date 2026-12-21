@@ -10,11 +10,14 @@
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
+#include <QShortcut>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -258,47 +261,75 @@ public:
         QRect rect;
         SwatchesPanel::Pick pick;
     };
-    std::vector<Item> layout(int width) const
+    void relayout()
     {
-        std::vector<Item> items;
-        const int cols = std::max(1, (width - 2 * kMargin) / kCell);
+        items_.clear();
+        const int cols = std::max(1, (width() - 2 * kMargin) / kCell);
         int y = kMargin;
         const auto& groups = SwatchStore::instance().groups();
+        const QString& filter = panel_->filter_;
+        QString hex = filter;
+        if (hex.startsWith(QLatin1Char('#'))) hex.remove(0, 1);
+        const bool byColor = hex.size() == 6;
         for (int g = 0; g < static_cast<int>(groups.size()); ++g) {
-            items.push_back({QRect(kMargin, y, width - 2 * kMargin, kHeader), {g, -1}});
+            const auto& group = groups[static_cast<size_t>(g)];
+            const bool all = filter.isEmpty() || fromStd(group.name).contains(filter, Qt::CaseInsensitive);
+            const bool folded = panel_->collapsed(g);
+            const size_t header = items_.size();
+            items_.push_back({QRect(kMargin, y, width() - 2 * kMargin, kHeader), {g, -1}});
+            int n = 0;
+            if (!folded || !all) {
+                for (int i = 0; i < static_cast<int>(group.entries.size()); ++i) {
+                    const auto& entry = group.entries[static_cast<size_t>(i)];
+                    if (!all && !fromStd(entry.name).contains(filter, Qt::CaseInsensitive) &&
+                        !(byColor && entry.colorOf() && SwatchStore::display(entry).name().endsWith(hex, Qt::CaseInsensitive))) continue;
+                    // La position dans la grille change, l’indice dans la bibliothèque reste le même.
+                    if (!folded)
+                        items_.push_back({QRect(kMargin + (n % cols) * kCell, y + kHeader + (n / cols) * kCell, kCell, kCell), {g, i}});
+                    ++n;
+                    if (folded) break;
+                }
+            }
+            if (!all && n == 0) {
+                items_.resize(header);
+                continue;
+            }
             y += kHeader;
-            if (panel_->collapsed(g)) continue;
-            const int n = static_cast<int>(groups[static_cast<size_t>(g)].entries.size());
-            for (int i = 0; i < n; ++i) items.push_back({QRect(kMargin + (i % cols) * kCell, y + (i / cols) * kCell, kCell, kCell), {g, i}});
-            y += (n + cols - 1) / cols * kCell + (n ? 4 : 0);
+            if (!folded && n) y += (n + cols - 1) / cols * kCell + kMargin;
         }
-        return items;
+        setMinimumHeight(sizeHint().height());
+        update();
+    }
+    QRect rectFor(SwatchesPanel::Pick pick) const
+    {
+        for (const Item& it : items_)
+            if (it.pick.group == pick.group && it.pick.index == pick.index) return it.rect;
+        return {};
     }
     std::optional<SwatchesPanel::Pick> at(QPoint pos) const
     {
-        for (const Item& it : layout(width()))
+        for (const Item& it : items_)
             if (it.rect.contains(pos)) return it.pick;
         return std::nullopt;
     }
     QSize sizeHint() const override
     {
-        const auto items = layout(width());
-        return {200, items.empty() ? 40 : items.back().rect.bottom() + kMargin + kCell};
-    }
-    void relayout()
-    {
-        setMinimumHeight(sizeHint().height());
-        update();
+        return {200, items_.empty() ? 40 : items_.back().rect.bottom() + kMargin + kCell};
     }
 
 protected:
-    void resizeEvent(QResizeEvent*) override { setMinimumHeight(sizeHint().height()); }
+    void resizeEvent(QResizeEvent*) override { relayout(); }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
+        if (items_.empty() && !panel_->filter_.isEmpty()) {
+            p.setPen(palette().color(QPalette::PlaceholderText));
+            p.drawText(rect().adjusted(kMargin, kMargin, -kMargin, 0), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
+                       SwatchesPanel::tr("Aucune nuance trouvée"));
+        }
         const auto& groups = SwatchStore::instance().groups();
         const SwatchesPanel::Pick sel = panel_->selected();
-        for (const Item& it : layout(width())) {
+        for (const Item& it : items_) {
             const int g = it.pick.group, i = it.pick.index;
             if (i < 0) {
                 const bool picked = sel.group == g && sel.index < 0;
@@ -361,6 +392,7 @@ protected:
 
 private:
     SwatchesPanel* panel_;
+    std::vector<Item> items_;
 };
 
 // ---------------------------------------------------------------- panneau
@@ -371,6 +403,19 @@ SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
+    search_ = new QLineEdit;
+    search_->setObjectName(QStringLiteral("swatchSearch"));
+    search_->setPlaceholderText(tr("Rechercher des nuances"));
+    search_->setToolTip(tr("Nom de nuance, groupe ou code RVB (#RRGGBB)"));
+    search_->addAction(icons::get(QStringLiteral("search")), QLineEdit::LeadingPosition);
+    search_->setClearButtonEnabled(true);
+    auto* clear = new QShortcut(QKeySequence(Qt::Key_Escape), search_);
+    clear->setContext(Qt::WidgetShortcut);
+    connect(clear, &QShortcut::activated, search_, &QLineEdit::clear);
+    auto* row = new QHBoxLayout;
+    row->setContentsMargins(4, 4, 4, 2);
+    row->addWidget(search_);
+    v->addLayout(row);
     grid_ = new SwatchGrid(this);
     grid_->setObjectName(QStringLiteral("swatchGrid"));
     scroll_ = new QScrollArea;
@@ -395,19 +440,23 @@ SwatchesPanel::SwatchesPanel(ToolState* tools, QWidget* parent) : QWidget(parent
     delete_ = button("trash-2", tr("Supprimer"), "swatchDelete");
     connect(delete_, &QToolButton::clicked, this, &SwatchesPanel::deleteSelected);
     v->addLayout(foot);
-    connect(&SwatchStore::instance(), &SwatchStore::changed, this, &SwatchesPanel::refresh);
+    connect(search_, &QLineEdit::textChanged, this, [this](const QString& text) {
+        filter_ = text.trimmed();
+        filteredCollapsed_.clear();
+        refresh();
+        scroll_->verticalScrollBar()->setValue(0);
+    });
+    connect(&SwatchStore::instance(), &SwatchStore::changed, this, [this] {
+        selected_ = {};
+        refresh();
+    });
     refresh();
 }
 
 void SwatchesPanel::refresh()
 {
-    const auto& groups = SwatchStore::instance().groups();
-    // La sélection disparaît avec ce qu'elle désignait
-    if (selected_.group >= static_cast<int>(groups.size()) ||
-        (selected_.index >= 0 && selected_.index >= static_cast<int>(groups[static_cast<size_t>(selected_.group)].entries.size())))
-        selected_ = {};
-    delete_->setEnabled(selected_.group >= 0);
     grid_->relayout();
+    select(grid_->rectFor(selected_).isEmpty() ? Pick{} : selected_);
 }
 
 int SwatchesPanel::swatchCount() const
@@ -427,14 +476,16 @@ QColor SwatchesPanel::swatch(int i) const
 void SwatchesPanel::select(Pick p)
 {
     selected_ = p;
-    delete_->setEnabled(p.group >= 0);
+    // Un groupe filtré peut contenir des nuances invisibles.
+    delete_->setEnabled(p.group >= 0 && (p.index >= 0 || filter_.isEmpty()));
     grid_->update();
 }
 
 bool SwatchesPanel::collapsed(int group) const
 {
     const auto& groups = SwatchStore::instance().groups();
-    return group >= 0 && group < static_cast<int>(groups.size()) && collapsed_.contains(fromStd(groups[static_cast<size_t>(group)].name));
+    return group >= 0 && group < static_cast<int>(groups.size()) &&
+           (filter_.isEmpty() ? collapsed_ : filteredCollapsed_).contains(fromStd(groups[static_cast<size_t>(group)].name));
 }
 
 void SwatchesPanel::setCollapsed(int group, bool on)
@@ -442,9 +493,10 @@ void SwatchesPanel::setCollapsed(int group, bool on)
     const auto& groups = SwatchStore::instance().groups();
     if (group < 0 || group >= static_cast<int>(groups.size())) return;
     const QString name = fromStd(groups[static_cast<size_t>(group)].name);
-    if (on) collapsed_.insert(name);
-    else collapsed_.remove(name);
-    grid_->relayout();
+    auto& folded = filter_.isEmpty() ? collapsed_ : filteredCollapsed_;
+    if (on) folded.insert(name);
+    else folded.remove(name);
+    refresh();
 }
 
 void SwatchesPanel::use(Pick p, bool background)
@@ -473,19 +525,21 @@ void SwatchesPanel::newSwatch()
 {
     const QColor fg = tools_ ? tools_->foreground : QColor(Qt::black);
     const auto [g, i] = SwatchStore::instance().add(fg, SwatchStore::instance().nextName(), selected_.group);
-    select({g, i});
+    search_->clear();
     setCollapsed(g, false);
+    select({g, i});
 }
 
 void SwatchesPanel::newGroup()
 {
+    search_->clear();
     select({SwatchStore::instance().newGroup(), -1});
 }
 
 void SwatchesPanel::deleteSelected()
 {
     const Pick p = selected_;
-    if (p.group < 0) return;
+    if (p.group < 0 || (p.index < 0 && !filter_.isEmpty())) return;
     selected_ = {};
     if (p.index < 0) SwatchStore::instance().removeGroup(p.group, false);
     else SwatchStore::instance().remove(p.group, p.index);
