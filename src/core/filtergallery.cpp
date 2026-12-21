@@ -1503,6 +1503,58 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
     }
 }
 
+// Lueur diffuse. Un premier carré mesure le gris. L'intensité amplifie
+// ce ton et l'atténuation agit sur son complément. Le second carré
+// diffuse le masque avant le grain et la mise en couleur.
+constexpr int diffuseRadius = 12;
+
+void diffuseGlow(Win& win, const Effect& e, const Rect& bounds)
+{
+    static constexpr double gain[] = {0, 0.75, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4,
+                                      1.45, 1.5, 1.6, 1.7, 1.8, 2, 2.5, 3, 3.5, 4};
+    static constexpr double attenuation[] = {0, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5,
+                                             1.6, 1.7, 1.8, 1.9, 2, 2.25, 2.5, 3, 3.5, 4};
+    const double light = gain[toInt(std::round(e.get("glowAmount")))];
+    const double clear = attenuation[toInt(std::round(e.get("clearAmount")))];
+    const int grain = toInt(std::round(e.get("graininess")));
+    std::array<float, 256> curve;
+    for (int v = 0; v <= 255; ++v) {
+        const int bright = std::min(255, static_cast<int>(light * v + 0.5));
+        curve[v] = static_cast<float>(std::max(0, 255 - static_cast<int>(clear * (255 - bright) + 0.5)));
+    }
+    const int w = win.w + 2 * diffuseRadius, h = win.h + 2 * diffuseRadius;
+    constexpr int side = 2 * diffuseRadius + 1;
+    std::vector<float> mask;
+    if (light && clear) {
+        // La deuxième passe lit le masque calculé au-delà du bord avec
+        // le gris prolongé de la source, comme dans Photocopie.
+        mask.resize(static_cast<size_t>(w) * h);
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            const int row = std::clamp(static_cast<int>(y) - diffuseRadius, 0, win.h - 1);
+            const auto* src = win.c.data() + static_cast<size_t>(row) * win.w;
+            for (int x = 0; x < w; ++x)
+                mask[y * w + x] = static_cast<float>(sketchTone(src[std::clamp(x - diffuseRadius, 0, win.w - 1)]));
+        });
+        squareAverage(mask, w, h, side, 1);
+        for (auto& v : mask) v = curve[static_cast<int>(v)];
+        squareAverage(mask, w, h, side, 1);
+    }
+    each(win, [&](size_t i, int x, int y) {
+        const size_t j = static_cast<size_t>(y - win.y0 + diffuseRadius) * w + (x - win.x0 + diffuseRadius);
+        const int noise = grain ? toInt(256 * hash01(x - bounds.x, y - bounds.y, 0, 101)) - 128 : 0;
+        const int base = static_cast<int>(mask.empty() ? curve[0] : mask[j]);
+        const int amount = std::clamp(base + noise * grain / 20, 0, 255);
+        if (!amount) return;
+        // Arrondir les deux contributions séparément, ce qui compte
+        // surtout avec un arrière-plan qui n'est ni blanc ni noir.
+        for (size_t c = 0; c < 3; ++c) {
+            const int image = (strokeByte(win.c[i][c]) * (255 - amount) + 127) / 255;
+            const int paper = (strokeByte(e.background[c]) * amount + 127) / 255;
+            win.c[i][c] = static_cast<float>(image + paper) / 255;
+        }
+    });
+}
+
 // Grain photo. La zone de lumière déplace une plage de 35 points
 // de centile sur la valeur TSV de l'image avant l'ajout du grain.
 void filmGrain(Win& win, const Effect& e, const Rect& bounds)
@@ -2433,7 +2485,7 @@ int reach(const std::vector<Effect>& effects)
         case Cutout: return 1 << 20; // toute l'image : les zones sont tracées sur l'ensemble
         case DryBrush: r = std::max(5 + toInt(std::round(g("brushSize"))), 15 - toInt(std::round(g("brushDetail")))) / 2; break;
         case FilmGrain: r = g("intensity") >= 0.5f ? 1 << 20 : 0; break;
-        case DiffuseGlow:
+        case DiffuseGlow: r = g("glowAmount") >= 0.5f && g("clearAmount") >= 0.5f ? 2 * diffuseRadius : 0; break;
         case Grain:
         case Texturizer:
         case Craquelure: r = 0; break;
@@ -2568,17 +2620,7 @@ void applyEffect(const Effect& e, Win& win, const Rect& bounds)
     }
     case SumiE: sumiE(win, e); break;
     // ---- Distorsion
-    case DiffuseGlow: {
-        const float gr = g("graininess") / 10, ga = g("glowAmount") / 20, ca = g("clearAmount") / 20;
-        const float thr = 0.2f + ca * 0.7f;
-        each(win, [&](size_t i, int x, int y) {
-            const float l = lum(win.c[i]);
-            float m = smoothstep(thr - 0.3f, thr + 0.1f, l) * ga * 1.4f;
-            if (hash01(x, y, 0, 101) < gr * 0.3f * (m + 0.15f)) m += 0.5f;
-            win.c[i] = mix(win.c[i], bg, clamp01(m));
-        });
-        break;
-    }
+    case DiffuseGlow: diffuseGlow(win, e, bounds); break;
     case Glass: glass(win, e, bounds); break;
     case OceanRipple: {
         const float s = 2 + g("rippleSize") * 1.2f, mag = g("rippleMagnitude") * 0.9f;

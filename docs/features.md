@@ -888,6 +888,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Light Intensity brightens the center of the document, including black areas. Each pane samples
   one point in the image. Large panes can differ considerably in color from Photoshop because
   the sampling points fall in different places.
+  In Diffuse Glow, bright tones spread the background color into nearby areas. Increase
+  Clear Amount to restrict the glow to brighter highlights. Graininess adds noise to the
+  mask after the light has spread.
   In Film Grain, Highlight Area selects which tones to brighten based on the image.
   Intensity controls the amount of brightening. Grain changes brightness without moving
   the thresholds. Set Grain to zero to keep just the highlight adjustment.

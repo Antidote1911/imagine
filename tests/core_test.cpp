@@ -21923,6 +21923,43 @@ void testFilterGallery()
         g::apply({e}, line, 1, 3, -1, 4, {-1, 4, 1, 3});
         CHECK(line == img::FloatImage(4 * 3, 0.25f));
     }
+    // Lueur diffuse. Deux moyennes de 25 pixels autour d'une marche
+    // de gris. La diffusion garde le même profil sur une tuile recadrée.
+    {
+        auto e = g::makeEffect(g::find("diffuseGlow"));
+        e.set("graininess", 0);
+        const Rect area{-30, 7, 81, 1};
+        const auto line = [&](int start, int w) {
+            img::FloatImage p(4 * w, 0.75f);
+            for (int j = 0; j < w; ++j) std::fill_n(&p[4 * j], 3, start + j < 40 ? 0.f : 1.f);
+            g::apply({e}, p, w, 1, area.x + start, area.y, area);
+            return p;
+        };
+        CHECK(g::reach({e}) == 24);
+        auto p = line(0, 81);
+        CHECK(p[24 * 4] == 0 && p[25 * 4] == 1.f / 255 && p[39 * 4] == 112.f / 255);
+        CHECK(p[39 * 4 + 3] == 0.75f && p[40 * 4] == 1);
+        e.background = {20.f / 255, 180.f / 255, 210.f / 255};
+        img::FloatImage swatch{117.f / 255, 117.f / 255, 117.f / 255, 0.6f};
+        g::apply({e}, swatch, 1, 1, 0, 0, {0, 0, 1, 1});
+        CHECK(swatch[0] == 90.f / 255 && swatch[1] == 136.f / 255 && swatch[2] == 144.f / 255);
+        CHECK(swatch[3] == 0.6f);
+        e.background = {1, 1, 1};
+        e.set("clearAmount", 5);
+        p = line(0, 81);
+        CHECK(p[17 * 4] == 1.f / 255 && p[39 * 4] == 158.f / 255);
+        e.set("graininess", 6);
+        p = line(0, 81);
+        CHECK(line(15, 49)[24 * 4] == p[39 * 4]);
+        e.set("graininess", 0);
+        e.set("glowAmount", 0);
+        CHECK(g::reach({e}) == 0);
+        CHECK(line(0, 81)[39 * 4] == 0);
+        e.background = {1, 0, 0};
+        e.set("clearAmount", 0);
+        p = line(0, 81);
+        CHECK(p[0] == 1 && p[1] == 0 && p[2] == 0 && p[40 * 4 + 1] == 0);
+    }
     // Grain photo. Sans grain, la zone de lumière se lit directement
     // sur une rampe de 256 gris. L'intensité nulle laisse la rampe intacte.
     {

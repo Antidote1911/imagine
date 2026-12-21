@@ -975,6 +975,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   et le cadre. L’intensité lumineuse éclaircit le centre du document, y compris les noirs.
   Chaque morceau prend la couleur d’un point de l’image. À grande taille, le changement de
   position des cellules peut modifier de larges zones par rapport à Photoshop.
+  Dans Lueur diffuse, les tons clairs répandent la couleur d’arrière-plan sur les zones
+  voisines. Augmentez l’atténuation pour limiter cette lumière aux reflets les plus vifs.
+  La granularité ajoute du bruit au masque après la diffusion.
   Dans Grain photo, Zone de lumière choisit les tons à éclaircir en fonction de l’image.
   Le réglage Intensité dose cet éclaircissement. Le grain modifie la luminosité sans
   déplacer les seuils. Réduisez le grain à zéro pour ne garder que les hautes lumières.

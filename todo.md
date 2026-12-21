@@ -106,6 +106,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Grain photo. La zone de lumière se règle sur les valeurs de l’image avant le grain.
       Les 125 rendus sans grain de la série 17 correspondent à Photoshop au pixel près.
 
+- [x] Lueur diffuse. Deux moyennes de 25 pixels diffusent la lumière. Sans grain, les 125
+      rendus de la série 17, les 276 du complément et les 25 essais avec un arrière-plan
+      coloré sont identiques à ceux de Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2423,6 +2427,14 @@ sur 255 et l’écart par pixel de 34,76 à 18,64. Trois écarts par pixel augme
 intensité de 1 et une zone de lumière de 0. Sur la mire couleur au réglage initial, l’écart
 par pixel est de 9,29 contre 9,27 entre deux rendus de Photoshop.
 
+Lueur diffuse, par rapport à `9bd4620`. L’écart par pixel passe de 34,02 à 7,21 et celui
+des histogrammes de 30,06 à 0,06 sur 255. Les 125 rendus sans grain sont identiques au pixel
+près. Sur les 270 rendus avec grain, tous progressent pour les histogrammes et les trois
+contrastes. Onze écarts par pixel augmentent, notamment quand l’intensité de la lueur est nulle.
+La seconde passe lit la première jusqu’à 12 pixels au-delà du bord du document. La couleur
+d’origine et celle du fond sont arrondies séparément avant addition. Les 25 essais sans grain
+avec un fond bleu-vert (20, 180, 210) confirment cet arrondi.
+
 Les trois filtres dynamiques ont été modifiés dans Imagine, puis relus en .imagine, PSD et
 PSB. Photoshop a confirmé dans les PSD la pression de Craie/Fusain (1 à 5), l’atténuation de
 Lueur diffuse (15 à 7) et la zone de lumière de Grain photo (0 à 10). Les trois PNG issus de
@@ -2449,6 +2461,9 @@ done
 Grain photo. Les 184 essais sans grain du complément sont identiques au pixel près. Les 80
 essais avec grain progressent pour les histogrammes, les trois contrastes et l’écart par pixel.
 
+Lueur diffuse. Les 276 rendus sans grain du complément sont identiques au pixel près.
+Les 40 rendus avec grain progressent sur les cinq mesures.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2460,7 +2475,6 @@ essais avec grain progressent pour les histogrammes, les trois contrastes et l�
       commandes et les premiers résultats figurent à la série 5.
 - [ ] Réticulation. Affiner les contours à densité nulle et les tons aux niveaux 0 et 25.
 - [ ] Vitrail. Comparer les grandes cellules sur des images plus vastes que les mires de la série 16.
-- [ ] Affiner la diffusion de Lueur diffuse.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large. Pour Emballage plastique, vérifier les arrondis près des bords.
 - [ ] Ajuster les changements de direction de Contour encré, le dépôt de Sumi-e sur les textures
