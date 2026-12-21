@@ -3,6 +3,7 @@
 #include "paintnative.h"
 
 #include "inpaint.h"
+#include "parallel.h"
 #include "perspective.h"
 #include "selectioncoverage.h"
 
@@ -633,7 +634,64 @@ Rect spotHeal(Plane& layer, const Plane& before, const Plane& coverage, const Pi
     return applyCoverage(layer, before, win, healed, cov, keepAlpha, mode);
 }
 
-Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha)
+namespace {
+
+// Seule la correction d'éclairage est calculée sur une grille réduite. La texture
+// de la source et la couverture de la sélection restent à la résolution de l'image.
+std::vector<float> coarsePatch(int w, int h, size_t ch, const std::vector<float>& src, std::vector<float> dst,
+                               const std::vector<uint8_t>& mask, int step)
+{
+    const int cw = (w + step - 1) / step, rh = (h + step - 1) / step;
+    const size_t cells = size_t(cw) * rh;
+    std::vector<float> diff(cells * ch, 0);
+    std::vector<int> counts(cells, 0);
+    std::vector<uint8_t> hole(cells);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t i = size_t(y) * w + x;
+            if (mask[i]) continue;
+            const size_t cell = size_t(y / step) * cw + x / step;
+            ++counts[cell];
+            for (size_t c = 0; c < ch; ++c) diff[cell * ch + c] += dst[i * ch + c] - src[i * ch + c];
+        }
+    }
+    for (size_t i = 0; i < cells; ++i) {
+        hole[i] = counts[i] == 0;
+        if (!hole[i])
+            for (size_t c = 0; c < ch; ++c) diff[i * ch + c] /= float(counts[i]);
+    }
+    const auto correction = membraneFill(cw, rh, int(ch), diff, hole);
+    struct Blend {
+        size_t a, b;
+        float t;
+    };
+    const auto axis = [step](int x, int length) {
+        const float u = std::clamp((float(x) + .5f) / float(step) - .5f, 0.f, float(length - 1));
+        return Blend{size_t(u), size_t(std::min(int(u) + 1, length - 1)), u - float(int(u))};
+    };
+    std::vector<Blend> columns(w);
+    for (int x = 0; x < w; ++x) columns[x] = axis(x, cw);
+    parallelFor(size_t(h), [&](size_t y) {
+        const auto row = axis(int(y), rh);
+        for (int x = 0; x < w; ++x) {
+            const size_t i = y * w + x;
+            if (!mask[i]) continue;
+            const auto col = columns[x];
+            for (size_t c = 0; c < ch; ++c) {
+                const auto across = [&](size_t r) {
+                    const float* p = &correction[r * cw * ch + c];
+                    return p[col.a * ch] * (1 - col.t) + p[col.b * ch] * col.t;
+                };
+                dst[i * ch + c] = src[i * ch + c] + across(row.a) * (1 - row.t) + across(row.b) * row.t;
+            }
+        }
+    });
+    return dst;
+}
+
+} // namespace
+
+Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha, int previewCells)
 {
     const Rect area = selection.bounds().intersected(canvas);
     if (area.empty() || (dx == 0 && dy == 0)) return {};
@@ -661,7 +719,9 @@ Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, in
             cov[i] = mx >= 0 && my >= 0 && mx < selection.width() && my < selection.height() ? selection.at(mx, my) / 255.0f : 0.0f;
             mask[i] = cov[i] > 0;
         }
-    const std::vector<float> healed = seamlessClone(w, h, static_cast<int>(ch), src, dst, mask);
+    const int step = previewCells > 0 ? std::clamp(int(std::ceil(std::sqrt(double(n) / previewCells))), 1, 64) : 1;
+    const auto healed = step == 1 ? seamlessClone(w, h, int(ch), src, dst, mask)
+                                  : coarsePatch(w, h, ch, src, std::move(dst), mask, step);
     return applyCoverage(layer, before, g, healed, cov, keepAlpha, BlendMode::Normal);
 }
 

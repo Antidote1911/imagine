@@ -107,7 +107,8 @@ Rect removeStrokes(Plane& layer, const std::vector<RemoveArea>& strokes, const P
 // Outil Pièce (règle de PhotoCraft) : la sélection, glissée de (dx, dy). Source : la zone sélectionnée est réparée
 // avec la texture de l'endroit où elle a été glissée ; destination : la sélection est dupliquée là et y répare.
 // La texture est clonée sans raccord ; une sélection adoucie fond le résultat selon sa couverture. Rend la zone.
-Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha);
+// previewCells : nombre de cellules visé pour l'aperçu. Zéro donne la réparation exacte.
+Rect patchSelection(Plane& layer, const Mask& selection, Rect canvas, int dx, int dy, bool destination, bool keepAlpha, int previewCells = 0);
 // Pièce, « Utiliser le motif » : la sélection est réparée avec source (le motif, lu aux coordonnées du document),
 // clonée sans raccord comme une pièce
 Rect patchFromSource(Plane& layer, const Mask& selection, Rect canvas, const PixelSource& source, bool keepAlpha);

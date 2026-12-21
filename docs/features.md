@@ -686,7 +686,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Healing Brush: Alt+click sets the source (shared with the Clone Stamp); the copied texture takes the colour
   and lighting around the stroke (Poisson blending, from PhotoCraft); Replace mode, Aligned, Sample
 - Patch: lasso a selection, then drag it to repair it from elsewhere (Source) or to copy it there
-  (Destination), blended in
+  (Destination), blended in. In Normal mode, the preview keeps full-resolution texture as you drag.
+  For large selections, it estimates the lighting adjustment first and runs the full calculation on release.
 - Red Eye: click on a red pupil or drag a rectangle around the eye (Pupil Size, Darken Amount)
 - Clone Stamp (Alt-click sets the source; Aligned; sample current layer, current and below, or all layers) and the
   Clone Source panel: five sources, even in another document, offset, scale, angle, flips and the source overlay

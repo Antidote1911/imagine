@@ -748,7 +748,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   la couleur et l'éclairage autour du trait (fusion de Poisson, reprise de PhotoCraft) ; mode Remplacer,
   Aligné, Echantillon
 - Pièce : sélection au lasso, puis glisser la sélection pour la réparer avec un autre endroit (Source) ou
-  la dupliquer là (Destination), fondue dans l'image
+  la dupliquer là (Destination), fondue dans l’image. En mode Normal, l’aperçu conserve la texture
+  à pleine résolution pendant le glisser. Pour les grandes sélections, le raccord de lumière est
+  d’abord approximatif. Relâchez pour appliquer le calcul complet.
 - Œil rouge : un clic sur une pupille rouge, ou un rectangle tracé autour de l'œil (taille de la pupille, quantité d'obscurcissement)
 - Tampon de duplication (Alt + clic pose la source ; Aligné ; échantillon : calque actif, calque actif et
   inférieurs, tous les calques) et panneau Source de duplication : cinq sources, même dans un autre document,

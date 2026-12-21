@@ -4277,7 +4277,7 @@ void Session::previewPatch(QPoint offset, const PatchSettings& settings)
     img::Rect changed;
     if (!offset.isNull())
         changed = img::patchSelection(work, doc_.selection(), doc_.bounds(), offset.x(), offset.y(), settings.destination,
-                                      !grayTarget() && layer->transparencyLocked());
+                                      !grayTarget() && layer->transparencyLocked(), 128 * 128);
     target->pixels = changed.empty() ? preview_->pixels : work.pixels;
     emit pixelsChanged(toQRect(preview_->shown.united(changed)));
     preview_->shown = changed;

@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 70
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 71
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Pièce.**
+**Prochain point photo — Déplacement basé sur le contenu.**
 
-- [ ] Accélérer l’aperçu des grandes sélections pendant le glisser, en
-      conservant la texture originale et le calcul exact au relâchement.
+- [ ] Montrer les pixels sélectionnés sous le pointeur pendant le glisser
+      et permettre d’annuler le geste avec Échap.
 
 ### Depuis la version 0.30.0
+
+- [x] Pièce. Raccord de lumière accéléré pour l’aperçu des grandes sélections
+      et texture à pleine résolution. Vérifications en série 71.
 
 - [x] Remplissage d’après le contenu. Progression de l’aperçu, interruption
       du calcul et prise en compte du dernier réglage. Vérifications en série 70.
@@ -554,7 +557,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Progression de l’aperçu et abandon des calculs dépassés.
 - [ ] Remplissage d’après le contenu. L’image s’affiche une fois le calcul terminé.
       Restent l’affichage par bandes et l’enregistrement des seuls réglages dans une action (#14254).
-- [ ] Pièce. L’aperçu reste en pleine résolution. PhotoCraft limite les grandes sélections à 128 × 128 cellules.
+- [x] Pièce. Grille réduite pour le raccord de lumière pendant le glisser.
+      La texture et le masque restent à pleine résolution. Calcul exact au dépôt.
 - [ ] Retirer : pas de mode IA générative (grisé) ; la complétion n'utilise pas les descripteurs de texture de
       PhotoCraft
 - [ ] Déplacement selon le contenu › Transformer en cas de dépôt : l'aperçu de la boîte se calcule toujours en pleine
@@ -4110,6 +4114,18 @@ recherches en cours à l’intérieur des bandes.
 - Le test d’interface enchaîne plusieurs changements, puis Appliquer pendant
   un calcul. Les résultats et les notifications d’un ancien aperçu sont ignorés.
   La barre disparaît aussi en échantillonnage personnalisé sans source.
+
+**Série 71.** Pièce en mode Normal. L’aperçu calcule le raccord de lumière
+sur une grille visant 128 × 128 cellules, avec le pas maximal de 64 de
+PhotoCraft. Le résultat interpolé s’ajoute à la texture source d’origine.
+
+- Essais en Source et Destination avec des rayures d’un pixel et une
+  sélection adoucie. Le test d’interface déplace la pièce deux fois,
+  vérifie l’absence de trace à la position intermédiaire, annule et rétablit.
+- Sur sept mires de 64 à 1 523 pixels de côté, l’écart maximal avec le
+  calcul complet est d’un niveau sur 255. Pour la mire de 1 024 pixels,
+  les médianes de trois passages sur la machine de test sont de 59 ms
+  en aperçu et 493 ms au calcul complet.
 
 ### PSD et PSB, ce qui reste
 

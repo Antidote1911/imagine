@@ -10329,6 +10329,35 @@ static void testHeal()
         img::patchSelection(dl, sel, {0, 0, 120, 80}, 50, 0, true, false);
         CHECK(dl.pixels.pixel(75, 35).r > 180 && dl.pixels.pixel(25, 35).r == 250);
     }
+    // Aperçu de la Pièce. Une grille réduite ne doit pas réduire la texture source.
+    {
+        const img::Rect canvas{0, 0, 560, 220};
+        img::Plane initial;
+        initial.pixels.fillRect(canvas, {105, 110, 125, 255});
+        initial.pixels.fillRect({280, 0, 280, 220}, {145, 130, 105, 255});
+        for (int x = 340; x < 475; x += 2)
+            initial.pixels.fillRect({x, 65, 1, 84}, {185, 90, 165, 255});
+        const auto sel = img::Mask::rect(560, 220, {20, 20, 240, 180});
+        for (bool destination : {false, true}) {
+            const auto selected = destination ? img::Mask::rect(560, 220, {300, 20, 240, 180}) : sel;
+            const int dx = destination ? -280 : 280;
+            auto exact = initial, preview = initial;
+            const auto changed = img::patchSelection(exact, selected, canvas, dx, 0, destination, false);
+            CHECK(!changed.empty());
+            CHECK(img::patchSelection(preview, selected, canvas, dx, 0, destination, false, 128 * 128) == changed);
+            CHECK(preview.pixelAt(80, 80).r == 145 && preview.pixelAt(81, 80).r == 105);
+            for (int y = 0; y < canvas.h; ++y)
+                for (int x = 0; x < canvas.w; ++x) CHECK(preview.pixelAt(x, y) == exact.pixelAt(x, y));
+            CHECK(img::patchSelection(preview, selected, canvas, 900, 0, destination, false, 128 * 128).empty());
+        }
+        // Petite sélection : la grille garde toutes ses cellules, même avec un contour adouci.
+        auto exact = initial, preview = initial;
+        const auto soft = img::featherSelection(img::Mask::rect(560, 220, {70, 72, 21, 19}), 3, false);
+        img::patchSelection(exact, soft, canvas, 280, 0, false, true);
+        img::patchSelection(preview, soft, canvas, 280, 0, false, true, 128 * 128);
+        for (int y = 50; y < 120; ++y)
+            for (int x = 50; x < 120; ++x) CHECK(preview.pixelAt(x, y) == exact.pixelAt(x, y));
+    }
     // Remplir › Contenu pris en compte : la tache sélectionnée prend la couleur du fond
     {
         img::Layer cl;

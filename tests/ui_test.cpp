@@ -8314,6 +8314,47 @@ private slots:
         w.close();
     }
 
+    void largePatchPreview()
+    {
+        MainWindow w;
+        w.resize(1400, 820);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(560, 220, true);
+        QTRY_VERIFY(canvas->width() > 200);
+        Session* s = canvas->session();
+        auto& doc = s->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {100, 100, 100, 255});
+        doc.layer(0).pixels.fillRect({108, 80, 30, 60}, {230, 25, 30, 255});
+        s->notifyPixels(QRect(0, 0, 560, 220));
+        s->commit(QStringLiteral("Pinceau"));
+        s->selectMask(img::Mask::rect(560, 220, {20, 20, 240, 180}), QStringLiteral("Lasso"));
+        w.setTool(Tool::Patch);
+        w.tools().patch.contentAware = false;
+        w.tools().patch.destination = true;
+        canvas->fitToWindow();
+        const int before = s->history().index();
+        const auto at = [&](int x) { return canvas->fromDoc({double(x), 100.}).toPoint(); };
+        const auto red = [&](int x) { return doc.layer(0).pixelAt(x, 100).r; };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(120));
+        QTest::mouseMove(canvas, at(340));
+        QTRY_COMPARE(red(340), 230);
+        QCOMPARE(s->history().index(), before);
+        QTest::mouseMove(canvas, at(400));
+        QTRY_COMPARE(red(400), 230);
+        QCOMPARE(red(340), 100);
+        QCOMPARE(red(120), 230);
+        QCOMPARE(s->history().index(), before);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(400));
+        QCOMPARE(s->history().index(), before + 1);
+        QCOMPARE(red(400), 230);
+        s->undo();
+        QCOMPARE(red(400), 100);
+        QCOMPARE(red(120), 230);
+        s->redo();
+        QCOMPARE(red(400), 230);
+    }
+
     void contentAwareMove()
     {
         MainWindow w;
