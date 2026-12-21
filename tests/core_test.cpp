@@ -9896,6 +9896,46 @@ static void testFilters()
     img::pinch(sph, 11, 11, {0, 0, 11, 11}, 50);
     img::ripple(sph, 11, 11, {0, 0, 11, 11}, 100, img::RippleSize::Medium);
     img::wave(sph, 11, 11, {0, 0, 11, 11}, img::WaveSpec{});
+    // Onde : le rouge code x, le vert y. L’échelle de chaque axe ne change que
+    // son déplacement, quelle que soit la forme de l’onde.
+    {
+        constexpr int w = 96, h = 70;
+        auto source = flat(w, h, 0, 0, 0);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                source[(y * w + x) * 4] = x / float(w);
+                source[(y * w + x) * 4 + 1] = y / float(h);
+            }
+        for (auto type : {img::WaveType::Sine, img::WaveType::Triangle, img::WaveType::Square}) {
+            img::WaveSpec params;
+            params.type = type;
+            params.amplitudeMin = 3;
+            params.amplitudeMax = 8;
+            params.seed = 136;
+            const auto render = [&](int horizontal, int vertical) {
+                auto pixels = source;
+                params.scaleH = horizontal;
+                params.scaleV = vertical;
+                img::wave(pixels, w, h, {5, 6, 82, 57}, params);
+                return pixels;
+            };
+            const auto full = render(100, 100), half = render(50, 100), quarter = render(100, 25), small = render(1, 1);
+            float maxX = 0, maxY = 0;
+            for (int y = 16; y < 53; ++y)
+                for (int x = 15; x < 77; ++x) {
+                    const int j = (y * w + x) * 4;
+                    const float dx = full[j] - source[j], dy = full[j + 1] - source[j + 1];
+                    maxX = std::max(maxX, std::abs(dx));
+                    maxY = std::max(maxY, std::abs(dy));
+                    CHECK(std::abs(half[j] - source[j] - .5f * dx) < 1e-5f && std::abs(half[j + 1] - full[j + 1]) < 1e-5f);
+                    CHECK(std::abs(quarter[j + 1] - source[j + 1] - .25f * dy) < 1e-5f && std::abs(quarter[j] - full[j]) < 1e-5f);
+                    CHECK(std::abs(small[j] - source[j] - .01f * dx) < 1e-5f && std::abs(small[j + 1] - source[j + 1] - .01f * dy) < 1e-5f);
+                }
+            CHECK(maxX > .001f && maxY > .001f);
+            CHECK(full[3 * w * 4] == source[3 * w * 4] && small[9] == source[9]);
+            CHECK(render(-1, 0) == small && render(101, 200) == full);
+        }
+    }
     img::polarCoordinates(sph, 11, 11, {0, 0, 11, 11}, true);
     CHECK(std::abs(sph[(3 * 11 + 7) * 4] - 0.4f) < 1e-4f && std::abs(sph[3] - 1) < 1e-4f); // un aplat reste un aplat
     // Nuages : opaques, entre les deux couleurs, variés ; même graine, même résultat ; par différence sur du noir,

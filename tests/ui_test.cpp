@@ -34211,12 +34211,24 @@ private slots:
             QCOMPARE(s->render(), original);
         }
         // Chaque clic sur Randomiser remplace la graine, même à la réouverture de la boîte.
-        const auto modal = [&](uint32_t expected, bool ok, uint32_t& result) {
-            QTimer::singleShot(0, &w, [expected, ok, &result] {
+        const auto modal = [&](uint32_t expected, bool ok, uint32_t& result, int wavePass = 0) {
+            QTimer::singleShot(0, &w, [expected, ok, &result, wavePass] {
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
                 QCOMPARE(lastFilterSeed(), std::optional<uint32_t>(expected));
+                if (wavePass) {
+                    auto* h = dlg->findChild<QSpinBox*>("waveScaleH");
+                    auto* v = dlg->findChild<QSpinBox*>("waveScaleV");
+                    QVERIFY(h && v);
+                    if (wavePass == 1) {
+                        h->setValue(45);
+                        v->setValue(85);
+                    } else {
+                        QCOMPARE(h->value(), 45);
+                        QCOMPARE(v->value(), 85);
+                    }
+                }
                 QPushButton* button = nullptr;
                 for (auto* b : dlg->findChildren<QPushButton*>())
                     if (b->text() == QObject::tr("Randomiser")) button = b;
@@ -34289,11 +34301,11 @@ private slots:
         QVERIFY(active().smart->filters[0].fn);
         // Le même bouton renouvelle aussi le motif des ondes enregistrées.
         setFilterSeedOverride(42);
-        modal(42, true, first);
+        modal(42, true, first, 1);
         cmd("filter.distort.wave")->trigger();
         QCOMPARE(active().smart->filters.size(), size_t(2));
         QCOMPARE(seedOf(active().smart->filters[1]), first);
-        modal(first, true, second);
+        modal(first, true, second, 2);
         w.editSmartFilter(layer, 1);
         QCOMPARE(seedOf(active().smart->filters[1]), second);
     }
@@ -38706,6 +38718,80 @@ private slots:
         QCOMPARE(s->render(), after);
         s->undo();
         QCOMPARE(s->render(), before);
+    }
+
+    void waveScale()
+    {
+        QSettings prefs;
+        const QString group = QStringLiteral("filter");
+        prefs.beginGroup(group);
+        QVariantMap original;
+        for (const auto& k : prefs.childKeys())
+            if (k.startsWith(QStringLiteral("wave"))) original.insert(k, prefs.value(k));
+        const auto clear = [&] {
+            for (const auto& k : prefs.childKeys())
+                if (k.startsWith(QStringLiteral("wave"))) prefs.remove(k);
+        };
+        clear();
+        setFilterSeedOverride(136);
+        const auto restore = qScopeGuard([&] {
+            clear();
+            for (auto it = original.cbegin(); it != original.cend(); ++it) prefs.setValue(it.key(), it.value());
+            setFilterSeedOverride(std::nullopt);
+        });
+        MainWindow w;
+        auto* s = w.newDocument(128, 128, true)->session();
+        auto& doc = s->doc();
+        std::vector<uint8_t> grid(128 * 128 * 4, 255);
+        for (int y = 0; y < 128; ++y)
+            for (int x = 0; x < 128; ++x) {
+                const int index = (y * 128 + x) * 4;
+                grid[index] = uint8_t(2 * x);
+                grid[index + 1] = uint8_t(2 * y);
+            }
+        doc.layer(0).pixels.writeRect({0, 0, 128, 128}, grid.data(), 128 * 4);
+        s->pixelsChanged(QRect(0, 0, 128, 128));
+        s->commit(QStringLiteral("Mire"));
+        const auto source = doc.layer(0).pixels;
+        const int steps = s->history().count();
+        auto* command = w.command(QStringLiteral("filter.distort.wave"));
+        for (int pass = 0; pass <= 1; ++pass) {
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                auto* h = dlg->findChild<QSpinBox*>("waveScaleH");
+                auto* v = dlg->findChild<QSpinBox*>("waveScaleV");
+                QVERIFY(h && h->isEnabled() && v && v->isEnabled());
+                QCOMPARE(h->value(), pass ? 1 : 100);
+                QCOMPARE(v->value(), pass ? 75 : 100);
+                if (pass) {
+                    h->setValue(50);
+                    v->setValue(10);
+                    return;
+                }
+                h->setValue(1);
+                v->setValue(75);
+                if (const auto dest = qEnvironmentVariable("IMAGINE_CAPTURES"); !dest.isEmpty())
+                    dlg->grab().save(dest + QStringLiteral("/onde.png"));
+                dlg->accept();
+            });
+            command->trigger();
+        }
+        QCOMPARE(prefs.value(QStringLiteral("waveScaleH")).toInt(), 1);
+        QCOMPARE(prefs.value(QStringLiteral("waveScaleV")).toInt(), 75);
+        QCOMPARE(s->history().count(), steps + 1);
+        int deltaX = 0, deltaY = 0;
+        for (int y = 35; y < 93; ++y)
+            for (int x = 35; x < 93; ++x) {
+                const auto a = source.pixel(x, y), b = doc.layer(0).pixels.pixel(x, y);
+                deltaX = std::max(deltaX, std::abs(int(a.r) - b.r));
+                deltaY = std::max(deltaY, std::abs(int(a.g) - b.g));
+            }
+        QVERIFY(deltaX <= 1);
+        QVERIFY(deltaY > 3);
+        s->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(44, 44), source.pixel(44, 44));
     }
 
     void radialBlurCenter()

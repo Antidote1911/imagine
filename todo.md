@@ -25,9 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Onde.**
+**Prochain point photo — Flou radial dynamique.**
 
-- [ ] Régler séparément l’échelle horizontale et l’échelle verticale.
+- [ ] Conserver le centre du flou dans les actions et les filtres dynamiques PSD et PSB.
+
+### Après la préparation de la version 0.32.0
+
+- [x] Onde. Régler séparément l’échelle horizontale et l’échelle verticale
+      de 1 à 100 %. Vérifications en série 94.
 
 ### Version 0.32.0
 
@@ -658,8 +663,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
 - [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
-      linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : « Echelle » grisée (absente de
-      PhotoCraft) ; Netteté optimisée : version de base de PhotoCraft
+      linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
+      de 64 générateurs de PhotoCraft ; Netteté optimisée : version de base de PhotoCraft
       (Supprimer : Flou gaussien seulement, pas de réglages Tons foncés/Tons clairs) ; Demi-teintes couleur : la couche 4
       (CMJN) est grisée ; Dernier filtre applique le filtre sans rouvrir sa boîte ; les filtres de voisinage
       répètent les pixels du bord du document
@@ -4439,6 +4444,18 @@ qualité sont placées à gauche du carré.
 - Essais du clic, du glisser, des flèches et de la touche Début. Sur une
   mire noire et blanche, contrôle du flou après décentrage, à l’aperçu,
   à la validation et après annulation.
+
+**Série 94.** Filtre › Torsion › Onde. Les réglages Horiz. et Vert.
+multiplient le déplacement de leur axe de 1 à 100 %. La longueur d’onde et
+la graine aléatoire restent inchangées. Le calcul réutilise le déplacement
+de chaque ligne et de chaque colonne.
+
+- Quinze rendus d’une mire de coordonnées dans Photoshop 28.1. Pour les
+  ondes sinusoïdales, triangulaires et carrées, la mise à l’échelle agit sur
+  un seul axe à la fois. Les déformations de départ restent celles de PhotoCraft.
+- À 100 % sur les deux axes, les 72 variantes de contrôle produisent les
+  mêmes pixels qu’avant, à l’octet près. Tests d’échelle par axe dans une
+  sélection, du filtre dynamique, de la mémorisation et de l’annulation.
 
 ### PSD et PSB, ce qui reste
 

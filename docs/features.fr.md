@@ -986,6 +986,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   lumière infinie, glissez autour du centre pour l’orienter et vers le centre pour l’élever. Les réglages
   de surface et de texture sont communs. Décochez Blanc en haut pour inverser le relief de la texture.
   Sur un objet dynamique, double-cliquez sur le filtre pour reprendre toutes les lumières.
+- Dans **Filtre › Torsion › Onde**, réglez **Horiz.** et **Vert.** de 1 à 100 % pour atténuer le
+  déplacement sur chaque axe. À 50 %, les pixels se déplacent deux fois moins loin sur cet axe.
+  Le motif garde la même longueur d’onde. **Randomiser** génère un nouveau motif.
 - Dans **Filtre › Flou › Flou radial**, le carré **Centre du flou** montre les trajectoires de
   la rotation ou du zoom. Réglez la quantité pour modifier leur longueur. Cliquez ou faites glisser
   le centre dans le carré. Utilisez les flèches pour l’ajuster et **Début** pour le recentrer.

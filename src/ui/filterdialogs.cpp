@@ -789,16 +789,15 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
     };
     dlg.addRow(QObject::tr("Longueur d'onde :"), pair(lenMin, lenMax));
     dlg.addRow(QObject::tr("Amplitude :"), pair(ampMin, ampMax));
-    // Échelle : pas encore faite (PhotoCraft ne l'a pas)
-    QSpinBox* scaleH = spin(1, 100, 100);
-    QSpinBox* scaleV = spin(1, 100, 100);
+    QSpinBox* scaleH = spin(1, 100, remembered(QStringLiteral("waveScaleH"), 100));
+    QSpinBox* scaleV = spin(1, 100, remembered(QStringLiteral("waveScaleV"), 100));
+    scaleH->setObjectName(QStringLiteral("waveScaleH"));
+    scaleV->setObjectName(QStringLiteral("waveScaleV"));
     scaleH->setSuffix(QStringLiteral(" %"));
     scaleV->setSuffix(QStringLiteral(" %"));
     scaleH->setPrefix(QObject::tr("Horiz. "));
     scaleV->setPrefix(QObject::tr("Vert. "));
-    scaleH->setEnabled(false);
-    scaleV->setEnabled(false);
-    dlg.addRow(QObject::tr("Echelle :"), pair(scaleH, scaleV));
+    dlg.addRow(QObject::tr("Échelle :"), pair(scaleH, scaleV));
     const Choice type = addChoice(dlg, QObject::tr("Type"), {QObject::tr("Sinusoïdale"), QObject::tr("Triangulaire"), QObject::tr("Carrée")},
                                   static_cast<int>(remembered(QStringLiteral("waveType"), 0)));
     const Choice undefined = addChoice(dlg, QObject::tr("Zones non définies"), {QObject::tr("Boucler"), QObject::tr("Répéter les pixels de bord")},
@@ -818,6 +817,8 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
         spec.wavelengthMax = static_cast<float>(std::max(lenMin->value() + 1, lenMax->value()));
         spec.amplitudeMin = static_cast<float>(ampMin->value());
         spec.amplitudeMax = static_cast<float>(std::max(ampMin->value(), ampMax->value()));
+        spec.scaleH = scaleH->value();
+        spec.scaleV = scaleV->value();
         spec.type = static_cast<img::WaveType>(type.index());
         spec.wrap = undefined.index() == 0;
         spec.seed = *seed;
@@ -829,6 +830,8 @@ std::optional<LastFilter> runWave(QWidget* parent, Session* session)
         remember(QStringLiteral("waveLenMax"), lenMax->value());
         remember(QStringLiteral("waveAmpMin"), ampMin->value());
         remember(QStringLiteral("waveAmpMax"), ampMax->value());
+        remember(QStringLiteral("waveScaleH"), scaleH->value());
+        remember(QStringLiteral("waveScaleV"), scaleV->value());
         remember(QStringLiteral("waveType"), type.index());
         remember(QStringLiteral("waveUndefined"), undefined.index());
     }

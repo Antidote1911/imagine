@@ -988,14 +988,25 @@ void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec)
         }
         return 0.0f;
     };
-    remap(px, w, h, frame, spec.wrap, [&](float x, float y) -> std::pair<float, float> {
-        const float lx = x - frame.x, ly = y - frame.y;
-        float dx = 0, dy = 0;
-        for (const Gen& g : gens) {
-            dx += g.amp * shape(6.2831853f * ly / g.len + g.p1);
-            dy += g.amp * shape(6.2831853f * lx / g.len + g.p2);
+    const auto visible = frame.intersected({0, 0, w, h});
+    if (visible.empty()) return;
+    // Le déplacement horizontal est constant sur une ligne, le vertical sur
+    // une colonne. Calculer chaque somme une seule fois, avant le rééchantillonnage.
+    const auto offsets = [&](int start, int count, int origin, float Gen::*phase, int percent) {
+        const float scale = std::clamp(percent, 1, 100) / 100.f;
+        std::vector<float> result(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            const float pos = (start + i + .5f) - origin;
+            float sum = 0;
+            for (const Gen& g : gens) sum += g.amp * shape(6.2831853f * pos / g.len + g.*phase);
+            result[i] = sum / n * scale;
         }
-        return {x + dx / n, y + dy / n};
+        return result;
+    };
+    const auto dx = offsets(visible.y, visible.h, frame.y, &Gen::p1, spec.scaleH);
+    const auto dy = offsets(visible.x, visible.w, frame.x, &Gen::p2, spec.scaleV);
+    remap(px, w, h, visible, spec.wrap, [&](float x, float y) -> std::pair<float, float> {
+        return {x + dx[static_cast<int>(y) - visible.y], y + dy[static_cast<int>(x) - visible.x]};
     });
 }
 

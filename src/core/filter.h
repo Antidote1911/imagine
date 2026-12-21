@@ -128,6 +128,7 @@ struct WaveSpec {
     WaveType type = WaveType::Sine;
     bool wrap = false; // zones non définies : boucler, sinon répéter les pixels du bord
     uint32_t seed = 0;
+    int scaleH = 100, scaleV = 100; // amplitude du déplacement par axe, en pourcentage
 };
 void wave(FloatImage& px, int w, int h, Rect frame, const WaveSpec& spec);              // Onde
 void polarCoordinates(FloatImage& px, int w, int h, Rect frame, bool toPolar);          // Coordonnées polaires
