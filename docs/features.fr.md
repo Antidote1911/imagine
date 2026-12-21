@@ -953,7 +953,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Dans Réticulation, les niveaux de premier plan et d’arrière-plan règlent les seuils
   d’ombre et de lumière. À densité nulle, le filtre élimine les points isolés avant de
   mesurer ces seuils sur l’image entière, puis accentue les contours. Une densité plus
-  élevée modifie les zones encrées et le contraste du grain. Son aspect reste approximatif.
+  élevée modifie les zones encrées et le contraste du grain. Les grains restent au même
+  endroit entre l’aperçu et le rendu. Leur position peut différer de celle de Photoshop.
   Photocopie laisse la couleur d’arrière-plan dans les aplats et dessine les contours avec la
   couleur de premier plan. Dans Contour postérisé, la postérisation règle le nombre de tons
   sans modifier les teintes. L’intensité règle la proportion des bords qui deviennent noirs.

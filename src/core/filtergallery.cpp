@@ -1616,47 +1616,41 @@ void chalkCharcoal(Win& win, const Effect& e, const Rect& bounds)
     });
 }
 
-// Réticulation. Sur les aplats de la série 15, le grain est maximal aux
-// densités moyennes. Sa force et le ton du papier varient ensemble.
-// Chaque ligne décrit la moyenne et l'écart type avant écrêtage aux gris
-// 0, 64, 128, 192 et 255. Interpoler les niveaux après le réglage des seuils.
-struct ReticulationTone { float mean, spread; };
-
-std::array<ReticulationTone, 256> reticulationTones(float density)
+// Réticulation. Sur les aplats de la série 26, un point isolé modifie
+// un carré de 3 × 3 avant le tracé des contours. À la densité maximale
+// il reste quelques trous, environ un par groupe de 512 pixels.
+void reticulationGrain(const Win& win, float density, std::vector<uint8_t>& levels, const uint8_t (&paper)[256])
 {
-    struct Row {
-        int density;
-        ReticulationTone tone[5];
-    };
-    static constexpr Row rows[] = {
-        { 0, {{ 0,  0}, { 55,  0}, { 96,  0}, {136,  0}, {185,  0}}},
-        { 1, {{ 4, 14}, { 59, 24}, {100, 29}, {138, 30}, {182, 24}}},
-        { 3, {{11, 22}, { 68, 40}, {110, 48}, {145, 46}, {183, 42}}},
-        { 7, {{24, 31}, { 85, 54}, {123, 63}, {154, 62}, {184, 58}}},
-        {12, {{35, 38}, {100, 61}, {138, 70}, {163, 68}, {193, 63}}},
-        {16, {{44, 41}, {110, 64}, {147, 72}, {173, 71}, {195, 68}}},
-        {25, {{59, 44}, {131, 69}, {166, 76}, {189, 75}, {219, 69}}},
-        {33, {{71, 44}, {146, 65}, {184, 72}, {212, 70}, {249, 72}}},
-        {40, {{81, 38}, {166, 60}, {206, 68}, {237, 67}, {295, 74}}},
-        {47, {{89, 24}, {187, 43}, {244, 58}, {306, 68}, {370, 53}}},
-        {50, {{92,  0}, {196,  8}, {255,  8}, {305,  5}, {380,  0}}},
-    };
-    const auto interpolate = [](ReticulationTone a, ReticulationTone b, float t) {
-        return ReticulationTone{std::lerp(a.mean, b.mean, t), std::lerp(a.spread, b.spread, t)};
-    };
-    size_t i = 1;
-    while (i + 1 < std::size(rows) && rows[i].density < density) ++i;
-    const auto& a = rows[i - 1];
-    const auto& b = rows[i];
-    const float t = (density - a.density) / static_cast<float>(b.density - a.density);
-    ReticulationTone points[5];
-    for (int j = 0; j < 5; ++j) points[j] = interpolate(a.tone[j], b.tone[j], t);
-    std::array<ReticulationTone, 256> result;
-    for (size_t j = 0; j < result.size(); ++j) {
-        const size_t k = j / 64;
-        result[j] = interpolate(points[k], points[k + 1], static_cast<float>(j % 64) / (k == 3 ? 63.f : 64.f));
+    // Tons du papier entièrement couvert, par pas de seize niveaux.
+    // Au-delà du gris 112 le blanc sature après les deux gains. Estimer
+    // la fin de la courbe sur les aplats de densités intermédiaires.
+    static constexpr int covered[] = {64, 84, 103, 121, 136, 151, 164, 175, 186, 196, 205, 214, 222, 230, 238, 246, 255};
+    std::array<std::array<uint8_t, 10>, 256> tones{};
+    for (size_t i = 0; i < tones.size(); ++i) {
+        const int span = i < 240 ? 16 : 15, offset = static_cast<int>(i % 16);
+        const int full = (covered[i / 16] * (span - offset) + covered[i / 16 + 1] * offset + span / 2) / span;
+        for (int n = 0; n <= 9; ++n)
+            tones[i][n] = static_cast<uint8_t>(((9 - n) * paper[i] + n * full + 4) / 9);
     }
-    return result;
+    const float probability = density * (511.f / (50 * 512));
+    const int stride = win.w + 2;
+    std::vector<uint8_t> dots(static_cast<size_t>(stride) * (win.h + 2));
+    parallelFor(static_cast<size_t>(win.h + 2), [&](size_t y) {
+        for (int x = 0; x < stride; ++x)
+            dots[y * stride + x] = hash01(win.x0 + x - 1, win.y0 + static_cast<int>(y) - 1, 0, 171) < probability;
+    });
+    parallelFor(static_cast<size_t>(win.h), [&](size_t y) {
+        const auto* row = dots.data() + y * stride;
+        for (int x = 0; x < win.w; ++x) {
+            int n = 0;
+            for (int dy = 0; dy < 3; ++dy) {
+                const auto* p = row + dy * stride + x;
+                n += p[0] + p[1] + p[2];
+            }
+            auto& v = levels[y * win.w + x];
+            v = tones[v][n];
+        }
+    });
 }
 
 // Chacun des deux passages gagne 20 % avec arrondi à l'octet.
@@ -1684,8 +1678,14 @@ std::vector<uint8_t> reticulationPass(const std::vector<uint8_t>& src, int w, in
     return result;
 }
 
-void reticulationEdges(Win& win, const Effect& e, const std::vector<uint8_t>& levels)
+void reticulation(Win& win, const Effect& e)
 {
+    // Les traits isolés jusqu'à quatre pixels disparaissent avant que
+    // les niveaux de noir et de blanc soient mesurés sur toute l'image.
+    auto levels = squareRank(paddedPlane(win, 9, 0, sketchTone), win.w, win.h, 9, 40);
+    const auto ramp = toneRamp(levels, [](uint8_t v) { return v; }, e.get("foregroundLevel"), e.get("backgroundLevel"));
+    for (auto& v : levels) v = ramp[v];
+
     // Les 256 gris de la série 15 donnent ces tons avant les deux gains.
     // Les paliers et les deux légers retours en arrière sont reproductibles.
     static constexpr uint8_t paper[256] = {
@@ -1706,13 +1706,17 @@ void reticulationEdges(Win& win, const Effect& e, const std::vector<uint8_t>& le
         109, 109, 110, 110, 111, 111, 112, 112, 113, 113, 114, 114, 115, 116, 116, 116,
         118, 118, 119, 118, 120, 120, 121, 121, 122, 122, 123, 123, 125, 125, 126, 128,
     };
+    const float density = e.get("density");
+    if (density > 0) reticulationGrain(win, density, levels, paper);
+    else for (auto& v : levels) v = paper[v];
+
     // Les deux moyennes paires relisent chacune un voisin à gauche et
     // en haut. La seconde valeur la plus claire sur neuf élargit l'encre.
     const int w = win.w + 6, h = win.h + 6, stride = w + 2;
     std::vector<uint8_t> source(static_cast<size_t>(stride) * (h + 2));
     parallelFor(static_cast<size_t>(h + 2), [&](size_t y) {
         const auto* row = levels.data() + static_cast<size_t>(std::clamp(static_cast<int>(y) - 5, 0, win.h - 1)) * win.w;
-        for (int x = 0; x < stride; ++x) source[y * stride + x] = paper[row[std::clamp(x - 5, 0, win.w - 1)]];
+        for (int x = 0; x < stride; ++x) source[y * stride + x] = row[std::clamp(x - 5, 0, win.w - 1)];
     });
     auto ink = squareRank(source, w, h, 3, 7);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
@@ -1727,70 +1731,6 @@ void reticulationEdges(Win& win, const Effect& e, const std::vector<uint8_t>& le
     const auto first = reticulationPass(ink, win.w + 3, win.h + 3, 1);
     const auto result = reticulationPass(first, win.w, win.h, 2);
     each(win, [&](size_t i, int, int) { win.c[i] = galleryMix(e.foreground, e.background, result[i]); });
-}
-
-void reticulation(Win& win, const Effect& e)
-{
-    const float density = e.get("density");
-    if (density == 0) {
-        // Les traits isolés jusqu'à quatre pixels disparaissent avant que
-        // les niveaux de noir et de blanc soient mesurés sur toute l'image.
-        auto levels = squareRank(paddedPlane(win, 9, 0, sketchTone), win.w, win.h, 9, 40);
-        const auto ramp = toneRamp(levels, [](uint8_t v) { return v; }, e.get("foregroundLevel"), e.get("backgroundLevel"));
-        for (auto& v : levels) v = ramp[v];
-        reticulationEdges(win, e, levels);
-        return;
-    }
-    const auto curve = reticulationTones(density);
-    std::vector<float> tone(win.c.size());
-    each(win, [&](size_t i, int, int) {
-        tone[i] = static_cast<float>(sketchTone(win.c[i])) / 255;
-    });
-    strokeLevels(tone, e.get("foregroundLevel"), e.get("backgroundLevel"));
-    std::vector<uint8_t> levels(tone.size());
-    for (size_t i = 0; i < tone.size(); ++i) {
-        levels[i] = static_cast<uint8_t>(strokeByte(tone[i]));
-        tone[i] = std::round(curve[levels[i]].mean);
-    }
-
-    // Le lissage de taille paire décale d'un demi-pixel les transitions.
-    squareAverage(tone, win.w, win.h, 2, 1);
-    auto blurred = tone;
-    boxBlurN(blurred, win.w, win.h, 1, 2);
-
-    // Les grains forment de petits amas. Une couronne de signe opposé
-    // limite leur étalement. Les poids sont ajustés sur les corrélations
-    // des aplats dans les axes et les diagonales, puis normalisés en énergie.
-    static constexpr int weights[4][4] = {
-        {587, 309, -69, -127}, {309, 178, -58, -52}, {-69, -58, -27, -26}, {-127, -52, -26, -42}
-    };
-    static constexpr int weightSum = [] {
-        int sum = 0;
-        for (int j = 0; j < 4; ++j)
-            for (int k = 0; k < 4; ++k) sum += weights[j][k] * (j ? 2 : 1) * (k ? 2 : 1);
-        return sum;
-    }();
-    const float p = std::clamp(density / 50, 0.012f, 0.988f);
-    const int stride = win.w + 6;
-    std::vector<uint8_t> dots(static_cast<size_t>(stride) * (win.h + 6));
-    parallelFor(static_cast<size_t>(win.h + 6), [&](size_t y) {
-        for (int x = 0; x < stride; ++x)
-            dots[y * stride + x] = hash01(win.x0 + x - 3, win.y0 + static_cast<int>(y) - 3, 0, 171) < p;
-    });
-    const float norm = 0.001f / std::sqrt(p * (1 - p));
-    each(win, [&](size_t i, int x, int y) {
-        float value = tone[i] + 1.25f * (tone[i] - blurred[i]);
-        const auto* start = dots.data() + static_cast<size_t>(y - win.y0) * stride + (x - win.x0);
-        int sum = 0;
-        for (int dy = 0; dy < 7; ++dy) {
-            const auto* row = start + static_cast<size_t>(dy) * stride;
-            const auto* weight = weights[std::abs(dy - 3)];
-            sum += row[3] * weight[0];
-            for (int dx = 1; dx <= 3; ++dx) sum += (row[3 - dx] + row[3 + dx]) * weight[dx];
-        }
-        value += curve[levels[i]].spread * norm * (static_cast<float>(sum) - weightSum * p);
-        win.c[i] = mix(e.foreground, e.background, clamp01(std::round(value) / 255));
-    });
 }
 
 // Régler la valeur en conservant la teinte et la saturation du pixel.

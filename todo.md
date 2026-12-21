@@ -145,6 +145,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Réticulation sans grain. Les 574 rendus de la série 26, dont les neuf essais
       en couleur, correspondent à Photoshop au pixel près.
 
+- [x] Réticulation avec grain. Les 551 comparaisons d’histogrammes se rapprochent
+      de Photoshop. Les grains restent fixes entre l’aperçu et le rendu dans Imagine.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2887,6 +2890,26 @@ celles de la série 20. Sur le PSD de la série 15, le niveau de premier plan r�
 survit aux enregistrements .imagine, PSD et PSB. Photoshop retrouve l’image initiale
 après retour à 40. Les 105 rendus avec grain restent inchangés à ce stade.
 
+**Série 26, avec grain.** Reprendre les mêmes commandes que pour la densité nulle, puis
+remesurer les cinq dossiers `niveaux-*` et les 256 gris de la série 15. Un point isolé
+agit sur un carré de 3 × 3 avant le tracé des contours. Le nombre de points dans ce carré
+dose le mélange du papier sec et du papier couvert. Les 17 aplats de la mire de papier
+servent à estimer la courbe de couverture. À densité maximale quelques trous restent
+visibles. Les positions dépendent des coordonnées du document dans Imagine et changent
+à chaque calcul dans Photoshop.
+
+Sur les 105 essais principaux par rapport à `bc9bfe6`, l’écart d’histogramme passe de
+3,88 à 0,39 sur 255. Les écarts de contraste à 1, 4 et 16 pixels passent de 2,52 à 0,15,
+de 2,90 à 0,23 et de 2,18 à 0,23. Ils augmentent respectivement dans 5, 2 et 1 cas.
+Pour les 25 rendus aux niveaux 0 et 25, l’écart d’histogramme passe de 3,59 à 0,35.
+
+Les 551 histogrammes progressent, y compris les 360 rendus des niveaux et les 50 rendus
+des aplats de la série 15, les 18 rendus de papier et les 18 essais en couleur. Les écarts
+par pixel augmentent dans 19 essais des aplats et 10 du papier. Sur les 65 essais communs
+aux deux sessions, l’écart par pixel entre Imagine et Photoshop vaut 37,85 sur 255, contre
+37,70 entre les deux passages de Photoshop. Les écarts d’histogramme valent respectivement
+0,41 et 0,16. La position des grains diffère. Les 574 contrôles sans grain restent exacts.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2897,7 +2920,8 @@ après retour à 40. Les 105 rendus avec grain restent inchangés à ce stade.
 - [x] Pour les 18 effets variables, comparer les distributions de tons et les textures. Les
       commandes et les premiers résultats figurent à la série 5.
 - [x] Réticulation. Les contours à densité nulle sont vérifiés en série 26.
-- [ ] Réticulation avec grain. Affiner les tons aux niveaux 0 et 25 et le contraste des grains.
+- [x] Réticulation avec grain. Les tons aux niveaux 0 et 25 et le contraste des grains sont
+      vérifiés en série 26.
 - [x] Vitrail. Les grands documents et les formats portrait et paysage sont mesurés en série 18.
 - [ ] Sur les textures fines, affiner le grain de Pastels et le mélange de couleurs de Sous-couche,
       surtout avec un pinceau large.

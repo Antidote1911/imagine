@@ -873,7 +873,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Reticulation uses Foreground Level and Background Level to set shadow and highlight cutoffs.
   At zero density, it removes isolated specks before measuring the cutoffs across the image,
   then sharpens the edges. Higher density changes ink coverage and grain contrast.
-  The grain pattern is approximate.
+  Grains stay in place between preview and final rendering. Their positions can differ from Photoshop’s.
   Photocopy fills flat areas with the background color and draws edges in the foreground color.
   In Poster Edges, posterization adjusts the number of tones while preserving hue.
   Edge intensity controls the proportion of edges that turn black.

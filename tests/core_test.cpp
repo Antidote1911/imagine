@@ -22338,6 +22338,40 @@ void testFilterGallery()
         e.set("density", 50);
         CHECK(line() != p);
     }
+    // Sur les aplats de la série 26, le grain est le plus marqué aux
+    // densités moyennes. Sa position reste liée au document.
+    {
+        auto e = g::makeEffect(g::find("reticulation"));
+        e.set("foregroundLevel", 0);
+        e.set("backgroundLevel", 0);
+        constexpr int w = 224;
+        const auto paper = [&](int density, int origin) {
+            e.set("density", float(density));
+            img::FloatImage p(w * w * 4, 0.5f);
+            for (int i = 0; i < w * w; ++i) std::fill_n(&p[4 * i], 3, 0.f);
+            g::apply({e}, p, w, w, origin, -3, {origin, -3, w, w});
+            return p;
+        };
+        const auto stats = [&](int density, double mean, double sigma) {
+            const auto p = paper(density, -7);
+            double sum = 0, squares = 0;
+            for (int i = 0; i < w * w; ++i) {
+                const double value = 255 * p[i * 4];
+                sum += value;
+                squares += value * value;
+            }
+            const double avg = sum / (w * w);
+            CHECK(std::abs(avg - mean) < 3);
+            CHECK(std::abs(std::sqrt(squares / (w * w) - avg * avg) - sigma) < 3);
+            CHECK(p[3] == 0.5f);
+        };
+        stats(1, 8.1, 11.5);
+        stats(25, 61.0, 39.9);
+        stats(50, 91.9, 4.6);
+        const auto a = paper(25, -7), b = paper(25, -6);
+        for (int x = 8; x < w - 9; ++x)
+            CHECK(a[4 * (w * 80 + x + 1)] == b[4 * (w * 80 + x)]);
+    }
     // Papier gaufré. À la balance 25, le gris 127 passe sur la
     // feuille claire. Seules les marches horizontales portent une ombre.
     {
