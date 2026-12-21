@@ -17,10 +17,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 21 décembre 2026
 
-La [version stable 0.33.0](https://github.com/Antidote1911/imagine/releases/tag/v0.33.0)
-correspond à `d758cf8` et inclut les travaux jusqu’à la série 107. La version 0.34.0
-est préparée pour les séries 108 à 127.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50835000996)
+La [version stable 0.34.0](https://github.com/Antidote1911/imagine/releases/tag/v0.34.0)
+correspond à `54ffd54` et inclut les travaux jusqu’à la série 127.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50858853107)
 a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
