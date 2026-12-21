@@ -1313,6 +1313,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine conserve les références des objets liés sans consulter les fichiers externes. Si la source
   manque, l’aperçu reste visible. Une modification de ses pixels ou de sa position peut rompre le lien.
   Si la pile est illisible, Imagine ouvre l’image fusionnée avec un avertissement.
+  Imagine lit aussi les TIFF à compression JPEG moderne en niveaux de gris, RVB ou CMJN
+  8 bits, par bandes ou par tuiles, même lorsque les tables JPEG sont partagées.
 - Enregistrer, Enregistrer sous et Enregistrer une copie valident la transformation en cours avant d'écrire le fichier.
   Après l'enregistrement d'une copie, l'original reste à enregistrer.
 - Enregistrer, Enregistrer sous et Enregistrer une copie proposent les options de chaque format.

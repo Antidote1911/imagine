@@ -28489,8 +28489,24 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Invalid TIFF dimensions.</translation>
     </message>
     <message>
-        <source>TIFF compressé en JPEG : non pris en charge.</source>
-        <translation>JPEG-compressed TIFF: not supported.</translation>
+        <source>Ancienne compression JPEG du TIFF non prise en charge.</source>
+        <translation>Old-style TIFF JPEG compression is not supported.</translation>
+    </message>
+    <message>
+        <source>Le TIFF compressé en JPEG doit être en gris, RVB ou CMJN 8 bits.</source>
+        <translation>JPEG-compressed TIFF requires 8-bit grayscale, RGB or CMYK.</translation>
+    </message>
+    <message>
+        <source>Couches supplémentaires entrelacées dans un TIFF JPEG non prises en charge.</source>
+        <translation>Interleaved extra channels in a JPEG-compressed TIFF are not supported.</translation>
+    </message>
+    <message>
+        <source>Tables JPEG du TIFF illisibles.</source>
+        <translation>Cannot read the JPEG tables in this TIFF.</translation>
+    </message>
+    <message>
+        <source>Bande ou tuile JPEG du TIFF illisible.</source>
+        <translation>Cannot read a JPEG strip or tile in this TIFF.</translation>
     </message>
     <message>
         <source>Compression du TIFF non prise en charge.</source>

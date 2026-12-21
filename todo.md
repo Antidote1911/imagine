@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 56
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 57
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Compression JPEG dans les TIFF.**
 
-- [ ] Lire les bandes et tuiles JPEG des TIFF, y compris les tables partagées. Vérifier
-      les fichiers en gris, RVB et CMJN avec Photoshop et libtiff, puis activer l’écriture.
+- [ ] Activer l’écriture de l’image fusionnée en JPEG dans Options TIFF. Vérifier les
+      bandes en gris, RVB et CMJN, ainsi que la réouverture des calques dans Photoshop.
 
 ### Depuis la version 0.29.0
+
+- [x] TIFF compressés en JPEG. Ouverture des bandes et tuiles en gris, RVB et CMJN
+      8 bits, y compris avec tables JPEG partagées. Comparaisons en série 57.
 
 - [x] Options JPEG. Choix de 3, 4 ou 5 balayages progressifs, estimation de taille et
       mémorisation. Comparaison des passes de 195 JPEG avec Photoshop en série 56.
@@ -434,7 +437,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Ils sont déduits de l'anglais.
 - [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
       vérifiés en série 56.
-- [ ] Options TIFF. La compression JPEG reste à faire. Les calques exigent encore l’ordre Macintosh.
+- [ ] Options TIFF. Il reste à écrire la compression JPEG. Les calques exigent encore l’ordre Macintosh.
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
       ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
@@ -1924,7 +1927,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 
 | Format | PhotoCraft | Imagine |
 |---|---|---|
-| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Pas de compression JPEG |
+| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Compression JPEG en lecture seule (8 bits) |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
 | GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
@@ -3878,6 +3881,20 @@ et le dernier choix. La ligne de base optimisée ajuste les tables de Huffman, y
   fréquences sont transmises séparément pour chaque composante. Le passage de 4:2:0 à 4:4:4
   se fait entre les crans 6 et 7. Pillow retrouve, pour les 156 variantes d’Imagine, les
   pixels de la version standard correspondante.
+
+**Série 57.** Lecture des TIFF à compression JPEG (code 7). Les bandes et tuiles
+peuvent contenir leurs propres tables ou utiliser celles de l’étiquette 347. L’ancien
+codage JPEG (code 6) et les couches supplémentaires entrelacées restent exclus.
+
+- Ouverture de 15 fichiers Photoshop 28.1 et de 32 fichiers libtiff, en niveaux de gris,
+  RVB direct, YCbCr et CMJN. Les trois documents Photoshop à calques conservent chacun
+  leurs deux calques. Les 46 images fusionnées lisibles par Pillow et libtiff concordent
+  au pixel près.
+- Pour le CMJN sous-échantillonné que libtiff refuse, comparaison avec une copie sans
+  compression réenregistrée par Photoshop. La répétition des valeurs de magenta et de
+  jaune ramène l’écart maximal de 33 à 1 sur 255.
+- Le test automatique lit les six tuiles d’une mire de 37 × 19 pixels en ordre Macintosh,
+  vérifie les bords incomplets et rejette une table de quantification endommagée.
 
 ### PSD et PSB, ce qui reste
 

@@ -1199,6 +1199,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine keeps linked Smart Object references without accessing external files. When the source is
   missing, the preview stays visible. Editing or moving its pixels can break the link.
   If the stack is unreadable, Imagine opens the composite and shows a warning.
+  Imagine also opens 8-bit grayscale, RGB and CMYK TIFFs with modern JPEG compression.
+  Both strips and tiles can use shared JPEG tables.
 - Save, Save As and Save a Copy apply the current transformation before writing the file. Saving a copy leaves
   the original marked as modified.
 - Save, Save As and Save a Copy offer format-specific options.

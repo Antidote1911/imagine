@@ -13,7 +13,7 @@ This page is for people who want to compile Imagine or change its code. To just 
 - C and C++ 20 compilers
 - Qt 6.5 or newer
 - zlib
-- libjpeg-turbo (JPEG encoding and banded decoding, `libjpeg-dev` on Ubuntu)
+- libjpeg-turbo (JPEG encoding and decoding, including JPEG strips and tiles in TIFF, `libjpeg-dev` on Ubuntu)
 - libwebp with its mux and demux libraries (`libwebp-dev` on Ubuntu)
 - libjxl and libjxl_threads for JPEG XL images (`libjxl-dev` on Ubuntu)
 - OpenJPEG for JPEG 2000 images (`libopenjp2-7-dev` on Ubuntu)

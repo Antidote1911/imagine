@@ -1,6 +1,7 @@
 // TIFF à plat (règles de craft image-codecs, codecs/tiff) : lecture de la première image, en bandes ou en tuiles, 1 à 64
 // bits par couche, entiers ou flottants, RVB, gris, palette, CMJN et Lab ; écriture classique, gros-boutiste avec calques Photoshop.
 #include "imagefile.h"
+#include "tiffjpeg.h"
 #include "tifflayers.h"
 #include "translate.h"
 
@@ -318,8 +319,11 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     const bool planar = static_cast<int>(r.value(284, 1)) == 2 && spp > 1;
     const int predictor = static_cast<int>(r.value(317, 1));
     if (w <= 0 || h <= 0 || spp <= 0 || spp > 64) return fail(translate("core", "Dimensions du TIFF invalides."));
-    if (compression != 1 && compression != 5 && compression != 8 && compression != 32946 && compression != 32773)
-        return fail(compression == 6 || compression == 7 ? translate("core", "TIFF compressé en JPEG : non pris en charge.") : translate("core", "Compression du TIFF non prise en charge."));
+    const bool jpeg = compression == 7;
+    if (compression != 1 && compression != 5 && !jpeg && compression != 8 && compression != 32946 && compression != 32773)
+        return fail(compression == 6 ? translate("core", "Ancienne compression JPEG du TIFF non prise en charge.") : translate("core", "Compression du TIFF non prise en charge."));
+    if (jpeg && (kind != 1 || bits != 8 || predictor != 1 || (photometric != 0 && photometric != 1 && photometric != 2 && photometric != 5 && photometric != 6)))
+        return fail(translate("core", "Le TIFF compressé en JPEG doit être en gris, RVB ou CMJN 8 bits."));
     const bool isFloat = kind == 3;
     if (isFloat ? bits != 16 && bits != 32 && bits != 64 : bits != 1 && bits != 2 && bits != 4 && bits != 8 && bits != 16 && bits != 32 && bits != 64)
         return fail(translate("core", "Profondeur du TIFF non prise en charge."));
@@ -332,6 +336,9 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     switch (photometric) {
     case 0:
     case 1: f.mode = bits == 1 && spp == 1 ? ColorMode::Bitmap : ColorMode::Grayscale; colors = 1; break;
+    case 6: // YCbCr converti en RVB par libjpeg
+        if (!jpeg || planar) return fail(translate("core", "Modèle de couleur du TIFF non pris en charge."));
+        [[fallthrough]];
     case 2: f.mode = ColorMode::Rgb; colors = 3; break;
     case 3: f.mode = ColorMode::Rgb; colors = 1; f.sample = SampleType::U8; break; // la palette s'ouvre en RVB, comme dans PhotoCraft
     case 5: f.mode = ColorMode::Cmyk; colors = 4; break;
@@ -342,6 +349,16 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
     if (f.mode == ColorMode::Lab && (isFloat || bits < 8)) return fail(translate("core", "TIFF Lab de cette profondeur : non pris en charge."));
     if (palette && (isFloat || bits > 8 || r.count(320) < 3ull << bits)) return fail(translate("core", "Palette du TIFF illisible."));
     if (spp < colors) return fail(translate("core", "Le TIFF n'a pas assez de couches pour son modèle de couleur."));
+    if (jpeg && !planar && spp != colors)
+        return fail(translate("core", "Couches supplémentaires entrelacées dans un TIFF JPEG non prises en charge."));
+    std::span<const uint8_t> jpegTables;
+    if (jpeg) {
+        if (const auto it = r.tags.find(347); it != r.tags.end()) {
+            const auto& t = it->second;
+            if (typeSize(t.type) != 1) return fail(translate("core", "Tables JPEG du TIFF illisibles."));
+            jpegTables = {file.data() + t.at, size_t(t.count)};
+        }
+    }
     // Couches en plus : la première qui est une transparence, les autres deviennent des couches alpha
     int alphaAt = -1;
     bool premultiplied = false;
@@ -412,12 +429,15 @@ bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& e
             }
             size = std::min<uint64_t>(size, file.size() - start);
             const uint8_t* in = file.data() + start;
-            bool whole;
+            bool whole = true;
             if (compression == 1) {
                 whole = size >= raw.size();
                 std::memcpy(raw.data(), in, std::min<size_t>(size, raw.size()));
             } else if (compression == 5) {
                 whole = lzw(in, size, raw);
+            } else if (jpeg) {
+                if (!decodeTiffJpeg({in, size_t(size)}, jpegTables, cw, chunkRows, chunkSpp, photometric == 6, raw))
+                    return fail(translate("core", "Bande ou tuile JPEG du TIFF illisible."));
             } else if (compression == 32773) {
                 whole = packBits(in, size, raw);
             } else {

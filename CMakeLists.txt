@@ -20,6 +20,7 @@ endif()
 # ---------------------------------------------------------------- cœur : C++ pur, sans Qt
 # Pixels en tuiles, calques, modes de fusion, sélection, pinceau, historique, format de fichier.
 find_package(ZLIB REQUIRED) # compression des tuiles du format .imagine
+find_package(JPEG REQUIRED) # JPEG et bandes ou tuiles des TIFF compressés en JPEG
 find_package(Threads REQUIRED)
 find_path(HEIF_INCLUDE_DIR libheif/heif.h REQUIRED)
 find_library(HEIF_LIBRARY NAMES heif libheif REQUIRED)
@@ -130,6 +131,7 @@ add_library(imagine_core STATIC
     src/core/jp2file.h src/core/jp2file.cpp
     src/core/jxlfile.h src/core/jxlfile.cpp
     src/core/imagefile.h src/core/imagefile.cpp src/core/tifffile.cpp src/core/tifflayers.cpp src/core/tifflayers.h src/core/hdrfile.cpp
+    src/core/tiffjpeg.h src/core/tiffjpeg.cpp
     src/core/blend.h      src/core/blend.cpp src/core/paintnetblend.h
     src/core/blendnative.h src/core/blendnative.cpp
     src/core/layer.h
@@ -257,7 +259,7 @@ add_library(imagine_core STATIC
 )
 target_include_directories(imagine_core PUBLIC src)
 target_include_directories(imagine_core SYSTEM PRIVATE ${LIBRAW_INCLUDE_DIR} ${HEIF_INCLUDE_DIR} ${OPENJPEG_INCLUDE_DIR} ${JXL_INCLUDE_DIR})
-target_link_libraries(imagine_core PRIVATE ${LIBRAW_LIBRARY} ${HEIF_LIBRARY} ${OPENJPEG_LIBRARY} ${JXL_LIBRARY} ${JXL_THREADS_LIBRARY} ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
+target_link_libraries(imagine_core PRIVATE ${LIBRAW_LIBRARY} ${HEIF_LIBRARY} ${OPENJPEG_LIBRARY} ${JXL_LIBRARY} ${JXL_THREADS_LIBRARY} JPEG::JPEG ZLIB::ZLIB imagine_lcms imagine_wamr PUBLIC Threads::Threads)
 if(NOT MSVC)
     target_compile_options(imagine_core PRIVATE -Wall -Wextra)
 endif()
@@ -287,7 +289,6 @@ endif()
 # ---------------------------------------------------------------- Qt
 set(QT_NO_PRIVATE_MODULE_WARNING ON) # ADS utilise Qt6::GuiPrivate sous Linux
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets PrintSupport Network LinguistTools)
-find_package(JPEG REQUIRED) # lecture des grands JPEG par bandes et écriture standard, optimisée ou progressive
 if(UNIX AND NOT APPLE)
     # Demandé par ADS sous Linux ; paquet séparé depuis Qt 6.9 (avant, Qt6::GuiPrivate vient avec Qt6::Gui)
     find_package(Qt6 QUIET COMPONENTS GuiPrivate)

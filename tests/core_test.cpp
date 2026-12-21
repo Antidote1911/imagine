@@ -19113,6 +19113,34 @@ static void testHeifFiles()
 
 static void testLayeredTiff()
 {
+    // TIFF Macintosh produit par tiffcp -B -c jpeg:90 -t -w 16 -l 16. Les six tuiles
+    // partagent les mêmes tables, et la dernière ne couvre que cinq colonnes sur trois lignes.
+    {
+        const auto bytes = readFixture("jpeg-tiles.tif");
+        FlatImage f;
+        std::string error;
+        CHECK(decodeTiff(bytes, f, error));
+        if (f.width == 37 && f.height == 19 && f.format.plainRgb8()) {
+            const auto checkColor = [&](int x, int y, std::array<int, 3> expected) {
+                const auto* p = f.at(size_t(y * f.width + x));
+                for (int c = 0; c < 3; ++c) CHECK(std::abs(int(p[c]) - expected[c]) <= 2);
+                CHECK(p[3] == 255);
+            };
+            checkColor(0, 0, {4, 38, 83});
+            checkColor(7, 5, {162, 199, 192});
+            checkColor(21, 13, {210, 210, 80});
+            checkColor(36, 18, {127, 76, 45});
+            CHECK(f.warnings.empty() && !f.alpha);
+        } else CHECK(false);
+        auto broken = bytes;
+        const uint8_t dqt[] = {0xff, 0xdb};
+        const auto pos = std::search(broken.begin(), broken.end(), std::begin(dqt), std::end(dqt));
+        if (pos == broken.end()) { CHECK(false); }
+        else {
+            *pos = 0;
+            CHECK(!decodeTiff(broken, f, error) && !error.empty());
+        }
+    }
     // Un bloc Intel indépendant de l’encodeur. Un seul pixel RVB, sans compression.
     {
         TiffLayers intel;
