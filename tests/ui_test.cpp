@@ -45361,7 +45361,21 @@ private slots:
             auto* transparency = dlg->findChild<QCheckBox*>("layersPngTransparency");
             auto* interlaced = dlg->findChild<QCheckBox*>("layersPngInterlaced");
             QVERIFY(type && bits && icc && transparency && interlaced);
+            auto* compression = dlg->findChild<QComboBox*>("layersTiffCompression");
+            auto* qualityOn = dlg->findChild<QCheckBox*>("layersQualityOn");
+            auto* quality = dlg->findChild<QSpinBox*>("layersQuality");
+            QVERIFY(compression && qualityOn && quality);
+            type->setCurrentIndex(type->findData(QStringLiteral("tif")));
+            QVERIFY(compression->isEnabled() && !qualityOn->isEnabled());
+            compression->setCurrentIndex(compression->findData(int(img::TiffCompression::Jpeg)));
+            QVERIFY(qualityOn->isEnabled() && !quality->isEnabled());
+            qualityOn->click();
+            QVERIFY(quality->isEnabled());
+            compression->setCurrentIndex(compression->findData(int(img::TiffCompression::Lzw)));
+            QVERIFY(!qualityOn->isEnabled() && !quality->isEnabled());
+            compression->setCurrentIndex(compression->findData(int(img::TiffCompression::Jpeg)));
             type->setCurrentIndex(type->findData(QStringLiteral("tga")));
+            QVERIFY(!compression->isEnabled() && !qualityOn->isEnabled() && !quality->isEnabled());
             QVERIFY(bits->isVisible() && !icc->isEnabled() && !transparency->isVisible());
             bits->setCurrentIndex(bits->findData(32));
             type->setCurrentIndex(type->findData(QStringLiteral("png8")));
@@ -45390,6 +45404,26 @@ private slots:
         QCOMPARE(indexed.pixelColor(0, 0).alpha(), 0);
         QCOMPARE(indexed.pixelColor(8, 8), QColor(Qt::red));
         QVERIFY(!QFileInfo::exists(path + QLatin1Char('8')));
+
+        // TIFF JPEG sur fond blanc, profil préservé et réglage de qualité propre à l'export.
+        const QString tiff = dir.filePath(QStringLiteral("lot_0000_Rouge.tif"));
+        QCOMPARE(w.exportLayers(s, dir.path(), "lot", "tif", true, false, true, 12, img::TiffCompression::Jpeg), 1);
+        const QByteArray high = read(tiff);
+        QVERIFY(high.contains(QByteArray::fromHex("ffd8ff")));
+        img::FlatImage flat;
+        std::string tiffError;
+        QVERIFY(img::decodeTiff({high.begin(), high.end()}, flat, tiffError));
+        QVERIFY(!flat.alpha && !flat.icc.empty() && flat.width == 44 && flat.height == 28);
+        const auto* white = flat.at(0);
+        QVERIFY(white[0] >= 253 && white[1] >= 253 && white[2] >= 253);
+        const auto* red = flat.at(8 * 44 + 8);
+        QVERIFY(red[0] >= 250 && red[1] <= 4 && red[2] <= 4);
+        QCOMPARE(w.exportLayers(s, dir.path(), "lot", "tif", true, false, true, 1, img::TiffCompression::Jpeg), 1);
+        const auto low = read(tiff);
+        QVERIFY(low.size() < high.size() && img::decodeTiff({low.begin(), low.end()}, flat, tiffError));
+        QCOMPARE(w.exportLayers(s, dir.path(), "lot", "tif", true, false, true, 1, img::TiffCompression::Deflate), 1);
+        const auto zip = read(tiff);
+        QVERIFY(img::decodeTiff({zip.begin(), zip.end()}, flat, tiffError) && flat.alpha && flat.at(0)[3] == 0);
 
         // Targa rogné avec un pixel semi-transparent, puis version 24 bits sur fond blanc.
         const QString tga = dir.filePath(QStringLiteral("lot_0000_Rouge.tga"));

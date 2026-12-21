@@ -7010,6 +7010,10 @@ int MainWindow::exportLayers(Session* s, const QString& dir, const QString& pref
         // Qualité de 0 à 12 ; sans elle, celle du codeur (90, PhotoCraft EncodeOptions)
         o.quality = jpegQuality >= 0 ? img::jpegQualityPercent(jpegQuality) : 90;
         o.tiff = tiff;
+        if (format == QLatin1String("tif") && tiff == img::TiffCompression::Jpeg) {
+            o.tiffTransparency = false;
+            o.tiffLayout.jpegQuality = jpegQuality >= 0 ? jpegQuality : img::jpegQualityStep(o.quality);
+        }
         o.embed = icc;
         const QString path = QDir(dir).filePath(f.name + QLatin1Char('.') + fileexport::suffix(format));
         QString why;
@@ -7488,15 +7492,17 @@ void MainWindow::layersToFiles()
     tiffCompression->addItem(tr("Sans"), int(img::TiffCompression::None));
     tiffCompression->addItem(QStringLiteral("LZW"), int(img::TiffCompression::Lzw));
     tiffCompression->addItem(QStringLiteral("ZIP"), int(img::TiffCompression::Deflate));
-    tiffCompression->addItem(QStringLiteral("JPEG"), -1); // l'encodeur TIFF n'en écrit pas
-    if (auto* model = qobject_cast<QStandardItemModel*>(tiffCompression->model())) model->item(3)->setEnabled(false);
+    tiffCompression->addItem(tr("JPEG (fond blanc)"), int(img::TiffCompression::Jpeg));
     const auto syncFormat = [=] {
         const QString t = type->currentData().toString();
-        qualityOn->setEnabled(t == QLatin1String("jpg"));
-        quality->setEnabled(t == QLatin1String("jpg") && qualityOn->isChecked());
-        tiffCompression->setEnabled(t == QLatin1String("tif"));
+        const bool tiff = t == QLatin1String("tif");
+        const bool jpeg = t == QLatin1String("jpg") || (tiff && tiffCompression->currentData().toInt() == int(img::TiffCompression::Jpeg));
+        qualityOn->setEnabled(jpeg);
+        quality->setEnabled(jpeg && qualityOn->isChecked());
+        tiffCompression->setEnabled(tiff);
     };
     connect(type, &QComboBox::currentIndexChanged, &dlg, syncFormat);
+    connect(tiffCompression, &QComboBox::currentIndexChanged, &dlg, syncFormat);
     connect(qualityOn, &QCheckBox::toggled, &dlg, syncFormat);
     syncFormat();
     auto* trim = new QCheckBox(tr("Rogner les calques"));

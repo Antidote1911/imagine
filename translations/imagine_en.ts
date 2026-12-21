@@ -9474,6 +9474,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>JPEG (fond blanc)</source>
+        <translation>JPEG (white background)</translation>
+    </message>
+    <message>
         <source>La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.</source>
         <translation>TIFF JPEG compression requires an interleaved 8-bit grayscale, RGB or CMYK image up to 65,500 pixels wide, with no transparency or extra channels.</translation>
     </message>

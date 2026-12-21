@@ -1274,6 +1274,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   - **Targa** writes an sRGB `.tga` file without an ICC profile. Choose 32 bits to keep partial transparency
     or 24 bits to flatten onto white.
   - For layers, you can export only visible layers, trim each layer, adjust JPEG quality and select TIFF compression.
+    **JPEG (white background)** composites each TIFF over white and enables the quality setting from 0 to 12.
+    To retain transparency, choose None, LZW or ZIP.
 - File › Export › Artboards to Files and Artboards to PDF (one multi-page document or
   one per artboard, reversed page order, ZIP or JPEG encoding): overlapping areas, background, artboard name in a border; View › Fit
   Artboard on Screen, Show › Artboard Guides, Clear Selected Artboard Guides

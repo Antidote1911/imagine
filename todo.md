@@ -22,13 +22,15 @@ correspond à `50314c8` et inclut les travaux jusqu’à la série 45. La versio
 regroupe les séries 46 à 57. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Calques vers fichiers.**
+**Prochain point photo — TIFF à calques en ordre Intel.**
 
-- [ ] Proposer la compression JPEG dans les TIFF exportés par calque. Rendre explicite
-      le fond blanc et vérifier que la qualité n’affecte que les formats concernés.
+- [ ] Proposer les deux ordres d’octets en conservant les calques. Vérifier la réouverture
+      dans Photoshop et le retour dans Imagine, y compris les groupes, masques et réglages.
 
 ### Depuis la version 0.30.0
 
+- [x] Calques vers fichiers. Exporter un TIFF compressé en JPEG par calque sur fond
+      blanc, avec qualité réglable. Contrôles en série 59.
 - [x] Options TIFF. Compression JPEG de l’image fusionnée en gris, RVB et CMJN 8 bits
       à une qualité de 0 à 12. Les calques gardent leur compression RLE ou ZIP. Série 58.
 
@@ -798,8 +800,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
 - [x] Calques, compositions de calques et plans de travail vers fichiers. Les huit formats sont actifs,
       dont PNG-8 avec transparence et entrelacement et Targa 24 ou 32 bits.
-- [ ] Calques vers fichiers. La qualité JPEG va de 0 à 12. La compression TIFF propose Sans, LZW et ZIP.
-      La compression JPEG dans un TIFF reste grisée.
+- [x] Calques vers fichiers. La qualité JPEG va de 0 à 12. La compression TIFF propose
+      Sans, LZW, ZIP et JPEG sur fond blanc.
 - [ ] Traitement par lots : sources Importer et Bridge grisées (pas de modules d'acquisition ni d'Adobe Bridge) ;
       « Supprimer les boîtes de dialogue d'options d'ouverture » et « … avertissements de profil colorimétrique »
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
@@ -3917,6 +3919,13 @@ séparées, la transparence, les couches supplémentaires, les profondeurs supé
   CMJN au cran 12, il est de 1.
 - Les tests contrôlent les limites de bandes, le profil ICC, la pyramide, les choix
   incompatibles et le maintien de la qualité après annulation du dialogue.
+
+**Série 59.** Calques vers fichiers. Le choix « JPEG (fond blanc) » active la qualité
+de 0 à 12 pour le TIFF. Les autres compressions gardent la transparence. Le test du
+dialogue passe de TIFF à Targa puis à PNG-8 et vérifie que la qualité cesse de s’appliquer.
+Sur un calque rouge entouré de transparence, les TIFF JPEG aux crans 1 et 12 ont des
+tailles différentes. Le cran 12 conserve le rouge à cinq niveaux près, sur fond blanc
+avec profil ICC. Le TIFF ZIP du même calque conserve ses pixels transparents.
 
 ### PSD et PSB, ce qui reste
 

@@ -1394,7 +1394,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   - **Targa** écrit un fichier `.tga` en sRVB sans profil ICC. Choisissez 32 bits pour garder les niveaux
     de transparence ou 24 bits pour poser les pixels sur du blanc.
   - Pour les calques, vous pouvez limiter l’export aux calques visibles, les rogner, régler la qualité JPEG
-    et choisir la compression TIFF.
+    et choisir la compression TIFF. **JPEG (fond blanc)** remplace la transparence de chaque TIFF
+    par du blanc et active la qualité de 0 à 12. Pour conserver la transparence, choisissez Sans, LZW ou ZIP.
 - Fichier › Exportation › Plans de travail vers fichiers et en PDF (un document à
   plusieurs pages ou un par plan, ordre des pages inversé, codage ZIP ou JPEG) : zones de chevauchement, arrière-plan, nom du plan dans une
   bordure ; Affichage › Ajuster le plan de travail à l'écran, Afficher › Repères de plan de travail, Effacer les
