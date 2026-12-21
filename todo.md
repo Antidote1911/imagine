@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Teinte/Saturation.**
+**Prochain point photo — Noir et blanc.**
 
-- [ ] Échanger les préréglages Photoshop `.ahu` avec leurs six plages de teinte.
+- [ ] Échanger les préréglages Photoshop `.blw` avec leurs six coefficients et la teinte.
 
 ### Depuis la version 0.32.0
+
+- [x] Teinte/Saturation. Échange des fichiers Photoshop `.ahu` avec les six
+      plages de teinte et les deux états de Redéfinir. Vérifications en série 107.
 
 - [x] Correction sélective. Échange des fichiers Photoshop `.asv` et
       enregistrement de toutes les gammes dans les actions. Vérifications en série 106.
@@ -4644,6 +4647,19 @@ Dans les autres cas, la première est la table composite.
 - Les fichiers de contrôle relatif et absolu produits par Imagine concordent
   à l’octet près avec les fichiers réenregistrés par Photoshop 28.1, y
   compris la remise à zéro des quatre entrées réservées du premier groupe.
+
+**Série 107.** Image › Réglages › Teinte/Saturation.
+
+- Les préréglages `.ahu` conservent le réglage global, le jeu de valeurs
+  de Redéfinir, les limites et les corrections des six plages. Les choix
+  existants restent aux mêmes places pour les actions enregistrées.
+- Les huit fichiers de 100 octets fournis avec Photoshop 28.1 sont relus
+  et réécrits à l’identique. Deux essais avec les six plages décalées,
+  avec et sans Redéfinir, conservent les 100 octets des réglages après
+  passage par Photoshop. La version 28.1 ajoute 92 octets à l’enregistrement.
+  Imagine lit cette variante avec les six pastilles et les sept emplacements
+  vides observés. Il exporte la version courte et refuse les extensions
+  inconnues.
 
 ### PSD et PSB, ce qui reste
 

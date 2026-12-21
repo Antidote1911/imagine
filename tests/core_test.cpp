@@ -18523,6 +18523,38 @@ static void testAdjustmentPresets()
     }
     colors.selective[2][3] = -101;
     CHECK(img::writeAsv(colors).empty());
+
+    img::Adjustment hue{.kind = Kind::HueSaturation, .hue = -43, .saturation = 12, .lightness = 5};
+    hue.hueHidden = {215, 33, -7};
+    hue.ranges[0].bounds = {-49, -12, 14, 42};
+    hue.ranges[0].hue = -120;
+    hue.ranges[5].saturation = 14;
+    const auto ahu = img::writeAhu(hue);
+    CHECK(ahu.size() == 100 && ahu[1] == 2 && ahu[4] == 255 && ahu[5] == 111 && ahu[16] == 1 && ahu[17] == 55);
+    auto h = img::readAhu(ahu);
+    CHECK(h && h->ranges[0].bounds == hue.ranges[0].bounds && h->hueHidden == hue.hueHidden && img::writeAhu(*h) == ahu);
+    img::setColorize(hue, true);
+    auto extended = img::writeAhu(hue);
+    for (int i = 0; i < 6; ++i) {
+        const int angle = i * 60 + 1;
+        extended.insert(extended.end(), {uint8_t(angle >> 8), uint8_t(angle & 255), 0, 100, 0, 50});
+    }
+    for (int i = 0; i < 7; ++i) extended.insert(extended.end(), {127, 248, 0, 0, 0, 0, 0, 0});
+    h = img::readAhu(extended);
+    CHECK(h && h->colorize && h->hue == 215 && h->saturation == 33 && h->ranges[5].saturation == 14);
+    if (h) {
+        img::setColorize(*h, false);
+        CHECK(img::writeAhu(*h) == ahu);
+    }
+    for (size_t size = 0; size < extended.size(); ++size)
+        if (size != 100) CHECK(!img::readAhu(std::span(extended).first(size)));
+    for (int i : {1, 2, 4, 8, 16, 24, 98, 100, 191}) {
+        auto wrong = extended;
+        wrong[i] = 123;
+        CHECK(!img::readAhu(wrong));
+    }
+    hue.ranges[2].bounds[1] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(img::writeAhu(hue).empty());
 }
 
 static void testLevelsFiles()

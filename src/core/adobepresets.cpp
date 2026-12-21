@@ -24,6 +24,26 @@ bool validSelective(const Adjustment& a)
     return true;
 }
 
+bool validHue(float h, float s, float l, bool colorize)
+{
+    return h >= (colorize ? 0 : -180) && h <= (colorize ? 360 : 180) && s >= (colorize ? 0 : -100) && s <= 100 && l >= -100 && l <= 100;
+}
+
+bool validHues(const Adjustment& a)
+{
+    if (!validHue(a.hue, a.saturation, a.lightness, a.colorize)) return false;
+    if (a.hueHidden) {
+        const auto& t = *a.hueHidden;
+        if (!validHue(t[0], t[1], t[2], !a.colorize)) return false;
+    }
+    for (const auto& range : a.ranges) {
+        if (!validHue(range.hue, range.saturation, range.lightness, false)) return false;
+        for (const float v : range.bounds)
+            if (!std::isfinite(v) || std::abs(v) > 720) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::optional<Adjustment> readCha(std::span<const uint8_t> bytes, Space space)
@@ -99,6 +119,46 @@ std::optional<Adjustment> readAsv(std::span<const uint8_t> bytes)
 std::vector<uint8_t> writeAsv(const Adjustment& a)
 {
     if (a.kind != Kind::SelectiveColor || !validSelective(a)) return {};
+    return *psd::writeAdjustment(a, {}).front().data;
+}
+
+std::optional<Adjustment> readAhu(std::span<const uint8_t> bytes)
+{
+    if (bytes.size() != kAhuBytes && bytes.size() != kMaxAhuBytes) return {};
+    // Les préréglages livrés avec Photoshop ont 100 octets. La version 28.1
+    // ajoute les six pastilles de couleur et sept emplacements de 8 octets.
+    // Ne pas importer silencieusement des réglages supplémentaires inconnus.
+    psd::Reader r(bytes);
+    if (r.u16() != 2 || r.u8() > 1 || r.u8() != 0) return {};
+    const int tint = r.i16();
+    if (tint < -180 || tint > 180) return {};
+    r.skip(10);
+    for (int i = 0; i < 6; ++i) {
+        int first = r.u16(), previous = first;
+        if (first >= 360) return {};
+        for (int j = 1; j < 4; ++j) {
+            int v = r.u16();
+            if (v >= 360) return {};
+            if (v < previous) v += 360;
+            if (v < previous || v >= first + 360) return {};
+            previous = v;
+        }
+        r.skip(6);
+    }
+    if (!r.atEnd()) {
+        for (int i = 0; i < 6; ++i)
+            if (r.u16() > 360 || r.u16() > 100 || r.u16() > 100) return {};
+        for (int i = 0; i < 7; ++i)
+            if (r.u64() != 0x7ff8000000000000ULL) return {};
+    }
+    auto a = psd::parseAdjustment("hue2", bytes.first(kAhuBytes), nullptr, {});
+    if (!a || !validHues(*a)) return {};
+    return a;
+}
+
+std::vector<uint8_t> writeAhu(const Adjustment& a)
+{
+    if (a.kind != Kind::HueSaturation || !validHues(a)) return {};
     return *psd::writeAdjustment(a, {}).front().data;
 }
 

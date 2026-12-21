@@ -937,6 +937,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Correction sélective**, chargez et enregistrez les fichiers Photoshop
   (`.asv`) depuis la roue dentée. Chaque préréglage conserve la méthode relative
   ou absolue et les quatre valeurs d’encre de chacune des neuf gammes de couleurs.
+- Dans **Teinte/Saturation**, la roue dentée permet de charger et d’enregistrer
+  les préréglages Photoshop (`.ahu`). Les six plages de teinte gardent leurs limites
+  et leurs réglages. Cochez ou décochez **Redéfinir** pour retrouver les valeurs de
+  chaque mode. Imagine enregistre la variante de 100 octets du format.
 - Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
   PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
   utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.

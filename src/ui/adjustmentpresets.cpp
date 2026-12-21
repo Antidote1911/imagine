@@ -79,29 +79,30 @@ struct Format {
     qsizetype maxBytes;
     std::function<QByteArray(const Adjustment&)> encode;
     std::function<std::optional<Adjustment>(const QByteArray&)> decode;
+    bool customSecond = false; // ordre historique des actions Teinte/Saturation
 };
 
 void populate(QWidget* row, Current current, Apply apply, const Items& items, const Format& fmt)
 {
     const auto [names, gear, save, load, remove] = makeTonalPresetRow(row, fmt.prefix, fmt.title);
     for (const auto& [title, data] : items) names->addItem(title, data);
-    const int firstUser = names->count();
-    names->addItem(QObject::tr("Personnalisé"));
+    names->insertItem(fmt.customSecond ? 1 : names->count(), QObject::tr("Personnalisé"));
+    const auto personal = [names](int i) { return names->itemData(i, Qt::UserRole + 1).isValid(); };
     const auto insert = [=](const QVariantMap& entry) {
-        const int index = names->count() - 1;
+        const int index = fmt.customSecond ? names->count() : names->count() - 1;
         names->insertItem(index, uniqueName(names, entry.value("name").toString()), entry.value("data"));
         names->setItemData(index, entry, Qt::UserRole + 1);
         return index;
     };
     const auto entries = QSettings().value(fmt.key).toList();
-    for (const auto& saved : entries) {
-        if (names->count() > firstUser + kMaxPresets) break;
+    for (const auto& saved : entries.mid(0, kMaxPresets)) {
         const auto entry = saved.toMap();
         if (!entry.value("name").toString().isEmpty() && fmt.decode(entry.value("data").toByteArray())) insert(entry);
     }
     const auto match = fmt.encode(current());
-    int selected = names->count() - 1;
-    for (int i = 0; i < names->count() - 1; ++i) {
+    int selected = fmt.customSecond ? 1 : names->count() - 1;
+    for (int i = 0; i < names->count(); ++i) {
+        if (i == selected) continue;
         const auto preset = fmt.decode(names->itemData(i).toByteArray());
         if (preset && !match.isEmpty() && fmt.encode(*preset) == match) {
             selected = i;
@@ -109,10 +110,10 @@ void populate(QWidget* row, Current current, Apply apply, const Items& items, co
         }
     }
     names->setCurrentIndex(selected);
-    remove->setEnabled(selected >= firstUser && selected < names->count() - 1);
+    remove->setEnabled(personal(selected));
     QObject::connect(names, &QComboBox::currentIndexChanged, row, [=](int index) {
-        remove->setEnabled(index >= firstUser && index < names->count() - 1);
-        if (index < 0 || index == names->count() - 1) return;
+        remove->setEnabled(personal(index));
+        if (index < 0 || !names->itemData(index).isValid()) return;
         if (const auto next = fmt.decode(names->itemData(index).toByteArray())) apply(*next);
     });
 
@@ -163,7 +164,7 @@ void populate(QWidget* row, Current current, Apply apply, const Items& items, co
     });
     QObject::connect(remove, &QAction::triggered, row, [=] {
         const int index = names->currentIndex();
-        if (index < firstUser || index >= names->count() - 1) return;
+        if (!personal(index)) return;
         auto list = QSettings().value(fmt.key).toList();
         list.removeOne(names->itemData(index, Qt::UserRole + 1));
         QSettings().setValue(fmt.key, list);
@@ -255,9 +256,38 @@ void selective(QWidget* row, Current current, Apply apply)
               [](const QByteArray& data) { return img::readAsv(asSpan(data)); }});
 }
 
+void hue(QWidget* row, Current current, Apply apply)
+{
+    const auto encode = [](const Adjustment& a) { return bytes(img::writeAhu(a)); };
+    Items items;
+    const auto add = [&](const QString& name, float h, float s, float l, bool colorize = false, float hiddenHue = 30) {
+        Adjustment a{.kind = Kind::HueSaturation, .hue = h, .saturation = s, .lightness = l, .colorize = colorize};
+        if (!colorize && hiddenHue != 30) a.hueHidden = {hiddenHue, 25, 0};
+        items.append({name, encode(a)});
+    };
+    add(QObject::tr("Par défaut"), 0, 0, 0);
+    add(QObject::tr("Saturation renforcée"), 0, 25, 0);
+    add(QObject::tr("Saturation réduite"), 0, -25, 0);
+    add(QObject::tr("Sépia"), 35, 25, 0, true);
+    add(QObject::tr("Cyanotype"), 210, 45, 0, true);
+    add(QObject::tr("Cyanotype Photoshop"), 215, 25, 0, true);
+    add(QObject::tr("Augmenter la saturation"), 0, 10, 0, false, 66);
+    add(QObject::tr("Augmenter davantage la saturation"), 0, 30, 0, false, 66);
+    add(QObject::tr("Saturation intense"), 0, 50, 0, false, 66);
+    add(QObject::tr("Style ancien"), 0, -40, 5, false, 66);
+    add(QObject::tr("Renforcer les rouges"), -5, 20, 0, false, 18);
+    add(QObject::tr("Renforcer les jaunes"), 5, 20, 0, false, 18);
+    populate(row, current, apply, items,
+             {QStringLiteral("hueSaturation/presets"), QStringLiteral("huePreset"), QObject::tr("Paramètres prédéfinis de Teinte/Saturation"),
+              QStringLiteral("Teinte.ahu"), QObject::tr("Teinte/Saturation Photoshop (*.ahu)"),
+              QObject::tr("Vérifiez les valeurs de teinte, saturation et luminosité avant l’enregistrement."),
+              QObject::tr("Ce fichier de teinte et saturation est invalide ou contient des réglages non pris en charge."), img::kMaxAhuBytes, encode,
+              [](const QByteArray& data) { return img::readAhu(asSpan(data)); }, true});
+}
+
 void edited(QWidget* row)
 {
-    if (auto* names = row->findChild<QComboBox*>()) names->setCurrentIndex(names->count() - 1);
+    if (auto* names = row->findChild<QComboBox*>()) names->setCurrentIndex(names->findData(QVariant()));
 }
 
 void matchExposure(QWidget* row, const Adjustment& value)

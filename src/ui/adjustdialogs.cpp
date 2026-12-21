@@ -1091,12 +1091,9 @@ bool runHueSaturation(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Teinte/Saturation"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::HueSaturation));
-    auto* preset = new QComboBox;
-    preset->setObjectName(QStringLiteral("huePreset"));
-    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé"), QObject::tr("Saturation renforcée"),
-                      QObject::tr("Saturation réduite"), QObject::tr("Sépia"), QObject::tr("Cyanotype")});
-    preset->setCurrentIndex(dlg.fromState() ? 1 : 0);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), preset);
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     auto* range = new QComboBox;
     range->addItems({QObject::tr("Global"), QObject::tr("Rouges"), QObject::tr("Jaunes"), QObject::tr("Verts"), QObject::tr("Cyans"), QObject::tr("Bleus"),
                      QObject::tr("Magentas")});
@@ -1153,7 +1150,7 @@ bool runHueSaturation(QWidget* parent, Session* session)
         recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
     };
     const auto edited = [=, &dlg] {
-        preset->setCurrentIndex(1);
+        adjustmentpresets::edited(presets);
         display();
         dlg.changed();
     };
@@ -1196,21 +1193,14 @@ bool runHueSaturation(QWidget* parent, Session* session)
         load();
         edited();
     });
-    const auto applyPreset = [=, &dlg](int index) {
-        if (index < 0 || index == 1) return;
-        *state = Adjustment{.kind = Adjustment::Kind::HueSaturation};
-        if (index == 2 || index == 3) state->saturation = index == 2 ? 25 : -25;
-        if (index == 4 || index == 5) {
-            img::setColorize(*state, true);
-            state->hue = index == 4 ? 35 : 210;
-            state->saturation = index == 4 ? 25 : 45;
-        }
+    const auto applyPreset = [=, &dlg](const Adjustment& a) {
+        *state = a;
         const QSignalBlocker block(range);
         range->setCurrentIndex(0);
         load();
         dlg.changed();
     };
-    QObject::connect(preset, &QComboBox::currentIndexChanged, &dlg, applyPreset);
+    adjustmentpresets::hue(presets, [state] { return *state; }, applyPreset);
     QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=, &dlg](const QString& text) {
         const auto a = img::storedSmartAdjustment({text.toStdString()});
         if (!a || a->kind != Adjustment::Kind::HueSaturation) return;
@@ -1241,9 +1231,8 @@ bool runHueSaturation(QWidget* parent, Session* session)
         });
     }
     dlg.setReset([=] {
-        const QSignalBlocker block(preset);
-        preset->setCurrentIndex(0);
-        applyPreset(0);
+        presets->findChild<QComboBox*>()->setCurrentIndex(0);
+        applyPreset(Adjustment{.kind = Adjustment::Kind::HueSaturation});
     });
     dlg.setAdjustment([state] { return *state; });
     return dlg.run(QObject::tr("Teinte/Saturation"));

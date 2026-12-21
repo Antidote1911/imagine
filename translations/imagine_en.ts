@@ -18986,6 +18986,50 @@ Do you want to continue?</translation>
         <translation>This selective color file is invalid.</translation>
     </message>
     <message>
+        <source>Cyanotype Photoshop</source>
+        <translation>Photoshop Cyanotype</translation>
+    </message>
+    <message>
+        <source>Augmenter la saturation</source>
+        <translation>Increase Saturation</translation>
+    </message>
+    <message>
+        <source>Augmenter davantage la saturation</source>
+        <translation>Increase Saturation More</translation>
+    </message>
+    <message>
+        <source>Saturation intense</source>
+        <translation>Strong Saturation</translation>
+    </message>
+    <message>
+        <source>Style ancien</source>
+        <translation>Old Style</translation>
+    </message>
+    <message>
+        <source>Renforcer les rouges</source>
+        <translation>Red Boost</translation>
+    </message>
+    <message>
+        <source>Renforcer les jaunes</source>
+        <translation>Yellow Boost</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis de Teinte/Saturation</source>
+        <translation>Hue/Saturation Presets</translation>
+    </message>
+    <message>
+        <source>Teinte/Saturation Photoshop (*.ahu)</source>
+        <translation>Photoshop Hue/Saturation (*.ahu)</translation>
+    </message>
+    <message>
+        <source>Vérifiez les valeurs de teinte, saturation et luminosité avant l’enregistrement.</source>
+        <translation>Check the hue, saturation and lightness values before saving.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de teinte et saturation est invalide ou contient des réglages non pris en charge.</source>
+        <translation>This hue/saturation file is invalid or contains unsupported settings.</translation>
+    </message>
+    <message>
         <source>Paramètres prédéfinis de Niveaux</source>
         <translation>Levels Presets</translation>
     </message>
