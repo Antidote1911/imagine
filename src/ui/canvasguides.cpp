@@ -104,7 +104,10 @@ bool CanvasWidget::guidePress(QPointF pos, Qt::KeyboardModifiers mods)
         update();
         return true;
     }
-    if (std::find(selectedGuides_.begin(), selectedGuides_.end(), hit) == selectedGuides_.end()) {
+    // Avec Déplacement, attendre le relâchement pour distinguer Ctrl + clic
+    // d'un glisser. Avec un autre outil, Ctrl sert déjà à saisir le repère.
+    pressMods_ = tools_->tool == Tool::Move ? mods : Qt::NoModifier;
+    if (!(pressMods_ & Qt::ControlModifier) && std::find(selectedGuides_.begin(), selectedGuides_.end(), hit) == selectedGuides_.end()) {
         selectedGuides_ = {hit};
         emit guideSelectionChanged();
     }
@@ -143,6 +146,13 @@ double CanvasWidget::guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) c
 
 void CanvasWidget::guideMove(QPointF pos, Qt::KeyboardModifiers mods)
 {
+    if (guideDrag_ >= 0 && !guideMoved_ && (pressMods_ & Qt::ControlModifier)) {
+        if (QLineF(fromDoc(guideAt_), pos).length() < 3) return;
+        if (std::find(selectedGuides_.begin(), selectedGuides_.end(), guideDrag_) == selectedGuides_.end()) {
+            selectedGuides_ = {guideDrag_};
+            emit guideSelectionChanged();
+        }
+    }
     guideAt_ = toDoc(pos);
     if (guideDrag_ >= 0) {
         session_->moveGuide(guideDrag_, guidePosition(guideAt_, mods), QString());
@@ -165,6 +175,9 @@ void CanvasWidget::guideRelease(QPointF pos)
             session_->removeGuides({guideDrag_}, tr("Supprimer le repère"));
         } else if (guideMoved_) {
             session_->commit(tr("Déplacer le repère"));
+        } else if (pressMods_ & Qt::ControlModifier) {
+            if (std::erase(selectedGuides_, guideDrag_) == 0) selectedGuides_.push_back(guideDrag_);
+            emit guideSelectionChanged();
         }
     } else if (!out) {
         img::Guide g;

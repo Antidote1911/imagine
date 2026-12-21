@@ -22,11 +22,14 @@ correspond à `7c55183` et inclut les travaux jusqu’à la série 57. La versio
 est préparée pour les séries 58 à 76. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Repères.**
+**Prochain point photo — Journal des mesures.**
 
-- [ ] Sélectionner plusieurs repères avec Ctrl + clic et l’outil Déplacement.
+- [ ] Exporter les mesures en texte séparé par des tabulations.
 
 ### Depuis la version 0.31.0
+
+- [x] Avec l’outil Déplacement, Ctrl + clic ajoute un repère à la sélection
+      ou l’en retire. Vérifications en série 78.
 
 - [x] Panneau Styles. Parcourir les vignettes en grille et filtrer par groupe.
       Imagine mémorise le choix entre grille et liste. Vérifications en série 77.
@@ -554,9 +557,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       renommage des groupes et des styles de l’utilisateur.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
       « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
-- [ ] Règles et repères : les règles sont dessinées par-dessus la vue (dans Photoshop, elles la bordent) ; pas de
-      Ctrl + clic sur un repère avec l'outil Déplacement pour en choisir plusieurs à la souris (Maj + clic les
-      ajoute) ; le magnétisme ne s'applique pas encore au lasso ni au pinceau
+- [x] Repères. Ctrl + clic ou Maj + clic avec l’outil Déplacement permet d’en choisir plusieurs.
+- [ ] Les règles sont dessinées par-dessus la vue. Dans Photoshop, elles la bordent.
+      Le magnétisme ne s’applique pas encore au lasso ni au pinceau.
 - [ ] Tranches. Le type « Tableau » est conservé mais reste sans export.
 - [ ] Sélection d'objet et Sujet utilisent GrabCut et la saillance de PhotoCraft. Photoshop emploie un modèle appris.
 
@@ -4200,6 +4203,13 @@ garde sa liste indépendante du choix du panneau.
 - Le test passe de la liste à la grille, filtre un groupe, applique un style,
   change de vue, vérifie la mémorisation à la réouverture, renomme le style
   avec F2 et le supprime. Changer de vue ne réapplique pas le style.
+
+**Série 78.** Outil Déplacement. Ctrl + clic ajoute ou retire un repère
+sans créer d’état d’historique. Ctrl + glisser conserve le déplacement.
+
+- Le test sélectionne des repères avec Ctrl et Maj, en efface deux d’un coup,
+  annule la suppression et déplace un repère avec Ctrl depuis Déplacement et
+  Rectangle de sélection.
 
 ### PSD et PSB, ce qui reste
 

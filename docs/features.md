@@ -192,6 +192,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Rulers, guides, measuring and information
 
+- With the Move tool, Ctrl-click or Shift-click to add a guide to the selection or remove it.
+  Edit or clear the selected guides together. Ctrl-drag moves a guide.
 - Rulers (`Ctrl+R`), guides (drag from the rulers, New Guide, New Guide Layout, New Guides From Shape, lock, clear, edit selected), grid (`Ctrl+'`), Extras (`Ctrl+H`) and snapping (`Ctrl+Shift+;`) to guides, grid, layers, slices and document bounds
 - View › Show › Smart Guides while moving a layer
 - Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to

@@ -27020,6 +27020,29 @@ private slots:
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 70));
         QCOMPARE(canvas->selectedGuides().size(), size_t(1));
         QVERIFY(w.command(QStringLiteral("view.clearSelectedGuides"))->isEnabled());
+        const int beforeClicks = s->history().index();
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ControlModifier, at(100, 70));
+        QCOMPARE(canvas->selectedGuides(), (std::vector<int>{1, 2}));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ControlModifier, at(50, 70));
+        QCOMPARE(canvas->selectedGuides(), (std::vector<int>{2}));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, at(150, 70));
+        QCOMPARE(canvas->selectedGuides(), (std::vector<int>{2, 3}));
+        QCOMPARE(s->history().index(), beforeClicks);
+        QVERIFY(w.command(QStringLiteral("view.editSelectedGuides"))->isEnabled());
+        w.command(QStringLiteral("view.clearSelectedGuides"))->trigger();
+        QCOMPARE(d.guides.size(), size_t(3));
+        QVERIFY(canvas->selectedGuides().empty());
+        QVERIFY(!w.command(QStringLiteral("view.editSelectedGuides"))->isEnabled());
+        s->undo();
+        QCOMPARE(d.guides.size(), size_t(5));
+        // Ctrl + glisser reste un déplacement, y compris depuis un autre outil.
+        drag(at(100, 70), at(110, 70), Qt::ControlModifier);
+        QCOMPARE(d.guides[2].position, 110.0);
+        w.setTool(Tool::RectMarquee);
+        drag(at(110, 70), at(100, 70), Qt::ControlModifier);
+        QCOMPARE(d.guides[2].position, 100.0);
+        w.setTool(Tool::Move);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 70));
         w.command(QStringLiteral("view.clearSelectedGuides"))->trigger();
         QCOMPARE(d.guides.size(), size_t(4));
         // Verrouiller les repères : plus de déplacement
