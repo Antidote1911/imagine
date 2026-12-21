@@ -1208,8 +1208,11 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     reflects the quality, matte color and Baseline, Baseline Optimized or Progressive format.
     Choose Foreground, Background, White, Black or a custom color to replace transparency.
     None removes transparency without blending the colors against a background.
-  - **TIFF** offers interleaved or per-channel pixels, None, LZW or ZIP compression, an image pyramid
-    and transparency. Layered images use Macintosh byte order. Flat images also support IBM PC byte order.
+  - **TIFF** offers interleaved or per-channel pixels, None, LZW, ZIP or JPEG compression, an image pyramid
+    and transparency. JPEG uses lossy compression for the composite at a quality from 0 to 12. It supports
+    interleaved 8-bit grayscale, RGB and CMYK images up to 65,500 pixels wide without transparency or extra
+    channels. Clear **Save Transparency** to composite over white. Layers still use RLE or ZIP compression.
+    Layered images use Macintosh byte order. Flat images also support IBM PC byte order.
   - **Targa** saves color images at 16, 24 or 32 bits per pixel, with optional RLE compression. The 16-bit
     option uses five bits per color. Only the 32-bit option keeps the alpha channel.
   - **DDS** lets you choose layer transparency or an alpha channel. Selecting a channel composites

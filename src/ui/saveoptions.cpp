@@ -309,9 +309,25 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     QRadioButton* none = radio(tr("Sans"), "tiffNone", group, compressionColumn);
     QRadioButton* lzw = radio(tr("LZW"), "tiffLzw", group, compressionColumn);
     QRadioButton* zip = radio(tr("ZIP"), "tiffZip", group, compressionColumn);
-    // JPEG : l'encodeur TIFF n'en écrit pas (grisé, comme PhotoCraft ne l'offre pas)
-    radio(tr("JPEG"), "tiffJpeg", group, compressionColumn, false);
-    (start.compression == img::TiffCompression::Lzw ? lzw : start.compression == img::TiffCompression::Deflate ? zip : none)->setChecked(true);
+    auto* jpegRow = new QHBoxLayout;
+    auto* jpeg = radio(tr("JPEG"), "tiffJpeg", group, jpegRow);
+    jpeg->setToolTip(tr("Compression avec perte de l’image fusionnée en gris, RVB ou CMJN 8 bits entrelacés, sans transparence ni couche supplémentaire."));
+    auto* label = new QLabel(tr("Qualité :"));
+    auto* quality = new QSpinBox;
+    quality->setObjectName(QStringLiteral("tiffJpegQuality"));
+    quality->setRange(0, 12);
+    quality->setValue(start.layout.jpegQuality);
+    label->setBuddy(quality);
+    jpegRow->addWidget(label);
+    jpegRow->addWidget(quality);
+    jpegRow->addStretch();
+    compressionColumn->addLayout(jpegRow);
+    QObject::connect(jpeg, &QRadioButton::toggled, quality, &QWidget::setEnabled);
+    QObject::connect(jpeg, &QRadioButton::toggled, label, &QWidget::setEnabled);
+    quality->setEnabled(false);
+    label->setEnabled(false);
+    (start.compression == img::TiffCompression::Lzw ? lzw : start.compression == img::TiffCompression::Deflate ? zip :
+     start.compression == img::TiffCompression::Jpeg ? jpeg : none)->setChecked(true);
     column->addWidget(compression);
 
     // L'ordre des pixels de l'image fusionnée ne change pas les données des calques.
@@ -346,6 +362,15 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
     transparency->setEnabled(transparent);
     transparency->setChecked(transparent && doc.channels.empty());
     column->addWidget(transparency);
+    const bool jpegFormat = img::supportsTiffJpeg(doc.color.format, doc.width()) && doc.channels.empty();
+    const auto updateJpeg = [=] {
+        const bool available = jpegFormat && !planar->isChecked() && !transparency->isChecked();
+        if (!available && jpeg->isChecked()) none->setChecked(true);
+        jpeg->setEnabled(available);
+    };
+    QObject::connect(planar, &QRadioButton::toggled, dlg.get(), updateJpeg);
+    QObject::connect(transparency, &QCheckBox::toggled, dlg.get(), updateJpeg);
+    updateJpeg();
 
     QRadioButton *layerZip = nullptr, *discard = nullptr;
     if (imageio::tiffCanKeepLayers(doc)) {
@@ -369,13 +394,15 @@ bool askTiff(QWidget* parent, const img::Document& doc, imageio::WriteOptions& o
         column->addWidget(note);
     }
     if (!finish(dlg.get(), column)) return false;
-    options.tiff = lzw->isChecked() ? img::TiffCompression::Lzw : zip->isChecked() ? img::TiffCompression::Deflate : img::TiffCompression::None;
+    options.tiff = lzw->isChecked() ? img::TiffCompression::Lzw : zip->isChecked() ? img::TiffCompression::Deflate :
+                   jpeg->isChecked() ? img::TiffCompression::Jpeg : img::TiffCompression::None;
     options.tiffLayers = discard && !discard->isChecked();
     options.tiffLayerZip = layerZip && layerZip->isChecked();
     options.tiffPyramid = pyramid->isChecked();
     options.tiffTransparency = transparent ? std::optional<bool>(transparency->isChecked()) : std::nullopt;
-    options.tiffLayout = {planar->isChecked(), mac->isChecked()};
-    tiffRemembered() = {options.tiff, options.tiffPyramid, {options.tiffLayout.planar, discard && !discard->isChecked() ? start.layout.bigEndian : mac->isChecked()}};
+    options.tiffLayout = {planar->isChecked(), mac->isChecked(), quality->value()};
+    tiffRemembered() = {options.tiff, options.tiffPyramid, options.tiffLayout};
+    if (options.tiffLayers) tiffRemembered().layout.bigEndian = start.layout.bigEndian;
     return true;
 }
 

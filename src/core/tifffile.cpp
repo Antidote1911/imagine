@@ -560,9 +560,11 @@ namespace {
 // Ajoute une image et son répertoire à out ; link : où écrire le décalage de ce répertoire. Rend où écrire celui du
 // suivant, 0 au-delà de 4 Go (il faudrait un BigTIFF). reduced : niveau de pyramide (NewSubfileType 1).
 size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double dpiOf, TiffCompression compression, bool reduced, size_t link,
-                       bool planar, TiffLayers* layers = nullptr)
+                       TiffLayout layout, TiffLayers* layers = nullptr)
 {
     const PixelFormat f = image->format;
+    const bool planar = layout.planar, jpeg = compression == TiffCompression::Jpeg;
+    if (jpeg && (planar || image->alpha || !image->extras.empty() || !supportsTiffJpeg(f, image->width))) return 0;
     const int colors = f.colors(), bytes = sampleBytes(f.sample);
     const bool lab = f.mode == ColorMode::Lab;
     const int spp = colors + (image->alpha ? 1 : 0) + static_cast<int>(image->extras.size());
@@ -581,7 +583,10 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
         u16(v, big ? x & 0xffff : x >> 16);
     };
     // Bandes d'environ 256 Ko avec une compression, une seule sans
-    const size_t perStrip = compression == TiffCompression::None ? h : std::clamp<size_t>((size_t{1} << 18) / std::max<size_t>(row, 1), 1, h);
+    const size_t target = (size_t{1} << 18) / std::max<size_t>(row, 1);
+    size_t perStrip = compression == TiffCompression::None ? h : std::clamp<size_t>(target, 1, h);
+    // Une bande JPEG complète contient des blocs de 8 ou 16 lignes, dans la limite de libjpeg.
+    if (jpeg) perStrip = std::clamp<size_t>(target, 16, 65500) / 16 * 16;
     std::vector<uint32_t> offsets, sizes;
     // Ordre des bandes TIFF en mode séparé : toutes celles de la première couche avant la suivante.
     const int base = colors + (image->alpha ? 1 : 0);
@@ -640,7 +645,10 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
         // Les différences horizontales sont calculées en petit-boutiste avant le changement d’ordre.
         if (big && bytes > 1)
             for (size_t i = 0; i < strip.size(); i += size_t(bytes)) std::reverse(strip.data() + i, strip.data() + i + bytes);
-        if (compression == TiffCompression::Lzw) {
+        if (jpeg) {
+            strip = encodeTiffJpeg(strip, image->width, int(n), colors, layout.jpegQuality);
+            if (strip.empty()) return 0;
+        } else if (compression == TiffCompression::Lzw) {
             strip = lzwEncode(strip);
         } else if (compression == TiffCompression::Deflate) {
             uLongf len = compressBound(static_cast<uLong>(strip.size()));
@@ -694,8 +702,8 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
         for (uint32_t x : v) u32(t.data, x);
         tags.push_back(std::move(t));
     };
-    const int photometric = f.mode == ColorMode::Cmyk ? 5 : lab ? 8 : colors == 1 ? 1 : 2;
-    const int code = compression == TiffCompression::Lzw ? 5 : compression == TiffCompression::Deflate ? 8 : compression == TiffCompression::PackBits ? 32773 : 1;
+    const int photometric = f.mode == ColorMode::Cmyk ? 5 : lab ? 8 : colors == 1 ? 1 : jpeg ? 6 : 2;
+    const int code = jpeg ? 7 : compression == TiffCompression::Lzw ? 5 : compression == TiffCompression::Deflate ? 8 : compression == TiffCompression::PackBits ? 32773 : 1;
     if (reduced) longs(254, {1}); // NewSubfileType : image en résolution réduite
     longs(256, {static_cast<uint32_t>(w)});
     longs(257, {static_cast<uint32_t>(h)});
@@ -722,6 +730,7 @@ size_t appendTiffImage(std::vector<uint8_t>& out, const FlatImage* image, double
         shorts(338, kinds);
     }
     shorts(339, std::vector<unsigned>(static_cast<size_t>(spp), f.sample == SampleType::F32 ? 3u : 1u));
+    if (photometric == 6) shorts(530, {1, 1});
     if (layers && (out.size() + layers->resources.size() + layers->layers.size() > 0xfff00000u)) return 0;
     if (layers && !layers->resources.empty()) tags.push_back({34377, 1, static_cast<uint32_t>(layers->resources.size()), std::move(layers->resources)});
     if (!image->icc.empty()) tags.push_back({34675, 7, static_cast<uint32_t>(image->icc.size()), image->icc});
@@ -800,7 +809,7 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
     }
     std::vector<uint8_t> out{'I', 'I', 42, 0, 0, 0, 0, 0};
     if (layers || layout.bigEndian) out = {'M', 'M', 0, 42, 0, 0, 0, 0};
-    size_t link = appendTiffImage(out, image, src.dpi, compression, false, 4, layout.planar, layers);
+    size_t link = appendTiffImage(out, image, src.dpi, compression, false, 4, layout, layers);
     if (!link) return {};
     // La pyramide d'images : chaque niveau la moitié du précédent, jusqu'à 64 pixels sur le grand côté
     FlatImage level;
@@ -810,7 +819,7 @@ std::vector<uint8_t> encodeTiff(const FlatImage& src, TiffCompression compressio
         if (next.px.empty()) return {};
         level = std::move(next);
         previous = &level;
-        link = appendTiffImage(out, &level, level.dpi, compression, true, link, layout.planar);
+        link = appendTiffImage(out, &level, level.dpi, compression, true, link, layout);
         if (!link) return {};
     }
     return out;

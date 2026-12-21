@@ -22,10 +22,15 @@ correspond à `50314c8` et inclut les travaux jusqu’à la série 45. La versio
 regroupe les séries 46 à 57. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Compression JPEG dans les TIFF.**
+**Prochain point photo — Calques vers fichiers.**
 
-- [ ] Activer l’écriture de l’image fusionnée en JPEG dans Options TIFF. Vérifier les
-      bandes en gris, RVB et CMJN, ainsi que la réouverture des calques dans Photoshop.
+- [ ] Proposer la compression JPEG dans les TIFF exportés par calque. Rendre explicite
+      le fond blanc et vérifier que la qualité n’affecte que les formats concernés.
+
+### Depuis la version 0.30.0
+
+- [x] Options TIFF. Compression JPEG de l’image fusionnée en gris, RVB et CMJN 8 bits
+      à une qualité de 0 à 12. Les calques gardent leur compression RLE ou ZIP. Série 58.
 
 ### Version 0.30.0
 
@@ -437,7 +442,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       Ils sont déduits de l'anglais.
 - [x] Options JPEG. Les balayages progressifs et les tables de Huffman optimisées sont
       vérifiés en série 56.
-- [ ] Options TIFF. Il reste à écrire la compression JPEG. Les calques exigent encore l’ordre Macintosh.
+- [ ] Options TIFF. La compression JPEG est disponible. Les calques exigent encore l’ordre Macintosh.
 - [ ] Comme PhotoCraft, Imagine ne lit pas les DICOM compressés (JPEG, JPEG 2000, RLE), les DDS BC6H, BC7
       ni les textures cubiques. La lecture des XPM passe par Qt.
 - [ ] GIMP (lecture seule, comme PhotoCraft). Un XCF flottant en gamma est ramené en lumière linéaire, celle des
@@ -1927,7 +1932,7 @@ Entre Affichage et Fenêtre, comme dans Photoshop depuis la version 22 (absent d
 
 | Format | PhotoCraft | Imagine |
 |---|---|---|
-| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Compression JPEG en lecture seule (8 bits) |
+| PNG, JPEG, WebP, TIFF, BMP | lecture et écriture | WebP avec libwebp, PNG 8 et 16 bits, JPEG RVB, gris et CMJN, TIFF 8, 16 et 32 bits avec profil ICC. Calques TIFF en RVB, gris, CMJN et Lab (Lab jusqu’à 16 bits). Compression JPEG en lecture et écriture (gris, RVB et CMJN 8 bits) |
 | OpenEXR, Radiance HDR | lecture et écriture | lecture et écriture en 32 bits ; EXR : pas de PXR24, B44, DWA ni de couches sous-échantillonnées, une seule partie |
 | GIF, ICO, XPM, SVG (pixellisé) | lecture (écriture pour GIF, ICO) | lecture selon les modules Qt installés |
 | Format natif à calques | `.pcraft` | `.imagine` : lecture et écriture |
@@ -3895,6 +3900,23 @@ codage JPEG (code 6) et les couches supplémentaires entrelacées restent exclus
   jaune ramène l’écart maximal de 33 à 1 sur 255.
 - Le test automatique lit les six tuiles d’une mire de 37 × 19 pixels en ordre Macintosh,
   vérifie les bords incomplets et rejette une table de quantification endommagée.
+
+**Série 58.** Écriture des TIFF à compression JPEG. La qualité de 0 à 12 concerne
+l’image fusionnée et les niveaux de la pyramide. Le choix reste grisé pour les couches
+séparées, la transparence, les couches supplémentaires, les profondeurs supérieures à
+8 bits, les modes autres que gris, RVB ou CMJN et les largeurs supérieures à 65 500 pixels.
+
+- Essai de 72 TIFF à plat, en gris, RVB et CMJN, aux qualités 0, 4, 6, 7, 8 et 12, sur
+  deux tailles de mire et dans les deux ordres d’octets. Pour les trois TIFF à calques,
+  Imagine relit la pile Photoshop puis la réécrit en ordre Macintosh. Pillow et Imagine
+  décodent les mêmes pixels pour les 75 images fusionnées.
+- Photoshop 28.1 retrouve deux calques dans chacun des trois TIFF. Comparaison des
+  fichiers aplatis avec les copies sans compression de Photoshop. Sur la mire RVB au
+  cran 4, garder la couleur à pleine résolution (4:4:4) ramène l’écart maximal de 117 à
+  2 sur 255. Au cran 8, l’écart maximal est également de 2. En gris au cran 8 et en
+  CMJN au cran 12, il est de 1.
+- Les tests contrôlent les limites de bandes, le profil ICC, la pyramide, les choix
+  incompatibles et le maintien de la qualité après annulation du dialogue.
 
 ### PSD et PSB, ce qui reste
 

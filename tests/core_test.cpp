@@ -19113,6 +19113,44 @@ static void testHeifFiles()
 
 static void testLayeredTiff()
 {
+    // Le JPEG n'affecte que l'image fusionnée. Vérifier plusieurs bandes, dont
+    // une dernière ligne isolée, et les encres non inversées en CMJN.
+    for (auto mode : {ColorMode::Grayscale, ColorMode::Rgb, ColorMode::Cmyk}) {
+        FlatImage f;
+        if (!f.allocate(513, 513, {mode, SampleType::U8})) { CHECK(false); continue; }
+        f.icc = {1, 2, 3, 4, 5};
+        const int colors = f.format.colors();
+        for (size_t i = 0; i < f.pixels(); ++i) {
+            for (int c = 0; c < colors; ++c) f.at(i)[c] = uint8_t(20 + 40 * c + (i % 513) / 8 + (i / 513) / 16);
+            f.at(i)[colors] = 255;
+        }
+        for (bool big : {false, true}) {
+            const auto jpeg = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, big, 12});
+            CHECK(!jpeg.empty() && jpeg.front() == (big ? 'M' : 'I'));
+            FlatImage photo;
+            std::string error;
+            if (!decodeTiff(jpeg, photo, error) || photo.width != f.width || photo.height != f.height ||
+                photo.format != f.format) { CHECK(false); continue; }
+            CHECK(!photo.alpha && photo.icc == f.icc);
+            for (int y : {0, 159, 160, 511, 512}) {
+                for (int x : {0, 255, 512}) {
+                    size_t i = size_t(y) * f.width + x;
+                    for (int c = 0; c < colors; ++c) CHECK(std::abs(int(photo.at(i)[c]) - f.at(i)[c]) <= 2);
+                }
+            }
+            const auto low = encodeTiff(f, TiffCompression::Jpeg, big, nullptr, {false, big, 4});
+            CHECK(!low.empty() && low.size() < jpeg.size() && decodeTiff(low, photo, error));
+        }
+        CHECK(encodeTiff(f, TiffCompression::Jpeg, false, nullptr, {true, false}).empty());
+        f.alpha = true;
+        CHECK(encodeTiff(f, TiffCompression::Jpeg).empty());
+        f.alpha = false;
+        f.extras.push_back({"Alpha", {}});
+        CHECK(encodeTiff(f, TiffCompression::Jpeg).empty());
+    }
+    CHECK(!supportsTiffJpeg({ColorMode::Rgb, SampleType::U16}, 20));
+    CHECK(!supportsTiffJpeg({ColorMode::Lab, SampleType::U8}, 20));
+    CHECK(!supportsTiffJpeg({ColorMode::Rgb, SampleType::U8}, 65501));
     // TIFF Macintosh produit par tiffcp -B -c jpeg:90 -t -w 16 -l 16. Les six tuiles
     // partagent les mêmes tables, et la dernière ne couvre que cinq colonnes sur trois lignes.
     {

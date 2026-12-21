@@ -22722,6 +22722,54 @@ private slots:
         QVERIFY(planar.startsWith("MM"));
         QVERIFY(img::decodeTiff({planar.begin(), planar.end()}, flat, why));
 
+        // Le choix du JPEG ne doit supprimer ni transparence ni couche à l'insu de l'utilisateur.
+        answer([](QDialog* d) {
+            auto* jpeg = d->findChild<QRadioButton*>("tiffJpeg");
+            auto* quality = d->findChild<QSpinBox*>("tiffJpegQuality");
+            auto* alpha = d->findChild<QCheckBox*>("tiffTransparency");
+            QVERIFY(!jpeg->isEnabled() && quality && !quality->isEnabled());
+            alpha->setChecked(false);
+            QVERIFY(!jpeg->isEnabled());
+            d->findChild<QRadioButton*>("tiffInterleaved")->click();
+            QVERIFY(jpeg->isEnabled());
+            jpeg->click();
+            QVERIFY(quality->isEnabled() && quality->minimum() == 0 && quality->maximum() == 12);
+            quality->setValue(11);
+            alpha->setChecked(true);
+            QVERIFY(!jpeg->isEnabled() && !quality->isEnabled() && d->findChild<QRadioButton*>("tiffNone")->isChecked());
+            alpha->setChecked(false);
+            jpeg->click();
+            d->findChild<QRadioButton*>("tiffPerChannel")->click();
+            QVERIFY(!jpeg->isChecked() && !jpeg->isEnabled());
+            d->findChild<QRadioButton*>("tiffInterleaved")->click();
+            jpeg->click();
+            d->findChild<QRadioButton*>("tiffLayersZip")->click();
+        });
+        QVERIFY(saveoptions::ask(&w, t->doc(), "tif", 92, settings));
+        QVERIFY(settings.tiff == img::TiffCompression::Jpeg && settings.tiffLayers && settings.tiffLayerZip);
+        QCOMPARE(settings.tiffLayout.jpegQuality, 11);
+        const auto compressed = imageio::write(t->doc(), "tif", settings, error);
+        QVERIFY2(compressed.startsWith("MM"), qPrintable(error));
+        QVERIFY(compressed.contains(QByteArray::fromHex("ffd8ff")));
+        QVERIFY(img::decodeTiff({compressed.begin(), compressed.end()}, flat, why) && !flat.alpha);
+        img::Document opaque(40, 30);
+        opaque.addLayer("Fond");
+        opaque.layer(0).background = true;
+        answer([](QDialog* d) {
+            QVERIFY(d->findChild<QRadioButton*>("tiffJpeg")->isChecked());
+            auto* q = d->findChild<QSpinBox*>("tiffJpegQuality");
+            QCOMPARE(q->value(), 11);
+            q->setValue(1);
+        }, false);
+        QVERIFY(!saveoptions::ask(&w, opaque, "tif", 92, settings));
+        QCOMPARE(settings.tiffLayout.jpegQuality, 11);
+        opaque.color.format.sample = img::SampleType::U16;
+        answer([](QDialog* d) {
+            QVERIFY(!d->findChild<QRadioButton*>("tiffJpeg")->isEnabled());
+            QCOMPARE(d->findChild<QSpinBox*>("tiffJpegQuality")->value(), 11);
+        }, false);
+        QVERIFY(!saveoptions::ask(&w, opaque, "tif", 92, settings));
+
         img::Document transparent(40, 30);
         transparent.addLayer("Dessin");
         answer([](QDialog* d) {

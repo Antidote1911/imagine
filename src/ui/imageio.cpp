@@ -507,6 +507,11 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
         return arrayOf(bytes);
     }
     if (tiff) {
+        if (options.tiff == img::TiffCompression::Jpeg &&
+            (!img::supportsTiffJpeg(doc.color.format, doc.width()) || options.tiffLayout.planar || flat.alpha || !flat.extras.empty())) {
+            error = tr("La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.");
+            return {};
+        }
         img::TiffLayers layers;
         const bool keep = options.tiffLayers && tiffCanKeepLayers(doc);
         if (keep) {

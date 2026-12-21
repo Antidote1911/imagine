@@ -1,8 +1,10 @@
 #include "tiffjpeg.h"
+#include "imagefile.h"
 
 #include <climits>
 #include <csetjmp>
 #include <cstdio>
+#include <cstdlib>
 #include <jpeglib.h>
 
 namespace img {
@@ -51,7 +53,67 @@ struct Decoder {
     }
 };
 
+struct Encoder {
+    jpeg_compress_struct jpeg{};
+    jpeg_error_mgr errors{};
+    std::jmp_buf jump;
+    unsigned char* output = nullptr;
+    unsigned long size = 0;
+
+    ~Encoder()
+    {
+        jpeg_destroy_compress(&jpeg);
+        std::free(output);
+    }
+
+    bool write(std::span<const uint8_t> pixels, int width, int height, int channels, int quality)
+    {
+        jpeg.err = jpeg_std_error(&errors);
+        jpeg.client_data = this;
+        errors.error_exit = [](j_common_ptr c) { std::longjmp(static_cast<Encoder*>(c->client_data)->jump, 1); };
+        errors.output_message = [](j_common_ptr) {};
+        if (setjmp(jump)) return false;
+        jpeg_create_compress(&jpeg);
+        jpeg_mem_dest(&jpeg, &output, &size);
+        jpeg.image_width = width;
+        jpeg.image_height = height;
+        jpeg.input_components = channels;
+        jpeg.in_color_space = channels == 1 ? JCS_GRAYSCALE : channels == 4 ? JCS_CMYK : JCS_RGB;
+        jpeg_set_defaults(&jpeg);
+        jpeg_set_quality(&jpeg, jpegQualityPercent(quality), TRUE);
+        // Le TIFF décrit les composantes. Les encres du CMJN restent dans le sens du TIFF.
+        jpeg.write_Adobe_marker = FALSE;
+        jpeg.write_JFIF_header = FALSE;
+        // Photoshop et libtiff interpolent différemment la chrominance des TIFF 4:2:0.
+        // Garder les trois composantes à pleine résolution, même aux faibles qualités.
+        if (channels == 3) jpeg.comp_info[0].h_samp_factor = jpeg.comp_info[0].v_samp_factor = 1;
+        jpeg_start_compress(&jpeg, TRUE); // chaque bande emporte ses propres tables
+        while (jpeg.next_scanline < jpeg.image_height) {
+            JSAMPROW row = const_cast<JSAMPROW>(pixels.data() + size_t(jpeg.next_scanline) * width * channels);
+            if (jpeg_write_scanlines(&jpeg, &row, 1) != 1) return false;
+        }
+        jpeg_finish_compress(&jpeg);
+        return size && !errors.num_warnings;
+    }
+};
+
 } // namespace
+
+bool supportsTiffJpeg(PixelFormat format, int width)
+{
+    return width > 0 && width <= JPEG_MAX_DIMENSION && format.sample == SampleType::U8 &&
+           (format.mode == ColorMode::Grayscale || format.mode == ColorMode::Rgb || format.mode == ColorMode::Cmyk);
+}
+
+std::vector<uint8_t> encodeTiffJpeg(std::span<const uint8_t> pixels, int width, int height,
+                                    int channels, int quality)
+{
+    if (width <= 0 || height <= 0 || width > JPEG_MAX_DIMENSION || height > JPEG_MAX_DIMENSION ||
+        (channels != 1 && channels != 3 && channels != 4) || pixels.size() != size_t(width) * height * channels) return {};
+    Encoder encoder;
+    if (!encoder.write(pixels, width, height, channels, quality)) return {};
+    return {encoder.output, encoder.output + encoder.size};
+}
 
 bool decodeTiffJpeg(std::span<const uint8_t> data, std::span<const uint8_t> tables, int width, int height,
                     int channels, bool ycbcr, std::span<uint8_t> pixels)

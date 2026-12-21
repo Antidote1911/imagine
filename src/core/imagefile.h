@@ -38,11 +38,13 @@ struct FlatImage {
 };
 
 // ---------------------------------------------------------------- fichiers
-enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits };
+enum class TiffCompression : uint8_t { None, Lzw, Deflate, PackBits, Jpeg };
 struct TiffLayout {
     bool planar = false;
     bool bigEndian = false; // les calques Photoshop imposent l'ordre Macintosh
+    int jpegQuality = 8; // 0 à 12, pour l'image fusionnée uniquement
 };
+bool supportsTiffJpeg(PixelFormat format, int width);
 // Rendent faux avec la raison en français. Les flottants de 16 bits s'ouvrent en 32 bits.
 bool decodeTiff(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);
 bool decodeHdr(const std::vector<uint8_t>& file, FlatImage& out, std::string& error);

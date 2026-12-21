@@ -9474,6 +9474,10 @@ or drop a file in the window.</translation>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>La compression JPEG du TIFF exige une image entrelacée en gris, RVB ou CMJN 8 bits, sans transparence ni couche supplémentaire, de 65 500 pixels de large au maximum.</source>
+        <translation>TIFF JPEG compression requires an interleaved 8-bit grayscale, RGB or CMYK image up to 65,500 pixels wide, with no transparency or extra channels.</translation>
+    </message>
+    <message>
         <source>Basculer le mode d&apos;aperçu</source>
         <translation>Toggle Preview Mode</translation>
     </message>
@@ -30550,6 +30554,10 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>saveoptions</name>
+    <message>
+        <source>Compression avec perte de l’image fusionnée en gris, RVB ou CMJN 8 bits entrelacés, sans transparence ni couche supplémentaire.</source>
+        <translation>Lossy compression of the interleaved 8-bit grayscale, RGB or CMYK composite, without transparency or extra channels.</translation>
+    </message>
     <message>
         <source>Options JPEG 2000</source>
         <translation>JPEG 2000 Options</translation>
