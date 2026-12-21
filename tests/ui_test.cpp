@@ -10850,6 +10850,65 @@ private slots:
         w.command(QStringLiteral("view.show.smartGuides"))->trigger();
     }
 
+    void smartGuidesDrawing()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* c = w.newDocument(400, 300, true);
+        QTRY_VERIFY(c->width() > 200);
+        auto* s = c->session();
+        c->zoomTo(1., QRectF(c->rect()).center());
+        QImage square(40, 40, QImage::Format_RGBA8888_Premultiplied);
+        square.fill(Qt::blue);
+        s->pasteImage(square, QPoint(50, 50));
+        const auto at = [&](int x, int y) { return c->fromDoc({double(x), double(y)}).toPoint(); };
+        const auto vertical = [&](int x) {
+            for (const auto& line : c->smartGuides())
+                if (line.x1() == x && line.x2() == x && line.y1() <= 50 && line.y2() >= 150) return true;
+            return false;
+        };
+        const auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QTest::mouseMove(c, b);
+        };
+        const auto release = [&](QPoint b) {
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+            QVERIFY(c->smartGuides().empty());
+        };
+        // Le calque actif est lui-même une cible pendant le tracé d’une sélection ou d’une forme.
+        w.setTool(Tool::RectMarquee);
+        drag(at(50, 140), at(90, 180));
+        QVERIFY(vertical(50));
+        release(at(90, 180));
+        QVERIFY(s->doc().selection().at(60, 150));
+        drag(at(60, 150), at(100, 150));
+        QVERIFY(vertical(90));
+        release(at(100, 150));
+        s->deselect();
+        square.fill(Qt::red);
+        s->pasteImage(square, QPoint(200, 140));
+        s->combineSelection(img::Mask::rect(400, 300, {200, 140, 40, 40}), img::Mask::Op::Replace, QStringLiteral("Sélection"));
+        w.setTool(Tool::Move);
+        drag(at(220, 160), at(70, 160));
+        QVERIFY(vertical(50));
+        release(at(70, 160));
+        QCOMPARE(s->doc().activeLayer()->pixelAt(70, 160).r, 255);
+        s->deselect();
+        for (const auto tool : {Tool::Rectangle, Tool::EllipseShape}) {
+            w.setTool(tool);
+            drag(at(90, 210), at(165, 270));
+            QVERIFY(vertical(90));
+            release(at(165, 270));
+            QVERIFY(s->doc().activeLayer()->shape);
+        }
+        w.command(QStringLiteral("view.show.smartGuides"))->trigger();
+        drag(at(50, 130), at(90, 210));
+        QVERIFY(c->smartGuides().empty());
+        release(at(90, 210));
+    }
+
     void pixelAspectFiles()
     {
         MainWindow w;

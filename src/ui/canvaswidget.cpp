@@ -2328,6 +2328,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         const int px = static_cast<int>(std::floor(docPos.x())), py = static_cast<int>(std::floor(docPos.y()));
         if (doc.bounds().contains(px, py) && doc.selection().at(px, py) >= 128) {
             outlineStart_ = doc.selection();
+            moveBounds_ = outlineStart_.bounds();
             moved_ = {};
             drag_ = Drag::MoveOutline;
             return;
@@ -3559,6 +3560,8 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         const QPointF to = snapPoint(toDoc(pos));
         if (spaceDown_) pressDoc_ += to - currentDoc_;
         currentDoc_ = to;
+        if (tools_->tool == Tool::RectMarquee || tools_->tool == Tool::EllipseMarquee)
+            showAlignmentGuides(marqueeRect(), false);
         update();
         break;
     }
@@ -3626,6 +3629,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         if (spaceDown_) shapeStart_ += snapPoint(toDoc(pos)) - shapeEnd_; // la forme entière se déplace
         shapeEnd_ = snapPoint(toDoc(pos));
         shapeMods_ = mods;
+        shapeAlignmentGuides();
         update();
         break;
     case Drag::Patch: {
@@ -3693,7 +3697,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             }
         }
         d = snapMove(d);
-        if (drag_ == Drag::MoveLayer) updateSmartGuides(d);
+        updateSmartGuides(d);
         const QPoint total(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         // Alt : le calque est dupliqué dès que le pointeur a bougé de 2 points, et la copie se déplace
         if (duplicatePending_ && QLineF(pos, fromDoc(pressDoc_)).length() >= 2.0) {

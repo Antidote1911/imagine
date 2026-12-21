@@ -25,12 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Repères commentés.**
+**Prochain point photo — Repères commentés et tracés.**
 
-- [ ] Montrer les alignements pendant le tracé des formes et le déplacement des sélections.
+- [ ] Aligner les composants et les points d’ancrage déplacés avec les flèches noire et blanche.
 
 ### Depuis la version 0.33.0
 
+- [x] Repères commentés. Formes, sélections rectangulaires et elliptiques,
+      déplacement du contour ou des pixels. Vérifications en série 114.
 - [x] Source de duplication. L’incrustation suit les retouches, y compris
       pendant un trait. Vérifications en série 113.
 - [x] Correcteur. Aperçu du raccord de lumière et de couleur pendant le trait.
@@ -746,8 +748,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 - [ ] Les espaces de travail personnalisés ne mémorisent que la disposition des panneaux.
       Les options Raccourcis clavier, Menus et Barre d’outils restent grisées.
-- [ ] Repères commentés : seulement au déplacement d'un calque avec l'outil Déplacement (pas des sélections,
-      formes ni tracés) ; pas de mesure des distances ni des intervalles égaux
+- [x] Repères commentés. Bords et centres des formes et des sélections géométriques,
+      déplacement des calques, des pixels sélectionnés et du contour de sélection.
+- [ ] Repères commentés. Déplacement des tracés, mesures de distance et intervalles égaux.
 - [x] Format des pixels. Les barres de défilement et les limites de la vue suivent la correction
       sur les axes du document, hors rotation et symétrie de l’affichage.
 - [ ] Panneau Glyphes : caractères codés seulement (les variantes OpenType d'un caractère sont proposées sous la
@@ -4751,6 +4754,18 @@ Dans les autres cas, la première est la table composite.
   automatiquement » est coché. Le même trait prolongé en x = 80 y dépose
   bien le blanc initial. Vérifié pour le calque actif, les calques actif
   et inférieurs et tous les calques, sans étape d’historique supplémentaire.
+
+**Série 114.** Repères commentés des formes et des sélections.
+
+- Le rectangle ou l’ellipse de sélection et les formes en cours de dessin
+  s’alignent aussi sur le calque actif. Le cadre d’une forme suit le tracé
+  effectif, avec ses contraintes de taille et de proportions.
+- Le déplacement du contour utilise les limites initiales de la sélection.
+  Le déplacement de ses pixels écarte le calque modifié des cibles.
+  La vue efface les anciens repères en entier.
+- Essai sur deux carrés. Vérification des verticales à 50 et 90 pixels
+  pendant les gestes, de leur disparition au relâchement et de la commande
+  qui les masque. Le test vérifie aussi la position des pixels déplacés.
 
 ### PSD et PSB, ce qui reste
 

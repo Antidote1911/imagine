@@ -499,8 +499,10 @@ private:
     double guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) const;
     std::optional<double> snapValue(double v, bool vertical, int kinds) const;
     QPointF snapMove(QPointF delta) const;
-    // Repères commentés : traits d'alignement du calque déplacé (bords et centre) avec les autres calques et le document
+    // Repères commentés : alignement des bords et du centre avec les calques visibles et le document
     void updateSmartGuides(QPointF delta);
+    void showAlignmentGuides(QRectF bounds, bool movingLayer);
+    void shapeAlignmentGuides();
     void paintSmartGuides(QPainter& p);
     std::vector<QLineF> smartGuides_; // en pixels du document
     void paintGrid(QPainter& p, const QRect& exposed);

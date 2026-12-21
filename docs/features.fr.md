@@ -225,7 +225,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec l’outil Déplacement, utilisez Ctrl + clic ou Maj + clic pour ajouter ou retirer un repère de la sélection.
   Vous pouvez ensuite modifier ou effacer les repères choisis en une fois. Ctrl + glisser déplace un repère.
 - Règles (`Ctrl+R`), repères (tirés des règles, Nouveau repère, Nouvelle disposition de repères, Nouveaux repères d'après la forme, verrouiller, effacer, modifier les repères sélectionnés), grille (`Ctrl+'`), Extras (`Ctrl+H`) et magnétisme (`Ctrl+Maj+;`) sur les repères, la grille, les calques, les tranches et les limites du document
-- Affichage › Afficher › Repères commentés pendant le déplacement d'un calque
+- **Affichage › Afficher › Repères commentés** signale les alignements des bords et des centres
+  pendant le dessin d’une forme ou d’une sélection rectangulaire ou elliptique. Ces repères
+  apparaissent aussi en déplaçant un calque, une sélection ou son contour.
 - Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)

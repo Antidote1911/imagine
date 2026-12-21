@@ -255,16 +255,35 @@ QPointF CanvasWidget::snapMove(QPointF delta) const
 
 void CanvasWidget::updateSmartGuides(QPointF delta)
 {
-    // Comme Photoshop : un trait quand un bord ou le centre du calque déplacé tombe sur un bord ou le centre d'un autre
-    // calque visible, ou du document ; le trait relie les deux objets
+    const QRectF moved(moveBounds_.x + std::round(delta.x()), moveBounds_.y + std::round(delta.y()), moveBounds_.w, moveBounds_.h);
+    showAlignmentGuides(moved, drag_ != Drag::MoveOutline);
+}
+
+void CanvasWidget::shapeAlignmentGuides()
+{
+    if (!extras_.smartGuides) return;
+    // Le tracé tient compte de Maj, Alt, de la taille fixe et des proportions de l’outil.
+    QRectF bounds;
+    for (const auto& sub : draggedShape().subpaths) {
+        if (sub.knots.empty()) continue;
+        const auto [x0, y0, x1, y1] = img::subpathBounds(sub);
+        bounds |= QRectF(x0, y0, x1 - x0, y1 - y0);
+    }
+    showAlignmentGuides(bounds, false);
+}
+
+void CanvasWidget::showAlignmentGuides(QRectF m, bool movingLayer)
+{
+    // Repeindre aussi l’ancien trait hors de la zone de pixels modifiée.
+    if (!smartGuides_.empty()) update();
     smartGuides_.clear();
-    if (!extras_.smartGuides || moveBounds_.empty()) return;
+    if (!extras_.smartGuides || m.isNull()) return;
     const img::Document& doc = session_->doc();
-    const QRectF m(moveBounds_.x + std::round(delta.x()), moveBounds_.y + std::round(delta.y()), moveBounds_.w, moveBounds_.h);
     std::vector<QRectF> targets{QRectF(0, 0, doc.width(), doc.height())};
     const int first = doc.active() >= 0 ? doc.subtreeStart(doc.active()) : 0; // contenu d'un groupe déplacé
     for (int i = 0; i < doc.layerCount(); ++i) {
-        if ((i >= first && i <= doc.active()) || doc.isSelected(i) || i == snapSkipLayer_ || doc.layer(i).group || !doc.shown(i)) continue;
+        if (doc.layer(i).group || !doc.shown(i)) continue;
+        if (movingLayer && ((i >= first && i <= doc.active()) || doc.isSelected(i) || i == snapSkipLayer_)) continue;
         const img::Rect b = img::contentBounds(doc.layer(i));
         if (!b.empty()) targets.emplace_back(b.x, b.y, b.w, b.h);
     }
@@ -281,6 +300,7 @@ void CanvasWidget::updateSmartGuides(QPointF delta)
                     smartGuides_.push_back(vertical ? QLineF(a, lo, a, hi) : QLineF(lo, a, hi, a));
                 }
         }
+    if (!smartGuides_.empty()) update();
 }
 
 void CanvasWidget::paintSmartGuides(QPainter& p)
