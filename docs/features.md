@@ -1191,14 +1191,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
     and transparency. Layered images use Macintosh byte order. Flat images also support IBM PC byte order.
   - **Targa** saves color images at 16, 24 or 32 bits per pixel, with optional RLE compression. The 16-bit
     option uses five bits per color. Only the 32-bit option keeps the alpha channel.
-  - **DDS** offers mipmaps with uncompressed pixels or BC1 through BC5 compression. BC4 stores grayscale
-    and BC5 stores the red and green channels.
+  - **DDS** lets you choose layer transparency or an alpha channel. Selecting a channel composites
+    the image over white before applying that channel. Uncompressed DDS stores 8-bit alpha. BC1
+    uses a 50% threshold, BC2 keeps 16 levels, and BC3 compresses opacity in blocks. BC4 (grayscale)
+    and BC5 (red and green) discard alpha. Mipmaps weight colors by opacity to prevent fringes.
 - Imagine estimates JPEG quality when you open the image. Leave the slider at its initial position to reuse
   that estimate without rounding it to the displayed step. The `.imagine` document keeps the value even
   if you move or replace the original JPEG.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF and Netpbm (PBM, PGM, PPM, PAM, PFM): opened and saved (flattened image);
   QOI, PCX and DICOM (uncompressed): opened. A 32-bit Targa opens as a Background with an “Alpha 1” channel, and the
-  only alpha channel is saved as the Targa or DDS alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
+  only alpha channel is saved as the 32-bit Targa alpha. DDS: BC1 to BC5 and uncompressed; FITS: 8, 16 and 32 bits;
   DPX: 8 to 16 bits
 - FITS keeps observation details such as the object, telescope, exposure time and successive comments.
   Imagine updates the image dimensions and pixel encoding when you save.

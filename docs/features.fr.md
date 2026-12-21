@@ -1304,14 +1304,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
     l’ordre IBM PC.
   - **Targa** enregistre les images couleur en 16, 24 ou 32 bits par pixel, avec ou sans compression RLE.
     Le mode 16 bits utilise cinq bits par couleur. Seul le mode 32 bits conserve la couche alpha.
-  - **DDS** propose les mipmaps, sans compression ou avec les formats BC1 à BC5. BC4 conserve les niveaux
-    de gris, BC5 les couches rouge et verte.
+  - **DDS** permet de choisir la transparence des calques ou une couche alpha. Avec une couche
+    alpha, Imagine pose l’image sur du blanc avant d’appliquer cette couche. Sans compression,
+    l’alpha garde ses 8 bits. BC1 applique un seuil de 50 %, BC2 conserve 16 niveaux et BC3
+    compresse l’opacité par blocs. BC4 (gris) et BC5 (rouge et vert) ignorent l’alpha. Les mipmaps
+    pondèrent les couleurs par l’opacité pour éviter les liserés.
 - Imagine estime la qualité d'un JPEG à l'ouverture. Si vous laissez le curseur à sa position initiale,
   Imagine réutilise cette valeur sans l'arrondir au cran affiché. Le document `.imagine` la conserve même
   si vous déplacez ou remplacez le JPEG d'origine.
 - Targa, DDS, FITS, DPX, Cineon, Amiga IFF et Netpbm (PBM, PGM, PPM, PAM, PFM) : ouverts et enregistrés (image aplatie) ;
   QOI, PCX et DICOM (non compressé) : ouverts. Un Targa 32 bits s'ouvre en arrière-plan avec une couche « Alpha 1 », et la
-  seule couche alpha est enregistrée comme alpha du Targa ou du DDS. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
+  seule couche alpha est enregistrée comme alpha du Targa 32 bits. DDS : BC1 à BC5 et non compressé ; FITS : 8, 16 et
   32 bits ; DPX : 8 à 16 bits
 - FITS conserve les informations d'observation, notamment l'objet, le télescope, le temps de pose et les
   commentaires successifs. Les dimensions et le codage des pixels sont recalculés à l'enregistrement.

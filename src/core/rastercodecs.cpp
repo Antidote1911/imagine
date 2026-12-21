@@ -5,6 +5,7 @@
 #include "number.h"
 
 #include "imagefile.h"
+#include "translate.h"
 
 #include <algorithm>
 #include <array>
@@ -1001,6 +1002,12 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
     case RasterFormat::Targa:
     case RasterFormat::Dds:
         sample = S::U8;
+        if (format == RasterFormat::Dds && (options.dds.compression == DdsCompression::Bc4 || options.dds.compression == DdsCompression::Bc5)) {
+            if (alpha || !image.extras.empty())
+                warn(translate("core", "Les formats DDS BC4 et BC5 ne conservent ni la transparence ni les couches alpha."));
+            alpha = false;
+            break;
+        }
         if (format == RasterFormat::Targa && gray && options.tgaBits != 0)
             warn("Un Targa de " + std::to_string(options.tgaBits) + " bits s'applique aux images RVB ; l'image en gris est écrite telle quelle.");
         if (format == RasterFormat::Targa && !gray && (options.tgaBits == 16 || options.tgaBits == 24)) {
@@ -1019,10 +1026,25 @@ std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& imag
             alpha = false;
             break;
         }
-        if (!gray && image.extras.size() == 1) {
+        if (format == RasterFormat::Dds && options.ddsAlpha >= 0) {
+            if (options.ddsAlpha == 0) break;
+            const size_t index = static_cast<size_t>(options.ddsAlpha - 1);
+            if (index >= image.extras.size()) {
+                error = translate("core", "La couche alpha choisie pour la texture DDS est introuvable.");
+                return {};
+            }
+            channel = &image.extras[index];
+        } else if (!gray && image.extras.size() == 1) {
             channel = &image.extras.front();
+        }
+        if (channel) {
+            if (channel->a.size() != image.pixels()) {
+                error = translate("core", "La couche alpha n’a pas les dimensions de l’image.");
+                return {};
+            }
             if (alpha) {
-                warn(format == RasterFormat::Targa ? "Transparence posée sur du blanc : la couche alpha est l'alpha du Targa." : "Transparence posée sur du blanc : la couche alpha est l'alpha de la texture.");
+                warn(format == RasterFormat::Targa ? "Transparence posée sur du blanc : la couche alpha est l'alpha du Targa." :
+                                                    translate("core", "La couche alpha choisie remplace la transparence de l’image, posée sur du blanc."));
                 matte = true;
             }
         } else if (image.extras.size() > 1) {

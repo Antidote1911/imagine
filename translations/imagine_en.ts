@@ -26975,6 +26975,22 @@ Do you want to continue?</translation>
 <context>
     <name>core</name>
     <message>
+        <source>Les formats DDS BC4 et BC5 ne conservent ni la transparence ni les couches alpha.</source>
+        <translation>DDS BC4 and BC5 discard transparency and alpha channels.</translation>
+    </message>
+    <message>
+        <source>La couche alpha choisie pour la texture DDS est introuvable.</source>
+        <translation>The selected alpha channel for the DDS texture is missing.</translation>
+    </message>
+    <message>
+        <source>La couche alpha n’a pas les dimensions de l’image.</source>
+        <translation>The alpha channel dimensions do not match the image.</translation>
+    </message>
+    <message>
+        <source>La couche alpha choisie remplace la transparence de l’image, posée sur du blanc.</source>
+        <translation>The image is composited over white and the selected alpha channel replaces its transparency.</translation>
+    </message>
+    <message>
         <source>Dimensions ou profondeur AVIF incorrectes.</source>
         <translation>Invalid AVIF dimensions or bit depth.</translation>
     </message>
@@ -30478,6 +30494,42 @@ Data points must be set before measurements can be recorded.</translation>
 </context>
 <context>
     <name>saveoptions</name>
+    <message>
+        <source>Source de l’alpha :</source>
+        <translation>Alpha Source:</translation>
+    </message>
+    <message>
+        <source>Transparence des calques</source>
+        <translation>Layer Transparency</translation>
+    </message>
+    <message>
+        <source>Alpha %1</source>
+        <translation>Alpha %1</translation>
+    </message>
+    <message>
+        <source>BC4 et BC5 ne conservent pas la transparence.</source>
+        <translation>BC4 and BC5 discard transparency.</translation>
+    </message>
+    <message>
+        <source>BC1 rend les pixels opaques ou transparents au seuil de 50 %.</source>
+        <translation>BC1 uses a 50% threshold for opaque or transparent pixels.</translation>
+    </message>
+    <message>
+        <source>BC2 conserve 16 niveaux d’opacité.</source>
+        <translation>BC2 preserves 16 levels of opacity.</translation>
+    </message>
+    <message>
+        <source>BC3 compresse les niveaux d’opacité par blocs de 4 × 4 pixels.</source>
+        <translation>BC3 compresses opacity levels in 4 × 4 pixel blocks.</translation>
+    </message>
+    <message>
+        <source>Sans compression, l’alpha est enregistré sur 8 bits.</source>
+        <translation>Uncompressed DDS saves 8-bit alpha.</translation>
+    </message>
+    <message>
+        <source>L’image est posée sur du blanc avant d’appliquer la couche alpha.</source>
+        <translation>The image is composited over white before applying the alpha channel.</translation>
+    </message>
     <message>
         <source>Faible</source>
         <translation>Low</translation>

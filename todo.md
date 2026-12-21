@@ -18,17 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.29.0](https://github.com/Antidote1911/imagine/releases/tag/v0.29.0)
-correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 50
+correspond à `50314c8` et inclut les travaux jusqu’à la série 45. Les séries 46 à 51
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Transparence DDS.**
+**Prochain point photo — JPEG XL.**
 
-- [ ] Vérifier séparément la transparence des calques et les couches alpha, du fichier non
-      compressé à BC3 et dans les mipmaps. Signaler les pertes en BC4 et BC5.
+- [ ] Lire et écrire les images fixes JPEG XL. Vérifier la profondeur, les gris, les couleurs,
+      la transparence et les profils avec un lecteur et un encodeur indépendants.
 
 ### Depuis la version 0.29.0
 
+- [x] Options DDS. Choisir la transparence des calques ou une couche alpha, même si le document
+      en contient plusieurs. Les couleurs invisibles ne créent plus de liseré dans les mipmaps.
 - [x] Enregistrer sous et Enregistrer une copie. Export AVIF en 8 ou 10 bits, qualité de 1 à
       100, transparence et profil ICC facultatif. Contrôles de compatibilité en série 50.
 - [x] Tables de correspondance des couleurs. Calcul en virgule flottante sur les calques
@@ -3782,6 +3784,19 @@ choix d’enregistrement. Un document de 16 ou 32 bits est ramené à 10 bits pa
 - Les boîtes d’options d’enregistrement utilisaient deux noms pour un même contexte de traduction.
   Le catalogue anglais emploie désormais le même nom que les boîtes.
 
+**Série 51.** Transparence DDS. Le choix initial suit PhotoCraft, qui privilégie la couche
+alpha si elle est seule dans une image en couleur. Imagine permet aussi de choisir la transparence
+des calques ou l’une des couches alpha. Les tons directs et le masque temporaire sont exclus.
+BC4 et BC5 signalent la perte de l’alpha. Les mipmaps en gris et en couleur pondèrent les
+composantes par l’opacité, à la différence de la moyenne simple de PhotoCraft.
+
+- Un damier de rouge opaque et de bleu transparent de 8 × 8 pixels donnait un dernier niveau violet
+  (128, 0, 128, 128). Il garde maintenant le rouge (255, 0, 0, 128).
+- Relecture indépendante avec Pillow de 20 fichiers, sans compression et en BC1, BC2 et BC3.
+  Les 2 132 pixels des 64 niveaux, de 1 à 17 pixels de côté, gardent la couleur visible et
+  l’opacité attendue compte tenu de la compression. Contrôles complémentaires en gris avec alpha,
+  sur une colonne seule et avec une couche manquante ou de taille incorrecte.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3900,7 +3915,7 @@ Points relevés dans les retours d'utilisateurs de PhotoCraft (étude du 10 déc
 - [ ] Stabilité : pas de régression d'une version à l'autre (tests à chaque fonction ajoutée)
 - [x] Export AVIF avec transparence et profil ICC, série 50.
 - [ ] Lecture et écriture JPEG XL
-- [ ] DDS avec transparence
+- [x] DDS avec transparence, choix de l’alpha et contrôle des mipmaps en série 51.
 
 ## 7. Écarts avec PhotoCraft
 

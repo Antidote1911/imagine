@@ -383,10 +383,11 @@ bool askTarga(QWidget* parent, const img::Document& doc, imageio::WriteOptions& 
 
 // ---------------------------------------------------------------- Options DDS
 
-bool askDds(QWidget* parent, imageio::WriteOptions& options)
+bool askDds(QWidget* parent, const img::Document& doc, imageio::WriteOptions& options)
 {
     QVBoxLayout* column = nullptr;
     std::unique_ptr<QDialog> dlg(makeDialog(parent, tr("Options DDS"), column));
+    column->setSizeConstraint(QLayout::SetFixedSize);
     // BC4 et BC5 complètent les formats de PhotoCraft.
     auto* compression = new QGroupBox(tr("Compression"));
     auto* compressionColumn = new QVBoxLayout(compression);
@@ -398,6 +399,42 @@ bool askDds(QWidget* parent, imageio::WriteOptions& options)
     auto* bc4 = radio(tr("BC4 (niveaux de gris)"), "ddsBc4", group, compressionColumn);
     auto* bc5 = radio(tr("BC5 (rouge et vert)"), "ddsBc5", group, compressionColumn);
     column->addWidget(compression);
+    auto* label = new QLabel(tr("Source de l’alpha :"));
+    auto* source = new QComboBox;
+    source->setObjectName(QStringLiteral("ddsAlpha"));
+    source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    source->setMinimumContentsLength(24);
+    source->addItem(tr("Transparence des calques"));
+    for (const auto& channel : doc.channels) {
+        if (channel.quickMask || channel.spot) continue;
+        source->addItem(channel.name.empty() ? tr("Alpha %1").arg(source->count()) : QString::fromStdString(channel.name));
+    }
+    if (source->count() == 2 && doc.color.format.colors() != 1) source->setCurrentIndex(1);
+    label->setBuddy(source);
+    column->addWidget(label);
+    column->addWidget(source);
+    auto* note = new QLabel;
+    note->setObjectName(QStringLiteral("ddsAlphaNote"));
+    note->setWordWrap(true);
+    note->setMinimumWidth(280);
+    column->addWidget(note);
+    const auto refresh = [=, dialog = dlg.get()] {
+        const bool alpha = !bc4->isChecked() && !bc5->isChecked();
+        label->setEnabled(alpha);
+        source->setEnabled(alpha && source->count() > 1);
+        if (!alpha) note->setText(tr("BC4 et BC5 ne conservent pas la transparence."));
+        else if (bc1->isChecked()) note->setText(tr("BC1 rend les pixels opaques ou transparents au seuil de 50 %."));
+        else if (bc2->isChecked()) note->setText(tr("BC2 conserve 16 niveaux d’opacité."));
+        else if (bc3->isChecked()) note->setText(tr("BC3 compresse les niveaux d’opacité par blocs de 4 × 4 pixels."));
+        else note->setText(tr("Sans compression, l’alpha est enregistré sur 8 bits."));
+        if (alpha && source->currentIndex() > 0)
+            note->setText(note->text() + QLatin1Char(' ') + tr("L’image est posée sur du blanc avant d’appliquer la couche alpha."));
+        note->setMinimumHeight(note->heightForWidth(note->minimumWidth()));
+        dialog->adjustSize();
+    };
+    QObject::connect(group, &QButtonGroup::buttonToggled, dlg.get(), [refresh](QAbstractButton*, bool checked) { if (checked) refresh(); });
+    QObject::connect(source, &QComboBox::currentIndexChanged, dlg.get(), refresh);
+    refresh();
     auto* mipmaps = new QCheckBox(tr("Générer les mipmaps"));
     mipmaps->setObjectName(QStringLiteral("ddsMipmaps"));
     column->addWidget(mipmaps);
@@ -406,6 +443,7 @@ bool askDds(QWidget* parent, imageio::WriteOptions& options)
     const auto kind = bc1->isChecked() ? C::Bc1 : bc2->isChecked() ? C::Bc2 : bc3->isChecked() ? C::Bc3 :
                       bc4->isChecked() ? C::Bc4 : bc5->isChecked() ? C::Bc5 : C::None;
     options.raster.dds = {kind, mipmaps->isChecked()};
+    options.raster.ddsAlpha = source->currentIndex();
     return true;
 }
 
@@ -445,7 +483,7 @@ bool ask(QWidget* parent, const img::Document& doc, const QString& suffix, int f
     case Kind::Avif: return askAvif(parent, doc, fallbackPercent, options);
     case Kind::Tiff: return askTiff(parent, doc, options);
     case Kind::Targa: return askTarga(parent, doc, options);
-    case Kind::Dds: return askDds(parent, options);
+    case Kind::Dds: return askDds(parent, doc, options);
     case Kind::None: break;
     }
     return true;

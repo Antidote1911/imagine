@@ -150,6 +150,8 @@ struct RasterWriteOptions {
     int tgaBits = 0;
     DdsOptions dds; // DDS : compression et mipmaps
     bool tgaRle = true;
+    // -1 : choix de PhotoCraft, 0 : transparence des calques, 1 et plus : rang dans les couches alpha.
+    int ddsAlpha = -1;
 };
 std::vector<uint8_t> encodeRasterFile(RasterFormat format, const FlatImage& image, std::string& error, std::vector<std::string>* warnings = nullptr,
                                       const RasterWriteOptions& options = {});

@@ -1236,6 +1236,24 @@ static void testRasterDds()
         const std::vector<uint8_t> file = encodeDds(src, {}, err);
         CHECK(decodeDds(file, t, err) && t.layout == l && t.data == src.data);
     }
+    // Un damier de rouge opaque et de bleu invisible reste rouge au dernier niveau. Les bords
+    // impairs participent à la moyenne, même pour une colonne unique.
+    for (const auto [w, h] : {std::pair{2, 2}, {3, 3}, {1, 3}, {8, 8}}) {
+        RasterImage src;
+        src.allocate(w, h, L::Rgba, RasterImage::Sample::U8);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                std::memcpy(&src.data[4 * (y * w + x)], (x + y) % 2 ? "\x00\x00\xff\x00" : "\xff\x00\x00\xff", 4);
+        const auto mips = encodeDds(src, {DdsCompression::None, true}, err);
+        const int expected = w == 1 ? 170 : w == 3 ? 142 : 128;
+        CHECK(mips.size() >= 132 && mips[mips.size() - 4] == 0 && mips[mips.size() - 2] == 255 && mips.back() == expected);
+    }
+    RasterImage grayAlpha{2, 1, L::GrayA, RasterImage::Sample::U8, {0, 64, 200, 192}};
+    const auto grayMips = encodeDds(grayAlpha, {DdsCompression::None, true}, err);
+    CHECK(grayMips.size() == 134 && grayMips[132] == 150 && grayMips[133] == 128);
+    grayAlpha.data = {12, 0, 150, 0};
+    const auto clear = encodeDds(grayAlpha, {DdsCompression::None, true}, err);
+    CHECK(clear.size() == 134 && !clear[132] && !clear[133]);
     // Par blocs : les dispositions de craft (BC1 à BC3 en RVBA, BC4 en gris, BC5 en RVB) et les dimensions gardées ;
     // les mips agrandissent le fichier sans changer le premier niveau
     const RasterImage flat = [] {
@@ -2350,6 +2368,47 @@ static void testSaveOptions()
         CHECK(dds.size() > 128 && std::memcmp(dds.data() + 84, "DXT1", 4) == 0 && dds[28] == 4); // 8, 4, 2 et 1 pixels
         const std::vector<uint8_t> plain = encodeRasterFile(RasterFormat::Dds, f, err);
         CHECK(plain.size() > 128 && std::memcmp(plain.data() + 84, "DXT1", 4) != 0 && plain[28] <= 1);
+    }
+    // La transparence du document ou une couche alpha nommée. BC4 et BC5 ne portent pas d'alpha.
+    {
+        using L = RasterImage::Layout;
+        FlatImage f;
+        f.allocate(4, 4, {ColorMode::Rgb, SampleType::U8});
+        f.alpha = true;
+        for (size_t i = 0; i < f.pixels(); ++i) std::memcpy(f.at(i), "\xc8\x64\x32\x80", 4);
+        f.extras.push_back({"A", std::vector<float>(f.pixels(), .2f)});
+        std::string err;
+        RasterImage t;
+        RasterWriteOptions o;
+        std::vector<std::string> notes;
+        const auto roundTrip = [&] {
+            notes.clear();
+            return decodeDds(encodeRasterFile(RasterFormat::Dds, f, err, &notes, o), t, err);
+        };
+        CHECK(roundTrip() && t.data[3] == 51 && t.data[0] == 227 && notes.size() == 1);
+        o.ddsAlpha = 0;
+        CHECK(roundTrip() && t.data[3] == 128 && t.data[0] == 200 && notes.empty());
+        f.extras.push_back({"B", std::vector<float>(f.pixels(), .8f)});
+        o.ddsAlpha = 2;
+        CHECK(roundTrip() && t.data[3] == 204);
+        for (auto c : {DdsCompression::Bc1, DdsCompression::Bc2, DdsCompression::Bc3}) {
+            o.dds.compression = c;
+            CHECK(roundTrip() && t.data[3] == (c == DdsCompression::Bc1 ? 255 : 204));
+            o.ddsAlpha = 1;
+            CHECK(roundTrip() && t.data[3] == (c == DdsCompression::Bc1 ? 0 : 51));
+            o.ddsAlpha = 2;
+        }
+        for (auto c : {DdsCompression::Bc4, DdsCompression::Bc5}) {
+            o.dds.compression = c;
+            CHECK(roundTrip() && notes.size() == 1 && notes[0].find("BC4") != std::string::npos);
+            CHECK(t.layout == (c == DdsCompression::Bc4 ? L::Gray : L::Rgb));
+            if (c == DdsCompression::Bc5) CHECK(t.data[0] == 200 && t.data[1] == 100);
+        }
+        o.dds.compression = DdsCompression::None;
+        f.extras.back().a.clear();
+        CHECK(encodeRasterFile(RasterFormat::Dds, f, err, nullptr, o).empty());
+        f.extras.pop_back();
+        CHECK(encodeRasterFile(RasterFormat::Dds, f, err, nullptr, o).empty());
     }
     // Options TIFF : la pyramide d'images, chaque niveau la moitié du précédent, jusqu'à 64 pixels
     {

@@ -1001,12 +1001,15 @@ void writeLevel(Store store, const std::vector<uint8_t>& pixels, size_t width, s
 }
 
 // Le niveau suivant : chaque pixel la moyenne des 2 × 2 pixels qu'il couvre, ou des 2 × 3, 3 × 2 ou 3 × 3 de la
-// dernière colonne et de la dernière ligne d'un niveau de taille impaire, pour ne perdre aucun pixel
+// dernière colonne et de la dernière ligne d'un niveau de taille impaire, pour ne perdre aucun pixel.
+// En gris + alpha ou RVBA, pondérer les couleurs par l'opacité pour éviter un liseré aux bords.
 std::vector<uint8_t> downsample(const std::vector<uint8_t>& src, std::pair<size_t, size_t> size, std::pair<size_t, size_t> next, size_t channels)
 {
     const auto [w, h] = size;
     const auto [nw, nh] = next;
     std::vector<uint8_t> dst(nw * nh * channels);
+    const bool alpha = channels == 2 || channels == 4;
+    const size_t colors = channels - alpha;
     const auto span = [](size_t i, size_t n, size_t s) {
         return std::pair<size_t, size_t>{2 * i, i + 1 == n ? (s > 0 ? s - 1 : 0) : 2 * i + 1};
     };
@@ -1014,15 +1017,21 @@ std::vector<uint8_t> downsample(const std::vector<uint8_t>& src, std::pair<size_
         const auto [y0, y1] = span(y, nh, h);
         for (size_t x = 0; x < nw; ++x) {
             const auto [x0, x1] = span(x, nw, w);
-            for (size_t c = 0; c < channels; ++c) {
-                uint32_t sum = 0, n = 0;
-                for (size_t sy = y0; sy <= y1; ++sy)
-                    for (size_t sx = x0; sx <= x1; ++sx) {
-                        const size_t i = (sy * w + sx) * channels + c;
-                        if (i < src.size()) sum += src[i], ++n;
-                    }
-                dst[(y * nw + x) * channels + c] = static_cast<uint8_t>((sum + n / 2) / std::max<uint32_t>(n, 1));
+            std::array<uint32_t, 3> sums{};
+            uint32_t weight = 0, count = 0;
+            for (size_t sy = y0; sy <= y1; ++sy) {
+                for (size_t sx = x0; sx <= x1; ++sx) {
+                    const auto* p = src.data() + (sy * w + sx) * channels;
+                    const uint32_t a = alpha ? p[colors] : 1;
+                    for (size_t c = 0; c < colors; ++c) sums[c] += p[c] * a;
+                    weight += a;
+                    ++count;
+                }
             }
+            auto* p = dst.data() + (y * nw + x) * channels;
+            if (weight)
+                for (size_t c = 0; c < colors; ++c) p[c] = static_cast<uint8_t>((sums[c] + weight / 2) / weight);
+            if (alpha) p[colors] = static_cast<uint8_t>((weight + count / 2) / count);
         }
     }
     return dst;

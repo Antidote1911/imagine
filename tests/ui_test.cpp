@@ -22094,6 +22094,58 @@ private slots:
         QVERIFY(!w.tools().symmetry);
     }
 
+    void saveDdsAlpha()
+    {
+        img::Document doc(4, 4);
+        doc.layer(doc.addLayer("Texture")).pixels.fillRect(doc.bounds(), {210, 80, 55, 96});
+        auto channel = [&](const char* name, uint8_t level) -> img::AlphaChannel& {
+            auto& c = doc.channels.emplace_back();
+            c.name = name;
+            c.plane.pixels.fillRect(doc.bounds(), {level, level, level, 255});
+            return c;
+        };
+        channel("Masque", 15).quickMask = true;
+        channel("Encre", 30).spot = true;
+        channel("Contour", 68);
+        imageio::WriteOptions options;
+        const auto choose = [&](int expected, int index) {
+            QTimer::singleShot(0, this, [=] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([dialog] { dialog->accept(); });
+                auto* combo = dialog->findChild<QComboBox*>(QStringLiteral("ddsAlpha"));
+                auto* note = dialog->findChild<QLabel*>(QStringLiteral("ddsAlphaNote"));
+                QVERIFY(combo && note && combo->isEnabled());
+                QCOMPARE(combo->currentIndex(), expected);
+                QCOMPARE(combo->itemText(1), QStringLiteral("Contour"));
+                QCOMPARE(combo->count(), index == 2 ? 3 : 2);
+                combo->setCurrentIndex(index);
+                dialog->findChild<QRadioButton*>(QStringLiteral("ddsBc5"))->click();
+                QVERIFY(!combo->isEnabled() && note->text().contains(QStringLiteral("BC5")));
+                dialog->findChild<QRadioButton*>(QStringLiteral("ddsBc3"))->click();
+                QVERIFY(combo->isEnabled() && note->text().contains(QStringLiteral("BC3")));
+                QCOMPARE(combo->currentIndex(), index);
+                if (index == 2) {
+                    QCOMPARE(combo->currentText(), QStringLiteral("Opacité"));
+                    if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
+                        dialog->grab().save(shots + QStringLiteral("/options-dds.png"));
+                }
+            });
+            QVERIFY(saveoptions::ask(nullptr, doc, QStringLiteral("dds"), 92, options));
+            QCOMPARE(options.raster.ddsAlpha, index);
+            QString error;
+            const auto file = imageio::write(doc, QStringLiteral("dds"), options, error);
+            QVERIFY2(!file.isEmpty(), qPrintable(error));
+            img::RasterImage back;
+            std::string why;
+            QVERIFY(img::decodeDds(std::vector<uint8_t>(file.begin(), file.end()), back, why));
+            QCOMPARE(back.data[3], index == 2 ? 204 : 96);
+        };
+        choose(1, 0);
+        channel("Opacité", 204);
+        choose(0, 2);
+    }
+
     void saveAvif()
     {
         const QString avif = QStringLiteral("avif");
