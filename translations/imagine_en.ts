@@ -19878,8 +19878,12 @@ Do you want to continue?</translation>
         <translation>%1 px = %2 %3</translation>
     </message>
     <message>
-        <source>Charger...</source>
-        <translation>Load...</translation>
+        <source>Enregistrer l’échelle prédéfinie…</source>
+        <translation>Save Scale Preset…</translation>
+    </message>
+    <message>
+        <source>Supprimer l’échelle prédéfinie…</source>
+        <translation>Delete Scale Preset…</translation>
     </message>
     <message>
         <source>Enregistrer le paramètre prédéfini...</source>

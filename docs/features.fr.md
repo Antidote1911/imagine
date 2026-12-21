@@ -267,7 +267,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pour affiner la mesure ou maintenez Maj pour un angle multiple de 45°. Échap annule le glisser en cours.
   Indiquez la longueur réelle et son unité, puis validez avec **OK**. La règle du document reste intacte.
 - Dans **Image › Analyse**, enregistrez une échelle ou un choix de points de données sous un nom.
-  Le menu des paramètres prédéfinis de chaque boîte permet de les retrouver dans les autres documents.
+  Pour le réutiliser dans un autre document, choisissez son nom directement sous
+  **Définir l’échelle de mesure** ou **Sélectionner des points de données**.
+  Ouvrez **Personnalisé…** pour modifier ou supprimer un préréglage.
   **Par défaut** rétablit une échelle de 1 pour 1 en pixels ou coche tous les points de données.
   **Annuler** laisse les mesures du document intactes. Les paramètres enregistrés restent disponibles.
 - Dans le Journal des mesures, sélectionnez les lignes à exporter ou laissez la sélection vide pour

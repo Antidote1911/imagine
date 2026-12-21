@@ -8,9 +8,18 @@
 #include <functional>
 #include <optional>
 
+class QAction;
 class CanvasWidget;
 class QDialog;
 class QWidget;
+
+// Les mêmes paramètres sont accessibles dans les sous-menus et dans les deux boîtes.
+using MeasurementPoints = std::array<bool, img::kDataPointCount>;
+void bindMeasurementPresets(QAction* customScale, QAction* customPoints,
+                            std::function<void(const img::MeasurementScale&)> applyScale,
+                            std::function<void(const MeasurementPoints&)> applyPoints);
+MeasurementPoints savedMeasurementPoints();
+void saveMeasurementPoints(const MeasurementPoints& points);
 
 // Image › Analyse › Définir l'échelle de mesure › Personnalisé…
 QDialog* measurementScaleDialog(CanvasWidget* canvas, std::function<void(const img::MeasurementScale&)> apply);

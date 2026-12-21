@@ -12120,7 +12120,24 @@ private slots:
                 box->button(button)->click();
             });
         };
-        const auto name = QStringLiteral("Éprouvette / 5");
+        const auto name = QStringLiteral("Éprouvette & règle / 5");
+        const auto menuFor = [](QAction* action) -> QMenu* {
+            for (auto* object : action->associatedObjects())
+                if (auto* menu = qobject_cast<QMenu*>(object)) return menu;
+            return nullptr;
+        };
+        const auto choices = [](QMenu* menu) {
+            emit menu->aboutToShow();
+            QList<QAction*> result;
+            for (auto* item : menu->actions())
+                if (item->objectName() == QLatin1String("analysisPreset")) result.append(item);
+            return result;
+        };
+        auto* scaleMenu = menuFor(scale);
+        auto* pointsMenu = menuFor(points);
+        QVERIFY(scaleMenu && pointsMenu);
+        QVERIFY(choices(scaleMenu).isEmpty());
+        QVERIFY(choices(pointsMenu).isEmpty());
         {
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             scale->trigger();
@@ -12152,6 +12169,16 @@ private slots:
         }
         QVERIFY(w.currentSession()->doc().scale.isDefault());
         QCOMPARE(settings.value(scaleKey).toList().size(), 1);
+        QCOMPARE(choices(scaleMenu).size(), 1);
+        const auto scales = choices(scaleMenu);
+        QCOMPARE(scales.size(), 1);
+        QCOMPARE(scales.front()->text(), QStringLiteral("Éprouvette && règle / 5"));
+        const int states = w.currentSession()->history().count();
+        scales.front()->trigger();
+        QCOMPARE(w.currentSession()->doc().scale, (img::MeasurementScale{75.5, 5, "mm"}));
+        QCOMPARE(w.currentSession()->history().count(), states + 1);
+        w.currentSession()->undo();
+        QVERIFY(w.currentSession()->doc().scale.isDefault());
         {
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             scale->trigger();
@@ -12180,6 +12207,8 @@ private slots:
             QCOMPARE(dlg->findChild<QDoubleSpinBox*>("measurementScalePixels")->value(), 75.5);
         }
         QVERIFY(settings.value(scaleKey).toList().isEmpty());
+        QVERIFY(choices(scaleMenu).isEmpty());
+        QVERIFY(scaleMenu->actions().contains(scale));
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
@@ -12198,10 +12227,20 @@ private slots:
         });
         points->trigger();
         QVERIFY(w.measurementLog().enabled(img::DataPoint::Area));
+        const auto pointSets = choices(pointsMenu);
+        QCOMPARE(pointSets.size(), 1);
+        pointSets.front()->trigger();
+        QVERIFY(!w.measurementLog().enabled(img::DataPoint::Area));
+        QVERIFY(!w.measurementLog().enabled(img::DataPoint::Count));
+        QVERIFY(w.measurementLog().enabled(img::DataPoint::Height));
+        QVERIFY(!settings.value(dataKey).toStringList().contains(QStringLiteral("area")));
         QTimer::singleShot(0, &w, [&] {
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
             auto* presets = dlg->findChild<QComboBox*>("dataPointsPreset");
+            QCOMPARE(presets->currentIndex(), 2);
+            presets->setCurrentIndex(0);
             presets->setCurrentIndex(2);
             dlg->accept();
             QCOMPARE(presets->currentText(), name);

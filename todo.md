@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Échelle de mesure.**
+**Prochain point photo — Fusion HDR Pro.**
 
-- [ ] Retrouver les paramètres enregistrés dans les sous-menus d’Analyse.
+- [ ] Prévisualiser la fusion pendant le réglage de la tonalité.
 
 ### Depuis la version 0.31.0
+
+- [x] Analyse. Appliquer une échelle ou un choix de points de données
+      enregistré directement depuis son sous-menu. Vérifications en série 90.
 
 - [x] Remplacement de couleur. Prélever sur l’image dès l’ouverture,
       ajouter ou retirer des échantillons et basculer temporairement
@@ -634,7 +637,8 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 - [x] Analyse. Enregistrer, réutiliser, remplacer et supprimer les paramètres prédéfinis
       de l’échelle de mesure et des points de données.
 - [x] Échelle de mesure. Mesurer une longueur directement sur l’image pendant que la boîte est ouverte.
-- [ ] Échelle de mesure. Le bouton Charger de la boîte reste grisé.
+- [x] Les sous-menus d’Analyse donnent accès aux préréglages enregistrés
+      de l’échelle de mesure et des points de données.
 - [ ] Le journal ne garde ses lignes que jusqu’à la fermeture d’Imagine. La taille du texte du marqueur
       d’échelle est convertie en pixels à la résolution du document, puis gardée telle quelle dans le calque de texte.
 - [x] Journal des mesures. Exporter toutes les lignes ou les lignes sélectionnées en texte tabulé ou en CSV.
@@ -4373,6 +4377,18 @@ couleurs le curseur, les touches temporaires et la prise sur la vignette.
 - Contrôle des couleurs d’origine sous l’aperçu et du rayon localisé.
   La validation produit une seule étape d’historique. Les tests de la
   pipette passent aussi sous X11 sur un écran virtuel.
+
+**Série 90.** Image › Analyse. Les sous-menus Définir l’échelle de mesure
+et Sélectionner des points de données affichent les préréglages à la suite
+des commandes fixes. Les boîtes et les sous-menus relisent les mêmes valeurs.
+
+- Contrôle dans Photoshop 28.1 sur une mire réglée à 100 pixels pour 2,5 mm.
+  La boîte propose l’enregistrement et la suppression de l’échelle. Le bouton
+  Charger, grisé dans Imagine, était absent de la boîte de référence.
+- Essais avec une échelle invalide, un nom comportant une esperluette et
+  une barre oblique, ouvertures répétées et suppression. Une seule étape
+  d’historique pour l’échelle, annulable. Le choix de points de données
+  reste actif à la réouverture de la boîte.
 
 ### PSD et PSB, ce qui reste
 

@@ -1477,13 +1477,7 @@ void MainWindow::createDocks()
         glyphsPanel_->addRecent(ch);
     });
     // Journal des mesures : panneau flottant, fermé par défaut ; il s'ouvre au premier enregistrement
-    {
-        QSettings settings;
-        const QStringList keys = settings.value(QStringLiteral("analysis/dataPoints")).toStringList();
-        if (settings.contains(QStringLiteral("analysis/dataPoints")))
-            for (int k = 0; k < img::kDataPointCount; ++k)
-                measureLog_.dataPoints[static_cast<size_t>(k)] = keys.contains(QLatin1String(img::dataPointKey(static_cast<img::DataPoint>(k))));
-    }
+    measureLog_.dataPoints = savedMeasurementPoints();
     measureLogPanel_ = new MeasurementLogPanel(&measureLog_);
     connect(measureLogPanel_, &MeasurementLogPanel::recordRequested, this, [this] { command(QStringLiteral("image.analysis.recordMeasurements"))->trigger(); });
     connect(measureLogPanel_, &MeasurementLogPanel::deleteRequested, this, [this](const std::vector<uint64_t>& ids) {
@@ -3478,11 +3472,7 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  scaleDialog_->activateWindow();
              }});
     h.insert(QStringLiteral("image.analysis.selectDataPoints"), {[this] {
-                 if (!askDataPoints(this, measureLog_.dataPoints)) return;
-                 QStringList keys;
-                 for (int k = 0; k < img::kDataPointCount; ++k)
-                     if (measureLog_.dataPoints[static_cast<size_t>(k)]) keys << QLatin1String(img::dataPointKey(static_cast<img::DataPoint>(k)));
-                 QSettings().setValue(QStringLiteral("analysis/dataPoints"), keys);
+                 if (askDataPoints(this, measureLog_.dataPoints)) saveMeasurementPoints(measureLog_.dataPoints);
              },
                                                               false});
     h.insert(QStringLiteral("image.analysis.recordMeasurements"), {[this] { recordMeasurements(); }});
@@ -4333,6 +4323,20 @@ void MainWindow::createMenus()
         composer->setCheckable(true);
         composer->setChecked(QSettings().value(QStringLiteral("type/middleEasternComposer"), false).toBool());
     }
+
+    bindMeasurementPresets(commands_.value(QStringLiteral("image.analysis.setMeasurementScale.custom")),
+                           commands_.value(QStringLiteral("image.analysis.selectDataPoints")),
+                           [this](const img::MeasurementScale& scale) {
+                               if (auto* session = idleSession()) {
+                                   if (scaleDialog_) scaleDialog_->reject();
+                                   session->setMeasurementScale(scale, tr("Échelle de mesure personnalisée"));
+                                   updateStatus();
+                               }
+                           },
+                           [this](const MeasurementPoints& points) {
+                               measureLog_.dataPoints = points;
+                               saveMeasurementPoints(points);
+                           });
 
     // Filtre : les modules externes en bas du menu
     if (QAction* last = commands_.value(QStringLiteral("filter.lastFilter")))
