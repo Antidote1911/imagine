@@ -2,7 +2,7 @@
 # Qt Advanced Docking System (corrigé dans prepare()), WAMR et PDFium (bibliothèque toute faite, empreinte fixée) sont
 # téléchargés comme sources : la construction n'accède pas au réseau.
 pkgname=imagine-git
-pkgver=0.34.0
+pkgver=0.35.0
 pkgrel=1
 pkgdesc="Layered image editor in C++ 20 and Qt 6, laid out like Photoshop"
 arch=('x86_64' 'aarch64')
