@@ -941,6 +941,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   les préréglages Photoshop (`.ahu`). Les six plages de teinte gardent leurs limites
   et leurs réglages. Cochez ou décochez **Redéfinir** pour retrouver les valeurs de
   chaque mode. Imagine enregistre la variante de 100 octets du format.
+- Dans **Noir et blanc**, choisissez parmi douze préréglages, dont Infrarouge,
+  Densité neutre et les filtres à contraste élevé. La roue dentée charge et
+  enregistre les fichiers Photoshop (`.blw`). Ils conservent les six coefficients
+  et la couleur de teinte RVB, même quand la case **Teinte** est décochée.
 - Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
   PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
   utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.

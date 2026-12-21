@@ -162,4 +162,47 @@ std::vector<uint8_t> writeAhu(const Adjustment& a)
     return *psd::writeAdjustment(a, {}).front().data;
 }
 
+// Un fichier BLW contient le descripteur du bloc « blwh ». Contrairement au
+// calque PSD, un préréglage incomplet ne doit pas remplacer les valeurs en cours.
+std::optional<Adjustment> readBlw(std::span<const uint8_t> bytes)
+{
+    if (bytes.size() > kMaxBlwBytes) return {};
+    try {
+        psd::Reader r(bytes);
+        auto d = psd::readVersioned(r);
+        if (!r.atEnd()) return {};
+        Adjustment a{.kind = Kind::BlackWhite};
+        constexpr std::array keys{"Rd  ", "Yllw", "Grn ", "Cyn ", "Bl  ", "Mgnt"};
+        for (size_t i = 0; i < keys.size(); ++i) {
+            const auto v = d.number(keys[i]);
+            if (!v || !(*v >= -200 && *v <= 300) || *v != std::round(*v)) return {};
+            a.bwWeights[i] = static_cast<float>(*v);
+        }
+        const auto* useTint = d.get("useTint");
+        if (!useTint || useTint->type != psd::Value::Type::Boolean) return {};
+        a.bwTint = d.flag("useTint", false);
+        const auto* color = d.obj("tintColor");
+        if (!color || color->classId != "RGBC") return {};
+        constexpr std::array channels{"Rd  ", "Grn ", "Bl  "};
+        for (size_t i = 0; i < channels.size(); ++i) {
+            const auto v = color->number(channels[i]);
+            if (!v || !(*v >= 0 && *v <= 255)) return {};
+            a.tintColor[i] = static_cast<float>(*v / 255.);
+        }
+        return a;
+    } catch (const psd::PsdError&) {
+        return {};
+    }
+}
+
+std::vector<uint8_t> writeBlw(const Adjustment& a)
+{
+    if (a.kind != Kind::BlackWhite) return {};
+    for (float v : a.bwWeights)
+        if (!(v >= -200 && v <= 300)) return {};
+    for (float v : a.tintColor)
+        if (!(v >= 0 && v <= 1)) return {};
+    return *psd::writeAdjustment(a, {}).front().data;
+}
+
 } // namespace img

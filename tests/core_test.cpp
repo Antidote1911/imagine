@@ -18555,6 +18555,27 @@ static void testAdjustmentPresets()
     }
     hue.ranges[2].bounds[1] = std::numeric_limits<float>::quiet_NaN();
     CHECK(img::writeAhu(hue).empty());
+
+    img::Adjustment bw{.kind = Kind::BlackWhite, .bwWeights = {-23, 167, 42, 19, 10, 102}, .bwTint = true, .tintColor = {.25f, .75f, .5f}};
+    const auto blw = img::writeBlw(bw);
+    CHECK(blw.size() == 294 && blw[3] == 16);
+    const auto tint = img::readBlw(blw);
+    CHECK(tint && tint->bwWeights == bw.bwWeights && tint->bwTint && tint->tintColor == bw.tintColor);
+    for (size_t size = 0; size < blw.size(); ++size) CHECK(!img::readBlw(std::span(blw).first(size)));
+    for (int i : {3, 26, 34, 128, 167}) {
+        auto wrong = blw;
+        wrong[i] = 123;
+        CHECK(!img::readBlw(wrong));
+    }
+    auto extra = blw;
+    extra.push_back(0);
+    CHECK(!img::readBlw(extra));
+    bw.bwTint = false;
+    bw.bwWeights = {-200, 300, -200, 300, -200, 300};
+    const auto gray = img::readBlw(img::writeBlw(bw));
+    CHECK(gray && !gray->bwTint && gray->bwWeights == bw.bwWeights && gray->tintColor == bw.tintColor);
+    bw.tintColor[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(img::writeBlw(bw).empty());
 }
 
 static void testLevelsFiles()

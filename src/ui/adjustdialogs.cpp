@@ -1282,14 +1282,6 @@ QComboBox* channelCombo(const Session* s, bool adjustmentLayer, Adjustment::Tone
     return c;
 }
 
-QComboBox* presetCombo()
-{
-    auto* preset = new QComboBox;
-    preset->addItems({QObject::tr("Par défaut"), QObject::tr("Personnalisé")});
-    preset->setEnabled(false); // paramètres prédéfinis : pas encore faits
-    return preset;
-}
-
 QSpinBox* levelField(int min, int max, int value)
 {
     auto* f = new QSpinBox;
@@ -2017,13 +2009,15 @@ bool runBlackWhite(QWidget* parent, Session* session)
 {
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Noir et blanc"));
     const AdjustDialog::Owner owner(dlg);
-    dlg.addRow(QObject::tr("Paramètre prédéfini :"), presetCombo());
-    const Adjustment defaults = dlg.start(Adjustment::Kind::BlackWhite);
+    auto* presets = new QWidget;
+    if (dlg.embedded()) dlg.addRow(presets);
+    else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
+    auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::BlackWhite));
     const QString names[6] = {QObject::tr("Rouges :"), QObject::tr("Jaunes :"), QObject::tr("Verts :"), QObject::tr("Cyans :"), QObject::tr("Bleus :"),
                               QObject::tr("Magentas :")};
     std::array<QDoubleSpinBox*, 6> weights{};
     for (int i = 0; i < 6; ++i) {
-        weights[i] = dlg.addSlider(names[i], -200, 300, defaults.bwWeights[i]);
+        weights[i] = dlg.addSlider(names[i], -200, 300, state->bwWeights[i]);
         weights[i]->setSuffix(QStringLiteral(" %"));
     }
     auto* tint = new QCheckBox(QObject::tr("Teinte"));
@@ -2033,7 +2027,18 @@ bool runBlackWhite(QWidget* parent, Session* session)
     const Shared<QDoubleSpinBox*> sat(nullptr);
     const Shared<ColorSwatch*> swatch(nullptr);
     const Shared<bool> syncing(false);
-    const QColor tintStart = QColor::fromRgbF(defaults.tintColor[0], defaults.tintColor[1], defaults.tintColor[2]);
+    auto* recorded = new QLineEdit;
+    recorded->setObjectName(QStringLiteral("bwRecorded"));
+    const auto record = [=] {
+        const QSignalBlocker block(recorded);
+        recorded->setText(QString::fromStdString(img::smartAdjustmentValue(*state)));
+    };
+    const auto edited = [=, &dlg] {
+        adjustmentpresets::edited(presets);
+        record();
+        dlg.changed();
+    };
+    const QColor tintStart = QColor::fromRgbF(state->tintColor[0], state->tintColor[1], state->tintColor[2]);
     swatch = new ColorSwatch(tintStart, [=, &dlg] {
         if (syncing || !hue.get()) return;
         syncing = true;
@@ -2041,7 +2046,8 @@ bool runBlackWhite(QWidget* parent, Session* session)
         hue->setValue(std::max(0, c.hsvHue()));
         sat->setValue(std::lround(c.hsvSaturationF() * 100));
         syncing = false;
-        dlg.changed();
+        state->tintColor = toFloats(swatch->color());
+        edited();
     });
     auto* tintRow = new QWidget;
     auto* tr = new QHBoxLayout(tintRow);
@@ -2057,8 +2063,10 @@ bool runBlackWhite(QWidget* parent, Session* session)
     const auto fromSliders = [=] {
         if (syncing) return;
         syncing = true;
-        swatch->setColor(QColor::fromHsvF(static_cast<float>(hue->value() / 360.0), static_cast<float>(sat->value() / 100.0), 0.882f));
+        swatch->setColorQuietly(QColor::fromHsvF(static_cast<float>(hue->value() / 360.0), static_cast<float>(sat->value() / 100.0), 0.882f));
         syncing = false;
+        state->tintColor = toFloats(swatch->color());
+        edited();
     };
     QObject::connect(hue.get(), &QDoubleSpinBox::valueChanged, &dlg, fromSliders);
     QObject::connect(sat.get(), &QDoubleSpinBox::valueChanged, &dlg, fromSliders);
@@ -2067,12 +2075,46 @@ bool runBlackWhite(QWidget* parent, Session* session)
         sat->setEnabled(on);
         swatch->setEnabled(on);
     };
-    tint->setChecked(defaults.bwTint);
-    enableTint(defaults.bwTint);
-    QObject::connect(tint, &QCheckBox::toggled, &dlg, [=, &dlg](bool on) {
+    tint->setChecked(state->bwTint);
+    enableTint(state->bwTint);
+    for (int i = 0; i < 6; ++i) {
+        QObject::connect(weights[i], &QDoubleSpinBox::valueChanged, &dlg, [=](double v) {
+            if (syncing) return;
+            state->bwWeights[i] = static_cast<float>(v);
+            edited();
+        });
+    }
+    QObject::connect(tint, &QCheckBox::toggled, &dlg, [=](bool on) {
         enableTint(on);
-        dlg.changed();
+        if (syncing) return;
+        state->bwTint = on;
+        edited();
     });
+    const auto apply = [=, &dlg](const Adjustment& a) {
+        syncing = true;
+        *state = a;
+        for (int i = 0; i < 6; ++i) weights[i]->setValue(a.bwWeights[i]);
+        tint->setChecked(a.bwTint);
+        const auto color = QColor::fromRgbF(a.tintColor[0], a.tintColor[1], a.tintColor[2]);
+        swatch->setColorQuietly(color);
+        hue->setValue(std::max(0, color.hsvHue()));
+        sat->setValue(std::lround(color.hsvSaturationF() * 100));
+        syncing = false;
+        record();
+        dlg.changed();
+    };
+    const auto current = [state] { return *state; };
+    adjustmentpresets::blackWhite(presets, current, apply);
+    // Les curseurs seuls ne conservent ni la valeur TSV ni les fractions de degré de la teinte.
+    recorded->setParent(&dlg);
+    recorded->hide();
+    QObject::connect(recorded, &QLineEdit::textChanged, &dlg, [=](const QString& text) {
+        const auto a = img::storedSmartAdjustment({text.toStdString()});
+        if (!a || a->kind != Adjustment::Kind::BlackWhite) return;
+        adjustmentpresets::edited(presets);
+        apply(*a);
+    });
+    record();
     // Auto (recherche de PhotoCraft) : d'après l'image sous le calque de réglage, ou les pixels du calque sur toute
     // la zone de travail (la sélection ne compte pas)
     auto* autoButton = new QPushButton(QObject::tr("Auto"));
@@ -2096,25 +2138,17 @@ bool runBlackWhite(QWidget* parent, Session* session)
             }
         }
         const auto w = img::autoBlackWhite(img::autoBlackWhiteSample(all.size(), [&](size_t i) { return all[i]; }));
-        for (int i = 0; i < 6; ++i) {
-            const QSignalBlocker block(weights[static_cast<size_t>(i)]);
-            weights[static_cast<size_t>(i)]->setValue(w[static_cast<size_t>(i)]);
-        }
-        dlg.changed();
+        syncing = true;
+        for (int i = 0; i < 6; ++i) weights[i]->setValue(w[static_cast<size_t>(i)]);
+        syncing = false;
+        for (int i = 0; i < 6; ++i) state->bwWeights[i] = static_cast<float>(weights[i]->value());
+        edited();
     });
     dlg.setReset([=] {
-        const Adjustment neutral;
-        for (int i = 0; i < 6; ++i) weights[i]->setValue(neutral.bwWeights[i]);
-        tint->setChecked(false);
-        swatch->setColor(QColor::fromRgbF(neutral.tintColor[0], neutral.tintColor[1], neutral.tintColor[2]));
+        apply(Adjustment{.kind = Adjustment::Kind::BlackWhite});
+        presets->findChild<QComboBox*>()->setCurrentIndex(0);
     });
-    dlg.setAdjustment([=] {
-        Adjustment a{.kind = Adjustment::Kind::BlackWhite};
-        for (int i = 0; i < 6; ++i) a.bwWeights[i] = static_cast<float>(weights[i]->value());
-        a.bwTint = tint->isChecked();
-        a.tintColor = toFloats(swatch->color());
-        return a;
-    });
+    dlg.setAdjustment(current);
     return dlg.run(QObject::tr("Noir et blanc"));
 }
 

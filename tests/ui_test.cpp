@@ -40625,10 +40625,11 @@ private slots:
         for (const auto& test : {
                  Case{Kind::ChannelMixer, "channelMixer/rgb", "mixerPreset", ".cha", "channelMixer", 4, 8},
                  Case{Kind::HueSaturation, "hueSaturation/presets", "huePreset", ".ahu", "hueSaturation", 3, 13},
+                 Case{Kind::BlackWhite, "blackWhite/presets", "bwPreset", ".blw", "blackWhite", 8, 14},
                  Case{Kind::Exposure, "exposure/presets", "exposurePreset", ".eap", "exposure", 3, 6},
                  Case{Kind::SelectiveColor, "selectiveColor/presets", "selectivePreset", ".asv", "selectiveColor", 4, 2}}) {
             const bool mixer = test.kind == Kind::ChannelMixer, selective = test.kind == Kind::SelectiveColor;
-            const bool hue = test.kind == Kind::HueSaturation;
+            const bool hue = test.kind == Kind::HueSaturation, bw = test.kind == Kind::BlackWhite;
             const auto key = QString::fromLatin1(test.key);
             const auto prefix = QString::fromLatin1(test.prefix);
             const auto ext = QString::fromLatin1(test.ext);
@@ -40664,6 +40665,12 @@ private slots:
                     a.ranges[5].saturation = 14;
                     return img::writeAhu(a);
                 }
+                if (bw) {
+                    a.bwWeights = {-23, 167, 42, 19, 10, 102};
+                    a.bwTint = true;
+                    a.tintColor = {.25f, .75f, .5f};
+                    return img::writeBlw(a);
+                }
                 return img::writeEap({.kind = Kind::Exposure, .exposure = -1.501f, .offset = .12503f, .gamma = 2.504f});
             };
             const auto raw = data();
@@ -40692,6 +40699,12 @@ private slots:
                     QVERIFY(dialog->findChild<QCheckBox*>("colorize")->isChecked());
                     QCOMPARE(fields[0]->value(), 215.);
                     QCOMPARE(fields[1]->value(), 25.);
+                } else if (bw) {
+                    names->setCurrentIndex(6);
+                    QCOMPARE(fields[0]->value(), -40.);
+                    QCOMPARE(fields[1]->value(), 235.);
+                    QCOMPARE(fields[5]->value(), -107.);
+                    QVERIFY(!fields[6]->isEnabled());
                 } else if (!selective) {
                     names->setCurrentIndex(1);
                     QCOMPARE(fields[0]->value(), mixer ? -70. : -1.);
@@ -40722,6 +40735,13 @@ private slots:
                     range->setCurrentIndex(1);
                     QCOMPARE(fields[0]->value(), -120.);
                     QCOMPARE(names->currentText(), QStringLiteral("Essai"));
+                } else if (bw) {
+                    QVERIFY(dialog->findChild<QCheckBox*>("tint")->isChecked());
+                    QCOMPARE(fields[0]->value(), -23.);
+                    QCOMPARE(fields[5]->value(), 102.);
+                    QVERIFY(fields[6]->isEnabled());
+                    QCOMPARE(fields[6]->value(), 150.);
+                    QCOMPARE(fields[7]->value(), 67.);
                 } else if (selective) {
                     QVERIFY(dialog->findChild<QRadioButton*>("absolute")->isChecked());
                     QCOMPARE(fields[0]->value(), -18.);
@@ -40743,6 +40763,13 @@ private slots:
                 remove->trigger();
                 QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
                 QVERIFY(!remove->isEnabled());
+                if (bw) {
+                    names->setCurrentIndex(0);
+                    QCOMPARE(fields[0]->value(), 40.);
+                    QVERIFY(!fields[6]->isEnabled());
+                    dialog->findChild<QPushButton*>("bwAuto")->click();
+                    QCOMPARE(names->currentText(), QStringLiteral("Personnalisé"));
+                }
             });
             command->trigger();
             QCOMPARE(session->render(), initial);

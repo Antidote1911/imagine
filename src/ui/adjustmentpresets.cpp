@@ -285,6 +285,35 @@ void hue(QWidget* row, Current current, Apply apply)
               [](const QByteArray& data) { return img::readAhu(asSpan(data)); }, true});
 }
 
+void blackWhite(QWidget* row, Current current, Apply apply)
+{
+    const auto encode = [](const Adjustment& a) { return bytes(img::writeBlw(a)); };
+    Adjustment a{.kind = Kind::BlackWhite};
+    Items items{{QObject::tr("Par défaut"), encode(a)}};
+    const auto add = [&](const QString& name, const std::array<float, 6>& weights) {
+        a.bwWeights = weights;
+        items.append({name, encode(a)});
+    };
+    add(QObject::tr("Filtre bleu"), {0, 0, 0, 110, 110, 110});
+    add(QObject::tr("Plus foncé"), {30, 50, 30, 50, 10, 70});
+    add(QObject::tr("Filtre vert"), {50, 120, 90, 50, 0, 0});
+    add(QObject::tr("Filtre bleu à contraste élevé"), {-50, -50, -50, 150, 150, 150});
+    add(QObject::tr("Filtre rouge à contraste élevé"), {120, 120, -10, -50, -50, 120});
+    add(QObject::tr("Infrarouge"), {-40, 235, 144, -68, -3, -107});
+    add(QObject::tr("Plus clair"), {50, 70, 50, 70, 30, 90});
+    add(QObject::tr("Noir maximum"), {0, 0, 0, 0, 0, 0});
+    add(QObject::tr("Blanc maximum"), {100, 100, 100, 100, 100, 100});
+    add(QObject::tr("Densité neutre"), {128, 128, 100, 100, 128, 100});
+    add(QObject::tr("Filtre rouge"), {120, 110, -10, -50, 0, 120});
+    add(QObject::tr("Filtre jaune"), {120, 110, 40, -30, 0, 70});
+    populate(row, current, apply, items,
+             {QStringLiteral("blackWhite/presets"), QStringLiteral("bwPreset"), QObject::tr("Paramètres prédéfinis de Noir et blanc"),
+              QStringLiteral("Noir et blanc.blw"), QObject::tr("Noir et blanc Photoshop (*.blw)"),
+              QObject::tr("Vérifiez les six coefficients et la couleur de teinte avant l’enregistrement."),
+              QObject::tr("Ce fichier de noir et blanc est invalide ou utilise une teinte non prise en charge."), img::kMaxBlwBytes, encode,
+              [](const QByteArray& data) { return img::readBlw(asSpan(data)); }});
+}
+
 void edited(QWidget* row)
 {
     if (auto* names = row->findChild<QComboBox*>()) names->setCurrentIndex(names->findData(QVariant()));

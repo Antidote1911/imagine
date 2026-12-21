@@ -25,9 +25,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Noir et blanc.**
+**Prochain point photo — Dernier filtre et Dispersion.**
 
-- [ ] Échanger les préréglages Photoshop `.blw` avec leurs six coefficients et la teinte.
+- [ ] Rouvrir Dispersion avec sa carte et ses réglages, même après fermeture de la source.
+
+### Depuis la version 0.33.0
+
+- [x] Noir et blanc. Douze préréglages et échange de fichiers Photoshop `.blw`.
+      Vérifications en série 108.
 
 ### Version 0.33.0
 
@@ -4661,6 +4666,18 @@ Dans les autres cas, la première est la table composite.
   Imagine lit cette variante avec les six pastilles et les sept emplacements
   vides observés. Il exporte la version courte et refuse les extensions
   inconnues.
+
+**Série 108.** Image › Réglages › Noir et blanc.
+
+- Les douze choix reprennent les coefficients des fichiers de Photoshop.
+  Charger et enregistrer un `.blw` conserve aussi la couleur de teinte RVB,
+  même si elle est désactivée. Les actions gardent la couleur exacte en plus
+  de la teinte et de la saturation affichées. Le bouton Auto met à jour les
+  six curseurs et passe à « Personnalisé ».
+- Les douze fichiers fournis avec Photoshop 28.1 et un mélange teinté de
+  contrôle conservent leurs coefficients et leur teinte à la précision des
+  flottants. Photoshop a rechargé puis réenregistré le réglage de contrôle.
+  Seuls le type de préréglage et le nom du fichier changent dans le descripteur.
 
 ### PSD et PSB, ce qui reste
 

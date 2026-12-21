@@ -19030,6 +19030,62 @@ Do you want to continue?</translation>
         <translation>This hue/saturation file is invalid or contains unsupported settings.</translation>
     </message>
     <message>
+        <source>Filtre bleu</source>
+        <translation>Blue Filter</translation>
+    </message>
+    <message>
+        <source>Filtre vert</source>
+        <translation>Green Filter</translation>
+    </message>
+    <message>
+        <source>Filtre bleu à contraste élevé</source>
+        <translation>High Contrast Blue Filter</translation>
+    </message>
+    <message>
+        <source>Filtre rouge à contraste élevé</source>
+        <translation>High Contrast Red Filter</translation>
+    </message>
+    <message>
+        <source>Infrarouge</source>
+        <translation>Infrared</translation>
+    </message>
+    <message>
+        <source>Noir maximum</source>
+        <translation>Maximum Black</translation>
+    </message>
+    <message>
+        <source>Blanc maximum</source>
+        <translation>Maximum White</translation>
+    </message>
+    <message>
+        <source>Densité neutre</source>
+        <translation>Neutral Density</translation>
+    </message>
+    <message>
+        <source>Filtre rouge</source>
+        <translation>Red Filter</translation>
+    </message>
+    <message>
+        <source>Filtre jaune</source>
+        <translation>Yellow Filter</translation>
+    </message>
+    <message>
+        <source>Paramètres prédéfinis de Noir et blanc</source>
+        <translation>Black &amp; White Presets</translation>
+    </message>
+    <message>
+        <source>Noir et blanc Photoshop (*.blw)</source>
+        <translation>Photoshop Black &amp; White (*.blw)</translation>
+    </message>
+    <message>
+        <source>Vérifiez les six coefficients et la couleur de teinte avant l’enregistrement.</source>
+        <translation>Check the six coefficients and tint color before saving.</translation>
+    </message>
+    <message>
+        <source>Ce fichier de noir et blanc est invalide ou utilise une teinte non prise en charge.</source>
+        <translation>This black and white file is invalid or uses an unsupported tint.</translation>
+    </message>
+    <message>
         <source>Paramètres prédéfinis de Niveaux</source>
         <translation>Levels Presets</translation>
     </message>
