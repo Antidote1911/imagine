@@ -20,11 +20,12 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 La [version stable 0.35.0](https://github.com/Antidote1911/imagine/releases/tag/v0.35.0)
 correspond à `2b6979b` et inclut les travaux jusqu’à la série 147.
 La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50877667440)
-a construit, testé et publié les paquets Linux et Windows.
+a construit, testé et publié les paquets Linux et Windows de cette version.
+La version 0.36.0 est préparée pour les séries 148 à 161.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-### Depuis la version 0.35.0
+### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
       et la déformation. Vérifications en série 161.
