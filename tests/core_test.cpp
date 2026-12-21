@@ -4735,6 +4735,15 @@ static void testFocusArea()
                 out[static_cast<size_t>(y) * r.w + x] = {p[0], p[1], p[2], 1};
             }
     };
+    int calls = 0;
+    const FocusAnalysis analysis([&](Rect r, auto& out) { ++calls; sampler(r, out); }, w, h);
+    CHECK(calls == 1 && analysis.suggestedNoise() < .001f);
+    const float range = analysis.suggestedRange(analysis.suggestedNoise());
+    CHECK(range > .15f && range < .45f);
+    const auto automatic = analysis.coverage(range, analysis.suggestedNoise());
+    CHECK(automatic.size() == px.size() && automatic[50 * w + 30] == 255 && automatic[50 * w + 130] == 0);
+    const auto manual = analysis.coverage(.5f, 0);
+    CHECK(calls == 1 && manual.size() == px.size());
     const auto region = focusArea(sampler, w, h, 0.5f, 0);
     CHECK(region.has_value());
     if (region) {
@@ -4744,11 +4753,34 @@ static void testFocusArea()
         };
         CHECK(at(30, 50) == 255 && at(130, 50) == 0);
         CHECK(region->bounds.right() < w * 3 / 4);
+        if (manual.size() == px.size())
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) CHECK(manual[size_t(y) * w + x] == at(x, y));
+    }
+    // Deux intensités de grain reproductibles sur la même scène.
+    uint32_t seed = 193;
+    float previous = 0;
+    const auto clean = px;
+    for (float amplitude : {.018f, .08f}) {
+        for (size_t i = 0; i < px.size(); ++i) {
+            seed = 1664525u * seed + 1013904223u;
+            const float v = clean[i][0] + amplitude * (float(seed >> 16) / 32768.f - 1);
+            px[i] = {v, v, v};
+        }
+        const FocusAnalysis noisy(sampler, w, h);
+        const float noise = noisy.suggestedNoise();
+        CHECK(noise > previous + .02f && noise < .5f);
+        const auto mask = noisy.coverage(noisy.suggestedRange(noise), noise);
+        CHECK(mask.size() == px.size() && mask[50 * w + 30] == 255 && mask[50 * w + 130] == 0);
+        previous = noise;
     }
     // Une image uniforme n'a rien de net
-    std::vector<std::array<float, 3>> flat(px.size(), {0.5f, 0.5f, 0.5f});
     const QuickSampler flatSampler = [&](Rect r, std::vector<std::array<float, 4>>& out) { out.assign(static_cast<size_t>(r.w) * r.h, {0.5f, 0.5f, 0.5f, 1}); };
     CHECK(!focusArea(flatSampler, w, h, 0.5f, 0.3f));
+    const FocusAnalysis flat(flatSampler, w, h);
+    CHECK(flat.suggestedNoise() == 0 && flat.suggestedRange(0) == .5f && flat.coverage(.5f, 0).empty());
+    CHECK(FocusAnalysis(flatSampler, 3, 10).coverage(.5f, 0).empty());
+    CHECK(focusSharpness({}, 0, 0, 0).empty());
 }
 
 static void testLiquify()

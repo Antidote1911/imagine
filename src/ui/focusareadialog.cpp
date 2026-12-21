@@ -4,6 +4,7 @@
 #include "core/colormanage.h"
 #include "core/geometry.h"
 #include "core/layermask.h"
+#include "core/objectselect.h"
 #include "core/refineedge.h"
 #include "core/selectmodify.h"
 #include "icons.h"
@@ -26,6 +27,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -227,6 +229,7 @@ void MainWindow::focusArea()
     const img::Mask before = s->doc().selection();
     const int width = s->doc().width(), height = s->doc().height();
     FocusPreview renderer(s->doc());
+    std::optional<img::FocusAnalysis> analysis;
     img::Mask detected, painted, result;
     std::vector<img::SelectionEdit> strokes;
     const auto display = [&] {
@@ -252,9 +255,18 @@ void MainWindow::focusArea()
     };
     const auto compute = [&] {
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        detected = s->focusAreaMask(static_cast<float>((rangeAuto->isChecked() ? 3.75 : range->value()) / 7.5),
-                                    static_cast<float>(noiseAuto->isChecked() ? 0.0 : noise->value()), false)
-                       .value_or(img::Mask(width, height));
+        if (!analysis) analysis.emplace(smartSampler(s->doc(), true), width, height);
+        const QSignalBlocker blockRange(range), blockNoise(noise);
+        if (noiseAuto->isChecked()) noise->setValue(analysis->suggestedNoise());
+        const float level = float(noise->value());
+        // Dans la boîte, augmenter la valeur resserre la sélection. Zéro prend toute l'image.
+        if (rangeAuto->isChecked()) range->setValue(std::max(.01, 7.5 * (1. - analysis->suggestedRange(level))));
+        if (range->value() == 0) {
+            detected = img::Mask::all(width, height);
+        } else {
+            const auto data = analysis->coverage(float(1. - range->value() / 7.5), level);
+            detected = data.empty() ? img::Mask(width, height) : img::Mask::fromBytes(width, height, data.data(), width);
+        }
         QApplication::restoreOverrideCursor();
         replay();
     };

@@ -562,7 +562,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Select › Select and Mask… (`Ctrl+Alt+R`): Photoshop's workspace on the selection or the layer mask, with Quick Selection, Refine Edge Brush, Brush, Object Selection, Lasso and Polygonal Lasso, Select Subject; seven views (Onion Skin, Marching Ants, Overlay, On Black, On White, Black & White, On Layers), Show Edge and Show Original; Radius, Smart Radius, Smooth, Feather, Contrast, Shift Edge, Decontaminate Colors; output to the selection, the layer mask, a new layer or a new document, with or without a mask; its own undo and Remember Settings (PhotoCraft's algorithms)
   The preview updates in the background while you refine the edge. Turn on **High Quality Preview** to see
   it at full resolution. Edits and final output always use the full resolution.
-- Select › Focus Area… detects sharp areas in the merged image using PhotoCraft’s method.
+- Select › Focus Area… detects sharp areas in the merged image. The two Auto options estimate noise
+  in areas with little texture and set the in-focus range after accounting for that noise.
+  Uncheck either option to fine-tune its suggested value. Set In-Focus Range to zero to select
+  the entire image. Increase it to keep only the sharpest areas.
   Choose Onion Skin (V), Marching Ants (M), Overlay (O), On Black (A), On White (T), Black & White (K)
   or On Layers (Y). With Preview enabled, use + or − to paint directly on the mask. Alt reverses
   the brush and Ctrl+Z undoes the last stroke. Changing In-Focus Range or Image Noise Level keeps

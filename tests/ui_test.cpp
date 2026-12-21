@@ -20745,9 +20745,30 @@ private slots:
                 if (!d || d->objectName() != QLatin1String("focusAreaDialog")) return;
                 timer->stop();
                 timer->deleteLater();
+                const auto close = qScopeGuard([&] { if (d->isVisible()) d->reject(); });
                 // Aperçu : la zone est déjà montrée en sélection
                 QVERIFY(s->doc().selection().at(30, 50) == 255);
                 QVERIFY(s->doc().selection().at(130, 50) == 0);
+                auto* range = d->findChild<QDoubleSpinBox*>("focusAreaRange");
+                auto* automatic = d->findChild<QCheckBox*>("focusAreaRangeAuto");
+                auto* noise = d->findChild<QDoubleSpinBox*>("focusAreaNoise");
+                auto* noiseAuto = d->findChild<QCheckBox*>("focusAreaNoiseAuto");
+                QVERIFY(range && automatic && noise && noiseAuto);
+                QVERIFY(automatic->isChecked() && noiseAuto->isChecked());
+                const double suggested = range->value();
+                QVERIFY(suggested > 4 && suggested < 7.5);
+                automatic->setChecked(false);
+                QCOMPARE(range->value(), suggested);
+                range->setValue(0);
+                QCOMPARE(s->doc().selection().at(130, 50), 255);
+                noiseAuto->setChecked(false);
+                noise->setValue(.8);
+                QCOMPARE(s->doc().selection().at(130, 50), 255);
+                automatic->setChecked(true);
+                QCOMPARE(s->doc().selection().at(130, 50), 0);
+                noiseAuto->setChecked(true);
+                QCOMPARE(noise->value(), 0.);
+                QCOMPARE(range->value(), suggested);
                 d->findChild<QComboBox*>(QStringLiteral("focusAreaOutput"))->setCurrentIndex(output);
                 if (const char* dir = std::getenv("IMAGINE_CAPTURES"); dir && output == 0) d->grab().save(QStringLiteral("%1/zone-mise-au-point.png").arg(QLatin1String(dir)));
                 accept ? d->accept() : d->reject();
@@ -20810,6 +20831,10 @@ private slots:
                 auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dlg);
                 const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+                // Le minuteur peut expirer pendant le calcul, avant l'exposition de la boîte.
+                QVERIFY(QTest::qWaitForWindowExposed(dlg));
+                dlg->activateWindow();
+                QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(dlg));
                 // Le scénario précédent peut avoir mémorisé une sortie vers un nouveau document.
                 auto* output = dlg->findChild<QComboBox*>("focusAreaOutput");
                 QVERIFY(output);

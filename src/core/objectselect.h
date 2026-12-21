@@ -44,6 +44,21 @@ std::optional<QuickRegion> selectSubject(const QuickSampler& sampler, int width,
 // est lissé par un filtre guidé sur l'image (He, Sun et Tang 2010) pour suivre les bords, nettoyé, puis agrandi avec
 // un bord doux
 std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int height, float range, float noise);
+// Une seule analyse de l'image fusionnée, réutilisée par les deux réglages de la boîte.
+// La couverture est aux dimensions du document, ou vide si aucune zone n'est nette.
+class FocusAnalysis {
+public:
+    FocusAnalysis(const QuickSampler& sampler, int width, int height);
+    float suggestedNoise() const { return noise_; }
+    float suggestedRange(float noise) const;
+    std::vector<uint8_t> coverage(float range, float noise) const;
+
+private:
+    int width_, height_, w_ = 0, h_ = 0, step_ = 1;
+    std::vector<std::array<float, 3>> pixels_;
+    std::vector<float> energy_;
+    float noise_ = 0;
+};
 // Netteté normalisée (0 à 1) de chaque pixel d'une image RVB (0 à 1), pour les tests
 std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, int w, int h, float noise);
 // Sélection › Ciel (crates/algo/src/segment/sky.rs de PhotoCraft, sans modèle appris) : vraisemblance de ciel par

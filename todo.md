@@ -18,16 +18,19 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 68
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 69
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Zone de mise au point.**
+**Prochain point photo — Remplissage d’après le contenu.**
 
-- [ ] Estimer automatiquement le bruit et la plage de netteté sur l’image
-      fusionnée. Conserver les retouches au pinceau quand ces réglages changent.
+- [ ] Afficher la progression du calcul et interrompre rapidement l’aperçu
+      quand les paramètres changent.
 
 ### Depuis la version 0.30.0
+
+- [x] Sélection › Zone de mise au point. Plage et bruit automatiques, avec
+      réutilisation de la mesure de netteté. Vérifications en série 69.
 
 - [x] Fichier › Automatisation › Correction de l’objectif. Choix d’un profil
       Lensfun et adaptation aux EXIF de chaque fichier. Vérifications en série 68.
@@ -504,11 +507,11 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       texture, croissance depuis le haut, mélange de gaussiennes, filtre guidé), toujours sur l'image fusionnée
 - [x] Zone de mise au point. Sept affichages, raccourcis et pinceaux d’ajout et de soustraction sur l’image.
       Les retouches survivent au changement de plage et de bruit. Annulation locale et effacement des traits.
-- [ ] Zone de mise au point : calcul de PhotoCraft (énergie du laplacien, filtre guidé), toujours sur l'image
-      fusionnée. Les pinceaux retouchent directement le masque. « Sélectionner et masquer... » sélectionne la zone puis
-      ouvre l'espace de travail, comme dans Photoshop. « Auto » prend le
-      milieu de la plage (3,75) et un bruit nul, sans l'estimation de Photoshop ; la plage du bruit (0 à 1) n'est
-      pas mesurée sur Photoshop. « Adoucir le contour » est un contour progressif d'un pixel
+- [x] Zone de mise au point. Estimation du bruit et de la plage sur l’image fusionnée.
+      La plage à zéro sélectionne toute l’image. L’augmenter resserre la sélection.
+      « Sélectionner et masquer… » ouvre l’espace de travail sur le résultat.
+- [ ] Comparer les réglages automatiques et l’échelle du bruit avec Photoshop.
+      « Adoucir le contour » est un contour progressif d’un pixel.
 - [ ] Sélectionner et masquer. « Améliorer les cheveux » et « Sensible aux objets » sont présents et grisés.
       La détection des cheveux et la segmentation par modèle sont aussi absentes de PhotoCraft.
 - [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
@@ -4081,6 +4084,18 @@ ou la correspondance par focale restent disponibles.
 - Un zoom synthétique corrige deux grilles du même dossier. L’image sans EXIF
   prend la première focale et celle dont les EXIF indiquent 16 mm retrouve
   exactement les pixels prévus pour la mesure à cette focale.
+
+**Série 69.** Zone de mise au point. Les deux cases Auto affichent les
+valeurs estimées et peuvent être désactivées séparément. Le bruit est estimé
+sur les plages peu texturées. Après soustraction du bruit, un seuil d’Otsu
+sépare les valeurs de netteté en deux groupes dont on prend le milieu des moyennes.
+
+- Les tests comparent le masque en réglage manuel, le damier sur fond lisse,
+  deux niveaux de grain, un aplat et une image trop petite. Les changements
+  de réglages conservent les retouches au pinceau.
+- Sur 15 scènes synthétiques de 349 × 207 à 3 043 × 2 097, changer la plage
+  ne relit aucun pixel du document. La petite mire très bruitée reste difficile
+  à séparer du fond. Aucun étalonnage sur les valeurs de Photoshop.
 
 ### PSD et PSB, ce qui reste
 

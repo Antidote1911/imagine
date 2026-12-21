@@ -1823,8 +1823,47 @@ std::vector<float> subjectSaliency(const std::vector<std::array<float, 3>>& px, 
     return saliency({w, h, px, std::vector<float>(px.size(), 1)});
 }
 
-std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, int w, int h, float noise)
+namespace {
+// Niveau de bruit dans les parties les moins texturées. Les différences
+// diagonales 2 × 2 annulent les aplats et les rampes horizontales ou verticales.
+// Leur médiane absolue donne l'écart type d'un bruit gaussien (MAD).
+float focusNoise(const std::vector<float>& luma, int w, int h, float p99)
 {
+    std::vector<float> patches;
+    std::array<float, 16 * 16> values;
+    for (int by = 0; by + 1 < h; by += 16) {
+        for (int bx = 0; bx + 1 < w; bx += 16) {
+            int n = 0;
+            for (int y = by; y < std::min(h - 1, by + 16); ++y) {
+                for (int x = bx; x < std::min(w - 1, bx + 16); ++x) {
+                    const auto i = size_t(y) * w + x;
+                    values[n++] = std::abs((luma[i] - luma[i + 1]) - (luma[i + w] - luma[i + w + 1]));
+                }
+            }
+            if (n < 16) continue;
+            std::nth_element(values.begin(), values.begin() + n / 2, values.begin() + n);
+            patches.push_back(values[n / 2]);
+        }
+    }
+    if (patches.empty()) return 0;
+    const auto q = patches.begin() + std::ptrdiff_t(patches.size() / 4);
+    std::nth_element(patches.begin(), q, patches.end());
+    const float sigma = *q / (2 * .67448975f);
+    // Chaque dérivée seconde a une variance de 6 σ². L'énergie de netteté
+    // additionne leurs valeurs absolues, puis se rapporte au 99e centile.
+    const float mean = 2 * std::sqrt(12.f / std::numbers::pi_v<float>) * sigma;
+    return std::clamp(2 * mean / p99, 0.f, 1.f);
+}
+
+float subtractNoise(float sharpness, float noise)
+{
+    const float floor = .5f * std::clamp(noise, 0.f, 1.f);
+    return std::max(sharpness - floor, 0.f) / (1 - floor);
+}
+
+std::vector<float> focusEnergy(const std::vector<Rgb>& px, int w, int h, float* estimatedNoise)
+{
+    if (w <= 0 || h <= 0 || px.size() != size_t(w) * h) return {};
     std::vector<float> y(px.size());
     for (size_t i = 0; i < px.size(); ++i) y[i] = 0.299f * px[i][0] + 0.587f * px[i][1] + 0.114f * px[i][2];
     const auto at = [&](int x, int yy) { return y[static_cast<size_t>(yy) * w + x]; };
@@ -1836,41 +1875,73 @@ std::vector<float> focusSharpness(const std::vector<std::array<float, 3>>& px, i
                                                    std::abs(2 * c - at(x, std::max(yy - 1, 0)) - at(x, std::min(yy + 1, h - 1)));
         }
     const int r = std::max(std::min(w, h) / 60, 3);
-    const std::vector<float> e = boxMean(lap, w, h, r);
+    std::vector<float> e = boxMean(lap, w, h, r);
     std::vector<float> sorted = e;
     const size_t k = std::min(static_cast<size_t>(static_cast<float>(sorted.size()) * 0.99f), sorted.size() - 1);
     std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k), sorted.end());
     const float p99 = std::max(sorted[k], 1e-6f);
-    const float floor = std::clamp(noise, 0.0f, 1.0f) * 0.5f;
-    std::vector<float> out(e.size());
-    for (size_t i = 0; i < e.size(); ++i) out[i] = std::max(std::min(e[i] / p99, 1.0f) - floor, 0.0f) / std::max(1.0f - floor, 1e-3f);
-    return out;
+    if (estimatedNoise) *estimatedNoise = focusNoise(y, w, h, p99);
+    for (auto& v : e) v = std::clamp(v / p99, 0.f, 1.f);
+    return e;
+}
+} // namespace
+
+std::vector<float> focusSharpness(const std::vector<Rgb>& px, int w, int h, float noise)
+{
+    auto values = focusEnergy(px, w, h, nullptr);
+    for (auto& v : values) v = subtractNoise(v, noise);
+    return values;
 }
 
-std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int height, float range, float noise)
+FocusAnalysis::FocusAnalysis(const QuickSampler& sampler, int width, int height) : width_(width), height_(height)
 {
+    if (width < 4 || height < 4) return;
     const Rect canvas{0, 0, width, height};
-    if (width < 4 || height < 4) return std::nullopt;
-    const int step = scaleFor(canvas, 1'000'000);
-    const Work img = sample(sampler, canvas, step);
-    const int w = img.w, h = img.h;
-    const std::vector<float> s = focusSharpness(img.px, w, h, noise);
+    step_ = scaleFor(canvas, 1'000'000);
+    Work img = sample(sampler, canvas, step_);
+    w_ = img.w;
+    h_ = img.h;
+    pixels_ = std::move(img.px);
+    energy_ = focusEnergy(pixels_, w_, h_, &noise_);
+}
+
+float FocusAnalysis::suggestedRange(float noise) const
+{
+    if (energy_.empty()) return .5f;
+    std::vector<float> values = energy_;
+    for (auto& v : values) v = subtractNoise(v, noise);
+    // Séparer le fond du sujet par Otsu et prendre le milieu des deux moyennes.
+    // Deux groupes très éloignés peuvent avoir toute une plage de seuils équivalents.
+    const float split = otsu(values);
+    double low = 0, high = 0;
+    size_t n = 0;
+    for (float v : values) {
+        if (v < split) { low += v; ++n; }
+        else high += v;
+    }
+    if (!n || n == values.size()) return .5f;
+    const double midpoint = (low / double(n) + high / double(values.size() - n)) * .5;
+    return 1.f - std::sqrt(std::clamp((float(midpoint) - .05f) / .9f, 0.f, 1.f));
+}
+
+std::vector<uint8_t> FocusAnalysis::coverage(float range, float noise) const
+{
+    if (energy_.empty()) return {};
+    const int w = w_, h = h_, width = width_, height = height_;
     const float t = 0.05f + 0.9f * std::pow(1.0f - std::clamp(range, 0.0f, 1.0f), 2.0f);
-    std::vector<float> bin(s.size());
-    for (size_t i = 0; i < s.size(); ++i) bin[i] = s[i] >= t ? 1.0f : 0.0f;
+    std::vector<float> bin(energy_.size());
+    for (size_t i = 0; i < bin.size(); ++i) bin[i] = subtractNoise(energy_[i], noise) >= t ? 1.f : 0.f;
     const int r = std::max(std::min(w, h) / 50, 2);
-    const std::vector<float> smooth = guidedFilterColor(img.px, w, h, bin, r, 1e-2f);
+    const std::vector<float> smooth = guidedFilterColor(pixels_, w, h, bin, r, 1e-2f);
     std::vector<bool> mask(smooth.size());
     for (size_t i = 0; i < smooth.size(); ++i) mask[i] = smooth[i] >= 0.5f;
     mask = cleanMaskHoles(mask, w, h, 0.05f, 0.02f);
-    if (std::none_of(mask.begin(), mask.end(), [](bool v) { return v; })) return std::nullopt;
+    if (std::none_of(mask.begin(), mask.end(), [](bool v) { return v; })) return {};
     // Agrandissement doux : champ bilinéaire, raidi à environ un pixel de travail de transition
     std::vector<float> field(smooth.size());
     for (size_t i = 0; i < smooth.size(); ++i) field[i] = mask[i] ? std::clamp(smooth[i], 0.5f, 1.0f) : std::clamp(smooth[i], 0.0f, 0.5f);
-    QuickRegion out;
-    out.bounds = canvas;
-    out.coverage.assign(static_cast<size_t>(width) * height, 0);
-    const float st = static_cast<float>(step);
+    std::vector<uint8_t> out(static_cast<size_t>(width) * height);
+    const float st = static_cast<float>(step_);
     parallelFor(static_cast<size_t>(height), [&](size_t yy) {
         const float fy = std::clamp((static_cast<float>(yy) + 0.5f) / st - 0.5f, 0.0f, static_cast<float>(h - 1));
         const int y0 = static_cast<int>(fy);
@@ -1884,11 +1955,18 @@ std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int
             const auto f = [&](int x, int y) { return field[static_cast<size_t>(y) * w + x]; };
             const float top = f(x0, y0) * (1 - tx) + f(x1, y0) * tx, bot = f(x0, y1) * (1 - tx) + f(x1, y1) * tx;
             const float v = top * (1 - ty) + bot * ty;
-            out.coverage[yy * static_cast<size_t>(width) + static_cast<size_t>(xx)] =
+            out[yy * static_cast<size_t>(width) + static_cast<size_t>(xx)] =
                 static_cast<uint8_t>(std::lround(std::clamp((v - 0.5f) * 3.0f + 0.5f, 0.0f, 1.0f) * 255.0f));
         }
     });
-    return trimRegion(std::move(out));
+    return out;
+}
+
+std::optional<QuickRegion> focusArea(const QuickSampler& sampler, int width, int height, float range, float noise)
+{
+    auto data = FocusAnalysis(sampler, width, height).coverage(range, noise);
+    if (data.empty()) return std::nullopt;
+    return trimRegion({{0, 0, width, height}, std::move(data)});
 }
 
 namespace {

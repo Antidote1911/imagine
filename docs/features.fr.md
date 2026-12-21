@@ -612,8 +612,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Sélection › Sélectionner et masquer… (`Ctrl+Alt+R`) : l'espace de travail de Photoshop sur la sélection ou le masque de fusion, avec Sélection rapide, Pinceau Améliorer le contour, Pinceau, Sélection d'objet, Lasso et Lasso polygonal, Sélectionner un sujet ; sept affichages (Pelure d'oignon, Tracés de sélection, Incrustation, Sur fond noir, Sur fond blanc, Noir et blanc, Sur les calques), Afficher le contour et Afficher l'original ; Rayon, Rayon dynamique, Lisser, Contour progressif, Contraste, Décaler le contour, Décontaminer les couleurs ; sortie vers la sélection, le masque de fusion, un nouveau calque ou un nouveau document, avec ou sans masque ; son propre historique et Mémoriser les paramètres (calculs de PhotoCraft)
   L’aperçu se calcule en arrière-plan pendant que vous ajustez le contour. **Aperçu haute qualité** affiche
   le résultat à pleine résolution. Les retouches et la sortie finale utilisent toujours la pleine résolution.
-- Sélection › Zone de mise au point… détecte les parties nettes de l’image fusionnée avec la méthode
-  de PhotoCraft. Choisissez Pellicule (V), Fourmis en marche (M), Incrustation (O), Sur noir (A),
+- Sélection › Zone de mise au point… détecte les parties nettes de l’image fusionnée.
+  Les deux cases Auto estiment le bruit dans les zones peu texturées et la plage de netteté après
+  correction du bruit. Décochez l’une d’elles pour affiner la valeur proposée. Une plage de zéro
+  sélectionne toute l’image. Augmentez-la pour ne garder que les zones les plus nettes.
+  Choisissez Pellicule (V), Fourmis en marche (M), Incrustation (O), Sur noir (A),
   Sur blanc (T), Noir et blanc (K) ou Sur les calques (Y). Avec Aperçu activé, utilisez + ou − pour
   peindre directement sur le masque. Alt inverse le pinceau et Ctrl+Z annule le dernier trait.
   Modifier la plage ou le bruit de l’image conserve les traits. Adoucir le contour s’applique après
