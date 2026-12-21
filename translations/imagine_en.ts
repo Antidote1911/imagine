@@ -25123,6 +25123,14 @@ Do you want to continue?</translation>
 <context>
     <name>StylePicker</name>
     <message>
+        <source>Renommer…</source>
+        <translation>Rename…</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
         <source>Effacer le style</source>
         <translation>Clear Style</translation>
     </message>

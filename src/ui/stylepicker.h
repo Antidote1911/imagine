@@ -25,6 +25,7 @@ public:
     const std::vector<img::StyleGroup>& groups() const { return groups_; }
     void add(img::StylePreset preset); // dans « Mes styles », créé à la fin s'il manque
     bool remove(int group, int index); // seulement les styles de l'utilisateur
+    bool rename(int group, int index, const QString& name); // index -1 pour le groupe lui-même
     bool isUser(int group) const;      // groupe de l'utilisateur (après les groupes prédéfinis)
     QString nextName() const; // « Style 1 », « Style 2 »…
     int newGroup();           // Nouveau groupe… : « Groupe », « Groupe 1 »… à la fin ; rend sa place

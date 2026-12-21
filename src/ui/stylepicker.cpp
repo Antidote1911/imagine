@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -118,6 +119,32 @@ bool StyleLibrary::remove(int group, int index)
     if (index < 0 || index >= static_cast<int>(items.size())) return false;
     items.erase(items.begin() + index);
     if (items.empty() && groups_[static_cast<size_t>(group)].name == mineName().toStdString()) groups_.erase(groups_.begin() + group);
+    changedLibrary();
+    return true;
+}
+
+bool StyleLibrary::rename(int group, int index, const QString& name)
+{
+    if (!isUser(group) || index < -1) return false;
+    auto& g = groups_[size_t(group)];
+    if (index >= int(g.items.size())) return false;
+    auto& current = index < 0 ? g.name : g.items[size_t(index)].name;
+    const std::string base = name.trimmed().toStdString();
+    if (base.empty() || current == base) return false;
+    // Comme à l'importation des fichiers ASL, numéroter les homonymes.
+    std::set<std::string> taken;
+    for (const auto& entry : groups_) {
+        if (index < 0) {
+            if (&entry != &g) taken.insert(entry.name);
+        } else {
+            for (const auto& item : entry.items)
+                if (&item.name != &current) taken.insert(item.name);
+        }
+    }
+    std::string unique = base;
+    for (int k = 2; taken.contains(unique); ++k) unique = base + " " + std::to_string(k);
+    if (current == unique) return false;
+    current = std::move(unique);
     changedLibrary();
     return true;
 }
@@ -321,13 +348,47 @@ StylePicker::StylePicker(QWidget* parent) : QWidget(parent)
     root->addLayout(foot);
     rebuild();
     connect(&StyleLibrary::instance(), &StyleLibrary::changed, this, &StylePicker::rebuild);
+    auto* rename = new QAction(tr("Renommer…"), tree_);
+    rename->setObjectName(QStringLiteral("styleRename"));
+    rename->setShortcut(Qt::Key_F2);
+    rename->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    rename->setEnabled(false);
+    tree_->addAction(rename);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this, rename](QPoint pos) {
+        auto* item = tree_->itemAt(pos);
+        if (!item) return;
+        tree_->setCurrentItem(item);
+        if (!rename->isEnabled()) return;
+        QMenu menu(this);
+        menu.addAction(rename);
+        menu.exec(tree_->viewport()->mapToGlobal(pos));
+    });
+    connect(rename, &QAction::triggered, this, [this] {
+        auto* item = tree_->currentItem();
+        if (!item) return;
+        auto* parent = item->parent();
+        const int group = tree_->indexOfTopLevelItem(parent ? parent : item);
+        const int index = parent ? parent->indexOfChild(item) : -1;
+        if (!StyleLibrary::instance().isUser(group)) return;
+        const bool expanded = (parent ? parent : item)->isExpanded();
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Renommer…"), tr("Nom :"), QLineEdit::Normal, item->text(0), &ok);
+        if (!ok || !StyleLibrary::instance().rename(group, index, name)) return;
+        // Le signal changed a reconstruit les lignes.
+        auto* row = tree_->topLevelItem(group);
+        if (!row) return;
+        row->setExpanded(expanded);
+        tree_->setCurrentItem(index < 0 ? row : row->child(index));
+    });
     connect(tree_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         const QVariant v = item->data(0, Qt::UserRole);
         if (v.isValid()) choose(v.toPoint().x(), v.toPoint().y(), QApplication::keyboardModifiers() & Qt::ShiftModifier);
     });
-    connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+    connect(tree_, &QTreeWidget::currentItemChanged, this, [this, rename](QTreeWidgetItem* item) {
         const QVariant v = item ? item->data(0, Qt::UserRole) : QVariant();
         remove_->setEnabled(v.isValid() && StyleLibrary::instance().isUser(v.toPoint().x()));
+        rename->setEnabled(item && StyleLibrary::instance().isUser(v.isValid() ? v.toPoint().x() : tree_->indexOfTopLevelItem(item)));
     });
     connect(clear_, &QToolButton::clicked, this, &StylePicker::clearRequested);
     connect(add_, &QToolButton::clicked, this, &StylePicker::newRequested);
@@ -423,7 +484,7 @@ void StylePicker::rebuild()
     const auto& groups = StyleLibrary::instance().groups();
     for (size_t g = 0; g < groups.size(); ++g) {
         auto* group = new QTreeWidgetItem(tree_, {QString::fromStdString(groups[g].name)});
-        group->setFlags(Qt::ItemIsEnabled);
+        group->setFlags(StyleLibrary::instance().isUser(int(g)) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::ItemIsEnabled);
         for (size_t i = 0; i < groups[g].items.size(); ++i) {
             const img::StylePreset& s = groups[g].items[i];
             auto* item = new QTreeWidgetItem(group, {QString::fromStdString(s.name)});

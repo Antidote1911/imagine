@@ -5664,6 +5664,68 @@ private slots:
     }
 
     // Menu du panneau Styles : vues, Nouveau groupe…, Charger… et Enregistrer… (.asl), groupes gardés
+    void stylesPanelRename()
+    {
+        auto& library = StyleLibrary::instance();
+        library.resetForTests();
+        const auto restore = qScopeGuard([&] { library.resetForTests(); });
+        const int group = library.newGroup();
+        QVERIFY(!library.rename(0, -1, QStringLiteral("Groupe système")));
+        QVERIFY(!library.rename(0, 0, QStringLiteral("Style système")));
+        QVERIFY(!library.rename(group, 0, QStringLiteral("Absent")));
+        QVERIFY(!library.rename(group, -1, QStringLiteral("   ")));
+        auto style = library.groups().front().items.front();
+        style.name = "Essai";
+        const auto original = img::encodeStyle(style.style);
+        library.add(style);
+        StylePicker picker;
+        picker.resize(420, 540);
+        picker.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&picker));
+        auto* tree = picker.findChild<QTreeWidget*>();
+        auto* rename = picker.findChild<QAction*>("styleRename");
+        QVERIFY(tree && rename);
+        tree->setCurrentItem(tree->topLevelItem(0)->child(0));
+        QVERIFY(!rename->isEnabled());
+        int applied = 0;
+        connect(&picker, &StylePicker::chosen, &picker, [&] { ++applied; });
+        const auto prompt = [&](const QString& name, bool accept) {
+            bool shown = false;
+            QTimer::singleShot(0, &picker, [&] {
+                auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                shown = true;
+                dialog->setTextValue(name);
+                accept ? dialog->accept() : dialog->reject();
+            });
+            rename->trigger();
+            QVERIFY(shown);
+        };
+        tree->setCurrentItem(tree->topLevelItem(group));
+        QVERIFY(rename->isEnabled());
+        prompt(QStringLiteral("  Été  "), true);
+        QCOMPARE(tree->currentItem()->text(0), QStringLiteral("Été"));
+        const int mine = tree->topLevelItemCount() - 1;
+        tree->setCurrentItem(tree->topLevelItem(mine)->child(0));
+        QVERIFY(rename->isEnabled());
+        prompt(QStringLiteral("Lumière"), false);
+        QCOMPARE(tree->currentItem()->text(0), QStringLiteral("Essai"));
+        prompt(QStringLiteral("Lumière"), true);
+        QCOMPARE(tree->currentItem()->text(0), QStringLiteral("Lumière"));
+        QCOMPARE(picker.selectedStyle()->name, std::string("Lumière"));
+        QVERIFY(img::encodeStyle(picker.selectedStyle()->style) == original);
+        const auto groups = QSettings().value(QStringLiteral("styles/groups")).toList();
+        QVERIFY(groups.size() >= 2);
+        QCOMPARE(groups.front().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Été"));
+        const auto bytes = QByteArray::fromBase64(groups.back().toMap().value(QStringLiteral("items")).toStringList().front().toLatin1());
+        const auto saved = img::decodeStylePreset(reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()));
+        QVERIFY(saved && saved->name == "Lumière");
+        const auto taken = library.groups().front().items.front().name;
+        QVERIFY(library.rename(mine, 0, QString::fromStdString(taken)));
+        QCOMPARE(library.groups().back().items.front().name, taken + " 2");
+        QCOMPARE(applied, 0);
+    }
+
     void stylesPanelMenu()
     {
         StyleLibrary& lib = StyleLibrary::instance();

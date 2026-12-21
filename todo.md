@@ -18,16 +18,18 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 ### Point de reprise du 21 décembre 2026
 
 La [version stable 0.30.0](https://github.com/Antidote1911/imagine/releases/tag/v0.30.0)
-correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 75
+correspond à `7c55183` et inclut les travaux jusqu’à la série 57. Les séries 58 à 76
 sont terminées sur `master`. Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Panneau Styles.**
 
-- [ ] Renommer les groupes et les styles de l’utilisateur, sans modifier
-      les styles prédéfinis.
+- [ ] Proposer la vue en grille et conserver la vue choisie à la prochaine ouverture.
 
 ### Depuis la version 0.30.0
+
+- [x] Panneau Styles. Renommer les groupes et les styles de l’utilisateur
+      avec F2 ou le menu contextuel. Vérifications en série 76.
 
 - [x] Style de calque. Les valeurs définies par défaut sont conservées
       pour chaque type d’effet. Vérifications en série 75.
@@ -542,9 +544,9 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       fait deux, tons clairs et tons foncés). Panneau Styles : les styles prédéfinis sont ceux de PhotoCraft (ses
       propres dessins, pas ceux de Photoshop) ; présentation en liste seulement (« Vue en grille » grisée dans le menu
       du panneau) ; groupes de l'utilisateur (Nouveau groupe…, gardés dans les réglages), Charger… et Enregistrer…
-      (`.asl`, `core/psd/asl.h` ; les motifs du fichier entrent dans la bibliothèque des motifs) ; pas de
-      renommage. La boîte ne propose que des contours prédéfinis. Le biseau ciselé n’a pas les bords nets au
+      (`.asl`, `core/psd/asl.h` avec importation des motifs). La boîte ne propose que des contours prédéfinis. Le biseau ciselé n’a pas les bords nets au
       sous-pixel de PhotoCraft. Les contours de calques vectoriels ne sont pas traités comme des tracés.
+- [x] Renommage des groupes et des styles de l’utilisateur dans le panneau Styles.
 - [x] Styles de calque. « Définir par défaut » persiste après fermeture d’Imagine.
       « Rétablir les valeurs par défaut » retrouve le réglage de l’effet courant.
 - [ ] Règles et repères : les règles sont dessinées par-dessus la vue (dans Photoshop, elles la bordent) ; pas de
@@ -4176,6 +4178,14 @@ reprendre les derniers réglages validés pendant la session.
 - Le test enregistre un contour de 37 pixels, le rétablit après modification,
   ferme la boîte et vérifie la relecture. Une valeur tronquée ou d’un autre
   type laisse les réglages d’usine en place.
+
+**Série 76.** Panneau Styles. F2 et le menu contextuel proposent de renommer
+un style ou un groupe de l’utilisateur. Le renommage conserve les effets et la
+sélection dans la liste. Un nom déjà pris reçoit un numéro comme à l’importation.
+
+- Les tests vérifient les noms accentués, les homonymes, le refus d’un nom vide,
+  l’annulation, la protection des styles fournis et les données enregistrées.
+  Renommer un style ne l’applique pas au document.
 
 ### PSD et PSB, ce qui reste
 

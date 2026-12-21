@@ -372,6 +372,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   vers l’extérieur. Le relief reste visible même à 0 % d’opacité du contour.
 - Les lueurs interne et externe en mode Précise arrondissent la largeur de la partie pleine au pixel
   le plus proche. Le bruit de la lueur externe varie dans les limites du curseur et s’atténue au bord.
+- Dans le panneau Styles, sélectionnez un de vos styles ou groupes, puis appuyez sur F2
+  ou choisissez **Renommer…** dans le menu contextuel. Imagine ajoute un numéro si le nom existe déjà.
 - Dans Style de calque, **Définir par défaut** mémorise les réglages de l’effet courant, même après
   redémarrage. **Rétablir les valeurs par défaut** rappelle ces réglages pour cet effet uniquement.
 - Styles de calque : ombre portée, ombre interne, lueurs externe et interne, biseautage et estampage, satin, incrustations couleur, en dégradé et de motif, contour ; boîte Style de calque avec aperçu en direct, éclairage global, copier/coller/effacer le style, mise à l'échelle des effets, masquer tous les effets, pixelliser le style, créer des calques d'après les effets ; « fx » et liste des effets dans le panneau Calques ; panneau Styles (styles prédéfinis, Nouveau style, nouveau groupe, chargement et enregistrement des bibliothèques de styles .asl)
