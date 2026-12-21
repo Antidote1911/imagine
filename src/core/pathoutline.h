@@ -25,4 +25,9 @@ inline bool pathInterior(const Path& path, const std::vector<int>& winding)
 // distinct d'un calcul hors limites, pour lequel l'appelant garde son rendu usuel.
 std::optional<Path> pathOutline(const Path& path, bool forStroke);
 
+// Le contour et le masque d'un calque utilisent la même grille de couverture.
+// Les polygones du contour sont orientés dans le même sens et se réunissent.
+std::vector<PathPoint> flattenMask8(const Subpath& sub);
+std::vector<float> strokePolygons(const std::vector<std::vector<PathPoint>>& polys, Rect r, bool eightBit);
+
 } // namespace img

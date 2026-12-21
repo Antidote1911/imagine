@@ -2037,7 +2037,7 @@ void Document::compositeStyled(int i, const std::function<void(Rect, uint8_t*)>&
         std::vector<float> vstroke;
         if (l.fill && l.shape && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
-            const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            const std::vector<float> cov = strokeCoverage8(l.vmask->path, st, r);
             StrokeRow brush(st, *l.vmask, bounds(), r);
             MaskRows pixelMask(l, r, bounds(), 1 & ~hidden);
             vstroke.resize(static_cast<size_t>(r.w) * r.h * 4);
@@ -2099,7 +2099,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         std::optional<StrokeRow> brush;
         std::optional<MaskRows> pixelMask;
         if (stroked) {
-            strokeCov = strokeCoverage(l.vmask->path, *l.stroke, r);
+            strokeCov = strokeCoverage8(l.vmask->path, *l.stroke, r);
             brush.emplace(*l.stroke, *l.vmask, bounds(), r);
             pixelMask.emplace(l, r, bounds(), maskUse & 1);
         }
@@ -2171,7 +2171,7 @@ void Document::drawLayer(int i, Rect r, uint8_t* out, std::ptrdiff_t stride, uin
         // Cadre : son contour par-dessus son image, le long de sa forme (PhotoCraft)
         if (l.frame && l.stroke && l.vmask && l.vmask->enabled && l.stroke->width > 0 && l.stroke->opacity > 0) {
             const ShapeStroke& st = *l.stroke;
-            const std::vector<float> cov = strokeCoverage(l.vmask->path, st, r);
+            const std::vector<float> cov = strokeCoverage8(l.vmask->path, st, r);
             StrokeRow brush(st, *l.vmask, bounds(), r);
             std::vector<uint8_t> row(static_cast<size_t>(r.w) * 4);
             for (int y = 0; y < r.h; ++y) {
@@ -2325,7 +2325,7 @@ void rasterizeShapeStroke(Layer& l)
     const int x0 = static_cast<int>(std::floor((*cb)[0] - reach)), y0 = static_cast<int>(std::floor((*cb)[1] - reach));
     const Rect b{x0, y0, static_cast<int>(std::ceil((*cb)[2] + reach)) - x0, static_cast<int>(std::ceil((*cb)[3] + reach)) - y0};
     if (b.empty()) return;
-    const std::vector<float> cov = strokeCoverage(vm->path, st, b);
+    const std::vector<float> cov = l.pixels.color() ? strokeCoverage(vm->path, st, b) : strokeCoverage8(vm->path, st, b);
     StrokeRow brush(st, *vm, b, b);
     if (const std::shared_ptr<const DocumentColor> c = l.pixels.color()) {
         const std::array<float, 3> v = documentRgb(c.get(), {std::clamp(st.color[0], 0.f, 1.f), std::clamp(st.color[1], 0.f, 1.f), std::clamp(st.color[2], 0.f, 1.f)});

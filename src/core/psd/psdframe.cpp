@@ -178,9 +178,11 @@ std::optional<Bytes> writePhotoshopFrame(const Layer& layer, const Context& ctx)
     rect.set("Rght", Value::dbl(right));
     rect.set("Btom", Value::dbl(bottom));
     frame->set("framedGroupRect", Value::obj(std::move(rect)));
-    // Un rectangle tourné devient un cadre à tracé libre dans Photoshop.
+    // Photoshop arrondit les quatre bords du rectangle à l'ouverture.
+    // Un tracé libre garde les fractions de pixel, comme après une rotation.
     const auto& sub = path.subpaths.front();
-    bool rectangle = path.subpaths.size() == 1 && sub.closed && sub.knots.size() == 4 && sub.op == PathOp::Combine;
+    const bool integral = std::all_of(bounds->begin(), bounds->end(), [](double v) { return std::abs(v - std::round(v)) < 1.e-8; });
+    bool rectangle = integral && path.subpaths.size() == 1 && sub.closed && sub.knots.size() == 4 && sub.op == PathOp::Combine;
     for (size_t i = 0; rectangle && i < 4; ++i) {
         const auto& k = sub.knots[i];
         const auto& next = sub.knots[(i + 1) % 4].anchor;

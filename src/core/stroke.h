@@ -39,6 +39,8 @@ std::vector<float> strokeDashes(int preset);
 
 // Couverture (0..1) du contour de path sur le rectangle r, ligne par ligne
 std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r);
+// Même grille de 255 échantillons par pixel que le masque vectoriel en RVB 8 bits.
+std::vector<float> strokeCoverage8(const Path& path, const ShapeStroke& s, Rect r);
 // Distance au tracé que le contour peut atteindre
 float strokeReach(const ShapeStroke& s);
 

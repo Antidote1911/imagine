@@ -349,7 +349,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Affichage du masque de fusion : Alt + clic sur sa vignette le montre seul, `\` en surimpression rouge ; « Options du
   masque de fusion… » règle la couleur et l'opacité de la surimpression
 - Masques vectoriels, sur les calques et les groupes : Calque › Masque vectoriel (Tout faire apparaître, Tout masquer, Tracé sélectionné, Supprimer, Activer, Lier) et Calque › Pixellisation › Forme, Fond et Masque vectoriel
-  En 8 bits, une grille de 17 × 15 points par pixel lisse les bords des masques vectoriels.
+  En RVB 8 bits, une grille de 17 × 15 points par pixel lisse les bords des masques vectoriels
+  et les contours des calques de forme et des cadres.
   La densité et le contour progressif s’appliquent après ce lissage. Les documents 16 et
   32 bits conservent les nuances intermédiaires du masque.
 - Masques d'écrêtage (Ctrl+Alt+G, Alt + clic sur la ligne entre deux calques, « Utiliser le calque précédent pour créer un masque d'écrêtage » ; un calque de réglage peut servir de base) ; opacité de fond
@@ -1239,7 +1240,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans les fichiers PSD et PSB, Imagine reconnaît les cadres de Photoshop, vides ou avec une image.
   Après modification du tracé ou du contour dans Imagine, Photoshop retrouve un cadre modifiable.
   Les cadres dessinés dans Imagine, vides ou contenant un objet dynamique, sont aussi modifiables
-  dans Photoshop et PhotoCraft. Le lissage des courbes et les contours de formes composées peuvent différer.
+  dans Photoshop et PhotoCraft. Un rectangle à coordonnées fractionnaires est enregistré comme
+  un tracé libre pour éviter son arrondi dans Photoshop. Le lissage des courbes peut différer.
   Les anciens cadres de PhotoCraft, les cadres contenant plusieurs calques et les tracés incompatibles
   conservent leurs groupes, leur masque vectoriel et leur contour séparé.
 - Fichiers OpenRaster (`.ora`) : ouverts et enregistrés avec leurs calques, groupes (isolés ou en passe-transmission),

@@ -3438,6 +3438,37 @@ de deux ellipses avec contour extérieur. Sur les 15 000 combinaisons de deux à
 l’écart de couverture avant et après fusion reste inférieur à 0,000001.
 Sur la quatrième mire de la série 38, l’écart maximal passe de 190 à 89 sur 255.
 
+**Série 40.** Lissage des contours vectoriels en RVB 8 bits. Les polygones du trait
+et le masque sont balayés sur la même grille de 17 × 15 points. Les courbes suivent
+la subdivision de la série 35. Les contours des documents de grande profondeur
+conservent leurs couvertures continues. Pour un trait de 1 px centré sur un bord entier,
+la répartition mesurée vaut 120 et 135 sur les colonnes, 119 et 136 sur les rangées.
+
+```bash
+banc="$outil/mesures/contours-vectoriels"
+serie="$sortie/contours-vectoriels"
+"$banc/mesurer" "$serie/exports"
+for i in 0 1 2
+do
+    "$banc/unitaire/banc" retour "$banc/mires/$i.psd" "$serie/ref-$i" || break
+done
+"$banc/mesurer" lecture "$serie"/ref-*/retour.psd > "$serie/contours.csv"
+for f in 1.psb 0.psd 2.psb 1.psd
+do
+    "$banc/unitaire/banc" retour "$serie/exports/$f" "$serie/controle-$f" || break
+done
+RECT=1 "$banc/mesurer" lecture "$serie"/controle-*/retour.psd > "$serie/rectangles.csv"
+```
+
+Six épaisseurs de 1 à 22 px, sept formes et trois positions. Sur les 126 références
+Photoshop 28.1 et les 96 de la série 39, l’écart cumulé baisse de 39 % par rapport à
+`ffec199`. 145 comparaisons progressent, 63 restent identiques et 14 régressent,
+surtout sur des ellipses à trait centré. Les mires initiales ont montré que Photoshop
+arrondit les rectangles de type 1 au pixel. Enregistrer un rectangle fractionnaire comme
+un tracé libre de type 4 préserve les quatre bords dans le masque. Sur les quatre retours
+PSD et PSB, les 24 rectangles conservent leurs coordonnées à 0,0001 px près. L’écart de
+rendu est nul sur 23 d’entre eux et de 1 sur 255 sur trois pixels du dernier.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -3480,7 +3511,8 @@ Sur la quatrième mire de la série 38, l’écart maximal passe de 190 à 89 su
 - [x] Cadres créés dans Imagine. Modification dans Photoshop et PhotoCraft vérifiée en série 38.
 - [x] Contours composés. Les segments éliminés par une intersection, une réunion ou une
       soustraction sont vérifiés en série 39.
-- [ ] Affiner le lissage des contours vectoriels courbes, notamment sur l’ellipse de la série 37.
+- [x] Lissage des contours vectoriels 8 bits et cadres fractionnaires vérifiés en série 40.
+- [ ] Affiner les courbes décalées, notamment les contours centrés des ellipses de la série 40.
 - [ ] Déformation de la marionnette et Déformation de perspective restent sans recalcul comme dans PhotoCraft.
 - [ ] Camera Raw. Les masques locaux, profils, réglages HDR et versions de processus inconnus restent
       non modifiables. Correspondances Adobe des primaires et des options avancées du vignettage à vérifier.

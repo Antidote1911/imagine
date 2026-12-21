@@ -2,8 +2,6 @@
 #include "filllayer.h"
 #include "pathoutline.h"
 
-#include "parallel.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -183,63 +181,6 @@ std::vector<Poly> dashed(const Poly& pts, bool closed, const std::vector<double>
     return out;
 }
 
-// Couverture de l'union des polygones (tous dans le même sens, règle non nulle), comme pathCoverage
-std::vector<float> polygonsCoverage(const std::vector<Poly>& polys, Rect r)
-{
-    constexpr int kSubRows = 16;
-    std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
-    if (r.empty()) return out;
-    struct Edge {
-        double x0, y0, x1, y1;
-        int dir;
-    };
-    std::vector<Edge> edges;
-    for (const Poly& p : polys)
-        for (size_t i = 0; i < p.size(); ++i) {
-            const PathPoint a = p[i], b = p[(i + 1) % p.size()];
-            if (a.y == b.y || !std::isfinite(a.x + a.y + b.x + b.y)) continue;
-            if (std::max(a.y, b.y) <= r.y || std::min(a.y, b.y) >= r.bottom()) continue;
-            edges.push_back(a.y < b.y ? Edge{a.x, a.y, b.x, b.y, 1} : Edge{b.x, b.y, a.x, a.y, -1});
-        }
-    if (edges.empty()) return out;
-    std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.y0 < b.y0; });
-    parallelFor(static_cast<size_t>(r.h), [&](size_t row) {
-        const int py = r.y + static_cast<int>(row);
-        float* line = out.data() + row * static_cast<size_t>(r.w);
-        std::vector<std::pair<double, int>> xs;
-        const double inv = 1.0 / kSubRows;
-        for (int sr = 0; sr < kSubRows; ++sr) {
-            const double sy = py + (sr + 0.5) * inv;
-            xs.clear();
-            for (const Edge& e : edges) {
-                if (e.y0 > sy) break;
-                if (sy >= e.y1) continue;
-                xs.emplace_back(e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0), e.dir);
-            }
-            if (xs.empty()) continue;
-            std::sort(xs.begin(), xs.end());
-            int wind = 0;
-            for (size_t i = 0; i + 1 < xs.size(); ++i) {
-                wind += xs[i].second;
-                if (wind == 0) continue;
-                double a = std::clamp(xs[i].first - r.x, 0.0, static_cast<double>(r.w));
-                double b = std::clamp(xs[i + 1].first - r.x, 0.0, static_cast<double>(r.w));
-                if (b <= a) continue;
-                const int ia = static_cast<int>(std::floor(a)), ib = static_cast<int>(std::floor(b));
-                if (ia == ib) {
-                    if (ia < r.w) line[ia] += static_cast<float>((b - a) * inv);
-                    continue;
-                }
-                line[ia] += static_cast<float>((ia + 1 - a) * inv);
-                for (int x = ia + 1; x < ib; ++x) line[x] += static_cast<float>(inv);
-                if (ib < r.w) line[ib] += static_cast<float>((b - ib) * inv);
-            }
-        }
-        for (int x = 0; x < r.w; ++x) line[x] = std::min(line[x], 1.0f);
-    });
-    return out;
-}
-
 } // namespace
 
 std::vector<float> strokeDashes(int preset)
@@ -259,10 +200,10 @@ float strokeReach(const ShapeStroke& s)
     return side * std::max(1.0f, s.join == LineJoin::Miter ? std::min(s.miterLimit, 8.0f) : 1.5f) + 2;
 }
 
-std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r)
+static std::vector<float> renderStroke(const Path& path, const ShapeStroke& s, Rect r, bool eightBit)
 {
-    std::vector<float> none(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
-    if (r.empty() || !(s.width > 0) || path.empty()) return none;
+    if (r.empty()) return {};
+    if (!(s.width > 0) || path.empty()) return std::vector<float>(static_cast<size_t>(r.w) * r.h, 0.0f);
     // Intérieur et Extérieur : un trait deux fois plus large, gardé d'un seul côté du tracé ; un tracé ouvert n'a pas
     // de côtés, son trait reste centré (PhotoCraft, CompiledShape)
     const bool sided = s.align != StrokeAlign::Center && std::all_of(path.subpaths.begin(), path.subpaths.end(), [](const Subpath& sp) { return sp.closed; });
@@ -274,7 +215,7 @@ std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r
     std::vector<Poly> polys;
     const auto outline = pathOutline(path, true);
     for (const Subpath& sp : outline ? outline->subpaths : path.subpaths) {
-        const Poly pts = flatten(sp, 0.05);
+        const Poly pts = eightBit ? flattenMask8(sp) : flatten(sp, 0.05);
         if (pts.empty()) continue;
         if (!dashedLine) {
             strokePolyline(polys, pts, sp.closed, h, s);
@@ -282,11 +223,21 @@ std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r
         }
         for (const Poly& d : dashed(pts, sp.closed, pattern, s.dashOffset * s.width)) strokePolyline(polys, d, false, h, s);
     }
-    std::vector<float> cov = polygonsCoverage(polys, r);
+    std::vector<float> cov = strokePolygons(polys, r, eightBit);
     if (!sided) return cov;
-    const std::vector<float> fill = pathCoverage(path, r);
+    const std::vector<float> fill = eightBit ? maskPathCoverage8(path, r) : pathCoverage(path, r);
     for (size_t i = 0; i < cov.size(); ++i) cov[i] *= s.align == StrokeAlign::Inside ? fill[i] : 1 - fill[i];
     return cov;
+}
+
+std::vector<float> strokeCoverage(const Path& path, const ShapeStroke& s, Rect r)
+{
+    return renderStroke(path, s, r, false);
+}
+
+std::vector<float> strokeCoverage8(const Path& path, const ShapeStroke& s, Rect r)
+{
+    return renderStroke(path, s, r, true);
 }
 
 namespace {

@@ -314,9 +314,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Layer mask display: Alt + click its thumbnail shows it alone, `\` shows it as a red overlay; Mask Options… sets
   the overlay colour and opacity
 - Vector masks, on layers and groups: Layer › Vector Mask (Reveal All, Hide All, Current Path, Delete, Enable, Link) and Layer › Rasterize › Shape, Fill Content and Vector Mask
-  In 8-bit documents, a 17 × 15 grid of samples per pixel smooths vector mask edges
-  before density and feathering are applied. In 16-bit and 32-bit documents, masks
-  retain intermediate shades.
+  In 8-bit RGB documents, a 17 × 15 grid of samples per pixel smooths vector mask edges and strokes
+  on shape layers and frames. Mask density and feathering are applied after smoothing.
+  In 16-bit and 32-bit documents, masks retain intermediate shades.
 - Clipping masks (Ctrl+Alt+G, Alt+click on the line between two layers, "Use Previous Layer to Create Clipping Mask"; adjustment layers can be a base); fill opacity
 - Advanced blending: channels, knockout (none, shallow, deep), Blend If with split sliders, and the five group options (blend interior effects, blend clipped layers, transparency shapes, layer and vector masks hide effects)
 - In Blend If, the black slider can move past the white slider. Hold Alt to split a slider, then drag
@@ -1136,7 +1136,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Imagine opens Photoshop frames in PSD and PSB files, either empty or containing an image.
   After you edit the path or stroke in Imagine, Photoshop can still edit the frame. New frames made
   in Imagine, either empty or containing a Smart Object, are editable in both Photoshop and PhotoCraft.
-  Strokes on curves and compound paths can look different. Older PhotoCraft frames, frames containing
+  Imagine saves rectangles with fractional coordinates as freeform paths to keep Photoshop from
+  rounding their edges. Curved strokes can look different. Older PhotoCraft frames, frames containing
   multiple layers and unsupported paths keep their groups, vector mask and separate border.
 - OpenRaster files (`.ora`): opened and saved with their layers, groups (isolated or pass through), positions, names,
   opacity, visibility, blend modes (SVG and Krita names) and locks; other layers are saved as their pixels, masks applied

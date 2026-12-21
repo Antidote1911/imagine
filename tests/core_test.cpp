@@ -8644,6 +8644,47 @@ static void testSpecialLayerFill()
     }
 }
 
+static void testShapeStroke8()
+{
+    const Rect r{0, 0, 85, 67};
+    const auto at = [&](const std::vector<float>& c, int x, int y) { return c[static_cast<size_t>(y) * r.w + x]; };
+    const auto rect = rectShape(17, 15, 49, 37);
+    ShapeStroke st;
+    st.width = 1;
+    st.align = StrokeAlign::Center;
+    auto cov = strokeCoverage8(rect, st, r);
+    // Contour centré d'un pixel, sur la grille de 17 × 15 de Photoshop.
+    CHECK(std::lround(255 * at(cov, 16, 29)) == 120 && std::lround(255 * at(cov, 17, 29)) == 135);
+    CHECK(std::lround(255 * at(cov, 27, 14)) == 119 && std::lround(255 * at(cov, 27, 15)) == 136);
+    const auto smooth = strokeCoverage(rect, st, r);
+    CHECK(at(smooth, 16, 29) == 0.5f && at(smooth, 17, 29) == 0.5f && at(smooth, 27, 14) == 0.5f);
+    const auto curve = ellipseShape(8.25, 7.5, 65.75, 43.5);
+    for (auto align : {StrokeAlign::Inside, StrokeAlign::Center, StrokeAlign::Outside}) {
+        st.align = align;
+        st.width = 3.5f;
+        const auto all = strokeCoverage8(curve, st, r);
+        for (const Rect part : {Rect{0, 0, 37, 31}, Rect{37, 0, 48, 31}, Rect{0, 31, 37, 36}, Rect{37, 31, 48, 36}}) {
+            const auto tile = strokeCoverage8(curve, st, part);
+            for (int y = 0; y < part.h; ++y)
+                for (int x = 0; x < part.w; ++x)
+                    CHECK(tile[static_cast<size_t>(y) * part.w + x] == at(all, x + part.x, y + part.y));
+        }
+    }
+    Document d(r.w, r.h);
+    st.width = 1;
+    st.align = StrokeAlign::Center;
+    st.color = {1, 1, 1};
+    makeFrame(d, rect, st, "Cadre", -1);
+    CHECK(compositeAt(d, 16, 29).a == 120 && compositeAt(d, 27, 15).a == 136);
+    Layer shape;
+    shape.shape = true;
+    shape.stroke = st;
+    shape.vmask.emplace();
+    shape.vmask->path = rect;
+    rasterizeShapeStroke(shape);
+    CHECK(shape.pixels.pixel(16, 29).a == 120 && shape.pixels.pixel(27, 15).a == 136);
+}
+
 static void testCompoundStroke()
 {
     const Rect r{0, 0, 80, 60};
@@ -21574,7 +21615,8 @@ static void testPsdNewFrames()
                 CHECK(group.block("vsms") && group.block("vstk") && group.block("pcFr") && group.block("frgb"));
                 const auto* marker = group.block("frgb");
                 auto desc = marker ? psd::readPhotoshopFrame(*marker->data) : std::nullopt;
-                CHECK(desc && desc->number("framedGroupType", 0) == (i == 2 ? 1 : 4));
+                // Même le rectangle est libre pour préserver ses coordonnées fractionnaires.
+                CHECK(desc && desc->number("framedGroupType", 0) == 4 && desc->obj("framedGroupPath"));
                 if (desc && i == 4) {
                     const auto* path = desc->obj("framedGroupPath");
                     const auto* parts = path ? path->list("pathComponents") : nullptr;
@@ -26922,6 +26964,7 @@ int main()
     testSpecialLayerFill();
     testShapeStroke();
     testCompoundStroke();
+    testShapeStroke8();
     testLinearToolGradient();
     testGradientToolRules();
     testPencilTips();

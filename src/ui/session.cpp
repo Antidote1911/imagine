@@ -4556,7 +4556,7 @@ bool Session::beginTransform(bool outline, bool whole)
         // L'aperçu montre aussi le contour, par-dessus le fond
         if (layer->stroke) {
             const img::ShapeStroke& st = *layer->stroke;
-            const std::vector<float> sc = img::strokeCoverage(layer->vmask->path, st, b);
+            const std::vector<float> sc = img::strokeCoverage8(layer->vmask->path, st, b);
             for (int y = 0; y < b.h; ++y) {
                 uchar* line = f.image.scanLine(y);
                 for (int x = 0; x < b.w; ++x) {

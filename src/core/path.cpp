@@ -111,21 +111,22 @@ std::vector<PathPoint> flattenPath(const Subpath& s, double tol, Sampling mode)
     return out;
 }
 
-std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
+void appendEdges(std::vector<PathEdge>& edges, const std::vector<PathPoint>& pts, int comp, Rect r)
 {
-    std::vector<float> out(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)), 0.0f);
-    if (r.empty()) return out;
-    std::vector<PathEdge> edges;
-    const int comps = static_cast<int>(p.subpaths.size());
-    for (int c = 0; c < comps; ++c) {
-        std::vector<PathPoint> pts = flattenPath(p.subpaths[static_cast<size_t>(c)], 0.05, mode);
-        if (pts.size() < 2) continue;
-        for (size_t i = 0; i < pts.size(); ++i) {
-            const PathPoint a = pts[i], b = pts[(i + 1) % pts.size()]; // fermé implicitement
-            if (a.y == b.y || !std::isfinite(a.x + a.y + b.x + b.y)) continue;
-            edges.push_back(a.y < b.y ? PathEdge{a.x, a.y, b.x, b.y, 1, c} : PathEdge{b.x, b.y, a.x, a.y, -1, c});
-        }
+    for (size_t i = 0; i < pts.size(); ++i) {
+        const PathPoint a = pts[i], b = pts[(i + 1) % pts.size()]; // fermé implicitement
+        if (a.y == b.y || !std::isfinite(a.x + a.y + b.x + b.y)) continue;
+        if (std::max(a.y, b.y) <= r.y || std::min(a.y, b.y) >= r.bottom()) continue;
+        edges.push_back(a.y < b.y ? PathEdge{a.x, a.y, b.x, b.y, 1, comp} : PathEdge{b.x, b.y, a.x, a.y, -1, comp});
     }
+}
+
+// Pour le contour, les polygones partagent un même nombre d'enroulements.
+// Pour le remplissage, chaque sous-tracé a le sien et son opération.
+std::vector<float> rasterizeEdges(std::vector<PathEdge>& edges, const Path* path, Rect r, Sampling mode)
+{
+    std::vector<float> out(static_cast<size_t>(r.w) * static_cast<size_t>(r.h), 0.0f);
+    const size_t comps = path ? path->subpaths.size() : 1;
     if (edges.empty()) return out;
     std::sort(edges.begin(), edges.end(), [](const PathEdge& a, const PathEdge& b) { return a.y0 < b.y0; });
     const int subRows = mode == Sampling::Mask8 ? maskRows : mode == Sampling::Smooth ? kSubRows : 1;
@@ -134,7 +135,7 @@ std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
         const int py = r.y + static_cast<int>(row);
         float* line = out.data() + row * static_cast<size_t>(r.w);
         std::vector<std::pair<double, const PathEdge*>> xs;
-        std::vector<int> wind(static_cast<size_t>(comps));
+        std::vector<int> wind(comps);
         const double inv = 1.0 / subRows;
         for (int sr = 0; sr < subRows; ++sr) {
             const double sy = py + (sr + start) * inv;
@@ -151,7 +152,7 @@ std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
             std::fill(wind.begin(), wind.end(), 0);
             for (size_t i = 0; i + 1 < xs.size(); ++i) {
                 wind[static_cast<size_t>(xs[i].second->comp)] += xs[i].second->dir;
-                if (!pathInterior(p, wind)) continue;
+                if (path ? !pathInterior(*path, wind) : !wind[0]) continue;
                 double a = xs[i].first - r.x, b = xs[i + 1].first - r.x;
                 if (mode == Sampling::Center) {
                     // Pixels dont le centre est dans l'intervalle
@@ -178,7 +179,29 @@ std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
     return out;
 }
 
+std::vector<float> rasterizePath(const Path& p, Rect r, Sampling mode)
+{
+    if (r.empty()) return {};
+    std::vector<PathEdge> edges;
+    for (size_t i = 0; i < p.subpaths.size(); ++i)
+        appendEdges(edges, flattenPath(p.subpaths[i], 0.05, mode), static_cast<int>(i), r);
+    return rasterizeEdges(edges, &p, r, mode);
+}
+
 } // namespace
+
+std::vector<PathPoint> flattenMask8(const Subpath& sub)
+{
+    return flattenPath(sub, 0.05, Sampling::Mask8);
+}
+
+std::vector<float> strokePolygons(const std::vector<std::vector<PathPoint>>& polys, Rect r, bool eightBit)
+{
+    if (r.empty()) return {};
+    std::vector<PathEdge> edges;
+    for (const auto& poly : polys) appendEdges(edges, poly, 0, r);
+    return rasterizeEdges(edges, nullptr, r, eightBit ? Sampling::Mask8 : Sampling::Smooth);
+}
 
 std::vector<PathPoint> flatten(const Subpath& s, double tol)
 {
