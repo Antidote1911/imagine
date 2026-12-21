@@ -26,9 +26,12 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
 
 **Prochain point photo — Correspondance de couleurs.**
 
-- [ ] Choisir l’ordre des données et de la table d’un fichier `.cube`.
+- [ ] Appliquer les profils ICC abstraits et les liens de périphérique RVB.
 
 ### Depuis la version 0.31.0
+
+- [x] Correspondance de couleurs. Choisir l’ordre des données et de la table
+      d’un fichier `.cube` 3D. Vérifications en série 85.
 
 - [x] Tons foncés/Tons clairs. Charger et enregistrer les réglages au format
       JSON et mémoriser les valeurs par défaut. Vérifications en série 84.
@@ -645,7 +648,7 @@ donne les commandes, les résultats attendus et les limites des comparaisons.
       PhotoCraft (l'entropie des gris), pas celle de Photoshop ;
       Correspondance de couleurs : les looks d'Adobe ne sont pas fournis (à
       leur place, les huit looks calculés de PhotoCraft) ; Abstrait et Lien de périphérique grisés (PhotoCraft les
-      charge mais ne sait pas les appliquer) ; pas d'Ordre des données ni d'Ordre de la table pour un .cube (#14423) ;
+      charge mais ne sait pas les appliquer) ;
       un domaine d'entrée autre que 0..1 est refusé, comme dans PhotoCraft ; Remplacement de couleur : la prise sur l'image demande un clic sur un
       bouton de pipette (Photoshop la permet dès l'ouverture) ; Correspondance de la couleur : pas de chargement ni
       d'enregistrement des statistiques ; Virage HDR : seule la méthode Adaptation locale (les trois autres,
@@ -4290,6 +4293,21 @@ utilise les paramètres de `image.adjustments.shadowsHighlights` de PhotoCraft.
   RVB de 128 × 96 pixels, avec un écrêtage des blancs de 0,125 %.
 - Tests avec et sans contrôle mémoire. Enregistrement, chargement, refus
   d’une valeur hors plage sans modification, réouverture et réinitialisation.
+
+**Série 85.** Correspondance de couleurs. Les deux ordres d’une table
+`.cube` 3D (#14423) sont modifiables sans rouvrir le fichier et conservés
+dans le document, y compris les PSD et PSB. Les tables 1D, les fichiers
+`.3dl` et `.look` et les looks intégrés gardent leur propre ordre.
+
+- Les quatre combinaisons donnent les mêmes valeurs que la commande directe
+  de PhotoCraft 0.24.6 sur un pixel rouge en 8, 16 et 32 bits.
+- Imagine a rouvert 24 PSD et PSB couvrant les quatre combinaisons et les
+  trois profondeurs. Sur les mires de 17 × 17 pixels, l’écart maximal est
+  d’un demi-niveau en 8 bits et nul en 16 et 32 bits.
+- Photoshop 28.1 a reconnu les quatre calques de correspondance et enregistré
+  les quatre mires 8 bits en TIFF avec un écart maximal d’un demi-niveau.
+  À la réouverture des PSD et PSB, le rendu de PhotoCraft 0.24.6 en ligne
+  de commande suit l’ordre par défaut pour les quatre combinaisons.
 
 ### PSD et PSB, ce qui reste
 

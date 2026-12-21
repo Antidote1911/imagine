@@ -1761,6 +1761,39 @@ bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::stri
     a.lutName = base;
     a.lutSource = std::make_shared<const std::vector<uint8_t>>(bytes.begin(), bytes.end());
     a.lutFormat = f;
+    a.lutDataBgr = a.lutTableRgb = false;
+    return true;
+}
+
+bool canOrderColorLookup(const Adjustment& a)
+{
+    if (!a.lut || !a.lutSource || a.lutSource->empty() || a.lutFormat != LutFormat::Cube) return false;
+    const auto& bytes = *a.lutSource;
+    return is3dCube(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+}
+
+bool setColorLookupOrder(Adjustment& a, bool bgrData, bool rgbTable)
+{
+    if (bgrData == a.lutDataBgr && rgbTable == a.lutTableRgb) return true;
+    if (!canOrderColorLookup(a) || a.lutSize < 2 || a.lutSize > kLutMaxSize) return false;
+    const auto n = static_cast<size_t>(a.lutSize);
+    if (a.lut->size() != n * n * n * 3) return false;
+    // Les deux permutations sont indépendantes et chacune est sa propre inverse.
+    // Ne jamais modifier les triplets partagés avec un autre calque ou l'historique.
+    auto data = std::make_shared<std::vector<float>>(*a.lut);
+    if (rgbTable != a.lutTableRgb) {
+        for (size_t b = 0; b < n; ++b)
+            for (size_t g = 0; g < n; ++g)
+                for (size_t r = 0; r < b; ++r) {
+                    const auto i = 3 * ((b * n + g) * n + r), j = 3 * ((r * n + g) * n + b);
+                    for (size_t k = 0; k < 3; ++k) std::swap((*data)[i + k], (*data)[j + k]);
+                }
+    }
+    if (bgrData != a.lutDataBgr)
+        for (size_t i = 0; i < data->size(); i += 3) std::swap((*data)[i], (*data)[i + 2]);
+    a.lut = std::move(data);
+    a.lutDataBgr = bgrData;
+    a.lutTableRgb = rgbTable;
     return true;
 }
 
@@ -1772,6 +1805,7 @@ bool setColorLookupLook(Adjustment& a, std::string_view id)
         a.lutName.clear();
         a.lutSource.reset();
         a.lutFormat = LutFormat::Cube;
+        a.lutDataBgr = a.lutTableRgb = false;
         return true;
     }
     auto lut = builtinLook(id);
@@ -1781,6 +1815,7 @@ bool setColorLookupLook(Adjustment& a, std::string_view id)
     a.lutName = lut->title;
     a.lutSource.reset();
     a.lutFormat = LutFormat::Cube;
+    a.lutDataBgr = a.lutTableRgb = false;
     return true;
 }
 
@@ -2326,6 +2361,10 @@ std::vector<uint8_t> encodeAdjustment(const Adjustment& adj)
         o.w.u32(static_cast<uint32_t>(adj.lutFormat));
         o.w.u32(static_cast<uint32_t>(adj.lutSource->size()));
         o.w.out.insert(o.w.out.end(), adj.lutSource->begin(), adj.lutSource->end());
+        if (adj.lutDataBgr || adj.lutTableRgb) {
+            o.w.u32(0x4C55544F); // LUTO : la table sérialisée est déjà dans cet ordre
+            o.w.u32((adj.lutDataBgr ? 1u : 0u) | (adj.lutTableRgb ? 2u : 0u));
+        }
     }
     return std::move(o.w.out);
 }
@@ -2391,6 +2430,12 @@ std::optional<Adjustment> decodeAdjustment(const uint8_t* data, size_t size)
                         a.lutFormat = static_cast<LutFormat>(format);
                         a.lutSource = std::make_shared<const std::vector<uint8_t>>(in.r.p, in.r.p + n);
                         in.r.p += n;
+                        if (in.r.end - in.r.p >= 4 && in.r.u32() == 0x4C55544F) {
+                            const auto flags = in.r.u32();
+                            if (!in.r.ok || flags > 3 || !canOrderColorLookup(a)) return std::nullopt;
+                            a.lutDataBgr = (flags & 1) != 0;
+                            a.lutTableRgb = (flags & 2) != 0;
+                        }
                     }
                 }
             }

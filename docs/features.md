@@ -805,6 +805,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - HDR Toning displays the radius in whole pixels and strength to two decimal places. It keeps the full values
   for rendering. In Properties, Vibrance and Saturation show a plus sign for positive values. Hover over either
   field or slider to see its range from −100 to +100.
+- In **Color Lookup**, choose a 3D `.cube` file. **Data Order** sets how to
+  read the three values on each line (RGB by default). **Table Order** sets
+  which channel changes fastest (red in BGR, blue in RGB). The default is BGR.
+  Adjustment layers keep the original file and both settings.
 - In Shadows/Highlights, use **Save…** and **Load…** to exchange all ten settings as
   JSON with PhotoCraft’s `image.adjustments.shadowsHighlights` command. Select
   **Show More Options**, then **Save as Defaults** to reuse the current settings

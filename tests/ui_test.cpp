@@ -21890,6 +21890,65 @@ private slots:
         QCOMPARE(w.currentCanvas()->session()->doc().layerCount(), 4);
     }
 
+    void colorLookupOrders()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("Axes.cube"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("LUT_3D_SIZE 2\n0 .25 .125\n1 .25 .125\n0 .75 .125\n1 .75 .125\n0 .25 .375\n1 .25 .375\n0 .75 .375\n1 .75 .375\n");
+        file.close();
+        QSettings prefs;
+        const auto key = QStringLiteral("adjust/luts"), dither = QStringLiteral("adjust/lookupDither");
+        const auto saved = prefs.value(key), previous = prefs.value(dither);
+        const auto cleanup = qScopeGuard([&] {
+            if (saved.isValid()) prefs.setValue(key, saved);
+            else prefs.remove(key);
+            if (previous.isValid()) prefs.setValue(dither, previous);
+            else prefs.remove(dither);
+        });
+        prefs.setValue(key, QStringList{path});
+        prefs.setValue(dither, false);
+        MainWindow w;
+        w.show();
+        auto* session = w.newDocument(4, 4, false)->session();
+        auto& doc = session->doc();
+        doc.layer(0).pixels.fillRect(doc.bounds(), {255, 0, 0, 255});
+        session->pixelsChanged(QRect(0, 0, 4, 4));
+        session->commit(QStringLiteral("Rouge"));
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* luts = dlg->findChild<QComboBox*>("luts");
+            auto* data = dlg->findChild<QComboBox*>("lutDataOrder");
+            auto* table = dlg->findChild<QComboBox*>("lutTableOrder");
+            QVERIFY(luts && data && table);
+            QVERIFY(!data->isEnabled() && !table->isEnabled());
+            const int item = luts->findText(QStringLiteral("Axes.cube"));
+            QVERIFY(item > 0);
+            emit luts->activated(item);
+            QVERIFY(data->isEnabled() && table->isEnabled());
+            QCOMPARE(data->currentIndex(), 0);
+            QCOMPARE(table->currentIndex(), 1);
+            QVERIFY(QFile::remove(path)); // le fichier chargé suffit, même hors ligne
+            data->setCurrentIndex(1);
+            table->setCurrentIndex(0);
+            if (const auto out = qEnvironmentVariable("IMAGINE_CAPTURES"); !out.isEmpty())
+                dlg->grab().save(out + QStringLiteral("/cube-ordre.png"));
+            close.dismiss();
+            dlg->accept();
+        });
+        w.command(QStringLiteral("image.adjustments.colorLookup"))->trigger();
+        const auto pixel = doc.layer(0).pixels.pixel(2, 2);
+        QCOMPARE(pixel.r, 96);
+        QCOMPARE(pixel.g, 64);
+        QCOMPARE(pixel.b, 0);
+        session->undo();
+        QCOMPARE(doc.layer(0).pixels.pixel(2, 2).r, 255);
+    }
+
     void colorLookupFormats()
     {
         // Correspondance de couleurs : .3dl et .look dans la liste et le sélecteur, les looks intégrés de PhotoCraft,
@@ -21949,6 +22008,8 @@ private slots:
             QCOMPARE(luts->itemText(12), QStringLiteral("negatif.3dl"));
             emit luts->activated(12);
             QCOMPARE(luts->currentText(), QStringLiteral("negatif.3dl"));
+            QVERIFY(!dlg->findChild<QComboBox*>("lutDataOrder")->isEnabled());
+            QVERIFY(!dlg->findChild<QComboBox*>("lutTableOrder")->isEnabled());
             dlg->accept();
         });
         w.command(QStringLiteral("image.adjustments.colorLookup"))->trigger();

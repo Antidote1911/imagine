@@ -885,6 +885,11 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Virage HDR affiche le rayon en pixels entiers et l’intensité au centième, en conservant la précision des
   réglages pour le rendu. Dans Propriétés, Vibrance et Saturation affichent le signe des valeurs positives
   et indiquent les limites de −100 à +100 au survol des champs et des curseurs.
+- Dans **Correspondance de couleurs**, choisissez un fichier `.cube` 3D.
+  **Ordre des données** indique comment lire les trois valeurs de chaque ligne
+  (RVB par défaut). **Ordre de la table** indique quel canal varie le plus vite
+  (le rouge en BVR, le bleu en RVB). L’ordre initial est BVR. Imagine conserve
+  le fichier d’origine et ces deux choix dans les calques de réglage.
 - Dans Tons foncés/Tons clairs, **Enregistrer…** et **Charger…** échangent les dix
   réglages au format JSON avec la commande `image.adjustments.shadowsHighlights` de
   PhotoCraft. Cochez **Afficher plus d’options**, puis **Enregistrer par défaut** pour

@@ -3329,6 +3329,49 @@ static void testLutFiles()
         const Rgba8 after = adjustColor(a, {64, 128, 192, 255});
         CHECK(std::abs(after.r - 191) <= 1 && std::abs(after.g - 127) <= 1 && std::abs(after.b - 63) <= 1);
     }
+    // #14423 : l'ordre des données permute les sorties, celui de la table permute les entrées.
+    {
+        const auto grid = lutFromFn("Axes", 2, [](F3 v) -> F3 { return {v[0], .25f + .5f * v[1], .125f + .25f * v[2]}; });
+        const std::string cube = writeCube(*grid);
+        Adjustment a{.kind = Adjustment::Kind::ColorLookup};
+        a.dither = false;
+        CHECK(loadColorLookup(a, "Axes.cube", cube) && canOrderColorLookup(a));
+        const auto original = a.lut;
+        for (const bool bgr : {false, true})
+            for (const bool rgb : {false, true}) {
+                CHECK(setColorLookupOrder(a, bgr, rgb));
+                F3 want = rgb ? F3{0.f, .25f, .375f} : F3{1.f, .25f, .125f};
+                if (bgr) std::swap(want[0], want[2]);
+                CHECK(*original == grid->data);
+                for (auto sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+                    Document doc(1, 1);
+                    doc.color.format = {ColorMode::Rgb, sample};
+                    const float red[] = {1, 0, 0, 1};
+                    writeNative(doc.layer(doc.addLayer("Rouge")).pixels, doc.color, doc.bounds(), red);
+                    doc.layer(doc.addLayer("Axes")).adjustment = std::make_shared<const Adjustment>(a);
+                    float px[4]{};
+                    doc.compositeNative(doc.bounds(), px);
+                    for (int c = 0; c < 3; ++c) CHECK(std::abs(px[c] - want[c]) < (sample == SampleType::U8 ? .004f : .0001f));
+                }
+                const auto bytes = encodeAdjustment(a);
+                const auto copy = decodeAdjustment(bytes.data(), bytes.size());
+                CHECK(copy && copy->lutDataBgr == bgr && copy->lutTableRgb == rgb && *copy->lut == *a.lut);
+                if (bgr || rgb) CHECK(!decodeAdjustment(bytes.data(), bytes.size() - 1));
+                const psd::Context ctx;
+                const auto blocks = psd::writeAdjustment(a, ctx);
+                const auto desc = psd::versionedPrefix(psd::View(*blocks[0].data).subspan(2));
+                CHECK(desc && desc->enumValue("dataOrder") == (bgr ? "bgrOrder" : "rgbOrder"));
+                CHECK(desc && desc->enumValue("tableOrder") == (rgb ? "rgbOrder" : "bgrOrder"));
+                const auto back = psd::parseAdjustment("clrL", *blocks[0].data, nullptr, ctx);
+                CHECK(back && back->lutDataBgr == bgr && back->lutTableRgb == rgb && *back->lutSource == *a.lutSource && *back->lut == *a.lut);
+            }
+        CHECK(setColorLookupOrder(a, false, false) && *a.lut == *original);
+        CHECK(setColorLookupOrder(a, true, true));
+        CHECK(loadColorLookup(a, "Rampe.cube", "# LUT_3D_SIZE 3\r\nTITLE \"LUT_3D_SIZE 2\"\nLUT_1D_SIZE 2\n0 0 0\n.5 1 .25\n"));
+        CHECK(!canOrderColorLookup(a) && !a.lutDataBgr && !a.lutTableRgb && !setColorLookupOrder(a, true, true));
+        CHECK(loadColorLookup(a, "Axes.cube", cube) && setColorLookupOrder(a, true, false));
+        CHECK(setColorLookupLook(a, "warm") && !canOrderColorLookup(a) && !a.lutDataBgr && !a.lutTableRgb);
+    }
     // #6544 : un .3dl ou un .look est gardé tel qu'il a été chargé et rangé tel quel dans le PSD (et le document)
     {
         std::string threedl = "0 1023\n";

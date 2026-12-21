@@ -173,19 +173,6 @@ std::optional<Adjustment> readLookup(View data)
     // Lu comme PhotoCraft : d'après l'extension du format, un XML marqué .cube étant lu comme .look
     auto lut = parseLutFile(std::string("x.") + lutFormatExtension(format), bytes);
     if (!lut || !lut->domainIsDefault()) return std::nullopt;
-    const bool swapOut = d->enumValue("dataOrder") == "bgrOrder", swapIn = d->enumValue("tableOrder") == "rgbOrder";
-    if (swapIn || swapOut) {
-        const auto n = static_cast<size_t>(lut->size);
-        std::vector<float> out;
-        out.reserve(lut->data.size());
-        for (size_t b = 0; b < n; ++b)
-            for (size_t g = 0; g < n; ++g)
-                for (size_t red = 0; red < n; ++red) {
-                    const float* c = lut->data.data() + 3 * (swapIn ? (red * n + g) * n + b : (b * n + g) * n + red);
-                    for (size_t k = 0; k < 3; ++k) out.push_back(c[swapOut ? 2 - k : k]);
-                }
-        lut->data = std::move(out);
-    }
     Adjustment a;
     a.kind = Kind::ColorLookup;
     a.lutSize = lut->size;
@@ -194,6 +181,7 @@ std::optional<Adjustment> readLookup(View data)
     // Gardé pour qu'un enregistrement range le fichier tel qu'il a été lu (Photoshop ne le convertit jamais)
     a.lutSource = std::make_shared<const std::vector<uint8_t>>(file->raw.begin(), file->raw.end());
     a.lutFormat = format;
+    setColorLookupOrder(a, d->enumValue("dataOrder") == "bgrOrder", d->enumValue("tableOrder") == "rgbOrder");
     a.tetrahedral = false;
     a.dither = d->flag("Dthr", false);
     return a;
@@ -653,6 +641,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         const bool usable = validTable(a);
         LutFormat format = LutFormat::Cube;
         std::string data, name = a.lutName;
+        bool bgrData = false, rgbTable = false;
         bool dither = a.dither;
         const auto cubeName = [](std::string s) {
             std::string lower = s;
@@ -666,7 +655,11 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
             std::optional<LutFile> source;
             if (a.lutSource)
                 source = parseLutFile(std::string("x.") + lutFormatExtension(a.lutFormat), std::string_view(reinterpret_cast<const char*>(a.lutSource->data()), a.lutSource->size()));
-            if (source && source->size == n && source->data.size() == len && std::equal(source->data.begin(), source->data.end(), a.lut->begin())) {
+            Adjustment original = a;
+            if (source && source->size == n && source->data.size() == len && setColorLookupOrder(original, false, false) &&
+                std::equal(source->data.begin(), source->data.end(), original.lut->begin())) {
+                bgrData = a.lutDataBgr;
+                rgbTable = a.lutTableRgb;
                 format = a.lutFormat;
                 data.assign(a.lutSource->begin(), a.lutSource->end());
             } else {
@@ -690,8 +683,8 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
                               .with("Dthr", Value::boolean(dither))
                               .with("profile", Value::rawData(lookupProfile(a)))
                               .with("LUTFormat", Value::enumeration("LUTFormatType", formats[static_cast<int>(format)]))
-                              .with("dataOrder", Value::enumeration("colorLookupOrder", "rgbOrder"))
-                              .with("tableOrder", Value::enumeration("colorLookupOrder", "bgrOrder"))
+                              .with("dataOrder", Value::enumeration("colorLookupOrder", bgrData ? "bgrOrder" : "rgbOrder"))
+                              .with("tableOrder", Value::enumeration("colorLookupOrder", rgbTable ? "rgbOrder" : "bgrOrder"))
                               .with("LUT3DFileData", Value::rawData(Bytes(data.begin(), data.end())))
                               .with("LUT3DFileName", Value::str(name)));
         return one("clrL");

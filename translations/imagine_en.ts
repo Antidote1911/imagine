@@ -19494,6 +19494,18 @@ Do you want to continue?</translation>
         <translation>Color Lookup</translation>
     </message>
     <message>
+        <source>Ordre des données</source>
+        <translation>Data Order</translation>
+    </message>
+    <message>
+        <source>Ordre de la table</source>
+        <translation>Table Order</translation>
+    </message>
+    <message>
+        <source>BVR</source>
+        <translation>BGR</translation>
+    </message>
+    <message>
         <source>Fichier 3DLUT</source>
         <translation>3DLUT File</translation>
     </message>

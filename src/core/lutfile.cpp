@@ -234,6 +234,28 @@ LutFormat detectLutFormat(std::string_view fileName, std::string_view bytes)
     return LutFormat::Cube;
 }
 
+bool is3dCube(std::string_view bytes)
+{
+    // Une courbe 1D étalée sur une grille 33³ ne propose pas les deux ordres.
+    // Le mot-clé doit commencer une ligne, hors titre et hors commentaire.
+    std::string decoded;
+    if (bytes.starts_with("\xFF\xFE") || bytes.starts_with("\xFE\xFF")) {
+        decoded = decodeLutText(bytes);
+        bytes = decoded;
+    } else if (bytes.starts_with("\xEF\xBB\xBF")) {
+        bytes.remove_prefix(3);
+    }
+    while (!bytes.empty()) {
+        const size_t end = bytes.find_first_of("\r\n");
+        const auto line = trimStart(beforeHash(bytes.substr(0, end)));
+        constexpr std::string_view key = "LUT_3D_SIZE";
+        if (line.starts_with(key) && line.size() > key.size() && isSpace(line[key.size()])) return true;
+        if (end == std::string_view::npos) break;
+        bytes.remove_prefix(end + 1);
+    }
+    return false;
+}
+
 const char* lutFormatExtension(LutFormat format)
 {
     switch (format) {

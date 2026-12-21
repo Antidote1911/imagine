@@ -107,6 +107,8 @@ struct Adjustment {
     int lutSize = 0;
     std::string lutName{}; // nom du fichier chargé ou titre du look intégré (montré par la boîte)
     bool tetrahedral = true;
+    // Fichier .cube 3D uniquement. Par défaut : données RVB, table BVR (rouge le plus rapide).
+    bool lutDataBgr = false, lutTableRgb = false;
     // Le fichier de la table tel qu'il a été chargé (.cube, .3dl ou .look) : un PSD le range tel quel, comme
     // Photoshop ; vide pour un look intégré ou une table faite dans Imagine
     std::shared_ptr<const std::vector<uint8_t>> lutSource{};
@@ -156,6 +158,9 @@ std::optional<Lut3d> parseCube(const std::string& text, std::string* error = nul
 // d'entrée n'est pas 0..1 est refusée : le look serait décalé. Rend faux et le message sinon, a inchangé.
 bool loadColorLookup(Adjustment& a, const std::string& fileName, const std::string& bytes, std::string* error = nullptr,
                      std::optional<LutFormat> format = std::nullopt);
+// Permuter les composantes d'une ligne ou les axes de la grille sans relire le fichier.
+bool canOrderColorLookup(const Adjustment& a);
+bool setColorLookupOrder(Adjustment& a, bool bgrData, bool rgbTable);
 // Un look intégré (identifiant de kBuiltinLooks) ; « none » ou vide retire la table. Faux pour un identifiant inconnu.
 bool setColorLookupLook(Adjustment& a, std::string_view id);
 void lut3dSample(const std::vector<float>& lut, int n, const float c[3], bool tetrahedral, float out[3]);

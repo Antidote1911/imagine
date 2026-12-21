@@ -36,6 +36,7 @@ enum class LutFormat { Cube, ThreeDl, Look };
 
 // Le format d'après l'extension du nom, sinon d'après le contenu (du XML : .look ; sinon .cube)
 LutFormat detectLutFormat(std::string_view fileName, std::string_view bytes);
+bool is3dCube(std::string_view bytes);
 // L'extension, sans le point : « cube », « 3dl », « look »
 const char* lutFormatExtension(LutFormat format);
 

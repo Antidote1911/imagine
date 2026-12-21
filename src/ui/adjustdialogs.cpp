@@ -2659,8 +2659,23 @@ bool runColorLookup(QWidget* parent, Session* session)
         files->view()->setMinimumWidth(240);
     }
     const QString folder = Preferences::load().lutFolder;
-    const auto refresh = [files, state, folder] {
-        const QSignalBlocker block(files);
+    auto* dataOrder = new QComboBox;
+    auto* tableOrder = new QComboBox;
+    dataOrder->setObjectName(QStringLiteral("lutDataOrder"));
+    tableOrder->setObjectName(QStringLiteral("lutTableOrder"));
+    for (auto* order : {dataOrder, tableOrder}) {
+        order->addItems({QObject::tr("RVB"), QObject::tr("BVR")});
+        QObject::connect(order, &QComboBox::currentIndexChanged, &dlg, [=, &dlg] {
+            if (img::setColorLookupOrder(*state, dataOrder->currentIndex() == 1, tableOrder->currentIndex() == 0)) dlg.changed();
+        });
+    }
+    const auto refresh = [files, state, folder, dataOrder, tableOrder] {
+        const QSignalBlocker block(files), blockData(dataOrder), blockTable(tableOrder);
+        const bool available = img::canOrderColorLookup(*state);
+        dataOrder->setEnabled(available);
+        tableOrder->setEnabled(available);
+        dataOrder->setCurrentIndex(state->lutDataBgr ? 1 : 0);
+        tableOrder->setCurrentIndex(state->lutTableRgb ? 0 : 1);
         files->clear();
         files->addItem(QObject::tr("Charger 3D LUT…"));
         files->insertSeparator(1);
@@ -2717,6 +2732,11 @@ bool runColorLookup(QWidget* parent, Session* session)
         g->addWidget(new QLabel(QObject::tr("Fichier 3DLUT")), 0, 0);
     }
     g->addWidget(files, 0, 1);
+    const int row = g->rowCount();
+    g->addWidget(new QLabel(QObject::tr("Ordre des données")), row, 0);
+    g->addWidget(dataOrder, row, 1);
+    g->addWidget(new QLabel(QObject::tr("Ordre de la table")), row + 1, 0);
+    g->addWidget(tableOrder, row + 1, 1);
     dlg.addRow(group);
     auto* dither = new QCheckBox(QObject::tr("Simuler"));
     dither->setChecked(state->dither);
