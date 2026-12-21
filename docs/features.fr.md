@@ -1012,7 +1012,9 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Fusain et Crayon de couleur laissent le papier apparent dans les aplats. La luminosité du papier
   de Crayon de couleur va du noir au blanc. Tampon conserve un trait sombre au bord des contrastes.
   Les huit directions de lumière de Plâtre et de Bas-relief tiennent compte de la position dans le
-  document. Imagine relit aussi la direction de Bas-relief des anciens PSD et PSB créés avec Imagine.
+  document. Dans Plâtre, le lissage modifie la silhouette et la lumière suit le biseau de son
+  contour. Sur les petites images, chaque axe de l’éclairage couvre au moins 256 pixels.
+  Imagine relit aussi la direction de Bas-relief des anciens PSD et PSB créés avec Imagine.
   Après modification d’un filtre dynamique, le rendu peut différer de celui de Photoshop, surtout
   sur les textures fines et les contours très contrastés.
   Découpage dessine les zones de tons voisins sous forme de polygones aux arêtes communes. La simplicité

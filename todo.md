@@ -120,6 +120,9 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 - [x] Sumi-e. Le trait revient sur la diagonale opposée après le dépôt d’encre. Les 464
       comparaisons de la série 19 correspondent à Photoshop au pixel près.
 
+- [x] Plâtre. Les huit éclairages suivent le biseau, y compris au bord du document. Les
+      464 comparaisons de la série 20 correspondent à Photoshop au pixel près.
+
 ### Version 0.28.0
 
 - [x] Fermeture de la fenêtre. Les vues des documents fermés, y compris les fenêtres flottantes,
@@ -2547,6 +2550,44 @@ et leur rendu en .imagine, PSD et PSB, avant et après modification. Le banc loc
 rétablit les valeurs d’origine. Les PNG correspondent aux composites des PSD réenregistrés et
 aux deux rendus initiaux de Photoshop.
 
+**Série 20.** Plâtre et Tampon. Les cinq mires de la série 17 et les trois petites images
+de la série 19 reçoivent chacune 52 réglages de Plâtre et 63 de Tampon. Les deux mires de
+formes isolent les bandes, les cercles, les angles et les pentes proches de zéro. La dernière
+est aussi traitée avec une encre rose (240, 32, 100) et un fond bleu-vert (20, 180, 210).
+
+```bash
+banc="$outil/mesures/biseaux"
+for mire in rvb transitions textures rampe coins temoin carre marche biseau pentes couleurs
+do
+    lanceur="$banc/banc"
+    mesure="$banc/mesurer"
+    source="$banc/$mire.png"
+    case "$mire" in
+        rvb|transitions|textures|rampe|coins) source="$sortie/craie-$mire/original.png" ;;
+        temoin|carre|marche) source="$outil/mesures/encres/$mire.png" ;;
+        biseau|pentes) lanceur="$banc/formes/banc" ;;
+        couleurs) source="$banc/pentes.png"
+            lanceur="$banc/couleurs/banc"
+            mesure="$banc/mesurer-couleurs" ;;
+    esac
+    cible="$sortie/biseaux-$mire"
+    "$lanceur" galerie "$source" "$cible" || break
+    "$mesure" "$cible" > "$cible.csv" || break
+done
+```
+
+Plâtre, par rapport à `0f4cc60`. L’écart moyen par canal passe de 9,25 à zéro sur les 260
+rendus principaux. Les 156 rendus des petites images et les 48 essais sur les formes, dont
+16 en couleur, sont aussi identiques au pixel près. Le contour s’étend d’un pixel vers la
+droite et le bas. Chaque axe de l’éclairage fait au moins 255 intervalles. La projection
+de la pente est lissée avant de réunir les deux axes. À la balance 50, le seuil est 254.
+Les contributions de l’encre et du papier sont arrondies séparément. Les 39 essais de Lueur
+diffuse sur fond coloré de la série 17 conservent leurs mesures précédentes.
+
+La lumière du PSD dynamique de la série 6 passe de droite à bas droite. La relecture
+en .imagine, PSD et PSB conserve le rendu et le réglage. Après réinitialisation dans
+Photoshop, le PNG correspond à l’original et au composite du PSD réenregistré.
+
 ### PSD et PSB, ce qui reste
 
 - [ ] Vérifier comment Photoshop stocke une texture externe choisie depuis sa propre interface.
@@ -2564,8 +2605,9 @@ aux deux rendus initiaux de Photoshop.
 - [x] Sumi-e. Le dépôt d’encre sur les textures et les traits fins est vérifié en série 19.
 - [ ] Ajuster le grain de Crayon Conté et de Placage de texture. Contrôler aussi les tons de
       Fresque et d’Aquarelle sur les détails fins.
-- [ ] Affiner le biseau de Plâtre et le grain de Fusain et de Crayon de couleur sur les textures.
-      Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
+- [x] Plâtre. Le biseau et les huit directions de lumière sont vérifiés en série 20.
+- [ ] Affiner le grain de Fusain et de Crayon de couleur sur les textures.
+- [ ] Sur la mire RVB, Tampon peut encore inverser un pixel sur les bords à fort contraste.
 - [ ] Chrome. À Lissage 4 sur la mire RVB, les Détails 2, 4 et 7 perdent de 0,07 à 0,13 en moyenne.
       Le maximum de la pile Chrome puis points passe de 62 à 88. Sur les transitions franches,
       Détail 2 et Lissage 4 passent de 9,01 à 6,52 en moyenne, avec des écarts locaux jusqu’à 255.

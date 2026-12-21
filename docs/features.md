@@ -923,6 +923,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the width has no effect. Conté Crayon lays down two colors on gray paper. The foreground
   and background levels control how much of each color appears.
   All eight light directions in Plaster and Bas Relief account for position within the document.
+  In Plaster, smoothing changes the silhouette and light follows its beveled edge.
+  On small images, the lighting spans at least 256 pixels along each axis.
   Imagine also reads the Bas Relief light direction in older PSD and PSB files created with Imagine.
   After you edit a smart filter, the result may differ from Photoshop, especially in fine textures
   and along high-contrast edges.

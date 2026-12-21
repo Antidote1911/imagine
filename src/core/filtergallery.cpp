@@ -1544,6 +1544,19 @@ template <class T> void strokeLevels(std::vector<T>& pixels, float dark, float l
     }
 }
 
+// Dans la galerie, les deux contributions sont arrondies séparément.
+// Cette différence apparaît avec une encre ou un papier colorés.
+Px galleryMix(const Px& a, const Px& b, int amount)
+{
+    Px out;
+    for (size_t c = 0; c < 3; ++c) {
+        const int first = (strokeByte(a[c]) * (255 - amount) + 127) / 255;
+        const int second = (strokeByte(b[c]) * amount + 127) / 255;
+        out[c] = static_cast<float>(first + second) / 255;
+    }
+    return out;
+}
+
 // Lueur diffuse. Un premier carré mesure le gris. L'intensité amplifie
 // ce ton et l'atténuation agit sur son complément. Le second carré
 // diffuse le masque avant le grain et la mise en couleur.
@@ -1585,14 +1598,7 @@ void diffuseGlow(Win& win, const Effect& e, const Rect& bounds)
         const int noise = grain ? toInt(256 * hash01(x - bounds.x, y - bounds.y, 0, 101)) - 128 : 0;
         const int base = static_cast<int>(mask.empty() ? curve[0] : mask[j]);
         const int amount = std::clamp(base + noise * grain / 20, 0, 255);
-        if (!amount) return;
-        // Arrondir les deux contributions séparément, ce qui compte
-        // surtout avec un arrière-plan qui n'est ni blanc ni noir.
-        for (size_t c = 0; c < 3; ++c) {
-            const int image = (strokeByte(win.c[i][c]) * (255 - amount) + 127) / 255;
-            const int paper = (strokeByte(e.background[c]) * amount + 127) / 255;
-            win.c[i][c] = static_cast<float>(image + paper) / 255;
-        }
+        if (amount) win.c[i] = galleryMix(win.c[i], e.background, amount);
     });
 }
 
@@ -2276,29 +2282,87 @@ void basRelief(Win& win, const Effect& e, const Rect& bounds)
     for (size_t i = 0; i < surface.size(); ++i) win.c[i] = mix(e.foreground, e.background, surface[i] / 255);
 }
 
+// Lissage du gris, dilatation sur 2 × 2, puis deux lissages de rayon un
+// pour le contour. Le biseau ajoute deux lissages de rayon deux de chaque
+// côté du calcul de pente. Le pixel précédent donne la pente.
+constexpr int plasterMargin = 1 + 2 + 4 + 1 + 4;
+
+std::vector<float> plasterMask(const Win& win, const Effect& e, int w, int h)
+{
+    const int size = toInt(std::round(e.get("smoothness")));
+    const int threshold = std::min(254, toInt(e.get("imageBalance") * 255 / 50));
+    std::vector<float> mask(static_cast<size_t>(w) * h);
+    {
+        std::vector<float> tone(mask.size());
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (int x = 0; x < w; ++x) {
+                const auto p = win.at(win.x0 + x - plasterMargin, win.y0 + static_cast<int>(y) - plasterMargin);
+                tone[y * w + x] = static_cast<float>(sketchTone(p));
+            }
+        });
+        squareAverage(tone, w, h, size, 1);
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            const float* row = tone.data() + y * w;
+            const float* prev = y == 0 ? row : row - w;
+            for (int x = 0; x < w; ++x) {
+                const int left = std::max(0, x - 1);
+                const float peak = std::max({row[left], row[x], prev[left], prev[x]});
+                mask[y * w + x] = peak >= static_cast<float>(threshold) ? 255.f : 0.f;
+            }
+        });
+    }
+    squareAverage(mask, w, h, 3, 2);
+    return mask;
+}
+
 void plaster(Win& win, const Effect& e, const Rect& bounds)
 {
-    const SketchLight lamp(bounds, e);
-    auto mask = sketchGrey(win);
-    squareAverage(mask, win.w, win.h, toInt(std::round(e.get("smoothness"))), 1);
-    const float threshold = std::floor(e.get("imageBalance") * 255 / 50);
-    for (float& v : mask) v = v < threshold ? 0.f : 1.f;
-    // Le lissage modifie la silhouette. La largeur du biseau qui l'éclaire
-    // reste la même lorsque le curseur change.
+    const int w = win.w + 2 * plasterMargin, h = win.h + 2 * plasterMargin;
+    const auto mask = plasterMask(win, e, w, h);
     auto height = mask;
-    blur1(height, win.w, win.h, 3.8f);
-    const size_t width = static_cast<size_t>(win.w);
+    squareAverage(height, w, h, 5, 2);
+    const auto index = [&](int x, int y) {
+        return static_cast<size_t>(y - win.y0 + plasterMargin) * w + (x - win.x0 + plasterMargin);
+    };
+
+    // Chaque axe est projeté sur au moins 255 intervalles. Les pixels
+    // d'un aplat gardent leur position dans le document. Sur une pente,
+    // arrondir la position du reflet avant de la lisser.
+    int span = 0;
+    std::vector<int> light(win.c.size());
+    const auto project = [&](bool vertical, float direction) {
+        if (direction == 0) return;
+        const int length = std::max(255, (vertical ? bounds.h : bounds.w) - 1);
+        const int origin = vertical ? win.y0 - bounds.y : win.x0 - bounds.x;
+        span += length;
+        std::array<float, 511> tilt{};
+        for (int d = -255; d <= 255; ++d)
+            tilt[255 + d] = static_cast<float>(std::round(length * (0.5 + std::atan(static_cast<double>(d)) / kPi)));
+        std::vector<float> axis(height.size());
+        parallelFor(static_cast<size_t>(h), [&](size_t y) {
+            for (int x = 0; x < w; ++x) {
+                const size_t i = y * w + x;
+                const int pos = vertical ? static_cast<int>(y) : x;
+                const size_t prev = pos == 0 ? i : i - (vertical ? w : 1);
+                const int slope = toInt(height[i] - height[prev]);
+                axis[i] = slope == 0 ? static_cast<float>(std::max(0, origin + pos - plasterMargin)) : tilt[255 + slope];
+            }
+        });
+        squareAverage(axis, w, h, 5, 2);
+        each(win, [&](size_t i, int x, int y) {
+            const int pos = toInt(axis[index(x, y)]);
+            light[i] += direction < 0 ? length - pos : pos;
+        });
+    };
+    const auto [dx, dy] = lightDir(e.choice("light"));
+    project(false, dx);
+    project(true, dy);
     each(win, [&](size_t i, int x, int y) {
-        if (mask[i] == 0) return;
-        const float gx = height[x == win.x0 + win.w - 1 ? i : i + 1] - height[x == win.x0 ? i : i - 1];
-        const float gy = height[y == win.y0 + win.h - 1 ? i : i + width] - height[y == win.y0 ? i : i - width];
-        const auto bevel = [](float flat, float slope) {
-            return std::lerp(flat, slope > 0 ? 1.f : 0.f, clamp01(4.5f * std::abs(slope)));
-        };
-        mask[i] = lamp.project(x, y, gx, gy, bevel);
+        const int level = std::clamp(static_cast<int>(255LL * light[i] / span), 0, 255);
+        const int opacity = toInt(mask[index(x, y)]);
+        const int tone = (level + 255 - opacity) * opacity / 255;
+        win.c[i] = galleryMix(e.foreground, e.background, tone);
     });
-    blur1(mask, win.w, win.h, 1.05f);
-    for (size_t i = 0; i < mask.size(); ++i) win.c[i] = mix(e.foreground, e.background, clamp01(mask[i]));
 }
 
 // Sur la rampe de gris, la balance de Tampon avance par cinq niveaux,
@@ -2651,7 +2715,7 @@ int reach(const std::vector<Effect>& effects)
         case MosaicTiles: r = 1; break;
         case NotePaper: r = g("relief") > 0 ? 1 : 0; break;
         case Photocopy: r = 2 * toInt(std::round(g("detail"))); break;
-        case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + gs(3.8f) + 1 + gs(1.05f); break;
+        case Plaster: r = toInt(std::round(g("smoothness"))) / 2 + plasterMargin; break;
         case Stamp: r = gs(4.5f) + gs(stampSigma(e)); break;
         case TornEdges: r = gs(1.0f); break;
         case WaterPaper: r = 2 * toInt(fiberLength(e) / 6) + 2; break;

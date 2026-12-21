@@ -21852,6 +21852,18 @@ void testFilterGallery()
         sumi.set("strokeWidth", 15);
         sumi.set("contrast", 40);
         CHECK((strokes(sumi)(14, 22) == std::array{33, 29, 27}));
+
+        auto plaster = g::makeEffect(g::find("plaster"));
+        const auto lit = strokes(plaster);
+        CHECK((lit(0, 8) == std::array{58, 58, 58}));
+        CHECK((lit(12, 11) == std::array{196, 196, 196}));
+        plaster.set("smoothness", 1);
+        plaster.set("light", 1);
+        CHECK((strokes(plaster)(15, 0) == std::array{89, 89, 89}));
+        plaster.set("imageBalance", 25);
+        plaster.set("smoothness", 9);
+        plaster.set("light", 3);
+        CHECK((strokes(plaster)(19, 16) == std::array{162, 162, 162}));
     }
     // Diagonales, damier noir et blanc de pas 8. La balance des directions
     // se mélange aux intersections, même avec la netteté à zéro.
@@ -22578,10 +22590,27 @@ void testFilterGallery()
                 g::apply({e}, plane, 101, 51, box.x, box.y, box);
                 levels[k] = int(std::round(255 * plane[4 * (10 * 101 + 75)]));
             }
-            CHECK(std::abs(levels[0] - (relief ? 51 : 204)) < 3);
-            CHECK(std::abs(levels[2] - (relief ? 64 : 191)) < 3);
+            // Plâtre prolonge chaque axe jusqu'à 255 sur les petits documents.
+            CHECK(std::abs(levels[0] - (relief ? 51 : 245)) < 3);
+            CHECK(std::abs(levels[2] - (relief ? 64 : 75)) < 3);
             for (int k = 0; k < 4; ++k) CHECK(std::abs(levels[k] + levels[k + 4] - 255) < 4);
         }
+        // Au dernier cran, Plâtre retient encore le gris 254. Le fond et
+        // le premier plan contribuent séparément à la couleur du biseau.
+        auto plaster = g::makeEffect(g::find("plaster"));
+        plaster.set("imageBalance", 50);
+        plaster.set("light", 2);
+        plaster.foreground = {240.f / 255, 32.f / 255, 100.f / 255};
+        plaster.background = {20.f / 255, 180.f / 255, 210.f / 255};
+        const auto flat = [&](int v) {
+            img::FloatImage p(101 * 4, static_cast<float>(v) / 255);
+            g::apply({plaster}, p, 101, 1, 11, -7, {11, -7, 101, 1});
+            std::array<int, 3> color{};
+            for (int c = 0; c < 3; ++c) color[c] = int(std::lround(255 * p[4 * 75 + c]));
+            return color;
+        };
+        CHECK((flat(253) == std::array{240, 32, 100}));
+        CHECK((flat(254) == std::array{175, 76, 133}));
         auto e = g::makeEffect(g::find("basRelief"));
         e.set("detail", 15);
         e.set("smoothness", 1);
@@ -22686,6 +22715,10 @@ void testFilterGallery()
             e.set("light", 5);
         }
         if (e.filter == g::find("stainedGlass")) e.set("cellSize", 2);
+        if (e.filter == g::find("plaster")) {
+            e.set("smoothness", 14);
+            e.set("light", 7);
+        }
         checkTile(e);
         if (e.filter == g::find("patchwork")) {
             for (int size = 0; size <= 10; ++size) {
