@@ -24,11 +24,14 @@ a construit, testé et publié les paquets Linux et Windows.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
-**Prochain point photo — Courbes au crayon.**
+**Prochain point photo — Mélangeur de couches.**
 
-- [ ] Échanger les tracés au crayon avec Photoshop au format `.amp`.
+- [ ] Activer les paramètres prédéfinis et échanger les fichiers `.cha` avec Photoshop.
 
 ### Depuis la version 0.32.0
+
+- [x] Courbes. Charger et enregistrer les tables au crayon de Photoshop
+      (`.amp`) et échantillonner une courbe par points. Vérifications en série 103.
 
 - [x] Courbes. Échanger les courbes par points au format Photoshop `.acv`.
       Vérifications en série 102.
@@ -4590,6 +4593,18 @@ n’étaient pas affichées pendant l’enregistrement.
   Photoshop a chargé puis réenregistré une courbe d’Imagine de 78 octets.
   Seul le numéro de version a changé de 4 à 5. Relecture de la version 5,
   export en version 4 et répétition de l’action sur les trois couches RVB.
+
+**Série 103.** Image › Réglages › Courbes. Le format Photoshop `.amp`
+conserve les tables de 256 niveaux sans les convertir en points. L’ouverture
+active le crayon. Trois tables seules correspondent aux composantes RVB.
+Dans les autres cas, la première est la table composite.
+
+- Quinze fichiers réenregistrés par Photoshop 28.1 et comparés à la sortie
+  d’Imagine sur des documents RVB, CMJN et en niveaux de gris. Les quinze
+  fichiers sont identiques, y compris les tables neutres après le noir.
+- Sur une couche unique, vérification de la conversion de cinq jeux de
+  trois tables RVB en gris. Les 1 280 valeurs concordent, dont 512 cas
+  proches des seuils d’arrondi.
 
 ### PSD et PSB, ce qui reste
 

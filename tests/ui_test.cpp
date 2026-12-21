@@ -40853,6 +40853,52 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{182, 86, 127, 255}));
         session->undo();
         QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+
+        // Trois tables AMP distinctes, sans courbe composite. La relecture de la liste reste au crayon.
+        QByteArray tables(768, '\0');
+        for (int i = 0; i < 256; ++i) {
+            tables[i] = static_cast<char>(255 - i);
+            tables[i + 256] = static_cast<char>(i / 2);
+            tables[i + 512] = static_cast<char>((i % 64) * 4);
+        }
+        const auto amp = dir.filePath(QStringLiteral("Crayon.amp"));
+        const auto exported = dir.filePath(QStringLiteral("Copie.amp"));
+        QFile map(amp);
+        QVERIFY(map.open(QIODevice::WriteOnly));
+        QCOMPARE(map.write(tables), tables.size());
+        map.close();
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            choose(amp);
+            dialog->findChild<QAction*>("curvePresetLoad")->trigger();
+            QVERIFY(dialog->findChild<QToolButton*>("curvePencilMode")->isChecked());
+            QCOMPARE(dialog->findChild<QComboBox*>("curvePreset")->currentText(), QStringLiteral("Crayon"));
+            dialog->findChild<QComboBox*>("channel")->setCurrentIndex(3);
+            QTRY_COMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{127, 64, 0, 255}));
+            if (qEnvironmentVariableIsSet("IMAGINE_CAPTURES"))
+                dialog->grab().save(qEnvironmentVariable("IMAGINE_CAPTURES") + QStringLiteral("/courbes-amp.png"));
+            choose(exported);
+            dialog->findChild<QAction*>("curvePresetSave")->trigger();
+        });
+        curves->trigger();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30).r, 128);
+        QFile result(exported);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), tables);
+        QTimer::singleShot(0, &w, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto* names = dialog->findChild<QComboBox*>("curvePreset");
+            names->setCurrentIndex(names->findText(QStringLiteral("Crayon")));
+            QVERIFY(dialog->findChild<QToolButton*>("curvePencilMode")->isChecked());
+            dialog->accept();
+        });
+        curves->trigger();
+        QCOMPARE(doc.layer(0).pixels.pixel(25, 30), (img::Rgba8{127, 64, 0, 255}));
+        session->undo();
     }
 
     void clippingPreview()

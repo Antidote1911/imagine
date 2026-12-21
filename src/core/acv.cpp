@@ -86,4 +86,59 @@ std::vector<uint8_t> writeAcv(const CurveRecords& curves)
     return std::move(w.out);
 }
 
+// Un fichier AMP est une suite de tables de 256 octets sans en-tête.
+// Trois tables seules correspondent directement aux composantes RVB.
+std::optional<CurveRecords> readAmp(std::span<const uint8_t> bytes, AmpTarget target)
+{
+    if (bytes.empty() || bytes.size() > kMaxAmpBytes || bytes.size() % 256) return {};
+    CurveRecords curves;
+    const auto count = bytes.size() / 256;
+    const bool rgbOnly = count == 3;
+    if (target == AmpTarget::Single && rgbOnly) {
+        // Pondération et arrondi relevés sur les tables converties en gris par Photoshop 28.1.
+        for (size_t i = 0; i < 256; ++i) {
+            const int gray = (4915 * bytes[i] + 9667 * bytes[i + 256] + 1802 * bytes[i + 512] + 8192) >> 14;
+            curves[0].emplace_back(i / 255.f, gray / 255.f);
+        }
+        return curves;
+    }
+    const size_t active = target == AmpTarget::Single ? 1 : target == AmpTarget::Cmyk ? 5 : 4;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t c = rgbOnly ? i + 1 : i;
+        if (c >= active) continue;
+        auto& curve = curves[c];
+        for (size_t j = 0; j < 256; ++j) curve.emplace_back(j / 255.f, bytes[i * 256 + j] / 255.f);
+    }
+    return curves;
+}
+
+std::vector<uint8_t> writeAmp(const CurveRecords& curves, AmpTarget target)
+{
+    std::array<std::array<uint8_t, 256>, 5> tables;
+    std::array<bool, 5> changed{};
+    for (size_t c = 0; c < tables.size(); ++c) {
+        const auto& points = curves[c];
+        if (!points.empty() && points.size() != 256) return {};
+        for (size_t i = 0; i < 256; ++i) {
+            const float x = i / 255.f;
+            const auto v = points.empty() ? x : points[i].second;
+            if (!(v >= 0 && v <= 1) || (!points.empty() && !(std::abs(points[i].first - x) < .5f / 255))) return {};
+            tables[c][i] = static_cast<uint8_t>(std::lround(255 * v));
+            if (tables[c][i] != i) changed[c] = true;
+        }
+    }
+    std::vector<uint8_t> out;
+    const auto append = [&](const auto& t) { out.insert(out.end(), t.begin(), t.end()); };
+    if (target == AmpTarget::Single) append(tables[0]);
+    else if (target == AmpTarget::Rgb && !changed[0]) {
+        for (size_t i = 1; i < 4; ++i) append(tables[i]);
+    } else {
+        for (const auto& table : tables) append(table);
+        // Une table neutre après le noir, comme dans les fichiers CMJN de Photoshop.
+        if (target == AmpTarget::Cmyk && changed[4])
+            for (int v = 0; v < 256; ++v) out.push_back(static_cast<uint8_t>(v));
+    }
+    return out;
+}
+
 } // namespace img

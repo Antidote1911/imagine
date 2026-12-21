@@ -929,7 +929,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans **Courbes**, la roue dentée permet de charger et d’enregistrer des préréglages
   PhotoCraft (`.pcrv`) ou des courbes par points Photoshop (`.acv`). Le format ACV
   utilise 2 à 19 points par couche avec des coordonnées entières de 0 à 255.
-  Pour conserver les 256 valeurs d’un tracé au crayon, choisissez le format PhotoCraft.
+  Pour conserver les 256 valeurs d’un tracé au crayon, choisissez le format PhotoCraft
+  ou **Courbes au crayon Photoshop** (`.amp`). L’ouverture d’un fichier AMP active
+  le crayon. Enregistrer des courbes par points en AMP échantillonne chaque courbe
+  sur 256 niveaux.
   Si le fichier modifie une couche indisponible, Imagine signale l’incompatibilité.
   Le menu déroulant retrouve les courbes enregistrées et chargées. Supprimer un paramètre
   prédéfini de la liste conserve son fichier sur le disque.

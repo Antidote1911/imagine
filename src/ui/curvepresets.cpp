@@ -176,11 +176,18 @@ std::optional<Adjustment> adapt(const Adjustment& curves, Space space, unsigned 
 
 namespace {
 
-// Le format ACV ne précise pas le mode. L’ordre est celui des couches du document.
-// Avec une seule couche active, Photoshop utilise la première courbe du fichier.
-std::optional<Preset> fromAcv(const QByteArray& data, const QString& name, Space space, unsigned mask)
+img::AmpTarget mapTarget(Space space, unsigned mask)
 {
-    auto curves = img::readAcv({reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size())});
+    if (std::has_single_bit(mask)) return img::AmpTarget::Single;
+    if (space == Space::Cmyk) return img::AmpTarget::Cmyk;
+    return space == Space::Lab ? img::AmpTarget::Lab : img::AmpTarget::Rgb;
+}
+
+// Les formats ACV et AMP ne précisent pas le mode. L’ordre est celui des couches du document.
+std::optional<Preset> fromPhotoshop(const QByteArray& data, const QString& name, Space space, unsigned mask, bool pencil)
+{
+    const std::span bytes(reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size()));
+    auto curves = pencil ? img::readAmp(bytes, mapTarget(space, mask)) : img::readAcv(bytes);
     if (!curves) return {};
     auto& all = *curves;
     if (std::has_single_bit(mask)) {
@@ -193,15 +200,15 @@ std::optional<Preset> fromAcv(const QByteArray& data, const QString& name, Space
         all[0].clear();
     }
     Adjustment a{.kind = Adjustment::Kind::Curves, .toneSpace = space};
+    a.curvePencil = pencil;
     a.curveMaster = std::move(all[0]);
     for (size_t i = 0; i < 3; ++i) a.curveChannels[i] = std::move(all[i + 1]);
     a.curveBlack = std::move(all[4]);
     return Preset{name, std::move(a)};
 }
 
-QByteArray toAcv(const Adjustment& a, unsigned mask)
+QByteArray toPhotoshop(const Adjustment& a, unsigned mask)
 {
-    if (a.curvePencil) return {};
     img::CurveRecords channels{a.curveMaster, a.curveChannels[0], a.curveChannels[1], a.curveChannels[2], a.curveBlack};
     if (std::has_single_bit(mask)) {
         auto first = std::move(channels[std::countr_zero(mask)]);
@@ -211,7 +218,7 @@ QByteArray toAcv(const Adjustment& a, unsigned mask)
         for (size_t i = 0; i < channels.size(); ++i)
             if (!(mask & (1u << i))) channels[i].clear();
     }
-    const auto data = img::writeAcv(channels);
+    const auto data = a.curvePencil ? img::writeAmp(channels, mapTarget(a.toneSpace, mask)) : img::writeAcv(channels);
     return QByteArray(reinterpret_cast<const char*>(data.data()), static_cast<qsizetype>(data.size()));
 }
 
@@ -283,20 +290,24 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
     };
     const auto photoCraft = QObject::tr("Courbes PhotoCraft (*.pcrv)");
     const auto photoshop = QObject::tr("Courbes Photoshop (*.acv)");
-    const auto filters = photoCraft + QStringLiteral(";;") + photoshop;
+    const auto map = QObject::tr("Courbes au crayon Photoshop (*.amp)");
+    const auto filters = photoCraft + QStringLiteral(";;") + photoshop + QStringLiteral(";;") + map;
     QObject::connect(save, &QAction::triggered, row, [=] {
         QString selected = photoCraft;
         auto path = QFileDialog::getSaveFileName(row, save->text(), QStringLiteral("Courbes"), filters, &selected);
         if (path.isEmpty()) return;
-        if (QFileInfo(path).suffix().isEmpty()) path += selected == photoshop ? QStringLiteral(".acv") : QStringLiteral(".pcrv");
+        if (QFileInfo(path).suffix().isEmpty())
+            path += selected == photoshop ? QStringLiteral(".acv") : selected == map ? QStringLiteral(".amp") : QStringLiteral(".pcrv");
         const bool acv = path.endsWith(QLatin1String(".acv"), Qt::CaseInsensitive);
-        const Preset preset{QFileInfo(path).completeBaseName(), current()};
+        const bool amp = path.endsWith(QLatin1String(".amp"), Qt::CaseInsensitive);
+        Preset preset{QFileInfo(path).completeBaseName(), current()};
+        if (amp && !preset.adjustment.curvePencil) img::setCurvesPencil(preset.adjustment, true);
         if (acv && preset.adjustment.curvePencil) {
-            QMessageBox::information(row, save->text(), QObject::tr("Pour garder le tracé au crayon, choisissez le format PhotoCraft. Pour un fichier ACV, passez en mode Points."));
+            QMessageBox::information(row, save->text(), QObject::tr("Pour garder le tracé au crayon, choisissez le format AMP ou PhotoCraft. Pour un fichier ACV, passez en mode Points."));
             return;
         }
         const auto stored = encode(preset);
-        const auto data = acv ? toAcv(preset.adjustment, mask) : stored;
+        const auto data = acv || amp ? toPhotoshop(preset.adjustment, mask) : stored;
         if (data.isEmpty() || stored.isEmpty()) {
             QMessageBox::warning(row, save->text(), QObject::tr("Chaque courbe doit contenir de 2 à 19 points distincts ou 256 niveaux au crayon."));
             return;
@@ -309,7 +320,7 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
         add(preset, stored, false);
     });
     QObject::connect(load, &QAction::triggered, row, [=] {
-        const auto path = QFileDialog::getOpenFileName(row, load->text(), {}, QObject::tr("Courbes (*.pcrv *.acv)") + QStringLiteral(";;") + filters);
+        const auto path = QFileDialog::getOpenFileName(row, load->text(), {}, QObject::tr("Courbes (*.pcrv *.acv *.amp)") + QStringLiteral(";;") + filters);
         if (path.isEmpty()) return;
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
@@ -318,9 +329,11 @@ void populate(QWidget* row, QComboBox* channels, std::function<Adjustment()> cur
         }
         const auto name = QFileInfo(path).completeBaseName();
         const bool acv = path.endsWith(QLatin1String(".acv"), Qt::CaseInsensitive);
-        const auto preset = acv ? fromAcv(file.read(img::kMaxAcvBytes + 1), name, space, mask) : decode(file.read(kMaxBytes + 1), name);
+        const bool amp = path.endsWith(QLatin1String(".amp"), Qt::CaseInsensitive);
+        const auto preset = acv || amp ? fromPhotoshop(file.read((amp ? img::kMaxAmpBytes : img::kMaxAcvBytes) + 1), name, space, mask, amp)
+                                       : decode(file.read(kMaxBytes + 1), name);
         if (!preset) {
-            QMessageBox::warning(row, load->text(), acv ? QObject::tr("Ce fichier de courbes Photoshop est invalide ou incompatible avec les couches disponibles.")
+            QMessageBox::warning(row, load->text(), acv || amp ? QObject::tr("Ce fichier de courbes Photoshop est invalide ou incompatible avec les couches disponibles.")
                                                         : QObject::tr("Ce fichier de courbes PhotoCraft est invalide ou trop volumineux."));
             return;
         }

@@ -18377,6 +18377,44 @@ static void testStrokeBand()
     CHECK(frame.at(0, 30) == 255 && frame.at(1, 30) == 255 && frame.at(2, 30) == 0 && frame.at(30, 30) == 0);
 }
 
+static void testPencilFiles()
+{
+    using Target = img::AmpTarget;
+    std::vector<uint8_t> rgb(768);
+    for (int i = 0; i < 256; ++i) {
+        rgb[i] = static_cast<uint8_t>(255 - i);
+        rgb[256 + i] = static_cast<uint8_t>(i / 2);
+        rgb[512 + i] = static_cast<uint8_t>((i % 64) * 4);
+    }
+    const auto curves = img::readAmp(rgb, Target::Rgb);
+    CHECK(curves && (*curves)[0].empty() && (*curves)[1].size() == 256 && (*curves)[3].size() == 256);
+    CHECK(curves && img::writeAmp(*curves, Target::Rgb) == rgb);
+    const auto gray = img::readAmp(rgb, Target::Single);
+    CHECK(gray);
+    if (!gray) return;
+    const auto one = img::writeAmp(*gray, Target::Single);
+    CHECK(one.size() == 256 && one[0] == 76 && one[93] == 88 && one[208] == 83 && one[255] == 103);
+    const auto master = img::readAmp(one, Target::Rgb);
+    CHECK(master && (*master)[0].size() == 256 && (*master)[1].empty());
+    if (!master) return;
+    const auto five = img::writeAmp(*master, Target::Rgb);
+    CHECK(five.size() == 1280 && std::equal(one.begin(), one.end(), five.begin()));
+    std::vector<uint8_t> cmyk = five;
+    cmyk.at(1024 + 128) = 17;
+    const auto ink = img::readAmp(cmyk, Target::Cmyk);
+    CHECK(ink && (*ink)[4].size() == 256 && (*ink)[4][128].second == 17 / 255.f);
+    if (!ink) return;
+    const auto six = img::writeAmp(*ink, Target::Cmyk);
+    CHECK(six.size() == 1536 && std::equal(cmyk.begin(), cmyk.end(), six.begin()));
+    CHECK(img::readAmp(six, Target::Cmyk) == ink);
+    CHECK(!img::readAmp({}, Target::Single));
+    CHECK(!img::readAmp(std::span(rgb).first(767), Target::Rgb));
+    CHECK(!img::readAmp(std::vector<uint8_t>(img::kMaxAmpBytes + 256), Target::Rgb));
+    auto broken = *ink;
+    broken[2].resize(255);
+    CHECK(img::writeAmp(broken, Target::Cmyk).empty());
+}
+
 static void testCurveFiles()
 {
     img::CurveRecords channels{};
@@ -28412,6 +28450,7 @@ int main()
     testStackStats();
     testMergeVisible();
     testExactMerge();
+    testPencilFiles();
     testCurveFiles();
     testLevelsFiles();
     testAutoLevels();

@@ -18894,16 +18894,20 @@ Do you want to continue?</translation>
 <context>
     <name>QObject</name>
     <message>
+        <source>Courbes au crayon Photoshop (*.amp)</source>
+        <translation>Photoshop Pencil Curves (*.amp)</translation>
+    </message>
+    <message>
         <source>Courbes Photoshop (*.acv)</source>
         <translation>Photoshop Curves (*.acv)</translation>
     </message>
     <message>
-        <source>Courbes (*.pcrv *.acv)</source>
-        <translation>Curves (*.pcrv *.acv)</translation>
+        <source>Courbes (*.pcrv *.acv *.amp)</source>
+        <translation>Curves (*.pcrv *.acv *.amp)</translation>
     </message>
     <message>
-        <source>Pour garder le tracé au crayon, choisissez le format PhotoCraft. Pour un fichier ACV, passez en mode Points.</source>
-        <translation>Choose the PhotoCraft format to keep the pencil drawing. To save an ACV file, switch to point mode.</translation>
+        <source>Pour garder le tracé au crayon, choisissez le format AMP ou PhotoCraft. Pour un fichier ACV, passez en mode Points.</source>
+        <translation>Choose AMP or PhotoCraft to keep the pencil drawing. To save an ACV file, switch to point mode.</translation>
     </message>
     <message>
         <source>Ce fichier de courbes Photoshop est invalide ou incompatible avec les couches disponibles.</source>

@@ -841,8 +841,10 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the next time you open Levels. Removing a preset from the list keeps its file.
 - In **Curves**, use the gear menu to load and save PhotoCraft presets (`.pcrv`)
   or Photoshop point curves (`.acv`). ACV files use 2 to 19 points per channel
-  with integer coordinates from 0 to 255. Choose PhotoCraft to keep all 256 values
-  of a pencil curve. Imagine warns when a file changes an unavailable channel.
+  with integer coordinates from 0 to 255. Choose PhotoCraft or **Photoshop Pencil Curves**
+  (`.amp`) to keep all 256 values of a pencil curve. Opening an AMP file switches to pencil
+  mode. Saving point curves as AMP samples each curve at 256 levels.
+  Imagine warns when a point curve changes an unavailable channel.
   The preset list keeps the curves you save and load. Deleting a preset from the list leaves
   the file on disk.
 - In Curves, select **Show Clipping** and drag the black or white point. You can also hold Alt
