@@ -15,13 +15,13 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ## 0. La base
 
-### Point de reprise du 21 décembre 2026
+### Point de reprise du 22 décembre 2026
 
-La [version stable 0.35.0](https://github.com/Antidote1911/imagine/releases/tag/v0.35.0)
-correspond à `62f89ff` et inclut les travaux jusqu’à la série 147.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50877667440)
+La [version stable 0.36.0](https://github.com/Antidote1911/imagine/releases/tag/v0.36.0)
+correspond à `95bf4c1` et inclut les travaux jusqu’à la série 161.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/50909980581)
 a construit, testé et publié les paquets Linux et Windows de cette version.
-La version 0.36.0 est préparée pour les séries 148 à 161.
+La version 0.37.0 est préparée pour les séries 162 à 180.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -40,7 +40,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
 
-### Après la version 0.36.0
+### Version 0.37.0
 
 La comparaison des changements de PhotoCraft de `1406730458` à `e6f1498314`, du 20 au 22 décembre,
 est terminée. Les écarts qui restent sont en section 7.
@@ -77,6 +77,16 @@ est terminée. Les écarts qui restent sont en section 7.
 
 - [x] Styles mis à l’échelle avec l’image, effets retenus, lueurs en dégradé et couleurs
       au-delà du blanc en 32 bits. Vérifications en série 172.
+
+- [x] Formes composées, symétrie enregistrée, actions Photoshop et menus des panneaux.
+      Vérifications en séries 173, 174 et 177.
+
+- [x] Moteur de peinture, panneau Formes et Pinceau mélangeur. Vérifications en séries 175 et 180.
+
+- [x] Texte sur un tracé et réglages par paragraphe. Vérifications en série 176.
+
+- [x] Couleurs 32 bits, réglages par encre, Fluidité et Galerie de filtres en plein écran.
+      Vérifications en séries 178 et 179.
 
 ### Version 0.36.0
 
