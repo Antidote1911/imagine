@@ -36297,6 +36297,106 @@ private slots:
         QVERIFY(w.tools().mixerState.reservoir && (*w.tools().mixerState.reservoir)[0] < 0.6f);
     }
 
+    // Charger, Nettoyer et les trois réglages : des commandes sans ligne de menu, avec une touche au choix et une étape d'action
+    // (PhotoCraft #11959). Les réglages ne changent que si le Pinceau mélangeur est choisi (#13056).
+    void mixerCommands()
+    {
+        MainWindow w;
+        w.resize(1600, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(80, 80, true);
+        const char* ids[] = {"brush.mixer.load", "brush.mixer.clean", "brush.mixer.autoLoad", "brush.mixer.autoClean", "brush.mixer.sampleAllLayers"};
+        const QStringList keys{QStringLiteral("Ctrl+F6"), QStringLiteral("Ctrl+F7"), QStringLiteral("F7"), QStringLiteral("F8"), QStringLiteral("Shift+F9")};
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->accept(); });
+            auto* tree = dlg->findChild<QTreeWidget*>(QStringLiteral("shortcutsTree"));
+            dlg->findChild<QComboBox*>(QStringLiteral("shortcutsKind"))->setCurrentIndex(2); // Outils
+            for (int i = 0; i < 5; ++i) {
+                QTreeWidgetItem* row = nullptr;
+                for (int k = 0; k < tree->topLevelItemCount(); ++k)
+                    if (tree->topLevelItem(k)->text(0) == w.command(QLatin1String(ids[i]))->text()) row = tree->topLevelItem(k);
+                QVERIFY2(row && !row->isHidden(), ids[i]);
+                QVERIFY(row->text(1).isEmpty()); // aucune touche au départ
+                row->setText(1, QStringLiteral("K")); // une lettre reste aux outils
+                QVERIFY(row->text(1).isEmpty());
+                row->setText(1, keys[i]);
+            }
+            seen = true;
+        });
+        w.command(QStringLiteral("edit.keyboardShortcuts"))->trigger();
+        QVERIFY(seen);
+        for (int i = 0; i < 5; ++i) QCOMPARE(w.command(QLatin1String(ids[i]))->shortcut(), QKeySequence(keys[i]));
+
+        const auto switches = [&] { return std::array{w.tools().mixer.loadAfterStroke, w.tools().mixer.cleanAfterStroke, w.tools().mixerSampleAll}; };
+        const auto start = switches();
+        ActionsPanel* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        panel->setSets({img::ActionSet{"Essai", {}}});
+        panel->select({0, -1, -1});
+        QTimer::singleShot(0, &w, [] {
+            if (auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dlg->accept();
+        });
+        QVERIFY(panel->newAction() && panel->recording());
+        for (const Tool tool : {Tool::Eraser, Tool::Brush, Tool::Move}) {
+            w.setTool(tool);
+            for (int i = 2; i < 5; ++i) {
+                w.statusBar()->clearMessage();
+                w.command(QLatin1String(ids[i]))->trigger();
+                QVERIFY(switches() == start);
+                QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Pinceau mélangeur")));
+            }
+        }
+        QVERIFY(std::ranges::none_of(panel->sets()[0].actions[0].steps, [](const img::ActionStep& step) { return step.command.starts_with("brush.mixer."); }));
+        w.setTool(Tool::MixerBrush);
+        auto* load = w.findChild<QToolButton*>(QStringLiteral("mixerLoad"));
+        load->menu()->actions()[1]->trigger(); // Nettoyer la forme, dans la barre d'options
+        QVERIFY(!w.tools().mixerState.reservoir);
+        load->menu()->actions()[0]->trigger();
+        QVERIFY(w.tools().mixerState.reservoir);
+        w.activateWindow();
+        canvas->setFocus();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        auto want = start;
+        for (int i = 0; i < 3; ++i) {
+            QTest::keySequence(canvas, QKeySequence(keys[i + 2]));
+            want[size_t(i)] = !want[size_t(i)];
+            QVERIFY2(switches() == want, ids[i + 2]);
+        }
+        panel->findChild<QToolButton*>(QStringLiteral("actionStop"))->click();
+        std::vector<std::string> steps;
+        for (const auto& step : panel->sets()[0].actions[0].steps)
+            if (step.command.starts_with("brush.mixer.")) steps.push_back(step.command);
+        QCOMPARE(steps, (std::vector<std::string>{ids[1], ids[0], ids[2], ids[3], ids[4]}));
+
+        // Lecture : refusée avec un autre outil, sinon chaque étape bascule son réglage
+        img::Action play{.name = "Mélangeur"};
+        for (int i = 2; i < 5; ++i) play.steps.push_back({.command = ids[i], .label = ids[i]});
+        panel->setSets({img::ActionSet{"Essai", {play}}});
+        int refused = 0;
+        panel->askContinue = [&](const QString&) {
+            ++refused;
+            return true;
+        };
+        w.setTool(Tool::Eraser);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(refused, 3);
+        QVERIFY(switches() == want);
+        w.setTool(Tool::MixerBrush);
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(refused, 3);
+        QVERIFY(switches() == start);
+        // Charger et Nettoyer servent avec tous les outils
+        w.setTool(Tool::Eraser);
+        w.command(QLatin1String(ids[1]))->trigger();
+        QVERIFY(!w.tools().mixerState.reservoir);
+        w.command(QLatin1String(ids[0]))->trigger();
+        QVERIFY(w.tools().mixerState.reservoir);
+    }
+
     void mixerBrush()
     {
         MainWindow w;

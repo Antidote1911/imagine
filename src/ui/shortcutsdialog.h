@@ -34,7 +34,8 @@ struct ShortcutEntry {
     QStringList bindings() const;
     QStringList defaultBindings() const;
     void setBindings(QStringList list);
-    bool inTools() const { return tool >= 0 || held; }
+    bool toolCommand = false; // commande d'un outil, rangée avec les outils ; ses touches suivent la règle des menus
+    bool inTools() const { return tool >= 0 || held || toolCommand; }
 };
 
 constexpr int maxShortcutAlternates = 8; // prefs/shortcuts.rs de PhotoCraft

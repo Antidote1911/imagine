@@ -902,3 +902,8 @@ Window	Home		window.home
 -Select	Load Channel 9 as Selection		channel.load.slot9
 -Select	Load Channel 10 as Selection		channel.load.slot10
 -Select	Load Channel 11 as Selection		channel.load.slot11
+-Tools	Load Mixer Brush		brush.mixer.load
+-Tools	Clean Mixer Brush		brush.mixer.clean
+-Tools	Mixer Brush Auto-Load		brush.mixer.autoLoad
+-Tools	Mixer Brush Auto-Clean		brush.mixer.autoClean
+-Tools	Mixer Brush Sample All Layers		brush.mixer.sampleAllLayers

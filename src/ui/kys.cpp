@@ -248,7 +248,7 @@ QString normalized(QString name)
 bool allowed(const ShortcutEntry& e, const QString& keys)
 {
     if (keys.isEmpty()) return false;
-    if (e.inTools()) {
+    if (e.inTools() && !e.toolCommand) {
         if (keys.size() == 1 && keys.front() >= u'A' && keys.front() <= u'Z') return fixedLetterCommand(keys.front().toLatin1()).isEmpty();
         return e.held && menuKeysAllowed(keys);
     }

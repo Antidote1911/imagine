@@ -731,6 +731,8 @@ private:
     bool repeatingSmart_ = false;
     QHash<QString, Session::Filter> smartFilterCache_;
     bool canEditLastFilter() const;
+    bool mixerSwitchRefused(const QString& id) const;
+    void toggleMixer(bool& setting);
     void runFilterCommand(const QString& id, const std::function<void()>& run, const std::vector<std::string>& values = {});
     QString filterLabel(const QString& id) const;
     void runSmartFilter(const QString& id, int replace, const std::vector<std::string>& values);

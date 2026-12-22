@@ -773,7 +773,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             warning->setText(reason);
             return;
         }
-        if (e.inTools() && !keys.isEmpty()) {
+        if (e.inTools() && !e.toolCommand && !keys.isEmpty()) {
             const bool letter = keys.size() == 1 && keys[0] >= QLatin1Char('A') && keys[0] <= QLatin1Char('Z');
             const QString holder = letter ? fixedLetterCommand(keys[0].toLatin1()) : QString();
             if ((!letter && !(e.held && menuKeysAllowed(keys))) || !holder.isEmpty()) {
@@ -783,7 +783,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
                 return;
             }
         }
-        if (!e.inTools() && !menuKeysAllowed(keys) && !e.defaultBindings().contains(keys)) {
+        if ((!e.inTools() || e.toolCommand) && !menuKeysAllowed(keys) && !e.defaultBindings().contains(keys)) {
             refreshKeys();
             warning->setText(QCoreApplication::translate("ShortcutsDialog", "« %1 » n'est pas un raccourci valable. Les commandes de menu doivent avoir Ctrl ou une touche F dans leur raccourci.").arg(shown(keys)));
             return;

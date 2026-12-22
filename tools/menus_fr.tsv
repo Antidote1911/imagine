@@ -763,3 +763,8 @@ Load Channel 8 as Selection	Récupérer la couche 8 comme sélection
 Load Channel 9 as Selection	Récupérer la couche 9 comme sélection
 Load Channel 10 as Selection	Récupérer la couche 10 comme sélection
 Load Channel 11 as Selection	Récupérer la couche 11 comme sélection
+Load Mixer Brush	Charger le Pinceau mélangeur
+Clean Mixer Brush	Nettoyer le Pinceau mélangeur
+Mixer Brush Auto-Load	Pinceau mélangeur : charger après chaque trait
+Mixer Brush Auto-Clean	Pinceau mélangeur : nettoyer après chaque trait
+Mixer Brush Sample All Layers	Pinceau mélangeur : échantillonner tous les calques

@@ -14766,6 +14766,10 @@ Do you want to continue?</translation>
         <source>Le calque actif n&apos;est pas un calque de forme.</source>
         <translation>The active layer is not a shape layer.</translation>
     </message>
+    <message>
+        <source>Choisissez le Pinceau mélangeur pour changer ses réglages.</source>
+        <translation>Select the Mixer Brush to change its settings.</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

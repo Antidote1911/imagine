@@ -671,6 +671,7 @@ void MainWindow::createBars()
         });
     });
     connect(optionsBar_, &OptionsBar::changed, this, &MainWindow::brushChanged);
+    connect(optionsBar_, &OptionsBar::mixerCommand, this, [this](const QString& id) { commands_[id]->trigger(); });
     connect(optionsBar_, &OptionsBar::gradientOptionsEdited, this, [this](bool style, bool reverse, bool dither) {
         if (CanvasWidget* c = currentCanvas()) c->liveGradientOptionsEdited(style, reverse, dither); // mode Dégradé
     });
@@ -2768,6 +2769,12 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
                  s->fillBehind(toolRgb(tools_.foreground, true),
                                nextLayerName(s->doc(), tr("Arrière-plan")));
          }}},
+        // Pinceau mélangeur (PhotoCraft #11959, #13056)
+        {QStringLiteral("brush.mixer.load"), {[this] { optionsBar_->loadMixer(false); }, false}},
+        {QStringLiteral("brush.mixer.clean"), {[this] { optionsBar_->loadMixer(true); }, false}},
+        {QStringLiteral("brush.mixer.autoLoad"), {[this] { toggleMixer(tools_.mixer.loadAfterStroke); }, false}},
+        {QStringLiteral("brush.mixer.autoClean"), {[this] { toggleMixer(tools_.mixer.cleanAfterStroke); }, false}},
+        {QStringLiteral("brush.mixer.sampleAllLayers"), {[this] { toggleMixer(tools_.mixerSampleAll); }, false}},
         {QStringLiteral("filter.convertForSmartFilters"), {[this] {
              // L'avertissement de Photoshop, avec « Ne plus afficher »
              if (!QSettings().value(QStringLiteral("smartObjects/skipFilterNotice")).toBool()) {
@@ -4386,7 +4393,8 @@ void MainWindow::createMenus()
         setCommandKeys(id, keys, alternates);
         const bool filterCommand = id.startsWith(QLatin1String("filter.")) && id != QLatin1String("filter.lastFilter") &&
                                    id != QLatin1String("filter.convertForSmartFilters");
-        const bool keepsTransform = id == QLatin1String("window.home") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
+        const bool mixer = id.startsWith(QLatin1String("brush.mixer.")); // réglage d'outil : rien à valider avant
+        const bool keepsTransform = mixer || id == QLatin1String("window.home") || id.startsWith(QLatin1String("view.")) || id == QLatin1String("edit.freeTransform") ||
                                     id == QLatin1String("edit.transform.scale") || id == QLatin1String("edit.transform.rotate") ||
                                     id == QLatin1String("edit.transform.skew") || id == QLatin1String("edit.transform.distort") ||
                                     id == QLatin1String("edit.transform.perspective") || id.startsWith(QLatin1String("edit.transform.splitWarp")) ||
@@ -4394,7 +4402,7 @@ void MainWindow::createMenus()
                                     // Rotations et symétries : elles changent la boîte ouverte (PhotoCraft)
                                     id == QLatin1String("edit.transform.rotate180") || id == QLatin1String("edit.transform.rotate90Cw") ||
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
-        const bool id_keeps_text = id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
+        const bool id_keeps_text = mixer || id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.paste") ||
                                    id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
@@ -4517,8 +4525,10 @@ void MainWindow::createMenus()
     actionsPanel_->runCommand = [this](const QString& id) {
         updateActions();
         QAction* a = commands_.value(id);
+        const bool refused = mixerSwitchRefused(id); // la raison va dans la barre d'état
         if (!a || !a->isEnabled() || !done_.contains(id)) return false;
         a->trigger();
+        if (refused) return false;
         return true;
     };
     actionsPanel_->runRecorded = [this](const img::ActionStep& step) { return playPhotoshopStep(step); };
@@ -10953,6 +10963,26 @@ void MainWindow::renderClouds(bool difference)
     quickFilter(difference ? tr("Nuages par différence") : tr("Nuages"), std::move(fn));
 }
 
+// Les trois réglages ne changent que si le Pinceau mélangeur est choisi, comme leurs touches dans Photoshop
+// (PhotoCraft #13056)
+bool MainWindow::mixerSwitchRefused(const QString& id) const
+{
+    return tools_.tool != Tool::MixerBrush && (id == QLatin1String("brush.mixer.autoLoad") || id == QLatin1String("brush.mixer.autoClean") ||
+                                               id == QLatin1String("brush.mixer.sampleAllLayers"));
+}
+
+void MainWindow::toggleMixer(bool& setting)
+{
+    if (tools_.tool != Tool::MixerBrush) {
+        actionsPanel_->dropCommand();
+        statusBar()->showMessage(tr("Choisissez le Pinceau mélangeur pour changer ses réglages."), 5000);
+        return;
+    }
+    setting = !setting;
+    optionsBar_->refresh();
+    brushChanged();
+}
+
 void MainWindow::repeatFilter()
 {
     if (!lastFilter_) return;
@@ -16110,6 +16140,7 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
         if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
+        entries.back().toolCommand = id.startsWith(QLatin1String("brush.mixer."));
         if (layersPanelCommands().contains(id)) entries.back().panel = tr("Calques");
         for (const PanelCommand& row : panelCommands())
             if (id == QLatin1String(row.id)) entries.back().panel = panelTitle(row.panel);

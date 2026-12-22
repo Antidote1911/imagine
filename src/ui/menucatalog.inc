@@ -902,3 +902,8 @@
 {"-Sélection", "Récupérer la couche 9 comme sélection", "", "channel.load.slot9", "-Select", "Load Channel 9 as Selection"},
 {"-Sélection", "Récupérer la couche 10 comme sélection", "", "channel.load.slot10", "-Select", "Load Channel 10 as Selection"},
 {"-Sélection", "Récupérer la couche 11 comme sélection", "", "channel.load.slot11", "-Select", "Load Channel 11 as Selection"},
+{"-Outils", "Charger le Pinceau mélangeur", "", "brush.mixer.load", "-Tools", "Load Mixer Brush"},
+{"-Outils", "Nettoyer le Pinceau mélangeur", "", "brush.mixer.clean", "-Tools", "Clean Mixer Brush"},
+{"-Outils", "Pinceau mélangeur : charger après chaque trait", "", "brush.mixer.autoLoad", "-Tools", "Mixer Brush Auto-Load"},
+{"-Outils", "Pinceau mélangeur : nettoyer après chaque trait", "", "brush.mixer.autoClean", "-Tools", "Mixer Brush Auto-Clean"},
+{"-Outils", "Pinceau mélangeur : échantillonner tous les calques", "", "brush.mixer.sampleAllLayers", "-Tools", "Mixer Brush Sample All Layers"},

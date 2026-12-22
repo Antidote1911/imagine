@@ -48,6 +48,7 @@ public:
     void setRuler(const QStringList& values);
     bool rulerUsesScale() const;
     void refresh();
+    void loadMixer(bool clean); // Charger ou Nettoyer la forme du Pinceau mélangeur
     void askResetTools();      // tous, après confirmation
     void resetTools(bool all); // réglages de départ de l'outil actif, ou de tous les outils
     // L et H des outils de forme : la taille du calque de forme actif (vide : aucun, les champs sont grisés)
@@ -95,6 +96,7 @@ public:
 
 signals:
     void homeRequested();
+    void mixerCommand(const QString& id); // Charger ou Nettoyer la forme : la commande qui s'enregistre dans une action
     void familyHovered(const QString& family);
     void brushSettingsToggled(); // bouton du panneau Paramètres de forme
     void removeAnswered(bool apply); // outil Retirer : ✓ ou ⊘ pour les traits en attente

@@ -4072,16 +4072,8 @@ QWidget* OptionsBar::mixerPage()
     connect(solid, &QAction::toggled, this, [this](bool on) { tools_->mixerSolidOnly = on; });
     styleSyncs_.push_back([this, solid] { solid->setChecked(tools_->mixerSolidOnly); });
     mixerLoad_->setMenu(menu);
-    connect(load, &QAction::triggered, this, [this] {
-        tools_->mixerState.load(mixerForeground());
-        tools_->mixerState.color = tools_->mixerState.reservoir;
-        refresh();
-    });
-    connect(clean, &QAction::triggered, this, [this] {
-        tools_->mixerState.cleanBrush();
-        tools_->mixerState.color = mixerForeground();
-        refresh();
-    });
+    connect(load, &QAction::triggered, this, [this] { emit mixerCommand(QStringLiteral("brush.mixer.load")); });
+    connect(clean, &QAction::triggered, this, [this] { emit mixerCommand(QStringLiteral("brush.mixer.clean")); });
     l->addWidget(mixerLoad_);
     mixerLoadAfter_ = iconButton("paintbrush", tr("Charger la forme après chaque trait"), true);
     mixerCleanAfter_ = iconButton("eraser", tr("Nettoyer la forme après chaque trait"), true);
@@ -5128,6 +5120,14 @@ void OptionsBar::setDocumentTarget(Session* session)
     if (updateDocumentUnits() && syncMarquee_ && tools_->marquee()) syncMarquee_();
     showArtHistoryMode();
     if (tools_->tool == Tool::MixerBrush) refreshMixerLoad();
+}
+
+void OptionsBar::loadMixer(bool clean)
+{
+    if (clean) tools_->mixerState.cleanBrush();
+    else tools_->mixerState.load(mixerForeground());
+    tools_->mixerState.color = mixerForeground();
+    refresh();
 }
 
 std::array<float, 4> OptionsBar::mixerForeground() const
