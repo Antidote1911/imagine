@@ -409,20 +409,22 @@ void History::amend(const Document& doc)
     current = std::move(next);
 }
 
-void History::updateSamplers(const Document& doc)
+void History::updateSamplerModes(const Document& doc)
 {
     if (index_ < 0 || index_ >= count()) return;
-    // Conserver les changements de la vue lors de l’annulation d’une retouche. S’arrêter
-    // au premier changement de repère (recadrage, rotation ou redimensionnement).
     const auto& current = states_[static_cast<size_t>(index_)];
+    // S'arrêter au premier changement de repère (recadrage, rotation ou redimensionnement).
     const auto same = [&](int i) {
         const auto& state = states_[static_cast<size_t>(i)];
-        return state.width == current.width && state.height == current.height && state.samplers == current.samplers;
+        return state.width == current.width && state.height == current.height;
     };
     int first = index_, last = index_;
     while (first > 0 && same(first - 1)) --first;
     while (last + 1 < count() && same(last + 1)) ++last;
-    for (int i = first; i <= last; ++i) states_[static_cast<size_t>(i)].samplers = doc.samplers;
+    for (int i = first; i <= last; ++i)
+        for (auto& sampler : states_[static_cast<size_t>(i)].samplers)
+            for (const auto& changed : doc.samplers)
+                if (sampler[0] == changed[0] && sampler[1] == changed[1]) sampler[2] = changed[2];
 }
 
 void History::updateGroupView(const Document& doc)

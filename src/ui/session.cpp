@@ -478,10 +478,10 @@ std::optional<QColor> Session::sampleBeforeAdjustment(QPoint p, int size, int in
     return QColor(v(sr), v(sg), v(sb));
 }
 
-void Session::setSamplers(std::vector<QPoint> points)
+void Session::setSamplers(std::vector<QPoint> points, bool record)
 {
     if (points.size() > static_cast<size_t>(kMaxSamplers)) points.resize(kMaxSamplers);
-    if (points == samplers_) return;
+    if (points == samplers_ || (record && isTransforming())) return; // une étape romprait la transformation en cours
     // Les modes suivent leur point : un point retiré emporte le sien, un nouveau prend « Couleurs réelles »
     std::vector<int> modes;
     for (const QPoint& p : points) {
@@ -491,9 +491,18 @@ void Session::setSamplers(std::vector<QPoint> points)
     if (points.size() == samplers_.size()) // un point déplacé garde son mode
         for (size_t i = 0; i < points.size(); ++i)
             if (std::find(samplers_.begin(), samplers_.end(), points[i]) == samplers_.end()) modes[i] = samplerModes_[i];
+    const SamplerStep step = points.size() > samplers_.size() ? SamplerStep::New : points.size() < samplers_.size() ? SamplerStep::Delete : SamplerStep::Drag;
     samplers_ = std::move(points);
     samplerModes_ = std::move(modes);
     syncSamplers();
+    if (record) commitSamplers(step);
+}
+
+void Session::commitSamplers(SamplerStep step)
+{
+    commit(step == SamplerStep::New      ? tr("Nouvel échantillonnage de couleur")
+           : step == SamplerStep::Delete ? tr("Supprimer l'échantillonnage de couleur")
+                                         : tr("Faire glisser l'échantillonnage de couleur"));
 }
 
 void Session::setRuler(const std::optional<img::Document::RulerLine>& r)
@@ -508,6 +517,8 @@ void Session::setSamplerMode(int index, int mode)
     if (index < 0 || index >= static_cast<int>(samplers_.size()) || samplerModes_[static_cast<size_t>(index)] == mode) return;
     samplerModes_[static_cast<size_t>(index)] = mode;
     syncSamplers();
+    history_.updateSamplerModes(doc_);
+    setModified(true);
 }
 
 void Session::readSamplers()
@@ -525,14 +536,10 @@ void Session::readSamplers()
     emit samplersChanged();
 }
 
-void Session::syncSamplers(bool geometry)
+void Session::syncSamplers()
 {
     doc_.samplers.clear();
     for (size_t i = 0; i < samplers_.size(); ++i) doc_.samplers.push_back({samplers_[i].x(), samplers_[i].y(), samplerModes_[i]});
-    if (!geometry) {
-        history_.updateSamplers(doc_);
-        setModified(true);
-    }
     emit samplersChanged();
 }
 
@@ -4140,7 +4147,7 @@ void Session::mapSamplers(const std::function<QPoint(QPoint)>& f)
     if (out == samplers_) return;
     samplers_ = std::move(out);
     samplerModes_ = std::move(modes);
-    syncSamplers(true);
+    syncSamplers();
 }
 
 void Session::crop(const QRect& r, bool deletePixels, const QString& label, img::Rgba8 fill)

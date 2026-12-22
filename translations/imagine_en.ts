@@ -26550,6 +26550,18 @@ Do you want to continue?</translation>
         <source>Afficher ce calque seulement</source>
         <translation>Show Only This Layer</translation>
     </message>
+    <message>
+        <source>Nouvel échantillonnage de couleur</source>
+        <translation>New Color Sampler</translation>
+    </message>
+    <message>
+        <source>Faire glisser l&apos;échantillonnage de couleur</source>
+        <translation>Drag Color Sampler</translation>
+    </message>
+    <message>
+        <source>Supprimer l&apos;échantillonnage de couleur</source>
+        <translation>Delete Color Sampler</translation>
+    </message>
 </context>
 <context>
     <name>SetRow</name>

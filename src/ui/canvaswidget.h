@@ -891,6 +891,7 @@ private:
     bool showsBrush() const; // contour de la forme sous le pointeur
     void paintSamplers(QPainter& p);
     int samplerDrag_ = -1;
+    bool samplerNew_ = false; // le glisser pose un nouveau point
     QPointF samplerPress_; // début du glisser d'un échantillon
     QPoint samplerAnchor_; // Maj : la rangée ou la colonne gardée
     struct ObjectFinder;

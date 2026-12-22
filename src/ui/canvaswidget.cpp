@@ -2332,7 +2332,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             points.push_back(px);
             samplerDrag_ = static_cast<int>(points.size()) - 1;
             tools_->hideColorSamplers = false; // un nouveau point sans marque ni ligne semblerait sans effet
-            session_->setSamplers(std::move(points));
+            session_->setSamplers(std::move(points), paintSampler); // sinon l'étape vient au relâchement, à la place finale
         }
         if (paintSampler) { // La pipette temporaire pose le point sans l’entraîner avec le pinceau.
             samplerDrag_ = -1;
@@ -2340,6 +2340,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
             return;
         }
         samplerPress_ = d;
+        samplerNew_ = hit < 0;
         pressMods_ = mods;
         samplerAnchor_ = session_->samplers()[static_cast<size_t>(samplerDrag_)];
         drag_ = Drag::Sampler;
@@ -3731,7 +3732,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
             if (dx > dy) p.setY(samplerAnchor_.y());
             else if (dy > dx) p.setX(samplerAnchor_.x());
         }
-        session_->setSamplers(std::move(points));
+        session_->setSamplers(std::move(points), false);
         update();
         break;
     }
@@ -4267,7 +4268,11 @@ void CanvasWidget::pointerRelease()
         if (samplerDrag_ >= 0 && samplerDrag_ < static_cast<int>(points.size()) &&
             !session_->docRect().contains(points[static_cast<size_t>(samplerDrag_)])) {
             points.erase(points.begin() + samplerDrag_);
-            session_->setSamplers(std::move(points));
+            session_->setSamplers(std::move(points), false);
+            if (!samplerNew_) session_->commitSamplers(Session::SamplerStep::Delete); // jamais posé : pas d'étape
+        } else if (samplerDrag_ >= 0) {
+            // Un simple clic sur un point est aussi une étape (PhotoCraft #11728)
+            session_->commitSamplers(samplerNew_ ? Session::SamplerStep::New : Session::SamplerStep::Drag);
         }
         samplerDrag_ = -1;
         update();

@@ -136,18 +136,21 @@ public:
     std::optional<QColor> sampleBeforeAdjustment(QPoint p, int size, int index) const;
     // Vignette de l'image fusionnée (côté le plus long : maxSide au plus), calculée par bandes (panneau Navigation)
     QImage thumbnail(int maxSide) const;
-    // Points de l'outil Échantillonnage de couleur (dix au plus, comme dans Photoshop) ; pas d’étape propre
+    // Points de l'outil Échantillonnage de couleur (dix au plus, comme dans Photoshop). Poser, déplacer et supprimer
+    // sont des étapes d'historique (PhotoCraft #11728) ; record à faux : pendant le geste, commitSamplers la fait à la fin
     static constexpr int kMaxSamplers = 10;
     const std::vector<QPoint>& samplers() const { return samplers_; }
-    void setSamplers(std::vector<QPoint> points);
-    // Mode d'affichage de chaque point (InfoPanel::Readout), gardé avec lui
+    void setSamplers(std::vector<QPoint> points, bool record = true);
+    enum class SamplerStep { New, Drag, Delete };
+    void commitSamplers(SamplerStep step);
+    // Mode d'affichage de chaque point (InfoPanel::Readout), gardé avec lui, sans étape d'historique
     const std::vector<int>& samplerModes() const { return samplerModes_; }
     void setSamplerMode(int index, int mode);
     // Ligne de l'outil Règle, gardée dans le document (pas un état d'historique)
     void setRuler(const std::optional<img::Document::RulerLine>& r);
     void mapSamplers(const std::function<QPoint(QPoint)>& f); // géométrie : les points suivent l'image
 private:
-    void syncSamplers(bool geometry = false);
+    void syncSamplers();
     void readSamplers();
 public:
     // Outil Comptage (dans l'historique, comme dans Photoshop) ; le premier repère crée « Groupe de comptage 1 »

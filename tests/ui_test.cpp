@@ -4041,7 +4041,8 @@ private slots:
         const std::vector<QPoint> before{{1, 1}, {100, 100}};
         s.setSamplers(before);
         s.setSamplerMode(1, InfoPanel::Web);
-        QCOMPARE(s.history().count(), 1);
+        s.setSamplers(before);
+        QCOMPARE(s.history().count(), 2); // ni pour le mode, ni sans changement
         const img::Quad trap{{{60, 20}, {140, 20}, {190, 180}, {10, 180}}};
         QVERIFY(s.perspectiveCrop(trap, 100, 100, {}));
         const std::vector<QPoint> after{{50, 69}};
@@ -4059,10 +4060,41 @@ private slots:
         QCOMPARE(s.samplers(), after);
         s.addLayer();
         s.setSamplers({QPoint(10, 30)});
-        s.undo(); // l’annulation du calque ne déplace pas les points
-        QCOMPARE(s.samplers(), std::vector<QPoint>{QPoint(10, 30)});
+        s.undo(); // les points d'abord, puis le calque
+        QCOMPARE(s.samplers(), after);
+        QCOMPARE(s.doc().layerCount(), 2);
+        s.undo();
+        QCOMPARE(s.doc().layerCount(), 1);
+        QCOMPARE(s.samplers(), after);
         s.undo();
         QCOMPARE(s.samplers(), before);
+        s.undo();
+        QVERIFY(s.samplers().empty());
+    }
+
+    // Supprimer l'état courant rend les points et la symétrie de peinture de l'état d'avant (PhotoCraft #14734)
+    void deletedStateLinks()
+    {
+        img::Document doc(100, 100);
+        doc.addLayer("Fond");
+        Session s(std::move(doc), QStringLiteral("Ouvrir"));
+        s.setSamplers({QPoint(10, 10)});
+        s.newPath(QStringLiteral("Axe"));
+        s.pathAt(s.activePath())->subpaths = {img::Subpath{.knots = {img::Knot::corner(50, 0), img::Knot::corner(50, 100)}}};
+        s.pathEdited(QStringLiteral("Tracé"));
+        QVERIFY(s.makeSymmetryPath(s.activePath()));
+        QVERIFY(s.symmetry());
+        QVERIFY(s.disableSymmetry());
+        QVERIFY(!s.symmetry());
+        const int off = s.history().index();
+        QVERIFY(s.deleteHistoryFrom(off));
+        QVERIFY(s.symmetry() && s.symmetry()->source == "Axe");
+        s.setSamplers({QPoint(20, 20)});
+        s.markSaved(QStringLiteral("/tmp/essai.png")); // le nom et l'état enregistré ne sont pas dans l'historique
+        QVERIFY(s.deleteHistoryFrom(s.history().index()));
+        QCOMPARE(s.samplers(), std::vector<QPoint>{QPoint(10, 10)});
+        QVERIFY(s.symmetry());
+        QCOMPARE(s.path(), QStringLiteral("/tmp/essai.png"));
     }
 
     void samplerMeanLevels()
@@ -4118,7 +4150,7 @@ private slots:
         click({40.25, 30.25});
         QCOMPARE(s->samplers(), full);
         QVERIFY(w.tools().hideColorSamplers);
-        QCOMPARE(s->history().count(), steps);
+        QCOMPARE(s->history().count(), steps + 2 * 7 + 1); // poser, supprimer avec chaque outil, et les dix points
     }
 
     void infoDisplayOptions()
@@ -4362,6 +4394,14 @@ private slots:
         QCOMPARE(s->samplers().size(), size_t(2));
         QCOMPARE(s->samplers()[1], QPoint(70, 10));
         QVERIFY(info->text().contains(QStringLiteral("#2")));
+        // Poser, déplacer et supprimer sont chacun une étape, faite au relâchement (PhotoCraft #11728)
+        const auto step = [&] { return QString::fromStdString(s->history().label(s->history().index())); };
+        QCOMPARE(step(), QStringLiteral("Nouvel échantillonnage de couleur"));
+        s->undo();
+        QCOMPARE(s->samplers().size(), size_t(1));
+        s->redo();
+        QCOMPARE(s->samplers().size(), size_t(2));
+        const int before = s->history().count();
         {
             // Menu du panneau Informations › Échantillonnages de couleur : décoché, les points se cachent dans le panneau
             // et la vue ; un nouveau point les remontre
@@ -4385,6 +4425,12 @@ private slots:
         QTest::mousePress(canvas, Qt::LeftButton, {}, canvas->fromDoc({70.25, 10.25}).toPoint());
         QTest::mouseMove(canvas, canvas->fromDoc({80.25, 40.25}).toPoint());
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, canvas->fromDoc({80.25, 40.25}).toPoint());
+        QCOMPARE(s->samplers()[1], QPoint(80, 40));
+        QCOMPARE(s->history().count(), before + 1);
+        QCOMPARE(step(), QStringLiteral("Faire glisser l'échantillonnage de couleur"));
+        s->undo();
+        QCOMPARE(s->samplers()[1], QPoint(70, 10));
+        s->redo();
         QCOMPARE(s->samplers()[1], QPoint(80, 40));
         // Maj : le point garde sa rangée (ou sa colonne), selon le plus grand écart
         const auto shiftDrag = [&](QPointF from, QPointF to) {
@@ -4411,7 +4457,10 @@ private slots:
         QCOMPARE(s->samplers().size(), size_t(1));
         QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, canvas->fromDoc({10.25, 10.25}).toPoint());
         QVERIFY(s->samplers().empty());
-        QCOMPARE(s->history().count(), 2); // les échantillons ne sont pas dans l'historique
+        QCOMPARE(step(), QStringLiteral("Supprimer l'échantillonnage de couleur"));
+        s->undo();
+        QCOMPARE(s->samplers(), std::vector<QPoint>{QPoint(10, 10)});
+        s->redo();
         // Pipette : Alt prélève l'arrière-plan ; Maj pose un point, que le glisser emmène sans quitter l'image, ou saisit
         // celui qui est sous le pointeur ; la couleur de premier plan ne change pas
         w.setTool(Tool::Eyedropper);

@@ -32,8 +32,9 @@ public:
     void amend(const Document& doc);
     // Les triangles du panneau modifient la vue de l’état courant, sans effacer les états rétablissables.
     void updateGroupView(const Document& doc);
-    // Déplacer une sonde ne crée pas d’étape. Sa position change avec les opérations géométriques.
-    void updateSamplers(const Document& doc);
+    // Le mode d'affichage d'un échantillonnage de couleur ne crée pas d'étape et reste quand on annule : les états voisins de
+    // même taille qui ont ce point le prennent.
+    void updateSamplerModes(const Document& doc);
 
     bool canUndo() const { return index_ > 0 || isCleared(); }
     bool isCleared() const { return cleared_.has_value(); }
