@@ -953,11 +953,6 @@ void CanvasWidget::applyTextOptions(const QString& label)
                 pending = typed;
                 tools_->textShown.family = tools_->text.family;
                 tools_->textShown.style = tools_->text.style;
-                tools_->textChosen &= ~(P::Family | P::FontStyle);
-                if (typed.fields & P::FontStyle) {
-                    tools_->textShown.variations = tools_->text.variations;
-                    tools_->textChosenAxes.clear();
-                }
             }
             if (change.fields & P::Kern) { // le crénage : à la paire du point d'insertion
                 if (text_->caret > 0)

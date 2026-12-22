@@ -14688,6 +14688,10 @@ private slots:
         QCOMPARE(s->history().count(), states + 1);
         QCOMPARE(s->doc().layer(layer).text->axis("wght").value(), 700.f);
         const double heavy = ink();
+        if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) {
+            panel->grab().save(dir + QStringLiteral("/caractere-axes.png"));
+            w.grab().save(dir + QStringLiteral("/proprietes-axes.png"));
+        }
         QVERIFY2(heavy > regular * 1.15, qPrintable(QStringLiteral("%1 %2").arg(regular).arg(heavy)));
         // Depuis le style gras, la même graisse donne le même dessin
         img::CharStyle bold = s->doc().layer(layer).text->firstStyle();
@@ -24584,6 +24588,20 @@ private slots:
         const img::Rgba8 blue = img::adjustColor(*d.layer(1).adjustment, {200, 150, 100, 255});
         QVERIFY(blue.b > blue.r);
         QCOMPARE(luts->currentText(), QStringLiteral("Nuit américaine"));
+        // En Lab, la table 3D et le Lien de périphérique sont grisés ; le profil abstrait reste offert (PhotoCraft #25617)
+        {
+            CanvasWidget* other = w.newDocument(20, 20, true);
+            w.command(QStringLiteral("image.mode.lab"))->trigger();
+            QTRY_COMPARE(other->session()->doc().color.format.mode, img::ColorMode::Lab);
+            inDialog([](QDialog* dlg) {
+                QVERIFY(!dlg->findChild<QComboBox*>(QStringLiteral("luts"))->isEnabled());
+                QVERIFY(!dlg->findChild<QComboBox*>(QStringLiteral("lutDataOrder"))->isEnabled());
+                QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("lookupAbstract"))->isEnabled());
+                QVERIFY(!dlg->findChild<QComboBox*>(QStringLiteral("lookupDeviceLink"))->isEnabled());
+                dlg->reject();
+            });
+            runColorLookup(&w, other->session());
+        }
         // Les erreurs de lecture sont dites (un domaine autre que 0..1)
         img::Adjustment bad{.kind = img::Adjustment::Kind::ColorLookup};
         std::string why;

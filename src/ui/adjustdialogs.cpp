@@ -2873,9 +2873,16 @@ bool runColorLookup(QWidget* parent, Session* session)
             }
             box->setCurrentIndex(choice.lut ? 1 : 0);
         }
+        // Une table 3D est RVB : sa ligne est grisée en CMJN et en Lab, le Lien de périphérique aussi en Lab (PhotoCraft #25617)
+        const auto mode = session->doc().color.format.mode;
+        const std::array<bool, 3> offered{mode != img::ColorMode::Cmyk && mode != img::ColorMode::Lab, true, mode != img::ColorMode::Lab};
+        for (int i = 0; i < 3; ++i) {
+            type->button(i)->setEnabled(offered[i]);
+            boxes[i]->setEnabled(offered[i]);
+        }
         const auto& table = (*held)[0];
         const QSignalBlocker block(files), blockData(dataOrder), blockTable(tableOrder);
-        const bool available = img::canOrderColorLookup(*state);
+        const bool available = offered[0] && img::canOrderColorLookup(*state);
         dataOrder->setEnabled(available);
         tableOrder->setEnabled(available);
         dataOrder->setCurrentIndex(state->lutDataBgr ? 1 : 0);
