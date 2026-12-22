@@ -9541,6 +9541,10 @@ void MainWindow::activateToolKey(char key, bool shift)
     press.start();
     toolBox_->selectByKey(key, shift);
     if (!canvas || canvas != currentCanvas() || shift || !prefs_.springTools) return;
+    if (tools_.tool == Tool::Hand) { // déjà choisi ou non, sa touche tenue donne la vue d'ensemble
+        tools_.handKeyHeld = true;
+        handKey_ = key;
+    }
     if (held && held->canvas == canvas && held->active == before && !held->keys.isEmpty()) {
         held->keys.insert(key);
         held->used = true;
@@ -9586,6 +9590,7 @@ void MainWindow::keyPressEvent(QKeyEvent* e)
 
 void MainWindow::keyReleaseEvent(QKeyEvent* e)
 {
+    if (e->key() == handKey_ && !e->isAutoRepeat()) tools_.handKeyHeld = false;
     if (heldTool_ && heldTool_->keys.contains(e->key())) {
         if (!e->isAutoRepeat()) {
             heldTool_->keys.remove(e->key());
@@ -9610,6 +9615,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e)
 void MainWindow::changeEvent(QEvent* e)
 {
     if (e->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        tools_.handKeyHeld = false;
         if (!objectPreviewHeld_.isEmpty()) holdObjectPreview(false);
         if (heldTool_) {
             heldTool_->keys.clear();

@@ -547,6 +547,7 @@ private:
         bool used = false;
     };
     std::optional<ToolHold> heldTool_;
+    int handKey_ = 0; // la touche qui a donné l'outil Main
     void activateToolKey(char key, bool shift);
     void finishToolHold();
     std::vector<class QShortcut*> toolShortcuts_;

@@ -1100,6 +1100,15 @@ private:
     double rotateStartAngle_ = 0; // outil Rotation de l'affichage : angle et point de départ (à l'écran)
     QPointF rotateStart_;
     QPointF offset_; // position du coin haut gauche du document dans la vue
+    std::pair<double, QPointF> fittedView(const img::Rect& box, bool enlarge) const; // zoom et décalage qui montrent le rectangle entier
+    // Vue d'ensemble de l'outil Main : la vue d'avant, et le centre (à l'écran) de la partie qu'elle montrera au relâchement
+    struct BirdsEye {
+        double zoom;
+        QPointF press, origin, center;
+    };
+    std::optional<BirdsEye> birdsEye_;
+    bool beginBirdsEye(QPointF pos);
+    void endBirdsEye(bool restore);
     // Outil Zoom : clic (un palier), zoom dynamique (glisser à gauche ou à droite), rectangle (sans zoom dynamique
     // ou avec Maj), zoom continu tant que le bouton reste enfoncé (« Zoom animé »)
     enum class ZoomGesture { Click, Scrub, Marquee, Hold };

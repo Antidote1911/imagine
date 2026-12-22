@@ -525,6 +525,7 @@ struct ToolState {
     bool zoomScrubby = true;      // outil Zoom : « Zoom dynamique » (glisser à gauche ou à droite zoome)
     bool zoomAllWindows = false;  // outil Zoom : « Zoom toutes fenêtres »
     bool zoomResizeWindows = false; // outil Zoom : « Redimensionner les fenêtres » (fenêtres flottantes)
+    bool handKeyHeld = false;     // la touche de l'outil Main est tenue : appuyer montre la vue d'ensemble (PhotoCraft #18847)
     bool handScrollAll = false;   // outil Main : « Défilement de toutes les fenêtres » (Maj fait de même)
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)

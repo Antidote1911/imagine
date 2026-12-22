@@ -1125,6 +1125,18 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         p.drawLine(*line);
         p.restore();
     }
+    if (birdsEye_ && birdsEye_->zoom > zoom_) { // le cadre de la vue d'avant
+        const QSizeF size = QSizeF(this->size()) * (zoom_ / birdsEye_->zoom);
+        p.save();
+        p.setBrush(Qt::NoBrush);
+        for (const QColor& ink : {QColor(Qt::white), QColor(Qt::black)}) {
+            QPen pen(ink, 0);
+            if (ink == QColor(Qt::black)) pen.setDashPattern({4, 4});
+            p.setPen(pen);
+            p.drawRect(QRectF(birdsEye_->center - QPointF(size.width() / 2, size.height() / 2), size));
+        }
+        p.restore();
+    }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
     else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintBrushCursor(p);
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() && !session_->symmetryHidden() ? activeSymmetry() : std::nullopt) {
@@ -1805,6 +1817,7 @@ void CanvasWidget::toolChanged()
 
 void CanvasWidget::zoomTo(double zoom, QPointF anchor)
 {
+    if (birdsEye_) return;
     zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
     if (qFuzzyCompare(zoom, zoom_)) return;
     // Le décalage d'aperçu grandit lui aussi avec le zoom. Garder sous le pointeur
@@ -1998,13 +2011,59 @@ void CanvasWidget::fitArtboardToWindow()
 void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge)
 {
     if (box.empty()) return;
+    std::tie(zoom_, offset_) = fittedView(box, enlarge);
+    update();
+    emit zoomChanged(zoom_);
+    emit viewChanged();
+}
+
+std::pair<double, QPointF> CanvasWidget::fittedView(const img::Rect& box, bool enlarge) const
+{
     const double margin = 24;
     const QSizeF extent = viewRotation().mapRect(QRectF(0, 0, box.w, box.h)).size();
     const double fit = std::min((width() - margin) / extent.width(), (height() - margin) / extent.height());
-    zoom_ = std::clamp(fit, kMinZoom, enlarge ? kMaxZoom : 1.);
+    const double zoom = std::clamp(fit, kMinZoom, enlarge ? kMaxZoom : 1.);
     const QPointF center(box.x + box.w / 2., box.y + box.h / 2.);
-    offset_ = QRectF(rect()).center() - center * zoom_;
-    if (!viewTransformed()) offset_ = offset_.toPoint(); // netteté des pixels à 100 %
+    QPointF offset = QRectF(rect()).center() - center * zoom;
+    if (!viewTransformed()) offset = offset.toPoint(); // netteté des pixels à 100 %
+    return {zoom, offset};
+}
+
+// Outil Main, sa touche tenue : appuyer montre l'image au zoom d'« Ajuster à l'écran » ; le relâchement rend l'ancien
+// zoom, centré sur le cadre. Le zoom annoncé ne change pas. Au zoom ajusté même, la main déplace la vue (PhotoCraft #18847)
+bool CanvasWidget::beginBirdsEye(QPointF pos)
+{
+    const auto [zoom, offset] = fittedView(session_->doc().bounds(), false);
+    if (std::abs(zoom_ - zoom) <= zoom * std::numeric_limits<float>::epsilon()) return false;
+    const QPointF middle = QRectF(rect()).center(), seen = toDoc(middle);
+    BirdsEye eye{zoom_, pos, {}, {}};
+    zoom_ = zoom;
+    offset_ = offset;
+    update();
+    emit viewChanged(); // les barres de défilement recentrent l'image entière : le cadre se place après
+    eye.origin = fromDoc(seen);
+    // Le pointeur garde sa place dans le cadre ; sous le zoom ajusté, il n'y a pas de cadre
+    if (eye.zoom > zoom) eye.origin += (pos - middle) * (1 - zoom / eye.zoom);
+    eye.center = eye.origin;
+    birdsEye_ = eye;
+    return true;
+}
+
+void CanvasWidget::endBirdsEye(bool restore)
+{
+    if (!birdsEye_) return;
+    const BirdsEye eye = *birdsEye_;
+    birdsEye_.reset();
+    if (restore) {
+        const QPointF center = toDoc(eye.center);
+        zoom_ = eye.zoom;
+        offset_ = QRectF(rect()).center() - center * zoom_;
+        if (!viewTransformed()) offset_ = offset_.toPoint();
+    } else {
+        drag_ = Drag::None;
+        updateCursorShape();
+        emit zoomChanged(zoom_);
+    }
     update();
     emit zoomChanged(zoom_);
     emit viewChanged();
@@ -2012,6 +2071,7 @@ void CanvasWidget::fitRectToWindow(const img::Rect& box, bool enlarge)
 
 void CanvasWidget::wheelEvent(QWheelEvent* e)
 {
+    if (birdsEye_) return e->accept();
     // Comme dans Photoshop : la molette fait défiler verticalement, avec Ctrl horizontalement, et zoome
     // avec Alt (ou sans Alt, avec la préférence « Zoom avec la molette de défilement »). Avec Alt, Qt range le
     // mouvement dans l'axe horizontal : on prend l'axe qui a bougé.
@@ -2259,6 +2319,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     }
     if (button == Qt::MiddleButton || (button == Qt::LeftButton && (spaceDown_ || tools_->tool == Tool::Hand))) {
         drag_ = Drag::Pan;
+        if (button == Qt::LeftButton && !spaceDown_ && !pen_ && tools_->handKeyHeld) beginBirdsEye(pos);
         updateCursorShape();
         return;
     }
@@ -3710,6 +3771,11 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
         update();
         break;
     case Drag::Pan: {
+        if (birdsEye_) { // le cadre suit le pointeur, même hors de l'image
+            birdsEye_->center = birdsEye_->origin + (pos - birdsEye_->press);
+            update();
+            break;
+        }
         const QPointF screen = viewRotation().map(pos), screenDelta = screen - viewRotation().map(lastPos_);
         panBy(screenDelta);
         pos = unrotate(screen);
@@ -4060,6 +4126,13 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::EditBox) {
         drag_ = Drag::None;
         if (editBox_ && *editBox_ != editFrom_ && editBoxChanged_) editBoxChanged_(*editBox_);
+        return;
+    }
+    if (birdsEye_) endBirdsEye(true);
+    if (drag_ == Drag::MoveControl) {
+        // Un simple clic sur un coin ouvre la boîte telle quelle, à 100 % dans une vue droite ; les autres cas attendent un glisser
+        drag_ = Drag::None;
+        if (moveControl_ % 2 == 0 && std::abs(zoom_ - 1) < 1e-6 && !viewTransformed()) emit freeTransformRequested();
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -6989,6 +7062,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
 {
     if (drag_ == Drag::MoveLayer && tools_->tool == Tool::Move && e->key() == Qt::Key_Control) {
         pointerMove(lastPos_, 1.0, e->modifiers() | Qt::ControlModifier);
+        return;
+    }
+    if (birdsEye_ && e->key() == Qt::Key_Escape) { // la vue d'ensemble reste
+        endBirdsEye(false);
         return;
     }
     selectionBrushModifier(e->key(), true);

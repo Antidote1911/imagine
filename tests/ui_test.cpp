@@ -9096,6 +9096,56 @@ private slots:
         QTest::keyRelease(canvas, Qt::Key_H, Qt::ShiftModifier);
         QCOMPARE(w.tools().tool, Tool::Hand);
 
+        // Vue d'ensemble (PhotoCraft #18847) : H tenue, appuyer montre l'image entière ; le relâchement rend le zoom, centré
+        // sur l'endroit où le pointeur a mené le cadre
+        canvas->setViewAngle(0);
+        canvas->fitToWindow();
+        const double fit = canvas->zoom();
+        const auto overview = [&](double zoom, QPoint from, QPoint by) {
+            canvas->zoomTo(zoom, canvas->rect().center());
+            const double was = canvas->zoom();
+            const auto centre = [&] { return (QRectF(canvas->rect()).center() - canvas->fromDoc({0, 0})) / canvas->zoom(); };
+            const QPointF middle = centre();
+            QTest::keyPress(canvas, Qt::Key_H);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            const double shown = canvas->zoom();
+            QTest::mouseMove(canvas, from + by);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, from + by);
+            QTest::keyRelease(canvas, Qt::Key_H);
+            const QPointF moved = centre() - middle;
+            return std::tuple(was, shown, canvas->zoom(), moved);
+        };
+        for (const double zoom : {fit * 4, fit / 2}) { // au-dessus et au-dessous du zoom ajusté
+            const int changes = canvas->session()->history().count();
+            QSignalSpy told(canvas, &CanvasWidget::zoomChanged);
+            const auto [was, shown, after, moved] = overview(zoom, canvas->rect().center() + QPoint(20, 10), {30, -20});
+            QCOMPARE(shown, fit);
+            QCOMPARE(after, was);
+            QCOMPARE(told.count(), 1); // zoomTo seul : le zoom annoncé ne change pas pendant la vue d'ensemble
+            // Le pointeur garde sa place dans le cadre : au-dessus du zoom ajusté, le cadre part du point cliqué
+            // Au-dessous, l'image entière tient dans la vue et reste au milieu
+            const QPointF want = was > fit ? QPointF(30, -20) / fit + QPointF(20, 10) * (1 / fit - 1 / was) : QPointF();
+            QVERIFY2(QLineF(moved, want).length() < 1.5 / was + 1, qPrintable(QStringLiteral("%1 %2 %3 %4 à %5").arg(moved.x()).arg(moved.y()).arg(want.x()).arg(want.y()).arg(was)));
+            QCOMPARE(canvas->session()->history().count(), changes);
+        }
+        {
+            // Au zoom ajusté, ou sans la touche : la main déplace la vue
+            const auto [was, shown, after, moved] = overview(fit, c, {30, -20});
+            QVERIFY(shown == was && after == was && moved.isNull());
+            canvas->zoomTo(fit * 4, c);
+            const double plain = canvas->zoom();
+            QTest::mousePress(canvas, Qt::LeftButton, {}, c);
+            QCOMPARE(canvas->zoom(), plain);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, c);
+            // Échap garde la vue d'ensemble
+            QTest::keyPress(canvas, Qt::Key_H);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, c);
+            QTest::keyClick(canvas, Qt::Key_Escape);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, c);
+            QTest::keyRelease(canvas, Qt::Key_H);
+            QCOMPARE(canvas->zoom(), fit);
+        }
+
         QTimer::singleShot(0, &w, [] {
             auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(d);
