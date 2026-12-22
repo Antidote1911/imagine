@@ -11594,6 +11594,15 @@ private slots:
         QCOMPARE(d.layer(1).pixels.pixel(41, 70), before.pixel(41, 70));
         QVERIFY(d.layer(1).pixels.pixel(72, 70) != before.pixel(72, 70));
         s->undo();
+        // La Pose du pinceau ne remplace la pression du contour que si sa case est cochée
+        t.brush.pose.enabled = true;
+        for (const bool replaced : {false, true}) {
+            t.brush.pose.overridePressure = replaced;
+            QVERIFY(canvas->strokePath(part, Tool::Brush, true));
+            QCOMPARE(d.layer(1).pixels.pixel(41, 70) != before.pixel(41, 70), replaced);
+            s->undo();
+        }
+        t.brush.pose = {};
         w.setTool(Tool::Eraser);
         emit panel->actionRequested(PathsPanel::Action::Stroke, false); // le bouton du panneau prend toujours le Pinceau
         QCOMPARE(t.tool, Tool::Eraser);

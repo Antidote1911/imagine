@@ -759,10 +759,12 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Dans le panneau Formes ou le sélecteur de la barre d’options, importez des formes Photoshop (`.abr`, versions 1, 2 et 6 à 10)
   ou exportez les formes sélectionnées (version 6.2). Le bouton Charger du Gestionnaire des paramètres prédéfinis accepte
   aussi ces fichiers. Les dossiers, les pointes et les dynamiques prises en charge restent disponibles après redémarrage.
-  Les pointes importées sont limitées à 8 bits et à 2 500 pixels de côté. Un avertissement signale les réglages ignorés
-  de Texture, Forme double et Pose du pinceau.
+  Texture, Forme double et Pose du pinceau sont importées et exportées. Les pointes gardent leurs 16 bits et sont limitées
+  à 2 500 pixels de côté. Un avertissement signale un motif ou une pointe absents du fichier.
+- Le panneau Formes propose aussi les groupes Formes sèches, Formes humides et Formes à effets spéciaux.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
-- Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait.
+- Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Texture, Forme double, Dynamique de la couleur, Transfert et Pose du pinceau, avec un aperçu du trait.
+  Le cadenas d'une section garde ses réglages quand vous changez de forme. Protéger la texture garde le même motif d'une forme à l'autre.
   Un bouton met à jour la forme choisie ; sa flèche permet d'inclure les options de l'outil (mode, opacité, flux et pression)
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »

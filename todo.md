@@ -1113,19 +1113,16 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Informations. La taille du document avec calques reste une estimation. « Exposition 32 bits »
       reste grisé comme dans la barre d’état.
 - [ ] Panneaux Bibliothèques et Scripts
-- [ ] Formes : les groupes Formes sèches, humides et effets spéciaux (pointes échantillonnées, textures) manquent ;
-      Créer un groupe, Créer une forme et Supprimer sont grisés.
+- [ ] Panneau Formes : Créer un groupe, Créer une forme et Supprimer sont grisés.
 - [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
       « Masquer la symétrie » (#17380) manque ; la symétrie d'après un calque n'est écrite dans aucun fichier
-- [ ] Paramètres de forme : Texture, Forme double, Pose du pinceau et
-      Protéger la texture présents et grisés ; « Échelle d'inclinaison » et « Projection du pinceau » grisés ;
-      sans stylet, l'inclinaison est nulle, la molette à 1, la rotation à 0 ; les réglages ne sont pas enregistrés
-      dans des formes prédéfinies (bouton Créer une forme grisé)
+- [ ] Paramètres de forme : bouton Créer une forme grisé ; courbes de réponse par pilotage (`curve` de PhotoCraft)
+      absentes ; les nouvelles pages n'agissent pas sur le Pinceau mélangeur, qui ne lit que taille, dureté et pas
 - [ ] Jeux PhotoCraft. Les identifiants d'outils inconnus d'Imagine entraînent le refus du fichier entier.
       Seuls les réglages pris en charge dans la barre d'options sont appliqués.
 - [ ] Menus des panneaux. « Réduire » reste grisé car ADS ne réduit pas une zone à sa barre d’onglets.
-      Dans Calques, distinguer le calque d’index transparent. Dans Paramètres de forme, les verrous et
-      Texture manquent. « Nouvelle forme prédéfinie » et « Sélectionner tous les styles inutilisés »
+      Dans Calques, distinguer le calque d’index transparent.
+      « Nouvelle forme prédéfinie » et « Sélectionner tous les styles inutilisés »
       restent grisés dans leurs panneaux respectifs.
 
 #### Affichage, déplacement et remplissage
@@ -5751,6 +5748,20 @@ Dans les autres cas, la première est la table composite.
   séries 172 à 174 en 40 parties : aucune erreur signalée. Un essai échouait par son rythme (`photoshopShortcutOffer`, Échap envoyée
   avant que la boîte soit active) ; corrigé, il passe seul dans les deux versions.
 
+**Série 175.** Moteur de peinture.
+
+- Paramètres de forme : pages Texture, Forme double et Pose du pinceau, verrous de section, Protéger la texture,
+  Échelle d’inclinaison et Projection du pinceau, en 8, 16 et 32 bits.
+- Fichiers `.abr` : ces pages sont lues et écrites, pointes et motifs gardent leurs 16 bits. Un motif ou une pointe
+  double absents du fichier sont signalés.
+- 26 formes intégrées sèches, humides et à effets spéciaux, calculées. Contrôlées à l’œil seulement, sans comparaison
+  pixel par pixel avec PhotoCraft.
+- L’inclinaison, la molette et la rotation du stylet pilotent les dynamiques. Non essayé avec un vrai stylet.
+- Contour d’un tracé : la pression, simulée ou pleine, n’est plus remplacée par la Pose du pinceau, sauf case cochée.
+- Mesure, nouvelles pages désactivées : 3 à 47 % plus rapide selon le trait (rond doux de 1 000 pixels, 1 190 puis
+  952 ms). Une mesure refaite pendant d’autres compilations ne permet pas de conclure.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (678 essais). Vérification mémoire à faire.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5916,9 +5927,9 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Peinture et retouche
 
-- [ ] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes
-- [ ] Formes `.abr` encore limitées par le moteur de peinture. Texture, Forme double et Pose du pinceau signalées
-      à l’import. Pointes ramenées à 8 bits et à 2 500 pixels de côté au maximum.
+- [x] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes, série 175.
+- [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé ni
+      la cadence de l’aérographe.
 
 ### Sélections, recadrage, tracés et transformations
 

@@ -151,7 +151,8 @@ Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
 Symétrie de peinture (src/core/symmetry.cpp : axes, copies, nombres de segments) : portée de PhotoCraft
 (crates/paint/src/symmetry.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
 
-Formes prédéfinies générales (src/core/brushpresets.cpp : réglages et ordre du groupe « Formes générales ») :
+Formes prédéfinies (src/core/brushpresets.cpp : groupes « Formes générales », Formes sèches, humides et à effets
+spéciaux) et pages Texture, Forme double et Pose du pinceau (src/core/brushtexture.cpp, brushtip.cpp, brush.cpp) :
 portées de PhotoCraft (crates/paint/src/presets.rs), MIT ou Apache 2.0, Copyright (c) 2026 ArtCraft Team and
 the PhotoCraft contributors. Icône folder-plus : Lucide (ISC). Icône flip-vertical-2 : flip-horizontal-2 de Lucide (ISC), tournée d'un quart de tour.
 

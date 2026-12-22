@@ -71,6 +71,8 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     const bool background = layer->background;
     const QScopedValueRollback keepEnd(strokeEnd_);
     const QScopedValueRollback keepChain(autoEraseChain_);
+    // Chaque point porte sa pression, simulée ou pleine : une Pose du pinceau ne la remplace que si sa case est cochée
+    const QScopedValueRollback<img::PenPose> keepPose(pose_, img::PenPose{.pen = true});
     for (const auto& part : path.subpaths) {
         auto points = img::flatten(part, 0.1);
         if (points.empty()) continue;
@@ -83,7 +85,7 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
                 first = false;
                 beginPaint(layer, at, pressure, Qt::NoModifier, false);
             } else if (drag_ == Drag::Paint) {
-                changed = changed.united(paintStep(static_cast<float>(at.x()), static_cast<float>(at.y()), pressure));
+                changed = changed.united(paintStep(static_cast<float>(at.x()), static_cast<float>(at.y()), pressure, pose_));
             }
         });
         if (drag_ != Drag::Paint) break; // source de duplication ou d’historique absente

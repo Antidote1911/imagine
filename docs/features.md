@@ -693,10 +693,12 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Press Enter to confirm or Esc to cancel. Tools using a renamed brush keep it under its new name.
 - Use the Brushes panel or the options bar picker to import Photoshop brushes (`.abr`, versions 1, 2 and 6 through 10)
   or export the selection (version 6.2). The Load button in Preset Manager accepts the same files. Folders, tips and
-  supported brush dynamics are available after restarting. Imported tips are limited to 8 bits and 2,500 pixels per side.
-  A warning lists any Texture, Dual Brush and Brush Pose settings that were skipped.
+  supported brush dynamics are available after restarting. Texture, Dual Brush and Brush Pose are imported and exported.
+  Tips keep their 16 bits and are limited to 2,500 pixels per side. A warning reports a pattern or tip missing from the file.
+- The Brushes panel also offers the Dry Media Brushes, Wet Media Brushes and Special Effects Brushes groups.
 - Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
-- Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview.
+- Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer and Brush Pose, with a stroke preview.
+  A section's lock keeps its settings when you switch brushes. Protect Texture keeps the same pattern across brushes.
   A button updates the chosen brush; its arrow can include the tool options (mode, opacity, flow and pressure)
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
