@@ -348,6 +348,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The arrow keys move the shape by one pixel. Hold **Shift** to move it by ten pixels.
 - Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them) and keeps them whole,
   even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
+- In a Multichannel document, the Move tool moves the background with all its inks.
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
@@ -893,6 +894,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
+- While you transform a pixel layer or a smart object, W, H, X and Y in the Properties panel follow the box.
 - In Free Transform and Warp, use the arrows on the options bar to reach settings that don't fit in a narrow window.
 - Transform a group to move its layers and linked masks together, including masks on nested groups.
   Move just a child layer to keep its parent’s mask in place. Transforming a group or a shape leaves

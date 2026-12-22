@@ -389,6 +389,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   suivent le tracé bleu. Les flèches déplacent la forme d’un pixel, **Maj + flèche** de dix pixels.
 - Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) et
   les garde entiers, même hors du document, jusqu'à la désélection, un changement d'outil ou Entrée ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
+- Dans un document Multicouche, l'outil Déplacement emporte toutes les encres de l'arrière-plan.
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Image › Recouvrement (CMJN : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
@@ -979,6 +980,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   `Alt` + glisser le déplace même masqué. X et Y peuvent être relatifs à ce point.
   L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
+- Pendant la Transformation manuelle d'un calque de pixels ou d'un objet dynamique, L, H, X et Y du panneau Propriétés
+  suivent la boîte.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
   les réglages quand la fenêtre est étroite.
 - Si vous transformez un groupe, ses calques et ses masques liés se déplacent ensemble, y compris dans

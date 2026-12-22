@@ -17,11 +17,10 @@ et les [notes de portage jusqu’à la version 0.22.0](todo-archive.md).
 
 ### Point de reprise du 22 décembre 2026
 
-La [version stable 0.37.0](https://github.com/Antidote1911/imagine/releases/tag/v0.37.0)
-correspond à `fba5d26` et inclut les travaux jusqu’à la série 180.
-La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51107990949)
+La [version stable 0.38.0](https://github.com/Antidote1911/imagine/releases/tag/v0.38.0)
+correspond à `73e2b55` et inclut les travaux jusqu’à la série 188.
+La [CI GitHub](https://github.com/Antidote1911/imagine/actions/runs/51163252627)
 a construit, testé et publié les paquets Linux et Windows de cette version.
-La version 0.38.0 est préparée pour les séries 181 à 188.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
@@ -39,6 +38,10 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 - [x] Passage `--sanitize` complet avec ces limites : 14 minutes en 40 parties, aucune partie tuée. `essais.sh` réduit
       aussi la quarantaine d’AddressSanitizer à 64 Mo. Avec 32 parties et 256 Mo, deux parties avaient atteint 6 Go
       chacune et avaient été tuées.
+
+### Après la version 0.38.0
+
+- [x] Peinture, calques et transformations de PhotoCraft jusqu’à `e843793ed8`. Vérifications en série 189.
 
 ### Version 0.38.0
 
@@ -1036,8 +1039,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Exporter sous. SVG autonome et WebP avec aperçu du fichier relu.
 - [x] Exporter sous et Exportation rapide. La palette du GIF et du PNG-8
       est calculée sur l’image selon les réglages de PhotoCraft.
-- [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px).
-      Point de référence fait, série 187. Sur l'arrière-plan, la place laissée prend la couleur
+- [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px)
+      et se montre dans la pile (mode, masque, style, calques du dessus), série 189. Point de référence fait, série 187. Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
 - [x] Rogner et redresser les photos. Recherche sur l’image fusionnée, dans la sélection
       si elle existe. Les copies sont numérotées dans l’ordre de lecture. Voir la série 146.
@@ -1049,8 +1052,8 @@ est terminée. Les écarts qui restent sont en section 7.
       insérée ». Les noms français des styles sont à vérifier sur Photoshop. Un calque de texte ne se déforme
       pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
-      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Sans masque délié, l’aperçu ordinaire reste au-dessus des autres calques en
-      mode Normal. Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
+      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. L’aperçu d’un calque seul sans masque délié reste au-dessus des autres
+      calques en mode Normal ; un groupe dont le contenu se fond dans les calques de dessous se montre à sa place (série 189). Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
       l'applique sans demander, comme PhotoCraft
 
 #### Préférences et commandes
@@ -5942,6 +5945,22 @@ Dans les autres cas, la première est la table composite.
 la rend propre à chaque fil (contrôlé sous Wine : fausse dans trois fils sur trois avant, juste après). Défaut présent dans
 la 0.37.0.
 
+**Série 189.** Changements de PhotoCraft jusqu’à `e843793ed8` : peinture, calques et transformations.
+
+- Forme prédéfinie tirée d’un document CMJN ou Lab : encre calculée par le gris de travail (#21405).
+- Gomme : trait continu à faible pression (#19086), Taille et Espacement vides en mode Carré (#26585).
+- Anneau du curseur des grandes pointes douces (#25431). Options de rattrapage grisées en mode corde tendue ou à 0 % (#13163).
+- Pinceau de réglage : Lumière hors RVB 8 et 16 bits (#25441).
+- Copies de calques masqués centrées sur la partie visible (#22431).
+- Propriétés suit la Transformation manuelle en cours (#17888). Pointeur noir du point de référence (#12587) : le dessin de la
+  flèche peut différer, la révision de `craft-libs` demandée n’est pas lisible ici.
+- Aperçu dans la pile pour un groupe fondu dans les calques de dessous et pour l’échelle basée sur le contenu (#17296). Sur
+  6000 × 4000, un pas prend 30 ms pour un groupe en Produit (90 ms tourné) au lieu de 5 à 9, et 100 à 145 ms pour l’échelle
+  basée sur le contenu au lieu de 33 à 65.
+- Multicouche : Déplacement emporte toutes les encres de l’arrière-plan (#25413).
+- Non essayés : stylet réel, écran à 200 %, thème clair.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (717 essais). Vérification mémoire à faire avec la série suivante.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -6111,6 +6130,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 ### Peinture et retouche
 
 - [x] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes, série 175.
+- [ ] Préférence du curseur Taille réelle : absente, seul l’anneau Normal existe.
+- [ ] Pinceau de réglage : griser les effets selon le mode de l’image, comme PhotoCraft.
 - [ ] Formes `.abr`. Pointes ramenées à 2 500 pixels de côté et motifs à 1 024. Le format ne garde ni le bord crénelé, ni
       la cadence de l’aérographe, ni les courbes de réponse.
 
