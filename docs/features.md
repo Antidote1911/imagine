@@ -433,8 +433,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   and PSB files using its own extension. Include the composite image for other readers.
 - Levels, Curves and Channel Mixer adjustment layers can target each of the four CMYK inks, including
   black, or the individual Lab components.
-- Image › Adjustments does the same. In Lab, Levels and Curves work on L, a and b. Auto, Options and the eyedroppers are
-  not offered in CMYK and Lab. Channels and Blend If are saved in CMYK and Lab but do not change the image.
+- Image › Adjustments does the same. In Lab, Levels and Curves work on L, a and b. In CMYK and Lab, Auto in Levels
+  adjusts the displayed channel; the eyedroppers are dimmed and Options is not offered. Channels and Blend If are saved in CMYK and Lab but do not change the image.
 - Adjustments panel: one click adds an adjustment layer
 - The Properties panel shows the active layer’s name and type. Collapse individual sections to keep the controls
   you use in view.
@@ -780,7 +780,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Alt + right-drag sets the brush size and hardness; Shift + Alt + right-click opens a colour picker on the image; holding
   Shift shows the straight line the click will draw
 - Each tool remembers its brush preset; `,` and `.` go to the previous or next one, ← and → rotate the tip
-- Mixer Brush: ready-made combinations (Dry, Moist, Wet…)
+- Mixer Brush: ready-made combinations (Dry, Moist, Wet…). In Keyboard Shortcuts › Tools, assign keys to load or clean the
+  brush and toggle its options
 
 - In **Preferences › General**, turn on **Create a layer when brushing on text or a Smart Object**
   to paint with the Brush on a pixel layer directly above it. The original remains editable.
@@ -1259,7 +1260,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Settings menu saves and loads JSON presets with LCP or Lensfun data, recalculated for each photo.
   On a Smart Object, double-click the filter to edit it. Actions and Imagine files keep a copy
   of the profile so you can still use it after moving the LCP file.
-- Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers)
+- Filter › Render › Flame, Picture Frame and Tree (PhotoCraft's renderers), with the same zoomable preview as other filters
 - WebAssembly filter plug-ins, with PhotoCraft's interface (ABI v1: the same `.wasm` works in both), run in a
   sandbox (WAMR interpreter: no imports, instruction, memory and time budgets): Filter › Plug-ins, Plugins ›
   Manage Plugins… (install, enable, uninstall), dialog generated from the manifest with a zoomable before/after preview, Edit › Preferences ›
@@ -1641,7 +1642,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   BMP, JPEG, PDF, PSD, Targa, TIFF, PNG-8 and PNG-24. Each command remembers its own format settings.
   - **PNG-8** writes a `.png` file with up to 256 palette entries. Interlacing and transparency are optional.
     With transparency on, pixels below 50% opacity become transparent and the rest blend with white.
-    With transparency off, all pixels blend with white.
+    With transparency off, all pixels blend with white. An Indexed Color document keeps its color table.
   - **Targa** writes an sRGB `.tga` file without an ICC profile. Choose 32 bits to keep partial transparency
     or 24 bits to flatten onto white.
   - For layers, you can export only visible layers, trim each layer, adjust JPEG quality and select TIFF compression.

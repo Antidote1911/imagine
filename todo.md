@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Auto de Niveaux par encre, PNG-8 indexé et commandes du Pinceau mélangeur. Vérifications en série 185.
 - [x] Peinture et outils de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 184.
 - [x] Formes, texte, menus et ouverture de fichiers de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 183.
 - [x] Enregistrement des gestes des panneaux et des outils dans les actions. Vérifications en série 182.
@@ -912,11 +913,11 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
 - [x] Aperçu avec zoom dans les boîtes de filtre (#3769). Vérifications en série 181.
-- [ ] Filtres : Flamme, Cadre photo et Arbre n’ont pas l’aperçu avec zoom. Onde : le calcul conserve la limite
+- [ ] Filtres. Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
       Les filtres de voisinage répètent les pixels du bord du document.
-      Dernier filtre ne rouvre pas les modules externes ni les filtres sans réglages mémorisés.
+      Dernier filtre ne rouvre pas les modules externes ni les filtres sans réglages mémorisés (PhotoCraft non plus).
 - [x] Teinte/Saturation. Quatre préréglages Imagine, pipettes de centrage, ajout et retrait,
       quatre poignées de plage et déplacement sur la rampe dans la boîte et les Propriétés.
 - [ ] Réglages : bouton « Auto » de Luminosité/Contraste grisé (ni Photoshop ni PhotoCraft ne donnent la méthode) ;
@@ -1001,7 +1002,7 @@ est terminée. Les écarts qui restent sont en section 7.
       fenêtre utilisent leur rendu actuel. Au-delà d’un agrandissement de 64 fois, Conserver les
       détails garde le filtre de Lanczos sans accentuation. La validation reste complète.
 - [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
-      de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de zoom dans l'aperçu, pas de
+      de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
 - [ ] Modes d'affichage : le message de Photoshop à l'entrée du plein écran manque ; en plein écran, pas de
       panneaux qui apparaissent au bord de l'écran ; avec Tab, pas de panneaux qui apparaissent au bord de la fenêtre
@@ -1172,8 +1173,8 @@ est terminée. Les écarts qui restent sont en section 7.
       CMJN ; Lab hors gamme non identique en Luminosité/Contraste
 - [x] Niveaux, Courbes et Mélangeur de couches par encre ou composante, série 178. Couches et « Fusion si » se règlent en
       CMJN et Lab, sans effet sur l'image, comme dans PhotoCraft
-- [ ] Niveaux et Courbes en CMJN et Lab : Auto, Options et les pipettes manquent. Avant la série 178, ces boutons servaient dans
-      les commandes, qui calculaient en RVB. Tonalité, Contraste et Couleur automatiques du menu Image restent disponibles
+- [x] Niveaux en CMJN et Lab : Auto, sur la couche affichée, série 185. Options, Auto de Courbes et pipettes restent
+      indisponibles, comme dans PhotoCraft. Tonalité, Contraste et Couleur automatiques du menu Image restent disponibles
 - [ ] Mélangeur de couches par encres : son étape d'action s'écrit en évènement Photoshop, avec des clés déduites d'autres
       réglages, à vérifier dans Photoshop. En Lab, elle reste propre à Imagine
 - [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
@@ -5731,8 +5732,8 @@ Dans les autres cas, la première est la table composite.
 - Lueurs en dégradé : la Variation déplace les couleurs sans toucher à l’opacité (#14946, #14921, #14949, #14925).
 - Nuages par différence, masques et modules externes traitent le calque au-delà du document.
 - Sélecteur de couleurs en 32 bits : champs R, V et B sans borne (`91c4551534`). Remplir, Contour, Pinceau, Crayon, Gomme,
-  Pot de peinture, formes en pixels, Dégradé et Pipette gardent ces valeurs. Contour, Gomme, formes en pixels,
-  Dégradé et le clic de la Pipette n’ont pas d’essai propre au-delà du blanc.
+  Pot de peinture, formes en pixels et Pipette gardent ces valeurs. Le Dégradé s’arrête au blanc, comme dans PhotoCraft
+  (corrigé en série 185).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (671 essais). Vérification mémoire faite avec la série 174.
 
 **Série 173.** Tracés, symétrie et pinceaux.
@@ -5886,6 +5887,17 @@ Dans les autres cas, la première est la table composite.
   sélection déplaçable, Baguette magique hors du document (#12572).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (706 essais). Vue d’ensemble contrôlée dans le logiciel sous X11.
   Vérification mémoire des séries 182 à 184 : aucune erreur, aucun échec.
+
+**Série 185.** Couleurs, filtres de rendu et exportation.
+
+- Niveaux en CMJN et Lab : Auto règle la couche affichée (0,1 % écrêté à chaque bout). Les pipettes de Niveaux et de Courbes
+  sont grisées dans ces modes. La règle vient d’une révision de `craft-libs` voisine de celle que PhotoCraft demande.
+- PNG-8 d’un document en Couleurs indexées : la table et l’entrée de chaque pixel sont gardées. Fichiers non ouverts dans un
+  autre logiciel.
+- Flamme, Cadre photo et Arbre : aperçu avec zoom.
+- Pinceau mélangeur : Charger, Nettoyer et trois bascules dans Raccourcis clavier › Outils et dans les actions (#13056, #11959).
+- 32 bits : essais de Contour, Gomme, formes en pixels, Dégradé et Pipette au-delà du blanc.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (707 essais). Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 
@@ -6065,7 +6077,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       un axe droit). Le papillon sur la ligne du tracé n’a pas été vérifié à l’œil.
 - [x] Formes composées, série 173.
 - [x] Forme d’historique en Couleurs indexées, séries 173 et 177.
-- [ ] Couleurs indexées. Le PNG-8 de l’exportation recalcule sa palette sans garder les entrées d’origine.
+- [x] Couleurs indexées. Le PNG-8 garde la table et les entrées, série 185. Enregistrer pour le web recalcule la palette,
+      comme PhotoCraft.
 - [x] Sélecteurs de formes et de pinceaux élargis par le bord droit (#26408), série 173.
 
 ### Calques, documents et panneaux
@@ -6074,8 +6087,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       document, sans rangée d'onglets
 - [ ] Écrire les triangles et polygones dynamiques dans les PSD. PhotoCraft ne leur connaît pas d’origine `vogk`.
 - [x] Correspondance de police. Case Favorites seulement, propre à Imagine. Vérifications en série 169.
-- [ ] Couleurs au-delà du blanc en 32 bits : restent Remplacement de couleur et Gomme d’arrière-plan. La Dynamique de la
-      couleur ramène au blanc, comme dans PhotoCraft.
+- [x] Couleurs au-delà du blanc en 32 bits. Remplacement de couleur et Gomme d’arrière-plan refusent le RVB 32 bits ; la
+      Dynamique de la couleur et les dégradés s’arrêtent au blanc. PhotoCraft fait de même.
 - [ ] Calque de dégradé de bruit d’un PSD : montré du noir au blanc, avec un message. PhotoCraft affiche les pixels rendus par
       Photoshop (`fill_cache`). Le bloc du fichier est gardé.
 - [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
@@ -6083,8 +6096,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 
 - [x] Changements de PhotoCraft de `e6f1498314` à `f304dd26bf`, séries 183 et 184.
-- [ ] Pinceau mélangeur : ni touches de bascule ni étapes d’action pour Charger, Nettoyer et Échantillonner tous les calques
-      (#13056).
+- [x] Pinceau mélangeur : cinq commandes attribuables à une touche et enregistrées dans les actions (#13056), série 185.
 
 Les relevés antérieurs au 20 décembre ont classé environ 1 900 commits de PhotoCraft par domaine. Certains
 ont été écartés sur leur seul titre (moteur interne, modes de couleur, formats ou fonctions absents d’Imagine).

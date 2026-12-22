@@ -478,7 +478,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   incluez l’image fusionnée lors de l’enregistrement.
 - En CMJN, Niveaux, Courbes et Mélangeur de couches donnent accès aux quatre encres, noir compris.
   En Lab, les trois composantes se règlent séparément. Les commandes d’Image › Réglages font de même (Mélangeur de couches
-  sauf en Lab). Auto, Options et les pipettes ne sont proposés ni en CMJN ni en Lab. Couches et Fusion si s’y enregistrent,
+  sauf en Lab). Dans ces modes, Auto de Niveaux règle la couche affichée ; les pipettes sont grisées
+  et Options est absent. Couches et Fusion si s’y enregistrent,
   sans effet sur l’image.
 - Panneau Réglages : un clic ajoute un calque de réglage
 - Le panneau Propriétés affiche le nom et le type du calque actif. Repliez les sections dont vous n’avez
@@ -852,7 +853,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Alt + glisser du bouton droit règle la taille et la dureté de la forme ; Maj + Alt + clic droit ouvre un sélecteur de
   couleurs sur l'image ; Maj tenue montre le segment que tracera le clic
 - Chaque outil retient sa forme prédéfinie ; `,` et `.` passent à la précédente ou à la suivante, ← et → tournent la pointe
-- Pinceau mélangeur : combinaisons toutes prêtes (Sec, Humide, Mouillé…)
+- Pinceau mélangeur : combinaisons toutes prêtes (Sec, Humide, Mouillé…). Dans Raccourcis clavier › Outils, attribuez des
+  touches pour charger ou nettoyer le pinceau et changer ses options
 
 - Dans **Préférences › Général**, activez **Créer un calque en peignant sur du texte ou un objet dynamique**
   pour peindre au Pinceau sur un calque de pixels juste au-dessus. Le texte ou l’objet reste modifiable.
@@ -1380,7 +1382,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   charge les réglages au format JSON avec le profil LCP ou Lensfun, réévalué pour chaque photo.
   Sur un objet dynamique, double-cliquez sur le filtre pour le modifier. Les actions et les fichiers
   Imagine conservent une copie du profil qui reste utilisable si vous déplacez le fichier LCP.
-- Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft)
+- Filtre › Rendu › Flamme, Cadre photo et Arbre (rendus de PhotoCraft), avec le même aperçu zoomable que les autres filtres
 - Modules externes WebAssembly (filtres), avec l'interface de PhotoCraft (ABI v1 : le même `.wasm` marche dans les
   deux), exécutés dans un bac à sable (interpréteur WAMR : aucun import, budgets d'instructions, de mémoire et de
   temps) : Filtre › Modules externes, Modules externes › Gérer les modules
@@ -1796,7 +1798,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Chaque commande mémorise ses réglages de format.
   - **PNG-8** écrit un fichier `.png` avec une palette de 256 couleurs au maximum. Vous pouvez activer
     l’entrelacement et la transparence. Les pixels à moins de 50 % d’opacité deviennent alors transparents.
-    Les autres sont mélangés à du blanc. Sans transparence, le fond est blanc.
+    Les autres sont mélangés à du blanc. Sans transparence, le fond est blanc. Un document en Couleurs indexées
+    garde sa table des couleurs.
   - **Targa** écrit un fichier `.tga` en sRVB sans profil ICC. Choisissez 32 bits pour garder les niveaux
     de transparence ou 24 bits pour poser les pixels sur du blanc.
   - Pour les calques, vous pouvez limiter l’export aux calques visibles, les rogner, régler la qualité JPEG
