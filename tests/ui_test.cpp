@@ -19565,6 +19565,7 @@ private slots:
         QVERIFY(canvas->isTransforming());
         // Un clic d'un autre bouton hors des champs rend Entrée à la boîte
         QTest::mousePress(w.statusBar(), Qt::RightButton);
+        QTest::mouseRelease(w.statusBar(), Qt::RightButton);
         QVERIFY(!canvas->holdEnter);
         enter();
         QVERIFY(!canvas->isTransforming());
@@ -21227,7 +21228,8 @@ private slots:
             w.setTool(tool);
             refused.clear();
             const int states = s->history().count();
-            QTimer::singleShot(0, qApp, [&] { // l'alerte, si c'en est une
+            QObject turn; // sans alerte, la minuterie s'arrête ici et ne valide pas la boîte d'un autre essai
+            QTimer::singleShot(0, &turn, [&] { // l'alerte, si c'en est une
                 if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->accept();
             });
             QTest::mouseClick(canvas, Qt::LeftButton, {}, pos(2, 15));
