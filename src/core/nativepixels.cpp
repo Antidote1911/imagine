@@ -240,6 +240,25 @@ std::shared_ptr<const NativePixels> grayNative(const GrayTile& g)
     return n;
 }
 
+std::shared_ptr<Tile> grayTile(const NativePixels& n)
+{
+    auto g = std::make_shared<GrayTile>();
+    g->bytes = sampleBytes(n.format.sample);
+    g->v.resize(kPixels * static_cast<size_t>(g->bytes));
+    const auto take = [&]<class T>(T full) {
+        bool solid = true;
+        for (size_t i = 0; i < kPixels; ++i) {
+            T pair[2];
+            std::memcpy(pair, n.px.data() + i * sizeof(pair), sizeof(pair));
+            std::memcpy(g->v.data() + i * sizeof(T), pair, sizeof(T));
+            solid &= pair[1] == full;
+        }
+        return solid;
+    };
+    const bool solid = g->bytes == 2 ? take(uint16_t(65535)) : g->bytes == 4 && take(1.f);
+    return solid ? std::make_shared<Tile>(std::move(g)) : nullptr;
+}
+
 std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c)
 {
     const Tile* t = b.tile(tx, ty);

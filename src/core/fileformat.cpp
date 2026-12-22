@@ -1397,7 +1397,9 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (!c.inflateInto(raw.data(), raw.size())) break;
                 auto n = std::make_shared<NativePixels>(exact->format);
                 unshuffleNative(raw, *n);
-                if (px.tile(tx, ty)) px.setTile(tx, ty, tileFromNative(std::move(n), *exact));
+                if (!px.tile(tx, ty)) continue;
+                std::shared_ptr<Tile> t = grayTile(*n);
+                px.setTile(tx, ty, t ? std::move(t) : tileFromNative(std::move(n), *exact));
             }
             px.packGray();
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));

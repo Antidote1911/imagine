@@ -57,7 +57,6 @@ std::shared_ptr<Tile> packed(const Tile& t)
 {
     if (t.nativeProxy || (t.native && !t.native->format.coverage)) return nullptr;
     const uint8_t* p = t.px.data();
-    auto g = std::make_shared<GrayTile>();
     std::vector<uint8_t> values(kPixels);
     const Rgba8 mark{0, 0, 0, 255}, ones{1, 1, 1, 0};
     uint32_t opaque, gray, other = 0;
@@ -71,29 +70,20 @@ std::shared_ptr<Tile> packed(const Tile& t)
     }
     if (other) return nullptr;
     if (!t.native) {
+        auto g = std::make_shared<GrayTile>();
         g->v = std::move(values);
         return std::make_shared<Tile>(std::move(g));
     }
-    const SampleType s = t.native->format.sample;
-    const auto bytes = static_cast<size_t>(sampleBytes(s));
-    g->bytes = static_cast<int>(bytes);
-    g->v.resize(kPixels * bytes);
-    uint8_t full[4];
-    writeSample(full, s, 0, 1.f);
-    const uint8_t* in = t.native->px.data();
-    bool same = true; // alpha plein partout
-    for (size_t i = 0; i < kPixels; ++i, in += bytes * 2) {
-        std::memcpy(&g->v[i * bytes], in, bytes);
-        same &= std::memcmp(in + bytes, full, bytes) == 0;
-    }
-    if (!same) return nullptr;
+    const std::shared_ptr<Tile> made = grayTile(*t.native);
+    if (!made) return nullptr;
     // L'image 8 bits est refaite d'après ces valeurs : elle doit être la même
     std::array<uint8_t, kTile> row;
+    bool same = true;
     for (int y = 0; y < kTile && same; ++y) {
-        g->read8(0, y, kTile, row.data());
+        made->gray->read8(0, y, kTile, row.data());
         same = std::memcmp(row.data(), values.data() + static_cast<size_t>(y) * kTile, kTile) == 0;
     }
-    return same ? std::make_shared<Tile>(std::move(g)) : nullptr;
+    return same ? made : nullptr;
 }
 
 // Les mêmes valeurs que readSample, bornées de 0 à 1 ; écrites sans appel de fonction, donc vectorisées

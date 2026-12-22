@@ -132,6 +132,8 @@ const std::shared_ptr<const DocumentColor>& coverageColor(SampleType s);
 void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before = nullptr);
 // Les valeurs exactes d'une tuile de masque au repos, avec leur alpha plein ; nullptr en 8 bits
 std::shared_ptr<const NativePixels> grayNative(const GrayTile& g);
+// L'inverse, pour un format coverageColor : la tuile au repos, ou nullptr si un alpha n'est pas plein
+std::shared_ptr<Tile> grayTile(const NativePixels& n);
 // Le même pour le masque filtrant d'un objet dynamique (partagé : recopié s'il change)
 void fitFilterMask(Layer& l, SampleType to);
 // n valeurs de la ligne y à partir de x (coordonnées du tampon), de 0 à 1, ou arrondies à 8 bits
