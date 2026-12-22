@@ -29,9 +29,12 @@ const std::vector<PanelCommand>& panelCommands()
         {"panel.actions.replace", "actions", "ActionsPanel", "Remplacer les actions…"},
         {"panel.actions.save", "actions", "ActionsPanel", "Enregistrer des actions…"},
 
+        {"panel.brushes.new", "brushes", "BrushesPanel", "Nouvelle forme prédéfinie…"},
+        {"panel.brushes.delete", "brushes", "BrushesPanel", "Supprimer la sélection"},
         {"panel.brushes.import", "brushes", "BrushesPanel", "Importer des formes…"},
         {"panel.brushes.export", "brushes", "BrushesPanel", "Exporter les formes sélectionnées…"},
 
+        {"panel.brushSettings.new", "brushSettings", "BrushSettingsPanel", "Nouvelle forme prédéfinie…"},
         {"panel.brushSettings.clearControls", "brushSettings", "BrushSettingsPanel", "Effacer les commandes de forme"},
 
         {"panel.channels.duplicate", "channels", "ChannelsPanel", "Dupliquer la couche…"},
