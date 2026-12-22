@@ -3149,7 +3149,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         // On ne sait qu'au relâchement que le trait n'a eu qu'un point : le clic repart alors des pixels d'avant
         whole->seed = brush.seed;
         whole->background = brush.background;
-        historyClick_ = [this, whole = *whole, paint, before = destination->pixels, source = historySource, keepAlpha, docPos, pressure] {
+        historyClick_ = [this, whole = *whole, paint, before = destination->pixels, source = historySource, keepAlpha, docPos, pressure, pose = pose_] {
             img::Plane* target = session_->paintTarget();
             if (!target) return;
             const img::Rect old = stroke_->touched();
@@ -3158,7 +3158,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             stroke_->setPreserveTransparency(keepAlpha);
             mirrorStroke();
             stroke_->setSource(source, whole.mode != img::BlendMode::Behind);
-            session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)))));
+            session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure), pose))));
         };
     }
     if (historySource) stroke_->setSource(std::move(historySource), brush.mode != img::BlendMode::Behind);

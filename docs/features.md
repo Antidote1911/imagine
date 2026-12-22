@@ -57,6 +57,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   the Artboards checkbox.
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
+  **Menu For: Panel Menus** does the same for panel menus, except the Layers panel menu.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
   **Panel Menus** lets you assign keys to the commands in the panel menus.
 - Use the toolbar arrow to choose one or two columns. Short windows temporarily show extra columns so the bottom buttons stay within reach.
@@ -229,7 +230,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - With **Smart Guides** on and the **Move** tool selected, hold **Ctrl** without clicking.
   Hover over the background to see the active layer’s margins, or over another layer
   to measure the gaps between them.
-- Info panel (F8): color under the pointer, position, selection size, document size; Color Sampler tool (up to
+- Info panel (F8): color under the pointer (in Indexed Color, also its color table entry), position, selection size, document size; Color Sampler tool (up to
   10 points, saved with the document); each readout and each point has its own mode (actual, grayscale, RGB, Web,
   HSB, CMYK, Lab, total ink, opacity)
 - The **Eyedropper** and **Color Sampler** share one sample size. The **Magic Wand** remembers a separate
@@ -674,7 +675,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Airbrush build-up
 - Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path.
   Choosing a type there creates its path in the Paths panel and opens the transform box; Transform Symmetry reopens it.
-  Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer
+  Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer.
+  Hide Symmetry hides the axis; strokes are still mirrored
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.

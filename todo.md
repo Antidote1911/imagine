@@ -960,7 +960,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Fenêtre › Disposition : les fenêtres flottantes restent dans la zone des documents (Photoshop les laisse sortir
       de la fenêtre) ; on ne glisse pas encore un onglet hors de sa barre ni d'un cadre à l'autre ; une deuxième
       vue d'un document (Nouvelle fenêtre) n'a pas de suffixe « :2 » dans son titre
-- [ ] Menus personnalisés : pas des menus des panneaux ; couleurs de fond proches de celles de Photoshop, pas relevées ;
+- [ ] Menus personnalisés : 7 couleurs (11 dans PhotoCraft) ; couleurs de fond proches de celles de Photoshop, pas relevées ;
       les ensembles enregistrés (fichiers .mnu du dossier menu-sets) nomment les commandes par leur identifiant d'Imagine
       et non par les numéros de Photoshop, que PhotoCraft n'a relevés que pour une dizaine de commandes : un fichier .mnu
       de Photoshop n'est pas lu
@@ -1114,7 +1114,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Panneaux Bibliothèques et Scripts
 - [ ] Panneau Formes : Créer un groupe, Créer une forme et Supprimer sont grisés.
 - [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
-      « Masquer la symétrie » (#17380) manque ; la symétrie d'après un calque n'est écrite dans aucun fichier
+      la symétrie d'après un calque n'est écrite dans aucun fichier
 - [ ] Paramètres de forme : bouton Créer une forme grisé ; courbes de réponse par pilotage (`curve` de PhotoCraft)
       absentes ; les nouvelles pages n'agissent pas sur le Pinceau mélangeur, qui ne lit que taille, dureté et pas
 - [ ] Jeux PhotoCraft. Les identifiants d'outils inconnus d'Imagine entraînent le refus du fichier entier.
@@ -5759,7 +5759,7 @@ Dans les autres cas, la première est la table composite.
 - Contour d’un tracé : la pression, simulée ou pleine, n’est plus remplacée par la Pose du pinceau, sauf case cochée.
 - Mesure, nouvelles pages désactivées : 3 à 47 % plus rapide selon le trait (rond doux de 1 000 pixels, 1 190 puis
   952 ms). Une mesure refaite pendant d’autres compilations ne permet pas de conclure.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (678 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (678 essais). Vérification mémoire faite avec la série 176.
 
 **Série 176.** Texte.
 
@@ -5770,7 +5770,19 @@ Dans les autres cas, la première est la table composite.
 - Texte dans une forme à contours réunis (`PathOp::Join`, série 173) : le trou reste au texte.
 - Texte vertical : retraits, espaces et justification ; une colonne pleine se coupe entre les mots.
 - Cases Césure retirées. Ctrl+Alt+Maj+H bascule l’attribut.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (682 essais). Vérification mémoire à faire, avec la série 175.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (682 essais). Vérification mémoire des séries 175 et 176 : aucune erreur, aucun échec.
+
+**Série 177.** Actions, symétrie, menus et Couleurs indexées.
+
+- Actions `.atn` : 21 étapes sur 1 673 restent conservées (97 en série 174). Les valeurs que Photoshop ajoute seul ont été
+  mesurées dans Photoshop 28.1.
+- Nouveau calque de dégradé : son masque est visé dès la création. Les étapes 5 à 7 de « Marbled Glass » passent.
+- « Masquer la symétrie » (#17380) : l’axe disparaît, les traits restent reflétés. Réglage du document, hors historique.
+- Couleurs indexées (#17837, #17538) : un clic simple de la Forme d’historique ignore un Flux réduit, PNG et GIF gardent
+  l’entrée d’origine de chaque pixel, le panneau Informations la montre (« Idx »).
+- Édition › Menus : les lignes des menus de panneau se masquent et se colorent (#14447), sauf celles du panneau Calques, comme
+  dans PhotoCraft.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (683 essais). Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 
@@ -5857,10 +5869,10 @@ Dans les autres cas, la première est la table composite.
       publiés utilisent Qt 6.8.3, donc sans ces curseurs.
 - [ ] Espaces de travail dédiés à Fluidité, à la Galerie de filtres et à la Galerie d’effets de flou.
 - [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
-- [ ] Actions `.atn`. 97 étapes des fichiers de Photoshop restent conservées sans être jouées : Ajout de bruit (23), copie
-      avec décalage, Appliquer une image, chemins Mac… (série 174).
-- [ ] Nouveaux calques de remplissage. Photoshop leur donne un masque, pas la commande d’Imagine : l’action
-      « Marbled Glass » s’arrête.
+- [ ] Actions `.atn`. 21 étapes des fichiers de Photoshop restent conservées sans être jouées (série 177) : chemins Mac et
+      Windows, PDF et GIF, Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions
+      s’écarte de Photoshop jusqu’à 8 pixels sur une courbe extrême. Aucune action n’a été comparée en entier.
+- [x] Nouveaux calques de remplissage : le masque est visé dès la création, série 177.
 - [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
 - [ ] Traduire les douze autres langues de PhotoCraft.
 - [ ] Prise en charge de macOS.
@@ -5948,9 +5960,8 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Tracés. Chaque tampon se reflète d’après sa position ; PhotoCraft reflète les points du trait (même résultat sur
       un axe droit). Le papillon sur la ligne du tracé n’a pas été vérifié à l’œil.
 - [x] Formes composées, série 173.
-- [ ] Forme d’historique en Couleurs indexées. Indices gardés par état (série 173). Restent : un simple clic à Flux réduit
-      suit encore le flux, l’écriture PNG et GIF prend l’entrée la plus proche et le panneau Informations ne montre
-      pas l’indice.
+- [x] Forme d’historique en Couleurs indexées, séries 173 et 177.
+- [ ] Couleurs indexées. Le PNG-8 de l’exportation recalcule sa palette sans garder les entrées d’origine.
 - [x] Sélecteurs de formes et de pinceaux élargis par le bord droit (#26408), série 173.
 
 ### Calques, documents et panneaux

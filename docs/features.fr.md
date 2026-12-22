@@ -63,6 +63,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   enregistré ou récent rétablit les pixels carrés et décoche Plans de travail.
 - Edition › Rechercher (Ctrl+F : commandes de menu et outils, accents et casse ignorés)
 - Édition › Menus permet de masquer ou de colorer des commandes. Ctrl + clic sur le titre d’un menu affiche toutes ses commandes et celles de ses sous-menus jusqu’à sa fermeture.
+  **Menu pour : Menus des panneaux** règle aussi les menus des panneaux, sauf celui du panneau Calques.
 - Dans Édition › Raccourcis clavier, la recherche porte sur les commandes de la catégorie choisie. La boîte retient la dernière catégorie consultée, même après Annuler.
 - La flèche de la barre d’outils permet de choisir une ou deux colonnes. Si la fenêtre est trop basse, des colonnes supplémentaires apparaissent jusqu’à ce que la hauteur suffise.
 - Edition › Barre d'outils : groupes réordonnés, outils mis de côté dans les outils supplémentaires (bouton « … »)
@@ -256,7 +257,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Avec **Déplacement**, maintenez **Ctrl** sans cliquer et survolez le fond pour connaître
   les distances entre le calque actif et les bords du document. Survolez un autre calque
   pour mesurer les écarts entre les deux. Les **Repères commentés** doivent être visibles.
-- Panneau Informations (F8) : couleur sous le pointeur, position, taille de la sélection et du document ; outil
+- Panneau Informations (F8) : couleur sous le pointeur (en Couleurs indexées, aussi l'entrée de la table des couleurs), position, taille de la sélection et du document ; outil
   Échantillonnage de couleur (dix points au plus, gardés avec le document) ; chaque lecture et chaque point a son
   mode (couleurs réelles, niveaux de gris, RVB, Web, TSL, CMJN, Lab, total d'encre, opacité)
 - La **Pipette** et l’outil **Échantillonnage de couleur** utilisent la même taille de prélèvement.
@@ -738,7 +739,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné.
   Un type choisi dans ce menu crée son tracé dans le panneau Tracés et ouvre la boîte de transformation ; Transformer la
   symétrie la rouvre. La symétrie suit l'historique et s'enregistre dans les fichiers Imagine et PSD, sauf celle
-  prise d'un calque
+  prise d'un calque. Masquer la symétrie cache l'axe ; les traits restent reflétés
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
