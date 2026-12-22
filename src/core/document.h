@@ -204,9 +204,12 @@ public:
     // l'arrière-plan) ; Annuler le masque d'écrêtage libère aussi les calques écrêtés au-dessus de lui
     bool canClip(int i) const;
     bool setClipped(int i, bool on);
-    // Le calque i ne se déplace pas : son verrou ou celui d'un groupe. L'arrière-plan se déplace en Couleurs indexées et en
-    // Bitmap, sauf avec Tout verrouiller (PhotoCraft #19857)
+    // Le calque i ne se déplace pas : son verrou ou celui d'un groupe. L'arrière-plan se déplace en Couleurs indexées, en
+    // Bitmap et en Multicouche, sauf avec Tout verrouiller (PhotoCraft #19857, #25413)
     bool moveLocked(int i) const;
+    // L'image d'un document Multicouche est dans ses encres : déplacer son arrière-plan, sans pixels à lui, les déplace, et
+    // ce qu'elles découvrent est sans encre. Les couches alpha restent.
+    bool movesInks(int i) const;
     bool removeLayer(int i);         // un groupe part avec son contenu ; refuse de vider la pile
     int duplicateLayer(int i);       // un groupe est copié avec son contenu ; renvoie l'index de la copie
     bool moveLayer(int from, int to); // ancienne forme (pile sans groupe) : le bloc de from arrive en to
@@ -319,6 +322,7 @@ public:
     Rect styleFrame(int i, bool opaque = false) const; // opaque : ses pixels d'au moins 50 % d'opacité
 
 private:
+    bool moveInks(int dx, int dy, bool wrap);
     friend class NativeCompositor;
     bool buildingEffectShape() const;
     int insertNewLayer(Layer layer);

@@ -2255,7 +2255,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     // Déplacement ; quand c'est Ctrl qui donne l'outil, l'option est prise telle quelle (PhotoCraft)
     // Le seul calque est l'arrière-plan, sans sélection : un glisser simple dans l'image propose sa conversion, même avec la
     // sélection automatique (PhotoCraft #24802)
-    const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && doc.moveLocked(0) &&
+    const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && !doc.movesInks(0) && session_->moveLocked(0) &&
                           !doc.hasSelection() && session_->docRect().contains(at);
     if (!movesPixels() && !converts && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
@@ -2273,7 +2273,7 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
             return marquee(locked);
         }
         if (hit >= 0) {
-            const bool locked = standIn && doc.moveLocked(hit);
+            const bool locked = standIn && session_->moveLocked(hit);
             const auto before = recorder::picked(doc);
             // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
             if (shift) {
@@ -2286,8 +2286,9 @@ void CanvasWidget::movePress(QPointF pos, Qt::KeyboardModifiers mods, bool stand
     const img::Layer* layer = doc.activeLayer();
     if (!layer) return;
     // L'arrière-plan ne se déplace pas, mais ses pixels sélectionnés oui (Photoshop) ; beginMoveSelected() juge
-    if (doc.moveLocked(doc.active()) && !movesPixels()) {
-        if (layer->background && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
+    // Alt copierait la ligne vide d'un document Multicouche, pas son image
+    if ((session_->moveLocked(doc.active()) || (doc.movesInks(doc.active()) && (mods & Qt::AltModifier))) && !movesPixels()) {
+        if (layer->background && !doc.movesInks(doc.active()) && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;
         }
@@ -6816,7 +6817,7 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 void CanvasWidget::nudgeLayer(int dx, int dy)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
-        l && session_->doc().moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
+        l && session_->moveLocked(session_->doc().active()) && !((session_->doc().hasSelection() || session_->hasFloatingPixels()) && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }

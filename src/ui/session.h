@@ -365,6 +365,9 @@ public:
     bool setEffectVisible(int i, int effect, bool visible);
     // Le déplacement se fait en direct (outil Déplacement) ; commit() valide l'action une fois fini.
     void moveActiveLayerBy(int dx, int dy);
+    // Document::moveLocked, et l'arrière-plan d'un document Multicouche dont une seule encre, une couche alpha ou le Masque est
+    // ciblé : ses encres ne se déplacent qu'ensemble (PhotoCraft #25413)
+    bool moveLocked(int i) const { return doc_.moveLocked(i) || (doc_.movesInks(i) && alphaTarget_ >= 0); }
     // Fin d'un déplacement : dans un document à plans de travail, un calque libre qui sort du canevas l'agrandit
     // (PhotoCraft)
     void commitMove(const QString& label, bool nest = false); // nest : les calques rejoignent le plan de travail sous eux
@@ -1020,6 +1023,9 @@ public:
     void turnLayer(img::Turn turn); // le calque actif, autour du centre de son contenu
     // Cadre du calque de texte actif, seul choisi et sans sélection ni masque ; rien : le cadre de ses pixels
     std::optional<QRectF> loneTextFrame() const;
+    // Pixels du calque (ou de l'objet dynamique) qui se transforme seul et en entier, d'avant la transformation : ce que
+    // Propriétés suit pendant qu'elle est ouverte. Rien pour des pixels sélectionnés, un masque, un tracé, une forme, un texte
+    std::optional<img::Rect> wholeTransformBounds() const;
     std::optional<QRect> loneTextBox() const; // le même en pixels entiers : la boîte de Transformation manuelle
     bool trim(img::TrimBasis basis, img::TrimSides sides); // false : il ne resterait rien
     void revealAll();

@@ -71,7 +71,10 @@ img::Rect transformBox(const Session& s)
 {
     const auto& d = s.doc();
     const auto members = s.transformMembers();
-    if (members.empty()) return layerBox(*d.activeLayer());
+    if (members.empty()) {
+        if (const auto whole = s.wholeTransformBounds()) return *whole; // ses pixels flottent dans la boîte
+        return layerBox(*d.activeLayer());
+    }
     img::Rect box;
     for (int i : members) box = box.united(layerBox(d.layer(i)));
     return box;

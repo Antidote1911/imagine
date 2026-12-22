@@ -2149,7 +2149,7 @@ void Session::commitMove(const QString& label, bool nest)
     const img::Layer* active = doc_.activeLayer();
     const bool maskOnly = active && active->mask && !active->mask->linked && editingMask();
     const std::vector<int> movedNow = movedBlocks();
-    if (doc_.hasBackground() && !maskOnly && std::ranges::find(movedNow, 0) != movedNow.end()) {
+    if (doc_.hasBackground() && !maskOnly && !doc_.movesInks(0) && std::ranges::find(movedNow, 0) != movedNow.end()) {
         img::fillBehind(doc_.layer(0), doc_.bounds(), {255, 255, 255, 255}); // l'arrière-plan déplacé découvre du blanc
         emit pixelsChanged(docRect());
     }
@@ -2177,7 +2177,7 @@ void Session::commitMove(const QString& label, bool nest)
 void Session::moveActiveLayerBy(int dx, int dy)
 {
     img::Layer* layer = doc_.activeLayer();
-    if ((dx == 0 && dy == 0) || !layer || doc_.moveLocked(doc_.active())) return;
+    if ((dx == 0 && dy == 0) || !layer || moveLocked(doc_.active())) return;
     QRect dirty = docRect();
     // Un masque délié se déplace seul quand il est la cible ; sinon le calque bouge (avec son masque s'il est lié)
     if (layer->mask && !layer->mask->linked && editingMask()) {
@@ -2185,13 +2185,13 @@ void Session::moveActiveLayerBy(int dx, int dy)
         else doc_.moveMaskBy(doc_.active(), dx, dy);
     } else if (const auto blocks = movedBlocks(); blocks.size() > 1 || layer->group) {
         for (int i : blocks)
-            if (!doc_.moveLocked(i)) {
+            if (!moveLocked(i)) {
                 if (wrapMoves_) doc_.moveLayerWrapped(i, dx, dy);
                 else doc_.moveLayerBy(i, dx, dy);
             }
     } else if (wrapMoves_) {
         doc_.moveLayerWrapped(doc_.active(), dx, dy);
-    } else if (layer->hasPixels() && !layer->mask) {
+    } else if (layer->hasPixels() && !layer->mask && !doc_.movesInks(doc_.active())) {
         const QRect before = toQRect(layer->bounds());
         doc_.moveLayerBy(doc_.active(), dx, dy);
         dirty = before.united(toQRect(layer->bounds()));
@@ -2927,7 +2927,7 @@ void Session::previewSlices(std::vector<img::Slice> slices)
 bool Session::pickable(int i, LayerPick pick) const
 {
     if (pick == LayerPick::Any) return true;
-    if (doc_.layer(i).background && pick == LayerPick::Movable) return !doc_.moveLocked(i);
+    if (doc_.layer(i).background && pick == LayerPick::Movable) return !moveLocked(i);
     for (int k = i; k >= 0; k = doc_.parentOf(k)) {
         const unsigned locks = doc_.layer(k).locks;
         if (locks & img::LockAll) return false;
@@ -3013,6 +3013,7 @@ bool Session::hitsLayer(int i, QPoint p, LayerPick pick) const
     // Un plan de travail coupe ses calques
     const int board = img::artboardOf(doc_, i);
     if (board >= 0 && !doc_.layer(board).artboard->rect.contains(p.x(), p.y())) return false;
+    if (pick == LayerPick::Movable && doc_.movesInks(i)) return !outside; // l'image est dans les encres
     int a = l.hasPixels() ? l.pixelAt(p.x(), p.y()).a : 255;
     if (a && l.vmask && l.vmask->enabled) {
         const auto aligned = img::alignedShapeMask(l);
@@ -4358,6 +4359,15 @@ std::optional<QRectF> Session::loneTextFrame() const
     const img::Layer* l = doc_.activeLayer();
     if (!l || !l->text || l->mask || l->vmask || doc_.hasSelection() || !transformMembers().empty() || !l->hasPixels()) return std::nullopt;
     return textFrame(*l->text, true);
+}
+
+std::optional<img::Rect> Session::wholeTransformBounds() const
+{
+    if (!floating_ || floating_->outline || floating_->maskOnly || floating_->ofPath() || floating_->shape || !floating_->members.empty() ||
+        !floating_->selection.empty() || floating_->original.text)
+        return std::nullopt;
+    const img::Rect b = img::contentBounds(floating_->original);
+    return b.empty() ? std::nullopt : std::optional(b);
 }
 
 std::optional<QRect> Session::loneTextBox() const

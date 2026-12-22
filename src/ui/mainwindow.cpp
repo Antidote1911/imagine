@@ -11041,7 +11041,32 @@ void MainWindow::updateProperties()
     updatePropertiesTransform();
 }
 
-// Transformation d'un texte seul ou de plusieurs calques : montrer le cadre modifié, champs grisés.
+// Le cadre, en pixels entiers, d'un calque de pixels ou d'un objet dynamique dont les pixels bounds suivent la boîte : gauche,
+// droite et bas au plus proche, haut au pixel qui le contient (mesures de PhotoCraft, #17888). Une déformation garde celui de la
+// boîte d'où elle est partie.
+static std::optional<QRectF> followedBox(const TransformState& t, const img::Rect& bounds)
+{
+    const auto map = t.boxProjection();
+    if (!map) return std::nullopt;
+    const auto corners = [&](const QRectF& r) -> std::optional<QRectF> {
+        double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY, side = 0;
+        for (const QPointF p : {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()}) {
+            const double w = map->m[6] * p.x() + map->m[7] * p.y() + map->m[8];
+            if (w * side < 0 || w == 0) return std::nullopt; // un coin derrière l'horizon de la perspective
+            side = w;
+            const auto [x, y] = map->apply(p.x(), p.y());
+            x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        }
+        const QPointF from(std::round(x0), std::floor(y0 + 0.001)), to(std::round(x1), std::round(y1));
+        return std::isfinite(x0 + y0 + x1 + y1) ? std::optional(QRectF(from, to)) : std::nullopt;
+    };
+    // Un masque ne laisse voir qu'une partie du calque dans la boîte : les valeurs restent celles de tous ses pixels
+    const auto whole = corners(QRectF(bounds.x, bounds.y, bounds.w, bounds.h));
+    return whole ? whole : corners(t.box);
+}
+
+// Transformation d'un texte seul ou de plusieurs calques : montrer le cadre modifié, champs grisés. Un calque de pixels ou un
+// objet dynamique seul suit la boîte même pendant le glissement.
 void MainWindow::updatePropertiesTransform()
 {
     const CanvasWidget* c = currentCanvas();
@@ -11052,9 +11077,12 @@ void MainWindow::updatePropertiesTransform()
         if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
         box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
     }
+    const bool several = box && !c->session()->loneTextFrame();
+    if (!box && c && c->isTransforming() && !t.puppet && !t.perspective && !t.contentAware)
+        if (const auto whole = c->session()->wholeTransformBounds()) box = followedBox(t, *whole);
     // Le corps des textes suit la boîte tant qu'elle reste un parallélogramme (PhotoCraft #26497)
     std::optional<std::array<double, 4>> linear;
-    if (box && !c->session()->loneTextFrame() && t.box.width() > 0 && t.box.height() > 0) {
+    if (several && t.box.width() > 0 && t.box.height() > 0) {
         const QPointF a = t.map(t.box.topLeft()), b = t.map(t.box.topRight()), o = t.map(t.box.bottomRight()), d = t.map(t.box.bottomLeft());
         const QPointF gap = a + o - b - d;
         const double w = t.box.width(), h = t.box.height();
@@ -11506,7 +11534,7 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
     }
     if (!outline && moves && !d.hasSelection() && dx == std::round(dx) && dy == std::round(dy)) {
         if (dx == 0 && dy == 0) return true;
-        if (d.moveLocked(d.active())) return false;
+        if (s->moveLocked(d.active())) return false;
         s->moveActiveLayerBy(static_cast<int>(dx), static_cast<int>(dy));
         s->commitMove(tr("Déplacement"));
         return true;

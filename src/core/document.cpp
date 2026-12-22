@@ -1104,13 +1104,43 @@ bool Document::mergeVisible()
 bool Document::moveLocked(int i) const
 {
     const Layer& l = layers_[static_cast<size_t>(i)];
-    const bool freeBackground = l.background && (color.format.mode == ColorMode::Indexed || color.format.mode == ColorMode::Bitmap);
+    const bool freeBackground = movesInks(i) || (l.background && (color.format.mode == ColorMode::Indexed || color.format.mode == ColorMode::Bitmap));
     return freeBackground ? (l.allLocks() & LockAll) != 0 : l.positionLocked();
+}
+
+bool Document::movesInks(int i) const { return color.format.mode == ColorMode::Multichannel && layers_[static_cast<size_t>(i)].background; }
+
+bool Document::moveInks(int dx, int dy, bool wrap)
+{
+    bool changed = false;
+    for (AlphaChannel& c : channels) {
+        if (!c.spot) continue;
+        if (wrap) {
+            changed |= wrapPlane(c.plane, bounds(), dx, dy);
+            continue;
+        }
+        if (c.plane.outside() != 0) {
+            // Une encre pleine hors de ses tuiles ne le reste que sur l'image : ce qu'elle découvre est du papier
+            std::vector<float> ink(static_cast<size_t>(w_) * static_cast<size_t>(h_));
+            for (int y = 0; y < h_; ++y) readMaskRow(c.plane, 0, y, w_, &ink[static_cast<size_t>(y) * static_cast<size_t>(w_)]);
+            c.plane.pixels = LayerMask(0).pixels;
+            c.plane.x = c.plane.y = 0;
+            writeCoverage(c.plane.pixels, color.format.sample, bounds(), ink.data());
+        }
+        c.plane.x += dx;
+        c.plane.y += dy;
+        changed = changed || dx || dy;
+    }
+    return changed;
 }
 
 void Document::moveLayerBy(int i, int dx, int dy)
 {
     if (i < 0 || i >= layerCount()) return;
+    if (movesInks(i)) {
+        moveInks(dx, dy, false);
+        return;
+    }
     // Un groupe déplace tout son contenu
     for (int k = subtreeStart(i); k <= i; ++k) {
         Layer& l = layers_[static_cast<size_t>(k)];
@@ -1159,6 +1189,7 @@ bool wrapPlane(Plane& p, Rect canvas, int dx, int dy)
 bool Document::moveLayerWrapped(int i, int dx, int dy)
 {
     if (i < 0 || i >= layerCount()) return false;
+    if (movesInks(i)) return moveInks(dx, dy, true);
     bool changed = false;
     for (int k = subtreeStart(i); k <= i; ++k) {
         Layer& l = layers_[static_cast<size_t>(k)];

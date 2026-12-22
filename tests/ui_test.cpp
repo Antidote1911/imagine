@@ -24954,6 +24954,188 @@ private slots:
         QCOMPARE(w.currentSession()->render().pixelColor(2, 2), QColor(200, 10, 20));
     }
 
+    // Propriétés suit la boîte d'une Transformation manuelle ouverte sur un seul calque de pixels ou objet dynamique, glissement
+    // compris ; valeurs mesurées par PhotoCraft (#17888)
+    void propertiesFollowTheTransform()
+    {
+        MainWindow w;
+        w.resize(1600, 1000);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* c = w.newDocument(800, 600, true);
+        QTRY_VERIFY(c->width() > 50);
+        Session* s = c->session();
+        w.setTool(Tool::Move);
+        const auto layer = [&](QRect r) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({r.x(), r.y(), r.width(), r.height()}, {200, 100, 70, 255});
+            s->notifyPixels(r);
+            s->commit(QStringLiteral("Remplir"));
+        };
+        const auto values = [&] {
+            QList<double> v;
+            for (const char* name : {"width", "height", "x", "y"}) {
+                const auto* f = w.propertiesPanel()->field(QLatin1String(name));
+                v << (f ? f->value() : -1);
+            }
+            return v;
+        };
+        const auto change = [&](const std::function<void(TransformState&)>& f) {
+            f(w.tools().transform);
+            emit c->transformChanged();
+        };
+        const QList<double> before{200, 150, 100, 100}, turned{316, 299, 67, 50};
+        layer({100, 100, 200, 150});
+        QTRY_COMPARE(values(), before);
+        QVERIFY(c->beginTransform());
+        QCOMPARE(values(), before);
+        const auto at = [&](double x, double y) { return c->fromDoc({x, y}).toPoint(); };
+        QTest::mousePress(c, Qt::LeftButton, Qt::ShiftModifier, at(300, 250));
+        for (const QPoint p : {at(320, 270), at(350, 300)}) {
+            QMouseEvent move(QEvent::MouseMove, p, c->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(c, &move);
+        }
+        const auto live = values();
+        for (int i = 0; i < 4; ++i) QVERIFY2(std::abs(live[i] - QList<double>{250, 200, 100, 100}[i]) <= 1, qPrintable(QString::number(live[i]))); // au pixel d'écran près
+        QTest::mouseRelease(c, Qt::LeftButton, Qt::ShiftModifier, at(350, 300));
+        QCOMPARE(values(), live);
+        QVERIFY(!w.propertiesPanel()->field(QStringLiteral("width"))->isEnabled());
+        change([](TransformState& t) { t.x = 225, t.y = 200, t.scaleX = 1.25, t.scaleY = 200. / 150, t.angle = 30; });
+        QCOMPARE(values(), turned);
+        c->cancelTransform();
+        QTRY_COMPARE(values(), before);
+        QVERIFY(c->beginTransform());
+        change([](TransformState& t) { t.scaleX = t.scaleY = 1.25; });
+        QCOMPARE(values(), (QList<double>{250, 188, 75, 81}));
+        change([](TransformState& t) { t.angle = 30; });
+        QCOMPARE(values(), (QList<double>{310, 288, 45, 31}));
+        c->commitTransform();
+        QTRY_VERIFY(!c->isTransforming());
+        const img::Rect done = img::contentBounds(*s->doc().activeLayer());
+        QTRY_COMPARE(values(), (QList<double>{double(done.w), double(done.h), double(done.x), double(done.y)}));
+        s->undo();
+        // Un masque qui cache la moitié droite : la boîte n'encadre que ce qui se voit, les valeurs restent celles du calque
+        img::LayerMask half(0);
+        half.pixels.fillRect({0, 0, 200, 600}, {255, 255, 255, 255});
+        s->doc().activeLayer()->mask = half;
+        s->commit(QStringLiteral("Masque"));
+        s->setEditingMask(false);
+        QVERIFY(c->beginTransform());
+        QCOMPARE(w.tools().transform.box, QRectF(100, 100, 100, 150));
+        change([](TransformState& t) { t.setReference({200, 175}); });
+        change([](TransformState& t) { t.x = 225, t.y = 200, t.scaleX = 1.25, t.scaleY = 200. / 150, t.angle = 30; });
+        QCOMPARE(values(), turned);
+        QVERIFY(w.tools().transform.makeWarp());
+        change([](TransformState& t) { t.warp->mesh->points[5][0] += 40; });
+        QCOMPARE(values(), turned);
+        c->cancelTransform();
+        QTRY_COMPARE(values(), before);
+        // Quatre coins libres ; des pixels sélectionnés gardent les valeurs du calque
+        layer({100, 350, 100, 100});
+        QVERIFY(c->beginTransform());
+        change([](TransformState& t) {
+            t.makeQuad();
+            (*t.quad)[2] = {250, 480};
+        });
+        QCOMPARE(values(), (QList<double>{150, 130, 100, 350}));
+        c->cancelTransform();
+        s->combineSelection(img::Mask::rect(800, 600, {120, 360, 20, 20}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(c->beginTransform());
+        change([](TransformState& t) { t.scaleX = t.scaleY = 5; });
+        QCOMPARE(values(), (QList<double>{100, 100, 100, 350}));
+        c->cancelTransform();
+        // Un objet dynamique bouge en entier, même avec une sélection
+        w.command(QStringLiteral("layer.smartObjects.convertToSmartObject"))->trigger();
+        QVERIFY(c->beginTransform());
+        change([](TransformState& t) { t.scaleX = t.scaleY = 2; });
+        QCOMPARE(values(), (QList<double>{200, 200, 50, 300}));
+        c->cancelTransform();
+    }
+
+    // Multicouche : l'image est dans les encres, l'arrière-plan se déplace avec elles (PhotoCraft #25413)
+    void multichannelBackgroundMove()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({20, 10, 10, 10}, {0, 0, 0, 255});
+        img::convertToMultichannel(d, {"Cyan", "Magenta", "Jaune", "Noir", "Alpha"}, "Arrière-plan");
+        img::AlphaChannel alpha;
+        alpha.name = "Alpha 1";
+        alpha.plane = img::LayerMask(255); // blanche : sans encre
+        alpha.plane.pixels.fillRect({0, 0, 5, 5}, {0, 0, 0, 255});
+        d.channels.push_back(alpha);
+        s->notifyPixels(QRect(0, 0, 60, 40));
+        s->commit(QStringLiteral("Multicouche"));
+        QCOMPARE(d.channels.size(), size_t(4));
+        w.setTool(Tool::Move);
+        w.tools().move.autoSelect = false;
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPointF from, QPointF to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, at(from.x(), from.y()));
+            for (const double t : {0.5, 1.0}) {
+                const QPointF p = at(from.x() + (to.x() - from.x()) * t, from.y() + (to.y() - from.y()) * t);
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, at(to.x(), to.y()));
+        };
+        const auto dark = [&](int x, int y) { return s->render().pixelColor(x, y).lightness() < 120; };
+        const auto label = [&] { return s->history().label(s->history().index()); };
+        QVERIFY(dark(22, 12) && !dark(40, 22));
+        const int states = s->history().count();
+        drag({5.5, 30.5}, {23.5, 40.5});
+        QCOMPARE(s->history().count(), states + 1);
+        QCOMPARE(label(), QStringLiteral("Déplacement"));
+        QVERIFY(dark(38, 20) && dark(47, 29) && !dark(37, 20) && !dark(48, 29) && !dark(22, 12) && dark(2, 2));
+        QCOMPARE(int(d.channels[3].plane.value(2, 2)), 0); // la couche alpha reste
+        s->undo();
+        QVERIFY(dark(22, 12) && !dark(40, 22));
+        // Alt copierait l'arrière-plan vide ; une encre, la couche alpha ou le Masque ciblé le garde en place
+        QSignalSpy refused(canvas, &CanvasWidget::message);
+        const auto stays = [&](Qt::KeyboardModifiers mods = {}) {
+            refused.clear();
+            const int at0 = s->history().index();
+            drag({5.5, 30.5}, {23.5, 40.5}, mods);
+            return refused.size() == 1 && s->history().index() == at0 && d.layerCount() == 1 && !dark(40, 22);
+        };
+        QVERIFY(stays(Qt::AltModifier));
+        for (const int channel : {0, 3}) {
+            s->selectChannel(img::alphaBase(d) + channel, true);
+            QVERIFY(stays());
+            s->moveActiveLayerBy(5, 0);
+            QCOMPARE(int(d.channels[0].plane.value(22, 12)), 255);
+        }
+        s->selectChannel(-1, false);
+        s->toggleQuickMask();
+        QVERIFY(s->moveLocked(0));
+        s->toggleQuickMask();
+        QVERIFY(!s->moveLocked(0));
+        // La sélection automatique prend l'arrière-plan partout sur l'image ; Tout verrouiller le retient
+        QVERIFY(s->layerAt({3, 3}, false, Session::LayerPick::Movable) == 0 && s->layerAt({70, 3}, false, Session::LayerPick::Movable) == -1);
+        w.tools().move.autoSelect = true;
+        drag({5.5, 30.5}, {23.5, 30.5});
+        QVERIFY(dark(40, 12) && !dark(22, 12));
+        s->undo();
+        d.layer(0).locks |= img::LockAll;
+        QVERIFY(s->moveLocked(0) && s->layerAt({3, 3}, false, Session::LayerPick::Movable) == -1);
+        d.layer(0).locks &= uint8_t(~img::LockAll);
+        // Une encre pleine jusqu'au-delà de l'image découvre du papier, dans les deux sens ; en boucle, rien ne se perd
+        d.channels[0].plane = img::LayerMask(255);
+        s->moveActiveLayerBy(10, 0);
+        QVERIFY(d.channels[0].plane.value(3, 5) == 0 && d.channels[0].plane.value(30, 5) == 255);
+        s->moveActiveLayerBy(-10, 0);
+        QVERIFY(d.channels[0].plane.value(3, 5) == 255 && d.channels[0].plane.value(59, 5) == 255);
+        QCOMPARE(int(d.channels[1].plane.value(22, 12)), 255);
+        QVERIFY(d.moveLayerWrapped(0, 45, 0));
+        QVERIFY(d.channels[1].plane.value(7, 12) == 255 && d.channels[1].plane.value(22, 12) == 0);
+    }
+
     void pixelArtPreview()
     {
         MainWindow w;
