@@ -43,6 +43,7 @@ struct ImageSize {
 struct CanvasSize {
     double width = 0, height = 0; // côté absent : has* faux
     bool hasWidth = false, hasHeight = false, percent = false, relative = false;
+    bool points = false;          // à la résolution du document ; sinon percent, ou en pixels
     int anchorX = 0, anchorY = 0; // −1 à gauche ou en haut, 0 au centre, 1 à droite ou en bas
     char color = 'b';             // arrière-plan, « f » premier plan, « w » blanc, « k » noir, « g » gris, « c » custom
     std::array<float, 3> custom{};
@@ -118,6 +119,7 @@ struct Op {
     bool operator==(const Op&) const = default;
 };
 std::string value(const Op& o);
+std::string colorText(const std::array<float, 3>& rgb); // la couleur d'un Op::Fill ou Stroke, de 0 à 1
 std::optional<Op> op(const std::vector<std::string>& values);
 std::vector<Op> ops(const std::vector<std::string>& values); // une étape peut en compter plusieurs ; vide : illisibles
 // Deux textes dans un seul, et leur séparation
@@ -155,6 +157,6 @@ struct Sized {
     double resolution = 0;
 };
 Sized resolve(const ImageSize& s, int width, int height, double resolution);
-Rect resolve(const CanvasSize& s, int width, int height);
+Rect resolve(const CanvasSize& s, int width, int height, double resolution = 72);
 
 } // namespace img::atn

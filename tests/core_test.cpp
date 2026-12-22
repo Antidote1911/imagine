@@ -16197,7 +16197,7 @@ static void testActionsAtn()
         using Op = atn::Op;
         const auto op = [&](const std::vector<uint8_t>& i) {
             const ActionStep s = one(i);
-            CHECK(s.command == kActionPhotoshopStep && report.kept.empty());
+            CHECK((s.command == kActionPhotoshopStep || s.command == "edit.fill") && report.kept.empty());
             const auto o = atn::op(s.values);
             CHECK(o && atn::op({atn::value(*o)}) == o);
             return o.value_or(Op{});
@@ -16339,6 +16339,46 @@ static void testActionsAtn()
     keep({.kind = Adjustment::Kind::Posterize}, "image.adjustments.posterize");
     keep({.kind = Adjustment::Kind::Vibrance}, "image.adjustments.vibrance");
     keep({.kind = Adjustment::Kind::Exposure}, "image.adjustments.exposure");
+
+    // Taille de l'image, Taille de la zone de travail, Nouveau calque et Remplir : l'évènement de Photoshop, et les mêmes
+    // réglages à la relecture
+    {
+        using Op = atn::Op;
+        const auto native = [&](const char* command, std::vector<std::string> values, const char* event) {
+            ActionStep s;
+            s.command = command;
+            s.values = std::move(values);
+            s.hasDialog = true;
+            atn::Report written;
+            const auto bytes = atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written);
+            const auto back = atn::read(bytes, report);
+            CHECK(written.own.empty() && report.kept.empty() && back.size() == 1);
+            if (back.size() != 1) return;
+            const ActionStep& r = back[0].actions[0].steps[0];
+            CHECK(r.command == s.command && r.values == s.values && r.hasDialog);
+            const auto raw = base64Decode(r.photoshop);
+            CHECK(raw && std::string(raw->begin() + 4, raw->begin() + 12) == std::string("long") + event);
+        };
+        for (const atn::ImageSize& z : {atn::ImageSize{.width = 640, .method = Resample::Automatic}, atn::ImageSize{.width = 33.33, .height = 50, .percent = true, .method = Resample::Nearest},
+                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails}, atn::ImageSize{.resolution = 118.11}})
+            native("image.imageSize", {atn::value(z)}, "ImgS");
+        for (const atn::CanvasSize& z : {atn::CanvasSize{.width = -20, .height = 0, .hasWidth = true, .hasHeight = true, .relative = true, .anchorX = 1, .anchorY = -1, .color = 'w'},
+                                         atn::CanvasSize{.width = 150.5, .hasWidth = true, .percent = true}, atn::CanvasSize{.height = 72, .hasHeight = true, .points = true, .color = 'c', .custom = {12 / 255.0f, 0.5f, 1}}})
+            native("image.canvasSize", {atn::value(z)}, "CnvS");
+        CHECK(atn::resolve(atn::CanvasSize{.width = 72, .hasWidth = true, .points = true, .anchorX = -1, .anchorY = -1}, 100, 50, 300) == (Rect{0, 0, 300, 50}));
+        CHECK(atn::resolve(atn::CanvasSize{.width = 3, .hasWidth = true, .relative = true}, 100, 50) == (Rect{-1, 0, 103, 50}));
+        native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(BlendMode::Overlay), 45, 1, 1, 3}, .text = "Été"}), "l:Été"}, "Mk  ");
+        native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {0, 100}})}, "Mk  ");
+        for (const char c : {'f', 'b', 'w', 'k', 'g'}) native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {double(c), 60, double(BlendMode::Multiply), 1}})}, "Fl  ");
+        for (int k = 0; k < 256; ++k)
+            native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'c', 100}, .text = atn::colorText({static_cast<float>(k) / 255.0f, 0, 1})})}, "Fl  ");
+        native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'p', 100}, .text = "Briques"})}, "Fl  ");
+        // Un mode qu'aucun évènement ne dit : écrit pour Imagine seulement, sans perte
+        ActionStep behind{"edit.fill", "Remplir", true, false, true, {atn::value(Op{.kind = Op::Kind::Fill, .v = {'f', 100, double(BlendMode::Behind)}})}, {}};
+        atn::Report written;
+        const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {behind}}}}}, written), report);
+        CHECK(written.own.size() == 1 && back.size() == 1 && back[0].actions[0].steps[0] == behind);
+    }
 
     // Une commande que Photoshop n'a pas : écrite pour Imagine, signalée, relue entière
     {

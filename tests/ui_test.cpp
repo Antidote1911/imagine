@@ -36400,6 +36400,115 @@ private slots:
         panel->setSets(ActionsPanel::defaultSets());
     }
 
+    // Taille de l'image, Taille de la zone de travail, Nouveau calque et Remplir : enregistrés avec les réglages de
+    // Photoshop, écrits dans un .atn, relus et rejoués ; la boîte d'une étape les montre
+    void photoshopSettingsRecorded()
+    {
+        MainWindow w;
+        w.resize(1400, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = w.findChild<ActionsPanel*>();
+        QVERIFY(panel);
+        Session* s = w.newDocument(100, 60, true)->session();
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "A", .steps = {}}}}});
+        panel->select({0, 0, -1});
+        const auto accept = [&w](std::function<void(QDialog*)> fill) {
+            QTimer::singleShot(0, &w, [fill] {
+                if (auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    fill(d);
+                    d->accept();
+                }
+            });
+        };
+        const auto spin = [](QDialog* d, const char* name) { return d->findChild<QDoubleSpinBox*>(QLatin1String(name)); };
+        const auto combo = [](QDialog* d, const char* name) { return d->findChild<QComboBox*>(QLatin1String(name)); };
+        const auto run = [&w](const char* id) {
+            w.command(QLatin1String(id))->trigger();
+        };
+        panel->startRecording();
+        accept([&](QDialog* d) {
+            combo(d, "imageUnit")->setCurrentIndex(0);
+            spin(d, "imageWidth")->setValue(50);
+        });
+        run("image.imageSize");
+        accept([&](QDialog* d) {
+            combo(d, "canvasUnit")->setCurrentIndex(1);
+            d->findChild<QCheckBox*>(QStringLiteral("canvasRelative"))->setChecked(true);
+            spin(d, "canvasWidth")->setValue(10);
+            combo(d, "canvasColor")->setCurrentText(QStringLiteral("Noir"));
+        });
+        run("image.canvasSize");
+        accept([&](QDialog* d) { d->findChild<QSpinBox*>(QStringLiteral("layerOpacity"))->setValue(40); });
+        run("layer.new.layer");
+        accept([&](QDialog* d) { d->findChild<QComboBox*>()->setCurrentText(QStringLiteral("50 % gris")); });
+        run("edit.fill");
+        panel->stop();
+        const QSize done = s->docRect().size();
+        QCOMPARE(done, QSize(60, 30));
+
+        using Op = img::atn::Op;
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        QCOMPARE(steps.size(), size_t(4));
+        const auto size = img::atn::imageSize(steps[0].values);
+        QVERIFY(size && size->percent && size->width == 50 && size->height == 0 && size->resolution == 0);
+        QVERIFY(!steps[0].details.empty());
+        const auto canvas = img::atn::canvasSize(steps[1].values);
+        QVERIFY(canvas && canvas->relative && canvas->width == 10 && canvas->height == 0 && canvas->color == 'k');
+        const auto layer = img::atn::op(steps[2].values);
+        QVERIFY(layer && layer->kind == Op::Kind::NewLayer && layer->v[1] == 40 && layer->text.empty());
+        const auto fill = img::atn::op(steps[3].values);
+        QVERIFY(fill && fill->kind == Op::Kind::Fill && fill->v[0] == 'g');
+
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("a.atn"));
+        QVERIFY(panel->saveFile(path, 0));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray data = f.readAll();
+            QVERIFY(!data.contains("imagineCommand"));
+        }
+        auto expected = panel->sets()[0].actions[0].steps;
+        QVERIFY(panel->loadActions(path, true));
+        for (size_t k = 0; k < expected.size(); ++k) {
+            QCOMPARE(panel->sets()[0].actions[0].steps[k].command, expected[k].command);
+            QCOMPARE(panel->sets()[0].actions[0].steps[k].values, expected[k].values);
+        }
+
+        Session* t = w.newDocument(200, 80, true)->session();
+        panel->askContinue = [](const QString&) { return false; };
+        QVERIFY(panel->playAction(0, 0));
+        QCOMPARE(t->docRect().size(), QSize(110, 40));
+        QCOMPARE(t->doc().layerCount(), 2);
+        QCOMPARE(t->doc().layer(1).opacity, uint8_t(102));
+        QCOMPARE(t->doc().layer(1).pixelAt(50, 20), (img::Rgba8{128, 128, 128, 255}));
+        QCOMPARE(t->doc().layer(0).pixelAt(1, 20), (img::Rgba8{0, 0, 0, 255}));
+
+        // Marquée, l'étape ouvre sa boîte avec ses réglages
+        auto sets = panel->sets();
+        sets[0].actions[0].steps[0].dialog = sets[0].actions[0].steps[1].dialog = true;
+        sets[0].actions[0].steps.resize(2);
+        panel->setSets(sets);
+        QStringList seen;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, &w, [&] {
+            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!d) return;
+            if (auto* x = spin(d, "imageWidth")) seen << x->text() + QString::number(combo(d, "imageUnit")->currentIndex());
+            if (auto* x = spin(d, "canvasWidth")) seen << x->text() + combo(d, "canvasColor")->currentText();
+            d->accept();
+        });
+        watch.start(20);
+        QVERIFY(panel->playAction(0, 0));
+        watch.stop();
+        QCOMPARE(seen, (QStringList{QStringLiteral("50,000"), QStringLiteral("10Noir")}));
+        QCOMPARE(t->docRect().size(), QSize(65, 20));
+        panel->askContinue = nullptr;
+        for (Session* x : {s, t}) x->setUnsaved(false);
+        panel->setSets(ActionsPanel::defaultSets());
+    }
+
     // « Réinitialiser les actions » : les ensembles de PhotoCraft, numérotés à l'ajout ; toutes leurs actions se jouent
     // Les ensembles d'actions repliés le restent d'une session à l'autre (PhotoCraft 077f966567)
     void collapsedActionSets()

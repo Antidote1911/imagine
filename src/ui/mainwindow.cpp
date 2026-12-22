@@ -8395,6 +8395,15 @@ void MainWindow::strokeDialog()
     }
 }
 
+// Une couleur gardée dans une étape, « r;v;b » de 0 à 1
+static std::optional<QColor> opColor(const std::string& text)
+{
+    const QStringList p = QString::fromStdString(text).split(QLatin1Char(';'));
+    if (p.size() != 3) return std::nullopt;
+    const auto part = [&](int k) { return static_cast<float>(std::clamp(p[k].toDouble(), 0.0, 1.0)); };
+    return QColor::fromRgbF(part(0), part(1), part(2));
+}
+
 void MainWindow::fillDialog()
 {
     Session* s = currentSession();
@@ -8425,6 +8434,15 @@ void MainWindow::fillDialog()
     if (fillContents_ == ContentAware && !s->doc().hasSelection()) fillContents_ = Foreground;
     contents->setCurrentIndex(contents->findData(fillContents_));
     QColor custom = fillCustom_;
+    // Les réglages d'une étape d'action dont la boîte s'ouvre
+    static constexpr std::pair<char, Contents> kinds[] = {{'f', Foreground}, {'b', Background}, {'c', Custom}, {'p', Pattern}, {'k', Black}, {'g', Gray}, {'w', White}};
+    auto given = img::atn::op(actionsPanel_->takeSettings());
+    if (given && given->kind != img::atn::Op::Kind::Fill) given.reset();
+    if (given) {
+        for (const auto& [code, what] : kinds)
+            if (given->v[0] == code) contents->setCurrentIndex(contents->findData(what));
+        if (given->v[0] == 'c') custom = opColor(given->text).value_or(custom);
+    }
     connect(contents, &QComboBox::activated, &dlg, [&](int index) {
         if (contents->itemData(index).toInt() != Custom) return;
         const QColor picked = ColorPickerDialog::getColor(custom, &dlg, tr("Sélecteur de couleurs (couleur de remplissage)"), true);
@@ -8435,12 +8453,12 @@ void MainWindow::fillDialog()
     mode->setObjectName(QStringLiteral("fillMode"));
     const bool transparency = !s->grayTarget() && s->targetHasTransparency();
     setPaintModesEnabled(mode, transparency, !s->grayTarget());
-    selectBlendMode(mode, usableMode(fillMode_, transparency, !s->grayTarget()));
+    selectBlendMode(mode, usableMode(given ? static_cast<img::BlendMode>(static_cast<int>(given->v[2])) : fillMode_, transparency, !s->grayTarget()));
     greyBlendModes(mode, img::greyedModes(s->doc().color.format));
     auto* opacity = new QSpinBox;
     opacity->setRange(1, 100);
     opacity->setSuffix(QStringLiteral(" %"));
-    opacity->setValue(fillOpacity_);
+    opacity->setValue(given ? qRound(given->v[1]) : fillOpacity_);
     // Options du contenu pris en compte (visibles avec ce contenu, comme dans Photoshop)
     auto* adapt = new QCheckBox(tr("Adaptation de la couleur"));
     adapt->setObjectName(QStringLiteral("fillColorAdaptation"));
@@ -8448,6 +8466,8 @@ void MainWindow::fillDialog()
     adapt->setVisible(contents->currentData().toInt() == ContentAware);
     // Options du motif : « Motif personnalisé » (sélecteur), « Script » grisé (pas encore fait)
     img::Pattern pattern = tools_.pattern;
+    if (given && given->v[0] == 'p')
+        if (const img::Pattern* named = PatternLibrary::instance().find(given->text)) pattern = *named;
     auto* patternButton = new QToolButton;
     patternButton->setObjectName(QStringLiteral("fillPattern"));
     patternButton->setIconSize(QSize(32, 32));
@@ -8481,7 +8501,7 @@ void MainWindow::fillDialog()
     // L’arrière-plan impose « non », le verrou des pixels transparents impose « oui ».
     const img::Layer* layer = s->doc().activeLayer();
     const bool forced = !s->grayTarget() && layer && layer->transparencyLocked();
-    preserve->setChecked(forced ? !layer->background : fillPreserve_);
+    preserve->setChecked(forced ? !layer->background : given ? given->v[3] != 0 : fillPreserve_);
     const auto updatePreserve = [=] {
         const auto m = blendModeOf(mode);
         preserve->setEnabled(!forced && m != img::BlendMode::Behind && m != img::BlendMode::Clear);
@@ -8519,6 +8539,13 @@ void MainWindow::fillDialog()
     fillAdapt_ = adapt->isChecked();
     fillCustom_ = custom;
     if (fillContents_ == Pattern) tools_.pattern = pattern;
+    // L'étape enregistrée garde les réglages mêmes, sauf ceux que Photoshop n'a pas et un motif qui n'est pas dans la bibliothèque
+    for (const auto& [code, what] : kinds) {
+        if (what != fillContents_ || (what == Pattern && !PatternLibrary::instance().find(pattern.name))) continue;
+        std::string text = what == Pattern ? pattern.name : std::string();
+        if (what == Custom) text = img::atn::colorText({custom.red() / 255.0f, custom.green() / 255.0f, custom.blue() / 255.0f});
+        actionsPanel_->recordSettings({img::atn::value(img::atn::Op{.kind = img::atn::Op::Kind::Fill, .v = {double(code), double(fillOpacity_), double(fillMode_), double(preserve->isChecked())}, .text = std::move(text)})});
+    }
     QColor color;
     switch (fillContents_) {
     case Background: color = tools_.background; break;
@@ -11161,8 +11188,20 @@ void MainWindow::newLayerDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    const auto l = askNewLayer(this, s->nextLayerName(), 2, s->doc().color.format);
+    using Op = img::atn::Op;
+    std::optional<GroupChoice> given;
+    if (const auto o = img::atn::op(actionsPanel_->takeSettings()); o && o->kind == Op::Kind::NewLayer) {
+        given = GroupChoice{QString::fromStdString(o->text), static_cast<img::BlendMode>(static_cast<int>(o->v[0])), qRound(o->v[1]), std::clamp(static_cast<int>(o->v[4]), 0, 7), o->v[2] != 0, {}};
+        if (o->v[3] != 0) given->neutral = img::Rgba8{};
+    }
+    const QString proposed = s->nextLayerName();
+    const auto l = askNewLayer(this, proposed, 2, s->doc().color.format, given ? &*given : nullptr);
     if (!l) return;
+    // Le nom proposé n'est pas enregistré : l'étape prend celui du document où elle se joue, comme dans Photoshop
+    const std::string name = l->name == proposed ? std::string() : l->name.toStdString();
+    std::vector<std::string> settings{img::atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(l->mode), double(l->opacity), double(l->clip), double(l->neutral.has_value()), double(l->color)}, .text = name})};
+    if (!name.empty()) settings.push_back("l:" + name);
+    actionsPanel_->recordSettings(std::move(settings));
     s->newLayer(l->name, l->color, l->mode, l->opacity, l->clip, l->neutral);
 }
 
@@ -11273,15 +11312,6 @@ Session* MainWindow::idleSession() const
     if (forcedSession_) return forcedSession_;
     CanvasWidget* c = currentCanvas();
     return c && !c->isStroking() ? c->session() : nullptr;
-}
-
-// Une couleur gardée dans une étape, « r;v;b » de 0 à 1
-static std::optional<QColor> opColor(const std::string& text)
-{
-    const QStringList p = QString::fromStdString(text).split(QLatin1Char(';'));
-    if (p.size() != 3) return std::nullopt;
-    const auto part = [&](int k) { return static_cast<float>(std::clamp(p[k].toDouble(), 0.0, 1.0)); };
-    return QColor::fromRgbF(part(0), part(1), part(2));
 }
 
 bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
@@ -11782,7 +11812,7 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         return true;
     }
     if (canvas) {
-        const img::Rect r = img::atn::resolve(*canvas, s->doc().width(), s->doc().height());
+        const img::Rect r = img::atn::resolve(*canvas, s->doc().width(), s->doc().height(), s->doc().resolution);
         const QColor fill = canvas->color == 'c'   ? QColor::fromRgbF(canvas->custom[0], canvas->custom[1], canvas->custom[2])
                             : canvas->color == 'f' ? tools_.foreground
                             : canvas->color == 'w' ? QColor(Qt::white)
@@ -11818,16 +11848,21 @@ void MainWindow::imageSizeDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    if (const auto choice = askImageSize(this, s->doc(), prefs_))
+    if (const auto choice = askImageSize(this, s->doc(), prefs_, img::atn::imageSize(actionsPanel_->takeSettings()))) {
+        actionsPanel_->recordSettings({img::atn::value(choice->asked)});
         s->resizeImage(choice->width, choice->height, choice->method, choice->resolution, choice->scaleStyles);
+    }
 }
 
 void MainWindow::canvasSizeDialog()
 {
     Session* s = idleSession();
     if (!s) return;
-    const auto choice = askCanvasSize(this, s->doc(), prefs_);
-    if (!choice || choice->rect == s->docRect()) return;
+    const auto given = img::atn::canvasSize(actionsPanel_->takeSettings());
+    auto choice = askCanvasSize(this, s->doc(), prefs_, given);
+    if (!choice) return;
+    actionsPanel_->recordSettings({img::atn::value(choice->asked)});
+    if (choice->rect == s->docRect()) return;
     const QRect* r = &choice->rect;
     QColor fill;
     switch (choice->color) {
@@ -11837,8 +11872,10 @@ void MainWindow::canvasSizeDialog()
     case CanvasColor::Black: fill = Qt::black; break;
     case CanvasColor::Gray: fill = QColor(128, 128, 128); break;
     case CanvasColor::Other:
-        fill = ColorPickerDialog::getColor(tools_.background, this, tr("Couleur d'arrière-plan de la zone de travail"));
+        fill = ColorPickerDialog::getColor(given && given->color == 'c' ? QColor::fromRgbF(given->custom[0], given->custom[1], given->custom[2]) : tools_.background, this, tr("Couleur d'arrière-plan de la zone de travail"));
         if (!fill.isValid()) return;
+        choice->asked.custom = {fill.red() / 255.0f, fill.green() / 255.0f, fill.blue() / 255.0f};
+        actionsPanel_->recordSettings({img::atn::value(choice->asked)});
         break;
     }
     // Comme Photoshop : prévenir avant de couper une partie de l'image

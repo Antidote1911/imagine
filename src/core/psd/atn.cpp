@@ -1239,10 +1239,11 @@ std::optional<CanvasSize> canvasSizeFrom(const Descriptor& d)
     for (const auto& [key, side, has] : {std::tuple{"Wdth", &s.width, &s.hasWidth}, std::tuple{"Hght", &s.height, &s.hasHeight}}) {
         const Value* v = d.get(key);
         if (!v) continue;
-        if (v->type != Value::Type::Unit || (v->text != "#Pxl" && v->text != "#Prc")) return std::nullopt;
-        const bool percent = v->text == "#Prc";
-        if ((s.hasWidth && percent != s.percent) || (!s.relative && v->number <= 0)) return std::nullopt;
+        if (v->type != Value::Type::Unit || (v->text != "#Pxl" && v->text != "#Prc" && v->text != "#Rlt")) return std::nullopt;
+        const bool percent = v->text == "#Prc", points = v->text == "#Rlt";
+        if ((s.hasWidth && (percent != s.percent || points != s.points)) || (!s.relative && v->number <= 0)) return std::nullopt;
         s.percent = percent;
+        s.points = points;
         *side = v->number;
         *has = true;
     }
@@ -1649,7 +1650,7 @@ Mapped map(const Item& it)
             text = pattern ? pattern->text("Nm  ").value_or("") : std::string();
             if (text.empty()) return {};
         }
-        return playable({.kind = Op::Kind::Fill, .v = {double(content), opacity, double(mode), double(d.flag("PrsT", false))}, .text = std::move(text)});
+        return {stepOf("edit.fill", {value(Op{.kind = Op::Kind::Fill, .v = {double(content), opacity, double(mode), double(d.flag("PrsT", false))}, .text = std::move(text)})}, true)};
     }
     if ((code == "Rset" || code == "Exch") && only(d, {"null"})) {
         const auto r = refOf(d, "null");
@@ -1715,10 +1716,101 @@ struct Event {
     std::optional<Descriptor> descriptor;
 };
 
+std::vector<std::string> split(std::string_view s, char by)
+{
+    std::vector<std::string> out;
+    for (size_t at = 0;;) {
+        const size_t next = s.find(by, at);
+        out.emplace_back(s.substr(at, next == std::string_view::npos ? next : next - at));
+        if (next == std::string_view::npos) return out;
+        at = next + 1;
+    }
+}
+
+// Les réglages de Taille de l'image, Taille de la zone de travail, Nouveau calque et Remplir
+std::optional<Event> settingsEvent(const ActionStep& s)
+{
+    const auto length = [](double v, bool percent, bool points) { return Value::unit(percent ? "#Prc" : points ? "#Rlt" : "#Pxl", v); };
+    if (s.command == "image.imageSize") {
+        const auto size = imageSize(s.values);
+        if (!size) return std::nullopt;
+        Descriptor d;
+        if (size->width > 0) d.with("Wdth", length(size->width, size->percent, size->points));
+        if (size->height > 0) d.with("Hght", length(size->height, size->percent, size->points));
+        if (size->scaleStyles) d.with("scaleStyles", Value::boolean(true));
+        if ((size->width > 0) != (size->height > 0)) d.with("CnsP", Value::boolean(true));
+        if (size->resolution > 0) d.with("Rslt", Value::unit("#Rsl", size->resolution));
+        if (size->method) {
+            const auto at = std::ranges::find(kMethods, *size->method, [](const auto& m) { return m.second; });
+            if (at == std::end(kMethods)) return std::nullopt;
+            d.with("Intr", Value::enumeration("Intp", at->first));
+        }
+        return Event{"ImgS", "imageSize", "Image Size", std::move(d)};
+    }
+    if (s.command == "image.canvasSize") {
+        const auto size = canvasSize(s.values);
+        if (!size) return std::nullopt;
+        Descriptor d;
+        if (size->relative) d.with("Rltv", Value::boolean(true));
+        if (size->hasWidth) d.with("Wdth", length(size->width, size->percent, size->points));
+        if (size->hasHeight) d.with("Hght", length(size->height, size->percent, size->points));
+        d.with("Hrzn", Value::enumeration("HrzL", size->anchorX < 0 ? "Left" : size->anchorX > 0 ? "Rght" : "Cntr"));
+        d.with("Vrtc", Value::enumeration("VrtL", size->anchorY < 0 ? "Top " : size->anchorY > 0 ? "Bttm" : "Cntr"));
+        const char c = size->color;
+        d.with("canvasExtensionColorType", Value::enumeration("canvasExtensionColorType", c == 'f' ? "FrgC" : c == 'w' ? "Wht " : c == 'k' ? "Blck" : c == 'g' ? "Gry " : c == 'c' ? "Clr " : "BckC"));
+        if (c == 'c') d.with("canvasExtensionColor", Value::obj(colorToDesc(size->custom)));
+        return Event{"CnvS", "canvasSize", "Canvas Size", std::move(d)};
+    }
+    const auto o = op(s.values);
+    if (s.command == "layer.new.layer" && (s.values.empty() || (o && o->kind == Op::Kind::NewLayer))) {
+        Descriptor make;
+        make.with("null", classRef("Lyr "));
+        if (o) {
+            Descriptor layer("Lyr ");
+            if (!o->text.empty()) layer.with("Nm  ", Value::str(o->text));
+            if (o->v[1] != 100) layer.with("Opct", Value::unit("#Prc", o->v[1]));
+            if (const auto mode = static_cast<BlendMode>(static_cast<int>(o->v[0])); mode != BlendMode::Normal) layer.with("Md  ", blendValue(mode));
+            if (o->v[3] != 0) layer.with("FlNt", Value::boolean(true));
+            if (const int k = static_cast<int>(o->v[4]); k > 0 && k < static_cast<int>(std::size(kLabels))) layer.with("Clr ", Value::enumeration("Clr ", kLabels[k]));
+            if (o->v[2] != 0) layer.with("Grup", Value::boolean(true));
+            if (!layer.items.empty()) make.with("Usng", Value::obj(std::move(layer)));
+        }
+        return Event{"Mk  ", "make", "Make", std::move(make)};
+    }
+    if (o && o->kind == Op::Kind::Fill && (s.command == "edit.fill" || s.command == kActionPhotoshopStep)) {
+        static constexpr std::pair<char, const char*> contents[] = {{'f', "FrgC"}, {'b', "BckC"}, {'w', "Wht "}, {'k', "Blck"}, {'g', "Gry "}, {'c', "Clr "}, {'p', "Ptrn"}};
+        const auto what = std::ranges::find(contents, static_cast<char>(o->v[0]), [](const auto& c) { return c.first; });
+        if (what == std::end(contents)) return std::nullopt;
+        Descriptor d;
+        d.with("Usng", Value::enumeration("FlCn", what->second));
+        if (what->first == 'c') {
+            const auto c = split(o->text, ';');
+            Rgb rgb{};
+            for (size_t k = 0; k < rgb.size() && k < c.size(); ++k) std::from_chars(c[k].data(), c[k].data() + c[k].size(), rgb[k]);
+            d.with("Clr ", Value::obj(colorToDesc(rgb)));
+        }
+        if (what->first == 'p') d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(o->text)))));
+        d.with("Opct", Value::unit("#Prc", o->v[1])).with("Md  ", blendValue(static_cast<BlendMode>(static_cast<int>(o->v[2]))));
+        if (o->v[3] != 0) d.with("PrsT", Value::boolean(true));
+        return Event{"Fl  ", "fill", "Fill", std::move(d)};
+    }
+    return std::nullopt;
+}
+
 Descriptor onLayer() { return std::move(Descriptor().with("null", targetRef("Lyr "))); }
 
 std::optional<Event> eventOf(const ActionStep& s)
 {
+    if (auto e = settingsEvent(s)) {
+        // Écrit seulement s'il se relit comme l'étape : un mode de fusion que Photoshop n'a pas, par exemple, se perdrait
+        Item it;
+        it.event = e->code;
+        it.code = true;
+        it.descriptor = e->descriptor;
+        const Mapped back = map(it);
+        const bool same = back.step && back.step->values == s.values && (back.step->command == s.command || s.command == kActionPhotoshopStep);
+        return same ? std::move(e) : std::nullopt;
+    }
     for (const Plain& p : kPlain)
         if (s.command == p.command) return Event{p.code, p.name, p.label, p.target ? std::optional(onLayer()) : std::nullopt};
     if (s.command == kActionStopCommand) {
@@ -1881,17 +1973,6 @@ void writeStep(Writer& w, const ActionStep& s, const std::string& action, Report
     if (e->descriptor) writeDescriptor(w, *e->descriptor);
 }
 
-std::vector<std::string> split(std::string_view s, char by)
-{
-    std::vector<std::string> out;
-    for (size_t at = 0;;) {
-        const size_t next = s.find(by, at);
-        out.emplace_back(s.substr(at, next == std::string_view::npos ? next : next - at));
-        if (next == std::string_view::npos) return out;
-        at = next + 1;
-    }
-}
-
 // Les nombres d'une valeur « x:clé=a;b;c »
 std::optional<std::vector<double>> numbers(const std::vector<std::string>& values, std::string_view key, size_t count)
 {
@@ -2013,7 +2094,7 @@ std::string value(const ImageSize& s)
 std::string value(const CanvasSize& s)
 {
     std::string out = kCanvasKey;
-    for (const double v : {s.width, s.height, double(s.hasWidth), double(s.hasHeight), double(s.percent), double(s.relative), double(s.anchorX), double(s.anchorY)})
+    for (const double v : {s.width, s.height, double(s.hasWidth), double(s.hasHeight), s.percent ? 1.0 : s.points ? 2.0 : 0.0, double(s.relative), double(s.anchorX), double(s.anchorY)})
         out += numberText(v) + ";";
     out += std::to_string(int(s.color));
     return s.color == 'c' ? out + ";" + rgbText(s.custom) : out;
@@ -2034,11 +2115,13 @@ std::optional<CanvasSize> canvasSize(const std::vector<std::string>& values)
     auto v = numbers(values, kCanvasKey, 9);
     if (!v) v = numbers(values, kCanvasKey, 12); // avec la couleur choisie
     if (!v || (v->size() == 12) != ((*v)[8] == 'c') || std::abs((*v)[6]) > 1 || std::abs((*v)[7]) > 1 || (*v)[8] < 0 || (*v)[8] > 127) return std::nullopt;
-    CanvasSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3] != 0, (*v)[4] != 0, (*v)[5] != 0, static_cast<int>((*v)[6]), static_cast<int>((*v)[7]), static_cast<char>((*v)[8]), {}};
+    CanvasSize s{(*v)[0], (*v)[1], (*v)[2] != 0, (*v)[3] != 0, (*v)[4] == 1, (*v)[5] != 0, (*v)[4] == 2, static_cast<int>((*v)[6]), static_cast<int>((*v)[7]), static_cast<char>((*v)[8]), {}};
     if (v->size() == 12)
         for (size_t k = 0; k < 3; ++k) s.custom[k] = static_cast<float>(std::clamp((*v)[9 + k], 0.0, 1.0));
     return s;
 }
+
+std::string colorText(const std::array<float, 3>& rgb) { return rgbText(rgb); }
 
 std::string value(const Op& o)
 {
@@ -2168,15 +2251,15 @@ Sized resolve(const ImageSize& s, int width, int height, double resolution)
     return out;
 }
 
-Rect resolve(const CanvasSize& s, int width, int height)
+Rect resolve(const CanvasSize& s, int width, int height, double resolution)
 {
     const auto side = [&](double v, bool has, int now) {
         if (!has) return now;
-        const double px = s.percent ? now * v / 100 : v;
+        const double px = s.percent ? now * v / 100 : s.points ? v * resolution / 72 : v;
         return static_cast<int>(std::clamp(std::round(s.relative ? now + px : px), 1.0, double(kMaxSide)));
     };
     const int w = side(s.width, s.hasWidth, width), h = side(s.height, s.hasHeight, height);
-    const auto start = [](int anchor, int now, int next) { return anchor < 0 ? 0 : anchor > 0 ? now - next : static_cast<int>(std::floor((now - next) / 2.0)); };
+    const auto start = [](int anchor, int now, int next) { return anchor < 0 ? 0 : anchor > 0 ? now - next : (now - next) / 2; }; // un demi-pixel tombe vers zéro (PhotoCraft #14536)
     return {start(s.anchorX, width, w), start(s.anchorY, height, h), w, h};
 }
 

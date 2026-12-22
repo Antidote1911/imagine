@@ -247,7 +247,7 @@ private:
 
 } // namespace
 
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs)
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs, const std::optional<img::atn::ImageSize>& given)
 {
     const int width = doc.width(), height = doc.height(), maxSide = img::kMaxDocumentSide;
     const bool nearestOnly = doc.color.format.mode == img::ColorMode::Indexed || doc.color.format.mode == img::ColorMode::Bitmap;
@@ -348,6 +348,7 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     wUnit->setCurrentIndex(1);
     hUnit->setCurrentIndex(1);
     bool syncing = false;
+    int sized = 0; // dernier côté tapé : 1 la largeur, 2 la hauteur
     const auto updatePreview = [&] {
         preview->request({qRound(pw), qRound(ph)}, nearestOnly ? img::Resample::Nearest : static_cast<img::Resample>(method->currentData().toInt()),
                          scaleStyles->isChecked());
@@ -388,6 +389,7 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
             show();
             return;
         }
+        sized = widthEdited ? 1 : 2;
         if (widthEdited) {
             pw = std::clamp(units.pixels(w->value(), u, width, res), 1.0, limit);
             if (link->isChecked()) ph = std::clamp(pw * height / width, 1.0, limit);
@@ -433,13 +435,56 @@ std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document
     QObject::connect(wUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
     QObject::connect(hUnit, &QComboBox::currentIndexChanged, &dlg, unitChanged);
     show();
+    if (given) {
+        resample->setChecked(given->method.has_value());
+        if (given->method) scaleStyles->setChecked(given->scaleStyles);
+        if (given->method)
+            if (const int k = method->findData(static_cast<int>(*given->method)); k >= 0) method->setCurrentIndex(k);
+        if (given->resolution > 0) resolution->setValue(given->resolution);
+        if (given->width > 0 || given->height > 0) {
+            wUnit->setCurrentIndex(given->percent ? 0 : given->points ? 5 : 1);
+            if (given->width > 0 && given->height > 0) link->setChecked(false);
+            if (given->width > 0) w->setValue(given->width);
+            if (given->height > 0) h->setValue(given->height);
+        }
+    }
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-    return ImageSizeChoice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res,
-                           scaleStyles->isChecked()};
+    ImageSizeChoice choice{static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)), static_cast<img::Resample>(method->currentData().toInt()), res,
+                           scaleStyles->isChecked(), {}};
+    // Ce qui a été demandé : une résolution seule, un côté si les proportions sont liées, ou les deux
+    img::atn::ImageSize& a = choice.asked;
+    if (!resample->isChecked()) {
+        a.resolution = res;
+        return choice;
+    }
+    a.method = choice.method;
+    a.scaleStyles = choice.scaleStyles;
+    if (res != ppi) a.resolution = res;
+    const auto same = [&] {
+        const auto to = img::atn::resolve(a, width, height, ppi);
+        return to.width == choice.width && to.height == choice.height;
+    };
+    if (!sized && a.resolution > 0 && same()) return choice;
+    const int u = wUnit->currentIndex();
+    a.percent = u == 0;
+    a.points = u >= 2;
+    const auto side = [&](bool typed, const QDoubleSpinBox* field, double px, int original) {
+        if (u == 1) return std::round(px);
+        if (typed) return u == 0 ? field->value() : units.pixels(field->value(), u, original, 72);
+        return u == 0 ? px * 100 / original : px * 72 / res;
+    };
+    for (const bool typed : {true, false})
+        for (const bool both : {false, true}) {
+            if (!both && !link->isChecked()) continue;
+            a.width = both || sized != 2 ? side(typed, w, pw, width) : 0;
+            a.height = both || sized == 2 ? side(typed, h, ph, height) : 0;
+            if (same()) return choice;
+        }
+    return choice;
 }
 
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs)
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs, const std::optional<img::atn::CanvasSize>& given)
 {
     const int width = doc.width(), height = doc.height(), maxSide = img::kMaxDocumentSide;
     const bool hasBackground = doc.hasBackground();
@@ -563,6 +608,16 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& 
     relative->setChecked(settings.value(QStringLiteral("canvasSize/relative"), false).toBool());
     color->setCurrentIndex(std::clamp(settings.value(QStringLiteral("canvasSize/color"), color->currentIndex()).toInt(), 0, color->count() - 1));
     show();
+    if (given) {
+        relative->setChecked(given->relative);
+        wUnit->setCurrentIndex(given->percent ? 0 : given->points ? 5 : 1);
+        if (given->hasWidth) w->setValue(given->width);
+        if (given->hasHeight) h->setValue(given->height);
+        anchors->button((given->anchorY + 1) * 3 + given->anchorX + 1)->setChecked(true);
+        markAnchor();
+        static constexpr std::string_view order = "fbwkgc"; // CanvasColor
+        if (const size_t k = order.find(given->color); k != std::string_view::npos) color->setCurrentIndex(static_cast<int>(k));
+    }
 
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     settings.setValue(QStringLiteral("canvasSize/unit"), wUnit->currentIndex());
@@ -574,7 +629,28 @@ std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& 
     const int dx = width - s.width(), dy = height - s.height(); // ce qui est retiré (négatif : ajouté)
     const int left = col == 0 ? 0 : col == 1 ? dx / 2 : dx;
     const int top = row == 0 ? 0 : row == 1 ? dy / 2 : dy;
-    return CanvasChoice{QRect(left, top, s.width(), s.height()), static_cast<CanvasColor>(color->currentIndex())};
+    CanvasChoice choice{QRect(left, top, s.width(), s.height()), static_cast<CanvasColor>(color->currentIndex())};
+    img::atn::CanvasSize& a = choice.asked;
+    const int u = wUnit->currentIndex();
+    a.hasWidth = a.hasHeight = true;
+    a.percent = u == 0;
+    a.points = u >= 2;
+    a.relative = relative->isChecked();
+    a.anchorX = col - 1;
+    a.anchorY = row - 1;
+    a.color = "fbwkgc"[std::clamp(color->currentIndex(), 0, 5)];
+    const auto side = [&](bool typed, const QDoubleSpinBox* field, int px, int original) {
+        if (typed && u != 1) return u == 0 ? field->value() : units.pixels(field->value(), u, original, 72);
+        const double v = a.relative ? px - original : px;
+        return u == 0 ? v * 100 / original : u == 1 ? v : v * 72 / ppi;
+    };
+    for (const bool typed : {true, false}) {
+        a.width = side(typed, w, nw, width);
+        a.height = side(typed, h, nh, height);
+        const img::Rect to = img::atn::resolve(a, width, height, ppi);
+        if (to.w == nw && to.h == nh) break;
+    }
+    return choice;
 }
 
 std::optional<TrimChoice> askTrim(QWidget* parent)
@@ -724,7 +800,7 @@ namespace {
 // Boîte « Nouveau groupe » ou « Nouveau calque » de Photoshop
 // full : 0 nom, couleur, mode, opacité ; 1 avec le masque d'écrêtage (calques de réglage et de remplissage) ; 2 avec
 // aussi la couleur neutre (Calque › Nouveau › Calque…)
-std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group, int full, img::PixelFormat format)
+std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& title, const QString& name, bool group, int full, img::PixelFormat format, const GroupChoice* given = nullptr)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(title);
@@ -775,6 +851,14 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
         QObject::connect(mode, &QComboBox::currentIndexChanged, &dlg, updateNeutral);
     }
     layout->addWidget(okCancel(&dlg));
+    if (given) {
+        if (!given->name.isEmpty()) nameEdit->setText(given->name);
+        clip->setChecked(given->clip);
+        color->setCurrentIndex(given->color);
+        selectBlendMode(mode, given->mode);
+        opacity->setValue(given->opacity);
+        neutral->setChecked(given->neutral && neutral->isEnabled());
+    }
     if (dlg.exec() != QDialog::Accepted) return std::nullopt;
     GroupChoice c;
     c.name = nameEdit->text().isEmpty() ? name : nameEdit->text();
@@ -892,9 +976,9 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
     return c;
 }
 
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full, img::PixelFormat format)
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full, img::PixelFormat format, const GroupChoice* given)
 {
-    return askNameModeOpacity(parent, QCoreApplication::translate("ImageDialogs", "Nouveau calque"), name, false, full, format);
+    return askNameModeOpacity(parent, QCoreApplication::translate("ImageDialogs", "Nouveau calque"), name, false, full, format, given);
 }
 
 std::optional<std::pair<img::Rgba8, QString>> neutralColor(img::BlendMode mode)

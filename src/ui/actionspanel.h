@@ -77,6 +77,10 @@ public:
     void recordValues(std::vector<std::string> values, std::vector<std::string> details);
     // … et les retrouve à la lecture de cette étape (rien hors lecture)
     std::optional<std::vector<std::string>> takeStepValues();
+    // Les réglages d'un évènement de Photoshop (valeurs « x:… », core/psd/atn.h) : à l'enregistrement, ils remplacent les
+    // champs relevés dans la boîte de la commande ; à la lecture d'une étape dont la boîte s'ouvre, la boîte les montre
+    void recordSettings(std::vector<std::string> values);
+    std::vector<std::string> takeSettings(); // vide : la boîte garde ses propres réglages
     void deleteSelected();
     void duplicateSelected();
     bool actionOptions();        // boîte « Options d'action »

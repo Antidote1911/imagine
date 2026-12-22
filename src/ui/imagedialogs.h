@@ -9,6 +9,7 @@
 
 #include "core/geometry.h"
 #include "core/layer.h"
+#include "core/psd/atn.h"
 
 #include <QRect>
 
@@ -22,8 +23,10 @@ struct ImageSizeChoice {
     img::Resample method;
     double resolution; // pixels par pouce
     bool scaleStyles;  // « Mettre à l'échelle les styles »
+    img::atn::ImageSize asked; // tel que demandé, pour rejouer l'étape sur un autre document
 };
-std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs);
+// given : réglages d'une étape d'action, montrés à l'ouverture
+std::optional<ImageSizeChoice> askImageSize(QWidget* parent, const img::Document& doc, const Preferences& prefs, const std::optional<img::atn::ImageSize>& given = {});
 
 // Renvoie le nouveau rectangle du document, dans les coordonnées du document actuel.
 // Couleur d'extension de la zone de travail, dans l'ordre de Photoshop.
@@ -31,8 +34,9 @@ enum class CanvasColor { Foreground, Background, White, Black, Gray, Other };
 struct CanvasChoice {
     QRect rect; // le nouveau document dans l'ancien
     CanvasColor color = CanvasColor::Background;
+    img::atn::CanvasSize asked{}; // tel que demandé ; « Autre… » : custom reste à remplir
 };
-std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs);
+std::optional<CanvasChoice> askCanvasSize(QWidget* parent, const img::Document& doc, const Preferences& prefs, const std::optional<img::atn::CanvasSize>& given = {});
 
 struct TrimChoice {
     img::TrimBasis basis;
@@ -93,7 +97,8 @@ std::optional<FrameChoice> askFrame(QWidget* parent, const QString& name, QSizeF
 // format : celui du document, dont les modes refusés sont grisés.
 // full : 1 avec « Utiliser le calque précédent pour créer un masque d'écrêtage » (calques de réglage et de
 // remplissage) ; 2 la boîte de Calque › Nouveau › Calque… (masque d'écrêtage, couleur neutre)
-std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full = 0, img::PixelFormat format = {});
+// given : réglages d'une étape d'action (nom vide : celui proposé)
+std::optional<GroupChoice> askNewLayer(QWidget* parent, const QString& name, int full = 0, img::PixelFormat format = {}, const GroupChoice* given = nullptr);
 
 // Supprimer un groupe : true pour le groupe et son contenu, false pour le groupe seul.
 std::optional<bool> askDeleteGroup(QWidget* parent);

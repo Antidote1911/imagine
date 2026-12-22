@@ -1059,6 +1059,18 @@ std::optional<std::vector<std::string>> ActionsPanel::takeStepValues()
     return applyValues_;
 }
 
+void ActionsPanel::recordSettings(std::vector<std::string> values)
+{
+    if (pendingRecord_ && depth_ == 1) pending_.values = std::move(values);
+}
+
+std::vector<std::string> ActionsPanel::takeSettings()
+{
+    if (!applyPending_ || !applyInteractive_ || applyValues_.empty() || !applyValues_[0].starts_with("x:")) return {};
+    applyPending_ = false;
+    return applyValues_;
+}
+
 void ActionsPanel::play()
 {
     const Pos p = selected();
@@ -1402,7 +1414,7 @@ void ActionsPanel::fillMenu(QMenu& menu)
             // La boîte s'ouvre avec les anciens réglages et attend ; ses nouveaux réglages remplacent les anciens
             applyPending_ = true;
             applyInteractive_ = true;
-            applyValues_ = s.values;
+            applyValues_ = stepValues ? stepValues(s) : s.values;
             const bool ran = runCommand && runCommand(fromStd(s.command));
             applyPending_ = false;
             if (!ran || pendingCancelled_) break;
