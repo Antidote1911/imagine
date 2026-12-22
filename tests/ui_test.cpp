@@ -37623,6 +37623,31 @@ private slots:
         QVERIFY(!blue(dir.filePath(title + QStringLiteral(".jpg"))));
         QCOMPARE(QImage(in("vignette.png")).size(), QSize(30, 20));
 
+        // Traitement par lots : la priorité sur « Enregistrer sous » saute ces étapes, sans elle, elles écrivent leurs fichiers
+        {
+            QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("lot")));
+            QImage source(8, 8, QImage::Format_RGB32);
+            source.fill(Qt::red);
+            QVERIFY(source.save(in("lot/c.png")));
+            panel->sets()[0].actions[0].steps.resize(2);
+            BatchSettings st;
+            st.set = 0;
+            st.action = 0;
+            st.inputDir = in("lot");
+            st.destination = BatchSettings::Destination::Folder;
+            for (const bool priority : {true, false}) {
+                QFile::remove(in("copie.png"));
+                st.overrideSave = priority;
+                st.outputDir = priority ? in("sortie1") : in("sortie2");
+                QStringList errors;
+                QCOMPARE(w.runBatch(st, &errors), 1);
+                QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
+                QCOMPARE(QDir(st.outputDir).entryList(QDir::Files).size(), 1);
+                QCOMPARE(QFileInfo::exists(in("c.jpg")), !priority);
+                QCOMPARE(QFileInfo::exists(in("copie.png")), !priority);
+            }
+        }
+
         // Les réponses des autres formats reviennent telles quelles
         imageio::WriteOptions tiff;
         tiff.tiff = img::TiffCompression::Lzw;

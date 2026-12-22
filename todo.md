@@ -41,6 +41,7 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Enregistrement des gestes des panneaux et des outils dans les actions. Vérifications en série 182.
 - [x] Aperçu dans les boîtes de filtre et Flou de tracé à plusieurs tracés. Vérifications en série 181.
 
 ### Version 0.37.0
@@ -1171,7 +1172,8 @@ est terminée. Les écarts qui restent sont en section 7.
       CMJN et Lab, sans effet sur l'image, comme dans PhotoCraft
 - [ ] Niveaux et Courbes en CMJN et Lab : Auto, Options et les pipettes manquent. Avant la série 178, ces boutons servaient dans
       les commandes, qui calculaient en RVB. Tonalité, Contraste et Couleur automatiques du menu Image restent disponibles
-- [ ] Mélangeur de couches par encres : son étape d'action n'est relue que par Imagine
+- [ ] Mélangeur de couches par encres : son étape d'action s'écrit en évènement Photoshop, avec des clés déduites d'autres
+      réglages, à vérifier dans Photoshop. En Lab, elle reste propre à Imagine
 - [ ] Gestion des couleurs : « Demander lors du collage » grisé ; Convertir en profil sans « Aplatir les objets
       dynamiques » ; « Fondre le texte avec un gamma » absent ; profil de l'écran à choisir à la main (« Automatique » :
       sRVB) ; Appliquer une image : 3 cas comparés sur 280 diffèrent de PhotoCraft (RVB 8 bits semi-transparent)
@@ -1183,15 +1185,14 @@ est terminée. Les écarts qui restent sont en section 7.
       « Supprimer les boîtes de dialogue d'options d'ouverture » et « … avertissements de profil colorimétrique »
       sans effet (Imagine n'en ouvre pas) ; avec la destination Dossier, chaque document est enregistré dans le
       format de son fichier (celui d'Imagine s'il n'en a pas d'enregistrable), comme une copie, puis fermé.
-- [ ] Panneau Actions : seules les commandes de menu s'enregistrent (avec les réglages de leur boîte, relevés champ
-      par champ) ; pas les opérations des panneaux (Calques, Couches, Tracés…), ni les tracés des outils (« Permettre
-      l'enregistrement d'outil » et « Insérer des tracés » grisés), ni les boîtes de fichier (Enregistrer sous…
-      redemande le fichier à la lecture). Les actions s'enregistrent en JSON (`*.json`) ou au format `.atn` de
-      Photoshop (versions 12 et 16 en lecture, 16 en écriture). L'ensemble « Actions par défaut » est vide et les bibliothèques (Commandes,
-      Cadres, Effets d'image…) sont grisées : leurs actions sont faites d'opérations qu'Imagine n'enregistre pas
-      encore. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus, sans
-      avertissement quand la touche sert déjà ; « Interrompre pour l'annotation audio » grisé (pas d'annotations
-      audio)
+- [x] Panneau Actions : gestes des panneaux et des outils, Insérer des tracés, Enregistrer sous. Vérifications en série 182.
+- [ ] Panneau Actions : ne s'enregistrent pas Déformation, marionnette et perspective, les dégradés modifiés sur
+      l'image, l'œil des filtres dynamiques, Sélection rapide et Sélection d'objet, les options de fusion avancées ni les
+      modifications partielles d'un tracé. Un trait à l'aérographe ne garde pas sa durée. Les évènements écrits restent à
+      vérifier dans Photoshop. L'ensemble de départ est vide ; Réinitialiser les actions ajoute les six ensembles de
+      PhotoCraft. Bibliothèques (Commandes, Cadres, Effets d'image…) grisées : PhotoCraft n'en a pas et les fichiers
+      d'Adobe ne sont pas libres. Touches de fonction F2 à F12 (avec Maj, Ctrl) prioritaires sur les raccourcis des menus,
+      sans avertissement ; « Interrompre pour l'annotation audio » grisé (pas d'annotations audio)
 - [ ] Styles de caractères et de paragraphes : un style de paragraphe ne retient que les réglages
       du panneau Paragraphe (Photoshop y met aussi les formats de caractères) ; « Aucun » garde la mise en forme du calque ; les boîtes d'options n'ont
       qu'une page (pas de couleur ni de fonctions OpenType) ; libellés traduits de l'anglais
@@ -5844,6 +5845,19 @@ Dans les autres cas, la première est la table composite.
 - Correction : « Calcul… » restait affiché si la vue changeait pendant un calcul (vérifié à l’œil, sans essai automatique).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (692 essais). Vérification mémoire : aucune erreur ;
   un essai envoyait Suppr avant que la boîte soit active, corrigé et rejoué trois fois.
+
+**Série 182.** Enregistrement des actions.
+
+- Panneaux Calques, Couches, Tracés et Historique : les gestes deviennent des étapes. Annuler et Rétablir ne s’enregistrent
+  pas, comme dans PhotoCraft.
+- Outils de sélection, déplacement, recadrage, remplissage, texte et transformation. Traits de peinture avec « Permettre
+  l’enregistrement d’outil », désactivé par défaut. « Insérer des tracés ».
+- Enregistrer sous, Enregistrer une copie et Exporter sous gardent format, réglages et emplacement. Une commande annulée
+  n’ajoute plus d’étape. Le traitement par lots prioritaire saute aussi les étapes écrites pour Photoshop.
+- Les commandes de zoom s’enregistrent, comme dans PhotoCraft. Un changement de mode joué par une action ne pose plus de question.
+- Une étape s’écrit en évènement Photoshop si elle se relit à l’identique ; sinon elle reste propre à Imagine et le panneau la
+  signale. Aucun évènement n’a été vérifié dans Photoshop.
+- Contrôle : @@CONTROLE@@
 
 ### PSD et PSB, ce qui reste
 

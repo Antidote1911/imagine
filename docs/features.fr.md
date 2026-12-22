@@ -1521,7 +1521,10 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 
 ## Automatisation
 
-- Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, lecture (accélérée, pas à
+- Panneau Actions : enregistrement des commandes de menu et des réglages de leurs boîtes, des gestes des panneaux Calques,
+  Couches, Tracés et Historique et de ceux des outils de sélection, recadrage, déplacement, remplissage, texte et
+  transformation ; traits de peinture en option (Permettre l’enregistrement d’outil) ; Insérer des tracés ; format et
+  emplacement gardés par Enregistrer sous et Exporter sous ; lecture (accélérée, pas à
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
   lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)

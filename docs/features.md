@@ -1393,7 +1393,9 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 
 ## Automation
 
-- Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
+- Actions panel: records menu commands with their dialog settings, gestures in the Layers, Channels, Paths and History
+  panels, and the selection, crop, move, fill, type and transform tools; optionally records painting strokes (Allow Tool
+  Recording); Insert Path; Save As and Export As keep their format and location; plays actions back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
 - You can open, play and save Photoshop actions (`.atn`), including actions that run another one. Steps Imagine cannot play are kept and listed.
