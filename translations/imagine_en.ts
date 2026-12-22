@@ -17317,6 +17317,18 @@ Do you want to continue?</translation>
         <source>Aligner le texte en bas</source>
         <translation>Align text to bottom</translation>
     </message>
+    <message>
+        <source>Sens automatique du paragraphe</source>
+        <translation>Automatic paragraph direction</translation>
+    </message>
+    <message>
+        <source>Paragraphe de gauche à droite</source>
+        <translation>Left-to-right paragraph direction</translation>
+    </message>
+    <message>
+        <source>Paragraphe de droite à gauche</source>
+        <translation>Right-to-left paragraph direction</translation>
+    </message>
 </context>
 <context>
     <name>PathsPanel</name>
@@ -26821,6 +26833,22 @@ Do you want to continue?</translation>
     <message>
         <source>Sélectionner tous les styles inutilisés</source>
         <translation>Select All Unused Styles</translation>
+    </message>
+    <message>
+        <source>Automatique</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>De gauche à droite</source>
+        <translation>Left to Right</translation>
+    </message>
+    <message>
+        <source>De droite à gauche</source>
+        <translation>Right to Left</translation>
+    </message>
+    <message>
+        <source>Sens :</source>
+        <translation>Direction:</translation>
     </message>
 </context>
 <context>

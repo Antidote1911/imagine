@@ -15073,6 +15073,14 @@ static void testTextLayers()
         p.restyleParagraphs(8, 13, [](ParaStyle& s) { s.hyphenate = true, s.indentLeft = 12, s.paraStyle = "Retrait"; });
         const auto raw = encodeText(p);
         CHECK(decodeText(raw.data(), raw.size()) == p && !decodeText(raw.data(), raw.size() - 1));
+        for (const bool all : {false, true}) {
+            TextContent sense = p;
+            if (all) sense.setParaStyles({ParaStyle{}});
+            sense.restyleParagraphs(all ? 0 : 4, all ? sense.text.size() : 4, [](ParaStyle& s) { s.direction = ParaStyle::Direction::Rtl; });
+            CHECK(sense.paras.empty() == all);
+            const auto blob = encodeText(sense);
+            CHECK(decodeText(blob.data(), blob.size()) == sense && !decodeText(blob.data(), blob.size() - 1));
+        }
         // Un retour prolonge le paragraphe, le début d'un paragraphe lui appartient
         TextContent q = p;
         p.replaceText(5, 5, "x\ny");

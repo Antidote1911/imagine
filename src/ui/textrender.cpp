@@ -608,7 +608,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             const QString& para = paragraphs[pi];
             const img::ParaStyle& ps = t.paraAt(static_cast<size_t>(pi));
             const auto marker = markerFor(static_cast<size_t>(pi));
-            const bool rtl = marker.layout && startsRightToLeft(typedParagraphs[pi]);
+            using D = img::ParaStyle::Direction;
+            const bool rtl = ps.direction == D::Rtl || (ps.direction == D::Auto && startsRightToLeft(typedParagraphs[pi]));
             if (!firstParagraph) baseline += ps.spaceBefore; // espace avant, entre deux paragraphes
             firstParagraph = false;
             auto layout = spaced ? std::make_unique<QTextLayout>(para, layoutFont(info->font)) : std::make_unique<QTextLayout>(para, info->font, device72());
@@ -619,7 +620,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             if (justified) opt.setAlignment(Qt::AlignJustify);
             // Des chiffres indiens dessinés compteraient pour la première lettre de gauche à droite : le sens reste celui
             // du texte tapé (PhotoCraft)
-            if (para != typedParagraphs[pi] && startsRightToLeft(typedParagraphs[pi])) opt.setTextDirection(Qt::RightToLeft);
+            if (ps.direction != D::Auto) opt.setTextDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+            else if (rtl && para != typedParagraphs[pi]) opt.setTextDirection(Qt::RightToLeft);
             layout->setTextOption(opt);
             // Qt justifie ; il laisse la dernière ligne et celles à retour forcé, que Photoshop justifie aussi (sauf la
             // dernière selon le mode) : toutes sont forcées, et celle qui ne doit pas l'être reçoit la largeur de son texte
@@ -629,10 +631,11 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
             for (;;) {
                 QTextLine line = layout->createLine();
                 if (!line.isValid()) break;
-                // Retraits : à gauche (plus celui de première ligne), à droite
-                const double left = ps.indentLeft + (qtLine == 0 ? ps.indentFirst : 0);
+                // Retraits : à gauche, à droite ; celui de première ligne, du côté où elle commence (PhotoCraft #11111)
+                const double first = qtLine == 0 ? ps.indentFirst : 0;
+                const double left = ps.indentLeft + (rtl ? 0 : first);
                 const double lead = qtLine == 0 ? marker.advance : 0;
-                const double room = t.box ? std::max(1.0, t.boxW - left - ps.indentRight - lead) : 0;
+                const double room = t.box ? std::max(1.0, t.boxW - ps.indentLeft - first - ps.indentRight - lead) : 0;
                 line.setLineWidth(t.box ? room : 1e7);
                 const bool last = line.textStart() + line.textLength() >= para.size();
                 // Ligne justifiée : elle remplit la largeur ; la dernière suit le mode de justification
@@ -645,7 +648,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 if (justified && last && ps.justify != img::TextContent::Justify::All)
                     align = ps.justify == img::TextContent::Justify::LastCenter ? img::TextContent::Align::Center
                             : ps.justify == img::TextContent::Justify::LastRight ? img::TextContent::Align::Right
-                                                                                : img::TextContent::Align::Left;
+                            : rtl ? img::TextContent::Align::Right // une ligne qui ne remplit pas le cadre reste à son départ
+                                  : img::TextContent::Align::Left;
                 if (fills || (justified && !last)) align = img::TextContent::Align::Left;
                 TextLayoutInfo::Line l;
                 l.start = offset + line.textStart();
@@ -659,8 +663,8 @@ std::unique_ptr<TextLayoutInfo> layoutText(const img::TextContent& t)
                 switch (align) {
                 case img::TextContent::Align::Left: x = left; break;
                 // Texte de point centré : la moitié du retrait de première ligne, comme dans un cadre (PhotoCraft #11111)
-                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((qtLine == 0 ? ps.indentFirst : 0) - total) / 2; break;
-                case img::TextContent::Align::Right: x = (t.box ? t.boxW : 0) - ps.indentRight - total; break;
+                case img::TextContent::Align::Center: x = t.box ? left + (room - width) / 2 : ((rtl ? -first : first) - total) / 2; break;
+                case img::TextContent::Align::Right: x = (t.box ? t.boxW : 0) - ps.indentRight - (rtl ? first : 0) - total; break;
                 }
                 advance(l.start, l.end);
                 if (qtLine == 0 && marker.layout) {

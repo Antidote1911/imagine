@@ -114,6 +114,8 @@ struct ParaStyle {
     float indentLeft = 0, indentRight = 0, indentFirst = 0; // retraits en points
     float spaceBefore = 0, spaceAfter = 0;                  // espace avant et après un paragraphe, en points
     bool hyphenate = false;                                 // Césure
+    enum class Direction : uint8_t { Auto, Ltr, Rtl };      // sens ; Auto : celui de la première lettre
+    Direction direction = Direction::Auto;
     std::string paraStyle; // style du panneau Styles de paragraphes (vide : celui de base)
     // Alignement de la dernière ligne d'un paragraphe
     Align lastAlign() const { return justify == Justify::None ? align : justify == Justify::LastCenter ? Align::Center : justify == Justify::LastRight ? Align::Right : Align::Left; }
@@ -122,7 +124,7 @@ struct ParaStyle {
 
 // Des réglages à poser sur des paragraphes : seuls les champs choisis changent
 struct ParaPatch {
-    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Sheet = 128 };
+    enum Field : uint32_t { Alignment = 1, IndentLeft = 2, IndentRight = 4, IndentFirst = 8, SpaceBefore = 16, SpaceAfter = 32, Hyphenate = 64, Direction = 128, Sheet = 256 };
     uint32_t fields = 0;
     ParaStyle value;
     void apply(ParaStyle& to) const;

@@ -12,6 +12,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <span>
 
 ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool properties) : QWidget(parent), tools_(tools)
 {
@@ -44,6 +45,32 @@ ParagraphPanel::ParagraphPanel(ToolState* tools, QWidget* parent, bool propertie
     row->addStretch();
     root->addLayout(row);
     connect(group, &QButtonGroup::idClicked, this, &ParagraphPanel::readAlign);
+
+    // Sens (PhotoCraft) : celui de la première lettre, ou choisi
+    auto* directions = new QHBoxLayout;
+    directions->setSpacing(2);
+    auto* sense = new QButtonGroup(this);
+    const char* senseIcon[3] = {"pilcrow", "pilcrow-right", "pilcrow-left"};
+    const QString senseTips[3] = {tr("Sens automatique du paragraphe"), tr("Paragraphe de gauche à droite"), tr("Paragraphe de droite à gauche")};
+    for (int k = 0; k < 3; ++k) {
+        auto* b = new QToolButton;
+        b->setIcon(icons::get(QLatin1String(senseIcon[k])));
+        b->setIconSize({16, 16});
+        if (properties) b->setFixedSize(24, 21);
+        b->setToolTip(senseTips[k]);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        sense->addButton(b, k);
+        direction_[k] = b;
+        directions->addWidget(b);
+    }
+    directions->addStretch();
+    root->addLayout(directions);
+    connect(sense, &QButtonGroup::idClicked, this, [this](int k) {
+        tools_->text.direction = static_cast<img::ParaStyle::Direction>(k);
+        tools_->paraChosen |= img::ParaPatch::Direction;
+        emit changed();
+    });
 
     // Retraits et espaces
     auto* grid = new QGridLayout;
@@ -97,11 +124,14 @@ void ParagraphPanel::refresh()
     syncing_ = true;
     using P = img::ParaPatch;
     const img::TextContent& t = tools_->text;
-    const int k = tools_->textAlign();
-    QButtonGroup* group = align_[0]->group();
-    group->setExclusive(false); // des paragraphes d'alignements différents : aucun bouton enfoncé
-    for (int i = 0; i < 7; ++i) align_[i]->setChecked(i == k);
-    group->setExclusive(true);
+    const auto press = [](std::span<QToolButton* const> buttons, int k) { // -1 : des paragraphes différents, aucun bouton enfoncé
+        QButtonGroup* group = buttons.front()->group();
+        group->setExclusive(false);
+        for (size_t i = 0; i < buttons.size(); ++i) buttons[i]->setChecked(int(i) == k);
+        group->setExclusive(true);
+    };
+    press(align_, tools_->textAlign());
+    press(direction_, tools_->mixedParagraph(P::Direction) ? -1 : int(t.direction));
     const float values[5] = {t.indentLeft, t.indentRight, t.indentFirst, t.spaceBefore, t.spaceAfter};
     const auto& units = tools_->textUnits;
     for (int i = 0; i < 5; ++i) {

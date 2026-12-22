@@ -851,7 +851,7 @@ void ToolState::keepTextChange(uint32_t fields)
     p.fields &= fields;
     p.apply(textDefault);
     img::ParaPatch para = paraChange();
-    if (fields != ~0u) para.fields &= img::ParaPatch::Alignment;
+    if (fields != ~0u) para.fields &= img::ParaPatch::Alignment | img::ParaPatch::Direction;
     else if (text.antialias != textShown.antialias) textDefault.antialias = text.antialias;
     para.apply(textDefault);
 }

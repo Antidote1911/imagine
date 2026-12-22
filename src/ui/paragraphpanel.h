@@ -1,5 +1,5 @@
 // Panneau Paragraphe de Photoshop : sept alignements (gauche, centre, droite, justifier avec la dernière ligne à
-// gauche, au centre, à droite, tout justifier), retraits (marge gauche, marge droite, première ligne), espace avant et
+// gauche, au centre, à droite, tout justifier), sens du paragraphe, retraits (marge gauche, marge droite, première ligne), espace avant et
 // après le paragraphe. Il montre et change les réglages de l'outil Texte (ToolState::text) ; la fenêtre les applique aux
 // paragraphes sélectionnés du texte en cours de saisie (à celui du point d'insertion), sinon aux calques de texte choisis.
 #pragma once
@@ -17,6 +17,7 @@ public:
     void setTarget(bool point, bool vertical);
     void refresh();
     QToolButton* alignButton(int k) const { return align_[k]; } // ordre de Photoshop
+    QToolButton* directionButton(int k) const { return direction_[k]; } // automatique, de gauche à droite, de droite à gauche
     QDoubleSpinBox* field(int k) const { return fields_[k]; }   // retraits gauche, droite, première ligne ; espace avant, après
 
 signals:
@@ -27,6 +28,7 @@ private:
     void readField(int i);
     ToolState* tools_;
     QToolButton* align_[7] = {};
+    QToolButton* direction_[3] = {};
     QDoubleSpinBox* fields_[5] = {};
     bool syncing_ = false;
 };

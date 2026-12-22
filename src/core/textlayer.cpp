@@ -356,6 +356,7 @@ void ParaPatch::apply(ParaStyle& to) const
     if (fields & SpaceBefore) to.spaceBefore = value.spaceBefore;
     if (fields & SpaceAfter) to.spaceAfter = value.spaceAfter;
     if (fields & Hyphenate) to.hyphenate = value.hyphenate;
+    if (fields & Direction) to.direction = value.direction;
     if (fields & Sheet) to.paraStyle = value.paraStyle;
 }
 
@@ -370,6 +371,7 @@ ParaPatch ParaPatch::between(const ParaStyle& a, const ParaStyle& b)
     if (a.spaceBefore != b.spaceBefore) p.fields |= SpaceBefore;
     if (a.spaceAfter != b.spaceAfter) p.fields |= SpaceAfter;
     if (a.hyphenate != b.hyphenate) p.fields |= Hyphenate;
+    if (a.direction != b.direction) p.fields |= Direction;
     if (a.paraStyle != b.paraStyle) p.fields |= Sheet;
     return p;
 }
@@ -476,6 +478,8 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     const bool languages = digits || std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.language.empty(); });
     const bool ranges = all.size() > 1 || t.kern != 0 || languages;
     const bool variations = std::any_of(all.begin(), all.end(), [](const CharRun& r) { return !r.style.variations.empty(); });
+    const std::vector<ParaStyle> styles = t.paraStyles();
+    const bool directions = std::any_of(styles.begin(), styles.end(), [](const ParaStyle& p) { return p.direction != ParaStyle::Direction::Auto; });
     put32(o, digits ? 9 : languages ? 8 : ranges ? 7 : 6);
     putS(o, t.text);
     putS(o, t.family);
@@ -484,7 +488,7 @@ std::vector<uint8_t> encodeText(const TextContent& t)
     for (float v : t.color) putF(o, v);
     o.push_back(static_cast<uint8_t>(t.align));
     o.push_back(static_cast<uint8_t>(t.antialias));
-    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0) | (t.paras.empty() ? 0 : 32)));
+    o.push_back(static_cast<uint8_t>((t.vertical ? 1 : 0) | (t.box ? 2 : 0) | (t.fractionalWidths ? 0 : 4) | (t.lists.empty() ? 0 : 8) | (variations ? 16 : 0) | (t.paras.empty() ? 0 : 32) | (directions ? 64 : 0)));
     putD(o, t.boxW);
     putD(o, t.boxH);
     for (double v : t.m) putD(o, v);
@@ -543,7 +547,6 @@ std::vector<uint8_t> encodeText(const TextContent& t)
         }
     // Et pour les réglages du deuxième paragraphe et des suivants
     if (!t.paras.empty()) {
-        const std::vector<ParaStyle> styles = t.paraStyles();
         put32(o, static_cast<uint32_t>(styles.size() - 1));
         for (size_t i = 1; i < styles.size(); ++i) {
             const ParaStyle& p = styles[i];
@@ -554,6 +557,8 @@ std::vector<uint8_t> encodeText(const TextContent& t)
             putS(o, p.paraStyle);
         }
     }
+    if (directions) // un sens par paragraphe, ou un seul s'ils sont tous pareils
+        for (size_t i = 0; i < (t.paras.empty() ? 1 : styles.size()); ++i) o.push_back(static_cast<uint8_t>(styles[i].direction));
     return o;
 }
 
@@ -720,6 +725,11 @@ std::optional<TextContent> decodeText(const uint8_t* p, size_t size)
             s.paraStyle = str();
             t.paras.push_back(std::move(s));
         }
+    }
+    if (flags & 64) {
+        const auto direction = [&] { return static_cast<ParaStyle::Direction>(std::min<uint8_t>(u8(), 2)); };
+        t.direction = direction();
+        for (ParaStyle& s : t.paras) s.direction = direction();
     }
     if (!ok || t.size <= 0 || t.size > 10000) return std::nullopt;
     return t;

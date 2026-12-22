@@ -14794,6 +14794,71 @@ private slots:
         QVERIFY(s->doc().layer(layer).text->paraAt(0).indentLeft == 10);
     }
 
+    // Sens du paragraphe (panneau Paragraphe) : celui de la première lettre, ou choisi
+    void paragraphDirection()
+    {
+        using D = img::ParaStyle::Direction;
+        using A = img::ParaStyle::Align;
+        img::TextContent t;
+        t.size = 20;
+        t.text = "abcd!";
+        const auto carets = [](const img::TextContent& c) { return layoutText(c)->lines.front().carets; };
+        const auto ltr = carets(t);
+        t.direction = D::Rtl;
+        const auto rtl = carets(t);
+        QVERIFY(ltr[0] < ltr[3] && rtl[0] < rtl[1]); // les lettres latines se lisent de gauche à droite
+        QVERIFY(ltr.back() > ltr[4] && rtl.back() < rtl[1]); // le point d'exclamation passe à gauche
+        t.text = "\u05d0\u05d1!";
+        t.direction = D::Auto;
+        QVERIFY(carets(t).back() < carets(t).front());
+        t.direction = D::Ltr;
+        QVERIFY(carets(t).back() > carets(t)[1]);
+        // Retrait de première ligne depuis le départ de la ligne (PhotoCraft #11111), en texte de point et dans un cadre
+        for (const bool box : {false, true})
+            for (const A align : {A::Left, A::Center, A::Right}) {
+                img::TextContent p;
+                p.size = 20;
+                p.text = "\u05d0\u05d1 \u05d2";
+                p.box = box;
+                p.boxW = 200;
+                p.boxH = 100;
+                p.align = align;
+                const double from = layoutText(p)->lines[0].origin;
+                p.indentFirst = 36;
+                const double by = layoutText(p)->lines[0].origin - from;
+                QVERIFY2(std::abs(by - (align == A::Left ? 0 : align == A::Center ? -18 : -36)) < 0.1, qPrintable(QString::number(by)));
+            }
+        // Justifié : la dernière ligne, trop courte, reste à droite
+        img::TextContent j;
+        j.size = 20;
+        j.text = "\u05d0\u05d1";
+        j.box = true;
+        j.boxW = 200;
+        j.boxH = 100;
+        j.justify = img::ParaStyle::Justify::LastLeft;
+        QVERIFY(std::abs(carets(j).front() - 200) < 0.2);
+        // Boutons du panneau
+        MainWindow w;
+        w.show();
+        CanvasWidget* c = w.newDocument(300, 200, true);
+        Session* s = w.currentSession();
+        t.text = "ab!\ncd!";
+        t.direction = D::Auto;
+        const int layer = s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        w.setTool(Tool::Type);
+        w.command(QStringLiteral("window.panel.paragraph"))->trigger();
+        ParagraphPanel* panel = w.paragraphPanel();
+        QVERIFY(c->editTextLayer(layer));
+        c->setTextCaret(5);
+        QVERIFY(panel->directionButton(0)->isChecked());
+        panel->directionButton(2)->click();
+        QVERIFY(c->editedContent()->paraAt(0).direction == D::Auto && c->editedContent()->paraAt(1).direction == D::Rtl);
+        c->selectAllText();
+        QVERIFY(!panel->directionButton(0)->isChecked() && !panel->directionButton(2)->isChecked());
+        c->commitText();
+    }
+
     // Axes d'une police variable : curseurs du panneau Caractère, texte redessiné, style de caractère
     void variableFontAxes()
     {

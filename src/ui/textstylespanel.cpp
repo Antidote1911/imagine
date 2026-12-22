@@ -274,6 +274,9 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
         justify->addItems({tr("Aucune"), tr("Justifier, dernière ligne à gauche"), tr("Justifier, dernière ligne centrée"),
                            tr("Justifier, dernière ligne à droite"), tr("Tout justifier")});
         justify->setCurrentIndex(static_cast<int>(t.justify));
+        auto* direction = new QComboBox;
+        direction->addItems({tr("Automatique"), tr("De gauche à droite"), tr("De droite à gauche")});
+        direction->setCurrentIndex(static_cast<int>(t.direction));
         auto* left = spin(-10000, 10000, t.indentLeft, tr(" pt"));
         auto* right = spin(-10000, 10000, t.indentRight, tr(" pt"));
         auto* first = spin(-10000, 10000, t.indentFirst, tr(" pt"));
@@ -281,6 +284,7 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
         auto* after = spin(-10000, 10000, t.spaceAfter, tr(" pt"));
         form->addRow(tr("Alignement :"), align);
         form->addRow(tr("Justification :"), justify);
+        form->addRow(tr("Sens :"), direction);
         form->addRow(tr("Retrait de la marge gauche :"), left);
         form->addRow(tr("Retrait de la marge droite :"), right);
         form->addRow(tr("Retrait de première ligne :"), first);
@@ -289,6 +293,7 @@ bool TextStylesPanel::askOptions(QWidget* parent, bool paragraph, img::TextStyle
         read = [=, &t] {
             t.align = static_cast<img::TextContent::Align>(align->currentIndex());
             t.justify = static_cast<img::TextContent::Justify>(justify->currentIndex());
+            t.direction = static_cast<img::ParaStyle::Direction>(direction->currentIndex());
             t.indentLeft = static_cast<float>(left->value());
             t.indentRight = static_cast<float>(right->value());
             t.indentFirst = static_cast<float>(first->value());
