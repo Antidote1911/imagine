@@ -7,6 +7,7 @@
 #include "core/adjust.h"
 #include "core/document.h"
 #include "core/colormanage.h"
+#include "core/colormode.h"
 #include "core/readout.h"
 #include "core/smartobject.h"
 #include "core/brush.h"
@@ -405,6 +406,10 @@ public:
     bool artHistoryModeAllowed(img::BlendMode mode) const;
     // L'état source de l'historique a le calque actif (ou son masque, si c'est la cible) : de quoi le peindre
     const img::Plane* historyPaintSource(bool erase) const;
+    // Couleurs indexées : la source d'historique avec l'entrée de chaque pixel, pour les pixels du calque actif ; nullptr
+    // ailleurs. Après une nouvelle conversion en Couleurs indexées, l'arrière-plan de la source peint celui du document :
+    // chaque pixel garde son entrée et en prend la couleur dans la table actuelle (PhotoCraft #17840). remapped le dit.
+    std::shared_ptr<const img::IndexedSource> historyIndexedSource(bool erase, bool* remapped = nullptr) const;
     bool historyHasActiveLayer() const { return historyPaintSource(true) != nullptr; }
     // Le calque de la source d'historique qui peint layer : le même calque ; à défaut, sur les pixels du calque, le seul
     // calque d'une source qui n'en a qu'un (PhotoCraft #12620) : toujours pour Effacer de l'historique, pour la Forme

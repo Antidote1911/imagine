@@ -2984,6 +2984,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // Forme d'historique, et gomme avec « Effacer de l'historique » (Alt l'inverse) : le pixel revient vers le même
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     PixelReader historySource;
+    indexedSource_.reset();
     // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
     // demande, reçoit l'alerte (PhotoCraft #17692)
     const bool historyErase = tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
@@ -3032,13 +3033,15 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             return;
         }
         const img::Plane* src = session_->historyPaintSource(strokeErases_);
-        if (!src) {
+        bool remapped = false;
+        if (!art) indexedSource_ = session_->historyIndexedSource(strokeErases_, &remapped);
+        if (!src && !remapped) {
             const bool missingChannel = session_->alphaTarget() >= 0 || (session_->editingMask() && h.sourceLayer(layer->uid));
             emit message((missingChannel ? tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de couche correspondante.")
                                          : tr("Impossible d'utiliser %1, car l'état d'historique ne contient pas de calque correspondant.")).arg(who));
             return;
         }
-        const img::Plane snap = *src;
+        const img::Plane snap = src ? *src : img::Plane{};
         if (art) {
             // PhotoCraft mesure la pression sur les pixels RVB 8 bits et les modes de couleur en Lab et CMJN.
             img::ArtHistorySettings a;
@@ -3058,7 +3061,8 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
             drag_ = Drag::Paint;
             return;
         }
-        historySource = PixelReader::of(snap);
+        if (remapped) historySource = [from = indexedSource_](int x, int y) { return from->at(x, y); };
+        else historySource = PixelReader::of(snap);
     }
     // Sur un masque, le pinceau peint le gris de la couleur de premier plan, la gomme celui de l'arrière-plan
     const bool mask = session_->grayTarget();
@@ -3113,6 +3117,14 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         const bool bitmap = dc.format.mode == img::ColorMode::Bitmap;
         const bool unmeasured = brush.mode == img::BlendMode::Dissolve || (bitmap && (brush.mode == img::BlendMode::Darken || brush.mode == img::BlendMode::Lighten));
         brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
+    }
+    // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
+    // pixels entiers de la source au-dessus. Un flux sous 100 % garde le mélange, faute de mesure (PhotoCraft #17837)
+    if (historySource && !strokeErases_ && !mask && brush.mode != img::BlendMode::Dissolve && brush.flow >= 1 &&
+        (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
+        brush.aliased = true;
+        brush.hardness = 1;
+        brush.opacitySwitch = true;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = QRandomGenerator::global()->generate64();
@@ -3471,6 +3483,12 @@ void CanvasWidget::finishPaint(bool commit)
         art_.reset();
     }
     if (stroke_) showPaintChange(stroke_->finish());
+    if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {
+        img::Document& doc = session_->doc();
+        const img::Layer* layer = doc.activeLayer();
+        if (const img::Layer* before = layer ? session_->history().currentLayer(layer->uid) : nullptr)
+            img::recordPaintedIndices(doc.color, doc.bounds(), *layer, *before, *from, [this](int x, int y) { return stroke_->covered(x, y) > 0; }, stroke_->touched());
+    }
     healPreview_.stop();
     stroke_.reset();
     retouch_.reset();

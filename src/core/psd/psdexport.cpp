@@ -2,6 +2,7 @@
 #include "psdpixels.h"
 #include "vogk.h"
 
+#include "../colormode.h"
 #include "../geometry.h"
 #include "../imagefile.h"
 #include "../tifflayers.h"
@@ -865,6 +866,12 @@ void Writing::flat()
                 const int a = p[3];
                 const std::array<int, 3> c = t.transparent >= 0 && a ? std::array<int, 3>{(p[0] * 255 + a / 2) / a, (p[1] * 255 + a / 2) / a, (p[2] * 255 + a / 2) / a}
                                                                      : std::array<int, 3>{p[0] + 255 - a, p[1] + 255 - a, p[2] + 255 - a};
+                // L'entrée connue du pixel d'abord : deux entrées de même couleur restent distinctes
+                const Rgb8 opaque{static_cast<uint8_t>(c[0]), static_cast<uint8_t>(c[1]), static_cast<uint8_t>(c[2])};
+                if (const auto known = a ? knownEntry(doc_.color, area.x + static_cast<int>(x), area.y + y, opaque) : std::nullopt; known && *known != t.transparent) {
+                    to = static_cast<uint8_t>(*known);
+                    continue;
+                }
                 const uint32_t key = static_cast<uint32_t>(c[0] << 16 | c[1] << 8 | c[2]);
                 auto it = found.find(key);
                 if (it == found.end()) {

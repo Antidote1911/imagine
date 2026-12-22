@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
+#include <utility>
 
 namespace img {
 
@@ -503,11 +505,115 @@ bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string&
         transparent = static_cast<int>(pal.size());
         pal.push_back({255, 255, 255});
     }
-    auto entries = std::make_shared<const std::vector<uint8_t>>(quantize(px, doc.width(), pal, o.dither, o.amount, transparent));
+    const std::vector<uint8_t> entries = quantize(px, doc.width(), pal, o.dither, o.amount, transparent);
     singleLayer(doc, ColorMode::Indexed, px, transparent >= 0 ? index : background, transparent < 0);
     doc.color.table = std::make_shared<const ColorTable>(ColorTable{std::move(pal), transparent});
-    doc.color.indices = std::move(entries);
+    doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(doc.width(), doc.height(), entries.data(), doc.width()));
     return true;
+}
+
+namespace {
+
+// Au-delà de la table : noir
+Rgb8 shownEntry(const ColorTable& t, size_t i) { return i < t.colors.size() ? t.colors[i] : Rgb8{0, 0, 0}; }
+
+// L'entrée la plus proche, la première à égalité
+uint8_t nearestEntry(const ColorTable& t, const Rgb8& c)
+{
+    size_t entry = 0;
+    int best = 1 << 30;
+    for (size_t k = 0; k < t.colors.size(); ++k) {
+        int d = 0;
+        for (size_t j = 0; j < 3; ++j) d += (t.colors[k][j] - c[j]) * (t.colors[k][j] - c[j]);
+        if (d < best) best = d, entry = k;
+    }
+    return static_cast<uint8_t>(entry);
+}
+
+Rgb8 straightRgb(const Rgba8& p)
+{
+    const auto v = [&](uint8_t c) { return static_cast<uint8_t>(std::min(255, (c * 255 + p.a / 2) / p.a)); };
+    return p.a ? Rgb8{v(p.r), v(p.g), v(p.b)} : Rgb8{0, 0, 0};
+}
+
+uint32_t rgbKey(const Rgb8& c) { return static_cast<uint32_t>(c[0] << 16 | c[1] << 8 | c[2]); }
+
+} // namespace
+
+std::optional<int> knownEntry(const DocumentColor& color, int x, int y, const Rgb8& c)
+{
+    if (!color.table || !color.indices || !color.indices->extent().contains(x, y)) return std::nullopt;
+    const uint8_t i = color.indices->at(x, y);
+    return shownEntry(*color.table, i) == c ? std::optional<int>(i) : std::nullopt;
+}
+
+IndexedSource::IndexedSource(Plane layer, const DocumentColor& from, std::shared_ptr<const ColorTable> to)
+    : layer_(std::move(layer)), from_(from.table), to_(std::move(to)), known_(from.indices)
+{
+}
+
+std::optional<int> IndexedSource::entry(int x, int y) const
+{
+    const Rgba8 p = layer_.pixelAt(x, y);
+    if (p.a < 128 || !from_) return std::nullopt;
+    const Rgb8 c = straightRgb(p);
+    if (known_ && known_->extent().contains(x, y))
+        if (const uint8_t i = known_->at(x, y); shownEntry(*from_, i) == c) return i;
+    const auto [it, fresh] = nearest_.try_emplace(rgbKey(c), uint8_t{0});
+    if (fresh) it->second = nearestEntry(*from_, c);
+    return it->second;
+}
+
+Rgba8 IndexedSource::at(int x, int y) const
+{
+    const Rgba8 p = layer_.pixelAt(x, y);
+    if (!to_) return p;
+    const auto i = entry(x, y);
+    if (!i) return p;
+    const Rgb8 c = shownEntry(*to_, static_cast<size_t>(*i));
+    return {static_cast<uint8_t>(mul255(c[0], p.a)), static_cast<uint8_t>(mul255(c[1], p.a)), static_cast<uint8_t>(mul255(c[2], p.a)), p.a};
+}
+
+void recordPaintedIndices(DocumentColor& color, Rect document, const Plane& layer, const Plane& before, const IndexedSource& source,
+                          const std::function<bool(int x, int y)>& covered, Rect r)
+{
+    if (!color.table || document.empty()) return;
+    const bool known = color.indices && color.indices->extent() == document;
+    auto map = std::make_shared<Mask>(known ? *color.indices : Mask(document.w, document.h));
+    r = r.intersected(document); // ailleurs, une entrée qui n'a pas la couleur du pixel ne compte pas (knownEntry)
+    if (r.empty()) return;
+    std::unordered_map<uint32_t, uint8_t> nearest;
+    for (int ty = floorDiv(r.y, kTile); ty <= floorDiv(r.bottom() - 1, kTile); ++ty)
+        for (int tx = floorDiv(r.x, kTile); tx <= floorDiv(r.right() - 1, kTile); ++tx) {
+            const Rect part = r.intersected({tx * kTile, ty * kTile, kTile, kTile});
+            const MaskTile* old = map->tile(tx, ty);
+            auto tile = old ? std::make_shared<MaskTile>(*old) : std::make_shared<MaskTile>();
+            bool changed = false;
+            for (int y = part.y; y < part.bottom(); ++y)
+                for (int x = part.x; x < part.right(); ++x) {
+                    const Rgba8 now = layer.pixelAt(x, y);
+                    if (!now.a) continue; // un pixel transparent n'a pas d'entrée
+                    const Rgb8 c = straightRgb(now);
+                    const bool same = now == before.pixelAt(x, y);
+                    std::optional<int> entry;
+                    if (!same || covered(x, y))
+                        if (source.at(x, y) == now) entry = source.entry(x, y);
+                    // L'entrée d'une source gardée telle quelle peut avoir une autre couleur dans la table d'aujourd'hui
+                    if (entry && shownEntry(*color.table, static_cast<size_t>(*entry)) != c) entry.reset();
+                    if (!entry && same) entry = knownEntry(color, x, y, c);
+                    if (!entry) {
+                        const auto [it, fresh] = nearest.try_emplace(rgbKey(c), uint8_t{0});
+                        if (fresh) it->second = nearestEntry(*color.table, c);
+                        entry = it->second;
+                    }
+                    uint8_t& to = tile->v[static_cast<size_t>(y - ty * kTile) * kTile + static_cast<size_t>(x - tx * kTile)];
+                    changed = changed || to != *entry;
+                    to = static_cast<uint8_t>(*entry);
+                }
+            if (changed) map->setTile(tx, ty, std::move(tile));
+        }
+    map->normalize();
+    color.indices = std::move(map);
 }
 
 bool setColorTable(Document& doc, const ColorTable& wanted)
@@ -517,45 +623,43 @@ bool setColorTable(Document& doc, const ColorTable& wanted)
     ColorTable table = wanted;
     if (table.transparent >= static_cast<int>(table.colors.size())) table.transparent = -1; // une table réduite perd son entrée transparente
     if (table == old) return false;
-    const auto shown = [](const ColorTable& t, size_t i) { return i < t.colors.size() ? t.colors[i] : Rgb8{0, 0, 0}; }; // au-delà de la table : noir
     const auto w = static_cast<size_t>(doc.width()), count = w * static_cast<size_t>(doc.height());
-    const std::shared_ptr<const std::vector<uint8_t>> known = doc.color.indices && doc.color.indices->size() == count ? doc.color.indices : nullptr;
+    const std::shared_ptr<const Mask> known = doc.color.indices && doc.color.indices->extent() == doc.bounds() ? doc.color.indices : nullptr;
     bool recorded = false;
     for (int i = 0; i < doc.layerCount(); ++i) {
         Layer& l = doc.layer(i);
         if (!l.hasPixels()) continue;
-        auto written = std::make_shared<std::vector<uint8_t>>(count, uint8_t{0});
-        std::vector<uint8_t> row(w * 4);
+        std::vector<uint8_t> written(count, uint8_t{0}), row(w * 4), entries(w);
+        std::unordered_map<uint32_t, uint8_t> nearest;
         for (int y = 0; y < doc.height(); ++y) {
             const Rect r{-l.x, y - l.y, doc.width(), 1};
             l.pixels.readRect(r, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+            if (known) known->readRow(y, 0, doc.width(), entries.data());
             for (size_t x = 0; x < w; ++x) {
                 uint8_t* p = &row[x * 4];
                 const int a = p[3];
                 const size_t at = static_cast<size_t>(y) * w + x;
-                size_t entry;
                 if (!a) continue; // un pixel transparent le reste
-                const Rgb8 c{static_cast<uint8_t>(std::min(255, (p[0] * 255 + a / 2) / a)), static_cast<uint8_t>(std::min(255, (p[1] * 255 + a / 2) / a)),
-                             static_cast<uint8_t>(std::min(255, (p[2] * 255 + a / 2) / a))};
-                if (known && !recorded && shown(old, (*known)[at]) == c) entry = (*known)[at];
-                else { // l'entrée la plus proche, la première à égalité
-                    entry = 0;
-                    int best = 1 << 30;
-                    for (size_t k = 0; k < old.colors.size(); ++k) {
-                        int d = 0;
-                        for (size_t j = 0; j < 3; ++j) d += (old.colors[k][j] - c[j]) * (old.colors[k][j] - c[j]);
-                        if (d < best) best = d, entry = k;
-                    }
+                const Rgb8 c = straightRgb({p[0], p[1], p[2], p[3]});
+                size_t entry;
+                if (known && !recorded && shownEntry(old, entries[x]) == c) entry = entries[x];
+                else {
+                    const auto [it, fresh] = nearest.try_emplace(rgbKey(c), uint8_t{0});
+                    if (fresh) it->second = nearestEntry(old, c);
+                    entry = it->second;
                 }
-                (*written)[at] = static_cast<uint8_t>(entry);
+                written[at] = static_cast<uint8_t>(entry);
                 const int alpha = table.transparent == static_cast<int>(entry) ? 0 : a;
-                const Rgb8 to = shown(table, entry);
+                const Rgb8 to = shownEntry(table, entry);
                 for (size_t k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>((to[k] * alpha + 127) / 255);
                 p[3] = static_cast<uint8_t>(alpha);
             }
             l.pixels.writeRect(r, row.data(), static_cast<std::ptrdiff_t>(row.size()));
         }
-        if (!recorded) doc.color.indices = std::move(written);
+        if (!recorded) { // presque toujours les entrées d'avant : la carte reste partagée avec l'état précédent
+            Mask map = Mask::fromBytes(doc.width(), doc.height(), written.data(), static_cast<std::ptrdiff_t>(w));
+            if (!known || !(map == *known)) doc.color.indices = std::make_shared<const Mask>(std::move(map));
+        }
         recorded = true;
     }
     doc.color.table = std::make_shared<const ColorTable>(std::move(table));

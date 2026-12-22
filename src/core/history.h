@@ -94,6 +94,12 @@ public:
     const AlphaChannel* sourceChannel(int k, bool quickMask = false) const;
     int sourceWidth() const { return source() ? source()->width : 0; }
     int sourceHeight() const { return source() ? source()->height : 0; }
+    const DocumentColor* sourceColor() const { return source() ? &source()->color : nullptr; }
+    const Layer* sourceBackground() const
+    {
+        const State* s = source();
+        return s && !s->layers.empty() && s->layers.front().background ? &s->layers.front() : nullptr;
+    }
     PixelFormat sourceFormat() const { return source() ? source()->color.format : PixelFormat{}; }
 
     const Layer* currentLayer(uint64_t uid) const; // le calque dans l'état courant de l'historique

@@ -28937,6 +28937,65 @@ static void testColorModes()
         t.transparent = -1;
         CHECK(setColorTable(two, t) && two.layer(0).pixels.pixel(0, 0).a == 0 && two.layer(0).pixels.pixel(5, 5).a == 255);
     }
+    // Forme d'historique : les entrées d'origine de la source, gardées par état d'historique (PhotoCraft #17840, #22247)
+    {
+        const Rgb8 grey{153, 153, 153}, blue{0, 0, 255};
+        Document d(600, 40);
+        d.addLayer("Fond");
+        d.layer(0).background = true;
+        d.color.format.mode = ColorMode::Indexed;
+        d.color.table = std::make_shared<const ColorTable>(ColorTable{{grey, grey, blue}, -1}); // deux entrées de même couleur
+        d.layer(0).pixels.fillRect({0, 0, 400, 40}, {153, 153, 153, 255});
+        d.layer(0).pixels.fillRect({400, 0, 200, 40}, {0, 0, 255, 255});
+        std::vector<uint8_t> entries(600 * 40);
+        for (size_t i = 0; i < entries.size(); ++i) entries[i] = i % 600 < 200 ? 0 : i % 600 < 400 ? 1 : 2;
+        d.color.indices = std::make_shared<const Mask>(Mask::fromBytes(600, 40, entries.data(), 600));
+        const auto to = std::make_shared<const ColorTable>(ColorTable{{{1, 1, 1}, {2, 2, 2}}, -1});
+        const IndexedSource source(d.layer(0), d.color, to);
+        CHECK(source.at(10, 10) == (Rgba8{1, 1, 1, 255}) && source.at(300, 10) == (Rgba8{2, 2, 2, 255}));
+        CHECK(source.at(500, 10) == (Rgba8{0, 0, 0, 255}) && source.entry(500, 10) == 2 && !source.entry(700, 10)); // au-delà de la table : noir
+
+        Document now = d;
+        now.color.table = to;
+        now.color.indices = std::make_shared<const Mask>(Mask(600, 40));
+        now.layer(0).pixels.fillRect(now.bounds(), {1, 1, 1, 255});
+        History h;
+        h.reset(now, "Ouvrir");
+        const Plane before = now.layer(0);
+        now.layer(0).pixels.fillRect({500, 5, 10, 10}, {0, 0, 0, 255});
+        recordPaintedIndices(now.color, now.bounds(), now.layer(0), before, source, [](int, int) { return false; }, {500, 5, 10, 10});
+        h.push(now, "Forme d'historique");
+        CHECK(now.color.indices->at(505, 10) == 2 && now.color.indices->at(499, 10) == 0 && knownEntry(now.color, 505, 10, {0, 0, 0}) == 2);
+        // Seule la tuile peinte est copiée : les états partagent les autres
+        const auto first = now.color.indices;
+        const Plane second = now.layer(0);
+        now.layer(0).pixels.fillRect({10, 5, 10, 10}, {2, 2, 2, 255});
+        recordPaintedIndices(now.color, now.bounds(), now.layer(0), second, source, [](int, int) { return false; }, {10, 5, 10, 10});
+        CHECK(now.color.indices->at(15, 10) == 1); // la couleur n'est pas celle de la source : l'entrée la plus proche
+        CHECK(now.color.indices->tile(505 / kTile, 0) == first->tile(505 / kTile, 0) && first->at(15, 10) == 0);
+        h.push(now, "Pinceau");
+        h.undo(now);
+        CHECK(now.color.indices == first);
+        // Une Table des couleurs agrandie montre l'entrée d'origine, et une table de même longueur ne refait pas la carte
+        ColorTable grown{{{255, 0, 0}, {0, 255, 0}, blue}, -1};
+        CHECK(setColorTable(now, grown) && now.layer(0).pixels.pixel(505, 10) == (Rgba8{0, 0, 255, 255}) && now.layer(0).pixels.pixel(15, 10) == (Rgba8{255, 0, 0, 255}));
+        CHECK(now.color.indices == first);
+        // Un pixel couvert garde l'entrée de la source même sans changer de couleur, les voisins la leur
+        Document same = d;
+        std::vector<uint8_t> zeros(600 * 40, 0);
+        same.color.indices = std::make_shared<const Mask>(Mask::fromBytes(600, 40, zeros.data(), 600));
+        recordPaintedIndices(same.color, same.bounds(), same.layer(0), d.layer(0), IndexedSource(d.layer(0), d.color, nullptr),
+                             [](int x, int) { return x >= 300 && x < 310; }, {290, 0, 40, 40});
+        CHECK(same.color.indices->at(305, 3) == 1 && same.color.indices->at(295, 3) == 0 && same.color.indices->at(315, 3) == 0);
+        // Fichiers : .imagine et PSD gardent l'entrée de deux couleurs égales
+        const auto bytes = encodeDocument(d);
+        Document read, psdBack;
+        std::string err;
+        CHECK(decodeDocument(bytes.data(), bytes.size(), read, err) && read.color.indices && *read.color.indices == *d.color.indices);
+        CHECK(readPsd(writePsd(d, err), psdBack, err) && psdBack.color.indices && psdBack.color.indices->at(10, 3) == 0 && psdBack.color.indices->at(300, 3) == 1 && psdBack.color.indices->at(500, 3) == 2);
+        turnDocument(read, Turn::FlipHorizontal);
+        CHECK(!read.color.indices);
+    }
     // Bitmap (72 ppp : cellule = 72 / linéature, 2 pixels au moins)
     const std::tuple<const char*, BitmapMethod, float, float, HalftoneShape> screens[] = {
         {"threshold", BitmapMethod::Threshold, 0, 0, HalftoneShape::Round}, {"pattern", BitmapMethod::Pattern, 0, 0, HalftoneShape::Round},

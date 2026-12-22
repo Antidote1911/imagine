@@ -3220,6 +3220,23 @@ const img::Plane* Session::historyPaintSource(bool erase) const
     return src->hasPixels() ? src : nullptr;
 }
 
+std::shared_ptr<const img::IndexedSource> Session::historyIndexedSource(bool erase, bool* remapped) const
+{
+    if (remapped) *remapped = false;
+    const img::Layer* layer = doc_.activeLayer();
+    const img::DocumentColor* from = history_.sourceColor();
+    if (!layer || !from || grayTarget() || doc_.color.format.mode != img::ColorMode::Indexed || !doc_.color.table ||
+        from->format.mode != img::ColorMode::Indexed || !from->table)
+        return nullptr;
+    const img::Layer* background = history_.sourceBackground();
+    if (!erase && !history_.sourceLayer(layer->uid) && layer->background && background && background->hasPixels()) {
+        if (remapped) *remapped = true;
+        return std::make_shared<const img::IndexedSource>(*background, *from, doc_.color.table);
+    }
+    const img::Plane* same = historyPaintSource(erase);
+    return same ? std::make_shared<const img::IndexedSource>(*same, *from, nullptr) : nullptr;
+}
+
 bool Session::fillHistoryUsable() const
 {
     const img::History& h = history_;

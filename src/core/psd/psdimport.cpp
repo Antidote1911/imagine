@@ -596,6 +596,7 @@ void Reading::flatPixels(const Bytes& all, size_t plane)
     const std::vector<View> views(planes.begin(), planes.end());
     fillTiles(l.pixels, doc.color, h_.width, h_.height, views);
     l.background = !(h_.mode == Mode::Indexed && doc.color.table->transparent >= 0);
+    if (h_.mode == Mode::Indexed) doc.color.indices = std::make_shared<const Mask>(Mask::fromBytes(h_.width, h_.height, first.data(), h_.width));
     std::vector<Layer> one;
     one.push_back(std::move(l));
     doc.restore(std::move(one), 0);

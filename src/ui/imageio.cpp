@@ -434,6 +434,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
 
     // Palette : couleurs indexées, avec sa table (PhotoCraft)
     std::shared_ptr<img::ColorTable> table;
+    std::shared_ptr<const img::Mask> entries; // l'entrée de chaque pixel
     if (!image.colorTable().isEmpty() && png.type != 0 && !jpeg) {
         table = std::make_shared<img::ColorTable>();
         const QList<QRgb> colors = image.colorTable();
@@ -441,6 +442,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             table->colors.push_back({static_cast<uint8_t>(qRed(colors[i])), static_cast<uint8_t>(qGreen(colors[i])), static_cast<uint8_t>(qBlue(colors[i]))});
             if (table->transparent < 0 && !qAlpha(colors[i])) table->transparent = static_cast<int>(i);
         }
+        if (image.format() == QImage::Format_Indexed8) entries = std::make_shared<const img::Mask>(img::Mask::fromBytes(image.width(), image.height(), image.constBits(), image.bytesPerLine()));
     } else if (data.startsWith("GIF8")) {
         int w = 0, h = 0, clear = -1;
         std::vector<uint8_t> indices;
@@ -449,6 +451,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
             table = std::make_shared<img::ColorTable>();
             for (const img::Rgba8& c : palette) table->colors.push_back({c.r, c.g, c.b});
             table->transparent = clear;
+            if (indices.size() == static_cast<size_t>(w) * static_cast<size_t>(h)) entries = std::make_shared<const img::Mask>(img::Mask::fromBytes(w, h, indices.data(), w));
         }
     }
     const bool gray = png.type == 0 || png.type == 4 || image.format() == QImage::Format_Grayscale8 || image.format() == QImage::Format_Grayscale16;
@@ -462,6 +465,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
         doc = Session::documentFromImage(image); // RVB 8 bits : le chemin de toujours
         doc.color.format.mode = mode;
         doc.color.table = table;
+        if (entries && entries->extent() == doc.bounds()) doc.color.indices = std::move(entries);
         if (!icc.isEmpty())
             if (const img::IccProfilePtr p = img::IccProfile::parse(bytesOf(icc)); p && p->space() == img::IccSpace::Rgb) doc.color.setProfile(p);
         if (dpi > 0) doc.resolution = dpi;

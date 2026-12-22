@@ -7,8 +7,10 @@
 #include "document.h"
 #include "quantize.h"
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 namespace img {
 
@@ -45,6 +47,28 @@ struct IndexedOptions {
 };
 // Faux, avec error (le nombre de couleurs demandé), si la palette Exacte ne suffit pas ; le document ne change pas
 bool convertToIndexed(Document& doc, const IndexedOptions& o, const std::string& index, const std::string& background, std::string* error = nullptr);
+// Forme d'historique en Couleurs indexées (PhotoCraft #17840, #22247) : la source rend l'entrée de chacun de ses pixels, et
+// sa couleur dans la table du document peint
+class IndexedSource {
+public:
+    // to : la table du document peint ; nullptr, les couleurs de la source telles quelles (le même calque)
+    IndexedSource(Plane layer, const DocumentColor& from, std::shared_ptr<const ColorTable> to);
+    std::optional<int> entry(int x, int y) const; // coordonnées du document ; rien pour un pixel transparent
+    Rgba8 at(int x, int y) const;
+
+private:
+    Plane layer_;
+    std::shared_ptr<const ColorTable> from_, to_;
+    std::shared_ptr<const Mask> known_;
+    mutable std::unordered_map<uint32_t, uint8_t> nearest_;
+};
+// Garde dans color les entrées des pixels peints depuis source sur layer, qui était before : peint où covered le dit, même
+// sans changement de couleur. Seules les tuiles de la zone r (document) sont refaites.
+void recordPaintedIndices(DocumentColor& color, Rect document, const Plane& layer, const Plane& before, const IndexedSource& source,
+                          const std::function<bool(int x, int y)>& covered, Rect r);
+// L'entrée connue du pixel (x, y), si elle montre encore la couleur c (alpha droit)
+std::optional<int> knownEntry(const DocumentColor& color, int x, int y, const Rgb8& c);
+
 // Image › Mode › Table des couleurs : les pixels gardent leur entrée. Faux si la table est la même.
 bool setColorTable(Document& doc, const ColorTable& table);
 enum class TablePreset : uint8_t { BlackBody, Grayscale, Spectrum, SystemMac, SystemWindows, Web };

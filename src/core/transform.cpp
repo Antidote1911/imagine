@@ -440,6 +440,7 @@ void compositeOver(Plane& dest, const Plane& source)
 
 void rotateDocument(Document& doc, double degrees, Resample method)
 {
+    doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     const double r = degrees * 3.14159265358979323846 / 180, cs = std::cos(r), sn = std::sin(r);
     const double cx = doc.width() / 2.0, cy = doc.height() / 2.0;
     // Rotation autour du centre du document (y vers le bas : angle positif = sens horaire)

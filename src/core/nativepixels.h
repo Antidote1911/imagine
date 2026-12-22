@@ -42,6 +42,8 @@ struct Duotone {
 };
 
 // Ce que Image › Mode et Edition › Attribuer un profil règlent : dans le document, son historique et son fichier
+class Mask;
+
 struct DocumentColor {
     PixelFormat format;
     IccProfilePtr profile;                   // nullptr : document sans profil
@@ -49,8 +51,10 @@ struct DocumentColor {
     std::shared_ptr<const ColorTable> table; // couleurs indexées
     std::shared_ptr<const Duotone> duotone;
     // Couleurs indexées : l'entrée de chaque pixel quand elle est connue (Table des couleurs › des entrées de même
-    // couleur gardent leurs pixels) ; pas dans le fichier
-    std::shared_ptr<const std::vector<uint8_t>> indices;
+    // couleur gardent leurs pixels). Une carte de la taille du document, en tuiles partagées : chaque état d'historique a la
+    // sienne et un trait n'en copie que les tuiles peintes (ColorIndices de PhotoCraft). Une entrée n'est sûre que si sa
+    // couleur dans la table est encore celle du pixel.
+    std::shared_ptr<const Mask> indices;
     void setProfile(IccProfilePtr p)
     {
         profile = std::move(p);

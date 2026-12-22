@@ -458,6 +458,36 @@ void writeCoverageTiles(Writer& w, const char* name, const TileBuffer& b, Sample
     w.endChunk(c);
 }
 
+// Les tuiles présentes d'un masque de la taille du document
+void writeMask(Writer& w, const Mask& m)
+{
+    uint32_t n = 0;
+    for (int ty = 0; ty < m.tilesY(); ++ty)
+        for (int tx = 0; tx < m.tilesX(); ++tx) n += m.tile(tx, ty) ? 1 : 0;
+    w.u32(n);
+    for (int ty = 0; ty < m.tilesY(); ++ty) {
+        for (int tx = 0; tx < m.tilesX(); ++tx) {
+            const MaskTile* t = m.tile(tx, ty);
+            if (!t) continue;
+            w.i32(tx);
+            w.i32(ty);
+            w.compressed(t->v.data(), t->v.size());
+        }
+    }
+}
+bool readMask(Reader& r, Mask& m)
+{
+    const uint32_t tiles = r.u32();
+    for (uint32_t i = 0; i < tiles && r.ok(); ++i) {
+        const int tx = r.i32(), ty = r.i32();
+        auto t = std::make_shared<MaskTile>();
+        if (!r.inflateInto(t->v.data(), t->v.size())) return false;
+        m.setTile(tx, ty, std::move(t)); // hors du document : ignorée
+    }
+    m.normalize();
+    return r.ok();
+}
+
 // Mode, profondeur, profil ICC, palette et encres du document
 void writeColor(Writer& w, const DocumentColor& c)
 {
@@ -893,19 +923,13 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
     if (doc.hasSelection()) {
         const Mask& m = doc.selection();
         c = w.beginChunk("SELE");
-        uint32_t n = 0;
-        for (int ty = 0; ty < m.tilesY(); ++ty)
-            for (int tx = 0; tx < m.tilesX(); ++tx) n += m.tile(tx, ty) ? 1 : 0;
-        w.u32(n);
-        for (int ty = 0; ty < m.tilesY(); ++ty) {
-            for (int tx = 0; tx < m.tilesX(); ++tx) {
-                const MaskTile* t = m.tile(tx, ty);
-                if (!t) continue;
-                w.i32(tx);
-                w.i32(ty);
-                w.compressed(t->v.data(), t->v.size());
-            }
-        }
+        writeMask(w, m);
+        w.endChunk(c);
+    }
+    // Couleurs indexées : l'entrée de chaque pixel (une ancienne version ignore le bloc et prend la plus proche)
+    if (doc.color.table && doc.color.indices && doc.color.indices->extent() == doc.bounds()) {
+        c = w.beginChunk("CIDX");
+        writeMask(w, *doc.color.indices);
         w.endChunk(c);
     }
 
@@ -1245,6 +1269,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     double resolution = 72.0;
     Document::PixelAspect pixelAspect;
     DocumentColor color;
+    std::shared_ptr<const Mask> entries;
     MeasurementScale scale;
     std::optional<Document::RulerLine> ruler;
     std::array<uint8_t, 3> overlayColor{255, 0, 0}; // options d'affichage du masque de fusion
@@ -1723,15 +1748,10 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
         } else if (is("SELE")) {
             if (!haveHead) return fail(img::translate("core", "Le fichier est endommagé (en-tête manquant)."));
             selection = Mask(width, height);
-            const uint32_t tiles = c.u32();
-            for (uint32_t i = 0; i < tiles && c.ok(); ++i) {
-                const int tx = c.i32(), ty = c.i32();
-                auto t = std::make_shared<MaskTile>();
-                if (!c.inflateInto(t->v.data(), t->v.size())) break;
-                selection.setTile(tx, ty, std::move(t)); // hors du document : ignorée
-            }
-            if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (sélection illisible)."));
-            selection.normalize();
+            if (!readMask(c, selection)) return fail(img::translate("core", "Le fichier est endommagé (sélection illisible)."));
+        } else if (is("CIDX")) {
+            // Illisible : les pixels gardent leurs couleurs, seules les entrées de même couleur se confondent
+            if (Mask m(width, height); haveHead && readMask(c, m)) entries = std::make_shared<const Mask>(std::move(m));
         } else if (is("CNTG")) {
             const uint32_t n = c.u32();
             if (n > 10000) return fail(img::translate("core", "Le fichier est endommagé (comptage illisible)."));
@@ -2097,6 +2117,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.resolution = resolution;
     doc.pixelAspect = std::move(pixelAspect);
     doc.color = color;
+    if (color.table) doc.color.indices = std::move(entries);
     doc.scale = scale;
     doc.ruler = ruler;
     doc.samplers = std::move(samplers);

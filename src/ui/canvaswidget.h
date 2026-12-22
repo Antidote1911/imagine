@@ -1071,6 +1071,7 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
+    std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête
     std::optional<img::StrokeSmoother> smoother_;

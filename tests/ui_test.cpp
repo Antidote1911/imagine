@@ -10314,6 +10314,58 @@ private slots:
         }
     }
 
+    void historyBrushIndexed()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(100, 60, true);
+        QTRY_VERIFY(canvas->width() > 50);
+        Session* s = canvas->session();
+        img::Document& d = s->doc();
+        d.layer(0).pixels.fillRect({0, 0, 50, 60}, {0, 0, 0, 255});
+        s->commit(QStringLiteral("Pinceau"));
+        img::IndexedOptions o;
+        o.palette = img::PaletteKind::Exact;
+        o.forced = img::ForcedColors::None;
+        QVERIFY(img::convertToIndexed(d, o, "Index", "Fond"));
+        QCOMPARE(d.color.table->colors.size(), size_t(2));
+        s->commit(QStringLiteral("Couleurs indexées"));
+        QVERIFY(s->setHistorySource(s->history().index()));
+        const int black = d.color.indices->at(20, 30), white = d.color.indices->at(70, 30);
+        QVERIFY(black != white);
+        // Tout en rouge, puis RVB et une nouvelle table d'une seule entrée : l'arrière-plan n'est plus le même calque
+        d.layer(0).pixels.fillRect({0, 0, 100, 60}, {255, 0, 0, 255});
+        QVERIFY(img::convertMode(d, img::ColorMode::Rgb, false, "Fond"));
+        QVERIFY(img::convertToIndexed(d, o, "Index", "Fond"));
+        QCOMPARE(d.color.table->colors.size(), size_t(1));
+        s->commit(QStringLiteral("Couleurs indexées"));
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        w.setTool(Tool::HistoryBrush);
+        w.tools().historyBrush.size = 10;
+        w.tools().historyBrush.hardness = 0; // au seuil : un disque net malgré tout
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20, 30));
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(70, 30));
+        const double first = black == 0 ? 20 : 70, past = 90 - first;
+        QVERIFY(d.layer(0).pixels.pixel(int(first), 30) == (img::Rgba8{255, 0, 0, 255})); // l'entrée 0 de la nouvelle table
+        QVERIFY(d.layer(0).pixels.pixel(int(past), 30) == (img::Rgba8{0, 0, 0, 255}));    // l'entrée 1 est au-delà
+        QCOMPARE(int(d.color.indices->at(int(past), 30)), 1);
+        // La table agrandie montre l'entrée d'origine ; annuler et rétablir rendent les entrées de chaque état
+        s->undo();
+        QCOMPARE(int(d.color.indices->at(70, 30)), 0);
+        s->redo();
+        QVERIFY(img::setColorTable(d, {{{255, 0, 0}, {0, 255, 0}}, -1}));
+        QVERIFY(d.layer(0).pixels.pixel(int(past), 30) == (img::Rgba8{0, 255, 0, 255}));
+        QVERIFY(d.layer(0).pixels.pixel(5, 5) == (img::Rgba8{255, 0, 0, 255}));
+        // Sous 50 % d'opacité, rien ne change
+        s->commit(QStringLiteral("Table des couleurs"));
+        w.tools().historyBrush.opacity = 0.4f;
+        const img::Rgba8 was = d.layer(0).pixels.pixel(int(past), 12);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(past, 12));
+        QVERIFY(d.layer(0).pixels.pixel(int(past), 12) == was);
+    }
+
     void historyBrush()
     {
         MainWindow w;

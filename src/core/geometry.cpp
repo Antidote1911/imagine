@@ -578,6 +578,7 @@ Rect coverageBounds(const Plane& mask)
 void cropDocument(Document& doc, Rect r, bool deletePixels)
 {
     if (r.empty()) return;
+    doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     std::vector<Layer> layers = doc.layers();
     for (Layer& l : layers) {
         for (Plane* p : {static_cast<Plane*>(&l), l.mask ? static_cast<Plane*>(&*l.mask) : nullptr}) {
@@ -686,6 +687,7 @@ void resizeLayers(Document& doc, int width, int height, Resample method, bool sc
 
 void resizeDocument(Document& doc, int width, int height, Resample method, bool scaleStyles)
 {
+    doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     resizeLayers(doc, width, height, method, scaleStyles, {}, nullptr);
 }
 
@@ -723,6 +725,7 @@ bool previewImageSize(Document doc, int width, int height, Resample method, Rect
 
 void turnDocument(Document& doc, Turn turn)
 {
+    doc.color.indices.reset(); // Couleurs indexées : les pixels changent de place
     const int w = doc.width(), h = doc.height();
     const bool quarter = turn == Turn::Rotate90Cw || turn == Turn::Rotate90Ccw;
     const int nw = quarter ? h : w, nh = quarter ? w : h;

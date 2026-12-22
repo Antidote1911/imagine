@@ -639,6 +639,27 @@ void BrushStroke::setDabColor(std::function<Rgba8(float cx, float cy)> color, Ex
     work_ = base_;
 }
 
+Rect BrushStroke::touched() const
+{
+    Rect r;
+    for (const auto& [key, c] : cov_)
+        if (c) r = r.united({tileKeyX(key) * kTile + layer_.x, tileKeyY(key) * kTile + layer_.y, kTile, kTile});
+    return r;
+}
+
+float BrushStroke::covered(int x, int y) const
+{
+    const int lx = x - layer_.x, ly = y - layer_.y, tx = floorDiv(lx, kTile), ty = floorDiv(ly, kTile);
+    const auto it = cov_.find(tileKey(tx, ty));
+    if (it == cov_.end() || !it->second) return 0;
+    const unsigned sel = selection_.empty() ? 255u : selection_.at(x, y);
+    const float k = static_cast<float>((*it->second)[static_cast<size_t>(ly - ty * kTile) * kTile + static_cast<size_t>(lx - tx * kTile)]) / 65535.0f *
+                    std::clamp(s_.opacity, 0.0f, 1.0f) * static_cast<float>(sel) / 255.0f;
+    if (s_.opacitySwitch) return k < 0.5f ? 0.0f : 1.0f;
+    if (s_.mode == BlendMode::Dissolve) return brushNoise(x, y, s_.seed) < k ? 1.0f : 0.0f;
+    return k;
+}
+
 // Un pixel du calque de départ, peint à la couverture k du trait (PhotoCraft, Stroke::composite)
 void BrushStroke::paintExact(float* px, int x, int y, float k, const Rgba8& color)
 {

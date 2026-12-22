@@ -197,6 +197,10 @@ public:
     // Fin du trait : la gomme Pavé pose un dernier carré sous le pointeur si l'espacement l'a laissé avant
     Rect finish();
     const BrushSettings& settings() const { return s_; }
+    // Ce que le trait a couvert jusqu'ici : les tuiles touchées, et la part peinte d'un pixel, même sans changement de
+    // couleur (coordonnées du document)
+    Rect touched() const;
+    float covered(int x, int y) const;
     // Symétrie : chaque tampon est aussi posé à travers ces copies, dans la même couverture (un seul trait)
     void setMirrors(std::vector<Mirror> mirrors) { mirrors_ = std::move(mirrors); }
     // Symétrie d'après un tracé : la copie de chaque tampon par la réflexion que donne sa position (Symmetry::localMirror) ;
