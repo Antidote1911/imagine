@@ -5486,8 +5486,20 @@ static void testAbr()
     second.capturesToolSettings = false;
     std::vector<BrushPreset> presets{first, second, builtinBrushPresets()[1]};
     const auto bytes = abr::write(presets, report);
-    CHECK(!bytes.empty() && !report.unsupportedTool);
+    CHECK(!bytes.empty() && !report.unsupportedTool && !report.responseCurves);
     CHECK(abr::write(presets, report) == bytes);
+    // Le format n'a pas de courbes de réponse : le fichier reste le même, le bilan le dit si la section sert
+    {
+        std::vector<BrushPreset> curved{first};
+        const std::vector<std::pair<float, float>> soft{{0, 0}, {0.3f, 0.6f}, {1, 1}};
+        curved[0].brush.transfer.flow.curve = ResponseCurve(soft);
+        abr::Report lost;
+        CHECK(abr::write(curved, lost) == abr::write(std::vector{first}, report) && lost.responseCurves);
+        curved[0].brush.transfer.enabled = false;
+        lost = {};
+        abr::write(curved, lost);
+        CHECK(!lost.responseCurves);
+    }
     const auto back = decode(bytes);
     CHECK(back.size() == 3 && !report.skipped && !report.reduced);
     if (back.size() == 3) {
@@ -6539,6 +6551,54 @@ static void testBrushDynamics()
         b.background = ToolColor({255, 255, 255, 255}, std::array{4.f, 4.f, 4.f});
         BrushStroke bright(layer, b, ToolColor({255, 255, 255, 255}, std::array{2.f, 2.f, 2.f}), false, {0, 0, 40, 40});
         for (const auto& d : bright.dabsAt(20, 20, 1, 0)) CHECK(d.color.light == (std::array{1.f, 1.f, 1.f}));
+    }
+    // Courbe de réponse (PhotoCraft, curve.rs) : croissante, nettoyée ; la diagonale ne change aucun trait
+    {
+        using Points = std::vector<std::pair<float, float>>;
+        const auto curve = [](const Points& p) { return ResponseCurve(p); };
+        CHECK(ResponseCurve().linear() && curve({{0, 0}, {1, 1}}) == ResponseCurve() && ResponseCurve().eval(0.37f) == 0.37f);
+        CHECK(curve({{std::nanf(""), 0.3f}}).linear() && curve({{0.5f, 0.3f}}).linear());
+        const ResponseCurve c = curve({{1, 1}, {0.5f, 0.2f}, {0, 0}});
+        CHECK(near(c.eval(0.5f), 0.2f, 1e-6f) && c.eval(std::nanf("")) == 0 && c.eval(-3) == 0 && c.eval(7) == 1);
+        float previous = 0;
+        for (int i = 0; i <= 100; ++i) {
+            const float y = c.eval(static_cast<float>(i) / 100);
+            CHECK(y >= previous - 1e-6f && y <= 1);
+            previous = y;
+        }
+        CHECK(curve(c.points()) == c);
+        CHECK(curve({{0.2f, 0.4f}, {0.8f, 0.1f}}).eval(1) == 0.4f && curve({{0, 0}, {0.5f, 0.3f}, {0.5f, 0.7f}, {1, 1}}).eval(0.5f) == 0.7f);
+        Points many;
+        for (int i = 0; i < 40; ++i) many.emplace_back(static_cast<float>(i) / 40, 0.5f);
+        CHECK(curve(many).points().size() == ResponseCurve::kMaxPoints);
+
+        // Taille, arrondi, opacité, flux, diffusion et profondeur de texture passent par la courbe ; l'angle, jamais
+        const ResponseCurve half = curve({{0, 0}, {0.5f, 0.2f}, {1, 1}});
+        const BrushDynamic pen{.control = BrushControl::PenPressure, .curve = half};
+        BrushSettings b;
+        b.size = 40;
+        b.pressureSize = false;
+        b.shapeDynamics = {.enabled = true, .size = pen, .angle = pen, .roundness = pen};
+        b.transfer = {.enabled = true, .opacity = pen, .flow = pen};
+        b.texture.enabled = b.texture.eachTip = true;
+        b.texture.depthJitter = {.control = BrushControl::Fade, .fadeSteps = 10, .curve = half};
+        Plane layer;
+        const auto at = [&](float pressure) { return BrushStroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 9, 9}).dabsAt(0, 0, pressure, 0).at(0); };
+        const auto d = at(0.5f);
+        CHECK(near(d.radius, 4, 1e-4f) && near(d.roundness, 0.2f, 1e-5f) && near(d.opacity, 0.2f, 1e-5f) && near(d.flow, 0.2f, 1e-5f));
+        CHECK(near(d.angle, std::numbers::pi_v<float>, 1e-5f) && d.depth == 0); // 360° × 0,5, sans courbe
+        BrushStroke fading(layer, b, {0, 0, 0, 255}, false, {0, 0, 9, 9});
+        for (int i = 0; i < 5; ++i) fading.nextDabs(0, 0, 1);
+        CHECK(near(fading.nextDabs(0, 0, 1).at(0).depth, 0.2f, 1e-5f)); // cinquième pas sur dix
+        b.pressureSize = true; // la pression de la barre d'options reste brute
+        CHECK(near(at(0.5f).radius, 10, 1e-4f));
+        b.scattering = {.enabled = true, .scatter = {.jitter = 1, .control = BrushControl::PenPressure}, .bothAxes = true};
+        const auto plain = at(0.5f);
+        b.scattering.scatter.curve = half;
+        CHECK(near(at(0.5f).x, plain.x * 0.4f, 1e-3f) && near(at(0.5f).y, plain.y * 0.4f, 1e-3f));
+        // La même courbe en diagonale ne change rien
+        b.scattering.scatter.curve = curve({{0, 0}, {1, 1}});
+        CHECK(at(0.5f).x == plain.x && at(0.5f).y == plain.y);
     }
 }
 

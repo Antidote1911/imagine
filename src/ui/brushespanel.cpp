@@ -609,7 +609,10 @@ bool BrushLibrary::exportAbr(const QString& path, const QList<int>& indices, QSt
         message = file.errorString();
         return false;
     }
-    if (report.unsupportedTool) message = tr("Le fichier ABR ne conserve pas tous les réglages de l’outil.");
+    QStringList lost;
+    if (report.unsupportedTool) lost << tr("Le fichier ABR ne conserve pas tous les réglages de l’outil.");
+    if (report.responseCurves) lost << tr("Le fichier ABR ne conserve pas les courbes de réponse.");
+    message = lost.join(QLatin1Char('\n'));
     return true;
 }
 

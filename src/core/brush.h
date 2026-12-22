@@ -12,6 +12,7 @@
 #include "mask.h"
 #include "paintnative.h"
 #include "pixelsource.h"
+#include "responsecurve.h"
 #include "smoothing.h"
 #include "symmetry.h"
 
@@ -40,6 +41,7 @@ struct BrushDynamic {
     BrushControl control = BrushControl::Off;
     int fadeSteps = 25;
     float minimum = 0;
+    ResponseCurve curve{}; // du pilotage à sa valeur ; sans effet sur l'angle et les directions
     bool active() const { return jitter > 0 || control != BrushControl::Off; }
     bool operator==(const BrushDynamic&) const = default;
 };
@@ -326,7 +328,8 @@ private:
     float smallDabCeiling(float pressure, float baseDiameter, float diameter) const;
     bool pixelGrid() const;
     Rect gridTo(float x, float y, float pressure);
-    float controlValue(const BrushDynamic& d, float pressure) const;
+    float rawControl(const BrushDynamic& d, float pressure) const;
+    float controlValue(const BrushDynamic& d, float pressure) const; // courbe de réponse comprise
     float controlAngle(const BrushDynamic& d, float pressure, float direction) const;
     float scalar(const BrushDynamic& d, float pressure, float r) const;
 

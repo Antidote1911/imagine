@@ -618,6 +618,12 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
         d.with("toolOptions", Value::obj(std::move(o)));
     }
     report.unsupportedTool |= b.aliased || b.square || (b.buildUp && b.buildUpRate != 10);
+    const auto curved = [](bool on, std::initializer_list<const BrushDynamic*> all) {
+        return on && std::any_of(all.begin(), all.end(), [](const BrushDynamic* v) { return v->control != BrushControl::Off && !v->curve.linear(); });
+    };
+    report.responseCurves |= curved(shape.enabled, {&shape.size, &shape.roundness}) || curved(scatter.enabled, {&scatter.scatter, &scatter.countJitter}) ||
+                             curved(b.texture.enabled, {&b.texture.depthJitter}) || curved(c.enabled, {&c.fgBg}) ||
+                             curved(b.transfer.enabled, {&b.transfer.opacity, &b.transfer.flow});
     return d;
 }
 

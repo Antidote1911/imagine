@@ -5,6 +5,7 @@
 // ui-egui/src/panels/brush_sections.rs).
 #pragma once
 
+#include <QSet>
 #include <QWidget>
 
 #include <functional>
@@ -57,8 +58,9 @@ private:
     // Liste Contrôle d'un réglage dynamique (avec le nombre de pas du Fondu) ; angle : ses pilotages propres
     // overridden : le bouton de pression de la barre d'options du Crayon a pris la ligne (triangle d'avertissement, Pression
     // de la plume montrée et grisée, règle de PhotoCraft)
+    // rotation : la liste propose la Rotation (partout sauf l'opacité et le flux)
     QWidget* control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic,
-                     std::function<bool()> overridden = {});
+                     std::function<bool()> overridden = {}, bool rotation = true);
     bool pencilPressureSize() const;
     bool pencilPressureOpacity() const;
     QWidget* check(const QString& objectName, const QString& label, std::function<bool(const img::BrushSettings&)> get,
@@ -77,5 +79,6 @@ private:
     QAction* updateTool_ = nullptr;
     QToolButton* create_ = nullptr; // « Créer une forme »
     std::vector<std::function<void()>> readers_; // relisent chaque commande
+    QSet<QString> openCurves_; // courbes de réponse ouvertes, par ligne Contrôle
     bool syncing_ = false;
 };

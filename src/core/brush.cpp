@@ -154,7 +154,7 @@ float brushRandom(uint64_t seed, uint64_t index, uint64_t stream)
 }
 
 // Valeur 0..1 d'un pilotage (règle de PhotoCraft, control_value) : un stylet droit vaut 1, couché 0
-float BrushStroke::controlValue(const BrushDynamic& d, float pressure) const
+float BrushStroke::rawControl(const BrushDynamic& d, float pressure) const
 {
     switch (d.control) {
     case BrushControl::Fade: return 1 - std::min(1.0f, static_cast<float>(step_) / static_cast<float>(std::max(1, d.fadeSteps)));
@@ -164,6 +164,13 @@ float BrushStroke::controlValue(const BrushDynamic& d, float pressure) const
     case BrushControl::Rotation: return (pen_.rotation - 360 * std::floor(pen_.rotation / 360)) / 360;
     default: return 1; // Désactivé, directions
     }
+}
+
+float BrushStroke::controlValue(const BrushDynamic& d, float pressure) const
+{
+    const float raw = rawControl(d, pressure);
+    const bool shaped = d.control != BrushControl::Off && d.control != BrushControl::InitialDirection && d.control != BrushControl::Direction;
+    return shaped ? d.curve.eval(raw) : raw;
 }
 
 // Angle donné par un pilotage, en degrés (control_angle)
@@ -347,7 +354,7 @@ std::vector<BrushStroke::Dab> BrushStroke::dabsAt(float x, float y, float pressu
             if (tx.depthJitter.active()) {
                 // Le Fondu de la texture va de la profondeur minimale à la profondeur, à l'inverse des autres
                 const float control = tx.depthJitter.control == BrushControl::Fade
-                                          ? std::min(1.0f, static_cast<float>(step_) / static_cast<float>(std::max(1, tx.depthJitter.fadeSteps)))
+                                          ? tx.depthJitter.curve.eval(static_cast<float>(step_) / static_cast<float>(std::max(1, tx.depthJitter.fadeSteps)))
                                           : controlValue(tx.depthJitter, pressure);
                 d.depth *= dynamicScale(tx.depthJitter, control, r(kDepth));
             }

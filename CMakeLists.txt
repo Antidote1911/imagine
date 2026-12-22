@@ -147,6 +147,7 @@ add_library(imagine_core STATIC
     src/core/document.h   src/core/document.cpp src/core/textmetadata.h
     src/core/compositenative.cpp
     src/core/brush.h      src/core/brush.cpp
+    src/core/responsecurve.h src/core/responsecurve.cpp
     src/core/brushtexture.h src/core/brushtexture.cpp
     src/core/brushtip.h   src/core/brushtip.cpp
     src/core/proceduraltips.h src/core/proceduraltips.cpp

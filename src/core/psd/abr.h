@@ -22,6 +22,7 @@ struct Report {
     bool reduced = false;                       // pointe de plus de 2 500 pixels ou motif de plus de 1 024 pixels de côté
     bool textureScale = false;                  // motif réduit dont l'échelle dépasserait 1 000 %
     bool unsupportedTool = false;
+    bool responseCurves = false; // à l'export : le format n'a pas de courbes de réponse
 };
 
 // Lecture des versions 1, 2 et 6 à 10. Un résultat vide indique un échec.

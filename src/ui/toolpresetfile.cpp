@@ -66,6 +66,20 @@ struct Fields {
         }
     }
 
+    // Courbe de réponse : [[entrée, sortie], …]
+    void curve(const QString& key)
+    {
+        if (!reading) {
+            if (local.contains(key)) file.insert(key, QJsonArray::fromVariantList(local.value(key).toList()));
+            return;
+        }
+        if (!file.contains(key)) return;
+        const QJsonArray points = file.value(key).toArray();
+        valid &= file.value(key).isArray();
+        for (const auto& p : points) valid &= p.toArray().size() == 2 && p.toArray()[0].isDouble() && p.toArray()[1].isDouble();
+        if (valid) local.insert(key, points.toVariantList());
+    }
+
     template<class F> void group(const QString& key, F transfer)
     {
         if (reading && !file.contains(key)) return;
@@ -86,6 +100,7 @@ struct Fields {
             d.field("jitter");
             d.field("minimum");
             d.field("fadeSteps");
+            d.curve("curve");
             d.field("control", {}, {"off", "fade", "penPressure", "penTilt", "stylusWheel", "rotation", "initialDirection", "direction"});
             sub.valid &= d.valid;
         });

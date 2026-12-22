@@ -1608,6 +1608,10 @@
         <source>Un grand motif est dessiné plus petit que dans le fichier : son échelle dépasse 1 000 %.</source>
         <translation>A large pattern is drawn smaller than in the file: its scale exceeds 1,000%.</translation>
     </message>
+    <message>
+        <source>Le fichier ABR ne conserve pas les courbes de réponse.</source>
+        <translation>The ABR file does not keep response curves.</translation>
+    </message>
 </context>
 <context>
     <name>BrushSettingsPanel</name>
@@ -2006,6 +2010,22 @@
     <message>
         <source>Créer une forme</source>
         <translation>Create new brush</translation>
+    </message>
+    <message>
+        <source>Courbe de réponse</source>
+        <translation>Response curve</translation>
+    </message>
+    <message>
+        <source>Linéaire</source>
+        <translation>Linear</translation>
+    </message>
+    <message>
+        <source>Douce</source>
+        <translation>Soft</translation>
+    </message>
+    <message>
+        <source>Dure</source>
+        <translation>Hard</translation>
     </message>
 </context>
 <context>

@@ -15,10 +15,16 @@ namespace {
 
 QVariantMap dynamicToMap(const img::BrushDynamic& d)
 {
-    return {{QStringLiteral("jitter"), d.jitter},
-            {QStringLiteral("control"), static_cast<int>(d.control)},
-            {QStringLiteral("fadeSteps"), d.fadeSteps},
-            {QStringLiteral("minimum"), d.minimum}};
+    QVariantMap m{{QStringLiteral("jitter"), d.jitter},
+                  {QStringLiteral("control"), static_cast<int>(d.control)},
+                  {QStringLiteral("fadeSteps"), d.fadeSteps},
+                  {QStringLiteral("minimum"), d.minimum}};
+    if (!d.curve.linear()) {
+        QVariantList points;
+        for (const auto& [x, y] : d.curve.points()) points << QVariant(QVariantList{x, y});
+        m.insert(QStringLiteral("curve"), points);
+    }
+    return m;
 }
 
 void dynamicFromMap(const QVariant& v, img::BrushDynamic& d)
@@ -30,6 +36,10 @@ void dynamicFromMap(const QVariant& v, img::BrushDynamic& d)
                                                           static_cast<int>(img::BrushControl::Direction)));
     d.fadeSteps = std::clamp(m.value(QStringLiteral("fadeSteps"), d.fadeSteps).toInt(), 1, 9999);
     d.minimum = std::clamp(m.value(QStringLiteral("minimum"), d.minimum).toFloat(), 0.0f, 1.0f);
+    std::vector<std::pair<float, float>> points; // absente : la diagonale
+    for (const QVariant& p : m.value(QStringLiteral("curve")).toList())
+        if (const QVariantList xy = p.toList(); xy.size() == 2) points.emplace_back(xy[0].toFloat(), xy[1].toFloat());
+    d.curve = img::ResponseCurve(points);
 }
 
 template<typename T> void read(const QVariantMap& m, const char* key, T& value)

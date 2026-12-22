@@ -102,6 +102,7 @@
 #include "filterdialogs.h"
 #include "pluginpreview.h"
 #include "brushsettingspanel.h"
+#include "curveeditor.h"
 #include "brushespanel.h"
 #include "newbrushdialog.h"
 #include "clonesourcepanel.h"
@@ -8077,6 +8078,8 @@ private slots:
         t.brush.shapeDynamics.enabled = true;
         t.brush.shapeDynamics.size.control = img::BrushControl::Fade;
         t.brush.shapeDynamics.size.fadeSteps = 40;
+        const std::vector<std::pair<float, float>> bend{{0, .1f}, {.5f, .75f}, {1, 1}};
+        t.brush.shapeDynamics.size.curve = img::ResponseCurve(bend);
         t.brush.scattering.count = 3;
         std::vector<float> amount(9, 0.0f);
         amount[4] = 1;
@@ -8130,6 +8133,8 @@ private slots:
         QCOMPARE(back.brush.smoothing.amount, 0.4f);
         QVERIFY(back.brush.shapeDynamics.enabled && back.brush.shapeDynamics.size.control == img::BrushControl::Fade &&
                 back.brush.shapeDynamics.size.fadeSteps == 40);
+        QCOMPARE(back.brush.shapeDynamics, t.brush.shapeDynamics); // courbe de réponse comprise
+        QVERIFY(!back.brush.shapeDynamics.size.curve.linear());
         QCOMPARE(back.brush.scattering.count, 3);
         QVERIFY(back.brush.tip && back.brush.tip->width == 1 && back.brush.tip->data == std::vector<uint16_t>{65535});
         QCOMPARE(back.pencil.size, 5.0f);
@@ -8334,7 +8339,8 @@ private slots:
         clear();
         ToolState t;
         t.brush.tip = img::makeBrushTip({1, 0, 0.6f, 0.8f}, 2, 2);
-        t.brush.shapeDynamics.size.control = img::BrushControl::PenTilt;
+        const std::vector<std::pair<float, float>> bend{{0, 0}, {.25f, .5f}, {1, 1}};
+        t.brush.shapeDynamics.size = {.control = img::BrushControl::PenTilt, .curve = img::ResponseCurve(bend)};
         t.brush.angle = -27;
         t.brush.shapeDynamics.tiltScale = 0.5f;
         t.brush.texture = {.enabled = true, .invert = true, .scale = 2, .mode = img::MaskMode::HardMix};
@@ -47879,6 +47885,37 @@ private slots:
         QCOMPARE(w.tools().brush.shapeDynamics.size.jitter, 0.8f);
         QVERIFY(panel->findChild<QSpinBox*>(QStringLiteral("sizeControlSteps"))->isEnabled());
         QVERIFY(!panel->findChild<QLabel*>(QStringLiteral("sizeControlOverride"))->isVisibleTo(panel) && control->isEnabled());
+        // Courbe de réponse : son bouton l'ouvre sous la ligne ; ni pour l'angle, ni sans pilotage
+        {
+            auto* open = panel->findChild<QToolButton*>(QStringLiteral("sizeControlCurveButton"));
+            auto* editor = panel->findChild<QWidget*>(QStringLiteral("sizeControlCurve"));
+            auto* graph = static_cast<CurveEditor*>(panel->findChild<QWidget*>(QStringLiteral("sizeControlCurveGraph")));
+            QVERIFY(open && editor && graph && !panel->findChild<QToolButton*>(QStringLiteral("angleControlCurveButton")));
+            QVERIFY(open->isVisibleTo(panel) && !open->isChecked() && !editor->isVisibleTo(panel));
+            open->click();
+            QVERIFY(open->isChecked() && editor->isVisibleTo(panel));
+            const auto& d = w.tools().brush.shapeDynamics.size;
+            editor->findChildren<QPushButton*>().at(1)->click(); // Douce
+            QCOMPARE(d.curve.points(), (std::vector<std::pair<float, float>>{{0, 0}, {.3f, .6f}, {1, 1}}));
+            QCOMPARE(graph->points().size(), size_t(3));
+            QTest::mouseClick(graph, Qt::LeftButton, {}, QPoint(140, 60)); // un point de plus, sur la courbe
+            QCOMPARE(d.curve.points().size(), size_t(4));
+            QVERIFY(d.curve.points()[2].first > .7f && d.curve.points()[2].second > .6f);
+            open->click();
+            QVERIFY(open->isChecked() && !editor->isVisibleTo(panel)); // allumé : la courbe n'est pas droite
+            control->setCurrentIndex(control->findText(QStringLiteral("Désactivé")));
+            QVERIFY(!open->isVisibleTo(panel) && d.curve.points().size() == 4);
+            QVERIFY(control->findText(QStringLiteral("Rotation")) >= 0);
+            control->setCurrentIndex(control->findText(QStringLiteral("Fondu")));
+            // Transfert ne propose pas la Rotation, mais garde celle d'une forme importée
+            auto* opacity = panel->findChild<QComboBox*>(QStringLiteral("opacityControl"));
+            QVERIFY(opacity->findText(QStringLiteral("Rotation")) < 0);
+            w.tools().brush.transfer.opacity.control = img::BrushControl::Rotation;
+            panel->refresh();
+            QCOMPARE(opacity->currentText(), QStringLiteral("Rotation"));
+            opacity->setCurrentIndex(0);
+            QVERIFY(opacity->findText(QStringLiteral("Rotation")) < 0 && w.tools().brush.transfer.opacity.control == img::BrushControl::Off);
+        }
         // Crayon avec la pression pour la taille : triangle, Pression de la plume grisée, le réglage gardé (PhotoCraft)
         w.tools().pencil.shapeDynamics = w.tools().brush.shapeDynamics;
         w.tools().pencil.pressureSize = true;

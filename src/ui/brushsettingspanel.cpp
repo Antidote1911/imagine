@@ -1,6 +1,7 @@
 #include "brushsettingspanel.h"
 
 #include "brushespanel.h"
+#include "curveeditor.h"
 #include "icons.h"
 #include "newbrushdialog.h"
 #include "patternpicker.h"
@@ -351,11 +352,13 @@ bool BrushSettingsPanel::pencilPressureSize() const { return tools_->tool == Too
 bool BrushSettingsPanel::pencilPressureOpacity() const { return tools_->tool == Tool::Pencil && tools_->activeBrush().pressureOpacity; }
 
 QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std::function<img::BrushDynamic&(img::BrushSettings&)> dynamic,
-                                     std::function<bool()> overridden)
+                                     std::function<bool()> overridden, bool rotation)
 {
     auto* w = new QWidget;
-    auto* row = new QHBoxLayout(w);
-    row->setContentsMargins(0, 0, 0, 0);
+    auto* rows = new QVBoxLayout(w);
+    rows->setContentsMargins(0, 0, 0, 0);
+    auto* row = new QHBoxLayout;
+    rows->addLayout(row);
     auto* warning = new QLabel;
     warning->setObjectName(objectName + QStringLiteral("Override"));
     warning->setPixmap(icons::get(QStringLiteral("triangle-alert")).pixmap(16, 16));
@@ -371,8 +374,8 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
                                                                 {tr("Pression de la plume"), img::BrushControl::PenPressure},
                                                                 {tr("Inclinaison de la plume"), img::BrushControl::PenTilt},
                                                                 {tr("Molette du stylet"), img::BrushControl::StylusWheel}};
+    if (rotation) items.push_back({tr("Rotation"), img::BrushControl::Rotation});
     if (angle) {
-        items.push_back({tr("Rotation"), img::BrushControl::Rotation});
         items.push_back({tr("Direction initiale"), img::BrushControl::InitialDirection});
         items.push_back({tr("Direction"), img::BrushControl::Direction});
     }
@@ -386,9 +389,55 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
     connect(box, &QComboBox::currentIndexChanged, this, [this, box, dynamic, steps](int) {
         steps->setEnabled(box->currentData().toInt() == static_cast<int>(img::BrushControl::Fade));
         edit([&](img::BrushSettings& b) { dynamic(b).control = static_cast<img::BrushControl>(box->currentData().toInt()); });
+        refresh(); // la courbe de réponse et les minimums suivent le pilotage
     });
     connect(steps, &QSpinBox::valueChanged, this, [this, dynamic](int n) { edit([&](img::BrushSettings& b) { dynamic(b).fadeSteps = n; }); });
-    readers_.push_back([this, box, steps, dynamic, overridden, warning] {
+    // Courbe de réponse du pilotage, sous la ligne quand son bouton l'ouvre (PhotoCraft, brush_sections.rs) ; l'angle n'en a
+    // pas, et la pression prise à la barre d'options est brute : la courbe enregistrée et son état restent alors cachés
+    QToolButton* curve = nullptr;
+    QWidget* shape = nullptr;
+    CurveEditor* graph = nullptr;
+    if (!angle) {
+        curve = new QToolButton;
+        curve->setObjectName(objectName + QStringLiteral("CurveButton"));
+        curve->setIcon(icons::get(QStringLiteral("spline")));
+        curve->setToolTip(tr("Courbe de réponse"));
+        curve->setAccessibleName(curve->toolTip());
+        curve->setAutoRaise(true);
+        curve->setCheckable(true);
+        row->addWidget(curve);
+        shape = new QWidget;
+        shape->setObjectName(objectName + QStringLiteral("Curve"));
+        auto* column = new QVBoxLayout(shape);
+        column->setContentsMargins(0, 0, 0, 0);
+        auto change = [this, dynamic](const img::CurvePoints& points) {
+            edit([&](img::BrushSettings& b) { dynamic(b).curve = img::ResponseCurve(points); });
+        };
+        auto place = std::make_shared<CurveEditor*>();
+        graph = *place = new CurveEditor([change, place] { change((*place)->points()); });
+        graph->setObjectName(objectName + QStringLiteral("CurveGraph"));
+        graph->setFixedSize(180, 180);
+        graph->setResponse([](const img::CurvePoints& points, float x) { return img::ResponseCurve(points).eval(x); }, img::ResponseCurve::kMaxPoints);
+        column->addWidget(graph);
+        auto* presets = new QHBoxLayout;
+        const std::pair<QString, img::CurvePoints> shapes[] = {{tr("Linéaire"), {{0, 0}, {1, 1}}}, {tr("Douce"), {{0, 0}, {.3f, .6f}, {1, 1}}}, {tr("Dure"), {{0, 0}, {.6f, .3f}, {1, 1}}}};
+        for (const auto& [text, points] : shapes) {
+            auto* b = new QPushButton(text);
+            connect(b, &QPushButton::clicked, this, [this, change, points] {
+                change(points);
+                refresh();
+            });
+            presets->addWidget(b);
+        }
+        presets->addStretch(1);
+        column->addLayout(presets);
+        rows->addWidget(shape);
+        connect(curve, &QToolButton::clicked, this, [this, objectName] {
+            if (!openCurves_.remove(objectName)) openCurves_.insert(objectName);
+            refresh();
+        });
+    }
+    readers_.push_back([this, box, steps, dynamic, overridden, warning, objectName, rotation, curve, shape, graph] {
         const QSignalBlocker b1(box), b2(steps);
         img::BrushDynamic& d = dynamic(tools_->activeBrush());
         // Pris par le bouton de pression : Pression de la plume montrée, le réglage enregistré reste
@@ -397,9 +446,22 @@ QWidget* BrushSettingsPanel::control(const QString& objectName, bool angle, std:
         warning->setVisible(over);
         box->setEnabled(!over && !removeSize);
         const img::BrushControl shown = over ? img::BrushControl::PenPressure : d.control;
+        // La Rotation d'une forme importée reste montrée là où la liste ne la propose pas
+        if (!rotation) {
+            const int at = box->findData(static_cast<int>(img::BrushControl::Rotation));
+            if (shown == img::BrushControl::Rotation && at < 0) box->addItem(tr("Rotation"), static_cast<int>(img::BrushControl::Rotation));
+            else if (shown != img::BrushControl::Rotation && at >= 0) box->removeItem(at);
+        }
         box->setCurrentIndex(std::max(0, box->findData(static_cast<int>(shown))));
         steps->setValue(d.fadeSteps);
         steps->setEnabled(!over && d.control == img::BrushControl::Fade);
+        if (!curve) return;
+        const bool open = openCurves_.contains(objectName), shaped = !over && d.control != img::BrushControl::Off &&
+                          d.control != img::BrushControl::InitialDirection && d.control != img::BrushControl::Direction;
+        curve->setVisible(shaped);
+        curve->setChecked(open || !d.curve.linear());
+        shape->setVisible(shaped && open);
+        if (img::ResponseCurve(graph->points()) != d.curve) graph->setPoints(d.curve.points());
     });
     return w;
 }
@@ -568,7 +630,7 @@ QWidget* BrushSettingsPanel::transferPage()
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.jitter); },
                         [](img::BrushSettings& b, int x) { b.transfer.opacity.jitter = static_cast<float>(x) / 100.0f; }));
     v->addWidget(control(QStringLiteral("opacityControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.opacity; },
-                         [this] { return pencilPressureOpacity(); }));
+                         [this] { return pencilPressureOpacity(); }, false));
     QWidget* opacityMinimum = slider(QStringLiteral("opacityMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                                      [pct](const img::BrushSettings& b) { return pct(b.transfer.opacity.minimum); },
                                      [](img::BrushSettings& b, int x) { b.transfer.opacity.minimum = static_cast<float>(x) / 100.0f; });
@@ -586,7 +648,7 @@ QWidget* BrushSettingsPanel::transferPage()
     f->addWidget(slider(QStringLiteral("flowJitter"), tr("Variation du flux"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.flow.jitter); },
                         [](img::BrushSettings& b, int x) { b.transfer.flow.jitter = static_cast<float>(x) / 100.0f; }));
-    f->addWidget(control(QStringLiteral("flowControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.flow; }));
+    f->addWidget(control(QStringLiteral("flowControl"), false, [](img::BrushSettings& b) -> img::BrushDynamic& { return b.transfer.flow; }, {}, false));
     f->addWidget(slider(QStringLiteral("flowMinimum"), tr("Minimum"), 0, 100, QStringLiteral(" %"),
                         [pct](const img::BrushSettings& b) { return pct(b.transfer.flow.minimum); },
                         [](img::BrushSettings& b, int x) { b.transfer.flow.minimum = static_cast<float>(x) / 100.0f; }));

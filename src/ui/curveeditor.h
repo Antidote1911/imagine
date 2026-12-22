@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 
 void paintHistogram(QPainter& p, const QRect& r, const std::array<int, 256>& hist, const QColor& color);
@@ -75,6 +76,16 @@ public:
         update();
         changed_();
     }
+    // Courbe de réponse du pinceau : tracée par response(points, entrée), points au pas de 1 % et count au plus ; la sortie
+    // reste entre celles des voisins
+    using Response = std::function<float(const img::CurvePoints&, float)>;
+    void setResponse(Response response, size_t count)
+    {
+        response_ = std::move(response);
+        maxPoints_ = count;
+        levels_ = 100;
+        update();
+    }
     std::function<void()> selectionChanged;
 
 protected:
@@ -94,9 +105,13 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QColor(110, 110, 110));
         p.drawLine(toWidget(0, 0), toWidget(1, 1));
-        const auto s = corners_.empty() ? img::curveOutputs(points_, pencil_) : img::hdrCurveSamples(points_, corners_);
         QPolygonF line;
-        for (int i = 0; i < 256; ++i) line << toWidget(i / 255.0f, s[i]);
+        if (response_) {
+            for (int i = 0; i < 256; ++i) line << toWidget(i / 255.0f, response_(points_, i / 255.0f));
+        } else {
+            const auto s = corners_.empty() ? img::curveOutputs(points_, pencil_) : img::hdrCurveSamples(points_, corners_);
+            for (int i = 0; i < 256; ++i) line << toWidget(i / 255.0f, s[i]);
+        }
         p.setPen(QPen(color_, 1.5));
         p.drawPolyline(line);
         for (int i = 0; i < static_cast<int>(points_.size()) && !pencil_; ++i) {
@@ -121,11 +136,17 @@ protected:
         selected_ = -1;
         for (int i = 0; i < static_cast<int>(points_.size()); ++i)
             if (QLineF(pos, toWidget(points_[i].first, points_[i].second)).length() < 6) selected_ = i;
-        if (selected_ < 0) {
+        if (selected_ < 0 && points_.size() < maxPoints_) {
             // Nouveau point sur la courbe, à l'abscisse du clic
-            const float in = std::clamp(static_cast<float>((pos.x() - box().left()) / box().width()), 0.0f, 1.0f);
-            const auto s = img::hdrCurveSamples(points_, corners_);
-            points_.push_back({in, s[std::clamp(static_cast<int>(std::lround(in * 255)), 0, 255)]});
+            float in = std::clamp(static_cast<float>((pos.x() - box().left()) / box().width()), 0.0f, 1.0f);
+            if (response_) {
+                in = level(in);
+                if (std::any_of(points_.begin(), points_.end(), [&](const auto& p) { return p.first == in; })) return;
+                points_.push_back({in, level(response_(points_, in))});
+            } else {
+                const auto s = img::hdrCurveSamples(points_, corners_);
+                points_.push_back({in, s[std::clamp(static_cast<int>(std::lround(in * 255)), 0, 255)]});
+            }
             std::sort(points_.begin(), points_.end());
             for (int i = 0; i < static_cast<int>(points_.size()); ++i)
                 if (points_[i].first == in) selected_ = i;
@@ -157,11 +178,13 @@ protected:
             return;
         }
         // Entre ses voisins, au niveau entier
-        const float lo = selected_ > 0 ? points_[selected_ - 1].first + 1 / 255.0f : 0.0f;
-        const float hi = selected_ + 1 < static_cast<int>(points_.size()) ? points_[selected_ + 1].first - 1 / 255.0f : 1.0f;
-        const auto level = [](double v) { return static_cast<float>(std::round(std::clamp(v, 0.0, 1.0) * 255) / 255); };
+        const bool last = selected_ + 1 == static_cast<int>(points_.size());
+        const float lo = selected_ > 0 ? points_[selected_ - 1].first + 1 / static_cast<float>(levels_) : 0.0f;
+        const float hi = !last ? points_[selected_ + 1].first - 1 / static_cast<float>(levels_) : 1.0f;
+        if (hi < lo) return;
         const float in = std::clamp(level((pos.x() - box().left()) / box().width()), lo, hi);
-        const float out = level((box().bottom() - pos.y()) / box().height());
+        float out = level((box().bottom() - pos.y()) / box().height());
+        if (response_) out = std::clamp(out, selected_ > 0 ? points_[selected_ - 1].second : 0.0f, !last ? points_[selected_ + 1].second : 1.0f);
         points_[selected_] = {in, out};
         if (selectionChanged) selectionChanged();
         update();
@@ -183,6 +206,7 @@ protected:
     }
 
 private:
+    float level(double v) const { return static_cast<float>(std::round(std::clamp(v, 0.0, 1.0) * levels_) / levels_); }
     static img::CurvePoints identityMap()
     {
         img::CurvePoints m(256);
@@ -212,6 +236,9 @@ private:
     std::function<void()> changed_;
     img::CurvePoints points_{{0, 0}, {1, 1}};
     std::vector<uint8_t> corners_;
+    Response response_;
+    size_t maxPoints_ = SIZE_MAX;
+    int levels_ = 255;
     std::array<int, 256> hist_{};
     QColor color_{220, 220, 220};
     int selected_ = -1;
