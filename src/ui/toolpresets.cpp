@@ -316,6 +316,7 @@ void resetTool(ToolState& t, Tool tool)
         if (both || tool == Tool::BackgroundEraser) b.pressureSize = size;
         if (both) b.pressureOpacity = opacity;
         t.brushPresets.erase(tool);
+        t.brushRanks.erase(tool);
     }
     const auto selection = [&] {
         t.selectionTools.erase(tool);
@@ -588,6 +589,17 @@ bool ToolPresetLibrary::canConvert(int index) const
     return index >= 0 && index < static_cast<int>(presets_.size()) && convertible(presets_[static_cast<size_t>(index)].tool);
 }
 
+static QString nextBrushName(const QString& base, const std::vector<img::BrushPreset>& made)
+{
+    const auto taken = [&](const QString& name) {
+        return BrushLibrary::instance().indexOf(name.toStdString()) >= 0 ||
+               std::any_of(made.begin(), made.end(), [&](const img::BrushPreset& p) { return QString::fromStdString(p.name).compare(name, Qt::CaseInsensitive) == 0; });
+    };
+    QString name = base;
+    for (int n = 2; taken(name); ++n) name = QStringLiteral("%1 %2").arg(base).arg(n);
+    return name;
+}
+
 int ToolPresetLibrary::convertToBrushes(const img::BrushSettings& base, std::optional<int> index, bool remove)
 {
     if (index && !canConvert(*index)) return 0;
@@ -596,7 +608,8 @@ int ToolPresetLibrary::convertToBrushes(const img::BrushSettings& base, std::opt
         const auto& p = presets_[i];
         if ((index && *index != static_cast<int>(i)) || !convertible(p.tool)) continue;
         auto& next = made.emplace_back();
-        next.name = p.name.toStdString();
+        // Une forme a toujours un nom : celui de l'outil, numéroté s'il est pris
+        next.name = (p.name.isEmpty() ? nextBrushName(toolName(p.tool), made) : p.name).toStdString();
         next.brush = base;
         applyPresetBrush(p.options, next.brush);
         const auto brush = p.options.value(QStringLiteral("brush")).toMap();

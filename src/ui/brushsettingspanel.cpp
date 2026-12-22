@@ -914,7 +914,7 @@ void BrushSettingsPanel::updatePreview()
     preview_->setPixmap(QPixmap::fromImage(image));
 }
 
-int BrushSettingsPanel::currentPreset() const { return tools_->hasBrush() ? BrushLibrary::instance().indexOf(tools_->brushPreset()) : -1; }
+int BrushSettingsPanel::currentPreset() const { return tools_->hasBrush() ? BrushLibrary::instance().indexOf(tools_->brushPreset(), tools_->brushPresetRank(tools_->tool)) : -1; }
 
 void BrushSettingsPanel::updatePreset(std::optional<bool> toolSettings)
 {

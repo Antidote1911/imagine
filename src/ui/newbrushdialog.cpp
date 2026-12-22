@@ -129,6 +129,7 @@ bool NewBrushDialog::ask(ToolState& tools, QWidget* parent)
     if (dialog.exec() != QDialog::Accepted) return false;
     img::BrushPreset preset = dialog.preset();
     tools.brushPresets[tools.tool] = preset.name;
+    tools.brushRanks.erase(tools.tool); // le nom est libre
     BrushLibrary::instance().add(std::move(preset));
     return true;
 }

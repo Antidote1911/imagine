@@ -655,6 +655,10 @@ void saveToolSettings(QSettings& settings, const ToolState& t)
     QVariantMap presets;
     for (const auto& [tool, name] : t.brushPresets) presets.insert(QString::number(static_cast<int>(tool)), QString::fromStdString(name));
     settings.setValue(QStringLiteral("brushPresets"), presets);
+    QVariantMap ranks;
+    for (const auto& [tool, rank] : t.brushRanks)
+        if (rank > 0) ranks.insert(QString::number(static_cast<int>(tool)), rank);
+    settings.setValue(QStringLiteral("brushRanks"), ranks);
     ToolState copy = t; // la table sert dans les deux sens ; un outil de retouche jamais choisi y prend ses départs
     eachOption(copy, OptionWriter{settings});
     settings.endGroup();
@@ -716,6 +720,9 @@ void loadToolSettings(const QSettings& settings, ToolState& t)
     const QVariantMap presets = value("brushPresets").toMap();
     for (auto it = presets.begin(); it != presets.end(); ++it)
         if (const int n = it.key().toInt(); n >= 0 && n <= static_cast<int>(Tool::OutlineFill)) t.brushPresets[static_cast<Tool>(n)] = it.value().toString().toStdString();
+    const QVariantMap ranks = value("brushRanks").toMap();
+    for (auto it = ranks.begin(); it != ranks.end(); ++it)
+        if (const int n = it.key().toInt(); t.brushPresets.contains(static_cast<Tool>(n))) t.brushRanks[static_cast<Tool>(n)] = std::max(0, it.value().toInt());
     eachOption(t, OptionReader{settings});
     // Avant l’intensité commune, reprendre celle du dernier outil utilisé dans ce groupe, sinon celle du flou.
     if (!value("retouchStrength").isValid()) {

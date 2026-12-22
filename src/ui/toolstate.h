@@ -844,6 +844,12 @@ struct ToolState {
     }
     // Forme prédéfinie dont vient la forme de chaque outil : le panneau Formes et le sélecteur la marquent (PhotoCraft #9014)
     std::map<Tool, std::string> brushPresets;
+    std::map<Tool, int> brushRanks; // laquelle des formes de ce nom (BrushRef::rank) ; absente : la première
+    int brushPresetRank(Tool t) const
+    {
+        const auto it = brushRanks.find(t);
+        return it == brushRanks.end() ? 0 : it->second;
+    }
     std::string brushPreset() const
     {
         const auto it = brushPresets.find(tool);
@@ -851,9 +857,9 @@ struct ToolState {
     }
     // Outil prédéfini choisi en dernier, que ses listes surlignent ; une autre forme de pinceau l'efface (PhotoCraft #25428)
     QString toolPreset;
-    void pickBrushPreset(const img::BrushPreset& preset)
+    void pickBrushPreset(const img::BrushPreset& preset, int rank = 0)
     {
-        if (brushPreset() != preset.name || activeBrush().tip != preset.brush.tip) toolPreset.clear();
+        if (brushPreset() != preset.name || brushPresetRank(tool) != rank || activeBrush().tip != preset.brush.tip) toolPreset.clear();
         img::BrushSettings& b = activeBrush();
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
@@ -864,6 +870,7 @@ struct ToolState {
             b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil
         }
         brushPresets[tool] = preset.name;
+        brushRanks[tool] = rank;
     }
 
 private:

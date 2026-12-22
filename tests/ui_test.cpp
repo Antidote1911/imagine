@@ -8818,7 +8818,7 @@ private slots:
         answer(false, false, true);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(brushes.count(), before + 3);
-        QCOMPARE(brushes.at(before + 1)->name, std::string("Croquis 2"));
+        QCOMPARE(brushes.at(before + 1)->name, std::string("Croquis")); // le nom déjà pris reste (PhotoCraft #20690)
         QCOMPARE(brushes.at(before + 1)->group, std::string("Outils prédéfinis convertis"));
         const auto* partial = brushes.at(before + 2);
         QVERIFY(!partial->capturesSize && !partial->capturesToolSettings && !partial->foreground);
@@ -8846,6 +8846,83 @@ private slots:
         QCOMPARE(tools.presets().size(), size_t(10));
         brushes.reload();
         QCOMPARE(brushes.at(before + 3)->group, std::string("Outils prédéfinis convertis 2"));
+    }
+
+    // Des formes de même nom (PhotoCraft #20690) : chacune se choisit, se renomme et se supprime seule, et chaque outil garde
+    // la sienne quand la liste change
+    void brushPresetsSharingAName()
+    {
+        BrushLibrary& lib = BrushLibrary::instance();
+        lib.reset();
+        const auto restore = qScopeGuard([&] { lib.reset(); });
+        const int base = lib.count();
+        img::BrushPreset twin;
+        twin.name = "Jumelle";
+        twin.capturesSize = true;
+        for (float size : {31.0f, 32.0f, 33.0f}) {
+            twin.brush.size = size;
+            lib.addConverted({twin}, QStringLiteral("Convertis"));
+        }
+        QCOMPARE(lib.at(base + 2)->name, std::string("Jumelle"));
+        QCOMPARE(lib.at(base + 2)->group, std::string("Convertis 3"));
+        QCOMPARE(lib.indexOf("jumelle", 1), base + 1);
+        QCOMPARE(lib.indexOf("Jumelle", 3), -1);
+        QCOMPARE(lib.rankOf(base + 2), 2);
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, true);
+        canvas->setFocus();
+        w.setTool(Tool::Brush);
+        ToolState& t = w.tools();
+        auto* panel = w.findChild<BrushesPanel*>();
+        QVERIFY(panel);
+        const auto marked = [&] {
+            const auto* item = panel->list()->currentItem();
+            return item ? item->data(0, Qt::UserRole).toInt() : -1;
+        };
+        emit w.findChild<OptionsBar*>()->brushPresetChosen(base + 2);
+        QCOMPARE(t.brush.size, 33.0f);
+        QCOMPARE(marked(), base + 2);
+        // Les raccourcis passent par chacune
+        QTest::keyClick(canvas, Qt::Key_Comma);
+        QCOMPARE(t.brush.size, 32.0f);
+        QTest::keyClick(canvas, Qt::Key_Comma);
+        QCOMPARE(t.brush.size, 31.0f);
+        QTest::keyClick(canvas, Qt::Key_Period);
+        QCOMPARE(marked(), base + 1);
+        t.brushPresets[Tool::Eraser] = "Jumelle";
+        t.brushRanks[Tool::Eraser] = 2;
+        QSettings settings;
+        saveToolSettings(settings, t);
+        ToolState back;
+        loadToolSettings(settings, back);
+        QCOMPARE(back.brushPresetRank(Tool::Eraser), 2);
+        // La première s'en va sous un autre nom : les deux autres outils restent sur leur forme
+        QVERIFY(!lib.rename(base, lib.at(0)->name.c_str()));
+        QVERIFY(lib.rename(base, QStringLiteral("JUMELLE"))); // la casse d'un nom partagé peut changer
+        QVERIFY(lib.rename(base, QStringLiteral("Seule")));
+        QVERIFY(!lib.rename(base, QStringLiteral("jumelle")));
+        QCOMPARE(t.brushPresetRank(Tool::Brush), 0);
+        QCOMPARE(t.brushPresetRank(Tool::Eraser), 1);
+        QCOMPARE(marked(), base + 1);
+        lib.move(base + 2, base + 1);
+        QCOMPARE(marked(), base + 2);
+        QCOMPARE(t.brushPresetRank(Tool::Eraser), 0);
+        // Sa forme supprimée, un outil n'en prend pas une autre du même nom
+        lib.remove(base + 2);
+        QVERIFY(!t.brushPresets.contains(Tool::Brush));
+        QCOMPARE(marked(), -1);
+        QCOMPARE(t.brushPresets.at(Tool::Eraser), std::string("Jumelle"));
+        // La ligne d'une forme de même nom se renomme aussi dans la liste
+        lib.addConverted({twin}, QStringLiteral("Convertis"));
+        QTreeWidget list;
+        fillBrushPresetList(&list, 30, 30, true);
+        int editable = 0;
+        for (QTreeWidgetItemIterator it(&list); *it; ++it)
+            if ((*it)->text(0) == QLatin1String("Jumelle")) editable += (*it)->flags().testFlag(Qt::ItemIsEditable);
+        QCOMPARE(editable, 2);
     }
 
     void brushPresetIncludeColor()

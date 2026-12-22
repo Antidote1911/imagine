@@ -11,6 +11,9 @@
 
 #include "core/brushpresets.h"
 
+#include <functional>
+#include <optional>
+
 class QSlider;
 class QSpinBox;
 class QToolButton;
@@ -20,12 +23,20 @@ class ToolState;
 // Formes prédéfinies : les formes intégrées, puis celles de l'utilisateur (Edition › Définir une forme prédéfinie…), hors
 // des groupes, comme dans Photoshop. Le panneau et le Gestionnaire des paramètres prédéfinis partagent la liste ;
 // elle est gardée d'une séance à l'autre (une forme intégrée par son nom d'origine)
+// Plusieurs formes peuvent porter le même nom (PhotoCraft #20690) : rank compte les précédentes, sans tenir compte de la casse
+struct BrushRef {
+    std::string name;
+    int rank = 0;
+};
+using BrushRefMap = std::function<std::optional<BrushRef>(const BrushRef&)>; // moc lit mal ce type écrit dans un signal
+
 class BrushLibrary : public QObject {
     Q_OBJECT
 public:
     static BrushLibrary& instance();
     void add(img::BrushPreset preset);
-    // Une conversion multiple ajoute un groupe entier et ne recharge les listes qu'une fois.
+    // Une conversion multiple ajoute un groupe entier, avec les noms donnés même s'ils sont déjà pris, et ne recharge les
+    // listes qu'une fois. Sans groupe, un nom pris reçoit un numéro.
     void addConverted(std::vector<img::BrushPreset> presets, const QString& group);
     PresetImport importAbr(const QString& path, QWidget* parent = nullptr);
     bool exportAbr(const QString& path, const QList<int>& indices, QString& message) const;
@@ -39,7 +50,8 @@ public:
     const img::BrushPreset* at(int index) const;
     int count() const;
     // Gestionnaire des paramètres prédéfinis (règles de PhotoCraft) : un nom déjà pris (sans tenir compte de la casse)
-    // est refusé ; une forme intégrée renommée devient une forme de l'utilisateur
+    // est refusé, sauf pour changer la casse d'un nom déjà partagé ; une forme intégrée renommée devient une forme de
+    // l'utilisateur
     bool rename(int index, const QString& name);
     bool renameGroup(const QStringList& path, const QString& name); // groupe puis éventuels sous-dossiers
     void remove(int index);
@@ -50,7 +62,9 @@ public:
     // formes, comme dans PhotoCraft (brush.presets.move). Faux si le nom est vide ou pris.
     bool group(const QSet<int>& indices, const QString& name);
     bool hasGroup(const QString& name) const;
-    int indexOf(const std::string& name) const; // sans tenir compte de la casse, ou -1
+    // La forme de ce nom, sans tenir compte de la casse, ou -1 ; rank : laquelle de celles qui le portent
+    int indexOf(const std::string& name, int rank = 0) const;
+    int rankOf(int index) const; // le rank qui retrouve la forme numéro index
     // La forme numéro index prend les réglages brush sur place : son nom, son groupe et son rang restent ; une forme
     // intégrée devient une forme de l'utilisateur. toolSettings : la choisir rend aussi le mode, l'opacité, le flux et les
     // boutons de pression ; sans valeur, elle garde son choix (PhotoCraft #20093)
@@ -60,15 +74,19 @@ public:
 
 signals:
     void changed();
-    void presetRenamed(const QString& from, const QString& to);
-    void presetsRemoved(const QSet<QString>& names);
+    // Des formes ont changé de nom ou de place, ou sont parties : now rend où est celle d'avant, ou rien
+    void rearranged(const BrushRefMap& now);
 
 private:
     struct Entry {
         img::BrushPreset preset;
         std::string builtin; // nom d'origine d'une forme intégrée, vide pour une forme de l'utilisateur
         mutable QIcon preview{};
+        quint64 id = nextId();
     };
+    static quint64 nextId();
+    // Enregistre et annonce un changement de la liste ; change rend faux s'il n'a rien fait
+    bool edit(const std::function<bool()>& change);
     BrushLibrary();
     void readSettings();
     void save() const;
@@ -80,7 +98,7 @@ private:
 void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool editable = false);
 
 // Marque dans une de ces listes la forme nommée, ou aucune
-void markBrushPreset(QTreeWidget* list, const std::string& name);
+void markBrushPreset(QTreeWidget* list, const std::string& name, int rank = 0);
 
 // Vignette d'une forme prédéfinie : la pointe, puis un court trait en S (aussi pour le sélecteur de la barre d'options)
 QPixmap brushPresetThumbnail(const img::BrushSettings& preset, int w, int h);
@@ -103,7 +121,7 @@ signals:
     void brushSettingsRequested(); // bouton du panneau Paramètres de forme
 
 private:
-    void apply(const img::BrushPreset& preset);
+    void apply(int index);
     void createGroup();
     void enableButtons();
 

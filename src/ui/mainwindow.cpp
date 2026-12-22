@@ -1319,7 +1319,7 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::brushPresetChosen, this, [this](int index) {
         const img::BrushPreset* preset = BrushLibrary::instance().at(index);
         if (!preset) return;
-        tools_.pickBrushPreset(*preset);
+        tools_.pickBrushPreset(*preset, BrushLibrary::instance().rankOf(index));
         if (preset->foreground) colorsChanged();
         else optionsBar_->refresh();
         brushChanged();
@@ -5464,14 +5464,12 @@ void MainWindow::stepBrushPreset(bool end, bool forward)
 {
     if (!tools_.hasBrush()) return;
     const BrushLibrary& lib = BrushLibrary::instance();
-    int at = -1;
-    for (int i = 0; i < lib.count() && at < 0; ++i)
-        if (lib.at(i)->name == tools_.brushPreset()) at = i;
+    const int at = lib.indexOf(tools_.brushPreset(), tools_.brushPresetRank(tools_.tool));
     // Précédente et suivante partent de la forme choisie et s'arrêtent aux bouts (PhotoCraft #17633)
     if (!end && at < 0) return;
     const int to = end ? (forward ? lib.count() - 1 : 0) : std::clamp(at + (forward ? 1 : -1), 0, lib.count() - 1);
     if (!end && to == at) return;
-    tools_.pickBrushPreset(*lib.at(to));
+    tools_.pickBrushPreset(*lib.at(to), lib.rankOf(to));
     if (lib.at(to)->foreground) colorsChanged();
     else optionsBar_->refresh();
     brushChanged();
@@ -9263,7 +9261,9 @@ void MainWindow::defineBrushPreset()
     // la Gomme en mode Pavé passe en mode Pinceau (règles de PhotoCraft, #18237)
     if (!tools_.takesSampledTip()) setTool(Tool::Brush);
     if (tools_.tool == Tool::Eraser && tools_.eraserMode == EraserMode::Block) tools_.eraserMode = EraserMode::Brush;
-    tools_.pickBrushPreset(preset);
+    int rank = 0;
+    while (BrushLibrary::instance().indexOf(preset.name, rank) >= 0) ++rank;
+    tools_.pickBrushPreset(preset, rank);
     BrushLibrary::instance().add(std::move(preset));
     optionsBar_->refresh();
     brushChanged();

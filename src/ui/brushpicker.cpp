@@ -353,13 +353,15 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
         search->clear();
         compact->setVisible(small);
         const auto initial = tools_->brushPreset();
-        markBrushPreset(list, initial);
+        const int rank = tools_->brushPresetRank(t);
+        markBrushPreset(list, initial, rank);
         const QPersistentModelIndex selected(list->currentIndex());
-        menu->restore = [this, list, t, initial, selected, saved = tools_->activeBrush(), toolPreset = tools_->toolPreset] {
+        menu->restore = [this, list, t, initial, rank, selected, saved = tools_->activeBrush(), toolPreset = tools_->toolPreset] {
             if (tools_->tool != t) return;
             tools_->activeBrush() = saved;
             if (initial.empty()) tools_->brushPresets.erase(t);
             else tools_->brushPresets[t] = initial;
+            tools_->brushRanks[t] = rank;
             tools_->toolPreset = toolPreset;
             list->setCurrentIndex(selected);
             refresh();

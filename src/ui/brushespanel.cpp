@@ -211,14 +211,21 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     list_->setItemDelegate(new BrushNameDelegate(list_));
     fillBrushPresetList(list_, 120, 30, true);
-    connect(&BrushLibrary::instance(), &BrushLibrary::presetRenamed, this, [this](const QString& from, const QString& to) {
-        // Chaque outil garde la forme qu'il avait choisie, même si un autre outil est actif.
-        for (auto& [tool, name] : tools_->brushPresets)
-            if (name == from.toStdString()) name = to.toStdString();
-    });
-    connect(&BrushLibrary::instance(), &BrushLibrary::presetsRemoved, this, [this](const QSet<QString>& names) {
-        // Une nouvelle forme de même nom ne remplace pas celle qu'un autre outil avait choisie.
-        std::erase_if(tools_->brushPresets, [&](const auto& entry) { return names.contains(QString::fromStdString(entry.second)); });
+    connect(&BrushLibrary::instance(), &BrushLibrary::rearranged, this, [this](const std::function<std::optional<BrushRef>(const BrushRef&)>& now) {
+        // Chaque outil garde la forme qu'il avait choisie, même si un autre outil est actif. Une forme de même nom ne
+        // remplace pas une forme supprimée.
+        for (auto it = tools_->brushPresets.begin(); it != tools_->brushPresets.end();) {
+            const Tool tool = it->first;
+            const auto next = now({it->second, tools_->brushPresetRank(tool)});
+            if (!next) {
+                tools_->brushRanks.erase(tool);
+                it = tools_->brushPresets.erase(it);
+                continue;
+            }
+            it->second = next->name;
+            tools_->brushRanks[tool] = next->rank;
+            ++it;
+        }
     });
     connect(&BrushLibrary::instance(), &BrushLibrary::changed, list_, [this] {
         fillBrushPresetList(list_, 120, 30, true);
@@ -228,7 +235,7 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     connect(list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         const QVariant index = item->data(0, Qt::UserRole);
         if (!index.isValid()) return;
-        if (const img::BrushPreset* p = BrushLibrary::instance().at(index.toInt())) apply(*p);
+        apply(index.toInt());
     });
 
     // Boutons du bas, dans l'ordre de Photoshop
@@ -322,15 +329,18 @@ void BrushesPanel::refresh()
     syncing_ = true;
     size_->setValue(static_cast<int>(std::lround(tools_->activeBrush().size)));
     syncing_ = false;
-    markBrushPreset(list_, tools_->hasBrush() ? tools_->brushPreset() : std::string());
+    markBrushPreset(list_, tools_->hasBrush() ? tools_->brushPreset() : std::string(), tools_->brushPresetRank(tools_->tool));
     enableButtons();
 }
 
-void BrushesPanel::apply(const img::BrushPreset& preset)
+void BrushesPanel::apply(int index)
 {
+    const BrushLibrary& lib = BrushLibrary::instance();
+    const img::BrushPreset* preset = lib.at(index);
+    if (!preset) return;
     if (!tools_->hasBrush()) emit brushToolNeeded();
-    tools_->pickBrushPreset(preset);
-    if (preset.foreground) emit foregroundChanged();
+    tools_->pickBrushPreset(*preset, lib.rankOf(index));
+    if (preset->foreground) emit foregroundChanged();
     refresh();
     emit changed();
 }
@@ -340,7 +350,7 @@ bool BrushesPanel::choose(const QString& name)
     const BrushLibrary& lib = BrushLibrary::instance();
     for (int i = 0; i < lib.count(); ++i)
         if (QString::fromStdString(lib.at(i)->name) == name) {
-            apply(*lib.at(i));
+            apply(i);
             return true;
         }
     return false;
@@ -385,6 +395,33 @@ const img::BrushPreset* builtinBrush(const std::string& name)
 } // namespace
 
 BrushLibrary::BrushLibrary() { readSettings(); }
+
+quint64 BrushLibrary::nextId()
+{
+    static quint64 next = 0;
+    return ++next;
+}
+
+bool BrushLibrary::edit(const std::function<bool()>& change)
+{
+    const auto key = [](const std::string& name) { return QString::fromStdString(name).toCaseFolded(); };
+    QHash<QString, QList<quint64>> before;
+    for (const Entry& e : all_) before[key(e.preset.name)].append(e.id);
+    if (!change()) return false;
+    save();
+    QHash<quint64, BrushRef> after;
+    QHash<QString, int> ranks;
+    for (const Entry& e : all_) after.insert(e.id, {e.preset.name, ranks[key(e.preset.name)]++});
+    emit rearranged([&](const BrushRef& old) -> std::optional<BrushRef> {
+        const QList<quint64> same = before.value(key(old.name));
+        if (old.rank < 0 || old.rank >= same.size()) return old; // inconnue de la liste : laissée telle quelle
+        const auto it = after.constFind(same[old.rank]);
+        if (it == after.constEnd()) return std::nullopt;
+        return *it;
+    });
+    emit changed();
+    return true;
+}
 
 void BrushLibrary::reload()
 {
@@ -541,23 +578,22 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
         return {{}, 0, warnings.join(QLatin1Char('\n')), {}};
     }
 
-    QSet<QString> groups, names, removed;
+    QSet<QString> groups, names;
+    int replaced = 0;
     for (const Entry& e : all_) groups.insert(QString::fromStdString(e.preset.group));
     // Une ancienne bibliothèque peut encore contenir le nom complet.
     if (!groups.contains(group)) group = presetGroupName(PresetKind::Brushes, group);
     const auto replaceable = [original = group.toStdString()](const Entry& e) { return e.builtin.empty() && e.preset.group == original; };
-    for (const Entry& e : all_)
-        if (replaceable(e)) removed.insert(QString::fromStdString(e.preset.name));
-    const auto target = choosePresetGroup(parent, PresetKind::Brushes, group, groups, int(removed.size()));
+    for (const Entry& e : all_) replaced += replaceable(e);
+    const auto target = choosePresetGroup(parent, PresetKind::Brushes, group, groups, replaced);
     if (target.name.isEmpty()) return {};
     if (target.replace) {
         if (target.name != group && groups.contains(target.name))
             return {{}, 0, tr("Le nom raccourci de ce groupe est déjà utilisé."), {}};
-        std::erase_if(all_, replaceable);
-        emit presetsRemoved(removed);
     }
-    for (const Entry& e : all_) names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
-    // Le nom est aussi la clé par laquelle chaque outil retrouve sa forme.
+    const auto kept = [&](const Entry& e) { return !target.replace || !replaceable(e); };
+    for (const Entry& e : all_)
+        if (kept(e)) names.insert(QString::fromStdString(e.preset.name).toCaseFolded());
     QHash<QString, int> suffixes;
     const auto unique = [&suffixes](QSet<QString>& used, const QString& base) {
         QString name = base;
@@ -567,13 +603,15 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
         used.insert(name.toCaseFolded());
         return name;
     };
-    for (auto& p : presets) {
-        p.group = target.name.toStdString();
-        p.name = unique(names, QString::fromStdString(p.name)).toStdString();
-        all_.push_back({std::move(p), {}});
-    }
-    save();
-    emit changed();
+    edit([&] {
+        if (target.replace) std::erase_if(all_, replaceable);
+        for (auto& p : presets) {
+            p.group = target.name.toStdString();
+            p.name = unique(names, QString::fromStdString(p.name)).toStdString();
+            all_.push_back({std::move(p), {}});
+        }
+        return true;
+    });
     if (report.skipped) warnings << tr("%n forme(s) sans pointe lisible ignorée(s).", nullptr, static_cast<int>(report.skipped));
     if (report.reduced) warnings << tr("Les pointes sont ramenées à 2 500 pixels de côté au maximum, les motifs à 1 024.");
     for (const auto& name : report.missingTextures)
@@ -673,7 +711,7 @@ void BrushLibrary::addConverted(std::vector<img::BrushPreset> presets, const QSt
     }
     const auto folder = group.isEmpty() ? std::string{} : uniquePresetName(groups, group).toStdString();
     for (auto& p : presets) {
-        p.name = uniquePresetName(names, QString::fromStdString(p.name)).toStdString();
+        if (group.isEmpty()) p.name = uniquePresetName(names, QString::fromStdString(p.name)).toStdString();
         p.group = folder;
         all_.push_back({std::move(p), {}});
     }
@@ -685,17 +723,14 @@ bool BrushLibrary::rename(int index, const QString& name)
 {
     const QString text = name.trimmed();
     if (index < 0 || index >= count() || text.isEmpty() || text.toUcs4().size() > 255) return false;
-    for (int i = 0; i < count(); ++i)
-        if (i != index && QString::fromStdString(all_[static_cast<size_t>(i)].preset.name).compare(text, Qt::CaseInsensitive) == 0) return false;
     img::BrushPreset& p = all_[static_cast<size_t>(index)].preset;
     if (p.name == text.toStdString()) return true;
-    const QString previous = QString::fromStdString(p.name);
-    p.name = text.toStdString();
+    if (QString::fromStdString(p.name).compare(text, Qt::CaseInsensitive) != 0 && indexOf(text.toStdString()) >= 0) return false;
     // Une forme intégrée renommée est une forme de l'utilisateur : elle garde sa place, sa pointe et son groupe
-    save();
-    emit presetRenamed(previous, text);
-    emit changed();
-    return true;
+    return edit([&] {
+        p.name = text.toStdString();
+        return true;
+    });
 }
 
 bool BrushLibrary::renameGroup(const QStringList& path, const QString& name)
@@ -727,20 +762,14 @@ void BrushLibrary::remove(int index) { remove(QSet<int>{index}); }
 
 void BrushLibrary::remove(QSet<int> indices)
 {
-    QSet<QString> gone;
-    std::vector<Entry> kept;
-    for (int i = 0; i < count(); ++i) {
-        Entry& e = all_[static_cast<size_t>(i)];
-        if (indices.contains(i)) gone.insert(QString::fromStdString(e.preset.name));
-        else kept.push_back(std::move(e));
-    }
-    const bool any = kept.size() != all_.size();
-    all_ = std::move(kept);
-    if (!any) return;
-    gone.removeIf([this](const QString& name) { return indexOf(name.toStdString()) >= 0; });
-    save();
-    if (!gone.isEmpty()) emit presetsRemoved(gone);
-    emit changed();
+    edit([&] {
+        std::vector<Entry> kept;
+        for (int i = 0; i < count(); ++i)
+            if (!indices.contains(i)) kept.push_back(std::move(all_[static_cast<size_t>(i)]));
+        const bool any = kept.size() != all_.size();
+        all_ = std::move(kept);
+        return any;
+    });
 }
 
 QSet<int> BrushLibrary::under(const QStringList& path) const
@@ -764,30 +793,38 @@ bool BrushLibrary::group(const QSet<int>& indices, const QString& name)
 {
     const QString text = name.trimmed();
     if (indices.isEmpty() || text.isEmpty() || text.toUcs4().size() > 255 || hasGroup(text)) return false;
-    std::vector<Entry> kept, moved;
-    for (int i = 0; i < count(); ++i) {
-        Entry& e = all_[static_cast<size_t>(i)];
-        if (!indices.contains(i)) {
-            kept.push_back(std::move(e));
-            continue;
+    return edit([&] {
+        std::vector<Entry> kept, moved;
+        for (int i = 0; i < count(); ++i) {
+            Entry& e = all_[static_cast<size_t>(i)];
+            if (!indices.contains(i)) {
+                kept.push_back(std::move(e));
+                continue;
+            }
+            e.preset.group = text.toStdString();
+            e.preset.folder.clear();
+            moved.push_back(std::move(e));
         }
-        e.preset.group = text.toStdString();
-        e.preset.folder.clear();
-        moved.push_back(std::move(e));
-    }
-    kept.insert(kept.end(), std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
-    all_ = std::move(kept);
-    save();
-    emit changed();
-    return true;
+        kept.insert(kept.end(), std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+        all_ = std::move(kept);
+        return true;
+    });
 }
 
-int BrushLibrary::indexOf(const std::string& name) const
+int BrushLibrary::indexOf(const std::string& name, int rank) const
 {
     const QString text = QString::fromStdString(name);
     for (int i = 0; !text.isEmpty() && i < count(); ++i)
-        if (QString::fromStdString(at(i)->name).compare(text, Qt::CaseInsensitive) == 0) return i;
+        if (QString::fromStdString(at(i)->name).compare(text, Qt::CaseInsensitive) == 0 && rank-- <= 0) return i;
     return -1;
+}
+
+int BrushLibrary::rankOf(int index) const
+{
+    int rank = 0;
+    if (const img::BrushPreset* p = at(index))
+        for (int i = 0; i < index; ++i) rank += QString::fromStdString(at(i)->name).compare(QString::fromStdString(p->name), Qt::CaseInsensitive) == 0;
+    return rank;
 }
 
 bool BrushLibrary::update(int index, const img::BrushSettings& brush, std::optional<bool> toolSettings)
@@ -806,11 +843,12 @@ bool BrushLibrary::update(int index, const img::BrushSettings& brush, std::optio
 void BrushLibrary::move(int index, int to)
 {
     if (index < 0 || index >= count() || to < 0 || to >= count() || to == index) return;
-    Entry e = std::move(all_[static_cast<size_t>(index)]);
-    all_.erase(all_.begin() + index);
-    all_.insert(all_.begin() + to, std::move(e));
-    save();
-    emit changed();
+    edit([&] {
+        Entry e = std::move(all_[static_cast<size_t>(index)]);
+        all_.erase(all_.begin() + index);
+        all_.insert(all_.begin() + to, std::move(e));
+        return true;
+    });
 }
 
 void BrushLibrary::reset()
@@ -848,16 +886,13 @@ const img::BrushPreset* BrushLibrary::at(int index) const
     return index >= 0 && index < count() ? &all_[static_cast<size_t>(index)].preset : nullptr;
 }
 
-void markBrushPreset(QTreeWidget* list, const std::string& name)
+void markBrushPreset(QTreeWidget* list, const std::string& name, int rank)
 {
-    const QString text = QString::fromStdString(name);
-    // Deux bibliothèques peuvent contenir des formes de même nom.
-    auto* current = list->currentItem();
-    if (current && !text.isEmpty() && current->text(0) == text && current->data(0, Qt::UserRole).isValid()) return;
+    const int index = BrushLibrary::instance().indexOf(name, rank);
     QTreeWidgetItem* found = nullptr;
-    if (!text.isEmpty())
+    if (index >= 0)
         for (QTreeWidgetItemIterator it(list); *it && !found; ++it)
-            if ((*it)->data(0, Qt::UserRole).isValid() && (*it)->text(0) == text) found = *it;
+            if (const QVariant i = (*it)->data(0, Qt::UserRole); i.isValid() && i.toInt() == index) found = *it;
     if (found == list->currentItem() && (found || list->selectedItems().isEmpty())) return;
     list->setCurrentItem(found);
     if (!found) list->clearSelection();
@@ -874,7 +909,6 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
     painter.end();
     const QIcon icon(pad);
     // L’ordre des formes est celui de la bibliothèque. Une suite de chemins voisins partage ses dossiers parents.
-    QSet<QString> seen;
     for (int i = 0; i < lib.count(); ++i) {
         const img::BrushPreset& p = *lib.at(i);
         auto* folder = list->invisibleRootItem();
@@ -896,11 +930,7 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
         if (!p.group.empty()) enter(p.group);
         for (const auto& name : p.folder) enter(name);
         auto* item = new QTreeWidgetItem(folder, {QString::fromStdString(p.name)});
-        if (editable) {
-            const auto key = item->text(0).toCaseFolded();
-            if (!seen.contains(key)) item->setFlags(item->flags() | Qt::ItemIsEditable);
-            seen.insert(key);
-        }
+        if (editable) item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setIcon(0, lib.thumbnail(i, iconWidth, iconHeight));
         item->setData(0, Qt::UserRole, i);
         item->setToolTip(0, item->text(0));
