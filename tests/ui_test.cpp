@@ -37020,15 +37020,21 @@ private slots:
         const img::Action& action = panel->sets()[0].actions.at(0);
         QCOMPARE(QString::fromStdString(action.name), QStringLiteral("Négatif flou"));
         QCOMPARE(action.functionKey, 3);
-        // Une commande sans boîte, une avec (Rayon 3), une annulée, une d'affichage : deux étapes
+        // Une commande sans boîte, une avec (Rayon 3), une annulée, une d'affichage que Photoshop garde : trois étapes
         w.command(QStringLiteral("image.adjustments.invert"))->trigger();
         modal([](QDialog* dlg) { dlg->findChild<QDoubleSpinBox*>()->setValue(3); });
         w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
         modal({}, false);
         w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
         w.command(QStringLiteral("view.zoomIn"))->trigger();
+        w.command(QStringLiteral("view.rulers"))->trigger(); // celle-ci non
+        w.command(QStringLiteral("view.rulers"))->trigger();
         panel->findChild<QToolButton*>(QStringLiteral("actionStop"))->click();
         QVERIFY(!panel->recording());
+        QCOMPARE(action.steps.size(), size_t(3));
+        QCOMPARE(QString::fromStdString(action.steps[2].command), QStringLiteral("view.zoomIn"));
+        panel->select({0, 0, 2});
+        panel->deleteSelected();
         QCOMPARE(action.steps.size(), size_t(2));
         QCOMPARE(QString::fromStdString(action.steps[0].command), QStringLiteral("image.adjustments.invert"));
         QVERIFY(!action.steps[0].hasDialog);
@@ -37164,6 +37170,290 @@ private slots:
         panel->clearAll();
         QVERIFY(panel->sets().empty());
         panel->setSets(ActionsPanel::defaultSets());
+    }
+
+    // Les gestes des panneaux et des outils deviennent des étapes, rejouées sur un autre document et relues d'un .atn
+    void gestureSteps_data()
+    {
+        QTest::addColumn<QString>("part");
+        for (const char* part : {"layers", "channels", "paths", "history", "tools"}) QTest::newRow(part) << QString::fromLatin1(part);
+    }
+    void gestureSteps()
+    {
+        QFETCH(QString, part);
+        using Kind = img::atn::Op::Kind;
+        MainWindow w;
+        w.resize(1500, 950);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* panel = w.findChild<ActionsPanel*>();
+        auto* layers = w.findChild<LayersPanel*>();
+        QVERIFY(panel && layers);
+        // Deux documents de même contenu, l'un et l'autre avec deux calques du même nom
+        const auto fresh = [&] {
+            CanvasWidget* c = w.newDocument(200, 150, true);
+            Session* s = c->session();
+            for (const char* name : {"Ciel", "Arbre", "Ciel"}) {
+                s->addLayer();
+                s->renameLayer(s->doc().active(), QString::fromLatin1(name));
+            }
+            for (int i = 1; i < 4; ++i) s->doc().layer(i).pixels.fillRect({30 * i, 20, 60, 60}, {static_cast<uint8_t>(60 * i), 40, 200, 255});
+            s->notifyPixels(QRect(0, 0, 200, 150));
+            s->setActiveLayer(2);
+            s->commit(QStringLiteral("Départ"));
+            return c;
+        };
+        CanvasWidget* canvas = fresh();
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        const auto state = [](Session* x) {
+            QStringList out;
+            const img::Document& d = x->doc();
+            out << QStringLiteral("%1 × %2, actif %3").arg(d.width()).arg(d.height()).arg(d.activeOrNone());
+            for (const img::Layer& l : d.layers())
+                out << QStringLiteral("%1 %2 %3 %4 %5 %6 c%7 m%8 s%9").arg(QString::fromStdString(l.name)).arg(l.depth).arg(l.visible).arg(l.opacity).arg(l.fillOpacity).arg(int(l.blend)).arg(l.color).arg(l.mask.has_value()).arg(l.style ? int(l.style->items.size()) + 10 * l.style->enabled : 0)
+                           + QStringLiteral(" v%1 e%2 t%3").arg(l.locks).arg(l.clipped).arg(l.text ? QString::fromStdString(l.text->text) : QString());
+            for (const img::AlphaChannel& c : d.channels) out << QStringLiteral("couche %1 %2 %3 %4").arg(QString::fromStdString(c.name)).arg(c.opacity).arg(c.selectedAreas).arg(c.visible);
+            for (const img::NamedPath& p : d.paths) out << QStringLiteral("tracé %1 %2 %3").arg(QString::fromStdString(p.name)).arg(p.work).arg(p.path.subpaths.size());
+            out << QStringLiteral("tracé choisi %1, cible %2 %3").arg(d.activePath).arg(x->alphaTarget()).arg(x->editingMask());
+            const img::Rect b = d.hasSelection() ? d.selection().bounds() : img::Rect{};
+            out << QStringLiteral("sélection %1 %2 %3 %4").arg(b.x).arg(b.y).arg(b.w).arg(b.h);
+            for (int i = 1; i < x->history().snapshotCount(); ++i) out << QString::fromStdString(x->history().snapshotName(i));
+            return out;
+        };
+        panel->setSets({img::ActionSet{"Essai", {img::Action{.name = "Gestes"}}}});
+        panel->select({0, 0, -1});
+        panel->startRecording();
+        QVERIFY(panel->recording());
+        const auto& steps = panel->sets()[0].actions[0].steps;
+        const auto kinds = [&] {
+            std::vector<int> out;
+            for (const img::ActionStep& step : steps) {
+                const auto op = img::atn::op(step.values);
+                out.push_back(op && step.command == img::kActionPhotoshopStep ? int(op->kind) : -1);
+            }
+            return out;
+        };
+        const auto run = [&](const char* id) { w.command(QLatin1String(id))->trigger(); };
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            QTest::mouseMove(canvas, (from + to) / 2);
+            QTest::mouseMove(canvas, to);
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        // Un panneau rangé dans une colonne d'icônes n'est pas un enfant de la fenêtre
+        const auto hidden = [&]<typename T>(T* found) {
+            for (QWidget* x : QApplication::allWidgets())
+                if (auto* it = qobject_cast<T*>(x)) found = it;
+            return found;
+        };
+        const auto button = [&](QWidget* in, const char* name) { return in->findChild<QToolButton*>(QLatin1String(name)); };
+
+        if (part == QLatin1String("layers")) {
+            auto* list = layers->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 4);
+            const auto row = [&](int r, Qt::KeyboardModifiers mods = {}) {
+                list->scrollToItem(list->item(r));
+                QTest::mouseClick(list->viewport(), Qt::LeftButton, mods, QPoint(list->visualItemRect(list->item(r)).right() - 40, list->visualItemRect(list->item(r)).center().y()));
+                QCoreApplication::processEvents();
+            };
+            auto* blend = layers->findChild<QComboBox*>(QStringLiteral("layerBlendMode"));
+            row(2); // le deuxième « Ciel »
+            QCOMPARE(s->doc().active(), 1);
+            QCOMPARE(steps.size(), size_t(1));
+            QCOMPARE(img::atn::op(steps[0].values)->v[2], 1.0);
+            QCOMPARE(QString::fromStdString(steps[0].details.at(0)), QStringLiteral("Nom : Ciel"));
+            list->item(2)->setText(QStringLiteral("Nuages"));
+            for (QSpinBox* spin : layers->findChildren<QSpinBox*>()) {
+                if (spin->objectName() == QLatin1String("fill")) continue;
+                spin->setValue(70);
+                spin->setValue(55); // un seul réglage
+                break;
+            }
+            layers->findChild<QSpinBox*>(QStringLiteral("fill"))->setValue(80);
+            blend->setCurrentIndex(blend->findData(int(img::BlendMode::Multiply)));
+            emit blend->activated(blend->currentIndex());
+            QTRY_COMPARE(steps.size(), size_t(5));
+            QCOMPARE(kinds(), (std::vector<int>{int(Kind::SelectLayer), int(Kind::SetLayer), int(Kind::SetLayer), int(Kind::LayerFill), int(Kind::SetLayer)}));
+            QCOMPARE(img::atn::op(steps[2].values)->v[0], 55.0);
+            row(0);
+            row(1, Qt::ControlModifier);
+            QCOMPARE(s->doc().selectedLayers().size(), size_t(2));
+            QCOMPARE(img::atn::op(steps.back().values)->v[1], 1.0);
+            row(1, Qt::ControlModifier);
+            QCOMPARE(img::atn::op(steps.back().values)->v[1], 3.0);
+            button(layers, "newLayerButton")->click();
+            button(layers, "newGroupButton")->click();
+            QVERIFY(s->activeIsGroup());
+            layers->droppedOnButton(1, QStringLiteral("newLayerButton"), false); // duplique le nouveau calque
+            layers->droppedOnButton(1, QStringLiteral("deleteLayerButton"), false);
+            layers->droppedOnButton(1, QStringLiteral("newGroupButton"), false);
+            QCOMPARE(QString::fromStdString(steps.back().command), QStringLiteral("layer.groupLayers"));
+            run("layer.layerMask.revealAll");
+            QMenu colors;
+            layers->addColorItems(&colors);
+            colors.actions().at(3)->trigger();
+            QCOMPARE(kinds().back(), int(Kind::LayerColor));
+            // L'œil d'un autre calque, par son nom ; l'ordre, par le rang de Photoshop
+            for (int r = 0; r < list->count(); ++r)
+                if (list->item(r)->text() == QLatin1String("Nuages")) {
+                    list->scrollToItem(list->item(r));
+                    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, QPoint(10, list->visualItemRect(list->item(r)).center().y()));
+                    QCoreApplication::processEvents();
+                    QCOMPARE(kinds().back(), int(Kind::ShowLayer));
+                    row(r);
+                    const QRect top = list->visualItemRect(list->item(0));
+                    QVERIFY(layers->dropLayers(r, QPoint(top.center().x(), top.top() + 1), false));
+                    break;
+                }
+            QCOMPARE(kinds().back(), int(Kind::MoveTo));
+            // Le style de la boîte, quel que soit le menu qui l'ouvre
+            QTimer::singleShot(0, &w, [&] {
+                if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->accept();
+            });
+            run("layer.layerStyle.dropShadow");
+            QCOMPARE(kinds().back(), int(Kind::Style));
+            QVERIFY(!steps.back().hasDialog);
+        } else if (part == QLatin1String("channels")) {
+            auto* channels = hidden(static_cast<ChannelsPanel*>(nullptr));
+            QVERIFY(channels);
+            s->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 40}), QStringLiteral("Sélection"));
+            QTRY_VERIFY(button(channels, "saveChannel")->isEnabled());
+            button(channels, "saveChannel")->click();
+            button(channels, "newChannel")->click();
+            QTRY_COMPARE(steps.size(), size_t(2));
+            auto* list = channels->findChild<QListWidget*>(QStringLiteral("channelList"));
+            QTRY_COMPARE(list->count(), 6);
+            channels->click(5, {});
+            list->item(5)->setText(QStringLiteral("Détails"));
+            channels->click(4, {});
+            channels->click(4, Qt::ControlModifier);
+            button(channels, "deleteChannel")->click();
+            channels->click(0, {});
+            QCOMPARE(kinds(), (std::vector<int>{int(Kind::SaveSelection), int(Kind::NewChannel), int(Kind::SelectChannel), int(Kind::RenameChannel), int(Kind::SelectChannel), int(Kind::LoadChannel),
+                                                int(Kind::DeleteChannel), int(Kind::SelectChannel)}));
+        } else if (part == QLatin1String("paths")) {
+            auto* paths = hidden(static_cast<PathsPanel*>(nullptr));
+            QVERIFY(paths);
+            s->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 40}), QStringLiteral("Sélection"));
+            button(paths, "pathFromSelection")->click();
+            QCOMPARE(s->paths().size(), size_t(1));
+            button(paths, "pathSelection")->click();
+            w.tools().foreground = QColor(20, 200, 90);
+            button(paths, "pathFill")->click();
+            button(paths, "pathStroke")->click();
+            button(paths, "pathNew")->click();
+            auto* list = paths->findChild<QListWidget*>(QStringLiteral("pathsList"));
+            QTRY_VERIFY(list->count() >= 2);
+            list->setCurrentRow(1); // le tracé de travail, sous le nouveau
+            button(paths, "pathDelete")->click();
+            QCOMPARE(kinds(), (std::vector<int>{int(Kind::WorkPath), int(Kind::PathSelection), int(Kind::FillPath), int(Kind::StrokePath), int(Kind::NewPath), int(Kind::SelectPath), int(Kind::DeletePath)}));
+        } else if (part == QLatin1String("history")) {
+            auto* history = w.findChild<HistoryPanel*>();
+            QVERIFY(history);
+            button(history, "historyNewSnapshot")->click();
+            s->renameLayer(2, QStringLiteral("Autre"));
+            auto* list = history->findChild<QListWidget*>(QStringLiteral("historyList"));
+            QTRY_COMPARE(list->count(), s->history().snapshotCount() + s->history().count());
+            list->setCurrentRow(s->history().snapshotCount() - 1);
+            QCOMPARE(kinds(), (std::vector<int>{int(Kind::Snapshot), int(Kind::SelectSnapshot)}));
+            QCOMPARE(QString::fromStdString(s->doc().layer(2).name), QStringLiteral("Arbre"));
+        } else {
+            w.setTool(Tool::RectMarquee);
+            drag(at(20, 20), at(80, 70));
+            w.setTool(Tool::EllipseMarquee);
+            drag(at(60, 40), at(120, 110), Qt::ShiftModifier);
+            QCOMPARE(kinds(), (std::vector<int>{int(Kind::Select), int(Kind::Select)}));
+            QCOMPARE(img::atn::op(steps[1].values)->v[0], 11.0);
+            QTest::keyClick(canvas, Qt::Key_Right);
+            QTest::keyClick(canvas, Qt::Key_Right);
+            QCOMPARE(steps.size(), size_t(3)); // deux flèches, un déplacement
+            QCOMPARE(img::atn::op(steps[2].values)->v[3], 2.0);
+            w.setTool(Tool::PaintBucket);
+            w.tools().foreground = QColor(250, 120, 10);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(50, 40));
+            QCOMPARE(kinds().back(), int(Kind::Bucket));
+            w.setTool(Tool::Gradient);
+            w.tools().gradient.classic = true;
+            drag(at(20, 20), at(110, 90));
+            QCOMPARE(kinds().back(), int(Kind::Gradient));
+            run("select.deselect");
+            w.setTool(Tool::MagicWand);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(3, 140));
+            QCOMPARE(kinds().back(), int(Kind::Wand));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(-3, 140));
+            QCOMPARE(QString::fromStdString(steps.back().command), QStringLiteral("select.deselect"));
+            w.setTool(Tool::Move);
+            w.tools().move.autoSelect = false;
+            drag(at(70, 40), at(84, 49));
+            QCOMPARE(kinds().back(), int(Kind::Transform));
+            run("edit.freeTransform");
+            w.tools().transform.scaleX = 1.5;
+            w.tools().transform.angle = 30;
+            canvas->commitTransform();
+            QCOMPARE(kinds().back(), int(Kind::Transform));
+            QCOMPARE(img::atn::op(steps.back().values)->v[0], 150.0);
+            w.setTool(Tool::Type);
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(40, 120));
+            QTRY_VERIFY(canvas->isEditingText());
+            QTest::keyClicks(canvas, QStringLiteral("Bonjour"));
+            canvas->commitText();
+            QVERIFY(kinds().back() == int(Kind::NewText) || kinds().back() == int(Kind::AddText));
+            w.setTool(Tool::Crop);
+            drag(at(0, 0), at(12, 9)); // poignée du coin haut gauche
+            canvas->commitCrop();
+            QCOMPARE(kinds().back(), int(Kind::Crop));
+            // Un trait : seulement avec « Permettre l'enregistrement d'outil »
+            w.setTool(Tool::Brush);
+            s->setActiveLayer(1);
+            const size_t count = steps.size();
+            drag(at(20, 20), at(60, 60));
+            QCOMPARE(steps.size(), count);
+            s->undo();
+        }
+        const std::vector<img::ActionStep> recorded = steps;
+        QTRY_VERIFY(!canvas->isStroking());
+        panel->stop();
+        QCoreApplication::processEvents();
+        if (part == QLatin1String("layers")) QTest::qWait(450); // l'opacité s'est validée
+        const QStringList expected = state(s);
+        const QImage image = s->render();
+
+        // Un .atn garde les mêmes étapes, valeur pour valeur
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("gestes.atn"));
+        img::atn::Report report;
+        QVERIFY(panel->saveActions(file, 0, &report));
+        for (const auto& own : report.own) qInfo("Pour Imagine seulement : %s", own.c_str());
+        QVERIFY(panel->loadActions(file, true, &report));
+        QCOMPARE(panel->sets()[0].actions[0].steps.size(), recorded.size());
+        for (size_t k = 0; k < recorded.size(); ++k) {
+            QCOMPARE(QString::fromStdString(panel->sets()[0].actions[0].steps[k].command), QString::fromStdString(recorded[k].command));
+            QCOMPARE(panel->sets()[0].actions[0].steps[k].values, recorded[k].values);
+        }
+
+        // Rejouées sur l'autre document : le même résultat
+        panel->askContinue = [](const QString& why) {
+            qWarning("%s", qPrintable(why));
+            return false;
+        };
+        CanvasWidget* other = fresh();
+        QTRY_VERIFY(other->width() > 100);
+        if (part == QLatin1String("channels") || part == QLatin1String("paths")) other->session()->selectMask(img::Mask::rect(200, 150, {10, 10, 50, 40}), QStringLiteral("Sélection"));
+        QVERIFY(panel->playAction(0, 0));
+        if (part == QLatin1String("history")) other->session()->renameLayer(2, QStringLiteral("Arbre"));
+        QCOMPARE(state(other->session()), expected);
+        const QImage replayed = other->session()->render();
+        QCOMPARE(replayed.size(), image.size());
+        int far = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const QRgb a = image.pixel(x, y), b = replayed.pixel(x, y);
+                far += std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b)), std::abs(qAlpha(a) - qAlpha(b))}) > 2;
+            }
+        QCOMPARE(far, 0);
+        for (CanvasWidget* c : {canvas, other}) c->session()->setUnsaved(false);
     }
 
     // Actions Photoshop (.atn) : chargées, jouées, arrêtées à l'étape sans équivalent, réécrites

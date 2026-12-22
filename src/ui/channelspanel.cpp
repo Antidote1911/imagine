@@ -1,5 +1,7 @@
 #include "channelspanel.h"
 
+#include "actionrecorder.h"
+
 #include "channeldialogs.h"
 #include "colordialogs.h"
 #include "icons.h"
@@ -196,7 +198,12 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
                 // surimpression (PhotoCraft)
                 if (c == kMask) session_->setMaskView(visible ? 0 : 2);
                 else if (c == -1 && session_->maskView() == 1) session_->setMaskView(2);
-                else session_->setChannelVisible(c, !visible);
+                else {
+                    session_->setChannelVisible(c, !visible);
+                    const int k = alphaOf(c);
+                    recorder::add(k >= 0 ? recorder::Op{.kind = recorder::Kind::ShowChannel, .v = {double(!visible)}, .text = session_->doc().channels[static_cast<size_t>(k)].name}
+                                         : recorder::Op{.kind = recorder::Kind::ColorChannel, .v = {double(c), double(!visible)}});
+                }
             } else if (dbl && thumb && c == kMask) {
                 emit maskOptionsRequested();
             } else if (dbl && alphaOf(c) >= 0 && (thumb || session_->doc().channels[static_cast<size_t>(alphaOf(c))].quickMask)) {
@@ -241,27 +248,32 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
     connect(load_, &QToolButton::clicked, this, [this] {
         if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
             session_->selectFromLayer(session_->doc().active(), true);
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::LayerMask}});
             return;
         }
-        if (session_ && session_->alphaTarget() >= 0)
-            session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, img::Mask::Op::Replace);
+        if (session_ && session_->alphaTarget() >= 0 &&
+            session_->loadSelection(Session::SelectionSource::Channel, session_->alphaTarget(), false, img::Mask::Op::Replace))
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::Target}});
     });
     connect(save_, &QToolButton::clicked, this, [this] {
-        if (session_) session_->saveSelection(-1, QString(), img::Mask::Op::Replace);
+        if (session_ && session_->saveSelection(-1, QString(), img::Mask::Op::Replace)) recorder::add({.kind = recorder::Kind::SaveSelection});
     });
     connect(add_, &QToolButton::clicked, this, [this] {
         if (!session_) return;
         const bool alt = addMods_ & Qt::AltModifier;
         addMods_ = {};
         if (alt) emit newChannelRequested(); // Alt : la boîte d'abord
-        else session_->newChannel(QString());
+        else if (session_->newChannel(QString())) {
+            const img::AlphaChannel fresh;
+            recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(fresh.selectedAreas), fresh.color[0], fresh.color[1], fresh.color[2], std::round(fresh.opacity * 100)}});
+        }
     });
     connect(remove_, &QToolButton::clicked, this, [this] {
         if (session_ && maskRow_ && session_->editingMask() && session_->alphaTarget() < 0) {
             emit deleteMaskRequested();
             return;
         }
-        if (session_ && session_->alphaTarget() >= 0) session_->deleteChannel(session_->alphaTarget());
+        if (session_ && session_->alphaTarget() >= 0 && session_->deleteChannel(session_->alphaTarget())) recorder::add({.kind = recorder::Kind::DeleteChannel});
     });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (building_ || !session_) return;
@@ -274,8 +286,11 @@ ChannelsPanel::ChannelsPanel(QWidget* parent) : QWidget(parent)
             rebuild();
             return;
         }
-        o.name = name;
+        const std::string old = std::exchange(o.name, name);
+        const bool own = k == session_->alphaTarget();
         session_->setChannelOptions(k, o, tr("Options de couche"));
+        if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = old});
+        recorder::add({.kind = recorder::Kind::RenameChannel, .text = name});
     });
     rebuild();
 }
@@ -312,10 +327,12 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
                                      : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
                                                                                             : img::Mask::Op::Replace;
             session_->selectFromLayer(session_->doc().active(), true, op);
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::LayerMask}});
             return;
         }
         if (session_->alphaTarget() >= 0) session_->selectChannel(-1, false);
         session_->setEditingMask(true);
+        recorder::add({.kind = recorder::Kind::TargetMask, .v = {1}});
         return;
     }
     if (mods & Qt::ControlModifier) {
@@ -324,11 +341,20 @@ void ChannelsPanel::click(int row, Qt::KeyboardModifiers mods)
                                  : (mods & Qt::ShiftModifier)                           ? img::Mask::Op::Add
                                  : (mods & Qt::AltModifier)                             ? img::Mask::Op::Subtract
                                                                                         : img::Mask::Op::Replace;
-        if (alphaOf(c) >= 0) session_->loadSelection(Session::SelectionSource::Channel, alphaOf(c), false, op);
-        else session_->selectionFromColorChannel(c, op);
+        const int k = alphaOf(c);
+        if (k >= 0) {
+            if (session_->loadSelection(Session::SelectionSource::Channel, k, false, op))
+                recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Channel}, .text = session_->doc().channels[static_cast<size_t>(k)].name});
+        } else if (session_->selectionFromColorChannel(c, op)) {
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {double(op), recorder::Op::Composite, 0, double(c + 1)}});
+        }
         return;
     }
-    session_->selectChannel(c, mods & Qt::ShiftModifier);
+    const bool add = mods & Qt::ShiftModifier;
+    session_->selectChannel(c, add);
+    const int k = alphaOf(c);
+    if (k >= 0) recorder::add({.kind = recorder::Kind::SelectChannel, .v = {0, 0, double(add)}, .text = session_->doc().channels[static_cast<size_t>(k)].name});
+    else recorder::add({.kind = recorder::Kind::SelectChannel, .v = {double(c), double(session_->doc().color.format.mode), double(add)}});
     if (alphaOf(c) < 0) session_->setEditingMask(false); // le composite ou une couleur : la cible redevient les pixels
 }
 
@@ -481,16 +507,22 @@ void ChannelsPanel::dropAt(QPoint pos)
     const QPoint global = list_->viewport()->mapToGlobal(pos);
     const auto over = [&](QToolButton* b) { return b->isVisible() && b->rect().contains(b->mapFromGlobal(global)); };
     // Sur un bouton du bas, comme dans Photoshop
+    const std::string dragged = session_->doc().channels[static_cast<size_t>(k)].name;
     if (over(remove_)) {
-        session_->deleteChannel(k);
+        if (session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = dragged});
         return;
     }
     if (over(add_)) {
-        if (add_->isEnabled()) session_->duplicateChannel(k, tr("%1 copie").arg(QString::fromStdString(session_->doc().channels[static_cast<size_t>(k)].name)));
+        const QString copy = tr("%1 copie").arg(QString::fromStdString(dragged));
+        const bool own = k == session_->alphaTarget();
+        if (!add_->isEnabled() || !session_->duplicateChannel(k, copy)) return;
+        if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = dragged});
+        recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = copy.toStdString()});
         return;
     }
     if (over(load_)) {
-        session_->loadSelection(Session::SelectionSource::Channel, k, false, img::Mask::Op::Replace);
+        if (session_->loadSelection(Session::SelectionSource::Channel, k, false, img::Mask::Op::Replace))
+            recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, recorder::Op::Channel}, .text = dragged});
         return;
     }
     const QModelIndex at = list_->indexAt(pos);
@@ -501,7 +533,7 @@ void ChannelsPanel::dropAt(QPoint pos)
     const QRect r = list_->visualRect(at);
     int to = target + (pos.y() < r.center().y() ? 0 : 1);
     if (to > k) --to;
-    session_->moveChannel(k, to);
+    if (session_->moveChannel(k, to)) recorder::add({.kind = recorder::Kind::MoveChannel, .v = {double(to)}, .text = dragged});
 }
 
 void ChannelsPanel::showEvent(QShowEvent* e)
@@ -528,11 +560,21 @@ void ChannelsPanel::fillMenu(QMenu& menu, int row)
             const QString name = QInputDialog::getText(this, tr("Dupliquer la couche"), tr("Dupliquer :"), QLineEdit::Normal, tr("%1 copie").arg(base), &ok);
             if (!ok || name.trimmed().isEmpty()) return;
             if (mask) session_->duplicateMaskAsChannel(name.trimmed());
-            else session_->duplicateChannel(k, name.trimmed());
+            else {
+                const std::string source = session_->doc().channels[static_cast<size_t>(k)].name;
+                const bool own = k == session_->alphaTarget();
+                if (!session_->duplicateChannel(k, name.trimmed())) return;
+                if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = source});
+                recorder::add({.kind = recorder::Kind::DuplicateChannel, .text = name.trimmed().toStdString()});
+            }
         })->setEnabled(k >= 0 || mask);
         menu.addAction(tr("Supprimer la couche"), this, [this, k, mask] {
-            if (mask) emit deleteMaskRequested();
-            else session_->deleteChannel(k);
+            if (mask) {
+                emit deleteMaskRequested();
+                return;
+            }
+            const std::string name = session_->doc().channels[static_cast<size_t>(k)].name;
+            if (session_->deleteChannel(k)) recorder::add({.kind = recorder::Kind::DeleteChannel, .text = name});
         })->setEnabled(k >= 0 || mask);
         menu.addSeparator();
         menu.addAction(tr("Nouvelle couche…"), this, [this] { emit newChannelRequested(); })->setEnabled(add_->isEnabled());

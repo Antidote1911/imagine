@@ -381,6 +381,7 @@ add_library(imagine_ui STATIC
     src/ui/orafile.h src/ui/orafile.cpp
     src/ui/krafile.h src/ui/krafile.cpp
     src/ui/layercompspanel.h src/ui/layercompspanel.cpp
+    src/ui/actionrecorder.h src/ui/actionrecorder.cpp
     src/ui/actionspanel.h src/ui/actionspanel.cpp
     src/ui/batchdialog.h src/ui/batchdialog.cpp
     src/ui/smartlink.h src/ui/smartobjects.cpp src/ui/smartfilters.cpp

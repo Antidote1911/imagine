@@ -36,6 +36,8 @@ signals:
     void copyRequested(int index, bool snapshot); // −1 : proposer l'état actuel
 
 private:
+    void deleteSnapshot(int i);
+    void purge(); // « Effacer l'historique »
     void fillMenu(QMenu& menu, int row);
     void rebuild();
     void requestThumbnail();

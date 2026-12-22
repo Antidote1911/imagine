@@ -1,8 +1,11 @@
 // Outils Texte de la vue : un clic pose un texte de point, un glisser un cadre de texte de paragraphe ; un clic sur
 // un calque de texte le reprend. La frappe, les flèches, Maj, Ctrl + A, le presse-papiers et les touches mortes
 // (méthode de saisie) modifient le texte ; Ctrl + Entrée, Échap ou ✓ valident, Ctrl + . annule, comme dans PhotoCraft.
+#include "actionrecorder.h"
 #include "canvaswidget.h"
+#include "core/base64.h"
 #include "core/color.h"
+#include "core/fileformat.h"
 #include "core/geometry.h"
 #include "core/psd/psddata.h"
 #include "glyphalternates.h"
@@ -811,9 +814,26 @@ void CanvasWidget::commitText()
     } else {
         if (e.isNew) session_->nameText(e.layer, e.firstName);
         session_->commitText(e.isNew ? tr("Calque de texte") : tr("Modifier le calque de texte"));
+        recordText(e.layer, e.isNew);
     }
     emit textEditChanged();
     update();
+}
+
+// Le texte posé devient une étape : celle de Photoshop quand elle dit tout, sinon le calque de texte d'Imagine
+void CanvasWidget::recordText(int layer, bool isNew) const
+{
+    const img::Document& d = session_->doc();
+    if (!recorder::on() || layer < 0 || layer >= d.layerCount() || !d.layer(layer).text) return;
+    const img::TextContent& t = *d.layer(layer).text;
+    if (const auto op = isNew ? img::atn::newTextOp(t, d.width(), d.height(), d.resolution) : std::nullopt) return recorder::add(*op);
+    img::Document own(1, 1);
+    own.resolution = d.resolution;
+    own.addLayer("");
+    img::Layer& l = own.layer(own.layerCount() - 1);
+    l.name = d.layer(layer).name;
+    l.text = d.layer(layer).text;
+    recorder::add({.kind = recorder::Kind::AddText, .v = {t.m[4] * 100 / d.width(), t.m[5] * 100 / d.height(), double(!isNew)}, .text = img::base64Encode(img::encodeDocument(own))});
 }
 
 void CanvasWidget::cancelText()

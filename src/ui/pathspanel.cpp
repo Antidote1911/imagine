@@ -1,5 +1,7 @@
 #include "pathspanel.h"
 
+#include "actionrecorder.h"
+
 #include "icons.h"
 #include "session.h"
 
@@ -101,7 +103,9 @@ PathsPanel::PathsPanel(QWidget* parent) : QWidget(parent)
     root->addWidget(list_, 1);
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (rebuilding_ || !session_) return;
-        session_->setActivePath(indexOfRow(row));
+        const int i = indexOfRow(row), before = session_->activePath();
+        session_->setActivePath(i);
+        if (session_->activePath() != before) recordActive();
     });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this] { emit actionRequested(Action::Rename, true); });
     connect(list_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -219,6 +223,16 @@ void PathsPanel::rebuild()
     updateButtons();
 }
 
+// Le tracé visé devient une étape : par son nom, le tracé de travail et celui du calque à part
+void PathsPanel::recordPath(int index) const
+{
+    const auto& paths = session_->paths();
+    const bool named = index >= 0 && !paths[static_cast<size_t>(index)].work;
+    recorder::add({.kind = recorder::Kind::SelectPath, .v = {index >= 0 ? 0.0 : index == Session::kLayerPath ? 2.0 : 1.0}, .text = named ? paths[static_cast<size_t>(index)].name : std::string()});
+}
+
+void PathsPanel::recordActive() const { recordPath(session_->activePath()); }
+
 void PathsPanel::updateButtons()
 {
     const bool has = session_ && session_->pathAt(session_->activePath());
@@ -236,12 +250,19 @@ bool PathsPanel::eventFilter(QObject* watched, QEvent* event)
         QListWidgetItem* item = list_->itemAt(e->position().toPoint());
         // Un clic dans le vide : plus aucun tracé choisi
         if (!item) {
+            const bool had = session_->activePath() != -1;
             session_->setActivePath(-1);
+            if (had) recordActive();
             return true;
         }
         // Ctrl + clic sur la vignette : le tracé devient la sélection
         if ((e->modifiers() & Qt::ControlModifier) && !item->icon().isNull() && e->position().x() < list_->iconSize().width() + 8) {
-            session_->selectionFromPath(indexOfRow(list_->row(item)), 0, true, img::Mask::Op::Replace);
+            const int i = indexOfRow(list_->row(item));
+            if (!session_->selectionFromPath(i, 0, true, img::Mask::Op::Replace)) return true;
+            const int active = session_->activePath();
+            if (i != active) recordPath(i);
+            recorder::add({.kind = recorder::Kind::PathSelection, .v = {recorder::Op::Replace, 0, 1}});
+            if (i != active) recordActive();
             return true;
         }
     }

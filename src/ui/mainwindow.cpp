@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "dashdialog.h"
+#include "actionrecorder.h"
 #include "diagnostics.h"
 #include "saveformats.h"
 #include "saveoptions.h"
@@ -71,6 +72,9 @@
 #include "glview.h"
 #include "imagedialogs.h"
 #include "core/fileformat.h"
+#include "core/base64.h"
+#include "core/gradientmask.h"
+#include "core/selectmodify.h"
 #include "historypanel.h"
 #include "infopanel.h"
 #include "navigatorpanel.h"
@@ -355,10 +359,14 @@ img::GlobalLight newDocumentLight()
 // l'affichage, les panneaux, l'espace de travail ni l'aide, que Photoshop n'enregistre pas non plus)
 bool actionRecordable(const QString& id)
 {
+    for (const char* zoom : {"view.fitOnScreen", "view.actualPixels", "view.zoomIn", "view.zoomOut", "view.clearGuides"})
+        if (id == QLatin1String(zoom)) return true;
     for (const char* prefix : {"view.", "window.", "workspace.", "help.", "file.openRecent.", "edit.preferences.", "plugins."})
         if (id.startsWith(QLatin1String(prefix))) return false;
     for (const char* other : {"edit.undo", "edit.redo", "history.stepForward", "history.stepBackward", "file.exit", "edit.keyboardShortcuts", "edit.menus",
-                              "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
+                              // La boîte de transformation s'ouvre seulement : l'étape est la transformation validée
+                              "edit.freeTransform", "edit.transform.scale", "edit.transform.rotate", "edit.transform.skew", "edit.transform.distort",
+                              "edit.transform.perspective", "select.transformSelection", "edit.toolbar", "file.close", "file.closeAll", "file.closeOthers", "file.saveAll", "edit.presets.presetManager"})
         if (id == QLatin1String(other)) return false;
     return true;
 }
@@ -1392,7 +1400,9 @@ void MainWindow::createDocks()
         if (!s) return;
         img::AlphaChannel start;
         start.name = s->nextChannelName().toStdString();
-        if (const auto o = askNewChannel(this, start)) s->newChannel(*o);
+        const auto o = askNewChannel(this, start);
+        if (o && s->newChannel(*o))
+            recorder::add({.kind = recorder::Kind::NewChannel, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
     });
     connect(channelsPanel_, &ChannelsPanel::newSpotRequested, this, [this] {
         Session* s = idleSession();
@@ -1506,7 +1516,10 @@ void MainWindow::createDocks()
     stylesPanel_ = new StylePicker;
     stylesPanel_->setObjectName(QStringLiteral("stylesPanel"));
     connect(stylesPanel_, &StylePicker::chosen, this, [this](const img::StylePreset& preset, bool add) {
-        if (Session* s = idleSession()) s->applyStylePreset(preset, add);
+        Session* s = idleSession();
+        const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
+        const img::Layer before = l ? *l : img::Layer();
+        if (s && s->applyStylePreset(preset, add) && l) recorder::add(recorder::look(before, *s->doc().activeLayer()));
     });
     connect(stylesPanel_, &StylePicker::clearRequested, this, [this] { command(QStringLiteral("layer.layerStyle.clear"))->trigger(); });
     connect(stylesPanel_, &StylePicker::newRequested, this, &MainWindow::newStylePreset);
@@ -4879,6 +4892,16 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
                      end.advanced != start.advanced || img::encodeStyle(end.style) != img::encodeStyle(start.style))) {
         apply(end);
         s->commit(tr("Style de calque"));
+        // Dans une action : ce que devient le calque, pas les champs de la boîte. Les options de fusion avancées n'ont pas
+        // d'étape : la commande garde alors les siens.
+        if (end.advanced == start.advanced) {
+            auto ops = recorder::look(original, s->doc().layer(i));
+            const bool lit = end.light.angle != start.light.angle || end.light.altitude != start.light.altitude;
+            const auto style = std::ranges::find(ops, img::atn::Op::Kind::Style, &img::atn::Op::kind);
+            if (style != ops.end()) *style = img::atn::styleOp(end.style, lit ? std::optional(end.light) : std::nullopt);
+            else if (lit) ops.push_back(img::atn::styleOp(end.style, end.light));
+            recorder::instead(ops);
+        }
     } else if (previewed) {
         apply(start);
     }
@@ -5490,7 +5513,12 @@ void MainWindow::channelOptions(int index)
         tools_.quickMaskOptions.selectedAreas = o->selectedAreas;
         label = selected != o->selectedAreas ? tr("Inverser le masque") : tr("Options du mode Masque");
     }
+    const std::string name = channel.name;
+    const bool own = index == s->alphaTarget();
     s->setChannelOptions(index, *o, label);
+    if (quick || o->spot) return;
+    if (!own) recorder::add({.kind = recorder::Kind::SelectChannel, .text = name});
+    recorder::add({.kind = recorder::Kind::ChannelOptions, .v = {double(o->selectedAreas), o->color[0], o->color[1], o->color[2], std::round(o->opacity * 100)}, .text = o->name});
 }
 
 void MainWindow::maskDisplayOptions()
@@ -6997,6 +7025,7 @@ void MainWindow::deleteLayers()
         const auto answer = askDeleteGroup(this);
         if (!answer) return;
         withContent = *answer;
+        actionsPanel_->recordSettings({withContent ? img::atn::kGroupAndContents : img::atn::kGroupOnly});
     }
     s->removeLayer(withContent);
 }
@@ -7307,6 +7336,9 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
     if (!s) return;
     const int index = s->activePath();
     const auto* named = index >= 0 ? &s->paths()[static_cast<size_t>(index)] : nullptr;
+    using Op = img::atn::Op;
+    // Une partie du tracé seulement (menu de l'outil) n'a pas d'étape
+    const auto record = [&subs](const Op& op) { if (subs.empty()) recorder::add(op); };
     switch (action) {
     case A::New: {
         QString name = s->nextPathName();
@@ -7316,15 +7348,20 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             name = *chosen;
         }
         s->newPath(name);
+        record({.kind = Op::Kind::NewPath, .text = name.toStdString()});
         break;
     }
     case A::Rename: {
         if (!named) return;
         if (named->work) {
             // Double-clic sur le tracé de travail : « Enregistrer le tracé »
-            if (const auto name = askPathName(this, tr("Enregistrer le tracé"), s->nextPathName())) s->savePath(index, *name);
+            if (const auto name = askPathName(this, tr("Enregistrer le tracé"), s->nextPathName())) {
+                s->savePath(index, *name);
+                record({.kind = Op::Kind::SavePath, .text = name->toStdString()});
+            }
         } else if (const auto name = askPathName(this, tr("Nom du tracé"), QString::fromStdString(named->name))) {
             s->renamePath(index, *name);
+            record({.kind = Op::Kind::RenamePath, .text = name->toStdString()});
         }
         break;
     }
@@ -7333,10 +7370,13 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         if (const auto name = askPathName(this, tr("Dupliquer le tracé"), QString::fromStdString(named->name) + tr(" copie"))) {
             const int copy = s->duplicatePath(index);
             s->renamePath(copy, *name);
+            record({.kind = Op::Kind::DuplicatePath, .text = name->toStdString()});
         }
         break;
     case A::Delete:
-        if (named) s->deletePath(index);
+        if (!named) return;
+        s->deletePath(index);
+        record({.kind = Op::Kind::DeletePath});
         break;
     case A::Clipping: {
         // Les tracés enregistrés ; le tracé de détourage, sinon le tracé choisi, est montré d'abord
@@ -7356,7 +7396,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (const auto it = std::find(indices.begin(), indices.end(), index); it != indices.end()) chosen = static_cast<int>(it - indices.begin());
         const auto c = askClippingPath(this, names, chosen, flatness);
         if (!c) return;
-        s->setClippingPath(c->index >= 0 ? indices[static_cast<size_t>(c->index)] : -1, c->flatness);
+        const int to = c->index >= 0 ? indices[static_cast<size_t>(c->index)] : -1;
+        if (s->setClippingPath(to, c->flatness)) record({.kind = Op::Kind::ClippingPath, .v = {c->flatness}, .text = to >= 0 ? s->paths()[static_cast<size_t>(to)].name : std::string()});
         break;
     }
     case A::Symmetry: {
@@ -7376,7 +7417,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathSelection_ = *chosen;
         }
-        s->selectionFromPath(index, c.feather, c.antialias, c.op);
+        if (s->selectionFromPath(index, c.feather, c.antialias, c.op)) record({.kind = Op::Kind::PathSelection, .v = {double(c.op), double(c.feather), double(c.antialias)}});
         break;
     }
     case A::Fill: {
@@ -7402,7 +7443,25 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
         o.mode = c.mode;
         o.opacity = c.opacity / 100.0f;
         o.preserveTransparency = c.preserve;
-        s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs);
+        if (!s->fillPath(index, toToolColor(color), o, c.feather, c.antialias, pattern, subs)) return;
+        char content = 'f';
+        std::string text;
+        switch (c.contents) {
+        case PathFillChoice::Background: content = 'b'; break;
+        case PathFillChoice::Custom:
+            content = 'c';
+            text = img::atn::colorText({color.redF(), color.greenF(), color.blueF()});
+            break;
+        case PathFillChoice::Pattern:
+            content = 'p';
+            text = pattern->name;
+            break;
+        case PathFillChoice::Black: content = 'k'; break;
+        case PathFillChoice::Gray: content = 'g'; break;
+        case PathFillChoice::White: content = 'w'; break;
+        default: break;
+        }
+        record({.kind = Op::Kind::FillPath, .v = {double(content), double(c.opacity), double(c.mode), double(c.preserve), double(c.feather), double(c.antialias)}, .text = text});
         break;
     }
     case A::Stroke: {
@@ -7413,7 +7472,8 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             c = pathStroke_ = *chosen;
         }
-        if (auto* canvas = currentCanvas()) canvas->strokePath(s->pathForPainting(index, subs), c.tool, c.simulatePressure);
+        if (auto* canvas = currentCanvas(); canvas && canvas->strokePath(s->pathForPainting(index, subs), c.tool, c.simulatePressure))
+            record({.kind = Op::Kind::StrokePath, .v = {double(c.tool), double(c.simulatePressure)}});
         break;
     }
     case A::WorkPath: {
@@ -7424,7 +7484,7 @@ void MainWindow::pathAction(PathsPanel::Action action, bool dialog, const std::v
             if (!chosen) return;
             tolerance = workPathTolerance_ = *chosen;
         }
-        s->workPathFromSelection(tolerance);
+        if (s->workPathFromSelection(tolerance)) record({.kind = Op::Kind::WorkPath, .v = {tolerance}});
         break;
     }
     case A::Mask: break; // pas encore fait : les masques vectoriels
@@ -11380,6 +11440,20 @@ bool MainWindow::playPhotoshopTransform(Session* s, const img::atn::Op& op)
         s->commitMove(tr("Déplacement"));
         return true;
     }
+    if (moves && dx == std::round(dx) && dy == std::round(dy) && d.hasSelection() && !(flags & Op::Copy)) {
+        if (dx == 0 && dy == 0) return true;
+        if (outline) {
+            s->moveOutlineTo(d.selection(), static_cast<int>(dx), static_cast<int>(dy));
+            s->endMoveOutline();
+            return true;
+        }
+        // Les pixels sélectionnés, comme l'outil Déplacement ; un objet qu'il refuse passe par la transformation
+        if (s->beginMoveSelected(false, s->docColor(toRgba8(tools_.background))).isEmpty()) {
+            s->moveSelectedTo(static_cast<int>(dx), static_cast<int>(dy));
+            s->endMoveSelected();
+            return true;
+        }
+    }
     const int part = flags & 15;
     if (!outline && !perspective && op.v[0] == 100 && op.v[1] == 100 && std::abs(op.v[2]) == 90 && part == 0 && dx == 0 && dy == 0) {
         s->turnLayer(op.v[2] > 0 ? img::Turn::Rotate90Cw : img::Turn::Rotate90Ccw);
@@ -11477,22 +11551,44 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
             if (!d.channels[k].quickMask && d.channels[k].name == name) return static_cast<int>(k);
         return -1;
     };
-    const auto layerNamed = [&d](const std::string& name) { // le plus haut
+    const auto layerNamed = [&d](const std::string& name, double rank = 0) { // rank : parmi ceux de ce nom, du plus haut
         for (int i = d.layerCount() - 1; i >= 0; --i)
-            if (d.layer(i).name == name) return i;
+            if (d.layer(i).name == name && --rank < 0) return i;
         return -1;
+    };
+    const auto pathNamed = [s](const std::string& name) {
+        const auto& paths = s->paths();
+        const auto at = std::ranges::find_if(paths, [&](const img::NamedPath& p) { return name.empty() ? p.work : !p.work && p.name == name; });
+        return at == paths.end() ? -1 : static_cast<int>(at - paths.begin());
     };
     const auto combine = [](double v) { return static_cast<img::Mask::Op>(std::clamp(static_cast<int>(v), 0, 3)); };
     const auto unlocked = [&](int i) { return i >= 0 && !(d.layer(i).allLocks() & img::LockAll); };
+    // L'opacité ou le fond des calques choisis
+    const auto levels = [&d](bool opacity) {
+        std::vector<uint8_t> out;
+        for (const int i : d.selectedLayers()) out.push_back(opacity ? d.layer(i).opacity : d.layer(i).fillOpacity);
+        return out;
+    };
+    // La couleur d'un Remplir ou d'un Fond du tracé
+    const auto fillColor = [&](char content) {
+        return content == 'b'   ? tools_.background
+               : content == 'w' ? QColor(Qt::white)
+               : content == 'k' ? QColor(Qt::black)
+               : content == 'g' ? QColor(128, 128, 128)
+               : content == 'c' ? opColor(op.text).value_or(tools_.foreground)
+                                : tools_.foreground;
+    };
+    // « Contour progressif » d'un outil de sélection
+    const auto soft = [](img::Mask shape, double feather) { return feather > 0 ? img::featherSelection(shape, static_cast<float>(feather), false) : shape; };
     switch (op.kind) {
     case Kind::LoadChannel: {
         const auto how = combine(op.v[0]);
         switch (static_cast<int>(op.v[1])) {
         case Op::Channel: return s->loadSelection(Session::SelectionSource::Channel, channelNamed(op.text), false, how);
-        case Op::Composite: return s->loadSelection(Session::SelectionSource::Color, -1, false, how);
+        case Op::Composite: return s->loadSelection(Session::SelectionSource::Color, static_cast<int>(op.v[3]) - 1, false, how);
         case Op::Transparency:
         case Op::LayerMask: {
-            const int i = op.text.empty() ? active : layerNamed(op.text);
+            const int i = op.text.empty() ? active : layerNamed(op.text, op.v[2]);
             const bool mask = static_cast<int>(op.v[1]) == Op::LayerMask;
             if (i < 0 || (mask ? !d.layer(i).mask : !d.layer(i).hasPixels())) return false;
             s->selectFromLayer(i, mask, how);
@@ -11525,24 +11621,44 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (op.text.empty() && s->alphaTarget() < 0) return s->editingMask() && run("layer.layerMask.delete");
         return s->deleteChannel(op.text.empty() ? s->alphaTarget() : channelNamed(op.text));
     }
+    case Kind::ChannelOptions:
     case Kind::RenameChannel: {
         const int k = s->alphaTarget();
         if (k < 0 || d.channels[static_cast<size_t>(k)].quickMask) return false;
         img::AlphaChannel options = d.channels[static_cast<size_t>(k)];
         options.name = op.text;
+        if (op.kind == Kind::ChannelOptions) {
+            options.selectedAreas = op.v[0] != 0;
+            for (size_t c = 0; c < 3; ++c) options.color[c] = static_cast<float>(op.v[c + 1]);
+            options.opacity = static_cast<float>(op.v[4] / 100);
+        }
         return s->setChannelOptions(k, options, tr("Options de couche"));
     }
     case Kind::SelectChannel: {
         if (!op.text.empty()) {
             const int k = channelNamed(op.text);
             if (k < 0) return false;
-            s->selectChannel(img::alphaBase(d) + k, false);
+            s->selectChannel(img::alphaBase(d) + k, op.v[2] != 0);
             return true;
         }
-        if (static_cast<int>(op.v[1]) != static_cast<int>(d.color.format.mode)) return false;
-        s->selectChannel(static_cast<int>(op.v[0]), false);
+        // La couche composite existe dans tous les modes
+        if (op.v[0] >= 0 && static_cast<int>(op.v[1]) != static_cast<int>(d.color.format.mode)) return false;
+        s->selectChannel(static_cast<int>(op.v[0]), op.v[2] != 0);
+        s->setEditingMask(false); // la cible redevient les pixels, comme au panneau
         return true;
     }
+    case Kind::ColorChannel:
+        s->setChannelVisible(static_cast<int>(op.v[0]), op.v[1] != 0);
+        return true;
+    case Kind::MoveChannel: {
+        const int k = channelNamed(op.text);
+        return k >= 0 && (k == static_cast<int>(op.v[0]) || s->moveChannel(k, static_cast<int>(op.v[0])));
+    }
+    case Kind::TargetMask:
+        if (op.v[0] != 0 && !s->hasMask()) return false;
+        if (s->alphaTarget() >= 0) s->selectChannel(-1, false);
+        s->setEditingMask(op.v[0] != 0);
+        return true;
     case Kind::ShowChannel: {
         const int k = channelNamed(op.text);
         if (k < 0) return false;
@@ -11611,12 +11727,90 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Crop: {
         Session::CropOptions o;
         o.fitArtboard = false;
-        o.deletePixels = op.v[5] != 0;
+        o.deletePixels = static_cast<int>(op.v[5]) & 1;
+        o.contentAware = (static_cast<int>(op.v[5]) & 2) && s->contentAwareCropRefusal().isEmpty();
+        o.fitArtboard = static_cast<int>(op.v[5]) & 4;
         o.fill = s->docColor(toRgba8(tools_.background));
-        s->cropFrame({std::round(op.v[1]), std::round(op.v[0]), std::round(op.v[3]), std::round(op.v[2]), op.v[4]}, o);
+        if (const QStringList to = QString::fromStdString(op.text).split(QLatin1Char(';')); to.size() == 3) {
+            o.target = QSize(std::clamp(to[0].toInt(), 1, 300000), std::clamp(to[1].toInt(), 1, 300000));
+            o.resolution = to[2].toDouble();
+        }
+        const auto edge = [&](size_t k) { return op.v[4] == 0 ? std::round(op.v[k]) : op.v[k]; };
+        s->cropFrame({edge(1), edge(0), edge(3), edge(2), op.v[4]}, o);
         return true;
     }
     case Kind::Transform: return playPhotoshopTransform(s, op);
+    case Kind::Distort: {
+        const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
+        const int flags = static_cast<int>(op.v[0]);
+        const bool outline = flags & Op::Outline;
+        if (n.size() != 9 || (outline ? !d.hasSelection() : !d.hasActive())) return false;
+        img::Homography local;
+        for (size_t k = 0; k < 9; ++k) local.m[k] = n[static_cast<qsizetype>(k)].toDouble();
+        if (!s->beginTransform(outline)) return false;
+        const QRectF r = s->floatingRect();
+        const double x = r.center().x(), y = r.center().y();
+        const img::Resample method = flags >= Op::MethodShift ? static_cast<img::Resample>(std::min(flags / Op::MethodShift - 1, static_cast<int>(img::Resample::Automatic))) : tools_.transform.method;
+        // Sur un cadre plus grand, un coin peut passer derrière l'horizon
+        for (const double cx : {r.left() - x, r.right() - x})
+            for (const double cy : {r.top() - y, r.bottom() - y})
+                if (local.m[6] * cx + local.m[7] * cy + local.m[8] < 0.01) {
+                    s->endTransform(nullptr, method);
+                    return false;
+                }
+        s->endTransformProjective(img::Homography{{1, 0, x, 0, 1, y, 0, 0, 1}} * local * img::Homography{{1, 0, -x, 0, 1, -y, 0, 0, 1}}, method);
+        return true;
+    }
+    case Kind::PerspectiveCrop: {
+        const QStringList n = QString::fromStdString(op.text).split(QLatin1Char(';'));
+        const int w = static_cast<int>(op.v[0]), h = static_cast<int>(op.v[1]);
+        if (n.size() != 8 || w < 1 || h < 1 || w > 300000 || h > 300000) return false;
+        img::Quad q;
+        for (size_t k = 0; k < 4; ++k) q[k][0] = n[static_cast<qsizetype>(2 * k)].toDouble(), q[k][1] = n[static_cast<qsizetype>(2 * k + 1)].toDouble();
+        return img::convexQuadAnyWinding(q) && s->perspectiveCrop(q, w, h, s->docColor(toRgba8(tools_.background)));
+    }
+    case Kind::Bucket: {
+        if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s) || s->targetLocked()) return false;
+        const QPoint at(static_cast<int>(std::floor(length(op.v[0], op.v[2], d.width()))), static_cast<int>(std::floor(length(op.v[1], op.v[2], d.height()))));
+        const int flags = static_cast<int>(op.v[4]);
+        const auto [mode, name] = img::atn::parted(op.text);
+        const img::Pattern* pattern = !(flags & Op::WithPattern) ? nullptr : name.empty() ? &tools_.pattern : PatternLibrary::instance().find(name);
+        if (!s->docRect().contains(at) || ((flags & Op::WithPattern) && !pattern)) return false;
+        img::FillOptions options;
+        options.opacity = static_cast<float>(std::clamp(op.v[5], 0.0, 100.0)) / 100.0f;
+        options.mode = usableMode(static_cast<img::BlendMode>(std::clamp(QString::fromStdString(mode).toInt(), 0, static_cast<int>(img::BlendMode::Clear))), s->targetHasTransparency(), true);
+        return s->bucketFill(at, s->docColor(toToolColor(tools_.foreground)), qRound(op.v[3]), !(flags & Op::Scattered), flags & Op::Smooth, flags & Op::Merged, options, pattern);
+    }
+    case Kind::PaintStroke: {
+        CanvasWidget* c = currentCanvas();
+        return c && c->session() == s && canPaint(s) && c->playTape(op.text);
+    }
+    case Kind::AddText: {
+        const auto bytes = img::base64Decode(op.text);
+        img::Document own;
+        std::string error;
+        if (!bytes || !img::decodeDocument(bytes->data(), bytes->size(), own, error)) return false;
+        const auto from = std::ranges::find_if(own.layers(), [](const img::Layer& l) { return l.text != nullptr; });
+        if (from == own.layers().end()) return false;
+        img::TextContent t = *from->text;
+        if (op.v[2] != 0) { // un autre texte pour le calque actif, à sa place
+            if (active < 0 || !d.layer(active).text || !unlocked(active)) return false;
+            s->changeActiveText(
+                [&](const img::TextContent& was) {
+                    img::TextContent to = t;
+                    to.m = was.m;
+                    return to;
+                },
+                tr("Modifier le calque de texte"));
+            return true;
+        }
+        const double k = own.resolution > 0 && d.resolution > 0 ? d.resolution / own.resolution : 1;
+        for (size_t i = 0; i < 4; ++i) t.m[i] *= k;
+        t.m[4] = std::round(op.v[0] * d.width() / 100), t.m[5] = std::round(op.v[1] * d.height() / 100);
+        s->newTextLayer(t);
+        s->commit(tr("Calque de texte"));
+        return true;
+    }
     case Kind::Style: {
         const auto style = img::atn::style(op);
         if (!style || !unlocked(active) || !s->canStyle(active)) return false;
@@ -11630,11 +11824,96 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     }
     case Kind::LayerFill: {
         if (!unlocked(active) || d.layer(active).group) return false;
-        const uint8_t before = d.layer(active).fillOpacity;
-        s->setLayerFillOpacity(active, qRound(op.v[0]));
-        if (d.layer(active).fillOpacity != before) s->commitLayerFillOpacity();
+        const auto was = levels(false);
+        s->setSelectedFillOpacity(qRound(op.v[0]));
+        if (levels(false) != was) s->commitLayerFillOpacity();
         return true;
     }
+    case Kind::LayerColor:
+        if (active < 0) return false;
+        s->setLayerColor(std::clamp(static_cast<int>(op.v[0]), 0, 7));
+        return true;
+    case Kind::Reorder: {
+        const int ref = op.text.empty() ? -1 : layerNamed(op.text, op.v[0]);
+        if (active < 0 || (ref < 0 && !op.text.empty()) || (op.v[1] != 0 && !d.isGroup(ref))) return false;
+        return s->moveSelectedBlocks(ref, op.v[1] != 0, ref < 0 ? 0 : op.v[1] != 0 ? d.depth(ref) + 1 : std::min(static_cast<int>(op.v[2]), d.depth(ref)), op.v[3] != 0);
+    }
+    case Kind::EffectVisible: {
+        const int i = op.text.empty() ? active : layerNamed(op.text, op.v[3]);
+        if (i < 0 || !d.layer(i).style) return false;
+        int effect = -1;
+        if (op.v[0] >= 0) {
+            double rank = op.v[1];
+            const auto& items = d.layer(i).style->items;
+            for (size_t k = 0; k < items.size() && effect < 0; ++k)
+                if (static_cast<int>(items[k].kind) == static_cast<int>(op.v[0]) && --rank < 0) effect = static_cast<int>(k);
+            if (effect < 0) return false;
+        }
+        return s->setEffectVisible(i, effect, op.v[2] != 0);
+    }
+    case Kind::SelectPath: {
+        const int to = !op.text.empty() || op.v[0] == 0 ? pathNamed(op.text) : op.v[0] == 2 ? Session::kLayerPath : -1;
+        if (to == -1 && (!op.text.empty() || op.v[0] != 1)) return false;
+        if (to == Session::kLayerPath && !s->hasLayerPath()) return false;
+        s->setActivePath(to);
+        return true;
+    }
+    case Kind::NewPath: s->newPath(op.text.empty() ? s->nextPathName() : QString::fromStdString(op.text)); return true;
+    case Kind::SavePath: {
+        const int work = pathNamed({});
+        if (work < 0) return false;
+        s->savePath(work, op.text.empty() ? s->nextPathName() : QString::fromStdString(op.text));
+        return true;
+    }
+    case Kind::RenamePath:
+    case Kind::DuplicatePath:
+    case Kind::DeletePath: {
+        const int i = s->activePath();
+        if (i < 0) return false;
+        const auto& path = s->paths()[static_cast<size_t>(i)];
+        if (op.kind == Kind::DeletePath) s->deletePath(i);
+        else if (op.kind == Kind::RenamePath) {
+            if (path.work) return false;
+            s->renamePath(i, QString::fromStdString(op.text));
+        } else {
+            const QString name = op.text.empty() ? QString::fromStdString(path.name) + tr(" copie") : QString::fromStdString(op.text);
+            s->renamePath(s->duplicatePath(i), name);
+        }
+        return true;
+    }
+    case Kind::ClippingPath: {
+        const int i = op.text.empty() ? -1 : pathNamed(op.text);
+        return (i >= 0 || op.text.empty()) && (s->setClippingPath(i, op.v[0]) || true);
+    }
+    case Kind::PathSelection: return s->pathAt(s->activePath()) && s->selectionFromPath(s->activePath(), op.v[1], op.v[2] != 0, combine(op.v[0]));
+    case Kind::WorkPath: return d.hasSelection() && s->workPathFromSelection(op.v[0]);
+    case Kind::SetPath: {
+        auto path = img::atn::path(op);
+        return path && s->workPathFromPath(std::move(*path), tr("Définir le tracé de travail"));
+    }
+    case Kind::FillPath: {
+        const int i = s->activePath();
+        if (!currentCanvas() || currentCanvas()->isStroking() || !s->pathAt(i) || !canPaint(s)) return false;
+        const char content = static_cast<char>(op.v[0]);
+        const img::Pattern* pattern = content != 'p' ? nullptr : op.text.empty() ? &tools_.pattern : PatternLibrary::instance().find(op.text);
+        if (content == 'p' && !pattern) return false;
+        img::FillOptions options;
+        options.opacity = static_cast<float>(op.v[1]) / 100.0f;
+        options.mode = usableMode(static_cast<img::BlendMode>(static_cast<int>(op.v[2])), !s->grayTarget() && s->targetHasTransparency(), !s->grayTarget());
+        options.preserveTransparency = op.v[3] != 0;
+        return s->fillPath(i, toToolColor(fillColor(content)), options, op.v[4], op.v[5] != 0, pattern);
+    }
+    case Kind::StrokePath: {
+        CanvasWidget* c = currentCanvas();
+        return c && c->session() == s && s->pathAt(s->activePath()) && canPaint(s) && c->strokePath(s->pathForPainting(s->activePath(), {}), static_cast<Tool>(static_cast<int>(op.v[0])), op.v[1] != 0);
+    }
+    case Kind::SelectSnapshot:
+    case Kind::DeleteSnapshot: {
+        for (int i = 0; i < s->history().snapshotCount(); ++i)
+            if (s->history().snapshotName(i) == op.text) return op.kind == Kind::SelectSnapshot ? s->selectSnapshot(i) : s->deleteSnapshot(i);
+        return false;
+    }
+    case Kind::DeleteState: return s->deleteHistoryFrom(s->history().index() + static_cast<int>(op.v[0]));
     case Kind::Lock:
         if (active < 0 || d.layer(active).background) return false;
         s->setSelectedLocks(static_cast<uint8_t>(op.v[0]), static_cast<uint8_t>(op.v[1]));
@@ -11659,7 +11938,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         for (qsizetype k = 0; k + 1 < parts.size(); k += 2)
             points.push_back({static_cast<float>(length(parts[k].toDouble(), op.v[1], d.width())), static_cast<float>(length(parts[k + 1].toDouble(), op.v[1], d.height()))});
         if (points.size() < 3) return false;
-        const img::Mask shape = img::Mask::polygon(d.width(), d.height(), points, op.v[2] != 0);
+        const img::Mask shape = soft(img::Mask::polygon(d.width(), d.height(), points, op.v[2] != 0), op.v[3]);
         if (static_cast<int>(op.v[0]) == Op::Replace) s->selectMask(shape, tr("Lasso polygonal"));
         else s->combineSelection(shape, combine(op.v[0]), tr("Lasso polygonal"));
         return true;
@@ -11667,7 +11946,8 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Wand: {
         const QPoint at(static_cast<int>(std::floor(length(op.v[0], op.v[2], d.width()))), static_cast<int>(std::floor(length(op.v[1], op.v[2], d.height()))));
         if (!s->docRect().contains(at)) return false;
-        return s->magicWand(at, tools_.wand.sampleSize, qRound(op.v[3]), tools_.wand.contiguous, op.v[4] != 0, tools_.wand.allLayers, img::Mask::Op::Replace);
+        const int flags = static_cast<int>(op.v[5]);
+        return s->magicWand(at, tools_.wand.sampleSize, qRound(op.v[3]), flags ? !(flags & Op::AnyPlace) : tools_.wand.contiguous, op.v[4] != 0, flags ? (flags & Op::AllLayers) != 0 : tools_.wand.allLayers, combine(flags & 3));
     }
     case Kind::Grow:
         if (!d.hasSelection()) return false;
@@ -11802,6 +12082,25 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         o.from = toToolColor(tools_.foreground);
         o.to = toToolColor(tools_.background);
         o.stops = classic.gradientStops(false, img::linearLight(d.color.format));
+        if (!op.text.empty()) { // enregistré avec ses couleurs, comme l'outil les pose
+            const auto look = img::atn::gradientLook(op);
+            if (!look) return false;
+            const bool light = img::linearLight(d.color.format);
+            GradientSettings& g = classic.gradient;
+            g.preset = img::fillGradientPreset(look->fill);
+            g.method = look->fill.method;
+            g.transparency = look->transparency;
+            img::GradientPreset preset = g.preset;
+            preset.smoothness = 1;
+            const std::array<float, 3> none{};
+            const bool gray = d.color.format.mode == img::ColorMode::Grayscale && (d.color.format.sample == img::SampleType::U8 || d.color.format.sample == img::SampleType::U16) && !s->grayTarget() && !s->inQuickMask();
+            if (s->grayTarget() || s->inQuickMask() || !img::setLinearToolGradient(o, d.color.format, preset, none, none, g.method, g.transparency)) o.stops = classic.gradientStops(gray, light);
+            o.fill.opacity = static_cast<float>(look->opacity) / 100.0f;
+            o.fill.mode = usableMode(static_cast<img::BlendMode>(look->mode), s->targetHasTransparency(), true);
+            if (const auto greyed = img::greyedLayerModes(d.color.format); std::ranges::find(greyed, o.fill.mode) != greyed.end()) o.fill.mode = img::BlendMode::Normal;
+            if (s->editingMask() && s->alphaTarget() < 0 && !s->inQuickMask())
+                if (auto mask = img::maskToolGradient(preset, none, none, g.method, g.classic, o.fill.mode == img::BlendMode::Normal, d.color)) o.stops = std::move(*mask);
+        }
         o.dither = look & 1;
         o.reverse = look & 2;
         return s->gradient(from, to, o);
@@ -11853,12 +12152,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         if (op.v[1] >= 0) {
             const auto mode = static_cast<img::BlendMode>(static_cast<int>(op.v[1]));
             if (mode == img::BlendMode::PassThrough && !d.layer(active).group) return false;
-            s->setLayerBlend(active, mode);
+            s->setSelectedBlend(mode);
         }
         if (op.v[0] >= 0) {
-            const uint8_t before = d.layer(active).opacity;
-            s->setLayerOpacity(active, qRound(op.v[0]));
-            if (d.layer(active).opacity != before) s->commitLayerOpacity();
+            const auto was = levels(true);
+            s->setSelectedOpacity(qRound(op.v[0]));
+            if (levels(true) != was) s->commitLayerOpacity();
         }
         return true;
     }
@@ -11871,10 +12170,12 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         s->commit(k ? tr(k->name) : tr("Réglage"));
         return true;
     }
-    case Kind::ShowLayer:
-        if (active < 0) return false;
-        s->setLayerVisible(active, op.v[0] != 0);
+    case Kind::ShowLayer: {
+        const int i = op.text.empty() ? active : layerNamed(op.text, op.v[1]);
+        if (i < 0) return false;
+        s->setLayerVisible(i, op.v[0] != 0);
         return true;
+    }
     case Kind::SelectLayer: {
         // Les lignes du panneau Calques, de haut en bas ; un groupe fermé compte pour une seule (PhotoCraft layer_nav_cmds)
         std::vector<int> rows;
@@ -11893,8 +12194,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         int to = -1;
         switch (static_cast<int>(op.v[0])) {
         case img::atn::Op::Named:
-            for (int i = d.layerCount() - 1; i >= 0 && to < 0; --i)
-                if (d.layer(i).name == op.text) to = i;
+            to = layerNamed(op.text, op.v[2]);
             break;
         case img::atn::Op::Front: to = rows.front(); break;
         case img::atn::Op::Back: to = rows.back(); break;
@@ -11904,6 +12204,10 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         default: break;
         }
         if (to < 0) return false;
+        if (op.v[1] == 3) { // retiré de la sélection
+            if (d.isSelected(to) && d.selectedLayers().size() > 1) s->toggleLayerSelected(to);
+            return true;
+        }
         if (op.v[1] != 0 && active >= 0) { // ajouté à la sélection, seul ou avec les calques entre les deux
             std::vector<int> picked = d.selectedLayers();
             const auto a = std::ranges::find(rows, active), b = std::ranges::find(rows, to);
@@ -11920,12 +12224,7 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
     case Kind::Fill: {
         if (!currentCanvas() || currentCanvas()->isStroking() || !canPaint(s)) return false;
         const char content = static_cast<char>(op.v[0]);
-        const QColor color = content == 'b'   ? tools_.background
-                             : content == 'w' ? QColor(Qt::white)
-                             : content == 'k' ? QColor(Qt::black)
-                             : content == 'g' ? QColor(128, 128, 128)
-                             : content == 'c' ? opColor(op.text).value_or(tools_.foreground)
-                                              : tools_.foreground;
+        const QColor color = fillColor(content);
         // Un motif sans nom : le motif courant, le dernier défini
         const img::Pattern* pattern = content != 'p' ? nullptr : op.text.empty() ? &tools_.pattern : PatternLibrary::instance().find(op.text);
         if (content == 'p' && !pattern) return false;
@@ -11944,8 +12243,9 @@ bool MainWindow::playPhotoshopOp(const img::atn::Op& op)
         const int top = at(1, d.height()), left = at(2, d.width()), bottom = at(3, d.height()), right = at(4, d.width());
         if (right <= left || bottom <= top) return false;
         const int shape = static_cast<int>(op.v[0]) % 10, how = static_cast<int>(op.v[0]) / 10;
-        const img::Mask mask = shape ? img::Mask::ellipse(d.width(), d.height(), static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), shape == 1)
-                                     : img::Mask::rect(d.width(), d.height(), {left, top, right - left, bottom - top});
+        const img::Mask mask = soft(shape ? img::Mask::ellipse(d.width(), d.height(), static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom), shape == 1)
+                                     : img::Mask::rect(d.width(), d.height(), {left, top, right - left, bottom - top}),
+                                    QString::fromStdString(op.text).toDouble());
         const QString label = shape ? tr("Sélection elliptique") : tr("Sélection rectangulaire");
         if (how == Op::Replace) s->selectMask(mask, label);
         else s->combineSelection(mask, combine(how), label);
@@ -11969,6 +12269,12 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
         }
     }
     if (step.values.empty() || !step.values[0].starts_with("x:")) return std::nullopt;
+    if (step.values[0] == img::atn::kGroupAndContents || step.values[0] == img::atn::kGroupOnly) { // Supprimer un groupe, sans sa question
+        Session* s = idleSession();
+        if (!s || !s->doc().hasActive()) return false;
+        s->removeLayer(step.values[0] == img::atn::kGroupAndContents);
+        return true;
+    }
     if (const auto all = img::atn::ops(step.values); step.command == img::kActionPhotoshopStep || !all.empty()) {
         if (step.dialog && step.command != img::kActionPhotoshopStep) return std::nullopt; // sa boîte s'ouvre
         return !all.empty() && std::ranges::all_of(all, [this](const img::atn::Op& op) { return playPhotoshopOp(op); });

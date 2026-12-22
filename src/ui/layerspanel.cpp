@@ -1,6 +1,7 @@
 #include "preferences.h"
 #include "layerspanel.h"
 
+#include "actionrecorder.h"
 #include "core/smartobject.h"
 #include "core/psd/psddata.h"
 #include "core/frame.h"
@@ -1174,6 +1175,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         const bool alt = QGuiApplication::keyboardModifiers() & Qt::AltModifier, selected = session_->doc().hasSelection();
         using K = Session::MaskKind;
         session_->addMask(selected ? (alt ? K::HideSelection : K::RevealSelection) : (alt ? K::HideAll : K::RevealAll));
+        recorder::command(selected ? (alt ? "layer.layerMask.hideSelection" : "layer.layerMask.revealSelection") : (alt ? "layer.layerMask.hideAll" : "layer.layerMask.revealAll"));
     });
     // Chaque bouton de verrou change un bit de tous les calques sélectionnés, comme Photoshop
     for (size_t k = 0; k < std::size(locks_); ++k)
@@ -1181,10 +1183,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             if (!session_ || !session_->doc().activeLayer()) return;
             const bool board = session_->doc().activeLayer()->artboard.has_value();
             session_->setSelectedLock(kLockBits[k], on);
+            recorder::add({.kind = recorder::Kind::Lock, .v = {double(kLockBits[k]), on ? double(kLockBits[k]) : 0}});
             if (board) emit artboardLockClicked(); // #18158, seulement depuis les boutons du panneau
         });
     connect(link_, &QToolButton::clicked, this, [this] {
-        if (session_) session_->toggleLinkLayers();
+        if (!session_) return;
+        session_->toggleLinkLayers();
+        recorder::command("layer.linkLayers");
     });
     // Un calque déposé sur un bouton : le dupliquer (Alt : par sa boîte), le mettre dans un groupe, le supprimer
     for (QToolButton* b : {add, addGroup, remove}) {
@@ -1198,23 +1203,32 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         // Alt + clic : la boîte Nouveau calque, comme dans Photoshop
         if (QGuiApplication::keyboardModifiers() & Qt::AltModifier) emit newLayerDialog();
-        else session_->addLayer();
+        else {
+            session_->addLayer();
+            recorder::command("layer.new.layer", {img::atn::value({.kind = recorder::Kind::NewLayer, .v = {double(img::BlendMode::Normal), 100}})}, true);
+        }
     });
     connect(addGroup, &QToolButton::clicked, this, [this] {
-        if (session_) session_->newGroup(session_->nextGroupName());
+        if (!session_) return;
+        session_->newGroup(session_->nextGroupName());
+        recorder::command("layer.new.group", {}, true);
     });
     connect(remove, &QToolButton::clicked, this, &LayersPanel::deleteTarget);
     connect(list_, &QListWidget::currentRowChanged, this, [this, layers](int row) {
         if (!session_ || row < 0) return;
         const int i = layerIndexOfRow(row);
         if (i < 0 || i >= session_->doc().layerCount()) return;
+        const auto before = recorder::picked(session_->doc());
         if (layers->pressedSelection.row() == row && session_->doc().isSelected(i))
             session_->setLayerSelection(session_->doc().selectedLayers(), i);
         else session_->setActiveLayer(i);
+        recorder::selection(session_->doc(), before);
     });
     connect(list_, &QListWidget::clicked, this, [this, layers](const QModelIndex& index) {
-        if (session_ && index == layers->pressedSelection && index == list_->currentIndex())
-            session_->setLayerSelection({}, layerIndexOfRow(index.row()));
+        if (!session_ || index != layers->pressedSelection || index != list_->currentIndex()) return;
+        const auto before = recorder::picked(session_->doc());
+        session_->setLayerSelection({}, layerIndexOfRow(index.row()));
+        recorder::selection(session_->doc(), before);
     });
     connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (!session_) return;
@@ -1237,25 +1251,48 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
             return;
         }
         if (const int effect = effects_[static_cast<size_t>(row)]; effect != -1) { // œil d'un effet, ou de tous (« Effets »)
-            session_->setEffectVisible(i, effect == -2 ? -1 : effect, item->data(kVisibleRole).toBool());
+            const bool shown = item->data(kVisibleRole).toBool();
+            if (!session_->setEffectVisible(i, effect == -2 ? -1 : effect, shown)) return;
+            // L'effet par son genre et son rang parmi ceux de ce genre
+            const img::Document& doc = session_->doc();
+            int kind = -1, rank = 0;
+            if (effect >= 0) {
+                const auto& items = doc.layer(i).style->items;
+                kind = static_cast<int>(items[static_cast<size_t>(effect)].kind);
+                for (int k = 0; k < effect; ++k) rank += static_cast<int>(items[static_cast<size_t>(k)].kind) == kind;
+            }
+            recorder::add({.kind = recorder::Kind::EffectVisible, .v = {double(kind), double(rank), double(shown), double(recorder::ordinal(doc, i))}, .text = i == doc.activeOrNone() ? std::string() : doc.layer(i).name});
             return;
         }
         const bool visible = item->data(kVisibleRole).toBool();
         const QString name = item->text();
+        const img::Document& doc = session_->doc();
+        const bool toggled = doc.layer(i).visible != visible;
+        const recorder::Op shown{.kind = recorder::Kind::ShowLayer, .v = {double(visible), double(recorder::ordinal(doc, i))}, .text = doc.layer(i).name};
         session_->setLayerVisible(i, visible);
+        if (toggled) recorder::add(shown);
+        const std::string old = doc.layer(i).name;
+        const auto target = recorder::layer(doc, i);
         session_->renameLayer(i, name);
+        if (doc.layer(i).name == old) return;
+        if (i != doc.activeOrNone()) recorder::add(target);
+        recorder::add({.kind = recorder::Kind::SetLayer, .v = {-1, -1}, .text = doc.layer(i).name});
     });
     // Les déplacements demandés directement au modèle n’ont pas de position de pointeur.
     connect(list_->model(), &QAbstractItemModel::rowsMoved, this, [this](const QModelIndex&, int start, int, const QModelIndex&, int dest) {
         if (session_) dropped(start, dest > start ? dest - 1 : dest);
     });
     connect(blend_, &QComboBox::activated, this, [this](int index) {
-        if (session_) session_->setSelectedBlend(static_cast<img::BlendMode>(blend_->itemData(index).toInt()));
+        if (!session_) return;
+        const int mode = blend_->itemData(index).toInt();
+        session_->setSelectedBlend(static_cast<img::BlendMode>(mode));
+        recorder::add({.kind = recorder::Kind::SetLayer, .v = {-1, double(mode)}});
     });
     connect(opacity_, &QSpinBox::valueChanged, this, [this](int v) {
         if (!session_) return;
         session_->setSelectedOpacity(v);
         opacityCommit_->start();
+        recorder::add({.kind = recorder::Kind::SetLayer, .v = {double(v), -1}}, recorder::Merge::Replace);
     });
     connect(opacityCommit_, &QTimer::timeout, this, [this] {
         if (session_) session_->commitLayerOpacity();
@@ -1267,6 +1304,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent)
         if (!session_) return;
         session_->setSelectedFillOpacity(v);
         fillCommit_->start();
+        recorder::add({.kind = recorder::Kind::LayerFill, .v = {double(v)}}, recorder::Merge::Replace);
     });
     connect(fillCommit_, &QTimer::timeout, this, [this] {
         if (session_) session_->commitLayerFillOpacity();
@@ -1514,7 +1552,9 @@ void LayersPanel::navigate(Step step, bool add)
         break;
     case Step::Below: target = at == rows.end() ? rows.back() : at + 1 == rows.end() ? rows.front() : *(at + 1); break;
     }
+    const auto before = recorder::picked(doc);
     session_->setLayerSelection(add ? doc.selectedLayers() : std::vector<int>{}, target);
+    recorder::selection(doc, before);
 }
 
 bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
@@ -1524,8 +1564,11 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
         if (t == QEvent::Leave) emit layerHovered(-1);
         // Un clic dans l'espace vide sous les calques les désélectionne tous (PhotoCraft)
         if (t == QEvent::MouseButtonPress && session_)
-            if (const auto* m = static_cast<QMouseEvent*>(event); m->button() == Qt::LeftButton && !list_->indexAt(m->position().toPoint()).isValid())
+            if (const auto* m = static_cast<QMouseEvent*>(event); m->button() == Qt::LeftButton && !list_->indexAt(m->position().toPoint()).isValid()) {
+                const auto before = recorder::picked(session_->doc());
                 session_->deselectLayers();
+                recorder::selection(session_->doc(), before);
+            }
         return QWidget::eventFilter(watched, event);
     }
     if (t != QEvent::DragEnter && t != QEvent::DragMove && t != QEvent::Drop) return QWidget::eventFilter(watched, event);
@@ -1564,6 +1607,7 @@ void LayersPanel::deleteTarget()
     }
     if (session_->editingMask()) {
         session_->deleteMask();
+        recorder::command("layer.layerMask.delete");
         return;
     }
     const auto owner = session_;
@@ -1587,14 +1631,21 @@ void LayersPanel::deleteTarget()
         box.exec();
         if (box.clickedButton() != remove) return;
     }
-    if (owner && owner == session_ && owner->doc().activeLayer() && owner->doc().activeLayer()->uid == uid && owner->doc().selectedLayers() == selection)
+    if (owner && owner == session_ && owner->doc().activeLayer() && owner->doc().activeLayer()->uid == uid && owner->doc().selectedLayers() == selection) {
+        const bool group = owner->doc().activeLayer()->group && selection.size() == 1;
         owner->removeLayer(withContent);
+        recorder::command("layer.delete", group ? std::vector<std::string>{withContent ? img::atn::kGroupAndContents : img::atn::kGroupOnly} : std::vector<std::string>{});
+    }
 }
 
 void LayersPanel::droppedMaskOnTrash(bool alt)
 {
     if (!session_ || !session_->hasMask()) return;
-    if (alt) return session_->deleteMask();
+    if (alt) {
+        session_->deleteMask();
+        recorder::command("layer.layerMask.delete");
+        return;
+    }
     const auto owner = session_;
     const auto uid = owner->doc().activeLayer()->uid;
     const bool canApply = img::canApplyLayerMask(*owner->doc().activeLayer());
@@ -1610,8 +1661,36 @@ void LayersPanel::droppedMaskOnTrash(bool alt)
     box.setDefaultButton(remove);
     box.exec();
     if (!owner || owner != session_ || !owner->hasMask() || owner->doc().activeLayer()->uid != uid) return;
-    if (box.clickedButton() == remove) owner->deleteMask();
-    else if (box.clickedButton() == apply && canApply) owner->applyMask();
+    if (box.clickedButton() == remove) {
+        owner->deleteMask();
+        recorder::command("layer.layerMask.delete");
+    } else if (box.clickedButton() == apply && canApply) {
+        owner->applyMask();
+        recorder::command("layer.layerMask.apply");
+    }
+}
+
+// Le geste vise ce calque : il devient actif s'il n'est pas déjà choisi
+void LayersPanel::target(int layer)
+{
+    if (session_->doc().isSelected(layer)) return;
+    const auto before = recorder::picked(session_->doc());
+    session_->setActiveLayer(layer);
+    recorder::selection(session_->doc(), before);
+}
+
+// L'ordre des calques, enregistré par le rang de Photoshop quand il suffit, sinon par le calque du dessous (before : la pile
+// avant le geste)
+static void recordOrder(const img::Document& before, const img::Document& after, int ref, bool into, int depth, bool copy)
+{
+    const auto blocks = after.selectedBlocks();
+    if (!copy && blocks.size() == 1 && before.selectedBlocks().size() == 1) {
+        const int at = after.subtreeStart(blocks[0]);
+        const int rank = img::atn::moveRank(before, before.selectedBlocks()[0], {at, after.depth(blocks[0])});
+        if (rank >= 0) return recorder::add({.kind = recorder::Kind::MoveTo, .v = {double(rank)}});
+    }
+    recorder::add({.kind = recorder::Kind::Reorder, .v = {ref < 0 ? 0 : double(recorder::ordinal(before, ref)), double(into), double(depth), double(copy)},
+                   .text = ref < 0 ? std::string() : before.layer(ref).name});
 }
 
 void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
@@ -1619,11 +1698,19 @@ void LayersPanel::droppedOnButton(int row, const QString& button, bool alt)
     rebuild();
     const int i = session_ ? layerIndexOfRow(row) : -1;
     if (i < 0) return;
-    if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
-    if (button == QLatin1String("newGroupButton")) session_->groupSelected(session_->nextGroupName());
-    else if (button == QLatin1String("deleteLayerButton")) session_->removeLayer(true);
-    else if (alt) emit duplicateDialogRequested();
-    else session_->duplicateLayer();
+    target(i);
+    if (button == QLatin1String("newGroupButton")) {
+        session_->groupSelected(session_->nextGroupName());
+        recorder::command("layer.groupLayers");
+    } else if (button == QLatin1String("deleteLayerButton")) {
+        const bool group = session_->activeIsGroup() && session_->doc().selectedLayers().size() == 1;
+        session_->removeLayer(true);
+        recorder::command("layer.delete", group ? std::vector<std::string>{img::atn::kGroupAndContents} : std::vector<std::string>{});
+    } else if (alt) emit duplicateDialogRequested();
+    else {
+        session_->duplicateLayer();
+        recorder::add({.kind = recorder::Kind::DuplicateLayer});
+    }
 }
 
 // Le repère et le dépôt utilisent la même destination. La pile est numérotée du bas vers le haut,
@@ -1697,8 +1784,11 @@ bool LayersPanel::dropLayers(int row, QPoint pos, bool copy)
     const DropTarget target = dropTarget(pos);
     const int layer = layerIndexOfRow(row);
     if (target.mark.isEmpty() || layer < 0 || layer >= session_->doc().layerCount() || effects_[static_cast<size_t>(row)] != -1) return false;
-    if (!session_->doc().isSelected(layer)) session_->setActiveLayer(layer);
-    return session_->moveSelectedBlocks(target.ref, target.into, target.depth, copy);
+    this->target(layer);
+    const std::optional<img::Document> before = recorder::on() ? std::optional(session_->doc()) : std::nullopt;
+    if (!session_->moveSelectedBlocks(target.ref, target.into, target.depth, copy)) return false;
+    if (before) recordOrder(*before, session_->doc(), target.ref, target.into, target.depth, copy);
+    return true;
 }
 
 // Entre deux lignes : juste sous un groupe ouvert, entrer en haut de ce groupe ; sinon se placer
@@ -1726,7 +1816,11 @@ void LayersPanel::dropped(int start, int toRow)
     // Plusieurs calques sélectionnés glissés ensemble, ou Alt + glisser : leurs copies (règles de PhotoCraft)
     const bool copy = QGuiApplication::keyboardModifiers() & Qt::AltModifier;
     if (copy || (doc.isSelected(i) && doc.selectedBlocks().size() > 1)) {
-        if (!doc.isSelected(i)) session_->setActiveLayer(i);
+        target(i);
+        const std::optional<img::Document> before = recorder::on() ? std::optional(doc) : std::nullopt;
+        const auto place = [&](int ref, bool into, int depth) {
+            if (session_->moveSelectedBlocks(ref, into, depth, copy) && before) recordOrder(*before, doc, ref, into, depth, copy);
+        };
         const std::vector<int> blocks = session_->doc().selectedBlocks();
         const auto inMoved = [&](int k) {
             if (copy) return false; // les originaux restent : toute place compte
@@ -1738,9 +1832,9 @@ void LayersPanel::dropped(int start, int toRow)
         while (a >= 0 && inMoved(rows[static_cast<size_t>(a)])) --a;
         while (b < static_cast<int>(rows.size()) && inMoved(rows[static_cast<size_t>(b)])) ++b;
         const int up = a >= 0 ? rows[static_cast<size_t>(a)] : -1, down = b < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(b)] : -1;
-        if (up >= 0 && doc.isGroup(up) && doc.layers()[static_cast<size_t>(up)].expanded) session_->moveSelectedBlocks(up, true, doc.depth(up) + 1, copy);
-        else if (down >= 0) session_->moveSelectedBlocks(down, false, doc.depth(down), copy);
-        else session_->moveSelectedBlocks(-1, false, 0, copy);
+        if (up >= 0 && doc.isGroup(up) && doc.layers()[static_cast<size_t>(up)].expanded) place(up, true, doc.depth(up) + 1);
+        else if (down >= 0) place(down, false, doc.depth(down));
+        else place(-1, false, 0);
         return;
     }
     const int above = toRow > 0 ? rows[static_cast<size_t>(toRow - 1)] : -1;
@@ -1758,7 +1852,15 @@ void LayersPanel::dropped(int start, int toRow)
         rebuild();
         return;
     }
+    const std::optional<img::Document> before = recorder::on() ? std::optional(doc) : std::nullopt;
+    const uint64_t state = session_->history().stateId(session_->history().index());
+    if (i != doc.activeOrNone()) target(i);
     session_->moveLayerBlock(i, pos > i ? pos - count : pos, depth);
+    if (!before || session_->history().stateId(session_->history().index()) == state) return;
+    const bool into = above >= 0 && doc.layerCount() > 0 && pos == above && before->isGroup(above);
+    img::Document was = *before;
+    was.setActive(i);
+    recordOrder(was, doc, into ? above : below, into, depth, false);
 }
 
 void LayersPanel::editActiveName()
@@ -2060,7 +2162,9 @@ void LayersPanel::addColorItems(QMenu* menu)
         a->setObjectName(QStringLiteral("layerColor%1").arg(c));
         // La couleur va à tous les calques sélectionnés
         connect(a, &QAction::triggered, this, [this, c] {
-            if (session_) session_->setLayerColor(c);
+            if (!session_) return;
+            session_->setLayerColor(c);
+            recorder::add({.kind = recorder::Kind::LayerColor, .v = {double(c)}});
         });
     }
 }
@@ -2082,10 +2186,14 @@ void LayersPanel::clicked(int row, Click what)
     const int i = layerIndexOfRow(row);
     if (what == Click::SelectPixels || what == Click::SelectMask) {
         session_->selectFromLayer(i, what == Click::SelectMask);
+        const img::Document& doc = session_->doc();
+        const bool own = i == doc.activeOrNone();
+        recorder::add({.kind = recorder::Kind::LoadChannel, .v = {recorder::Op::Replace, double(what == Click::SelectMask ? recorder::Op::LayerMask : recorder::Op::Transparency), own ? 0 : double(recorder::ordinal(doc, i))},
+                       .text = own ? std::string() : doc.layer(i).name});
         return;
     }
     if (what == Click::ColorMenu) {
-        if (!session_->doc().isSelected(i)) session_->setActiveLayer(i);
+        target(i);
         QMenu menu(this);
         addColorItems(&menu);
         menu_ = &menu;
@@ -2097,11 +2205,14 @@ void LayersPanel::clicked(int row, Click what)
     if (what == Click::Unlock) { // directement « Calque 0 », sans boîte de dialogue
         session_->setActiveLayer(i);
         session_->layerFromBackground(tr("Calque 0"));
+        recorder::command("layer.new.layerFromBackground", {"l:" + tr("Calque 0").toStdString()}, true);
         return;
     }
     if (what == Click::ToggleClip) {
+        target(i);
         session_->setActiveLayer(i);
         session_->toggleClipping();
+        recorder::command("layer.createClippingMask", {session_->doc().layer(i).clipped ? img::atn::kClippingOn : img::atn::kClippingOff});
         return;
     }
     if (what == Click::EditText) {
@@ -2124,6 +2235,9 @@ void LayersPanel::clicked(int row, Click what)
         if (const auto l = askNewLayer(this, tr("Calque 0"), 0, session_->doc().color.format)) {
             session_->layerFromBackground(l->name, l->mode, l->opacity);
             session_->amendLayerColor(l->color);
+            recorder::command("layer.new.layerFromBackground", {"l:" + l->name.toStdString()}, true);
+            if (l->mode != img::BlendMode::Normal || l->opacity != 100) recorder::add({.kind = recorder::Kind::SetLayer, .v = {double(l->opacity), double(l->mode)}});
+            if (l->color != 0) recorder::add({.kind = recorder::Kind::LayerColor, .v = {double(l->color)}});
         }
         return;
     }
@@ -2143,6 +2257,7 @@ void LayersPanel::clicked(int row, Click what)
         return;
     }
     if (what == Click::Style) {
+        target(i);
         session_->setActiveLayer(i);
         const int effect = effects_[static_cast<size_t>(row)];
         const img::Layer& l = session_->doc().layer(i);
@@ -2164,26 +2279,40 @@ void LayersPanel::clicked(int row, Click what)
         return;
     }
     if (what == Click::Toggle) {
+        const auto before = recorder::picked(session_->doc());
         session_->toggleLayerSelected(i);
+        recorder::selection(session_->doc(), before);
         return;
     }
     if (what == Click::Range) {
+        const auto before = recorder::picked(session_->doc());
         session_->selectLayerRange(i, rows_);
+        recorder::selection(session_->doc(), before);
         return;
     }
+    const auto before = recorder::picked(session_->doc());
     session_->setActiveLayer(i);
+    recorder::selection(session_->doc(), before);
     const img::Layer& l = session_->doc().layer(i);
+    const bool masked = session_->editingMask();
     switch (what) {
     case Click::LayerThumb:
     case Click::MaskThumb:
         session_->setEditingMask(what == Click::MaskThumb);
+        if (session_->editingMask() != masked) recorder::add({.kind = recorder::Kind::TargetMask, .v = {double(!masked)}});
         emit thumbnailClicked(i, what == Click::MaskThumb);
         break;
     // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
     case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;
     case Click::MaskOverlay: session_->setMaskView(session_->maskView() == 2 ? 0 : 2); break;
-    case Click::MaskToggle: session_->setMaskEnabled(!(l.mask && l.mask->enabled)); break;
-    case Click::Link: session_->setMaskLinked(!(l.mask && l.mask->linked)); break;
+    case Click::MaskToggle:
+        session_->setMaskEnabled(!(l.mask && l.mask->enabled));
+        recorder::command("layer.layerMask.enabled");
+        break;
+    case Click::Link:
+        session_->setMaskLinked(!(l.mask && l.mask->linked));
+        recorder::command("layer.layerMask.linked");
+        break;
     default: break;
     }
 }

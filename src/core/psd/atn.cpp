@@ -264,13 +264,37 @@ Value classRef(const char* classId)
     w.u32(1);
     w.tag("Clss");
     writeUnicode(w, "", true);
-    w.u32(0);
-    w.tag(classId);
+    const std::string id = classId;
+    w.u32(id.size() == 4 ? 0 : static_cast<uint32_t>(id.size()));
+    w.tag(id);
     Value v;
     v.type = Value::Type::Reference;
     v.raw = std::move(w.out);
     return v;
 }
+
+// Une référence, de l'élément visé vers ce qui le contient
+Value reference(const Refs& refs)
+{
+    Writer w;
+    w.u32(static_cast<uint32_t>(refs.size()));
+    const auto id = [&w](const std::string& s) { w.u32(s.size() == 4 ? 0 : static_cast<uint32_t>(s.size())), w.tag(s); };
+    for (const Ref& r : refs) {
+        w.tag(r.kind);
+        writeUnicode(w, "", true);
+        id(r.classId);
+        if (r.kind == "Enmr") id(r.type), id(r.value);
+        else if (r.kind == "prop") id(r.value);
+        else if (r.kind == "name") writeUnicode(w, r.value, true);
+        else if (r.kind != "Clss") w.u32(r.number);
+    }
+    Value v;
+    v.type = Value::Type::Reference;
+    v.raw = std::move(w.out);
+    return v;
+}
+Value propRef(const char* classId, const char* property) { return reference({{"prop", classId, "", property}}); }
+Value nameRef(const char* classId, const std::string& name) { return reference({{"name", classId, "", name}}); }
 
 bool is(const std::optional<Ref>& r, std::string_view classId, std::string_view value = "Trgt")
 {
@@ -361,7 +385,7 @@ constexpr std::pair<const char*, const char*> kNames[] = {
     {"Fl  ", "fill"}, {"copy", "copyEvent"}, {"Lnk ", "link"}, {"Grdn", "gradientClassEvent"}, {"Hd  ", "hide"}, {"Shw ", "show"}, {"Exch", "exchange"},
     {"Add ", "add"}, {"Sbtr", "subtract"}, {"Intr", "intersect"}, {"AddT", "addTo"}, {"SbtF", "subtractFrom"}, {"IntW", "intersectWith"}, {"IntW", "interfaceWhite"},
     {"Crop", "crop"}, {"Trnf", "transform"}, {"Ply ", "play"}, {"Strk", "stroke"}, {"Fade", "fade"}, {"Cls ", "close"}, {"Cler", "clearEvent"},
-    {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"},
+    {"GdMp", "gradientMapEvent"}, {"MrgV", "mergeVisible"}, {"Grow", "grow"}, {"Dslc", "deselect"},
 };
 
 std::string codeOf(const Item& it)
@@ -962,16 +986,21 @@ Mapped shapeStep(const Descriptor& d, int combine)
     if (!to || !isSelection(refOf(d, "null"))) return {};
     if (const Value* anti = d.get("AntA"); anti && anti->type != Value::Type::Boolean) return {};
     const bool antialias = d.flag("AntA", true);
+    double feather = 0; // « Contour progressif » de la barre d'options
+    if (const Value* f = d.get("Fthr")) {
+        if (f->type != Value::Type::Unit || f->text != "#Pxl" || !(f->number >= 0 && f->number <= 1000)) return {};
+        feather = f->number;
+    }
     if (to->classId == "Rctn" || to->classId == "Elps") {
         int unit = 0;
         const auto v = lengths(*to, {"Top ", "Left", "Btom", "Rght"}, unit);
-        if (!v || !only(*to, {"Top ", "Left", "Btom", "Rght"}) || !only(d, {"null", "T   ", "AntA"})) return {};
+        if (!v || !only(*to, {"Top ", "Left", "Btom", "Rght"}) || !only(d, {"null", "T   ", "AntA", "Fthr"})) return {};
         const int shape = to->classId == "Rctn" ? 0 : antialias ? 1 : 2;
-        return playable({.kind = Op::Kind::Select, .v = {double(shape + 10 * combine), (*v)[0], (*v)[1], (*v)[2], (*v)[3], double(unit)}});
+        return playable({.kind = Op::Kind::Select, .v = {double(shape + 10 * combine), (*v)[0], (*v)[1], (*v)[2], (*v)[3], double(unit)}, .text = feather > 0 ? numberText(feather) : std::string()});
     }
-    if (to->classId == "Plgn" && only(*to, {"Pts "}) && only(d, {"null", "T   ", "AntA"})) {
+    if (to->classId == "Plgn" && only(*to, {"Pts "}) && only(d, {"null", "T   ", "AntA", "Fthr"})) {
         const Value* pts = to->get("Pts ");
-        Op o{.kind = Op::Kind::Polygon, .v = {double(combine), 0, double(antialias)}};
+        Op o{.kind = Op::Kind::Polygon, .v = {double(combine), 0, double(antialias), feather}};
         size_t count = 0;
         int unit = -1;
         const auto add = [&](double x, double y) { o.text += (count++ ? ";" : "") + numberText(x) + ";" + numberText(y); };
@@ -996,12 +1025,16 @@ Mapped shapeStep(const Descriptor& d, int combine)
         o.v[1] = unit;
         return playable(o);
     }
-    if (to->classId == "Pnt " && combine == Op::Replace && only(*to, {"Hrzn", "Vrtc"}) && only(d, {"null", "T   ", "Tlrn", "AntA"})) {
+    if (to->classId == "Pnt " && only(*to, {"Hrzn", "Vrtc"}) && only(d, {"null", "T   ", "Tlrn", "AntA", "Cntg", "Mrgd"})) {
         int unit = 0;
         const auto v = lengths(*to, {"Hrzn", "Vrtc"}, unit);
         const double tolerance = num(d, "Tlrn", 32);
         if (!v || !(tolerance >= 0 && tolerance <= 255)) return {};
-        return playable({.kind = Op::Kind::Wand, .v = {(*v)[0], (*v)[1], double(unit), tolerance, double(antialias)}});
+        for (const char* key : {"Cntg", "Mrgd"})
+            if (const Value* b = d.get(key); b && b->type != Value::Type::Boolean) return {};
+        const bool told = combine != Op::Replace || d.get("Cntg") || d.get("Mrgd");
+        const int flags = told ? Op::Recorded | combine | (d.flag("Cntg", true) ? 0 : Op::AnyPlace) | (d.flag("Mrgd", false) ? Op::AllLayers : 0) : 0;
+        return playable({.kind = Op::Kind::Wand, .v = {(*v)[0], (*v)[1], double(unit), tolerance, double(antialias), double(flags)}});
     }
     return {};
 }
@@ -1239,7 +1272,94 @@ Mapped makeStep(const Descriptor& d)
     }
     if (r->classId == "TxLr" && with && only(d, {"null", "Usng"}) && readableText(*with)) return playable({.kind = Op::Kind::NewText, .text = packed(*with)});
     if (r->classId == "Path" && only(d, {"null", "From"}) && is(refOf(d, "From"), "TxLr")) return {stepOf("type.createWorkPath")};
+    if (r->classId == "Path" && only(d, {"null", "Nm  "})) return playable({.kind = Op::Kind::NewPath, .text = d.text("Nm  ").value_or("")});
+    if (r->classId == "Path" && only(d, {"null", "From", "Nm  "}) && isProp(refOf(d, "From"), "Path", "WrPt")) return playable({.kind = Op::Kind::SavePath, .text = d.text("Nm  ").value_or("")});
+    if (r->classId == "Path" && only(d, {"null", "From", "Tlrn"}) && isSelection(refOf(d, "From"))) {
+        const Value* t = d.get("Tlrn");
+        if (!t || t->type != Value::Type::Unit || t->text != "#Pxl" || !(t->number >= 0.5 && t->number <= 10)) return {};
+        return playable({.kind = Op::Kind::WorkPath, .v = {t->number}});
+    }
     return {};
+}
+
+// « T    » d'une affectation du tracé de travail : ses composants, chacun rempli en pair-impair (mesuré par PhotoCraft,
+// steps_path.rs)
+constexpr size_t kMaxKnots = 4096;
+std::optional<Path> pathFromList(const Descriptor& d)
+{
+    const auto* components = d.list("T   ");
+    if (!components || components->empty() || components->size() > kMaxKnots) return std::nullopt;
+    const auto point = [](const Value* v) -> std::optional<PathPoint> {
+        const Descriptor* p = v ? v->desc() : nullptr;
+        int unit = 0;
+        const auto at = p && p->classId == "Pnt " && only(*p, {"Hrzn", "Vrtc"}) ? lengths(*p, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        return at && unit == Op::Pixels ? std::optional(PathPoint{(*at)[0], (*at)[1]}) : std::nullopt;
+    };
+    Path out;
+    out.rule = FillRule::EvenOdd;
+    size_t knots = 0;
+    for (const Value& v : *components) {
+        const Descriptor* c = v.desc();
+        const std::string how = c ? c->enumValue("shapeOperation") : std::string();
+        const auto* subs = c && c->classId == "PaCm" && only(*c, {"shapeOperation", "SbpL"}) ? c->list("SbpL") : nullptr;
+        if (!subs || subs->empty() || (how != "Add " && how != "Sbtr" && how != "xor") || (out.subpaths.empty() && how != "Add ")) return std::nullopt;
+        for (size_t i = 0; i < subs->size(); ++i) {
+            const Descriptor* sub = (*subs)[i].desc();
+            const auto* points = sub && sub->classId == "Sbpl" && only(*sub, {"Clsp", "Pts "}) ? sub->list("Pts ") : nullptr;
+            const Value* closed = sub ? sub->get("Clsp") : nullptr;
+            if (!points || !closed || closed->type != Value::Type::Boolean || (knots += points->size() + 1) > 2 * kMaxKnots) return std::nullopt;
+            Subpath s{closed->number != 0, {}, i ? PathOp::Join : how == "Add " ? PathOp::Combine : how == "Sbtr" ? PathOp::Subtract : PathOp::Exclude};
+            for (const Value& k : *points) {
+                const Descriptor* p = k.desc();
+                const auto anchor = p && p->classId == "Pthp" && only(*p, {"Anch", "Fwd ", "Bwd ", "Smoo"}) ? point(p->get("Anch")) : std::nullopt;
+                if (!anchor) return std::nullopt;
+                Knot knot = Knot::corner(anchor->x, anchor->y);
+                if (p->get("Fwd ") || p->get("Bwd ") || p->get("Smoo")) {
+                    const auto out = point(p->get("Fwd ")), in = point(p->get("Bwd "));
+                    if (!out || !in) return std::nullopt;
+                    knot = {*anchor, *in, *out, p->flag("Smoo", false)};
+                }
+                s.knots.push_back(knot);
+            }
+            out.subpaths.push_back(std::move(s));
+        }
+    }
+    return out;
+}
+
+Descriptor listFromPath(const Path& p)
+{
+    const auto point = [](const PathPoint& a) { return Value::obj(std::move(Descriptor("Pnt ").with("Hrzn", Value::unit("#Pxl", a.x)).with("Vrtc", Value::unit("#Pxl", a.y)))); };
+    std::vector<Value> components;
+    for (const auto& [from, to] : p.components()) {
+        std::vector<Value> subs;
+        for (size_t i = from; i < to; ++i) {
+            std::vector<Value> points;
+            for (const Knot& k : p.subpaths[i].knots) {
+                Descriptor d("Pthp");
+                d.with("Anch", point(k.anchor));
+                if (k.in != k.anchor || k.out != k.anchor || k.smooth) d.with("Fwd ", point(k.out)).with("Bwd ", point(k.in)).with("Smoo", Value::boolean(k.smooth));
+                points.push_back(Value::obj(std::move(d)));
+            }
+            subs.push_back(Value::obj(std::move(Descriptor("Sbpl").with("Clsp", Value::boolean(p.subpaths[i].closed)).with("Pts ", Value::listOf(std::move(points))))));
+        }
+        const PathOp op = p.subpaths[from].op;
+        const char* how = op == PathOp::Subtract ? "Sbtr" : op == PathOp::Exclude ? "xor" : op == PathOp::Intersect ? "Intr" : "Add ";
+        components.push_back(Value::obj(std::move(Descriptor("PaCm").with("shapeOperation", Value::enumeration("shapeOperation", how)).with("SbpL", Value::listOf(std::move(subs))))));
+    }
+    return std::move(Descriptor().with("T   ", Value::listOf(std::move(components))));
+}
+
+// Le tracé choisi, chargé comme sélection
+Mapped pathSelection(const Descriptor& d, int combine)
+{
+    double feather = 0;
+    if (const Value* f = d.get("Fthr")) {
+        if (f->type != Value::Type::Unit || f->text != "#Pxl" || !(f->number >= 0 && f->number <= 1000)) return {};
+        feather = f->number;
+    }
+    if (!only(d, {"null", "T   ", "From", "With", "AntA", "Fthr", "Vrsn", "vectorMaskParams"})) return {};
+    return playable({.kind = Op::Kind::PathSelection, .v = {double(combine), feather, double(d.flag("AntA", true))}});
 }
 
 Mapped setStep(const Descriptor& d)
@@ -1252,7 +1372,16 @@ Mapped setStep(const Descriptor& d)
         return o && only(d, {"null", "T   "}) ? playable(*o) : Mapped{};
     }
     if (isSelection(r) && to) return shapeStep(d, Op::Replace);
+    if (isSelection(r) && is(refOf(d, "T   "), "Path")) return pathSelection(d, Op::Replace);
     if (!only(d, {"null", "T   "})) return {};
+    if (isProp(r, "Path", "WrPt")) { // Insérer des tracés
+        const auto shape = pathFromList(d);
+        return shape ? playable(pathOp(*shape)) : Mapped{};
+    }
+    if (is(r, "Path")) {
+        const auto name = d.text("T   ");
+        return name && !name->empty() ? playable({.kind = Op::Kind::RenamePath, .text = *name}) : Mapped{};
+    }
     if (isSelection(r) && !refsOf(d, "T   ").empty()) {
         const auto o = channelSource(refsOf(d, "T   "));
         return o ? playable(*o) : Mapped{};
@@ -1311,7 +1440,7 @@ Mapped setStep(const Descriptor& d)
             }
             return all.empty() ? Mapped{} : playable(all);
         }
-        if (!only(*to, {"Nm  ", "Opct", "Md  ", "fillOpacity", "layerLocking", "PrsT", "Lefx"}) || mode < -1 || !std::isfinite(opacity) || opacity > 100) return {};
+        if (!only(*to, {"Nm  ", "Opct", "Md  ", "fillOpacity", "layerLocking", "PrsT", "Lefx", "Clr "}) || mode < -1 || !std::isfinite(opacity) || opacity > 100) return {};
         std::vector<Op> all;
         if (mode >= 0 || opacity >= 0 || !name.empty()) all.push_back({.kind = Op::Kind::SetLayer, .v = {opacity, double(mode)}, .text = name});
         if (to->get("fillOpacity")) {
@@ -1325,6 +1454,11 @@ Mapped setStep(const Descriptor& d)
             const auto style = fx->desc() && !scaleOnly ? styleOp(*fx->desc()) : std::nullopt;
             if (style) all.push_back(*style);
             else if (!scaleOnly) return {};
+        }
+        if (to->get("Clr ")) {
+            const auto at = std::ranges::find(kLabels, to->enumValue("Clr "), [](const char* c) { return std::string_view(c); });
+            if (at == std::end(kLabels)) return {};
+            all.push_back({.kind = Op::Kind::LayerColor, .v = {double(at - std::begin(kLabels))}});
         }
         // Les verrous en dernier : « Tout verrouiller » refuse la suite
         if (const Value* locks = to->get("layerLocking"); locks || to->get("PrsT")) {
@@ -1595,6 +1729,7 @@ Mapped map(const Item& it)
     if (const int combine = combineOf(code); combine != Op::Replace) {
         if (code == "AddT" || code == "SbtF" || code == "IntW") return shapeStep(d, combine);
         const char* other = code == "Add " ? "T   " : code == "Sbtr" ? "From" : "With";
+        if (is(refOf(d, "null"), "Path") && isSelection(refOf(d, other))) return pathSelection(d, combine);
         auto o = channelSource(refsOf(d, "null"));
         if (!o || !isSelection(refOf(d, other)) || !only(d, {"null", other})) return {};
         o->v[0] = combine;
@@ -1619,6 +1754,18 @@ Mapped map(const Item& it)
         int unit = 0, other = 0;
         const auto a = from ? lengths(*from, {"Hrzn", "Vrtc"}, unit) : std::nullopt, b = to ? lengths(*to, {"Hrzn", "Vrtc"}, other) : std::nullopt;
         const auto type = std::ranges::find(types, d.enumValue("Type"), [](const auto& t) { return std::string_view(t.first); });
+        if (const Descriptor* g = d.obj("Grad")) { // ses propres couleurs, un mode et une opacité (PhotoCraft, steps_gradient.rs)
+            const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+            const double opacity = percentOf(d, "Opct", 100);
+            const std::string method = d.enumValue("gradientsInterpolationMethod");
+            if (!only(d, {"From", "T   ", "Type", "Dthr", "UsMs", "Rvrs", "Grad", "Opct", "Md  ", "gradientsInterpolationMethod"}) || !a || !b || unit != other || type == std::end(types) || !plainGradient(d)) return {};
+            if (mode < 0 || mode == static_cast<int>(BlendMode::PassThrough) || !(opacity >= 1) || method.empty()) return {};
+            const std::string look = numberText(opacity) + ";" + std::to_string(mode) + ";" + std::to_string(int(d.flag("UsMs", false))) + ";" + method;
+            Descriptor own;
+            own.with("Grad", Value::obj(*g));
+            return playable({.kind = Op::Kind::Gradient, .v = {(*a)[0], (*a)[1], (*b)[0], (*b)[1], double(unit + 10 * static_cast<int>(type->second)), double(d.flag("Dthr", false) + 2 * d.flag("Rvrs", false))},
+                             .text = joined(look, packed(own))});
+        }
         const auto* stops = d.list("With");
         if (!only(d, {"From", "T   ", "Type", "Dthr", "UsMs", "Rvrs", "With"}) || !a || !b || unit != other || type == std::end(types) || !stops || stops->size() != 2) return {};
         for (size_t k = 0; k < 2; ++k) {
@@ -1748,6 +1895,9 @@ Mapped map(const Item& it)
         if (d.items.empty()) return {stepOf("edit.clear")};
         const auto r = refOf(d, "null");
         if (is(r, "Lyr ") && only(d, {"null"})) return {stepOf("layer.delete")};
+        if (is(r, "Path") && only(d, {"null"})) return playable({.kind = Op::Kind::DeletePath});
+        if (is(r, "HstS") && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteState});
+        if (r && r->kind == "name" && r->classId == "SnpS" && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteSnapshot, .text = r->value});
         if (r && r->kind == "name" && only(d, {"null"}) && (r->classId == "Chnl" || r->classId == "Lyr "))
             return playable({.kind = r->classId == "Chnl" ? Op::Kind::DeleteChannel : Op::Kind::DeleteLayer, .text = r->value});
         if (is(r, "Chnl") && only(d, {"null"})) return playable({.kind = Op::Kind::DeleteChannel}); // la couche, ou le masque, ciblé
@@ -1759,6 +1909,7 @@ Mapped map(const Item& it)
         const std::string name = d.text("Nm  ").value_or("");
         if (isSelection(r)) return only(d, {"null", "Nm  "}) ? playable({.kind = Op::Kind::SaveSelection, .text = name}) : Mapped{};
         if (is(r, "Chnl")) return only(d, {"null", "Nm  "}) ? playable({.kind = Op::Kind::DuplicateChannel, .text = name}) : Mapped{};
+        if (is(r, "Path")) return only(d, {"null", "Nm  "}) ? playable({.kind = Op::Kind::DuplicatePath, .text = name}) : Mapped{};
         if (is(r, "Dcmn") || is(r, "Dcmn", "Frst")) {
             if (!only(d, {"null", "Nm  ", "Mrgd", "DocI"})) return {};
             return {stepOf("image.duplicate", {name.empty() ? "-" : "l:" + name, d.flag("Mrgd", false) ? "b:1" : "b:0"}, true)};
@@ -1776,9 +1927,14 @@ Mapped map(const Item& it)
     }
     if (code == "Mk  ") return makeStep(d);
     if (code == "setd") return setStep(d);
+    if (code == "Dslc" && is(refOf(d, "null"), "Path") && only(d, {"null"})) return playable({.kind = Op::Kind::SelectPath, .v = {1}});
     if (code == "slct") {
         const auto r = refOf(d, "null");
         if (!r) return {};
+        if (only(d, {"null"}) && r->kind == "name" && r->classId == "Path") return playable({.kind = Op::Kind::SelectPath, .text = r->value});
+        if (only(d, {"null"}) && isProp(r, "Path", "WrPt")) return playable({.kind = Op::Kind::SelectPath});
+        if (only(d, {"null"}) && r->kind == "name" && r->classId == "SnpS") return playable({.kind = Op::Kind::SelectSnapshot, .text = r->value});
+        if (is(r, "Chnl", "Msk ") && only(d, {"null", "MkVs"})) return playable({.kind = Op::Kind::TargetMask, .v = {1}});
         if (r->kind == "Enmr" && r->classId == "HstS" && (r->value == "Prvs" || r->value == "Nxt ")) return {stepOf(r->value == "Prvs" ? "edit.undo" : "edit.redo")};
         if (r->classId == "Chnl" && only(d, {"null", "MkVs"})) {
             static constexpr std::tuple<const char*, int, ColorMode> colors[] = {
@@ -1798,8 +1954,8 @@ Mapped map(const Item& it)
             return command ? playable({.kind = Op::Kind::ScreenView, .text = command}) : Mapped{};
         }
         const std::string more = d.enumValue("selectionModifier");
-        if (only(d, {"null", "MkVs", "GrwS", "selectionModifier"}) && !d.flag("MkVs", false) && r->classId == "Lyr " && (more.empty() || more == "addToSelection" || more == "addToSelectionContinuous")) {
-            const double grow = more == "addToSelectionContinuous" ? 2 : !more.empty() || d.flag("GrwS", false) ? 1 : 0;
+        if (only(d, {"null", "MkVs", "GrwS", "selectionModifier"}) && !d.flag("MkVs", false) && r->classId == "Lyr " && (more.empty() || more == "addToSelection" || more == "addToSelectionContinuous" || more == "removeFromSelection")) {
+            const double grow = more == "removeFromSelection" ? 3 : more == "addToSelectionContinuous" ? 2 : !more.empty() || d.flag("GrwS", false) ? 1 : 0;
             if (r->kind == "name") return playable({.kind = Op::Kind::SelectLayer, .v = {Op::Named, grow}, .text = r->value});
             const int pick = r->kind != "Enmr" ? 0 : r->value == "Frnt" ? Op::Front : r->value == "Back" ? Op::Back : r->value == "Frwr" ? Op::Above : r->value == "Bckw" ? Op::Below : 0;
             if (pick) return playable({.kind = Op::Kind::SelectLayer, .v = {double(pick), grow}});
@@ -1868,6 +2024,29 @@ Mapped map(const Item& it)
         if ((!what.empty() && what != "Type") || !only(d, {"null", "What"}) || (d.get("null") && !is(refOf(d, "null"), "Lyr "))) return {};
         return {stepOf(what.empty() ? "layer.rasterize.layer" : "layer.rasterize.type")};
     }
+    if (code == "Fl  " && d.get("From")) { // Pot de peinture
+        int unit = 0;
+        const Descriptor* from = d.obj("From");
+        const auto at = from && only(*from, {"Hrzn", "Vrtc"}) ? lengths(*from, {"Hrzn", "Vrtc"}, unit) : std::nullopt;
+        const std::string what = d.enumValue("Usng");
+        const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+        const double opacity = percentOf(d, "Opct", 100), tolerance = num(d, "Tlrn", 32);
+        const Descriptor* pattern = d.obj("Ptrn");
+        if (!at || !only(d, {"From", "Tlrn", "AntA", "Usng", "Opct", "Md  ", "Cntg", "Mrgd", "Ptrn"}) || (what != "FrgC" && what != "Ptrn") || mode < 0 || !(opacity >= 1) || !(tolerance >= 0 && tolerance <= 255)) return {};
+        const int flags = (d.flag("AntA", false) ? Op::Smooth : 0) | (d.flag("Cntg", true) ? 0 : Op::Scattered) | (d.flag("Mrgd", false) ? Op::Merged : 0) | (what == "Ptrn" ? Op::WithPattern : 0);
+        return playable({.kind = Op::Kind::Bucket, .v = {(*at)[0], (*at)[1], double(unit), tolerance, double(flags), opacity}, .text = joined(std::to_string(mode), pattern ? pattern->text("Nm  ").value_or("") : std::string())});
+    }
+    if (code == "Fl  " && is(refOf(d, "null"), "Path")) { // Fond du tracé
+        const std::string what = d.enumValue("Usng");
+        const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : what == "Clr " ? 'c' : what == "Ptrn" ? 'p' : 0;
+        const int mode = modeOf(d, static_cast<int>(BlendMode::Normal));
+        const double opacity = percentOf(d, "Opct", 100), feather = num(d, "Fthr", 0);
+        const Descriptor *c = d.obj("Clr "), *pattern = d.obj("Ptrn");
+        const auto rgb = c ? colorFromDesc(*c, nullptr) : std::nullopt;
+        if (!content || mode < 0 || !(opacity >= 1) || !(feather >= 0 && feather <= 1000) || (content == 'c' && !rgb) || !only(d, {"null", "Usng", "Opct", "Md  ", "PrsT", "Fthr", "AntA", "Clr ", "Ptrn"})) return {};
+        return playable({.kind = Op::Kind::FillPath, .v = {double(content), opacity, double(mode), double(d.flag("PrsT", false)), feather, double(d.flag("AntA", true))},
+                         .text = content == 'c' ? rgbText(*rgb) : pattern ? pattern->text("Nm  ").value_or("") : std::string()});
+    }
     if (code == "Fl  ") {
         const std::string what = d.enumValue("Usng");
         const char content = what == "FrgC" ? 'f' : what == "BckC" ? 'b' : what == "Wht " ? 'w' : what == "Blck" ? 'k' : what == "Gry " ? 'g' : what == "Clr " ? 'c' : what == "Ptrn" ? 'p' : 0;
@@ -1901,12 +2080,14 @@ Mapped map(const Item& it)
     if ((code == "Hd  " || code == "Shw ") && only(d, {"null"})) {
         const auto* list = d.list("null");
         {
-            std::vector<Op> channels;
+            std::vector<Op> channels, layers;
             const std::vector<Value> each = list ? *list : d.get("null") ? std::vector<Value>{*d.get("null")} : std::vector<Value>{};
             for (const Value& v : each)
                 if (const Refs r = refsIn(&v); r.size() == 1 && r[0].kind == "name" && r[0].classId == "Chnl")
                     channels.push_back({.kind = Op::Kind::ShowChannel, .v = {code == "Shw " ? 1.0 : 0.0}, .text = r[0].value});
+                else if (r.size() == 1 && r[0].kind == "name" && r[0].classId == "Lyr ") layers.push_back({.kind = Op::Kind::ShowLayer, .v = {code == "Shw " ? 1.0 : 0.0}, .text = r[0].value});
             if (!channels.empty()) return channels.size() == each.size() ? playable(channels) : Mapped{};
+            if (!layers.empty()) return layers.size() == each.size() ? playable(layers) : Mapped{};
         }
         Descriptor one;
         if (list && list->size() == 1) one.with("null", list->front());
@@ -1963,6 +2144,389 @@ std::vector<std::string> split(std::string_view s, char by)
     }
 }
 
+Rgb rgbFrom(const std::string& text)
+{
+    Rgb rgb{};
+    const auto c = split(text, ';');
+    for (size_t k = 0; k < rgb.size() && k < c.size(); ++k) std::from_chars(c[k].data(), c[k].data() + c[k].size(), rgb[k]);
+    return rgb;
+}
+std::vector<double> numbersFrom(const std::string& text)
+{
+    std::vector<double> out;
+    for (const std::string& part : split(text, ';')) {
+        double v = 0;
+        if (std::from_chars(part.data(), part.data() + part.size(), v).ec != std::errc()) return {};
+        out.push_back(v);
+    }
+    return out;
+}
+
+Value length(double v, double unit) { return Value::unit(static_cast<int>(unit) == Op::Percent ? "#Prc" : static_cast<int>(unit) == Op::Points ? "#Rlt" : "#Pxl", v); }
+Value point(const char* cls, double x, double y, double unit) { return Value::obj(std::move(Descriptor(cls).with("Hrzn", length(x, unit)).with("Vrtc", length(y, unit)))); }
+Value objectClass(const char* id)
+{
+    Value v;
+    v.type = Value::Type::Class;
+    v.id = id;
+    return v;
+}
+constexpr const char* fillContent(double c)
+{
+    switch (static_cast<char>(c)) {
+    case 'f': return "FrgC";
+    case 'b': return "BckC";
+    case 'w': return "Wht ";
+    case 'k': return "Blck";
+    case 'g': return "Gry ";
+    case 'c': return "Clr ";
+    case 'p': return "Ptrn";
+    default: return nullptr;
+    }
+}
+
+// Un fichier, comme pathOf le lit
+Value pathValue(const std::string& path)
+{
+    const auto name = toUtf16(path);
+    const auto count = static_cast<uint32_t>(name.size() + 1);
+    Value v;
+    v.type = Value::Type::Path;
+    v.raw.assign({'t', 'x', 't', 'u'});
+    for (const uint32_t n : {12 + 2 * count, count})
+        for (int k = 0; k < 4; ++k) v.raw.push_back(static_cast<uint8_t>(n >> 8 * k));
+    for (const uint16_t c : name) v.raw.push_back(static_cast<uint8_t>(c)), v.raw.push_back(static_cast<uint8_t>(c >> 8));
+    v.raw.insert(v.raw.end(), {0, 0});
+    return v;
+}
+
+// Une sélection combinée : l'évènement, et la clé qui nomme la sélection quand il part d'une autre source
+struct Combined {
+    const char *shape, *shapeName, *source, *sourceName, *key;
+};
+Combined combinedEvent(int combine)
+{
+    switch (combine) {
+    case Op::Add: return {"AddT", "addTo", "Add ", "add", "T   "};
+    case Op::Subtract: return {"SbtF", "subtractFrom", "Sbtr", "subtract", "From"};
+    case Op::Intersect: return {"IntW", "intersectWith", "Intr", "intersect", "With"};
+    default: return {"setd", "set", "setd", "set", "null"};
+    }
+}
+
+// Les propriétés d'un calque, dans un seul évènement
+bool layerProperty(const Op& o)
+{
+    using K = Op::Kind;
+    return o.kind == K::SetLayer || o.kind == K::LayerFill || o.kind == K::Style || o.kind == K::LayerColor || o.kind == K::Lock;
+}
+Descriptor styleDescriptor(const Op& o)
+{
+    Descriptor fx = unpacked(o.text).value_or(Descriptor("Lefx"));
+    if (o.v[0] != 0) fx.with("gagl", Value::unit("#Ang", o.v[1]));
+    if (o.v[2] != 0) fx.with("globalAltitude", Value::unit("#Ang", o.v[3]));
+    return fx;
+}
+Event layerEvent(const std::vector<Op>& all)
+{
+    using K = Op::Kind;
+    Descriptor to("Lyr ");
+    for (const Op& o : all) {
+        if (o.kind == K::SetLayer) {
+            if (!o.text.empty()) to.with("Nm  ", Value::str(o.text));
+            if (o.v[0] >= 0) to.with("Opct", Value::unit("#Prc", o.v[0]));
+            if (o.v[1] >= 0) to.with("Md  ", blendValue(static_cast<BlendMode>(static_cast<int>(o.v[1]))));
+        } else if (o.kind == K::LayerFill) to.with("fillOpacity", Value::unit("#Prc", o.v[0]));
+        else if (o.kind == K::Style) to.with("Lefx", Value::obj(styleDescriptor(o)));
+        else if (o.kind == K::LayerColor) to.with("Clr ", Value::enumeration("Clr ", kLabels[std::clamp(static_cast<int>(o.v[0]), 0, static_cast<int>(std::size(kLabels)) - 1)]));
+        else {
+            Descriptor locks("layerLocking");
+            for (const auto& [key, bit] : {std::pair{"protectAll", LockAll}, std::pair{"protectTransparency", LockTransparency}, std::pair{"protectComposite", LockPixels}, std::pair{"protectPosition", LockPosition}})
+                if (static_cast<int>(o.v[0]) & bit) locks.with(key, Value::boolean(static_cast<int>(o.v[1]) & bit));
+            to.with("layerLocking", Value::obj(std::move(locks)));
+        }
+    }
+    if (all.size() == 1 && all[0].kind == K::Style)
+        return {"setd", "set", "Set Layer Styles of current layer", std::move(Descriptor().with("null", reference({{"prop", "Prpr", "", "Lefx"}, {"Enmr", "Lyr ", "Ordn", "Trgt"}})).with("T   ", to.items[0].second))};
+    return {"setd", "set", "Set current layer", std::move(Descriptor().with("null", targetRef("Lyr ")).with("T   ", Value::obj(std::move(to))))};
+}
+
+// L'évènement d'un geste enregistré dans Imagine ; rien : Photoshop n'en a pas. L'appelant vérifie qu'il se relit tel quel.
+std::optional<Event> opEvent(const std::vector<Op>& all)
+{
+    using K = Op::Kind;
+    if (all.empty()) return std::nullopt;
+    if (std::ranges::all_of(all, layerProperty)) return layerEvent(all);
+    if (all.size() > 1) return std::nullopt;
+    const Op& o = all[0];
+    const auto on = [](const char* cls) { return std::move(Descriptor().with("null", targetRef(cls))); };
+    const auto selection = [] { return propRef("Chnl", "fsel"); };
+    const auto text = [&o] { return Value::str(o.text); };
+    const auto prc = [](double v) { return Value::unit("#Prc", v); };
+    const auto mode = [](double m) { return blendValue(static_cast<BlendMode>(static_cast<int>(m))); };
+    switch (o.kind) {
+    case K::SelectLayer: {
+        const int pick = static_cast<int>(o.v[0]);
+        Descriptor d;
+        if (pick == Op::Named) d.with("null", nameRef("Lyr ", o.text));
+        else if (pick == Op::Background) return std::nullopt;
+        else d.with("null", enumRef("Lyr ", "Ordn", pick == Op::Front ? "Frnt" : pick == Op::Back ? "Back" : pick == Op::Above ? "Frwr" : "Bckw"));
+        if (o.v[1] != 0) d.with("selectionModifier", Value::enumeration("selectionModifierType", o.v[1] == 1 ? "addToSelection" : o.v[1] == 2 ? "addToSelectionContinuous" : "removeFromSelection"));
+        d.with("MkVs", Value::boolean(false));
+        return Event{"slct", "select", "Select Layer", std::move(d)};
+    }
+    case K::ShowLayer:
+        return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide",
+                     std::move(Descriptor().with("null", Value::listOf({o.text.empty() ? targetRef("Lyr ") : nameRef("Lyr ", o.text)})))};
+    case K::DeleteLayer: return Event{"Dlt ", "delete", "Delete", std::move(Descriptor().with("null", nameRef("Lyr ", o.text)))};
+    case K::MoveTo: return Event{"move", "move", "Move", std::move(on("Lyr ").with("T   ", reference({{"indx", "Lyr ", "", "", static_cast<uint32_t>(std::max(o.v[0], 0.0))}})).with("Adjs", Value::boolean(false)).with("Vrsn", Value::integer(5)))};
+    case K::SetAdjustment: {
+        const auto a = storedSmartAdjustment({o.text});
+        const auto at = a ? std::ranges::find(kAdjustments, a->kind, [](const auto& p) { return p.first; }) : std::end(kAdjustments);
+        auto d = at == std::end(kAdjustments) ? std::nullopt : adjustmentTo(*a);
+        if (!d) return std::nullopt;
+        d->classId = at->second;
+        return Event{"setd", "set", "Set", std::move(on("AdjL").with("T   ", Value::obj(std::move(*d))))};
+    }
+    case K::Color:
+        return Event{"setd", "set", "Set", std::move(Descriptor().with("null", propRef("Clr ", o.v[0] != 0 ? "BckC" : "FrgC")).with("T   ", Value::obj(colorToDesc({static_cast<float>(o.v[1]), static_cast<float>(o.v[2]), static_cast<float>(o.v[3])}))))};
+    case K::DefaultColors: return Event{"Rset", "reset", "Reset", std::move(Descriptor().with("null", propRef("Clr ", "Clrs")))};
+    case K::SwapColors: return Event{"Exch", "exchange", "Exchange", std::move(Descriptor().with("null", propRef("Clr ", "Clrs")))};
+    case K::Select:
+    case K::Polygon:
+    case K::Wand: {
+        const int flags = static_cast<int>(o.v[5]), combine = o.kind == K::Select ? static_cast<int>(o.v[0]) / 10 : o.kind == K::Polygon ? static_cast<int>(o.v[0]) : flags & 3;
+        const Combined e = combinedEvent(combine);
+        Descriptor d;
+        d.with("null", selection());
+        double feather = 0;
+        bool antialias = true;
+        if (o.kind == K::Select) {
+            const int shape = static_cast<int>(o.v[0]) % 10;
+            d.with("T   ", Value::obj(std::move(Descriptor(shape ? "Elps" : "Rctn").with("Top ", length(o.v[1], o.v[5])).with("Left", length(o.v[2], o.v[5])).with("Btom", length(o.v[3], o.v[5])).with("Rght", length(o.v[4], o.v[5])))));
+            if (shape) d.with("AntA", Value::boolean(shape == 1));
+            if (const auto f = numbersFrom(o.text); !o.text.empty() && !f.empty()) feather = f[0];
+        } else if (o.kind == K::Polygon) {
+            const auto xy = numbersFrom(o.text);
+            if (xy.size() < 6) return std::nullopt;
+            std::vector<Value> points;
+            for (size_t k = 0; k + 1 < xy.size(); k += 2) points.push_back(point("Pnt ", xy[k], xy[k + 1], o.v[1]));
+            d.with("T   ", Value::obj(std::move(Descriptor("Plgn").with("Pts ", Value::listOf(std::move(points))))));
+            antialias = o.v[2] != 0;
+            feather = o.v[3];
+        } else {
+            d.with("T   ", point("Pnt ", o.v[0], o.v[1], o.v[2])).with("Tlrn", Value::integer(static_cast<int>(o.v[3])));
+            if (flags & Op::AllLayers) d.with("Mrgd", Value::boolean(true));
+            antialias = o.v[4] != 0;
+            if (flags) d.with("Cntg", Value::boolean(!(flags & Op::AnyPlace)));
+        }
+        if (o.kind != K::Select) d.with("AntA", Value::boolean(antialias));
+        if (feather > 0) d.with("Fthr", Value::unit("#Pxl", feather));
+        return Event{e.shape, e.shapeName, combine ? "Selection" : "Set Selection", std::move(d)};
+    }
+    case K::Snapshot: {
+        Descriptor d;
+        d.with("null", classRef("SnpS")).with("From", enumRef("HstS", "Ordn", "CrnH"));
+        if (!o.text.empty()) d.with("Nm  ", text());
+        d.with("Usng", Value::enumeration("HstS", o.v[0] == 1 ? "MrgL" : o.v[0] == 2 ? "CrnL" : "FllD"));
+        return Event{"Mk  ", "make", "Make", std::move(d)};
+    }
+    case K::SelectSnapshot: return Event{"slct", "select", "Select", std::move(Descriptor().with("null", nameRef("SnpS", o.text)))};
+    case K::DeleteSnapshot: return Event{"Dlt ", "delete", "Delete", std::move(Descriptor().with("null", nameRef("SnpS", o.text)))};
+    case K::DeleteState: return Event{"Dlt ", "delete", "Delete", on("HstS")};
+    case K::ClearHistory: return Event{"Cler", "clearEvent", "Clear History", std::move(Descriptor().with("null", reference({{"prop", "Prpr", "", "HsSt"}, {"Enmr", "Dcmn", "Ordn", "Trgt"}})))};
+    case K::LoadChannel: {
+        const int combine = static_cast<int>(o.v[0]);
+        const Combined e = combinedEvent(combine);
+        const char* what = nullptr;
+        switch (static_cast<int>(o.v[1])) {
+        case Op::Transparency: what = "Trsp"; break;
+        case Op::LayerMask: what = "Msk "; break;
+        case Op::Target: what = "Trgt"; break;
+        case Op::Composite: what = "RGB "; break;
+        default: break;
+        }
+        Refs from{what ? Ref{"Enmr", "Chnl", std::string_view(what) == "Trgt" ? "Ordn" : "Chnl", what} : Ref{"name", "Chnl", "", o.text}};
+        if (what && !o.text.empty()) from.push_back({"name", "Lyr ", "", o.text});
+        Descriptor d;
+        if (combine == Op::Replace) d.with("null", selection()).with("T   ", reference(from));
+        else d.with("null", reference(from)).with(e.key, selection());
+        return Event{e.source, e.sourceName, "Set Selection", std::move(d)};
+    }
+    case K::SaveSelection: {
+        Descriptor d;
+        d.with("null", selection());
+        if (!o.text.empty()) d.with("Nm  ", text());
+        return Event{"Dplc", "duplicate", "Duplicate", std::move(d)};
+    }
+    case K::DuplicateChannel: {
+        Descriptor d = on("Chnl");
+        if (!o.text.empty()) d.with("Nm  ", text());
+        return Event{"Dplc", "duplicate", "Duplicate", std::move(d)};
+    }
+    case K::DeleteChannel: return Event{"Dlt ", "delete", "Delete", o.text.empty() ? on("Chnl") : std::move(Descriptor().with("null", nameRef("Chnl", o.text)))};
+    case K::RenameChannel: return Event{"setd", "set", "Set", std::move(on("Chnl").with("T   ", Value::obj(std::move(Descriptor("Chnl").with("Nm  ", text())))))};
+    case K::SelectChannel: {
+        if (!o.text.empty()) return Event{"slct", "select", "Select", std::move(Descriptor().with("null", nameRef("Chnl", o.text)))};
+        static constexpr const char* rgb[] = {"RGB ", "Rd  ", "Grn ", "Bl  "};
+        static constexpr const char* cmyk[] = {"CMYK", "Cyn ", "Mgnt", "Yllw", "Blck"};
+        static constexpr const char* lab[] = {"Lab ", "Lght", "A   ", "B   "};
+        const int k = static_cast<int>(o.v[0]) + 1;
+        const auto m = static_cast<ColorMode>(static_cast<int>(o.v[1]));
+        const char* id = k < 0 ? nullptr : m == ColorMode::Rgb && k < 4 ? rgb[k] : m == ColorMode::Cmyk && k < 5 ? cmyk[k] : m == ColorMode::Lab && k < 4 ? lab[k] : nullptr;
+        return id ? std::optional(Event{"slct", "select", "Select", std::move(Descriptor().with("null", enumRef("Chnl", "Chnl", id)))}) : std::nullopt;
+    }
+    case K::TargetMask: return o.v[0] != 0 ? std::optional(Event{"slct", "select", "Select", std::move(Descriptor().with("null", enumRef("Chnl", "Chnl", "Msk ")).with("MkVs", Value::boolean(false)))}) : std::nullopt;
+    case K::ShowChannel: return Event{o.v[0] != 0 ? "Shw " : "Hd  ", o.v[0] != 0 ? "show" : "hide", o.v[0] != 0 ? "Show" : "Hide", std::move(Descriptor().with("null", Value::listOf({nameRef("Chnl", o.text)})))};
+    case K::NewChannel: {
+        Descriptor c("Chnl");
+        if (!o.text.empty()) c.with("Nm  ", text());
+        c.with("ClrI", Value::enumeration("MskI", o.v[0] != 0 ? "SlcA" : "MskA")).with("Clr ", Value::obj(colorToDesc({static_cast<float>(o.v[1]), static_cast<float>(o.v[2]), static_cast<float>(o.v[3])}))).with("Opct", Value::integer(static_cast<int>(o.v[4])));
+        return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("Nw  ", Value::obj(std::move(c))))};
+    }
+    case K::NewFill: {
+        const auto [name, content] = parted(o.text);
+        auto type = unpacked(content);
+        if (!type) return std::nullopt;
+        Descriptor layer("contentLayer");
+        if (!name.empty()) layer.with("Nm  ", Value::str(name));
+        if (o.v[1] != 100) layer.with("Opct", prc(o.v[1]));
+        if (static_cast<BlendMode>(static_cast<int>(o.v[0])) != BlendMode::Normal) layer.with("Md  ", mode(o.v[0]));
+        if (const int k = static_cast<int>(o.v[4]); k > 0 && k < static_cast<int>(std::size(kLabels))) layer.with("Clr ", Value::enumeration("Clr ", kLabels[k]));
+        if (o.v[2] != 0) layer.with("Grup", Value::boolean(true));
+        layer.with("Type", Value::obj(std::move(*type)));
+        return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("contentLayer")).with("Usng", Value::obj(std::move(layer))))};
+    }
+    case K::Guide: return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("Nw  ", Value::obj(std::move(Descriptor("Gd  ").with("Pstn", length(o.v[1], o.v[2])).with("Ornt", Value::enumeration("Ornt", o.v[0] != 0 ? "Vrtc" : "Hrzn"))))))};
+    case K::Group: return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("layerSection")).with("From", targetRef("Lyr ")).with("Usng", Value::obj(std::move(Descriptor("layerSection").with("Nm  ", text())))))};
+    case K::Crop: {
+        Descriptor to("Rctn");
+        to.with("Top ", length(o.v[0], 0)).with("Left", length(o.v[1], 0)).with("Btom", length(o.v[2], 0)).with("Rght", length(o.v[3], 0));
+        return Event{"Crop", "crop", "Crop", std::move(Descriptor().with("To  ", Value::obj(std::move(to))).with("Angl", Value::unit("#Ang", o.v[4] == 0 ? 0 : -o.v[4])).with("Dlt ", Value::boolean(o.v[5] != 0)))};
+    }
+    case K::Transform: {
+        const int flags = static_cast<int>(o.v[5]);
+        const double unit = flags & Op::InPoints ? Op::Points : Op::Pixels;
+        Descriptor d;
+        d.with("null", flags & Op::Outline ? selection() : targetRef("Lyr "));
+        if (o.v[0] == 100 && o.v[1] == 100 && o.v[2] == 0 && o.text.empty() && !(flags & ~(Op::InPoints | Op::Outline)))
+            return Event{"move", "move", "Move", std::move(d.with("T   ", point("Ofst", o.v[3], o.v[4], unit)))};
+        static constexpr const char* corners[] = {"Qcsa", "Qcs0", "Qcs1", "Qcs2", "Qcs3", "Qcs4", "Qcs5", "Qcs6", "Qcs7"};
+        if ((flags & 15) >= static_cast<int>(std::size(corners))) return std::nullopt;
+        d.with("FTcs", Value::enumeration("QCSt", corners[flags & 15])).with("Ofst", point("Ofst", o.v[3], o.v[4], unit)).with("Wdth", prc(o.v[0])).with("Hght", prc(o.v[1])).with("Angl", Value::unit("#Ang", o.v[2]));
+        if (const auto tilt = numbersFrom(o.text); tilt.size() == 2) d.with("Usng", point("Pnt ", tilt[0], tilt[1], Op::Percent));
+        if (const int method = flags / Op::MethodShift; method > 0) {
+            const auto at = std::ranges::find(kMethods, static_cast<Resample>(method - 1), [](const auto& m) { return m.second; });
+            if (at == std::end(kMethods)) return std::nullopt;
+            d.with("Intr", Value::enumeration("Intp", at->first));
+        }
+        if (flags & Op::Copy) d.with("Cpy ", Value::boolean(true));
+        return Event{"Trnf", "transform", "Free Transform", std::move(d)};
+    }
+    case K::Stroke: {
+        Descriptor d;
+        d.with("Wdth", Value::unit("#Pxl", o.v[0])).with("Lctn", Value::enumeration("StrL", o.v[1] == 0 ? "Insd" : o.v[1] == 1 ? "Cntr" : "Otsd")).with("Opct", prc(o.v[2])).with("Md  ", mode(o.v[3]));
+        if (!o.text.empty()) d.with("Clr ", Value::obj(colorToDesc(rgbFrom(o.text))));
+        if (o.v[4] != 0) d.with("PrsT", Value::boolean(true));
+        return Event{"Strk", "stroke", "Stroke", std::move(d)};
+    }
+    case K::Fade: return Event{"Fade", "fade", "Fade", std::move(Descriptor().with("Opct", prc(o.v[0])).with("Md  ", mode(o.v[1])))};
+    case K::StampVisible: return Event{"MrgV", "mergeVisible", "Merge Visible", std::move(Descriptor().with("Dplc", Value::boolean(true)))};
+    case K::ShowOnly: return Event{"Shw ", "show", "Show", std::move(Descriptor().with("null", Value::listOf({targetRef("Lyr ")})).with("TglO", Value::boolean(true)))};
+    case K::NewText: {
+        auto t = unpacked(o.text);
+        return t ? std::optional(Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("TxLr")).with("Usng", Value::obj(std::move(*t))))}) : std::nullopt;
+    }
+    case K::Save: {
+        const auto [where, suffix] = parted(o.text);
+        const auto format = std::ranges::find_if(kSaveFormats, [&](const SaveFormat& f) { return f.suffixes[0] == suffix; });
+        if (format == std::end(kSaveFormats)) return std::nullopt;
+        Descriptor as(format->cls), d;
+        if (o.v[2] >= 0) as.with("EQlt", o.v[2] == std::round(o.v[2]) ? Value::integer(static_cast<int>(o.v[2])) : Value::dbl(o.v[2])).with("MttC", Value::enumeration("MttC", "None"));
+        d.with("As  ", Value::obj(std::move(as))).with("In  ", pathValue(where));
+        if (o.v[1] != 0) d.with("DIDr", Value::boolean(true));
+        if (o.v[0] != 0) d.with("Cpy ", Value::boolean(true));
+        return Event{"save", "save", "Save", std::move(d.with("LwCs", Value::boolean(true)))};
+    }
+    case K::CopySelected: return Event{"copy", "copyEvent", "Copy", std::move(Descriptor().with("null", selection()).with("T   ", point("Ofst", o.v[0], o.v[1], o.v[2])))};
+    case K::Gradient: {
+        static constexpr const char* types[] = {"Lnr ", "Rdl ", "Angl", "Rflc", "Dmnd"};
+        const int unit = static_cast<int>(o.v[4]) % 10, type = static_cast<int>(o.v[4]) / 10, look = static_cast<int>(o.v[5]);
+        const auto [settings, content] = parted(o.text);
+        const auto own = unpacked(content);
+        const auto s = split(settings, ';');
+        if (type < 0 || type >= static_cast<int>(std::size(types)) || !own || !own->obj("Grad") || s.size() != 4) return std::nullopt;
+        const auto n = numbersFrom(s[0] + ";" + s[1] + ";" + s[2]);
+        if (n.size() != 3) return std::nullopt;
+        Descriptor d;
+        d.with("From", point("Pnt ", o.v[0], o.v[1], unit)).with("T   ", point("Pnt ", o.v[2], o.v[3], unit));
+        if (n[0] != 100) d.with("Opct", prc(n[0]));
+        if (static_cast<BlendMode>(static_cast<int>(n[1])) != BlendMode::Normal) d.with("Md  ", mode(n[1]));
+        d.with("Type", Value::enumeration("GrdT", types[type])).with("Dthr", Value::boolean(look & 1)).with("UsMs", Value::boolean(n[2] != 0)).with("Rvrs", Value::boolean(look & 2));
+        d.with("gradientsInterpolationMethod", Value::enumeration("gradientInterpolationMethodType", s[3])).with("Grad", *own->get("Grad"));
+        return Event{"Grdn", "gradientClassEvent", "Gradient", std::move(d)};
+    }
+    case K::Bucket: {
+        const int flags = static_cast<int>(o.v[4]);
+        const auto [m, pattern] = parted(o.text);
+        const auto n = numbersFrom(m);
+        if (n.empty()) return std::nullopt;
+        Descriptor d;
+        d.with("From", point("Pnt ", o.v[0], o.v[1], o.v[2])).with("Tlrn", Value::integer(static_cast<int>(o.v[3]))).with("AntA", Value::boolean(flags & Op::Smooth));
+        d.with("Usng", Value::enumeration("FlCn", flags & Op::WithPattern ? "Ptrn" : "FrgC"));
+        if (!pattern.empty()) d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", Value::str(pattern)))));
+        if (o.v[5] != 100) d.with("Opct", prc(o.v[5]));
+        if (static_cast<BlendMode>(static_cast<int>(n[0])) != BlendMode::Normal) d.with("Md  ", mode(n[0]));
+        if (flags & Op::Scattered) d.with("Cntg", Value::boolean(false));
+        if (flags & Op::Merged) d.with("Mrgd", Value::boolean(true));
+        return Event{"Fl  ", "fill", "Paint Bucket", std::move(d)};
+    }
+    case K::SelectPath:
+        if (o.text.empty() && o.v[0] == 1) return Event{"Dslc", "deselect", "Deselect", on("Path")};
+        if (o.text.empty() && o.v[0] != 0) return std::nullopt;
+        return Event{"slct", "select", "Select", std::move(Descriptor().with("null", o.text.empty() ? propRef("Path", "WrPt") : nameRef("Path", o.text)))};
+    case K::NewPath: {
+        Descriptor d;
+        d.with("null", classRef("Path"));
+        if (!o.text.empty()) d.with("Nm  ", text());
+        return Event{"Mk  ", "make", "Make", std::move(d)};
+    }
+    case K::SavePath: return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("Path")).with("From", propRef("Path", "WrPt")).with("Nm  ", text()))};
+    case K::RenamePath: return Event{"setd", "set", "Set", std::move(on("Path").with("T   ", text()))};
+    case K::DuplicatePath: return Event{"Dplc", "duplicate", "Duplicate", std::move(on("Path").with("Nm  ", text()))};
+    case K::DeletePath: return Event{"Dlt ", "delete", "Delete", on("Path")};
+    case K::PathSelection: {
+        const int combine = static_cast<int>(o.v[0]);
+        const Combined e = combinedEvent(combine);
+        Descriptor d;
+        if (combine == Op::Replace) d.with("null", selection()).with("T   ", targetRef("Path"));
+        else d.with("null", targetRef("Path")).with(e.key, selection());
+        d.with("Vrsn", Value::integer(1)).with("vectorMaskParams", Value::boolean(true)).with("AntA", Value::boolean(o.v[2] != 0));
+        if (o.v[1] > 0) d.with("Fthr", Value::unit("#Pxl", o.v[1]));
+        return Event{e.source, e.sourceName, "Set Selection", std::move(d)};
+    }
+    case K::WorkPath: return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("Path")).with("From", selection()).with("Tlrn", Value::unit("#Pxl", o.v[0])))};
+    case K::FillPath: {
+        const char* what = fillContent(o.v[0]);
+        if (!what) return std::nullopt;
+        Descriptor d = on("Path");
+        d.with("Usng", Value::enumeration("FlCn", what));
+        if (what == std::string_view("Clr ")) d.with("Clr ", Value::obj(colorToDesc(rgbFrom(o.text))));
+        else if (!o.text.empty()) d.with("Ptrn", Value::obj(std::move(Descriptor("Ptrn").with("Nm  ", text()))));
+        d.with("Opct", prc(o.v[1])).with("Md  ", mode(o.v[2]));
+        if (o.v[3] != 0) d.with("PrsT", Value::boolean(true));
+        if (o.v[4] > 0) d.with("Fthr", Value::unit("#Pxl", o.v[4]));
+        return Event{"Fl  ", "fill", "Fill Path", std::move(d.with("AntA", Value::boolean(o.v[5] != 0)))};
+    }
+    case K::SetPath: {
+        const auto list = o.v[0] == 0 ? unpacked(o.text) : std::nullopt;
+        if (!list || !list->get("T   ")) return std::nullopt;
+        return Event{"setd", "set", "Set Work Path", std::move(Descriptor().with("null", propRef("Path", "WrPt")).with("T   ", *list->get("T   ")))};
+    }
+    default: return std::nullopt;
+    }
+}
+
 // Les réglages de Taille de l'image, Taille de la zone de travail, Nouveau calque et Remplir
 std::optional<Event> settingsEvent(const ActionStep& s)
 {
@@ -1998,6 +2562,16 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         return Event{"CnvS", "canvasSize", "Canvas Size", std::move(d)};
     }
     const auto o = op(s.values);
+    // Groupe et copie d'un calque, au nom donné ou à celui de Photoshop
+    if (s.command == "layer.new.group" || s.command == "layer.duplicate") {
+        const bool group = s.command == "layer.new.group", named = !s.values.empty() && s.values[0].starts_with("l:");
+        Descriptor d;
+        d.with("null", group ? classRef("layerSection") : targetRef("Lyr "));
+        if (named && group) d.with("Usng", Value::obj(std::move(Descriptor("layerSection").with("Nm  ", Value::str(s.values[0].substr(2))))));
+        else if (named) d.with("Nm  ", Value::str(s.values[0].substr(2)));
+        return group ? Event{"Mk  ", "make", "Make", std::move(d)} : Event{"Dplc", "duplicate", "Duplicate", std::move(d)};
+    }
+    if (s.command == "layer.groupLayers") return Event{"Mk  ", "make", "Make", std::move(Descriptor().with("null", classRef("layerSection")).with("From", targetRef("Lyr ")))};
     if (s.command == "layer.new.layer" && (s.values.empty() || (o && o->kind == Op::Kind::NewLayer))) {
         Descriptor make;
         make.with("null", classRef("Lyr "));
@@ -2030,6 +2604,7 @@ std::optional<Event> settingsEvent(const ActionStep& s)
         if (o->v[3] != 0) d.with("PrsT", Value::boolean(true));
         return Event{"Fl  ", "fill", "Fill", std::move(d)};
     }
+    if (s.command == kActionPhotoshopStep) return opEvent(ops(s.values));
     return std::nullopt;
 }
 
@@ -2125,6 +2700,7 @@ std::optional<Event> eventOf(const ActionStep& s)
     if (s.command == "edit.paste") return Event{"past", "paste", "Paste", std::nullopt};
     if (s.command == "edit.pasteSpecial.pasteInPlace") return Event{"past", "paste", "Paste", std::move(Descriptor().with("inPlace", Value::boolean(true)))};
     if (s.command == "edit.clear") return Event{"Dlt ", "delete", "Delete", std::nullopt};
+    if (s.command == "layer.delete" && !s.values.empty() && s.values[0] == kGroupOnly) return std::nullopt; // le groupe sans son contenu
     if (s.command == "layer.delete") return Event{"Dlt ", "delete", "Delete", onLayer()};
     if (s.command == "layer.layerMask.delete" || s.command == "layer.layerMask.apply") {
         Descriptor d;
@@ -2377,7 +2953,7 @@ std::optional<Op> op(const std::vector<std::string>& values)
     std::copy(v->begin() + 1, v->end(), o.v.begin());
     // Un mode de fusion lu dans des actions modifiées à la main
     using K = Op::Kind;
-    const double mode = o.kind == K::SetLayer || o.kind == K::Fade ? o.v[1] : o.kind == K::Fill ? o.v[2] : o.kind == K::NewLayer || o.kind == K::NewFill ? o.v[0] : o.kind == K::Stroke ? o.v[3] : o.kind == K::Calculation ? o.v[0] : 0;
+    const double mode = o.kind == K::SetLayer || o.kind == K::Fade ? o.v[1] : o.kind == K::Fill ? o.v[2] : o.kind == K::NewLayer || o.kind == K::NewFill ? o.v[0] : o.kind == K::Stroke ? o.v[3] : o.kind == K::Calculation ? o.v[0] : o.kind == K::FillPath ? o.v[2] : 0;
     if (mode < -1 || mode > static_cast<int>(BlendMode::Clear) || !std::ranges::all_of(o.v, [](double x) { return std::abs(x) < 1e9; })) return std::nullopt;
     return o;
 }
@@ -2401,8 +2977,13 @@ std::pair<std::string, std::string> parted(const std::string& text)
     return at == std::string::npos ? std::pair{text, std::string()} : std::pair{text.substr(0, at), text.substr(at + 1)};
 }
 
+constexpr std::string_view kOwnStyle = "i:";
 std::optional<LayerStyle> style(const Op& o)
 {
+    if (o.text.starts_with(kOwnStyle)) { // enregistré dans Imagine, avec ses motifs
+        const auto raw = base64Decode(o.text.substr(kOwnStyle.size()));
+        return raw ? decodeStyle(raw->data(), raw->size()) : std::nullopt;
+    }
     const auto d = unpacked(o.text);
     return d && readableEffects(*d) ? std::optional(effectsFromDesc(*d, Context{})) : std::nullopt;
 }
@@ -2427,6 +3008,93 @@ std::optional<NewText> newText(const Op& o)
 {
     const auto d = unpacked(o.text);
     return d ? textOf(*d) : std::nullopt;
+}
+
+Op styleOp(const LayerStyle& s, const std::optional<GlobalLight>& light)
+{
+    // Un motif ne tient pas dans une étape de Photoshop, qui le cherche dans ses bibliothèques
+    const auto patterned = [](const Effect& e) { return e.kind == FxKind::PatternOverlay || e.fill == FxFill::Pattern || e.texture; };
+    if (std::ranges::none_of(s.items, patterned)) {
+        Context c;
+        Descriptor fx = effectsToDesc(s, c);
+        fx.classId = "Lefx";
+        if (light) fx.with("gagl", Value::unit("#Ang", light->angle)).with("globalAltitude", Value::unit("#Ang", light->altitude));
+        if (const auto o = styleOp(fx))
+            if (const auto back = style(*o); back && back->items.size() == s.items.size() && back->enabled == s.enabled) return *o;
+    }
+    Op o{.kind = Op::Kind::Style, .text = std::string(kOwnStyle) + base64Encode(encodeStyle(s))};
+    if (light) o.v = {1, light->angle, 1, light->altitude};
+    return o;
+}
+
+std::optional<Op> newTextOp(const TextContent& t, int width, int height, double resolution)
+{
+    const double k = resolution > 0 ? resolution / 72 : 1;
+    if (t.text.empty() || width < 1 || height < 1 || t.m[1] != 0 || t.m[2] != 0 || !(t.m[0] > 0) || !(t.m[3] > 0)) return std::nullopt;
+    const auto prc = [](double v) { return Value::unit("#Prc", v); };
+    const auto flag = [](bool on) { return Value::boolean(on); };
+    static constexpr const char* anti[] = {"Anno", "antiAliasSharp", "AnCr", "AnSt", "AnSm"};
+    if (static_cast<size_t>(t.antialias) >= std::size(anti)) return std::nullopt;
+    Descriptor style("TxtS");
+    style.with("fontPostScriptName", Value::str(t.family)).with("FntN", Value::str(t.family)).with("FntS", Value::str(t.style)).with("Sz  ", Value::unit("#Pnt", t.size));
+    style.with("HrzS", Value::dbl(t.hscale)).with("VrtS", Value::dbl(t.vscale)).with("syntheticBold", flag(t.has(CharStyle::FauxBold))).with("syntheticItalic", flag(t.has(CharStyle::FauxItalic)));
+    style.with("autoLeading", flag(t.leading <= 0));
+    if (t.leading > 0) style.with("Ldng", Value::unit("#Pnt", t.leading));
+    style.with("Trck", Value::integer(t.tracking)).with("Bsln", Value::unit("#Pnt", t.baselineShift));
+    style.with("Undl", t.has(CharStyle::Underline) ? flag(true) : Value::enumeration("Undl", "underlineOff"));
+    style.with("strikethrough", t.has(CharStyle::Strikethrough) ? flag(true) : Value::enumeration("strikethrough", "strikethroughOff"));
+    style.with("ligature", flag(t.hasFeature(CharStyle::Liga))).with("contextualLigatures", flag(t.hasFeature(CharStyle::Calt))).with("Clr ", Value::obj(colorToDesc(t.color)));
+    // Photoshop compte les caractères en unités UTF-16
+    const auto end = Value::integer(static_cast<int>(toUtf16(t.text).size()) + 1);
+    Descriptor run("Txtt"), para("paragraphStyleRange"), look("paragraphStyle");
+    run.with("From", Value::integer(0)).with("T   ", end).with("TxtS", Value::obj(std::move(style)));
+    look.with("Algn", Value::enumeration("Alg ", t.align == TextContent::Align::Center ? "Cntr" : t.align == TextContent::Align::Right ? "Rght" : "Left"));
+    para.with("From", Value::integer(0)).with("T   ", end).with("paragraphStyle", Value::obj(std::move(look)));
+    Descriptor d("TxLr");
+    d.with("Txt ", Value::str(t.text)).with("TxtC", point("Pnt ", t.m[4] * 100 / width, t.m[5] * 100 / height, Op::Percent)).with("Ornt", Value::enumeration("Ornt", "Hrzn"));
+    d.with("AntA", Value::enumeration("Annt", anti[static_cast<size_t>(t.antialias)]));
+    d.with("textShape", Value::listOf({Value::obj(std::move(Descriptor("textShape").with("TEXT", Value::enumeration("TEXT", "Pnt "))))}));
+    d.with("Txtt", Value::listOf({Value::obj(std::move(run))})).with("paragraphStyleRange", Value::listOf({Value::obj(std::move(para))}));
+    if (t.m[0] != k || t.m[3] != k) d.with("Trnf", Value::obj(std::move(Descriptor("Trnf").with("xx", Value::dbl(t.m[0] / k)).with("xy", Value::dbl(0)).with("yx", Value::dbl(0)).with("yy", Value::dbl(t.m[3] / k)).with("tx", Value::dbl(0)).with("ty", Value::dbl(0)))));
+    const auto back = textOf(d);
+    if (!back) return std::nullopt;
+    TextContent same = back->text;
+    same.m = t.m;
+    return same == t ? std::optional(Op{.kind = Op::Kind::NewText, .text = packed(d)}) : std::nullopt;
+}
+
+std::string gradientText(const GradientLook& look)
+{
+    Context c;
+    FillContent f = look.fill;
+    f.kind = FillContent::Kind::Gradient;
+    const Descriptor all = fillToDesc(f, c).second;
+    Descriptor own;
+    if (const Value* g = all.get("Grad")) own.with("Grad", *g);
+    return joined(std::to_string(look.opacity) + ";" + std::to_string(look.mode) + ";" + std::to_string(int(look.transparency)) + ";" + methodCode(look.fill.method), packed(own));
+}
+
+std::optional<GradientLook> gradientLook(const Op& o)
+{
+    const auto [settings, content] = parted(o.text);
+    const auto s = split(settings, ';');
+    auto own = unpacked(content);
+    if (s.size() != 4 || !own || !plainGradient(*own)) return std::nullopt;
+    const auto n = numbersFrom(s[0] + ";" + s[1] + ";" + s[2]);
+    if (n.size() != 3 || !(n[0] >= 1 && n[0] <= 100) || n[1] < 0 || n[1] > static_cast<int>(BlendMode::Clear)) return std::nullopt;
+    own->with("gradientsInterpolationMethod", Value::enumeration("gradientInterpolationMethodType", s[3]));
+    const auto f = fillFromDesc("GdFl", *own, Context{});
+    return f ? std::optional(GradientLook{*f, static_cast<int>(std::lround(n[0])), static_cast<int>(n[1]), n[2] != 0}) : std::nullopt;
+}
+
+Op pathOp(const Path& p) { return {.kind = Op::Kind::SetPath, .v = {double(p.rule == FillRule::NonZero)}, .text = packed(listFromPath(p))}; }
+
+std::optional<Path> path(const Op& o)
+{
+    const auto d = unpacked(o.text);
+    auto p = d ? pathFromList(*d) : std::nullopt;
+    if (p && o.v[0] != 0) p->rule = FillRule::NonZero;
+    return p;
 }
 
 std::string shownName(const std::string& name)
@@ -2476,6 +3144,13 @@ Place moveTarget(const Document& doc, int i, int index)
     int at = e.end ? doc.subtreeStart(e.layer) : e.layer;
     if (at > i) --at;
     return {at, doc.depth(e.layer) + (!e.end && doc.layer(e.layer).group ? 1 : 0)};
+}
+
+int moveRank(const Document& doc, int i, Place to)
+{
+    for (int index = 0; index <= 2 * doc.layerCount() + 1; ++index)
+        if (const Place p = moveTarget(doc, i, index); p.at == to.at && p.depth == to.depth) return index;
+    return -1;
 }
 
 Sized resolve(const ImageSize& s, int width, int height, double resolution)

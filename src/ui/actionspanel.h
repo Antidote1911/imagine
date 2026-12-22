@@ -10,6 +10,7 @@
 #pragma once
 
 #include "core/actions.h"
+#include "actionrecorder.h"
 #include "core/psd/atn.h"
 
 #include <QPointer>
@@ -49,6 +50,11 @@ public:
     // pas s'exécuter (Insérer une commande de menu… la relève seulement)
     bool beginCommand(const QString& id, const QString& label);
     void endCommand();
+    // Un geste d'un panneau ou d'un outil devient une étape (actionrecorder.h) ; listening : c'est le moment d'en relever
+    bool listening() const { return recording_ && !playing_ && depth_ == 0 && !insertDialog_; }
+    void addStep(const img::ActionStep& step, recorder::Merge merge = recorder::Merge::None);
+    void replaceCommand(const img::ActionStep& step); // la commande en cours s'enregistre comme cette étape
+    static bool toolRecording(); // « Permettre l'enregistrement d'outil »
 
     QTreeWidget* tree() const { return tree_; }
     std::vector<img::ActionSet>& sets() { return sets_; }
@@ -146,6 +152,7 @@ private:
     Pos recordAt_;           // action enregistrée, et l'étape après laquelle on insère (-1 : à la fin)
     int calls_ = 0;          // actions appelées par une action, l'une dans l'autre
     std::string callingSet_; // ensemble de l'action en cours
+    bool mergeable_ = false; // la dernière étape ajoutée peut recevoir la suivante (recorder::Merge)
     int depth_ = 0;          // commandes imbriquées : seule la première est enregistrée
     bool pendingRecord_ = false;
     img::ActionStep pending_;

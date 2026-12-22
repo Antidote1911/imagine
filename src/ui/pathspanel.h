@@ -38,6 +38,8 @@ private:
     void panelOptions();
     void rebuild();
     void updateButtons();
+    void recordPath(int index) const; // panneau Actions
+    void recordActive() const;
     QImage thumbnail(const img::Path& path) const;
     int indexOfRow(int row) const; // tracé d'une ligne : les tracés du document, puis celui du calque actif
 

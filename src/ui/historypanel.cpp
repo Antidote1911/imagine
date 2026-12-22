@@ -1,5 +1,7 @@
 #include "historypanel.h"
 
+#include "actionrecorder.h"
+
 #include "icons.h"
 #include "imageio.h"
 #include "session.h"
@@ -185,6 +187,7 @@ void HistoryPanel::rowClicked(int row)
             return;
         }
         const img::History& h = session_->history();
+        recorder::add({.kind = recorder::Kind::SelectSnapshot, .text = h.snapshotName(i)});
         picked_ = {id, h.stateId(h.index()), h.count(), true};
         return;
     }
@@ -226,7 +229,18 @@ void HistoryPanel::newSnapshotClicked(bool alt)
 {
     if (!session_) return;
     if (alt || Session::historyOption(Session::HistoryOption::NewSnapshotDialog)) newSnapshotDialog();
-    else session_->newSnapshot({});
+    else if (session_->newSnapshot({}) >= 0) recorder::add({.kind = recorder::Kind::Snapshot});
+}
+
+void HistoryPanel::deleteSnapshot(int i)
+{
+    const std::string name = session_->history().snapshotName(i);
+    if (session_->deleteSnapshot(i)) recorder::add({.kind = recorder::Kind::DeleteSnapshot, .text = name});
+}
+
+void HistoryPanel::purge()
+{
+    if (session_->purgeHistory(true)) recorder::add({.kind = recorder::Kind::ClearHistory});
 }
 
 void HistoryPanel::deleteClicked()
@@ -235,10 +249,10 @@ void HistoryPanel::deleteClicked()
     // Un instantané choisi part, sinon l'état actuel (jamais le plus ancien).
     if (const int snap = selectedSnapshot(); snap >= 0) {
         picked_.on = false;
-        session_->deleteSnapshot(snap);
+        deleteSnapshot(snap);
         return;
     }
-    session_->deleteHistoryFrom(session_->history().index());
+    if (session_->deleteHistoryFrom(session_->history().index())) recorder::add({.kind = recorder::Kind::DeleteState});
 }
 
 int HistoryPanel::chooseState(int initial)
@@ -291,7 +305,9 @@ bool HistoryPanel::newSnapshotDialog()
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted || !session_) return false;
-    return session_->newSnapshot(name->text(), static_cast<img::History::SnapshotFrom>(from->currentData().toInt())) >= 0;
+    if (session_->newSnapshot(name->text(), static_cast<img::History::SnapshotFrom>(from->currentData().toInt())) < 0) return false;
+    recorder::add({.kind = recorder::Kind::Snapshot, .v = {from->currentData().toDouble()}, .text = name->text().toStdString()});
+    return true;
 }
 
 bool HistoryPanel::historyOptionsDialog()
@@ -335,7 +351,7 @@ void HistoryPanel::fillPanelMenu(QMenu& menu)
         menu.addAction(tr("Nouvel instantané…"), this, [this] { newSnapshotDialog(); });
         // Un instantané choisi part ; sinon l'état actuel
         menu.addAction(tr("Supprimer"), this, [this] { deleteClicked(); })->setEnabled(selectedSnapshot() >= 0 || h.index() > 0);
-        menu.addAction(tr("Effacer l'historique"), this, [this] { session_->purgeHistory(true); })->setEnabled(h.count() > 1);
+        menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1);
         menu.addAction(tr("Nouveau document"), this, [this] { emit copyRequested(-1, false); });
         menu.addSeparator();
     }
@@ -354,10 +370,11 @@ void HistoryPanel::fillMenu(QMenu& menu, int row)
     // Seul le mode non linéaire autorise à supprimer une ligne grisée.
     const int index = indexOfRow(row);
     menu.addAction(tr("Supprimer"), this, [this, snapshot, index] {
-            if (snapshot) session_->deleteSnapshot(index);
-            else session_->deleteHistoryFrom(index);
+            if (snapshot) return deleteSnapshot(index);
+            const double offset = index - session_->history().index();
+            if (session_->deleteHistoryFrom(index)) recorder::add({.kind = recorder::Kind::DeleteState, .v = {offset}});
         })->setEnabled(snapshot || h.canDrop(index));
-    menu.addAction(tr("Effacer l'historique"), this, [this] { session_->purgeHistory(true); })->setEnabled(h.count() > 1);
+    menu.addAction(tr("Effacer l'historique"), this, &HistoryPanel::purge)->setEnabled(h.count() > 1);
 }
 
 void HistoryPanel::setSession(Session* session)

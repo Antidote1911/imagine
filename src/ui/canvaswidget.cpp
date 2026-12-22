@@ -2,6 +2,8 @@
 #include "core/blendnative.h"
 #include "core/geometry.h"
 #include "canvaswidget.h"
+
+#include "actionrecorder.h"
 #include "rulerline.h"
 #include "diagnostics.h"
 
@@ -2165,15 +2167,21 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
             // Sur un calque que la sélection automatique ne prend pas (verrouillé) : les calques sont d'abord
             // désélectionnés, sauf avec Maj (PhotoCraft)
             const bool locked = !standIn && session_->layerAt(at, false) >= 0;
-            if (locked && !shift) session_->deselectLayers();
+            if (locked && !shift) {
+                const auto before = recorder::picked(doc);
+                session_->deselectLayers();
+                recorder::selection(doc, before);
+            }
             return marquee(locked);
         }
         if (hit >= 0) {
             const bool locked = standIn && doc.moveLocked(hit);
+            const auto before = recorder::picked(doc);
             // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
             if (shift) {
                 if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
             } else if (hit != doc.activeOrNone() && !doc.isSelected(hit)) session_->setActiveLayer(hit, tools_->move.expandGroup);
+            recorder::selection(doc, before);
             if (locked) return marquee();
         }
     }
@@ -2193,6 +2201,7 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
         return;
     }
     moved_ = {};
+    moveCopies_ = mods & Qt::AltModifier;
     if (session_->doc().hasSelection()) {
         // Avec une sélection : ses pixels se déplacent (Alt : dupliqués), comme dans Photoshop
         const QString error = session_->beginMoveSelected(mods & Qt::AltModifier, session_->docColor(toRgba8(tools_->background)));
@@ -2684,12 +2693,14 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         img::Mask::Op op = opFor(mods);
         // Hors de l'image, un clic simple désélectionne ; sans sélection, retirer ou croiser en fait une nouvelle (PhotoCraft)
         if (!session_->docRect().contains(at)) {
-            if (op == img::Mask::Op::Replace && session_->doc().hasSelection()) session_->deselect();
+            if (op == img::Mask::Op::Replace) dropSelection();
             return;
         }
         const auto selected = [this] { return session_->doc().hasSelection() && !session_->doc().selection().empty(); };
         if ((op == img::Mask::Op::Subtract || op == img::Mask::Op::Intersect) && !selected()) op = img::Mask::Op::Replace;
-        session_->magicWand(at, w.sampleSize, w.tolerance, w.contiguous, w.antialias, w.allLayers, op);
+        if (session_->magicWand(at, w.sampleSize, w.tolerance, w.contiguous, w.antialias, w.allLayers, op))
+            recorder::add({.kind = recorder::Kind::Wand, .v = {double(at.x()), double(at.y()), recorder::Op::Pixels, double(w.tolerance), double(w.antialias),
+                                                               double(recorder::Op::Recorded | int(op) | (w.contiguous ? 0 : recorder::Op::AnyPlace) | (w.allLayers ? recorder::Op::AllLayers : 0))}});
         if (!selected()) emit wandFoundNothing();
         return;
     }
@@ -2802,8 +2813,13 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         fill.opacity = static_cast<float>(b.opacity) / 100.0f;
         fill.mode = usableMode(b.mode, session_->targetHasTransparency(), true);
         const QPoint at(static_cast<int>(std::floor(docPos.x())), static_cast<int>(std::floor(docPos.y())));
-        session_->bucketFill(at, session_->docColor(toToolColor(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
-                             b.usePattern ? &tools_->pattern : nullptr);
+        if (session_->bucketFill(at, session_->docColor(toToolColor(tools_->foreground)), b.tolerance, b.contiguous, b.antialias, b.allLayers, fill,
+                                 b.usePattern ? &tools_->pattern : nullptr)) {
+            using Op = recorder::Op;
+            const int flags = (b.antialias ? Op::Smooth : 0) | (b.contiguous ? 0 : Op::Scattered) | (b.allLayers ? Op::Merged : 0) | (b.usePattern ? Op::WithPattern : 0);
+            recorder::add({.kind = recorder::Kind::Bucket, .v = {double(at.x()), double(at.y()), Op::Pixels, double(b.tolerance), double(flags), double(b.opacity)},
+                           .text = img::atn::joined(std::to_string(int(b.mode)), b.usePattern ? tools_->pattern.name : std::string())});
+        }
         return;
     }
     if (!tools_->painting()) return;
@@ -2836,7 +2852,9 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         layer = session_->doc().activeLayer();
         if (!layer) return;
     }
+    startTape(docPos, pressure, mods, eraserTip);
     beginPaint(layer, docPos, pressure, mods, eraserTip);
+    if (drag_ != Drag::Paint) tape_.reset();
 }
 
 // Le contour d’un tracé entre ici directement, sans passer par les gestes et modificateurs du pointeur.
@@ -3588,7 +3606,10 @@ void CanvasWidget::finishPaint(bool commit)
     }
     if (cloneOffset_) update();
     cloneOffset_.reset();
-    if (commit) session_->commit(strokeLabel_, img::History::Change::PixelEdit);
+    if (commit) {
+        session_->commit(strokeLabel_, img::History::Change::PixelEdit);
+        recordTape();
+    }
     if (auto* box = symmetryAlert_.data()) {
         symmetryAlert_.clear();
         // La souris ou le stylet a fini son trait. La boîte peut maintenant prendre le focus.
@@ -3612,6 +3633,7 @@ img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose&
 
 void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& pose)
 {
+    if (tape_) tape_->push_back({QPointF(x, y), p, pose});
     showPaintChange(paintStep(x, y, p, pose));
     const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
     if (stroke_ && !mixer_ && !art_ && !retouch_ && stroke_->settings().buildUp) {
@@ -4102,6 +4124,8 @@ void CanvasWidget::pointerRelease()
     }
     if (drag_ == Drag::LayerMarquee) {
         drag_ = Drag::None;
+        const auto before = recorder::picked(session_->doc());
+        const auto told = qScopeGuard([&] { recorder::selection(session_->doc(), before); });
         // Un clic sans glisser sur le plan de travail, hors de l'image, désélectionne les calques (PhotoCraft)
         if (const QPointF p = pressDoc_; p == currentDoc_ && !layerMarqueeAdd_ &&
                                           (p.x() < 0 || p.y() < 0 || p.x() >= session_->doc().width() || p.y() >= session_->doc().height()))
@@ -4323,7 +4347,7 @@ void CanvasWidget::pointerRelease()
         // déplace le contour. Un trait qui en sort ajoute à la sélection (PhotoCraft #12925).
         if (plainNew && selected && inside(points.front())) {
             if (points.size() == 1) {
-                session_->deselect();
+                dropSelection();
                 break;
             }
             if (inside(points.back())) {
@@ -4331,6 +4355,7 @@ void CanvasWidget::pointerRelease()
                 if (!delta.isNull()) {
                     session_->moveOutlineTo(session_->doc().selection(), delta.x(), delta.y());
                     session_->endMoveOutline();
+                    recordMove(delta, recorder::Op::Outline);
                 }
                 break;
             }
@@ -4346,11 +4371,22 @@ void CanvasWidget::pointerRelease()
         break;
     }
     case Drag::MoveLayer:
-        if (!moved_.isNull()) session_->commitMove(tr("Déplacement"), true);
+        if (!moved_.isNull()) {
+            session_->commitMove(tr("Déplacement"), true);
+            recordMove(moved_, moveCopies_ ? recorder::Op::Copy : 0);
+        }
         break;
-    case Drag::MoveSelected: session_->endMoveSelected(); break;
+    case Drag::MoveSelected:
+        session_->endMoveSelected();
+        if (moved_.isNull()) break;
+        if (moveCopies_) recorder::add({.kind = recorder::Kind::CopySelected, .v = {double(moved_.x()), double(moved_.y())}});
+        else recordMove(moved_, 0);
+        break;
     case Drag::MoveOutline:
-        if (!moved_.isNull()) session_->endMoveOutline();
+        if (!moved_.isNull()) {
+            session_->endMoveOutline();
+            recordMove(moved_, recorder::Op::Outline);
+        }
         outlineStart_ = {};
         break;
     case Drag::Gradient: {
@@ -4383,7 +4419,16 @@ void CanvasWidget::pointerRelease()
                                                   o.fill.mode == img::BlendMode::Normal, session_->doc().color))
                 o.stops = std::move(*mask);
         }
-        session_->gradient(pressDoc_, gradientEnd(), o);
+        if (session_->gradient(pressDoc_, gradientEnd(), o) && recorder::on()) {
+            img::atn::GradientLook look;
+            img::setFillGradient(look.fill, g.preset, rgb(tools_->foreground), rgb(tools_->background));
+            look.fill.method = g.method;
+            look.opacity = g.opacity;
+            look.mode = static_cast<int>(g.mode);
+            look.transparency = g.transparency;
+            const QPointF a = pressDoc_, b = gradientEnd();
+            recorder::add({.kind = recorder::Kind::Gradient, .v = {a.x(), a.y(), b.x(), b.y(), double(recorder::Op::Pixels + 10 * static_cast<int>(g.type)), double(g.dither + 2 * g.reverse)}, .text = img::atn::gradientText(look)});
+        }
         break;
     }
     default:
@@ -4583,7 +4628,7 @@ void CanvasWidget::finishMarquee()
     const img::Document& doc = session_->doc();
     if (r.width() <= 0 || r.height() <= 0) {
         // Simple clic : il désélectionne, comme dans Photoshop
-        if (dragOp_ == img::Mask::Op::Replace) session_->deselect();
+        if (dragOp_ == img::Mask::Op::Replace) dropSelection();
         return;
     }
     const img::Mask shape = tools_->tool == Tool::EllipseMarquee
@@ -4591,7 +4636,23 @@ void CanvasWidget::finishMarquee()
                                                      static_cast<float>(r.x() + r.width()), static_cast<float>(r.y() + r.height()), tools_->selectionSettings().antialias)
                                 : img::Mask::rect(doc.width(), doc.height(), toRect(r));
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
-    if (tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
+    const int kind = tools_->tool != Tool::EllipseMarquee ? 0 : tools_->selectionSettings().antialias ? 1 : 2, feather = tools_->selectionSettings().feather;
+    recorder::add({.kind = recorder::Kind::Select, .v = {double(kind + 10 * int(dragOp_)), double(r.y()), double(r.x()), double(r.y() + r.height()), double(r.x() + r.width()), recorder::Op::Pixels},
+                   .text = feather > 0 ? std::to_string(feather) : std::string()});
+    if (feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
+}
+
+// Un clic qui désélectionne
+void CanvasWidget::dropSelection()
+{
+    if (!session_->doc().hasSelection()) return;
+    session_->deselect();
+    recorder::command("select.deselect");
+}
+
+void CanvasWidget::recordMove(QPoint by, int flags) const
+{
+    recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, double(by.x()), double(by.y()), double(flags)}});
 }
 
 void CanvasWidget::finishLasso()
@@ -4605,10 +4666,15 @@ void CanvasWidget::finishLasso()
     if (tools_->tool == Tool::OutlineFill) return paintOutline(pts);
     const img::Mask shape = img::Mask::polygon(doc.width(), doc.height(), pts, tools_->selectionSettings().antialias);
     if (shape.empty()) {
-        if (dragOp_ == img::Mask::Op::Replace) session_->deselect();
+        if (dragOp_ == img::Mask::Op::Replace) dropSelection();
         return;
     }
     session_->combineSelection(feathered(shape), dragOp_, selectionLabel());
+    if (recorder::on()) {
+        QStringList xy;
+        for (const img::PointF& p : pts) xy << QString::number(p.x) << QString::number(p.y);
+        recorder::add({.kind = recorder::Kind::Polygon, .v = {double(dragOp_), recorder::Op::Pixels, double(tools_->selectionSettings().antialias), double(tools_->selectionSettings().feather)}, .text = xy.join(QLatin1Char(';')).toStdString()});
+    }
     if (tools_->selectionSettings().feather > 0) warnIfOutlineHidden(this, session_->doc().selection());
 }
 
@@ -5002,8 +5068,13 @@ void CanvasWidget::commitCrop()
         const img::Quad q = *pquad_;
         pquad_.reset();
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)));
+        const bool cropped = session_->perspectiveCrop(q, size.width(), size.height(), session_->docColor(toRgba8(tools_->background)));
         QApplication::restoreOverrideCursor();
+        if (cropped && recorder::on()) {
+            QStringList xy;
+            for (const auto& p : q) xy << QString::number(p[0], 'g', 10) << QString::number(p[1], 'g', 10);
+            recorder::add({.kind = recorder::Kind::PerspectiveCrop, .v = {double(size.width()), double(size.height())}, .text = xy.join(QLatin1Char(';')).toStdString()});
+        }
         update();
         emit transformChanged();
         return;
@@ -5045,8 +5116,11 @@ void CanvasWidget::commitCrop()
     cropEdited_ = false;
     cropSteps_ = {std::nullopt}, cropStep_ = 0;
     QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool boards = std::ranges::any_of(d.layers(), [](const img::Layer& l) { return l.artboard.has_value(); });
     session_->cropFrame(f, o);
     QApplication::restoreOverrideCursor();
+    recorder::add({.kind = recorder::Kind::Crop, .v = {f.y0, f.x0, f.y1, f.x1, f.angle, double(int(o.deletePixels) + 2 * o.contentAware + 4 * boards)},
+                   .text = o.target.isValid() ? QStringLiteral("%1;%2;%3").arg(o.target.width()).arg(o.target.height()).arg(o.resolution).toStdString() : std::string()});
     emit transformChanged();
     update();
 }
@@ -5419,6 +5493,7 @@ void CanvasWidget::commitTransform()
     } else if (t.quad) {
         const auto h = t.homography();
         if (h && !t.isIdentity()) {
+            recordTransform(*h, t.method);
             session_->endTransformProjective(*h, t.method);
             if (remembered) tools_->lastTransform = t;
         } else {
@@ -5426,6 +5501,7 @@ void CanvasWidget::commitTransform()
         }
     } else {
         const img::Affine m = t.matrix();
+        if (!m.isIdentity()) recordTransform({{m.a, m.c, m.tx, m.b, m.d, m.ty, 0, 0, 1}}, t.method);
         session_->endTransform(&m, t.method);
         if (remembered && !m.isIdentity()) tools_->lastTransform = t;
     }
@@ -5433,6 +5509,30 @@ void CanvasWidget::commitTransform()
     updateCursorShape();
     update();
     emit transformChanged();
+}
+
+// Transformation dans une action : autour du centre du cadre, pour se rejouer sur un autre calque. Échelle, rotation et
+// décalage suivent Photoshop ; le reste garde sa matrice.
+void CanvasWidget::recordTransform(const img::Homography& h, img::Resample method) const
+{
+    if (!recorder::on() || session_->transformingSymmetry()) return;
+    using Op = recorder::Op;
+    const QPointF c = QRectF(session_->floatingRect()).center();
+    const img::Homography local = img::Homography{{1, 0, -c.x(), 0, 1, -c.y(), 0, 0, 1}} * h * img::Homography{{1, 0, c.x(), 0, 1, c.y(), 0, 0, 1}};
+    const double w = local.m[8];
+    const auto at = [&](size_t k) { return std::round(local.m[k] / w * 1e9) / 1e9; };
+    const int flags = Op::MethodShift * (1 + static_cast<int>(method)) + (session_->transformingOutline() ? Op::Outline : 0);
+    const double a = at(0), b = at(3), sx = std::hypot(a, b);
+    if (at(6) == 0 && at(7) == 0 && sx > 0 && std::abs(a * at(1) + b * at(4)) < 1e-6 * sx) {
+        const auto tidy = [](double v) { return std::round(v * 1e7) / 1e7 + 0.0; };
+        const double sy = (a * at(4) - b * at(1)) / sx, angle = tidy(qRadiansToDegrees(std::atan2(b, a)));
+        const bool moves = tidy(sx * 100) == 100 && tidy(sy * 100) == 100 && angle == 0;
+        recorder::add({.kind = recorder::Kind::Transform, .v = {tidy(sx * 100), tidy(sy * 100), angle, tidy(at(2)), tidy(at(5)), double(moves && at(2) == std::round(at(2)) && at(5) == std::round(at(5)) ? flags % Op::MethodShift : flags)}});
+        return;
+    }
+    QStringList m;
+    for (size_t k = 0; k < 9; ++k) m << QString::number(at(k), 'g', 17);
+    recorder::add({.kind = recorder::Kind::Distort, .v = {double(flags)}, .text = m.join(QLatin1Char(';')).toStdString()});
 }
 
 void CanvasWidget::cancelTransform()
@@ -6456,6 +6556,7 @@ void CanvasWidget::nudgeLayer(int dx, int dy)
             }
             session_->moveSelectedTo(dx, dy);
             session_->endMoveSelected();
+            recordNudge({dx, dy}, 0);
         });
         return;
     }
@@ -6464,6 +6565,12 @@ void CanvasWidget::nudgeLayer(int dx, int dy)
         // Seuls les déplacements aux flèches suivent l'option de l'engrenage (#18153, #18155).
         session_->commitMove(tr("Déplacement"), tools_->artboard.autoNest);
     });
+    recordNudge({dx, dy}, 0);
+}
+
+void CanvasWidget::recordNudge(QPoint by, int flags) const
+{
+    recorder::add({.kind = recorder::Kind::Transform, .v = {100, 100, 0, double(by.x()), double(by.y()), double(flags)}}, recorder::Merge::Add);
 }
 
 void CanvasWidget::pick(QPointF pos)
@@ -6634,7 +6741,9 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
         // Alt + clic droit : le calque le plus haut sous le pointeur, sans menu, même dans un groupe (PhotoCraft)
         const QPointF d = toDoc(unrotate(QPointF(e->pos())));
         const int hit = session_->layerAt(QPoint(static_cast<int>(std::floor(d.x())), static_cast<int>(std::floor(d.y()))), false);
+        const auto before = recorder::picked(session_->doc());
         if (hit >= 0) session_->setActiveLayer(hit);
+        recorder::selection(session_->doc(), before);
         e->accept();
         return;
     }
@@ -7113,13 +7222,14 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             session_->moveOutlineTo(session_->doc().selection(), d.x(), d.y());
             session_->endMoveOutline();
         });
+        recordNudge(d, recorder::Op::Outline);
         return;
     }
     const bool momentary = ToolState::typeTool(tools_->tool) && (e->modifiers() & Qt::ControlModifier);
     if (!d.isNull() && (tools_->tool == Tool::Move || momentary)) {
         // Outils Texte : avec Ctrl, et Alt en plus duplique d'abord le calque.
         if (momentary && (e->modifiers() & Qt::AltModifier) && session_->doc().activeLayer() && !session_->doc().activeLayer()->positionLocked())
-            session_->duplicateForMove();
+            if (session_->duplicateForMove()) recorder::add({.kind = recorder::Kind::DuplicateLayer});
         nudgeLayer(d.x(), d.y());
         return;
     }

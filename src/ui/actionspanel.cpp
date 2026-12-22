@@ -295,6 +295,7 @@ ActionsPanel::ActionsPanel(QWidget* parent) : QWidget(parent)
 
 ActionsPanel::~ActionsPanel()
 {
+    if (recording_) recorder::attach(nullptr);
     if (qApp) qApp->removeEventFilter(this);
 }
 
@@ -700,6 +701,8 @@ void ActionsPanel::startRecording()
     if (p.action < 0 || recording_ || playing_) return;
     recordAt_ = p;
     recording_ = true;
+    mergeable_ = false;
+    recorder::attach(this);
     collapsed_.removeAll(fromStd(sets_[static_cast<size_t>(p.set)].name)); // ouvert le temps de l'enregistrement
     refreshButtons();
     emit recordingChanged(true);
@@ -710,6 +713,7 @@ void ActionsPanel::stop()
     if (playing_) stopRequested_ = true;
     if (recording_) {
         recording_ = false;
+        recorder::attach(nullptr);
         collapsed_ = QSettings().value(QStringLiteral("actions/collapsedSets")).toStringList();
         emit recordingChanged(false);
     }
@@ -747,6 +751,49 @@ void ActionsPanel::endCommand()
     const int at = recordAt_.step >= 0 ? std::min(recordAt_.step + 1, static_cast<int>(a.steps.size())) : static_cast<int>(a.steps.size());
     a.steps.insert(a.steps.begin() + at, pending_);
     if (recordAt_.step >= 0) recordAt_.step = at;
+    mergeable_ = false;
+    stepAdded();
+}
+
+bool ActionsPanel::toolRecording() { return QSettings().value(QStringLiteral("actions/toolRecording"), false).toBool(); }
+
+void ActionsPanel::replaceCommand(const img::ActionStep& step)
+{
+    if (pendingRecord_ && depth_ == 1) pending_ = step;
+}
+
+// La même étape dans l'état « et encore » : dernière valeur d'un réglage, ou déplacements ajoutés
+static bool mergeStep(img::ActionStep& last, const img::ActionStep& step, recorder::Merge merge)
+{
+    const auto a = img::atn::ops(last.values), b = img::atn::ops(step.values);
+    if (last.command != step.command || a.size() != 1 || b.size() != 1 || a[0].kind != b[0].kind || a[0].text != b[0].text) return false;
+    img::atn::Op op = b[0];
+    if (merge == recorder::Merge::Replace) {
+        if ((a[0].v[0] >= 0) != (op.v[0] >= 0) || (a[0].v[1] >= 0) != (op.v[1] >= 0)) return false;
+    } else {
+        for (const size_t k : {0, 1, 2, 5})
+            if (a[0].v[k] != op.v[k]) return false;
+        op.v[3] += a[0].v[3];
+        op.v[4] += a[0].v[4];
+    }
+    last = step;
+    last.values = {img::atn::value(op)};
+    last.details.clear();
+    for (const QString& d : recorder::details(op)) last.details.push_back(toStd(d));
+    return true;
+}
+
+void ActionsPanel::addStep(const img::ActionStep& step, recorder::Merge merge)
+{
+    if (!listening()) return;
+    auto& steps = sets_[static_cast<size_t>(recordAt_.set)].actions[static_cast<size_t>(recordAt_.action)].steps;
+    const int count = static_cast<int>(steps.size()), at = recordAt_.step >= 0 ? std::min(recordAt_.step + 1, count) : count;
+    const bool merged = merge != recorder::Merge::None && mergeable_ && at > 0 && mergeStep(steps[static_cast<size_t>(at - 1)], step, merge);
+    if (!merged) {
+        steps.insert(steps.begin() + at, step);
+        if (recordAt_.step >= 0) recordAt_.step = at;
+    }
+    mergeable_ = merge != recorder::Merge::None;
     stepAdded();
 }
 

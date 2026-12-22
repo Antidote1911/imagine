@@ -2,8 +2,12 @@
 // Les sous-tracés forment une seule étape d’historique (PhotoCraft, vector_cmds/paths.rs).
 #include "canvaswidget.h"
 
+#include "actionrecorder.h"
 #include "pathdialogs.h"
+#include "toolpresets.h"
 
+#include <QDataStream>
+#include <QIODevice>
 #include <QScopedValueRollback>
 
 #include <algorithm>
@@ -95,5 +99,68 @@ bool CanvasWidget::strokePath(const img::Path& path, Tool tool, bool simulatePre
     }
     if (background == layer->background && before.sameTiles(session_->paintTarget()->pixels)) return false;
     session_->commit(tr("Contour du tracé"), img::History::Change::PixelEdit);
+    return true;
+}
+
+// ---------------------------------------------------------------- traits d'une action
+
+namespace {
+constexpr qint32 kTapeVersion = 1;
+constexpr int kMaxTape = 1 << 20; // points d'un trait relu
+}
+
+// « Permettre l'enregistrement d'outil » : le trait garde ses réglages, ses couleurs et ses points déjà lissés
+void CanvasWidget::startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip)
+{
+    tape_.reset();
+    if (!recorder::strokes() || eraserTip || !PathStrokeChoice::accepts(tools_->tool)) return;
+    tape_.emplace();
+    tapeAlt_ = mods & Qt::AltModifier;
+    tape_->push_back({at, static_cast<float>(pressure), pose_});
+}
+
+void CanvasWidget::recordTape()
+{
+    const auto tape = std::exchange(tape_, std::nullopt);
+    if (!tape || !recorder::on()) return;
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+    out << kTapeVersion << qint32(tools_->tool) << tapeAlt_ << captureToolOptions(*tools_, tools_->tool) << tools_->foreground << tools_->background << qint32(tape->size());
+    for (const TapePoint& p : *tape) out << p.at << p.pressure << p.pose.tiltX << p.pose.tiltY << p.pose.rotation << p.pose.wheel << p.pose.pen;
+    recorder::add({.kind = recorder::Kind::PaintStroke, .v = {double(tools_->tool)}, .text = qCompress(bytes).toBase64().toStdString()});
+}
+
+bool CanvasWidget::playTape(const std::string& text)
+{
+    img::Layer* layer = session_->doc().activeLayer();
+    if (drag_ != Drag::None || isStroking() || !layer || !session_->paintTarget() || session_->targetLocked()) return false;
+    const QByteArray bytes = qUncompress(QByteArray::fromBase64(QByteArray::fromStdString(text)));
+    QDataStream in(bytes);
+    in.setVersion(QDataStream::Qt_6_0);
+    qint32 version = 0, tool = 0, count = 0;
+    bool alt = false;
+    QVariantMap options;
+    ToolState local = *tools_;
+    in >> version >> tool >> alt >> options >> local.foreground >> local.background >> count;
+    if (in.status() != QDataStream::Ok || version != kTapeVersion || count < 1 || count > kMaxTape || !PathStrokeChoice::accepts(static_cast<Tool>(tool))) return false;
+    local.tool = static_cast<Tool>(tool);
+    if (!session_->grayTarget() && !formatRefusal(local.tool, session_->doc().color.format).isEmpty()) return false;
+    applyToolOptions(local, local.tool, options);
+    local.activeBrush().smoothing.enabled = false; // les points le sont déjà
+    const QScopedValueRollback keepEnd(strokeEnd_);
+    const QScopedValueRollback keepPose(pose_);
+    const QScopedValueRollback<ToolState*> keepTool(tools_, &local);
+    for (qint32 i = 0; i < count; ++i) {
+        TapePoint p;
+        in >> p.at >> p.pressure >> p.pose.tiltX >> p.pose.tiltY >> p.pose.rotation >> p.pose.wheel >> p.pose.pen;
+        if (in.status() != QDataStream::Ok || !std::isfinite(p.at.x()) || !std::isfinite(p.at.y())) break;
+        pose_ = p.pose;
+        if (i == 0) beginPaint(layer, p.at, p.pressure, alt ? Qt::AltModifier : Qt::NoModifier, false);
+        else if (drag_ == Drag::Paint) paintSegment(static_cast<float>(p.at.x()), static_cast<float>(p.at.y()), p.pressure, p.pose);
+        if (drag_ != Drag::Paint) return false; // source de duplication absente, par exemple
+    }
+    drag_ = Drag::None;
+    finishPaint(true);
     return true;
 }

@@ -1,0 +1,246 @@
+#include "actionrecorder.h"
+
+#include "actionspanel.h"
+#include "blendcombo.h"
+#include "core/document.h"
+#include "layercolors.h"
+#include "toolstate.h"
+
+#include <QComboBox>
+#include <QPointer>
+
+#include <algorithm>
+#include <utility>
+
+namespace recorder {
+
+static QPointer<ActionsPanel> target; // le panneau qui enregistre
+
+void attach(ActionsPanel* panel) { target = panel; }
+bool on() { return target && target->listening(); }
+bool strokes() { return on() && ActionsPanel::toolRecording(); }
+
+static img::ActionStep step(const std::vector<Op>& ops)
+{
+    img::ActionStep s;
+    s.command = img::kActionPhotoshopStep;
+    s.label = label(ops.front()).toStdString();
+    for (const Op& op : ops) {
+        s.values.push_back(img::atn::value(op));
+        for (const QString& d : details(op)) s.details.push_back(d.toStdString());
+    }
+    return s;
+}
+
+void add(const std::vector<Op>& ops, Merge merge)
+{
+    if (on() && !ops.empty()) target->addStep(step(ops), merge);
+}
+void add(const Op& op, Merge merge) { add(std::vector{op}, merge); }
+
+void command(const char* id, std::vector<std::string> values, bool dialog)
+{
+    if (!on()) return;
+    img::ActionStep s;
+    s.command = id;
+    const QString name = target->commandLabel ? target->commandLabel(QLatin1String(id)) : QString();
+    s.label = name.isEmpty() ? s.command : QString(name).remove(QStringLiteral("…")).remove(QLatin1Char('&')).toStdString();
+    for (const std::string& v : values)
+        if (v.starts_with("l:")) s.details.push_back(ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(v.substr(2))).toStdString());
+    s.values = std::move(values);
+    s.hasDialog = dialog;
+    target->addStep(s);
+}
+
+void instead(const std::vector<Op>& ops)
+{
+    if (!target || ops.empty()) return;
+    if (on()) add(ops);
+    else target->replaceCommand(step(ops));
+}
+
+std::vector<Op> look(const img::Layer& before, const img::Layer& after)
+{
+    std::vector<Op> out;
+    const auto percent = [](uint8_t v) { return double((v * 100 + 127) / 255); };
+    const bool blend = before.blend != after.blend, opacity = before.opacity != after.opacity;
+    if (blend || opacity) out.push_back({.kind = Kind::SetLayer, .v = {opacity ? percent(after.opacity) : -1, blend ? double(after.blend) : -1}});
+    if (before.fillOpacity != after.fillOpacity) out.push_back({.kind = Kind::LayerFill, .v = {percent(after.fillOpacity)}});
+    const auto style = [](const img::Layer& l) { return l.style ? *l.style : img::LayerStyle{}; };
+    if (img::encodeStyle(style(before)) != img::encodeStyle(style(after))) out.push_back(img::atn::styleOp(style(after)));
+    return out;
+}
+
+int ordinal(const img::Document& doc, int layer)
+{
+    int rank = 0;
+    for (int i = layer + 1; i < doc.layerCount(); ++i) rank += doc.layer(i).name == doc.layer(layer).name;
+    return rank;
+}
+
+Op layer(const img::Document& doc, int i, int how)
+{
+    return {.kind = Kind::SelectLayer, .v = {Op::Named, double(how), double(ordinal(doc, i))}, .text = doc.layer(i).name};
+}
+
+Picked picked(const img::Document& doc) { return {doc.selectedLayers(), doc.activeOrNone()}; }
+
+void selection(const img::Document& doc, const Picked& before)
+{
+    const Picked now = picked(doc);
+    if (!on() || now == before) return;
+    if (now.layers.empty()) return command("select.deselectLayers");
+    const auto had = [&](int i) { return std::ranges::find(before.layers, i) != before.layers.end(); };
+    const auto has = [&](int i) { return std::ranges::find(now.layers, i) != now.layers.end(); };
+    // Un calque de plus, qui devient actif, ou un de moins : le geste de Photoshop
+    const auto kept = std::ranges::count_if(before.layers, has);
+    if (!before.layers.empty() && kept == std::ssize(before.layers) && now.layers.size() == before.layers.size() + 1 && !had(now.active)) return add(layer(doc, now.active, 1));
+    if (before.layers.size() > 1 && now.layers.size() + 1 == before.layers.size() && kept == std::ssize(now.layers))
+        for (const int i : before.layers)
+            if (!has(i)) return add(layer(doc, i, 3));
+    // Sinon toute la sélection, le calque actif en dernier
+    int how = 0;
+    for (const int i : now.layers)
+        if (i != now.active) add(layer(doc, i, std::exchange(how, 1)));
+    add(layer(doc, now.active, how));
+}
+
+static QString blendModeName(img::BlendMode mode)
+{
+    QComboBox names;
+    fillBlendModes(&names, true, true);
+    setPassThroughOffered(&names, true);
+    return names.itemText(names.findData(int(mode)));
+}
+
+QString label(const Op& op)
+{
+    const bool on = op.v[0] != 0;
+    switch (op.kind) {
+    case Kind::SelectLayer: return ActionsPanel::tr("Sélectionner le calque");
+    case Kind::ShowLayer: return on ? ActionsPanel::tr("Afficher le calque") : ActionsPanel::tr("Masquer le calque");
+    case Kind::SetLayer: return !op.text.empty() ? ActionsPanel::tr("Renommer le calque") : op.v[1] >= 0 ? ActionsPanel::tr("Mode de fusion") : ActionsPanel::tr("Opacité du calque");
+    case Kind::LayerFill: return ActionsPanel::tr("Opacité du fond");
+    case Kind::Style: return ActionsPanel::tr("Style de calque");
+    case Kind::LayerColor: return ActionsPanel::tr("Couleur du calque");
+    case Kind::Lock: return ActionsPanel::tr("Verrouiller le calque");
+    case Kind::MoveTo:
+    case Kind::Reorder: return op.kind == Kind::Reorder && op.v[3] != 0 ? ActionsPanel::tr("Dupliquer le calque") : ActionsPanel::tr("Ordre des calques");
+    case Kind::DuplicateLayer: return ActionsPanel::tr("Dupliquer le calque");
+    case Kind::EffectVisible: return op.v[2] != 0 ? ActionsPanel::tr("Afficher l'effet de calque") : ActionsPanel::tr("Masquer l'effet de calque");
+    case Kind::TargetMask: return ActionsPanel::tr("Cibler le masque de fusion");
+    case Kind::LoadChannel:
+    case Kind::Select:
+    case Kind::Polygon: return ActionsPanel::tr("Définir une sélection");
+    case Kind::PathSelection: return ActionsPanel::tr("Sélection d'après le tracé");
+    case Kind::Wand: return toolShortName(Tool::MagicWand);
+    case Kind::SaveSelection: return ActionsPanel::tr("Mémoriser la sélection");
+    case Kind::SelectChannel: return ActionsPanel::tr("Sélectionner la couche");
+    case Kind::ColorChannel:
+    case Kind::ShowChannel: return op.v[op.kind == Kind::ColorChannel ? 1 : 0] != 0 ? ActionsPanel::tr("Afficher la couche") : ActionsPanel::tr("Masquer la couche");
+    case Kind::NewChannel: return ActionsPanel::tr("Nouvelle couche");
+    case Kind::DuplicateChannel: return ActionsPanel::tr("Dupliquer la couche");
+    case Kind::DeleteChannel: return ActionsPanel::tr("Supprimer la couche");
+    case Kind::RenameChannel: return ActionsPanel::tr("Renommer la couche");
+    case Kind::ChannelOptions: return ActionsPanel::tr("Options de couche");
+    case Kind::MoveChannel: return ActionsPanel::tr("Ordre des couches");
+    case Kind::SelectPath: return op.text.empty() && op.v[0] == 1 ? ActionsPanel::tr("Désélectionner le tracé") : ActionsPanel::tr("Sélectionner le tracé");
+    case Kind::NewPath: return ActionsPanel::tr("Nouveau tracé");
+    case Kind::SavePath: return ActionsPanel::tr("Enregistrer le tracé");
+    case Kind::RenamePath: return ActionsPanel::tr("Renommer le tracé");
+    case Kind::DuplicatePath: return ActionsPanel::tr("Dupliquer le tracé");
+    case Kind::DeletePath: return ActionsPanel::tr("Supprimer le tracé");
+    case Kind::ClippingPath: return ActionsPanel::tr("Tracé de détourage");
+    case Kind::WorkPath: return ActionsPanel::tr("Tracé de travail d'après la sélection");
+    case Kind::FillPath: return ActionsPanel::tr("Fond du tracé");
+    case Kind::StrokePath: return ActionsPanel::tr("Contour du tracé");
+    case Kind::SetPath: return ActionsPanel::tr("Définir le tracé de travail");
+    case Kind::Snapshot: return ActionsPanel::tr("Nouvel instantané");
+    case Kind::SelectSnapshot: return ActionsPanel::tr("Sélectionner l'instantané");
+    case Kind::DeleteSnapshot: return ActionsPanel::tr("Supprimer l'instantané");
+    case Kind::DeleteState: return ActionsPanel::tr("Supprimer l'état");
+    case Kind::ClearHistory: return ActionsPanel::tr("Effacer l'historique");
+    case Kind::Crop: return toolShortName(Tool::Crop);
+    case Kind::PerspectiveCrop: return toolShortName(Tool::PerspectiveCrop);
+    case Kind::Transform:
+        if (op.v[0] == 100 && op.v[1] == 100 && op.v[2] == 0) return static_cast<int>(op.v[5]) & Op::Outline ? ActionsPanel::tr("Déplacer la sélection") : ActionsPanel::tr("Déplacement");
+        return ActionsPanel::tr("Transformation");
+    case Kind::Distort: return ActionsPanel::tr("Transformation");
+    case Kind::CopySelected: return ActionsPanel::tr("Copier et déplacer");
+    case Kind::Gradient: return toolShortName(Tool::Gradient);
+    case Kind::Bucket: return toolShortName(Tool::PaintBucket);
+    case Kind::NewText: return ActionsPanel::tr("Calque de texte");
+    case Kind::AddText: return op.v[2] != 0 ? ActionsPanel::tr("Modifier le texte") : ActionsPanel::tr("Calque de texte");
+    case Kind::Color: return on ? ActionsPanel::tr("Couleur d'arrière-plan") : ActionsPanel::tr("Couleur de premier plan");
+    case Kind::PaintStroke: return ActionsPanel::tr("Trait");
+    case Kind::Save: return on ? ActionsPanel::tr("Enregistrer une copie") : ActionsPanel::tr("Enregistrer sous");
+    default: return ActionsPanel::tr("Étape");
+    }
+}
+
+QStringList details(const Op& op)
+{
+    const auto pixels = [](double v) { return QStringLiteral("%1 px").arg(v); };
+    const auto percent = [](double v) { return QStringLiteral("%1 %").arg(v); };
+    const auto named = [&op] { return ActionsPanel::tr("Nom : %1").arg(QString::fromStdString(op.text)); };
+    const auto combined = [](int how) {
+        return QStringList(how == Op::Add ? ActionsPanel::tr("Ajouter à la sélection") : how == Op::Subtract ? ActionsPanel::tr("Soustraire de la sélection") : how == Op::Intersect ? ActionsPanel::tr("Intersection avec la sélection") : QString());
+    };
+    QStringList out;
+    switch (op.kind) {
+    case Kind::SelectLayer:
+    case Kind::ShowLayer:
+    case Kind::NewChannel:
+    case Kind::ShowChannel:
+    case Kind::DuplicateChannel:
+    case Kind::RenameChannel:
+    case Kind::ChannelOptions:
+    case Kind::MoveChannel:
+    case Kind::SaveSelection:
+    case Kind::SelectPath:
+    case Kind::NewPath:
+    case Kind::SavePath:
+    case Kind::RenamePath:
+    case Kind::DuplicatePath:
+    case Kind::ClippingPath:
+    case Kind::Snapshot:
+    case Kind::SelectSnapshot:
+    case Kind::DeleteSnapshot:
+    case Kind::DuplicateLayer:
+    case Kind::DeleteLayer:
+        if (!op.text.empty()) out << named();
+        break;
+    case Kind::SelectChannel:
+        if (!op.text.empty()) out << named();
+        else out << (op.v[0] < 0 ? ActionsPanel::tr("Couche composite") : ActionsPanel::tr("Couche %1").arg(op.v[0] + 1));
+        break;
+    case Kind::Reorder: out << (op.text.empty() ? ActionsPanel::tr("En bas de la pile") : ActionsPanel::tr("Au-dessus de : %1").arg(QString::fromStdString(op.text))); break;
+    case Kind::SetLayer:
+        if (!op.text.empty()) out << named();
+        if (op.v[0] >= 0) out << ActionsPanel::tr("Opacité : %1").arg(percent(op.v[0]));
+        if (op.v[1] >= 0) out << ActionsPanel::tr("Mode : %1").arg(blendModeName(static_cast<img::BlendMode>(static_cast<int>(op.v[1]))));
+        break;
+    case Kind::LayerFill: out << ActionsPanel::tr("Fond : %1").arg(percent(op.v[0])); break;
+    case Kind::LayerColor: out << layerColorName(std::clamp(static_cast<int>(op.v[0]), 0, static_cast<int>(layerColors().size()) - 1)); break;
+    case Kind::Select: out << combined(static_cast<int>(op.v[0]) / 10) << (static_cast<int>(op.v[0]) % 10 ? toolShortName(Tool::EllipseMarquee) : toolShortName(Tool::RectMarquee)); break;
+    case Kind::Polygon:
+    case Kind::PathSelection:
+    case Kind::LoadChannel: out << combined(static_cast<int>(op.v[0])); break;
+    case Kind::Wand: out << combined(static_cast<int>(op.v[5]) & 3) << ActionsPanel::tr("Tolérance : %1").arg(op.v[3]); break;
+    case Kind::Bucket: out << ActionsPanel::tr("Tolérance : %1").arg(op.v[3]) << ActionsPanel::tr("Opacité : %1").arg(percent(op.v[5])); break;
+    case Kind::CopySelected: out << ActionsPanel::tr("Décalage : %1 ; %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
+    case Kind::Transform:
+        if (op.v[0] != 100 || op.v[1] != 100) out << ActionsPanel::tr("Échelle : %1 ; %2").arg(percent(op.v[0]), percent(op.v[1]));
+        if (op.v[2] != 0) out << ActionsPanel::tr("Angle : %1°").arg(op.v[2]);
+        if (op.v[3] != 0 || op.v[4] != 0) out << ActionsPanel::tr("Décalage : %1 ; %2").arg(pixels(op.v[3]), pixels(op.v[4]));
+        break;
+    case Kind::Crop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[3] - op.v[1]), pixels(op.v[2] - op.v[0])); break;
+    case Kind::PerspectiveCrop: out << QStringLiteral("%1 × %2").arg(pixels(op.v[0]), pixels(op.v[1])); break;
+    case Kind::Save: out << ActionsPanel::tr("Dans : %1").arg(QString::fromStdString(img::atn::parted(op.text).first)); break;
+    default: break;
+    }
+    out.removeAll(QString());
+    return out;
+}
+
+} // namespace recorder

@@ -17246,10 +17246,151 @@ static void testActionsAtn()
         CHECK(atn::resolve(atn::CanvasSize{.width = 3, .hasWidth = true, .relative = true}, 100, 50) == (Rect{-1, 0, 103, 50}));
         native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {double(BlendMode::Overlay), 45, 1, 1, 3}, .text = "Été"}), "l:Été"}, "Mk  ");
         native("layer.new.layer", {atn::value(Op{.kind = Op::Kind::NewLayer, .v = {0, 100}})}, "Mk  ");
+        for (const std::vector<std::string>& v : {std::vector<std::string>{}, {"l:Été"}}) {
+            native("layer.new.group", v, "Mk  ");
+            native("layer.duplicate", v, "Dplc");
+        }
         for (const char c : {'f', 'b', 'w', 'k', 'g'}) native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {double(c), 60, double(BlendMode::Multiply), 1}})}, "Fl  ");
         for (int k = 0; k < 256; ++k)
             native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'c', 100}, .text = atn::colorText({static_cast<float>(k) / 255.0f, 0, 1})})}, "Fl  ");
         native("edit.fill", {atn::value(Op{.kind = Op::Kind::Fill, .v = {'p', 100}, .text = "Briques"})}, "Fl  ");
+        // Les gestes des panneaux et des outils (Op) : l'évènement de Photoshop, et la même étape à la relecture
+        using K = Op::Kind;
+        const auto played = [&](std::vector<Op> all, const char* event) {
+            std::vector<std::string> values;
+            for (const Op& o : all) values.push_back(atn::value(o));
+            ActionStep s;
+            s.command = kActionPhotoshopStep;
+            s.values = values;
+            atn::Report written;
+            const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+            const bool same = back.size() == 1 && back[0].actions[0].steps[0].command == s.command && back[0].actions[0].steps[0].values == values;
+            const auto raw = same ? base64Decode(back[0].actions[0].steps[0].photoshop) : std::nullopt;
+            const bool named = raw && raw->size() >= 12 && std::string(raw->begin() + 4, raw->begin() + 12) == std::string("long") + event;
+            if (!same || !written.own.empty() || !named) std::printf("  étape %s : %s\n", event, values[0].substr(0, 90).c_str());
+            CHECK(same && written.own.empty() && named);
+        };
+        for (const double more : {0, 1, 2, 3}) played({{.kind = K::SelectLayer, .v = {Op::Named, more}, .text = "Été"}}, "slct");
+        for (const double pick : {Op::Front, Op::Back, Op::Above, Op::Below}) played({{.kind = K::SelectLayer, .v = {pick}}}, "slct");
+        for (const double on : {0, 1}) {
+            const char* event = on ? "Shw " : "Hd  ";
+            played({{.kind = K::ShowLayer, .v = {on}, .text = "Ciel"}}, event);
+            played({{.kind = K::ShowLayer, .v = {on}}}, event);
+            played({{.kind = K::ShowChannel, .v = {on}, .text = "Alpha 1"}}, event);
+        }
+        played({{.kind = K::SetLayer, .v = {-1, -1}, .text = "Nom"}}, "setd");
+        played({{.kind = K::SetLayer, .v = {35, -1}}}, "setd");
+        played({{.kind = K::SetLayer, .v = {-1, double(BlendMode::Screen)}}}, "setd");
+        played({{.kind = K::LayerFill, .v = {40}}}, "setd");
+        for (const double color : {0, 1, 7}) played({{.kind = K::LayerColor, .v = {color}}}, "setd");
+        played({{.kind = K::Lock, .v = {double(LockPixels | LockPosition), double(LockPixels)}}}, "setd");
+        played({{.kind = K::SetLayer, .v = {35, double(BlendMode::Screen)}, .text = "Nom"}, {.kind = K::LayerFill, .v = {40}}, {.kind = K::LayerColor, .v = {2}}, {.kind = K::Lock, .v = {LockAll, LockAll}}}, "setd");
+        LayerStyle glow;
+        glow.items.push_back(defaultEffect(FxKind::DropShadow));
+        glow.items.push_back(defaultEffect(FxKind::Stroke));
+        const auto styled = atn::styleOp(glow);
+        const auto restyled = atn::style(styled);
+        CHECK(restyled && restyled->items.size() == 2);
+        for (size_t k = 0; restyled && k < 2; ++k)
+            CHECK(std::ranges::any_of(restyled->items, [&](const Effect& e) { return e.kind == glow.items[k].kind && e.size == glow.items[k].size && e.opacity == glow.items[k].opacity && e.blend == glow.items[k].blend && e.color == glow.items[k].color; }));
+        played({styled}, "setd");
+        played({{.kind = K::SetLayer, .v = {35, -1}}, styled}, "setd");
+        played({atn::styleOp(glow, GlobalLight{30, 45})}, "setd");
+        const auto bare = atn::style(atn::styleOp({})); // plus aucun effet : l'étape reste propre à Imagine
+        CHECK(bare && bare->items.empty());
+        LayerStyle tiled;
+        tiled.items.push_back(defaultEffect(FxKind::PatternOverlay));
+        tiled.items[0].pattern.width = tiled.items[0].pattern.height = 1;
+        tiled.items[0].pattern.rgba = {1, 2, 3, 255};
+        const auto tiles = atn::style(atn::styleOp(tiled));
+        CHECK(tiles && encodeStyle(*tiles) == encodeStyle(tiled));
+        played({{.kind = K::MoveTo, .v = {3}}}, "move");
+        played({{.kind = K::DeleteLayer, .text = "Ciel"}}, "Dlt ");
+        played({{.kind = K::Group, .text = "Groupe 1"}}, "Mk  ");
+        played({{.kind = K::Color, .v = {1, 0.25, 0.5, 1}}}, "setd");
+        for (int c = 0; c < 4; ++c) {
+            const char* shape = c == 0 ? "setd" : c == 1 ? "AddT" : c == 2 ? "SbtF" : "IntW";
+            const char* load = c == 0 ? "setd" : c == 1 ? "Add " : c == 2 ? "Sbtr" : "Intr";
+            for (int form = 0; form < 3; ++form) played({{.kind = K::Select, .v = {double(form + 10 * c), 1.5, 2, 30, 40, Op::Pixels}}}, shape);
+            played({{.kind = K::Select, .v = {double(10 * c), 1, 2, 30, 40, Op::Percent}, .text = "4.5"}}, shape);
+            played({{.kind = K::Polygon, .v = {double(c), Op::Pixels, 1}, .text = "1;2;30;4;5;60"}}, shape);
+            played({{.kind = K::Polygon, .v = {double(c), Op::Pixels, 0, 3}, .text = "1;2;30;4;5;60"}}, shape);
+            for (const int more : {0, int(Op::AnyPlace), int(Op::AllLayers), Op::AnyPlace | Op::AllLayers})
+                played({{.kind = K::Wand, .v = {10, 20, Op::Pixels, 32, 1, double(Op::Recorded | c | more)}}}, shape);
+            played({{.kind = K::LoadChannel, .v = {double(c), Op::Channel}, .text = "Alpha 1"}}, load);
+            for (const double from : {Op::Transparency, Op::Target, Op::Composite, Op::LayerMask}) played({{.kind = K::LoadChannel, .v = {double(c), from}}}, load);
+            played({{.kind = K::LoadChannel, .v = {double(c), Op::Transparency}, .text = "Ciel"}}, load);
+            played({{.kind = K::PathSelection, .v = {double(c), 2.5, 1}}}, load);
+        }
+        played({{.kind = K::Wand, .v = {10, 20, Op::Pixels, 32, 1}}}, "setd");
+        for (const double from : {0, 1, 2}) played({{.kind = K::Snapshot, .v = {from}, .text = "Instantané 1"}}, "Mk  ");
+        played({{.kind = K::SelectSnapshot, .text = "Instantané 1"}}, "slct");
+        played({{.kind = K::DeleteSnapshot, .text = "Instantané 1"}}, "Dlt ");
+        played({{.kind = K::DeleteState}}, "Dlt ");
+        played({{.kind = K::SaveSelection, .text = "Alpha 1"}}, "Dplc");
+        played({{.kind = K::DuplicateChannel, .text = "Alpha 2"}}, "Dplc");
+        played({{.kind = K::DeleteChannel}}, "Dlt ");
+        played({{.kind = K::RenameChannel, .text = "Masque"}}, "setd");
+        played({{.kind = K::NewChannel, .v = {1, 1, 0, 0, 50}, .text = "Alpha 1"}}, "Mk  ");
+        played({{.kind = K::SelectChannel, .text = "Alpha 1"}}, "slct");
+        for (const double c : {-1, 0, 2}) played({{.kind = K::SelectChannel, .v = {c, double(ColorMode::Rgb)}}}, "slct");
+        for (const double c : {-1, 0, 3}) played({{.kind = K::SelectChannel, .v = {c, double(ColorMode::Cmyk)}}}, "slct");
+        played({{.kind = K::TargetMask, .v = {1}}}, "slct");
+        played({{.kind = K::Crop, .v = {1, 2, 30, 40, 12, 1}}}, "Crop");
+        played({{.kind = K::Crop, .v = {1, 2, 30, 40}}}, "Crop");
+        played({{.kind = K::Transform, .v = {100, 100, 0, 12, -7, Op::Pixels}}}, "move");
+        played({{.kind = K::Transform, .v = {100, 100, 0, 12, -7, Op::Outline}}}, "move");
+        played({{.kind = K::Transform, .v = {150, 80, 30, 12, -7, 0}}}, "Trnf");
+        played({{.kind = K::Transform, .v = {150, 80, 30, 12, -7, double(Op::Copy)}, .text = "10;0"}}, "Trnf");
+        played({{.kind = K::CopySelected, .v = {5, 6}}}, "copy");
+        played({{.kind = K::Bucket, .v = {10, 20, Op::Pixels, 32, double(Op::Smooth | Op::Scattered | Op::Merged), 60}, .text = atn::joined(std::to_string(int(BlendMode::Multiply)), "")}}, "Fl  ");
+        for (const double style : {0, 1, 2, 3, 4}) {
+            atn::GradientLook look;
+            look.fill.kind = FillContent::Kind::Gradient;
+            look.fill.stops = {{0, {1, 0, 0}}, {0.25f, {0, 1, 0}}, {1, {0, 0, 1}}};
+            look.fill.midpoints = {0.5f, 0.25f};
+            look.opacity = 70, look.mode = int(BlendMode::Screen), look.transparency = false;
+            const Op o{.kind = K::Gradient, .v = {1, 2, 30, 40, 10 * style, 3}, .text = atn::gradientText(look)};
+            const auto again = atn::gradientLook(o);
+            CHECK(again && again->opacity == 70 && again->mode == look.mode && !again->transparency && again->fill.stops == look.fill.stops && again->fill.midpoints == look.fill.midpoints && again->fill.method == look.fill.method);
+            played({o}, "Grdn");
+        }
+        played({{.kind = K::SelectPath, .text = "Tracé 1"}}, "slct");
+        played({{.kind = K::SelectPath}}, "slct");
+        played({{.kind = K::SelectPath, .v = {1}}}, "Dslc");
+        played({{.kind = K::NewPath, .text = "Tracé 1"}}, "Mk  ");
+        played({{.kind = K::SavePath, .text = "Tracé 1"}}, "Mk  ");
+        played({{.kind = K::WorkPath, .v = {2}}}, "Mk  ");
+        played({{.kind = K::RenamePath, .text = "Tracé 1"}}, "setd");
+        played({{.kind = K::DuplicatePath, .text = "Tracé 1"}}, "Dplc");
+        played({{.kind = K::DeletePath}}, "Dlt ");
+        played({{.kind = K::FillPath, .v = {'f', 50, double(BlendMode::Multiply), 1, 2, 1}}}, "Fl  ");
+        played({{.kind = K::FillPath, .v = {'c', 100, 0, 0, 0, 0}, .text = "1;0;0"}}, "Fl  ");
+        Path shape;
+        shape.rule = FillRule::EvenOdd;
+        shape.subpaths.push_back({true, {Knot::corner(1, 2), Knot{{30, 4}, {25, 3}, {35, 5}, true}, Knot::corner(10, 40)}, PathOp::Combine});
+        shape.subpaths.push_back({false, {Knot::corner(5, 5), Knot::corner(8, 9)}, PathOp::Subtract});
+        shape.subpaths.push_back({true, {Knot::corner(6, 6), Knot::corner(7, 6), Knot::corner(6, 7)}, PathOp::Join});
+        CHECK(atn::path(atn::pathOp(shape)) == shape);
+        played({atn::pathOp(shape)}, "setd");
+        TextContent typed;
+        typed.text = "Été\u{1F600} !";
+        typed.m = {300.0 / 72, 0, 0, 300.0 / 72, 25, 30};
+        const auto text = atn::newTextOp(typed, 100, 60, 300);
+        CHECK(text);
+        if (text) played({*text}, "Mk  ");
+
+        // Un geste sans évènement fidèle : gardé tel quel pour Imagine, et signalé
+        shape.rule = FillRule::NonZero;
+        for (const Op& o : {atn::pathOp(shape), Op{.kind = K::ShowLayer, .v = {1, 2}, .text = "Ciel"}, Op{.kind = K::ShowLayer, .v = {1, 1}, .text = "Ciel"}, Op{.kind = K::Reorder, .v = {0, 1, 2}, .text = "Ciel"}, Op{.kind = K::EffectVisible, .v = {-1, 0, 1}},
+                             Op{.kind = K::Crop, .v = {1, 2, 30, 40, 0, 2}}, Op{.kind = K::PaintStroke, .text = "e30="}}) {
+            ActionStep s;
+            s.command = kActionPhotoshopStep;
+            s.values = {atn::value(o)};
+            atn::Report written;
+            const auto back = atn::read(atn::write({ActionSet{"x", {Action{.name = "y", .steps = {s}}}}}, written), report);
+            CHECK(written.own.size() == 1 && back.size() == 1 && back[0].actions[0].steps[0] == s);
+        }
         // Un mode qu'aucun évènement ne dit : écrit pour Imagine seulement, sans perte
         ActionStep behind{"edit.fill", "Remplir", true, false, true, {atn::value(Op{.kind = Op::Kind::Fill, .v = {'f', 100, double(BlendMode::Behind)}})}, {}};
         atn::Report written;

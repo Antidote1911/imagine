@@ -93,6 +93,7 @@ public:
     void zoomToRect(const QRectF& box); // zone du document sans marge, ou un cran de plus pour un point
     void keepInEdges(); // une image plus grande que la vue la couvre, une plus petite y reste entière
     bool strokePath(const img::Path& path, Tool tool, bool simulatePressure);
+    bool playTape(const std::string& text); // le trait d'un Op::PaintStroke
     bool gradientGesture() const { return drag_ == Drag::LiveGradient || (drag_ == Drag::Gradient && gradientLive_); }
     bool isStroking() const { return stroke_.has_value() || retouch_.has_value() || art_.has_value() || mixer_.has_value(); }
 
@@ -1157,6 +1158,21 @@ private:
     };
     std::optional<AutoEraseChain> autoEraseChain_;
     bool connecting_ = false; // Maj + clic : le trait part de la fin du précédent
+    // Panneau Actions (actionrecorder.h)
+    void dropSelection();
+    void recordMove(QPoint by, int flags) const;
+    void recordNudge(QPoint by, int flags) const;
+    void recordTransform(const img::Homography& h, img::Resample method) const;
+    void recordText(int layer, bool isNew) const;
+    struct TapePoint {
+        QPointF at;
+        float pressure = 1;
+        img::PenPose pose{};
+    };
+    void startTape(QPointF at, double pressure, Qt::KeyboardModifiers mods, bool eraserTip);
+    void recordTape();
+    std::optional<std::vector<TapePoint>> tape_; // le trait en cours, si l'action l'enregistre
+    bool tapeAlt_ = false;
     std::optional<StrokePoint> strokeEnd_; // fin du dernier trait peint
     bool lineStroke_ = false;
     struct StrokeAxis {
@@ -1253,6 +1269,7 @@ public:
 private:
     img::Mask outlineStart_; // sélection au début du déplacement de son contour
     bool outlineTool() const;
+    bool moveCopies_ = false;       // Alt à l'appui du déplacement en cours
     bool duplicatePending_ = false; // Alt à l'appui : le calque est dupliqué au premier mouvement
     QPoint moved_;                       // déplacement déjà appliqué au calque (outil Déplacement)
 

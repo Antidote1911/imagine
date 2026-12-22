@@ -142,6 +142,7 @@ private:
     void dropped(int start, int toRow);     // une ligne glissée ailleurs dans la liste
     void clicked(int row, Click what);
     void deleteTarget();
+    void target(int layer);
 
     QPointer<Session> session_;
     QMenu* menu_ = nullptr; // menu des couleurs ouvert

@@ -29,6 +29,9 @@ std::vector<uint8_t> write(const std::vector<ActionSet>& sets, Report& report); 
 // Masque d'écrêtage : la commande d'Imagine bascule, les évènements de Photoshop non
 inline constexpr const char* kClippingOn = "x:clipping=1";
 inline constexpr const char* kClippingOff = "x:clipping=0";
+// Supprimer un groupe : avec son contenu, ou en gardant ses calques
+inline constexpr const char* kGroupAndContents = "x:group=1";
+inline constexpr const char* kGroupOnly = "x:group=0";
 
 // Taille de l'image et Taille de la zone de travail dépendent du document où l'action se joue : leurs réglages sont gardés
 // dans les valeurs de l'étape.
@@ -58,14 +61,14 @@ std::optional<CanvasSize> canvasSize(const std::vector<std::string>& values);
 struct Op {
     enum class Kind : uint8_t {
         SetLayer,    // calque actif : text (nom, vide : inchangé), v[0] opacité en % (−1 : inchangée), v[1] mode (−1 : inchangé)
-        SelectLayer, // v[0] : Pick ; v[1] : 1 ajouté à la sélection, 2 avec les calques entre les deux ; text : nom
-        ShowLayer,   // v[0] : 1 affiché, 0 masqué
+        SelectLayer, // v[0] : Pick ; v[1] : 1 ajouté à la sélection, 2 avec les calques entre les deux, 3 retiré ; text : nom ; v[2] : son rang parmi les calques de ce nom, du haut (0)
+        ShowLayer,   // v[0] : 1 affiché, 0 masqué ; text : nom, vide : le calque actif ; v[1] : son rang, comme SelectLayer
         SetAdjustment, // calque de réglage actif : text, valeur « x:adj= »
         Fill,        // v[0] contenu (« f » premier plan, « b » arrière-plan, « w », « k », « g », « c » couleur et « p » motif de text), v[1] opacité, v[2] mode, v[3] zones transparentes gardées
         Color,       // v[0] : 0 premier plan, 1 arrière-plan ; v[1..3] : rouge, vert, bleu (0 à 1)
         DefaultColors,
         SwapColors,
-        Select,      // v[0] : 1 pour une ellipse, 2 sans lissage, + 10 × Combine ; v[1..4] : haut, gauche, bas, droite ; v[5] : Unit
+        Select,      // v[0] : 1 pour une ellipse, 2 sans lissage, + 10 × Combine ; v[1..4] : haut, gauche, bas, droite ; v[5] : Unit ; text : contour progressif en pixels
         Snapshot,    // text : nom ; v[0] : History::SnapshotFrom
         Play,        // text : l'action, puis son ensemble (joined) ; jouée par le panneau Actions
         LoadChannel, // v[0] : Combine ; v[1] : Source ; text : nom de la couche ou du calque (vide : la cible)
@@ -83,15 +86,15 @@ struct Op {
         Guide,            // v[0] : 1 vertical ; v[1] position ; v[2] : Unit
         GuideLayout,      // v[0], v[1] : colonnes et gouttière ; v[2], v[3] : rangées ; v[4] : 1 remplace ; v[5] : Unit
         Group,            // Associer les calques ; text : nom
-        Crop,             // v[0..3] : haut, gauche, bas, droite ; v[4] angle du cadre ; v[5] : 1 supprime les pixels rognés
+        Crop,             // v[0..3] : haut, gauche, bas, droite ; v[4] angle du cadre ; v[5] : 1 supprime les pixels rognés, 2 remplit d'après le contenu ; text : largeur;hauteur;résolution demandées
         Transform,        // v[0], v[1] échelles en % ; v[2] angle ; v[3], v[4] décalage ; v[5] : TransformFlags ; text : « h;v », perspective en % par point
         Style,            // effets du calque actif ; text : leur descripteur en base 64 ; éclairage global : angle v[1] si v[0], altitude v[3] si v[2]
         LayerFill,        // v[0] : opacité du fond en %
         Lock,             // v[0] : verrous concernés ; v[1] : leur valeur (img::Lock)
         Stroke,           // v[0] épaisseur, v[1] 0 intérieur, 1 centre, 2 extérieur, v[2] opacité, v[3] mode, v[4] transparence gardée ; text : couleur
         Fade,             // v[0] opacité, v[1] mode
-        Polygon,          // sélection ; v[0] : Combine, v[1] : Unit, v[2] : 1 lissée ; text : x;y;x;y…
-        Wand,             // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : 1 lissée
+        Polygon,          // sélection ; v[0] : Combine, v[1] : Unit, v[2] : 1 lissée, v[3] : contour progressif ; text : x;y;x;y…
+        Wand,             // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : 1 lissée ; v[5] : 0 les réglages de l'outil, sinon WandFlags + Combine
         Grow,             // v[0] : tolérance
         StampVisible,
         ShowOnly,         // Afficher ce calque seulement, ou rendre les autres
@@ -109,16 +112,45 @@ struct Op {
         DuplicateLayer,   // text : nom, vide : proposé
         ApplyMerged,      // Appliquer une image : la composite fusionnée remplace le calque
         Calculation,      // Opérations ; v[0] : BlendMode, -1 Ajout ; v[1] : 1 une sélection, 0 une couche ; v[2] échelle, v[3] décalage ; text : les deux sources (joined, voir calculationSource)
-        Gradient,         // v[0..3] : début et fin (x, y) ; v[4] : Unit + 10 × GradientType ; v[5] : 1 tramé, 2 inversé
+        Gradient,         // v[0..3] : début et fin (x, y) ; v[4] : Unit + 10 × GradientType ; v[5] : 1 tramé, 2 inversé ; text : vide du premier plan à l'arrière-plan, sinon GradientLook (gradientLook)
         BlendIf,          // v[0] : 0 gris, 1 à 3 rouge, vert, bleu ; text : les huit bornes (ce calque, puis dessous : noir et blanc)
         LinkLayers,       // le calque actif et celui de text
         IndexedExact,     // Couleurs indexées, palette Exacte
-        Last = IndexedExact
+        LayerColor,       // v[0] : couleur d'étiquette des calques choisis
+        Reorder,          // calques choisis posés au-dessus de celui de text (vide : en bas) ; v[0] son rang, v[1] : 1 dans ce groupe, v[2] profondeur, v[3] : 1 des copies
+        EffectVisible,    // œil d'un effet du calque actif ; v[0] : FxKind (−1 : tous), v[1] son rang parmi ceux de ce genre, v[2] : 1 affiché
+        TargetMask,       // v[0] : 1 le masque de fusion devient la cible, 0 le calque
+        ChannelOptions,   // la couche ciblée ; comme NewChannel
+        ColorChannel,     // œil d'une couche de couleur ; v[0] : rang, v[1] : 1 affichée
+        MoveChannel,      // text : nom ; v[0] : rang d'arrivée parmi les couches alpha
+        SelectPath,       // text : nom ; vide : v[0] : 0 le tracé de travail, 1 aucun, 2 celui du calque
+        NewPath,          // text : nom, vide : proposé
+        SavePath,         // le tracé de travail devient un tracé enregistré ; text : nom
+        RenamePath,       // le tracé choisi ; text : nom
+        DuplicatePath,    // le tracé choisi ; text : nom
+        DeletePath,       // le tracé choisi
+        ClippingPath,     // text : nom, vide : aucun ; v[0] : flèche
+        PathSelection,    // sélection d'après le tracé choisi ; v[0] : Combine, v[1] contour progressif, v[2] : 1 lissée
+        WorkPath,         // tracé de travail d'après la sélection ; v[0] : tolérance
+        FillPath,         // le tracé choisi, comme Fill ; v[4] contour progressif, v[5] : 1 lissé
+        StrokePath,       // le tracé choisi ; v[0] : outil d'Imagine, v[1] : 1 pression simulée
+        SetPath,          // Insérer des tracés : le tracé de travail (path) ; v[0] : 1 règle « non nul »
+        SelectSnapshot,   // text : nom
+        DeleteSnapshot,   // text : nom
+        DeleteState,      // l'état actuel de l'historique
+        Bucket,           // v[0], v[1] : point ; v[2] : Unit ; v[3] tolérance ; v[4] : BucketFlags ; v[5] opacité ; text : mode, puis le motif (joined)
+        PerspectiveCrop,  // v[0], v[1] : taille ; text : les quatre coins (x;y…)
+        Distort,          // transformation projective ; v[0] : comme Transform::v[5] ; text : ses neuf nombres, depuis le centre du cadre
+        PaintStroke,      // trait d'un outil de peinture ; text : ses réglages et ses points, lus par l'interface
+        AddText,          // calque de texte que NewText ne dit pas ; text : un document d'Imagine (base 64) qui n'a que lui
+        Last = AddText
     };
     enum Pick { Named, Front, Back, Above, Below, Background };
     enum Combine { Replace, Add, Subtract, Intersect };
     enum Unit { Pixels, Percent, Points };
     enum Source { Channel, Transparency, Target, Composite, LayerMask };
+    enum WandFlags { AnyPlace = 4, AllLayers = 8, Recorded = 64 };             // pixels non contigus, tous les calques
+    enum BucketFlags { Smooth = 1, Scattered = 2, Merged = 4, WithPattern = 8 }; // lissé, non contigus, tous les calques, motif
     // Transform : point de référence (0 centre, 1 à 4 les coins depuis le haut gauche, 5 à 8 les côtés depuis le haut), puis
     enum TransformFlags { InPoints = 16, Copy = 32, Outline = 64, MethodShift = 128 }; // ≥ 128 : 1 + Resample
     Kind kind = Kind::SetLayer;
@@ -142,6 +174,20 @@ struct NewText {
     double scaleX = 1, scaleY = 1;
 };
 std::optional<NewText> newText(const Op& o);
+// Les mêmes, dans l'autre sens. Un style à motifs garde ceux d'Imagine ; newTextOp : rien si l'évènement de Photoshop
+// ne dit pas tout le texte
+Op styleOp(const LayerStyle& s, const std::optional<GlobalLight>& light = {}); // light : l'éclairage global change aussi
+std::optional<Op> newTextOp(const TextContent& t, int width, int height, double resolution);
+// Le dégradé d'un Op::Gradient enregistré avec ses couleurs
+struct GradientLook {
+    FillContent fill; // arrêts, transparence, lissage et méthode
+    int opacity = 100, mode = 0;
+    bool transparency = true;
+};
+std::optional<GradientLook> gradientLook(const Op& o);
+std::string gradientText(const GradientLook& look);
+Op pathOp(const Path& p); // Op::SetPath
+std::optional<Path> path(const Op& o);
 // Source d'une opération : « t » la couche ciblée, « m » et son rang une couleur de l'image fusionnée, « c » et son nom une
 // couche alpha
 struct CalculationInput {
@@ -157,6 +203,7 @@ struct Place {
     int at = -1, depth = 0; // pour Document::moveSubtree
 };
 Place moveTarget(const Document& doc, int i, int index);
+int moveRank(const Document& doc, int i, Place to); // l'inverse ; −1 : aucun rang ne le dit
 
 // Réglages du calque créé avec un réglage (« x:layer=mode;opacité;écrêté;étiquette »), après celui-ci
 struct LayerOptions {
