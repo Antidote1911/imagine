@@ -40,6 +40,13 @@ set(WAMR_BUILD_INVOKE_NATIVE_GENERAL 1) # appel des fonctions natives en C (aucu
 set(WAMR_BUILD_DUMP_CALL_STACK 0)
 set(WAMR_ROOT_DIR ${WAMR_SOURCE})
 include(${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
+if(MINGW)
+    # Variables propres à chaque fil : voir win_thread_mingw.c
+    list(FILTER WAMR_RUNTIME_LIB_SOURCE EXCLUDE REGEX "/win_thread\\.c$")
+    list(APPEND WAMR_RUNTIME_LIB_SOURCE ${CMAKE_CURRENT_LIST_DIR}/win_thread_mingw.c)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/win_thread_mingw.c PROPERTIES
+        COMPILE_DEFINITIONS "WAMR_WIN_THREAD=\"${WAMR_ROOT_DIR}/core/shared/platform/windows/win_thread.c\"")
+endif()
 add_library(imagine_wamr STATIC ${WAMR_RUNTIME_LIB_SOURCE})
 set_target_properties(imagine_wamr PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(imagine_wamr PRIVATE -w)

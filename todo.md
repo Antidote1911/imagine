@@ -5936,6 +5936,11 @@ Dans les autres cas, la première est la table composite.
   un gestionnaire de fenêtres avec composition.
 - Contrôle : voir la série 187.
 
+**Correction Windows, version 0.38.0.** Les modules externes pouvaient tous échouer d’un lancement à l’autre. MinGW ignore
+`__declspec(thread)` : la limite de pile du premier fil, gardée par WAMR, servait à tous. `cmake/wamr/win_thread_mingw.c`
+la rend propre à chaque fil (contrôlé sous Wine : fausse dans trois fils sur trois avant, juste après). Défaut présent dans
+la 0.37.0.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
