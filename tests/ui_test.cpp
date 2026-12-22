@@ -2562,6 +2562,56 @@ private slots:
         QCOMPARE(pixel().a, 0);
     }
 
+    // Opacité de Remplir et de Contour : une valeur hors de la plage est bornée, avec l'alerte des nombres entiers, sans
+    // signe % (PhotoCraft #16899)
+    void blendOpacityWarning()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(50, 30, true)->session();
+        const auto check = [&](const char* command) {
+            bool ran = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
+                auto* field = dlg->findChild<QSpinBox*>(QStringLiteral("blendOpacity"));
+                QVERIFY(field);
+                const auto type = [&](const char* keys, int kept, bool warned) {
+                    field->setFocus();
+                    field->selectAll();
+                    QTest::keyClicks(field, QLatin1String(keys));
+                    QTest::keyClick(field, Qt::Key_Return);
+                    QVERIFY(dlg->isVisible() || !warned);
+                    QTest::qWait(20);
+                    auto* box = dlg->findChild<QMessageBox*>(QStringLiteral("opacityWarning"));
+                    QCOMPARE(box != nullptr, warned);
+                    if (box) {
+                        QCOMPARE(box->windowTitle(), dlg->windowTitle());
+                        QCOMPARE(box->text(), QStringLiteral("Un entier compris entre 1 et 100 est requis. La valeur la plus proche a été insérée."));
+                        box->accept();
+                        QTest::qWait(20);
+                    }
+                    QCOMPARE(field->value(), kept);
+                    QCOMPARE(field->text(), QStringLiteral("%1 %").arg(kept));
+                };
+                type("0", 1, true);
+                type("150", 100, true);
+                type("a-7", 7, false);
+                ran = true;
+            });
+            w.command(QLatin1String(command))->trigger();
+            QVERIFY(ran);
+        };
+        check("edit.fill");
+        s->addLayer();
+        s->selectMask(img::Mask::rect(50, 30, {10, 10, 20, 10}), QStringLiteral("Sélection"));
+        QTRY_VERIFY(w.command(QStringLiteral("edit.stroke"))->isEnabled());
+        check("edit.stroke");
+    }
+
     void fillBehind()
     {
         MainWindow w;
