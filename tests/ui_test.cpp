@@ -21158,6 +21158,84 @@ private slots:
                 for (int x = 0; x < 40; ++x) most = std::max(most, at(x, y)[0]);
             QVERIFY2(tool == Tool::Smudge ? most > 1.5f : std::abs(most - fg[0]) < 1e-5f, qPrintable(QString::number(most)));
         }
+        // Contour (par sa boîte), Gomme sur l'arrière-plan et forme en pixels posent ces valeurs
+        const auto count = [&](const Light& c) {
+            int n = 0;
+            for (int y = 0; y < 30; ++y)
+                for (int x = 0; x < 40; ++x) n += near(at(x, y), c);
+            return n;
+        };
+        const auto pos = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, from);
+            QTest::mouseMove(canvas, (from + to) / 2);
+            QTest::mouseMove(canvas, to);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        };
+        const auto blank = [&] { QVERIFY(s->fill(img::ToolColor(0, 0, 0, 255), {}, QStringLiteral("Remplir"))); };
+        blank();
+        s->combineSelection(img::Mask::rect(40, 30, {10, 10, 10, 10}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QTimer::singleShot(0, &w, [] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->setValue(2);
+            dlg->findChild<QRadioButton*>(QStringLiteral("strokePosition0"))->setChecked(true);
+            dlg->accept();
+        });
+        w.command(QStringLiteral("edit.stroke"))->trigger();
+        QCOMPARE(count(fg), 10 * 10 - 6 * 6);
+        s->deselect();
+        blank();
+        w.setTool(Tool::Eraser);
+        w.tools().eraser.size = 9;
+        w.tools().eraser.hardness = 1;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, pos(20, 15));
+        QVERIFY(count(bg) > 30 && count(fg) == 0);
+        blank();
+        w.setTool(Tool::Rectangle);
+        const auto shapeMode = std::exchange(w.tools().shape.mode, ToolState::ShapeMode::Pixels);
+        drag(pos(5, 5), pos(25, 20));
+        w.tools().shape.mode = shapeMode;
+        QVERIFY(near(at(15, 12), fg) && near(at(35, 25), {0, 0, 0}));
+        blank();
+        w.setTool(Tool::Gradient);
+        w.tools().gradient.classic = true;
+        w.tools().gradient.dither = false;
+        w.tools().gradient.preset = GradientSettings{}.preset; // premier plan vers arrière-plan
+        drag(pos(10, 15), pos(30, 15));
+        // Le mélange des couleurs du dégradé s'arrête au blanc et au noir (PhotoCraft gradient_bake)
+        const auto held = [](const Light& c, const Light& v) {
+            for (size_t i = 0; i < 3; ++i)
+                if (std::abs(c[i] - std::clamp(v[i], 0.f, 1.f)) > 1e-3f) return false;
+            return true;
+        };
+        QVERIFY2(held(at(2, 15), fg) && held(at(38, 15), bg), qPrintable(QStringLiteral("%1 %2").arg(at(2, 15)[0]).arg(at(38, 15)[2])));
+        // Un clic de la Pipette, puis Alt pour l'arrière-plan : la valeur du pixel, pas celle de l'écran
+        QVERIFY(s->fill(s->docColor(toToolColor(w.tools().foreground)), {}, QStringLiteral("Remplir")));
+        s->combineSelection(img::Mask::rect(40, 30, {20, 0, 20, 30}), img::Mask::Op::Replace, QStringLiteral("Rectangle de sélection"));
+        QVERIFY(s->fill(s->docColor(toToolColor(w.tools().background)), {}, QStringLiteral("Remplir")));
+        s->deselect();
+        w.setTool(Tool::Eyedropper);
+        w.tools().foreground = Qt::black;
+        w.tools().background = Qt::white;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, pos(2, 15));
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::AltModifier, pos(38, 15));
+        QVERIFY(near(lightOf(w.tools().foreground), fg) && near(lightOf(w.tools().background), bg));
+        // Remplacement de couleur et Gomme d'arrière-plan refusent une image RVB 32 bits et ne changent rien (PhotoCraft #11923, #11912)
+        QSignalSpy refused(canvas, &CanvasWidget::refused);
+        for (const Tool tool : {Tool::ColorReplacement, Tool::BackgroundEraser}) {
+            w.setTool(tool);
+            refused.clear();
+            const int states = s->history().count();
+            QTimer::singleShot(0, qApp, [&] { // l'alerte, si c'en est une
+                if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) box->accept();
+            });
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, pos(2, 15));
+            QCOMPARE(refused.count(), 1);
+            QVERIFY(refused[0][0].toString().contains(QStringLiteral("32 bits par couche")));
+            QCOMPARE(s->history().count(), states);
+            QVERIFY(near(at(2, 15), fg));
+        }
         // Un document 8 bits prend la couleur montrée
         Session* small = w.newDocument(20, 20, true)->session();
         QVERIFY(small->fill(small->docColor(toToolColor(typed)), {}, QStringLiteral("Remplir")));
