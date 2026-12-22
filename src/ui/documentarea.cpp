@@ -39,7 +39,7 @@ public:
 // Fenêtre flottante dans la zone des documents : barre de titre (déplacement, fermeture), poignée de redimensionnement
 class DocumentArea::FloatFrame : public QFrame {
 public:
-    FloatFrame(DocumentArea* area, QWidget* view) : QFrame(area), view(view)
+    FloatFrame(DocumentArea* area, QWidget* view) : QFrame(area), area(area), view(view)
     {
         setObjectName(QStringLiteral("floatingDocument"));
         setWindowFlags(Qt::SubWindow); // la poignée redimensionne ce cadre, pas la fenêtre
@@ -83,26 +83,38 @@ public:
             auto* m = static_cast<QMouseEvent*>(e);
             if (m->button() != Qt::LeftButton) return false;
             grab = m->globalPosition().toPoint() - pos();
+            start = pos();
             dragging = true;
             raise();
             return false;
         }
         if (e->type() == QEvent::MouseMove && dragging) {
-            QPoint p = static_cast<QMouseEvent*>(e)->globalPosition().toPoint() - grab;
-            const QRect area = parentWidget()->rect();
-            p.setX(std::clamp(p.x(), area.left() - width() + 60, area.right() - 60));
-            p.setY(std::clamp(p.y(), area.top(), area.bottom() - bar->height()));
-            move(p);
+            const QPoint at = static_cast<QMouseEvent*>(e)->globalPosition().toPoint();
+            place(at - grab);
+            area->showDropMark(area->slotAt(at));
             return true;
         }
-        if (e->type() == QEvent::MouseButtonRelease) dragging = false;
+        if (e->type() == QEvent::MouseButtonRelease && std::exchange(dragging, false)) {
+            // Lâchée sur une barre d'onglets, elle s'y ancre (PhotoCraft #16415) ; un simple clic n'ancre rien
+            area->showDropMark({});
+            const QPoint at = static_cast<QMouseEvent*>(e)->globalPosition().toPoint();
+            if (pos() != start && view && area->slotAt(at).bar) area->dropDocument(view, at);
+        }
         return false;
     }
+    void place(QPoint p) // la barre de titre reste dans la zone des documents
+    {
+        const QRect r = area->rect();
+        p.setX(std::clamp(p.x(), std::min(r.left() - width() + 60, r.right() - 60), r.right() - 60));
+        p.setY(std::clamp(p.y(), r.top(), std::max(r.top(), r.bottom() - bar->height())));
+        move(p);
+    }
+    DocumentArea* area;
     QPointer<QWidget> view;
     QWidget* bar = nullptr;
     QLabel* title = nullptr;
     QToolButton* close = nullptr;
-    QPoint grab;
+    QPoint grab, start;
     bool dragging = false;
 };
 
@@ -134,6 +146,7 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
         for (QTabWidget* pane : panes_)
             if (pane->indexOf(view) >= 0) pane->setCurrentWidget(view);
         if (QWidget* f = floatingFrame(view)) f->raise();
+        showBehindFloat();
     });
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &DocumentArea::closeRequested);
     qApp->installEventFilter(this); // un clic dans une vue la rend active
@@ -228,8 +241,196 @@ void DocumentArea::removeDocument(int index)
     page->deleteLater();
     // Les onglets restants peuvent tous être masqués (fenêtres flottantes) : la barre ne choisit alors aucun document
     if (tabs_->currentIndex() < 0 && tabs_->count() > 0) tabs_->setCurrentIndex(std::min(index, tabs_->count() - 1));
-    if (emptyPane) buildTiles();
+    if (emptyPane && customTiles_) dropEmptyPanes();
+    else if (emptyPane) buildTiles();
     showCurrent();
+}
+
+void DocumentArea::dropEmptyPanes()
+{
+    for (QTabWidget* pane : std::vector(panes_)) {
+        if (pane->count() > 0) continue;
+        std::erase(panes_, pane);
+        QWidget* gone = pane;
+        // Un séparateur qui ne sépare plus rien s'en va avec lui
+        while (auto* s = qobject_cast<QSplitter*>(gone->parentWidget())) {
+            if (s->count() > 1) break;
+            gone = s;
+        }
+        gone->hide();
+        gone->setParent(nullptr);
+        gone->deleteLater();
+    }
+    if (panes_.size() > 1) return;
+    // Un seul cadre : de simples onglets, dans son ordre
+    int to = 0;
+    for (QTabWidget* pane : panes_)
+        for (int i = 0; i < pane->count(); ++i)
+            if (const int from = indexOf(pane->widget(i)); from >= 0) {
+                if (from != to) tabs_->tabBar()->moveTab(from, to);
+                ++to;
+            }
+    layout_ = Layout::Tabs;
+    buildTiles();
+}
+
+DocumentArea::Slot DocumentArea::slotAt(QPoint global) const
+{
+    const auto in = [global](QTabWidget* t) -> Slot {
+        const QTabBar* bar = t->tabBar();
+        // Toute la largeur du cadre, à la hauteur de sa barre
+        const int height = bar->isVisible() && bar->height() > 0 ? bar->height() : 30;
+        if (!QRect(0, 0, t->width(), height).contains(t->mapFromGlobal(global))) return {};
+        const QPoint p(bar->mapFromGlobal(global).x(), bar->height() / 2);
+        const int i = bar->tabAt(p);
+        return {t, i < 0 ? t->count() : i + (p.x() > bar->tabRect(i).center().x())};
+    };
+    if (panes_.empty()) return tabs_->count() > 0 ? in(tabs_) : Slot{};
+    for (QTabWidget* pane : panes_)
+        if (const Slot s = in(pane); s.bar) return s;
+    return {};
+}
+
+void DocumentArea::removeFrame(QWidget* view)
+{
+    for (QPointer<FloatFrame>& f : floats_)
+        if (f && f->view == view) {
+            f->hide();
+            f->deleteLater();
+            f = nullptr;
+        }
+    std::erase_if(floats_, [](const QPointer<FloatFrame>& f) { return !f; });
+}
+
+void DocumentArea::dropDocument(QWidget* view, QPoint global)
+{
+    const int from = indexOf(view);
+    if (from < 0) return;
+    const Slot slot = slotAt(global);
+    const bool floating = isFloating(view);
+    if (!slot.bar) {
+        customTiles_ = !panes_.empty(); // les autres documents restent dans leurs cadres
+        floatDocument(view);
+        // Le pointeur tient la barre de titre
+        if (auto* f = static_cast<FloatFrame*>(floatingFrame(view)); f && !floating) f->place(mapFromGlobal(global) - QPoint(std::min(60, f->width() / 2), f->bar->height() / 2));
+    } else if (slot.bar == tabs_) {
+        dock(view); // la vue sort de sa fenêtre
+        removeFrame(view);
+        tabs_->tabBar()->moveTab(from, std::clamp(slot.index - (slot.index > from), 0, tabs_->count() - 1));
+    } else {
+        rebuilding_ = true;
+        customTiles_ = true;
+        int to = slot.index;
+        for (QTabWidget* pane : panes_)
+            if (const int i = pane->indexOf(view); i >= 0) {
+                if (pane == slot.bar && i < to) --to;
+                pane->removeTab(i);
+            }
+        const int t = slot.bar->insertTab(to, view, tabs_->tabText(from));
+        slot.bar->setTabToolTip(t, tabs_->tabToolTip(from));
+        view->show();
+        tabs_->setTabVisible(from, true);
+        removeFrame(view);
+        slot.bar->setCurrentWidget(view);
+        rebuilding_ = false;
+        dropEmptyPanes();
+    }
+    tabs_->setCurrentIndex(indexOf(view));
+    activate(view);
+    showCurrent();
+    view->setFocus();
+    emit documentMoved();
+}
+
+void DocumentArea::showDropMark(const Slot& slot)
+{
+    if (!slot.bar) {
+        if (mark_) mark_->hide();
+        return;
+    }
+    if (!mark_) {
+        mark_ = new QWidget(this);
+        mark_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        mark_->setStyleSheet(QStringLiteral("background: #3b8eea;"));
+    }
+    const QTabBar* bar = slot.bar->tabBar();
+    int last = -1; // l'onglet visible avant la place
+    for (int i = 0; i < std::min(slot.index, bar->count()); ++i)
+        if (bar->isTabVisible(i)) last = i;
+    const QPoint at = slot.bar->mapTo(this, QPoint(0, 0)) + QPoint(last < 0 ? 0 : bar->tabRect(last).right() - 1, 0);
+    mark_->setGeometry(QRect(at, QSize(3, bar->isVisible() && bar->height() > 0 ? bar->height() : 30)));
+    mark_->show();
+    mark_->raise();
+}
+
+void DocumentArea::endTabDrag()
+{
+    drag_ = {};
+    showDropMark({});
+    if (ghost_) ghost_->hide();
+}
+
+bool DocumentArea::tabDragEvent(QObject* watched, QEvent* event)
+{
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonPress) {
+        if (drag_.view) endTabDrag();
+        const auto* m = static_cast<QMouseEvent*>(event);
+        auto* bar = qobject_cast<QTabBar*>(watched);
+        auto* owner = bar ? qobject_cast<QTabWidget*>(bar->parentWidget()) : nullptr;
+        if (!owner || m->button() != Qt::LeftButton || (owner != tabs_ && std::ranges::find(panes_, owner) == panes_.end())) return false;
+        const int i = bar->tabAt(m->position().toPoint());
+        if (i >= 0) drag_ = {bar, owner == tabs_ ? documentAt(i) : owner->widget(i), m->globalPosition().toPoint(), m->position().toPoint()};
+        return false;
+    }
+    if (!drag_.view) return false;
+    if (drag_.torn && (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        event->accept(); // Échap : l'onglet reste où il était
+        if (type == QEvent::KeyPress) endTabDrag();
+        return true;
+    }
+    if (type == QEvent::MouseMove && (drag_.torn || watched == drag_.bar)) {
+        const auto* m = static_cast<QMouseEvent*>(event);
+        const QPoint at = m->globalPosition().toPoint();
+        if (!(m->buttons() & Qt::LeftButton)) { // le relâchement s'est perdu
+            endTabDrag();
+            return false;
+        }
+        if (!drag_.torn) {
+            // Dans la barre, l'onglet change de rang ; il en sort à 20 pixels au-dessus ou au-dessous, ou sur une autre
+            const int y = drag_.bar->mapFromGlobal(at).y();
+            const QTabWidget* other = slotAt(at).bar;
+            if (y > -20 && y < drag_.bar->height() + 20 && (!other || other == drag_.bar->parentWidget())) return false;
+            const QPointer<QTabBar> bar = drag_.bar;
+            const TabDrag kept = std::exchange(drag_, {});
+            QMouseEvent done(QEvent::MouseButtonRelease, kept.inBar, kept.press, Qt::LeftButton, Qt::NoButton, m->modifiers());
+            QCoreApplication::sendEvent(bar, &done); // la barre finit son propre glisser
+            drag_ = kept;
+            if (!drag_.view || !drag_.bar) return false;
+            drag_.torn = true;
+            if (!ghost_) {
+                ghost_ = new QLabel(window());
+                ghost_->setObjectName(QStringLiteral("documentTabGhost"));
+                ghost_->setAttribute(Qt::WA_TransparentForMouseEvents);
+                ghost_->setStyleSheet(QStringLiteral("background: #3a3a3a; border: 1px solid #1e1e1e; padding: 4px 10px;"));
+            }
+            ghost_->setText(tabs_->tabText(indexOf(drag_.view)));
+            ghost_->adjustSize();
+        }
+        ghost_->move(window()->mapFromGlobal(at) + QPoint(12, 6));
+        ghost_->show();
+        ghost_->raise();
+        showDropMark(slotAt(at));
+        return true;
+    }
+    if (type == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+        const TabDrag held = drag_;
+        endTabDrag();
+        if (!held.torn) return false;
+        if (held.view) dropDocument(held.view, static_cast<QMouseEvent*>(event)->globalPosition().toPoint());
+        return true;
+    }
+    return false;
 }
 
 void DocumentArea::setTitle(QWidget* view, const QString& title, const QString& toolTip)
@@ -287,7 +488,7 @@ std::vector<QWidget*> DocumentArea::tiledDocuments() const
 
 std::vector<QTabWidget*> DocumentArea::readingOrder() const
 {
-    if ((layout_ != Layout::FourUp && layout_ != Layout::SixUp) || panes_.size() < 2) return panes_;
+    if (customized() || (layout_ != Layout::FourUp && layout_ != Layout::SixUp) || panes_.size() < 2) return panes_;
     const size_t perRow = panes_.size() / 2; // grilles construites rangée par rangée
     std::vector<QTabWidget*> out;
     for (size_t c = 0; c < perRow; ++c) {
@@ -362,6 +563,7 @@ std::vector<DocumentArea::Group> DocumentArea::regroup(std::vector<Group> g, int
 void DocumentArea::buildTiles(const std::vector<Group>* preset)
 {
     rebuilding_ = true;
+    customTiles_ = false;
     const int current = tabs_->currentIndex();
     // Les vues reviennent dans leurs pages avant que les cadres soient supprimés
     for (QTabWidget* pane : panes_)
@@ -384,6 +586,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset)
             auto* p = new QTabWidget;
             p->setDocumentMode(true);
             p->setTabsClosable(true);
+            p->setMovable(true);
             p->setObjectName(QStringLiteral("documentFrame"));
             if (largeTabs_) p->tabBar()->setStyleSheet(kLargeTabs);
             connect(p, &QTabWidget::currentChanged, this, [this, p](int i) {
@@ -506,6 +709,25 @@ void DocumentArea::showCurrent()
     else stack_->setCurrentWidget(tabs_);
     for (const QPointer<FloatFrame>& f : floats_)
         if (f) f->raise();
+    showBehindFloat();
+}
+
+void DocumentArea::showBehindFloat()
+{
+    const int current = tabs_->currentIndex();
+    QWidget* view = documentAt(current);
+    if (!view || rebuilding_ || !panes_.empty()) return;
+    if (!isFloating(view)) {
+        behind_ = view;
+        return;
+    }
+    int shown = behind_ && !isFloating(behind_) ? indexOf(behind_) : -1;
+    for (int d = 1; shown < 0 && d < tabs_->count(); ++d) // sinon le plus proche
+        for (const int i : {current - d, current + d})
+            if (shown < 0 && documentAt(i) && !isFloating(documentAt(i))) shown = i;
+    // La pile seule : l'onglet courant reste celui du document actif
+    auto* pages = tabs_->findChild<QStackedWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    if (shown >= 0 && pages) pages->setCurrentWidget(tabs_->widget(shown));
 }
 
 void DocumentArea::activate(QWidget* view)
@@ -601,7 +823,8 @@ void DocumentArea::floatDocument(QWidget* view)
     // L'onglet disparaît de la barre ; le document reste actif
     tabs_->setTabVisible(index, false);
     tabs_->setCurrentIndex(index);
-    if (!panes_.empty()) buildTiles();
+    if (customTiles_) dropEmptyPanes();
+    else if (!panes_.empty()) buildTiles();
     showCurrent();
 }
 
@@ -639,6 +862,7 @@ bool DocumentArea::eventFilter(QObject* watched, QEvent* event)
         emit openRequested();
         return true;
     }
+    if (watched->isWidgetType() && tabDragEvent(watched, event)) return true;
     if (event->type() != QEvent::MouseButtonPress || !watched->isWidgetType()) return false;
     // Clic dans une vue de document (ou dans une fenêtre flottante) : elle devient active
     for (auto* w = static_cast<QWidget*>(watched); w && w != this; w = w->parentWidget()) {

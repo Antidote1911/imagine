@@ -1213,6 +1213,7 @@ void MainWindow::createDocks()
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
     connect(area_, &DocumentArea::closeRequested, this, &MainWindow::closeTab);
+    connect(area_, &DocumentArea::documentMoved, this, &MainWindow::updateActions);
 
     auto* central = new ads::CDockWidget(dm_, tr("Documents"));
     central->setObjectName(QStringLiteral("documents"));
@@ -13117,7 +13118,7 @@ void MainWindow::updateActions()
         const int frames = DocumentArea::frames(layout);
         if (frames > 0) {
             a->setCheckable(true);
-            a->setChecked(area_->layout() == layout && area_->frameCount() > 0);
+            a->setChecked(area_->layout() == layout && area_->frameCount() > 0 && !area_->customized());
             a->setEnabled(tabs_->count() >= frames);
         }
     }

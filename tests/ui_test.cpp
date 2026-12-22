@@ -18111,6 +18111,122 @@ private slots:
         QCOMPARE(w.currentCanvas(), docs[0]);
     }
 
+    // Onglets de document glissés à la souris, et fenêtre flottante ancrée par sa barre de titre (PhotoCraft #16415)
+    void dragDocumentTabs()
+    {
+        MainWindow w;
+        w.resize(1400, 900);
+        w.show();
+        DocumentArea* area = w.documentArea();
+        auto* tabs = w.findChild<QTabWidget*>(QStringLiteral("documentTabs"));
+        for (int i = 0; i < 3; ++i) QVERIFY(w.newDocument(100 + 10 * i, 80, true));
+        CanvasWidget *a = w.canvasAt(0), *b = w.canvasAt(1), *c = w.canvasAt(2);
+        const auto send = [](QWidget* to, QEvent::Type type, QPoint global) {
+            QMouseEvent e(type, to->mapFromGlobal(global), global, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(to, &e);
+        };
+        const auto hold = [&](QWidget* on, QPoint from, QPoint to) {
+            send(on, QEvent::MouseButtonPress, from);
+            for (int i = 1; i <= 10; ++i) send(on, QEvent::MouseMove, from + (to - from) * i / 10);
+        };
+        const auto drag = [&](QWidget* on, QPoint from, QPoint to) {
+            hold(on, from, to);
+            send(on, QEvent::MouseButtonRelease, to);
+            QCoreApplication::processEvents();
+        };
+        const auto tabCenter = [](QTabWidget* t, QWidget* view) { return t->tabBar()->mapToGlobal(t->tabBar()->tabRect(t->indexOf(view)).center()); };
+        const auto paneOf = [&](QWidget* view) -> QTabWidget* {
+            for (QTabWidget* f : area->findChildren<QTabWidget*>(QStringLiteral("documentFrame")))
+                if (f->indexOf(view) >= 0) return f;
+            return nullptr;
+        };
+        const auto inMain = [&](int i) { return tabs->tabBar()->mapToGlobal(tabs->tabBar()->tabRect(i).center()); };
+        const QPoint middle = area->mapToGlobal(QPoint(400, 300));
+
+        // Échap : l'onglet reste où il était
+        hold(tabs->tabBar(), inMain(1), middle);
+        auto* ghost = w.findChild<QLabel*>(QStringLiteral("documentTabGhost"));
+        QVERIFY(ghost && ghost->isVisible());
+        QTest::keyClick(tabs->tabBar(), Qt::Key_Escape);
+        QVERIFY(!ghost->isVisible());
+        send(tabs->tabBar(), QEvent::MouseButtonRelease, middle);
+        QVERIFY(!area->isFloating(b));
+
+        // Lâché hors des barres : une fenêtre flottante sous le pointeur, active
+        drag(tabs->tabBar(), inMain(1), middle);
+        QVERIFY(area->isFloating(b));
+        QVERIFY(!ghost->isVisible());
+        QCOMPARE(w.currentCanvas(), b);
+        // Dessous, les onglets montrent un document ancré ; un clic dedans le rend actif, un clic dans la fenêtre l'y laisse
+        QVERIFY(a->isVisible() != c->isVisible());
+        CanvasWidget* under = a->isVisible() ? a : c;
+        QTest::mouseClick(under, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QCOMPARE(w.currentCanvas(), under);
+        QTest::mouseClick(b, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(under->isVisible() && b->isVisible());
+        QWidget* frame = area->floatingFrame(b);
+        QVERIFY(frame && frame->geometry().contains(area->mapFromGlobal(middle)));
+        QVERIFY(!w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+
+        // Un clic sur la barre de titre n'ancre rien, même posée sur la barre d'onglets
+        const QPoint grip(30, 8);
+        const auto title = [&](QWidget* view) { return area->floatingFrame(view)->childAt(grip); };
+        const auto gripAt = [&](QWidget* view) { return area->floatingFrame(view)->mapToGlobal(grip); };
+        QVERIFY(title(b));
+        frame->move(300, 0);
+        drag(title(b), gripAt(b), gripAt(b));
+        QVERIFY(area->isFloating(b));
+        // Déplacée ailleurs, elle flotte toujours ; lâchée sur la barre d'onglets, elle s'y ancre à la place du pointeur
+        drag(title(b), gripAt(b), area->mapToGlobal(QPoint(300, 300)));
+        QVERIFY(area->isFloating(b));
+        drag(title(b), gripAt(b), tabs->tabBar()->mapToGlobal(QPoint(3, 10)));
+        QVERIFY(!area->isFloating(b));
+        QCOMPARE(w.canvasAt(0), b);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(b->isVisible());
+        QVERIFY(w.command(QStringLiteral("window.arrange.floatInWindow"))->isEnabled());
+
+        // Tous flottants, la barre d'onglets est vide : le haut de la zone la remplace
+        w.command(QStringLiteral("window.arrange.floatAllInWindows"))->trigger();
+        QVERIFY(area->isFloating(a) && area->isFloating(b) && area->isFloating(c));
+        drag(title(c), gripAt(c), area->mapToGlobal(QPoint(500, 200)));
+        QVERIFY(area->isFloating(c));
+        drag(title(c), gripAt(c), area->mapToGlobal(QPoint(500, 8)));
+        QVERIFY(!area->isFloating(c));
+        QVERIFY(area->isFloating(a) && area->isFloating(b));
+
+        // D'un cadre de la mosaïque à l'autre : le cadre vidé disparaît, les autres ne bougent pas
+        w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->trigger();
+        w.command(QStringLiteral("window.arrange.threeUpVertical"))->trigger();
+        QCOMPARE(area->frameCount(), 3);
+        QTabWidget *pa = paneOf(a), *pb = paneOf(b);
+        QVERIFY(pa && pb && pa != pb);
+        drag(pa->tabBar(), tabCenter(pa, a), tabCenter(pb, b));
+        QCOMPARE(area->frameCount(), 2);
+        QCOMPARE(paneOf(a), pb);
+        QCOMPARE(pb->count(), 2);
+        QCOMPARE(w.currentCanvas(), a);
+        QVERIFY(a->isVisible() && c->isVisible() && !b->isVisible());
+        QVERIFY(!w.command(QStringLiteral("window.arrange.threeUpVertical"))->isChecked());
+        // Rendu flottant, puis ancré dans l'autre cadre
+        drag(pb->tabBar(), tabCenter(pb, a), middle);
+        QVERIFY(area->isFloating(a));
+        QCOMPARE(area->frameCount(), 2);
+        QTabWidget* pc = paneOf(c);
+        drag(title(a), gripAt(a), tabCenter(pc, c));
+        QVERIFY(!area->isFloating(a));
+        QCOMPARE(paneOf(a), pc);
+        // Le dernier document d'un cadre le quitte : il ne reste que des onglets
+        drag(pb->tabBar(), tabCenter(pb, b), tabCenter(pc, c));
+        QCOMPARE(area->frameCount(), 0);
+        QCOMPARE(tabs->count(), 3);
+        QCOMPARE(w.currentCanvas(), b);
+        QVERIFY(b->isVisible());
+        QVERIFY(w.command(QStringLiteral("window.arrange.consolidateAllToTabs"))->isEnabled());
+    }
+
     void arrangeDocuments()
     {
         MainWindow w;

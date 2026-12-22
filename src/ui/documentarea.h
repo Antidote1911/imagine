@@ -4,13 +4,14 @@
 // « Cascade »). Chaque document reste un onglet de la liste de référence ; seule sa vue change de place.
 #pragma once
 
+#include <QLabel>
 #include <QPointer>
+#include <QTabBar>
 #include <QWidget>
 
 #include <functional>
 #include <vector>
 
-class QLabel;
 class QStackedWidget;
 class QTabWidget;
 
@@ -41,12 +42,23 @@ public:
     bool isFloating(const QWidget* view) const;
     QWidget* floatingFrame(const QWidget* view) const;
     int frameCount() const; // cadres de la mosaïque
+    // Des onglets glissés d'un cadre à l'autre : la mosaïque ne correspond plus à une disposition du menu
+    bool customized() const { return customTiles_ && frameCount() != frames(layout_); }
+    // Glisser un onglet, ou une fenêtre flottante par sa barre de titre : la barre d'onglets au point de l'écran at (sans
+    // barre visible, une bande de sa hauteur en haut de la zone), et la place où l'onglet se glisserait
+    struct Slot {
+        QTabWidget* bar = nullptr; // nul : aucune, le document flotte
+        int index = 0;
+    };
+    Slot slotAt(QPoint global) const;
+    void dropDocument(QWidget* view, QPoint global); // dans cette barre, sinon en fenêtre flottante sous le pointeur
     static QSize imageFrameSize(QSize image, QSize available); // taille d'une fenêtre flottante neuve
     std::function<QSize(const QWidget*)> imageSize; // taille du document d'une vue, en pixels
 
 signals:
     void closeRequested(int index);
     void openRequested();
+    void documentMoved(); // un document a changé de cadre, est devenu flottant ou a été ancré, à la souris
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -66,6 +78,21 @@ public:
     // PhotoCraft #19780 : répartit des cadres existants dans une disposition à n cadres
     static std::vector<Group> regroup(std::vector<Group> groups, int n, QWidget* active);
 private:
+    void dropEmptyPanes(); // retire les cadres vides sans toucher aux autres
+    void removeFrame(QWidget* view); // la fenêtre flottante d'une vue qui en est sortie
+    void showBehindFloat(); // sous une fenêtre flottante active, les onglets montrent un document ancré, pas une page vide
+    QPointer<QWidget> behind_; // le dernier document ancré qui a été actif
+    void showDropMark(const Slot& slot);
+    void endTabDrag();
+    struct TabDrag { // onglet tenu ; torn : sorti de sa barre, une étiquette suit le pointeur
+        QPointer<QTabBar> bar;
+        QPointer<QWidget> view;
+        QPoint press, inBar;
+        bool torn = false;
+    } drag_;
+    bool tabDragEvent(QObject* watched, QEvent* event);
+    QPointer<QLabel> ghost_;
+    QPointer<QWidget> mark_; // trait à la place où l'onglet se glisserait
     void showCurrent();
     void activate(QWidget* view);
     void placeFloat(FloatFrame* f, int slot, bool cascade);
@@ -78,5 +105,5 @@ private:
     std::vector<QTabWidget*> panes_;
     std::vector<QPointer<FloatFrame>> floats_;
     Layout layout_ = Layout::Tabs;
-    bool rebuilding_ = false, largeTabs_ = false;
+    bool rebuilding_ = false, largeTabs_ = false, customTiles_ = false;
 };
