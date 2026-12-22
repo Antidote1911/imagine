@@ -37996,10 +37996,10 @@ private slots:
         ActionsPanel* panel = w.findChild<ActionsPanel*>();
         QVERIFY(panel);
         panel->resetActions(false);
-        QCOMPARE(panel->sets().size(), size_t(5));
+        QCOMPARE(panel->sets().size(), size_t(6));
         for (const img::ActionSet& set : panel->sets()) QCOMPARE(set.actions.size(), size_t(6));
         QCOMPARE(panel->sets()[0].actions[0].steps[0].label, std::string("Négatif"));
-        for (int set = 0; set < 5; ++set)
+        for (int set = 0; set < 6; ++set)
             for (int a = 0; a < 6; ++a) {
                 w.newDocument(40, 30, true);
                 w.currentCanvas()->session()->addLayer();
@@ -38009,8 +38009,8 @@ private slots:
             }
         panel->askContinue = nullptr;
         panel->resetActions(true);
-        QCOMPARE(panel->sets().size(), size_t(10));
-        QCOMPARE(panel->sets()[8].name, panel->sets()[3].name + " 2");
+        QCOMPARE(panel->sets().size(), size_t(12));
+        QCOMPARE(panel->sets()[9].name, panel->sets()[3].name + " 2");
         panel->setSets(ActionsPanel::defaultSets());
     }
 
@@ -38166,6 +38166,8 @@ private slots:
         QVERIFY(view->isTransforming() && contents());
         QCOMPARE(contents()->layerCount(), 6);
         view->cancelTransform();
+                using enum img::ColorMode;
+                if (set == 2) QCOMPARE(int(w.currentCanvas()->session()->doc().color.format.mode), int((const img::ColorMode[]){Grayscale, Rgb, Cmyk, Lab, Rgb, Rgb}[a]));
         QTRY_VERIFY(view->isTransforming() && d.activeLayer()->name == "après");
         view->cancelTransform();
         s->makeFrame(img::rectShape(20, 20, 80, 60), std::nullopt, QStringLiteral("Cadre"), -1);

@@ -325,6 +325,13 @@ std::vector<img::ActionSet> ActionsPanel::libraryDefaults() const
           {tr("Symétrie gauche-droite du calque"), {"edit.transform.flipHorizontal"}},
           {tr("Symétrie haut-bas du calque"), {"edit.transform.flipVertical"}},
           {tr("Montrer la zone masquée"), {"image.revealAll"}}}},
+        {tr("Modes de couleurs"),
+         {{tr("En niveaux de gris"), {"image.mode.grayscale"}},
+          {tr("En RVB"), {"image.mode.rgb"}},
+          {tr("En CMJN"), {"image.mode.cmyk"}},
+          {tr("En Lab"), {"image.mode.lab"}},
+          {tr("Aller-retour par Lab"), {"image.mode.lab", "image.mode.rgb"}},
+          {tr("Aller-retour par les niveaux de gris"), {"image.mode.grayscale", "image.mode.rgb"}}}},
         {tr("Filtres rapides"),
          {{tr("Adoucir"), {"filter.blur.blur"}},
           {tr("Adoucir davantage"), {"filter.blur.blurMore"}},
@@ -1542,7 +1549,7 @@ void ActionsPanel::fillMenu(QMenu& menu)
         saveFile(path, p.set);
     })->setEnabled(idle && p.set >= 0 && p.action < 0);
     menu.addSeparator();
-    // Bibliothèques d'actions de Photoshop : leurs actions sont faites de commandes pas encore enregistrées
+    // Bibliothèques d'actions de Photoshop : ses fichiers ne sont pas libres, et PhotoCraft n'en a pas d'équivalent
     for (const QString& lib : {tr("Commandes"), tr("Cadres"), tr("Effets d'image"), tr("Effets de texte"), tr("Production"), tr("Textures"), tr("Actions vidéo")})
         menu.addAction(lib)->setEnabled(false);
 }

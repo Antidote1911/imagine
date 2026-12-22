@@ -1,6 +1,7 @@
 // Commandes de la couleur : Image › Mode, Edition › Couleurs…, Attribuer un profil, Convertir en profil, Affichage ›
 // Format d'épreuve › Personnalisé…, Couleurs non imprimables, Options d'aperçu 32 bits, et Changement de mode
 // conditionnel. Questions, grisage et coches de PhotoCraft.
+#include "actionspanel.h"
 #include "mainwindow.h"
 
 #include "canvaswidget.h"
@@ -58,11 +59,10 @@ static QString modeStepLabel(ColorMode mode)
     return {};
 }
 
-void MainWindow::changeMode(ColorMode mode, bool ask)
+void MainWindow::changeMode(ColorMode mode, bool ask, bool flatten)
 {
     Session* s = idleSession();
     if (!s) return;
-    bool flatten = false;
     const ColorMode from = s->doc().color.format.mode;
     const bool loses = from == ColorMode::Rgb || from == ColorMode::Cmyk || from == ColorMode::Lab || from == ColorMode::Indexed;
     if (ask && mode == ColorMode::Grayscale && loses) {
@@ -94,6 +94,7 @@ void MainWindow::changeMode(ColorMode mode, bool ask)
             if (skip->isChecked()) QSettings().setValue(QStringLiteral("color/skipDiscard"), true);
         }
     }
+    if (flatten) actionsPanel_->recordSettings({img::atn::kModeFlatten});
     const WaitCursor wait;
     img::Document doc = s->doc();
     if (img::convertMode(doc, mode, flatten, tr("Arrière-plan").toStdString())) s->replaceColors(std::move(doc), modeStepLabel(mode));
@@ -123,7 +124,7 @@ void MainWindow::addColorHandlers(QHash<QString, Handler>& h)
     };
     const std::pair<const char*, ColorMode> modes[] = {{"grayscale", ColorMode::Grayscale}, {"rgb", ColorMode::Rgb}, {"cmyk", ColorMode::Cmyk}, {"lab", ColorMode::Lab}};
     for (const auto& [id, mode] : modes)
-        h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, true); }});
+        h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, mode] { changeMode(mode, !actionsPanel_->playing()); }});
     const std::pair<const char*, SampleType> depths[] = {{"bits8", SampleType::U8}, {"bits16", SampleType::U16}, {"bits32", SampleType::F32}};
     for (const auto& [id, depth] : depths) h.insert(QStringLiteral("image.mode.") + QLatin1String(id), {[this, depth] { changeDepth(depth); }});
     h.insert(QStringLiteral("image.mode.bitmap"), onSession(colorui::runBitmap));

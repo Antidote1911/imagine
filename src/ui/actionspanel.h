@@ -116,7 +116,7 @@ public:
     int pauseSeconds() const { return pauseSeconds_; }
 
     static std::vector<img::ActionSet> defaultSets(); // l'ensemble vide du premier lancement
-    // « Réinitialiser les actions » : les ensembles livrés avec PhotoCraft (sans ses modes de couleurs)
+    // « Réinitialiser les actions » : les ensembles livrés avec PhotoCraft (library_commands.rs), traduits
     std::vector<img::ActionSet> libraryDefaults() const;
     std::function<QString(const QString& id)> commandLabel; // libellé de menu d'une commande
     // Relevé et réglage des champs d'une boîte (ordre de création ; boutons à cocher, listes, champs numériques, textes)

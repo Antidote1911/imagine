@@ -2000,7 +2000,9 @@ Mapped map(const Item& it)
         return {stepOf(std::string(code == "Algn" ? "layer.align." : "layer.distribute.") + edge)};
     }
     if (code == "CnvM") {
-        if (!only(d, {"T   ", "Dpth", "Fltt", "Mrge", "Rstr"}) || d.flag("Fltt", false) || d.flag("Mrge", false) || d.flag("Rstr", false)) return {};
+        if (!only(d, {"T   ", "Dpth", "Fltt", "Mrge", "Rstr"}) || d.flag("Mrge", false) || d.flag("Rstr", false)) return {};
+        const bool flatten = d.flag("Fltt", false);
+        if (flatten && d.get("Dpth")) return {};
         if (d.get("Dpth")) {
             const double depth = num(d, "Dpth", 0);
             if (depth != 8 && depth != 16 && depth != 32) return {};
@@ -2010,7 +2012,8 @@ Mapped map(const Item& it)
         if (const Descriptor* table = d.obj("T   "); table && table->classId == "IndC") // Couleurs indexées, palette Exacte : pas d'autre réglage
             return only(d, {"T   "}) && only(*table, {"Plt "}) && table->enumValue("Plt ") == "Exct" ? playable({.kind = Op::Kind::IndexedExact}) : Mapped{};
         const char* mode = to && (to->type == Value::Type::Enum || to->type == Value::Type::Class) ? lookup(kModes, to->id) : nullptr;
-        return mode ? Mapped{stepOf(std::string("image.mode.") + mode)} : Mapped{};
+        if (flatten && (!mode || mode == std::string_view("multichannel"))) return {};
+        return mode ? Mapped{stepOf(std::string("image.mode.") + mode, flatten ? std::vector<std::string>{kModeFlatten} : std::vector<std::string>())} : Mapped{};
     }
     if (it.event == kFitEvent) { // Fichier › Automatisation › Adapter l'image
         const Value *w = d.get("Wdth"), *h = d.get("Hght"), *limit = d.get("limit");
@@ -2735,7 +2738,10 @@ std::optional<Event> eventOf(const ActionStep& s)
         Value cls;
         cls.type = Value::Type::Class;
         cls.id = to;
-        return Event{"CnvM", "convertMode", "Convert Mode", std::move(Descriptor().with("T   ", std::move(cls)))};
+        Descriptor d;
+        d.with("T   ", std::move(cls));
+        if (!s.values.empty() && s.values[0] == kModeFlatten) d.with("Fltt", Value::boolean(true));
+        return Event{"CnvM", "convertMode", "Convert Mode", std::move(d)};
     }
     for (const bool layer : {true, false}) {
         const auto turn = after(layer ? "edit.transform.rotate" : "image.imageRotation.");

@@ -12313,6 +12313,14 @@ std::optional<bool> MainWindow::playPhotoshopStep(const img::ActionStep& step)
                                                    : tools_.background;
         const QRect to(r.x, r.y, r.w, r.h);
         if (to != s->docRect()) s->resizeCanvas(to, toRgba8(fill));
+    if (step.values[0] == img::atn::kModeFlatten) {
+        const std::pair<const char*, img::ColorMode> modes[] = {{"image.mode.grayscale", img::ColorMode::Grayscale}, {"image.mode.rgb", img::ColorMode::Rgb}, {"image.mode.cmyk", img::ColorMode::Cmyk}, {"image.mode.lab", img::ColorMode::Lab}};
+        const auto to = std::ranges::find(modes, step.command, [](const auto& m) { return std::string_view(m.first); });
+        updateActions();
+        if (to == std::end(modes) || !idleSession() || !commands_.value(QString::fromStdString(step.command))->isEnabled()) return false;
+        changeMode(to->second, false, true);
+        return true;
+    }
         return true;
     }
     const AdjustmentLayerKind* k = adjustmentLayerKind(adjustment->kind);

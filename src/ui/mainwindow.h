@@ -327,7 +327,7 @@ private:
     // Commandes de la couleur (colorcommands.cpp) ; ask : les questions de PhotoCraft avant de passer en gris
     void addColorHandlers(QHash<QString, Handler>& h);
     void updateColorActions();
-    void changeMode(img::ColorMode mode, bool ask);
+    void changeMode(img::ColorMode mode, bool ask, bool flatten = false);
     void changeDepth(img::SampleType depth);
     std::optional<bool> askLosesAdjustment();
     img::ViewColor gamutLook(img::ViewColor v) const;
