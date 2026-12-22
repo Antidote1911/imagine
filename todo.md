@@ -1115,9 +1115,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Panneaux Bibliothèques et Scripts
 - [ ] Formes : les groupes Formes sèches, humides et effets spéciaux (pointes échantillonnées, textures) manquent ;
       Créer un groupe, Créer une forme et Supprimer sont grisés.
-- [ ] Symétrie : Ondulation, Cercle, Spirale, Lignes parallèles et « Transformer la symétrie » sont grisés ; un choix du
-      papillon ne crée pas de tracé de symétrie dans le panneau Tracés (la symétrie d'après un tracé du panneau est
-      faite) ; l'axe reste au centre du document où il a été choisi. PhotoCraft ne donne pas la règle de ces symétries
+- [ ] Symétrie : Ondulation, Cercle, Spirale et Lignes parallèles sont grisés, PhotoCraft n'en donne pas la règle ;
+      « Masquer la symétrie » (#17380) manque ; la symétrie d'après un calque n'est écrite dans aucun fichier
 - [ ] Paramètres de forme : Texture, Forme double, Pose du pinceau et
       Protéger la texture présents et grisés ; « Échelle d'inclinaison » et « Projection du pinceau » grisés ;
       sans stylet, l'inclinaison est nulle, la molette à 1, la rotation à 0 ; les réglages ne sont pas enregistrés
@@ -5723,6 +5722,19 @@ Dans les autres cas, la première est la table composite.
   Dégradé et le clic de la Pipette n’ont pas d’essai propre au-delà du blanc.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (671 essais). Vérification mémoire à faire.
 
+**Série 173.** Tracés, symétrie et pinceaux.
+
+- Formes composées : les contours d’un composant sont réunis avant l’opération (`PathOp::Join`). L’intersection d’un
+  trait à pointes ou d’une forme à trous fonctionne, y compris en PSD et dans `.imagine`.
+- Forme d’historique en Couleurs indexées : chaque état garde les indices d’origine (`c48e3a7f5f`, #17837).
+- Symétrie de peinture gardée dans les tracés du document, l’historique, `.imagine` et les PSD ; « Transformer la
+  symétrie » (#17376, #17379, #17381, #17383, #17384, #25447).
+- Segment cliqué : ses deux points choisis restent creux.
+- Sélecteurs de formes et de pinceaux : le bord droit les élargit et leur taille est retenue (#26408).
+- Paramètres de forme : mise à jour de la forme choisie, avec ou sans les options de l’outil (#20093, #2007). La case
+  dans la flèche du bouton est un choix d’Imagine ; PhotoCraft n’a qu’une commande.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (674 essais). Vérification mémoire à faire, avec la série 172.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5866,7 +5878,7 @@ d’aplatissement du contraste et de création d’un groupe écrêté ont été
 - [x] **Cibles et historique.** Groupes verrouillés, objets dynamiques masqués et filtre dynamique importé dont le
       rendu est indisponible (#20772, #25398, `172075ac56`). Vérifications en série 169.
 - [x] **Fichiers.** Avertissement pour les pointes ABR à soies, érodables et d’aérographe ignorées (#25339), série 170.
-      #25447 est sans objet : Imagine n’enregistre pas les symétries dans les PSD.
+      Symétries des PSD, nombre de segments compris (#25447), série 173.
 - [x] **Aperçus et styles.** Rendu aux zooms intermédiaires (#24460), déplacement de l’incrustation de motif
       sur l’image (#14966) et motifs mis à l’échelle au rééchantillonnage (`8ccefb9731`), série 170.
 - [x] Taille de l’image. Option « Mettre à l’échelle les styles », série 172.
@@ -5894,15 +5906,13 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 
 ### Sélections, recadrage, tracés et transformations
 
-- [ ] Tracés. La symétrie d'après un tracé reste un réglage
-      des outils, comme les autres symétries d'Imagine : pas d'état « Tracé de symétrie » dans l'historique ni de marque
-      dans le fichier (PhotoCraft la garde dans le document) ; chaque tampon se reflète (PhotoCraft reflète les points du trait,
-      même résultat sur un axe droit) ; le tracé de symétrie est signalé par une bulle d'aide, pas par le papillon. Un segment cliqué montre ses deux points choisis
-      (pleins) là où Photoshop les montre creux
-- [ ] Formes composées. L’intersection d’un trait à pointes est refusée, et une forme personnalisée à trous donne
-      l’opération à chacun de ses contours (PhotoCraft les réunit d’abord, `PathOp::Join`).
-- [ ] Forme d’historique en Couleurs indexées. Les indices d’origine ne sont pas gardés par état.
-- [ ] Sélecteurs de formes et de pinceaux. Leur bord droit ne les élargit pas (#26408).
+- [ ] Tracés. Chaque tampon se reflète d’après sa position ; PhotoCraft reflète les points du trait (même résultat sur
+      un axe droit). Le papillon sur la ligne du tracé n’a pas été vérifié à l’œil.
+- [x] Formes composées, série 173.
+- [ ] Forme d’historique en Couleurs indexées. Indices gardés par état (série 173). Restent : un simple clic à Flux réduit
+      suit encore le flux, l’écriture PNG et GIF prend l’entrée la plus proche et le panneau Informations ne montre
+      pas l’indice.
+- [x] Sélecteurs de formes et de pinceaux élargis par le bord droit (#26408), série 173.
 
 ### Calques, documents et panneaux
 

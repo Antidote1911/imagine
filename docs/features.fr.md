@@ -735,13 +735,17 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Pour les pointes rondes mesurées en RVB, le Crayon et la gomme en mode Crayon suivent le même contour
   pixel par pixel. En 8 bits, la dureté modifie aussi quelques pixels du bord.
 - Aérographe (accumulation pointeur immobile)
-- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné
+- Symétrie de peinture (verticale, horizontale, double axe, diagonale, radiale, mandala), ou d'après un tracé quelconque (Créer un tracé de symétrie, dans le panneau Tracés ou le menu du clic droit de la Plume : le trait se reflète par rapport à la partie la plus proche du tracé, courbes comprises, et suit ses retouches), d'un calque de forme ou d'un masque vectoriel. Le menu du papillon propose aussi Dernière symétrie utilisée et Tracé sélectionné.
+  Un type choisi dans ce menu crée son tracé dans le panneau Tracés et ouvre la boîte de transformation ; Transformer la
+  symétrie la rouvre. La symétrie suit l'historique et s'enregistre dans les fichiers Imagine et PSD, sauf celle
+  prise d'un calque
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom)
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.
   Un clic essaie la forme. Un double-clic ou Entrée la valide. Échap rétablit la forme et les réglages de départ.
   Une saisie incorrecte conserve la dernière valeur valide. Un dépassement ramène la valeur à la limite du champ.
+  Tirez un bord ou le coin du sélecteur pour l’agrandir ; sa taille est retenue.
 - Avec les outils de peinture, y compris le Crayon, le Pinceau mélangeur et le Tampon de motif, faites un clic droit
   autour de l’image pour changer la couleur de la zone de travail.
 - Le contour du pointeur passe du blanc au noir selon les tons sous la pointe, y compris quand une seule
@@ -758,7 +762,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les pointes importées sont limitées à 8 bits et à 2 500 pixels de côté. Un avertissement signale les réglages ignorés
   de Texture, Forme double et Pose du pinceau.
 - Edition › Paramètres prédéfinis › Gestionnaire des paramètres prédéfinis renomme et supprime formes, formes personnalisées et motifs ; Migrer les paramètres prédéfinis ajoute les groupes de dégradés, de styles et de formes et les outils prédéfinis d'un autre fichier de réglages d'Imagine
-- Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait
+- Panneau Paramètres de forme (F5) : angle, arrondi et retournements de la pointe, Dynamique de forme, Diffusion, Dynamique de la couleur et Transfert, avec un aperçu du trait.
+  Un bouton met à jour la forme choisie ; sa flèche permet d'inclure les options de l'outil (mode, opacité, flux et pression)
 - Modes de peinture comme dans Photoshop : tous les modes de fusion pour le pinceau, le pot de peinture, le
   dégradé et Remplir, avec « Derrière » et « Effacer »
 - Avec le **Pot de peinture**, cochez **Pixels contigus** pour remplir la zone reliée au point cliqué.
@@ -1481,7 +1486,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Pour orienter un trait, sélectionnez son calque et saisissez son **Angle**
   dans **Propriétés › Transformer**. Le trait tourne autour de son milieu.
   À 0° il pointe à droite et à −90° vers le haut. Sa longueur reste inchangée.
-- Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants)
+- Calque › Combiner les formes (réunir, soustraire, intersection, exclusion, fusionner les composants).
+  Une forme à trous ou un trait à pointes compte pour un seul composant dans ces opérations
 - Le contour d’une forme ou d’un cadre composé suit les bords qui subsistent après une réunion,
   une soustraction ou une intersection. En fusionnant des polygones fermés, Imagine conserve les
   coordonnées des sommets et des intersections. Les courbes et les tracés très complexes restent approchés.

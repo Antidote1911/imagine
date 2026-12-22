@@ -672,13 +672,16 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   The Eraser offers Brush, Pencil and Block modes. On measured round tips in RGB, the Pencil and the Eraser
   in Pencil mode share the same pixel outline. In 8-bit RGB, hardness also affects a few edge pixels.
 - Airbrush build-up
-- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path
+- Paint symmetry (vertical, horizontal, dual axis, diagonal, radial, mandala), or across any path (Make Symmetry Path from the Paths panel or the Pen's context menu: strokes mirror across the nearest stretch of the path, curves included, and follow its edits), a shape layer or a vector mask. The butterfly menu also offers Last Used Symmetry and Selected Path.
+  Choosing a type there creates its path in the Paths panel and opens the transform box; Transform Symmetry reopens it.
+  Symmetry follows the history and is saved in Imagine and PSD files, except when taken from a layer
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom)
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.
   Click to try a brush, double-click or press Enter to keep it, or press Escape to restore the previous brush and settings.
   Invalid input keeps the last valid value. Out-of-range numbers are set to the nearest limit.
+  Drag an edge or the corner of the picker to enlarge it; its size is remembered.
 - With painting tools, including the Pencil, Mixer Brush and Pattern Stamp, right-click outside the image
   to change the pasteboard colour.
 - The brush outline switches between white and black according to the tones under the pointer, even
@@ -693,7 +696,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   supported brush dynamics are available after restarting. Imported tips are limited to 8 bits and 2,500 pixels per side.
   A warning lists any Texture, Dual Brush and Brush Pose settings that were skipped.
 - Edit › Presets › Preset Manager renames and deletes brushes, custom shapes and patterns; Migrate Presets adds the gradient, style and shape groups and the tool presets of another Imagine settings file
-- Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview
+- Brush Settings panel (F5): tip angle, roundness and flips, Shape Dynamics, Scattering, Color Dynamics and Transfer, with a stroke preview.
+  A button updates the chosen brush; its arrow can include the tool options (mode, opacity, flow and pressure)
 - Painting modes as in Photoshop: every blend mode for the brush, paint bucket, gradient and Fill, plus Behind
   and Clear
 - With the **Paint Bucket**, turn on **Contiguous Pixels** to fill the area connected to the point you click.
@@ -1354,7 +1358,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - To rotate a line, select its layer and enter the **Angle** in
   **Properties › Transform**. The line pivots about its midpoint and keeps its
   length. At 0° it points right and at −90° it points up.
-- Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components)
+- Layer › Combine Shapes (unite, subtract, intersect, exclude, merge components).
+  A shape with holes or a line with arrowheads counts as a single component in these operations
 - Compound shapes and frames are stroked along the edges left by a union, subtraction or intersection.
   Merging closed polygons preserves the coordinates of their vertices and intersections.
   Curves and very complex paths are approximated.
