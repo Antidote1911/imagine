@@ -70,19 +70,38 @@ std::optional<EqualGaps> equalGaps(QRectF moved, const std::vector<QRectF>& laye
     return best;
 }
 
-// Pas des graduations : 1, 2, 2,5 ou 5 × 10^n unités (des pixels entiers, donc sans 2,5), au moins 50 pixels
-// d'écran entre deux chiffres
-double rulerStep(double screenPerUnit, bool whole)
+} // namespace
+
+// Pas des graduations (PhotoCraft #26013), au moins 40 pixels d'écran entre deux chiffres : à 100 %, un document à 300 ppp
+// est chiffré tous les 50 px, 1 po, 1 cm, 5 mm, 12 pt et 1 pica. Des unités entières (1, 2, 5 × 10^n), et des fractions
+// seulement quand une unité dépasse 320 pixels d'écran ; les points vont par multiples de 12.
+RulerTicks rulerTicks(int unit, double screenPerUnit)
 {
-    const double min = 50 / screenPerUnit;
-    double step = whole ? 1 : std::pow(10, std::floor(std::log10(min)) - 1);
-    for (int i = 0; i < 40; ++i) {
-        for (const double m : {1.0, 2.0, 2.5, 5.0})
-            if ((m != 2.5 || !whole) && step * m >= min) return step * m;
-        step *= 10;
+    enum { Pixels = 0, Points = 4, Picas = 5 };
+    const double least = 40 / screenPerUnit;
+    if (!std::isfinite(least) || least <= 0) return {1, 10};
+    const auto whole = [least](double base) {
+        for (double e = base; e < 1e14; e *= 10)
+            for (const double m : {1.0, 2.0, 5.0})
+                if (e * m >= least) return e * m;
+        return base;
+    };
+    const bool fractions = unit != Pixels && screenPerUnit > 320;
+    if (unit == Points && !fractions) {
+        for (const double s : {1.0, 2.0, 3.0, 6.0, 12.0, 24.0, 36.0, 72.0})
+            if (s >= least) return {s, s >= 6 ? 6 : 10};
+        return {whole(144), 6};
     }
-    return step;
+    double step = 0;
+    if (fractions)
+        for (int e = -6; e < 0 && step == 0; ++e)
+            for (const double m : {1.0, 2.0, 2.5, 5.0})
+                if (step == 0 && m * std::pow(10, e) >= least) step = m * std::pow(10, e);
+    if (step == 0) step = whole(1);
+    return {step, unit == Picas && step == 1 ? 6 : 10};
 }
+
+namespace {
 
 // Décimales des chiffres d'un pas : aucune pour des unités entières, au moins deux sous 1
 int rulerDecimals(double step, bool whole)
@@ -187,7 +206,8 @@ double CanvasWidget::guidePosition(QPointF docPos, Qt::KeyboardModifiers mods) c
         const int unit = extras_.prefs.rulerUnit;
         const img::Document& doc = session_->doc();
         const double px = Preferences::unitPixels(unit, vertical ? doc.width() : doc.height(), doc.resolution);
-        const double step = rulerStep(zoom_ * px, unit == 0) / 10 * px;
+        const RulerTicks ticks = rulerTicks(unit, zoom_ * px);
+        const double step = ticks.step / ticks.parts * px;
         return std::round(v / step) * step;
     }
     v = std::round(v);
@@ -657,11 +677,12 @@ void CanvasWidget::paintRulers(QPainter& p)
         const double lo = top ? toDoc(QPointF(kRuler, 0)).x() : toDoc(QPointF(0, kRuler)).y();
         const double hi = top ? toDoc(QPointF(width(), 0)).x() : toDoc(QPointF(0, height())).y();
         const double px = Preferences::unitPixels(unit, top ? session_->doc().width() : session_->doc().height(), session_->doc().resolution);
-        const double step = rulerStep(zoom_ * px, unit == 0), minor = step / 10;
+        const auto [step, parts] = rulerTicks(unit, zoom_ * px);
+        const double minor = step / parts;
         const int decimals = rulerDecimals(step, unit == 0);
         for (double k = std::floor(lo / px / minor); k * minor * px <= hi; ++k) {
             const double v = k * minor * px;
-            const bool major = std::fmod(std::abs(k), 10) < 0.5, half = std::fmod(std::abs(k), 5) < 0.5;
+            const bool major = std::fmod(std::abs(k), parts) < 0.5, half = std::fmod(std::abs(k), parts / 2) < 0.5;
             const double s = top ? fromDoc(QPointF(v, 0)).x() : fromDoc(QPointF(0, v)).y();
             const int len = major ? kRuler : half ? 6 : 3;
             p.setPen(fg);

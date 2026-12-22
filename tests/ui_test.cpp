@@ -18275,7 +18275,20 @@ private slots:
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
             QCOMPARE(dlg->windowTitle(), QStringLiteral("Statistiques de l'image"));
-            QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("stackMode"))->currentText(), QStringLiteral("Médiane"));
+            auto* mode = dlg->findChild<QComboBox*>(QStringLiteral("stackMode"));
+            QCOMPARE(mode->currentText(), QStringLiteral("Médiane"));
+            QCOMPARE(mode->itemText(0), QStringLiteral("Moyenne"));
+            QCOMPARE(mode->itemText(10), QStringLiteral("Entropie"));
+            for (int k = 0; k < mode->count(); ++k) QCOMPARE(mode->itemText(k), MainWindow::stackModeNames()[mode->itemData(k).toInt()]);
+            // OK et Aligner attendent deux fichiers
+            auto* ok = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            auto* align = dlg->findChild<QCheckBox*>(QStringLiteral("stackAlign"));
+            auto* files = dlg->findChild<QListWidget*>();
+            QVERIFY(!ok->isEnabled() && !align->isEnabled());
+            files->addItem(QStringLiteral("a.png"));
+            QVERIFY(!ok->isEnabled());
+            files->addItem(QStringLiteral("b.png"));
+            QVERIFY(ok->isEnabled() && align->isEnabled());
             dlg->reject();
         });
         w.command(QStringLiteral("file.scripts.statistics"))->trigger();
@@ -22411,6 +22424,108 @@ private slots:
         QVERIFY(!tiles->isEnabled()); // rien à montrer sans l'Aperçu du motif
     }
 
+    // Boîtes de réglage : choix retenus et niveaux 16 bits ; arrière-plan déplacé en Couleurs indexées ; BMP à 0 plan
+    void rememberedAdjustments()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        Session* s = canvas->session();
+        const auto withDialog = [&](const char* id, std::function<void(QDialog*)> act) {
+            bool seen = false;
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                seen = true;
+                act(dlg);
+            });
+            w.command(QLatin1String(id))->trigger();
+            QVERIFY(seen);
+        };
+        const char* selective = "image.adjustments.selectiveColor";
+        withDialog(selective, [](QDialog* d) {
+            QVERIFY(!d->findChild<QRadioButton*>(QStringLiteral("absolute"))->isChecked());
+            QVERIFY(d->findChild<QCheckBox*>(QStringLiteral("preview"))->isChecked());
+            d->findChild<QRadioButton*>(QStringLiteral("absolute"))->setChecked(true);
+            d->reject(); // Annuler ne retient pas la méthode
+        });
+        withDialog(selective, [](QDialog* d) {
+            QVERIFY(!d->findChild<QRadioButton*>(QStringLiteral("absolute"))->isChecked());
+            d->findChild<QRadioButton*>(QStringLiteral("absolute"))->setChecked(true);
+            d->findChild<QCheckBox*>(QStringLiteral("preview"))->setChecked(false);
+            d->findChild<QComboBox*>(QStringLiteral("colors"))->setCurrentIndex(3);
+            d->accept();
+        });
+        withDialog(selective, [](QDialog* d) {
+            QVERIFY(d->findChild<QRadioButton*>(QStringLiteral("absolute"))->isChecked());
+            QCOMPARE(d->findChild<QComboBox*>(QStringLiteral("colors"))->currentIndex(), 0); // toujours les Rouges
+            auto* preview = d->findChild<QCheckBox*>(QStringLiteral("preview"));
+            QVERIFY(!preview->isChecked());
+            preview->setChecked(true);
+            for (auto* r : d->findChildren<QRadioButton*>())
+                if (r->objectName() != QLatin1String("absolute")) r->setChecked(true);
+            d->accept();
+        });
+        // Courbes : 0 à 255 en 8 bits, 0 à 32768 en 16 bits
+        const auto levels = [&] {
+            int top = 0;
+            withDialog("image.adjustments.curves", [&](QDialog* d) {
+                top = d->findChild<QSpinBox*>(QStringLiteral("curveInput"))->maximum();
+                QCOMPARE(d->findChild<QSpinBox*>(QStringLiteral("curveOutput"))->maximum(), top);
+                d->reject();
+            });
+            return top;
+        };
+        QCOMPARE(levels(), 255);
+        {
+            img::Document deep(40, 30);
+            deep.color.format.sample = img::SampleType::U16;
+            deep.addLayer("Fond");
+            deep.layer(0).pixels.fillRect(deep.bounds(), {54, 94, 139, 255});
+            s->replaceColors(std::move(deep), QStringLiteral("Mode"));
+        }
+        QCOMPARE(levels(), 32768);
+        // Arrière-plan : il se déplace en Couleurs indexées et découvre du blanc ; en RVB il reste en place
+        for (const auto mode : {img::ColorMode::Rgb, img::ColorMode::Indexed}) {
+            img::Document doc(40, 30);
+            doc.color.format = {mode, img::SampleType::U8};
+            doc.addLayer("Arrière-plan");
+            doc.layer(0).background = true;
+            doc.layer(0).pixels.fillRect(doc.bounds(), {0, 0, 0, 255});
+            Session moved(std::move(doc), QStringLiteral("Ouvrir"));
+            const bool free = mode == img::ColorMode::Indexed;
+            QCOMPARE(moved.doc().moveLocked(0), !free);
+            QCOMPARE(moved.layerAt({5, 5}, false, Session::LayerPick::Movable), free ? 0 : -1);
+            moved.moveActiveLayerBy(10, 0);
+            if (free) moved.commitMove(QStringLiteral("Déplacement"));
+            QCOMPARE(moved.render().pixelColor(3, 3), QColor(free ? Qt::white : Qt::black));
+            QCOMPARE(moved.render().pixelColor(20, 3), QColor(Qt::black));
+            moved.doc().layer(0).locks |= img::LockAll;
+            QVERIFY(moved.doc().moveLocked(0));
+        }
+        // BMP dont l'en-tête annonce 0 plan
+        QTemporaryDir dir;
+        QByteArray bytes;
+        {
+            QBuffer out(&bytes);
+            out.open(QIODevice::WriteOnly);
+            QImage red(6, 4, QImage::Format_RGB32);
+            red.fill(QColor(200, 10, 20));
+            QVERIFY(red.save(&out, "BMP"));
+        }
+        QCOMPARE(int(bytes[26]), 1);
+        bytes[26] = 0;
+        const QString path = dir.filePath(QStringLiteral("plan.bmp"));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+        }
+        QVERIFY(w.openFile(path));
+        QCOMPARE(w.currentSession()->render().pixelColor(2, 2), QColor(200, 10, 20));
+    }
+
     void pixelArtPreview()
     {
         MainWindow w;
@@ -22418,6 +22533,18 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         CanvasWidget* canvas = w.newDocument(64, 64, true);
         Session* s = canvas->session();
+        // Règles (PhotoCraft #26013) : à 100 % et 300 ppp, 50 px, 1 po, 1 cm, 5 mm, 12 pt et 1 pica
+        {
+            const std::array<std::pair<double, int>, 6> want{{{50, 10}, {1, 10}, {1, 10}, {5, 10}, {12, 6}, {1, 6}}};
+            for (int unit = 0; unit < 6; ++unit) {
+                const RulerTicks t = rulerTicks(unit, Preferences::unitPixels(unit, 100, 300));
+                QCOMPARE(t.step, want[static_cast<size_t>(unit)].first);
+                QCOMPARE(t.parts, want[static_cast<size_t>(unit)].second);
+            }
+            QCOMPARE(rulerTicks(0, 64).step, 1.0);  // jamais de fraction de pixel
+            QCOMPARE(rulerTicks(1, 400).step, 0.1); // un pouce de plus de 320 pixels d'écran se divise
+            QCOMPARE(rulerTicks(4, 0.2).step, 288.0);
+        }
         // Damier d'un pixel : à 150 %, l'interpolation mélange les cases ; l'aperçu pixel art les garde nettes
         img::Layer& l = *s->doc().activeLayer();
         for (int y = 0; y < 64; ++y)

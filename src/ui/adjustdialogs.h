@@ -138,6 +138,9 @@ public:
     // Réglages de départ : ceux du calque de réglage modifié, sinon ceux de Photoshop
     img::Adjustment start(img::Adjustment::Kind kind) const;
     bool editingLayer() const { return layer_ >= 0; }
+    // Ouverture depuis le menu : ni calque, ni filtre dynamique, ni action enregistrée. Elle seule garde des choix.
+    bool ordinary() const { return !editingLayer() && !fromState() && !property("recordedValues").toBool(); }
+    QCheckBox* previewBox() const { return preview_; }
     // La boîte part de réglages donnés (calque de réglage ou filtre dynamique modifiés), pas des derniers retenus
     bool fromState() const { return initial_.has_value(); }
     int editedLayer() const { return layer_; }

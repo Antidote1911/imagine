@@ -29,6 +29,13 @@ int Pyramid::levelFor(double zoom) const
     return std::clamp(level, 0, levels() - 1);
 }
 
+void Pyramid::setSampled(bool on)
+{
+    if (on == sampled_) return;
+    sampled_ = on;
+    for (size_t i = 1; i < levels_.size(); ++i) levels_[i].clear(); // le niveau 0 ne change pas
+}
+
 void Pyramid::setDisplayFilter(DisplayFilter filter, Source source)
 {
     source_ = std::move(source);
@@ -211,6 +218,10 @@ void Pyramid::compute(const Document& doc, int level, int tx, int ty, Slot& slot
             }
             const int sx0 = (x % half) * 2;
             const int sx1 = (part.x + x) * 2 + 1 < src.w ? sx0 + 1 : sx0;
+            if (sampled_) {
+                std::copy_n(c->at(sx0, sy0), 4, dst);
+                continue;
+            }
             const uint8_t *a = c->at(sx0, sy0), *b = c->at(sx1, sy0), *d = c->at(sx0, sy1), *e = c->at(sx1, sy1);
             for (int k = 0; k < 4; ++k) dst[k] = static_cast<uint8_t>((a[k] + b[k] + d[k] + e[k] + 2) >> 2);
         }

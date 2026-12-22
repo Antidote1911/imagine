@@ -800,6 +800,7 @@ void ActionsPanel::accept(QDialog* d) { acceptDialog(d); }
 
 void ActionsPanel::applyDialog(QDialog* d, const std::vector<std::string>& values)
 {
+    d->setProperty("recordedValues", true);
     if (d == currentLensDialog() && restoreLensCorrection(values)) return;
     const QList<QWidget*> fields = dialogFields(d);
     for (int i = 0; i < fields.size() && i < static_cast<int>(values.size()); ++i) {

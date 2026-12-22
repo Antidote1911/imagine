@@ -4,6 +4,13 @@
 
 #include "preferences.h"
 
+// Graduations d'une règle dans l'unité choisie (Preferences::unitPixels) : pas entre deux chiffres et nombre de parts
+struct RulerTicks {
+    double step = 1;
+    int parts = 10;
+};
+RulerTicks rulerTicks(int unit, double screenPerUnit);
+
 struct ViewExtras {
     bool rulers = false, guides = true, grid = false, lockGuides = false;
     bool snap = true, snapGuides = true, snapGrid = true, snapLayers = true, snapSlices = true, snapBounds = true;

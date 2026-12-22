@@ -6813,6 +6813,33 @@ static void testPyramid()
     CHECK(op.levels() == 1); // tient déjà dans une tuile
 }
 
+// Aperçu Pixel Art (#9831) : en réduction, un pixel du document par pixel, jamais une moyenne
+static void testPyramidSampling()
+{
+    Document d(600, 40);
+    d.addLayer("damier");
+    d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+    for (int y = 0; y < 40; ++y)
+        for (int x = y % 3; x < 600; x += 3) d.layer(0).pixels.fillRect({x, y, 1, 1}, {0, 0, 0, 255});
+    Pyramid p;
+    p.reset(600, 40);
+    const auto check = [&](bool exact) {
+        for (int level = 1; level < p.levels(); ++level) {
+            p.prepare(d, level, p.extent(level));
+            bool same = true;
+            for (int y = 0; y < p.extent(level).h; ++y)
+                for (int x = 0; x < p.extent(level).w; ++x)
+                    same = same && p.slot(level, x / kTile, y / kTile)->tile->at(x % kTile, y % kTile)[0] == d.layer(0).pixelAt(x << level, y << level).r;
+            CHECK(same == exact);
+        }
+    };
+    check(false);
+    p.setSampled(true);
+    check(true);
+    p.setSampled(false);
+    check(false);
+}
+
 static void testPyramidCache()
 {
     Document doc(9 * kTile + 3, 5 * kTile + 1);
@@ -29824,6 +29851,7 @@ int main()
     testBrushCursor();
     testPyramid();
     testPyramidCache();
+    testPyramidSampling();
     testGeometry();
     testProjection();
     testProjectionBounds();

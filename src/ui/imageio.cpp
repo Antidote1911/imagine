@@ -22,6 +22,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QtEndian>
 #include <QImageWriter>
 
 #include <climits>
@@ -303,6 +304,18 @@ QStringList writableSuffixes()
     return out;
 }
 
+// BMP dont l'en-tête annonce 0 plan de couleur : lu comme 1, le seul nombre qu'un BMP ait jamais (PhotoCraft #26850)
+static QByteArray withOnePlane(const QByteArray& data)
+{
+    if (!data.startsWith("BM") || data.size() < 28) return data;
+    const quint32 header = qFromLittleEndian<quint32>(data.constData() + 14);
+    const int at = header == 12 ? 22 : header >= 40 ? 26 : -1;
+    if (at < 0 || data[at] || data[at + 1]) return data;
+    QByteArray fixed = data;
+    fixed[at] = 1;
+    return fixed;
+}
+
 bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QString& error, QImage* shown, QStringList* warnings)
 {
     QFile file(path);
@@ -373,7 +386,7 @@ bool read(const QString& path, const QByteArray& wanted, img::Document& doc, QSt
     }
 
     QBuffer buffer;
-    buffer.setData(data);
+    buffer.setData(withOnePlane(data));
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer);
     if (format == "webp" || (format.isEmpty() && isWebp(data))) {

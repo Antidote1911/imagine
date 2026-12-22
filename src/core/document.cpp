@@ -1075,6 +1075,13 @@ bool Document::mergeVisible()
     return true;
 }
 
+bool Document::moveLocked(int i) const
+{
+    const Layer& l = layers_[static_cast<size_t>(i)];
+    const bool freeBackground = l.background && (color.format.mode == ColorMode::Indexed || color.format.mode == ColorMode::Bitmap);
+    return freeBackground ? (l.allLocks() & LockAll) != 0 : l.positionLocked();
+}
+
 void Document::moveLayerBy(int i, int dx, int dy)
 {
     if (i < 0 || i >= layerCount()) return;

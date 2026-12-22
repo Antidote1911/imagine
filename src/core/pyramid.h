@@ -52,6 +52,8 @@ public:
     // source (aperçu 32 bits) : compose l'image à la place de compositeView, quand toutes les couches se montrent
     using Source = std::function<void(const Document& doc, Rect r, uint8_t* out, std::ptrdiff_t stride)>;
     void setDisplayFilter(DisplayFilter filter, Source source = {});
+    // Aperçu Pixel Art (PhotoCraft #9831) : en réduction, un pixel sur deux est gardé tel quel, sans moyenne
+    void setSampled(bool on);
 
 private:
     struct Entry : Slot {
@@ -68,6 +70,7 @@ private:
     uint64_t counter_ = 0;
     DisplayFilter filter_;
     Source source_;
+    bool sampled_ = false;
     std::vector<std::unordered_map<uint64_t, Entry>> levels_;
 };
 

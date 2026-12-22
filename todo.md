@@ -36,6 +36,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Tranches, plans de travail, Rogner, cadre de transformation, variables et
       Supprimer et remplir la sélection. Vérifications en série 163.
 
+- [x] Règles, Aperçu Pixel Art, boîtes de réglage, piles d’images, déplacement de
+      l’arrière-plan indexé et BMP à 0 plan. Vérifications en série 164.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5554,6 +5557,23 @@ Dans les autres cas, la première est la table composite.
   elles partent avec leur calque (#26707). Style de calque : dix contours et dix
   ombres portées au plus (#15140, #14891).
 - `core_test` passe. `ui_test` passe en 13 parties simultanées.
+
+**Série 164.** Affichage et boîtes : troisième partie des changements de PhotoCraft.
+
+- Règles : pas des graduations selon l’unité et le zoom (#26013), suivi aussi par
+  les repères posés avec Maj. Aperçu Pixel Art : pixels nets en zoom arrière (#9831).
+- Courbes : Entrée et Sortie de 0 à 32768 en 16 bits (#4657). Correction sélective :
+  la méthode validée et l’aperçu restent jusqu’à la fermeture (#26546). Balance des
+  couleurs : l’aperçu est une préférence. Calque et filtre dynamique nommés
+  « Couleur et vibrance » (#26734).
+- Déplacement : l’arrière-plan se déplace en Couleurs indexées et en Bitmap, sans
+  magnétisme, et découvre du blanc (#19857) ; la sélection automatique le prend
+  (#25482). Tout verrouiller le retient.
+- Piles d’images : ordre des modes, aide, nombre minimal de fichiers et choix
+  retenus (#26636, #26638 à #26640). Recouvrement : refusé si le seul calque est
+  masqué (#26678). BMP : 0 plan de couleur lu comme 1 (#26850).
+- Contrôle : `core_test` et les 13 parties de `ui_test` passent. Pas de passage avec
+  `--sanitize` pour les séries 162 à 164.
 
 ### PSD et PSB, ce qui reste
 

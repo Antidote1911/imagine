@@ -10556,7 +10556,7 @@ const AdjustmentLayerKind kAdjustmentLayers[] = {
     {img::Adjustment::Kind::Exposure, QT_TRANSLATE_NOOP("MainWindow", "Exposition"), runExposure},
     {img::Adjustment::Kind::ClarityDehaze, QT_TRANSLATE_NOOP("MainWindow", "Clarté et correction du voile"), runClarityDehaze},
     {img::Adjustment::Kind::Grain, QT_TRANSLATE_NOOP("MainWindow", "Grain"), runGrain},
-    {img::Adjustment::Kind::Vibrance, QT_TRANSLATE_NOOP("MainWindow", "Vibrance"), runVibrance},
+    {img::Adjustment::Kind::Vibrance, QT_TRANSLATE_NOOP("MainWindow", "Couleur et vibrance"), runVibrance},
     {img::Adjustment::Kind::HueSaturation, QT_TRANSLATE_NOOP("MainWindow", "Teinte/Saturation"), runHueSaturation},
     {img::Adjustment::Kind::ColorBalance, QT_TRANSLATE_NOOP("MainWindow", "Balance des couleurs"), runColorBalance},
     {img::Adjustment::Kind::BlackWhite, QT_TRANSLATE_NOOP("MainWindow", "Noir et blanc"), runBlackWhite},
@@ -13028,8 +13028,10 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         modeRow->addWidget(new QLabel(tr("Choisir le mode d'empilement :")));
         stackMode = new QComboBox;
         stackMode->setObjectName(QStringLiteral("stackMode"));
-        stackMode->addItems(stackModeNames());
-        stackMode->setCurrentIndex(std::clamp(QSettings().value(QStringLiteral("statistics/mode"), 4).toInt(), 0, 10));
+        // Un ordre à elle, différent du menu Mode d'empilement (PhotoCraft #26636)
+        const QStringList names = stackModeNames();
+        for (const int mode : {3, 9, 5, 2, 4, 10, 8, 7, 1, 6, 0}) stackMode->addItem(names[mode], mode);
+        stackMode->setCurrentIndex(std::max(0, stackMode->findData(std::clamp(QSettings().value(QStringLiteral("statistics/mode"), 4).toInt(), 0, 10))));
         modeRow->addWidget(stackMode);
         modeRow->addStretch();
         main->addLayout(modeRow);
@@ -13042,6 +13044,10 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     top->addWidget(use);
     top->addStretch();
     main->addLayout(top);
+    auto* hint = new QLabel(statistics ? tr("Choisissez au moins deux fichiers sur lesquels calculer les statistiques.")
+                                       : tr("Choisissez au moins deux fichiers à charger dans une pile d'images."));
+    hint->setObjectName(QStringLiteral("stackHint"));
+    main->addWidget(hint);
     auto* row = new QHBoxLayout;
     auto* list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -13106,11 +13112,15 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
         if (left) QMessageBox::information(&dlg, tr("Imagine"), tr("Les documents doivent être enregistrés avant de pouvoir être fusionnés."));
     });
     QObject::connect(sort, &QPushButton::clicked, &dlg, [list] { list->sortItems(); });
-    // OK et Trier par nom attendent des fichiers dans la liste
+    if (statistics) align->setChecked(QSettings().value(QStringLiteral("statistics/align"), false).toBool());
+    // OK attend deux fichiers, ou un dossier ; Aligner aussi, sans perdre sa coche (PhotoCraft #14000, #26639)
     const auto refresh = [=] {
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(list->count() > 0);
+        const bool ready = list->count() >= (use->currentIndex() == 1 ? 1 : 2);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(ready);
+        align->setEnabled(ready);
         sort->setEnabled(list->count() > 1);
     };
+    QObject::connect(use, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(list->model(), &QAbstractItemModel::rowsInserted, &dlg, refresh);
     QObject::connect(list->model(), &QAbstractItemModel::rowsRemoved, &dlg, refresh);
     refresh();
@@ -13121,9 +13131,11 @@ void MainWindow::loadFilesIntoStackDialog(bool statistics)
     QStringList paths;
     for (int i = 0; i < list->count(); ++i) paths << list->item(i)->data(Qt::UserRole).toString();
     if (stackMode) {
-        QSettings().setValue(QStringLiteral("statistics/mode"), stackMode->currentIndex());
+        const int mode = stackMode->currentData().toInt();
+        QSettings().setValue(QStringLiteral("statistics/mode"), mode);
+        QSettings().setValue(QStringLiteral("statistics/align"), align->isChecked());
         QApplication::setOverrideCursor(Qt::WaitCursor);
-        imageStatistics(paths, stackMode->currentIndex(), align->isChecked());
+        imageStatistics(paths, mode, align->isChecked());
         QApplication::restoreOverrideCursor();
         return;
     }

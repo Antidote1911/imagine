@@ -434,6 +434,7 @@ void CanvasWidget::setPixelArtPreview(bool on)
 {
     if (on == pixelArt_) return;
     pixelArt_ = on;
+    pyramid_.setSampled(on);
     update();
     if (gl_) gl_->update();
 }
@@ -2091,7 +2092,7 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
     // Déplacement ; quand c'est Ctrl qui donne l'outil, l'option est prise telle quelle (PhotoCraft)
     // Le seul calque est l'arrière-plan, sans sélection : un glisser simple dans l'image propose sa conversion, même avec la
     // sélection automatique (PhotoCraft #24802)
-    const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background &&
+    const bool converts = !standIn && mods == Qt::NoModifier && doc.layerCount() == 1 && doc.hasActive() && doc.layer(0).background && doc.moveLocked(0) &&
                           !doc.hasSelection() && session_->docRect().contains(at);
     if (!movesPixels() && !converts && tools_->move.autoSelect != (!standIn && bool(mods & Qt::ControlModifier))) {
         int hit = session_->layerAt(at, tools_->move.autoGroup, standIn ? Session::LayerPick::Unlocked : Session::LayerPick::Movable);
@@ -2105,7 +2106,7 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
             return marquee(locked);
         }
         if (hit >= 0) {
-            const bool locked = standIn && doc.layer(hit).positionLocked();
+            const bool locked = standIn && doc.moveLocked(hit);
             // Maj : le calque touché rejoint la sélection de calques (ou la quitte), comme dans Photoshop
             if (shift) {
                 if (!doc.isSelected(hit) || (!standIn && hit == doc.activeOrNone())) session_->toggleLayerSelected(hit);
@@ -2116,7 +2117,7 @@ void CanvasWidget::movePress(QPointF pos, double pressure, Qt::MouseButton butto
     const img::Layer* layer = doc.activeLayer();
     if (!layer) return;
     // L'arrière-plan ne se déplace pas, mais ses pixels sélectionnés oui (Photoshop) ; beginMoveSelected() juge
-    if (layer->positionLocked() && !movesPixels()) {
+    if (doc.moveLocked(doc.active()) && !movesPixels()) {
         if (layer->background && !standIn && mods == Qt::NoModifier && doc.selectedLayers().size() == 1 && doc.shown(doc.active()) && session_->docRect().contains(at)) {
             drag_ = Drag::BackgroundMove; // tiré : la fenêtre propose de le convertir en calque normal
             return;
@@ -3769,8 +3770,11 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
                 d = QPointF(std::copysign(m, d.x()), std::copysign(m, d.y()));
             }
         }
-        d = snapMove(d);
-        updateSmartGuides(d);
+        // L'arrière-plan (Couleurs indexées, Bitmap) se déplace sans magnétisme ni repères commentés
+        if (!(drag_ == Drag::MoveLayer && session_->doc().activeLayer() && session_->doc().activeLayer()->background)) {
+            d = snapMove(d);
+            updateSmartGuides(d);
+        }
         const QPoint total(static_cast<int>(std::lround(d.x())), static_cast<int>(std::lround(d.y())));
         // Alt : le calque est dupliqué dès que le pointeur a bougé de 2 points, et la copie se déplace
         if (duplicatePending_ && QLineF(pos, fromDoc(pressDoc_)).length() >= 2.0) {
@@ -4980,6 +4984,7 @@ void CanvasWidget::paintCropOutside(QPainter& p, const QPolygonF& frame)
         }
     }
     auto& cache = *cropOutside_;
+    cache.tiles.setSampled(pixelArt_);
     if (cache.tiles.levels() > 0) {
         const int level = cache.tiles.levelFor(zoom_);
         const double scale = zoom_ * (1 << level);
@@ -6256,7 +6261,7 @@ bool CanvasWidget::nudgeComponents(QPoint delta)
 void CanvasWidget::nudgeLayer(int dx, int dy)
 {
     if (const img::Layer* l = session_->doc().activeLayer();
-        l && l->positionLocked() && !(session_->doc().hasSelection() && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
+        l && session_->doc().moveLocked(session_->doc().active()) && !(session_->doc().hasSelection() && !(l->allLocks() & (img::LockPosition | img::LockAll)))) {
         emit message(tr("Impossible de déplacer le calque : sa position est verrouillée."));
         return;
     }

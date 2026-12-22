@@ -504,6 +504,7 @@ bool AdjustDialog::run(const QString& label, bool layerCopy)
         return ok;
     }
     if (build_) session_->previewFilter(previewBuild_ ? previewBuild_() : build_());
+    if (build_ && !preview_->isChecked()) session_->hidePreview(); // la boîte rouvre sans aperçu
     const bool ok = exec() == QDialog::Accepted;
     if (ok && build_ && (previewBuild_ || !layerCopy || pending_ || !preview_->isChecked())) session_->previewFilter(build_());
     session_->endPreview(ok, label, layerCopy);
@@ -1598,7 +1599,11 @@ bool runCurves(QWidget* parent, Session* session)
     else dlg.addRow(QObject::tr("Paramètre prédéfini :"), presets);
     QComboBox* channel = channelCombo(session, dlg.editingLayer(), state->toneSpace);
     dlg.addRow(QObject::tr("Couche :"), channel);
-    QSpinBox *outField = levelField(0, 255, 0), *inField = levelField(0, 255, 0);
+    // En 16 bits, Entrée et Sortie comptent en niveaux de 0 à 32768 (PhotoCraft #4657)
+    const int top = session->doc().color.format.sample == img::SampleType::U16 ? 32768 : 255;
+    QSpinBox *outField = levelField(0, top, 0), *inField = levelField(0, top, 0);
+    outField->setObjectName(QStringLiteral("curveOutput"));
+    inField->setObjectName(QStringLiteral("curveInput"));
     const Shared<bool> loading(false);
     const Shared<CurveEditor*> editor(nullptr);
     const auto current = [=]() -> img::CurvePoints& {
@@ -1629,14 +1634,14 @@ bool runCurves(QWidget* parent, Session* session)
         outField->setEnabled(i >= 0);
         inField->setEnabled(i >= 0);
         if (i >= 0) {
-            outField->setValue(static_cast<int>(std::lround(editor->points()[i].second * 255)));
-            inField->setValue(static_cast<int>(std::lround(editor->points()[i].first * 255)));
+            outField->setValue(static_cast<int>(std::lround(editor->points()[i].second * top)));
+            inField->setValue(static_cast<int>(std::lround(editor->points()[i].first * top)));
         }
         loading = false;
     };
     editor->selectionChanged();
     const auto typed = [=] {
-        if (!loading) editor->setSelectedValue(inField->value() / 255.0f, outField->value() / 255.0f);
+        if (!loading) editor->setSelectedValue(inField->value() / static_cast<float>(top), outField->value() / static_cast<float>(top));
     };
     QObject::connect(outField, &QSpinBox::valueChanged, &dlg, typed);
     QObject::connect(inField, &QSpinBox::valueChanged, &dlg, typed);
@@ -2002,7 +2007,12 @@ bool runColorBalance(QWidget* parent, Session* session)
     });
     dlg.addRow(tones);
     dlg.setAdjustment([state] { return *state; });
-    return dlg.run(QObject::tr("Balance des couleurs"));
+    // L'état d'Aperçu est une préférence de cette boîte (PhotoCraft)
+    const QString previewKey = QStringLiteral("dialogs/colorBalancePreview");
+    if (dlg.ordinary()) dlg.previewBox()->setChecked(QSettings().value(previewKey, true).toBool());
+    const bool ok = dlg.run(QObject::tr("Balance des couleurs"));
+    if (dlg.ordinary()) QSettings().setValue(previewKey, dlg.previewBox()->isChecked());
+    return ok;
 }
 
 bool runBlackWhite(QWidget* parent, Session* session)
@@ -2495,6 +2505,11 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     AdjustDialog& dlg = AdjustDialog::create(parent, session, QObject::tr("Correction sélective"));
     const AdjustDialog::Owner owner(dlg);
     auto state = std::make_shared<Adjustment>(dlg.start(Adjustment::Kind::SelectiveColor));
+    // La méthode du dernier OK et l'état d'Aperçu valent jusqu'à la fermeture du logiciel (PhotoCraft #26546)
+    static std::optional<bool> lastRelative, lastPreview;
+    const bool ordinary = dlg.ordinary();
+    if (ordinary && lastRelative) state->relative = *lastRelative;
+    if (ordinary && lastPreview) dlg.previewBox()->setChecked(*lastPreview);
     const Shared<bool> loading(false);
     auto* presets = new QWidget;
     if (dlg.embedded()) dlg.addRow(presets);
@@ -2571,12 +2586,19 @@ bool runSelectiveColor(QWidget* parent, Session* session)
     });
     record();
     dlg.setReset([=] {
-        colors->setCurrentIndex(0);
-        apply(Adjustment{.kind = Adjustment::Kind::SelectiveColor});
+        Adjustment a{.kind = Adjustment::Kind::SelectiveColor};
+        if (ordinary) a.relative = state->relative; // seules les neuf couleurs reviennent à zéro
+        else colors->setCurrentIndex(0);
+        apply(a);
         presets->findChild<QComboBox*>()->setCurrentIndex(0);
     });
     dlg.setAdjustment(current);
-    return dlg.run(QObject::tr("Correction sélective"));
+    const bool ok = dlg.run(QObject::tr("Correction sélective"));
+    if (ordinary && dlg.ordinary()) {
+        lastPreview = dlg.previewBox()->isChecked();
+        if (ok) lastRelative = state->relative;
+    }
+    return ok;
 }
 
 bool runShadowsHighlights(QWidget* parent, Session* session)

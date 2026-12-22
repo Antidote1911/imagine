@@ -2883,6 +2883,14 @@
         <source>Le mode Effacer du Pot de peinture est indisponible en couleurs indexées. Convertissez l’image en couleurs RVB pour effacer des pixels.</source>
         <translation>Paint Bucket Clear is unavailable in Indexed Color. Convert the image to RGB Color to clear pixels.</translation>
     </message>
+    <message>
+        <source>Nouvelle tranche</source>
+        <translation>New Slice</translation>
+    </message>
+    <message>
+        <source>Redimensionner les tranches</source>
+        <translation>Resize Slices</translation>
+    </message>
 </context>
 <context>
     <name>CaptionButton</name>
@@ -13743,6 +13751,18 @@ Do you want to continue?</translation>
     <message>
         <source>Enregistrer une vignette dans ce fichier pour l’afficher à l’accueil ?</source>
         <translation>Save a thumbnail in this file for the Home screen?</translation>
+    </message>
+    <message>
+        <source>Couleur et vibrance</source>
+        <translation>Color and Vibrance</translation>
+    </message>
+    <message>
+        <source>Choisissez au moins deux fichiers sur lesquels calculer les statistiques.</source>
+        <translation>Choose at least two files to calculate statistics on.</translation>
+    </message>
+    <message>
+        <source>Choisissez au moins deux fichiers à charger dans une pile d&apos;images.</source>
+        <translation>Choose at least two files to load into an image stack.</translation>
     </message>
 </context>
 <context>
@@ -25307,6 +25327,14 @@ Do you want to continue?</translation>
     <message>
         <source>Ouvrir</source>
         <translation>Open</translation>
+    </message>
+    <message>
+        <source>Supprimer et remplir la sélection</source>
+        <translation>Delete and Fill Selection</translation>
+    </message>
+    <message>
+        <source>Diviser les tranches</source>
+        <translation>Divide Slices</translation>
     </message>
 </context>
 <context>

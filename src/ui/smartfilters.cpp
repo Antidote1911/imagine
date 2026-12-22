@@ -231,7 +231,8 @@ std::vector<std::string> MainWindow::smartFilterExtras() const
 // Le nom d'un filtre dynamique : celui de sa commande, comme dans Photoshop
 QString MainWindow::filterLabel(const QString& id) const
 {
-    QString name = labels_.value(id);
+    // Le filtre dynamique prend le nom du calque de réglage (PhotoCraft #26734)
+    QString name = labels_.value(id == QLatin1String("image.adjustments.vibrance") ? QStringLiteral("layer.newAdjustmentLayer.vibrance") : id);
     name.remove(QLatin1Char('&'));
     if (name.endsWith(QStringLiteral("…"))) name.chop(1);
     if (name.endsWith(QStringLiteral("..."))) name.chop(3);
