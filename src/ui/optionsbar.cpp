@@ -453,7 +453,12 @@ QToolButton* OptionsBar::symmetryButton()
     QAction* path = menu->addAction(tr("Tracé sélectionné"));
     path->setObjectName(QStringLiteral("symmetryPath"));
     connect(path, &QAction::triggered, this, &OptionsBar::pathSymmetryRequested);
-    connect(menu, &QMenu::aboutToShow, this, [this, last, path] {
+    QAction* hide = menu->addAction(tr("Masquer la symétrie")); // #17380 : l'axe seulement, les traits restent reflétés
+    hide->setObjectName(QStringLiteral("symmetryHide"));
+    connect(hide, &QAction::triggered, this, &OptionsBar::hideSymmetryRequested);
+    connect(menu, &QMenu::aboutToShow, this, [this, last, path, hide] {
+        hide->setText(symmetryHidden && symmetryHidden() ? tr("Afficher la symétrie") : tr("Masquer la symétrie"));
+        hide->setEnabled(symmetryInForce && symmetryInForce());
         const auto [again, chosen] = symmetrySources ? symmetrySources() : std::pair{false, false};
         last->setEnabled(again);
         path->setEnabled(chosen);

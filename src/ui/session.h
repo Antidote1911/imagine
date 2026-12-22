@@ -752,6 +752,10 @@ public:
     bool disableSymmetry(); // « Désactiver la symétrie » : les tracés restent
     bool canRestoreSymmetry() const; // « Dernière symétrie utilisée » : aucune en vigueur, et le tracé de la dernière existe
     bool restoreSymmetry();
+    // « Masquer la symétrie » (PhotoCraft #17380) : l'axe quitte le canevas, les traits restent reflétés. Un réglage de la vue,
+    // sans état d'historique ; « Dernière symétrie utilisée » montre l'axe à nouveau.
+    bool symmetryHidden() const { return symmetryHidden_; }
+    void setSymmetryHidden(bool hidden);
     // « Tracé de détourage… » : le tracé enregistré index devient le tracé de détourage, avec sa flèche (0 à 100 pixels
     // de périphérique) ; index < 0 : plus de tracé de détourage. Un état d'historique (PhotoCraft : « Tracé de
     // détourage », « Effacer le tracé de détourage ») ; faux si rien ne change ou si le tracé n'est pas enregistré.
@@ -1290,6 +1294,7 @@ private:
         uint64_t layer = 0;
     };
     std::optional<LastSymmetry> lastSymmetry_;
+    bool symmetryHidden_ = false;
     std::optional<img::LiftedPixels> lifting_; // pixels sélectionnés en cours de déplacement
     QPoint liftedBy_;
     img::Plane liftedFrom_; // la cible avant le déplacement (rendue si rien n'a bougé)

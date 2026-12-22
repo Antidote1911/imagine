@@ -3486,9 +3486,17 @@ bool Session::canRestoreSymmetry() const
     return std::ranges::any_of(doc_.paths, [&](const img::NamedPath& p) { return p.name == lastSymmetry_->path && img::symmetryOfPath(p); });
 }
 
+void Session::setSymmetryHidden(bool hidden)
+{
+    if (symmetryHidden_ == hidden) return;
+    symmetryHidden_ = hidden;
+    emit pathsChanged();
+}
+
 bool Session::restoreSymmetry()
 {
     if (!canRestoreSymmetry()) return false;
+    setSymmetryHidden(false);
     if (lastSymmetry_->layer) {
         img::deactivateSymmetry(doc_);
         doc_.symmetryLayer = lastSymmetry_->layer;

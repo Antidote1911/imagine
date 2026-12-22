@@ -49242,6 +49242,41 @@ private slots:
         QVERIFY(!alert());
         QCOMPARE(s->history().count(), before + 2);
         w.setTool(Tool::Brush);
+        // Masquer la symétrie (PhotoCraft #17380) : l'axe quitte le canevas, sans état ; le trait reste reflété
+        {
+            const auto axis = [&] { // du bleu de l'axe au milieu du document ?
+                const QImage view = canvas->grab().toImage();
+                const QPoint mid = (QPointF(at(100, 120)) * view.devicePixelRatio()).toPoint();
+                for (int x = mid.x() - 4; x <= mid.x() + 4; ++x)
+                    if (const QColor c = view.pixelColor(x, mid.y()); c.blue() > c.red() + 60) return true;
+                return false;
+            };
+            QMenu* menu = butterfly->menu();
+            auto* hide = menu->findChild<QAction*>(QStringLiteral("symmetryHide"));
+            QVERIFY(hide);
+            const int states = s->history().count();
+            QVERIFY(axis());
+            emit menu->aboutToShow();
+            QVERIFY(hide->isEnabled() && hide->text() == QStringLiteral("Masquer la symétrie"));
+            hide->trigger();
+            QVERIFY(s->symmetryHidden() && s->symmetry() && !axis());
+            QCOMPARE(s->history().count(), states);
+            emit menu->aboutToShow();
+            QCOMPARE(hide->text(), QStringLiteral("Afficher la symétrie"));
+            QTest::mouseClick(canvas, Qt::LeftButton, {}, at(20.5, 100.5));
+            QVERIFY(s->doc().layer(1).pixels.pixel(20, 100).a == 255 && s->doc().layer(1).pixels.pixel(179, 100).a == 255);
+            s->undo();
+            hide->trigger();
+            QVERIFY(!s->symmetryHidden() && axis());
+            // Dernière symétrie utilisée montre l'axe à nouveau ; sans symétrie, rien à masquer
+            hide->trigger();
+            QVERIFY(s->disableSymmetry());
+            emit menu->aboutToShow();
+            QVERIFY(!hide->isEnabled());
+            QVERIFY(s->restoreSymmetry() && !s->symmetryHidden() && axis());
+            s->undo();
+            s->undo();
+        }
         // Désactiver : la gomme et le pinceau peignent seuls
         const auto off = std::ranges::find_if(acts, [](const QAction* act) { return act->text() == QStringLiteral("Désactiver la symétrie"); });
         QVERIFY(off != acts.end());

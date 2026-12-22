@@ -1086,7 +1086,7 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
     }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
     else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintBrushCursor(p);
-    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() ? activeSymmetry() : std::nullopt) {
+    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() && !session_->symmetryHidden() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
         p.setRenderHint(QPainter::Antialiasing);

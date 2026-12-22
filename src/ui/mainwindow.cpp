@@ -1273,6 +1273,13 @@ void MainWindow::createDocks()
     connect(optionsBar_, &OptionsBar::lastSymmetryRequested, this, &MainWindow::restoreLastSymmetry);
     connect(optionsBar_, &OptionsBar::pathSymmetryRequested, this, [this] { pathAction(PathsPanel::Action::Symmetry, false); });
     connect(optionsBar_, &OptionsBar::transformSymmetryRequested, this, &MainWindow::transformSymmetry);
+    connect(optionsBar_, &OptionsBar::hideSymmetryRequested, this, [this] {
+        if (Session* s = currentSession(); s && s->symmetry()) s->setSymmetryHidden(!s->symmetryHidden());
+    });
+    optionsBar_->symmetryHidden = [this] {
+        const Session* s = currentSession();
+        return s && s->symmetryHidden();
+    };
     optionsBar_->symmetryInForce = [this] {
         const Session* s = currentSession();
         return s ? s->symmetry() : std::nullopt;

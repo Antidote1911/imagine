@@ -86,6 +86,7 @@ public:
     void setNotesPanelVisible(bool visible);
     void setCloneSourceVisible(bool visible); // boutons du Tampon de duplication et du Correcteur
     std::function<std::optional<img::Symmetry>()> symmetryInForce; // la symétrie de peinture du document actif
+    std::function<bool()> symmetryHidden; // « Masquer la symétrie » choisie dans le document actif
     std::function<std::pair<bool, bool>()> symmetrySources; // « Dernière symétrie utilisée » et « Tracé sélectionné » : possibles ?
     std::function<std::pair<QSize, double>()> cropDocument; // taille et résolution du document actif
     void setCropState(bool background, const QString& contentAwareRefusal, bool selectionFrame);
@@ -105,6 +106,7 @@ signals:
     void transformSymmetryRequested();
     void lastSymmetryRequested();
     void pathSymmetryRequested();
+    void hideSymmetryRequested(); // masque l'axe, ou le montre à nouveau
     void symmetryRequested(int mode);  // menu Symétrie : un img::SymmetryMode, ou -1 pour la désactiver
     void mergeComponentsRequested(); // menu des opérations de tracé : Fusionner les composants de forme
     void changed();

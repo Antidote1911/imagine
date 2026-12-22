@@ -17274,6 +17274,14 @@ Do you want to continue?</translation>
         <source>Tracé sélectionné</source>
         <translation>Selected Path</translation>
     </message>
+    <message>
+        <source>Masquer la symétrie</source>
+        <translation>Hide Symmetry</translation>
+    </message>
+    <message>
+        <source>Afficher la symétrie</source>
+        <translation>Show Symmetry</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
