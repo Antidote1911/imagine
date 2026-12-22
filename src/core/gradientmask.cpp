@@ -16,6 +16,11 @@ constexpr float kGray32SmoothY[21] = {0.0000f, 0.0000f, 0.0005f, 0.0021f, 0.0057
 constexpr float kGray32PerceptualY[21] = {0.0000f, 0.0000f, 0.0002f, 0.0012f, 0.0035f, 0.0083f, 0.0172f, 0.0315f, 0.0531f, 0.0838f, 0.1250f,
                                           0.1779f, 0.2431f, 0.3200f, 0.4085f, 0.5061f, 0.6098f, 0.7163f, 0.8199f, 0.9163f, 1.0000f};
 
+// Fondu de l'opacité d'un dégradé Lisse (de 0 à 1 vers l'extrémité transparente) sur ce masque (#18672)
+constexpr float kGray32SmoothFade[21] = {0.000000f, 0.103300f, 0.219300f, 0.335400f, 0.446100f, 0.547300f, 0.637000f,
+                                         0.714500f, 0.779400f, 0.832900f, 0.875500f, 0.909691f, 0.938223f, 0.960297f,
+                                         0.976527f, 0.987532f, 0.994308f, 0.997944f, 0.999505f, 0.999955f, 1.000000f};
+
 float tableAt(const float* table, float t)
 {
     const float x = std::clamp(t, 0.0f, 1.0f) * 20;
@@ -35,8 +40,10 @@ std::array<float, 3> colorOf(const GradientPreset::ColorStop& c, const std::arra
     return c.source == GradientPreset::Source::Foreground ? foreground : c.source == GradientPreset::Source::Background ? background : c.rgb;
 }
 
-// Lisse ou Perceptive sur un masque 32 bits en gris : le Y de chaque arrêt, avancé dans chaque segment selon la table
-GradientStops gray32Eased(const GradientPreset& g, const std::array<float, 3>& foreground, const std::array<float, 3>& background, const float* table)
+// Lisse ou Perceptive sur un masque 32 bits en gris : le Y de chaque arrêt, avancé dans chaque segment selon la table ;
+// l'opacité va d'un arrêt au suivant selon fade (nullptr : en ligne droite)
+GradientStops gray32Eased(const GradientPreset& g, const std::array<float, 3>& foreground, const std::array<float, 3>& background, const float* table,
+                          const float* fade)
 {
     std::vector<std::pair<float, float>> ys;
     for (const auto& c : g.colors) ys.emplace_back(std::clamp(c.location, 0.0f, 1.0f), stopY(colorOf(c, foreground, background)));
@@ -56,11 +63,27 @@ GradientStops gray32Eased(const GradientPreset& g, const std::array<float, 3>& f
         }
         return ys.back().second;
     };
+    std::vector<std::pair<float, float>> opacity;
+    for (const auto& [t, a] : g.opacity) opacity.emplace_back(std::clamp(t, 0.0f, 1.0f), std::clamp(a, 0.0f, 1.0f));
+    std::stable_sort(opacity.begin(), opacity.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const auto opacityAt = [&](float u) {
+        if (opacity.empty()) return 1.0f;
+        if (u <= opacity.front().first) return opacity.front().second;
+        for (size_t i = 1; i < opacity.size(); ++i) {
+            const auto [t0, a] = opacity[i - 1];
+            const auto [t1, b] = opacity[i];
+            if (t0 < t1 && u <= t1) {
+                const float local = (u - t0) / (t1 - t0);
+                return a + (b - a) * (fade ? tableAt(fade, local) : local);
+            }
+        }
+        return opacity.back().second;
+    };
     constexpr int kSteps = 600;
     GradientStops out;
     for (int i = 0; i <= kSteps; ++i) {
         const float t = static_cast<float>(i) / kSteps, y = std::clamp(yAt(t), 0.0f, 1.0f);
-        out.push_back({t, {y, y, y, 1.0f}});
+        out.push_back({t, {y, y, y, opacityAt(t)}});
     }
     return out;
 }
@@ -75,8 +98,8 @@ std::optional<GradientStops> maskToolGradient(const GradientPreset& preset, std:
     if (f.sample == SampleType::F32) {
         // Mesuré pour le Dégradé classique en mode Normal seulement ; le mode Dégradé garde la règle commune
         if (f.mode != ColorMode::Grayscale || !classic || !normal) return std::nullopt;
-        if (method == GradientMethod::Smooth && preset.smoothness >= 1) return gray32Eased(preset, foreground, background, kGray32SmoothY);
-        if (method == GradientMethod::Perceptual && preset.smoothness >= 1) return gray32Eased(preset, foreground, background, kGray32PerceptualY);
+        if (method == GradientMethod::Smooth && preset.smoothness >= 1) return gray32Eased(preset, foreground, background, kGray32SmoothY, kGray32SmoothFade);
+        if (method == GradientMethod::Perceptual && preset.smoothness >= 1) return gray32Eased(preset, foreground, background, kGray32PerceptualY, nullptr);
         if (method == GradientMethod::Linear) return resolveGradient(preset, foreground, background, GradientMethod::Classic);
         return std::nullopt;
     }

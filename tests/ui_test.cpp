@@ -19564,6 +19564,16 @@ private slots:
 
     void colorPicker()
     {
+        // Une couleur plus précise que les champs, ou plus claire que le blanc (32 bits), reste intacte sans autre choix
+        for (const QColor& exact : {QColor::fromRgbF(0.30123f, 0.5f, 0.70456f), QColor::fromRgbF(1.5f, 0.25f, 0.f)}) {
+            ColorPickerDialog keep(exact, nullptr, {});
+            QCOMPARE(keep.color(), exact);
+            const int red = exact.red();
+            auto* field = keep.findChild<QSpinBox*>(QStringLiteral("pickerR"));
+            QCOMPARE(field->value(), red);
+            field->setValue(12);
+            QCOMPARE(keep.color(), QColor(12, exact.green(), exact.blue()));
+        }
         ColorPickerDialog dlg(QColor(255, 0, 0), nullptr, QStringLiteral("Sélecteur de couleurs (couleur de premier plan)"));
         dlg.show();
         const auto spin = [&](const char* name) { return dlg.findChild<QSpinBox*>(QLatin1String(name))->value(); };

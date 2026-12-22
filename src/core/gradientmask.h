@@ -28,7 +28,7 @@ namespace img {
 //
 // Masque d'un document en niveaux de gris 32 bits, Dégradé classique en mode Normal : Lisse et Perceptive posent la lumière
 // linéaire mesurée (Y du sRVB linéarisé de chaque arrêt, avancée entre deux arrêts selon la table mesurée, en racine
-// cubique) ; Linéaire est cuite comme Classique (#18672).
+// cubique), et l'opacité de Lisse son propre fondu ; Linéaire est cuite comme Classique (#18672).
 std::optional<GradientStops> maskToolGradient(const GradientPreset& preset, std::array<float, 3> foreground, std::array<float, 3> background,
                                               GradientMethod method, bool classic, bool normal, const DocumentColor& document);
 

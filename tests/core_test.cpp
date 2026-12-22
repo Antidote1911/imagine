@@ -2770,6 +2770,20 @@ static void testGradientMaskLevels()
                                                 0.1779f, 0.2431f, 0.3200f, 0.4085f, 0.5061f, 0.6098f, 0.7163f, 0.8199f, 0.9163f, 1.0000f};
     CHECK(row(mask(preset({black, white}), GradientMethod::Smooth, true, gray32), kSmooth32, 1, 0.002f));
     CHECK(row(mask(preset({black, white}), GradientMethod::Perceptual, true, gray32), kPerceptual32, 1, 0.002f));
+    // Opacité : le fondu mesuré de Lisse, en ligne droite pour Perceptive ; chaque arrêt du milieu compte
+    {
+        static constexpr float kFade[11] = {0.0000f, 0.1033f, 0.2193f, 0.3354f, 0.4461f, 0.5473f, 0.6370f, 0.7145f, 0.7794f, 0.8329f, 0.8755f};
+        GradientPreset fades = preset({black, black});
+        fades.opacity = {{0.f, 1.f}, {1.f, 0.f}};
+        const auto alpha = [](const GradientStops& s, float t) { return sampleGradient(s, t)[3]; };
+        const GradientStops smooth = mask(fades, GradientMethod::Smooth, true, gray32), even = mask(fades, GradientMethod::Perceptual, true, gray32);
+        for (int i = 0; i < 11; ++i) CHECK(std::fabs(1 - alpha(smooth, i / 20.f) - kFade[i]) < 1e-3f && std::fabs(alpha(even, i / 20.f) - (1 - i / 20.f)) < 1e-3f);
+        fades.opacity = {{0.f, 1.f}, {.5f, 0.f}, {1.f, 1.f}};
+        for (const auto m : {GradientMethod::Smooth, GradientMethod::Perceptual}) {
+            const GradientStops s = mask(fades, m, true, gray32);
+            CHECK(alpha(s, 0) == 1 && alpha(s, .5f) < 1e-3f && alpha(s, 1) == 1);
+        }
+    }
     // Linéaire y est Classique ; le mode Dégradé et un autre mode que Normal gardent la règle commune
     const GradientStops linear32 = mask(preset({black, white}), GradientMethod::Linear, true, gray32);
     const GradientStops classic32 = resolveGradient(preset({black, white}), black, white, GradientMethod::Classic);

@@ -482,7 +482,7 @@ void ColorPickerDialog::setCmyk(std::shared_ptr<const img::CmykSpace> space) { d
 
 std::optional<QColor> ColorPickerDialog::printable() const
 {
-    const auto near = img::printableWarning(floats(color()), inkSpace());
+    const auto near = img::printableWarning(floats(shown()), inkSpace());
     if (!near) return std::nullopt;
     const auto c = to8(*near);
     return QColor(c[0], c[1], c[2]);
@@ -491,16 +491,25 @@ std::optional<QColor> ColorPickerDialog::printable() const
 std::optional<QColor> ColorPickerDialog::webColor() const
 {
     if (web_->isChecked()) return std::nullopt;
-    const auto near = img::notWebSafe(floats(color()));
+    const auto near = img::notWebSafe(floats(shown()));
     if (!near) return std::nullopt;
     const auto c = to8(*near);
     return QColor(c[0], c[1], c[2]);
 }
 
-QColor ColorPickerDialog::color() const { return QColor(rgb_[0], rgb_[1], rgb_[2]); }
+QColor ColorPickerDialog::shown() const { return QColor(rgb_[0], rgb_[1], rgb_[2]); }
+
+// Une couleur reçue plus précise que les champs (document 32 bits) reste telle quelle tant qu'on n'en choisit pas une autre
+QColor ColorPickerDialog::color() const
+{
+    const QColor c = shown();
+    return exact_.isValid() && exact_.red() == c.red() && exact_.green() == c.green() && exact_.blue() == c.blue() ? exact_ : c;
+}
 
 void ColorPickerDialog::setColor(const QColor& c)
 {
+    exact_ = c;
+    exact_.setAlpha(255);
     rgb_ = {c.red(), c.green(), c.blue()};
     fromRgb();
     refresh();
@@ -526,7 +535,7 @@ void ColorPickerDialog::fromRgb()
     if (web_ && web_->isChecked()) { // « Couleurs Web uniquement » : multiples de 51
         for (int& v : rgb_) v = static_cast<int>(std::lround(v / 51.0)) * 51;
     }
-    const QColor q = color();
+    const QColor q = shown();
     const double hue = q.hsvHueF();
     if (hue >= 0) h_ = hue * 360.0; // un gris garde la teinte d'avant
     s_ = q.hsvSaturationF();
@@ -535,7 +544,7 @@ void ColorPickerDialog::fromRgb()
 
 double ColorPickerDialog::value(Channel c) const
 {
-    const auto lab = labOf(color());
+    const auto lab = labOf(shown());
     switch (c) {
     case Channel::Hue: return h_ / 360.0;
     case Channel::Saturation: return s_;
@@ -559,7 +568,7 @@ QColor ColorPickerDialog::withValue(Channel c, double v) const
     case Channel::Saturation: { const auto r = hsbToRgb(h_, v, v_); return QColor(r[0], r[1], r[2]); }
     case Channel::Brightness: { const auto r = hsbToRgb(h_, s_, v); return QColor(r[0], r[1], r[2]); }
     case Channel::L: case Channel::A: case Channel::B: {
-        auto lab = labOf(color());
+        auto lab = labOf(shown());
         const int k = c == Channel::L ? 0 : c == Channel::A ? 1 : 2;
         lab[static_cast<size_t>(k)] = static_cast<float>(k == 0 ? v * 100.0 : v * 255.0 - 128.0);
         return fromLab(lab[0], lab[1], lab[2]);
@@ -568,7 +577,7 @@ QColor ColorPickerDialog::withValue(Channel c, double v) const
     case Channel::Green: return QColor(rgb_[0], static_cast<int>(std::lround(v * 255)), rgb_[2]);
     case Channel::Blue: return QColor(rgb_[0], rgb_[1], static_cast<int>(std::lround(v * 255)));
     }
-    return color();
+    return shown();
 }
 
 // Carré : x et y portent les deux composantes que la bande ne porte pas (dispositions de Photoshop)
@@ -579,14 +588,14 @@ QColor ColorPickerDialog::colorAtField(double x, double y) const
     case Channel::Hue: { const auto r = hsbToRgb(h_, x, up); return QColor(r[0], r[1], r[2]); }
     case Channel::Saturation: { const auto r = hsbToRgb(x * 360.0, s_, up); return QColor(r[0], r[1], r[2]); }
     case Channel::Brightness: { const auto r = hsbToRgb(x * 360.0, up, v_); return QColor(r[0], r[1], r[2]); }
-    case Channel::L: { const auto lab = labOf(color()); return fromLab(lab[0], x * 255 - 128, up * 255 - 128); }
-    case Channel::A: { const auto lab = labOf(color()); return fromLab(up * 100, lab[1], x * 255 - 128); }
-    case Channel::B: { const auto lab = labOf(color()); return fromLab(up * 100, x * 255 - 128, lab[2]); }
+    case Channel::L: { const auto lab = labOf(shown()); return fromLab(lab[0], x * 255 - 128, up * 255 - 128); }
+    case Channel::A: { const auto lab = labOf(shown()); return fromLab(up * 100, lab[1], x * 255 - 128); }
+    case Channel::B: { const auto lab = labOf(shown()); return fromLab(up * 100, x * 255 - 128, lab[2]); }
     case Channel::Red: return QColor(rgb_[0], static_cast<int>(std::lround(up * 255)), static_cast<int>(std::lround(x * 255)));
     case Channel::Green: return QColor(static_cast<int>(std::lround(up * 255)), rgb_[1], static_cast<int>(std::lround(x * 255)));
     case Channel::Blue: return QColor(static_cast<int>(std::lround(x * 255)), static_cast<int>(std::lround(up * 255)), rgb_[2]);
     }
-    return color();
+    return shown();
 }
 
 QColor ColorPickerDialog::colorAtStrip(double y) const
@@ -601,7 +610,7 @@ QColor ColorPickerDialog::colorAtStrip(double y) const
 
 QPointF ColorPickerDialog::fieldPosition() const
 {
-    const auto lab = labOf(color());
+    const auto lab = labOf(shown());
     const auto a = [](double v) { return (v + 128.0) / 255.0; };
     switch (channel_) {
     case Channel::Hue: return {s_, 1 - v_};
@@ -655,7 +664,7 @@ void ColorPickerDialog::pickStrip(double y)
 void ColorPickerDialog::refresh()
 {
     syncing_ = true;
-    const QColor c = color();
+    const QColor c = shown();
     const auto lab = labOf(c);
     if (inksToRgb(inks_) != rgb_) { // sinon : les encres telles que saisies
         const auto k = img::rgbToCmyk(floats(c), inkSpace());
@@ -688,7 +697,7 @@ void ColorPickerDialog::refresh()
     };
     chip(gamutChip_, QStringLiteral("triangle-alert"), printable());
     chip(webChip_, QStringLiteral("box"), webColor());
-    emit currentColorChanged(c);
+    emit currentColorChanged(color());
 }
 
 QColor ColorPickerDialog::getColor(const QColor& initial, QWidget* parent, const QString& title)
