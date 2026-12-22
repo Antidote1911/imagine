@@ -9195,7 +9195,15 @@ void MainWindow::defineBrushPreset()
     const img::AlphaChannel* plane = s->alphaTarget() >= 0 ? &doc.channels[static_cast<size_t>(s->alphaTarget())] : nullptr;
     const uint8_t colors = s->colorTarget();
     const int single = plane || s->allColorsTargeted() || !colors ? -1 : colors & 1 ? 0 : colors & 2 ? 1 : colors & 4 ? 2 : 3;
-    const QImage image = plane ? QImage() : s->render();
+    // CMJN et Lab : le gris qu'aurait l'image convertie en niveaux de gris, calques gardés, et non celui de ses couleurs à
+    // l'écran (PhotoCraft #21405). Un calque de filtre garde l'autre voie, comme dans PhotoCraft
+    const img::ColorMode from = doc.color.format.mode;
+    bool native = !plane && single < 0 && (from == img::ColorMode::Cmyk || from == img::ColorMode::Lab);
+    for (int i = 0; native && i < doc.layerCount(); ++i) native = !doc.layer(i).filterLayer || !doc.shown(i);
+    img::Document toned = native ? doc : img::Document(1, 1);
+    native = native && img::convertMode(toned, img::ColorMode::Grayscale, false, {});
+    QImage image = plane ? QImage() : native ? QImage(doc.width(), doc.height(), QImage::Format_RGBA8888_Premultiplied) : s->render();
+    if (native) toned.composite(toned.bounds(), image.bits(), image.bytesPerLine());
     std::vector<float> amount(static_cast<size_t>(area.w) * static_cast<size_t>(area.h), 0.0f);
     const auto parts = static_cast<size_t>(img::panelColors(doc));
     std::vector<float> tones(single >= 0 ? amount.size() * parts : 0);
@@ -9213,7 +9221,9 @@ void MainWindow::defineBrushPreset()
                 if (c.alpha() == 0) continue;
                 const auto over = [&c](float v) { return v * c.alphaF() + (1 - c.alphaF()); }; // sur fond blanc
                 const std::array<float, 3> rgb{over(c.redF()), over(c.greenF()), over(c.blueF())};
-                gray = single >= 0 ? tones[(static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * parts + static_cast<size_t>(single)] : img::workingGray(rgb);
+                gray = single >= 0 ? tones[(static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)) * parts + static_cast<size_t>(single)]
+                       // Déjà un gris ; un contour de cadre ou le fond d'un plan de travail reste en couleurs
+                       : native && c.red() == c.green() && c.green() == c.blue() ? rgb[0] : img::workingGray(rgb);
             }
             amount[static_cast<size_t>(y) * static_cast<size_t>(area.w) + static_cast<size_t>(x)] = (1 - gray) * selected;
         }

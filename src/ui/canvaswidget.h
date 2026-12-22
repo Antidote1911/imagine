@@ -987,8 +987,12 @@ private:
         img::Homography matrix;
         img::Resample method = img::Resample::Bicubic;
         std::optional<img::Warp> warp;
+        QString contentAware; // Echelle basée sur le contenu : ses réglages et sa boîte
     } maskedPreview_;
     void clearTransformPreview();
+    bool previewsInPlace() const; // la transformation ouverte se montre dans la pile recomposée
+    QRect contentAwareTarget() const;
+    const QImage& contentAwareImage(QSize size); // l'aperçu calculé sur une copie réduite
     const img::Document& displayDocument();
     int warpPartAt(QPointF pos) const;
     void dragWarp(QPointF mouse);

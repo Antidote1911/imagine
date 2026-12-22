@@ -36,6 +36,7 @@
 
 #include <QBuffer>
 #include <QColor>
+#include <QPainter>
 
 #include <algorithm>
 #include <bit>
@@ -5060,6 +5061,22 @@ static bool fixedTransformMask(const img::Document& doc, int index)
     return false;
 }
 
+// Ce que l'aperçu d'un groupe, fusionné à part, ne montrerait pas : un mode de fusion, un réglage, une fusion avancée ou un
+// effet fondu dans les calques de dessous (PhotoCraft #17296). Un groupe hors du mode Transfert garde ses calques entre eux.
+static bool meetsLayersBelow(const img::Document& doc, int index)
+{
+    const img::Layer& l = doc.layer(index);
+    const auto other = [](img::BlendMode m) { return m != img::BlendMode::Normal; };
+    if (!l.visible) return false;
+    if ((other(l.blend) && l.blend != img::BlendMode::PassThrough) || l.adjustment || l.filterLayer || !l.advanced.isDefault()) return true;
+    if (l.style && l.style->enabled && std::ranges::any_of(l.style->items, [&](const img::Effect& e) {
+            return e.enabled && (other(e.blend) || (e.kind == img::FxKind::BevelEmboss && other(e.shadowBlend)));
+        }))
+        return true;
+    if (!l.group || l.blend != img::BlendMode::PassThrough) return false;
+    return std::ranges::any_of(doc.childrenOf(index), [&](int c) { return meetsLayersBelow(doc, c); });
+}
+
 bool Session::maskTransformTarget() const
 {
     const img::Layer* l = doc_.activeLayer();
@@ -5229,6 +5246,7 @@ bool Session::beginTransformMany(const std::vector<int>& members)
         f.originals.push_back(doc_.layer(i));
         f.fixedMask = f.fixedMask || fixedTransformMask(doc_, i);
     }
+    f.inPlace = std::ranges::any_of(doc_.selectedBlocks(), [&](int b) { return doc_.layer(b).group && meetsLayersBelow(doc_, b); });
     // L'aperçu : ces calques seuls, fusionnés (leurs groupes compris), sur du transparent
     img::Document only = doc_;
     for (int i = 0; i < only.layerCount(); ++i) {
@@ -5768,10 +5786,18 @@ QImage Session::contentAwarePreview(QSize size, float amount, int protectChannel
     const double k = std::max({1.0, double(std::max({r.width(), r.height(), size.width(), size.height()})) / std::max(maxSide, 1)});
     const int pw = std::max(1, int(std::lround(r.width() / k))), ph = std::max(1, int(std::lround(r.height() / k)));
     const int nw = std::max(1, int(std::lround(size.width() / k))), nh = std::max(1, int(std::lround(size.height() / k)));
-    // Échantillons au plus proche de la zone (et de la couche qui protège), à la taille réduite
-    const QImage small = floating_->image.scaled(pw, ph, Qt::IgnoreAspectRatio, Qt::FastTransformation).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    // Échantillons au plus proche de la zone (et de la couche qui protège), à la taille réduite ; les pixels du calque, sans
+    // son masque : la validation les lit ainsi
+    const auto near = [k](int i, int n) { return std::min(n - 1, int((i + 0.5) * k)); };
+    const img::Layer& from = floating_->original;
+    std::vector<uint8_t> row(static_cast<size_t>(r.width()) * 4), reduced(static_cast<size_t>(pw) * static_cast<size_t>(ph) * 4);
+    for (int y = 0; y < ph; ++y) {
+        from.pixels.readRect({r.x() - from.x, r.y() + near(y, r.height()) - from.y, r.width(), 1}, row.data(), static_cast<std::ptrdiff_t>(row.size()));
+        for (int x = 0; x < pw; ++x)
+            std::memcpy(&reduced[(static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)) * 4], &row[static_cast<size_t>(near(x, r.width())) * 4], 4);
+    }
     img::Layer l;
-    l.pixels.writeRect({0, 0, pw, ph}, small.constBits(), small.bytesPerLine());
+    l.pixels.writeRect({0, 0, pw, ph}, reduced.data(), static_cast<std::ptrdiff_t>(pw) * 4);
     img::ContentAwareOptions o;
     o.amount = amount;
     o.skinTones = skinTones;
@@ -5782,13 +5808,51 @@ QImage Session::contentAwarePreview(QSize size, float amount, int protectChannel
         for (int y = 0; y < ph; ++y)
             for (int x = 0; x < pw; ++x)
                 bytes[static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)] =
-                    full.at(r.x() + std::min(r.width() - 1, int((x + 0.5) * k)), r.y() + std::min(r.height() - 1, int((y + 0.5) * k)));
+                    full.at(r.x() + near(x, r.width()), r.y() + near(y, r.height()));
         protect = img::Mask::fromBytes(pw, ph, bytes.data(), pw);
         o.protect = &protect;
     }
     const std::vector<uint8_t> px = img::contentAwareScaled(l, {0, 0, pw, ph}, nw, nh, o);
     QImage out(nw, nh, QImage::Format_RGBA8888_Premultiplied);
     for (int y = 0; y < nh; ++y) std::memcpy(out.scanLine(y), px.data() + static_cast<size_t>(y) * static_cast<size_t>(nw) * 4, static_cast<size_t>(nw) * 4);
+    return out;
+}
+
+bool Session::contentAwareInPlace() const
+{
+    if (!floating_ || floating_->maskOnly || floating_->shape || floating_->outline || floating_->ofPath() || !floating_->members.empty()) return false;
+    const auto plain = [](const img::Layer& l) { return !l.clipped && !l.mask && !l.vmask && l.fillOpacity == 255 && l.advanced.isDefault() && !(l.style && l.style->active()); };
+    const img::Layer& l = floating_->original;
+    if (!plain(l) || l.blend != img::BlendMode::Normal || l.background || !floating_->selection.empty()) return true;
+    for (int p = doc_.parentOf(floating_->layer); p >= 0; p = doc_.parentOf(p)) {
+        const img::Layer& g = doc_.layer(p);
+        if (!plain(g) || g.opacity < 255 || g.artboard || (g.blend != img::BlendMode::Normal && g.blend != img::BlendMode::PassThrough)) return true;
+    }
+    for (int i = floating_->layer + 1; i < doc_.layerCount(); ++i)
+        if (!doc_.layer(i).group && doc_.shown(i)) return true;
+    return false;
+}
+
+img::Document Session::contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const
+{
+    img::Document out = doc_;
+    img::Layer& layer = out.layer(floating_->layer);
+    layer = floating_->original;
+    if (dst.isEmpty() || dst == floating_->rect) return out;
+    // Comme endContentAwareScale : la place laissée est vidée, puis le résultat remplace les pixels
+    const img::Rect region = toRect(floating_->rect);
+    if (layer.background) layer.pixels.fillRect(region.translated(-layer.x, -layer.y), background);
+    else img::clearPixels(layer, region, img::Mask::rect(doc_.width(), doc_.height(), region));
+    const int margin = doc_.styleMargin();
+    const QRect part = dst.intersected(docRect().adjusted(-margin, -margin, margin, margin));
+    if (part.isEmpty()) return out;
+    QImage image(part.size(), QImage::Format_RGBA8888_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.drawImage(QRectF(dst.translated(-part.topLeft())), scaled);
+    p.end();
+    layer.pixels.writeRect(toRect(part).translated(-layer.x, -layer.y), image.constBits(), image.bytesPerLine());
     return out;
 }
 

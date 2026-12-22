@@ -11384,6 +11384,142 @@ private slots:
         canvas->cancelTransform();
     }
 
+    // Ce que la boîte de transformation transforme se montre à sa place dans la pile (PhotoCraft #17296), et la flèche du point
+    // de référence est noire, bordée de blanc (#12587)
+    void transformBlendsInPlace()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(200, 160, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        auto& t = w.tools().transform;
+        const auto fill = [&](QRect r, img::Rgba8 color) {
+            s->addLayer();
+            s->doc().activeLayer()->pixels.fillRect({r.x(), r.y(), r.width(), r.height()}, color);
+            return s->doc().active();
+        };
+        const auto seen = [&](QPoint p) { return canvasView(canvas).pixelColor(canvas->fromDoc(QPointF(p) + QPointF(0.5, 0.5)).toPoint() * canvas->devicePixelRatioF()); };
+        const auto thumbnail = [&] {
+            QImage below, above;
+            return canvas->navigatorThumbnail(200, below, above);
+        };
+        const auto apart = [](QColor a, QColor b) { return std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())}); };
+        // L'aperçu, le Navigateur puis l'image validée, aux mêmes points
+        const auto same = [&](const QList<QPoint>& points) {
+            canvas->update();
+            QList<QColor> view, small;
+            const QImage navigator = thumbnail();
+            for (const QPoint p : points) view << seen(p), small << navigator.pixelColor(p);
+            canvas->commitTransform();
+            const QImage done = s->render();
+            s->undo();
+            for (int i = 0; i < points.size(); ++i) {
+                const QColor want = done.pixelColor(points[i]);
+                if (apart(view[i], want) <= 3 && apart(small[i], want) <= 3) continue;
+                qWarning() << points[i] << "vu" << view[i] << "navigateur" << small[i] << "voulu" << want;
+                return false;
+            }
+            return true;
+        };
+        w.setTool(Tool::Move);
+        fill({40, 40, 80, 80}, {255, 140, 0, 255});
+        const int blue = fill({20, 20, 40, 40}, {60, 120, 255, 255});
+        fill({70, 0, 10, 160}, {0, 90, 0, 255});
+        s->setActiveLayer(blue);
+        s->groupSelected(QStringLiteral("Groupe"));
+        const int group = s->doc().active();
+        QVERIFY(s->doc().layer(group).group && s->doc().layer(group).blend == img::BlendMode::PassThrough);
+        s->commit(QStringLiteral("Pile"));
+        const QList<QPoint> points{{10, 10}, {30, 30}, {48, 48}, {56, 46}, {64, 64}, {75, 60}, {110, 50}};
+        const auto moved = [&](bool inPlace) {
+            s->setActiveLayer(group);
+            if (!canvas->beginTransform() || s->needsMaskedTransformPreview() != inPlace) return false;
+            t.x += 20, t.y += 10;
+            return same(points);
+        };
+        s->setActiveLayer(group);
+        QVERIFY(canvas->beginTransform());
+        QVERIFY(!s->needsMaskedTransformPreview()); // des calques en mode Normal : l'image flottante suffit
+        canvas->cancelTransform();
+        img::Layer& child = s->doc().layer(blue);
+        child.blend = img::BlendMode::Multiply;
+        s->commit(QStringLiteral("Produit"));
+        QVERIFY(moved(true));
+        s->setActiveLayer(group);
+        QVERIFY(canvas->beginTransform());
+        t.angle = 90;
+        QVERIFY(same(points));
+        // Hors du mode Transfert, le groupe garde le mode de ses calques pour lui
+        s->doc().layer(group).blend = img::BlendMode::Normal;
+        s->commit(QStringLiteral("Normal"));
+        QVERIFY(canvas->beginTransform() && !s->needsMaskedTransformPreview());
+        canvas->cancelTransform();
+        s->doc().layer(group).blend = img::BlendMode::PassThrough;
+        s->doc().layer(group).opacity = 128;
+        s->doc().layer(blue).blend = img::BlendMode::Normal;
+        auto style = std::make_shared<img::LayerStyle>();
+        style->items = {img::defaultEffect(img::FxKind::ColorOverlay)};
+        style->items[0].blend = img::BlendMode::Normal;
+        s->doc().layer(blue).style = style;
+        s->commit(QStringLiteral("Incrustation"));
+        QVERIFY(canvas->beginTransform() && !s->needsMaskedTransformPreview());
+        canvas->cancelTransform();
+        style = std::make_shared<img::LayerStyle>(*style);
+        style->items[0].blend = img::BlendMode::Multiply;
+        s->doc().layer(blue).style = style;
+        s->commit(QStringLiteral("Incrustation en Produit"));
+        QVERIFY(moved(true));
+
+        // Alt : la flèche du point de référence
+        s->setActiveLayer(group);
+        QVERIFY(canvas->beginTransform());
+        const QPointF inside = canvas->fromDoc({40, 40});
+        QTest::mouseMove(canvas, inside.toPoint());
+        QTest::keyPress(canvas, Qt::Key_Alt, Qt::AltModifier);
+        const QImage arrow = canvas->cursor().pixmap().toImage();
+        QVERIFY(!arrow.isNull() && canvas->cursor().hotSpot() == QPoint(1, 1));
+        for (int y = 0; y < arrow.height(); ++y)
+            for (int x = 0; x < arrow.width(); ++x)
+                if (const QColor c = arrow.pixelColor(x, y); c.alpha() > 60) QVERIFY(std::abs(c.red() - c.green()) < 8 && std::abs(c.green() - c.blue()) < 8);
+        QVERIFY(arrow.pixelColor(4, 8).lightness() < 20 && arrow.pixelColor(4, 8).alpha() == 255);
+        QVERIFY(arrow.pixelColor(1, 9).lightness() > 200);
+        QTest::keyRelease(canvas, Qt::Key_Alt);
+        canvas->cancelTransform();
+
+        // Echelle basée sur le contenu : le mode, l'opacité, le masque et le calque du dessus agissent pendant le geste
+        s->setActiveLayer(group + 1);
+        const int plain = fill({100, 20, 60, 40}, {200, 60, 160, 255});
+        s->commit(QStringLiteral("Bande"));
+        QTRY_VERIFY(w.command(QStringLiteral("edit.contentAwareScale"))->isEnabled());
+        const auto scaled = [&](bool inPlace, const QList<QPoint>& at) {
+            w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+            if (!canvas->isTransforming() || !t.contentAware || s->contentAwareInPlace() != inPlace) return false;
+            t.scaleX = 2;
+            t.x -= 30; // de 40 à 160
+            return same(at);
+        };
+        const QList<QPoint> band{{30, 40}, {50, 50}, {60, 30}, {75, 40}, {100, 50}, {150, 40}, {150, 55}, {180, 40}};
+        QVERIFY(scaled(false, band));
+        s->doc().layer(plain).blend = img::BlendMode::Multiply;
+        s->doc().layer(plain).opacity = 160;
+        s->doc().layer(plain).mask.emplace();
+        s->doc().layer(plain).mask->pixels.fillRect({120, 0, 80, 45}, {0, 0, 0, 255});
+        s->setEditingMask(false);
+        s->commit(QStringLiteral("Fusion"));
+        QVERIFY(scaled(true, band));
+        fill({140, 0, 20, 160}, {0, 90, 0, 255});
+        s->setActiveLayer(plain);
+        s->commit(QStringLiteral("Dessus"));
+        QVERIFY(scaled(true, band));
+        // En 16 bits, les pixels de l'aperçu prennent la profondeur du document
+        QVERIFY(img::convertDepth(s->doc(), img::SampleType::U16, false, "Arrière-plan", "Calque 1"));
+        s->commit(QStringLiteral("16 bits"));
+        QVERIFY(scaled(true, band));
+    }
+
     // Entrée et Échap des outils de tracé, copier-coller de composants, menus du canevas (PhotoCraft bca19b7cb8…)
     void pathComponentArrows()
     {
@@ -52722,6 +52858,37 @@ private slots:
         });
         define->trigger();
         QCOMPARE(BrushLibrary::instance().count(), before);
+        // CMJN et Lab : l'encre de la forme est le gris de l'image convertie en niveaux de gris (PhotoCraft #21405)
+        for (const img::ColorMode mode : {img::ColorMode::Cmyk, img::ColorMode::Lab}) {
+            CanvasWidget* other = w.newDocument(60, 20, true);
+            Session* inks = other->session();
+            const img::Rgba8 colors[] = {{230, 40, 60, 255}, {40, 160, 220, 255}, {30, 120, 50, 255}, {128, 128, 128, 255}};
+            for (int i = 0; i < 4; ++i) inks->doc().layer(0).pixels.fillRect({i * 10, 0, 10, 20}, colors[i]);
+            inks->addLayer();
+            inks->doc().activeLayer()->pixels.fillRect({0, 10, 60, 10}, {250, 200, 40, 255});
+            inks->doc().activeLayer()->blend = img::BlendMode::Multiply;
+            inks->doc().activeLayer()->opacity = 128;
+            QVERIFY(img::convertMode(inks->doc(), mode, false, "Arrière-plan"));
+            inks->notifyPixels(QRect(0, 0, 60, 20));
+            inks->commit(QStringLiteral("Mode"));
+            img::Document gray = inks->doc();
+            QVERIFY(img::convertMode(gray, img::ColorMode::Grayscale, false, "Arrière-plan"));
+            QImage expected(60, 20, QImage::Format_RGBA8888_Premultiplied);
+            gray.composite(gray.bounds(), expected.bits(), expected.bytesPerLine());
+            w.setTool(Tool::Brush);
+            define->trigger();
+            const auto tip = w.tools().brush.tip;
+            QVERIFY(tip && tip->width == 60 && tip->height == 20);
+            double apart = 0;
+            for (const QPoint p : {QPoint(5, 5), QPoint(15, 5), QPoint(25, 5), QPoint(35, 5), QPoint(5, 15), QPoint(15, 15), QPoint(55, 15)}) {
+                const double ink = tip->data[static_cast<size_t>(p.y() * 60 + p.x())] / 65535.0;
+                QVERIFY2(std::abs(ink - (1 - qRed(expected.pixel(p)) / 255.0)) <= 1.01 / 255, qPrintable(QStringLiteral("%1,%2 : %3").arg(p.x()).arg(p.y()).arg(ink)));
+                const QColor shown = inks->render().pixelColor(p);
+                apart = std::max(apart, std::abs(ink - (1 - img::workingGray({float(shown.redF()), float(shown.greenF()), float(shown.blueF())}))));
+            }
+            inks->markSaved(QStringLiteral("/tmp/essai.png"));
+            QVERIFY(apart > 0.02); // le gris de ses couleurs à l'écran en est loin
+        }
         s->markSaved(QStringLiteral("/tmp/essai.png"));
         w.close();
     }

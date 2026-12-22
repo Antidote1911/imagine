@@ -1130,7 +1130,7 @@ public:
     bool transformingPath() const { return floating_ && floating_->ofPath(); }
     const img::Path& pathBeforeTransform() const { return floating_->pathBefore; }
     bool maskTransformTarget() const;
-    bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly); }
+    bool needsMaskedTransformPreview() const { return floating_ && (floating_->fixedMask || floating_->maskOnly || floating_->inPlace); }
     img::Document maskedTransformPreview(const img::Homography& h, img::Resample method, const img::Warp* warp) const;
     int floatingTop() const; // le plus haut des calques en cours de transformation
     const QImage& floatingImage() const { return floating_->image; }
@@ -1158,6 +1158,11 @@ public:
     void endContentAwareScale(QRect dst, float amount, int protectChannel, bool skinTones, img::Rgba8 background);
     // Aperçu réduit (côté le plus long au plus maxSide) : rend l'image et sa taille réduite
     QImage contentAwarePreview(QSize size, float amount, int protectChannel, bool skinTones, int maxSide) const;
+    // Faux quand cet aperçu, posé sur le document, est ce que la validation montrera : un calque simple et rien au-dessus
+    bool contentAwareInPlace() const;
+    // Le document avec scaled étiré sur dst à la place des pixels du calque : ses masques, son mode, son style et les
+    // calques qui le couvrent agissent (PhotoCraft #17296)
+    img::Document contentAwareDocument(QRect dst, const QImage& scaled, img::Rgba8 background) const;
 
 signals:
     void sizeChanged(); // émis avant pixelsChanged : la vue refait sa pyramide
@@ -1303,6 +1308,7 @@ private:
         bool outline = false; // Transformer la sélection : seul le contour
         bool fixedMask = false; // le masque reste aux coordonnées du document pendant le déplacement des pixels
         bool maskOnly = false; // masque délié ciblé : il se transforme seul (PhotoCraft)
+        bool inPlace = false;  // un groupe dont le contenu se fond dans les calques de dessous : l'aperçu recompose la pile
         int path = -1;         // tracé du panneau Tracés transformé seul (Transformation libre du tracé)
         img::Path pathBefore;
         std::optional<img::Symmetry> symmetry; // Transformer la symétrie : celle d'avant ; pathBefore : ce que la boîte montre

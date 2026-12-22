@@ -606,14 +606,51 @@ void CanvasWidget::clearTransformPreview()
     pyramid_.invalidate(pyramid_.extent(0));
 }
 
+bool CanvasWidget::previewsInPlace() const
+{
+    const TransformState& t = tools_->transform;
+    if (t.puppet || t.perspective) return false;
+    return t.contentAware ? session_->contentAwareInPlace() : session_->needsMaskedTransformPreview();
+}
+
+QRect CanvasWidget::contentAwareTarget() const
+{
+    const TransformState& t = tools_->transform;
+    return QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized().toRect();
+}
+
+const QImage& CanvasWidget::contentAwareImage(QSize size)
+{
+    const TransformState& t = tools_->transform;
+    const QString key = QStringLiteral("%1 %2 %3 %4 %5").arg(size.width()).arg(size.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin);
+    if (key != casPreviewKey_) {
+        casPreviewKey_ = key;
+        casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
+    }
+    return casPreview_;
+}
+
 const img::Document& CanvasWidget::displayDocument()
 {
     if (const auto* preview = session_->layerDropPreview()) return *preview;
     if (frameDrag_.shown) return *frameDrag_.shown;
     const TransformState& t = tools_->transform;
-    if (!session_->needsMaskedTransformPreview() || t.puppet || t.perspective || t.contentAware) {
+    if (!previewsInPlace()) {
         clearTransformPreview();
         return familyPreview_.shown ? *familyPreview_.shown : session_->doc();
+    }
+    if (t.contentAware) {
+        const QRect dst = contentAwareTarget();
+        const img::Rgba8 background = session_->docColor(toRgba8(tools_->background));
+        const QString key = QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8").arg(dst.x()).arg(dst.y()).arg(dst.width()).arg(dst.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin)
+                                .arg(tools_->background.rgba());
+        if (!maskedPreview_.shown || maskedPreview_.contentAware != key) {
+            const QImage scaled = dst == session_->floatingRect() ? QImage() : contentAwareImage(dst.size());
+            maskedPreview_.shown = std::make_unique<img::Document>(session_->contentAwareDocument(dst, scaled, background));
+            maskedPreview_.contentAware = key;
+            pyramid_.invalidate(pyramid_.extent(0));
+        }
+        return *maskedPreview_.shown;
     }
     const auto h = t.boxProjection();
     const auto carried = t.carriedWarp();
@@ -5684,7 +5721,7 @@ bool CanvasWidget::commitTransform()
         session_->endTransformPerspective(planes, t.method);
         perspectivePreview_ = QImage();
     } else if (t.contentAware) {
-        const QRect dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized().toRect();
+        const QRect dst = contentAwareTarget();
         const img::Rgba8 bg = session_->docColor(toRgba8(tools_->background));
         session_->endContentAwareScale(dst, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin,
                                        bg);
@@ -6347,15 +6384,17 @@ QCursor CanvasWidget::transformCursor(int part) const
             pm.fill(Qt::transparent);
             QPainter p(&pm);
             p.setRenderHint(QPainter::Antialiasing);
-            p.setPen(QPen(Qt::black, 1));
-            p.setBrush(Qt::white);
-            p.drawPolygon(QPolygonF({{1, 1}, {1, 14}, {4.5, 11}, {10.5, 10.5}}));
+            // Noir, bordé de blanc, sous tous les thèmes (PhotoCraft #12587)
+            p.translate(0.5, 0.5);
+            p.setPen(QPen(Qt::white, 1));
+            p.setBrush(Qt::black);
+            p.drawPolygon(QPolygonF({{1, 1}, {1, 17}, {5, 13.5}, {7.5, 19.5}, {10, 18.5}, {7.5, 12.5}, {12, 12.5}}));
             p.setBrush(Qt::NoBrush);
-            for (const auto& [color, width] : {std::pair{Qt::black, 3}, std::pair{Qt::white, 1}}) {
+            const QPointF target(17, 18);
+            for (const auto& [color, width] : {std::pair{Qt::white, 3}, std::pair{Qt::black, 1}}) {
                 p.setPen(QPen(color, width));
-                p.drawEllipse(QPointF(18, 18), 3.5, 3.5);
-                p.drawLine(QPointF(12, 18), QPointF(24, 18));
-                p.drawLine(QPointF(18, 12), QPointF(18, 24));
+                p.drawEllipse(target, 3, 3);
+                for (const QPointF d : {QPointF(1, 0), QPointF(0, 1), QPointF(-1, 0), QPointF(0, -1)}) p.drawLine(target + d * 3, target + d * 6);
             }
             p.end();
             return QCursor(pm, 1, 1);
@@ -6443,7 +6482,7 @@ QImage CanvasWidget::navigatorThumbnail(int maxSide, QImage& below, QImage& abov
     refreshDisplay();
     const auto miniature = [&](const img::Document& doc) { return displayed(imageio::thumbnail(doc, maxSide)); };
     // Le canevas a déjà recomposé la pile avec le masque resté en place.
-    if (session_->needsMaskedTransformPreview() && !t.contentAware) return miniature(displayDocument());
+    if (previewsInPlace()) return miniature(displayDocument());
 
     const img::Document& doc = session_->doc();
     if (below.isNull()) {
@@ -6493,16 +6532,11 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
         // Echelle basée sur le contenu : l'aperçu calculé sur une copie réduite, à la place de l'image étirée
         const QRectF dst = QRectF(t.map(t.box.topLeft()), t.map(t.box.bottomRight())).normalized();
         const QSize size = dst.toAlignedRect().size();
-        const QString key = QStringLiteral("%1 %2 %3 %4 %5").arg(size.width()).arg(size.height()).arg(t.casAmount).arg(t.casProtect).arg(t.casSkin);
-        if (key != casPreviewKey_) {
-            casPreviewKey_ = key;
-            casPreview_ = session_->contentAwarePreview(size, static_cast<float>(t.casAmount / 100), t.casProtect, t.casSkin, 256);
-        }
         p.save();
         p.setTransform(view, true);
         p.setOpacity(layer.opacity / 255.0);
         p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        p.drawImage(dst, displayed(casPreview_));
+        p.drawImage(dst, displayed(contentAwareImage(size)));
         p.restore();
     } else if (overlay && (!session_->floatingClipBase().isNull() || !session_->floatingClipped().empty())) {
         // Groupe d'écrêtage : le calque ne se montre qu'à travers sa base, qui reste ; une base emporte les calques
