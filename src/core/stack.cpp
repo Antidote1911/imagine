@@ -41,7 +41,7 @@ float stackValue(std::vector<float>& v, StackStat s, bool real)
     case StackStat::Summation: {
         float sum = 0;
         for (float x : v) sum += x;
-        return sum;
+        return real ? sum : encoded(sum); // écrêtée puis codée hors du 32 bits (PhotoCraft #26642)
     }
     case StackStat::Minimum: return *std::min_element(v.begin(), v.end());
     case StackStat::Maximum: return *std::max_element(v.begin(), v.end());

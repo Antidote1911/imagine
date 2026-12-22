@@ -5,6 +5,7 @@
 #include "parallel.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <numeric>
@@ -152,20 +153,27 @@ std::pair<int, int> mtbSearch(int w, int h, const std::vector<float>& reference,
     const int tw = (w + 7) / 8, th = (h + 7) / 8;
     int disagree = 0, explained = 0;
     uint64_t added = 0, removed = 0;
+    // Rangées et colonnes de régions améliorées, et celles où une région se met à différer (un bit chacune)
+    unsigned goodRows = 0, goodCols = 0, badRows = 0, badCols = 0;
     for (int y = 0; y < h; y += th)
         for (int x = 0; x < w; x += tw) {
             const auto before = score(0, 0, x, y, x + tw, y + th);
             const auto after = score(bx, by, x, y, x + tw, y + th);
             if (!after.pixels) continue;
+            const unsigned row = 1u << (y / th), col = 1u << (x / tw);
             if (before.errors * 50 < before.pixels) {
                 if (after.errors > before.errors) added += after.errors - before.errors;
+                if (after.errors * 50 >= after.pixels) badRows |= row, badCols |= col;
             } else {
                 ++disagree;
                 if (before.errors > after.errors) removed += before.errors - after.errors;
-                if (after.rate() <= 0.5 * before.rate()) ++explained;
+                if (after.rate() <= 0.5 * before.rate()) ++explained, goodRows |= row, goodCols |= col;
             }
         }
-    if (explained < 2 || 2 * explained <= disagree || 4 * added > removed) return {0, 0};
+    // Le décor confirme le décalage sur plus de la moitié des rangées ou des colonnes, sans nouveau désaccord :
+    // un sujet mobile peut alors coûter jusqu'à la moitié du gain au lieu du quart (PhotoCraft #22744).
+    const bool widespread = std::popcount(goodRows & ~badRows) > 4 || std::popcount(goodCols & ~badCols) > 4;
+    if (explained < 2 || 2 * explained <= disagree || (4 * added > removed && !(widespread && 2 * added <= removed))) return {0, 0};
     return {bx, by};
 }
 

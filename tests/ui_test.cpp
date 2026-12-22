@@ -287,7 +287,16 @@ private slots:
 
     // Chaque essai part de la disposition de départ : les fenêtres fermées l'une après l'autre élargissaient la colonne
     // des panneaux de quelques pixels à chaque fois, et la vue finissait trop étroite pour viewTiles() et geometry()
-    void cleanup() { QSettings().remove(QStringLiteral("window")); }
+    // Un clic simulé avec Alt laisse Alt tenue dans l'état de Qt : l'essai suivant verrait par exemple Dernier filtre
+    // rouvrir sa boîte.
+    void cleanup()
+    {
+        QSettings().remove(QStringLiteral("window"));
+        if (QGuiApplication::keyboardModifiers() == Qt::NoModifier) return;
+        QWindow window;
+        window.create();
+        QTest::keyRelease(&window, Qt::Key_Alt, Qt::NoModifier);
+    }
 
     void darkTheme()
     {
@@ -3306,9 +3315,12 @@ private slots:
         QVERIFY(d.layer(1).hasPixels()); // les deux remplissages deviennent des pixels
         QVERIFY(shown(20, 15).b < 20 && shown(0, 0).b > 200);
         // Motif : la boîte « Remplissage de motif » prend le motif choisi (Grille), à 200 % ; enregistré et relu
+        // La boîte part du premier motif de la bibliothèque, quel que soit celui des outils (PhotoCraft #25813)
         w.tools().pattern = img::builtinPatterns()[0].items[3];
         whenDialog(QStringLiteral("Nouveau calque"), [&](QDialog* dlg) {
             whenDialog(QStringLiteral("Remplissage de motif"), [&](QDialog* box) {
+                QCOMPARE(d.layer(2).fill->patternName, PatternLibrary::instance().groups().front().items.front().name);
+                emit box->findChild<PatternPicker*>(QStringLiteral("patternPicker"))->chosen(img::builtinPatterns()[0].items[3]);
                 box->findChild<QSpinBox*>(QStringLiteral("scale"))->setValue(200);
                 // Angle et « Lier au calque » : le calque suit en direct
                 auto* angle = box->findChild<QDoubleSpinBox*>(QStringLiteral("angle"));
@@ -22890,10 +22902,10 @@ private slots:
         QVERIFY(s->doc().color.table && s->doc().color.table->colors.size() <= 8);
         QCOMPARE(s->history().count(), steps + 1);
         {
-            // Calque Luminosité/Contraste refusé en Couleurs indexées : commande et bouton grisés, rien ne change ; les autres
-            // calques de réglage restent (PhotoCraft #25580)
+            // Calque Luminosité/Contraste refusé en Couleurs indexées : commande et bouton grisés, rien ne change ;
+            // Correction sélective reste (PhotoCraft #25580)
             QVERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.brightnessContrast"))->isEnabled());
-            QVERIFY(w.command(QStringLiteral("layer.newAdjustmentLayer.levels"))->isEnabled());
+            QVERIFY(w.command(QStringLiteral("layer.newAdjustmentLayer.selectiveColor"))->isEnabled());
             auto* button = w.panel(QStringLiteral("adjustments"))->findChild<QToolButton*>(QStringLiteral("adjust-%1").arg(static_cast<int>(img::Adjustment::Kind::BrightnessContrast)));
             QVERIFY(button && !button->isEnabled());
             const int layers = s->doc().layerCount();
@@ -38343,6 +38355,10 @@ private slots:
             s->replaceColors(std::move(doc), QStringLiteral("Mode"));
             for (const QString& name : {QStringLiteral("levels"), QStringLiteral("curves"), QStringLiteral("channelMixer")}) {
                 const bool mixer = name == QStringLiteral("channelMixer");
+                if (mixer && !ink) { // pas de Mélangeur de couches en Lab
+                    QTRY_VERIFY(!w.command(QStringLiteral("layer.newAdjustmentLayer.channelMixer"))->isEnabled());
+                    continue;
+                }
                 auto* action = w.command(QStringLiteral("layer.newAdjustmentLayer.") + name);
                 QVERIFY(action);
                 QTRY_VERIFY(action->isEnabled());
@@ -44132,6 +44148,55 @@ private slots:
         QCOMPARE(doc.layer(0).pixels.pixel(4, 4).r, 128);
     }
 
+    // Calques refusés selon le mode et la profondeur (PhotoCraft #25590, #25598, #25639, #26631, #26728), et
+    // Tons foncés/Tons clairs (#26564)
+    void adjustmentLayerModes()
+    {
+        using enum img::ColorMode;
+        using D = img::SampleType;
+        MainWindow w;
+        w.show();
+        const QStringList all{"brightnessContrast", "levels", "curves", "exposure", "vibrance", "colorBalance", "photoFilter", "channelMixer", "invert",
+                              "clarityDehaze", "grain", "hueSaturation", "blackWhite", "posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup"};
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto refused = [&](Session* s) {
+            if (!s) return QStringList{"pas de document"};
+            w.command(QStringLiteral("select.all"))->trigger(); // remet les commandes à jour
+            QApplication::processEvents();
+            QStringList out;
+            for (const QString& id : all)
+                if (!w.command(QStringLiteral("layer.newAdjustmentLayer.") + id)->isEnabled()) out << id;
+            return out;
+        };
+        const auto open = [&](img::ColorMode mode, D depth) {
+            img::Document doc(24, 16);
+            doc.color.format = {mode, depth};
+            doc.addLayer("Calque");
+            const QString path = dir.filePath(QStringLiteral("mode-%1-%2.imagine").arg(int(mode)).arg(int(depth)));
+            QString error;
+            if (!Session(std::move(doc), QStringLiteral("mode")).writeNative(path, error) || !w.openFile(path)) return static_cast<Session*>(nullptr);
+            return w.currentSession();
+        };
+        QCOMPARE(refused(open(Rgb, D::U8)), QStringList());
+        QCOMPARE(refused(open(Rgb, D::U16)), QStringList());
+        QCOMPARE(refused(open(Rgb, D::F32)), (QStringList{"vibrance", "invert"}));
+        QCOMPARE(refused(open(Grayscale, D::U8)), (QStringList{"vibrance", "colorBalance", "photoFilter", "channelMixer"}));
+        QCOMPARE(refused(open(Cmyk, D::U8)), (QStringList{"exposure", "vibrance"}));
+        QCOMPARE(refused(open(Lab, D::U8)), (QStringList{"exposure", "vibrance", "channelMixer"}));
+
+        auto* tones = w.command(QStringLiteral("image.adjustments.shadowsHighlights"));
+        auto* solid = w.command(QStringLiteral("layer.newFillLayer.solidColor"));
+        refused(open(Rgb, D::F32));
+        QVERIFY(!tones->isEnabled() && solid->isEnabled());
+        Session* s = open(Rgb, D::U8);
+        refused(s);
+        QVERIFY(tones->isEnabled() && solid->isEnabled());
+        w.command(QStringLiteral("layer.hideLayers"))->trigger();
+        refused(s);
+        QVERIFY(!s->doc().layer(0).visible && !tones->isEnabled());
+    }
+
     void shadowsHighlightsSettings()
     {
         const auto key = QStringLiteral("adjustments/shadowsHighlights");
@@ -48805,7 +48870,10 @@ private slots:
         };
         // Calque › Nouveau calque de remplissage › Motif : les mêmes valeurs
         whenDialog(QStringLiteral("Nouveau calque"), [&](QDialog* dlg) {
-            whenDialog(QStringLiteral("Remplissage de motif"), [](QDialog* box) { box->accept(); });
+            whenDialog(QStringLiteral("Remplissage de motif"), [&](QDialog* box) {
+                emit box->findChild<PatternPicker*>(QStringLiteral("patternPicker"))->chosen(*pattern);
+                box->accept();
+            });
             dlg->accept();
         });
         w.command(QStringLiteral("layer.newFillLayer.pattern"))->trigger();

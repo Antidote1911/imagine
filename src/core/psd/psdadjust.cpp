@@ -379,7 +379,8 @@ std::optional<Adjustment> read(std::string_view key, View data, const Bytes* cge
             return a;
         }
         a.kind = Kind::BlackWhite;
-        for (size_t i = 0; i < 6; ++i) a.bwWeights[i] = static_cast<float>(std::clamp(d->number(kBwKeys[i], a.bwWeights[i]), -200., 300.));
+        // Un calque garde ses pondérations hors de -200 à 300, la plage du panneau (PhotoCraft #25567)
+        for (size_t i = 0; i < 6; ++i) a.bwWeights[i] = static_cast<float>(std::clamp(d->number(kBwKeys[i], a.bwWeights[i]), -1e6, 1e6));
         a.bwTint = d->flag("useTint", false);
         if (const Descriptor* t = d->obj("tintColor"))
             if (const auto c = colorFromDesc(*t, ctx.cmyk.get()))
@@ -604,7 +605,7 @@ std::vector<Block> writeAdjustment(const Adjustment& a, const Context&)
         return one("blnc");
     case Kind::BlackWhite: {
         Descriptor d;
-        for (size_t i = 0; i < 6; ++i) d.with(kBwKeys[i], whole(a.bwWeights[i], -200, 300));
+        for (size_t i = 0; i < 6; ++i) d.with(kBwKeys[i], whole(a.bwWeights[i], -1000000, 1000000));
         d.with("useTint", Value::boolean(a.bwTint))
             .with("tintColor", Value::obj(colorToDesc(a.tintColor)))
             .with("bwPresetKind", Value::integer(1))

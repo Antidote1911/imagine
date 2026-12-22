@@ -373,6 +373,27 @@ float vibranceSkin(float h)
     return (h - 300) / 60;
 }
 
+} // namespace
+
+// Vibrance positive, d'après les relevés de PhotoCraft #26731 : le gain s'annule sur les gris et à pleine saturation,
+// avec une courbe plus douce pour les tons chair (chair : part de 0 à 1)
+float vibranceBoost(float v, float t, float mx, float skinShare)
+{
+    const float x = 1 - t, z = std::max(1 - mx, 0.0f);
+    const float ordinary = 0.85f * t + x * (0.14f + z * (0.17f + v * (1.87f - 1.59f * t + 0.42f * z)));
+    const float skin = 0.83f * t + x * (t * (1.459f * v - 1.826f) + z * (0.626f * v + 0.299f * t));
+    return std::min(t + v * t * x * std::max(ordinary + skinShare * (skin - ordinary), 0.0f), 1.0f);
+}
+
+// Vibrance négative : la saturation qui reste s'éteint dans les ombres les plus profondes (maximum sous 1/16)
+float vibranceReduced(float v, float t, float mx)
+{
+    const float a = -v, shadow = std::max(1 - mx * 16, 0.0f);
+    return t * (1 - a / 4) * (1 - a + a * t * (1 + t) / 2) * (1 + v * shadow * shadow);
+}
+
+namespace {
+
 void vibranceLinear(float c[3], float v)
 {
     const float mx = std::max({c[0], c[1], c[2]}), mn = std::min({c[0], c[1], c[2]});
@@ -382,14 +403,10 @@ void vibranceLinear(float c[3], float v)
     float t2, v2;
     if (v < 0) {
         const float a = -v;
-        t2 = t * (1 - a / 4) * (1 - a + a * t * (1 + t) / 2);
+        t2 = vibranceReduced(v, t, mx);
         v2 = mx - a * shape;
     } else {
-        constexpr float c0 = 0.5001f, c1 = 0.0887f, p = 0.4374f, q = 0.7573f, r0 = -0.8113f, ra = 0.5154f, rt = 2.8026f;
-        const float w = vibranceSkin(hsvHue(c, mx, mn));
-        const float a = v * (1 - w) + 0.64f * std::pow(v, 1.6f) * w;
-        const float boost = (c0 * a + c1 * a * a) * std::pow(t, p) * std::pow(1 - t, q) * std::exp((r0 + ra * a + rt * (1 - t)) * std::max(1 - mx, 0.0f));
-        t2 = std::min(t * (1 + boost), 1.0f);
+        t2 = vibranceBoost(v, t, mx, vibranceSkin(hsvHue(c, mx, mn)));
         v2 = mx + v / 4 * shape;
     }
     const float m2 = v2 * (1 - t2), k = (v2 - m2) / (mx - mn);
@@ -554,8 +571,8 @@ struct Prepared {
         using K = Adjustment::Kind;
         switch (a.kind) {
         case K::Threshold: {
-            // Blanc quand la luminosité 30 R + 59 G + 11 B atteint le seuil (règle de PhotoCraft)
-            const bool white = 30 * p.r + 59 * p.g + 11 * p.b > 100 * a.threshold - 50;
+            // Blanc quand la luminosité, arrondie au niveau avec des poids sur 14 bits, atteint le seuil (PhotoCraft #26664)
+            const bool white = (4915 * p.r + 9667 * p.g + 1802 * p.b + 8192) >> 14 >= a.threshold;
             const uint8_t v = white ? 255 : 0;
             return {v, v, v, p.a};
         }
@@ -859,13 +876,19 @@ float levelsGamma(float u, float g)
     return a * u - b * std::pow(u, q);
 }
 
+float levelsBlackPoint(const LevelsChannel& c, float q)
+{
+    if (c.inWhite - c.inBlack > 1e-6f) return c.inBlack;
+    return (std::floor(c.inBlack * q + 1e-3f) + 0.5f) / q; // la petite marge garde un niveau entier stocké un cheveu trop bas
+}
+
 int levelsLevel(const LevelsChannel& ch, int v)
 {
     // Trois étapes, chacune arrondie au niveau entier : étirement de l'entrée, gamma, plage de sortie
     if (ch.isIdentity()) return v;
-    const float q = 255.0f, range = std::max(ch.inWhite - ch.inBlack, 1e-6f);
+    const float q = 255.0f, inBlack = levelsBlackPoint(ch, q), range = std::max(ch.inWhite - inBlack, 1e-6f);
     const auto whole = [q](float x) { return std::floor(x * q + 0.5f) / q; };
-    const float u = std::floor(std::clamp((v / q - ch.inBlack) / range, 0.0f, 1.0f) * q + 0.5f + 1e-3f) / q;
+    const float u = std::floor(std::clamp((v / q - inBlack) / range, 0.0f, 1.0f) * q + 0.5f + 1e-3f) / q;
     const float t = whole(levelsGamma(u, std::max(ch.gamma, 0.01f)));
     const float out = whole(ch.outBlack + t * (ch.outWhite - ch.outBlack));
     return std::clamp(static_cast<int>(std::lround(out * q)), 0, 255);
@@ -1683,6 +1706,11 @@ ToneFadeMask toneFadeMask(int fade, int width)
 void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h, const ShadowsHighlights& p)
 {
     if (px.empty() || px.size() != static_cast<size_t>(w) * h) return;
+    // Écrêtages et Couleur n'agissent qu'avec une quantité de Tons foncés ou de Tons clairs. Sans elle, seul
+    // Tons moyens change l'image (PhotoCraft #26552).
+    const bool amounts = p.shadowAmount > 0 || p.highlightAmount > 0;
+    if (!amounts && p.midtone == 0) return;
+    const float color = amounts ? p.color : 0;
     std::vector<float> lum(px.size());
     for (size_t i = 0; i < px.size(); ++i) lum[i] = (std::max({px[i][0], px[i][1], px[i][2]}) + luma601(px[i].data())) / 2;
     std::vector<float> ls, lh;
@@ -1708,20 +1736,20 @@ void shadowsHighlightsPixels(std::vector<std::array<float, 4>>& px, int w, int h
             y2[i] = shMidtone(p.midtone, std::clamp(luma601(adj), 0.0f, 1.0f));
         }
     });
-    clipLevels(y2, px, p.blackClip, p.whiteClip);
+    if (amounts) clipLevels(y2, px, p.blackClip, p.whiteClip);
     static constexpr std::pair<float, float> kUp[12] = {{0, 0},           {1, 0.1566f},     {2, 0.2271f},     {5, 0.3776f},
                                                         {10, 0.5653f},    {20, 0.8669f},    {30, 1.1299f},    {40, 1.3748f},
                                                         {50, 1.6093f},    {60, 1.8375f},    {75, 2.1721f},    {100, 2.7193f}};
     static constexpr std::pair<float, float> kDown[9] = {{0, 0},           {1, -0.0145f},    {5, -0.0709f}, {10, -0.1373f}, {20, -0.2570f},
                                                          {30, -0.3612f},   {50, -0.5312f},   {75, -0.6866f}, {100, -0.7968f}};
-    const float up = interpTable(kUp, 12, p.color), down = interpTable(kDown, 9, -p.color);
+    const float up = interpTable(kUp, 12, color), down = interpTable(kDown, 9, -color);
     parallelFor(static_cast<size_t>(h), [&](size_t y) {
         for (int x = 0; x < w; ++x) {
             auto& q = px[y * w + x];
             if (q[3] <= 0) continue;
             const float y1 = luma601(q.data()), yn = y2[y * w + x];
             const float f = std::abs(yn - y1) / std::max({yn, y1, 1e-6f});
-            const float g = p.color >= 0 ? std::exp(up * f) : 1 + down * f;
+            const float g = color >= 0 ? std::exp(up * f) : 1 + down * f;
             const float d[3] = {(q[0] - y1) * g, (q[1] - y1) * g, (q[2] - y1) * g};
             // La différence de couleur raccourcie là où elle sortirait de 0..1
             float k = 1;

@@ -10666,18 +10666,35 @@ QWidget* MainWindow::adjustmentsPanel()
     return w;
 }
 
-// Pourquoi un calque de réglage n'est pas permis dans ce mode, vide s'il l'est (PhotoCraft #25580)
-static QString adjustmentLayerRefusal(img::ColorMode mode, img::Adjustment::Kind kind)
+// Pourquoi un calque de réglage n'est pas permis dans ce document, vide s'il l'est (règles de PhotoCraft)
+static QString adjustmentLayerRefusal(const img::PixelFormat& f, img::Adjustment::Kind kind)
 {
-    if (kind == img::Adjustment::Kind::ClarityDehaze || kind == img::Adjustment::Kind::Grain) {
-        if (mode == img::ColorMode::Bitmap || mode == img::ColorMode::Indexed || mode == img::ColorMode::Multichannel)
-            return MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.");
-        return {};
+    using K = img::Adjustment::Kind;
+    using enum img::ColorMode;
+    const auto in = [&f](std::initializer_list<img::ColorMode> modes) { return std::find(modes.begin(), modes.end(), f.mode) != modes.end(); };
+    const bool rgb32 = f.mode == Rgb && f.sample == img::SampleType::F32;
+    bool refused = false;
+    switch (kind) {
+    case K::BrightnessContrast:
+    case K::Levels:
+    case K::Curves: refused = in({Bitmap, Indexed}); break;                                      // #25580
+    case K::PhotoFilter:
+    case K::ColorBalance: refused = in({Grayscale, Indexed, Bitmap, Multichannel}); break;       // #25598
+    case K::Vibrance: refused = rgb32 || in({Grayscale, Cmyk, Lab, Indexed, Bitmap, Multichannel}); break; // #26728
+    case K::ChannelMixer: refused = in({Grayscale, Lab}); break;                                 // #25590
+    case K::Exposure: refused = in({Cmyk, Lab, Bitmap, Indexed}); break;                         // #25639
+    case K::Invert: refused = rgb32 || in({Bitmap, Indexed, Multichannel}); break;
+    case K::ClarityDehaze:
+    case K::Grain: refused = in({Bitmap, Indexed, Multichannel}); break;
+    default: break;
     }
-    if (kind != img::Adjustment::Kind::BrightnessContrast) return {};
-    if (mode == img::ColorMode::Bitmap) return MainWindow::tr("Luminosité/Contraste n'est pas disponible en mode Bitmap.");
-    if (mode == img::ColorMode::Indexed) return MainWindow::tr("Luminosité/Contraste n'est pas disponible en mode Couleurs indexées.");
-    return {};
+    return refused ? MainWindow::tr("Ce réglage n’est pas disponible dans ce mode colorimétrique.") : QString();
+}
+
+// Couleur unie n'existe ni en Bitmap ni en Couleurs indexées (PhotoCraft #26631)
+static bool solidFillAllowed(const Session* s)
+{
+    return s && s->doc().color.format.mode != img::ColorMode::Bitmap && s->doc().color.format.mode != img::ColorMode::Indexed;
 }
 
 void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
@@ -10685,8 +10702,7 @@ void MainWindow::newAdjustmentLayer(img::Adjustment::Kind kind, bool ask)
     Session* s = idleSession();
     const AdjustmentLayerKind* k = adjustmentLayerKind(kind);
     if (!s || !k) return;
-    // Luminosité/Contraste : refusé en Bitmap et en Couleurs indexées, rien ne change (PhotoCraft #25580)
-    if (const QString why = adjustmentLayerRefusal(s->doc().color.format.mode, kind); !why.isEmpty()) {
+    if (const QString why = adjustmentLayerRefusal(s->doc().color.format, kind); !why.isEmpty()) {
         statusBar()->showMessage(why, 4000);
         return;
     }
@@ -10758,7 +10774,7 @@ void MainWindow::gradientPresetClicked(const img::GradientPreset& preset)
 void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
 {
     Session* s = idleSession();
-    if (!s) return;
+    if (!s || (kind == img::FillContent::Kind::Solid && !solidFillAllowed(s))) return;
     // Noms de Photoshop : « Couleur unie 1 », « Dégradé 1 », « Motif 1 »
     const QString base = kind == img::FillContent::Kind::Solid ? tr("Couleur unie") : kind == img::FillContent::Kind::Gradient ? tr("Dégradé") : tr("Motif");
     QString name = nextLayerName(s->doc(), base);
@@ -10781,7 +10797,12 @@ void MainWindow::newFillLayer(img::FillContent::Kind kind, bool ask)
         fill.stops = {{0.0f, rgb(tools_.foreground)}, {1.0f, rgb(tools_.foreground)}};
         fill.opacity = {{0.0f, 1.0f}, {1.0f, 0.0f}};
     }
-    if (kind == img::FillContent::Kind::Pattern) setFillPattern(fill, tools_.pattern); // le motif choisi
+    if (kind == img::FillContent::Kind::Pattern) {
+        // Le premier motif de la bibliothèque, quel que soit le choix du panneau Motifs (PhotoCraft #25813)
+        const auto& groups = PatternLibrary::instance().groups();
+        const auto group = std::find_if(groups.begin(), groups.end(), [](const img::PatternGroup& g) { return !g.items.empty(); });
+        setFillPattern(fill, group == groups.end() ? tools_.pattern : group->items.front());
+    }
     const int at = s->newFillLayer(fill, name, base, mode, opacity, false);
     if (at >= 0) s->doc().layer(at).color = static_cast<uint8_t>(color);
     if (at >= 0 && clip) s->doc().setClipped(at, true);
@@ -10935,7 +10956,8 @@ void MainWindow::buildAdjustmentEditor(QWidget* host, int index)
 QMenu* MainWindow::adjustmentLayerMenu()
 {
     auto* menu = new QMenu(this);
-    menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
+    QAction* solid = menu->addAction(tr("Couleur unie…"), this, [this] { newFillLayer(img::FillContent::Kind::Solid, false); });
+    connect(menu, &QMenu::aboutToShow, solid, [this, solid] { solid->setEnabled(!currentSession() || solidFillAllowed(currentSession())); });
     menu->addAction(tr("Dégradé…"), this, [this] { newFillLayer(img::FillContent::Kind::Gradient, false); });
     menu->addAction(tr("Motif…"), this, [this] { newFillLayer(img::FillContent::Kind::Pattern, false); });
     // Mêmes groupes que le menu de Photoshop
@@ -10949,7 +10971,7 @@ QMenu* MainWindow::adjustmentLayerMenu()
         // Grisé dans les modes qui refusent ce calque (PhotoCraft #25580)
         connect(menu, &QMenu::aboutToShow, a, [this, a, kind] {
             const Session* s = currentSession();
-            a->setEnabled(!s || adjustmentLayerRefusal(s->doc().color.format.mode, kind).isEmpty());
+            a->setEnabled(!s || adjustmentLayerRefusal(s->doc().color.format, kind).isEmpty());
         });
         ++i;
     }
@@ -11647,16 +11669,27 @@ void MainWindow::updateActions()
         commands_[QStringLiteral("image.adjustments.hdrToning")]->setEnabled(s && !s->doc().hasSelection());
         refuse("image.adjustments.hdrToning", {Cmyk, Lab, Indexed});
         refuse("image.adjustments.exposure", {Cmyk, Lab, Indexed, Multichannel}); // PhotoCraft #14630
-        // Calque de réglage Luminosité/Contraste : ni en Bitmap ni en Couleurs indexées (PhotoCraft #25580)
-        commands_[QStringLiteral("layer.newAdjustmentLayer.brightnessContrast")]->setEnabled(s != nullptr);
-        refuse("layer.newAdjustmentLayer.brightnessContrast", {Bitmap, Indexed});
+        // Tons foncés/Tons clairs : ni en RVB 32 bits, ni sur un calque de pixels masqué, ni avec plusieurs calques
+        // choisis (PhotoCraft #26564) ; un masque ou une couche alpha suit la règle commune
+        if (s && !s->grayTarget()) {
+            const img::Layer* l = s->doc().activeLayer();
+            refuse("image.adjustments.shadowsHighlights", {Indexed, Multichannel});
+            if ((f.mode == Rgb && f.sample == img::SampleType::F32) || s->doc().selectedLayers().size() > 1 || (l && !l->smart && !l->visible))
+                commands_[QStringLiteral("image.adjustments.shadowsHighlights")]->setEnabled(false);
+        }
+        for (const auto& [suffix, kind] : {std::pair{"brightnessContrast", img::Adjustment::Kind::BrightnessContrast}, {"levels", img::Adjustment::Kind::Levels},
+                                          {"curves", img::Adjustment::Kind::Curves}, {"exposure", img::Adjustment::Kind::Exposure},
+                                          {"vibrance", img::Adjustment::Kind::Vibrance}, {"colorBalance", img::Adjustment::Kind::ColorBalance},
+                                          {"photoFilter", img::Adjustment::Kind::PhotoFilter}, {"channelMixer", img::Adjustment::Kind::ChannelMixer},
+                                          {"invert", img::Adjustment::Kind::Invert}, {"clarityDehaze", img::Adjustment::Kind::ClarityDehaze},
+                                          {"grain", img::Adjustment::Kind::Grain}})
+            commands_[QStringLiteral("layer.newAdjustmentLayer.") + QLatin1String(suffix)]->setEnabled(s && adjustmentLayerRefusal(f, kind).isEmpty());
+        commands_[QStringLiteral("layer.newFillLayer.solidColor")]->setEnabled(solidFillAllowed(s));
         for (const auto& entry : filterLayers)
             commands_[QStringLiteral("layer.newFilterLayer.") + QLatin1String(entry.suffix)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
-        for (const auto* id : {"layer.newAdjustmentLayer.clarityDehaze", "layer.newAdjustmentLayer.grain"})
-            commands_[QLatin1String(id)]->setEnabled(s && f.mode != Bitmap && f.mode != Indexed && f.mode != Multichannel);
         for (QToolButton* b : adjustmentButtons_) {
             const auto kind = static_cast<img::Adjustment::Kind>(b->property("adjustmentKind").toInt());
-            b->setEnabled(!s || adjustmentLayerRefusal(f.mode, kind).isEmpty());
+            b->setEnabled(!s || adjustmentLayerRefusal(f, kind).isEmpty());
         }
         // Enregistrer pour le web : ni Multicouche ni 32 bits (PhotoCraft)
         refuse("file.export.saveForWebLegacy", {Multichannel});

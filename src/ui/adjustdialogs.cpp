@@ -527,7 +527,7 @@ std::array<int, 256> luminosityHistogram(Session* s)
         if (masked) s->doc().selection().readRow(y, area.x, area.w, cover.data());
         for (int x = 0; x < area.w; ++x) {
             const uint8_t* p = &row[static_cast<size_t>(x) * 4];
-            if (p[3] == 0 || cover[x] == 0) continue;
+            if (p[3] == 0 || cover[x] < 128) continue; // sélectionné à moitié au moins (PhotoCraft #26669)
             const auto u = [p](int c) { return p[3] == 255 ? c : std::min(255, (c * 255 + p[3] / 2) / p[3]); };
             ++hist[(30 * u(p[0]) + 59 * u(p[1]) + 11 * u(p[2]) + 50) / 100];
         }

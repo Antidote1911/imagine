@@ -283,6 +283,12 @@ float modernBrightness(float v, float brightness);
 float modernContrast(float v, float contrast);
 int posterizeLevel(int v, int levels);
 float levelsGamma(float u, float gamma);
+// Point noir d'entrée, dans une grille de q niveaux. Une plage vide ou inversée est un seuil : la marche se place à
+// mi-chemin entre le dernier échantillon noir et le suivant (PhotoCraft #25750).
+float levelsBlackPoint(const LevelsChannel& c, float q);
+// Saturation TSV (en lumière linéaire) après Vibrance, au-dessus et au-dessous de 0 ; v de -1 à 1, mx : maximum du pixel
+float vibranceBoost(float v, float t, float mx, float skinShare);
+float vibranceReduced(float v, float t, float mx);
 float colorBalanceChannel(const std::array<std::array<float, 3>, 3>& tones, bool preserveLuminosity, int channel, float v);
 float blackWhiteGray(const float c[3], const std::array<float, 6>& weights);
 // Bouton Auto de Noir et blanc (recherche de PhotoCraft, pas celle de Photoshop) : les poids qui étalent les

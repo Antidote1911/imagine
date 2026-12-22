@@ -25,6 +25,14 @@ La version 0.36.0 est préparée pour les séries 148 à 161.
 Le [banc Photoshop](#essais-photoshop-avec-lutris-et-wine)
 donne les commandes, les résultats attendus et les limites des comparaisons.
 
+### Après la version 0.36.0
+
+La comparaison avec PhotoCraft reprend après `1406730458`. Elle avance par lots ;
+la révision examinée ne change qu’une fois la comparaison terminée.
+
+- [x] Réglages, lueurs, fusion HDR et calques de réglage selon le mode de l’image,
+      d’après les mesures récentes de PhotoCraft. Vérifications en série 162.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5510,6 +5518,23 @@ Dans les autres cas, la première est la table composite.
   et un masque fixe. Saisie d’une largeur de 40 % dans la barre d’options,
   réouverture du panneau pendant le geste, abandon, validation et annulation
   par l’historique.
+
+**Série 162.** Mesures de tons et d’effets reprises de PhotoCraft.
+
+- Réglages : Vibrance (#26731), point noir des Niveaux et plage vide ou inversée
+  (#25750), poids sur 14 bits du Seuil (#26664), écrêtages de Tons foncés/Tons
+  clairs (#26552), Correspondance de couleurs sans effet en CMJN et Lab 8 bits
+  (#25617), poids du Noir et blanc bornés à la lecture et à l’écriture (#25567).
+- Effets : lueur interne Précise sur un alpha translucide (#14928), contour plat
+  de la lueur Plus douce (#15001), alpha du calque dans les modes spéciaux (#25497).
+- Pile d’images : Somme écrêtée et codée en sRVB hors du 32 bits (#26642).
+  Fusion HDR : décalage confirmé sur plus de quatre lignes et colonnes (#22744).
+- Interface : calques de réglage et de remplissage grisés selon le mode, Tons
+  foncés/Tons clairs grisé en 32 bits, sur un calque masqué ou plusieurs calques
+  (#26564), histogramme du Seuil sur la sélection (#26669), nouveau motif pris
+  en tête de la bibliothèque (#25813).
+- `core_test` passe. `ui_test` passe en 14 parties simultanées. Un essai laissait
+  Alt tenue pour le suivant ; `cleanup` remet désormais les touches à zéro.
 
 ### PSD et PSB, ce qui reste
 

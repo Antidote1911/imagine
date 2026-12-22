@@ -13,6 +13,10 @@
 
 namespace img {
 
+// Une table 3D est faite pour le RVB : un document CMJN ou Lab 8 bits garde le calque Correspondance de couleurs et sa
+// table, sans changer ses pixels (PhotoCraft #25617)
+bool colorLookupUnapplied(const PixelFormat& f);
+
 class NativeAdjustment {
 public:
     // Layer : calque de réglage, dont les tables suivent les niveaux de la profondeur ; Command : Image › Réglages (courbes

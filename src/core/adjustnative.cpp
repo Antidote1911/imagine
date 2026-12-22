@@ -56,18 +56,20 @@ float lookupExtended(const std::vector<float>& t, float v)
 // Niveaux d'une couche, arrondis à q niveaux (0 : continus)
 float levels(const LevelsChannel& c, float v, float q)
 {
-    const float range = std::max(c.inWhite - c.inBlack, 1e-6f);
+    const float inBlack = levelsBlackPoint(c, q > 0 ? q : 255.f), range = std::max(c.inWhite - inBlack, 1e-6f);
     const auto whole = [q](float x) { return q > 0 ? std::floor(x * q + 0.5f) / q : x; };
     float u;
-    if (q > 0) u = std::floor(clamp01((std::round(v * q) / q - c.inBlack) / range) * q + 0.5f + 1e-3f) / q;
-    else u = clamp01((v - c.inBlack) / range);
+    if (q > 0) u = std::floor(clamp01((std::round(v * q) / q - inBlack) / range) * q + 0.5f + 1e-3f) / q;
+    else u = clamp01((v - inBlack) / range);
     return whole(c.outBlack + whole(levelsGamma(u, std::max(c.gamma, 0.01f))) * (c.outWhite - c.outBlack));
 }
 
 // Sans borne (32 bits)
 float levelsFloat(const LevelsChannel& c, float v)
 {
-    float t = (v - c.inBlack) / std::max(c.inWhite - c.inBlack, 1e-6f);
+    const float range = c.inWhite - c.inBlack;
+    if (!(range > 1e-6f)) return v > c.inBlack ? c.outWhite : c.outBlack; // plage vide ou inversée : un seuil
+    float t = (v - c.inBlack) / range;
     if (c.gamma != 1.f) t = std::copysign(std::pow(std::abs(t), 1.f / std::max(c.gamma, 0.01f)), t);
     return c.outBlack + t * (c.outWhite - c.outBlack);
 }
@@ -174,10 +176,12 @@ float posterize(float v, int levels, Depth depth)
 
 bool thresholdWhite(const Rgb& c, int t, Depth depth)
 {
-    const auto sum = [&](float q) { return 30.f * std::round(clamp01(c[0]) * q) + 59.f * std::round(clamp01(c[1]) * q) + 11.f * std::round(clamp01(c[2]) * q); };
-    if (depth == SampleType::U16) return sum(32768.f) >= 100.f * std::round(t * 32768.f / 255.f);
+    const auto sum = [&](float q, float r, float g, float b) {
+        return r * std::round(clamp01(c[0]) * q) + g * std::round(clamp01(c[1]) * q) + b * std::round(clamp01(c[2]) * q);
+    };
+    if (depth == SampleType::U16) return sum(32768.f, 30, 59, 11) >= 100.f * std::round(t * 32768.f / 255.f);
     if (depth == SampleType::F32) return lum(c) * 255.f >= static_cast<float>(t);
-    return sum(255.f) > 100.f * t - 50.f;
+    return sum(255.f, 4915, 9667, 1802) >= 16384.f * t - 8192.f; // poids sur 14 bits (PhotoCraft #26664)
 }
 
 // ---------------------------------------------------------------- transfert des tons vers la lumière
@@ -362,16 +366,13 @@ Rgb vibrance(const Rgb& c, float v)
     float t2, v2;
     if (v < 0) {
         const float a = -v;
-        t2 = t * (1 - a / 4) * (1 - a + a * t * (1 + t) / 2);
+        t2 = vibranceReduced(v, t, mx);
         v2 = mx - a * shape;
     } else {
         const float d = mx - mn;
         const float h = 60 * (mx == c[0] ? wrap((c[1] - c[2]) / d, 6.f) : mx == c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4);
         const float w = h <= 30 ? 1.f : h < 45 ? (45 - h) / 15 : h < 300 ? 0.f : (h - 300) / 60; // les tons chair bougent moins
-        const float a = v * (1 - w) + 0.64f * std::pow(v, 1.6f) * w;
-        const float boost = (0.5001f * a + 0.0887f * a * a) * std::pow(t, 0.4374f) * std::pow(1 - t, 0.7573f) *
-                            std::exp((-0.8113f + 0.5154f * a + 2.8026f * (1 - t)) * std::max(1 - mx, 0.f));
-        t2 = std::min(t * (1 + boost), 1.f);
+        t2 = vibranceBoost(v, t, mx, w);
         v2 = mx + v / 4 * shape;
     }
     const float m2 = v2 * (1 - t2), k = (v2 - m2) / (mx - mn);
@@ -440,6 +441,11 @@ Rgb shiftColor(const Rgb& c, float k, float hue, float saturation, float lightne
     const float L = lightness >= 0 ? l + (1 - l) * lightness / 100 : l * (1 + lightness / 100);
     const Rgb o = fromHsl(wrap(h + hue / 360, 1.f), clamp01(S), clamp01(L));
     return {c[0] + (o[0] - c[0]) * k, c[1] + (o[1] - c[1]) * k, c[2] + (o[2] - c[2]) * k};
+}
+
+bool colorLookupUnapplied(const PixelFormat& f)
+{
+    return f.sample == SampleType::U8 && (f.mode == ColorMode::Cmyk || f.mode == ColorMode::Lab);
 }
 
 NativeAdjustment::~NativeAdjustment() = default;
@@ -729,6 +735,7 @@ NativeAdjustment::NativeAdjustment(const Adjustment& source, const DocumentColor
     case K::ColorLookup: {
         const size_t n = a.lutSize > 1 ? static_cast<size_t>(a.lutSize) : 0;
         if (!a.lut || n == 0 || a.lut->size() < n * n * n * 3) return;
+        if (colorLookupUnapplied(f)) return;
         pixel_ = [adj](const Rgb& v, int x, int y) {
             Rgb o;
             sampleColorLookup(*adj, v.data(), o.data());

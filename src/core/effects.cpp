@@ -545,7 +545,9 @@ std::pair<float, float> softerFlatKnee(float size)
     constexpr float kFull = 0.12f;
     const float floor = softerEdgeFloor(size);
     if (size >= 1 && size < 2) return {std::min(kFull, softerFullCoverage(size) - floor), floor};
-    if (size < 2 || size >= 3) return {kFull, floor};
+    // Au-delà de la taille 10, le genou suit les relevés aux tailles 20 et 30 (PhotoCraft #15001)
+    if (size > 10) return {size <= 20 ? std::lerp(kFull, 0.128f, (size - 10) / 10) : std::lerp(0.128f, 0.1234f, std::min((size - 20) / 10, 1.f)), floor};
+    if (!(size >= 2 && size < 3)) return {kFull, floor};
     const float cap = std::min(kFull, softerFullCoverage(2) - softerEdgeFloor(2)), t = size - 2;
     return {cap + (kFull - cap) * t * t, floor * (1 - t)};
 }
@@ -556,7 +558,10 @@ Lut glowPaintLut(const Effect& g, bool inner)
     Lut lut = glowLut(g, inner);
     if (inner || g.contour.linear() || !lut) return lut;
     const float range = std::isfinite(g.range) ? std::clamp(g.range, 0.01f, 1.f) : 1.f;
-    const bool softerFlat = !g.precise && !g.center && g.spread == 0 && !lut->empty() && lut->front() > 0;
+    // Contour plat : le même niveau, au-dessus de 0, à toute couverture. Un contour qui commence haut puis varie garde
+    // la portée ordinaire, sinon sa bande extérieure serait coupée.
+    const auto [low, high] = std::minmax_element(lut->begin(), lut->end());
+    const bool softerFlat = !g.precise && !g.center && g.spread == 0 && *low > 0 && *high - *low <= 0.001f;
     float full = 0.12f, floorCov = 0;
     if (softerFlat) std::tie(full, floorCov) = softerFlatKnee(g.size);
     else if (!g.precise) full = softerFullCoverage(spreadSplit(g.size, g.spread).second);
@@ -688,8 +693,72 @@ float glowAlphaWeight(const Map& shape, int x, int y, float alpha)
     return 1 - t * t * (3 - 2 * t);
 }
 
+// Réglages Précis de la lueur interne qui suivent l'alpha dans une forme translucide (PhotoCraft #14928)
+bool preciseInnerAlpha(const Effect& g)
+{
+    return g.precise && !g.center && g.size == 5 && g.spread == 0 && g.range == 0.5f && g.contour.linear() && !g.antiAlias && g.noise == 0 &&
+           g.fill == FxFill::Color && g.blend == BlendMode::Normal && g.opacity == 1;
+}
+
+// Part d'un pixel translucide qui suit la valeur du plateau plutôt que la pente depuis le bord : 1 dans un voisinage
+// uniforme jusqu'à 50 % d'alpha, puis de moins en moins ; 0 pour un pixel isolé
+float translucentPatch(const Map& shape, int x, int y, float alpha)
+{
+    int covered = 0;
+    float low = alpha, high = alpha;
+    for (int j = std::max(y - 1, 0); j < std::min(y + 2, shape.h); ++j)
+        for (int i = std::max(x - 1, 0); i < std::min(x + 2, shape.w); ++i)
+            if (const float a = shape.v[static_cast<size_t>(j) * shape.w + i]; a != 0) {
+                ++covered;
+                low = std::min(low, a);
+                high = std::max(high, a);
+            }
+    if (covered < 4) return 0;
+    constexpr float kSlack = 2.f / 255, kLimit = 0.25f;
+    const float variation = std::clamp((high - low - kSlack) / (kLimit - kSlack), 0.f, 1.f);
+    const float t = std::clamp(2 * alpha - 1, 0.f, 1.f); // rejoint la pente à pleine opacité, sans couture
+    return (1 - variation) * (1 - t * t * (3 - 2 * t));
+}
+
+Map preciseInnerGlowMap(const Map& shape, const Effect& g)
+{
+    const std::vector<float> d = distInside(shape);
+    const Lut lut = glowPaintLut(g, true);
+    const float soft = g.size + 1;
+    Map m(shape.w, shape.h, 0);
+    for (size_t i = 0; i < d.size(); ++i) {
+        const float alpha = shape.v[i], di = d[i] + 0.5f;
+        if (alpha == 0) continue;
+        float v = di <= 0 ? 1.f : 0.5f * std::clamp(1 - di / soft, 0.f, 1.f);
+        if (alpha < 1)
+            v = std::lerp(v, 0.5f * (1 - (alpha + 1.f / 32) / soft),
+                          translucentPatch(shape, static_cast<int>(i % static_cast<size_t>(shape.w)), static_cast<int>(i / static_cast<size_t>(shape.w)), alpha));
+        m.v[i] = (lut ? lutAt(*lut, v) : v) * alpha;
+    }
+    return m;
+}
+
+// Lissage de la lueur interne au contour Gaussienne : la lueur intégrée sur la surface de chaque pixel, soit les poids
+// [1/8, 3/4, 1/8] dans chaque sens
+Map integratePixels(const Map& m)
+{
+    Map out(m.w, m.h, 0);
+    parallelFor(static_cast<size_t>(m.h), [&](size_t row) {
+        const int y = static_cast<int>(row), top = std::max(y - 1, 0), bottom = std::min(y + 1, m.h - 1);
+        const auto tap = [&](int x, int j) { return m.v[static_cast<size_t>(j) * m.w + x]; };
+        for (int x = 0; x < m.w; ++x) {
+            const int left = std::max(x - 1, 0), right = std::min(x + 1, m.w - 1);
+            const float cardinal = tap(x, top) + tap(left, y) + tap(right, y) + tap(x, bottom);
+            const float diagonal = tap(left, top) + tap(right, top) + tap(left, bottom) + tap(right, bottom);
+            out.v[row * m.w + x] = (36 * tap(x, y) + 6 * cardinal + diagonal) / 64;
+        }
+    });
+    return out;
+}
+
 Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
 {
+    if (inner && preciseInnerAlpha(g)) return preciseInnerGlowMap(shape, g);
     Map src = inner ? shape.mapped([](float a) { return 1 - a; }) : shape;
     if (const float aa = inner || g.precise ? 0.f : aaShift(g.antiAlias, g.contour, g.size, g.spread); aa < 0) src = src.shifted(aa, aa, 0);
     Map m;
@@ -715,6 +784,7 @@ Map glowMap(const Map& shape, const Effect& g, bool inner, int ox, int oy)
         else blur(m, bw);
     }
     m = applyLut(std::move(m), glowPaintLut(g, inner));
+    if (inner && g.antiAlias && !g.precise && isPreset(g.contour, kGaussianContour)) m = integratePixels(m);
     if (inner && g.center) m = m.mapped([](float v) { return 1 - v; });
     const auto noise = !inner ? NoiseKind::OuterGlow : !g.precise && !g.center ? NoiseKind::InnerEdge : NoiseKind::Standard;
     addNoise(m, g.noise, ox, oy, noise);
@@ -1575,8 +1645,17 @@ Buf paintOn(const Maps& M, const LayerStyle& style, BlendMode layerBlend, float 
         if (shapeOverride && a > 0) a *= std::min(p[3] / shape.v[i], 1.f); // l'alpha du contenu, comme le fond
         lay.px[i] = {p[0], p[1], p[2], a};
     }
+    // Quand la transparence ne fait pas la forme, l'alpha du calque se joint au Fond dans la formule des huit modes
+    // spéciaux, comme sans effets. Le masque reste une couverture (PhotoCraft #25497).
+    const bool alphaAsFill = premerge && shapeOverride && fillIsSpecial(layerBlend);
     if (premerge)
-        for (size_t i = 0; i < lay.px.size(); ++i) lay.px[i] = merge(work.px[i], lay.px[i]);
+        for (size_t i = 0; i < lay.px.size(); ++i) {
+            Px& p = lay.px[i];
+            if (alphaAsFill && p[3] > 0)
+                p = compositeExactFill(layerBlend, work.px[i], {p[0], p[1], p[2], 1}, 1, (inBlend ? fillOpacity : 1.f) * p[3],
+                                       exactPaint ? exactPaint->space : BlendSpace::of({}));
+            else p = merge(work.px[i], p);
+        }
 
     Map full(w, h, 0);
     for (size_t i = 0; i < full.v.size(); ++i) full.v[i] = inside(shape.v[i]) ? 1.f : 0.f;

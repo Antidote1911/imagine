@@ -4724,6 +4724,32 @@ static void testHdrMerge()
             for (int x = 24; x < 73; ++x) gb[y * W + x] = ga[(y + 11) * W + x + 16];
         CHECK(hdr::mtbOffset(W, H, gb, ga, 5) == std::make_pair(0, 0));
     }
+    // Des barres clairsemées confirment le mouvement de l'appareil malgré un sujet qui bouge autrement ; un sujet seul
+    // ne suffit pas (PhotoCraft #22744)
+    {
+        const auto scene = [](int ox, int oy, int bar0, int bar1, float amount) {
+            std::vector<float> g(64 * 64);
+            for (int y = 0; y < 64; ++y)
+                for (int x = 0; x < 64; ++x)
+                    g[static_cast<size_t>(y) * 64 + x] = 0.8f * (0.25f + 0.5f * x / 63 + 0.3f * y / 63 + (x == bar0 || x == bar1 ? amount : 0));
+            for (int y = 0; y < 16; ++y)
+                for (int x = 0; x < 16; ++x) g[static_cast<size_t>(y + oy) * 64 + x + ox] = 0.8f * (0.2f + 0.6f * static_cast<float>((x * 7 + y * 13) % 17) / 16);
+            return g;
+        };
+        const auto base = scene(44, 12, 5, 11, 0.35f), moved = scene(43, 11, 5, 11, 0.35f);
+        auto shifted = moved;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) shifted[static_cast<size_t>(y) * 64 + x] = moved[static_cast<size_t>(std::max(y - 1, 0)) * 64 + std::max(x - 1, 0)];
+        const auto turned = [](const std::vector<float>& g) {
+            auto t = g;
+            for (int y = 0; y < 64; ++y)
+                for (int x = 0; x < 64; ++x) t[static_cast<size_t>(y) * 64 + x] = g[static_cast<size_t>(x) * 64 + y];
+            return t;
+        };
+        CHECK(hdr::mtbOffset(64, 64, base, shifted, 5) == std::make_pair(-1, -1));
+        CHECK(hdr::mtbOffset(64, 64, turned(base), turned(shifted), 5) == std::make_pair(-1, -1));
+        CHECK(hdr::mtbOffset(64, 64, scene(44, 12, 10, 50, 0.2f), scene(42, 11, 10, 50, 0.2f), 5) == std::make_pair(0, 0));
+    }
     // Fantômes : un carré présent dans une seule exposition est pris dans la base
     auto moved = shot(4);
     for (int y = 20; y < 40; ++y)
@@ -8741,6 +8767,38 @@ static void testClippedGroups()
                 l.advanced.transparencyShapes = false;
                 if (masked) l.mask = LayerMask(179);
             }));
+    // Une ombre trop lointaine pour toucher le corps ne change pas son mélange : l'alpha du calque se joint au Fond
+    // (PhotoCraft #25497)
+    for (BlendMode mode : {BlendMode::Difference, BlendMode::ColorDodge, BlendMode::HardMix})
+        for (int fill : {153, 255})
+            for (bool masked : {false, true}) {
+                Rgba8 out[2];
+                for (int styled = 0; styled < 2; ++styled) {
+                    Document d(40, 40);
+                    d.addLayer("fond");
+                    d.layer(0).pixels.fillRect(d.bounds(), {48, 77, 134, 191});
+                    Layer& l = d.layer(d.addLayer("corps"));
+                    l.pixels.fillRect({10, 10, 20, 20}, {102, 26, 51, 128});
+                    l.blend = mode;
+                    l.opacity = 179;
+                    l.fillOpacity = static_cast<uint8_t>(fill);
+                    l.advanced.transparencyShapes = false;
+                    if (masked) { // borné, sinon son ombre couvrirait aussi l'image
+                        l.mask = LayerMask(0);
+                        l.mask->pixels.fillRect(d.bounds(), {153, 153, 153, 255});
+                    }
+                    if (styled) {
+                        Effect e = defaultEffect(FxKind::DropShadow);
+                        e.globalLight = false;
+                        e.angle = 90;
+                        e.distance = 300;
+                        e.size = 0;
+                        l.style = std::make_shared<const LayerStyle>(LayerStyle{true, {e}});
+                    }
+                    d.composite({15, 15, 1, 1}, reinterpret_cast<uint8_t*>(&out[styled]), 4);
+                }
+                CHECK(near(out[0], out[1]));
+            }
     CHECK(same([](Layer& l) { l.advanced.excluded = 1; })); // Couches : le rouge reste celui de dessous
     CHECK(same([](Layer& l) {
         Effect e = defaultEffect(FxKind::ColorOverlay);
@@ -15815,6 +15873,183 @@ static void testGlowDetails()
     }
 }
 
+// Lueurs relevées par PhotoCraft le 20 et le 21 décembre 2026 : lueur interne Précise sous un alpha partiel (#14928),
+// lissage du contour Gaussienne, genou du contour plat (#15001)
+static void testGlowAlphaAndFlatContour()
+{
+    const auto squares = [](Effect g) {
+        Document d(240, 120);
+        d.addLayer("fond");
+        d.layer(0).pixels.fillRect(d.bounds(), {255, 255, 255, 255});
+        d.addLayer("carrés");
+        d.layer(1).pixels.fillRect({20, 40, 40, 40}, {255, 128, 0, 255});
+        d.layer(1).pixels.fillRect({100, 40, 40, 40}, {128, 64, 0, 128});
+        d.layer(1).pixels.fillRect({180, 40, 40, 40}, {64, 32, 0, 64});
+        d.layer(1).style = std::make_shared<const LayerStyle>(LayerStyle{true, {g}});
+        return renderAll(d);
+    };
+    const auto at = [](const std::vector<Rgba8>& px, int x, int y) { return px[static_cast<size_t>(y) * 240 + static_cast<size_t>(x)]; };
+    Effect g = defaultEffect(FxKind::InnerGlow);
+    g.blend = BlendMode::Normal;
+    g.opacity = 1;
+    g.color = {0, 0, 0};
+    g.size = 5;
+    g.range = 0.5f;
+    g.precise = true;
+    g.antiAlias = false;
+    {
+        // Les carrés translucides prennent une lueur unie, l'opaque garde sa pente
+        const auto px = squares(g);
+        CHECK(near(at(px, 120, 60), Rgba8{138, 133, 127, 255}) && near(at(px, 200, 60), Rgba8{194, 193, 191, 255}));
+        for (int y = 40; y < 80; ++y)
+            for (int x = 0; x < 40; ++x) CHECK(at(px, 100 + x, y) == at(px, 120, 60) && at(px, 180 + x, y) == at(px, 200, 60));
+        const int ramp[] = {43, 86, 128, 170, 213, 255};
+        for (int k = 0; k < 6; ++k) CHECK(std::abs(at(px, 40, 40 + k).r - ramp[k]) <= 1);
+        // Les réglages non mesurés gardent leur pente
+        for (int k = 0; k < 4; ++k) {
+            Effect other = g;
+            if (k == 0) other.size = 6;
+            if (k == 1) other.spread = 0.25f;
+            if (k == 2) other.range = 0.65f;
+            if (k == 3) other.antiAlias = true;
+            const auto kept = squares(other);
+            CHECK(near(at(kept, 120, 60), Rgba8{255, 191, 127, 255}) && near(at(kept, 200, 60), Rgba8{255, 223, 191, 255}));
+        }
+    }
+    {
+        // Lissé : seul le contour Gaussienne d'une lueur « Plus flou » est intégré sur la surface des pixels
+        Effect soft = g;
+        soft.precise = false;
+        soft.contour = builtinContours()[5];
+        const auto off = squares(soft);
+        soft.antiAlias = true;
+        const auto on = squares(soft);
+        bool changed = false;
+        for (int y = 41; y < 79; ++y) {
+            // Loin des coins, la carte ne varie qu'en y : poids 1/8, 3/4, 1/8
+            const float want = (at(off, 40, y - 1).r + 6.f * at(off, 40, y).r + at(off, 40, y + 1).r) / 8;
+            CHECK(std::abs(at(on, 40, y).r - want) <= 1.5f);
+            changed = changed || at(on, 40, y) != at(off, 40, y);
+        }
+        CHECK(changed);
+        soft.contour = {};
+        const auto linear = squares(soft);
+        soft.antiAlias = false;
+        CHECK(linear == squares(soft));
+    }
+    // Lueur externe « Plus flou » à contour plat, lue depuis le bord extérieur (niveaux de couverture)
+    const auto outer = [&](float size, const FxContour& contour) {
+        Effect o = defaultEffect(FxKind::OuterGlow);
+        o.blend = BlendMode::Normal;
+        o.opacity = 1;
+        o.color = {0, 0, 0};
+        o.size = size;
+        o.range = 0.5f;
+        o.precise = false;
+        o.antiAlias = false;
+        o.contour = contour;
+        return renderAll(orangeDocument(o));
+    };
+    const auto cover = [](const std::vector<Rgba8>& px, int distance) { return 255 - px[150 * 400 + static_cast<size_t>(100 - distance)].r; };
+    FxContour flat;
+    flat.points = {{0.f, 1.f}, {1.f, 1.f}};
+    const auto px20 = outer(20, flat), px30 = outer(30, flat);
+    const int row20[] = {5, 15, 30, 50, 75, 105, 139, 179, 224, 255};
+    const int row30[] = {2, 7, 14, 23, 34, 48, 64, 83, 103, 126, 152, 179, 209, 241, 255};
+    for (int k = 0; k < 10; ++k) CHECK(std::abs(cover(px20, 19 - k) - row20[k]) <= 2);
+    for (int k = 0; k < 15; ++k) CHECK(std::abs(cover(px30, 29 - k) - row30[k]) <= 2);
+}
+
+// Tons : égalités de Seuil (PhotoCraft #26664), Niveaux à plage vide (#25750), Vibrance (#26731), Tons foncés/Tons
+// clairs sans quantité (#26552), Correspondance de couleurs en CMJN et Lab 8 bits (#25617)
+static void testMeasuredToneRules()
+{
+    using K = Adjustment::Kind;
+    const auto native = [](const Adjustment& a, PixelFormat f, std::array<float, 3> c, NativeAdjustment::Use use = NativeAdjustment::Use::Layer) {
+        DocumentColor color;
+        color.format = f;
+        NativeAdjustment op(a, color, use);
+        std::array<float, 4> v{c[0], c[1], c[2], 1};
+        op.rgba(v.data(), 1, 0, 0);
+        return v;
+    };
+    const auto bytes = [](const Adjustment& a, Rgba8 p) {
+        Plane plane;
+        plane.pixels.fillRect({0, 0, 1, 1}, p);
+        applyAdjustment(plane, {0, 0, 1, 1}, a, Mask());
+        return plane.pixels.pixel(0, 0);
+    };
+    for (const auto& [c, level] : {std::pair{std::array{0, 50, 0}, 30}, {{128, 128, 128}, 128}, {{0, 0, 50}, 5}, {{200, 50, 50}, 95}, {{50, 200, 50}, 139}, {{255, 128, 0}, 152}})
+        for (int over : {0, 1}) {
+            const Adjustment t{.kind = K::Threshold, .threshold = level + over};
+            const Rgba8 p{static_cast<uint8_t>(c[0]), static_cast<uint8_t>(c[1]), static_cast<uint8_t>(c[2]), 255};
+            CHECK(bytes(t, p).r == (over ? 0 : 255));
+            CHECK(native(t, {ColorMode::Rgb, SampleType::U8}, {c[0] / 255.f, c[1] / 255.f, c[2] / 255.f})[0] == (over ? 0.f : 1.f));
+        }
+    const auto threshold = [](float black, float white, float gamma = 1) {
+        Adjustment a{.kind = K::Levels};
+        a.levelsMaster.inBlack = black / 255;
+        a.levelsMaster.inWhite = white / 255;
+        a.levelsMaster.gamma = gamma;
+        return a;
+    };
+    for (const auto& [at, first] : {std::pair{128.f, 129}, {128.75f, 129}, {50.f, 51}, {-20.f, 0}})
+        for (int v = 0; v < 256; ++v) CHECK(levelsLevel(threshold(at, at).levelsMaster, v) == (v >= first ? 255 : 0));
+    CHECK(levelsLevel(threshold(200, 50).levelsMaster, 200) == 0 && levelsLevel(threshold(200, 50).levelsMaster, 201) == 255);
+    CHECK(native(threshold(128.75f, 128.75f), {ColorMode::Rgb, SampleType::U16}, {128.5f / 255, 0, 0})[0] == 0);
+    CHECK(native(threshold(128.75f, 128.75f), {ColorMode::Rgb, SampleType::U16}, {129.f / 255, 0, 0})[0] == 1);
+    for (SampleType s : {SampleType::U8, SampleType::U16, SampleType::F32})
+        for (float level : {-1e6f, -20.f, 0.f, 128.f, 300.f, 1e6f})
+            for (float gamma : {0.01f, 1.f, 9.99f})
+                for (float v : {0.f, 0.3f, 1.f}) CHECK(std::isfinite(native(threshold(level, level, gamma), {ColorMode::Rgb, s}, {v, v, v})[0]));
+
+    // Vibrance : ni les gris ni les couleurs saturées ne bougent, un bleu presque saturé garde du détail, les ombres
+    // les plus profondes perdent davantage de saturation à -100
+    CHECK(vibranceBoost(1, 0, 0.4f, 0) == 0 && vibranceBoost(1, 1, 1, 0) == 1);
+    CHECK(vibranceBoost(1, 0.98f, 1, 0) > 0.98f && vibranceBoost(1, 0.98f, 1, 0) < 1);
+    CHECK(vibranceBoost(1, 0.5f, 0.6f, 1) > 0.5f && vibranceBoost(1, 0.5f, 0.6f, 1) < vibranceBoost(1, 0.5f, 0.6f, 0));
+    CHECK(vibranceReduced(-1, 1, 0.01f) < vibranceReduced(-1, 1, 0.04f) && vibranceReduced(-1, 1, 0.04f) < vibranceReduced(-1, 1, 0.25f));
+    CHECK(vibranceReduced(-1, 1, 0.25f) == vibranceReduced(-1, 1, 2));
+    {
+        // Les deux chemins, 8 bits et natif, donnent la même couleur
+        Adjustment v{.kind = K::Vibrance};
+        for (float amount : {-100.f, 40.f, 100.f})
+            for (const Rgba8 p : {Rgba8{100, 120, 160, 255}, {200, 150, 120, 255}, {10, 4, 2, 255}, {30, 90, 40, 255}}) {
+                v.vibrance = amount;
+                const Rgba8 a = bytes(v, p);
+                const auto b = native(v, {ColorMode::Rgb, SampleType::U8}, {p.r / 255.f, p.g / 255.f, p.b / 255.f});
+                CHECK(std::abs(a.r - b[0] * 255) <= 1 && std::abs(a.g - b[1] * 255) <= 1 && std::abs(a.b - b[2] * 255) <= 1);
+            }
+    }
+
+    ShadowsHighlights p;
+    p.shadowAmount = p.highlightAmount = 0;
+    p.color = 80;
+    p.blackClip = p.whiteClip = 10;
+    std::vector<std::array<float, 4>> ramp(64);
+    for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = {0.2f + i / 128.f, 0.3f + i / 256.f, 0.1f + i / 200.f, 1};
+    auto out = ramp;
+    shadowsHighlightsPixels(out, 8, 8, p);
+    CHECK(out == ramp);
+    p.midtone = 40;
+    auto mid = ramp;
+    shadowsHighlightsPixels(mid, 8, 8, p);
+    CHECK(mid != ramp);
+    p.color = 0;
+    p.blackClip = p.whiteClip = 0;
+    out = ramp;
+    shadowsHighlightsPixels(out, 8, 8, p);
+    CHECK(out == mid); // écrêtages et Couleur sans effet
+
+    Adjustment lookup{.kind = K::ColorLookup};
+    CHECK(setColorLookupLook(lookup, "monoContrast"));
+    for (ColorMode m : {ColorMode::Cmyk, ColorMode::Lab}) CHECK(colorLookupUnapplied({m, SampleType::U8}) && !colorLookupUnapplied({m, SampleType::U16}));
+    CHECK(!colorLookupUnapplied({ColorMode::Rgb, SampleType::U8}));
+    const std::array<float, 3> c{0.8f, 0.3f, 0.2f};
+    const auto kept = native(lookup, {ColorMode::Lab, SampleType::U8}, c), changed = native(lookup, {ColorMode::Lab, SampleType::U16}, c);
+    CHECK(std::abs(kept[0] - c[0]) < 1e-6f && std::abs(changed[0] - c[0]) > 0.02f);
+}
+
 // Incrustation en dégradé : centre sur un pixel, échelle d'un linéaire, cadre des pixels à moitié opaques, Simuler
 static void testGradientOverlayLayout()
 {
@@ -19478,7 +19713,12 @@ static void testStackStats()
     CHECK(std::abs(v({0.1f, 0.5f, 0.3f, 0.9f}, StackStat::Median) - 0.4f) < 1e-6f); // moyenne des deux du milieu
     CHECK(std::abs(v({0.2f, 0.4f}, StackStat::Mean) - 0.3f) < 1e-6f);
     CHECK(std::abs(v({0.2f, 0.4f}, StackStat::Range) - 0.2f) < 1e-6f);
-    CHECK(std::abs(v({0.2f, 0.4f}, StackStat::Summation) - 0.6f) < 1e-6f);
+    // Somme : écrêtée puis codée par la courbe sRGB en 8 et 16 bits, telle quelle en 32 bits (PhotoCraft #26642)
+    CHECK(std::abs(v({0.2f, 0.4f}, StackStat::Summation) - img::linearToSrgb(0.6f)) < 1e-5f && v({0.7f, 0.9f}, StackStat::Summation) == 1);
+    {
+        std::vector<float> x{0.7f, 0.9f};
+        CHECK(std::abs(img::stackValue(x, StackStat::Summation, true) - 1.6f) < 1e-6f);
+    }
     // Variance, écart type, entropie, asymétrie, aplatissement : relevés de PhotoCraft dans Photoshop, à un niveau
     // près (statistiques d'échantillon codées par la courbe sRGB)
     {
@@ -29318,6 +29558,8 @@ int main()
     testGuides();
     testLayerStyles();
     testGlowDetails();
+    testGlowAlphaAndFlatContour();
+    testMeasuredToneRules();
     testStrokeBands();
     testOutsideStrokeEmboss();
     testGroupStrokeFrame();
