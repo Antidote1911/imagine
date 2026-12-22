@@ -547,6 +547,18 @@ std::optional<int> knownEntry(const DocumentColor& color, int x, int y, const Rg
     return shownEntry(*color.table, i) == c ? std::optional<int>(i) : std::nullopt;
 }
 
+std::optional<int> entryAt(const Document& doc, int x, int y)
+{
+    if (doc.color.format.mode != ColorMode::Indexed || !doc.color.table || doc.color.table->colors.empty() || !doc.bounds().contains(x, y)) return std::nullopt;
+    const auto layer = std::ranges::find_if(doc.layers(), [](const Layer& l) { return l.hasPixels(); }); // il n'y en a qu'un
+    if (layer == doc.layers().end()) return std::nullopt;
+    const Rgba8 p = layer->pixelAt(x, y);
+    if (!p.a) return doc.color.table->transparent >= 0 ? std::optional<int>(doc.color.table->transparent) : std::nullopt;
+    const Rgb8 c = straightRgb(p);
+    const auto known = knownEntry(doc.color, x, y, c);
+    return known ? *known : nearestEntry(*doc.color.table, c);
+}
+
 IndexedSource::IndexedSource(Plane layer, const DocumentColor& from, std::shared_ptr<const ColorTable> to)
     : layer_(std::move(layer)), from_(from.table), to_(std::move(to)), known_(from.indices)
 {

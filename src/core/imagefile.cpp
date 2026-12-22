@@ -256,6 +256,7 @@ FlatImage flatFromDocument(const Document& doc)
     out.dpi = doc.resolution;
     out.textMetadata = doc.textMetadata;
     out.table = doc.color.table;
+    if (out.format.mode == ColorMode::Indexed) out.indices = doc.color.indices;
     if (doc.color.profile) out.icc = doc.color.profile->bytes();
     const auto n = static_cast<size_t>(out.format.channels());
     constexpr int kBand = 64;

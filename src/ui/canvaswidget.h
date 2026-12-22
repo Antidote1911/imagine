@@ -1107,6 +1107,7 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
+    std::function<void()> historyClick_; // Forme d'historique en Couleurs indexées ou Bitmap, Flux réduit : refait en entier un clic simple
     std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
     // pinceau quand le pointeur s'arrête
@@ -1287,6 +1288,7 @@ private:
 public:
     // La symétrie de peinture en vigueur sur ce document, sauf pour Contour du tracé
     std::optional<img::Symmetry> activeSymmetry() const;
+    void mirrorStroke(); // le trait en cours, aussi posé à travers les copies de la symétrie
     bool beginSymmetryTransform(); // « Transformer la symétrie » : la boîte de Transformation manuelle autour des axes
 private:
     PathGrab pathGrab_;

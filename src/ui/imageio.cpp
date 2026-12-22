@@ -184,12 +184,21 @@ QImage imageOf(const img::FlatImage& f)
         QList<QRgb> table;
         for (size_t i = 0; i < colors.size(); ++i) table << qRgba(colors[i][0], colors[i][1], colors[i][2], static_cast<int>(i) == f.table->transparent ? 0 : 255);
         out.setColorTable(table);
-        // Couleur la plus proche de la table ; l'entrée transparente ne sert qu'aux pixels transparents (PhotoCraft)
+        // L'entrée notée du pixel tant qu'elle a sa couleur, sinon la couleur la plus proche de la table ; l'entrée
+        // transparente ne sert qu'aux pixels transparents (PhotoCraft)
+        img::DocumentColor noted;
+        noted.table = f.table;
+        noted.indices = f.indices;
         uint32_t last = 0;
         int index = -1;
         for (int y = 0; y < h && !out.isNull(); ++y)
             for (int x = 0; x < w; ++x) {
                 const uint8_t* p = row(y) + 4 * x;
+                if (const auto known = p[3] >= 128 ? img::knownEntry(noted, x, y, {p[0], p[1], p[2]}) : std::nullopt;
+                    known && *known < static_cast<int>(colors.size()) && *known != f.table->transparent) {
+                    out.scanLine(y)[x] = static_cast<uchar>(*known);
+                    continue;
+                }
                 uint32_t v;
                 std::memcpy(&v, p, 4);
                 if (index < 0 || v != last) {

@@ -25,6 +25,7 @@ public:
     struct Sample {
         std::optional<img::Readout> color; // vide : hors de l'image
         std::optional<QPointF> position;
+        std::optional<int> entry; // Couleurs indexées : l'entrée de la table des couleurs
     };
     // Pointeur : couleur lue et position dans le document (vides hors de l'image)
     void setPointer(const Sample& s);
@@ -99,6 +100,8 @@ private:
     int depth_ = Bits8;
     void addDepths(QMenu& menu);
     std::optional<img::Readout> pointer_;
+    std::optional<int> entry_;
+    bool indexed_ = false; // une ligne « Idx » sous la première lecture
     std::vector<std::optional<img::Readout>> samplerColors_;
     std::vector<int> samplerModes_;
     QWidget* samplers_;

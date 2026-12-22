@@ -10382,6 +10382,62 @@ private slots:
         const img::Rgba8 was = d.layer(0).pixels.pixel(int(past), 12);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, at(past, 12));
         QVERIFY(d.layer(0).pixels.pixel(int(past), 12) == was);
+
+        // Flux réduit : un clic simple l'ignore, un trait garde le mélange
+        w.tools().historyBrush.opacity = 1;
+        w.tools().historyBrush.flow = 0.1f;
+        w.tools().historyBrush.smoothing.amount = 0;
+        const int states = s->history().count();
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(past, 12));
+        QCOMPARE(s->history().count(), states + 1);
+        QVERIFY(d.layer(0).pixels.pixel(int(past), 12) != was);
+        QCOMPARE(int(d.color.indices->at(int(past), 12)), 1);
+        s->undo();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(past, 12));
+        QTest::mouseMove(canvas, at(past + 6, 12));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(past + 6, 12));
+        QVERIFY(d.layer(0).pixels.pixel(int(past), 12) != (img::Rgba8{0, 255, 0, 255}));
+        s->undo();
+
+        // Deux entrées de la même couleur restent distinctes : panneau Informations, PNG et GIF
+        QVERIFY(img::setColorTable(d, {{{255, 0, 0}, {255, 0, 0}}, -1}));
+        s->commit(QStringLiteral("Table des couleurs"));
+        QCOMPARE(img::entryAt(d, 5, 5), std::optional<int>(0));
+        QCOMPARE(img::entryAt(d, int(past), 30), std::optional<int>(1));
+        QCOMPARE(img::entryAt(d, -1, 5), std::nullopt);
+        QTemporaryDir dir;
+        for (const char* name : {"a.png", "a.gif"}) {
+            const QString path = dir.filePath(QLatin1String(name));
+            QString error;
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(imageio::write(d, path.right(3), {}, error));
+            file.close();
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            if (path.endsWith(QStringLiteral("gif"))) { // Qt rend un GIF en RVB
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                const QByteArray bytes = file.readAll();
+                int width = 0, height = 0, clear = 0;
+                std::vector<uint8_t> entries;
+                std::vector<img::Rgba8> palette;
+                QVERIFY(img::decodeGif({bytes.begin(), bytes.end()}, width, height, entries, palette, clear));
+                QCOMPARE(int(entries[size_t(5 * width + 5)]), 0);
+                QCOMPARE(int(entries[size_t(30 * width) + size_t(past)]), 1);
+                continue;
+            }
+            const QImage back(path);
+            QCOMPARE(back.format(), QImage::Format_Indexed8);
+            QCOMPARE(back.pixelIndex(5, 5), 0);
+            QCOMPARE(back.pixelIndex(int(past), 30), 1);
+        }
+        auto* info = w.findChild<InfoPanel*>();
+        QVERIFY(info);
+        emit canvas->hoverChanged(std::nullopt);
+        QVERIFY2(info->text().contains(QStringLiteral("Idx : –")), qPrintable(info->text()));
+        emit canvas->hoverChanged(QPointF(past + 0.5, 30.5));
+        QVERIFY2(info->text().contains(QStringLiteral("Idx : 1")), qPrintable(info->text()));
+        emit canvas->hoverChanged(QPointF(5.5, 5.5));
+        QVERIFY(info->text().contains(QStringLiteral("Idx : 0")));
     }
 
     void historyBrush()

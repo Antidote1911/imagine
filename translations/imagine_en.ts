@@ -8295,6 +8295,10 @@ or drop a file in the window.</translation>
         <source>Unités des règles</source>
         <translation>Ruler Units</translation>
     </message>
+    <message>
+        <source>Idx :</source>
+        <translation>Idx:</translation>
+    </message>
 </context>
 <context>
     <name>LayerColor</name>

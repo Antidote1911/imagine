@@ -272,6 +272,8 @@ void InfoPanel::addDepths(QMenu& menu)
 // « sRGB IEC61966-2.1 (RVB/8 bits) », comme la barre d'état de Photoshop
 void InfoPanel::setDocumentColor(const img::DocumentColor* color)
 {
+    const bool indexed = color && color->format.mode == img::ColorMode::Indexed && color->table;
+    if (std::exchange(indexed_, indexed) != indexed) fillReadouts();
     if (!color) return color_->clear();
     const auto name = [](img::ColorMode m) {
         switch (m) {
@@ -305,7 +307,8 @@ void InfoPanel::fillReadouts()
                 w->deleteLater();
             }
         }
-        const auto values = readout(pointer_, modes_[k], depth_);
+        auto values = readout(pointer_, modes_[k], depth_);
+        if (indexed_ && k == 0) values.emplace_back(tr("Idx :"), entry_ ? QString::number(*entry_) : kDash); // PhotoCraft #17538
         int row = 0;
         for (const auto& [name, value] : values) {
             g->addWidget(new QLabel(name), row, 1);
@@ -323,6 +326,7 @@ void InfoPanel::setPointer(const Sample& s)
 {
     if (s.color || pointer_) {
         pointer_ = s.color;
+        entry_ = s.entry;
         fillReadouts();
     }
     if (measured_) return; // X et Y montrent la règle

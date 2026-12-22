@@ -68,6 +68,9 @@ void recordPaintedIndices(DocumentColor& color, Rect document, const Plane& laye
                           const std::function<bool(int x, int y)>& covered, Rect r);
 // L'entrée connue du pixel (x, y), si elle montre encore la couleur c (alpha droit)
 std::optional<int> knownEntry(const DocumentColor& color, int x, int y, const Rgb8& c);
+// L'entrée de la table que montre le pixel (x, y) : celle que le document a notée, sinon la plus proche ; l'entrée
+// transparente pour un pixel vide. Rien hors du document, sans table, ou sans entrée transparente (PhotoCraft #17538).
+std::optional<int> entryAt(const Document& doc, int x, int y);
 
 // Image › Mode › Table des couleurs : les pixels gardent leur entrée. Faux si la table est la même.
 bool setColorTable(Document& doc, const ColorTable& table);

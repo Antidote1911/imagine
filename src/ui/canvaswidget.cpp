@@ -2989,6 +2989,7 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
     // calque (ou son masque) dans la source choisie dans le panneau Historique (par défaut l'instantané d'ouverture)
     PixelReader historySource;
     indexedSource_.reset();
+    historyClick_ = {};
     // « Effacer de l'historique » coché mais grisé (l'état source n'a pas ce calque) : la gomme efface ; Alt, qui le
     // demande, reçoit l'alerte (PhotoCraft #17692)
     const bool historyErase = tools_->eraseToHistory != bool(mods & Qt::AltModifier) && !(tools_->eraseToHistory && !(mods & Qt::AltModifier) && !session_->historyHasActiveLayer());
@@ -3123,12 +3124,17 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
         brush.opacitySwitch = !unmeasured && (bitmap || dc.format.mode == img::ColorMode::Indexed);
     }
     // La Forme d'historique en Couleurs indexées et en Bitmap agit au seuil : un disque net, rien sous 50 % d'opacité, les
-    // pixels entiers de la source au-dessus. Un flux sous 100 % garde le mélange, faute de mesure (PhotoCraft #17837)
-    if (historySource && !strokeErases_ && !mask && brush.mode != img::BlendMode::Dissolve && brush.flow >= 1 &&
+    // pixels entiers de la source au-dessus. Un clic simple ignore un flux sous 100 % ; un trait garde alors le mélange, faute
+    // de mesure (PhotoCraft #17837)
+    std::optional<img::BrushSettings> whole;
+    if (historySource && !strokeErases_ && !mask && brush.mode != img::BlendMode::Dissolve &&
         (dc.format.mode == img::ColorMode::Indexed || dc.format.mode == img::ColorMode::Bitmap)) {
-        brush.aliased = true;
-        brush.hardness = 1;
-        brush.opacitySwitch = true;
+        whole = brush;
+        whole->aliased = true;
+        whole->hardness = 1;
+        whole->opacitySwitch = true;
+        if (brush.flow >= 1) brush = *std::exchange(whole, std::nullopt);
+        else whole->flow = 1;
     }
     // Variations (Paramètres de forme) : une graine par trait ; l'arrière-plan de la Dynamique de la couleur
     brush.seed = QRandomGenerator::global()->generate64();
@@ -3137,12 +3143,24 @@ void CanvasWidget::beginPaint(img::Layer* layer, QPointF docPos, double pressure
                     session_->doc().bounds(), session_->doc().selection());
     stroke_->setPreserveTransparency(keepAlpha);
     // Symétrie de peinture : le trait est aussi posé à travers ses copies
-    if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt) {
-        stroke_->setMirrors(symmetry->mirrors());
-        if (symmetry->mode == img::SymmetryMode::Path)
-            stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
-    }
+    mirrorStroke();
     // Derrière : l'état source passe sous les pixels du calque au lieu de les remplacer
+    if (whole) {
+        // On ne sait qu'au relâchement que le trait n'a eu qu'un point : le clic repart alors des pixels d'avant
+        whole->seed = brush.seed;
+        whole->background = brush.background;
+        historyClick_ = [this, whole = *whole, paint, before = destination->pixels, source = historySource, keepAlpha, docPos, pressure] {
+            img::Plane* target = session_->paintTarget();
+            if (!target) return;
+            const img::Rect old = stroke_->touched();
+            target->pixels = before;
+            stroke_.emplace(*target, whole, paint, false, session_->doc().bounds(), session_->doc().selection());
+            stroke_->setPreserveTransparency(keepAlpha);
+            mirrorStroke();
+            stroke_->setSource(source, whole.mode != img::BlendMode::Behind);
+            session_->notifyPixels(toQRect(old.united(stroke_->begin(static_cast<float>(docPos.x()), static_cast<float>(docPos.y()), static_cast<float>(pressure)))));
+        };
+    }
     if (historySource) stroke_->setSource(std::move(historySource), brush.mode != img::BlendMode::Behind);
     if (tools_->tool == Tool::PatternStamp && !eraserTip) {
         // Tampon de motif : le motif répété depuis l'origine du document (« Aligné ») ou depuis celle que donne le début
@@ -3486,6 +3504,7 @@ void CanvasWidget::finishPaint(bool commit)
         session_->notifyPixels(toQRect(art_->finish()));
         art_.reset();
     }
+    if (const auto click = std::exchange(historyClick_, {}); click && stroke_ && commit) click();
     if (stroke_) showPaintChange(stroke_->finish());
     if (const auto from = std::exchange(indexedSource_, nullptr); from && stroke_ && commit) {
         img::Document& doc = session_->doc();
@@ -3542,6 +3561,7 @@ void CanvasWidget::finishPaint(bool commit)
 
 img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose& pose)
 {
+    historyClick_ = {}; // un deuxième point : ce n'est plus un clic
     const img::Rect changed = mixer_ ? mixer_->lineTo(x, y) : art_ ? art_->add(x, y, p) : retouch_ ? retouch_->lineTo(x, y, p, pose) : stroke_->lineTo(x, y, p, pose);
     if (heal_ && heal_->coverage) {
         heal_->singlePoint = false;
@@ -5179,6 +5199,15 @@ double safeScale(double v)
 }
 
 } // namespace
+
+void CanvasWidget::mirrorStroke()
+{
+    const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() ? activeSymmetry() : std::nullopt;
+    if (!symmetry) return;
+    stroke_->setMirrors(symmetry->mirrors());
+    if (symmetry->mode == img::SymmetryMode::Path)
+        stroke_->setLocalMirror([axis = *symmetry](double x, double y) { return axis.localMirror(x, y); });
+}
 
 std::optional<img::Symmetry> CanvasWidget::activeSymmetry() const { return tools_->ignoreSymmetry ? std::nullopt : session_->symmetry(); }
 

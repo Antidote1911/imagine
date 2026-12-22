@@ -12313,6 +12313,7 @@ void MainWindow::updateInfoPointer(std::optional<QPointF> docPos)
         const QPoint px(static_cast<int>(std::floor(docPos->x())), static_cast<int>(std::floor(docPos->y())));
         sample.position = *docPos;
         sample.color = s->sampleValues(px, tools_.eyedropperSize);
+        sample.entry = img::entryAt(s->doc(), px.x(), px.y());
     }
     infoPanel_->setPointer(sample);
     updateInfoMeasure();

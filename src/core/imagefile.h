@@ -20,6 +20,7 @@ struct FlatImage {
     std::vector<uint8_t> icc; // profil tel que dans le fichier, vide : sans profil
     double dpi = 0;           // 0 : le fichier n'en dit rien
     std::shared_ptr<const ColorTable> table;
+    std::shared_ptr<const Mask> indices; // Couleurs indexées : l'entrée notée de chaque pixel, si le document la connaît
     struct Extra {
         std::string name; // vide : « Alpha 1 »…
         std::vector<float> a; // 0 à 1
