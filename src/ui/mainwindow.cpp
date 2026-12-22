@@ -13827,7 +13827,8 @@ void MainWindow::closeEvent(QCloseEvent* e)
     settings.setValue(QStringLiteral("window/icons"), panelIcons_->shown());
     settings.setValue(QStringLiteral("window/iconColumns"), captureIconColumns());
     if (keepToolSettings) saveToolSettings(settings, tools_);
-    if (prefs_.resetOnQuit) settings.clear(); // « Réinitialiser les préférences à la fermeture »
+    settings.sync();
+    if (prefs_.resetOnQuit) resetSavedSettings(); // « Réinitialiser les préférences à la fermeture »
     e->accept();
 }
 
@@ -15979,6 +15980,7 @@ void MainWindow::openPreferences(int page)
     Preferences p = prefs_;
     const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); });
     area_->setLargeTabs((accepted ? p : prefs_).largeTabs);
+    prefs_.resetOnQuit = p.resetOnQuit; // confirmé dans sa propre boîte, même si celle-ci est annulée
     if (!accepted || p == prefs_) return;
     if (p.pathColor != prefs_.pathColor || p.pathWidth != prefs_.pathWidth) {
         tools_.pathColor = p.pathColor;

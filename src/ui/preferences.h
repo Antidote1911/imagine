@@ -17,7 +17,7 @@ struct Preferences {
     // Général
     bool largeTabs = false; // « Grands onglets » des documents
     bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
-    bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
+    bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture » : pour ce lancement, jamais enregistré
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
     bool resizeImageDuringPlace = true;
@@ -171,3 +171,6 @@ QStringList preferencePageIds();
 bool askPreferences(QWidget* parent, Preferences& prefs, int page, const std::function<void(bool)>& largeTabs = {});
 // Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés
 void resetWarningDialogs();
+// Réinitialiser les préférences à la fermeture : efface les réglages enregistrés, garde les fichiers récents, les
+// bibliothèques et ce que l'utilisateur a créé (PhotoCraft #25928)
+void resetSavedSettings();

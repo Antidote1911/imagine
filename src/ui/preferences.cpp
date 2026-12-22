@@ -32,6 +32,7 @@
 #include <QPushButton>
 #include <QToolButton>
 #include <QRadioButton>
+#include <QSet>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -176,7 +177,6 @@ Preferences Preferences::load()
 {
     QSettings s;
     Preferences p;
-    p.resetOnQuit = s.value(QStringLiteral("prefs/resetOnQuit"), p.resetOnQuit).toBool();
     p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
     p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
@@ -285,7 +285,6 @@ Preferences Preferences::load()
 void Preferences::save() const
 {
     QSettings s;
-    s.setValue(QStringLiteral("prefs/resetOnQuit"), resetOnQuit);
     s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
     s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
@@ -460,12 +459,16 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     auto* stack = new QStackedWidget;
 
     // Général
-    bool reset = prefs.resetOnQuit;
+    // Réinitialiser à la fermeture (PhotoCraft #25928) : la réponse vaut pour ce lancement, même si la boîte est annulée
     auto* resetButton = new QPushButton(QCoreApplication::translate("Preferences", "Réinitialiser les préférences à la fermeture"));
+    resetButton->setObjectName(QStringLiteral("prefsResetOnQuit"));
     QObject::connect(resetButton, &QPushButton::clicked, &dlg, [&] {
-        if (QMessageBox::question(&dlg, QCoreApplication::translate("Preferences", "Préférences"), QCoreApplication::translate("Preferences", "Les préférences seront réinitialisées à la fermeture d'Imagine. Continuer ?")) ==
-            QMessageBox::Yes)
-            reset = true;
+        QMessageBox box(QMessageBox::Information, QCoreApplication::translate("Preferences", "Préférences"),
+                        QCoreApplication::translate("Preferences", "Réinitialiser les préférences à la prochaine fermeture d'Imagine ?"), QMessageBox::Ok | QMessageBox::Cancel, &dlg);
+        box.button(QMessageBox::Ok)->setText(QCoreApplication::translate("Preferences", "OK"));
+        box.button(QMessageBox::Cancel)->setText(QCoreApplication::translate("Preferences", "Annuler"));
+        box.setObjectName(QStringLiteral("resetOnQuitConfirm"));
+        if (box.exec() == QMessageBox::Ok) prefs.resetOnQuit = true;
     });
     auto* general = new QFormLayout;
     general->addRow(QCoreApplication::translate("Preferences", "Sélecteur de couleurs :"), greyedCombo({QCoreApplication::translate("Preferences", "Adobe")}));
@@ -504,8 +507,11 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         box.setObjectName(QStringLiteral("resetWarningsConfirm"));
         if (box.exec() == QMessageBox::Ok) resetWarningDialogs();
     });
-    generalOptions->addWidget(warnings);
-    generalOptions->addWidget(resetButton);
+    auto* resets = new QHBoxLayout;
+    resets->addWidget(resetButton);
+    resets->addWidget(warnings);
+    resets->addStretch();
+    generalOptions->addLayout(resets);
     stack->addWidget(page({group(QString(), general), group(QCoreApplication::translate("Preferences", "Options"), generalOptions)}));
 
     stack->addWidget(notYet()); // Intégrations IA
@@ -1438,7 +1444,6 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     QWidget::setTabOrder(search, list);
     search->setFocus();
     if (dlg.exec() != QDialog::Accepted) return false;
-    prefs.resetOnQuit = reset;
     prefs.typeUnit = typeUnit->currentIndex();
     prefs.autoShowHome = autoHome->isChecked();
     prefs.showHomeRecentFiles = homeRecent->isChecked();
@@ -1501,6 +1506,33 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.crashReports = diagnostic->isChecked();
     prefs.language = language->currentData().toString();
     return true;
+}
+
+void resetSavedSettings()
+{
+    // Ce que l'utilisateur a créé, et les fichiers récents ; les motifs et les jeux de raccourcis et de menus sont des
+    // fichiers à part, que rien n'efface ici
+    static const QSet<QString> kept{
+        QStringLiteral("files/recent"), QStringLiteral("files/recentOpened"), QStringLiteral("prefs/userDictionary"),
+        QStringLiteral("view/pixelAspects"), QStringLiteral("view/pixelAspectsDeleted"),
+        // Les espaces de travail créés ; sans la version de la disposition, le prochain lancement les ignorerait
+        QStringLiteral("workspace/custom"), QStringLiteral("workspace/saved"), QStringLiteral("window/layoutVersion"),
+        QStringLiteral("brushes/library"), QStringLiteral("brushes/custom"), QStringLiteral("brushes/builtinSet"),
+        QStringLiteral("toolPresets/list"), QStringLiteral("toolPresets/sets"), QStringLiteral("shapes/library"), QStringLiteral("shapes/custom"),
+        QStringLiteral("styles/custom"), QStringLiteral("styles/groups"), QStringLiteral("gradientLibrary"), QStringLiteral("gradientEmptyFolders"),
+        QStringLiteral("swatchLibrary"), QStringLiteral("new/presets"), QStringLiteral("actions/sets"), QStringLiteral("crop/presets"),
+        QStringLiteral("adjust/hdrPresets"), QStringLiteral("curves/presets"), QStringLiteral("levels/presets"), QStringLiteral("exposure/presets"),
+        QStringLiteral("hueSaturation/presets"), QStringLiteral("blackWhite/presets"), QStringLiteral("selectiveColor/presets"),
+        QStringLiteral("channelMixer/rgb"), QStringLiteral("channelMixer/cmyk"), QStringLiteral("channelMixer/lab"),
+        QStringLiteral("analysis/pointPresets"), QStringLiteral("analysis/scalePresets"), QStringLiteral("type/defaultTextStyles")};
+    QSettings settings;
+    // Plus de fichiers récents que la limite d'origine : la limite reste, ou la prochaine ouverture les perdrait
+    const auto recent = settings.value(QStringLiteral("files/recent")).toStringList().size();
+    const QString limitKey = QStringLiteral("prefs/recentFiles");
+    const int limit = settings.value(limitKey, Preferences().recentFiles).toInt();
+    const bool keepLimit = std::min<qsizetype>(recent, limit) > Preferences().recentFiles;
+    for (const QString& key : settings.allKeys())
+        if (!kept.contains(key) && !(keepLimit && key == limitKey) && !key.startsWith(QLatin1String("swatches/"))) settings.remove(key);
 }
 
 void resetWarningDialogs()

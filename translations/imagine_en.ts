@@ -19194,6 +19194,10 @@ Do you want to continue?</translation>
         <source>Couleur de la corde :</source>
         <translation>Brush Leash Color:</translation>
     </message>
+    <message>
+        <source>Réinitialiser les préférences à la prochaine fermeture d&apos;Imagine ?</source>
+        <translation>Reset preferences when you next quit Imagine?</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

@@ -40574,6 +40574,74 @@ private slots:
         QCOMPARE(area->floatingFrame(c)->size(), QSize(300, 200));
     }
 
+    // « Réinitialiser les préférences à la fermeture » (PhotoCraft #25928) : la réponse vaut même si les Préférences sont
+    // annulées, ne s'enregistre pas, et la fermeture garde ce que l'utilisateur a créé
+    void resetPreferencesOnQuit()
+    {
+        QSettings settings;
+        std::map<QString, QVariant> before;
+        for (const QString& key : settings.allKeys()) before[key] = settings.value(key);
+        const auto restore = qScopeGuard([&] {
+            settings.clear();
+            for (const auto& [key, value] : before) settings.setValue(key, value);
+        });
+        for (bool confirmed : {false, true}) {
+            settings.setValue(QStringLiteral("prefs/historyStates"), 12);
+            settings.setValue(QStringLiteral("prefs/userDictionary"), QStringList{QStringLiteral("imagine")});
+            settings.setValue(QStringLiteral("files/recent"), QStringList{QStringLiteral("/tmp/a.png")});
+            settings.setValue(QStringLiteral("curves/presets"), QStringLiteral("gardé"));
+            settings.setValue(QStringLiteral("filter/galleryFolders"), 3);
+            MainWindow w;
+            settings.setValue(QStringLiteral("workspace/custom"), QStringList{QStringLiteral("Le mien")});
+            w.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&w));
+            QTimer::singleShot(0, &w, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                const auto close = qScopeGuard([&] { dlg->reject(); });
+                auto* button = dlg->findChild<QPushButton*>(QStringLiteral("prefsResetOnQuit"));
+                auto* warnings = dlg->findChild<QPushButton*>(QStringLiteral("prefsResetWarnings"));
+                QVERIFY(button && warnings);
+                QVERIFY(button->y() == warnings->y() && button->x() < warnings->x());
+                QTimer::singleShot(0, dlg, [&] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    QVERIFY(box && box->objectName() == QLatin1String("resetOnQuitConfirm"));
+                    QCOMPARE(box->windowTitle(), QStringLiteral("Préférences"));
+                    box->button(confirmed ? QMessageBox::Ok : QMessageBox::Cancel)->click();
+                });
+                button->click();
+                QVERIFY(dlg->isVisible());
+            });
+            w.command(QStringLiteral("edit.preferences.general"))->trigger();
+            QCOMPARE(settings.value(QStringLiteral("prefs/historyStates")).toInt(), 12); // rien avant la fermeture
+            Preferences::load().save();
+            QVERIFY(!settings.contains(QStringLiteral("prefs/resetOnQuit")));
+            w.close();
+            settings.sync();
+            QCOMPARE(settings.contains(QStringLiteral("prefs/historyStates")), !confirmed);
+            QCOMPARE(settings.contains(QStringLiteral("filter/galleryFolders")), !confirmed);
+            QCOMPARE(settings.contains(QStringLiteral("window/docks")), !confirmed);
+            QCOMPARE(settings.value(QStringLiteral("files/recent")).toStringList(), QStringList{QStringLiteral("/tmp/a.png")});
+            QCOMPARE(settings.value(QStringLiteral("prefs/userDictionary")).toStringList(), QStringList{QStringLiteral("imagine")});
+            QCOMPARE(settings.value(QStringLiteral("workspace/custom")).toStringList(), QStringList{QStringLiteral("Le mien")});
+            QCOMPARE(settings.value(QStringLiteral("curves/presets")).toString(), QStringLiteral("gardé"));
+        }
+        { // l'espace de travail créé est encore là au lancement suivant
+            MainWindow w;
+            QCOMPARE(w.customWorkspaces(), QStringList{QStringLiteral("Le mien")});
+        }
+        // La limite des fichiers récents reste quand la liste la demande
+        QStringList files;
+        for (int i = 0; i < 21; ++i) files << QStringLiteral("/tmp/%1.png").arg(i);
+        settings.setValue(QStringLiteral("prefs/recentFiles"), 30);
+        settings.setValue(QStringLiteral("files/recent"), files);
+        resetSavedSettings();
+        QCOMPARE(Preferences::load().recentFiles, 30);
+        settings.setValue(QStringLiteral("files/recent"), files.mid(1));
+        resetSavedSettings();
+        QCOMPARE(Preferences::load().recentFiles, 20);
+    }
+
     void checkerboardPreference()
     {
         Preferences p;
