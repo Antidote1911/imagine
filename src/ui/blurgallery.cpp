@@ -452,6 +452,7 @@ GalleryEditor::GalleryEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect bo
         sync(true);
     });
     if (view_) {
+        dlg.showPane();
         overlay_ = imagepick::attachDrag(&dlg, {
             [this] { return pinsVisible_ && effect().enabled; },
             [this](QPointF p, Qt::KeyboardModifiers m) {

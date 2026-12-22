@@ -1,4 +1,6 @@
 #include "adjustdialogs.h"
+
+#include "filterpane.h"
 #include "autooptions.h"
 #include "curveeditor.h"
 #include "curvepresets.h"
@@ -51,6 +53,7 @@
 #include <QShortcut>
 #include <QSlider>
 #include <QSpinBox>
+#include <QScreen>
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -502,8 +505,76 @@ void AdjustDialog::setOwnPreview(QWidget* view, std::function<void(bool)> refres
     form_->setRowStretch(rows_, 1);
 }
 
+void AdjustDialog::showPane(std::function<img::Document()> before, bool beside)
+{
+    auto* canvas = pane_ || embedded_ ? nullptr : qobject_cast<CanvasWidget*>(imagepick::view());
+    if (!canvas || canvas->session() != session_) return;
+    pane_ = new FilterPane(session_, canvas, std::move(before));
+
+    auto* outer = static_cast<QBoxLayout*>(layout());
+    outer->removeItem(form_);
+    form_->setParent(nullptr);
+    auto* rows = new QVBoxLayout; // les réglages restent groupés quand la boîte grandit
+    rows->addLayout(form_);
+    auto* body = new QBoxLayout(QBoxLayout::TopToBottom);
+    body->addLayout(rows);
+    body->addWidget(pane_, 1);
+    outer->insertLayout(0, body, 1);
+
+    // Les boutons au pied : Aperçu, ceux du filtre, puis OK et Annuler
+    outer->setDirection(QBoxLayout::TopToBottom);
+    std::vector<QWidget*> own;
+    while (QLayoutItem* item = buttons_->takeAt(0)) {
+        if (QWidget* w = item->widget()) own.push_back(w);
+        delete item;
+    }
+    buttons_->setDirection(QBoxLayout::LeftToRight);
+    std::stable_partition(own.begin(), own.end(), [this](QWidget* w) { return w == preview_; });
+    const auto last = std::stable_partition(own.begin(), own.end(), [this](QWidget* w) {
+        auto* b = qobject_cast<QPushButton*>(w);
+        return w != cancel_ && !(b && b->isDefault());
+    });
+    for (auto w = own.begin(); w != own.end(); ++w) {
+        if (w == last) buttons_->addStretch(1);
+        buttons_->addWidget(*w);
+    }
+
+    const QScreen* screen = parentWidget() ? parentWidget()->screen() : nullptr;
+    if (beside || (screen && sizeHint().height() > screen->availableGeometry().height() * 85 / 100)) {
+        body->setDirection(QBoxLayout::RightToLeft);
+        rows->addStretch(1);
+    }
+
+    // Comparer : la case tenue montre l'image sans le filtre
+    connect(preview_, &QCheckBox::pressed, pane_, [this] { pane_->setComparing(preview_->isChecked()); });
+    connect(preview_, &QCheckBox::released, pane_, [this] { pane_->setComparing(false); });
+}
+
+void AdjustDialog::centerPane(QPointF doc)
+{
+    if (pane_) pane_->centerOn(doc);
+}
+
+QCursor AdjustDialog::locatorCursor()
+{
+    QPixmap square(15, 15);
+    square.fill(Qt::transparent);
+    QPainter p(&square);
+    p.setPen(Qt::black);
+    p.drawRect(1, 1, 12, 12);
+    p.drawRect(3, 3, 8, 8);
+    p.setPen(Qt::white);
+    p.drawRect(2, 2, 10, 10);
+    p.end();
+    return QCursor(square, 7, 7);
+}
+
 bool AdjustDialog::run(const QString& label, bool layerCopy)
 {
+    if (pane_ && !findChild<QWidget*>(QStringLiteral("canvasDrag"), Qt::FindDirectChildrenOnly) &&
+        !findChild<QWidget*>(QStringLiteral("canvasPick"), Qt::FindDirectChildrenOnly))
+        imagepick::attachDrag(this, {[this] { return pane_ != nullptr; }, [this](QPointF p, Qt::KeyboardModifiers) { centerPane(p); }, [](QPointF) {}, {}, {},
+                                     [cursor = locatorCursor()](QPointF) { return cursor; }});
     if (ownPreview_) {
         ownPreview_(true);
         return exec() == QDialog::Accepted;

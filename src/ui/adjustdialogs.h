@@ -132,6 +132,12 @@ public:
     // changement avec l'état de la case Aperçu. run() ne touche alors pas au document.
     void setOwnPreview(QWidget* view, std::function<void(bool shown)> refresh);
     void setPreviewAvailable(bool available);
+    // Boîte de filtre (PhotoCraft #3769) : l'aperçu dans la boîte en plus de celui sur l'image, sous les réglages (à leur
+    // gauche avec beside, ou si l'écran est trop bas), et les boutons au pied. Un clic sur l'image y centre l'aperçu, si
+    // la boîte n'en fait rien d'autre. before : l'image sans le filtre, si la session ne la connaît pas
+    void showPane(std::function<img::Document()> before = {}, bool beside = false);
+    void centerPane(QPointF doc); // sans effet sans aperçu dans la boîte
+    static QCursor locatorCursor(); // petit carré
     // Champ numérique avec son curseur dessous, sur deux lignes de la grille ; rend le champ
     enum class Readout { Standard, Signed, Integer, Hundredths };
     class QDoubleSpinBox* addSlider(const QString& label, double min, double max, double value, int decimals = 0,
@@ -212,6 +218,7 @@ private:
     QGridLayout* form_;
     QBoxLayout* buttons_;
     QCheckBox* preview_;
+    class FilterPane* pane_ = nullptr;
     std::function<Session::Filter()> build_, previewBuild_;
     std::function<void(bool)> ownPreview_;
     bool pending_ = false;

@@ -118,6 +118,7 @@ struct FilterLayerEdit {
             if (shown) read();
             session->previewDocument(shown ? trial : before);
         });
+        dlg.showPane([this] { return before; });
         accepted = dlg.run(QString());
         if (accepted) read(); // même si l'aperçu est décoché ou si le dernier changement est en attente
         session->previewDocument(before);
@@ -133,6 +134,7 @@ std::optional<LastFilter> runFilter(AdjustDialog& dlg, Session* session, const Q
         return std::nullopt;
     }
     dlg.setFilter([session, fn] { return makeFilter(session, fn()); });
+    dlg.showPane();
     if (!dlg.run(name)) return std::nullopt;
     return LastFilter{name, fn()};
 }
@@ -1072,70 +1074,10 @@ std::optional<img::DenoiseSpec> decodeDenoisePreset(const QByteArray& data)
     return d;
 }
 
-namespace {
-// Le même aperçu que sur la toile. Une région seulement est composée, sans réduire les pixels
-// pour le niveau de zoom de la vue principale. Un glisser déplace la loupe.
-class DenoiseDetail final : public QWidget {
-public:
-    explicit DenoiseDetail(Session* session) : session_(session)
-    {
-        setObjectName("denoiseDetail");
-        setMinimumSize(250, 230);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        setCursor(Qt::OpenHandCursor);
-        setToolTip(QObject::tr("Faire glisser pour examiner une autre zone à 100 %"));
-        const auto& d = session_->doc();
-        const auto area = d.hasSelection() ? d.selection().bounds().intersected(d.bounds()) : d.bounds();
-        center_ = QPoint(area.x + area.w / 2, area.y + area.h / 2);
-        connect(session_, &Session::pixelsChanged, this, [this] { update(); });
-    }
-
-private:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.fillRect(rect(), palette().brush(QPalette::Dark));
-        const auto& doc = session_->doc();
-        const double ratio = devicePixelRatioF();
-        const int w = std::min(doc.width(), qRound(width() * ratio)), h = std::min(doc.height(), qRound(height() * ratio));
-        if (w < 1 || h < 1) return;
-        const img::Rect r{std::clamp(center_.x() - w / 2, 0, doc.width() - w), std::clamp(center_.y() - h / 2, 0, doc.height() - h), w, h};
-        center_ = {r.x + w / 2, r.y + h / 2};
-        QImage detail(w, h, QImage::Format_RGBA8888_Premultiplied);
-        doc.composite(r, detail.bits(), detail.bytesPerLine());
-        detail.setDevicePixelRatio(ratio);
-        p.drawImage(QPointF(qRound((width() * ratio - w) / 2) / ratio, qRound((height() * ratio - h) / 2) / ratio), detail);
-    }
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        if (e->button() != Qt::LeftButton) return;
-        from_ = e->position();
-        setCursor(Qt::ClosedHandCursor);
-    }
-    void mouseMoveEvent(QMouseEvent* e) override
-    {
-        if (!(e->buttons() & Qt::LeftButton)) return;
-        center_ += ((from_ - e->position()) * devicePixelRatioF()).toPoint();
-        from_ = e->position();
-        update();
-    }
-    void mouseReleaseEvent(QMouseEvent*) override { setCursor(Qt::OpenHandCursor); }
-    Session* session_;
-    QPoint center_;
-    QPointF from_;
-};
-} // namespace
-
 std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
 {
     const auto title = QObject::tr("Réduction du bruit");
     AdjustDialog dlg(parent, session, title);
-    auto* column = new QVBoxLayout;
-    column->addWidget(new DenoiseDetail(session), 1);
-    auto* scale = new QLabel(QObject::tr("100 % — Faire glisser pour déplacer l’aperçu"));
-    scale->setAlignment(Qt::AlignCenter);
-    column->addWidget(scale);
-    static_cast<QBoxLayout*>(dlg.layout())->insertLayout(0, column, 1);
     auto* modes = new QWidget;
     auto* modesRow = new QHBoxLayout(modes);
     modesRow->setContentsMargins(0, 0, 0, 0);
@@ -1248,6 +1190,7 @@ std::optional<LastFilter> runReduceNoise(QWidget* parent, Session* session)
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
             QMessageBox::warning(&dlg, title, QObject::tr("Impossible d'écrire %1").arg(path));
     });
+    dlg.showPane({}, true); // la boîte de Photoshop : l'aperçu à gauche
     dlg.resize(880, 550);
     const auto r = runFilter(dlg, session, title, [read] {
         const auto d = read();
@@ -1583,6 +1526,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     dlg.addRow(mono);
     QWidget* pick = imagepick::attachPick(&dlg, [&](QPoint p, Qt::KeyboardModifiers) {
         const int src = source->currentIndex();
+        if (src <= 0) dlg.centerPane(p); // sans carte de profondeur, un clic place l'aperçu
         if (src <= 0 || !doc.bounds().contains(p.x(), p.y())) return;
         float depth = 0;
         if (src == 1) {
@@ -1596,7 +1540,7 @@ std::optional<LastFilter> runLensBlur(QWidget* parent, Session* session, CanvasW
     const auto depthChanged = [&] {
         const bool on = source->currentIndex() > 0;
         dlg.enableRows(depthFirst, depthEnd, on);
-        if (pick) pick->setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+        if (pick) pick->setCursor(on ? QCursor(Qt::CrossCursor) : AdjustDialog::locatorCursor());
     };
     depthChanged();
     QObject::connect(source, &QComboBox::currentIndexChanged, &dlg, [&] {
@@ -1766,6 +1710,7 @@ std::optional<LastFilter> runDisplace(QWidget* parent, Session* session, const s
         else session->hidePreview();
     });
     const QString label = QObject::tr("Dispersion");
+    dlg.showPane();
     const bool accepted = dlg.run(label);
     session->endPreview(false, label);
     if (!accepted) return std::nullopt;

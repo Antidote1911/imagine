@@ -342,6 +342,7 @@ LightingEditor::LightingEditor(AdjustDialog& dlg, CanvasWidget* view, img::Rect 
         sync(true);
     });
     if (view_) {
+        dlg.showPane();
         overlay_ = imagepick::attachDrag(&dlg, {
             [this] { return show_->isChecked(); },
             [this](QPointF p, Qt::KeyboardModifiers) { press(p); },

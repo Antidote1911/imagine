@@ -33441,4 +33441,27 @@ Data points must be set before measurements can be recorded.</translation>
         <translation>Brush %1</translation>
     </message>
 </context>
+<context>
+    <name>FilterPane</name>
+    <message>
+        <source>Aperçu</source>
+        <translation>Preview</translation>
+    </message>
+    <message>
+        <source>Glisser déplace l&apos;aperçu, un clic le centre, un double clic montre toute l&apos;image</source>
+        <translation>Drag to pan the preview, click to center it, double-click to show the whole image</translation>
+    </message>
+    <message>
+        <source>Zoom arrière</source>
+        <translation>Zoom out</translation>
+    </message>
+    <message>
+        <source>Zoom avant</source>
+        <translation>Zoom in</translation>
+    </message>
+    <message>
+        <source>Zoom de l&apos;aperçu</source>
+        <translation>Preview zoom</translation>
+    </message>
+</context>
 </TS>

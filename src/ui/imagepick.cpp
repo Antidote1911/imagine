@@ -188,10 +188,10 @@ public:
         }
         if (!isVisible() && parentWidget() && parentWidget()->isVisible()) show();
         if (!picked_) {
-            Qt::CursorShape cursor = Qt::ArrowCursor;
+            QCursor cursor = Qt::ArrowCursor;
             if (drag_.enabled && drag_.enabled()) {
                 const auto point = at(QCursor::pos());
-                cursor = drag_.cursor && point ? drag_.cursor(*point) : Qt::SizeAllCursor;
+                cursor = drag_.cursor && point ? drag_.cursor(*point) : QCursor(Qt::SizeAllCursor);
             }
             setCursor(cursor);
         }
@@ -339,6 +339,8 @@ void setSource(QObject* owner, Source s)
     sources().emplace_back(owner, std::move(s));
     QObject::connect(owner, &QObject::destroyed, [owner] { std::erase_if(sources(), [owner](const auto& entry) { return entry.first == owner; }); });
 }
+
+QWidget* view() { return source().view ? source().view() : nullptr; }
 
 int sampleSize() { return source().sampleSize ? std::max(1, source().sampleSize()) : 1; }
 

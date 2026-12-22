@@ -34,6 +34,7 @@
 #include "core/psd/psd.h"
 #include "core/psd/psdfile.h"
 #include "core/psd/psdmap.h"
+#include "filterpane.h"
 #include "core/filtergallery.h"
 #include "core/parallel.h"
 #include "core/plugin.h"
@@ -38625,6 +38626,113 @@ private slots:
         QSettings().remove(QStringLiteral("filter/gallery"));
     }
 
+    // Aperçu dans les boîtes de filtre (PhotoCraft #3769) : 100 % centré à l'ouverture, zoom, déplacement, comparaison,
+    // repère sur l'image ; la vue du document ne bouge pas
+    void filterPane()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto* canvas = w.newDocument(1600, 1200, true);
+        Session* s = canvas->session();
+        s->editLayers(
+            [](img::Document& d) {
+                const int i = d.addLayer("Motif");
+                for (int y = 0; y < 1200; y += 16)
+                    for (int x = 0; x < 1600; x += 16) d.layer(i).pixels.fillRect({x, y, 16, 16}, {uint8_t(x / 7), uint8_t(y / 5), uint8_t((x * y) % 256), 255});
+                return true;
+            },
+            QStringLiteral("Test"));
+        const QImage before = s->render();
+        const double viewZoom = canvas->zoom();
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* pane = dlg->findChild<FilterPane*>();
+            auto* well = dlg->findChild<QWidget*>(QStringLiteral("filterPane"));
+            QVERIFY(pane && well && well->isVisible());
+            QCOMPARE(pane->zoom(), 1.0);
+            QCOMPARE(pane->center(), QPointF(800, 600));
+            QTest::qWait(50);
+            const QImage filtered = s->render();
+            QVERIFY(filtered != before);
+            const QPoint mid(well->width() / 2, well->height() / 2);
+            const auto shows = [&](const QImage& image) {
+                const QImage got = well->grab().toImage();
+                const QPointF origin(std::round(well->width() / 2.0 - pane->center().x()), std::round(well->height() / 2.0 - pane->center().y()));
+                for (const QPoint d : {QPoint(0, 0), QPoint(-50, 30), QPoint(41, -37)}) {
+                    const QColor a = got.pixelColor(mid + d), b = image.pixelColor((mid + d - origin).toPoint());
+                    if (std::abs(a.red() - b.red()) > 1 || std::abs(a.green() - b.green()) > 1 || std::abs(a.blue() - b.blue()) > 1) return false;
+                }
+                return true;
+            };
+            QVERIFY(shows(filtered));
+            // Un réglage changé : l'aperçu suit l'image
+            dlg->findChild<QDoubleSpinBox*>()->setValue(25);
+            QTRY_VERIFY(s->render() != filtered);
+            QVERIFY(shows(s->render()));
+            // Case Aperçu tenue : l'image d'avant dans la boîte seulement
+            auto* preview = dlg->findChild<QCheckBox*>(QStringLiteral("preview"));
+            const QImage strong = s->render();
+            QTest::mousePress(preview, Qt::LeftButton, {}, QPoint(6, preview->height() / 2));
+            QVERIFY(shows(before));
+            QCOMPARE(s->render(), strong);
+            QTest::mouseRelease(preview, Qt::LeftButton, {}, QPoint(6, preview->height() / 2));
+            QVERIFY(!preview->isChecked());
+            QVERIFY(shows(before));
+            QCOMPARE(s->render(), before);
+            preview->setChecked(true);
+            QTRY_COMPARE(s->render(), strong);
+            QVERIFY(shows(strong));
+            // Un clic centre, glisser déplace, sans sortir de l'image
+            QTest::mouseClick(well, Qt::LeftButton, {}, mid + QPoint(40, -20));
+            QVERIFY(QLineF(pane->center(), QPointF(840, 580)).length() < 1.5);
+            const QPointF from = pane->center();
+            QTest::mousePress(well, Qt::LeftButton, {}, mid);
+            QTest::mouseMove(well, mid + QPoint(30, 10));
+            QTest::mouseRelease(well, Qt::LeftButton, {}, mid + QPoint(30, 10));
+            QCOMPARE(pane->center(), from - QPointF(30, 10));
+            pane->centerOn({0, 0});
+            QCOMPARE(pane->center(), QPointF(well->width() / 2.0, well->height() / 2.0));
+            // Zoom : boutons, champ, touches ; un double clic montre toute l'image
+            dlg->findChild<QToolButton*>(QStringLiteral("filterPaneIn"))->click();
+            QCOMPARE(pane->zoom(), 1.5);
+            dlg->findChild<QToolButton*>(QStringLiteral("filterPaneOut"))->click();
+            dlg->findChild<QToolButton*>(QStringLiteral("filterPaneOut"))->click();
+            QCOMPARE(pane->zoom(), 0.75);
+            dlg->findChild<QDoubleSpinBox*>(QStringLiteral("filterPaneZoom"))->setValue(400);
+            QCOMPARE(pane->zoom(), 4.0);
+            QTest::mouseDClick(well, Qt::LeftButton, {}, mid);
+            QVERIFY(pane->zoom() * 1600 <= well->width() + 1 && pane->zoom() < 1);
+            QCOMPARE(pane->center(), QPointF(800, 600));
+            QTest::qWait(200); // au repos, l'image réduite est composée
+            QVERIFY(!well->grab().toImage().isNull());
+            // Le repère : un clic sur l'image centre l'aperçu
+            pane->setZoom(1);
+            const auto global = [&](QPointF doc) { return canvas->mapToGlobal(canvas->fromDoc(doc).toPoint()); };
+            imagepick::dragAt(dlg, global({1000, 400}), global({1000, 400}));
+            QVERIFY(QLineF(pane->center(), QPointF(1000, 400)).length() < 1.5 / viewZoom);
+            QCOMPARE(canvas->zoom(), viewZoom);
+            if (const auto dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty()) dlg->grab().save(dir + "/apercu-flou-gaussien.png");
+            seen = true;
+        });
+        w.command(QStringLiteral("filter.blur.gaussianBlur"))->trigger();
+        QVERIFY(seen);
+        QCOMPARE(s->render(), before);
+        // Un réglage d'image garde le seul aperçu sur l'image
+        seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            seen = !dlg->findChild<FilterPane*>();
+            dlg->reject();
+        });
+        w.command(QStringLiteral("image.adjustments.levels"))->trigger();
+        QVERIFY(seen);
+    }
+
     // Fermer la boîte n'attend pas un aperçu qui lit toute l'image ; un réglage changé abandonne l'ancien calcul
     void galleryPreviewCancel()
     {
@@ -43559,7 +43667,7 @@ private slots:
             if (const QString dir = qEnvironmentVariable("IMAGINE_CAPTURES"); !dir.isEmpty())
                 dlg->grab().save(dir + QStringLiteral("/flou-distance.png"));
             source->setCurrentIndex(0);
-            QCOMPARE(pick->cursor().shape(), Qt::ArrowCursor);
+            QCOMPARE(pick->cursor().shape(), Qt::BitmapCursor); // le repère de l'aperçu
             QVERIFY(!focal->isEnabled());
         });
         w.command(QStringLiteral("filter.blur.lensBlur"))->trigger();
@@ -43967,7 +44075,7 @@ private slots:
             amount->setValue(10);
             dlg->findChild<QSpinBox*>("denoiseKeep0")->setValue(0);
             QTRY_VERIFY(s->render() != before);
-            auto* view = dlg->findChild<QWidget*>("denoiseDetail");
+            auto* view = dlg->findChild<QWidget*>("filterPane");
             QVERIFY(view && view->isVisible());
             const auto image = view->grab().toImage();
             QCOMPARE(image.pixelColor(qRound((image.width() - 60) / 2.) + 30, qRound((image.height() - 42) / 2.) + 21), s->render().pixelColor(30, 21));

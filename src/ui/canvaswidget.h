@@ -327,6 +327,15 @@ public:
         bool smooth = false; // interpolation (sinon pixels nets : 100 % et forts grossissements)
     };
     Frame frame(const QRect& exposed);
+    // Une autre image montrée aux couleurs de cette vue (aperçu d'une boîte de filtre, case Aperçu tenue)
+    struct OtherPicture {
+        img::Document document;
+        img::Pyramid tiles;
+    };
+    std::unique_ptr<OtherPicture> otherPicture(img::Document document);
+    // L'image du document (ou other), damier compris, à un autre cadrage que celui de la vue ; origin et scale en pixels
+    // logiques du peintre. Les tuiles composées servent aux deux.
+    void paintPictureAt(QPainter& p, QPointF origin, double scale, const QRect& shown, OtherPicture* other = nullptr);
     // Fond autour de l'image : gris, ou noir en mode plein écran (comme Photoshop)
     bool hasArtboardPasteboard() const;
     QColor pasteboard() const { return pasteboard_; }
@@ -1065,6 +1074,7 @@ private:
     bool aspectCorrection_ = true;
     bool viewFlipped_ = false;
     void refreshDisplay(bool force = false);
+    void setTilesFilter(img::Pyramid& tiles) const; // les couleurs de la vue
     img::ClippingPreview clippingPreview_ = img::ClippingPreview::None;
     img::ViewColor viewColor_, shownView_; // shown… : ce que l'affichage applique
     img::DocumentColor shownColor_;

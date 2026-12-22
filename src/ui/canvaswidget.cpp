@@ -470,11 +470,7 @@ void CanvasWidget::setViewColor(const img::ViewColor& v)
 void CanvasWidget::refreshDisplay(bool force)
 {
     if (clippingPreview_ != img::ClippingPreview::None) {
-        if (force) {
-            pyramid_.setDisplayFilter({}, [mode = clippingPreview_](const img::Document& doc, img::Rect r, uint8_t* out, std::ptrdiff_t stride) {
-                img::compositeClipping(doc, mode, r, out, stride);
-            });
-        }
+        if (force) setTilesFilter(pyramid_);
         return;
     }
     const img::DocumentColor& c = session_->doc().color;
@@ -494,14 +490,26 @@ void CanvasWidget::refreshDisplay(bool force)
     displayedKey_ = 0;
     if (!force && !was && !filtered_) return;
     filter_ = std::move(f);
+    setTilesFilter(pyramid_);
+}
+
+void CanvasWidget::setTilesFilter(img::Pyramid& tiles) const
+{
+    if (clippingPreview_ != img::ClippingPreview::None) {
+        tiles.setDisplayFilter({}, [mode = clippingPreview_](const img::Document& doc, img::Rect r, uint8_t* out, std::ptrdiff_t stride) {
+            img::compositeClipping(doc, mode, r, out, stride);
+        });
+        return;
+    }
+    const img::DocumentColor& c = session_->doc().color;
     if (c.format.sample != img::SampleType::F32 || viewColor_.hdr.identity()) {
-        pyramid_.setDisplayFilter(filter_);
+        tiles.setDisplayFilter(filter_);
         return;
     }
     // Aperçu 32 bits : l'exposition se règle sur les valeurs exactes, où les tons dépassent 1
     img::ViewColor plain = viewColor_;
     plain.hdr = {};
-    pyramid_.setDisplayFilter(img::displayFilter(c, plain), [hdr = viewColor_.hdr](const img::Document& d, img::Rect r, uint8_t* out, std::ptrdiff_t stride) {
+    tiles.setDisplayFilter(img::displayFilter(c, plain), [hdr = viewColor_.hdr](const img::Document& d, img::Rect r, uint8_t* out, std::ptrdiff_t stride) {
         img::compositeExposed(d, hdr, r, out, stride);
     });
 }
@@ -769,6 +777,37 @@ void CanvasWidget::paintPicture(QPainter& p, const Frame& f, const QRect& shown)
         p.fillRect(visible, checkerBrush());
         paintTiles(p, f);
     }
+}
+
+std::unique_ptr<CanvasWidget::OtherPicture> CanvasWidget::otherPicture(img::Document document)
+{
+    refreshDisplay();
+    auto other = std::make_unique<OtherPicture>();
+    other->document = std::move(document);
+    other->tiles.reset(other->document.width(), other->document.height());
+    other->tiles.setSampled(pixelArt_);
+    if (filtered_ || clippingPreview_ != img::ClippingPreview::None) setTilesFilter(other->tiles);
+    return other;
+}
+
+void CanvasWidget::paintPictureAt(QPainter& p, QPointF origin, double scale, const QRect& shown, OtherPicture* other)
+{
+    const img::Document& doc = other ? other->document : displayDocument();
+    refreshDisplay();
+    img::Pyramid& tiles = other ? other->tiles : pyramid_;
+    const double ratio = p.device()->devicePixelRatioF();
+    const int level = tiles.levelFor(scale * ratio);
+    const double levelScale = scale * (1 << level), exact = levelScale * ratio;
+    Frame f;
+    f.document = QRectF(origin, QSizeF(doc.width() * scale, doc.height() * scale));
+    f.smooth = !pixelArt_ && !(std::abs(exact - 1) < 1e-6 || exact >= 2);
+    const QRectF visible = f.document.intersected(shown);
+    if (visible.isEmpty()) return;
+    appendTiles(f, tiles, doc, level, levelScale, origin, visible);
+    p.save();
+    p.setClipRect(visible, Qt::IntersectClip);
+    paintPicture(p, f, shown);
+    p.restore();
 }
 
 void CanvasWidget::paintEvent(QPaintEvent* e)

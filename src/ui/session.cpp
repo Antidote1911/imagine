@@ -7605,6 +7605,26 @@ void Session::previewFilter(const Filter& filter)
     preview_->shown = changed;
 }
 
+img::Document Session::documentBeforePreview()
+{
+    if (smartPreview_) {
+        img::Document d = doc_;
+        img::Layer& l = d.layer(d.active());
+        l.smart = smartPreview_->smart;
+        l.pixels = smartPreview_->pixels;
+        l.x = smartPreview_->x;
+        l.y = smartPreview_->y;
+        return d;
+    }
+    img::Plane* target = preview_ ? paintTarget() : nullptr;
+    if (!target) return doc_;
+    // Tuiles partagées : l'échange ne copie rien
+    std::swap(target->pixels, preview_->pixels);
+    img::Document d = doc_;
+    std::swap(target->pixels, preview_->pixels);
+    return d;
+}
+
 void Session::beginFlatPreview()
 {
     flatSaved_ = doc_;

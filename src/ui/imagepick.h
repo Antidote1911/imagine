@@ -3,6 +3,7 @@
 // les clics (une fenêtre surgissante n'est pas bloquée par la boîte qui l'ouvre).
 #pragma once
 
+#include <QCursor>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -26,6 +27,7 @@ struct Source {
 };
 void setSource(QObject* owner, Source s); // jusqu'à la destruction de owner ; la fenêtre précédente reprend alors la main
 int sampleSize();
+QWidget* view(); // la vue de l'image active, ou nullptr
 
 // Les touches du clic suivent celui-ci, même si la prise de focus d'une fenêtre a changé le clavier.
 using Pick = std::function<void(QPoint, Qt::KeyboardModifiers)>;
@@ -46,7 +48,7 @@ struct Drag {
     std::function<void(QPointF, Qt::KeyboardModifiers)> press;
     std::function<void(QPointF)> move, release;
     std::function<void(QPainter&)> paint = {}; // poignées en coordonnées de la vue
-    std::function<Qt::CursorShape(QPointF)> cursor = {};
+    std::function<QCursor(QPointF)> cursor = {};
 };
 QWidget* attachDrag(QWidget* dialog, Drag d);
 void placeBeside(QWidget* dialog, QWidget* view);

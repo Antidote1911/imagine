@@ -848,6 +848,7 @@ public:
     void beginFlatPreview();
     void endFlatPreview(bool keep);
     bool endPreview(bool keep, const QString& label, bool layerCopy = false);
+    img::Document documentBeforePreview(); // le document sans l'aperçu du filtre ou du réglage
     bool previewing() const { return preview_.has_value() || smartPreview_.has_value(); }
 
     // Filtres dynamiques (Photoshop) : sur un objet dynamique, un filtre du menu Filtre s'ajoute à ses filtres
