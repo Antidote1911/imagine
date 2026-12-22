@@ -2860,8 +2860,9 @@ QWidget* OptionsBar::transformPage()
         b->setCheckable(true);
         b->setFixedSize(8, 8);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid palette(mid); padding: 0; margin: 0; min-width: 0; min-height: 0; border-radius: 0; background: transparent; }"
-                                        "QToolButton:checked { background: palette(text); border-color: palette(text); }"));
+        b->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid #8c8c8c; padding: 0; margin: 0; min-width: 0; min-height: 0; border-radius: 0; background: transparent; }"
+                                        "QToolButton:checked { background: palette(text); border-color: palette(text); }"
+                                        "QToolButton:disabled { border-color: #5c5c5c; }"));
         referenceAnchors_->addButton(b, i);
         places->addWidget(b, i / 3, i % 3);
     }
