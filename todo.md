@@ -5859,7 +5859,7 @@ Dans les autres cas, la première est la table composite.
 - Les commandes de zoom s’enregistrent, comme dans PhotoCraft. Un changement de mode joué par une action ne pose plus de question.
 - Une étape s’écrit en évènement Photoshop si elle se relit à l’identique ; sinon elle reste propre à Imagine et le panneau la
   signale. Aucun évènement n’a été vérifié dans Photoshop.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent, avec la série 183 (703 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent, avec la série 183 (703 essais). Vérification mémoire faite avec la série 184.
 
 **Série 183.** Changements de PhotoCraft jusqu’à `f304dd26bf` : formes, transformations, texte, menus et fichiers.
 
@@ -5885,7 +5885,7 @@ Dans les autres cas, la première est la table composite.
 - Vue d’ensemble de la Main avec `H` (#18847) : elle manquait entièrement. Clic sur un coin avec Déplacement (#25468). Curseur de
   sélection déplaçable, Baguette magique hors du document (#12572).
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (706 essais). Vue d’ensemble contrôlée dans le logiciel sous X11.
-  Vérification mémoire à faire.
+  Vérification mémoire des séries 182 à 184 : aucune erreur, aucun échec.
 
 ### PSD et PSB, ce qui reste
 
