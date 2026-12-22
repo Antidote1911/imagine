@@ -17369,6 +17369,56 @@ static void testLayerStyleMeasures()
         jit.jitter = 0;
         CHECK(render(make(jit)) == spread);
     }
+    // Un dégradé rouge qui s'efface par son opacité est le même à toute variation, dehors comme dedans ; pour la lueur
+    // interne, les cas que PhotoCraft n'a pas mesurés ignorent la variation et le centre garde le dernier arrêt (#14925)
+    for (const FxKind kind : {FxKind::OuterGlow, FxKind::InnerGlow}) {
+        Effect g = defaultEffect(kind);
+        g.blend = BlendMode::Normal;
+        g.opacity = 1;
+        g.size = 10;
+        g.fill = FxFill::Gradient;
+        g.gradient.stops = {{0.f, {1, 0, 0}}, {1.f, {1, 0, 0}}};
+        g.gradient.opacity = {{0.f, 1.f}, {1.f, 0.f}};
+        const auto at0 = render(make(g));
+        g.jitter = 1;
+        CHECK(render(make(g)) == at0);
+        // Lissage : l'opacité suit la même courbe que les couleurs, comme sur un calque de dégradé
+        g.jitter = 0;
+        g.gradient.smoothness = 1;
+        const auto smooth = render(make(g));
+        CHECK(smooth != at0);
+        Effect baked = g;
+        baked.gradient.opacity = bakeGradientOpacity(g.gradient.opacity, {}, 1, g.gradient.method);
+        baked.gradient.smoothness = 0;
+        CHECK(render(make(baked)) == smooth);
+        if (kind == FxKind::OuterGlow) continue;
+        // Un bout transparent montre l'orange du calque, le bout opaque le couvre
+        CHECK(at(at0, 200, 150) == 255 && at(at0, 200, 150, 1) == 128 && at(at0, 200, 150, 2) == 0 && at(at0, 200, 75, 1) < 30);
+        g.gradient.smoothness = 0;
+        g.gradient.opacity.clear();
+        g.gradient.stops[1].second = {0, 0, 1};
+        const auto plain = render(make(g));
+        g.jitter = 1;
+        const auto moved = render(make(g));
+        int changed = 0;
+        for (int x = 110; x < 290; ++x) {
+            changed += at(moved, x, 75) != at(plain, x, 75);
+            CHECK(at(moved, x, 150) == at(plain, x, 150) && at(moved, x, 150, 2) == 255);
+        }
+        CHECK(changed >= 60);
+        for (int k = 0; k < 6; ++k) {
+            Effect u = g;
+            if (k == 0) u.blend = BlendMode::Screen;
+            else if (k == 1) u.spread = 0.2f;
+            else if (k == 2) u.noise = 0.2f;
+            else if (k == 3) u.contour = builtinContours()[1];
+            else if (k == 4) u.precise = true;
+            else u.center = true;
+            const auto got = render(make(u));
+            u.jitter = 0;
+            CHECK(render(make(u)) == got);
+        }
+    }
     // Opacité de fond à 50 % : aucune ombre sous le calque, comme sans ombre
     {
         Document d = make(defaultEffect(FxKind::DropShadow)), bare = make(defaultEffect(FxKind::DropShadow));

@@ -1088,12 +1088,14 @@ void paintGlow(Buf& dst, const Map& m, const Effect& g, Rect frame, const Patter
     const EffectRamp ramp(g.gradient);
     paint(dst, strength,
           [&](size_t i) {
-              float t = 1 - std::clamp(m.v[i], 0.f, 1.f);
+              const float t = 1 - std::clamp(m.v[i], 0.f, 1.f);
+              Px c = ramp.at(t);
               if (jitter > 0 && t < 1) { // axes échangés : le grain ne suit pas celui de Fondu
                   const float n = dissolveNoise(dst.rect.y + static_cast<int>(i) / w, dst.rect.x + static_cast<int>(i) % w);
-                  t = std::clamp(t + jitter * (2 * n - 1), 0.f, 1.f);
+                  const Px moved = ramp.at(std::clamp(t + jitter * (2 * n - 1), 0.f, 1.f));
+                  c = {moved[0], moved[1], moved[2], c[3]}; // les couleurs se dispersent, l'opacité reste (#14949)
               }
-              return ramp.at(t);
+              return c;
           },
           g.blend, g.opacity);
 }
@@ -1418,7 +1420,9 @@ std::shared_ptr<const EffectMaps> computeEffectMaps(const LayerStyle& style, con
         }
         Effect c = e;
         c.gradient.stops = bakeGradientColors(g.stops, g.midpoints, g.smoothness, g.method);
+        c.gradient.opacity = bakeGradientOpacity(g.opacity, g.opacityMidpoints, g.smoothness, g.method);
         c.gradient.midpoints.clear();
+        c.gradient.opacityMidpoints.clear();
         c.gradient.smoothness = 0;
         c.gradient.method = GradientMethod::Classic;
         M->effects.push_back(std::move(c));
