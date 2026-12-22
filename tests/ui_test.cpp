@@ -56139,6 +56139,129 @@ private slots:
         QTRY_VERIFY(!w.command(QStringLiteral("edit.findAndReplaceText"))->isEnabled());
     }
 
+    // Rechercher et remplacer : occurrence surlignée, calques masqués et verrouillés, texte en cours de saisie
+    void findReplaceWarnings()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(300, 200, true);
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        const auto add = [&](const char* text, double y) {
+            img::TextContent t;
+            t.text = text;
+            t.m[4] = 20;
+            t.m[5] = y;
+            const int i = s->newTextLayer(t);
+            s->renameLayer(i, QString::fromLatin1(text).section(QLatin1Char(' '), 0, 0));
+            return i;
+        };
+        const int low = add("Bas chat chat", 60), hidden = add("Cache chat", 100), locked = add("Fixe chat", 130), high = add("Haut chat", 160);
+        s->doc().layer(hidden).visible = false;
+        s->doc().layer(locked).locks |= img::LockAll;
+        s->commit(QStringLiteral("Textes"));
+        s->setActiveLayer(low);
+        s->toggleLayerSelected(high);
+        const int states = s->history().count(), active = s->doc().active();
+        const auto text = [&](int i) { return QString::fromStdString(s->doc().layer(i).text->text); };
+        QStringList asked;
+        const auto answer = [&](const QString& button) {
+            QTimer::singleShot(0, &w, [&asked, button] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box || box->objectName() != QLatin1String("findReplaceSkip")) return;
+                asked << box->text();
+                for (QAbstractButton* b : box->buttons())
+                    if (b->text() == button) return b->click();
+            });
+        };
+        const auto fill = [](FindReplaceDialog& dlg) {
+            dlg.findChild<QLineEdit*>(QStringLiteral("findWhat"))->setText(QStringLiteral("chat"));
+            dlg.findChild<QLineEdit*>(QStringLiteral("changeTo"))->setText(QStringLiteral("chien"));
+        };
+        {
+            FindReplaceDialog dlg(&w, s, canvas);
+            fill(dlg);
+            // La boîte part du calque actif et fait le tour une fois
+            QVERIFY(dlg.findNext());
+            QCOMPARE(dlg.foundLayer(), high);
+            QVERIFY(canvas->textMatch() && canvas->textMatch()->layer == s->doc().layer(high).uid);
+            QCOMPARE(canvas->textMatch()->start, 5);
+            const QImage with = canvas->grab().toImage();
+            canvas->showTextMatch({});
+            QVERIFY(canvas->grab().toImage() != with); // surlignée dans l'image
+            QVERIFY(dlg.findNext() && dlg.findNext());
+            QCOMPARE(dlg.foundLayer(), low);
+            QVERIFY(dlg.replace());
+            QVERIFY(!canvas->textMatch());
+            // Le calque masqué demande d'abord, puis le verrouillé ; Annuler ferme la boîte et reprend le remplacement
+            QCOMPARE(text(low), QStringLiteral("Bas chat chien"));
+            answer(QStringLiteral("Passer"));
+            QTimer::singleShot(50, &w, [&] { answer(QStringLiteral("Annuler")); });
+            QTimer::singleShot(100, &w, [&] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->reject();
+            });
+            QVERIFY(!dlg.findNext());
+            QCOMPARE(asked.size(), 2);
+            QVERIFY(asked[0].contains(QStringLiteral("« Cache » est masqué")) && asked[1].contains(QStringLiteral("« Fixe » est verrouillé")));
+            QCOMPARE(text(low), QStringLiteral("Bas chat chat"));
+            QCOMPARE(s->history().count(), states);
+            QCOMPARE(s->doc().active(), active); // les calques choisis à l'ouverture
+            QVERIFY(s->doc().isSelected(low) && s->doc().isSelected(high));
+            QVERIFY(!dlg.findNext());
+        }
+        {
+            // Tout remplacer : les deux questions, puis les calques libres
+            asked.clear();
+            FindReplaceDialog dlg(&w, s, canvas);
+            fill(dlg);
+            answer(QStringLiteral("Tout passer"));
+            QTimer::singleShot(50, &w, [&] { answer(QStringLiteral("Tout passer")); });
+            QCOMPARE(dlg.replaceAll(), 3);
+            QCOMPARE(asked.size(), 2);
+            QCOMPARE(text(hidden), QStringLiteral("Cache chat"));
+            QCOMPARE(text(locked), QStringLiteral("Fixe chat"));
+            QCOMPARE(s->history().count(), states + 1);
+            s->undo();
+        }
+
+        // Pendant la saisie : ce texte seul, depuis le point d'insertion ; la commande garde la saisie ouverte
+        w.setTool(Tool::Type);
+        QVERIFY(canvas->editTextLayer(low));
+        canvas->setTextSelection(5, 5);
+        bool ran = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<FindReplaceDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([dlg] { dlg->reject(); });
+            fill(*dlg);
+            QVERIFY(canvas->isEditingText());
+            QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("findAllLayers"))->isEnabled());
+            QVERIFY(dlg->findNext());
+            QCOMPARE(canvas->textSelection(), std::pair(9, 13)); // la deuxième : la première est avant le curseur
+            QVERIFY(dlg->replace());
+            QCOMPARE(canvas->editedText(), QStringLiteral("Bas chat chien"));
+            QCOMPARE(canvas->textSelection(), std::pair(14, 14));
+            QVERIFY(!dlg->findNext()); // sans revenir au début
+            dlg->findChild<QCheckBox*>(QStringLiteral("findForward"))->setChecked(false);
+            QVERIFY(dlg->findNext());
+            QCOMPARE(canvas->textSelection(), std::pair(4, 8));
+            QCOMPARE(dlg->replaceAll(), 1);
+            QCOMPARE(canvas->editedText(), QStringLiteral("Bas chien chien"));
+            ran = true;
+        });
+        w.command(QStringLiteral("edit.findAndReplaceText"))->trigger();
+        QVERIFY(ran);
+        QVERIFY(canvas->isEditingText());
+        QCOMPARE(s->history().count(), states + 1); // celui que l'on peut rétablir : rien de validé
+        canvas->textUndo();
+        QCOMPARE(canvas->editedText(), QStringLiteral("Bas chat chien"));
+        canvas->commitText();
+        QCOMPARE(text(low), QStringLiteral("Bas chat chien"));
+        s->setUnsaved(false);
+    }
+
     void copyCss()
     {
         MainWindow w;

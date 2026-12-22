@@ -7114,6 +7114,34 @@ or drop a file in the window.</translation>
         <source>Rechercher et remplacer</source>
         <translation>Find and Replace</translation>
     </message>
+    <message>
+        <source>Imagine</source>
+        <translation>Imagine</translation>
+    </message>
+    <message>
+        <source>Le calque de texte « %1 » est masqué : la recherche ne peut pas s&apos;y faire. Passer ce calque masqué et poursuivre la recherche ?</source>
+        <translation>The text layer “%1” is hidden and cannot be searched. Skip hidden layer and continue searching?</translation>
+    </message>
+    <message>
+        <source>Le calque de texte « %1 » est verrouillé : la recherche ne peut pas s&apos;y faire. Passer ce calque verrouillé et poursuivre la recherche ?</source>
+        <translation>The text layer “%1” is locked and cannot be searched. Skip locked layer and continue searching?</translation>
+    </message>
+    <message>
+        <source>Passer</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Annuler</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Tout passer</source>
+        <translation>Skip All</translation>
+    </message>
+    <message>
+        <source>Ne plus afficher</source>
+        <translation>Don&apos;t show again</translation>
+    </message>
 </context>
 <context>
     <name>GlyphAlternatesFlyout</name>

@@ -174,6 +174,17 @@ public:
     const img::TextContent* editedContent() const { return text_ ? &text_->t : nullptr; }
     std::pair<size_t, size_t> editedRange() const { return textBytes(); }
     std::pair<int, int> textSelection() const { return text_ ? std::pair{text_->anchor, text_->caret} : std::pair{0, 0}; }
+    // L'occurrence trouvée par Rechercher et remplacer, surlignée dans son calque comme un texte sélectionné
+    struct TextMatch {
+        uint64_t layer = 0;
+        int start = 0, end = 0;
+    };
+    void showTextMatch(std::optional<TextMatch> match)
+    {
+        textMatch_ = match;
+        update();
+    }
+    const std::optional<TextMatch>& textMatch() const { return textMatch_; }
     // Sélectionne [anchor, caret[ du texte en cours (Édition › Orthographe montre le mot ainsi)
     void setTextSelection(int anchor, int caret)
     {
@@ -1385,6 +1396,9 @@ private:
 
     TransformState transformStart_;      // valeurs au début du glissement
     int transformPart_ = TransformMove;
+    bool moveResumes_ = false; // le glisser reprend les pixels qui flottent
+    std::optional<TextMatch> textMatch_;
+    QPointF pivotGrab_; // du point de référence à l'appui qui l'a saisi, en pixels du document
     TransformMode transformMode_ = TransformMode::Free;
 
     // Contour de la sélection

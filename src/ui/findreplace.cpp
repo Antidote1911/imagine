@@ -1,5 +1,6 @@
 #include "findreplace.h"
 
+#include "canvaswidget.h"
 #include "core/document.h"
 #include "core/textlayer.h"
 #include "session.h"
@@ -12,7 +13,10 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 
@@ -67,12 +71,15 @@ QList<QPair<int, int>> findTextMatches(const QString& text, const QString& find,
     return out;
 }
 
-FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session) : QDialog(parent), session_(session)
+FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session, CanvasWidget* canvas)
+    : QDialog(parent), session_(session), canvas_(canvas)
 {
     setWindowTitle(tr("Rechercher et remplacer du texte"));
     const img::Document& doc = session->doc();
     for (int i = 0; i < doc.layerCount(); ++i)
         if (doc.isSelected(i)) scope_.append(i);
+    active_ = doc.activeOrNone();
+    editing_ = canvas_ && canvas_->isEditingText();
     auto* main = new QHBoxLayout(this);
     auto* left = new QVBoxLayout;
     auto* form = new QFormLayout;
@@ -91,7 +98,8 @@ FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session) : QDialo
         c->setChecked(on);
         return c;
     };
-    all_ = check(tr("Rechercher dans tous les calques"), QStringLiteral("findAllLayers"), true);
+    all_ = check(tr("Rechercher dans tous les calques"), QStringLiteral("findAllLayers"), !editing_);
+    all_->setEnabled(!editing_);
     forward_ = check(tr("Vers l'avant"), QStringLiteral("findForward"), true);
     case_ = check(tr("Respecter la casse"), QStringLiteral("findCase"), false);
     whole_ = check(tr("Mot entier"), QStringLiteral("findWhole"), false);
@@ -127,11 +135,16 @@ FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session) : QDialo
     for (QPushButton* b : {next, one, all, both}) b->setEnabled(false);
     connect(find_, &QLineEdit::textChanged, this, [=, this](const QString& t) {
         for (QPushButton* b : {next, all}) b->setEnabled(!t.isEmpty());
-        layer_ = -1;
+        endRound();
         one->setEnabled(false);
         both->setEnabled(false);
     });
-    for (QCheckBox* c : {all_, forward_, case_, whole_, accents_}) connect(c, &QCheckBox::toggled, this, [this] { layer_ = -1; });
+    for (QCheckBox* c : {all_, forward_, case_, whole_, accents_})
+        connect(c, &QCheckBox::toggled, this, [=, this] { // une autre recherche
+            endRound();
+            one->setEnabled(false);
+            both->setEnabled(false);
+        });
     connect(done, &QPushButton::clicked, this, &QDialog::accept);
     const auto found = [=, this](bool ok) {
         one->setEnabled(ok);
@@ -145,48 +158,133 @@ FindReplaceDialog::FindReplaceDialog(QWidget* parent, Session* session) : QDialo
     connect(both, &QPushButton::clicked, this, [=, this] { found(replaceFind()); });
     connect(all, &QPushButton::clicked, this, [=, this] {
         const int n = replaceAll();
+        if (closed_) return;
         found(false);
         QMessageBox::information(this, windowTitle(), n ? tr("Recherche terminée. %n remplacement(s) effectué(s).", nullptr, n) : tr("Recherche terminée."));
     });
 }
 
-QList<int> FindReplaceDialog::layers() const
+QList<FindReplaceDialog::Candidate> FindReplaceDialog::layers() const
 {
     const img::Document& doc = session_->doc();
-    QList<int> out;
+    QList<Candidate> out;
     for (int i = 0; i < doc.layerCount(); ++i) {
         const img::Layer& l = doc.layer(i);
-        if (!l.text || !doc.shown(i) || (l.allLocks() & img::LockAll)) continue; // masqué ou entièrement verrouillé : sauté
-        if (!all_->isChecked() && !scope_.contains(i)) continue;
-        out.append(i);
+        if (!l.text || (!all_->isChecked() && !scope_.contains(i))) continue;
+        out.append({i, !doc.shown(i) ? Pass::Hidden : l.allLocks() & img::LockAll ? Pass::Locked : Pass::None});
     }
     if (!forward_->isChecked()) std::reverse(out.begin(), out.end());
     return out;
 }
 
+QList<QPair<int, int>> FindReplaceDialog::matches(const QString& text) const
+{
+    return findTextMatches(text, find_->text(), case_->isChecked(), whole_->isChecked(), accents_->isChecked());
+}
+
 QList<QPair<int, int>> FindReplaceDialog::matches(int layer) const
 {
-    const img::Layer& l = session_->doc().layer(layer);
-    return findTextMatches(QString::fromStdString(l.text->text), find_->text(), case_->isChecked(), whole_->isChecked(), accents_->isChecked());
+    return matches(QString::fromStdString(session_->doc().layer(layer).text->text));
+}
+
+bool FindReplaceDialog::passes(const Candidate& c)
+{
+    const bool hidden = c.blocked == Pass::Hidden;
+    const QString key = hidden ? QStringLiteral("findReplace/skipHidden") : QStringLiteral("findReplace/skipLocked");
+    if (skipAll_.contains(int(c.blocked)) || QSettings().value(key).toBool()) return true;
+    const QString name = QString::fromStdString(session_->doc().layer(c.layer).name);
+    QMessageBox box(QMessageBox::Warning, tr("Imagine"),
+                    hidden ? tr("Le calque de texte « %1 » est masqué : la recherche ne peut pas s'y faire. Passer ce calque masqué et poursuivre la recherche ?").arg(name)
+                           : tr("Le calque de texte « %1 » est verrouillé : la recherche ne peut pas s'y faire. Passer ce calque verrouillé et poursuivre la recherche ?").arg(name),
+                    QMessageBox::NoButton, isVisible() ? this : parentWidget());
+    box.setObjectName(QStringLiteral("findReplaceSkip"));
+    QPushButton* skip = box.addButton(tr("Passer"), QMessageBox::AcceptRole);
+    QPushButton* cancel = box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+    QPushButton* skipAll = box.addButton(tr("Tout passer"), QMessageBox::ActionRole);
+    box.setDefaultButton(skip);
+    auto* never = new QCheckBox(tr("Ne plus afficher"));
+    box.setCheckBox(never);
+    box.exec();
+    if (!box.clickedButton() || box.clickedButton() == cancel) {
+        // Annuler reprend les remplacements de la boîte, si rien ne les a suivis
+        show(-1);
+        const auto& history = session_->history();
+        if (committed_ && !history.canRedo() && history.stateId(history.index()) == state_) session_->deleteHistoryFrom(history.index());
+        committed_ = false;
+        done(QDialog::Rejected);
+        return false;
+    }
+    if (never->isChecked()) QSettings().setValue(key, true);
+    if (box.clickedButton() == skipAll || never->isChecked()) skipAll_.append(int(c.blocked));
+    return true;
+}
+
+void FindReplaceDialog::show(int layer)
+{
+    if (!canvas_ || editing_) return;
+    if (layer < 0) canvas_->showTextMatch({});
+    else canvas_->showTextMatch(CanvasWidget::TextMatch{session_->doc().layer(layer).uid, start_, end_});
+}
+
+void FindReplaceDialog::endRound()
+{
+    layer_ = origin_ = -1;
+    found_ = false;
+    skipAll_.clear();
+    show(-1);
+}
+
+// Pendant la saisie : depuis le point d'insertion ou la sélection, jusqu'au bout du texte
+bool FindReplaceDialog::findInEdit(int from, int to)
+{
+    const auto m = matches(canvas_->editedText());
+    const QPair<int, int>* hit = nullptr;
+    if (forward_->isChecked()) {
+        for (auto it = m.begin(); it != m.end() && !hit; ++it)
+            if (it->first >= to) hit = &*it;
+    } else {
+        for (auto it = m.rbegin(); it != m.rend() && !hit; ++it)
+            if (it->second <= from) hit = &*it;
+    }
+    found_ = hit;
+    if (hit) {
+        start_ = hit->first, end_ = hit->second;
+        canvas_->setTextSelection(start_, end_);
+    }
+    status_->setText(hit ? QString() : tr("Recherche terminée."));
+    return found_;
 }
 
 bool FindReplaceDialog::findNext()
 {
-    const QList<int> list = layers();
-    if (list.isEmpty() || find_->text().isEmpty()) return false;
+    if (find_->text().isEmpty() || closed_) return false;
+    if (editing_) {
+        const auto [anchor, caret] = canvas_->textSelection();
+        return findInEdit(std::min(anchor, caret), std::max(anchor, caret));
+    }
+    const QList<Candidate> list = layers();
     const bool forward = forward_->isChecked();
-    // Départ : le calque de l'occurrence trouvée, sinon le calque actif (ou le premier calque de texte après lui)
+    // Départ : le calque de l'occurrence trouvée, sinon le calque actif (ou le premier calque de texte après lui) ; avec
+    // plusieurs calques choisis, le premier d'entre eux
     int start = 0;
-    const int from = layer_ >= 0 ? layer_ : session_->doc().active();
-    if (const int k = int(list.indexOf(from)); k >= 0) start = k;
-    else
+    const int from = layer_ >= 0 ? layer_ : !all_->isChecked() && scope_.size() > 1 ? -1 : session_->doc().activeOrNone();
+    if (from >= 0)
         for (int k = 0; k < list.size(); ++k)
-            if (forward ? list[k] > from : list[k] < from) {
+            if (forward ? list[k].layer >= from : list[k].layer <= from) {
                 start = k;
                 break;
             }
-    for (int step = 0; step <= list.size(); ++step) {
-        const int layer = list[(start + step) % list.size()];
+    bool searched = false;
+    for (int step = 0; step < list.size(); ++step) {
+        const Candidate c = list[(start + step) % list.size()];
+        if (c.blocked != Pass::None) {
+            if (!passes(c)) return false;
+            continue;
+        }
+        const int layer = c.layer;
+        if (origin_ < 0) origin_ = layer;
+        else if (searched && layer == origin_) break; // le parcours a fait le tour
+        searched = true;
         const QList<QPair<int, int>> m = matches(layer);
         const bool same = step == 0 && layer == layer_;
         const QPair<int, int>* hit = nullptr;
@@ -205,18 +303,28 @@ bool FindReplaceDialog::findNext()
         }
         if (hit) {
             layer_ = layer, start_ = hit->first, end_ = hit->second;
+            found_ = true;
             if (session_->doc().activeOrNone() != layer) session_->setActiveLayer(layer);
+            show(layer);
             status_->setText(tr("Trouvé dans « %1 ».").arg(QString::fromStdString(session_->doc().layer(layer).name)));
             return true;
         }
     }
-    layer_ = -1;
+    endRound();
     status_->setText(tr("Recherche terminée."));
     return false;
 }
 
 bool FindReplaceDialog::replaceIn(int layer, const QList<QPair<int, int>>& ranges)
 {
+    if (editing_) {
+        // Chaque remplacement est un pas de la saisie, depuis la fin
+        for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
+            canvas_->setTextSelection(it->first, it->second);
+            canvas_->pasteText(change_->text());
+        }
+        return true;
+    }
     // Chaque remplacement prend le style du premier caractère remplacé ; depuis la fin, les places restent justes
     img::TextContent t = *session_->doc().layer(layer).text;
     const QString text = QString::fromStdString(t.text);
@@ -227,45 +335,78 @@ bool FindReplaceDialog::replaceIn(int layer, const QList<QPair<int, int>>& range
     if (committed_) session_->amendLast();
     else session_->commit(tr("Rechercher et remplacer"));
     committed_ = true;
+    state_ = session_->history().stateId(session_->history().index());
     return true;
 }
 
 bool FindReplaceDialog::replace()
 {
-    if (layer_ < 0) return false;
+    if (!found_) return false;
     // L'occurrence doit être toujours là
-    if (!matches(layer_).contains(QPair<int, int>{start_, end_})) return false;
-    const QPair<int, int> found{start_, end_};
+    if (!(editing_ ? matches(canvas_->editedText()) : matches(layer_)).contains(QPair<int, int>{start_, end_})) return false;
+    const QPair<int, int> replaced{start_, end_};
     end_ = start_ + int(change_->text().size());
     if (!forward_->isChecked()) end_ = start_; // vers l'arrière : on repart du début du remplacement
-    return replaceIn(layer_, {found});
+    found_ = false;
+    show(-1);
+    return replaceIn(layer_, {replaced});
 }
 
 bool FindReplaceDialog::replaceFind()
 {
-    replace();
-    return findNext();
+    const bool replaced = replace();
+    // La saisie garde son point d'insertion après le remplacement ; la recherche, elle, repart du bon côté
+    return editing_ && replaced ? findInEdit(start_, end_) : findNext();
 }
 
 int FindReplaceDialog::replaceAll()
 {
+    if (find_->text().isEmpty() || closed_) return 0;
+    if (editing_) {
+        const auto [anchor, caret] = canvas_->textSelection();
+        const auto m = matches(canvas_->editedText());
+        if (!m.isEmpty()) replaceIn(-1, m);
+        canvas_->setTextSelection(anchor, caret);
+        found_ = false;
+        status_->setText(tr("Recherche terminée."));
+        return int(m.size());
+    }
     int count = 0;
-    QList<int> list = layers();
-    std::sort(list.begin(), list.end());
-    for (int layer : list) {
-        const QList<QPair<int, int>> m = matches(layer);
+    QList<Candidate> list = layers();
+    std::ranges::sort(list, {}, &Candidate::layer);
+    // Les questions d'abord : Annuler ne laisse rien de fait
+    for (const Candidate& c : list)
+        if (c.blocked != Pass::None && !passes(c)) return 0;
+    for (const Candidate& c : list) {
+        if (c.blocked != Pass::None) continue;
+        const QList<QPair<int, int>> m = matches(c.layer);
         if (m.isEmpty()) continue;
-        replaceIn(layer, m);
+        replaceIn(c.layer, m);
         count += int(m.size());
     }
-    layer_ = -1;
+    endRound();
     status_->setText(tr("Recherche terminée."));
     return count;
 }
 
-bool runFindReplace(QWidget* parent, Session* session)
+void FindReplaceDialog::done(int result)
 {
-    FindReplaceDialog dlg(parent, session);
+    if (!closed_) {
+        closed_ = true;
+        show(-1);
+        // Les calques choisis à l'ouverture
+        const img::Document& doc = session_->doc();
+        std::vector<int> now, before(scope_.begin(), scope_.end());
+        for (int i = 0; i < doc.layerCount(); ++i)
+            if (doc.isSelected(i)) now.push_back(i);
+        if (!editing_ && active_ >= 0 && active_ < doc.layerCount() && (now != before || doc.activeOrNone() != active_)) session_->setLayerSelection(before, active_);
+    }
+    QDialog::done(result);
+}
+
+bool runFindReplace(QWidget* parent, Session* session, CanvasWidget* canvas)
+{
+    FindReplaceDialog dlg(parent, session, canvas);
     dlg.exec();
     return true;
 }

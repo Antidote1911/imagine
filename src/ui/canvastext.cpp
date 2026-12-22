@@ -1635,6 +1635,21 @@ void CanvasWidget::paintTextEdit(QPainter& p, const QRect& exposed, const Frame&
         p.drawRect(QRectF(fromDoc(textStart_), fromDoc(textEnd_)).normalized());
         p.restore();
     }
+    if (textMatch_ && !text_) {
+        const img::Document& doc = session_->doc();
+        for (int i = 0; i < doc.layerCount(); ++i) {
+            const img::Layer& l = doc.layer(i);
+            if (l.uid != textMatch_->layer || !l.text) continue;
+            const auto info = layoutText(*l.text);
+            const QTransform to = matrixOf(*l.text) * QTransform(zoom_, 0, 0, zoom_, offset_.x(), offset_.y());
+            p.save();
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0, 120, 215, 110));
+            for (const QPolygonF& q : textRangeShapes(*info, textMatch_->start, textMatch_->end)) p.drawPolygon(to.map(q));
+            p.restore();
+        }
+    }
     if (!text_ || !textLayout_) return;
     const QTransform m = textToWidget();
     p.save();

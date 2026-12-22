@@ -2272,7 +2272,8 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
              if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runSpelling(this, c->session(), c);
          }}},
         {QStringLiteral("edit.findAndReplaceText"), {[this] {
-             if (Session* s = idleSession()) runFindReplace(this, s);
+             // Aussi pendant la saisie d'un texte : ce texte seul
+             if (CanvasWidget* c = currentCanvas(); c && !c->isStroking()) runFindReplace(this, c->session(), c);
          }}},
         {QStringLiteral("file.scripts.imageProcessor"), {[this] {
              if (currentCanvas() && !idleSession()) return;
@@ -4404,6 +4405,7 @@ void MainWindow::createMenus()
                                     id == QLatin1String("edit.transform.rotate90Ccw") || id.startsWith(QLatin1String("edit.transform.flip"));
         const bool id_keeps_text = mixer || id.startsWith(QLatin1String("view.")) || id.startsWith(QLatin1String("type.antiAlias.")) || id.startsWith(QLatin1String("window.")) ||
                                    id.startsWith(QLatin1String("type.openType.")) ||
+                                   id == QLatin1String("edit.findAndReplaceText") || id == QLatin1String("edit.checkSpelling") ||
                                    id == QLatin1String("type.pasteLoremIpsum") || id == QLatin1String("edit.paste") ||
                                    id == QLatin1String("edit.pasteSpecial.pasteWithoutFormatting");
         const bool recordable = actionRecordable(id);
