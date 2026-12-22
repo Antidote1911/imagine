@@ -1,10 +1,14 @@
 #include "tilebuffer.h"
 
 #include "nativepixels.h"
+#include "parallel.h"
 
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <iterator>
+#include <limits>
+#include <type_traits>
 #include <vector>
 
 namespace img {
@@ -28,7 +32,111 @@ void setPixels(uint8_t* p, size_t n, Rgba8 c)
         p[3] = c.a;
     }
 }
+
+constexpr size_t kPixels = static_cast<size_t>(kTile) * kTile;
+SampleType sampleOf(const GrayTile& g) { return g.bytes == 1 ? SampleType::U8 : g.bytes == 2 ? SampleType::U16 : SampleType::F32; }
+
+std::shared_ptr<Tile> opened(const GrayTile& g)
+{
+    auto t = std::make_shared<Tile>();
+    t->native = grayNative(g);
+    std::vector<uint8_t> row(kTile);
+    uint8_t* p = t->px.data();
+    for (int y = 0; y < kTile; ++y) {
+        g.read8(0, y, kTile, row.data());
+        for (int x = 0; x < kTile; ++x, p += 4) {
+            p[0] = p[1] = p[2] = row[static_cast<size_t>(x)];
+            p[3] = 255;
+        }
+    }
+    return t;
+}
+
+// La tuile au repos, ou nullptr si elle ne s'y prête pas : couleurs, transparence, valeurs exactes pas encore refaites
+std::shared_ptr<Tile> packed(const Tile& t)
+{
+    if (t.nativeProxy || (t.native && !t.native->format.coverage)) return nullptr;
+    const uint8_t* p = t.px.data();
+    auto g = std::make_shared<GrayTile>();
+    std::vector<uint8_t> values(kPixels);
+    const Rgba8 mark{0, 0, 0, 255}, ones{1, 1, 1, 0};
+    uint32_t opaque, gray, other = 0;
+    std::memcpy(&opaque, &mark, 4);
+    std::memcpy(&gray, &ones, 4);
+    for (size_t i = 0; i < kPixels; ++i) { // par mots : la boucle est vectorisée
+        uint32_t w;
+        std::memcpy(&w, p + i * 4, 4);
+        values[i] = p[i * 4];
+        other |= w ^ (values[i] * gray | opaque);
+    }
+    if (other) return nullptr;
+    if (!t.native) {
+        g->v = std::move(values);
+        return std::make_shared<Tile>(std::move(g));
+    }
+    const SampleType s = t.native->format.sample;
+    const auto bytes = static_cast<size_t>(sampleBytes(s));
+    g->bytes = static_cast<int>(bytes);
+    g->v.resize(kPixels * bytes);
+    uint8_t full[4];
+    writeSample(full, s, 0, 1.f);
+    const uint8_t* in = t.native->px.data();
+    bool same = true; // alpha plein partout
+    for (size_t i = 0; i < kPixels; ++i, in += bytes * 2) {
+        std::memcpy(&g->v[i * bytes], in, bytes);
+        same &= std::memcmp(in + bytes, full, bytes) == 0;
+    }
+    if (!same) return nullptr;
+    // L'image 8 bits est refaite d'après ces valeurs : elle doit être la même
+    std::array<uint8_t, kTile> row;
+    for (int y = 0; y < kTile && same; ++y) {
+        g->read8(0, y, kTile, row.data());
+        same = std::memcmp(row.data(), values.data() + static_cast<size_t>(y) * kTile, kTile) == 0;
+    }
+    return same ? std::make_shared<Tile>(std::move(g)) : nullptr;
+}
+
+// Les mêmes valeurs que readSample, bornées de 0 à 1 ; écrites sans appel de fonction, donc vectorisées
+template <class T, class F> void eachSample(const uint8_t* p, int n, const F& put)
+{
+    for (int i = 0; i < n; ++i) {
+        T v;
+        std::memcpy(&v, p + static_cast<size_t>(i) * sizeof(T), sizeof(T));
+        if constexpr (std::is_same_v<T, float>) put(i, v > 0.f ? (v < 1.f ? v : 1.f) : 0.f);
+        else put(i, static_cast<float>(v) / static_cast<float>(std::numeric_limits<T>::max()));
+    }
+}
+template <class F> void eachSample(const GrayTile& g, int x, int y, int n, const F& put)
+{
+    const uint8_t* p = g.v.data() + (static_cast<size_t>(y) * kTile + static_cast<size_t>(x)) * static_cast<size_t>(g.bytes);
+    if (g.bytes == 1) eachSample<uint8_t>(p, n, put);
+    else if (g.bytes == 2) eachSample<uint16_t>(p, n, put);
+    else eachSample<float>(p, n, put);
+}
 } // namespace
+
+void GrayTile::read8(int x, int y, int n, uint8_t* out) const
+{
+    if (bytes == 1) std::memcpy(out, v.data() + static_cast<size_t>(y) * kTile + static_cast<size_t>(x), static_cast<size_t>(n));
+    else eachSample(*this, x, y, n, [out](int i, float f) { out[i] = static_cast<uint8_t>(f * 255.f + 0.5f); });
+}
+
+void GrayTile::read(int x, int y, int n, float* out) const
+{
+    eachSample(*this, x, y, n, [out](int i, float f) { out[i] = f; });
+}
+
+const Tile& GrayTile::opened() const
+{
+    std::shared_ptr<const Tile> t = open_.load();
+    if (!t) {
+        std::shared_ptr<const Tile> made = img::opened(*this);
+        if (open_.compare_exchange_strong(t, made)) t = std::move(made);
+    }
+    return *t; // gardée par open_, qui ne change plus
+}
+
+std::shared_ptr<const Tile> openTile(const std::shared_ptr<const Tile>& t) { return t && t->gray ? opened(*t->gray) : t; }
 
 void TileBuffer::touch()
 {
@@ -43,9 +151,10 @@ Tile& TileBuffer::writable(int tx, int ty)
     if (!t) {
         t = std::make_shared<Tile>();
         if (fill_ != Rgba8{}) setPixels(t->px.data(), static_cast<size_t>(kTile) * kTile, fill_);
-    } else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
+    } else if (t->gray) t = opened(*t->gray);
+    else if (t.use_count() > 1) t = std::make_shared<Tile>(*t);
     // L'appelant va changer px : retenir l'image à laquelle les valeurs exactes correspondent
-    if (t->native && !t->nativeProxy) t->nativeProxy = std::make_shared<const std::array<uint8_t, kTile * kTile * 4>>(t->px);
+    if (t->native && !t->nativeProxy) t->nativeProxy = std::make_shared<const std::vector<uint8_t>>(t->px);
     return *t;
 }
 
@@ -61,6 +170,11 @@ Rgba8 TileBuffer::pixel(int x, int y) const
     const int tx = floorDiv(x, kTile), ty = floorDiv(y, kTile);
     const Tile* t = tile(tx, ty);
     if (!t) return fill_;
+    if (t->gray) {
+        uint8_t v = 0;
+        t->gray->read8(x - tx * kTile, y - ty * kTile, 1, &v);
+        return {v, v, v, 255};
+    }
     const uint8_t* p = t->at(x - tx * kTile, y - ty * kTile);
     return {p[0], p[1], p[2], p[3]};
 }
@@ -109,7 +223,14 @@ void TileBuffer::readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const
             const Tile* t = tile(tx, ty);
             for (int y = part.y; y < part.bottom(); ++y) {
                 uint8_t* out = dst + (y - r.y) * stride + static_cast<std::ptrdiff_t>(part.x - r.x) * 4;
-                if (t) std::memcpy(out, t->at(part.x - tx * kTile, y - ty * kTile), static_cast<size_t>(part.w) * 4);
+                if (t && t->gray) {
+                    std::array<uint8_t, kTile> row;
+                    t->gray->read8(part.x - tx * kTile, y - ty * kTile, part.w, row.data());
+                    for (int x = 0; x < part.w; ++x, out += 4) {
+                        out[0] = out[1] = out[2] = row[static_cast<size_t>(x)];
+                        out[3] = 255;
+                    }
+                } else if (t) std::memcpy(out, t->at(part.x - tx * kTile, y - ty * kTile), static_cast<size_t>(part.w) * 4);
                 else setPixels(out, static_cast<size_t>(part.w), fill_);
             }
         }
@@ -159,6 +280,16 @@ void TileBuffer::clip(Rect r)
 void TileBuffer::pruneEmpty()
 {
     for (auto it = tiles_.begin(); it != tiles_.end();) {
+        if (const GrayTile* g = it->second->gray.get()) {
+            bool same = fill_ == Rgba8{fill_.r, fill_.r, fill_.r, 255};
+            std::array<float, kTile> row;
+            for (int y = 0; y < kTile && same; ++y) {
+                g->read(0, y, kTile, row.data());
+                for (const float v : row) same &= v == static_cast<float>(fill_.r) / 255.f;
+            }
+            it = same ? tiles_.erase(it) : std::next(it);
+            continue;
+        }
         bool empty = true;
         const uint8_t f[4] = {fill_.r, fill_.g, fill_.b, fill_.a};
         const auto& px = it->second->px;
@@ -174,6 +305,23 @@ void TileBuffer::pruneEmpty()
         }
         it = empty ? tiles_.erase(it) : std::next(it);
     }
+}
+
+void TileBuffer::packGray()
+{
+    std::vector<std::shared_ptr<Tile>*> todo;
+    for (auto& [key, t] : tiles_)
+        if (!t->gray) todo.push_back(&t);
+    if (todo.empty()) return;
+    std::unordered_map<const Tile*, size_t> first;
+    std::vector<size_t> source(todo.size());
+    for (size_t i = 0; i < todo.size(); ++i) source[i] = first.emplace(todo[i]->get(), i).first->second;
+    std::vector<std::shared_ptr<Tile>> made(todo.size());
+    parallelFor(todo.size(), [&](size_t i) {
+        if (source[i] == i) made[i] = packed(**todo[i]);
+    });
+    for (size_t i = 0; i < todo.size(); ++i)
+        if (made[source[i]]) *todo[i] = made[source[i]];
 }
 
 Rect TileBuffer::bounds() const

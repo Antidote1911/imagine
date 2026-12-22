@@ -281,6 +281,7 @@ void fillMask(TileBuffer& out, int width, int height, View plane, int depth, boo
     });
     for (size_t k = 0; k < spots.size(); ++k)
         if (made[k]) out.setTile(spots[k].tx, spots[k].ty, std::move(made[k]));
+    out.packGray();
 }
 
 Bytes takeMask(const TileBuffer& in, Rect r, int depth, bool invert)

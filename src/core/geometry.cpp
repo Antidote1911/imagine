@@ -525,8 +525,9 @@ Rect contentBounds(const Plane& layer)
     std::vector<uint8_t> seen(color ? kTile * 4 : 0);
     for (const auto& [key, t] : layer.pixels.tiles()) {
         const int ox = tileKeyX(key) * kTile, oy = tileKeyY(key) * kTile;
+        static const std::vector<uint8_t> full(kTile * 4, 255); // un masque est opaque partout
         for (int y = 0; y < kTile; ++y) {
-            const uint8_t* row = t->at(0, y);
+            const uint8_t* row = t->gray ? full.data() : t->at(0, y);
             if (color && (row[3] == 0 || row[kTile * 4 - 1] == 0)) { // un alpha exact peut être trop faible pour 8 bits
                 readNative(layer.pixels, *color, {ox, oy + y, kTile, 1}, exact.data());
                 const size_t n = exact.size() / kTile;

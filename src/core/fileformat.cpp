@@ -337,6 +337,18 @@ std::optional<Path> decodePath(std::span<const uint8_t> bytes)
 
 namespace {
 
+// Les valeurs 8 bits d'une tuile de masque, et une tuile de masque d'après elles
+void grayTile(const TileBuffer& b, uint64_t key, std::vector<uint8_t>& out)
+{
+    for (int y = 0; y < kTile; ++y) readCoverage(b, tileKeyX(key) * kTile, tileKeyY(key) * kTile + y, kTile, &out[static_cast<size_t>(y) * kTile]);
+}
+std::shared_ptr<Tile> grayTile(const std::vector<uint8_t>& values)
+{
+    auto g = std::make_shared<GrayTile>();
+    g->v = values;
+    return std::make_shared<Tile>(std::move(g));
+}
+
 // Corps d'un masque (masque de fusion, masque filtrant) : valeur hors des tuiles, activé, lié, position, tuiles
 // grises compressées, puis densité et contour progressif
 void writeLayerMask(Writer& w, const LayerMask& m)
@@ -354,8 +366,7 @@ void writeLayerMask(Writer& w, const LayerMask& m)
     for (uint64_t k : mkeys) {
         w.i32(tileKeyX(k));
         w.i32(tileKeyY(k));
-        const Tile* t = m.pixels.tile(tileKeyX(k), tileKeyY(k));
-        for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
+        grayTile(m.pixels, k, gray);
         w.compressed(gray.data(), gray.size());
     }
     // Densité et contour progressif (panneau Propriétés), à la fin : une ancienne version les ignore
@@ -384,12 +395,7 @@ bool readLayerMask(Reader& c, LayerMask& out, std::string& why)
             return false;
         }
         if (!c.inflateInto(gray.data(), gray.size())) break;
-        auto t = std::make_shared<Tile>();
-        for (size_t k = 0; k < gray.size(); ++k) {
-            t->px[k * 4] = t->px[k * 4 + 1] = t->px[k * 4 + 2] = gray[k];
-            t->px[k * 4 + 3] = 255;
-        }
-        m.pixels.setTile(tx, ty, std::move(t));
+        m.pixels.setTile(tx, ty, grayTile(gray));
     }
     if (c.ok() && c.left() >= 16) {
         const double density = c.f64(), feather = c.f64();
@@ -1052,8 +1058,7 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         for (uint64_t k : keys) {
             w.i32(tileKeyX(k));
             w.i32(tileKeyY(k));
-            const Tile* t = ch.plane.pixels.tile(tileKeyX(k), tileKeyY(k));
-            for (size_t i = 0; i < gray.size(); ++i) gray[i] = t->px[i * 4];
+            grayTile(ch.plane.pixels, k, gray);
             w.compressed(gray.data(), gray.size());
         }
         w.endChunk(c);
@@ -1394,6 +1399,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 unshuffleNative(raw, *n);
                 if (px.tile(tx, ty)) px.setTile(tx, ty, tileFromNative(std::move(n), *exact));
             }
+            px.packGray();
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (masque illisible)."));
             if (filter) layers.back().smart = std::make_shared<const SmartObject>(std::move(sm));
         } else if (is("LAYR")) {
@@ -1885,12 +1891,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (std::abs(static_cast<int64_t>(tx)) > kMaxCoord / kTile || std::abs(static_cast<int64_t>(ty)) > kMaxCoord / kTile)
                     return fail(img::translate("core", "Le fichier est endommagé (position d'une tuile invalide)."));
                 if (!c.inflateInto(gray.data(), gray.size())) break;
-                auto t = std::make_shared<Tile>();
-                for (size_t k = 0; k < gray.size(); ++k) {
-                    t->px[k * 4] = t->px[k * 4 + 1] = t->px[k * 4 + 2] = gray[k];
-                    t->px[k * 4 + 3] = 255;
-                }
-                ch.plane.pixels.setTile(tx, ty, std::move(t));
+                ch.plane.pixels.setTile(tx, ty, grayTile(gray));
             }
             if (!c.ok()) return fail(img::translate("core", "Le fichier est endommagé (couche illisible)."));
             channels.push_back(std::move(ch));

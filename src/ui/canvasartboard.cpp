@@ -166,6 +166,7 @@ bool opaqueOver(const img::Plane& p, img::Rect canvas)
             const img::Rect part = area.intersected({tx * img::kTile, ty * img::kTile, img::kTile, img::kTile});
             const img::Tile* tile = p.pixels.tile(tx, ty);
             if (!tile) opaque = outside;
+            else if (tile->gray) continue; // masque : opaque partout
             else if (color) {
                 const auto n = static_cast<size_t>(color->format.channels());
                 native.resize(static_cast<size_t>(part.w) * static_cast<size_t>(part.h) * n);

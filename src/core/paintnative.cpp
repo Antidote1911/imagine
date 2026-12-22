@@ -211,10 +211,17 @@ void paintPixel(const DocumentColor& c, float* px, const PaintColor& color, floa
 
 NativeTileWriter::NativeTileWriter(TileBuffer& b, const DocumentColor& c, int tx, int ty) : c_(c)
 {
-    std::shared_ptr<const NativePixels> now = nativeOf(b, tx, ty, c);
-    tile_ = &b.writable(tx, ty);
-    tile_->nativeProxy.reset();
-    if (now != tile_->native) tile_->native = std::move(now);
+    std::shared_ptr<const NativePixels> now;
+    if (const Tile* t = b.tile(tx, ty); t && t->gray && t->gray->bytes == sampleBytes(c.format.sample) && c.format.coverage) {
+        const auto open = std::const_pointer_cast<Tile>(openTile(b.tiles().at(tileKey(tx, ty)))); // masque au repos : une copie à nous seuls
+        b.setTile(tx, ty, open);
+        tile_ = open.get();
+    } else {
+        now = nativeOf(b, tx, ty, c);
+        tile_ = &b.writable(tx, ty);
+        tile_->nativeProxy.reset();
+        if (now != tile_->native) tile_->native = std::move(now);
+    }
     now.reset();
     // Des valeurs que l'historique partage sont copiées avant d'être changées
     if (!tile_->native) tile_->native = std::make_shared<NativePixels>(c.format);

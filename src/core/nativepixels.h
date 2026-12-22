@@ -128,12 +128,15 @@ Rect settle(Document& doc, const std::vector<Layer>* before, const std::vector<A
 // Format de ces tuiles ; nullptr en 8 bits, où l'image suffit
 const std::shared_ptr<const DocumentColor>& coverageColor(SampleType s);
 // Met un masque à la profondeur to, d'où qu'il vienne, et donne leurs valeurs exactes à ses pixels changés ; before : le
-// même masque avant la modification
+// même masque avant la modification. Ses tuiles sont ensuite resserrées (TileBuffer::packGray)
 void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before = nullptr);
+// Les valeurs exactes d'une tuile de masque au repos, avec leur alpha plein ; nullptr en 8 bits
+std::shared_ptr<const NativePixels> grayNative(const GrayTile& g);
 // Le même pour le masque filtrant d'un objet dynamique (partagé : recopié s'il change)
 void fitFilterMask(Layer& l, SampleType to);
-// n valeurs de la ligne y à partir de x (coordonnées du tampon), de 0 à 1
+// n valeurs de la ligne y à partir de x (coordonnées du tampon), de 0 à 1, ou arrondies à 8 bits
 void readCoverage(const TileBuffer& b, int x, int y, int n, float* out);
+void readCoverage(const TileBuffer& b, int x, int y, int n, uint8_t* out);
 // Pose des valeurs, r.w par ligne, à la profondeur to
 void writeCoverage(TileBuffer& b, SampleType to, Rect r, const float* in);
 

@@ -116,7 +116,11 @@ std::shared_ptr<NativePixels> derive(const Tile& t, const NativePixels* old, con
     return n;
 }
 
-bool settledIn(const Tile& t, PixelFormat f) { return t.native && t.native->format == f && !t.nativeProxy; }
+bool settledIn(const Tile& t, PixelFormat f)
+{
+    if (t.gray) return f.coverage && t.gray->bytes == sampleBytes(f.sample);
+    return t.native && t.native->format == f && !t.nativeProxy;
+}
 } // namespace
 
 // ---------------------------------------------------------------- bichromie
@@ -209,9 +213,31 @@ std::shared_ptr<Tile> tileFromNative(std::shared_ptr<const NativePixels> native,
 std::shared_ptr<const NativePixels> nativeOf(const Tile* t, const DocumentColor& c)
 {
     if (!t) return nullptr;
+    if (t->gray) {
+        if (settledIn(*t, c.format)) return grayNative(*t->gray);
+        return nativeOf(&t->gray->opened(), c);
+    }
     if (settledIn(*t, c.format)) return t->native;
     const bool usable = t->native && t->native->format == c.format;
     return derive(*t, usable ? t->native.get() : nullptr, usable ? t->nativeProxy->data() : nullptr, c, nullptr);
+}
+
+std::shared_ptr<const NativePixels> grayNative(const GrayTile& g)
+{
+    if (g.bytes == 1) return nullptr;
+    const SampleType s = g.bytes == 2 ? SampleType::U16 : SampleType::F32;
+    auto n = std::make_shared<NativePixels>(coverageColor(s)->format);
+    const auto spread = [&]<class T>(T full) {
+        T v;
+        for (size_t i = 0; i < kPixels; ++i) {
+            std::memcpy(&v, g.v.data() + i * sizeof(T), sizeof(T));
+            const T pair[2] = {v, full};
+            std::memcpy(n->px.data() + i * sizeof(pair), pair, sizeof(pair));
+        }
+    };
+    if (g.bytes == 2) spread(uint16_t(65535));
+    else spread(1.f);
+    return n;
 }
 
 std::shared_ptr<const NativePixels> nativeOf(const TileBuffer& b, int tx, int ty, const DocumentColor& c)
@@ -431,13 +457,16 @@ Rect settle(TileBuffer& now, const TileBuffer* before, const DocumentColor& c)
     std::vector<std::shared_ptr<Tile>> made(todo.size());
     parallelFor(todo.size(), [&](size_t i) {
         if (source[i] != i) return;
-        const Tile& t = *now.tiles().at(todo[i]);
+        const std::shared_ptr<const Tile> open = openTile(now.tiles().at(todo[i])); // un masque 8 bits au repos
+        const Tile& t = *open;
+        std::shared_ptr<const Tile> was;
         const NativePixels* old = t.native && t.native->format == c.format ? t.native.get() : nullptr;
         const uint8_t* proxy = old ? t.nativeProxy->data() : nullptr;
         if (!old && before)
             if (const Tile* b = before->tile(tileKeyX(todo[i]), tileKeyY(todo[i])); b && settledIn(*b, c.format)) {
-                old = b->native.get();
-                proxy = b->px.data();
+                was = openTile(before->tiles().at(todo[i]));
+                old = was->native.get();
+                proxy = was->px.data();
             }
         auto out = std::make_shared<Tile>();
         out->px = t.px;
@@ -447,7 +476,7 @@ Rect settle(TileBuffer& now, const TileBuffer* before, const DocumentColor& c)
     for (size_t i = 0; i < todo.size(); ++i) {
         const int tx = tileKeyX(todo[i]), ty = tileKeyY(todo[i]);
         const std::shared_ptr<Tile>& t = made[source[i]];
-        if (t->px != now.tile(tx, ty)->px) changed = changed.united({tx * kTile, ty * kTile, kTile, kTile});
+        if (now.tile(tx, ty)->gray || t->px != now.tile(tx, ty)->px) changed = changed.united({tx * kTile, ty * kTile, kTile, kTile});
         now.setTile(tx, ty, t);
     }
     return changed;
@@ -500,18 +529,23 @@ void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before)
     const std::shared_ptr<const DocumentColor>& c = coverageColor(to);
     std::vector<uint64_t> keys; // tuiles d'une autre profondeur
     for (const auto& [key, t] : b.tiles())
-        if (t->native && (!c || t->native->format != c->format)) keys.push_back(key);
+        if (t->gray ? t->gray->bytes != 1 && t->gray->bytes != sampleBytes(to) : t->native && (!c || t->native->format != c->format)) keys.push_back(key);
     std::unordered_map<const Tile*, std::shared_ptr<Tile>> made;
     for (const uint64_t key : keys) {
-        const std::shared_ptr<Tile> t = b.tiles().at(key);
-        std::shared_ptr<Tile>& out = made[t.get()];
+        const std::shared_ptr<Tile>& stored = b.tiles().at(key);
+        std::shared_ptr<Tile>& out = made[stored.get()];
+        if (out) {
+            b.setTile(tileKeyX(key), tileKeyY(key), out);
+            continue;
+        }
+        const std::shared_ptr<const Tile> t = openTile(stored);
         const std::shared_ptr<const DocumentColor>& from = coverageColor(t->native->format.sample);
-        if (!out && c && from && t->native->format == from->format) {
+        if (c && from && t->native->format == from->format) {
             const std::shared_ptr<const NativePixels> in = nativeOf(t.get(), *from);
             auto n = std::make_shared<NativePixels>(c->format);
             for (int i = 0; i < static_cast<int>(kPixels) * 2; ++i) writeSample(n->px.data(), to, i, clamp01(readSample(in->px.data(), from->format.sample, i)));
             out = tileFromNative(std::move(n), *c);
-        } else if (!out) { // en 8 bits, l'image suffit
+        } else { // en 8 bits, l'image suffit
             out = std::make_shared<Tile>();
             out->px = t->px;
         }
@@ -519,6 +553,7 @@ void fitCoverage(TileBuffer& b, SampleType to, const TileBuffer* before)
     }
     if (b.color() != c) b.setColor(c);
     if (c) settle(b, before, *c);
+    b.packGray();
 }
 
 void fitFilterMask(Layer& l, SampleType to)
@@ -536,6 +571,7 @@ void readCoverage(const TileBuffer& b, int x, int y, int n, float* out)
         const int tx = floorDiv(x + i, kTile), at = x + i - tx * kTile, count = std::min(n - i, kTile - at);
         const Tile* t = b.tile(tx, ty);
         if (!t) std::fill_n(out + i, count, b.fillValue().r / 255.f);
+        else if (t->gray) t->gray->read(at, row, count, out + i);
         else {
             const uint8_t* p = t->at(at, row);
             const NativePixels* exact = t->native && t->native->format.coverage ? t->native.get() : nullptr;
@@ -544,6 +580,20 @@ void readCoverage(const TileBuffer& b, int x, int y, int n, float* out)
             for (int k = 0; k < count; ++k) // un pixel changé depuis n'a que sa valeur 8 bits
                 out[i + k] = v && (!proxy || word(p + k * 4) == word(proxy + k * 4)) ? clamp01(readSample(v, exact->format.sample, k * 2)) : p[k * 4] / 255.f;
         }
+        i += count;
+    }
+}
+
+void readCoverage(const TileBuffer& b, int x, int y, int n, uint8_t* out)
+{
+    const int ty = floorDiv(y, kTile), row = y - ty * kTile;
+    for (int i = 0; i < n;) {
+        const int tx = floorDiv(x + i, kTile), at = x + i - tx * kTile, count = std::min(n - i, kTile - at);
+        const Tile* t = b.tile(tx, ty);
+        if (!t) std::fill_n(out + i, count, b.fillValue().r);
+        else if (t->gray) t->gray->read8(at, row, count, out + i);
+        else
+            for (int k = 0; k < count; ++k) out[i + k] = t->at(at, row)[k * 4];
         i += count;
     }
 }
@@ -568,6 +618,7 @@ void writeCoverage(TileBuffer& b, SampleType to, Rect r, const float* in)
         }
     }
     b.pruneEmpty();
+    b.packGray();
 }
 
 namespace {

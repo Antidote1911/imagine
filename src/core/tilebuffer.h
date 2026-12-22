@@ -5,14 +5,18 @@
 // pointeurs : l'historique et les traits de pinceau gardent l'état précédent sans dupliquer l'image.
 // Une tuile absente vaut partout la valeur de remplissage : transparente pour un calque, un gris opaque pour
 // un masque de fusion.
+//
+// Au repos, une tuile de masque (gris opaque) ne garde que ses valeurs, une par pixel (GrayTile). Elle redevient une tuile
+// RGBA quand on y écrit (writable) ; packGray() la resserre, à l'enregistrement d'un état de l'historique.
 #pragma once
 
 #include "types.h"
 
-#include <array>
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace img {
 
@@ -21,15 +25,40 @@ constexpr int kTile = 256;
 struct NativePixels;  // nativepixels.h
 struct DocumentColor; // nativepixels.h
 
+struct Tile;
+// Tuile de masque au repos : une valeur par pixel, à la profondeur du document (sampleBytes octets : 1, 2 ou 4)
+struct GrayTile {
+    int bytes = 1;
+    std::vector<uint8_t> v;
+    void read8(int x, int y, int n, uint8_t* out) const; // n valeurs d'une ligne, arrondies à 8 bits
+    void read(int x, int y, int n, float* out) const;    // de 0 à 1
+    // L'image RGBA, faite à la première demande : pour le code qui lit une tuile sans savoir que c'est un masque
+    const Tile& opened() const;
+
+private:
+    mutable std::atomic<std::shared_ptr<const Tile>> open_;
+};
+
 struct Tile {
-    std::array<uint8_t, kTile * kTile * 4> px{};
+    Tile() : px(static_cast<size_t>(kTile) * kTile * 4) {}
+    explicit Tile(std::shared_ptr<const GrayTile> g) : gray(std::move(g)) {}
+
+    std::vector<uint8_t> px; // RGBA prémultiplié ; vide si gray est donné
+    // Masque au repos : px, native et nativeProxy sont vides
+    std::shared_ptr<const GrayTile> gray;
     // Valeurs exactes d'un document 16 ou 32 bits, CMJN, Lab ou gris (nativepixels.h) ; nullptr : px dit tout.
     // Elles valent pour les pixels égaux à ceux de nativeProxy (nullptr : pour toute la tuile)
     std::shared_ptr<const NativePixels> native;
-    std::shared_ptr<const std::array<uint8_t, kTile * kTile * 4>> nativeProxy;
-    uint8_t* at(int x, int y) { return px.data() + (static_cast<size_t>(y) * kTile + x) * 4; }
-    const uint8_t* at(int x, int y) const { return px.data() + (static_cast<size_t>(y) * kTile + x) * 4; }
+    std::shared_ptr<const std::vector<uint8_t>> nativeProxy;
+    uint8_t* at(int x, int y) { return const_cast<uint8_t*>(static_cast<const Tile*>(this)->at(x, y)); }
+    const uint8_t* at(int x, int y) const
+    {
+        const std::vector<uint8_t>& from = gray ? gray->opened().px : px;
+        return from.data() + (static_cast<size_t>(y) * kTile + static_cast<size_t>(x)) * 4;
+    }
 };
+// La tuile en RGBA, avec ses valeurs exactes : t elle-même, ou une copie ouverte d'une tuile de masque au repos
+std::shared_ptr<const Tile> openTile(const std::shared_ptr<const Tile>& t);
 
 // Clé d'une tuile dans une table : coordonnées de tuile (signées) sur 64 bits.
 inline uint64_t tileKey(int tx, int ty)
@@ -93,6 +122,9 @@ public:
     void clip(Rect r);
     // Retire les tuiles qui valent partout la valeur de remplissage.
     void pruneEmpty();
+    // Resserre les tuiles d'un gris opaque dont les valeurs exactes sont à jour (masques et couches alpha). Le contenu ne
+    // change pas, la révision non plus ; une tuile posée à plusieurs places reste partagée
+    void packGray();
 
     // Copie d'un rectangle depuis ou vers une mémoire contiguë RGBA.
     void readRect(Rect r, uint8_t* dst, std::ptrdiff_t stride) const;

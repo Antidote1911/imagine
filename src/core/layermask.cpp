@@ -27,6 +27,7 @@ void writeValues(LayerMask& m, Rect r, const uint8_t* v, std::ptrdiff_t stride)
         m.pixels.writeRect({r.x - m.x, r.y + y - m.y, r.w, 1}, row.data(), static_cast<std::ptrdiff_t>(r.w) * 4);
     }
     m.pixels.pruneEmpty();
+    m.pixels.packGray();
 }
 
 } // namespace
@@ -87,14 +88,13 @@ LayerMask maskFromTransparency(Layer& layer)
         m.pixels.setTile(tx, ty, std::move(gray));
     }
     m.pixels.pruneEmpty();
+    m.pixels.packGray();
     return m;
 }
 
 void readMaskRow(const LayerMask& mask, int x, int y, int n, uint8_t* out)
 {
-    std::vector<uint8_t> row(static_cast<size_t>(n) * 4);
-    mask.pixels.readRect({x - mask.x, y - mask.y, n, 1}, row.data(), static_cast<std::ptrdiff_t>(n) * 4);
-    for (int i = 0; i < n; ++i) out[i] = row[static_cast<size_t>(i) * 4];
+    readCoverage(mask.pixels, x - mask.x, y - mask.y, n, out);
 }
 
 void readMaskRow(const LayerMask& mask, int x, int y, int n, float* out) { readCoverage(mask.pixels, x - mask.x, y - mask.y, n, out); }
@@ -409,9 +409,14 @@ Layer maskAsLayer(const LayerMask& mask)
         d.pixels.pruneEmpty();
         return d;
     }
+    std::vector<uint8_t> row(kTile);
     for (const auto& [key, t] : mask.pixels.tiles()) {
         auto diff = std::make_shared<Tile>();
-        for (size_t i = 0; i < t->px.size(); i += 4) diff->px[i + 3] = static_cast<uint8_t>(out == 255 ? 255 - t->px[i] : t->px[i]);
+        for (int y = 0; y < kTile; ++y) {
+            readCoverage(mask.pixels, tileKeyX(key) * kTile, tileKeyY(key) * kTile + y, kTile, row.data());
+            uint8_t* d8 = diff->at(0, y);
+            for (int x = 0; x < kTile; ++x) d8[x * 4 + 3] = static_cast<uint8_t>(out == 255 ? 255 - row[static_cast<size_t>(x)] : row[static_cast<size_t>(x)]);
+        }
         d.pixels.setTile(tileKeyX(key), tileKeyY(key), std::move(diff));
     }
     d.pixels.pruneEmpty();
@@ -436,6 +441,7 @@ void setMaskFromLayer(LayerMask& mask, const Layer& diff)
             mask.pixels.setTile(tileKeyX(key), tileKeyY(key), tileFromNative(std::move(gray), *c));
         }
         mask.pixels.pruneEmpty();
+        mask.pixels.packGray();
         return;
     }
     for (const auto& [key, t] : diff.pixels.tiles()) {
@@ -448,6 +454,7 @@ void setMaskFromLayer(LayerMask& mask, const Layer& diff)
         mask.pixels.setTile(tileKeyX(key), tileKeyY(key), std::move(gray));
     }
     mask.pixels.pruneEmpty();
+    mask.pixels.packGray();
 }
 
 Rgba8 maskGray(Rgba8 c)

@@ -76,7 +76,11 @@ void reducePlane(Plane& plane, int k, Rect area)
                     for (int x = std::max(left, tx * kTile); x < std::min(right, (tx + 1) * kTile); ++x) {
                         const int sx = static_cast<int>(x * k - x0);
                         if (values) std::memcpy(values->at(x % kTile, y % kTile), exact->at(sx, sy), color->format.pixelBytes());
-                        else std::memcpy(rgba->at(x % kTile, y % kTile), tile->at(sx, sy), 4);
+                        else if (uint8_t* o = rgba->at(x % kTile, y % kTile); tile->gray) {
+                            tile->gray->read8(sx, sy, 1, o);
+                            o[1] = o[2] = o[0];
+                            o[3] = 255;
+                        } else std::memcpy(o, tile->at(sx, sy), 4);
                     }
                 }
             }

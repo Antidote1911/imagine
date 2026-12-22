@@ -52723,8 +52723,8 @@ private slots:
             QVERIFY(left != f.tiles.end());
             CanvasWidget::TileQuad q = *left;
             auto own = std::make_shared<img::Tile>(), right = std::make_shared<img::Tile>();
-            own->px.fill(40);
-            right->px.fill(200);
+            std::fill(own->px.begin(), own->px.end(), uint8_t(40));
+            std::fill(right->px.begin(), right->px.end(), uint8_t(200));
             q.tile = own;
             q.source = QRectF(0, 0, img::kTile, img::kTile);
             q.around = {};

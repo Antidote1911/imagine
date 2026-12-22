@@ -856,7 +856,16 @@ struct BrushStroke::TilePaint {
         if (!b) b = nativeOf(s.base_, x, y, *s.exact_);
         exactBase = b.get();
     }
-    const uint8_t* under(int lx, int ly) const { return base ? base->at(lx, ly) : outside.data(); }
+    const uint8_t* under(int lx, int ly)
+    {
+        if (!base) return outside.data();
+        if (!base->gray) return base->at(lx, ly);
+        // Masque au repos ; un trait sur l'image 8 bits n'en rencontre pas d'autre profondeur
+        if (base->gray->bytes == 1) outside[0] = base->gray->v[static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)];
+        else base->gray->read8(lx, ly, 1, outside.data());
+        outside[1] = outside[2] = outside[0];
+        return outside.data();
+    }
     uint8_t* pixel(BrushStroke& s, int lx, int ly)
     {
         if (!out) out = &s.layer_.pixels.writable(tx, ty);

@@ -31317,6 +31317,180 @@ static void testCoverageDepth()
     CHECK(std::abs(px[0] - 661 / 4096.f) < 4e-5f);
 }
 
+// Stockage des masques : au repos, une valeur par pixel ; mêmes résultats au pixel près qu'avec des tuiles RGBA
+static void testMaskStorage()
+{
+    using namespace img;
+    constexpr int w = 600, h = 300;
+    const auto packedAll = [](const TileBuffer& b) {
+        return !b.tiles().empty() && std::all_of(b.tiles().begin(), b.tiles().end(), [](const auto& e) { return e.second->gray && e.second->px.empty() && !e.second->native; });
+    };
+    for (const SampleType sample : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+        const int bytes = sampleBytes(sample);
+        const auto& color = coverageColor(sample);
+        // Le même masque deux fois : tuiles RGBA (l'ancien stockage), puis resserrées
+        LayerMask wide(255);
+        wide.x = -7;
+        wide.pixels.setColor(color);
+        std::vector<float> ramp(static_cast<size_t>(w) * h), pairs(ramp.size() * 2, 1.f);
+        std::vector<uint8_t> rgba(ramp.size() * 4, 255);
+        for (size_t i = 0; i < ramp.size(); ++i) {
+            ramp[i] = static_cast<float>(i * 7919 % 65521) / 65520.f;
+            pairs[i * 2] = ramp[i];
+            std::fill_n(&rgba[i * 4], 3, static_cast<uint8_t>(ramp[i] * 255.f + 0.5f));
+        }
+        if (color) writeNative(wide.pixels, *color, {0, 0, w, h}, pairs.data());
+        else wide.pixels.writeRect({0, 0, w, h}, rgba.data(), w * 4);
+        LayerMask tight = wide;
+        tight.pixels.packGray();
+        CHECK(packedAll(tight.pixels) && tight.pixels.tiles().size() == wide.pixels.tiles().size() && tight.pixels.revision() == wide.pixels.revision());
+        CHECK(tight.pixels.tile(0, 0)->gray->v.size() == static_cast<size_t>(kTile) * kTile * static_cast<size_t>(bytes) && wide.pixels.tile(0, 0)->gray == nullptr);
+        const auto same = [&](const LayerMask& a, const LayerMask& b) {
+            const Rect r{-30, -20, w + 60, h + 40};
+            const size_t n = static_cast<size_t>(r.w) * static_cast<size_t>(r.h);
+            std::vector<uint8_t> pa(n * 4), pb(n * 4), ga(static_cast<size_t>(r.w)), gb(ga);
+            a.pixels.readRect(r, pa.data(), r.w * 4);
+            b.pixels.readRect(r, pb.data(), r.w * 4);
+            bool ok = pa == pb && a.pixels.pixel(301, 77) == b.pixels.pixel(301, 77);
+            std::vector<float> fa(static_cast<size_t>(r.w)), fb(fa);
+            for (int y = r.y; y < r.bottom(); ++y) {
+                readMaskRow(a, r.x, y, r.w, fa.data());
+                readMaskRow(b, r.x, y, r.w, fb.data());
+                readMaskRow(a, r.x, y, r.w, ga.data());
+                readMaskRow(b, r.x, y, r.w, gb.data());
+                ok = ok && fa == fb && ga == gb;
+            }
+            if (color) {
+                std::vector<float> na(n * 2), nb(n * 2);
+                readNative(a.pixels, *color, r, na.data());
+                readNative(b.pixels, *color, r, nb.data());
+                ok = ok && na == nb;
+            }
+            return ok && contentBounds(a) == contentBounds(b) && coverageBounds(a) == coverageBounds(b);
+        };
+        CHECK(same(tight, wide));
+        // Un code qui lit la tuile sans savoir que c'est un masque voit la même image
+        CHECK(std::equal(tight.pixels.tile(1, 0)->at(0, 0), tight.pixels.tile(1, 0)->at(0, 0) + kTile * kTile * 4, wide.pixels.tile(1, 0)->at(0, 0)));
+        // Écrire n'ouvre que la tuile touchée ; l'autre copie garde la sienne
+        LayerMask edited = tight, reference = wide;
+        const uint8_t dot[4] = {17, 17, 17, 255};
+        for (LayerMask* m : {&edited, &reference}) {
+            m->pixels.writeRect({300, 40, 1, 1}, dot, 4);
+            fitCoverage(m->pixels, sample, &wide.pixels);
+        }
+        CHECK(same(edited, reference) && same(tight, wide) && packedAll(edited.pixels) && packedAll(reference.pixels));
+        CHECK(edited.pixels.tile(0, 0) == tight.pixels.tile(0, 0) && edited.pixels.tile(1, 0) != tight.pixels.tile(1, 0));
+        // Pinceau, dans les deux sens et sur une tuile absente
+        for (const uint8_t tone : {uint8_t{0}, uint8_t{255}, uint8_t{90}}) {
+            LayerMask a = tight, b = wide;
+            for (LayerMask* m : {&a, &b}) {
+                BrushSettings soft;
+                soft.size = 60;
+                soft.hardness = 0.2f;
+                soft.opacity = 0.7f;
+                soft.seed = 5;
+                BrushStroke stroke(*m, soft, {tone, tone, tone, 255}, false, {-20, -20, 900, 500});
+                stroke.begin(100, 100, 1);
+                stroke.lineTo(500, 280, 1);
+                stroke.lineTo(640, 340, 1);
+                stroke.finish();
+            }
+            CHECK(same(a, b) && !same(a, tight));
+            fitCoverage(a.pixels, sample, &tight.pixels);
+            fitCoverage(b.pixels, sample, &wide.pixels);
+            CHECK(same(a, b) && packedAll(a.pixels));
+        }
+        // Inversion, changement de profondeur, passage par un calque d'écart
+        for (const SampleType to : {SampleType::U8, SampleType::U16, SampleType::F32}) {
+            LayerMask a = tight, b = wide;
+            fitCoverage(a.pixels, to);
+            fitCoverage(b.pixels, to);
+            std::vector<float> ra(w), rb(w);
+            readMaskRow(a, -7, 123, w, ra.data());
+            readMaskRow(b, -7, 123, w, rb.data());
+            CHECK(ra == rb && packedAll(a.pixels) && a.pixels.color() == coverageColor(to));
+        }
+        LayerMask a = tight, b = wide;
+        setMaskFromLayer(a, maskAsLayer(tight));
+        setMaskFromLayer(b, maskAsLayer(wide));
+        CHECK(same(a, b) && packedAll(a.pixels));
+        // Un aplat posé à plusieurs places reste une seule tuile, et une tuile égale au fond est retirée
+        TileBuffer flat;
+        flat.setFillValue({255, 255, 255, 255});
+        flat.fillRect({0, 0, kTile * 3, kTile}, {40, 40, 40, 255});
+        fitCoverage(flat, sample);
+        CHECK(flat.tile(0, 0)->gray && flat.tile(0, 0) == flat.tile(1, 0) && flat.tile(0, 0) == flat.tile(2, 0));
+        flat.setFillValue({40, 40, 40, 255});
+        flat.pruneEmpty();
+        CHECK(flat.tiles().empty());
+        // Des couleurs ou de la transparence ne sont jamais resserrées
+        TileBuffer tinted;
+        tinted.fillRect({0, 0, 10, 10}, {40, 41, 40, 255});
+        tinted.fillRect({kTile, 0, kTile, kTile}, {40, 40, 40, 200});
+        tinted.packGray();
+        CHECK(!tinted.tile(0, 0)->gray && !tinted.tile(1, 0)->gray);
+        // Historique : un trait ne coûte que les tuiles touchées, et annuler rend les tuiles d'avant
+        Document d(w, h);
+        d.addLayer("a");
+        d.color.format.sample = sample;
+        d.layer(0).pixels.fillRect(d.bounds(), {200, 100, 50, 255});
+        d.layer(0).mask = tight;
+        settle(d, nullptr);
+        History hist;
+        hist.reset(d, "a");
+        d.layer(0).mask->pixels.writeRect({300, 40, 1, 1}, dot, 4);
+        settle(d, hist.layersAt(0), hist.channelsAt(0));
+        hist.push(d, "b");
+        const TileBuffer &was = hist.layersAt(0)->front().mask->pixels, &now = hist.layersAt(1)->front().mask->pixels;
+        int kept = 0;
+        for (const auto& [key, t] : now.tiles()) kept += was.tiles().at(key) == t;
+        CHECK(packedAll(now) && kept == static_cast<int>(now.tiles().size()) - 1);
+        hist.undo(d);
+        CHECK(same(*d.layer(0).mask, wide) && d.layer(0).mask->pixels.sameTiles(tight.pixels));
+        // La fusion du document
+        Document full = d;
+        full.layer(0).mask = wide;
+        std::vector<float> one(ramp.size() * 4), two(one);
+        std::vector<uint8_t> shown(ramp.size() * 4), seen(shown);
+        d.compositeNative(d.bounds(), one.data());
+        full.compositeNative(d.bounds(), two.data());
+        d.composite(d.bounds(), shown.data(), w * 4);
+        full.composite(d.bounds(), seen.data(), w * 4);
+        CHECK(one == two && shown == seen);
+        CHECK(encodeDocument(d) == encodeDocument(full) && savePsd(d) == savePsd(full));
+    }
+    // Fichiers écrits par la version d'avant ce stockage : masque de fusion, masque filtrant et couche alpha
+    for (const auto& [name, sample] : {std::pair{"masques8.imagine", SampleType::U8}, {"masques16.imagine", SampleType::U16}, {"masques32.imagine", SampleType::F32}, {"masques8.psd", SampleType::U8}}) {
+        const bool psd = std::string_view(name).ends_with(".psd");
+        const std::vector<uint8_t> bytes = readFixture(name);
+        Document old;
+        std::string why;
+        if (psd) old = openPsd(bytes);
+        else CHECK(decodeDocument(bytes.data(), bytes.size(), old, why));
+        CHECK(old.color.format.sample == sample && old.layerCount() == (psd ? 1 : 2) && old.layer(0).mask && old.channels.size() == 1);
+        if (!old.layer(0).mask || old.channels.empty()) continue;
+        std::vector<const LayerMask*> all{&*old.layer(0).mask, &old.channels[0].plane};
+        if (!psd) all.push_back(&*old.layer(1).smart->filterMask);
+        CHECK(old.layer(0).mask->x == 3 && std::abs(old.layer(0).mask->density - 0.75f) < 0.003f);
+        const float steps = sample == SampleType::U8 ? 255.f : sample == SampleType::U16 ? 65535.f : 0.f;
+        for (const LayerMask* m : all) {
+            CHECK(packedAll(m->pixels));
+            std::vector<float> row(300);
+            bool exact = true;
+            for (int y = 0; y < 40; ++y) {
+                readMaskRow(*m, m->x, y, 300, row.data());
+                for (int x = 0; x < 300; ++x) {
+                    const float v = (static_cast<float>(y * 300 + x) + 0.3f) / 12000.f;
+                    // Le PSD retaille le masque au document : les colonnes sorties par la droite n'y sont plus
+                    if (psd && m == all[0] && x >= 297) continue;
+                    exact = exact && row[static_cast<size_t>(x)] == (steps > 0 ? static_cast<float>(static_cast<int>(v * steps + 0.5f)) / steps : v);
+                }
+            }
+            CHECK(exact);
+        }
+    }
+}
+
 // compositeNative, compositeChannels, layerNative : les règles du compositeur sur les valeurs exactes
 static void testCompositeNative()
 {
@@ -32684,6 +32858,7 @@ int main()
     testColor();
     testNativePixels();
     testCoverageDepth();
+    testMaskStorage();
     testCompositeNative();
     testGreyedModes();
     testLayerColorsBeyondWhite();
