@@ -75,6 +75,7 @@ private:
     QLabel* preview_ = nullptr;
     QToolButton* update_ = nullptr; // « Mettre à jour la forme actuelle avec ces réglages »
     QAction* updateTool_ = nullptr;
+    QToolButton* create_ = nullptr; // « Créer une forme »
     std::vector<std::function<void()>> readers_; // relisent chaque commande
     bool syncing_ = false;
 };

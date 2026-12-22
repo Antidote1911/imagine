@@ -103,6 +103,7 @@
 #include "pluginpreview.h"
 #include "brushsettingspanel.h"
 #include "brushespanel.h"
+#include "newbrushdialog.h"
 #include "clonesourcepanel.h"
 #include "toolcolor.h"
 #include "toolsettings.h"
@@ -210,6 +211,7 @@
 #include "contactsheet.h"
 #include "i18n.h"
 #include "core/translate.h"
+#include <QDialogButtonBox>
 #include <QInputDialog>
 #include "colorpanel.h"
 #include <QContextMenuEvent>
@@ -48055,8 +48057,13 @@ private slots:
         panel->refresh();
         QMenu empty;
         panel->fillMenu(empty);
-        QCOMPARE(empty.actions().size(), 2);
-        QVERIFY(empty.actions()[0]->isEnabled() && !empty.actions()[1]->isEnabled());
+        const auto row = [](QMenu& menu, const char* id) {
+            for (QAction* a : menu.actions())
+                if (a->objectName() == QLatin1String(id)) return a;
+            return static_cast<QAction*>(nullptr);
+        };
+        QVERIFY(row(empty, "brushesNew")->isEnabled() && !row(empty, "brushesDelete")->isEnabled());
+        QVERIFY(row(empty, "brushesImport")->isEnabled() && !row(empty, "brushesExport")->isEnabled());
         const auto choose = [&](const QString& name) {
             QTimer::singleShot(0, &w, [name] {
                 auto* dlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
@@ -48070,7 +48077,7 @@ private slots:
         };
         QSignalSpy changed(&lib, &BrushLibrary::changed);
         choose(path);
-        empty.actions()[0]->trigger();
+        row(empty, "brushesImport")->trigger();
         QCOMPARE(changed.count(), 1);
         QCOMPARE(lib.count(), base + 3);
         QVERIFY(lib.at(base + 2)->name != lib.at(0)->name);
@@ -48096,14 +48103,13 @@ private slots:
         QVERIFY(picker);
         markBrushPreset(picker, ink.name);
         emit selector->menu()->aboutToShow();
-        QCOMPARE(selector->menu()->actions().size(), 2);
-        QVERIFY(selector->menu()->actions()[1]->isEnabled());
+        QVERIFY(row(*selector->menu(), "brushesExport")->isEnabled());
         folder->child(1)->setSelected(true);
         QMenu selected;
         panel->fillMenu(selected);
-        QVERIFY(selected.actions()[1]->isEnabled());
+        QVERIFY(row(selected, "brushesExport")->isEnabled());
         choose(exported.chopped(4)); // le dialogue ajoute .abr avant de demander un éventuel remplacement
-        selected.actions()[1]->trigger();
+        row(selected, "brushesExport")->trigger();
         QFile saved(exported);
         QVERIFY(saved.open(QIODevice::ReadOnly));
         const auto raw = saved.readAll();
@@ -49472,6 +49478,142 @@ private slots:
         QCOMPARE(lib.at(base + 1)->folder, (std::vector<std::string>{"Sec"}));
         QCOMPARE(lib.at(base + 2)->folder, (std::vector<std::string>{"Noirs", "Larges"}));
         QVERIFY(lib.at(base)->brush.tip && lib.at(base)->brush.tip->data == ink.brush.tip->data);
+        lib.reset();
+    }
+
+    // Boîte Nouvelle forme prédéfinie (PhotoCraft, brush_preset_dialog.rs) : nom proposé, noms refusés, ce que la forme
+    // retient ; puis Créer un groupe et Supprimer
+    void brushCreateGroupDelete()
+    {
+        BrushLibrary& lib = BrushLibrary::instance();
+        lib.reset();
+        const int base = lib.count();
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(300, 200, true);
+        w.setTool(Tool::Brush);
+        ToolState& t = w.tools();
+        t.brushPresets.clear();
+        t.brush.tip = img::makeBrushTip({1, 0, 0, 1}, 2, 2);
+        t.brush.size = 37;
+        t.brush.opacity = 0.4f;
+        t.foreground = QColor(10, 200, 30);
+        QCOMPARE(NewBrushDialog::suggestedName({}, 37), QStringLiteral("Forme 1"));
+        auto* panel = w.findChild<BrushesPanel*>();
+        auto* settings = w.findChild<BrushSettingsPanel*>();
+        QVERIFY(panel && settings);
+        panel->refresh();
+        settings->refresh();
+        // Ouvre la boîte par trigger, la remplit, puis l'accepte ou l'annule
+        const auto ask = [&](const std::function<void()>& trigger, const std::function<bool(NewBrushDialog&)>& fill) {
+            bool seen = false;
+            QTimer::singleShot(0, [&] {
+                auto* d = qobject_cast<NewBrushDialog*>(QApplication::activeModalWidget());
+                QVERIFY(d);
+                seen = true;
+                if (fill(*d)) d->accept();
+                else d->reject();
+            });
+            trigger();
+            return seen;
+        };
+        const auto click = [&](QWidget* in, const char* id) {
+            auto* b = in->findChild<QToolButton*>(QLatin1String(id));
+            return [b] { b->click(); };
+        };
+        const auto check = [](NewBrushDialog& d, const char* id) { return d.findChild<QCheckBox*>(QLatin1String(id)); };
+        QVERIFY(ask(click(settings, "brushSettingsCreate"), [&](NewBrushDialog& d) {
+            auto* name = d.findChild<QLineEdit*>(QStringLiteral("newBrushName"));
+            auto* ok = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            [&] {
+                QCOMPARE(name->text(), QStringLiteral("Forme 1"));
+                QVERIFY(!check(d, "newBrushSize")->isChecked() && check(d, "newBrushOptions")->isChecked() && !check(d, "newBrushColor")->isChecked());
+                name->setText(QStringLiteral("   "));
+                QVERIFY(!ok->isEnabled() && !ok->toolTip().isEmpty());
+                name->setText(QString::fromStdString(lib.at(0)->name).toUpper());
+                QVERIFY(!ok->isEnabled());
+                name->setText(QStringLiteral(" Encre "));
+                QVERIFY(ok->isEnabled());
+                check(d, "newBrushOptions")->setChecked(false);
+                QVERIFY(!check(d, "newBrushColor")->isEnabled());
+            }();
+            return true;
+        }));
+        QCOMPARE(lib.count(), base + 1);
+        QCOMPARE(lib.at(base)->name, std::string("Encre"));
+        QVERIFY(!lib.at(base)->capturesSize && !lib.at(base)->capturesToolSettings && !lib.at(base)->foreground);
+        QCOMPARE(t.brushPreset(), std::string("Encre"));
+        // Depuis le panneau Formes : le nom suit la forme choisie et la taille ; tout est retenu, puis relu
+        QVERIFY(ask(click(panel, "brushesCreate"), [&](NewBrushDialog& d) {
+            [&] { QCOMPARE(d.findChild<QLineEdit*>(QStringLiteral("newBrushName"))->text(), QStringLiteral("Encre 37 1")); }();
+            check(d, "newBrushSize")->setChecked(true);
+            check(d, "newBrushColor")->setChecked(true);
+            return true;
+        }));
+        QCOMPARE(NewBrushDialog::suggestedName(t.brushPreset(), 40.4f), QStringLiteral("Encre 40 1"));
+        QCOMPARE(NewBrushDialog::suggestedName(t.brushPreset(), 37), QStringLiteral("Encre 37 2"));
+        lib.reload();
+        QCOMPARE(lib.count(), base + 2);
+        const img::BrushPreset kept = *lib.at(base + 1);
+        QVERIFY(kept.capturesSize && kept.capturesToolSettings && kept.foreground && *kept.foreground == (img::Rgba8{10, 200, 30, 255}));
+        QCOMPARE(kept.brush.size, 37.0f);
+        QCOMPARE(kept.brush.opacity, 0.4f);
+        // Annuler n'enregistre rien ; la ligne du menu de Paramètres de forme ouvre la même boîte
+        QMenu menu;
+        settings->fillMenu(menu);
+        QAction* row = nullptr;
+        for (QAction* a : menu.actions())
+            if (a->objectName() == QStringLiteral("brushSettingsNew")) row = a;
+        QVERIFY(row);
+        QVERIFY(ask([&] { row->trigger(); }, [](NewBrushDialog&) { return false; }));
+        QCOMPARE(lib.count(), base + 2);
+
+        // Créer un groupe : les formes choisies y vont, à la fin de la liste
+        QTreeWidget* list = panel->list();
+        const auto item = [&](const QString& name) { return list->findItems(name, Qt::MatchExactly | Qt::MatchRecursive).value(0); };
+        list->clearSelection();
+        QVERIFY(!panel->findChild<QToolButton*>(QStringLiteral("brushesRemove"))->isEnabled() && !panel->findChild<QToolButton*>(QStringLiteral("brushesGroup"))->isEnabled());
+        item(QStringLiteral("Encre"))->setSelected(true);
+        item(QString::fromStdString(lib.at(0)->name))->setSelected(true);
+        const std::string moved = lib.at(0)->name;
+        QTimer::singleShot(0, [&] {
+            auto* d = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            QCOMPARE(d->textValue(), QStringLiteral("Groupe 1"));
+            d->setTextValue(QStringLiteral("Dessin"));
+            d->accept();
+        });
+        click(panel, "brushesGroup")();
+        lib.reload();
+        QCOMPARE(lib.count(), base + 2);
+        QCOMPARE(lib.at(base)->group, std::string("Dessin"));
+        QCOMPARE(lib.at(base)->name, moved);
+        QCOMPARE(lib.at(base + 1)->name, std::string("Encre"));
+        QVERIFY(!lib.group({0}, QStringLiteral("dessin")) && !lib.group({0}, QStringLiteral(" ")) && !lib.group({}, QStringLiteral("Vide")));
+
+        // Supprimer : une forme part aussitôt, un groupe après confirmation ; les outils oublient leur forme
+        t.brushPresets[Tool::Eraser] = "Encre";
+        list->clearSelection();
+        item(QStringLiteral("Encre 37 1"))->setSelected(true);
+        click(panel, "brushesRemove")();
+        QCOMPARE(lib.count(), base + 1);
+        QVERIFY(t.brushPreset().empty());
+        const auto answer = [&](QMessageBox::StandardButton b) {
+            QTimer::singleShot(0, [b] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box && box->text().contains(QStringLiteral("Dessin")));
+                box->button(b)->click();
+            });
+            list->clearSelection();
+            item(QStringLiteral("Dessin"))->setSelected(true);
+            click(panel, "brushesRemove")();
+        };
+        answer(QMessageBox::Cancel);
+        QCOMPARE(lib.count(), base + 1);
+        answer(QMessageBox::Ok);
+        QCOMPARE(lib.count(), base - 1);
+        QVERIFY(!lib.hasGroup(QStringLiteral("Dessin")) && !t.brushPresets.contains(Tool::Eraser));
         lib.reset();
     }
 

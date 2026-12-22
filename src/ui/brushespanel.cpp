@@ -2,6 +2,7 @@
 
 #include "scaledslider.h"
 #include "icons.h"
+#include "newbrushdialog.h"
 #include "presetnames.h"
 #include "toolstate.h"
 #include "toolsettings.h"
@@ -10,6 +11,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -24,6 +26,7 @@
 #include <QPainter>
 #include <QSettings>
 #include <QPixmap>
+#include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStyledItemDelegate>
@@ -119,6 +122,43 @@ public:
         });
     }
 };
+
+// Les formes choisies dans la liste, celles des groupes et dossiers choisis comprises
+QSet<int> selectedBrushes(const QTreeWidget* list)
+{
+    QSet<int> out;
+    for (const QTreeWidgetItem* item : list->selectedItems()) {
+        const QVariant index = item->data(0, Qt::UserRole);
+        if (index.isValid()) out.insert(index.toInt());
+        else out.unite(BrushLibrary::instance().under(item->data(0, kFolderPath).toStringList()));
+    }
+    return out;
+}
+
+// Une forme ou un dossier partent aussitôt ; un groupe entier demande confirmation, comme dans PhotoCraft
+void removeSelected(QTreeWidget* list, QWidget* parent)
+{
+    BrushLibrary& lib = BrushLibrary::instance();
+    const QSet<int> indices = selectedBrushes(list);
+    QStringList groups;
+    for (const QTreeWidgetItem* item : list->selectedItems())
+        if (!item->parent() && !item->data(0, Qt::UserRole).isValid()) groups << item->text(0);
+    if (!groups.isEmpty()) {
+        QMessageBox box(QMessageBox::Question, BrushesPanel::tr("Supprimer le groupe"),
+                        groups.size() == 1 ? BrushesPanel::tr("Supprimer le groupe « %1 » et ses formes ?").arg(groups.first())
+                                           : BrushesPanel::tr("Supprimer ces groupes et leurs formes : %1 ?").arg(groups.join(QStringLiteral(", "))),
+                        QMessageBox::Ok | QMessageBox::Cancel, parent);
+        box.setDefaultButton(QMessageBox::Ok);
+        bool changed = false;
+        QObject::connect(&lib, &BrushLibrary::changed, &box, [&changed] { changed = true; });
+        if (box.exec() != QMessageBox::Ok) return;
+        if (changed) {
+            QMessageBox::warning(parent, box.windowTitle(), BrushesPanel::tr("Les formes prédéfinies ont changé. Recommencez la suppression."));
+            return;
+        }
+    }
+    lib.remove(indices);
+}
 } // namespace
 
 BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent), tools_(tools)
@@ -206,17 +246,63 @@ BrushesPanel::BrushesPanel(ToolState* tools, QWidget* parent) : QWidget(parent),
     settings->setObjectName(QStringLiteral("brushesSettings"));
     connect(settings, &QToolButton::clicked, this, &BrushesPanel::brushSettingsRequested);
     bottom->addStretch(1);
-    button("folder-plus", tr("Créer un groupe"), false);
-    button("square-plus", tr("Créer une forme"), false);
-    button("trash-2", tr("Supprimer la forme"), false);
+    group_ = button("folder-plus", tr("Créer un groupe avec les formes sélectionnées"), false);
+    group_->setObjectName(QStringLiteral("brushesGroup"));
+    connect(group_, &QToolButton::clicked, this, &BrushesPanel::createGroup);
+    create_ = button("square-plus", tr("Créer une forme"), true);
+    create_->setObjectName(QStringLiteral("brushesCreate"));
+    connect(create_, &QToolButton::clicked, this, [this] {
+        if (NewBrushDialog::ask(*tools_, this)) emit changed();
+    });
+    remove_ = button("trash-2", tr("Supprimer la sélection"), false);
+    remove_->setObjectName(QStringLiteral("brushesRemove"));
+    connect(remove_, &QToolButton::clicked, this, [this] { removeSelected(list_, this); });
     v->addLayout(bottom);
+    connect(list_, &QTreeWidget::itemSelectionChanged, this, &BrushesPanel::enableButtons);
     refresh();
 }
 
-void BrushesPanel::fillMenu(QMenu& menu) { fillLibraryMenu(menu, list_, this); }
-
-void BrushesPanel::fillLibraryMenu(QMenu& menu, QTreeWidget* list, QWidget* parent)
+void BrushesPanel::enableButtons()
 {
+    const auto selected = list_->selectedItems();
+    remove_->setEnabled(!selected.isEmpty());
+    // Une forme déjà choisie par l'outil suffit ; un groupe choisi, lui, existe déjà
+    group_->setEnabled(std::any_of(selected.begin(), selected.end(), [](const QTreeWidgetItem* i) { return i->data(0, Qt::UserRole).isValid(); }));
+    create_->setEnabled(tools_->hasBrush());
+}
+
+void BrushesPanel::createGroup()
+{
+    const BrushLibrary& lib = BrushLibrary::instance();
+    const QSet<int> indices = selectedBrushes(list_);
+    QString proposed = tr("Groupe 1");
+    for (int n = 2; lib.hasGroup(proposed); ++n) proposed = tr("Groupe %1").arg(n);
+    QInputDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("newBrushGroup"));
+    dialog.setWindowTitle(tr("Nouveau groupe"));
+    dialog.setLabelText(tr("Nom :"));
+    dialog.setTextValue(proposed);
+    bool changed = false;
+    connect(&lib, &BrushLibrary::changed, &dialog, [&changed] { changed = true; });
+    if (dialog.exec() != QDialog::Accepted || changed) return;
+    if (!BrushLibrary::instance().group(indices, dialog.textValue()))
+        QMessageBox::warning(this, dialog.windowTitle(), tr("Ce nom de groupe est vide ou déjà pris."));
+}
+
+void BrushesPanel::fillMenu(QMenu& menu)
+{
+    fillLibraryMenu(menu, list_, tools_, this);
+}
+
+void BrushesPanel::fillLibraryMenu(QMenu& menu, QTreeWidget* list, ToolState* tools, QWidget* parent)
+{
+    auto* create = menu.addAction(tr("Nouvelle forme prédéfinie…"), parent, [tools, parent] { NewBrushDialog::ask(*tools, parent); });
+    create->setObjectName(QStringLiteral("brushesNew"));
+    create->setEnabled(tools->hasBrush());
+    auto* remove = menu.addAction(tr("Supprimer la sélection"), parent, [list, parent] { removeSelected(list, parent); });
+    remove->setObjectName(QStringLiteral("brushesDelete"));
+    remove->setEnabled(!list->selectedItems().isEmpty());
+    menu.addSeparator();
     auto* load = menu.addAction(tr("Importer des formes…"), parent, [parent] { BrushLibrary::instance().askImport(parent); });
     load->setObjectName(QStringLiteral("brushesImport"));
     QList<int> indices;
@@ -237,6 +323,7 @@ void BrushesPanel::refresh()
     size_->setValue(static_cast<int>(std::lround(tools_->activeBrush().size)));
     syncing_ = false;
     markBrushPreset(list_, tools_->hasBrush() ? tools_->brushPreset() : std::string());
+    enableButtons();
 }
 
 void BrushesPanel::apply(const img::BrushPreset& preset)
@@ -633,12 +720,63 @@ bool BrushLibrary::renameGroup(const QStringList& path, const QString& name)
     return true;
 }
 
-void BrushLibrary::remove(int index)
+void BrushLibrary::remove(int index) { remove(QSet<int>{index}); }
+
+void BrushLibrary::remove(QSet<int> indices)
 {
-    if (index < 0 || index >= count()) return;
-    all_.erase(all_.begin() + index);
+    QSet<QString> gone;
+    std::vector<Entry> kept;
+    for (int i = 0; i < count(); ++i) {
+        Entry& e = all_[static_cast<size_t>(i)];
+        if (indices.contains(i)) gone.insert(QString::fromStdString(e.preset.name));
+        else kept.push_back(std::move(e));
+    }
+    const bool any = kept.size() != all_.size();
+    all_ = std::move(kept);
+    if (!any) return;
+    gone.removeIf([this](const QString& name) { return indexOf(name.toStdString()) >= 0; });
+    save();
+    if (!gone.isEmpty()) emit presetsRemoved(gone);
+    emit changed();
+}
+
+QSet<int> BrushLibrary::under(const QStringList& path) const
+{
+    QSet<int> out;
+    if (path.isEmpty()) return out;
+    for (int i = 0; i < count(); ++i) {
+        const img::BrushPreset& p = *at(i);
+        if (p.group != path.first().toStdString() || p.folder.size() + 1 < static_cast<size_t>(path.size())) continue;
+        if (std::equal(path.begin() + 1, path.end(), p.folder.begin(), [](const QString& a, const std::string& b) { return a.toStdString() == b; })) out.insert(i);
+    }
+    return out;
+}
+
+bool BrushLibrary::hasGroup(const QString& name) const
+{
+    return std::any_of(all_.begin(), all_.end(), [&](const Entry& e) { return QString::fromStdString(e.preset.group).compare(name, Qt::CaseInsensitive) == 0; });
+}
+
+bool BrushLibrary::group(const QSet<int>& indices, const QString& name)
+{
+    const QString text = name.trimmed();
+    if (indices.isEmpty() || text.isEmpty() || text.toUcs4().size() > 255 || hasGroup(text)) return false;
+    std::vector<Entry> kept, moved;
+    for (int i = 0; i < count(); ++i) {
+        Entry& e = all_[static_cast<size_t>(i)];
+        if (!indices.contains(i)) {
+            kept.push_back(std::move(e));
+            continue;
+        }
+        e.preset.group = text.toStdString();
+        e.preset.folder.clear();
+        moved.push_back(std::move(e));
+    }
+    kept.insert(kept.end(), std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+    all_ = std::move(kept);
     save();
     emit changed();
+    return true;
 }
 
 int BrushLibrary::indexOf(const std::string& name) const
@@ -747,7 +885,7 @@ void fillBrushPresetList(QTreeWidget* list, int iconWidth, int iconHeight, bool 
             else {
                 folder = new QTreeWidgetItem(folder, {label});
                 folder->setData(0, kFolderPath, path);
-                folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsEditable : Qt::ItemIsEnabled);
+                folder->setFlags(editable ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable : Qt::ItemIsEnabled);
                 folder->setIcon(0, icon);
                 folder->setExpanded(true);
             }

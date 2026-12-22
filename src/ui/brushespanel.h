@@ -1,6 +1,6 @@
 // Panneau Formes (Fenêtre › Formes), comme Photoshop : en haut la taille, puis les formes prédéfinies rangées par
 // groupe (vignette de la pointe, nom, aperçu du trait), en bas les boutons du panneau (Paramètres de forme ; créer un
-// groupe, créer une forme et supprimer, grisés). Un clic choisit la forme de l'outil actif.
+// groupe, créer une forme et supprimer). Un clic choisit la forme de l'outil actif.
 #pragma once
 
 #include "presetimport.h"
@@ -13,6 +13,7 @@
 
 class QSlider;
 class QSpinBox;
+class QToolButton;
 class QTreeWidget;
 class ToolState;
 
@@ -42,6 +43,13 @@ public:
     bool rename(int index, const QString& name);
     bool renameGroup(const QStringList& path, const QString& name); // groupe puis éventuels sous-dossiers
     void remove(int index);
+    void remove(QSet<int> indices); // en une fois ; les outils oublient les formes qui ne sont plus dans la liste
+    // Les formes rangées dans un groupe ou un de ses dossiers (chemin de kFolderPath : le groupe, puis les dossiers)
+    QSet<int> under(const QStringList& path) const;
+    // Les formes indices quittent leur place pour un nouveau groupe, à la fin de la liste : un groupe n'existe que par ses
+    // formes, comme dans PhotoCraft (brush.presets.move). Faux si le nom est vide ou pris.
+    bool group(const QSet<int>& indices, const QString& name);
+    bool hasGroup(const QString& name) const;
     int indexOf(const std::string& name) const; // sans tenir compte de la casse, ou -1
     // La forme numéro index prend les réglages brush sur place : son nom, son groupe et son rang restent ; une forme
     // intégrée devient une forme de l'utilisateur. toolSettings : la choisir rend aussi le mode, l'opacité, le flux et les
@@ -85,7 +93,7 @@ public:
     // Pour les tests : choisit la forme prédéfinie nommée
     bool choose(const QString& name);
     void fillMenu(QMenu& menu);
-    static void fillLibraryMenu(QMenu& menu, QTreeWidget* list, QWidget* parent);
+    static void fillLibraryMenu(QMenu& menu, QTreeWidget* list, ToolState* tools, QWidget* parent);
     QTreeWidget* list() const { return list_; }
 
 signals:
@@ -96,10 +104,13 @@ signals:
 
 private:
     void apply(const img::BrushPreset& preset);
+    void createGroup();
+    void enableButtons();
 
     ToolState* tools_;
     QSlider* sizeSlider_ = nullptr;
     QSpinBox* size_ = nullptr;
     QTreeWidget* list_ = nullptr;
+    QToolButton *group_ = nullptr, *create_ = nullptr, *remove_ = nullptr;
     bool syncing_ = false;
 };

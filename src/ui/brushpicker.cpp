@@ -320,7 +320,7 @@ QToolButton* OptionsBar::presetButton(QSlider** size, QSlider** hardness)
     grid->addWidget(compact, 6, 0, 1, 2);
     connect(library, &QMenu::aboutToShow, list, [this, list, library] {
         library->clear();
-        BrushesPanel::fillLibraryMenu(*library, list, this);
+        BrushesPanel::fillLibraryMenu(*library, list, tools_, this);
     });
     connect(library, &QMenu::triggered, menu, &QMenu::close);
     const auto edit = [this](auto change) {

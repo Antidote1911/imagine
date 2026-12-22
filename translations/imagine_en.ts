@@ -2003,6 +2003,10 @@
         <source>Remplacer la pression</source>
         <translation>Override Pressure</translation>
     </message>
+    <message>
+        <source>Créer une forme</source>
+        <translation>Create new brush</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>
@@ -2041,6 +2045,54 @@
     <message>
         <source>Exporter les formes sélectionnées…</source>
         <translation>Export Selected Brushes…</translation>
+    </message>
+    <message>
+        <source>Créer un groupe avec les formes sélectionnées</source>
+        <translation>Create a group from the selected brushes</translation>
+    </message>
+    <message>
+        <source>Supprimer la sélection</source>
+        <translation>Delete Selection</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe</source>
+        <translation>Delete Group</translation>
+    </message>
+    <message>
+        <source>Supprimer le groupe « %1 » et ses formes ?</source>
+        <translation>Delete the group “%1” and its brushes?</translation>
+    </message>
+    <message>
+        <source>Supprimer ces groupes et leurs formes : %1 ?</source>
+        <translation>Delete these groups and their brushes: %1?</translation>
+    </message>
+    <message>
+        <source>Les formes prédéfinies ont changé. Recommencez la suppression.</source>
+        <translation>The brush presets changed. Please request deletion again.</translation>
+    </message>
+    <message>
+        <source>Groupe 1</source>
+        <translation>Group 1</translation>
+    </message>
+    <message>
+        <source>Groupe %1</source>
+        <translation>Group %1</translation>
+    </message>
+    <message>
+        <source>Nouveau groupe</source>
+        <translation>New Group</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Ce nom de groupe est vide ou déjà pris.</source>
+        <translation>This group name is empty or already taken.</translation>
+    </message>
+    <message>
+        <source>Nouvelle forme prédéfinie…</source>
+        <translation>New Brush Preset…</translation>
     </message>
 </context>
 <context>
@@ -33312,6 +33364,49 @@ Data points must be set before measurements can be recorded.</translation>
     <message>
         <source>%1 (%2, %3)</source>
         <translation>%1 (%2, %3)</translation>
+    </message>
+</context>
+<context>
+    <name>NewBrushDialog</name>
+    <message>
+        <source>Nouvelle forme prédéfinie</source>
+        <translation>New Brush</translation>
+    </message>
+    <message>
+        <source>Taille :</source>
+        <translation>Size:</translation>
+    </message>
+    <message>
+        <source>%1 px</source>
+        <translation>%1 px</translation>
+    </message>
+    <message>
+        <source>Nom :</source>
+        <translation>Name:</translation>
+    </message>
+    <message>
+        <source>Capturer la taille de la forme dans le paramètre prédéfini</source>
+        <translation>Capture Brush Size in Preset</translation>
+    </message>
+    <message>
+        <source>Inclure les réglages de l&apos;outil</source>
+        <translation>Include Tool Settings</translation>
+    </message>
+    <message>
+        <source>Inclure la couleur</source>
+        <translation>Include Color</translation>
+    </message>
+    <message>
+        <source>Saisissez un nom pour la forme prédéfinie.</source>
+        <translation>Enter a name for the brush preset.</translation>
+    </message>
+    <message>
+        <source>Une forme prédéfinie porte déjà ce nom.</source>
+        <translation>A brush preset with this name already exists.</translation>
+    </message>
+    <message>
+        <source>Forme %1</source>
+        <translation>Brush %1</translation>
     </message>
 </context>
 </TS>

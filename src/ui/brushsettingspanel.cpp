@@ -2,6 +2,7 @@
 
 #include "brushespanel.h"
 #include "icons.h"
+#include "newbrushdialog.h"
 #include "patternpicker.h"
 #include "scaledslider.h"
 #include "toolstate.h"
@@ -233,6 +234,14 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     auto* bottom = new QHBoxLayout;
     bottom->addWidget(preview_, 1);
     bottom->addWidget(update_);
+    create_ = new QToolButton;
+    create_->setObjectName(QStringLiteral("brushSettingsCreate"));
+    create_->setIcon(icons::get(QStringLiteral("square-plus")));
+    create_->setToolTip(tr("Créer une forme"));
+    create_->setAccessibleName(create_->toolTip());
+    create_->setAutoRaise(true);
+    connect(create_, &QToolButton::clicked, this, [this] { NewBrushDialog::ask(*tools_, this); });
+    bottom->addWidget(create_);
     v->addLayout(bottom);
 
     connect(sections_, &QListWidget::currentRowChanged, this, [this](int row) {
@@ -300,6 +309,7 @@ void BrushSettingsPanel::refresh()
     for (const auto& r : readers_) r();
     const int preset = currentPreset();
     update_->setEnabled(preset >= 0);
+    create_->setEnabled(tools_->hasBrush());
     updateTool_->setChecked(preset >= 0 && BrushLibrary::instance().at(preset)->capturesToolSettings);
     syncing_ = false;
     updatePreview();
@@ -821,8 +831,9 @@ void BrushSettingsPanel::updatePreset(std::optional<bool> toolSettings)
 
 void BrushSettingsPanel::fillMenu(QMenu& menu)
 {
-    // Boîte Nouvelle forme prédéfinie pas encore faite (bouton « Créer une forme » du panneau Formes aussi grisé)
-    menu.addAction(tr("Nouvelle forme prédéfinie…"))->setEnabled(false);
+    auto* create = menu.addAction(tr("Nouvelle forme prédéfinie…"), this, [this] { NewBrushDialog::ask(*tools_, this); });
+    create->setObjectName(QStringLiteral("brushSettingsNew"));
+    create->setEnabled(tools_->hasBrush());
     menu.addSeparator();
     menu.addAction(tr("Effacer les commandes de forme"), this, [this] {
         edit([](img::BrushSettings& b) { b = img::clearBrushControls(b); });

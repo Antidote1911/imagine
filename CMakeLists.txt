@@ -449,6 +449,7 @@ add_library(imagine_ui STATIC
     src/ui/historypanel.h src/ui/historypanel.cpp
     src/ui/brushsettingspanel.h src/ui/brushsettingspanel.cpp
     src/ui/brushespanel.h src/ui/brushespanel.cpp
+    src/ui/newbrushdialog.h src/ui/newbrushdialog.cpp
     src/ui/clonesourcepanel.h src/ui/clonesourcepanel.cpp
     src/ui/toolsettings.h src/ui/toolsettings.cpp
     src/ui/dashdialog.h src/ui/dashdialog.cpp
