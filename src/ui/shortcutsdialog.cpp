@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QStackedWidget>
 #include <QScopedValueRollback>
 
 #include "colormenu.h"
@@ -570,7 +571,7 @@ QString shortcutsSummary(const std::vector<ShortcutEntry>& entries)
 }
 
 std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming,
-                                                        bool legacyUndoActive)
+                                                        bool legacyUndoActive, PanelMenuRows* panelMenus)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("ShortcutsDialog", "Raccourcis clavier et menus"));
@@ -954,23 +955,25 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     SetRow menuSets(&dlg, kMenuSets, QStringLiteral("menuSet"));
     auto* menuKind = new QComboBox;
     menuKind->addItems({QCoreApplication::translate("ShortcutsDialog", "Menus de l'application"), QCoreApplication::translate("ShortcutsDialog", "Menus des panneaux")});
-    if (auto* m = qobject_cast<QStandardItemModel*>(menuKind->model())) m->item(1)->setEnabled(false);
+    menuKind->setObjectName(QStringLiteral("menusKind"));
+    if (auto* m = qobject_cast<QStandardItemModel*>(menuKind->model())) m->item(1)->setEnabled(panelMenus);
+    std::vector<ShortcutEntry> panelRows = panelMenus ? panelMenus->rows : std::vector<ShortcutEntry>();
     auto* menuTop = new QFormLayout;
     menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Ensemble :"), menuSets.row);
     menuTop->addRow(QCoreApplication::translate("ShortcutsDialog", "Menu pour :"), menuKind);
-    auto* menuTree = new QTreeWidget;
-    menuTree->setObjectName(QStringLiteral("menusTree"));
-    menuTree->setColumnCount(3);
-    menuTree->setHeaderLabels({QCoreApplication::translate("ShortcutsDialog", "Commande de menu de l'application"), QCoreApplication::translate("ShortcutsDialog", "Visibilité"), QCoreApplication::translate("ShortcutsDialog", "Couleur")});
-    menuTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    menuTree->header()->resizeSection(1, 90);
-    menuTree->header()->resizeSection(2, 140);
-    menuTree->setItemDelegate(new ColorDelegate(menuTree));
-    menuTree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
-    {
+    const auto treeOf = [&dlg](std::vector<ShortcutEntry>& list, const QString& name, const QString& heading) {
+        auto* menuTree = new QTreeWidget;
+        menuTree->setObjectName(name);
+        menuTree->setColumnCount(3);
+        menuTree->setHeaderLabels({heading, QCoreApplication::translate("ShortcutsDialog", "Visibilité"), QCoreApplication::translate("ShortcutsDialog", "Couleur")});
+        menuTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        menuTree->header()->resizeSection(1, 90);
+        menuTree->header()->resizeSection(2, 140);
+        menuTree->setItemDelegate(new ColorDelegate(menuTree));
+        menuTree->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
         QHash<QString, QTreeWidgetItem*> menuItems, seen;
-        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
-            const ShortcutEntry& e = entries[static_cast<size_t>(i)];
+        for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+            const ShortcutEntry& e = list[static_cast<size_t>(i)];
             if (e.inTools() || e.panelOnly || seen.contains(e.id)) continue;
             QTreeWidgetItem* parentItem = nullptr;
             QString sofar;
@@ -989,44 +992,53 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             item->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
             seen.insert(e.id, item);
         }
-    }
-    QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&](QTreeWidgetItem* item, int column) {
-        const int i = item->data(0, kEntryRole).toInt();
-        if (i < 0) return;
-        const QString id = entries[static_cast<size_t>(i)].id;
-        for (ShortcutEntry& e : entries) { // la même commande dans un autre menu
-            if (e.id != id) continue;
-            if (column == 1) e.hidden = item->checkState(1) != Qt::Checked;
-            if (column == 2) e.color = std::max<int>(0, static_cast<int>(ColorMenu::colorNames().indexOf(item->text(2))));
-        }
-    });
+        QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&list](QTreeWidgetItem* item, int column) {
+            const int i = item->data(0, kEntryRole).toInt();
+            if (i < 0) return;
+            const QString id = list[static_cast<size_t>(i)].id;
+            for (ShortcutEntry& e : list) { // la même commande dans un autre menu
+                if (e.id != id) continue;
+                if (column == 1) e.hidden = item->checkState(1) != Qt::Checked;
+                if (column == 2) e.color = std::max<int>(0, static_cast<int>(ColorMenu::colorNames().indexOf(item->text(2))));
+            }
+        });
+        return menuTree;
+    };
+    auto* menuTree = treeOf(entries, QStringLiteral("menusTree"), QCoreApplication::translate("ShortcutsDialog", "Commande de menu de l'application"));
+    auto* panelTree = treeOf(panelRows, QStringLiteral("panelMenusTree"), QCoreApplication::translate("ShortcutsDialog", "Commande de menu de panneau"));
+    auto* menuTrees = new QStackedWidget;
+    menuTrees->addWidget(menuTree);
+    menuTrees->addWidget(panelTree);
     // Les ensembles de menus (PhotoCraft #14450) : commandes masquées et couleurs
-    menuSets.current = [&entries] {
+    menuSets.current = [&entries, &panelRows] {
         SetRows rows;
-        for (const ShortcutEntry& e : entries) {
-            if (e.inTools()) continue;
-            if (e.hidden) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
-            if (e.color > 0) rows[e.id][QStringLiteral("color")] = QString::number(e.color);
-        }
+        for (const auto* list : {&entries, &panelRows})
+            for (const ShortcutEntry& e : *list) {
+                if (e.inTools()) continue;
+                if (e.hidden) rows[e.id][QStringLiteral("visible")] = QStringLiteral("false");
+                if (e.color > 0) rows[e.id][QStringLiteral("color")] = QString::number(e.color);
+            }
         return rows;
     };
-    menuSets.apply = [&entries, menuTree](const SetRows& rows) {
-        for (ShortcutEntry& e : entries) {
-            if (e.inTools()) continue;
-            const auto it = rows.find(e.id);
-            e.hidden = it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
-            e.color = it != rows.end() && it->second.count(QStringLiteral("color")) ? std::clamp(it->second.at(QStringLiteral("color")).toInt(), 0, static_cast<int>(ColorMenu::colorNames().size()) - 1) : 0;
-        }
-        const QSignalBlocker block(menuTree);
-        for (QTreeWidgetItemIterator it(menuTree); *it; ++it) {
-            const int i = (*it)->data(0, kEntryRole).toInt();
-            if (i < 0) continue;
-            const ShortcutEntry& e = entries[static_cast<size_t>(i)];
-            (*it)->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
-            (*it)->setText(2, ColorMenu::colorNames().value(e.color));
+    menuSets.apply = [&entries, &panelRows, menuTree, panelTree](const SetRows& rows) {
+        for (const auto& [list, shown] : {std::pair{&entries, menuTree}, std::pair{&panelRows, panelTree}}) {
+            for (ShortcutEntry& e : *list) {
+                if (e.inTools()) continue;
+                const auto it = rows.find(e.id);
+                e.hidden = it != rows.end() && it->second.count(QStringLiteral("visible")) && it->second.at(QStringLiteral("visible")) == QLatin1String("false");
+                e.color = it != rows.end() && it->second.count(QStringLiteral("color")) ? std::clamp(it->second.at(QStringLiteral("color")).toInt(), 0, static_cast<int>(ColorMenu::colorNames().size()) - 1) : 0;
+            }
+            const QSignalBlocker block(shown);
+            for (QTreeWidgetItemIterator it(shown); *it; ++it) {
+                const int i = (*it)->data(0, kEntryRole).toInt();
+                if (i < 0) continue;
+                const ShortcutEntry& e = (*list)[static_cast<size_t>(i)];
+                (*it)->setCheckState(1, e.hidden ? Qt::Unchecked : Qt::Checked);
+                (*it)->setText(2, ColorMenu::colorNames().value(e.color));
+            }
         }
     };
-    QObject::connect(menuTree, &QTreeWidget::itemChanged, &dlg, [&menuSets] { menuSets.refresh(); });
+    for (QTreeWidget* t : {menuTree, panelTree}) QObject::connect(t, &QTreeWidget::itemChanged, &dlg, [&menuSets] { menuSets.refresh(); });
     menuSets.refresh();
 
     auto* menusLayout = new QVBoxLayout(menusTab);
@@ -1035,14 +1047,23 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     auto* search = new QLineEdit;
     search->setObjectName(QStringLiteral("menusSearch"));
     search->setClearButtonEnabled(true);
-    search->setPlaceholderText(QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les menus de l'application"));
+    const auto showKind = [menuTrees, search, panelMenus](int kind) {
+        menuTrees->setCurrentIndex(kind);
+        search->setPlaceholderText(kind ? QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les menus des panneaux")
+                                        : QCoreApplication::translate("ShortcutsDialog", "Rechercher dans les menus de l'application"));
+        if (panelMenus) panelMenus->shown = kind;
+    };
+    QObject::connect(menuKind, &QComboBox::currentIndexChanged, &dlg, showKind);
+    menuKind->setCurrentIndex(panelMenus ? std::clamp(panelMenus->shown, 0, 1) : 0);
+    showKind(menuKind->currentIndex());
     auto* matchCase = new QCheckBox(QCoreApplication::translate("ShortcutsDialog", "Respecter la casse"));
     matchCase->setObjectName(QStringLiteral("menusMatchCase"));
-    const auto find = [menuTree, search, matchCase] {
+    const auto find = [menuTree, panelTree, search, matchCase] {
         const QString text = search->text();
         const Qt::CaseSensitivity cs = matchCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
         const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        for (int k = 0; k < menuTree->topLevelItemCount(); ++k) filterCommands(menuTree->topLevelItem(k), {}, words, cs);
+        for (QTreeWidget* t : {menuTree, panelTree})
+            for (int k = 0; k < t->topLevelItemCount(); ++k) filterCommands(t->topLevelItem(k), {}, words, cs);
     };
     QObject::connect(search, &QLineEdit::textChanged, &dlg, find);
     QObject::connect(matchCase, &QCheckBox::toggled, &dlg, find);
@@ -1050,7 +1071,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     searchRow->addWidget(search, 1);
     searchRow->addWidget(matchCase);
     menusLayout->addLayout(searchRow);
-    menusLayout->addWidget(menuTree, 1);
+    menusLayout->addWidget(menuTrees, 1);
     auto* menusNote = new QLabel(QCoreApplication::translate("ShortcutsDialog", "Pour masquer une commande, décochez sa case Visibilité. Les commandes masquées réapparaissent par "
                                     "« Afficher tous les éléments de menu » au bas de leur menu."));
     menusNote->setWordWrap(true);
@@ -1067,6 +1088,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
     QSettings().setValue(channelKey, legacyChannels->isChecked());
     menuSets.commit();
     keySets.commit();
+    if (panelMenus) panelMenus->rows = std::move(panelRows);
     return entries;
 }
 

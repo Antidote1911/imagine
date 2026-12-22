@@ -15737,16 +15737,36 @@ void MainWindow::offerPhotoshopShortcuts(const std::function<kys::LiveSet()>& fi
 
 void MainWindow::editShortcuts(int tab, const kys::Set* incoming)
 {
-    const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming, legacyUndo_);
-    if (!result) return;
     QSettings settings;
+    PanelMenuRows panelMenus;
+    panelMenus.shown = menusKind_;
+    {
+        const QStringList hidden = settings.value(QStringLiteral("menus/hidden")).toStringList();
+        const QVariantMap colors = settings.value(QStringLiteral("menus/colors")).toMap();
+        for (const PanelCommand& row : panelCommands()) {
+            const QString id = row.menuId();
+            QString path = panelTitle(row.panel);
+            if (QLatin1String(row.id).startsWith(QLatin1String("type.openType."))) path += QStringLiteral("/OpenType");
+            panelMenus.rows.push_back({id, path, row.context ? row.label() : labels_.value(QLatin1String(row.id)), {}, {}, hidden.contains(id), colors.value(id, 0).toInt()});
+        }
+        for (const QString& command : layersPanelCommands()) {
+            const QString id = QStringLiteral("panel:layers/") + command;
+            panelMenus.rows.push_back({id, tr("Calques"), labels_.value(command), {}, {}, hidden.contains(id), colors.value(id, 0).toInt()});
+        }
+        // Les panneaux dans l'ordre alphabétique (PhotoCraft)
+        std::ranges::stable_sort(panelMenus.rows, [](const ShortcutEntry& a, const ShortcutEntry& b) { return QString::localeAwareCompare(a.path.section(u'/', 0, 0), b.path.section(u'/', 0, 0)) < 0; });
+    }
+    const auto result = askShortcuts(this, shortcutEntries(), tab, shortcutCategory_, incoming, legacyUndo_, &panelMenus);
+    menusKind_ = panelMenus.shown;
+    if (!result) return;
     // Onglet Menus : seules les commandes masquées et colorées sont enregistrées
     QStringList hidden;
     QVariantMap colors;
-    for (const ShortcutEntry& e : *result) {
-        if (e.hidden && !hidden.contains(e.id)) hidden << e.id;
-        if (e.color > 0) colors.insert(e.id, e.color);
-    }
+    for (const auto* list : {&*result, &std::as_const(panelMenus.rows)})
+        for (const ShortcutEntry& e : *list) {
+            if (e.hidden && !hidden.contains(e.id)) hidden << e.id;
+            if (e.color > 0) colors.insert(e.id, e.color);
+        }
     if (hidden.isEmpty()) settings.remove(QStringLiteral("menus/hidden"));
     else settings.setValue(QStringLiteral("menus/hidden"), hidden);
     if (colors.isEmpty()) settings.remove(QStringLiteral("menus/colors"));
@@ -15911,11 +15931,12 @@ void MainWindow::installPanelMenu(ads::CDockAreaWidget* area)
     button->setPopupMode(QToolButton::InstantPopup);
     button->setToolTip(tr("Menu du panneau"));
     button->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
-    auto* menu = new QMenu(button);
+    auto* menu = new ColorMenu(QString(), button);
     menu->setObjectName(QStringLiteral("panelMenu"));
     connect(menu, &QMenu::aboutToShow, this, [this, menu, area] {
         menu->clear();
         fillPanelMenu(*menu, area);
+        menu->prepare();
     });
     // Fermé, le menu garde ses lignes : leurs touches ne doivent pas disputer celles des commandes
     connect(menu, &QMenu::aboutToHide, this, [menu] {
@@ -15963,13 +15984,25 @@ void MainWindow::fillPanelMenu(QMenu& menu, ads::CDockAreaWidget* area)
     const auto rows = panelRows_.constFind(panel->objectName());
     if (rows != panelRows_.constEnd()) {
         (*rows)(menu);
+        // Édition › Menus : lignes masquées et colorées, sauf celles du panneau Calques, que Photoshop laisse telles quelles
+        // (mesuré par PhotoCraft #14447)
+        const QSettings settings;
+        const QStringList hidden = settings.value(QStringLiteral("menus/hidden")).toStringList();
+        const QVariantMap colors = settings.value(QStringLiteral("menus/colors")).toMap();
+        const bool custom = panel->objectName() != QLatin1String("layers");
         for (const PanelCommand& row : panelCommands()) {
+            if (panel->objectName() != QLatin1String(row.panel)) continue;
             const QAction* command = commands_.value(QLatin1String(row.id));
-            if (panel->objectName() != QLatin1String(row.panel) || command->shortcut().isEmpty()) continue;
-            if (QAction* a = panelRow(menu, row, labels_.value(QLatin1String(row.id)))) {
+            QAction* a = panelRow(menu, row, labels_.value(QLatin1String(row.id)));
+            if (!a) continue;
+            if (!command->shortcut().isEmpty()) {
                 a->setShortcut(command->shortcut());
                 a->setShortcutVisibleInContextMenu(true);
             }
+            if (!custom) continue;
+            const QString id = row.menuId();
+            a->setProperty(ColorMenu::kHidden, hidden.contains(id));
+            a->setProperty(ColorMenu::kColor, colors.value(id, 0).toInt());
         }
         menu.addSeparator();
     }

@@ -543,6 +543,7 @@ private:
     void activateToolKey(char key, bool shift);
     void finishToolHold();
     std::vector<class QShortcut*> toolShortcuts_;
+    int menusKind_ = 0; // onglet Menus : « Menu pour », de même
     int shortcutCategory_ = 0; // dernière catégorie de raccourcis ouverte, y compris après Annuler
     std::vector<ShortcutEntry> shortcutEntries() const;
     void applyShortcutKeys(const std::vector<ShortcutEntry>& entries);

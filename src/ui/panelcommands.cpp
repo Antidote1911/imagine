@@ -5,6 +5,8 @@
 
 QString PanelCommand::label() const { return context ? QCoreApplication::translate(context, text) : QString(); }
 
+QString PanelCommand::menuId() const { return QStringLiteral("panel:%1/%2").arg(QLatin1String(panel), QLatin1String(id)); }
+
 // Les libellés sont ceux des panneaux : leurs traductions existent déjà dans le contexte du panneau
 const std::vector<PanelCommand>& panelCommands()
 {

@@ -18535,6 +18535,116 @@ private slots:
         QCOMPARE(QSettings().value(keys[1]).toString(), QStringLiteral("Ctrl+Shift+F8"));
     }
 
+    // Édition › Menus › Menus des panneaux (PhotoCraft #14447) : lignes masquées et colorées dans le menu de leur panneau
+    void customizePanelMenus()
+    {
+        QSettings().remove(QStringLiteral("menus"));
+        const auto clean = qScopeGuard([] { QSettings().remove(QStringLiteral("menus")); });
+        MainWindow w;
+        w.show();
+        const auto dialog = [&w](const std::function<void(QComboBox*, QTreeWidget*)>& fn, bool ok) {
+            QTimer::singleShot(0, [&fn, ok] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                fn(dlg->findChild<QComboBox*>(QStringLiteral("menusKind")), dlg->findChild<QTreeWidget*>(QStringLiteral("panelMenusTree")));
+                ok ? dlg->accept() : dlg->reject();
+            });
+            w.command(QStringLiteral("edit.menus"))->trigger();
+        };
+        const auto row = [](QTreeWidget* tree, const QString& panel, const QString& label) -> QTreeWidgetItem* {
+            for (QTreeWidgetItem* item : tree->findItems(label, Qt::MatchExactly | Qt::MatchRecursive)) {
+                QTreeWidgetItem* top = item;
+                while (top->parent()) top = top->parent();
+                if (top->text(0) == panel) return item;
+            }
+            return nullptr;
+        };
+        dialog([&](QComboBox* kind, QTreeWidget* tree) {
+            QCOMPARE(kind->currentIndex(), 0);
+            kind->setCurrentIndex(1);
+            QVERIFY(tree->isVisible());
+            QStringList panels;
+            for (int k = 0; k < tree->topLevelItemCount(); ++k) panels << tree->topLevelItem(k)->text(0);
+            QStringList sorted = panels;
+            std::ranges::sort(sorted, [](const QString& a, const QString& b) { return QString::localeAwareCompare(a, b) < 0; });
+            QCOMPARE(panels, sorted);
+            QVERIFY(panels.contains(QStringLiteral("Calques")) && panels.contains(QStringLiteral("Couleur")));
+            QTreeWidgetItem* lab = row(tree, QStringLiteral("Couleur"), QStringLiteral("Curseurs Lab"));
+            QTreeWidgetItem* cmyk = row(tree, QStringLiteral("Couleur"), QStringLiteral("Curseurs CMJN"));
+            QTreeWidgetItem* layers = row(tree, QStringLiteral("Calques"), QStringLiteral("Aplatir l'image"));
+            QTreeWidgetItem* ordinals = row(tree, QStringLiteral("Caractère"), QStringLiteral("Ordinaux"));
+            QVERIFY(lab && cmyk && layers && ordinals);
+            lab->setCheckState(1, Qt::Unchecked);
+            cmyk->setText(2, QStringLiteral("Rouge"));
+            layers->setCheckState(1, Qt::Unchecked);
+            ordinals->setCheckState(1, Qt::Unchecked);
+        }, true);
+        const QStringList hidden = QSettings().value(QStringLiteral("menus/hidden")).toStringList();
+        QVERIFY2(hidden.contains(QStringLiteral("panel:color/panel.color.lab")) && hidden.contains(QStringLiteral("panel:layers/layer.flattenImage")), qPrintable(hidden.join(u' ')));
+        QVERIFY(w.command(QStringLiteral("layer.flattenImage"))->isVisible()); // le menu Calque garde la sienne
+        const auto menuOf = [&w](const char* id) {
+            auto* dock = w.findChild<ads::CDockManager*>()->findDockWidget(QLatin1String(id));
+            if (dock->isClosed()) dock->toggleView(true);
+            dock->setAsCurrentTab();
+            return qobject_cast<ColorMenu*>(dock->dockAreaWidget()->titleBar()->findChild<QToolButton*>(QStringLiteral("panelMenuButton"))->menu());
+        };
+        const auto line = [](const QMenu* menu, const QString& text) -> QAction* {
+            for (QAction* a : menu->actions())
+                if (a->text() == text) return a;
+            return nullptr;
+        };
+        ColorMenu* color = menuOf("color");
+        QVERIFY(color);
+        color->popup({0, 0});
+        QAction *lab = line(color, QStringLiteral("Curseurs Lab")), *cmyk = line(color, QStringLiteral("Curseurs CMJN"));
+        QVERIFY(lab && !lab->isVisible() && cmyk && cmyk->isVisible());
+        QCOMPARE(cmyk->property(ColorMenu::kColor).toInt(), 1);
+        QVERIFY(color->showAllAction() && color->showAllAction()->isVisible());
+        QCOMPARE(color->actions().last(), color->showAllAction());
+        const QColor tinted = color->grab().toImage().pixelColor(color->actionGeometry(cmyk).center() * color->devicePixelRatio());
+        QVERIFY2(tinted.red() > tinted.green() + 30, qPrintable(tinted.name()));
+        // « Afficher tous les éléments de menu » rouvre le menu entier, une fois
+        color->showAllAction()->trigger();
+        color->close();
+        color->revealAll();
+        QTRY_VERIFY(color->isVisible());
+        QVERIFY(line(color, QStringLiteral("Curseurs Lab"))->isVisible());
+        QVERIFY(!color->showAllAction() || !color->showAllAction()->isVisible());
+        color->close();
+        color->popup({0, 0});
+        QVERIFY(!line(color, QStringLiteral("Curseurs Lab"))->isVisible());
+        color->close();
+        // Le menu du panneau Calques ignore ces réglages, qui restent enregistrés
+        w.newDocument(20, 20, true);
+        ColorMenu* layers = menuOf("layers");
+        layers->popup({0, 0});
+        QVERIFY(line(layers, QStringLiteral("Aplatir l'image")) && line(layers, QStringLiteral("Aplatir l'image"))->isVisible());
+        layers->close();
+        // Un sous-menu : ses lignes aussi
+        ColorMenu* character = menuOf("character");
+        character->popup({0, 0});
+        QAction* features = line(character, QStringLiteral("OpenType"));
+        QVERIFY(features && features->menu());
+        emit features->menu()->aboutToShow();
+        QVERIFY(line(features->menu(), QStringLiteral("Ordinaux")) && !line(features->menu(), QStringLiteral("Ordinaux"))->isVisible());
+        character->close();
+        // Le choix de « Menu pour » reste, même après Annuler ; décocher rend la ligne
+        dialog([&](QComboBox* kind, QTreeWidget* tree) {
+            QCOMPARE(kind->currentIndex(), 1);
+            QCOMPARE(row(tree, QStringLiteral("Couleur"), QStringLiteral("Curseurs Lab"))->checkState(1), Qt::Unchecked);
+            row(tree, QStringLiteral("Couleur"), QStringLiteral("Curseurs Lab"))->setCheckState(1, Qt::Checked);
+        }, false);
+        QVERIFY(QSettings().value(QStringLiteral("menus/hidden")).toStringList().contains(QStringLiteral("panel:color/panel.color.lab")));
+        dialog([&](QComboBox* kind, QTreeWidget* tree) {
+            QCOMPARE(kind->currentIndex(), 1);
+            row(tree, QStringLiteral("Couleur"), QStringLiteral("Curseurs Lab"))->setCheckState(1, Qt::Checked);
+        }, true);
+        color = menuOf("color");
+        color->popup({0, 0});
+        QVERIFY(line(color, QStringLiteral("Curseurs Lab"))->isVisible() && !color->showAllAction());
+        color->close();
+    }
+
     void customizeMenus()
     {
         QSettings().remove(QStringLiteral("menus"));

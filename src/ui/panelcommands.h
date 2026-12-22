@@ -15,6 +15,7 @@ struct PanelCommand {
     const char* text;              // son libellé français
     const char* other = nullptr;   // libellé dans un autre état du panneau
     QString label() const;
+    QString menuId() const; // ce qui la nomme dans Édition › Menus : « panel:<panneau>/<commande> » (PhotoCraft #14447)
 };
 
 const std::vector<PanelCommand>& panelCommands();

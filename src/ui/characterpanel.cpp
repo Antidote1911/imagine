@@ -2,6 +2,7 @@
 #include "valuescrub.h"
 #include "typefields.h"
 
+#include "colormenu.h"
 #include "colorpicker.h"
 #include "icons.h"
 #include "toolstate.h"
@@ -390,7 +391,8 @@ void CharacterPanel::fillMenu(QMenu& menu)
     menu.addSeparator();
     menu.addMenu(tr("Alignement des caractères"))->setEnabled(false);
     menu.addSeparator();
-    QMenu* openType = menu.addMenu(tr("OpenType"));
+    auto* openType = new ColorMenu(tr("OpenType"), &menu); // ses lignes aussi peuvent être masquées et colorées
+    menu.addMenu(openType);
     for (int k = 0; k < 8; ++k) toggle(*openType, openType_[k]->toolTip(), openType_[k]);
     for (int k = 8; k < 11; ++k) {
         QToolButton* b = openType_[k];

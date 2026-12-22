@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QMenu>
+#include <QPointer>
 #include <QMenuBar>
 
 // Ctrl + clic sur le titre montre le menu entier pour cette ouverture.
@@ -24,14 +25,14 @@ public:
     static constexpr const char* kColor = "imagineColor";
     void revealAll(); // Afficher tous les éléments de menu
     void revealForOpening();
+    void prepare(); // masque les commandes qui doivent l'être ; à rappeler si aboutToShow a rempli le menu
     QAction* showAllAction() const { return showAll_; }
 
 protected:
     void paintEvent(QPaintEvent* e) override;
 
 private:
-    void prepare();
-    QAction* showAll_ = nullptr;
-    QAction* showAllSeparator_ = nullptr;
+    QPointer<QAction> showAll_; // un menu rempli à chaque ouverture les perd
+    QPointer<QAction> showAllSeparator_;
     bool revealed_ = false;
 };

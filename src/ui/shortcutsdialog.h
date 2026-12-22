@@ -47,10 +47,17 @@ QString reservedShortcutWarning(const QString& keys);
 // « Résumer… » : page HTML des commandes qui ont un raccourci, par menu
 QString shortcutsSummary(const std::vector<ShortcutEntry>& entries);
 
+// Onglet Menus : les lignes des menus de panneau (PhotoCraft #14447), « panel:<panneau>/<commande> », et le choix de « Menu
+// pour », gardé même après Annuler
+struct PanelMenuRows {
+    std::vector<ShortcutEntry> rows;
+    int shown = 0;
+};
+
 // Renvoie les entrées avec leurs nouveaux raccourcis, ou rien si l'utilisateur annule.
 // tab : 0 « Raccourcis clavier », 1 « Menus »
 std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vector<ShortcutEntry> entries, int tab, int& category, const kys::Set* incoming = nullptr,
-                                                        bool legacyUndoActive = false);
+                                                        bool legacyUndoActive = false, PanelMenuRows* panelMenus = nullptr);
 
 // Ensembles nommés (PhotoCraft #14450 pour les menus, #14326 pour les raccourcis clavier) : une copie nommée des
 // réglages, gardée dans un fichier du dossier des réglages (menu-sets/*.mnu, shortcut-sets/*.kys) dont le nom est
