@@ -31015,6 +31015,118 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Actions Photoshop</source>
         <translation>Photoshop Actions</translation>
     </message>
+    <message>
+        <source>Formes sèches</source>
+        <translation>Dry Media Brushes</translation>
+    </message>
+    <message>
+        <source>Formes humides</source>
+        <translation>Wet Media Brushes</translation>
+    </message>
+    <message>
+        <source>Formes à effets spéciaux</source>
+        <translation>Special Effects Brushes</translation>
+    </message>
+    <message>
+        <source>Crayon dur</source>
+        <translation>Hard Pencil</translation>
+    </message>
+    <message>
+        <source>Crayon tendre</source>
+        <translation>Soft Pencil</translation>
+    </message>
+    <message>
+        <source>Craie</source>
+        <translation>Chalk</translation>
+    </message>
+    <message>
+        <source>Fusain</source>
+        <translation>Charcoal</translation>
+    </message>
+    <message>
+        <source>Crayon de cire</source>
+        <translation>Wax Crayon</translation>
+    </message>
+    <message>
+        <source>Soies sèches</source>
+        <translation>Dry Bristle</translation>
+    </message>
+    <message>
+        <source>Râteau</source>
+        <translation>Rake</translation>
+    </message>
+    <message>
+        <source>Aquarelle Bords humides</source>
+        <translation>Watercolor Wet Edges</translation>
+    </message>
+    <message>
+        <source>Aquarelle Lavis</source>
+        <translation>Watercolor Wash</translation>
+    </message>
+    <message>
+        <source>Aquarelle Détail</source>
+        <translation>Watercolor Detail</translation>
+    </message>
+    <message>
+        <source>Aquarelle Sel</source>
+        <translation>Watercolor Salt</translation>
+    </message>
+    <message>
+        <source>Plume à encre</source>
+        <translation>Ink Pen</translation>
+    </message>
+    <message>
+        <source>Soies à l&apos;huile</source>
+        <translation>Oil Bristle</translation>
+    </message>
+    <message>
+        <source>Gouache plate</source>
+        <translation>Gouache Flat</translation>
+    </message>
+    <message>
+        <source>Éponge d&apos;encre</source>
+        <translation>Ink Wash Sponge</translation>
+    </message>
+    <message>
+        <source>Éclaboussures</source>
+        <translation>Spatter</translation>
+    </message>
+    <message>
+        <source>Pointillé</source>
+        <translation>Stipple</translation>
+    </message>
+    <message>
+        <source>Confettis</source>
+        <translation>Confetti</translation>
+    </message>
+    <message>
+        <source>Feuillage</source>
+        <translation>Foliage</translation>
+    </message>
+    <message>
+        <source>Herbe</source>
+        <translation>Grass</translation>
+    </message>
+    <message>
+        <source>Étincelles</source>
+        <translation>Sparkle</translation>
+    </message>
+    <message>
+        <source>Texture éponge</source>
+        <translation>Sponge Texture</translation>
+    </message>
+    <message>
+        <source>Texture toile</source>
+        <translation>Canvas Texture</translation>
+    </message>
+    <message>
+        <source>Points de trame</source>
+        <translation>Halftone Dots</translation>
+    </message>
+    <message>
+        <source>Grain double</source>
+        <translation>Dual Grain</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

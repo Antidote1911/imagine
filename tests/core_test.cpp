@@ -5608,11 +5608,47 @@ static void testAbr()
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
-    CHECK(presets.size() == 13 && presets[0].name == "Rond flou" && presets[1].name == "Rond dur");
+    CHECK(presets.size() == 39 && presets[0].name == "Rond flou" && presets[1].name == "Rond dur");
     CHECK(presets[0].brush.size == 45 && presets[0].brush.hardness == 0 && presets[1].brush.hardness == 1);
     CHECK(presets[2].brush.shapeDynamics.enabled && presets[2].brush.shapeDynamics.size.control == BrushControl::PenPressure);
     CHECK(presets[7].brush.transfer.flow.minimum == 0.2f && presets[7].brush.hardness == 0.9f);
-    for (const auto& p : presets) CHECK(p.group == "Formes générales");
+    // Quatre groupes à la suite, noms distincts, pointes calculées non vides, bord vide
+    CHECK((brushPresetGroups() == std::vector<std::string>{"Formes générales", "Formes sèches", "Formes humides", "Formes à effets spéciaux"}));
+    std::map<std::string, int> groups;
+    std::set<std::string> names;
+    for (const auto& p : presets) {
+        ++groups[p.group];
+        CHECK(names.insert(p.name).second && !p.capturesToolSettings);
+        for (const auto& tip : {p.brush.tip, p.brush.dualBrush.tip})
+            if (tip) {
+                double paint = 0;
+                for (uint16_t v : tip->data) paint += v / 65535.0;
+                CHECK(tip->valid() && tip->data[0] == 0 && paint > tip->width);
+            }
+    }
+    CHECK(groups["Formes générales"] == 13 && groups["Formes sèches"] == 8 && groups["Formes humides"] == 8 && groups["Formes à effets spéciaux"] == 10);
+    const auto named = [&](const char* name) { return *std::ranges::find(presets, name, &BrushPreset::name); };
+    CHECK(named("Fusain").brush.texture.invert && named("Fusain").brush.texture.mode == MaskMode::Subtract && !named("Craie").brush.texture.invert);
+    CHECK(named("Aquarelle Lavis").brush.dualBrush.size == 160 && named("Aquarelle Lavis").brush.wetEdges && !named("Aquarelle Détail").brush.dualBrush.enabled);
+    // Crayon dur : un trait net même avec le Pinceau ; la forme suivante redevient lissée
+    CHECK(pickPreset(named("Crayon dur"), {}).aliased && !pickPreset(presets[1], pickPreset(named("Crayon dur"), {})).aliased);
+    // Chaque forme peint, et passe par un fichier .abr
+    for (const auto& p : presets) {
+        Plane plane;
+        BrushSettings s = p.brush;
+        s.size = std::min(s.size, 40.0f);
+        BrushStroke stroke(plane, s, {200, 40, 20, 255}, false, {0, 0, 200, 150});
+        stroke.begin(60, 60, 1);
+        stroke.lineTo(140, 90, 1);
+        stroke.finish();
+        int painted = 0;
+        for (int y = 0; y < 150; ++y)
+            for (int x = 0; x < 200; ++x) painted += plane.pixels.pixel(x, y).a > 0;
+        CHECK(painted > 80);
+    }
+    abr::Report report;
+    const auto same = abr::read(abr::write(presets, report), "Formes", report);
+    CHECK(same.size() == presets.size() && report.missingTextures.empty() && !report.missingDual && !report.reduced && !report.skipped);
     // Choisir Rond dur : la taille de l'outil reste (forme ronde sans taille), son mode, opacité et flux aussi
     BrushSettings current;
     current.size = 77;

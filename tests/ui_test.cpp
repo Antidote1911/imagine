@@ -47051,7 +47051,7 @@ private slots:
         QVERIFY(lib.at(base)->brush.tip && lib.at(base)->brush.tip == lib.at(base + 1)->brush.tip);
         QCOMPARE(lib.at(base)->brush.tip->data, ink.brush.tip->data);
         QVERIFY(!lib.at(base + 2)->brush.tip);
-        auto* group = panel->list()->topLevelItem(1);
+        auto* group = panel->list()->topLevelItem(4); // après les quatre groupes intégrés
         QVERIFY(group && group->text(0) == QStringLiteral("Peinture"));
         QVERIFY(group->child(0) && group->child(0)->text(0) == QStringLiteral("Aquarelle"));
         auto* folder = group->child(0)->child(0);
@@ -47125,6 +47125,7 @@ private slots:
         QCOMPARE(general->text(0), QStringLiteral("Formes générales"));
         QCOMPARE(general->childCount(), 13);
         QCOMPARE(general->child(0)->text(0), QStringLiteral("Rond flou"));
+        QVERIFY(list->topLevelItemCount() >= 4 && list->topLevelItem(1)->childCount() == 8 && list->topLevelItem(2)->childCount() == 8 && list->topLevelItem(3)->childCount() == 10);
         QVERIFY(!general->child(0)->icon(0).isNull());
         w.tools().brush.size = 64;
         w.tools().brush.opacity = 0.5f;
@@ -47151,7 +47152,38 @@ private slots:
         emit picker->itemClicked(picker->topLevelItem(0)->child(0), 0);
         QCOMPARE(w.tools().brush.hardness, 0.0f);
         QCOMPARE(w.tools().brush.roundness, 1.0f);
+        // Crayon dur : bord net avec le Pinceau, gardé d'une séance à l'autre ; le Crayon reste net avec toute forme
+        QVERIFY(panel->choose(QStringLiteral("Crayon dur")));
+        QVERIFY(w.tools().brush.aliased);
+        {
+            QSettings settings;
+            saveToolSettings(settings, w.tools());
+            ToolState back;
+            loadToolSettings(settings, back);
+            QVERIFY(back.brush.aliased);
+        }
+        w.setTool(Tool::Pencil);
+        QVERIFY(panel->choose(QStringLiteral("Craie")) && w.tools().pencil.aliased && w.tools().pencil.texture.enabled);
+        w.setTool(Tool::Brush);
         QVERIFY(panel->choose(QStringLiteral("Calligraphie plate")));
+        QVERIFY(!w.tools().brush.aliased);
+        {
+            // Une liste enregistrée quand il n'y avait que les Formes générales reçoit les nouveaux groupes, une seule fois
+            QSettings settings;
+            auto& lib = BrushLibrary::instance();
+            const auto restore = qScopeGuard([&lib] { lib.reset(); });
+            lib.reset();
+            QVariantList old;
+            for (int i = 0; i < 13; ++i) old << QVariantMap{{QStringLiteral("name"), QString::fromStdString(lib.at(i)->name)}, {QStringLiteral("builtin"), QString::fromStdString(lib.at(i)->name)}};
+            old.removeFirst();
+            settings.setValue(QStringLiteral("brushes/library"), old);
+            settings.remove(QStringLiteral("brushes/builtinSet"));
+            lib.reload();
+            QCOMPARE(lib.count(), 12 + 26);
+            lib.remove(lib.count() - 1);
+            lib.reload();
+            QCOMPARE(lib.count(), 12 + 25);
+        }
         // Le bouton du bas ouvre Paramètres de forme, qui montre l'arrondi de la forme choisie
         panel->findChild<QToolButton*>(QStringLiteral("brushesSettings"))->click();
         QCOMPARE(w.panelIcons()->openPanel(), QStringLiteral("brushSettings"));

@@ -212,7 +212,7 @@ bool transferPattern(Fields& s)
 bool transferBrush(Fields& b)
 {
     for (const char* key : {"size", "hardness", "opacity", "flow", "spacing", "pressureSize", "pressureFlow", "pressureOpacity",
-                            "angle", "roundness", "flipX", "flipY", "spacingEnabled", "buildUp", "buildUpRate", "noise", "wetEdges"})
+                            "angle", "roundness", "flipX", "flipY", "spacingEnabled", "buildUp", "buildUpRate", "noise", "wetEdges", "aliased"})
         b.field(QLatin1String(key));
     b.mode("mode", "behind", "erase");
     b.group("smoothing", [](Fields& s) {

@@ -149,6 +149,7 @@ add_library(imagine_core STATIC
     src/core/brush.h      src/core/brush.cpp
     src/core/brushtexture.h src/core/brushtexture.cpp
     src/core/brushtip.h   src/core/brushtip.cpp
+    src/core/proceduraltips.h src/core/proceduraltips.cpp
     src/core/brushcursor.h src/core/brushcursor.cpp
     src/core/pencilrim.h
     src/core/smoothing.h src/core/smoothing.cpp

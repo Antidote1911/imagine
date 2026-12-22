@@ -372,6 +372,7 @@ QVariantMap brushToMap(const img::BrushSettings& b)
         {QStringLiteral("buildUpRate"), b.buildUpRate},
         {QStringLiteral("noise"), b.noise},
         {QStringLiteral("wetEdges"), b.wetEdges},
+        {QStringLiteral("aliased"), b.aliased},
         // Lissage
         {QStringLiteral("smoothingEnabled"), b.smoothing.enabled},
         {QStringLiteral("smoothing"), b.smoothing.amount},
@@ -488,6 +489,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
     read(m, "buildUpRate", b.buildUpRate);
     read(m, "noise", b.noise);
     read(m, "wetEdges", b.wetEdges);
+    read(m, "aliased", b.aliased);
     read(m, "smoothingEnabled", b.smoothing.enabled);
     read(m, "smoothing", b.smoothing.amount);
     b.smoothing.amount = std::clamp(b.smoothing.amount, 0.0f, 1.0f);

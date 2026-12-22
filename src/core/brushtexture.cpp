@@ -81,7 +81,8 @@ namespace {
 
 float smooth(float t) { return t * t * (3 - 2 * t); }
 
-// Bruit de valeurs, périodique sur period mailles
+} // namespace
+
 float valueNoise(float x, float y, int period, uint64_t salt)
 {
     const float x0 = std::floor(x), y0 = std::floor(y), tx = smooth(x - x0), ty = smooth(y - y0);
@@ -92,7 +93,7 @@ float valueNoise(float x, float y, int period, uint64_t salt)
     return a + (b - a) * ty;
 }
 
-float fractal(float x, float y, float size, int cells, int octaves, uint64_t salt)
+float fractalNoise(float x, float y, float size, int cells, int octaves, uint64_t salt)
 {
     float sum = 0, amp = 1, norm = 0;
     for (int o = 0; o < octaves; ++o, cells *= 2, amp *= 0.5f) {
@@ -102,8 +103,6 @@ float fractal(float x, float y, float size, int cells, int octaves, uint64_t sal
     }
     return sum / norm;
 }
-
-} // namespace
 
 std::vector<float> proceduralPattern(BrushPatternStyle style, int size, uint32_t seed)
 {
@@ -118,9 +117,9 @@ std::vector<float> proceduralPattern(BrushPatternStyle style, int size, uint32_t
             const float fx = static_cast<float>(x) + 0.5f, fy = static_cast<float>(y) + 0.5f;
             float v = 0;
             switch (style) {
-            case BrushPatternStyle::Noise: v = fractal(fx, fy, s, 8, 4, salt); break;
+            case BrushPatternStyle::Noise: v = fractalNoise(fx, fy, s, 8, 4, salt); break;
             case BrushPatternStyle::Paper:
-                v = unit((fractal(fx, fy, s, 16, 4, salt) - 0.5f) * 2.2f + 0.5f + (brushNoise(x, y, salt ^ 0x55) - 0.5f) * 0.35f);
+                v = unit((fractalNoise(fx, fy, s, 16, 4, salt) - 0.5f) * 2.2f + 0.5f + (brushNoise(x, y, salt ^ 0x55) - 0.5f) * 0.35f);
                 break;
             case BrushPatternStyle::Canvas: {
                 // Tissage : des fils tous les 8 pixels, dessus et dessous en alternance
@@ -137,12 +136,12 @@ std::vector<float> proceduralPattern(BrushPatternStyle style, int size, uint32_t
             }
             case BrushPatternStyle::Wash: {
                 // Flaques, auréoles au bord plus foncé, grain du papier et granulation
-                const float pool = fractal(fx, fy, s, 6, 3, salt) - 0.5f;
-                const float g1 = fractal(fx + 0.37f * s, fy + 0.61f * s, s, 8, 4, salt ^ 0x5A);
-                const float g2 = fractal(fx + 0.71f * s, fy + 0.23f * s, s, 20, 3, salt ^ 0xA5);
+                const float pool = fractalNoise(fx, fy, s, 6, 3, salt) - 0.5f;
+                const float g1 = fractalNoise(fx + 0.37f * s, fy + 0.61f * s, s, 8, 4, salt ^ 0x5A);
+                const float g2 = fractalNoise(fx + 0.71f * s, fy + 0.23f * s, s, 20, 3, salt ^ 0xA5);
                 const float big = smooth(unit((g1 - 0.5f) / 0.16f)), bigRim = unit(1 - std::abs((g1 - 0.5f) / 0.03f));
                 const float little = smooth(unit((g2 - 0.55f) / 0.12f)), littleRim = unit(1 - std::abs((g2 - 0.55f) / 0.03f));
-                const float tooth = fractal(fx, fy, s, 48, 2, salt ^ 0x33) - 0.5f, grain = brushNoise(x, y, salt ^ 0x55) - 0.5f;
+                const float tooth = fractalNoise(fx, fy, s, 48, 2, salt ^ 0x33) - 0.5f, grain = brushNoise(x, y, salt ^ 0x55) - 0.5f;
                 const float speck = brushNoise(x, y, salt ^ 0x77) < 0.05f ? 0.15f : 0.0f;
                 v = unit(0.74f + pool * 0.16f - big * 0.18f + bigRim * 0.06f - little * 0.12f + littleRim * 0.05f + tooth * 0.12f + grain * 0.1f + speck);
                 break;

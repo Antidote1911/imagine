@@ -40,6 +40,10 @@ float textureCombine(MaskMode mode, float v, float t, float d, bool plainTip);
 // Valeur v du motif après Luminosité (−1 à 1 pour −150 à 150), Contraste (−1 à 1) et Inverser
 float textureLevel(float v, float brightness, float contrast, bool invert);
 
+// Bruit de valeurs, périodique sur period mailles, et sa somme sur plusieurs octaves (cells mailles sur size pixels à la
+// première) ; 0 à 1
+float valueNoise(float x, float y, int period, uint64_t salt);
+float fractalNoise(float x, float y, float size, int cells, int octaves, uint64_t salt);
 // Un motif calculé, size × size valeurs de 0 à 1 (size ramené entre 8 et 1024)
 std::vector<float> proceduralPattern(BrushPatternStyle style, int size, uint32_t seed);
 // Les gris d'un motif de la bibliothèque : luminance, 256 pixels de côté au plus

@@ -826,6 +826,7 @@ struct ToolState {
         img::BrushSettings& b = activeBrush();
         const bool pressure = b.pressureSize;
         b = img::pickPreset(preset, b);
+        if (tool == Tool::Pencil) b.aliased = true; // toute forme est nette avec le Crayon
         if (const auto& c = preset.foreground) foreground = QColor(c->r, c->g, c->b, c->a);
         if (tool == Tool::Remove) {
             b.shapeDynamics.size.control = img::BrushControl::Off;

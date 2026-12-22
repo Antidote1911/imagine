@@ -1,6 +1,6 @@
-// Formes prédéfinies (panneau Formes) : le groupe « Formes générales », formes rondes de PhotoCraft
-// (crates/paint/src/presets.rs) ; les paires Rond flou / Rond dur reprennent celles de Photoshop. Les groupes de
-// PhotoCraft à pointes échantillonnées et textures (Formes sèches, humides, effets spéciaux) ne sont pas encore faits.
+// Formes prédéfinies (panneau Formes), celles de PhotoCraft (crates/paint/src/presets.rs) : Formes générales, dont les
+// paires Rond flou / Rond dur reprennent celles de Photoshop, puis Formes sèches, humides et à effets spéciaux, dont les
+// pointes et les textures sont calculées.
 #pragma once
 
 #include "brush.h"

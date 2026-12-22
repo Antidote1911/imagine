@@ -285,6 +285,9 @@ img::BrushPreset readUserBrush(const QVariantMap& m, bool* ok)
     return p;
 }
 
+// Formes intégrées qu'une liste enregistrée connaît : 2, les quatre groupes
+constexpr int kBuiltinSet = 2;
+
 const img::BrushPreset* builtinBrush(const std::string& name)
 {
     for (const img::BrushPreset& p : img::builtinBrushPresets())
@@ -356,6 +359,15 @@ void BrushLibrary::readSettings()
             img::BrushPreset p = readUserBrush(m, &ok);
             if (ok) all_.push_back({std::move(p), {}});
         }
+        // Une liste retouchée avant l'arrivée des Formes sèches, humides et à effets spéciaux les reçoit une fois, après
+        // ses autres formes intégrées
+        if (settings.value(QStringLiteral("brushes/builtinSet")).toInt() < kBuiltinSet) {
+            const auto last = std::find_if(all_.rbegin(), all_.rend(), [](const Entry& e) { return !e.builtin.empty(); });
+            std::vector<Entry> added;
+            for (const img::BrushPreset& p : img::builtinBrushPresets())
+                if (p.group != img::brushPresetGroups().front()) added.push_back({p, p.name});
+            all_.insert(last.base(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
+        }
         return;
     }
     for (const img::BrushPreset& p : img::builtinBrushPresets()) all_.push_back({p, p.name});
@@ -413,6 +425,7 @@ void BrushLibrary::save() const
     }
     QSettings settings;
     settings.setValue(QStringLiteral("brushes/library"), out);
+    settings.setValue(QStringLiteral("brushes/builtinSet"), kBuiltinSet);
     settings.remove(QStringLiteral("brushes/custom"));
 }
 
