@@ -199,6 +199,7 @@ Preferences Preferences::load()
     p.wheelZooms = s.value(QStringLiteral("prefs/wheelZooms"), p.wheelZooms).toBool();
     p.animatedZoom = s.value(QStringLiteral("prefs/animatedZoom"), p.animatedZoom).toBool();
     p.zoomResizesWindows = s.value(QStringLiteral("prefs/zoomResizesWindows"), p.zoomResizesWindows).toBool();
+    p.showReferencePoint = s.value(QStringLiteral("prefs/showReferencePoint"), p.showReferencePoint).toBool();
     p.bundleNudges = s.value(QStringLiteral("prefs/bundleNudges"), p.bundleNudges).toBool();
     p.nudgeBundlePauseMs = std::clamp(s.value(QStringLiteral("prefs/nudgeBundlePauseMs"), p.nudgeBundlePauseMs).toInt(), 100, 10000);
     p.arrowsRotateTip = s.value(QStringLiteral("prefs/arrowsRotateTip"), p.arrowsRotateTip).toBool();
@@ -305,6 +306,7 @@ void Preferences::save() const
     s.setValue(QStringLiteral("prefs/animatedZoom"), animatedZoom);
     s.setValue(QStringLiteral("prefs/zoomResizesWindows"), zoomResizesWindows);
     s.setValue(QStringLiteral("prefs/arrowsRotateTip"), arrowsRotateTip);
+    s.setValue(QStringLiteral("prefs/showReferencePoint"), showReferencePoint);
     s.setValue(QStringLiteral("prefs/bundleNudges"), bundleNudges);
     s.setValue(QStringLiteral("prefs/nudgeBundlePauseMs"), nudgeBundlePauseMs);
     s.setValue(QStringLiteral("prefs/zoomClickedToCenter"), zoomClickedToCenter);
@@ -630,6 +632,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     tools->addWidget(wheel);
     tools->addWidget(clicked);
     tools->addWidget(arrows);
+    auto* reference = check(QCoreApplication::translate("Preferences", "Afficher le point de référence lors de l’utilisation de la commande Transformation"), prefs.showReferencePoint);
+    reference->setObjectName(QStringLiteral("showReferencePoint"));
+    tools->addWidget(reference);
     auto* bundle = check(QCoreApplication::translate("Preferences", "Regrouper les déplacements avec les flèches dans l’historique"), prefs.bundleNudges);
     bundle->setObjectName(QStringLiteral("bundleNudges"));
     tools->addWidget(bundle);
@@ -1446,6 +1451,7 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     prefs.zoomResizesWindows = resizes->isChecked();
     prefs.zoomClickedToCenter = clicked->isChecked();
     prefs.arrowsRotateTip = arrows->isChecked();
+    prefs.showReferencePoint = reference->isChecked();
     prefs.bundleNudges = bundle->isChecked();
     prefs.nudgeBundlePauseMs = pause->value();
     prefs.extraPluginsOn = extraOn->isChecked() && !chosenFolder.isEmpty();

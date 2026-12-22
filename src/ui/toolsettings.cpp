@@ -231,6 +231,7 @@ template<typename F> void eachOption(ToolState& t, F&& f)
     OPTION("moveAutoSelect", t.move.autoSelect);
     OPTION("moveAutoGroup", t.move.autoGroup);
     OPTION("moveTransformControls", t.move.transformControls);
+    OPTION("transformRelative", t.transformRelative);
     OPTION("perspectiveWidth", t.perspectiveWidth, 0, 300000);
     OPTION("perspectiveHeight", t.perspectiveHeight, 0, 300000);
     OPTION("perspectiveGrid", t.perspectiveGrid);

@@ -35,6 +35,7 @@ struct Preferences {
     bool wheelZooms = false; // « Zoom avec la molette de défilement »
     bool animatedZoom = true;          // « Zoom animé »
     bool zoomResizesWindows = false;   // « Le zoom redimensionne les fenêtres »
+    bool showReferencePoint = false; // transformation manuelle : le point de référence est montré
     bool bundleNudges = true;
     int nudgeBundlePauseMs = 5000;
     bool arrowsRotateTip = true;       // ← et → tournent la pointe de la forme

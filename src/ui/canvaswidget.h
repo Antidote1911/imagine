@@ -974,8 +974,11 @@ private:
     // Transformation : 0 à 7 poignées (même ordre que le recadrage), puis intérieur et extérieur de la boîte
     // WarpPoint + indice du point de contrôle ; WarpCylinder + poignée du cylindre (img::CylinderHandle, 0 à 4) ;
     // WarpMarquee : rectangle de choix des ancres (Maj + glisser hors des points)
-    enum TransformPart { TransformMove = 8, TransformRotate = 9, WarpCylinder = 90, WarpMarquee = 98, WarpBend = 99, WarpPoint = 100 };
-    int transformPartAt(QPointF pos) const;
+    enum TransformPart { TransformMove = 8, TransformRotate = 9, TransformPivot = 10, WarpCylinder = 90, WarpMarquee = 98, WarpBend = 99, WarpPoint = 100 };
+    int transformPartAt(QPointF pos, Qt::KeyboardModifiers mods = {}) const;
+    bool pivotShownAt(QPointF pos) const;
+    void transformPress(QPointF pos, Qt::KeyboardModifiers mods);
+    void dragPivot(QPointF mouse);
     void dragTransform(QPointF docPos, Qt::KeyboardModifiers mods);
     void paintTransformSelection(QPainter& p, const img::Warp* warp = nullptr);
     void paintTransform(QPainter& p);

@@ -359,8 +359,7 @@ void TransformState::preset(img::Turn turn)
 {
     using T = img::Turn;
     if (quad) {
-        QPointF c;
-        for (const QPointF& p : *quad) c += p / 4;
+        const QPointF c = pivot();
         for (QPointF& p : *quad) {
             const QPointF d = p - c;
             switch (turn) {
@@ -386,6 +385,49 @@ void TransformState::preset(img::Turn turn)
     angle = std::fmod(angle, 360.0);
     if (angle > 180) angle -= 360;
     if (angle <= -180) angle += 360;
+}
+
+void TransformState::setReference(QPointF source)
+{
+    if (!quad) {
+        const img::Affine a = matrix();
+        x = a.a * source.x() + a.c * source.y() + a.tx;
+        y = a.b * source.x() + a.d * source.y() + a.ty;
+    }
+    ref = source;
+}
+
+void TransformState::setPivot(QPointF to)
+{
+    const auto h = boxProjection();
+    const auto back = h ? h->inverted() : std::nullopt;
+    if (!back) return;
+    const auto [u, v] = back->apply(to.x(), to.y());
+    if (!std::isfinite(u) || !std::isfinite(v)) return;
+    // Au 1/1024 de pixel : une boîte non transformée le reste exactement
+    setReference({std::round(u * 1024) / 1024, std::round(v * 1024) / 1024});
+}
+
+int TransformState::anchor() const
+{
+    constexpr double near = 0.05; // pixels du document (PhotoCraft)
+    const QPointF p = pivot();
+    for (int i = 0; i < 9; ++i) {
+        const QPointF d = map(anchorPoint(i)) - p;
+        if (std::hypot(d.x(), d.y()) < near) return i;
+    }
+    return -1;
+}
+
+void TransformState::movePivotTo(QPointF to)
+{
+    if (quad) {
+        const QPointF d = to - pivot();
+        for (QPointF& c : *quad) c += d;
+    } else {
+        x = to.x();
+        y = to.y();
+    }
 }
 
 img::Affine TransformState::matrix() const

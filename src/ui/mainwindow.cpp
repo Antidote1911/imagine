@@ -700,6 +700,12 @@ void MainWindow::createBars()
             emit c->transformChanged(); // une valeur saisie déplace aussi la boîte dans Navigation
         }
     });
+    // La même case que dans Préférences › Outils
+    connect(optionsBar_, &OptionsBar::referencePointShown, this, [this](bool on) {
+        prefs_.showReferencePoint = tools_.showReferencePoint = on;
+        prefs_.save();
+        if (CanvasWidget* c = currentCanvas()) c->update();
+    });
     // Barre des tâches contextuelle du texte : posée sur la vue du document en cours
     ContextTaskBar::sharedPlace() = {QSettings().value(QStringLiteral("taskBar/pinned"), false).toBool(), {}, {}, {}};
     // Outils Texte
@@ -15964,6 +15970,7 @@ void MainWindow::applyPreferences()
         if (auto* canvas = canvasAt(i)) canvas->refreshSpelling();
     tools_.createNewLayerWhenBrushing = prefs_.createNewLayerWhenBrushing;
     tools_.arrowsRotateTip = prefs_.arrowsRotateTip;
+    tools_.showReferencePoint = prefs_.showReferencePoint;
     tools_.bundleNudges = prefs_.bundleNudges;
     tools_.nudgeBundlePauseMs = prefs_.nudgeBundlePauseMs;
     loadPlugins(); // dossier supplémentaire changé : les modules sont relus

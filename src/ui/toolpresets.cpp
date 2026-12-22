@@ -424,6 +424,7 @@ void resetAllTools(ToolState& tools)
     // « Réinitialiser tous les outils » remet aussi ce que « Réinitialiser l'outil » garde
     const ToolState d;
     tools.patch = d.patch;
+    tools.transformRelative = d.transformRelative;
     tools.patternStampPattern.reset();
     for (const auto& group : toolGroups())
         for (Tool t : group)

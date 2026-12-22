@@ -54199,6 +54199,24 @@ private slots:
         red = 0;
         for (int x = 100; x < 200; ++x) red += pixel(x, 125).r >= 190 && pixel(x, 125).g < 30;
         QVERIFY(red < 8);
+        s->undo();
+        // Le même point de référence que la transformation manuelle : Alt met à l'échelle autour de lui
+        w.command(QStringLiteral("edit.contentAwareScale"))->trigger();
+        w.tools().showReferencePoint = true;
+        emit canvas->transformChanged();
+        QTest::mouseClick(w.findChild<QToolButton*>(QStringLiteral("referenceAnchor3")), Qt::LeftButton);
+        QCOMPARE(t.pivot(), QPointF(100, 125));
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::AltModifier, at(300, 125));
+        for (const double x : {250., 200.}) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(at(x, 125)), canvas->mapToGlobal(QPointF(at(x, 125))), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+            QApplication::sendEvent(canvas, &move);
+        }
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::AltModifier, at(200, 125));
+        QVERIFY(std::abs(t.scaleX - 0.5) < 0.01);
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(int(pixel(105, 125).a), 255); // à gauche rien ne bouge
+        QCOMPARE(int(pixel(210, 125).a), 0);
+        w.tools().showReferencePoint = false;
         // La transformation manuelle remontre l'angle et l'interpolation, pas la Quantité
         w.command(QStringLiteral("edit.freeTransform"))->trigger();
         QVERIFY(!t.contentAware && !amount->isVisible());
@@ -57830,6 +57848,128 @@ private slots:
             QCOMPARE(b.right(), 324);
             s->undo();
         }
+    }
+
+    // Point de référence déplaçable de la transformation manuelle (règles de PhotoCraft, craft transform_box.rs)
+    void transformReferencePoint()
+    {
+        MainWindow w;
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 300, true);
+        canvas->session()->addLayer();
+        QTRY_VERIFY(canvas->width() > 100);
+        Session* s = canvas->session();
+        w.command(QStringLiteral("view.snap"))->trigger();
+        const auto at = [&](double x, double y) { return canvas->fromDoc({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, mods, from);
+            for (int i = 1; i <= 4; ++i) {
+                const QPointF p = QPointF(from) + QPointF(to - from) * i / 4;
+                QMouseEvent move(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, mods);
+                QApplication::sendEvent(canvas, &move);
+            }
+            QTest::mouseRelease(canvas, Qt::LeftButton, mods, to);
+        };
+        const auto near = [](QPointF a, QPointF b, double d = 1) { return QLineF(a, b).length() <= d; };
+        s->doc().layer(1).pixels.fillRect({100, 100, 80, 40}, {255, 0, 0, 255});
+        s->notifyPixels(QRect(0, 0, 400, 300));
+        s->commit(QStringLiteral("Bande"));
+        w.tools().showReferencePoint = w.tools().transformRelative = false;
+        TransformState& t = w.tools().transform;
+        const auto begin = [&] { w.command(QStringLiteral("edit.freeTransform"))->trigger(); };
+        const auto click = [&](const char* name) { QTest::mouseClick(w.findChild<QWidget*>(QLatin1String(name)), Qt::LeftButton); };
+        const auto fields = [&] {
+            QList<QDoubleSpinBox*> out;
+            for (auto* f : w.findChild<QWidget*>(QStringLiteral("transformWidth"))->parentWidget()->findChildren<QDoubleSpinBox*>(Qt::FindDirectChildrenOnly)) out << f;
+            return out; // X, Y, L, H, angle…
+        };
+        begin();
+        auto* shown = w.findChild<QCheckBox*>(QStringLiteral("referenceShown"));
+        auto* grid = w.findChild<QWidget*>(QStringLiteral("referenceGrid"));
+        QTRY_VERIFY(shown && shown->isVisible());
+        QVERIFY(!shown->isChecked() && !grid->isEnabled());
+        // Caché, le centre se glisse comme le reste de la boîte
+        drag(at(140, 120), at(150, 120));
+        QVERIFY(near(t.pivot(), {150, 120}) && t.reference() == QPointF(140, 120));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        begin();
+        // Alt + clic le pose, même caché ; les pixels ne bougent pas
+        drag(at(120, 110), at(123, 113), Qt::AltModifier);
+        QVERIFY(near(t.pivot(), {123, 113}) && t.isIdentity());
+        // Montré, il se saisit, et s'aimante aux neuf points de la boîte
+        shown->click();
+        QVERIFY(w.tools().showReferencePoint && grid->isEnabled());
+        QVERIFY(Preferences::load().showReferencePoint);
+        drag(at(123, 113), at(181, 101));
+        QCOMPARE(t.reference(), QPointF(180, 100));
+        QVERIFY(w.findChild<QToolButton*>(QStringLiteral("referenceAnchor2"))->isChecked());
+        QVERIFY(t.isIdentity());
+        // La grille ; X et Y absolus puis relatifs
+        click("referenceAnchor0");
+        QCOMPARE(t.pivot(), QPointF(100, 100));
+        QCOMPARE(fields()[0]->value(), 100.0);
+        click("transformRelative");
+        QCOMPARE(fields()[0]->value(), 0.0);
+        fields()[0]->setValue(20);
+        QCOMPARE(t.pivot(), QPointF(120, 100));
+        click("transformRelative");
+        QCOMPARE(fields()[0]->value(), 120.0);
+        fields()[0]->setValue(100);
+        QVERIFY(t.isIdentity());
+        // L'échelle et l'angle tapés gardent ce coin en place
+        fields()[2]->setValue(50);
+        QVERIFY(near(t.map({100, 100}), {100, 100}, 1e-9) && near(t.map({180, 140}), {140, 120}, 1e-9));
+        fields()[2]->setValue(100);
+        // La rotation à la souris tourne autour de lui
+        drag(at(300, 100), at(100, 250), Qt::ShiftModifier);
+        QCOMPARE(t.angle, 90.0);
+        QVERIFY(near(t.map({100, 100}), {100, 100}, 1e-9) && near(t.map({180, 100}), {100, 180}, 1e-9));
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(s->doc().layer(1).pixelAt(80, 150).a, uint8_t(255));
+        QCOMPARE(s->doc().layer(1).pixelAt(150, 120).a, uint8_t(0));
+        s->undo();
+
+        // Alt + échelle : autour du point ; il suit la boîte quand un coin se tire
+        begin();
+        QCOMPARE(t.reference(), QPointF(140, 120)); // une nouvelle boîte repart du centre
+        click("referenceAnchor3"); // milieu du côté gauche
+        drag(at(180, 120), at(220, 120), Qt::AltModifier);
+        QVERIFY(std::abs(t.scaleX - 1.5) < 0.03 && near(t.map({100, 120}), {100, 120}, 1e-9));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        begin();
+        t.link = false;
+        click("referenceAnchor8");
+        drag(at(180, 140), at(260, 180), Qt::ControlModifier); // coins libres
+        QVERIFY(t.quad && near(t.pivot(), {260, 180}));
+        fields()[0]->setValue(fields()[0]->value() - 40);
+        QVERIFY(near((*t.quad)[0], {60, 100}) && near(t.pivot(), {220, 180}));
+        t.preset(img::Turn::Rotate180); // autour du point
+        QVERIFY(near((*t.quad)[2], {220, 180}) && near((*t.quad)[0], {380, 260}, 2));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+
+        // Répéter une rotation autour d'un point posé hors de la boîte : le même point de l'image
+        begin();
+        t.setPivot({200, 200});
+        t.angle = 90;
+        QTest::keyClick(canvas, Qt::Key_Return);
+        QCOMPARE(img::contentBounds(s->doc().layer(1)), (img::Rect{260, 100, 40, 80}));
+        QVERIFY(canvas->repeatTransform(*w.tools().lastTransform));
+        QCOMPARE(img::contentBounds(s->doc().layer(1)), (img::Rect{220, 260, 80, 40}));
+        s->undo();
+        s->undo();
+
+        // Options de transf. : tirer le centre du cadre ouvre la boîte et déplace le point, pas le calque
+        w.setTool(Tool::Move);
+        w.tools().move.transformControls = true;
+        drag(at(140, 120), at(120, 110));
+        QVERIFY(canvas->isTransforming() && t.isIdentity() && near(t.pivot(), {120, 110}));
+        if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty()) w.grab().save(shots + QStringLiteral("/point-reference.png"));
+        QTest::keyClick(canvas, Qt::Key_Escape);
+        w.tools().move.transformControls = false;
+        shown->click();
+        s->setUnsaved(false);
     }
 
     void freeTransform()

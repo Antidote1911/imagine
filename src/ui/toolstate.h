@@ -392,7 +392,7 @@ inline img::Rgba8 toRgba8(const QColor& c)
     return {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()), static_cast<uint8_t>(c.alpha())};
 }
 
-// Transformation manuelle en cours. Le point de référence (centre de la boîte de départ) arrive en (x, y),
+// Transformation manuelle en cours. Le point de référence (au départ le centre de la boîte) arrive en (x, y),
 // puis la boîte est mise à l'échelle, inclinée et tournée autour de lui. La barre d'options montre ces valeurs.
 struct TransformState {
     bool active = false;
@@ -457,9 +457,19 @@ struct TransformState {
     void start(const QRectF& sourceBox);
     // Edition › Transformation › Rotation et Symétrie pendant la boîte (PhotoCraft) : elles changent la boîte, pas le
     // calque. Une symétrie suit les axes de la boîte ; tournée d'un quart de tour, sans inclinaison, elle suit l'écran
-    // (#19621). En coins libres, les coins tournent autour de leur centre ou s'y reflètent.
+    // (#19621). En coins libres, les coins tournent autour du point de référence ou s'y reflètent.
     void preset(img::Turn turn);
-    QPointF reference() const { return box.center(); }
+    // Point de référence dans la boîte de départ (vide : le centre). La rotation et l'échelle avec Alt se font autour de
+    // lui ; il suit la boîte. Le déplacer ne change pas les pixels.
+    std::optional<QPointF> ref;
+    QPointF reference() const { return ref.value_or(box.center()); }
+    QPointF pivot() const { return quad ? map(reference()) : QPointF(x, y); } // sa place dans l'image
+    void setReference(QPointF source);                                        // dans la boîte de départ
+    void setPivot(QPointF to);                                                // dans l'image
+    // Les neuf places de la grille (0 en haut à gauche, 4 le centre, 8 en bas à droite) ; -1 : ailleurs
+    QPointF anchorPoint(int i) const { return {box.left() + box.width() * (i % 3) / 2, box.top() + box.height() * (i / 3) / 2}; }
+    int anchor() const;
+    void movePivotTo(QPointF to); // X et Y de la barre d'options : la boîte se déplace, le point arrive là
     // Matrices : rotation × inclinaison (2 × 2, sans échelle) et transformation complète.
     void linear(double m[4], bool withScale) const;
     img::Affine matrix() const;
@@ -527,6 +537,10 @@ struct ToolState {
     bool zoomResizeWindows = false; // outil Zoom : « Redimensionner les fenêtres » (fenêtres flottantes)
     bool handKeyHeld = false;     // la touche de l'outil Main est tenue : appuyer montre la vue d'ensemble (PhotoCraft #18847)
     bool handScrollAll = false;   // outil Main : « Défilement de toutes les fenêtres » (Maj fait de même)
+    // Transformation manuelle : point de référence montré et saisissable (barre d'options et Préférences › Outils), X et Y
+    // comptés depuis sa place de départ
+    bool showReferencePoint = false;
+    bool transformRelative = false;
     bool animatedZoom = true;     // Préférences › Outils › « Zoom animé » : bouton maintenu, zoom continu
     bool zoomResizesWindows = false; // Préférences › Outils › « Le zoom redimensionne les fenêtres » (clavier)
     bool bundleNudges = true;

@@ -163,6 +163,7 @@ signals:
     void textCommitRequested();
     void textCancelRequested();
     void pathOpChosen(img::PathOp op);    // opération choisie (appliquée aussi aux sous-tracés choisis)
+    void referencePointShown(bool on); // case « Afficher le point de référence »
     void transformEdited(); // une valeur de la transformation a été tapée dans la barre
     void transformCommitRequested();
     void warpToggleRequested();      // bouton « Passer du mode Transformation manuelle au mode Déformation »
@@ -414,6 +415,10 @@ private:
     QCheckBox* perspectiveGrid_ = nullptr;
     // Transformation manuelle
     QWidget* transform_ = nullptr;
+    QCheckBox* referenceShown_ = nullptr;
+    QWidget* referenceGrid_ = nullptr;
+    QButtonGroup* referenceAnchors_ = nullptr;
+    QToolButton* transformRelative_ = nullptr;
     QDoubleSpinBox *transformX_ = nullptr, *transformY_ = nullptr, *transformW_ = nullptr, *transformH_ = nullptr;
     QDoubleSpinBox *transformAngle_ = nullptr, *transformSkewX_ = nullptr, *transformSkewY_ = nullptr;
     QToolButton* transformLink_ = nullptr;

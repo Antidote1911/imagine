@@ -17846,6 +17846,10 @@ Do you want to continue?</translation>
         <source>Afficher la symétrie</source>
         <translation>Show Symmetry</translation>
     </message>
+    <message>
+        <source>Afficher le point de référence</source>
+        <translation>Show Reference Point</translation>
+    </message>
 </context>
 <context>
     <name>ParagraphPanel</name>
@@ -19149,6 +19153,10 @@ Do you want to continue?</translation>
     <message>
         <source>Valeur hexadécimale</source>
         <translation>Hexadecimal value</translation>
+    </message>
+    <message>
+        <source>Afficher le point de référence lors de l’utilisation de la commande Transformation</source>
+        <translation>Show Reference Point when using Transform</translation>
     </message>
 </context>
 <context>

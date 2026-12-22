@@ -2836,8 +2836,42 @@ QWidget* OptionsBar::transformPage()
     auto* w = new QWidget;
     QHBoxLayout* l = row(w);
     l->setSpacing(3); // page chargée : elle doit tenir dans une fenêtre de 1200 px
-    l->addWidget(iconButton("grid-2x2", tr("Position du point de référence"), false));
-    l->addWidget(fixedCheck(QString()));
+    referenceShown_ = new QCheckBox;
+    referenceShown_->setObjectName(QStringLiteral("referenceShown"));
+    referenceShown_->setToolTip(tr("Afficher le point de référence"));
+    l->addWidget(referenceShown_);
+    connect(referenceShown_, &QCheckBox::toggled, this, [this](bool on) {
+        if (syncing_) return;
+        tools_->showReferencePoint = on;
+        referenceGrid_->setEnabled(on);
+        emit referencePointShown(on);
+    });
+    // Position du point de référence : les coins, les milieux et le centre de la boîte
+    referenceGrid_ = new QWidget;
+    referenceGrid_->setObjectName(QStringLiteral("referenceGrid"));
+    referenceGrid_->setToolTip(tr("Position du point de référence"));
+    auto* places = new QGridLayout(referenceGrid_);
+    places->setContentsMargins(0, 0, 0, 0);
+    places->setSpacing(1);
+    referenceAnchors_ = new QButtonGroup(this);
+    for (int i = 0; i < 9; ++i) {
+        auto* b = new QToolButton;
+        b->setObjectName(QStringLiteral("referenceAnchor%1").arg(i));
+        b->setCheckable(true);
+        b->setFixedSize(8, 8);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setStyleSheet(QStringLiteral("QToolButton { border: 1px solid palette(mid); padding: 0; margin: 0; min-width: 0; min-height: 0; border-radius: 0; background: transparent; }"
+                                        "QToolButton:checked { background: palette(text); border-color: palette(text); }"));
+        referenceAnchors_->addButton(b, i);
+        places->addWidget(b, i / 3, i % 3);
+    }
+    l->addWidget(referenceGrid_);
+    connect(referenceAnchors_, &QButtonGroup::idClicked, this, [this](int i) {
+        if (syncing_ || !tools_->transform.active) return;
+        tools_->transform.setReference(tools_->transform.anchorPoint(i));
+        emit transformEdited();
+        refresh();
+    });
     const auto field = [&](const QString& label, const QString& suffix, double lo, double hi, int decimals, int width) {
         if (!label.isEmpty()) l->addWidget(new QLabel(label));
         auto* f = new QDoubleSpinBox;
@@ -2851,7 +2885,16 @@ QWidget* OptionsBar::transformPage()
     };
     constexpr double big = 1e7;
     transformX_ = field(tr("X :"), tr(" px"), -big, big, 1, 76);
-    l->addWidget(iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), false));
+    transformRelative_ = iconButton("triangle", tr("Utiliser le positionnement relatif pour le point de référence"), true);
+    transformRelative_->setObjectName(QStringLiteral("transformRelative"));
+    transformRelative_->setCheckable(true);
+    l->addWidget(transformRelative_);
+    connect(transformRelative_, &QToolButton::toggled, this, [this](bool on) {
+        if (syncing_) return;
+        tools_->transformRelative = on;
+        emit changed();
+        refresh();
+    });
     transformY_ = field(tr("Y :"), tr(" px"), -big, big, 1, 76);
     transformW_ = field(tr("L :"), QStringLiteral(" %"), -100000, 100000, 1, 68);
     transformW_->setObjectName(QStringLiteral("transformWidth"));
@@ -2933,8 +2976,12 @@ QWidget* OptionsBar::transformPage()
             emit transformEdited();
         };
     };
-    connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.x = v; }));
-    connect(transformY_, &QDoubleSpinBox::valueChanged, this, edited([](TransformState& t, double v) { t.y = v; }));
+    connect(transformX_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
+        t.movePivotTo({v + (tools_->transformRelative ? t.reference().x() : 0), t.pivot().y()});
+    }));
+    connect(transformY_, &QDoubleSpinBox::valueChanged, this, edited([this](TransformState& t, double v) {
+        t.movePivotTo({t.pivot().x(), v + (tools_->transformRelative ? t.reference().y() : 0)});
+    }));
     const auto scale = [this](bool horizontal) {
         return [this, horizontal](TransformState& t, double v) {
             double s = v / 100;
@@ -5616,8 +5663,14 @@ void OptionsBar::refresh()
     gradientPreview_->setToolTip(tr("Cliquez pour modifier le dégradé (%1)").arg(QString::fromStdString(tools_->gradient.preset.name)));
     gradientPicker_->setColors(tools_->foreground, tools_->background);
     const TransformState& t = tools_->transform;
-    transformX_->setValue(t.x);
-    transformY_->setValue(t.y);
+    const QPointF place = t.pivot() - (tools_->transformRelative ? t.reference() : QPointF());
+    transformX_->setValue(place.x());
+    transformY_->setValue(place.y());
+    transformRelative_->setChecked(tools_->transformRelative);
+    referenceShown_->setChecked(tools_->showReferencePoint);
+    referenceGrid_->setEnabled(tools_->showReferencePoint);
+    const int anchor = t.active ? t.anchor() : -1;
+    referenceAnchors_->button(anchor < 0 ? 4 : anchor)->setChecked(true); // posé ailleurs : le centre (PhotoCraft)
     transformW_->setValue(t.scaleX * 100);
     transformH_->setValue(t.scaleY * 100);
     transformAngle_->setValue(t.angle);

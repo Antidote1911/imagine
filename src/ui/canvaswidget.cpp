@@ -1736,7 +1736,7 @@ void CanvasWidget::updateCursorShape()
     // Ctrl + Espace : zoom avant ; Alt + Espace (ou Ctrl + Alt + Espace) : zoom arrière, comme dans Photoshop
     else if (spaceDown_ && (held & (Qt::ControlModifier | Qt::AltModifier))) zoomCursor(bool(held & Qt::AltModifier));
     else if (spaceDown_ || tools_->tool == Tool::Hand) setCursor(Qt::OpenHandCursor);
-    else if (drag_ == Drag::None && altPicks(tools_->tool, held)) {
+    else if (drag_ == Drag::None && !isTransforming() && altPicks(tools_->tool, held)) {
         if (held & Qt::ShiftModifier) setCursor(QCursor(icons::pixmap(QStringLiteral("crosshair"), 22, Qt::white), 11, 11));
         else setCursor(QCursor(icons::pixmap(QStringLiteral("pipette"), 22, Qt::white), 2, 20));
     } else if (isPuppetWarping()) {
@@ -1744,7 +1744,7 @@ void CanvasWidget::updateCursorShape()
     } else if (isPerspectiveWarping()) {
         if (drag_ == Drag::None) setCursor(perspectiveHandleAt(lastPos_).first >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor);
     } else if (isTransforming()) {
-        if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_) : TransformMove));
+        if (drag_ == Drag::None) setCursor(transformCursor(hover_ ? transformPartAt(lastPos_, held) : TransformMove));
     } else if (camBox_) {
         if (drag_ == Drag::None) setCursor(contentMoveCursor(lastPos_));
     } else if (const auto shape = drag_ == Drag::ShapeBox || (drag_ == Drag::None && hover_ && !(held & Qt::ControlModifier)) ? shapeBoxCursor(lastPos_) : std::nullopt) setCursor(*shape);
@@ -2330,6 +2330,70 @@ static QPointF countPixel(QPointF p)
     return {std::floor(p.x()) + 0.5, std::floor(p.y()) + 0.5};
 }
 
+// Un appui pendant une transformation : une poignée, le point de référence, la grille ou la boîte, quel que soit l'outil
+void CanvasWidget::transformPress(QPointF pos, Qt::KeyboardModifiers mods)
+{
+    const QPointF docPos = toDoc(pos);
+    pressDoc_ = currentDoc_ = docPos;
+    pressMods_ = mods_ = mods;
+    TransformState& t = tools_->transform;
+    if (t.warp && t.pendingSplit) { // fractionnement armé : il se place au clic, puis se désarme
+        if (auto w = img::splitWarp(*t.warp, img::P2{docPos.x(), docPos.y()}, *t.pendingSplit)) t.warp = std::move(w);
+        t.pendingSplit.reset();
+        updateCursorShape();
+        update();
+        emit transformChanged();
+        return;
+    }
+    transformPart_ = transformPartAt(pos, mods);
+    // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
+    // tourne (PhotoCraft)
+    if (transformPart_ == TransformRotate && !t.warp && transformMode_ == TransformMode::Free && mods == Qt::NoModifier) {
+        QPolygonF quad;
+        for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
+        if (!quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos)) {
+            commitTransform();
+            return;
+        }
+    }
+    transformStart_ = t;
+    if (transformPart_ == TransformPivot) {
+        // Saisi sur lui-même, ou posé sous le pointeur par Alt + clic (PhotoCraft)
+        pivotGrab_ = pivotShownAt(pos) ? docPos - t.pivot() : QPointF();
+        if (pivotGrab_.isNull()) {
+            t.setPivot(docPos);
+            update();
+            emit transformChanged();
+        }
+    }
+    if (t.warp) {
+        warpClick_ = img::P2{docPos.x(), docPos.y()};
+        if (transformPart_ >= WarpPoint && t.warp->mesh) warpClick_ = t.warp->mesh->points[static_cast<size_t>(transformPart_ - WarpPoint)];
+    }
+    if (t.warp && t.warp->mesh && transformPart_ == TransformMove) warpGrab_ = t.warp->toMesh().paramAt({docPos.x(), docPos.y()});
+    // Ancres choisies (PhotoCraft) : Maj + clic sur une ancre l'ajoute ou la retire, Maj + glisser ailleurs trace
+    // un rectangle qui en ajoute ; un glisser sur une ancre hors du choix la choisit seule ; un clic ailleurs vide
+    warpToggle_ = false;
+    warpMarquee_.reset();
+    if (t.warp && t.warp->style == img::WarpStyle::Custom && t.warp->mesh) {
+        const bool shift = mods & Qt::ShiftModifier;
+        const size_t nx = t.warp->mesh->nx();
+        if (transformPart_ >= WarpPoint) {
+            const size_t k = static_cast<size_t>(transformPart_ - WarpPoint);
+            const bool anchor = k % nx % 3 == 0 && k / nx % 3 == 0;
+            std::vector<size_t> sel = warpSelection();
+            if (shift && anchor) warpToggle_ = true;
+            else if (std::find(sel.begin(), sel.end(), k) == sel.end()) setWarpSelection(anchor ? std::vector<size_t>{k} : std::vector<size_t>{});
+        } else if (shift) {
+            transformPart_ = WarpMarquee;
+            warpMarquee_ = QRectF(pos, pos);
+        } else {
+            setWarpSelection({});
+        }
+    }
+    drag_ = Drag::Transform;
+}
+
 void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton button, Qt::KeyboardModifiers mods, bool eraserTip)
 {
     diagnostics::input("pointer.press", session_, tools_, button, mods, eraserTip, zoom_, pen_);
@@ -2394,6 +2458,10 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         pressDoc_ = currentDoc_ = toDoc(pos);
         pressMods_ = mods_ = mods & ~Qt::ControlModifier;
         movePress(pos, mods & ~Qt::ControlModifier, true);
+        return;
+    }
+    if (isTransforming() && tools_->tool != Tool::Zoom && tools_->tool != Tool::RotateView) {
+        transformPress(pos, mods);
         return;
     }
     if (ToolState::typeTool(tools_->tool) && textPress(pos, mods)) return;
@@ -2495,59 +2563,8 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
         return;
     }
 
-    if (tools_->tool == Tool::Move && !isTransforming()) {
+    if (tools_->tool == Tool::Move) {
         movePress(pos, mods, false);
-        return;
-    }
-
-    if (isTransforming()) {
-        TransformState& t = tools_->transform;
-        if (t.warp && t.pendingSplit) { // fractionnement armé : il se place au clic, puis se désarme
-            if (auto w = img::splitWarp(*t.warp, img::P2{docPos.x(), docPos.y()}, *t.pendingSplit)) t.warp = std::move(w);
-            t.pendingSplit.reset();
-            updateCursorShape();
-            update();
-            emit transformChanged();
-            return;
-        }
-        transformPart_ = transformPartAt(pos);
-        // Un clic sans touche à plus de 200 pixels d'écran de la boîte valide la transformation ; plus près, il
-        // tourne (PhotoCraft)
-        if (transformPart_ == TransformRotate && !t.warp && transformMode_ == TransformMode::Free && mods == Qt::NoModifier) {
-            QPolygonF quad;
-            for (const QPointF& c : {t.box.topLeft(), t.box.topRight(), t.box.bottomRight(), t.box.bottomLeft()}) quad << fromDoc(t.map(c));
-            if (!quad.boundingRect().adjusted(-200, -200, 200, 200).contains(pos)) {
-                commitTransform();
-                return;
-            }
-        }
-        transformStart_ = t;
-        if (t.warp) {
-            warpClick_ = img::P2{docPos.x(), docPos.y()};
-            if (transformPart_ >= WarpPoint && t.warp->mesh) warpClick_ = t.warp->mesh->points[static_cast<size_t>(transformPart_ - WarpPoint)];
-        }
-        if (t.warp && t.warp->mesh && transformPart_ == TransformMove) warpGrab_ = t.warp->toMesh().paramAt({docPos.x(), docPos.y()});
-        // Ancres choisies (PhotoCraft) : Maj + clic sur une ancre l'ajoute ou la retire, Maj + glisser ailleurs trace
-        // un rectangle qui en ajoute ; un glisser sur une ancre hors du choix la choisit seule ; un clic ailleurs vide
-        warpToggle_ = false;
-        warpMarquee_.reset();
-        if (t.warp && t.warp->style == img::WarpStyle::Custom && t.warp->mesh) {
-            const bool shift = mods & Qt::ShiftModifier;
-            const size_t nx = t.warp->mesh->nx();
-            if (transformPart_ >= WarpPoint) {
-                const size_t k = static_cast<size_t>(transformPart_ - WarpPoint);
-                const bool anchor = k % nx % 3 == 0 && k / nx % 3 == 0;
-                std::vector<size_t> sel = warpSelection();
-                if (shift && anchor) warpToggle_ = true;
-                else if (std::find(sel.begin(), sel.end(), k) == sel.end()) setWarpSelection(anchor ? std::vector<size_t>{k} : std::vector<size_t>{});
-            } else if (shift) {
-                transformPart_ = WarpMarquee;
-                warpMarquee_ = QRectF(pos, pos);
-            } else {
-                setWarpSelection({});
-            }
-        }
-        drag_ = Drag::Transform;
         return;
     }
 
@@ -4200,7 +4217,7 @@ void CanvasWidget::pointerRelease()
     if (drag_ == Drag::MoveControl) {
         // Un simple clic sur un coin ouvre la boîte telle quelle, à 100 % dans une vue droite ; les autres cas attendent un glisser
         drag_ = Drag::None;
-        if (moveControl_ % 2 == 0 && std::abs(zoom_ - 1) < 1e-6 && !viewTransformed()) emit freeTransformRequested();
+        if (moveControl_ < 8 && moveControl_ % 2 == 0 && std::abs(zoom_ - 1) < 1e-6 && !viewTransformed()) emit freeTransformRequested();
         return;
     }
     if (drag_ == Drag::Transform) {
@@ -5752,15 +5769,19 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
 {
     if (isTransforming() || !beginTransform()) return false;
     TransformState& t = tools_->transform;
-    // Mêmes échelles, angle et inclinaisons ; le point de référence se déplace d'autant
-    t.x = t.box.center().x() + (last.x - last.box.center().x());
-    t.y = t.box.center().y() + (last.y - last.box.center().y());
+    // Mêmes échelles, angle et inclinaisons, autour du même point de la grille dans la nouvelle boîte ; posé ailleurs, le
+    // point garde sa place dans l'image, pour répéter une rotation autour de lui (Photoshop)
+    if (const int at = last.ref ? last.anchor() : 4; at >= 0) t.ref = t.anchorPoint(at);
+    else t.ref = last.ref;
+    const QPointF shift = t.reference() - last.reference();
+    t.x = last.x + shift.x();
+    t.y = last.y + shift.y();
     t.scaleX = last.scaleX;
     t.scaleY = last.scaleY;
     t.angle = last.angle;
     t.skewX = last.skewX;
     if (last.warp) { // déformation : la même grille, déplacée avec le nouveau contenu
-        const QPointF d = t.box.center() - last.box.center();
+        const QPointF d = shift;
         img::Warp w = *last.warp;
         w.bounds = {w.bounds[0] + d.x(), w.bounds[1] + d.y(), w.bounds[2] + d.x(), w.bounds[3] + d.y()};
         if (w.mesh)
@@ -5769,9 +5790,8 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
         t.warp = std::move(w);
     }
     if (last.quad) { // coins libres : la même forme, déplacée avec le nouveau contenu
-        const QPointF d = t.box.center() - last.box.center();
         t.quad = last.quad;
-        for (QPointF& c : *t.quad) c += d;
+        for (QPointF& c : *t.quad) c += shift;
     }
     t.skewY = last.skewY;
     t.method = last.method;
@@ -5779,16 +5799,45 @@ bool CanvasWidget::repeatTransform(const TransformState& last)
     return true;
 }
 
-int CanvasWidget::transformPartAt(QPointF pos) const
+// Le point de référence montré, sous le pointeur
+bool CanvasWidget::pivotShownAt(QPointF pos) const
+{
+    return tools_->showReferencePoint && QLineF(pos, fromDoc(tools_->transform.pivot())).length() <= kHandle;
+}
+
+// Le point de référence sous le pointeur : attiré par les neuf points de la boîte, par rien d'autre (PhotoCraft)
+void CanvasWidget::dragPivot(QPointF mouse)
+{
+    constexpr double snap = 7; // pixels de la vue
+    TransformState t = transformStart_;
+    const QPointF to = mouse - pivotGrab_;
+    double best = snap / zoom_;
+    int place = -1;
+    for (int i = 0; i < 9; ++i)
+        if (const double d = QLineF(t.map(t.anchorPoint(i)), to).length(); d <= best) best = d, place = i;
+    if (place >= 0) t.setReference(t.anchorPoint(place));
+    else t.setPivot(to);
+    tools_->transform = t;
+    update();
+    emit transformChanged();
+}
+
+int CanvasWidget::transformPartAt(QPointF pos, Qt::KeyboardModifiers mods) const
 {
     const TransformState& t = tools_->transform;
     if (t.warp) return warpPartAt(pos);
+    // Le point de référence cède la place à une poignée aussi proche. Caché, il n'est pas saisi ; Alt le pose n'importe
+    // où ailleurs que sur une poignée (PhotoCraft)
+    const double reach = pivotShownAt(pos) ? QLineF(pos, fromDoc(t.pivot())).length() : -1;
     QPolygonF quad;
     for (int i = 0; i < 8; ++i) {
         const QPointF h = fromDoc(t.map(boxHandle(t.box, i)));
-        if (std::abs(pos.x() - h.x()) <= kHandle && std::abs(pos.y() - h.y()) <= kHandle) return i;
+        if (std::abs(pos.x() - h.x()) <= kHandle && std::abs(pos.y() - h.y()) <= kHandle && (reach < 0 || QLineF(pos, h).length() <= reach)) return i;
         if (i % 2 == 0) quad << h;
     }
+    if (reach >= 0) return TransformPivot;
+    const bool inside = quad.containsPoint(pos, Qt::OddEvenFill);
+    if ((mods & Qt::AltModifier) && !(mods & Qt::ControlModifier) && (inside || transformMode_ != TransformMode::Scale)) return TransformPivot;
     return quad.containsPoint(pos, Qt::OddEvenFill) ? TransformMove : TransformRotate;
 }
 
@@ -5796,6 +5845,10 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
 {
     if (transformStart_.warp) {
         dragWarp(mouse);
+        return;
+    }
+    if (transformPart_ == TransformPivot) {
+        dragPivot(mouse);
         return;
     }
     TransformState t = transformStart_;
@@ -5814,7 +5867,7 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             if (shift) (std::abs(m.x()) >= std::abs(m.y()) ? m.ry() : m.rx()) = 0;
             for (QPointF& c : q) c += m;
         } else if (part == TransformRotate) {
-            const QPointF c = (q[0] + q[1] + q[2] + q[3]) / 4, a = pressDoc_ - c, b = mouse - c;
+            const QPointF c = transformStart_.pivot(), a = pressDoc_ - c, b = mouse - c;
             double angle = (std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / kPi;
             if (shift) angle = std::round(angle / 15) * 15;
             const QTransform r = QTransform().translate(c.x(), c.y()).rotate(angle).translate(-c.x(), -c.y());
@@ -5887,15 +5940,16 @@ void CanvasWidget::dragTransform(QPointF mouse, Qt::KeyboardModifiers mods)
             double rk[4];
             t.linear(rk, false);
             const QPointF u = solve(rk, mouse - fixed); // déplacement voulu, avant rotation et inclinaison
-            if (corner && std::fabs(dh.x()) > 1e-9 && std::fabs(dh.y()) > 1e-9) {
+            // Un point de référence aligné sur le coin ne laisse qu'un axe à l'échelle
+            if (corner && (std::fabs(dh.x()) > 1e-9 || std::fabs(dh.y()) > 1e-9)) {
                 if (t.link != shift) { // proportions conservées (Maj inverse le réglage du bouton lien)
                     const QPointF w(t.scaleX * dh.x(), t.scaleY * dh.y());
                     const double k = (u.x() * w.x() + u.y() * w.y()) / (w.x() * w.x() + w.y() * w.y());
                     t.scaleX = safeScale(k * t.scaleX);
                     t.scaleY = safeScale(k * t.scaleY);
                 } else {
-                    t.scaleX = safeScale(u.x() / dh.x());
-                    t.scaleY = safeScale(u.y() / dh.y());
+                    if (std::fabs(dh.x()) > 1e-9) t.scaleX = safeScale(u.x() / dh.x());
+                    if (std::fabs(dh.y()) > 1e-9) t.scaleY = safeScale(u.y() / dh.y());
                 }
             } else if ((part == 1 || part == 5) && std::fabs(dh.y()) > 1e-9) {
                 t.scaleY = safeScale(u.y() / dh.y());
@@ -6274,6 +6328,27 @@ QCursor CanvasWidget::transformCursor(int part) const
         return QCursor(part >= WarpBend || (part >= WarpCylinder && part < WarpCylinder + 5) ? Qt::PointingHandCursor : Qt::ArrowCursor);
     }
     if (part == TransformMove) return QCursor(Qt::SizeAllCursor);
+    if (part == TransformPivot) { // flèche et cible, comme PhotoCraft
+        static const QCursor cursor = [] {
+            QPixmap pm(26, 26);
+            pm.fill(Qt::transparent);
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(QPen(Qt::black, 1));
+            p.setBrush(Qt::white);
+            p.drawPolygon(QPolygonF({{1, 1}, {1, 14}, {4.5, 11}, {10.5, 10.5}}));
+            p.setBrush(Qt::NoBrush);
+            for (const auto& [color, width] : {std::pair{Qt::black, 3}, std::pair{Qt::white, 1}}) {
+                p.setPen(QPen(color, width));
+                p.drawEllipse(QPointF(18, 18), 3.5, 3.5);
+                p.drawLine(QPointF(12, 18), QPointF(24, 18));
+                p.drawLine(QPointF(18, 12), QPointF(18, 24));
+            }
+            p.end();
+            return QCursor(pm, 1, 1);
+        }();
+        return cursor;
+    }
     if (part == TransformRotate || transformMode_ == TransformMode::Rotate)
         return QCursor(icons::pixmap(QStringLiteral("rotate-cw"), 20, Qt::white), 10, 10);
     const TransformState& t = tools_->transform;
@@ -6452,6 +6527,19 @@ void CanvasWidget::paintTransformImage(QPainter& p, const QTransform& view, QSiz
     }
 }
 
+// Point de référence : petit cercle barré d'une croix
+static void drawReferencePoint(QPainter& p, QPointF c)
+{
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(Qt::black, 3));
+    p.drawEllipse(c, 4, 4);
+    p.setPen(QPen(Qt::white, 1));
+    p.drawEllipse(c, 4, 4);
+    p.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
+    p.drawLine(c - QPointF(0, 6), c + QPointF(0, 6));
+}
+
 void CanvasWidget::paintTransform(QPainter& p)
 {
     const TransformState& t = tools_->transform;
@@ -6490,16 +6578,8 @@ void CanvasWidget::paintTransform(QPainter& p)
         const QPointF h = fromDoc(t.map(boxHandle(t.box, i)));
         p.drawRect(QRectF(std::round(h.x()) - 3.5, std::round(h.y()) - 3.5, 7, 7));
     }
-    // Point de référence : petit cercle barré d'une croix
-    const QPointF c = fromDoc(QPointF(t.x, t.y));
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(Qt::black, 3));
-    p.drawEllipse(c, 4, 4);
-    p.setPen(QPen(Qt::white, 1));
-    p.drawEllipse(c, 4, 4);
-    p.drawLine(c - QPointF(6, 0), c + QPointF(6, 0));
-    p.drawLine(c - QPointF(0, 6), c + QPointF(0, 6));
+    // Caché, le point de référence se voit pendant qu'Alt le déplace (PhotoCraft)
+    if (tools_->showReferencePoint || (drag_ == Drag::Transform && transformPart_ == TransformPivot)) drawReferencePoint(p, fromDoc(t.pivot()));
     p.restore();
 }
 
@@ -7343,12 +7423,7 @@ void CanvasWidget::keyPressEvent(QKeyEvent* e)
             return;
         }
         if (!d.isNull()) { // flèches : la boîte se déplace d'un pixel, dix avec Maj
-            if (tools_->transform.quad) {
-                for (auto& corner : *tools_->transform.quad) corner += d;
-            } else {
-                tools_->transform.x += d.x();
-                tools_->transform.y += d.y();
-            }
+            tools_->transform.movePivotTo(tools_->transform.pivot() + d);
             update();
             emit transformChanged();
             return;
@@ -8817,7 +8892,8 @@ int CanvasWidget::moveControlAt(QPointF pos) const
                             r->bottomRight(), {r->center().x(), r->bottom()}, r->bottomLeft(), {r->left(), r->center().y()}};
     for (int i = 0; i < 8; ++i)
         if (std::abs(pos.x() - pts[i].x()) <= 5 && std::abs(pos.y() - pts[i].y()) <= 5) return i;
-    return -1;
+    // Le point de référence, au centre : le tirer ouvre la transformation et le déplace, pas le calque (PhotoCraft)
+    return tools_->showReferencePoint && QLineF(pos, r->center()).length() <= 5 ? 8 : -1;
 }
 
 void CanvasWidget::setPanelHover(int layer)
@@ -8924,5 +9000,6 @@ void CanvasWidget::paintMoveControls(QPainter& p)
         p.setBrush(Qt::white);
         for (const QPointF& pt : pts) p.drawRect(QRectF(pt - QPointF(3, 3), QSizeF(6, 6)));
     }
+    if (const auto r = moveControlsRect(); r && tools_->showReferencePoint) drawReferencePoint(p, r->center());
     p.restore();
 }
