@@ -19,9 +19,6 @@ concurrency:
 jobs:
   site:
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m venv venv && venv/bin/pip install markdown==3.11.4
@@ -30,5 +27,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build-site
+
+  # Tâche à part : juste après l'envoi, GitHub ne liste pas toujours l'archive et le déploiement échouait.
+  deploy:
+    needs: site
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
