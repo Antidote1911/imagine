@@ -34,7 +34,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   current log. You can review or delete any of the ten most recent reports.
 - Interface laid out like Photoshop: options bar, toolbar (all 72 PhotoCraft tools, all working), complete
   menus in English or French (commands not done yet are greyed out), panels of the "Essentials" workspace with the column of
-  panels collapsed to icons (an icon or tab dragged out becomes a regular panel); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
+  panels collapsed to icons (an icon or tab dragged out becomes a regular panel; a panel dragged onto an icon column docks there; the double arrow at
+  the top of a column collapses it to icons or expands it); PhotoCraft's look: its own title bar holding the menus, flat fields, drop shadow
   under the image
 - Workspaces: Essentials, Photography, Painting, Pixel Art, Graphic and Web, Motion; each keeps its changes until reset; new, delete and lock
 - In **Window › Workspace › New Workspace**, choose what to save with the panels.
@@ -153,7 +154,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Zoom tool: Photoshop's zoom stops on click, Scrubby Zoom (drag left or right), zoom marquee (with Scrubby Zoom off, or
   with Shift), continuous zoom while the button is held, Zoom All Windows, Resize Windows to Fit (floating documents),
   Fill Screen; Hand: Scroll All Windows (or Shift); double-click the Zoom tool: 100%, the Hand: Fit on Screen
-- View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`)
+- View › Screen Mode: standard, full screen with menu bar, full screen (`F`, `Shift+F`). In full screen, or once `Tab` has
+  hidden the panels, move the pointer to the edge to reveal them
 - View › Actual Size, Print Size, Fit Layer(s) on Screen; Show › Pixel Grid, Selection Edges, Layer Edges
 - Under **Preferences › Units & Rulers**, set print and screen resolutions from 1 to 10,000 ppi.
   Paper presets retain their physical dimensions. Pixel grids use the print resolution. Screen presets
@@ -344,7 +346,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Move tool: Auto-Select (layer or group, Ctrl for a single click), Show Transform Controls, align and distribute buttons; Layer › Align and Layer › Distribute
 - Press **V** and drag a shape to move it. Its fill and stroke follow the blue path.
   The arrow keys move the shape by one pixel. Hold **Shift** to move it by ten pixels.
-- Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them); without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
+- Move tool with a selection: moves the selected pixels (Alt duplicates them, arrow keys nudge them) and keeps them whole,
+  even outside the document, until you deselect, switch tools or press Enter; without a selection, Alt + drag duplicates the layer and Shift + click with Auto-Select adds a layer to the selection
 - Layer › Arrange › Reverse; Layer › Quick Export as PNG (the layer alone, trimmed)
 - Image › Duplicate; Image › Trap (CMYK: each ink spreads under its neighbours at colour edges); Layer › Rename Layer; Layer › Matting (Defringe, Remove Black Matte, Remove White Matte, Color Decontaminate: fringe colours pulled toward the nearby opaque colours, as in Select and Mask)
 - **Color Decontaminate** also corrects fringes outside the canvas while preserving layer transparency.
@@ -885,6 +888,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   **Preferences › Units & Rulers**. By default, two 180-point columns and one 12-point gutter span
   372 pixels at 72 ppi. The estimated size of the flattened image accounts for color mode and bit depth.
 - Free transform (scale, rotate, skew, move) of a layer or of the selection, with repeat and arbitrary image rotation.
+  Show the reference point from the options bar, then drag it or pick a spot on the grid; `Alt`-drag moves it even
+  when hidden. X and Y can be relative to that point.
   Axis-aligned 8-bit reductions preserve edge opacity. Smooth rotations, skews, distortions and perspective
   transforms keep the image within the bounds of its transformed corners. The preview keeps unlinked layer and
   group masks in place as pixels move underneath, including layer effects, adjustments and clipping masks.
@@ -1307,7 +1312,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Preferences › Type › Check Spelling as You Type is on by default. A red wavy line appears under an unknown word once the caret leaves it. The checker skips selected words, uppercase acronyms, links, email addresses and words containing digits. The lines appear only on the canvas and stay out of exported images.
 - Right-click a word for up to three suggestions. Ignore All lasts until you quit Imagine. Add to Dictionary keeps the word for future sessions. The checker uses English by default and also supports German. For other languages, a message identifies each missing dictionary once per editing session.
 - Edit › Check Spelling (English and German dictionaries, as in PhotoCraft; Change, Change All, Ignore All, Add to your dictionary; all layers or the selected ones, or the text being typed)
-- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents)
+- Edit › Find and Replace Text (all layers or the selected ones, forward or backward, match case, whole word, ignore accents): the match is highlighted, the search starts at the caret while typing, and Imagine asks what to do with a hidden or locked layer
 - Type › Match Font…: a box on the image, adjusted by its corners, sides and inside, and the ten installed fonts closest to the text it holds (Roman or Japanese); a click shows the font on the selected type layers, OK applies it and makes it the Type tool's font; favourite star (PhotoCraft's recognition)
   Check **Favorites Only** to search only your favorite families.
 - Type › Replace All Missing Fonts, Resolve Missing Fonts, Save and Load Default Type Styles

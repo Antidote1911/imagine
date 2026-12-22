@@ -61,7 +61,7 @@ both keys are up. **Shift + letter** keeps the new tool. Set the delay in **Pref
 | Ctrl+Alt+=, Ctrl+Alt+- | zoom in, zoom out, with Zoom Resizes Windows inverted for that zoom |
 | R; Shift (drag), Esc | rotate view; 15° steps, reset |
 | Ctrl+Y, Ctrl+Shift+Y | proof colors, gamut warning |
-| Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only |
+| Tab, Shift+Tab | hide or show the panels, tools and options bar; the panels only. Move the pointer to the edge to reveal them |
 
 ## Selections
 

@@ -41,6 +41,8 @@ ont rempli les 62 Go de mémoire et le swap. Le système a tué les essais et la
 
 ### Après la version 0.37.0
 
+- [x] Colonnes réduites en icônes, barre d’état et panneaux au bord de l’écran. Vérifications en série 188.
+- [x] Point de référence, pixels flottants et recherche de texte. Vérifications en série 187.
 - [x] Masques et couches alpha trois à quatre fois plus légers en mémoire. Vérifications en série 186.
 - [x] Auto de Niveaux par encre, PNG-8 indexé et commandes du Pinceau mélangeur. Vérifications en série 185.
 - [x] Peinture et outils de PhotoCraft jusqu’à `f304dd26bf`. Vérifications en série 184.
@@ -989,10 +991,10 @@ est terminée. Les écarts qui restent sont en section 7.
       calques n'ont plus leurs données EXIF (lues dans son fichier) ; Photomerge n'a pour limite que 30 000 px de côté et
       600 millions de pixels (PhotoCraft compte aussi la mémoire)
 - [ ] Planche contact II : le Profil suit le mode et reste grisé (profils de travail) ; mise en page et taille des légendes reprises de PhotoCraft
-- [ ] Colonne d'icônes : un panneau sorti n'y revient pas par glisser-déposer (Photoshop l'accepte) ; il y
-      revient quand on le ferme, alors que Photoshop le fait disparaître de l'espace de travail
-- [ ] Panneaux : pas de bouton « Réduire en icônes » (double flèche) en tête des colonnes ; la barre d'état reste au bas de la fenêtre, alors que Photoshop et PhotoCraft la mettent au
-      bas de la zone du document
+- [ ] Colonne d'icônes : un panneau fermé y revient, alors que Photoshop le fait disparaître de l'espace de travail ;
+      quatre colonnes d'icônes au plus. Dépôt par glisser fait, série 188, à essayer sous Wayland
+- [x] Réduire en icônes et barre d'état au bas de la zone du document, série 188
+- [ ] Ctrl+Q ne quitte pas quand un panneau flottant a le focus (vu sous X11 avec openbox)
 - [x] Stockage des masques de fusion et des couches alpha : une valeur par pixel au repos, série 186
 
 #### Dimensions, transformations et sortie
@@ -1005,8 +1007,7 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Rendu › Flamme, Cadre photo, Arbre (rendus de PhotoCraft) : les dessins sont ceux de PhotoCraft, pas ceux
       de Photoshop ; les 34 arbres et 16 cadres ont les noms de PhotoCraft ; pas de
       choix du type de feuilles ni de « Rendre les formes aléatoires » pour l'arbre
-- [ ] Modes d'affichage : le message de Photoshop à l'entrée du plein écran manque ; en plein écran, pas de
-      panneaux qui apparaissent au bord de l'écran ; avec Tab, pas de panneaux qui apparaissent au bord de la fenêtre
+- [x] Modes d'affichage : message à l'entrée du plein écran et panneaux qui paraissent au bord, série 188
 - [ ] Processeur d’images. Les configurations utilisent le format JSON d’Imagine. En traitement récursif au
       même emplacement, les JPG dans JPEG, PSD dans PSD et TIF dans TIFF sont considérés comme des sorties.
       « Ouvrir la première image » concerne les RAW des dossiers. Les images ouvertes gardent leurs réglages.
@@ -1016,9 +1017,9 @@ est terminée. Les écarts qui restent sont en section 7.
       son lien
 - [ ] Rechercher (`Ctrl+F`) : cherche les commandes de menu et les outils ; les onglets Apprentissage et Stock
       sont grisés (pas de contenu en ligne), les panneaux de réglages et les préréglages ne sont pas cherchés
-- [ ] Rechercher et remplacer du texte (règles de PhotoCraft) : les calques de texte masqués ou verrouillés sont
-      sautés sans l'avertissement de Photoshop ; l'occurrence trouvée n'est pas surlignée dans le texte (seul son
-      calque devient actif) ; la boîte ne cherche pas depuis le curseur pendant la saisie d'un texte
+- [ ] Rechercher et remplacer du texte. Surlignage, départ au curseur et question pour un calque masqué ou verrouillé faits,
+      série 187. Restent la boîte non modale, les champs retenus d'une ouverture à l'autre, le surlignage d'un texte
+      déformé et le défilement de la vue jusqu'à l'occurrence
 - [ ] Copier CSS (règles de PhotoCraft) : pas de border-radius ; le texte de point est placé au coin de ses pixels, non d'après
       les mesures de sa police ; line-height vaut toujours 1.2
 - [x] Fichier › Informations. Les huit champs élémentaires sont relus et enregistrés en JPEG (XMP APP1),
@@ -1034,8 +1035,8 @@ est terminée. Les écarts qui restent sont en section 7.
 - [x] Exporter sous. SVG autonome et WebP avec aperçu du fichier relu.
 - [x] Exporter sous et Exportation rapide. La palette du GIF et du PNG-8
       est calculée sur l’image selon les réglages de PhotoCraft.
-- [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px) ; le
-      point de référence reste au centre (grisé). Sur l'arrière-plan, la place laissée prend la couleur
+- [ ] Echelle basée sur le contenu (règles de PhotoCraft) : l'aperçu est calculé sur une copie réduite (256 px).
+      Point de référence fait, série 187. Sur l'arrière-plan, la place laissée prend la couleur
       d'arrière-plan
 - [x] Rogner et redresser les photos. Recherche sur l’image fusionnée, dans la sélection
       si elle existe. Les copies sont numérotées dans l’ordre de lecture. Voir la série 146.
@@ -1047,10 +1048,9 @@ est terminée. Les écarts qui restent sont en section 7.
       insérée ». Les noms français des styles sont à vérifier sur Photoshop. Un calque de texte ne se déforme
       pas (Photoshop passe par Déformer le texte)
 - [ ] Transformation manuelle : (Torsion et Perspective sont faites : coins libres, Ctrl sur
-      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas), point de référence toujours au centre (son emplacement est grisé), pas de
-      positionnement relatif. Sans masque délié, l’aperçu ordinaire reste au-dessus des autres calques en
+      un coin, Ctrl + Alt + Maj pour la perspective ; un calque de texte ne se tord pas). Point de référence et X, Y relatifs faits, série 187. Sans masque délié, l’aperçu ordinaire reste au-dessus des autres calques en
       mode Normal. Annuler (Ctrl+Z) abandonne la transformation en dehors des pas de grille et de boîte. Photoshop demande s'il faut appliquer la transformation avant une autre commande ; Imagine
-      l'applique sans demander
+      l'applique sans demander, comme PhotoCraft
 
 #### Préférences et commandes
 
@@ -1148,9 +1148,7 @@ est terminée. Les écarts qui restent sont en section 7.
       au bas de la fenêtre, pas sous chaque document
 - [ ] Trait blanc d'un pixel entre les panneaux et le bord où l'Historique est replié
 - [ ] Libellés des menus à relire avec la version française de Photoshop
-- [ ] Outil Déplacement : avec une sélection, les pixels
-      déplacés sont posés à chaque mouvement (pas de pixels flottants qu'on peut encore déplacer sans perte au
-      bord du calque)
+- [x] Outil Déplacement : avec une sélection, les pixels déplacés restent flottants, série 187
 - [ ] Remplir : « Script » du motif grisé ; avec « Contenu pris en compte »,
       pas de rotation, d'échelle ni de symétrie des sources
 - [ ] Éditeur de dégradé : type Bruit grisé, PhotoCraft ne l'a pas (Nouveau : le dégradé entre dans le premier groupe ; Importer et
@@ -5910,6 +5908,33 @@ Dans les autres cas, la première est la table composite.
 - Image, fichiers `.imagine` et PSD identiques avant et après. Les anciens fichiers se relisent avec les mêmes valeurs.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (707 essais). Vérification mémoire des séries 185 et 186 : aucune
   erreur, aucun échec.
+
+**Série 187.** Transformation, pixels déplacés et recherche de texte.
+
+- Point de référence de la Transformation manuelle et de l’Échelle basée sur le contenu : grille de neuf points, glisser sur
+  l’image avec aimantation, Alt + glisser même masqué, X et Y relatifs. Il est masqué au départ, comme dans PhotoCraft ; une
+  case et une préférence le montrent.
+- Outil Déplacement avec une sélection : la pièce déplacée se reprend sans perte au bord ni dessous, jusqu’à la désélection,
+  un changement d’outil ou Entrée. Ses déplacements forment un seul état d’historique et une seule étape d’action. Une
+  sélection partielle des couches de couleur est posée à chaque mouvement, comme avant.
+- Rechercher et remplacer du texte : occurrence surlignée, départ au curseur pendant la saisie, question pour un calque masqué
+  ou verrouillé.
+- Alt ne prend plus la Pipette pendant une transformation avec un outil de peinture. Orthographe ne valide plus la saisie.
+- Deux essais antérieurs perturbaient les suivants : `colorPickerLight` et `propertiesHoldEnter`.
+- Regardé sous X11 (xvfb, openbox). Non essayés : Wayland, un gestionnaire de fenêtres qui prend Alt + glisser, Photoshop.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent, avec la série 188 (713 essais).
+
+**Série 188.** Colonnes de panneaux et modes d’affichage.
+
+- Double flèche ou double-clic en tête d’une colonne : réduction en icônes et retour. Colonnes réduites gardées d’un lancement à
+  l’autre et dans les espaces de travail. Les anciennes dispositions se relisent.
+- Un onglet, un groupe, une fenêtre flottante ou une icône sortie se dépose sur une colonne d’icônes.
+- Barre d’état au bas de la zone du document (#19805).
+- Plein écran, ou panneaux masqués par Tab : ils paraissent quand le pointeur reste au bord (#19874, #19876, #16842, #16843,
+  #16847). Message à l’entrée du plein écran (#19189). Bouton de mode d’affichage actif dans la barre d’outils.
+- Regardé sous X11 (xvfb, openbox). Non essayés : Wayland, où le dépôt passe par un autre chemin du code, plusieurs écrans et
+  un gestionnaire de fenêtres avec composition.
+- Contrôle : voir la série 187.
 
 ### PSD et PSB, ce qui reste
 

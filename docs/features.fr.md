@@ -37,7 +37,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Interface disposée comme Photoshop : barre d'options, barre d'outils (les 72 outils de PhotoCraft, tous faits), menus complets
   en français (commandes non faites grisées), panneaux de l'espace de travail « Les indispensables » avec la
   colonne des panneaux réduits en icônes (une icône ou un onglet tiré hors de la colonne devient un panneau
-  ordinaire) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
+  ordinaire ; un panneau glissé sur une colonne d'icônes s'y range ; la double flèche en tête d'une colonne la réduit en
+  icônes ou la rouvre) ; aspect de PhotoCraft : barre de titre d'Imagine portant les menus,
   champs plats, ombre portée sous l'image
 - Espaces de travail : Les indispensables, Photographie, Peinture, Pixel art, Graphisme et Web, Animation ; chacun garde ses modifications jusqu'à Réinitialiser ; nouveau, supprimer, verrouiller
 - Dans **Fenêtre › Espace de travail › Nouvel espace de travail**, choisissez les réglages
@@ -183,7 +184,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   dynamique, ou avec Maj), zoom continu bouton maintenu, Zoom toutes fenêtres, Redimensionner les fenêtres (documents
   flottants), Plein écran ; Main : Défilement de toutes les fenêtres (ou Maj) ; double-clic sur l'outil Zoom : 100 %,
   sur la Main : taille écran
-- Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`)
+- Affichage › Mode d'affichage : standard, plein écran avec barre de menus, plein écran (`F`, `Maj+F`). En plein écran, ou
+  quand `Tab` a masqué les panneaux, amenez le pointeur au bord pour les faire paraître
 - Affichage › Taille réelle, Taille d'impression, Ajuster le ou les calques à l'écran ; Afficher › Grille de pixels, Contours de la sélection, Contours du calque
 - Dans **Préférences › Unités et règles**, choisissez la résolution d'impression et celle de l'écran
   de 1 à 10 000 ppp. Les préréglages papier conservent leurs dimensions physiques. Les grilles en pixels
@@ -385,7 +387,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Outil Déplacement : sélection automatique (calque ou groupe, Ctrl pour un clic), options de transformation, boutons d'alignement et de répartition ; Calque › Alignement et Calque › Répartition
 - Pour déplacer une forme, appuyez sur **V** et faites-la glisser. Son fond et son contour
   suivent le tracé bleu. Les flèches déplacent la forme d’un pixel, **Maj + flèche** de dix pixels.
-- Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
+- Outil Déplacement avec une sélection : il déplace les pixels sélectionnés (Alt les duplique, les flèches les décalent) et
+  les garde entiers, même hors du document, jusqu'à la désélection, un changement d'outil ou Entrée ; sans sélection, Alt + glisser duplique le calque et Maj + clic en sélection automatique ajoute un calque à la sélection
 - Calque › Disposition › Inverser ; Calque › Exportation rapide au format PNG (le calque seul, rogné)
 - Image › Dupliquer ; Image › Recouvrement (CMJN : chaque encre passe sous ses voisines aux bords des couleurs) ; Calque › Renommer le calque ; Calque › Cache (Supprimer la frange, Retirer le cache noir, Retirer le cache blanc, Décontamination des couleurs : la frange prend les couleurs opaques voisines, comme dans Sélectionner et masquer)
 - **Décontamination des couleurs** corrige aussi les franges qui dépassent du document. La transparence du
@@ -972,6 +975,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Transformation manuelle (échelle, rotation, inclinaison, déplacement) d'un calque ou de la sélection, avec
   répétition et rotation paramétrée de l'image. Une réduction droite en 8 bits conserve l’opacité des pixels de
   bord. En rotation, inclinaison, torsion ou perspective, le lissage reste dans les limites des coins transformés.
+  Affichez le point de référence depuis la barre d'options, puis glissez-le ou choisissez une case de la grille ;
+  `Alt` + glisser le déplace même masqué. X et Y peuvent être relatifs à ce point.
   L’aperçu tient compte des masques déliés du calque et de ses groupes. Les pixels se déplacent sous le masque
   fixe, avec les mêmes effets, réglages et écrêtages que dans le document.
 - En Transformation manuelle et en Déformation, les flèches de la barre d'options permettent de parcourir
@@ -1433,7 +1438,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Préférences › Texte › Vérifier l’orthographe pendant la saisie est activé par défaut. Un trait rouge apparaît sous chaque mot inconnu dès que vous le quittez. Le texte sélectionné, les sigles en capitales, les liens, les adresses électroniques et les mots contenant des chiffres sont ignorés. Les traits restent à l’écran et ne figurent pas dans l’image exportée.
 - Un clic droit sur un mot propose jusqu’à trois corrections. « Tout ignorer » vaut jusqu’à la fermeture d’Imagine. « Ajouter au dictionnaire » conserve le mot pour les prochaines sessions. Le correcteur utilise l’anglais par défaut et reconnaît aussi l’allemand. Pour une autre langue, un message signale l’absence de dictionnaire une fois par saisie.
 - Edition › Orthographe (dictionnaires anglais et allemand, comme PhotoCraft ; Remplacer, Tout remplacer, Tout ignorer, Ajouter à votre dictionnaire ; tous les calques ou ceux choisis, ou le texte en cours de saisie)
-- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents)
+- Edition › Rechercher et remplacer du texte (tous les calques ou ceux choisis, vers l'avant ou l'arrière, casse, mot entier, accents) : l'occurrence est surlignée, la recherche part du curseur pendant la saisie, et Imagine demande quoi faire d'un calque masqué ou verrouillé
 - Texte › Correspondance de police… : une boîte posée sur l'image, réglable par ses coins, ses côtés et son intérieur, et les dix polices installées les plus proches du texte qu'elle contient (romain ou japonais) ; un clic montre la police sur les calques de texte sélectionnés, OK la leur donne et en fait celle de l'outil Texte ; étoile des favoris (reconnaissance de PhotoCraft)
   Cochez **Favorites seulement** pour limiter la recherche à vos familles favorites.
 - Texte › Remplacer et résoudre les polices manquantes, enregistrer et charger les styles de texte par défaut

@@ -61,7 +61,7 @@ garde le changement d’outil. Le délai se règle dans **Préférences › Outi
 | Ctrl + Alt + =, Ctrl + Alt + - | zoom avant, zoom arrière, « Le zoom redimensionne les fenêtres » inversé pour ce zoom |
 | R ; Maj (glisser), Échap | rotation de l'affichage ; par pas de 15°, retour à l'affichage droit |
 | Ctrl+Y, Ctrl+Maj+Y | couleurs d'épreuve, couleurs non imprimables |
-| Tab, Maj+Tab | masquer ou montrer les panneaux, les outils et la barre d'options ; les panneaux seuls |
+| Tab, Maj+Tab | masquer ou montrer les panneaux, les outils et la barre d'options ; les panneaux seuls. Le pointeur au bord les fait paraître |
 
 ## Sélections
 
