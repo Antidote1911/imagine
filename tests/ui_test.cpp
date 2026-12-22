@@ -8964,6 +8964,9 @@ private slots:
     {
         const auto prefs = Preferences::load();
         const auto restore = qScopeGuard([&] { prefs.save(); });
+        auto brief = prefs;
+        brief.springTimingMs = Preferences{}.springTimingMs; // le délai par défaut, allongé pour les autres essais
+        brief.save();
         MainWindow w;
         w.resize(1200, 800);
         w.show();
