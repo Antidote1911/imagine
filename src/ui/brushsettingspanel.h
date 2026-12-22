@@ -58,6 +58,7 @@ private:
     QWidget* check(const QString& objectName, const QString& label, std::function<bool(const img::BrushSettings&)> get,
                    std::function<void(img::BrushSettings&, bool)> set);
     void edit(const std::function<void(img::BrushSettings&)>& f);
+    void enablePage();
     void updatePreview();
 
     ToolState* tools_;

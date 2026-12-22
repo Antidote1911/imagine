@@ -3381,6 +3381,11 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
     st->addWidget(loadStats, 4, 0, 1, 2);
     st->addWidget(saveStats, 5, 0, 1, 2);
     dlg.addRow(stats);
+    // Les trois cases de sélection du dernier OK (PhotoCraft) ; une case grisée garde son choix
+    const std::array<std::pair<QString, QCheckBox*>, 3> selectionBoxes{{{QStringLiteral("dialogs/matchIgnoreSelection"), ignoreSelection},
+                                                                        {QStringLiteral("dialogs/matchSourceSelection"), useSourceSelection},
+                                                                        {QStringLiteral("dialogs/matchTargetSelection"), useTargetSelection}}};
+    for (const auto& [key, box] : selectionBoxes) box->setChecked(QSettings().value(key, false).toBool());
     const auto sourceSession = [source]() -> Session* { return static_cast<Session*>(source->currentData().value<void*>()); };
     // Calques de la source : « Fusionné » puis chaque calque de pixels, du haut vers le bas
     const auto fillLayers = [=] {
@@ -3485,7 +3490,10 @@ bool runMatchColor(QWidget* parent, Session* session, const std::vector<std::pai
             return img::matchColor(plane, doc, *target, src, o, ignore ? img::Mask() : sel);
         };
     });
-    return dlg.run(QObject::tr("Correspondance de la couleur"));
+    if (!dlg.run(QObject::tr("Correspondance de la couleur"))) return false;
+    if (dlg.ordinary())
+        for (const auto& [key, box] : selectionBoxes) QSettings().setValue(key, box->isChecked());
+    return true;
 }
 
 bool runHdrToning(QWidget* parent, Session* session)

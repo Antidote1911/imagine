@@ -260,7 +260,7 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         st.setValue(QStringLiteral("inputDir"), s.inputDir);
         st.setValue(QStringLiteral("subfolders"), s.subfolders);
         st.setValue(QStringLiteral("destination"), static_cast<int>(s.destination));
-        st.setValue(QStringLiteral("outputDir"), s.outputDir);
+        if (droplet_) st.setValue(QStringLiteral("outputDir"), s.outputDir); // Traitement par lots : après un traitement réussi (runBatch)
         QStringList names;
         for (QComboBox* c : parts_) names << c->currentText();
         st.setValue(QStringLiteral("naming"), names);

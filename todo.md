@@ -39,6 +39,9 @@ la révision examinée ne change qu’une fois la comparaison terminée.
 - [x] Règles, Aperçu Pixel Art, boîtes de réglage, piles d’images, déplacement de
       l’arrière-plan indexé et BMP à 0 plan. Vérifications en série 164.
 
+- [x] Paramètres de forme selon l’outil, cadres polygonaux, protections du
+      Traitement par lots et Sélection rapide. Vérifications en série 165.
+
 ### Version 0.36.0
 
 - [x] Navigation. La vignette suit les pixels pendant la transformation manuelle
@@ -5574,6 +5577,19 @@ Dans les autres cas, la première est la table composite.
   masqué (#26678). BMP : 0 plan de couleur lu comme 1 (#26850).
 - Contrôle : `core_test` et les 13 parties de `ui_test` passent. Pas de passage avec
   `--sanitize` pour les séries 162 à 164.
+
+**Série 165.** Outils et automatisation : quatrième partie des changements de PhotoCraft.
+
+- Paramètres de forme : pages grisées selon le mode de la Gomme et pour le Pinceau
+  mélangeur (#25421). Cadre triangulaire ou polygonal : il remplit sa boîte (#22430).
+- Seuil : « état précédent » se grise après Rétablir (#26662).
+- Sélection rapide : les pixels transparents du calque restent hors de la sélection
+  sans « Échantillonner tous les calques » (#12919).
+- Traitement par lots : refusé avant toute écriture si un résultat ou le journal
+  remplacerait un autre fichier traité ou un document ouvert. Le dossier de
+  destination n’est retenu qu’après un traitement réussi.
+- Correspondance de la couleur : les cases de sélection validées sont retenues.
+- Contrôle : `core_test` et les 14 parties de `ui_test` passent.
 
 ### PSD et PSB, ce qui reste
 

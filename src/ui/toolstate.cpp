@@ -606,7 +606,7 @@ ToolState::ShapeSettings ToolState::frameShapeSettings() const
     ShapeSettings s = frame.s;
     s.radii = {frame.radius, frame.radius, frame.radius, frame.radius};
     s.triangleRadius = s.polygonRadius = frame.radius;
-    s.polygonInscribed = true;
+    s.polygonInscribed = false; // le polygone remplit la boîte du cadre (PhotoCraft #22430)
     return s;
 }
 

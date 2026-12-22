@@ -12737,6 +12737,57 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
                 items.push_back({c->session()->path(), c});
             }
     }
+    // Le nom du fichier produit ; l'extension, celle du fichier (celle d'Imagine s'il n'en a pas d'enregistrable)
+    const QDate today = QDate::currentDate();
+    QSet<QString> writable;
+    for (const QString& f : imageio::writableSuffixes()) writable.insert(f);
+    writable << QStringLiteral("psd") << QStringLiteral("psb") << QStringLiteral("ora");
+    const auto outputPath = [&](const Item& item, const QString& title, int serial) {
+        QString suffix = QFileInfo(item.path).suffix().toLower();
+        if (suffix.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !writable.contains(suffix))) suffix = QLatin1String(kNativeSuffix);
+        const QString stem = item.path.isEmpty() ? title : QFileInfo(item.path).completeBaseName();
+        QString name = QString::fromStdString(img::batchFileName(st.naming, stem.toStdString(), ("." + suffix).toStdString(), serial,
+                                                                 {today.year(), today.month(), today.day()}, st.compat));
+        // Sans extension dans la dénomination, le fichier garde la sienne (sinon le format serait inconnu)
+        if (QFileInfo(name).suffix().toLower() != suffix) name += QLatin1Char('.') + suffix;
+        return QDir(st.outputDir).filePath(name);
+    };
+    // Un fichier produit ne remplace ni un autre fichier source ni un autre document ouvert, et le journal ne remplace
+    // aucun fichier du traitement (PhotoCraft) : refusé avant d'écrire quoi que ce soit
+    const auto identity = [](const QString& path) { return path.isEmpty() ? QString() : QFileInfo(path).canonicalFilePath(); };
+    QHash<QString, size_t> inputs;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (const QString id = identity(items[i].path); !id.isEmpty()) inputs.insert(id, i);
+    const auto replaces = [&](const QString& out, size_t own, const CanvasWidget* canvas) -> QString {
+        const QString id = identity(out);
+        if (id.isEmpty()) return {}; // rien à remplacer
+        if (const auto it = inputs.constFind(id); it != inputs.cend() && *it != own) return items[*it].path;
+        for (int i = 0; i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i); c && (!canvas || c->session() != canvas->session()) && identity(c->session()->path()) == id &&
+                                               identity(items[own].path) != id)
+                return c->session()->path();
+        return {};
+    };
+    const auto refusal = [&](const QString& out, const QString& other) {
+        return tr("« %1 » remplacerait « %2 » ; choisissez une autre destination ou une autre dénomination").arg(QDir::toNativeSeparators(out), QDir::toNativeSeparators(other));
+    };
+    {
+        QString refused;
+        const QString log = st.logErrors && !st.logFile.isEmpty() ? QFileInfo(st.logFile).absoluteFilePath() : QString();
+        const QString logId = identity(log);
+        if (!logId.isEmpty() && inputs.contains(logId)) refused = refusal(log, items[inputs.value(logId)].path);
+        if (st.destination == BatchSettings::Destination::Folder)
+            for (size_t i = 0; i < items.size() && refused.isEmpty(); ++i) {
+                const QString out = outputPath(items[i], items[i].canvas ? items[i].canvas->session()->title() : QString(), st.startSerial + int(i));
+                if (const QString other = replaces(out, i, items[i].canvas); !other.isEmpty()) refused = refusal(out, other);
+                else if (!log.isEmpty() && QFileInfo(out).absoluteFilePath() == log) refused = refusal(log, out);
+            }
+        if (!refused.isEmpty()) {
+            if (errorsOut) *errorsOut = {refused};
+            if (interactive && (st.logErrors || st.droplet)) QMessageBox::warning(this, tr("Traitement par lots"), refused); // sinon la commande le montre
+            return 0;
+        }
+    }
     // Lecture : les priorités sur « Ouvrir » et « Enregistrer sous » sautent ces étapes ; une erreur est notée, et
     // arrête le traitement sauf si on la consigne dans un fichier
     QString current;
@@ -12781,12 +12832,9 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const auto closeQuietly = [this](CanvasWidget* c) {
         if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
     };
-    const QDate today = QDate::currentDate();
-    int serial = st.startSerial, done = 0;
-    QSet<QString> writable;
-    for (const QString& f : imageio::writableSuffixes()) writable.insert(f);
-    writable << QStringLiteral("psd") << QStringLiteral("psb") << QStringLiteral("ora");
-    for (Item& item : items) {
+    int serial = st.startSerial, done = 0, written = 0;
+    for (size_t at = 0; at < items.size(); ++at) {
+        Item& item = items[at];
         if (stopped) break;
         CanvasWidget* c = item.canvas;
         current = item.path.isEmpty() && c ? c->session()->title() : QFileInfo(item.path).fileName();
@@ -12816,28 +12864,31 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             else if (!writeFile(c, path, false, &why)) fail(why);
             else closeQuietly(c);
         } else if (st.destination == BatchSettings::Destination::Folder) {
-            // Dénomination des fichiers ; l'extension, celle du fichier (celle d'Imagine s'il n'en a pas d'enregistrable)
-            QString suffix = QFileInfo(item.path).suffix().toLower();
-            if (suffix.isEmpty() || (suffix != QLatin1String(kNativeSuffix) && !writable.contains(suffix))) suffix = QLatin1String(kNativeSuffix);
-            const QString stem = item.path.isEmpty() ? c->session()->title() : QFileInfo(item.path).completeBaseName();
-            QString name = QString::fromStdString(img::batchFileName(st.naming, stem.toStdString(), ("." + suffix).toStdString(), serial++,
-                                                                     {today.year(), today.month(), today.day()}, st.compat));
-            // Sans extension dans la dénomination, le fichier garde la sienne (sinon le format serait inconnu)
-            if (QFileInfo(name).suffix().toLower() != suffix) name += QLatin1Char('.') + suffix;
+            const QString out = outputPath(item, c->session()->title(), serial++);
             QString why;
-            if (!QDir().mkpath(st.outputDir) || !writeFile(c, QDir(st.outputDir).filePath(name), true, &why))
+            // Un fichier en échec décale les numéros : le nom est revu juste avant l'écriture
+            if (const QString other = replaces(out, at, c); !other.isEmpty()) fail(refusal(out, other));
+            else if (!QDir().mkpath(st.outputDir) || !writeFile(c, out, true, &why))
                 fail(why.isEmpty() ? tr("le dossier de destination n'a pas pu être créé") : why);
-            else if (!item.path.isEmpty()) closeQuietly(c); // un document jamais enregistré reste ouvert (PhotoCraft)
+            else {
+                ++written;
+                if (!item.path.isEmpty()) closeQuietly(c); // un document jamais enregistré reste ouvert (PhotoCraft)
+            }
         }
         ++done;
     }
     actionsPanel_->skipStep = oldSkip;
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
+    bool logged = true;
     if (st.logErrors && !errors.isEmpty() && !st.logFile.isEmpty()) {
         QFile log(st.logFile);
-        if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) log.write((errors.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
+        const QByteArray text = (errors.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+        logged = log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text) && log.write(text) == text.size();
     }
+    // Le dossier de destination n'est retenu qu'après un traitement mené à son terme et qui a écrit (PhotoCraft)
+    if (interactive && !st.droplet && !stopped && logged && (written > 0 || errors.isEmpty()))
+        QSettings().setValue(QStringLiteral("batch/outputDir"), st.outputDir);
     if (errorsOut) *errorsOut = errors;
     return done;
 }

@@ -2932,6 +2932,24 @@ bool Session::quickSelection(const std::vector<QPointF>& points, float size, boo
     auto mask = regionMask(*region, doc_.width(), doc_.height());
     if (enhanceEdge) mask = img::enhanceQuickSelection(sampler, mask);
     if (mask.empty()) return false;
+    // Sans « Échantillonner tous les calques », sur un calque de pixels ou de texte dont les pixels sont visés, la
+    // sélection laisse de côté les pixels transparents du calque, dans tous les modes (PhotoCraft #12919)
+    if (!allLayers && layer && !grayTarget() && layer->hasPixels() && !layer->smart && !layer->shape && !layer->fill && !layer->group &&
+        colorTarget() == static_cast<uint8_t>((1 << img::alphaBase(doc_)) - 1)) {
+        const int w = doc_.width(), h = doc_.height();
+        std::vector<uint8_t> alpha(static_cast<size_t>(w) * h), row(static_cast<size_t>(w) * 4);
+        for (int y = 0; y < h; ++y) {
+            std::ranges::fill(row, uint8_t{0});
+            layer->pixels.readRect({-layer->x, y - layer->y, w, 1}, row.data(), static_cast<std::ptrdiff_t>(w) * 4);
+            for (int x = 0; x < w; ++x) alpha[static_cast<size_t>(y) * w + x] = row[static_cast<size_t>(x) * 4 + 3] ? 255 : 0;
+        }
+        const img::Mask opaque = img::Mask::fromBytes(w, h, alpha.data(), w);
+        img::Mask result = doc_.hasSelection() ? doc_.selection() : img::Mask(w, h);
+        result.combine(mask, op);
+        result.combine(opaque, img::Mask::Op::Intersect);
+        setSelection(std::move(result), tr("Sélection rapide"));
+        return true;
+    }
     combineSelection(mask, op, tr("Sélection rapide"));
     return true;
 }

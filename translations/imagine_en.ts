@@ -13764,6 +13764,10 @@ Do you want to continue?</translation>
         <source>Choisissez au moins deux fichiers à charger dans une pile d&apos;images.</source>
         <translation>Choose at least two files to load into an image stack.</translation>
     </message>
+    <message>
+        <source>« %1 » remplacerait « %2 » ; choisissez une autre destination ou une autre dénomination</source>
+        <translation>“%1” would replace “%2”; choose another destination or another file naming</translation>
+    </message>
 </context>
 <context>
     <name>MatchFontDialog</name>

@@ -6987,6 +6987,27 @@ private slots:
         QVERIFY(near(bounds(), {-20, -20, 40, 40}));
     }
 
+    // Les pixels transparents du calque sortent de la sélection, sauf avec « Échantillonner tous les calques »
+    void quickSelectionTransparent()
+    {
+        for (const bool all : {false, true}) {
+            img::Document doc(120, 80);
+            doc.addLayer("Calque 1");
+            doc.layer(0).pixels.fillRect({20, 20, 40, 40}, {200, 30, 30, 255});
+            Session s(std::move(doc), QStringLiteral("Ouvrir"));
+            QVERIFY(s.quickSelection({{40, 40}}, 60, all, img::Mask::Op::Replace, false));
+            const img::Mask& sel = s.doc().selection();
+            QCOMPARE(sel.at(40, 40), uint8_t(255));
+            QCOMPARE(sel.at(15, 40), uint8_t(all ? 255 : 0));
+            if (all) continue;
+            QCOMPARE(sel.bounds(), (img::Rect{20, 20, 40, 40}));
+            // Ajouter retire aussi le vide déjà sélectionné
+            s.doc().setSelection(img::Mask::rect(120, 80, {0, 0, 120, 80}));
+            QVERIFY(s.quickSelection({{40, 40}}, 20, false, img::Mask::Op::Add, false));
+            QCOMPARE(s.doc().selection().bounds(), (img::Rect{20, 20, 40, 40}));
+        }
+    }
+
     void quickSelection()
     {
         MainWindow w;
@@ -22424,6 +22445,76 @@ private slots:
         QVERIFY(!tiles->isEnabled()); // rien à montrer sans l'Aperçu du motif
     }
 
+    // Pages de Paramètres de forme utiles à l'outil, cadres polygonaux pleins, Seuil rétabli
+    void toolSpecificPages()
+    {
+        MainWindow w;
+        w.resize(1200, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(60, 40, false);
+        Session* s = canvas->session();
+        // La Gomme : trois pages grisées en Crayon, toutes en Carré ; les réglages restent
+        w.setTool(Tool::Eraser);
+        w.tools().eraser.wetEdges = w.tools().eraser.buildUp = true;
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        auto* sections = panel->findChild<QListWidget*>(QStringLiteral("brushSettingsSections"));
+        auto* pages = panel->findChild<QStackedWidget*>(QStringLiteral("brushSettingsPages"));
+        const auto live = [&](int i) { return bool(sections->item(i)->flags() & Qt::ItemIsEnabled); };
+        const auto checked = [&](int i) { return sections->item(i)->checkState() == Qt::Checked; };
+        const auto mode = [&](EraserMode m) {
+            w.tools().eraserMode = m;
+            panel->refresh();
+        };
+        mode(EraserMode::Brush);
+        QVERIFY(live(0) && live(5) && live(9) && live(10) && checked(9) && checked(10) && pages->isEnabled());
+        panel->showSection(5);
+        mode(EraserMode::Pencil);
+        QVERIFY(live(0) && live(1) && !live(5) && !live(9) && !live(10));
+        QVERIFY(checked(9) && !checked(10) && !pages->isEnabled());
+        panel->showSection(0);
+        QVERIFY(pages->isEnabled());
+        mode(EraserMode::Block);
+        for (int i = 0; i < sections->count(); ++i) QVERIFY(!live(i));
+        QVERIFY(!checked(9) && !checked(10) && !pages->isEnabled());
+        QVERIFY(w.tools().eraser.wetEdges && w.tools().eraser.buildUp);
+        mode(EraserMode::Brush);
+        QVERIFY(live(9) && checked(9) && checked(10) && pages->isEnabled());
+        w.setTool(Tool::MixerBrush);
+        panel->refresh();
+        QVERIFY(live(1) && live(10) && !live(5) && !live(8) && !live(9));
+        // Un cadre triangulaire ou polygonal remplit sa boîte
+        for (int sides : {3, 5, 6}) {
+            w.tools().frame.s.sides = sides;
+            w.tools().frame.s.starIndent = 0;
+            w.tools().frame.radius = 0;
+            const auto box = ToolState::shapePath(Tool::Polygon, w.tools().frameShapeSettings(), 10, 20, 200, 120).controlBounds();
+            QVERIFY(box);
+            QVERIFY(std::abs((*box)[0] - 10) < 1e-6 && std::abs((*box)[1] - 20) < 1e-6 && std::abs((*box)[2] - 210) < 1e-6 && std::abs((*box)[3] - 140) < 1e-6);
+        }
+        // Seuil : « état précédent » se grise après Rétablir, puis revient au changement suivant
+        img::Adjustment a{.kind = img::Adjustment::Kind::Threshold};
+        const img::Adjustment neutral = a;
+        a.threshold = 60;
+        s->newAdjustmentLayer(a, QStringLiteral("Seuil 1"), QStringLiteral("Seuil"));
+        const int layer = s->doc().active();
+        const auto enabled = [&](const char* name) {
+            auto* b = w.findChild<QToolButton*>(QLatin1String(name));
+            return b && b->isEnabled();
+        };
+        QTRY_VERIFY(w.findChild<QToolButton*>(QStringLiteral("adjustReset")));
+        QVERIFY(!enabled("adjustPrevious") && enabled("adjustReset"));
+        w.findChild<QToolButton*>(QStringLiteral("adjustReset"))->click();
+        QCOMPARE(s->doc().layer(layer).adjustment->threshold, neutral.threshold);
+        QTRY_VERIFY(!enabled("adjustReset"));
+        QVERIFY(!enabled("adjustPrevious"));
+        img::Adjustment b = neutral;
+        b.threshold = 200;
+        s->setLayerAdjustment(layer, b);
+        s->commit(QStringLiteral("Seuil"));
+        QTRY_VERIFY(enabled("adjustPrevious") && enabled("adjustReset"));
+    }
+
     // Boîtes de réglage : choix retenus et niveaux 16 bits ; arrière-plan déplacé en Couleurs indexées ; BMP à 0 plan
     void rememberedAdjustments()
     {
@@ -22468,6 +22559,32 @@ private slots:
                 if (r->objectName() != QLatin1String("absolute")) r->setChecked(true);
             d->accept();
         });
+        // Correspondance de la couleur : les cases de sélection du dernier OK, pas celles d'une annulation
+        {
+            const char* match = "image.adjustments.matchColor";
+            const auto box = [](QDialog* d, const char* name) { return d->findChild<QCheckBox*>(QLatin1String(name)); };
+            s->doc().setSelection(img::Mask::rect(60, 40, {0, 0, 20, 20}));
+            withDialog(match, [&](QDialog* d) {
+                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
+                box(d, "matchTargetSelection")->setChecked(true);
+                d->reject();
+            });
+            withDialog(match, [&](QDialog* d) {
+                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
+                box(d, "matchTargetSelection")->setChecked(true);
+                d->accept();
+            });
+            withDialog(match, [&](QDialog* d) {
+                QVERIFY(box(d, "matchTargetSelection")->isChecked() && !box(d, "matchSourceSelection")->isChecked());
+                box(d, "matchTargetSelection")->setChecked(false);
+                d->accept();
+            });
+            withDialog(match, [&](QDialog* d) {
+                QVERIFY(!box(d, "matchTargetSelection")->isChecked());
+                d->reject();
+            });
+            s->deselect();
+        }
         // Courbes : 0 à 255 en 8 bits, 0 à 32768 en 16 bits
         const auto levels = [&] {
             int top = 0;
@@ -35741,6 +35858,52 @@ private slots:
         QCOMPARE(QString::fromUtf8(log.readAll()).count(QLatin1Char('\n')), 2);
         for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(in.filePath(QStringLiteral("a.png")));
         w.command(QStringLiteral("file.closeAll"))->trigger();
+        // Un fichier produit ou le journal ne remplace ni un autre fichier du traitement ni un document ouvert ailleurs
+        const auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QString pathA = in.filePath(QStringLiteral("a.png")), pathB = in.filePath(QStringLiteral("b.png"));
+        const QByteArray beforeA = bytes(pathA), beforeB = bytes(pathB);
+        QVERIFY(!beforeA.isEmpty() && !beforeB.isEmpty());
+        st.action = 0;
+        st.logErrors = false;
+        st.logFile.clear();
+        st.destination = BatchSettings::Destination::Folder;
+        st.outputDir = in.path();
+        st.naming = {{img::BatchName::Text, "b"}, {img::BatchName::Extension, {}}};
+        const auto refused = [&] {
+            const int done = w.runBatch(st, &errors);
+            return done == 0 && errors.size() == 1 && errors[0].contains(QStringLiteral("remplacerait")) && w.findChildren<CanvasWidget*>().isEmpty() &&
+                   bytes(pathA) == beforeA && bytes(pathB) == beforeB;
+        };
+        QVERIFY(refused());
+        QTemporaryDir other;
+        st.outputDir = other.path();
+        st.naming = {{img::BatchName::DocName, {}}, {img::BatchName::Extension, {}}};
+        st.logErrors = true;
+        st.logFile = pathA;
+        QVERIFY(refused());
+        st.logFile = other.filePath(QStringLiteral("b.png"));
+        QVERIFY(refused());
+        QVERIFY(QDir(other.path()).isEmpty());
+        st.logErrors = false;
+        QVERIFY(red.save(other.filePath(QStringLiteral("b.png"))));
+        const QByteArray opened = bytes(other.filePath(QStringLiteral("b.png")));
+        QVERIFY(w.openFile(other.filePath(QStringLiteral("b.png"))));
+        QCOMPARE(w.runBatch(st, &errors), 0);
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(bytes(other.filePath(QStringLiteral("b.png"))), opened);
+        QVERIFY(!QFileInfo::exists(other.filePath(QStringLiteral("a.png"))));
+        w.command(QStringLiteral("file.closeAll"))->trigger();
+        // Le dossier de destination n'est retenu qu'après un traitement réussi lancé depuis la boîte
+        const QString key = QStringLiteral("batch/outputDir");
+        QSettings().remove(key);
+        QCOMPARE(w.runBatch(st, &errors), 2);
+        QVERIFY(errors.isEmpty() && !QSettings().contains(key));
+        QCOMPARE(w.runBatch(st, &errors, true), 2);
+        QCOMPARE(QSettings().value(key).toString(), other.path());
+        QSettings().remove(key);
         panel->setSets(ActionsPanel::defaultSets());
     }
 

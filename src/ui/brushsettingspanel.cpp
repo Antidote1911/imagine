@@ -46,6 +46,22 @@ constexpr SectionInfo kSections[] = {
     {QT_TRANSLATE_NOOP("BrushSettingsPanel", "Protéger la texture"), true, false},
 };
 
+// La section sert à l'outil actif (PhotoCraft #25421) : ni Forme double, ni Couleur, ni Bruit, ni Bords humides pour le
+// Pinceau mélangeur ; ni Couleur, ni Bords humides, ni Aérographe pour la Gomme en Crayon ; aucune en Carré.
+bool sectionUsable(const ToolState& tools, int index)
+{
+    if (tools.tool == Tool::MixerBrush) return index != 4 && index != 5 && index != 8 && index != 9;
+    if (tools.tool != Tool::Eraser || tools.eraserMode == EraserMode::Brush) return true;
+    return tools.eraserMode == EraserMode::Pencil && index != 5 && index != 9 && index != 10;
+}
+
+// Sa case paraît décochée quel que soit le réglage, qui est gardé pour le mode Pinceau
+bool sectionCleared(const ToolState& tools, int index)
+{
+    if (tools.tool != Tool::Eraser || tools.eraserMode == EraserMode::Brush) return false;
+    return tools.eraserMode == EraserMode::Block || index == 10;
+}
+
 // La case d'une section qui s'active : son réglage « enabled »
 bool* sectionFlag(img::BrushSettings& b, int index)
 {
@@ -116,7 +132,10 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     preview_->setFrameShape(QFrame::StyledPanel);
     v->addWidget(preview_);
 
-    connect(sections_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
+    connect(sections_, &QListWidget::currentRowChanged, this, [this](int row) {
+        pages_->setCurrentIndex(row);
+        enablePage();
+    });
     connect(sections_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (syncing_) return;
         const int row = sections_->row(item);
@@ -135,6 +154,13 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
 
 void BrushSettingsPanel::showSection(int index) { sections_->setCurrentRow(index); }
 
+// La page choisie reste affichée, mais grisée, quand la Gomme ne s'en sert pas
+void BrushSettingsPanel::enablePage()
+{
+    const int row = sections_->currentRow();
+    if (row >= 0) pages_->setEnabled(tools_->tool != Tool::Eraser || sectionUsable(*tools_, row));
+}
+
 int BrushSettingsPanel::section() const { return sections_->currentRow(); }
 
 void BrushSettingsPanel::edit(const std::function<void(img::BrushSettings&)>& f)
@@ -149,8 +175,13 @@ void BrushSettingsPanel::refresh()
 {
     syncing_ = true;
     img::BrushSettings& b = tools_->activeBrush();
-    for (int i = 0; i < sections_->count(); ++i)
-        if (bool* f = sectionFlag(b, i)) sections_->item(i)->setCheckState(*f || (i == 6 && pencilPressureOpacity()) ? Qt::Checked : Qt::Unchecked);
+    for (int i = 0; i < sections_->count(); ++i) {
+        QListWidgetItem* item = sections_->item(i);
+        item->setFlags(item->flags().setFlag(Qt::ItemIsEnabled, kSections[i].done && sectionUsable(*tools_, i)));
+        if (bool* f = sectionFlag(b, i))
+            item->setCheckState(!sectionCleared(*tools_, i) && (*f || (i == 6 && pencilPressureOpacity())) ? Qt::Checked : Qt::Unchecked);
+    }
+    enablePage();
     for (const auto& r : readers_) r();
     syncing_ = false;
     updatePreview();

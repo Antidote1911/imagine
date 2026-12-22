@@ -765,7 +765,10 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
 {
     Session* s = session_;
     const img::Layer& l = s->doc().layer(index);
-    if (!start_ || start_->first != l.uid) start_ = std::make_pair(l.uid, *l.adjustment);
+    if (!start_ || start_->first != l.uid) {
+        start_ = std::make_pair(l.uid, *l.adjustment);
+        thresholdReset_.reset();
+    }
     auto* host = new QWidget;
     host->setObjectName(QStringLiteral("adjustmentHost"));
     auto* hl = new QVBoxLayout(host);
@@ -822,6 +825,7 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         if (now.kind == img::Adjustment::Kind::GradientMap) def.gradientStops = now.gradientStops;
         if (now.kind == img::Adjustment::Kind::Grain) def.grainSeed = now.grainSeed;
         if (img::encodeAdjustment(def) == img::encodeAdjustment(now)) return;
+        if (now.kind == img::Adjustment::Kind::Threshold) thresholdReset_ = def;
         const QString title = editor_ ? editor_->windowTitle() : QString::fromStdString(session_->doc().layer(i).name);
         session_->setLayerAdjustment(i, def);
         session_->commit(tr("Modifier le calque %1").arg(title)); // l'historique refait les commandes
@@ -848,7 +852,8 @@ void PropertiesPanel::updateAdjustmentRow()
     // Textes de PhotoCraft (panels/adjustment_bottom_row.rs)
     clipButton_->setToolTip(l->clipped ? tr("Modifie seulement le calque du dessous. Cliquer pour modifier tous les calques du dessous.")
                                        : tr("Modifie tous les calques du dessous. Cliquer pour ne modifier que le calque du dessous."));
-    const bool changed = start_ && l->adjustment && start_->first == l->uid && img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(start_->second);
+    const bool changed = start_ && l->adjustment && start_->first == l->uid &&
+                         img::encodeAdjustment(*l->adjustment) != img::encodeAdjustment(thresholdReset_ ? *thresholdReset_ : start_->second);
     if (!previousButton_->isDown()) previousButton_->setEnabled(changed);
     img::Adjustment neutral;
     if (l->adjustment) {
