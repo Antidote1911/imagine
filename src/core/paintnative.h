@@ -48,4 +48,8 @@ private:
     NativePixels* native_;
 };
 
+// Mélange sur les encres (v = 1 − encre) : les modes séparables couche par couche ; Teinte, Saturation et Couleur gardent
+// le noir du dessous, Luminosité celui de la source (PhotoCraft, blend_inks)
+std::array<float, 4> blendInks(BlendMode m, const std::array<float, 4>& cb, const std::array<float, 4>& cs);
+
 } // namespace img

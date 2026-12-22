@@ -372,6 +372,7 @@ std::vector<BrushPreset> legacy(Reader& r, int version, const std::string& group
                 body.seek(start);
                 p.name = trim(readUnicode(body));
             }
+            p.brush.tipName = p.name; // le nom inventé ci-dessous est celui de la forme, pas de la pointe
             if (p.name.empty()) p.name = "Sampled Brush " + std::to_string(i + 1);
             p.brush.aliased = !body.u8();
             body.skip(8);
@@ -488,6 +489,8 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
                     continue;
                 }
                 b.tip = s->tip;
+                b.tipName = trim(t->text("Nm  ").value_or(""));
+                if (b.tipName == "Sampled Tip") b.tipName.clear(); // écrit par Imagine avant que les pointes aient un nom
                 b.size = s->diameter;
             }
             b.size = number(*t, "Dmtr", b.size, 0.5f, kMaxDefinedTip);
@@ -572,7 +575,7 @@ Descriptor encodeBrush(const BrushPreset& p, const BitmapIds& ids, Report& repor
 {
     const auto& b = p.brush;
     Descriptor tip(b.tip ? "sampledBrush" : "computedBrush");
-    if (b.tip) tip.with("Nm  ", Value::str("Sampled Tip")).with("sampledData", Value::str(ids.tip));
+    if (b.tip) tip.with("Nm  ", Value::str(trim(b.tipName))).with("sampledData", Value::str(ids.tip));
     else tip.with("Hrdn", percent(b.hardness));
     tip.with("Dmtr", Value::unit("#Pxl", b.size)).with("Angl", Value::unit("#Ang", b.angle))
         .with("Rndn", percent(b.roundness)).with("Spcn", percent(b.spacing)).with("Intr", Value::boolean(b.spacingEnabled))

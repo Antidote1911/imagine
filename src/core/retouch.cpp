@@ -8,6 +8,7 @@
 #include <limits>
 #include <numbers>
 #include <queue>
+#include <utility>
 #include <cmath>
 #include <cstring>
 
@@ -375,6 +376,11 @@ RetouchStroke::RetouchStroke(Plane& layer, const BrushSettings& brush, const Ret
     }
     if (b_.shapeDynamics.enabled || b_.scattering.enabled || texture_ || (s_.kind == RetouchKind::Sponge && b_.transfer.enabled))
         dynamics_ = std::make_unique<BrushStroke>(layer, b_, Rgba8{}, false, clip);
+    if (s_.kind == RetouchKind::ColorReplace) {
+        BrushSettings plain = b_;
+        plain.smoothing.enabled = false; // l'outil n'a pas de Lissage du trait
+        wetMeasured_ = measuredWetEdges(plain, false);
+    }
     carryRadius_ = static_cast<int>(std::ceil(std::max(b_.size / 2, TipProfile(b_.size / 2, b_.hardness).reach))) + 2;
 }
 
@@ -449,9 +455,19 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
     if (dist > 0 && s_.kind == RetouchKind::BackgroundErase && s_.limits == ReplaceLimits::Contiguous) {
         dirty = dirty.united(eraserLine(dx, dy, dist, pressure));
     } else if (dist > 0) {
+        constexpr float kEndSlack = 1.0f / 256; // l'espacement cumulé et l'aller-retour par l'écran décalent le bout d'autant
+        const bool openEnd = s_.kind == RetouchKind::ColorReplace;
+        if (due_ && std::hypot(x - due_->x, y - due_->y) > kEndSlack) dirty = dirty.united(releaseHeld(dx, dy));
         float pos = next_;
         while (pos <= dist) {
             const float t = pos / dist, p = p_ + (pressure - p_) * t;
+            // Un pointeur qui tremble autour du tampon retenu peut parcourir tout un espacement
+            dirty = dirty.united(releaseHeld(dx, dy));
+            if (openEnd && pos > dist - kEndSlack) {
+                due_ = Held{x_ + dx * t, y_ + dy * t, p, dx, dy, penFrom_.toward(penTo_, t)};
+                pos += stepFor(p);
+                break;
+            }
             if (dynamics_) dynamics_->setPen(penFrom_.toward(penTo_, t));
             dirty = dirty.united(dab(x_ + dx * t, y_ + dy * t, p));
             pos += stepFor(p);
@@ -463,6 +479,20 @@ Rect RetouchStroke::lineTo(float x, float y, float pressure, PenPose pen)
     p_ = pressure;
     penFrom_ = penTo_;
     if (dynamics_) dynamics_->setPen(penFrom_);
+    return dirty;
+}
+
+// Pose le tampon retenu ; (dx, dy) : la direction du segment en cours, rendue après lui
+Rect RetouchStroke::releaseHeld(float dx, float dy)
+{
+    const std::optional<Held> held = std::exchange(due_, std::nullopt);
+    if (!held) return {};
+    if (dynamics_) {
+        dynamics_->setPen(held->pen);
+        dynamics_->setDirection(held->dx, held->dy);
+    }
+    const Rect dirty = dab(held->x, held->y, held->pressure);
+    if (dynamics_) dynamics_->setDirection(dx, dy);
     return dirty;
 }
 
@@ -547,11 +577,23 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
     const float flow = s_.kind == RetouchKind::Sponge ? tipDab.flow : 1.0f;
     const int bw = box.w, bh = box.h;
     std::vector<float> cov(static_cast<size_t>(bw) * bh, 0.0f);
+    // Remplacement de couleur sans Lissage : la force du tampon une fois le bord de la pointe rendu plein, où la Texture de
+    // chaque pointe, les Bords humides et la sélection comptent encore
+    const bool replace = s_.kind == RetouchKind::ColorReplace, wet = replace && b_.wetEdges;
+    std::vector<float> mods(replace && !s_.antialias ? cov.size() : 0, 0.0f);
     bool any = false;
     for (int y = 0; y < bh; ++y)
         for (int x = 0; x < bw; ++x) {
             float a = tipAt(box.x + x, box.y + y);
             if (a <= 0) continue;
+            const float rn = !wet ? 0.0f : bitmap ? 1 - bitmap->at(box.x + x, box.y + y) : tip.depth(box.x + x, box.y + y);
+            if (!mods.empty()) {
+                float full = texture_ ? textureCombine(b_.texture.mode, 1, texture_->at(box.x + x, box.y + y), tipDab.depth, bitmap || b_.hardness >= 1) : 1.0f;
+                // Sous la moitié, la courbe mesurée suivrait le bord de la pointe, ici plein : elle reste au plus fort de l'anneau
+                if (wet) full = wetCoverage(wetMeasured_ ? std::clamp(a, 0.5f, 1.0f) : full, rn, wetMeasured_);
+                mods[static_cast<size_t>(y) * bw + x] = full * (selection_.empty() ? 1.0f : selection_.at(box.x + x, box.y + y) / 255.0f);
+            }
+            if (wet) a = wetCoverage(a, rn, wetMeasured_);
             if (!selection_.empty()) {
                 const uint8_t sel = selection_.at(box.x + x, box.y + y);
                 a *= seen_ ? static_cast<float>(sel > 0) : sel / 255.0f; // sur l'image visible, elle dose le dépôt final
@@ -567,7 +609,7 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
             any = any || a > 0;
         }
     if (!any) return {};
-    if (exact_) return dabExact(box, cov, {cx, cy, pressure, firstDab, timed});
+    if (exact_) return dabExact(box, cov, mods, {cx, cy, pressure, firstDab, timed});
 
     // Pixels de travail : le tampon et ses voisins (bords du document répétés)
     int halo = 0;
@@ -882,12 +924,18 @@ Rect RetouchStroke::stamp(const BrushStroke::Dab& tipDab, float pressure, bool t
         for (int y = 0; y < bh; ++y)
             for (int x = 0; x < bw; ++x) {
                 const size_t i = static_cast<size_t>(y) * bw + x;
-                // Sans lissage, la forme a un bord net : un pixel atteint prend toute la force du tampon
-                const float k = (s_.antialias ? cov[i] : (cov[i] > 0 ? 1.0f : 0.0f)) * weight[i];
+                float k = cov[i] * weight[i];
                 if (k <= 0) continue;
                 float* px = &out[i * 4];
                 float b[3];
                 blendRgb(s_.mode, px, fg, b);
+                if (!s_.antialias) {
+                    // Sans lissage, la forme a un bord net : un pixel qu'elle changerait prend toute la force du tampon
+                    bool same = true;
+                    for (int c = 0; c < 3; ++c) same = same && std::lround((px[c] + (b[c] - px[c]) * k) * 255) == std::lround(px[c] * 255);
+                    if (same) continue;
+                    k = mods[i] * weight[i];
+                }
                 for (int c = 0; c < 3; ++c) px[c] += (b[c] - px[c]) * k;
             }
         break;

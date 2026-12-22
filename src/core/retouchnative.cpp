@@ -148,7 +148,7 @@ void RetouchStroke::readBase(Rect r, float* out) const
     readNative(base_, *exact_, r.translated(-from.x, -from.y), out);
 }
 
-Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabAt& at)
+Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at)
 {
     const DocumentColor& c = *exact_;
     const PixelFormat f = c.format;
@@ -445,17 +445,19 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
         });
         if (s_.limits != ReplaceLimits::Discontiguous) keepConnected(weight, bw, bh, std::clamp(scx - box.x, 0, bw - 1), std::clamp(scy - box.y, 0, bh - 1));
         const PaintColor fg = swatch(s_.finger);
-        // Couleur en 8 bits (mesuré) : en Lab, a et b vont droit vers la couleur ; en CMJN, le mélange se fait sur les
-        // encres et le noir reste
-        const bool own = s_.mode == BlendMode::Color && f.sample == SampleType::U8, lab = own && f.mode == ColorMode::Lab, inks = own && f.mode == ColorMode::Cmyk;
+        // Couleur en Lab 8 bits (mesuré) : a et b vont droit vers la couleur. En CMJN 8 et 16 bits, tous les modes se
+        // mélangent sur les encres : le noir reste, sauf en Luminosité où il vient de la couleur (PhotoCraft #16876)
+        const bool lab = s_.mode == BlendMode::Color && f.sample == SampleType::U8 && f.mode == ColorMode::Lab, inks = f.mode == ColorMode::Cmyk && !real;
         const auto recolor = [&](float* px, float k) {
             if (lab) {
                 for (int q = 1; q < 3; ++q) px[q] += (fg.native[static_cast<size_t>(q)] - px[q]) * k;
                 return;
             }
             if (inks) {
-                const Rgb b = blendExact(BlendMode::Color, {1 - px[0], 1 - px[1], 1 - px[2]}, {1 - fg.native[0], 1 - fg.native[1], 1 - fg.native[2]}, {});
-                for (size_t q = 0; q < 3; ++q) px[q] += (std::clamp(1 - b[q], 0.f, 1.f) - px[q]) * k;
+                std::array<float, 4> under, over;
+                for (size_t q = 0; q < 4; ++q) under[q] = 1 - px[q], over[q] = 1 - fg.native[q];
+                const std::array<float, 4> b = blendInks(s_.mode, under, over);
+                for (size_t q = 0; q < 4; ++q) px[q] += (1 - b[q] - px[q]) * k;
                 return;
             }
             const PxF v = rgba(px);
@@ -475,7 +477,7 @@ Rect RetouchStroke::dabExact(Rect box, const std::vector<float>& cov, const DabA
                 bool same = true;
                 for (size_t q = 0; q < n; ++q) same = same && stored(f.sample, t[q]) == stored(f.sample, px[q]);
                 if (same) return;
-                k = weight[i];
+                k = mods[i] * weight[i];
             }
             recolor(px, k);
         });

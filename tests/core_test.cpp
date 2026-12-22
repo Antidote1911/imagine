@@ -5694,8 +5694,11 @@ static void testBrushPresets()
             for (int x = 0; x < 200; ++x) painted += plane.pixels.pixel(x, y).a > 0;
         CHECK(painted > 80);
     }
+    // La pointe échantillonnée a son propre nom, gardé par le fichier ; une pointe ronde n'en a pas (PhotoCraft #20184)
+    CHECK(!named("Fusain").brush.tipName.empty() && presets[1].brush.tipName.empty());
     abr::Report report;
     const auto same = abr::read(abr::write(presets, report), "Formes", report);
+    CHECK(std::ranges::equal(same, presets, {}, [](const BrushPreset& p) { return p.brush.tipName; }, [](const BrushPreset& p) { return p.brush.tipName; }));
     CHECK(same.size() == presets.size() && report.missingTextures.empty() && !report.missingDual && !report.reduced && !report.skipped);
     // Choisir Rond dur : la taille de l'outil reste (forme ronde sans taille), son mode, opacité et flux aussi
     BrushSettings current;
@@ -6504,11 +6507,135 @@ static void testBrushDynamics()
         b.wetEdges = true;
         BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 100, 100});
         stroke.begin(50, 50, 1);
-        const int centre = layer.pixels.pixel(50, 50).a, rim = layer.pixels.pixel(68, 50).a;
+        const int centre = layer.pixels.pixel(50, 50).a;
+        int rim = 0;
+        for (int x = 66; x < 72; ++x) rim = std::max<int>(rim, layer.pixels.pixel(x, 50).a);
         CHECK(std::abs(centre - 150) <= 2 && rim > centre);
         // Un second tampon au même endroit ne fonce pas l'intérieur : le bord reste plus foncé
         stroke.lineTo(52, 50, 1);
         CHECK(std::abs(static_cast<int>(layer.pixels.pixel(50, 50).a) - 150) <= 2);
+    }
+    // L'anneau suit la couverture du trait : il rentre quand la pointe s'adoucit (PhotoCraft #17439, gris mesurés)
+    {
+        struct Row {
+            float size, hardness;
+            std::vector<std::pair<int, int>> grey;
+        };
+        for (const Row& row : {Row{60, 0.25f, {{74, 63}, {78, 74}, {82, 95}, {86, 103}, {90, 105}, {100, 105}}},
+                               Row{60, 0.5f, {{72, 63}, {74, 71}, {76, 89}, {78, 101}, {82, 105}, {100, 105}}},
+                               Row{60, 0.75f, {{71, 63}, {72, 74}, {73, 92}, {74, 102}, {76, 105}, {100, 105}}},
+                               Row{60, 1, {{70, 63}, {71, 99}, {72, 105}, {100, 105}}}, Row{30, 1, {{85, 68}, {86, 104}, {87, 105}, {100, 105}}}}) {
+            Plane layer;
+            BrushSettings b;
+            b.size = row.size;
+            b.hardness = row.hardness;
+            b.spacing = 0.25f;
+            b.pressureSize = false;
+            b.smoothing.amount = 0;
+            b.wetEdges = true;
+            BrushStroke stroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 500, 200});
+            stroke.begin(100, 100, 1);
+            stroke.lineTo(400, 100, 1);
+            for (const auto& [y, grey] : row.grey) CHECK(std::abs(255 - static_cast<int>(layer.pixels.pixel(250, y).a) - grey) <= 10);
+        }
+    }
+    // Gomme, forme Carré : côté à chaque zoom, et place du carré à 33,33 % (PhotoCraft #21054)
+    {
+        CHECK(blockEdge(1, 1) == 16 && blockEdge(0.5, 1) == 32 && blockEdge(2, 1) == 8);
+        CHECK(blockEdge(1.0 / 3, 1) == kBlockEdgeAtOneThird && blockEdge(2.0 / 3, 1) == 23.5f);
+        CHECK(blockEdge(1.0 / 3, 2) == 48 && blockEdge(2.0 / 3, 2) == 24);
+        const auto span = [](float edge, float at) {
+            Plane layer;
+            BrushSettings b;
+            b.size = edge;
+            b.square = true;
+            BrushStroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 200, 200}).begin(at, 100, 1);
+            int from = 200, to = 0;
+            for (int x = 0; x < 200; ++x)
+                if (layer.pixels.pixel(x, 100).a) from = std::min(from, x), to = x + 1;
+            return std::pair(from, to);
+        };
+        CHECK(span(kBlockEdgeAtOneThird, 100) == std::pair(78, 125));
+        CHECK(span(47, 100) == std::pair(79, 126));
+        std::set<int> widths;
+        for (float at = 100; at < 103; at += 0.25f) {
+            const auto [from, to] = span(23.5f, at);
+            widths.insert(to - from);
+        }
+        CHECK((widths == std::set<int>{23, 24}));
+    }
+    // Couleurs indexées et Bitmap : disque net à la largeur demandée où qu'il tombe, opacité en interrupteur (PhotoCraft #19259)
+    {
+        const auto paint = [](BrushSettings b, float x, float y, float pressure = 1) {
+            Plane layer;
+            thresholdBrush(b);
+            BrushStroke(layer, b, {0, 0, 0, 255}, false, {0, 0, 100, 80}).begin(x, y, pressure);
+            return layer;
+        };
+        struct Seen {
+            int wide = 0, tall = 0, partial = 0;
+        };
+        const auto look = [](const Plane& layer) {
+            Seen seen;
+            for (int y = 0; y < 80; ++y)
+                for (int x = 0; x < 100; ++x) {
+                    const int a = layer.pixels.pixel(x, y).a;
+                    seen.wide += y == 40 && a > 0;
+                    seen.tall += x == 50 && a > 0;
+                    seen.partial += a > 0 && a < 255;
+                }
+            return seen;
+        };
+        BrushSettings b;
+        b.pressureSize = false;
+        for (const float size : {21.0f, 61.0f})
+            for (const float hardness : {0.0f, 1.0f})
+                for (const auto& [x, y] : {std::pair(50.0f, 40.0f), std::pair(50.5f, 40.5f), std::pair(50.3f, 40.2f)}) {
+                    b.size = size;
+                    b.hardness = hardness;
+                    const Seen seen = look(paint(b, x, y));
+                    CHECK(seen.wide == static_cast<int>(size) && seen.partial == 0);
+                }
+        b.size = 21;
+        b.pressureOpacity = true;
+        CHECK(look(paint(b, 50, 40, 0.25f)).wide == 0 && look(paint(b, 50, 40, 0.75f)).wide == 21);
+        b.pressureOpacity = false;
+        b.opacity = 0.49f;
+        CHECK(look(paint(b, 50, 40)).wide == 0);
+        b.opacity = 0.5f;
+        b.flow = 0.1f; // ignoré
+        CHECK(look(paint(b, 50, 40)).wide == 21 && look(paint(b, 50, 40)).partial == 0);
+        b.opacity = b.flow = 1;
+        // Un arrondi minimal de 100 % garde le disque
+        BrushSettings full = b;
+        full.shapeDynamics.enabled = true;
+        full.shapeDynamics.roundness = {1, BrushControl::PenPressure, 25, 1};
+        CHECK(look(paint(full, 50, 40, 0.3f)).wide == 21);
+        // Pointes aplaties : l'arrondi reste, et la plus fine peint toujours
+        for (const auto& [size, roundness] : {std::pair(3.0f, .4f), std::pair(10.0f, .1f)}) {
+            BrushSettings flat = b;
+            flat.size = size;
+            flat.roundness = roundness;
+            const Seen seen = look(paint(flat, 50.5f, 40.5f));
+            CHECK(seen.tall > 0 && seen.tall < seen.wide);
+        }
+        for (const auto& [size, roundness] : {std::pair(2.0f, .1f), std::pair(2.0f, .4f), std::pair(3.0f, .1f)}) {
+            BrushSettings flat = b;
+            flat.size = size;
+            flat.roundness = roundness;
+            CHECK(look(paint(flat, 50, 40)).wide > 0);
+        }
+        // Les Bords humides gardent leur couverture partielle
+        BrushSettings wet = b;
+        wet.wetEdges = true;
+        const int inside = paint(wet, 50, 40).pixels.pixel(50, 40).a;
+        CHECK(inside > 0 && inside < 255);
+        // Fondu n'est pas changé
+        BrushSettings dissolve = b;
+        dissolve.mode = BlendMode::Dissolve;
+        dissolve.opacity = 0.3f;
+        thresholdBrush(dissolve);
+        CHECK(dissolve.opacity == 0.3f && !dissolve.aliased);
     }
     // Dynamique de la couleur : premier plan / arrière-plan à 100 % : chaque tampon entre le rouge et le bleu
     {
@@ -7422,6 +7549,11 @@ static void testBrushCursor()
         CHECK(bounds(rings[1], -.75, -.25, -.25, .25));
         CHECK(bounds(rings[2], .8, -.5, 1, .5));
     }
+    // Anneau d'une pointe ronde droite : les largeurs mesurées, trait compris (PhotoCraft #16831, #25362)
+    CHECK(std::abs(2 * brushRingRadius(2000, 0, true) - 1563) <= 3 && std::abs(2 * brushRingRadius(2000, 1, true) - 1997) <= 3);
+    CHECK(std::abs(2 * brushRingRadius(40, 0, true) - 28) <= 2 && std::abs(2 * brushRingRadius(40, 1, true) - 38) <= 2);
+    for (const double hardness : {0.0, 0.5, 1.0})
+        for (double size = 10; size < 5000; size *= 1.3) CHECK(brushRingRadius(size * 1.3, hardness, true) > brushRingRadius(size, hardness, true));
     std::fill(tip.data.begin(), tip.data.end(), uint16_t(127 * 257));
     CHECK(sampledTipOutline(tip).empty());
     std::fill(tip.data.begin(), tip.data.end(), uint16_t(128 * 257));
@@ -11618,6 +11750,70 @@ static void testRetouch()
         img::RetouchStroke sc(c, b, rs, clip);
         sc.begin(27, 10, 1);
         CHECK(c.pixels.pixel(27, 10).b > c.pixels.pixel(27, 10).r && c.pixels.pixel(23, 10).r == 128);
+    }
+    {
+        // Remplacement de couleur, bout du trait (PhotoCraft #12524) : un tampon qui tombe juste au bout n'est pas posé ; il
+        // l'est dès que le pointeur le dépasse, à sa place, même si le pointeur a tremblé autour
+        const auto swept = [](const std::vector<float>& xs) {
+            img::Layer l;
+            l.pixels.fillRect({0, 0, 600, 100}, {200, 40, 40, 255});
+            l.pixels.fillRect({600, 0, 300, 100}, {200, 180, 40, 255});
+            img::BrushSettings tip;
+            tip.size = 40;
+            tip.hardness = 1;
+            tip.spacing = 0.25f;
+            tip.pressureSize = false;
+            img::RetouchSettings rs{.kind = img::RetouchKind::ColorReplace, .mode = img::BlendMode::Color, .finger = {0, 0, 255, 255}};
+            rs.sampling = img::ReplaceSampling::Once;
+            rs.limits = img::ReplaceLimits::Discontiguous;
+            rs.tolerance = 1;
+            img::RetouchStroke st(l, tip, rs, {0, 0, 900, 100});
+            st.begin(xs[0] + .5f, 50.5f, 1);
+            for (size_t i = 1; i < xs.size(); ++i) st.lineTo(xs[i] + .5f, 50.5f, 1);
+            return l;
+        };
+        const auto near = [](img::Rgba8 p, int r, int g, int bl) { return std::abs(p.r - r) <= 6 && std::abs(p.g - g) <= 6 && std::abs(p.b - bl) <= 6; };
+        const img::Layer ended = swept({50, 750}), whole = swept({50, 790}), sampled = swept({50, 700, 750, 750, 760, 790});
+        CHECK(near(ended.pixels.pixel(750, 50), 179, 170, 161));
+        CHECK(near(whole.pixels.pixel(750, 50), 166, 165, 238));
+        std::vector<float> xs{50, 750};
+        for (int i = 0; i < 6000; ++i) xs.push_back(i % 2 ? 749.998f : 750.002f); // plus d'un espacement sur place
+        xs.push_back(790);
+        const img::Layer shaken = swept(xs);
+        bool same = true, kept = true;
+        for (int x = 600; x < 830; ++x) {
+            same = same && whole.pixels.pixel(x, 50) == sampled.pixels.pixel(x, 50);
+            kept = kept && shaken.pixels.pixel(x, 50).b >= whole.pixels.pixel(x, 50).b;
+        }
+        CHECK(same && kept);
+    }
+    {
+        // Bords humides de Remplacement de couleur (PhotoCraft #17439) : le centre à 59 %, un anneau plus fort ; sans Lissage,
+        // le bord est net et l'anneau reste
+        const auto click = [](bool antialias) {
+            img::Layer l;
+            l.pixels.fillRect({0, 0, 100, 100}, {200, 40, 40, 255});
+            img::BrushSettings tip;
+            tip.size = 60;
+            tip.hardness = 0.25f;
+            tip.pressureSize = false;
+            tip.wetEdges = true;
+            img::RetouchSettings rs{.kind = img::RetouchKind::ColorReplace, .mode = img::BlendMode::Color, .finger = {0, 0, 255, 255}};
+            rs.limits = img::ReplaceLimits::Discontiguous;
+            rs.tolerance = 1;
+            rs.antialias = antialias;
+            img::RetouchStroke(l, tip, rs, {0, 0, 100, 100}).begin(50.5f, 50.5f, 1);
+            std::vector<int> blue;
+            for (int x = 0; x < 100; ++x) blue.push_back(l.pixels.pixel(x, 50).b - 40);
+            return blue;
+        };
+        const std::vector<int> smooth = click(true), hard = click(false);
+        const int peak = *std::ranges::max_element(smooth);
+        CHECK(smooth[50] > 0 && std::abs(smooth[50] * 75 - peak * 59) <= 75 * 3);
+        int edge = 0;
+        while (edge < 50 && hard[static_cast<size_t>(edge)] == 0) ++edge;
+        CHECK(edge < 50 && std::abs(hard[static_cast<size_t>(edge)] - peak) <= 3); // dès le premier pixel, l'anneau entier
+        CHECK(hard[50] == smooth[50]);
     }
     {
         // Gomme d'arrière-plan : le vert échantillonné s'efface, le bleu (hors tolérance) reste ; un pixel mêlé
@@ -19959,6 +20155,45 @@ static void testExactRetouch()
     };
     const auto at = [](const Document& d, int x, int y = 24) { return exactAt(d.layer(0), d.color, x, y); };
     const auto level = [](float v) { return std::abs(v * 255 - std::round(v * 255)) < .01f; };
+
+    // Remplacement de couleur en CMJN : chaque mode se fond sur les encres (PhotoCraft #16876, encres mesurées en %)
+    {
+        const float under[4][4] = {{.0471f, .9686f, .9333f, .0078f}, {.749f, 0, .949f, 0}, {0, .651f, .4275f, 0}, {.1451f, .949f, .8784f, .0431f}};
+        const std::array<float, 4> blue{.9333f, .746f, 0, 0}, olive{.4752f, .5444f, .9593f, .5492f};
+        struct Row {
+            std::array<float, 4> fg;
+            BlendMode mode;
+            float want[4][4];
+        };
+        const Row rows[] = {
+            {blue, BlendMode::Hue, {{89.41f, 71.37f, 0, .78f}, {42.35f, 33.73f, 0, 0}, {55.69f, 44.31f, 0, 0}, {88.63f, 72.55f, 8.24f, 4.31f}}},
+            {blue, BlendMode::Saturation, {{3.53f, 96.86f, 93.33f, .39f}, {74.12f, .39f, 93.73f, 0}, {0, 63.92f, 42.35f, 0}, {5.88f, 99.22f, 90.98f, 4.31f}}},
+            {blue, BlendMode::Color, {{89.02f, 70.98f, 0, .78f}, {42.35f, 33.73f, 0, 0}, {55.29f, 44.31f, 0, 0}, {89.8f, 71.76f, 0, 3.92f}}},
+            {blue, BlendMode::Luminosity, {{7.84f, 100, 96.86f, 0}, {90.59f, 57.25f, 99.61f, 0}, {29.02f, 94.12f, 71.76f, 0}, {16.47f, 96.86f, 89.8f, 0}}},
+            {olive, BlendMode::Hue, {{61.57f, 67.06f, 99.61f, .78f}, {16.86f, 28.63f, 99.61f, 0}, {30.59f, 40, 95.69f, 0}, {63.14f, 68.24f, 99.61f, 4.31f}}},
+            {olive, BlendMode::Saturation, {{34.9f, 83.53f, 81.57f, .39f}, {54.51f, 16.08f, 64.71f, 0}, {10.59f, 59.22f, 42.75f, 0}, {36.47f, 85.1f, 80.78f, 4.31f}}},
+            {olive, BlendMode::Color, {{61.57f, 67.06f, 99.61f, .78f}, {23.53f, 30.59f, 72.16f, 0}, {33.73f, 40.78f, 82.35f, 0}, {62.75f, 67.84f, 99.61f, 3.92f}}},
+            {olive, BlendMode::Luminosity, {{0, 81.18f, 78.43f, 54.9f}, {85.49f, 34.12f, 99.61f, 54.9f}, {13.73f, 78.82f, 56.47f, 54.9f}, {1.18f, 81.57f, 74.51f, 54.9f}}}};
+        const auto light = [](const float* ink) { return std::array{1 - ink[0], 1 - ink[1], 1 - ink[2], 1 - ink[3]}; };
+        for (const Row& row : rows)
+            for (int i = 0; i < 4; ++i) {
+                const auto got = blendInks(row.mode, light(under[i]), light(row.fg.data()));
+                for (size_t q = 0; q < 4; ++q) CHECK(std::abs(1 - got[q] - row.want[i][q] / 100) <= .03f);
+            }
+        // L'outil suit cette règle, à 8 comme à 16 bits
+        for (const SampleType depth : {SampleType::U8, SampleType::U16})
+            for (const BlendMode mode : {BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity}) {
+                Document d = exactDocument({ColorMode::Cmyk, depth}, {{.2f, .6f, .8f, .2f, 1}}, 48, 48);
+                const auto before = at(d, 20);
+                RetouchSettings r{.kind = RetouchKind::ColorReplace, .mode = mode, .finger = {200, 60, 40, 255}};
+                r.limits = ReplaceLimits::Discontiguous;
+                r.tolerance = 1;
+                retouch(d, r, false);
+                const auto fg = PaintColor::fromSrgb(d.color, {200 / 255.f, 60 / 255.f, 40 / 255.f, 1}).native;
+                const auto want = blendInks(mode, light(before.data()), light(fg.data()));
+                for (size_t q = 0; q < 4; ++q) CHECK(std::abs(1 - want[q] - at(d, 20)[q]) <= 1.0f / 255);
+            }
+    }
 
     for (const PixelFormat f : {rgb16, rgb32, cmyk, lab, gray}) {
         const auto n = static_cast<size_t>(f.channels());

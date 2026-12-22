@@ -181,4 +181,16 @@ std::vector<Ring> sampledTipOutline(const BrushTip& tip)
     return result;
 }
 
+double brushRingRadius(double size, double hardness, bool upright)
+{
+    const double r = size / 2, h = std::clamp(hardness, 0.0, 1.0);
+    if (!upright) {
+        const TipProfile tip(1, static_cast<float>(h));
+        return r * (tip.core + tip.shoulder * std::sqrt(64 * (1 - std::pow(0.5, 1.0 / 64))));
+    }
+    // Rien jusqu'à 40 pixels, toute la part à 2 000 ; entre les deux, le logarithme de la taille
+    const double large = std::clamp(std::log(std::max(size, 40.0) / 40) / std::log(50.0), 0.0, 1.0);
+    return r * (0.68 + 0.30 * h + large * (0.101 - 0.083 * h));
+}
+
 } // namespace img

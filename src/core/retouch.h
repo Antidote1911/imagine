@@ -97,7 +97,7 @@ private:
         float x, y, pressure;
         bool first, timed;
     };
-    Rect dabExact(Rect box, const std::vector<float>& cov, const DabAt& at);
+    Rect dabExact(Rect box, const std::vector<float>& cov, const std::vector<float>& mods, const DabAt& at);
     void smudgeExact(Rect box, const std::vector<float>& cov, const DabAt& at, std::vector<float>& out);
     void readWork(Rect r, float* out); // coordonnées du document
     void writeWork(Rect r, const float* in);
@@ -117,8 +117,17 @@ private:
     Mask selection_;
     bool keepAlpha_;
     std::unordered_map<uint64_t, std::unique_ptr<std::vector<float>>> cov_; // Densité : couverture par tuile du calque
+    bool wetMeasured_ = false; // Remplacement de couleur aux Bords humides : measuredWetEdges
     std::vector<float> carry_;                                             // Doigt : couleur portée (prémultipliée)
     int carryRadius_ = 0;
+    // Remplacement de couleur : un tampon que l'espacement met au bout du trait attend que le pointeur le dépasse
+    // (PhotoCraft #12524), à sa place et dans la direction qu'il avait
+    struct Held {
+        float x, y, pressure, dx, dy;
+        PenPose pen;
+    };
+    std::optional<Held> due_;
+    Rect releaseHeld(float dx, float dy);
     std::unique_ptr<BrushStroke> dynamics_; // génère les tampons, sans peindre sur le calque
     std::shared_ptr<const TextureImage> texture_; // « Appliquer la texture à chaque pointe » : la seule qui serve ici
     PenPose penFrom_{}, penTo_{};

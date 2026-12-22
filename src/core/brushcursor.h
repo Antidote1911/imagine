@@ -16,4 +16,8 @@ std::vector<std::vector<Point2>> sampledTipOutline(const BrushTip& tip);
 // Lit uniquement les tuiles d'affichage déjà préparées. Le gris du damier est donné de 0 à 255.
 bool darkBrushCursor(const Pyramid& view, int x, int y, double zoom, double checkerGray);
 
+// Rayon de l'anneau d'une pointe ronde, en pixels du document. Droite : largeurs mesurées, un peu en dedans du bord nominal,
+// avec une part de plus pour les grandes pointes (PhotoCraft #16831, #25362). Ovale ou tournée : contour à 50 % de couverture.
+double brushRingRadius(double size, double hardness, bool upright);
+
 } // namespace img

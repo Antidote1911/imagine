@@ -249,7 +249,7 @@ float BrushStroke::baseDiameter(float pressure) const
 {
     const float d = unflooredDiameter(pressure);
     const bool byPressure = s_.pressureSize || (s_.shapeDynamics.enabled && s_.shapeDynamics.size.control == BrushControl::PenPressure);
-    if (!byPressure || !s_.aliased || s_.square || s_.hardness < 1 || s_.tip) return d;
+    if (!byPressure || !s_.pressureFloor || !s_.aliased || s_.square || s_.hardness < 1 || s_.tip) return d;
     return std::max(d, std::min({std::ceil(s_.size * 0.5f), 3.0f, s_.size}));
 }
 
@@ -436,18 +436,25 @@ float smoothStep(float e0, float e1, float x)
     return t * t * (3 - 2 * t);
 }
 
-// Bords humides à la profondeur du tampon le plus proche (rn : 0 au centre, 1 au bord) ; avec la dureté d'une pointe
-// ronde simple, le profil mesuré par PhotoCraft (render.rs, wet_coverage)
-float wetCoverage(float coverage, float rn, std::optional<float> hardness)
-{
-    if (!hardness) return coverage * (0.5f + 0.5f * smoothStep(0.5f, 1.0f, rn));
-    const float r = std::clamp(rn, 0.0f, 1.0f);
-    const float hard = 0.59f + 0.14f * smoothStep(0.8f, 1.0f, r);
-    const float r2 = r * r;
-    const float soft = std::min(0.59f + 0.3f * r2 + 2.5f * r2 * r2, 1.5f);
-    return std::min(coverage * (soft + (hard - soft) * *hardness), 1.0f);
-}
 } // namespace
+
+float wetCoverage(float coverage, float rn, bool measured)
+{
+    if (!measured) return coverage * (0.5f + 0.5f * smoothStep(0.5f, 1.0f, rn));
+    if (coverage <= 0.5f) return 1.5f * coverage;
+    const float t = 2 * std::min(coverage, 1.0f) - 1;
+    return 0.75f - 0.16f * t * t;
+}
+
+float blockEdge(double zoom, double displayScale)
+{
+    if (!std::isfinite(zoom) || zoom <= 0) zoom = 1;
+    const auto at = [&](double step) { return displayScale == 1 && std::abs(zoom - step) < 5e-5; };
+    if (at(1.0 / 3)) return kBlockEdgeAtOneThird;
+    if (at(2.0 / 3)) return 23.5f; // un demi-pixel sous 24 : l'arrondi de chaque bord donne 23 ou 24
+    const auto edge = static_cast<float>(std::clamp(16 / zoom, 1.0, 5000.0));
+    return edge == kBlockEdgeAtOneThird ? std::nextafter(edge, 5000.0f) : edge;
+}
 
 TipProfile::TipProfile(float radius, float hardness)
 {
@@ -535,15 +542,25 @@ Rect RoundTip::box() const
     return {x0, y0, static_cast<int>(std::ceil(cx_ + e)) - x0, static_cast<int>(std::ceil(cy_ + e)) - y0};
 }
 
-// Dureté du profil mesuré : seulement pour une pointe ronde simple, sans dynamique ni réglage qui la change
-std::optional<float> BrushStroke::wetHardness() const
+void thresholdBrush(BrushSettings& b)
 {
-    const BrushSettings& b = s_;
-    const bool plain = !b.tip && !b.texture.enabled && !b.dualBrush.enabled && !b.pose.enabled && !b.aliased && !b.square && b.roundness >= 1 && b.opacity >= 1 && b.flow >= 1 && b.mode == BlendMode::Normal && !erase_ &&
+    if (b.mode == BlendMode::Dissolve) return;
+    b.opacity = b.flow = b.opacity < 0.5f ? 0.0f : 1.0f;
+    b.hardness = 1;
+    const ShapeDynamics& sd = b.shapeDynamics;
+    // Un arrondi minimal de 100 % tient la commande et la gigue d'arrondi au cercle entier
+    const bool squashed = sd.enabled && ((sd.roundness.active() && sd.roundness.minimum < 1) || sd.brushProjection ||
+                                         (sd.size.control == BrushControl::PenTilt && sd.tiltScale > 0));
+    if (b.tip || b.square || b.roundness < 1 || squashed || b.dualBrush.enabled || b.texture.enabled || b.wetEdges) return;
+    b.aliased = b.opacitySwitch = true;
+    b.pressureFloor = false; // mesurée pour le Crayon seulement
+}
+
+bool measuredWetEdges(const BrushSettings& b, bool erase)
+{
+    return !b.tip && !b.texture.enabled && !b.dualBrush.enabled && !b.pose.enabled && !b.aliased && !b.square && b.roundness >= 1 && b.opacity >= 1 && b.flow >= 1 && b.mode == BlendMode::Normal && !erase &&
                        !b.pressureSize && !b.pressureFlow && !b.pressureOpacity && !b.shapeDynamics.enabled && !b.scattering.enabled && !b.colorDynamics.enabled &&
                        !b.transfer.enabled && !b.noise && !b.buildUp && !(b.smoothing.enabled && b.smoothing.amount > 0);
-    if (!plain) return std::nullopt;
-    return std::clamp(b.hardness, 0.0f, 1.0f);
 }
 
 void BrushStroke::setDirection(float dx, float dy)
@@ -681,7 +698,7 @@ void BrushStroke::prepare()
     opacity_ = s_.square ? 1.0f : std::clamp(s_.opacity, 0.0f, 1.0f);
     plainTip_ = s_.tip || s_.aliased || s_.hardness >= 1;
     mixing_ = s_.colorDynamics.enabled && s_.colorDynamics.perTip && !erase_ && !source_ && !dabColor_;
-    wetHardness_ = wetHardness();
+    wetMeasured_ = measuredWetEdges(s_, erase_);
     const ShapeDynamics& sd = s_.shapeDynamics;
     const bool moving = sd.enabled && (sd.size.active() || sd.angle.active() || sd.roundness.active() || sd.flipXJitter || sd.flipYJitter || sd.brushProjection);
     measuredTip_ = !(exact_ && exact_->format.sample == SampleType::F32) && mirrors_.empty() && !localMirror_ && !dual_ && !s_.aliased && !s_.pressureSize && !moving;
@@ -985,7 +1002,7 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
     const float q[4] = {erase_ ? 0.0f : color.r, erase_ ? 0.0f : color.g, erase_ ? 0.0f : color.b, erase_ ? 0.0f : 255.0f};
     const float strength = erase_ ? 1.0f : static_cast<float>(color.a) / 255.0f, opacity = opacity_;
     const uint64_t seed = 0x646974686572ull ^ s_.seed;
-    const std::optional<float> hardness = wetHardness_;
+    const bool measured = wetMeasured_;
     Coverage *cov = nullptr, *depth = nullptr;
     const auto coverage = [&](auto& tiles) {
         auto& slot = tiles[tileKey(t.tx, t.ty)];
@@ -1021,7 +1038,7 @@ void BrushStroke::plainRows(TilePaint& t, Rect part, const Tip& shared, float fl
             if (nc == c && !deeper) continue;
             c = nc;
             float k = static_cast<float>(c) / 65535.0f;
-            if constexpr (wet) k = wetCoverage(k, 1 - static_cast<float>((*depth)[i]) / 65535.0f, hardness);
+            if constexpr (wet) k = wetCoverage(k, 1 - static_cast<float>((*depth)[i]) / 65535.0f, measured);
             k = k * opacity * static_cast<float>(sel) / 255.0f * strength;
             const float noise = std::clamp(brushNoise(x + ox, y + oy, seed) - 0.5f, -0.499f, 0.499f) + 0.5f;
             uint8_t* px = t.pixel(*this, lx, ly);
@@ -1075,7 +1092,7 @@ Rect BrushStroke::flushDual()
                 const uint16_t c = (*cov->second)[i];
                 if (c == 0) continue;
                 float k = static_cast<float>(c) / 65535.0f;
-                if (depth != depth_.end()) k = wetCoverage(k, 1 - static_cast<float>((*depth->second)[i]) / 65535.0f, wetHardness_);
+                if (depth != depth_.end()) k = wetCoverage(k, 1 - static_cast<float>((*depth->second)[i]) / 65535.0f, wetMeasured_);
                 const float t = second == dualCov_.end() ? 0.0f : static_cast<float>((*second->second)[i]) / 65535.0f;
                 k = dualMeasured_ ? dualCombine(s_.dualBrush.mode, k, t) : maskCombine(s_.dualBrush.mode, k, t, 1);
                 const unsigned sel = selection_.empty() ? 255u : selection_.at(x + layer_.x, y + layer_.y);
@@ -1103,9 +1120,12 @@ Rect BrushStroke::dab(const Dab& dd)
     double bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
     if (s_.square) {
         const double e = std::max(1.0, static_cast<double>(s_.size));
-        const auto span = [e](double v, double& lo, double& hi) {
-            lo = std::floor(v - e * 7.0 / 16.0 + 0.5);
-            hi = std::max(std::floor(v + e * 9.0 / 16.0 + 0.5), lo + 1);
+        // À 33,33 % : 23 pixels de part et d'autre du pixel sous le milieu du pixel d'écran, 1,5 pixel après le point
+        const bool third = s_.size == kBlockEdgeAtOneThird;
+        const double before = third ? 22 : e * 7 / 16, after = third ? 25 : e * 9 / 16;
+        const auto span = [before, after](double v, double& lo, double& hi) {
+            lo = std::floor(v - before + 0.5);
+            hi = std::max(std::floor(v + after + 0.5), lo + 1);
         };
         span(cx, bx0, bx1);
         span(cy, by0, by1);
@@ -1289,7 +1309,7 @@ Rect BrushStroke::dab(const Dab& dd)
                     covered = true;
                     if (dual) continue; // composé après les tampons de la seconde pointe
                     float k = static_cast<float>(c) / 65535.0f;
-                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(*depth) / 65535.0f, wetHardness_);
+                    if (depth) k = wetCoverage(k, 1 - static_cast<float>(*depth) / 65535.0f, wetMeasured_);
                     compose(paint, x, y, k, sel, dd.color, mix ? &(*mix)[(static_cast<size_t>(ly) * kTile + static_cast<size_t>(lx)) * (exact ? 9 : 4)] : nullptr);
                 }
             }

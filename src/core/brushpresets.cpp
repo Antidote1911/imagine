@@ -108,6 +108,7 @@ public:
         b.hardness = 1;
         b.spacing = spacing;
         b.tip = std::move(tip);
+        if (b.tip) b.tipName = name;
         out_.push_back({std::move(name), group_, std::move(b), true, false});
         return out_.back().brush;
     }

@@ -55,8 +55,26 @@ bool blendUnclamped(BlendMode m, const Rgb& cb, const Rgb& cs, Rgb& out)
     return true;
 }
 
-// Mélange sur les encres (v = 1 − encre) : les modes séparables couche par couche ; Teinte, Saturation et Couleur gardent
-// le noir du dessous, Luminosité celui de la source (PhotoCraft, blend_inks)
+void paintInks(const DocumentColor& c, float* px, const float* src, float k, BlendMode m, bool keepAlpha)
+{
+    const float as = src[4] * k, ab = px[4], levels = c.format.sample == SampleType::U8 ? 255.f : 65535.f;
+    if (as <= 0.f) return;
+    std::array<float, 4> cb, cs;
+    for (size_t i = 0; i < 4; ++i) {
+        cb[i] = 1.f - px[i];
+        cs[i] = 1.f - std::round(std::clamp(src[i], 0.f, 1.f) * levels) / levels;
+    }
+    const std::array<float, 4> b = blendInks(m, cb, cs);
+    const float ao = keepAlpha ? ab : as + ab * (1.f - as);
+    for (size_t i = 0; i < 4; ++i) {
+        const float v = keepAlpha ? (1.f - as) * cb[i] + as * b[i] : ((1.f - as) * ab * cb[i] + (1.f - ab) * as * cs[i] + as * ab * b[i]) / ao;
+        px[i] = std::clamp(1.f - v, 0.f, 1.f);
+    }
+    px[4] = ao;
+}
+
+} // namespace
+
 std::array<float, 4> blendInks(BlendMode m, const std::array<float, 4>& cb, const std::array<float, 4>& cs)
 {
     const Rgb b{cb[0], cb[1], cb[2]}, s{cs[0], cs[1], cs[2]};
@@ -84,26 +102,6 @@ std::array<float, 4> blendInks(BlendMode m, const std::array<float, 4>& cb, cons
     for (float& v : o) v = std::clamp(v, 0.f, 1.f);
     return o;
 }
-
-void paintInks(const DocumentColor& c, float* px, const float* src, float k, BlendMode m, bool keepAlpha)
-{
-    const float as = src[4] * k, ab = px[4], levels = c.format.sample == SampleType::U8 ? 255.f : 65535.f;
-    if (as <= 0.f) return;
-    std::array<float, 4> cb, cs;
-    for (size_t i = 0; i < 4; ++i) {
-        cb[i] = 1.f - px[i];
-        cs[i] = 1.f - std::round(std::clamp(src[i], 0.f, 1.f) * levels) / levels;
-    }
-    const std::array<float, 4> b = blendInks(m, cb, cs);
-    const float ao = keepAlpha ? ab : as + ab * (1.f - as);
-    for (size_t i = 0; i < 4; ++i) {
-        const float v = keepAlpha ? (1.f - as) * cb[i] + as * b[i] : ((1.f - as) * ab * cb[i] + (1.f - ab) * as * cs[i] + as * ab * b[i]) / ao;
-        px[i] = std::clamp(1.f - v, 0.f, 1.f);
-    }
-    px[4] = ao;
-}
-
-} // namespace
 
 std::array<float, 3> codedRgb(const ToolColor& c)
 {

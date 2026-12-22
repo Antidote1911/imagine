@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -144,12 +145,18 @@ struct BrushSettings {
     // grille des pixels, flux ignoré. En RVB 8 bits, la dureté modifie quelques pixels du bord.
     bool aliased = false;
     // Gomme en mode Pavé : carré net de size pixels du document (16 pixels d'écran), du 7/16e avant le point aux
-    // 9/16e après, bords arrondis au pixel ; taille, opacité, flux et pression ignorés (PhotoCraft, block_square)
+    // 9/16e après, bords arrondis au pixel ; taille, opacité, flux et pression ignorés (PhotoCraft, block_square) ;
+    // côté : blockEdge
     bool square = false;
     // Crayon sur les pixels d'un document en Couleurs indexées ou Bitmap : couverture × opacité × sélection est un
     // interrupteur ; sous 50 % le pixel ne change pas, à partir de 50 % il prend toute la couleur (PhotoCraft #25530)
     bool opacitySwitch = false;
+    // Un trait net dont la pression règle la taille garde une largeur minimale (Crayon) ; coupé par thresholdBrush
+    bool pressureFloor = true;
     std::shared_ptr<const BrushTip> tip{}; // pointe échantillonnée ; nulle : pointe ronde
+    // Le nom de la pointe échantillonnée elle-même, distinct de celui de la forme prédéfinie (PhotoCraft #20184) ; vide pour une
+    // pointe ronde, nommée d'après ses réglages, et pour une pointe sans nom
+    std::string tipName{};
     // Forme de la pointe (panneau Paramètres de forme) : angle en degrés (sens inverse des aiguilles d'une montre),
     // arrondi (1 : cercle), retournements
     float angle = 0;
@@ -181,6 +188,25 @@ struct BrushSettings {
     // La Forme double garde sa proportion avec la pointe principale
     void resizeWithDual(float newSize);
 };
+
+// Gomme en mode Pavé : côté du carré à 33,33 % du zoom, 47 pixels mesurés au lieu de 48. La fraction, trop petite pour
+// changer un pixel, le distingue d'un côté ordinaire de 47 pixels : ce carré a sa propre place (PhotoCraft #21054).
+constexpr float kBlockEdgeAtOneThird = 47.0f + 1.0f / 1024.0f;
+// Côté du carré à un zoom donné (points d'écran par pixel du document) : 16 / zoom, sauf aux 33,33 % et 66,67 % d'un écran
+// sans mise à l'échelle, où il suit la mesure (47, puis 23 ou 24 pixels selon la position)
+float blockEdge(double zoom, double displayScale);
+
+// La forme suit la mesure des Bords humides de PhotoCraft (#17316, #17439) : pointe ronde simple, sans dynamique ni réglage
+// qui change sa couverture
+bool measuredWetEdges(const BrushSettings& b, bool erase);
+// Bords humides : measured, une courbe de la couverture sèche (une fois et demie la peinture jusqu'à la moitié, puis une
+// descente à 59 %) ; sinon un gain selon rn, la distance au centre du tampon le plus proche (0 au centre, 1 au bord)
+float wetCoverage(float coverage, float rn, bool measured);
+
+// Pinceau sur les pixels d'un document en Couleurs indexées ou Bitmap : l'opacité est un interrupteur à 50 %, la pointe est
+// dure et le flux ignoré. Un disque rond simple devient net, à la largeur demandée où qu'il tombe ; pointe échantillonnée,
+// ovale, Forme double, Texture et Bords humides gardent leur couverture. Fondu n'est pas changé (PhotoCraft #17602, #19259)
+void thresholdBrush(BrushSettings& b);
 
 // Pression et pose d'un point une fois Pose du pinceau appliquée : une souris prend toute la pose, un stylet garde ses
 // mesures sauf les composantes imposées
@@ -353,8 +379,7 @@ private:
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> cov_; // par tuile du calque
     // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
     std::unordered_map<uint64_t, std::unique_ptr<Coverage>> depth_;
-    std::optional<float> wetHardness() const;
-    std::optional<float> wetHardness_;
+    bool wetMeasured_ = false; // measuredWetEdges
     bool measuredTip_ = false;         // la pointe échantillonnée suit les mesures de Photoshop (voir SampledTip)
     std::shared_ptr<const TextureImage> texture_;
     bool plainTip_ = false;            // pour textureCombine
