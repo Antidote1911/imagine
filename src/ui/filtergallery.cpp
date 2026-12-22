@@ -1011,6 +1011,8 @@ std::optional<LastFilter> runFilterGallery(QWidget* parent, Session* session, co
     fullwindow::cover(&dlg);
     view->setFocus();
 
+    // Fermer la boîte n'attend pas la fin d'un long aperçu
+    QObject::connect(&dlg, &QDialog::finished, view, &PluginPreview::stop);
     const bool accepted = dlg.run(name);
     int kept = 0;
     for (int c = 0; c < 6; ++c) kept |= headers[static_cast<size_t>(c)]->isChecked() << c;

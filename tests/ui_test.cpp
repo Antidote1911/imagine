@@ -35,6 +35,7 @@
 #include "core/psd/psdfile.h"
 #include "core/psd/psdmap.h"
 #include "core/filtergallery.h"
+#include "core/parallel.h"
 #include "core/plugin.h"
 #include "ffbuilder.h"
 #include "../tools/gallerymetrics.h"
@@ -38622,6 +38623,97 @@ private slots:
             QVERIFY(std::abs(p.r - shown[i].red()) <= 1 && std::abs(p.g - shown[i].green()) <= 1 && std::abs(p.b - shown[i].blue()) <= 1);
         }
         QSettings().remove(QStringLiteral("filter/gallery"));
+    }
+
+    // Fermer la boîte n'attend pas un aperçu qui lit toute l'image ; un réglage changé abandonne l'ancien calcul
+    void galleryPreviewCancel()
+    {
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(400, 300, true)->session();
+        std::atomic<bool> started{false}, aborted{false};
+        PluginPreview::Process process;
+        process.overlap = [](const img::json::Value&) { return 1 << 20; };
+        process.apply = [&](img::FloatImage&, const img::Rect&, const img::json::Value&) {
+            const auto abandoned = qScopeGuard([&] { aborted = std::uncaught_exceptions() > 0; });
+            started = true;
+            for (int i = 0; i < 20000; ++i) {
+                img::cancellationPoint();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        };
+        QElapsedTimer clock;
+        {
+            PluginPreview view(s, process);
+            view.resize(300, 200);
+            view.show();
+            view.setParams(img::json::Value("a"));
+            QTRY_VERIFY(started.load());
+            clock.start();
+            view.stop();
+            QTRY_VERIFY(aborted.load());
+            started = false;
+            view.setParams(img::json::Value("b"));
+            QTest::qWait(150);
+            QVERIFY(!started);
+        }
+        {
+            PluginPreview view(s, process);
+            view.resize(300, 200);
+            view.show();
+            aborted = false;
+            view.setParams(img::json::Value("a"));
+            QTRY_VERIFY(started.load());
+        }
+        QVERIFY(aborted);
+        QVERIFY(clock.elapsed() < 10000);
+    }
+
+    // Galerie de filtres : Espace et Ctrl ou Alt zooment le temps d'un clic ou d'un glissement, Espace seul déplace
+    void galleryTemporaryZoom()
+    {
+        QSettings().remove(QStringLiteral("filter/gallery"));
+        MainWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.newDocument(3000, 2000, true);
+        bool seen = false;
+        QTimer::singleShot(0, &w, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dlg);
+            const auto close = qScopeGuard([&] { dlg->reject(); });
+            auto* view = dlg->findChild<PluginPreview*>(QStringLiteral("galleryPreview"));
+            QVERIFY(view);
+            QTest::mouseMove(view, view->rect().center());
+            view->setFocus();
+            view->zoomTo(1);
+            const QPoint at(view->width() / 3, view->height() / 3);
+            QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, at);
+            QCOMPARE(view->zoom(), 1.0);
+            QTest::keyPress(view, Qt::Key_Space);
+            QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, at);
+            QCOMPARE(view->zoom(), CanvasWidget::nextZoomStop(1, true));
+            QTest::mouseClick(view, Qt::LeftButton, Qt::AltModifier, at);
+            QCOMPARE(view->zoom(), 1.0);
+            QTest::mouseClick(view, Qt::LeftButton, Qt::AltModifier, at);
+            QCOMPARE(view->zoom(), CanvasWidget::nextZoomStop(1, false));
+            view->zoomTo(1);
+            // Glisser vers la droite zoome en continu
+            QTest::mousePress(view, Qt::LeftButton, Qt::ControlModifier, at);
+            QTest::mouseMove(view, at + QPoint(150, 0));
+            QTest::mouseRelease(view, Qt::LeftButton, Qt::ControlModifier, at + QPoint(150, 0));
+            QVERIFY(std::abs(view->zoom() - 2) < 0.05);
+            // Espace seul déplace ; relâché, Ctrl+clic ne zoome plus
+            QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, at);
+            QVERIFY(std::abs(view->zoom() - 2) < 0.05);
+            QTest::keyRelease(view, Qt::Key_Space);
+            QTest::mouseClick(view, Qt::LeftButton, Qt::ControlModifier, at);
+            QVERIFY(std::abs(view->zoom() - 2) < 0.05);
+            seen = true;
+        });
+        w.command(QStringLiteral("filter.filterGallery"))->trigger();
+        QVERIFY(seen);
     }
 
     void galleryMenus()

@@ -39,7 +39,10 @@ public:
     void setEffectShown(bool on); // case Aperçu
     void setFitLimit(double zoom) { fitLimit_ = zoom; } // 1 : une petite image n'est pas agrandie à l'ouverture
     // Règle de la molette des espaces de travail (préférence « Zoom avec la molette de défilement ») ; sinon elle zoome
+    // L'espace de travail a aussi les touches momentanées : Espace déplace, avec Ctrl zoom avant, avec Alt zoom arrière
+    // (un clic zoome d'un cran, glisser zoome en continu)
     void setWheelZooms(bool on) { wheelZooms_ = on; }
+    void stop(); // la boîte se ferme : le calcul en cours est abandonné
     void setCompared(bool on);    // séparateur avant/après ; sans lui, tout l'aperçu montre le résultat
 
     void fit();
@@ -67,6 +70,10 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
+    void enterEvent(QEnterEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;
+    void keyReleaseEvent(QKeyEvent*) override;
+    void focusOutEvent(QFocusEvent*) override;
 
 private:
     struct Result {
@@ -82,6 +89,8 @@ private:
         std::thread thread;
         std::atomic<bool> cancel{false};
         bool refining = false;
+        uint64_t revision = 0;
+        double expected = 0; // ms
     };
 
     QPointF toDoc(QPointF v) const { return (v - origin_) / scale_; }
@@ -97,6 +106,7 @@ private:
     Result compute(int level, img::Rect area, const img::json::Value& params, const std::atomic<bool>& cancel);
     void moved();
     bool onSplit(QPointF p) const;
+    void updateCursor(QPointF p);
     void drawSide(QPainter& p, const QRectF& clip, bool after) const;
 
     std::shared_ptr<img::plugin::Plugin> plugin_;
@@ -121,14 +131,16 @@ private:
     bool fitted_ = true, effect_ = true, compared_ = true;
     double split_ = 0.5, fitLimit_ = 1;
     std::optional<bool> wheelZooms_;
-    enum class Drag { None, Pan, Split } drag_ = Drag::None;
+    enum class Drag { None, Pan, Split, Zoom } drag_ = Drag::None;
     QPointF from_;
+    bool space_ = false, zoomOut_ = false, scrubbing_ = false;
+    double zoomFrom_ = 1; // échelle au début du geste de zoom
 
     uint64_t revision_ = 1; // des réglages
     std::optional<Result> result_;
     std::optional<img::plugin::Error> error_;
     std::unique_ptr<Job> job_;
-    bool wanted_ = false;
+    bool wanted_ = false, stopped_ = false;
     QTimer refine_, busy_;
     bool showBusy_ = false;
     double msPerMegapixel_ = 120; // mesuré à chaque calcul

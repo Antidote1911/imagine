@@ -1,11 +1,16 @@
 #include "pluginpreview.h"
 
+#include "canvaswidget.h"
 #include "fullwindow.h"
+#include "icons.h"
 #include "session.h"
 
 #include "core/document.h"
 #include "core/parallel.h"
 
+#include <QAbstractSpinBox>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -17,6 +22,7 @@
 namespace {
 
 constexpr double kInteractiveMs = 120; // au-delà, un calcul plus grossier est montré d'abord
+constexpr double kLongMs = 500;        // au-delà, un calcul dont les réglages ont changé est abandonné
 
 // Moyenne de 2 × 2 pixels (prémultipliés) ; au bord, le dernier pixel compte double
 QImage halved(const QImage& in)
@@ -262,15 +268,23 @@ void PluginPreview::request()
     refine_.stop();
     if (job_) {
         // Un affinage cède la place ; un calcul interactif, court, va au bout pour que l'image suive le curseur
-        if (job_->refining) job_->cancel = true;
+        if (job_->refining || (!plugin_ && job_->revision != revision_ && job_->expected > kLongMs)) job_->cancel = true;
         return;
     }
     next();
 }
 
+void PluginPreview::stop()
+{
+    stopped_ = true;
+    wanted_ = false;
+    refine_.stop();
+    if (job_) job_->cancel = true;
+}
+
 void PluginPreview::next()
 {
-    if (job_) return;
+    if (job_ || stopped_) return;
     const int target = targetLevel();
     if (wanted_) {
         wanted_ = false;
@@ -297,6 +311,8 @@ void PluginPreview::start(int level, const img::Rect& area, bool refining)
 {
     job_ = std::make_unique<Job>();
     job_->refining = refining;
+    job_->revision = revision_;
+    job_->expected = static_cast<double>(area.w) * area.h * 1e-6 * msPerMegapixel_;
     if (!busy_.isActive() && !showBusy_) busy_.start();
     Job* job = job_.get();
     job->thread = std::thread([this, job, level, area, params = params_, revision = revision_] {
@@ -400,7 +416,12 @@ PluginPreview::Result PluginPreview::compute(int level, img::Rect area, const im
                                 {0, 0, source.width(), source.height()});
             read();
             clip = part.translated(-context.x, -context.y);
-            process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+            try {
+                const img::CancelScope scope(&cancel);
+                process_.apply(px, context.translated(bounds_.x, bounds_.y), params);
+            } catch (const img::Cancelled&) {
+                return out;
+            }
             store(part);
             if (part.bottom() >= area.bottom()) break;
             emit computing((part.bottom() - area.y) * 100 / area.h);
@@ -588,15 +609,29 @@ bool PluginPreview::onSplit(QPointF p) const
 void PluginPreview::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton && e->button() != Qt::MiddleButton) return;
+    if (drag_ != Drag::None) return;
     from_ = e->position();
-    drag_ = e->button() == Qt::LeftButton && onSplit(from_) ? Drag::Split : Drag::Pan;
-    setCursor(drag_ == Drag::Split ? Qt::SplitHCursor : Qt::ClosedHandCursor);
+    const bool out = e->modifiers() & Qt::AltModifier;
+    if (e->button() == Qt::LeftButton && space_ && (out || (e->modifiers() & Qt::ControlModifier))) {
+        drag_ = Drag::Zoom;
+        zoomOut_ = out;
+        scrubbing_ = false;
+        zoomFrom_ = scale_;
+    } else drag_ = e->button() == Qt::LeftButton && !space_ && onSplit(from_) ? Drag::Split : Drag::Pan;
+    updateCursor(from_);
 }
 
 void PluginPreview::mouseMoveEvent(QMouseEvent* e)
 {
     switch (drag_) {
-    case Drag::None: setCursor(onSplit(e->position()) ? Qt::SplitHCursor : Qt::OpenHandCursor); break;
+    case Drag::None: updateCursor(e->position()); break;
+    case Drag::Zoom: {
+        // Un clic tremblé reste un clic
+        if (!scrubbing_ && QLineF(e->position(), from_).length() < 4) break;
+        scrubbing_ = true;
+        zoomAt(from_, zoomFrom_ * std::pow(2.0, (e->position().x() - from_.x()) / 150.0) / scale_);
+        break;
+    }
     case Drag::Split: setSplit(e->position().x() / std::max(1, width())); break;
     case Drag::Pan:
         origin_ += e->position() - from_;
@@ -609,8 +644,53 @@ void PluginPreview::mouseMoveEvent(QMouseEvent* e)
 
 void PluginPreview::mouseReleaseEvent(QMouseEvent* e)
 {
-    drag_ = Drag::None;
-    setCursor(onSplit(e->position()) ? Qt::SplitHCursor : Qt::OpenHandCursor);
+    if (std::exchange(drag_, Drag::None) == Drag::Zoom && !scrubbing_) zoomAt(from_, CanvasWidget::nextZoomStop(zoom(), !zoomOut_) / zoom());
+    updateCursor(e->position());
+}
+
+void PluginPreview::updateCursor(QPointF p)
+{
+    const auto keys = QGuiApplication::queryKeyboardModifiers();
+    const bool out = drag_ == Drag::Zoom ? zoomOut_ : bool(keys & Qt::AltModifier);
+    if (drag_ == Drag::Zoom || (drag_ == Drag::None && space_ && (out || (keys & Qt::ControlModifier))))
+        setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
+    else if (drag_ == Drag::Pan) setCursor(Qt::ClosedHandCursor);
+    else setCursor(drag_ == Drag::Split || (!space_ && onSplit(p)) ? Qt::SplitHCursor : Qt::OpenHandCursor);
+}
+
+// Espace agit dès que le pointeur est sur l'image, sauf pendant une saisie
+void PluginPreview::enterEvent(QEnterEvent* e)
+{
+    QWidget* f = window()->focusWidget();
+    if (wheelZooms_ && !qobject_cast<QAbstractSpinBox*>(f) && !qobject_cast<QLineEdit*>(f)) setFocus();
+    QWidget::enterEvent(e);
+}
+
+void PluginPreview::keyPressEvent(QKeyEvent* e)
+{
+    if (wheelZooms_ && e->key() == Qt::Key_Space) {
+        space_ = true;
+        updateCursor(mapFromGlobal(QCursor::pos()));
+    } else {
+        QWidget::keyPressEvent(e);
+        if (space_) updateCursor(mapFromGlobal(QCursor::pos())); // Ctrl ou Alt pressée après Espace
+    }
+}
+
+void PluginPreview::keyReleaseEvent(QKeyEvent* e)
+{
+    if (!space_) {
+        QWidget::keyReleaseEvent(e);
+        return;
+    }
+    if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) space_ = false;
+    updateCursor(mapFromGlobal(QCursor::pos()));
+}
+
+void PluginPreview::focusOutEvent(QFocusEvent* e)
+{
+    space_ = false;
+    QWidget::focusOutEvent(e);
 }
 
 // Sur le séparateur : il revient au milieu

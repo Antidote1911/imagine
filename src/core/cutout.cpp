@@ -2,6 +2,8 @@
 // le tracé par seuil, la sélection des sommets et la couleur des aplats.
 #include "cutout.h"
 
+#include "parallel.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -119,7 +121,8 @@ public:
         for (threshold = 1; threshold < levels; ++threshold) {
             std::fill(visited.begin(), visited.end(), 0);
             std::fill(mask.begin(), mask.end(), 0);
-            for (int y = 0; y < h; ++y)
+            for (int y = 0; y < h; ++y) {
+                cancellationPoint();
                 for (int x = 0; x < w; ++x) {
                     const Point p{x, y};
                     const size_t i = index(p);
@@ -127,6 +130,7 @@ public:
                     if (!(visited[i] & 1) && !light({x - 1, y})) follow(p, 0);
                     if (!(visited[i] & 4) && !light({x + 1, y})) follow(p, 2);
                 }
+            }
             for (size_t i = 0; i < result.size(); ++i)
                 if (mask[i]) result[i] = static_cast<uint8_t>(threshold);
         }
@@ -145,6 +149,7 @@ void flatColors(std::vector<Px>& pixels, std::vector<uint8_t>& labels, int w, in
     for (size_t start = 0; start < labels.size(); ++start) {
         const uint8_t label = labels[start];
         if (label == done) continue;
+        cancellationPoint();
         runs.clear();
         std::array<double, 3> sum{};
         size_t count = 0;
@@ -163,6 +168,7 @@ void flatColors(std::vector<Px>& pixels, std::vector<uint8_t>& labels, int w, in
         };
         append(static_cast<int>(start % w), static_cast<int>(start / w));
         for (size_t k = 0; k < runs.size(); ++k) {
+            if (k % 256 == 0) cancellationPoint();
             const auto [left, right, y] = runs[k];
             for (int yy : {y - 1, y + 1}) {
                 if (yy < 0 || yy >= h) continue;
@@ -187,6 +193,7 @@ void soften(std::vector<Px>& pixels, int w, int h, bool bytes)
 {
     std::vector<Px> above(pixels.begin(), pixels.begin() + w);
     for (int y = 0; y < h; ++y) {
+        cancellationPoint();
         auto* row = pixels.data() + static_cast<size_t>(y) * w;
         const auto* below = y + 1 < h ? row + w : row;
         Px left = row[0];

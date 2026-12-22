@@ -341,6 +341,7 @@ void lineBlur(float* buf, size_t n, int w, int h, std::pair<int, int> d, size_t 
     for (int sy = 0; sy < h; ++sy)
         for (int sx = 0; sx < w; ++sx) {
             if (inside(sx - d.first, sy - d.second)) continue; // pas le début d'une ligne
+            cancellationPoint();
             idx.clear();
             for (int x = sx, y = sy; inside(x, y); x += d.first, y += d.second) idx.push_back((static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * n);
             const auto m = static_cast<long>(idx.size());
@@ -3199,8 +3200,10 @@ void apply(const std::vector<Effect>& effects, FloatImage& px, int w, int h, int
     if (std::none_of(effects.begin(), effects.end(), [](const Effect& e) { return e.visible; })) return;
     Win win{x0, y0, w, h, std::vector<Px>(static_cast<size_t>(w) * static_cast<size_t>(h))};
     for (size_t i = 0; i < win.c.size(); ++i) win.c[i] = {px[4 * i], px[4 * i + 1], px[4 * i + 2]};
-    for (const Effect& e : effects)
+    for (const Effect& e : effects) {
+        cancellationPoint();
         if (e.visible) applyEffect(e, win, bounds, sample);
+    }
     for (size_t i = 0; i < win.c.size(); ++i)
         for (size_t c = 0; c < 3; ++c) {
             const float v = win.c[i][c];

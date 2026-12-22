@@ -73,6 +73,7 @@
 #include "core/psd/grd.h"
 #include "core/psd/vogk.h"
 #include "core/align.h"
+#include "core/parallel.h"
 #include "core/guides.h"
 #include "core/heal.h"
 #include "core/inpaint.h"
@@ -28799,6 +28800,45 @@ void testFilterGallery()
             CHECK(std::abs(checks[i + 2] - 0.6f) < 1e-5f);
             CHECK(checks[i] > 0.08f && checks[i + 1] > 0.08f);
         }
+    }
+    // Un calcul abandonné lance Cancelled, avant comme pendant ; un drapeau jamais levé ne change pas un pixel
+    {
+        constexpr int cw = 900, ch = 700;
+        img::FloatImage noise(size_t(cw * ch * 4), 1.f);
+        uint32_t seed = 7;
+        for (size_t i = 0; i < noise.size(); ++i)
+            if (i % 4 != 3) noise[i] = float((seed = seed * 1664525u + 1013904223u) >> 24) / 255;
+        const std::vector<g::Effect> stack{g::makeEffect(g::find("cutout"))};
+        const auto run = [&](const std::atomic<bool>* flag, img::FloatImage& px) {
+            try {
+                const img::CancelScope scope(flag);
+                g::apply(stack, px, cw, ch, 0, 0, {0, 0, cw, ch});
+            } catch (const img::Cancelled&) {
+                return true;
+            }
+            return false;
+        };
+        using Clock = std::chrono::steady_clock;
+        std::atomic<bool> flag{false};
+        img::FloatImage plain = noise, scoped = noise;
+        g::apply(stack, plain, cw, ch, 0, 0, {0, 0, cw, ch});
+        const auto begin = Clock::now();
+        CHECK(!run(&flag, scoped));
+        const auto whole = Clock::now() - begin;
+        CHECK(scoped == plain);
+        scoped = noise;
+        std::thread stopper([&] {
+            std::this_thread::sleep_for(whole / 5);
+            flag = true;
+        });
+        CHECK(run(&flag, scoped));
+        stopper.join();
+        scoped = noise;
+        CHECK(run(&flag, scoped));
+        // Le drapeau ne survit pas à sa portée, et les boucles imbriquées s'arrêtent aussi
+        std::atomic<int> count{0};
+        img::parallelFor(64, [&](size_t) { img::parallelFor(4, [&](size_t) { ++count; }); });
+        CHECK(count == 256);
     }
     // Texte : la pile revient telle quelle ; un texte abîmé est refusé
     {
