@@ -828,11 +828,10 @@ est terminée. Les écarts qui restent sont en section 7.
 - [ ] Sélectionner et masquer. « Améliorer les cheveux » et « Sensible aux objets » sont présents et grisés.
       La détection des cheveux et la segmentation par modèle sont aussi absentes de PhotoCraft.
 - [ ] Fluidité : l'outil Visage et le groupe « Fluidité de visage » sont présents et grisés (il faut reconnaître
-      les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. L'aperçu travaille sur
-      une copie réduite à 4 Mpx au plus (flou quand on zoome fort sur une grande image). Le mode « Fusionné » de
-      l'arrière-plan mélange l'image et l'arrière-plan selon l'opacité, sans mesure de Photoshop. Le fichier de
-      maillage (.msh) est propre à Imagine : les maillages de Photoshop ne se lisent pas. Les pas du maillage Petit et
-      Grand viennent de PhotoCraft (64 et 24 px), Moyen (40 px) est une valeur intermédiaire
+      les visages) ; « Afficher les repères » et « Afficher l'incrustation de visage » aussi. Le mode « Fusionné » de
+      l'arrière-plan suit PhotoCraft, sans mesure de Photoshop. Le fichier de
+      maillage (.msh) est propre à Imagine : les maillages de Photoshop ne se lisent pas. Le maillage compte
+      64, 40 ou 24 cases sur le grand côté ; 40 est une valeur intermédiaire
 - [ ] Menus du clic droit, « Nettoyage du calque » (Améliorer le contour) reste grisé.
       Les barres de défilement recouvrent le bord de la vue au lieu d'être à côté.
 - [ ] Styles de calque : « Créer un calque » suit PhotoCraft : le biseau donne un seul calque (Photoshop en
@@ -896,7 +895,8 @@ est terminée. Les écarts qui restent sont en section 7.
 
 - [ ] Calques de réglage. Dans Propriétés, les commandes reprennent la disposition des boîtes de dialogue.
       Vérifier les pipettes et le bouton de réglage sur l’image pour chaque réglage.
-- [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom. Curseurs
+- [ ] Filtres : la plupart des boîtes montrent l’aperçu directement sur l’image, sans vignette avec zoom
+      (PhotoCraft en a une, #3769). Curseurs
       linéaires (Photoshop les rend progressifs sur les grands rayons) ; Onde : le calcul conserve la limite
       de 64 générateurs de PhotoCraft. Dans Netteté optimisée, la réduction du bruit
       diffère de celle de Photoshop sur les points isolés.
@@ -1217,8 +1217,9 @@ est terminée. Les écarts qui restent sont en section 7.
       sélection est active. La sélection reste en place et le masque vectoriel ne suit pas. Les bulles des
       boutons de profondeur restent à vérifier sur un Photoshop français.
 - [ ] Galerie de filtres. Les noms des filtres viennent d'une table de traduction de Photoshop CC. Les
-      libellés des réglages et des choix restent à vérifier sur un Photoshop français. Les vignettes
-      utilisent l'image ouverte et la première ouverture montre Crayon de couleur.
+      libellés des réglages et des choix restent à vérifier sur un Photoshop français. La
+      première ouverture montre Crayon de couleur. Ctrl+Espace et Alt+Espace n'y zooment pas. Annuler attend la fin du
+      calcul pour les filtres qui lisent toute l'image (Découpage : environ 1,5 s sur 24 Mpx).
 - [ ] Galerie d'effets de flou. Les réglages restent dans une boîte à côté de l'image. Le flou de tracé
       n'accepte qu'un tracé. Distorsion, Flou centré, Modifier les formes de flou, les effets bokeh, de
       mouvement et le bruit restent à faire.
@@ -5785,7 +5786,7 @@ Dans les autres cas, la première est la table composite.
   l’entrée d’origine de chaque pixel, le panneau Informations la montre (« Idx »).
 - Édition › Menus : les lignes des menus de panneau se masquent et se colorent (#14447), sauf celles du panneau Calques, comme
   dans PhotoCraft.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (683 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (683 essais). Vérification mémoire faite avec la série 178.
 
 **Série 178.** Couleurs et réglages par encre.
 
@@ -5796,7 +5797,19 @@ Dans les autres cas, la première est la table composite.
 - Image › Réglages › Niveaux et Courbes agissent sur C, M, J, N ou L, a, b, le Mélangeur de couches sur C, M, J, N.
 - Filtres dynamiques d’un PSD : les encres et composantes sont nommées par Imagine. PhotoCraft ne les écrit pas ; à vérifier
   dans Photoshop.
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (685 essais). Vérification mémoire à faire, avec la série 177.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (685 essais). Vérification mémoire des séries 177 et 178 : aucune erreur, aucun échec.
+
+**Série 179.** Espaces de travail des filtres.
+
+- Fluidité : espace qui couvre la fenêtre d’Imagine, lasso de blocage, tourbillon antihoraire, reconstruction dans le
+  panneau, touches de PhotoCraft. Échap pendant un trait n’annule que ce trait. La partie visible d’une grande image
+  agrandie est calculée en pleine résolution.
+- Galerie de filtres : même espace, annuler et rétablir sur la pile, Monter et Descendre, vignettes fixes, aperçu par bandes.
+- Galerie d’effets de flou : épingles déplacées aux flèches, zoom et déplacement de la vue pendant la boîte, cadre et poignées
+  du calque cachés (#22805, sans essai).
+- Fluidité ouverte dans le logiciel sous Openbox (X11) : elle couvre la fenêtre, et Échap la referme sans rien changer.
+  Non essayé sous Wayland.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (687 essais). Vérification mémoire à faire.
 
 ### PSD et PSB, ce qui reste
 
@@ -5881,7 +5894,8 @@ Dans les autres cas, la première est la table composite.
       Curseurs dans Caractère et Propriétés, à partir de Qt 6.9. Vérifications en série 169.
 - [ ] Polices variables. Les axes ne sont pas écrits dans les PSD (PhotoCraft non plus). Les paquets
       publiés utilisent Qt 6.8.3, donc sans ces curseurs.
-- [ ] Espaces de travail dédiés à Fluidité, à la Galerie de filtres et à la Galerie d’effets de flou.
+- [x] Espaces de travail dédiés à Fluidité et à la Galerie de filtres, série 179. La Galerie d’effets de flou garde sa boîte
+      à côté de l’image, comme dans PhotoCraft.
 - [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
 - [ ] Actions `.atn`. 21 étapes des fichiers de Photoshop restent conservées sans être jouées (série 177) : chemins Mac et
       Windows, PDF et GIF, Courbes automatiques, fonctions génératives, Camera Raw, motifs absents. Le Cisaillement des actions

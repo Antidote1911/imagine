@@ -1163,6 +1163,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Les actions et les filtres dynamiques conservent sa position. Sur un objet dynamique, le centre
   suit le contenu quand vous le déplacez. Vous pouvez aussi le modifier après réouverture d’un PSD ou PSB.
 - Dans la Galerie d'effets de flou, cochez les effets à cumuler et sélectionnez celui à régler sur l’image.
+  Les flèches déplacent l’épingle de 1 pixel (10 avec Maj). Le zoom et le déplacement de la vue restent possibles.
   Cliquez pour ajouter jusqu’à 64 épingles par flou de profondeur de champ, de diaphragme ou de rotation.
   Déplacez une épingle ou tournez son anneau pour régler le flou. Sur un diaphragme, les points intérieurs
   règlent le contour progressif et le carré règle l’arrondi. Dans Inclinaison-Décalage, déplacez les lignes
@@ -1189,6 +1190,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   Imagine peut aussi lire, modifier et enregistrer les cartes incorporées aux PSD et PSB.
   Si la carte manque ou dépend d’un fichier externe, double-cliquez sur Dispersion et choisissez une
   nouvelle carte. Le lien d’origine reste intact jusqu’à la validation du remplacement.
+- La Galerie de filtres couvre la fenêtre d’Imagine. `Ctrl+Z` et `Ctrl+Maj+Z` agissent sur sa pile, Monter et Descendre
+  changent l’ordre des effets.
 - Galerie de filtres : les 47 filtres de la galerie de Photoshop (Artistiques, Contours, Distorsion, Esquisse,
   Esthétiques, Textures) empilés en calques d'effet (œil, nouveau, supprimer, glisser pour changer l'ordre), avec
   vignettes et aperçu zoomable ; aussi en filtre dynamique.
@@ -1328,7 +1331,8 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   personnalisées, y compris les rayons, la correction colorimétrique et l’écrêtage.
 - Quand Imagine ne reconnaît pas un filtre dynamique PSD, son contenu est conservé dans le fichier
   Imagine pour le prochain export PSD. L’effet lui-même reste non modifiable.
-- Filtre › Fluidité (`Ctrl+Maj+X`) : déformation avant, reconstruction, lissage, tourbillon, contraction, dilatation, décalage à gauche, masques de blocage et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft)
+- Filtre › Fluidité (`Ctrl+Maj+X`), dans un espace qui couvre la fenêtre : déformation avant, reconstruction, lissage, tourbillon horaire et antihoraire, contraction, dilatation, décalage à gauche, masques de blocage (au pinceau ou au lasso, `L`) et de libération, options du masque, maillage visible, enregistré et rechargé, arrière-plan (calculs de PhotoCraft).
+  `P` montre l'aperçu, `[` et `]` changent la taille, Échap pendant un trait n'annule que ce trait
 - Filtre › Grand-angle adaptatif (`Alt+Maj+Ctrl+A`) : des contraintes tracées sur l'image (Maj pour horizontale ou
   verticale) redressent les lignes qu'un objectif fisheye, grand-angle ou sphérique courbe ; focale d'après l'EXIF du
   fichier, échelle, liste des contraintes, annulation dans l'espace de travail

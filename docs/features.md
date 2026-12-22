@@ -1052,7 +1052,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Use the arrow keys to fine-tune its position and **Home** to recenter it.
   Actions and Smart Filters remember the center. It moves with the Smart Object and remains
   editable when you reopen a PSD or PSB file.
-- In Blur Gallery, check the effects to combine and select one to edit it directly on the image. Click
+- In Blur Gallery, check the effects to combine and select one to edit it directly on the image.
+  Arrow keys move the pin by 1 pixel (10 with Shift). You can still zoom and pan the view. Click
   to add up to 64 pins each for Field, Iris and Spin Blur. Drag a pin to move it or turn its ring to
   change its blur. On an iris, drag the inner dots to adjust feathering and the square to adjust roundness.
   In Tilt-Shift, drag the solid lines to change the focus area, the dashed lines to adjust the transition
@@ -1077,6 +1078,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Imagine can also read, edit and save maps embedded in PSD and PSB files.
   For a missing or external map, double-click Displace and select a replacement. Imagine keeps the
   original reference until you confirm the replacement.
+- The Filter Gallery covers the Imagine window. `Ctrl+Z` and `Ctrl+Shift+Z` act on its stack, Move Up and Move Down reorder
+  the effects.
 - Filter Gallery: the 47 filters of Photoshop's gallery (Artistic, Brush Strokes, Distort, Sketch, Stylize,
   Texture) stacked as effect layers (eye, new, delete, drag to reorder), with thumbnails and a zoomable preview;
   also as a smart filter.
@@ -1211,7 +1214,8 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   radii, color correction and clipping.
 - If Imagine cannot interpret a PSD Smart Filter, the Imagine file keeps its data for the next PSD
   export. The effect itself remains read-only.
-- Filter › Liquify (`Ctrl+Shift+X`): Forward Warp, Reconstruct, Smooth, Twirl, Pucker, Bloat, Push Left, Freeze and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms)
+- Filter › Liquify (`Ctrl+Shift+X`), in a workspace covering the window: Forward Warp, Reconstruct, Smooth, Twirl Clockwise and Counterclockwise, Pucker, Bloat, Push Left, Freeze Mask (brush or lasso, `L`) and Thaw Mask, mask options, mesh display, save and load, backdrop (PhotoCraft's algorithms).
+  `P` toggles the preview, `[` and `]` change the size, Esc during a stroke only cancels that stroke
 - Filter › Adaptive Wide Angle (`Alt+Shift+Ctrl+A`): drag constraints on the image (Shift for horizontal or vertical) and
   the lines a fisheye, wide-angle or spherical lens bends come out straight; focal length from the file's EXIF, scale,
   constraint list, undo inside the workspace
