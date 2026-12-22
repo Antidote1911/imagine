@@ -15,8 +15,9 @@ class NewBrushDialog : public QDialog {
 public:
     explicit NewBrushDialog(ToolState& tools, QWidget* parent = nullptr);
     img::BrushPreset preset() const; // la forme telle que la boîte la décrit
-    // « Rond dur 40 1 » : la forme choisie, la taille et le premier numéro libre ; « Forme 1 » sans forme choisie
-    static QString suggestedName(const std::string& current, float size);
+    // « Rond dur 40 1 » : le nom de la pointe elle-même, pas celui de la forme choisie, sa taille et le premier numéro libre
+    // (PhotoCraft #20184)
+    static QString suggestedName(const img::BrushSettings& brush);
     // Ouvre la boîte ; la forme acceptée rejoint la bibliothèque, hors des groupes, et devient celle de l'outil
     static bool ask(ToolState& tools, QWidget* parent);
 

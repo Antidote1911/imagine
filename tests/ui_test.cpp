@@ -51101,10 +51101,34 @@ private slots:
         ToolState& t = w.tools();
         t.brushPresets.clear();
         t.brush.tip = img::makeBrushTip({1, 0, 0, 1}, 2, 2);
+        t.brush.tipName.clear();
         t.brush.size = 37;
         t.brush.opacity = 0.4f;
         t.foreground = QColor(10, 200, 30);
-        QCOMPARE(NewBrushDialog::suggestedName({}, 37), QStringLiteral("Forme 1"));
+        {
+            // Le nom de la pointe elle-même, jamais celui de la forme choisie (PhotoCraft #20184)
+            img::BrushSettings tip;
+            tip.size = 40.4f;
+            tip.hardness = 1;
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Rond dur 40 1"));
+            tip.hardness = 0;
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Rond flou 40 1"));
+            tip.roundness = 0.5f;
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Elliptique flou 40 1"));
+            tip.hardness = 1;
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Elliptique dur 40 1"));
+            tip.tip = t.brush.tip;
+            tip.tipName = "Plume";
+            QCOMPARE(NewBrushDialog::suggestedName(tip), QStringLiteral("Plume 40 1"));
+            // La pointe garde son nom dans les réglages de l'outil
+            QTemporaryDir dir;
+            QSettings kept(dir.filePath(QStringLiteral("outils.ini")), QSettings::IniFormat);
+            ToolState from, back;
+            from.brush = tip;
+            saveToolSettings(kept, from);
+            loadToolSettings(kept, back);
+            QCOMPARE(back.brush.tipName, std::string("Plume"));
+        }
         auto* panel = w.findChild<BrushesPanel*>();
         auto* settings = w.findChild<BrushSettingsPanel*>();
         QVERIFY(panel && settings);
@@ -51132,7 +51156,7 @@ private slots:
             auto* name = d.findChild<QLineEdit*>(QStringLiteral("newBrushName"));
             auto* ok = d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
             [&] {
-                QCOMPARE(name->text(), QStringLiteral("Forme 1"));
+                QCOMPARE(name->text(), QStringLiteral("Forme échantillon 37 1"));
                 QVERIFY(!check(d, "newBrushSize")->isChecked() && check(d, "newBrushOptions")->isChecked() && !check(d, "newBrushColor")->isChecked());
                 name->setText(QStringLiteral("   "));
                 QVERIFY(!ok->isEnabled() && !ok->toolTip().isEmpty());
@@ -51156,8 +51180,8 @@ private slots:
             check(d, "newBrushColor")->setChecked(true);
             return true;
         }));
-        QCOMPARE(NewBrushDialog::suggestedName(t.brushPreset(), 40.4f), QStringLiteral("Encre 40 1"));
-        QCOMPARE(NewBrushDialog::suggestedName(t.brushPreset(), 37), QStringLiteral("Encre 37 2"));
+        QCOMPARE(NewBrushDialog::suggestedName([&] { img::BrushSettings b = t.brush; b.size = 40.4f; return b; }()), QStringLiteral("Encre 40 1"));
+        QCOMPARE(NewBrushDialog::suggestedName(t.brush), QStringLiteral("Encre 37 2"));
         lib.reload();
         QCOMPARE(lib.count(), base + 2);
         const img::BrushPreset kept = *lib.at(base + 1);

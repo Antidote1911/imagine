@@ -33816,6 +33816,26 @@ Data points must be set before measurements can be recorded.</translation>
         <source>Forme %1</source>
         <translation>Brush %1</translation>
     </message>
+    <message>
+        <source>Rond dur</source>
+        <translation>Hard Round</translation>
+    </message>
+    <message>
+        <source>Rond flou</source>
+        <translation>Soft Round</translation>
+    </message>
+    <message>
+        <source>Elliptique dur</source>
+        <translation>Hard Elliptical</translation>
+    </message>
+    <message>
+        <source>Elliptique flou</source>
+        <translation>Soft Elliptical</translation>
+    </message>
+    <message>
+        <source>Forme échantillon</source>
+        <translation>Sampled Brush</translation>
+    </message>
 </context>
 <context>
     <name>FilterPane</name>

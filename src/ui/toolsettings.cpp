@@ -464,6 +464,7 @@ QVariantMap brushToMap(const img::BrushSettings& b)
         m.insert(key, packTip(*t));
     };
     tip(QStringLiteral("tip"), b.tip);
+    if (!b.tipName.empty()) m.insert(QStringLiteral("tipName"), QString::fromStdString(b.tipName));
     tip(QStringLiteral("dualTip"), b.dualBrush.tip);
     tip(QStringLiteral("textureTile"), b.texture.pattern.tile);
     if (b.texture.pattern.tile || !b.texture.pattern.id.empty()) {
@@ -600,6 +601,7 @@ void brushFromMap(const QVariantMap& m, img::BrushSettings& b)
     } else {
         b.tip.reset();
     }
+    b.tipName = m.value(QStringLiteral("tipName")).toString().trimmed().toStdString(); // une pointe sans nom ne garde pas l'ancien
 }
 
 void saveToolSettings(QSettings& settings, const ToolState& t)

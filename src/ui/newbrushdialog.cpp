@@ -16,13 +16,39 @@
 namespace {
 constexpr int kMaxName = 240; // unités UTF-16, limite de PhotoCraft
 
-// Le nom de la pointe dans celui d'une forme : sans les « taille numéro » que cette boîte ajoute
-QString tipName(const QString& preset)
+// Le nom de la pointe dans celui d'une forme de cette taille : sans les « taille numéro » que cette boîte ajoute, ni le numéro
+// donné à une pointe importée ou définie sans nom
+QString withoutNumbers(const std::string& preset, float size)
 {
-    static const QRegularExpression pair(QStringLiteral("^(.*\\S) +[0-9]+ [0-9]+$"));
-    QString name = preset.trimmed();
+    const QRegularExpression pair(QStringLiteral("^(.*\\S) +%1 [0-9]+$").arg(std::lround(size)));
+    QString name = QString::fromStdString(preset).trimmed();
     for (auto m = pair.match(name); m.hasMatch(); m = pair.match(name)) name = m.captured(1);
+    const QString unnamed = NewBrushDialog::tr("Forme échantillon");
+    for (const QString& start : {QStringLiteral("Sampled Brush"), unnamed})
+        if (QRegularExpression(QStringLiteral("^%1 [0-9]+$").arg(QRegularExpression::escape(start))).match(name).hasMatch()) return unnamed;
     return name;
+}
+
+// Le nom de la pointe elle-même (PhotoCraft, tip_display_name) : une pointe ronde se nomme d'après ses réglages. Une pointe
+// échantillonnée sans nom, enregistrée avant que les pointes en aient un, prend celui de la première forme qui l'a.
+QString tipName(const img::BrushSettings& b)
+{
+    if (!b.tip) {
+        const bool hard = b.hardness >= 0.5f;
+        if (b.roundness < 1) return hard ? NewBrushDialog::tr("Elliptique dur") : NewBrushDialog::tr("Elliptique flou");
+        return hard ? NewBrushDialog::tr("Rond dur") : NewBrushDialog::tr("Rond flou");
+    }
+    const auto own = [](const img::BrushSettings& s) { return QString::fromStdString(s.tipName).trimmed(); };
+    if (const QString name = own(b); !name.isEmpty()) return name;
+    const BrushLibrary& lib = BrushLibrary::instance();
+    for (int i = 0; i < lib.count(); ++i) {
+        const img::BrushPreset& p = *lib.at(i);
+        const auto& tip = p.brush.tip;
+        if (!tip || (tip != b.tip && (tip->width != b.tip->width || tip->height != b.tip->height || tip->data != b.tip->data))) continue;
+        const QString name = own(p.brush);
+        return name.isEmpty() ? withoutNumbers(p.name, p.brush.size) : name;
+    }
+    return NewBrushDialog::tr("Forme échantillon");
 }
 } // namespace
 
@@ -36,7 +62,7 @@ NewBrushDialog::NewBrushDialog(ToolState& tools, QWidget* parent) : QDialog(pare
     preview->setPixmap(brushPresetThumbnail(brush, 240, 64));
     form->addRow(preview);
     form->addRow(tr("Taille :"), new QLabel(tr("%1 px").arg(std::lround(brush.size))));
-    name_ = new QLineEdit(suggestedName(tools.brushPreset(), brush.size));
+    name_ = new QLineEdit(suggestedName(brush));
     name_->setObjectName(QStringLiteral("newBrushName"));
     name_->setMaxLength(kMaxName);
     name_->selectAll();
@@ -85,17 +111,15 @@ img::BrushPreset NewBrushDialog::preset() const
     return p;
 }
 
-QString NewBrushDialog::suggestedName(const std::string& current, float size)
+QString NewBrushDialog::suggestedName(const img::BrushSettings& brush)
 {
     const BrushLibrary& lib = BrushLibrary::instance();
-    const auto free = [&lib](const QString& name) { return lib.indexOf(name.toStdString()) < 0; };
-    const QString tip = lib.indexOf(current) >= 0 ? tipName(QString::fromStdString(current)) : QString();
+    const QString tip = tipName(brush);
     for (int n = 1;; ++n) {
-        const QString end = QStringLiteral(" %1 %2").arg(std::lround(size)).arg(n);
+        const QString end = QStringLiteral(" %1 %2").arg(std::lround(brush.size)).arg(n);
         QString start = tip.left(kMaxName - end.size());
         if (start.size() < tip.size() && !start.isEmpty() && start.back().isHighSurrogate()) start.chop(1);
-        const QString name = tip.isEmpty() ? tr("Forme %1").arg(n) : start + end;
-        if (free(name)) return name;
+        if (const QString name = start + end; lib.indexOf(name.toStdString()) < 0) return name;
     }
 }
 

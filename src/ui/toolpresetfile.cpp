@@ -173,6 +173,7 @@ bool transferTip(Fields& b, const QString& key)
         b.local.insert(key + "Width", tip->width);
         b.local.insert(key + "Height", tip->height);
         b.local.insert(key, packTip(*tip));
+        if (main) b.text("tipName", "tipName");
         return true;
     }
     if (!b.local.contains(key)) {
@@ -182,6 +183,7 @@ bool transferTip(Fields& b, const QString& key)
     const auto tile = tileToFile(b.local.value(key + "Width").toInt(), b.local.value(key + "Height").toInt(), b.local.value(key).toByteArray());
     if (tile.isEmpty()) return false;
     b.file.insert("tip", QJsonObject{{"sampled", tile}});
+    if (main) b.text("tipName", "tipName");
     return true;
 }
 

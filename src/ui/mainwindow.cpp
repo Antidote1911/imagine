@@ -9208,7 +9208,7 @@ void MainWindow::defineBrushPreset()
         if (dlg.exec() != QDialog::Accepted) return;
         name = edit->text().trimmed();
     }
-    preset.name = name.toStdString();
+    preset.name = preset.brush.tipName = name.toStdString();
     // La nouvelle forme devient celle de l'outil s'il prend une pointe échantillonnée, sinon du Pinceau, avec sa taille ;
     // la Gomme en mode Pavé passe en mode Pinceau (règles de PhotoCraft, #18237)
     if (!tools_.takesSampledTip()) setTool(Tool::Brush);
