@@ -36532,6 +36532,7 @@ private slots:
         accept([&](QDialog* d) {
             combo(d, "imageUnit")->setCurrentIndex(0);
             spin(d, "imageWidth")->setValue(50);
+            d->findChild<QAction*>(QStringLiteral("imageScaleStylesAction"))->setChecked(false);
         });
         run("image.imageSize");
         accept([&](QDialog* d) {
@@ -36553,7 +36554,7 @@ private slots:
         const auto& steps = panel->sets()[0].actions[0].steps;
         QCOMPARE(steps.size(), size_t(4));
         const auto size = img::atn::imageSize(steps[0].values);
-        QVERIFY(size && size->percent && size->width == 50 && size->height == 0 && size->resolution == 0);
+        QVERIFY(size && size->percent && size->width == 50 && size->height == 0 && size->resolution == 0 && !size->scaleStyles);
         QVERIFY(!steps[0].details.empty());
         const auto canvas = img::atn::canvasSize(steps[1].values);
         QVERIFY(canvas && canvas->relative && canvas->width == 10 && canvas->height == 0 && canvas->color == 'k');
@@ -36593,11 +36594,15 @@ private slots:
         sets[0].actions[0].steps.resize(2);
         panel->setSets(sets);
         QStringList seen;
+        bool styles = true;
         QTimer watch;
         connect(&watch, &QTimer::timeout, &w, [&] {
             auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!d) return;
-            if (auto* x = spin(d, "imageWidth")) seen << x->text() + QString::number(combo(d, "imageUnit")->currentIndex());
+            if (auto* x = spin(d, "imageWidth")) {
+                seen << x->text() + QString::number(combo(d, "imageUnit")->currentIndex());
+                styles = d->findChild<QAction*>(QStringLiteral("imageScaleStylesAction"))->isChecked();
+            }
             if (auto* x = spin(d, "canvasWidth")) seen << x->text() + combo(d, "canvasColor")->currentText();
             d->accept();
         });
@@ -36605,6 +36610,7 @@ private slots:
         QVERIFY(panel->playAction(0, 0));
         watch.stop();
         QCOMPARE(seen, (QStringList{QStringLiteral("50,000"), QStringLiteral("10Noir")}));
+        QVERIFY(!styles);
         QCOMPARE(t->docRect().size(), QSize(65, 20));
         panel->askContinue = nullptr;
         for (Session* x : {s, t}) x->setUnsaved(false);

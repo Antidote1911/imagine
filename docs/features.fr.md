@@ -703,7 +703,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Panneau Couches : les couches du mode de couleur et les couches alpha (`Ctrl+2` à `Ctrl+9`), une couche seule ou en surimpression colorée, peinture dans une couche, Mémoriser et Récupérer la sélection, Options de couche, Nouvelle couche… (Alt + clic sur « Créer une couche »), glisser une couche alpha pour changer l'ordre ou sur un bouton du bas
 - Appuyez sur Ctrl+Alt+2 pour récupérer la luminosité de l’image comme sélection ou sur Ctrl+\ pour
   cibler le masque de fusion du calque actif. Dans **Édition › Raccourcis clavier**, vous pouvez
-  attribuer une touche à la récupération de chaque couche, ainsi qu’au menu du panneau Calques
+  attribuer une touche à la récupération de chaque couche, ainsi qu’aux commandes des menus de panneau
   (catégorie **Menus des panneaux**). Si aucun pixel n’est sélectionné à plus
   de 50 %, Imagine vous prévient que les contours de la sélection seront invisibles.
 - Cochez **Utiliser les anciens raccourcis des couches** et validez avec **OK**. Le panneau Couches
@@ -1501,7 +1501,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
   pas, avec pause), étapes et commandes de boîte de dialogue activables, points d'arrêt, Insérer une commande de
   menu, touches de fonction, mode Bouton, ensembles enregistrés et chargés ; Fichier › Automatisation › Traitement par
   lots (dossier ou fichiers ouverts, enregistrer et fermer ou dossier, dénomination des fichiers, journal des erreurs)
-- Vous pouvez ouvrir et enregistrer les actions Photoshop (`.atn`). Les étapes qu’Imagine ne sait pas jouer sont
+- Vous pouvez ouvrir, jouer et enregistrer les actions Photoshop (`.atn`), y compris celles qui en exécutent une autre. Les étapes qu’Imagine ne sait pas jouer sont
   conservées et signalées.
 - Fichier › Automatisation › Créer un droplet : une action et les réglages du traitement par lots enregistrés en
   droplet, avec un lanceur à côté (entrée `.desktop` sous Linux, `.command` sous macOS, `.cmd` sous Windows) ; les

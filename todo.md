@@ -5735,6 +5735,20 @@ Dans les autres cas, la première est la table composite.
   dans la flèche du bouton est un choix d’Imagine ; PhotoCraft n’a qu’une commande.
 - Contrôle : `core_test` et les 28 parties de `ui_test` passent (674 essais). Vérification mémoire à faire, avec la série 172.
 
+**Série 174.** Actions Photoshop et menus des panneaux.
+
+- Actions `.atn` : sur les 1 673 étapes des 11 fichiers de Photoshop 2027, 97 restent conservées sans être jouées
+  (545 en série 170). Les 11 fichiers se relisent à l’identique et 8 se réécrivent à l’octet près.
+- Les 181 actions ont été jouées sans plantage. Beaucoup s’arrêtent, faute de contexte adapté ou sur une étape conservée.
+  Aucun résultat n’a été comparé à Photoshop.
+- Taille de l’image, Taille de la zone de travail, Nouveau calque et Remplir s’enregistrent en évènements de Photoshop,
+  option « Mettre à l’échelle les styles » comprise. Remplir en mode Derrière ou Effacer garde l’évènement d’Imagine.
+- Désélectionner sans sélection n’arrête plus une action (#6744).
+- Raccourcis clavier : 138 lignes de 19 panneaux dans « Menus des panneaux » (`4db3b00c73`, `5934c7454e`, `14db571083`,
+  `2e099c5a88`).
+- Correction : un menu de panneau fermé gardait ses touches actives.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (677 essais). Vérification mémoire à faire, avec les séries 172 et 173.
+
 ### PSD et PSB, ce qui reste
 
 - [x] Texture choisie dans Photoshop pour Windows. Le lien et le rattachement manuel sont vérifiés en série 29.
@@ -5818,10 +5832,10 @@ Dans les autres cas, la première est la table composite.
       publiés utilisent Qt 6.8.3, donc sans ces curseurs.
 - [ ] Espaces de travail dédiés à Fluidité, à la Galerie de filtres et à la Galerie d’effets de flou.
 - [x] Import et export des actions Photoshop `.atn`. Vérifications en série 170.
-- [ ] Actions `.atn`. Traduire les étapes encore conservées sans être jouées : transformation avec réglages, couches et
-      sélections nommées, styles de calque, recadrage, Enregistrer sous, exécution d’une autre action, contour, texte et
-      galerie de filtres. Taille de l’image, Taille de la zone de travail, Nouveau calque et Remplir enregistrés dans
-      Imagine ne sont relus que par Imagine.
+- [ ] Actions `.atn`. 97 étapes des fichiers de Photoshop restent conservées sans être jouées : Ajout de bruit (23), copie
+      avec décalage, Appliquer une image, chemins Mac… (série 174).
+- [ ] Nouveaux calques de remplissage. Photoshop leur donne un masque, pas la commande d’Imagine : l’action
+      « Marbled Glass » s’arrête.
 - [ ] Ligne de commande et pilotage externe de PhotoCraft (`photocraft-cli` et serveur MCP).
 - [ ] Traduire les douze autres langues de PhotoCraft.
 - [ ] Prise en charge de macOS.
@@ -5923,7 +5937,7 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [ ] Couleurs au-delà du blanc en 32 bits : restent le texte, les formes vectorielles, la couleur unie, les plans de
       travail, le comptage, Remplir derrière, la Dynamique de la couleur, le Pinceau mélangeur, le Doigt, le panneau
       Couleur et les arrêts de dégradé.
-- [ ] Raccourcis clavier. La catégorie Menus des panneaux ne contient que le panneau Calques.
+- [x] Raccourcis clavier. Menus de 19 panneaux, série 174.
 - [ ] Tout verrouiller. Vérifier un clic pendant une saisie de texte et les commandes d’effets.
 - [ ] La recherche des Préférences est en haut à droite. Qt ne permet pas de la placer dans la barre de titre.
 

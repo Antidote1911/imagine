@@ -58,7 +58,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Edit › Search (Ctrl+F: menu commands and tools, accents and case ignored)
 - Edit › Menus lets you hide or colour commands. Ctrl-click a menu title to reveal hidden commands in that menu and its submenus until it closes.
 - In Edit › Keyboard Shortcuts, search within the selected category. The dialog remembers the last category even if you cancel.
-  **Panel Menus** lets you assign keys to the commands in the Layers panel menu.
+  **Panel Menus** lets you assign keys to the commands in the panel menus.
 - Use the toolbar arrow to choose one or two columns. Short windows temporarily show extra columns so the bottom buttons stay within reach.
 - Edit › Toolbar: reorder tool groups, move tools to Extra Tools (the « … » button)
 - Menus taller than the screen scroll (arrows at the top and bottom) instead of running off the bottom
@@ -1372,7 +1372,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
 - Actions panel: records menu commands with their dialog settings, plays them back (accelerated, step by step, with a
   pause), steps and dialogs turned on or off, stops, Insert Menu Item, function keys, Button Mode, sets saved and
   loaded; File › Automate › Batch (folder or opened files, save and close or folder, file naming, error log)
-- You can open and save Photoshop actions (`.atn`). Steps Imagine cannot play are kept and listed.
+- You can open, play and save Photoshop actions (`.atn`), including actions that run another one. Steps Imagine cannot play are kept and listed.
 - File › Automate › Create Droplet: an action and its batch settings saved as a droplet, with a launcher beside it (a
   `.desktop` entry on Linux, `.command` on macOS, `.cmd` on Windows); files dropped on it are processed
   (`imagine --droplet file`)

@@ -16360,7 +16360,7 @@ static void testActionsAtn()
             CHECK(raw && std::string(raw->begin() + 4, raw->begin() + 12) == std::string("long") + event);
         };
         for (const atn::ImageSize& z : {atn::ImageSize{.width = 640, .method = Resample::Automatic}, atn::ImageSize{.width = 33.33, .height = 50, .percent = true, .method = Resample::Nearest},
-                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails}, atn::ImageSize{.resolution = 118.11}})
+                                        atn::ImageSize{.height = 283.4645669, .points = true, .resolution = 300, .method = Resample::PreserveDetails, .scaleStyles = true}, atn::ImageSize{.resolution = 118.11}})
             native("image.imageSize", {atn::value(z)}, "ImgS");
         for (const atn::CanvasSize& z : {atn::CanvasSize{.width = -20, .height = 0, .hasWidth = true, .hasHeight = true, .relative = true, .anchorX = 1, .anchorY = -1, .color = 'w'},
                                          atn::CanvasSize{.width = 150.5, .hasWidth = true, .percent = true}, atn::CanvasSize{.height = 72, .hasHeight = true, .points = true, .color = 'c', .custom = {12 / 255.0f, 0.5f, 1}}})
