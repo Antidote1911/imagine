@@ -6393,8 +6393,8 @@ QCursor CanvasWidget::transformCursor(int part) const
             const QPointF target(17, 18);
             for (const auto& [color, width] : {std::pair{Qt::white, 3}, std::pair{Qt::black, 1}}) {
                 p.setPen(QPen(color, width));
-                p.drawEllipse(target, 3, 3);
-                for (const QPointF d : {QPointF(1, 0), QPointF(0, 1), QPointF(-1, 0), QPointF(0, -1)}) p.drawLine(target + d * 3, target + d * 6);
+                p.drawEllipse(target, 3.2, 3.2);
+                for (const QPointF d : {QPointF(1, 0), QPointF(0, 1), QPointF(-1, 0), QPointF(0, -1)}) p.drawLine(target + d * 3.5, target + d * 5);
             }
             p.end();
             return QCursor(pm, 1, 1);
