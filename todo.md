@@ -6132,6 +6132,11 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
 - [x] Formes sèches, humides et effets spéciaux ; outils prédéfinis convertis en formes, série 175.
 - [x] Corde du lissage : cachée au départ et réglable dans Préférences › Curseurs, avec sa couleur (#16828, #21276). Imagine la
       montrait toujours. Le retard du pinceau vient du Lissage (10 % au départ) et suit le même calcul que PhotoCraft.
+- [x] Pinceau en retard sur le pointeur : un seul curseur, l'anneau de la pointe, déplacé par le système (peint dans la vue
+      au-delà de 256 pixels), au lieu d'une croix suivie d'un anneau ; bras autour des très petites pointes (#13602). La fin du
+      trait encore en attente dans le lissage et l'arrondi se montre pendant le geste (PhotoCraft, LiveStroke::push). Sur
+      6000 × 4000, pointe de 400 pixels et souris à 1000 Hz : retard de peinture de 13 ms au plus au lieu de 214.
+- [ ] Pinceau mélangeur : fin provisoire du trait pas encore montrée pendant le geste (PhotoCraft, mixer_live.rs).
 - [ ] Préférences › Curseurs : Curseurs de peinture, Autres curseurs et les autres réglages de PhotoCraft restent grisés ou
       absents. Seul l’anneau Normal existe. Libellé français de la corde à vérifier dans Photoshop.
 - [ ] Pinceau de réglage : griser les effets selon le mode de l’image, comme PhotoCraft.

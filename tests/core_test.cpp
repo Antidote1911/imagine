@@ -5653,6 +5653,46 @@ static void testAbr()
     }
 }
 
+// Fin provisoire d'un trait lissé, peinte sur une copie puis retirée : le trait lui-même n'en garde rien. Et un grand tampon,
+// peint sur plusieurs cœurs, donne les mêmes pixels à chaque fois
+static void testStrokeTail()
+{
+    std::vector<BrushSettings> brushes(5);
+    brushes[1].wetEdges = true;
+    brushes[2].dualBrush.enabled = true;
+    brushes[2].dualBrush.size = 20;
+    brushes[3].colorDynamics.enabled = brushes[3].colorDynamics.perTip = true;
+    brushes[3].colorDynamics.hueJitter = 0.5f;
+    brushes[4].size = 420; // au-delà du seuil de la peinture en parallèle
+    for (BrushSettings& b : brushes) {
+        if (&b != &brushes[4]) b.size = 60;
+        b.flow = 0.4f;
+        const auto paint = [&](bool tail) {
+            Plane layer;
+            BrushStroke stroke(layer, b, {200, 30, 60, 255}, false, {0, 0, 900, 700});
+            stroke.begin(100, 100, 1);
+            for (int i = 1; i <= 6; ++i) {
+                stroke.lineTo(100.f + 90 * i, 100.f + 60 * i, 1);
+                if (!tail) continue;
+                const TileBuffer under = layer.pixels;
+                const Rgba8 before = layer.pixels.pixel(140 + 90 * i, 126 + 60 * i);
+                BrushStroke copy = stroke;
+                copy.lineTo(160.f + 90 * i, 140.f + 60 * i, 1);
+                copy.finish();
+                CHECK(!(layer.pixels.pixel(140 + 90 * i, 126 + 60 * i) == before)); // montrée
+                layer.pixels = under;
+            }
+            stroke.finish();
+            return layer;
+        };
+        const Plane plain = paint(false), shown = paint(true);
+        bool same = true;
+        for (int y = 0; y < 700 && same; ++y)
+            for (int x = 0; x < 900 && same; ++x) same = plain.pixels.pixel(x, y) == shown.pixels.pixel(x, y);
+        CHECK(same);
+    }
+}
+
 static void testBrushPresets()
 {
     const auto& presets = builtinBrushPresets();
@@ -33030,6 +33070,7 @@ int main()
     testSmoothing();
     testSmoothingPerSampleAndCorners();
     testAbr();
+    testStrokeTail();
     testBrushPresets();
     testSymmetry();
     testPathSymmetry();

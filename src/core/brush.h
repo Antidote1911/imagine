@@ -269,6 +269,24 @@ private:
     bool hardEllipse_; // ellipse nette : bord d'un pixel le long des deux axes (PhotoCraft #18101)
 };
 
+// Morceau de l'état d'un trait, partagé avec ses copies jusqu'à sa prochaine écriture : copier un trait ne copie pas ses
+// tuiles
+template <class T> class SharedPart {
+public:
+    explicit operator bool() const { return part_ != nullptr; }
+    const T& operator*() const { return *part_; }
+    T& own() // à demander avant d'écrire ; mis à zéro à la première demande
+    {
+        if (!part_) part_ = std::make_shared<T>();
+        else if (part_.use_count() > 1) part_ = std::make_shared<T>(*part_);
+        return *part_;
+    }
+
+private:
+    std::shared_ptr<T> part_;
+};
+
+// Copiable : la copie peint sur le même calque et continue le trait à part (fin provisoire montrée en direct)
 class BrushStroke {
 public:
     // color : alpha droit (non prémultiplié). erase : le trait efface au lieu de peindre.
@@ -380,10 +398,10 @@ private:
     std::function<Rgba8(float, float)> dabColor_;
     ExactDabColor exactDab_;
     TileBuffer work_; // Impressionniste : le calque avec les tampons à pleine opacité
-    std::unordered_map<uint64_t, std::vector<float>> exactWork_; // le même en valeurs exactes
-    std::unordered_map<uint64_t, std::unique_ptr<Coverage>> cov_; // par tuile du calque
+    std::unordered_map<uint64_t, SharedPart<std::vector<float>>> exactWork_; // le même en valeurs exactes
+    std::unordered_map<uint64_t, SharedPart<Coverage>> cov_; // par tuile du calque
     // Bords humides : la plus grande profondeur atteinte par un tampon en chaque pixel (1 au centre, 0 au bord)
-    std::unordered_map<uint64_t, std::unique_ptr<Coverage>> depth_;
+    std::unordered_map<uint64_t, SharedPart<Coverage>> depth_;
     bool wetMeasured_ = false; // measuredWetEdges
     bool measuredTip_ = false;         // la pointe échantillonnée suit les mesures de Photoshop (voir SampledTip)
     std::shared_ptr<const TextureImage> texture_;
@@ -392,13 +410,13 @@ private:
     float opacity_ = 1;                // celle du trait
     // Forme double : la couverture de la seconde pointe et, par tuile, ce qui reste à recomposer
     bool dual_ = false, dualMeasured_ = false;
-    std::unordered_map<uint64_t, std::unique_ptr<Coverage>> dualCov_;
+    std::unordered_map<uint64_t, SharedPart<Coverage>> dualCov_;
     std::unordered_map<uint64_t, Rect> dualDirty_;
     float dualNext_ = 0;
     uint64_t dualIndex_ = 0;
     // Dynamique de la couleur par pointe : la couleur de chaque pixel, selon la force de chaque tampon
     bool mixing_ = false;
-    std::unordered_map<uint64_t, std::vector<float>> mix_;
+    std::unordered_map<uint64_t, SharedPart<std::vector<float>>> mix_;
     PenPose pen_{}, penLast_{}, penTo_{}; // stylet du tampon en cours, et des deux bouts du segment
     float x_ = 0, y_ = 0, p_ = 1;
     float next_ = 0; // distance restante avant le prochain tampon

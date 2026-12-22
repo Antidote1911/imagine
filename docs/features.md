@@ -692,6 +692,7 @@ the program; the known differences with Photoshop are listed in [todo.md](../tod
   Hide Symmetry hides the axis; strokes are still mirrored
 - Stroke smoothing (Smoothing % with Pulled String Mode, Stroke Catch-Up, Catch-Up on Stroke End, Adjust for Zoom): the brush
   trails slightly behind the pointer; set it to 0% for an immediate stroke. Preferences › Cursors can show the leash between them
+- The brush outline is the pointer itself, so it follows the mouse without delay; very small tips get four arms around them
 - The brush size slider uses half its travel for sizes up to 100 px and reaches 5,000 px.
   The Healing Brush defaults to pen pressure for size and accepts roundness from 0 to 100%.
 - Open the brush picker from the options bar or right-click the image. Search for a brush or folder.

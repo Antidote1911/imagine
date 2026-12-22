@@ -262,10 +262,21 @@
 #include <QTextBrowser>
 
 // Avec OpenGL, grab() sur le parent laisse de côté la surimpression dessinée par la vue.
+// L'anneau de la pointe, que le système dessine par-dessus la vue
+static void paintPointer(QPainter& p, CanvasWidget* canvas)
+{
+    QPoint at;
+    if (const QPixmap ring = canvas->brushPointer(&at); !ring.isNull()) p.drawPixmap(at, ring);
+}
+
 static QImage canvasView(CanvasWidget* canvas)
 {
-    if (auto* gl = canvas->findChild<QOpenGLWidget*>()) return gl->grabFramebuffer();
-    return canvas->grab().toImage();
+    auto* gl = canvas->findChild<QOpenGLWidget*>();
+    QImage view = gl ? gl->grabFramebuffer() : canvas->grab().toImage();
+    QPainter p(&view);
+    paintPointer(p, canvas);
+    p.end();
+    return view;
 }
 
 static void dropFiles(MainWindow& w, QPoint pos, const QStringList& paths)
@@ -7025,6 +7036,7 @@ private slots:
             overlay.fill(Qt::transparent);
             QPainter p(&overlay);
             canvas->paintOverlay(p, canvas->rect());
+            paintPointer(p, canvas);
             p.end();
             // L'anneau tombe à 49 ou 50 points du centre selon l'arrondi
             QColor ring = overlay.pixelColor(center + QPoint(49, 0));
@@ -7077,6 +7089,7 @@ private slots:
             overlay.fill(Qt::transparent);
             QPainter p(&overlay);
             canvas->paintOverlay(p, canvas->rect());
+            paintPointer(p, canvas);
             p.end();
             QRect box;
             for (int y = -60; y <= 60; ++y)
@@ -7161,6 +7174,7 @@ private slots:
             image.fill(Qt::transparent);
             QPainter painter(&image);
             canvas->paintOverlay(painter, canvas->rect());
+            paintPointer(painter, canvas);
             painter.end();
             return image.pixelColor(center).alpha();
         };
@@ -7238,6 +7252,7 @@ private slots:
             image.fill(Qt::transparent);
             QPainter p(&image);
             canvas->paintOverlay(p, canvas->rect());
+            paintPointer(p, canvas);
             p.end();
             return image.pixel(point);
         };
@@ -10761,6 +10776,107 @@ private slots:
 
     // Lissage : la corde vers le pointeur est cachée au départ, une préférence la montre dans sa couleur ; le pinceau est en
     // retard dans les deux cas. En Corde tendue, le cercle se voit toujours (PhotoCraft #16828 et #21276)
+    // Un seul pointeur pour la pointe : l'anneau, donné au système, qui le déplace sans attendre l'image suivante
+    void brushPointerFollowsTheMouse()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        const QPoint mid = canvas->fromDoc({200, 100}).toPoint();
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButtons held) {
+            QMouseEvent e(type, at, canvas->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, Qt::NoModifier);
+            QCoreApplication::sendEvent(canvas, &e);
+        };
+        QEnterEvent enter(mid, mid, canvas->mapToGlobal(mid));
+        QCoreApplication::sendEvent(canvas, &enter);
+        for (const Tool tool : {Tool::Brush, Tool::Pencil, Tool::Eraser}) {
+            w.setTool(tool);
+            w.tools().activeBrush().size = static_cast<float>(40 / canvas->zoom());
+            send(QEvent::MouseMove, mid, Qt::NoButton);
+            const auto center = [&] {
+                QPoint at;
+                return canvas->brushPointer(&at).isNull() ? QPoint(-1, -1) : at + canvas->cursor().hotSpot();
+            };
+            QCOMPARE(center(), mid);
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor); // pas de croix
+            // Et rien dans la vue elle-même
+            const QImage shown = canvas->grab().toImage();
+            w.setTool(Tool::Hand);
+            QCOMPARE(shown, canvas->grab().toImage());
+            w.setTool(tool);
+            send(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+            send(QEvent::MouseMove, mid + QPoint(30, 0), Qt::LeftButton);
+            QCOMPARE(canvas->cursor().shape(), Qt::BitmapCursor);
+            QCOMPARE(center(), mid + QPoint(30, 0));
+            send(QEvent::MouseButtonRelease, mid + QPoint(30, 0), Qt::NoButton);
+            canvas->session()->undo();
+        }
+        // Trop grand pour un curseur : peint dans la vue, sans curseur du système
+        w.setTool(Tool::Brush);
+        w.tools().activeBrush().size = static_cast<float>(400 / canvas->zoom());
+        send(QEvent::MouseMove, mid + QPoint(1, 0), Qt::NoButton);
+        QCOMPARE(canvas->cursor().shape(), Qt::BlankCursor);
+        QVERIFY(canvas->brushPointer().isNull());
+        // Un autre outil retrouve son curseur
+        w.setTool(Tool::RectMarquee);
+        QCOMPARE(canvas->cursor().shape(), Qt::CrossCursor);
+    }
+
+    // Pendant le geste, le trait lissé est montré comme si on relâchait maintenant ; son vrai calcul n'en garde rien
+    void smoothedStrokeTail()
+    {
+        MainWindow w;
+        w.resize(1240, 800);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        CanvasWidget* canvas = w.newDocument(400, 200, false);
+        QTRY_VERIFY(canvas->width() > 100);
+        w.setTool(Tool::Brush);
+        img::BrushSettings& b = w.tools().activeBrush();
+        b.size = 8;
+        const auto alpha = [&](int x) { return int(canvas->session()->doc().activeLayer()->pixels.pixel(x, 100).a); };
+        const auto at = [&](double x) { return canvas->fromDoc({x, 100}).toPoint(); };
+        const auto stroke = [&] {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, at(40));
+            for (int x = 80; x <= 360; x += 40) {
+                QTest::qWait(20);
+                QTest::mouseMove(canvas, at(x));
+            }
+        };
+        // Sans lissage, l'arrondi seul attendait un point de plus : le trait touche maintenant le pointeur
+        b.smoothing = {.enabled = true, .amount = 0};
+        stroke();
+        QVERIFY(alpha(358) > 0);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+        QVERIFY(alpha(358) > 0);
+        canvas->session()->undo();
+        QCOMPARE(alpha(200), 0);
+        // « Rattraper en fin de trait » : la fin va jusqu'au pointeur
+        b.smoothing = {.enabled = true, .amount = 0.5f, .catchUpOnEnd = true};
+        stroke();
+        QVERIFY(alpha(358) > 0);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+        QVERIFY(alpha(358) > 0);
+        canvas->session()->undo();
+        // Sinon le pinceau reste en retard, et relâcher n'ajoute rien
+        b.smoothing = {.enabled = true, .amount = 0.5f, .catchUp = false};
+        stroke();
+        QCOMPARE(alpha(358), 0);
+        const auto row = [&] {
+            std::vector<int> v;
+            for (int x = 0; x < 400; ++x) v.push_back(alpha(x));
+            return v;
+        };
+        const std::vector<int> held = row();
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(360));
+        QVERIFY(row() == held);
+        canvas->session()->undo();
+        QCOMPARE(alpha(60), 0);
+    }
+
     void brushLeash()
     {
         QSettings().remove(QStringLiteral("prefs/showBrushLeash"));
@@ -44580,16 +44696,17 @@ private slots:
         {
             QTest::mouseMove(canvas, at(100, 80));
             auto* info = w.findChild<QLabel*>(QStringLiteral("infoAngle"));
-            QVERIFY(info && !info->parentWidget()->isHidden());
-            QCOMPARE(info->text(), QLocale().toString(std::atan2(10.0, 160.0) * 180 / M_PI, 'f', 1) + QStringLiteral("°"));
-            QCOMPARE(w.findChild<QLabel*>(QStringLiteral("infoLength"))->text(), QLocale().toString(std::hypot(160.0, 10.0), 'f', 2));
+            QVERIFY(info);
+            QTRY_VERIFY(!info->parentWidget()->isHidden());
+            QTRY_COMPARE(info->text(), QLocale().toString(std::atan2(10.0, 160.0) * 180 / M_PI, 'f', 1) + QStringLiteral("°"));
+            QTRY_COMPARE(w.findChild<QLabel*>(QStringLiteral("infoLength"))->text(), QLocale().toString(std::hypot(160.0, 10.0), 'f', 2));
             // Un angle à peine négatif, arrondi à zéro : « 0,0° », pas « -0,0° » (PhotoCraft #24077)
             {
                 const img::Document::RulerLine keep = *s->doc().ruler;
                 s->doc().ruler->y2 = s->doc().ruler->y1 + 0.1;
                 s->doc().ruler->x2 = s->doc().ruler->x1 + 200;
                 QTest::mouseMove(canvas, at(101, 80));
-                QCOMPARE(info->text(), QLocale().toString(0.0, 'f', 1) + QStringLiteral("°"));
+                QTRY_COMPARE(info->text(), QLocale().toString(0.0, 'f', 1) + QStringLiteral("°"));
                 *s->doc().ruler = keep;
                 QTest::mouseMove(canvas, at(100, 80));
             }

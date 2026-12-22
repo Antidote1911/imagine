@@ -758,6 +758,7 @@ grisées dans le logiciel ; les écarts connus avec Photoshop sont listés dans 
 - Lissage du trait (pourcentage, Mode Corde tendue, Rattrapage du trait, Rattrapage à la fin du trait, Ajuster pour le zoom) : le pinceau
   suit le pointeur avec un léger retard ; mettez-le à 0 % pour un tracé immédiat. Préférences › Curseurs peut montrer la corde
   entre les deux
+- Le contour de la pointe est le pointeur lui-même : il suit la souris sans retard ; quatre bras entourent les très petites pointes
 - Le curseur de taille des formes réserve la moitié de sa course aux tailles jusqu’à 100 px et atteint 5 000 px.
   Le Correcteur utilise par défaut la pression de la plume pour la taille et accepte un arrondi de 0 à 100 %.
 - Ouvrez le sélecteur de formes dans la barre d’options ou par clic droit dans l’image. Recherchez une forme ou un dossier.

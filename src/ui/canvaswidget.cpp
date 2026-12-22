@@ -329,7 +329,14 @@ CanvasWidget::CanvasWidget(Session* session, ToolState* tools, QWidget* parent)
             return;
         }
         const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
+        dropTail();
         showPaintChange(stroke_ ? stroke_->advanceTime(ms) : mixer_ ? mixer_->advanceTime(ms) : retouch_->advanceTime(ms));
+        if (smoother_) showTail();
+    });
+    hoverTimer_.setSingleShot(true);
+    connect(&hoverTimer_, &QTimer::timeout, this, [this] {
+        hoverClock_.start();
+        emit hoverChanged(toDoc(unrotate(hoverAt_)));
     });
     // Rattrapage du trait : le pointeur arrêté, le pinceau continue d'avancer avec le temps
     smoothTimer_.setInterval(16);
@@ -869,6 +876,7 @@ void CanvasWidget::paintEvent(QPaintEvent* e)
 
 void CanvasWidget::paintOverlay(QPainter& p, const QRect& exposed, const Frame& picture)
 {
+    syncBrushPointer(lastPos_); // un réglage, le zoom ou l'image sous le pointeur a pu changer
     if (!viewTransformed()) return paintOverlayUnrotated(p, exposed, picture);
     p.save();
     p.setTransform(viewRotation(), true);
@@ -1175,7 +1183,11 @@ void CanvasWidget::paintOverlayUnrotated(QPainter& p, const QRect& exposed, cons
         p.restore();
     }
     if (drag_ == Drag::BrushResize) paintBrushResize(p);
-    else if (hover_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) paintBrushCursor(p);
+    else if (hover_ && brushPointer_ && ringPainted_ && showsBrush() && drag_ != Drag::Pan && !spaceDown_) {
+        double diameter = 0;
+        const QPainterPath outline = brushCursorOutline(diameter);
+        paintBrushRing(p, outline, diameter, lastPos_);
+    }
     if (const std::optional<img::Symmetry> symmetry = tools_->symmetryTool() && !session_->transformingSymmetry() && !session_->symmetryHidden() ? activeSymmetry() : std::nullopt) {
         // Les axes de la symétrie, coupés au document, comme le tracé de symétrie de Photoshop
         p.save();
@@ -1478,25 +1490,17 @@ QRect CanvasWidget::brushCursorRect(QPointF pos) const
     return QRectF(pos.x() - r, pos.y() - r, 2 * r, 2 * r).toAlignedRect().adjusted(-3, -3, 3, 3);
 }
 
-void CanvasWidget::paintBrushCursor(QPainter& p)
+// Contour de la pointe, centré sur l'origine, en points d'écran
+QPainterPath CanvasWidget::brushCursorOutline(double& diameter)
 {
-    // La couleur de départ reste fixe pendant le trait, même quand on repeint sous le pointeur.
-    if (drag_ == Drag::None) {
-        const Checkerboard& checker = Checkerboard::current;
-        const auto gray = [](QColor c) { return 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue(); };
-        const double clear = checker.cell ? (gray(checker.light) + gray(checker.dark)) / 2 : 255;
-        const QPointF at = toDoc(lastPos_);
-        darkBrushCursor_ = img::darkBrushCursor(pyramid_, qFloor(at.x()), qFloor(at.y()), zoom_, clear);
-    }
     const img::BrushSettings& b = tools_->activeBrush();
     const bool block = tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Block;
     // Une pointe ronde lissée suit la largeur mesurée ; le Crayon et la Gomme en mode Crayon ou Pavé, leur taille
     const bool aliased = tools_->tool == Tool::Pencil || (tools_->tool == Tool::Eraser && tools_->eraserMode == EraserMode::Pencil);
     const bool ring = tools_->painting() && !block && !aliased && !b.square && !b.tip;
-    const double diameter = block ? 16.0 : std::max(2.0, (ring ? 2 * img::brushRingRadius(b.size, b.hardness, b.roundness >= 1 && b.angle == 0) : b.size) * zoom_);
+    diameter = block ? 16.0 : std::max(2.0, (ring ? 2 * img::brushRingRadius(b.size, b.hardness, b.roundness >= 1 && b.angle == 0) : b.size) * zoom_);
     const double radius = diameter / 2;
     QTransform place;
-    place.translate(lastPos_.x(), lastPos_.y());
     QPainterPath outline;
     if (tools_->painting() && !block && !b.square && b.tip) {
         // La géométrie locale ne change ni avec le zoom, ni avec l'angle ou la taille.
@@ -1521,6 +1525,32 @@ void CanvasWidget::paintBrushCursor(QPainter& p)
         outline.addEllipse(QPointF(), radius, ellipse ? std::max(0.5, radius * b.roundness) : radius);
         outline = place.map(outline);
     }
+    return outline;
+}
+
+// La couleur de départ reste fixe pendant le trait, même quand on repeint sous le pointeur.
+void CanvasWidget::updateBrushTone(QPointF pos)
+{
+    if (drag_ != Drag::None) return;
+    const Checkerboard& checker = Checkerboard::current;
+    const auto gray = [](QColor c) { return 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue(); };
+    const double clear = checker.cell ? (gray(checker.light) + gray(checker.dark)) / 2 : 255;
+    const QPointF at = toDoc(pos);
+    darkBrushCursor_ = img::darkBrushCursor(pyramid_, qFloor(at.x()), qFloor(at.y()), zoom_, clear);
+}
+
+int CanvasWidget::brushCursorMark() const
+{
+    const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
+                            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
+    if (tools_->tool != Tool::SelectionBrush && !quickMinus) return 0;
+    // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
+    return !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_) ? 2 : 1;
+}
+
+void CanvasWidget::paintBrushRing(QPainter& p, const QPainterPath& ring, double diameter, QPointF at) const
+{
+    const QPainterPath outline = ring.translated(at);
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(Qt::NoBrush);
@@ -1531,20 +1561,72 @@ void CanvasWidget::paintBrushCursor(QPainter& p)
     p.drawPath(outline);
     p.setPen(QPen(QColor(value, value, value), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.drawPath(outline);
-    const bool quickMinus = tools_->tool == Tool::QuickSelection && session_->doc().hasSelection() &&
-                            (mods_ & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier)) == Qt::AltModifier;
-    if (tools_->tool == Tool::SelectionBrush || quickMinus) {
-        // Le Pinceau de sélection garde toujours un signe au centre de l'anneau (PhotoCraft #20339).
-        const bool plus = !quickMinus && !selectionBrushSubtracts(*tools_, session_->doc(), mods_);
+    if (diameter < 3) { // très petite pointe : quatre bras la font voir (PhotoCraft #13602)
+        QPainterPath arms;
+        for (const QPointF d : {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)}) {
+            arms.moveTo(at + d * 4);
+            arms.lineTo(at + d * 8);
+        }
+        p.setPen(QPen(QColor(edge, edge, edge, 100), 3));
+        p.drawPath(arms);
+        p.setPen(QPen(QColor(value, value, value), 1));
+        p.drawPath(arms);
+    }
+    if (const int mark = brushCursorMark()) {
+        const bool plus = mark == 2;
         const double half = std::clamp(diameter / 4, 1.0, 4.0);
-        const QLineF lines[] = {{lastPos_ - QPointF(half, 0), lastPos_ + QPointF(half, 0)},
-                                {lastPos_ - QPointF(0, half), lastPos_ + QPointF(0, half)}};
+        const QLineF lines[] = {{at - QPointF(half, 0), at + QPointF(half, 0)},
+                                {at - QPointF(0, half), at + QPointF(0, half)}};
         p.setPen(QPen(QColor(0, 0, 0, 180), 3));
         p.drawLines(lines, plus ? 2 : 1);
         p.setPen(QPen(Qt::white, 1));
         p.drawLines(lines, plus ? 2 : 1);
     }
     p.restore();
+}
+
+// L'anneau est le curseur du système tant que sa taille le permet : il suit alors la souris sans attendre l'image
+// suivante. Au-delà, il est peint dans la vue et le curseur du système disparaît. Jamais les deux ensemble.
+void CanvasWidget::syncBrushPointer(QPointF pos)
+{
+    if (!brushPointer_) return;
+    if (drag_ == Drag::BrushResize) { // l'aperçu de la taille est peint à l'endroit de l'appui
+        if (cursor().shape() != Qt::BlankCursor) setCursor(Qt::BlankCursor);
+        ringKey_ = {};
+        return;
+    }
+    updateBrushTone(pos);
+    RingKey key;
+    key.outline = brushCursorOutline(key.diameter);
+    const QTransform view = viewRotation();
+    key.view = QTransform(view.m11(), view.m12(), view.m21(), view.m22(), 0, 0);
+    key.ratio = devicePixelRatioF();
+    key.dark = darkBrushCursor_;
+    key.mark = brushCursorMark();
+    if (ringKey_ == key) return;
+    const QRectF box = key.view.map(key.outline).boundingRect();
+    const int half = static_cast<int>(std::ceil(std::max({-box.left(), box.right(), -box.top(), box.bottom(), key.diameter < 3 ? 8.0 : 5.0}))) + 3;
+    ringPainted_ = (2 * half + 1) * key.ratio > kMaxRingCursor;
+    if (ringPainted_) {
+        if (cursor().shape() != Qt::BlankCursor) setCursor(Qt::BlankCursor);
+    } else {
+        QPixmap image(QSize(2 * half + 1, 2 * half + 1) * key.ratio);
+        image.setDevicePixelRatio(key.ratio);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        p.setTransform(key.view * QTransform::fromTranslate(half, half));
+        paintBrushRing(p, key.outline, key.diameter, {});
+        p.end();
+        setCursor(QCursor(image, half, half));
+    }
+    ringKey_ = std::move(key);
+}
+
+QPixmap CanvasWidget::brushPointer(QPoint* topLeft) const
+{
+    if (!brushPointer_ || ringPainted_ || !hover_ || cursor().shape() != Qt::BitmapCursor) return {};
+    if (topLeft) *topLeft = viewRotation().map(lastPos_).toPoint() - cursor().hotSpot();
+    return cursor().pixmap();
 }
 
 std::optional<QLineF> CanvasWidget::linePreview() const
@@ -1621,6 +1703,7 @@ bool CanvasWidget::showsBrush() const
 void CanvasWidget::updateBrushOutline(QPointF pos)
 {
     if (!showsBrush()) return;
+    syncBrushPointer(pos);
     // Incrustation de la source sur toute la vue : elle suit le pointeur
     if ((tools_->tool == Tool::CloneStamp || tools_->tool == Tool::Healing) && tools_->clone.overlay.show && tools_->clone.slot().source) {
         update();
@@ -1630,6 +1713,7 @@ void CanvasWidget::updateBrushOutline(QPointF pos)
         update();
         return;
     }
+    if (!ringPainted_) return; // le système déplace l'anneau
     update(brushCursorRect(lastPos_));
     update(brushCursorRect(pos));
 }
@@ -1764,6 +1848,7 @@ bool CanvasWidget::overOutline(QPointF docPos, Qt::KeyboardModifiers mods) const
 
 void CanvasWidget::updateCursorShape()
 {
+    brushPointer_ = false;
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
     const auto zoomCursor = [this](bool out) {
         setCursor(QCursor(icons::pixmap(out ? QStringLiteral("zoom-out") : QStringLiteral("zoom-in"), 22, Qt::white), 9, 9));
@@ -1829,7 +1914,11 @@ void CanvasWidget::updateCursorShape()
     else if (tools_->tool == Tool::SliceSelect) setCursor(Qt::ArrowCursor);
     else if (tools_->tool == Tool::Slice) setCursor(QCursor(icons::pixmap(QStringLiteral("slice"), 22, Qt::white), 4, 18));
     else if (tools_->tool == Tool::Gradient && drag_ == Drag::None) setCursor(liveCursor(lastPos_));
-    else setCursor(Qt::CrossCursor);
+    else if (showsBrush()) {
+        brushPointer_ = true;
+        ringKey_ = {};
+        syncBrushPointer(lastPos_);
+    } else setCursor(Qt::CrossCursor);
 }
 
 void CanvasWidget::endPatchDrag()
@@ -2450,6 +2539,7 @@ void CanvasWidget::pointerPress(QPointF pos, double pressure, Qt::MouseButton bu
     smoother_.reset();
     smoothTimer_.stop();
     strokeClock_.start();
+    stampOffset_.reset();
     {
         const QPointF d = toDoc(pos);
         smoothStart_ = {d.x(), d.y(), static_cast<float>(pressure), 0.0, pen_, pose_};
@@ -3719,6 +3809,7 @@ void CanvasWidget::finishPaint(bool commit)
 {
     diagnostics::record("paint.finish", session_, tools_);
     const auto endPaint = qScopeGuard([this] { diagnostics::record("paint.end", session_, tools_); });
+    dropTail();
     if (smoother_) {
         // Rattrapage à la fin du trait, et dernier arc
         std::vector<img::SmoothPoint> out;
@@ -3808,8 +3899,37 @@ img::Rect CanvasWidget::paintStep(float x, float y, float p, const img::PenPose&
     return changed;
 }
 
+void CanvasWidget::dropTail()
+{
+    if (!underTail_) return;
+    if (img::Plane* target = session_->paintTarget()) target->pixels = std::move(*underTail_);
+    underTail_.reset();
+    session_->notifyPixels(toQRect(std::exchange(tail_, {})));
+}
+
+void CanvasWidget::showTail()
+{
+    dropTail();
+    // La Densité, la Goutte d'eau et les autres retouches n'en montrent pas, comme dans PhotoCraft
+    if (!stroke_ || !smoother_ || mixer_ || retouch_ || art_ || heal_) return;
+    img::Plane* target = session_->paintTarget();
+    if (!target) return;
+    img::StrokeSmoother rest = *smoother_;
+    std::vector<img::SmoothPoint> out;
+    rest.finish(out);
+    if (out.empty()) return;
+    underTail_ = target->pixels;
+    img::BrushStroke copy = *stroke_;
+    for (const img::SmoothPoint& q : out) tail_ = tail_.united(copy.lineTo(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose));
+    tail_ = tail_.united(copy.finish());
+    if (tail_.empty()) underTail_.reset();
+    else session_->notifyPixels(toQRect(tail_));
+    tailClock_.start();
+}
+
 void CanvasWidget::paintSegment(float x, float y, float p, const img::PenPose& pose)
 {
+    dropTail();
     if (tape_) tape_->push_back({QPointF(x, y), p, pose});
     showPaintChange(paintStep(x, y, p, pose));
     const double ms = static_cast<double>(strokeClock_.nsecsElapsed()) / 1e6;
@@ -3841,9 +3961,24 @@ void CanvasWidget::paintThrough(const img::SmoothPoint& point)
     if (!strokeTimed()) p.time = 0;
     smoother_->push(p, out);
     for (const img::SmoothPoint& q : out) paintSegment(static_cast<float>(q.x), static_cast<float>(q.y), q.pressure, q.pose);
+    // Entre deux pas, la fin ne suit le pointeur qu'avec « Rattraper en fin de trait » : inutile de la refaire à 1000 Hz
+    if (!out.empty() || (cfg.catchUpOnEnd && (!tailClock_.isValid() || tailClock_.elapsed() >= 8))) showTail();
     // Le pointeur peut s'arrêter : le pinceau continue de le rattraper
     if (smoother_->waiting() && !smoothTimer_.isActive()) smoothTimer_.start();
     if (cfg.pulledString || smoother_->smoother().string()) update(); // la corde suit le pointeur
+}
+
+// Heure du mouvement dans le trait, en nanosecondes : celle où la souris a bougé. Plusieurs mouvements reçus d'un coup
+// après une image lente gardent ainsi leur écart, et le lissage fait autant de pas que s'il les avait suivis en direct.
+qint64 CanvasWidget::moveTime()
+{
+    const qint64 now = strokeClock_.nsecsElapsed();
+    if (!eventStamp_) return now;
+    const qint64 offset = now / 1'000'000 - static_cast<qint64>(eventStamp_);
+    stampOffset_ = std::min(stampOffset_.value_or(offset), offset);
+    const qint64 at = (static_cast<qint64>(eventStamp_) + *stampOffset_) * 1'000'000;
+    // Une horloge différente de la nôtre ne compte pas
+    return now - at > 250'000'000 ? now : std::clamp(at, std::min(moveNs_, now), now);
 }
 
 void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifiers mods)
@@ -3943,7 +4078,7 @@ void CanvasWidget::pointerMove(QPointF pos, double pressure, Qt::KeyboardModifie
     case Drag::Paint: {
         const QPointF d = constrainStroke(toDoc(pos), mods & Qt::ShiftModifier);
         strokeLast_ = d;
-        moveNs_ = strokeClock_.nsecsElapsed();
+        moveNs_ = moveTime();
         paintThrough({d.x(), d.y(), static_cast<float>(pressure), static_cast<double>(moveNs_) / 1e6, pen_, pose_});
         updateBrushOutline(pos);
         break;
@@ -7067,10 +7202,26 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent* e)
     e->accept();
 }
 
+// Une souris rapide envoie jusqu'à 1000 mouvements par seconde. Lire l'image pour le panneau Infos à chacun mettait le
+// trait en retard : au plus une lecture toutes les 30 ms, la dernière position toujours lue.
+void CanvasWidget::reportHover(QPointF pos)
+{
+    hoverAt_ = pos;
+    if (hoverTimer_.isActive()) return;
+    if (const qint64 since = hoverClock_.isValid() ? hoverClock_.elapsed() : kHoverMs; since < kHoverMs) {
+        hoverTimer_.start(static_cast<int>(kHoverMs - since));
+        return;
+    }
+    hoverClock_.start();
+    emit hoverChanged(toDoc(unrotate(hoverAt_)));
+}
+
 void CanvasWidget::mouseMoveEvent(QMouseEvent* e)
 {
+    eventStamp_ = e->timestamp();
     pointerMove(unrotate(e->position()), 1.0, e->modifiers());
-    emit hoverChanged(toDoc(unrotate(e->position())));
+    eventStamp_ = 0;
+    reportHover(e->position());
 }
 
 void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* e)
@@ -7222,8 +7373,10 @@ void CanvasWidget::tabletEvent(QTabletEvent* e)
         pointerPress(unrotate(e->position()), e->pressure(), e->button(), e->modifiers(), eraser);
         break;
     case QEvent::TabletMove:
+        eventStamp_ = e->timestamp();
         pointerMove(unrotate(e->position()), drag_ == Drag::Paint || magnetic_ ? e->pressure() : 1.0, e->modifiers());
-        emit hoverChanged(toDoc(unrotate(e->position())));
+        eventStamp_ = 0;
+        reportHover(e->position());
         break;
     case QEvent::TabletRelease:
         if (drag_ == Drag::Freeform) pathDrag(toDoc(unrotate(e->position())), e->modifiers());
@@ -7649,6 +7802,7 @@ void CanvasWidget::leaveEvent(QEvent*)
     hover_ = false;
     syncObjectFinder();
     updateHoverOutline();
+    hoverTimer_.stop();
     emit hoverChanged(std::nullopt);
     update();
 }

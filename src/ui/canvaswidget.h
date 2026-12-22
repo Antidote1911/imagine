@@ -382,6 +382,8 @@ private:
     QRectF editFrom_;
     void paintEditBox(QPainter& p);
 public:
+    // Image de l'anneau quand c'est le curseur du système, et sa place dans la vue ; vide sinon
+    QPixmap brushPointer(QPoint* topLeft = nullptr) const;
     // Dégradé dynamique (canvasgradient.cpp, PhotoCraft gradient_ui) : en mode Dégradé, un tracé pose un calque de
     // remplissage Dégradé ; le calque Dégradé choisi montre sa ligne (début, fin, arrêts de couleur, milieux), qui se
     // retouche sur l'image, et un tracé ailleurs le redessine
@@ -1075,7 +1077,33 @@ private:
     void updateCursorShape();
     void updateBrushOutline(QPointF pos);
     QRect brushCursorRect(QPointF pos) const;
-    void paintBrushCursor(QPainter& painter);
+    // Anneau de la pointe : curseur du système, ou peint dans la vue s'il est trop grand
+    struct RingKey {
+        QPainterPath outline;
+        QTransform view;
+        double diameter = 0, ratio = 0;
+        bool dark = false;
+        int mark = 0; // 1 : moins, 2 : plus
+        bool operator==(const RingKey&) const = default;
+    };
+    static constexpr double kMaxRingCursor = 256; // pixels d'écran : limite des curseurs de nombreuses cartes graphiques
+    QPainterPath brushCursorOutline(double& diameter);
+    void updateBrushTone(QPointF pos);
+    int brushCursorMark() const;
+    void paintBrushRing(QPainter& painter, const QPainterPath& ring, double diameter, QPointF at) const;
+    void syncBrushPointer(QPointF pos);
+    RingKey ringKey_;
+    bool brushPointer_ = false; // le pointeur est celui de la pointe
+    bool ringPainted_ = false;
+    // Position signalée aux panneaux, espacée
+    static constexpr qint64 kHoverMs = 30;
+    void reportHover(QPointF pos);
+    QTimer hoverTimer_;
+    QElapsedTimer hoverClock_;
+    QPointF hoverAt_;
+    quint64 eventStamp_ = 0;  // heure de l'évènement en cours, en millisecondes
+    std::optional<qint64> stampOffset_; // de cette heure à celle du trait (strokeClock_), en millisecondes
+    qint64 moveTime();
     bool darkBrushCursor_ = false;
     std::weak_ptr<const img::BrushTip> outlineTip_;
     QPainterPath tipOutline_; // en unités du rayon, avant rotation et retournements
@@ -1163,6 +1191,13 @@ private:
     QString zoomPressHint_;
     bool strokeErases_ = false;
     std::optional<img::BrushStroke> stroke_;
+    // Fin provisoire du trait lissé : le lissage et l'arrondi gardent le dernier morceau en attente ; il est peint sur une
+    // copie du trait, montré, et retiré avant la suite (PhotoCraft, LiveStroke::push)
+    void showTail();
+    void dropTail();
+    std::optional<img::TileBuffer> underTail_; // les pixels sans elle
+    img::Rect tail_;
+    QElapsedTimer tailClock_;
     std::function<void()> historyClick_; // Forme d'historique en Couleurs indexées ou Bitmap, Flux réduit : refait en entier un clic simple
     std::shared_ptr<const img::IndexedSource> indexedSource_; // Forme d'historique en Couleurs indexées : les entrées à garder
     // Lissage du trait (barre d'options) : le pinceau suit le pointeur avec retard ; le minuteur fait rattraper le
