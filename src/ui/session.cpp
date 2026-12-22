@@ -1840,6 +1840,7 @@ void Session::setStyleState(int i, std::optional<img::LayerStyle> style, img::Bl
     if (styled && (!l.style || l.style->items.empty())) emit firstLayerEffect(l.uid);
     if (l.background && (styled || blend != img::BlendMode::Normal || opacity < 100 || fill < 100 || (advanced && !advanced->isDefault())))
         unlockBackground(l); // l'arrière-plan devient « Calque 0 » (Photoshop)
+    if (!styled && l.style && !l.style->items.empty()) img::dropPsdStyle(l);
     l.style = styled ? std::make_shared<const img::LayerStyle>(std::move(*style)) : nullptr;
     if (!l.background) {
         l.blend = blend;

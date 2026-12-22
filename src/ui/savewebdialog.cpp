@@ -953,6 +953,7 @@ WebEncoded encodeWebImage(QImage image, const img::web::Settings& s, const img::
             uchar* d = e.look.scanLine(static_cast<int>(i / static_cast<size_t>(w))) + (i % static_cast<size_t>(w)) * 4;
             std::copy(c, c + 4, d);
         }
+        if (xmp.isEmpty()) extras.dpi = 0; // la résolution accompagne les métadonnées (PhotoCraft)
         extras.icc = s.embedIcc && embedded ? embedded->bytes() : std::vector<uint8_t>{};
         e.bytes = bytesOf(img::web::encodePng(w, h, k, data, s.interlaced, extras));
         break;

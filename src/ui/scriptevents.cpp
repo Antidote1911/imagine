@@ -103,7 +103,6 @@ ScriptEventsDialog::ScriptEventsDialog(QWidget* parent, const std::vector<img::A
     event_ = new QComboBox;
     event_->setObjectName(QStringLiteral("scriptEvent"));
     for (const auto& [id, label] : scriptEventList()) event_->addItem(label, id);
-    event_->setCurrentIndex(2); // Ouvrir un document, comme PhotoCraft
     form->addRow(tr("Événement d'Imagine :"), event_);
     useScript_ = new QRadioButton(tr("Script :"));
     useScript_->setObjectName(QStringLiteral("scriptEventUseScript"));

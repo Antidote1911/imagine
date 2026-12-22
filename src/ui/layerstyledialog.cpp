@@ -7,6 +7,7 @@
 #include "blendcombo.h"
 #include "gradienteditor.h"
 #include "gradientpicker.h"
+#include "imagepick.h"
 #include "patternpicker.h"
 #include "stylepicker.h"
 
@@ -691,6 +692,27 @@ void LayerStyleDialog::loadPage()
     loading_ = true;
     for (const auto& f : loaders_) f();
     loading_ = false;
+    if (patternShown_) patternShown_(showsPattern());
+}
+
+void LayerStyleDialog::attachPatternDrag(std::function<bool()> allowed, std::function<void(bool)> shown)
+{
+    patternShown_ = std::move(shown);
+    const auto phase = [this] { return QPointF(current()->phaseX, current()->phaseY); };
+    const auto held = std::make_shared<std::pair<QPointF, QPointF>>(); // phase et pointeur au départ
+    const auto ready = [this, allowed = std::move(allowed)] {
+        return showsPattern() && shown_.index >= 0 && shown_.index < static_cast<int>(state_.style.items.size()) && allowed();
+    };
+    imagepick::attachDrag(this, {ready, [=](QPointF at, Qt::KeyboardModifiers) { *held = {phase(), at}; },
+                                 [=, this](QPointF at) {
+                                     if (!ready()) return;
+                                     const QPointF p = held->first + (at - held->second);
+                                     if (p == phase()) return;
+                                     current()->phaseX = static_cast<float>(p.x());
+                                     current()->phaseY = static_cast<float>(p.y());
+                                     changed();
+                                 },
+                                 nullptr});
 }
 
 void LayerStyleDialog::updateSwatch()

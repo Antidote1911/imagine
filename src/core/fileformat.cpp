@@ -1167,6 +1167,15 @@ std::vector<uint8_t> encodeDocument(const Document& doc, std::span<const uint8_t
         w.u8(static_cast<uint8_t>(f.copyrightStatus));
         w.endChunk(c);
     }
+    if (doc.gps != GpsRows{}) { // une ancienne version ignore le bloc
+        c = w.beginChunk("GPSD");
+        w.u32(static_cast<uint32_t>(doc.gps.size()));
+        for (const std::string& t : doc.gps) {
+            w.u32(static_cast<uint32_t>(t.size()));
+            w.bytes(t.data(), t.size());
+        }
+        w.endChunk(c);
+    }
     if (!doc.textMetadata.empty()) {
         c = w.beginChunk("META");
         w.u32(static_cast<uint32_t>(doc.textMetadata.size()));
@@ -1243,6 +1252,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     std::shared_ptr<psd::DocumentData> psdData;
     Document::FileInfo info;
     TextMetadata textMetadata;
+    GpsRows gps;
     int sourceJpegQuality = 0;
     std::vector<NamedPath> paths;
     int activePathRead = -1;
@@ -1977,6 +1987,16 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
                 if (bytes) t->assign(reinterpret_cast<const char*>(bytes), len);
             }
             f.copyrightStatus = std::min<int>(c.u8(), 2);
+        } else if (is("GPSD")) {
+            GpsRows rows;
+            const uint32_t n = c.u32();
+            for (uint32_t i = 0; i < n && i < rows.size() && c.ok(); ++i) {
+                const uint32_t length = c.u32();
+                const uint8_t* bytes = length <= 4096 ? c.take(length) : nullptr;
+                if (!bytes) break;
+                rows[i].assign(reinterpret_cast<const char*>(bytes), length);
+            }
+            gps = rows;
         } else if (is("META")) {
             const uint32_t n = c.u32();
             if (!c.ok() || n > c.left() / 8) return fail(img::translate("core", "Le fichier est endommagé (informations illisibles)."));
@@ -2048,6 +2068,7 @@ bool decodeDocument(const uint8_t* data, size_t size, Document& doc, std::string
     doc.psd = std::move(psdData);
     doc.info = std::move(info);
     doc.textMetadata = std::move(textMetadata);
+    doc.gps = std::move(gps);
     doc.sourceJpegQuality = sourceJpegQuality;
     doc.countGroups = std::move(counts);
     doc.notes = std::move(notes);

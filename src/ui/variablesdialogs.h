@@ -6,6 +6,7 @@
 #include "core/variables.h"
 
 #include <QDialog>
+#include <QMap>
 #include <QStringList>
 
 #include <functional>
@@ -17,6 +18,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QLabel;
 class QRadioButton;
 class QStackedWidget;
 class QTreeWidget;
@@ -64,6 +66,8 @@ private:
     void fillValues();
     img::VariableDef* defOf(img::VarKind kind);
     QString freshName() const;
+    bool eventFilter(QObject* o, QEvent* e) override;
+    void describe(const QString& text, int method = -1); // cadre Description de la page Définir ; vide : le texte général
 
     Session* session_;
     std::function<bool(int)> apply_;
@@ -85,6 +89,8 @@ private:
     QButtonGroup* align_ = nullptr;
     QCheckBox* clip_ = nullptr;
     QWidget* pixelOptions_ = nullptr;
+    QLabel *help_ = nullptr, *helpPicture_ = nullptr;
+    QMap<QObject*, QString> helps_; // texte montré au survol
     // Ensembles de données
     QComboBox* setCombo_ = nullptr;
     QLineEdit* setName_ = nullptr;

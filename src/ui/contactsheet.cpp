@@ -1,9 +1,11 @@
 #include "contactsheet.h"
 
+#include "core/colormanage.h"
 #include "core/colormode.h"
 
 #include "core/document.h"
 #include "core/geometry.h"
+#include "core/smartobject.h"
 #include "core/textlayer.h"
 #include "textrender.h"
 
@@ -275,7 +277,7 @@ std::pair<double, double> ContactSheetLayout::cell(int k) const
 {
     const int c = acrossFirst ? k % columns : k / rows;
     const int r = acrossFirst ? k / columns : k % rows;
-    return {hs + c * (cellW + hs), vs + r * (cellH + vs)};
+    return {c * cellW + hs, r * cellH + vs};
 }
 
 ContactSheetLayout contactSheetLayout(const ContactSheetSettings& s)
@@ -289,18 +291,51 @@ ContactSheetLayout contactSheetLayout(const ContactSheetSettings& s)
     l.columns = std::clamp(s.columns, 1, 100);
     l.rows = std::clamp(s.rows, 1, 100);
     l.acrossFirst = s.acrossFirst;
-    const double gap = std::max(std::min(l.width, l.height) * 0.014, 2.0);
-    l.hs = s.autoSpacing ? gap : std::max(0.0, px.toPixels(s.horizontal));
-    l.vs = s.autoSpacing ? gap : std::max(0.0, px.toPixels(s.vertical));
-    l.captionH = s.caption ? std::clamp(s.fontSize, 4.0, 72.0) * res / 72.0 * 1.5 : 0.0;
-    l.cellW = std::max((l.width - (l.columns + 1) * l.hs) / l.columns, 1.0);
-    l.cellH = std::max((l.height - (l.rows + 1) * l.vs) / l.rows, 1.0);
-    l.boxH = std::max(l.cellH - l.captionH, 1.0);
+    l.captionH = s.caption ? std::clamp(s.fontSize, 4.0, 72.0) * res / 72.0 * 1.1 : 0.0;
+    // Une case est ramenée à un nombre entier de points quand la dernière ne se décale pas trop
+    const auto cell = [&](double length, int n, double below) {
+        const double pt = res / 72, exact = length / n, whole = std::floor(exact / pt + 1e-6) * pt;
+        return std::max((n - 1) * (exact - whole) < (whole - below) / 2 ? whole : exact, 1.0);
+    };
+    l.cellW = cell(l.width, l.columns, 0);
+    l.cellH = cell(l.height, l.rows, l.captionH);
+    // La moitié de l'espacement de chaque côté, ou 1 % du petit côté de la case ; il reste un pixel au-dessus de la légende
+    const auto inset = [&](double spacing, double side, double below) {
+        const double v = s.autoSpacing ? std::min(l.cellW, l.cellH) * 0.01 : px.toPixels(spacing) / 2;
+        return std::clamp(v, 0.0, std::max((side - below - 1) / 2, 0.0));
+    };
+    l.hs = inset(s.horizontal, l.cellW, 0);
+    l.vs = inset(s.vertical, l.cellH, l.captionH);
+    l.boxW = std::max(l.cellW - 2 * l.hs, 1.0);
+    l.boxH = std::max(l.cellH - 2 * l.vs - l.captionH, 1.0);
     l.perPage = l.columns * l.rows;
     return l;
 }
 
 // ---------------------------------------------------------------- pages
+
+namespace {
+
+// L'image aplatie de d, convertie de son profil (celui de travail sans profil) dans les couleurs de la planche (PhotoCraft #13703)
+img::TileBuffer sheetPixels(img::Document& d, const img::DocumentColor& to)
+{
+    const auto host = to.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(to);
+    const img::ColorMode m = d.color.format.mode;
+    const std::string background = QObject::tr("Arrière-plan").toStdString();
+    if (m == img::ColorMode::Rgb || m == img::ColorMode::Grayscale || m == img::ColorMode::Cmyk || m == img::ColorMode::Lab) {
+        // Un seul calque avant de convertir : les fusions se font dans les couleurs du fichier
+        img::Document flat(d.width(), d.height());
+        flat.color = d.color;
+        flat.layer(flat.addLayer("")).pixels = img::flattenedFor(d, d.color.format.plainRgb8() ? nullptr : std::make_shared<const img::DocumentColor>(d.color));
+        d = std::move(flat);
+    }
+    if (d.color.format.sample == img::SampleType::F32) img::convertDepth(d, img::SampleType::U16, false, background, background);
+    const img::IccProfilePtr from = img::documentProfile(d.color), profile = img::documentProfile(to);
+    if (profile && (d.color.format.mode != to.format.mode || !img::sameColors(from, profile))) img::convertToProfile(d, profile, {});
+    return img::flattenedFor(d, host);
+}
+
+} // namespace
 
 std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSource>& sources, const ContactSheetSettings& s, QStringList* errors)
 {
@@ -319,6 +354,11 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
             page.addLayer(QObject::tr("Arrière-plan").toStdString());
             page.layer(0).pixels.fillRect(page.bounds(), {255, 255, 255, 255});
             page.layer(0).background = true;
+            // Mode et profondeur de la boîte, dès la page vide
+            const img::ColorMode modes[] = {img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
+            const std::string background = QObject::tr("Arrière-plan").toStdString();
+            if (const img::ColorMode m = modes[std::clamp(s.mode, 0, 3)]; m != img::ColorMode::Rgb) img::convertMode(page, m, false, background);
+            if (s.depth == 16) img::convertDepth(page, img::SampleType::U16, false, background, QObject::tr("Fusionné").toStdString());
             const size_t last = std::min(group.size(), first + static_cast<size_t>(l.perPage));
             for (size_t i = first; i < last; ++i) {
                 const ContactSheetSource& src = *group[i];
@@ -328,29 +368,47 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
                     continue;
                 }
                 const auto [x0, y0] = l.cell(static_cast<int>(i - first));
-                const auto fit = [&](double w, double h) { return std::min(l.cellW / w, l.boxH / h); };
+                const auto fit = [&](double w, double h) { return std::min(l.boxW / w, l.boxH / h); };
                 // Faire pivoter pour un meilleur ajustement : un quart de tour s'il agrandit la vignette
                 if (s.rotate && fit(d.height(), d.width()) > fit(d.width(), d.height()) * 1.001) img::turnDocument(d, img::Turn::Rotate90Cw);
                 const double k = fit(d.width(), d.height());
-                const int tw = std::max(1, static_cast<int>(std::lround(d.width() * k)));
-                const int th = std::max(1, static_cast<int>(std::lround(d.height() * k)));
+                const int tw = std::max(1, static_cast<int>(std::min(std::round(d.width() * k), std::floor(l.boxW))));
+                const int th = std::max(1, static_cast<int>(std::min(std::round(d.height() * k), std::floor(l.boxH))));
                 img::resizeDocument(d, tw, th, img::Resample::Bicubic);
-                std::vector<uint8_t> px(static_cast<size_t>(tw) * th * 4);
-                d.composite(d.bounds(), px.data(), static_cast<std::ptrdiff_t>(tw) * 4);
-                const int ox = static_cast<int>(std::lround(x0 + (l.cellW - tw) / 2.0));
+                const int ox = static_cast<int>(std::lround(x0 + (l.boxW - tw) / 2.0));
                 const int oy = static_cast<int>(std::lround(y0 + (l.boxH - th) / 2.0));
                 const int li = page.addLayer(src.stem.toStdString());
-                page.layer(li).pixels.writeRect({ox, oy, tw, th}, px.data(), static_cast<std::ptrdiff_t>(tw) * 4);
+                img::Layer& image = page.layer(li);
+                image.pixels = sheetPixels(d, page.color);
+                image.x = ox;
+                image.y = oy;
+                if (!s.flatten) { // sans aplatir, un masque noir hors de la case de l'image (PhotoCraft #13701)
+                    const int mx = static_cast<int>(std::floor(x0)), my = static_cast<int>(std::floor(y0));
+                    const int right = static_cast<int>(std::ceil(x0 + l.cellW)), bottom = static_cast<int>(std::ceil(y0 + l.boxH));
+                    img::LayerMask mask(0);
+                    mask.pixels.fillRect(img::Rect{mx, my, right - mx, bottom - my}.intersected(page.bounds()), {255, 255, 255, 255});
+                    image.mask = std::move(mask);
+                }
                 if (s.caption) {
                     // La légende : un calque de texte centré sous la vignette
                     img::TextContent t;
-                    t.text = src.stem.toStdString();
+                    t.text = src.name.toStdString();
                     t.family = s.font.toStdString();
                     t.style = s.fontStyle.toStdString();
                     t.size = static_cast<float>(std::clamp(s.fontSize, 4.0, 72.0) * s.resolution / 72.0);
                     t.align = img::TextContent::Align::Center;
-                    t.m = {1, 0, 0, 1, x0 + l.cellW / 2.0, y0 + l.boxH + l.captionH * 0.72};
-                    const int ti = page.addLayer(t.layerName());
+                    t.m = {1, 0, 0, 1, x0 + l.boxW / 2.0, y0 + l.boxH + l.captionH * 0.72};
+                    // À 12 points, un nom qui tient sur une ligne est un texte de paragraphe sous la vignette (PhotoCraft #13700)
+                    if (s.fontSize == 12) {
+                        img::TextContent p = t;
+                        p.box = true;
+                        p.boxW = l.boxW;
+                        p.boxH = 16 * s.resolution / 72;
+                        p.m = {1, 0, 0, 1, x0, y0 + l.boxH};
+                        const auto shown = layoutText(p);
+                        if (shown->lines.size() == 1 && shown->shownLines == 1 && shown->bounds.width() <= l.boxW) t = std::move(p);
+                    }
+                    const int ti = page.addLayer(src.name.toStdString());
                     page.layer(ti).text = std::make_shared<const img::TextContent>(t);
                     renderTextLayer(page.layer(ti));
                 }
@@ -360,11 +418,6 @@ std::vector<img::Document> makeContactSheets(const std::vector<ContactSheetSourc
                 page.flatten(QObject::tr("Planche contact II").toStdString());
                 page.layer(0).background = false;
             }
-            // Mode et profondeur de la boîte (PhotoCraft crée la page dans ce mode) : la page faite en RVB 8 bits est convertie
-            const img::ColorMode modes[] = {img::ColorMode::Grayscale, img::ColorMode::Rgb, img::ColorMode::Cmyk, img::ColorMode::Lab};
-            const std::string background = QObject::tr("Arrière-plan").toStdString();
-            if (const img::ColorMode m = modes[std::clamp(s.mode, 0, 3)]; m != img::ColorMode::Rgb) img::convertMode(page, m, false, background);
-            if (s.depth == 16) img::convertDepth(page, img::SampleType::U16, false, background, QObject::tr("Fusionné").toStdString());
             pages.push_back(std::move(page));
         }
     }

@@ -121,6 +121,8 @@ bool write(const img::Document& doc, QImage image, const QString& path, const QS
             profile = nullptr;
             settings.raster.tgaBits = options.tgaBits;
         }
+        image.setDotsPerMeterX(static_cast<int>(std::lround(doc.resolution / 0.0254))); // la résolution du document reste (PhotoCraft #10105)
+        image.setDotsPerMeterY(image.dotsPerMeterX());
         bytes = imageio::writeImage(image, profile, format, settings, why);
     }
     QSaveFile out(path);

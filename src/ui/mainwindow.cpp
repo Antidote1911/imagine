@@ -220,6 +220,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStatusBar>
+#include <QSvgRenderer>
 #include <span>
 #include <QTabWidget>
 
@@ -3665,7 +3666,7 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
         for (int i = 0; i < tabs_->count(); ++i)
             if (auto* c = canvasAt(i)) {
                 const img::Document copy = c->session()->doc();
-                sources.push_back({c->session()->title(), QString(), [copy](img::Document& d) {
+                sources.push_back({c->session()->title(), c->session()->title(), QString(), [copy](img::Document& d) {
                                        d = copy;
                                        return true;
                                    }});
@@ -3674,7 +3675,7 @@ int MainWindow::contactSheet(const ContactSheetSettings& st)
         const QStringList files = st.source == 1 ? (st.folder.isEmpty() ? QStringList() : processorFolderFiles(st.folder, st.subfolders)) : st.files;
         for (const QString& path : files) {
             const QFileInfo f(path);
-            sources.push_back({f.completeBaseName(), f.absolutePath(), [this, path](img::Document& d) { return readDocument(path, d); }});
+            sources.push_back({f.fileName(), f.completeBaseName(), f.absolutePath(), [this, path](img::Document& d) { return readDocument(path, d); }});
         }
     }
     QStringList errors;
@@ -4822,6 +4823,14 @@ void MainWindow::openLayerStyle(std::optional<img::FxKind> page)
         s->setStyleState(i, st.style, st.blend, st.opacity, st.fill, st.light, st.advanced, &original);
     };
     LayerStyleDialog dlg(this, start, page, apply, l.group);
+    // Incrustation de motif, avec l'outil Main : un glisser sur l'image déplace le motif
+    const auto hand = [this] { return tools_.tool == Tool::Hand; };
+    const QString hint = tr("Cliquez et faites glisser pour repositionner le motif.");
+    dlg.attachPatternDrag(hand, [this, hand, hint](bool pattern) {
+        if (pattern && hand()) statusBar()->showMessage(hint);
+        else if (statusBar()->currentMessage() == hint) statusBar()->clearMessage();
+    });
+    const auto clearHint = qScopeGuard([this, hint] { if (statusBar()->currentMessage() == hint) statusBar()->clearMessage(); });
     if (page) dlg.showEffect(*page, true);
     const bool accepted = dlg.exec() == QDialog::Accepted;
     const auto& end = dlg.state();
@@ -6044,15 +6053,49 @@ void MainWindow::exportDataSets()
                                  .arg(QString::fromStdString(clash.first), QString::fromStdString(clash.second)));
         return;
     }
-    const img::ImageLoader load = dataSetLoader(s);
-    QApplication::setOverrideCursor(Qt::WaitCursor);
+    bool missing = false; // le dernier échec vient d'une image de remplacement introuvable
+    const img::ImageLoader load = [&missing, read = dataSetLoader(s)](const std::string& path) {
+        img::LoadedImage image = read(path);
+        missing = missing || image.missing;
+        return image;
+    };
+    QProgressDialog progress(this);
+    progress.setObjectName(QStringLiteral("dataSetsProgress"));
+    progress.setWindowTitle(tr("Exporter les ensembles de données"));
+    progress.setCancelButtonText(tr("Annuler"));
+    progress.setRange(0, static_cast<int>(names.size()));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
     QString failure;
+    QStringList skipped;
     int written = 0;
+    bool stopped = false;
     for (size_t i = 0; i < names.size() && failure.isEmpty(); ++i) {
+        // Annuler arrête entre deux ensembles : les fichiers déjà écrits restent, aucun n'est écrit à moitié (PhotoCraft #26698)
+        progress.setLabelText(tr("Exportation de l'ensemble de données %1 sur %2 : %3").arg(i + 1).arg(names.size()).arg(QString::fromStdString(vars.dataSets[i].name)));
+        progress.setValue(static_cast<int>(i));
+        QApplication::processEvents();
+        if (progress.wasCanceled()) {
+            stopped = true;
+            break;
+        }
+        missing = false;
         // Chaque ensemble appliqué au document le temps de l'écrire, puis retiré : le document ne change pas
         QString error;
         if (!s->previewDataSet(static_cast<int>(i), load, error)) {
-            failure = error.isEmpty() ? tr("L'ensemble de données « %1 » n'a pas pu être appliqué.").arg(QString::fromStdString(vars.dataSets[i].name)) : error;
+            const QString set = QString::fromStdString(vars.dataSets[i].name);
+            // Image introuvable avant le dernier ensemble : passer au suivant, ou s'arrêter là (PhotoCraft #13767)
+            if (missing && i + 1 < names.size()) {
+                if (QMessageBox::question(this, tr("Exporter les ensembles de données"),
+                                          tr("L'ensemble de données « %1 » n'a pas pu être appliqué : une image de remplacement est introuvable. Continuer avec l'ensemble suivant ?").arg(set),
+                                          QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes) {
+                    skipped << set;
+                    continue;
+                }
+                stopped = true;
+                break;
+            }
+            failure = error.isEmpty() ? tr("L'ensemble de données « %1 » n'a pas pu être appliqué.").arg(set) : error;
             break;
         }
         std::string why;
@@ -6060,15 +6103,17 @@ void MainWindow::exportDataSets()
         s->endDataSetPreview();
         const QString path = QDir(d.folder()).filePath(QString::fromStdString(names[i]));
         QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile out(path);
-        if (bytes.empty() || !out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size())) {
+        QSaveFile out(path);
+        if (bytes.empty() || !out.open(QIODevice::WriteOnly) || out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size()) || !out.commit()) {
             failure = tr("« %1 » n'a pas pu être écrit%2").arg(QDir::toNativeSeparators(path), why.empty() ? QStringLiteral(".") : QStringLiteral(" : %1.").arg(QString::fromStdString(why)));
             break;
         }
         ++written;
     }
-    QApplication::restoreOverrideCursor();
+    progress.reset();
     if (!failure.isEmpty()) QMessageBox::warning(this, tr("Exporter les ensembles de données"), failure);
+    else if (stopped) statusBar()->showMessage(tr("Exportation arrêtée : %n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
+    else if (!skipped.isEmpty()) statusBar()->showMessage(tr("%n fichier(s) écrit(s) ; ensembles ignorés : %1", nullptr, written).arg(skipped.join(QStringLiteral(", "))), 8000);
     else statusBar()->showMessage(tr("%n fichier(s) écrit(s) dans %1", nullptr, written).arg(QDir::toNativeSeparators(d.folder())), 8000);
 }
 
@@ -6136,6 +6181,7 @@ bool MainWindow::readDocument(const QString& path, img::Document& doc, const QSt
         if (!imageio::read(path, format.toLatin1(), doc, error, &image, &notes)) return refuse(error);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
         if (!doc.psd) doc.info = fileInfoFromFile(path, image);
+        doc.gps = gpsFromFile(path);
     }
     return true;
 }
@@ -6239,6 +6285,11 @@ static const QMap<QString, QString> presetPanels{
 
 bool MainWindow::openPresetFile(const QString& path, const QString& panel)
 {
+    // Un dossier, un tube ou un périphérique ne se lit pas comme un préréglage (PhotoCraft)
+    if (const QFileInfo info(path); info.exists() && !info.isFile()) {
+        QMessageBox::warning(this, tr("Importation impossible"), tr("« %1 » n'est pas un fichier ordinaire.").arg(info.fileName()));
+        return false;
+    }
     QString error;
     QStringList notes;
     QString firstBrush;
@@ -6310,6 +6361,7 @@ bool MainWindow::openFile(const QString& path, const QString& format)
             return false;
         }
         doc.info = fileInfoFromFile(path, {});
+        doc.gps = gpsFromFile(path);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.join(QLatin1Char(' ')), 10000);
     } else {
         file.close();
@@ -6383,7 +6435,8 @@ void MainWindow::newDialog()
     auto* canvas = addCanvas(session);
     if (canvas->viewStretch() != 1.) canvas->fitToWindow();
     updateActions();
-    if (scriptDepth_ == 0) fireScriptEvent(QStringLiteral("newDocument")); // pas pour un document créé par un script (PhotoCraft #26532)
+    // Un document créé par une action ou un script ne lance pas l'événement (PhotoCraft #26532)
+    if (scriptDepth_ == 0 && (!actionsPanel_ || !actionsPanel_->playing())) fireScriptEvent(QStringLiteral("newDocument"));
 }
 
 void MainWindow::openDialog()
@@ -6587,6 +6640,7 @@ bool MainWindow::quickExportPng(CanvasWidget* canvas, QString path, bool layer)
     }
     // Préférences › Exportation : format, qualité, métadonnées, espace colorimétrique, emplacement
     ExportEncoding e;
+    e.dpi = s->doc().resolution;
     e.format = layer ? QStringLiteral("png") : prefs_.quickSuffix();
     e.layer = layer;
     e.profile = imageio::shownProfile(s->doc());
@@ -6975,6 +7029,41 @@ static ExactClip& exactClip()
     static ExactClip clip;
     return clip;
 }
+// Dessin SVG du presse-papiers, quand il n'y a pas d'image : le format natif, sinon un texte qui commence par « < »
+// (PhotoCraft #21018), dans la limite de 16 Mio ; un pixel par unité
+constexpr qsizetype kMaxClipboardSvg = 16 * 1024 * 1024;
+static QByteArray clipboardSvgText(const QMimeData* data)
+{
+    if (!data || !data->hasText()) return {};
+    QByteArray text = data->text().toUtf8();
+    if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
+    text = text.trimmed();
+    return text.size() <= kMaxClipboardSvg && text.startsWith('<') && text.contains("<svg") ? text : QByteArray();
+}
+static bool clipboardHasImage(const QMimeData* data)
+{
+    return data && (data->hasImage() || data->hasFormat(QStringLiteral("image/svg+xml")) || !clipboardSvgText(data).isEmpty());
+}
+static QImage clipboardImage(const QMimeData* data)
+{
+    if (!data) return {};
+    if (data->hasImage())
+        if (const QImage image = QApplication::clipboard()->image(); !image.isNull()) return image;
+    const auto drawn = [](const QByteArray& svg) -> QImage {
+        QSvgRenderer renderer;
+        if (svg.isEmpty() || svg.size() > kMaxClipboardSvg || !renderer.load(svg)) return {};
+        const QSize size = renderer.defaultSize();
+        if (size.width() < 1 || size.height() < 1 || size.width() > 30000 || size.height() > 30000 || qint64(size.width()) * size.height() > 300'000'000) return {};
+        QImage image(size, QImage::Format_RGBA8888_Premultiplied);
+        if (image.isNull()) return {};
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        renderer.render(&p);
+        return image;
+    };
+    const QImage native = drawn(data->data(QStringLiteral("image/svg+xml")));
+    return native.isNull() ? drawn(clipboardSvgText(data)) : native; // un SVG natif illisible laisse la place au texte
+}
 static QByteArray clipTag() { return QByteArray::number(QCoreApplication::applicationPid()) + '-' + QByteArray::number(exactClip().id); }
 
 void MainWindow::copy(bool merged)
@@ -7003,7 +7092,7 @@ void MainWindow::copy(bool merged)
 bool MainWindow::pasteAsDocument()
 {
     const QMimeData* data = QApplication::clipboard()->mimeData();
-    const QImage image = data && data->hasImage() ? QApplication::clipboard()->image() : QImage();
+    const QImage image = clipboardImage(data);
     if (image.isNull()) return false;
     img::Document doc = Session::documentFromImage(image);
     doc.light = newDocumentLight();
@@ -7048,9 +7137,9 @@ void MainWindow::paste(bool inPlace, int into)
         else if (!subs.empty()) statusBar()->showMessage(tr("Le tracé du calque actif est verrouillé ou masqué."), 4000);
         return;
     }
-    const QImage image = QApplication::clipboard()->image();
-    if (image.isNull()) return;
     const QMimeData* data = QApplication::clipboard()->mimeData();
+    const QImage image = clipboardImage(data);
+    if (image.isNull()) return;
     const QList<QByteArray> origin = data ? data->data(QLatin1String(kOriginMime)).split(' ') : QList<QByteArray>();
     const bool own = origin.size() == 3 && origin[2] == clipTag();
     Session::PastePlacement placement;
@@ -11641,7 +11730,7 @@ void MainWindow::updateActions()
     for (const char* id : {"edit.cut", "edit.copy", "edit.copyMerged", "edit.clear"}) commands_[QLatin1String(id)]->setEnabled(selected);
     if (!chosenComponents(currentCanvas(), tools_.tool).empty()) commands_[QStringLiteral("edit.copy")]->setEnabled(true);
     if (s && tools_.tool == Tool::Note && s->selectedNote() >= 0) commands_[QStringLiteral("edit.clear")]->setEnabled(true);
-    const bool clip = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasImage();
+    const bool clip = s && clipboardHasImage(QApplication::clipboard()->mimeData());
     const bool parts = s && QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->hasFormat(QLatin1String(kPathMime));
     commands_[QStringLiteral("view.show.guides")]->setChecked(canvasGuides_ || (artboardGuides_ && !canvasGuidesOnly())); // selon ce qui se voit
     commands_[QStringLiteral("edit.paste")]->setEnabled(clip || parts);
@@ -13017,16 +13106,21 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     const auto closeQuietly = [this](CanvasWidget* c) {
         if (const int i = area_->indexOf(c); i >= 0) area_->removeDocument(i);
     };
+    // Le numéro de série suit le rang de la source : un fichier lu mais illisible donne le sien au suivant, un fichier absent ou
+    // un échec pendant l'action garde le sien (PhotoCraft #14875)
     int serial = st.startSerial, done = 0, written = 0;
+    QHash<QString, QString> made; // fichiers écrits par ce traitement → leur source
     for (size_t at = 0; at < items.size(); ++at) {
         Item& item = items[at];
         if (stopped) break;
         CanvasWidget* c = item.canvas;
         current = item.path.isEmpty() && c ? c->session()->title() : QFileInfo(item.path).fileName();
+        const int number = serial++;
         if (!c) {
             img::Document doc;
             QString why;
             if (!readDocument(item.path, doc, {}, &why)) {
+                if (QFile f(item.path); f.open(QIODevice::ReadOnly) && f.size() > 0) --serial;
                 fail(why);
                 continue;
             }
@@ -13049,14 +13143,20 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
             else if (!writeFile(c, path, false, &why)) fail(why);
             else closeQuietly(c);
         } else if (st.destination == BatchSettings::Destination::Folder) {
-            const QString out = outputPath(item, c->session()->title(), serial++);
+            const QString out = outputPath(item, c->session()->title(), number);
             QString why;
             // Un fichier en échec décale les numéros : le nom est revu juste avant l'écriture
+            const QString key = QFileInfo(out).absoluteFilePath().toLower();
             if (const QString other = replaces(out, at, c); !other.isEmpty()) fail(refusal(out, other));
+            else if (made.contains(key))
+                fail(tr("« %1 » contient déjà le résultat de « %2 »").arg(QDir::toNativeSeparators(out), QDir::toNativeSeparators(made.value(key))));
+            else if (st.logErrors && !st.logFile.isEmpty() && QFileInfo(st.logFile).absoluteFilePath().toLower() == key)
+                fail(refusal(st.logFile, out));
             else if (!QDir().mkpath(st.outputDir) || !writeFile(c, out, true, &why))
                 fail(why.isEmpty() ? tr("le dossier de destination n'a pas pu être créé") : why);
             else {
                 ++written;
+                made.insert(key, item.path.isEmpty() ? current : item.path);
                 if (!item.path.isEmpty()) closeQuietly(c); // un document jamais enregistré reste ouvert (PhotoCraft)
             }
         }
@@ -13066,10 +13166,16 @@ int MainWindow::runBatch(const BatchSettings& st, QStringList* errorsOut, bool i
     actionsPanel_->askContinue = oldAsk;
     // Consigner les erreurs dans un fichier
     bool logged = true;
+    const auto liveLog = [&] { // un document ouvert entre-temps depuis ce fichier le garde
+        const QString id = identity(st.logFile);
+        for (int i = 0; !id.isEmpty() && i < tabs_->count(); ++i)
+            if (CanvasWidget* c = canvasAt(i); c && identity(c->session()->path()) == id) return true;
+        return false;
+    };
     if (st.logErrors && !errors.isEmpty() && !st.logFile.isEmpty()) {
         QFile log(st.logFile);
         const QByteArray text = (errors.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
-        logged = log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text) && log.write(text) == text.size();
+        logged = !liveLog() && log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text) && log.write(text) == text.size();
     }
     // Le dossier de destination n'est retenu qu'après un traitement mené à son terme et qui a écrit (PhotoCraft)
     if (interactive && !st.droplet && !stopped && logged && (written > 0 || errors.isEmpty()))
@@ -13208,6 +13314,10 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
     for (const auto& [name, d] : docs) w = std::max(w, d.width()), h = std::max(h, d.height());
     img::Document stack(w, h);
     stack.resolution = docs.back().second.resolution;
+    // Les métadonnées aussi viennent du fichier du bas (PhotoCraft #26330)
+    stack.info = docs.back().second.info;
+    stack.gps = docs.back().second.gps;
+    stack.textMetadata = docs.back().second.textMetadata;
     // Le fichier du bas donne le mode, la profondeur et le profil ; un fichier 16 bits porte une pile 8 bits à 16 (PhotoCraft)
     if (const img::ColorMode m = docs.back().second.color.format.mode;
         m == img::ColorMode::Rgb || m == img::ColorMode::Cmyk || m == img::ColorMode::Lab || m == img::ColorMode::Grayscale)
@@ -13230,6 +13340,8 @@ CanvasWidget* MainWindow::loadFilesIntoStack(const QStringList& paths, bool smar
         options.focal35 = medianFocal(paths);
         if (const img::AutoAlignResult r = img::autoAlignLayers(stack, options, tr("Calque 0").toStdString()); !r.ok() || r.unplaced > 0)
             statusBar()->showMessage(tr("Certaines images n'ont pas pu être alignées automatiquement."), 6000);
+        // La zone de travail s'agrandit à toutes les images alignées (PhotoCraft #13999)
+        img::cropDocument(stack, img::revealAllBounds(stack), false);
         if (!smartObject) stack.setActive(stack.layerCount() - 1);
     }
     if (smartObject) {
@@ -14316,11 +14428,26 @@ bool MainWindow::packageTo(CanvasWidget* canvas, const QString& dir, bool replac
     Session* s = canvas->session();
     const QString name = s->path().isEmpty() ? s->title() : QFileInfo(s->path()).completeBaseName();
     QDir base(dir);
-    const QString folder = base.filePath(tr("Dossier %1").arg(name)); // PhotoCraft #13098
+    // Un seul nom de dossier : les caractères refusés par Windows et ceux de commande deviennent « _ », les guillemets
+    // restent, les points et espaces du début et de la fin sont ôtés (PhotoCraft #13098)
+    QString component = tr("Dossier %1").arg(name);
+    for (QChar& c : component)
+        if (c.category() == QChar::Other_Control || QStringLiteral("<>:\"/\\|?*").contains(c)) c = QLatin1Char('_');
+    const auto blank = [](QChar c) { return c == QLatin1Char('.') || c.isSpace(); };
+    while (!component.isEmpty() && blank(component.front())) component.remove(0, 1);
+    while (!component.isEmpty() && blank(component.back())) component.chop(1);
+    const QString folder = base.filePath(component);
     const QFileInfo old(folder);
     if (old.exists() || old.isSymLink()) {
         if (!old.isDir() || old.isSymLink()) {
             QMessageBox::warning(this, tr("Assemblage impossible"), tr("« %1 » existe et n'est pas un dossier d'assemblage.").arg(folder));
+            return false;
+        }
+        // Seul l'assemblage de ce document est remplacé, pas un autre dossier du même nom (PhotoCraft)
+        const auto holds = [&](const char* suffix) { return QFileInfo(QDir(folder).filePath(name + QLatin1Char('.') + QLatin1String(suffix))).isFile(); };
+        if (!holds(kNativeSuffix) && !holds("psd") && !holds("psb")) {
+            QMessageBox::warning(this, tr("Assemblage impossible"),
+                                 tr("« %1 » ne contient pas l'assemblage de ce document : il n'est pas remplacé. Choisissez une autre destination ou déplacez ce dossier.").arg(folder));
             return false;
         }
         if (!replace && QMessageBox::question(this, tr("Assemblage"), tr("Le dossier d'assemblage « %1 » existe déjà. Le remplacer ?").arg(folder), QMessageBox::Yes | QMessageBox::Cancel) != QMessageBox::Yes)

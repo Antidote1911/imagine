@@ -115,6 +115,7 @@ bool read(const QString& path, img::Document& doc, QString& error, QStringList* 
         return false;
     }
     doc.info = fileInfoFromXmp(QString::fromStdString(img::psdXmp(doc)));
+    doc.gps = img::psdGps(doc);
     tell(notes, warnings);
     return true;
 }

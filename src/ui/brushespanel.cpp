@@ -410,6 +410,7 @@ void BrushLibrary::save() const
 
 PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
 {
+    if (const QFileInfo info(path); info.exists() && !info.isFile()) return {{}, 0, tr("« %1 » n'est pas un fichier ordinaire.").arg(info.fileName()), {}};
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return {{}, 0, file.errorString(), {}};
     const auto bytes = file.read(static_cast<qint64>(img::abr::kMaxFileBytes) + 1);
@@ -419,7 +420,18 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
     if (group.isEmpty()) group = tr("Formes importées");
     img::abr::Report report;
     auto presets = img::abr::read({reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())}, group.toStdString(), report);
-    if (presets.empty()) return {{}, 0, tr("Ce fichier ne contient aucune forme lisible."), {}};
+    QStringList warnings;
+    const std::array tips{tr("Pointes à poils"), tr("Pointes érodables"), tr("Pointes d'aérographe")};
+    for (size_t k = 0; k < tips.size(); ++k) {
+        QStringList skipped;
+        for (const std::string& name : report.unsupportedTips[k]) skipped << tr("« %1 »").arg(QString::fromStdString(name));
+        if (!skipped.isEmpty())
+            warnings << tr("%1 non prises en charge, %n forme(s) ignorée(s) : %2.", nullptr, static_cast<int>(skipped.size())).arg(tips[k], skipped.join(QStringLiteral(", ")));
+    }
+    if (presets.empty()) {
+        warnings.prepend(tr("Ce fichier ne contient aucune forme lisible."));
+        return {{}, 0, warnings.join(QLatin1Char('\n')), {}};
+    }
 
     QSet<QString> groups, names, removed;
     for (const Entry& e : all_) groups.insert(QString::fromStdString(e.preset.group));
@@ -454,7 +466,6 @@ PresetImport BrushLibrary::importAbr(const QString& path, QWidget* parent)
     }
     save();
     emit changed();
-    QStringList warnings;
     if (report.skipped) warnings << tr("%n forme(s) sans pointe lisible ignorée(s).", nullptr, static_cast<int>(report.skipped));
     if (report.reduced) warnings << tr("Les pointes sont ramenées à 8 bits et à 2 500 pixels de côté au maximum.");
     QStringList omitted;

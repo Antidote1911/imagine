@@ -1095,4 +1095,12 @@ std::vector<uint8_t> writePsd(const Document& doc, std::string& error, std::vect
     return {};
 }
 
+void dropPsdStyle(Layer& layer)
+{
+    if (!layer.psd || layer.group) return;
+    auto data = std::make_shared<psd::LayerData>(*layer.psd);
+    if (std::erase_if(data->blocks, [](const auto& b) { return std::ranges::find(psd::kEffectKeys, std::string_view(b.key)) != std::end(psd::kEffectKeys); }))
+        layer.psd = std::move(data);
+}
+
 } // namespace img

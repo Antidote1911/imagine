@@ -1,6 +1,6 @@
 // Fichier › Automatisation › Planche contact II : les vignettes d'un dossier ou de fichiers rangées sur une ou
 // plusieurs pages, avec le nom du fichier en légende (calques de texte). Mise en page reprise de PhotoCraft
-// (marges de 1,4 % du petit côté, case par colonne et rangée, légende de 1,5 fois la taille de police).
+// (cases sans marge extérieure, sur des points entiers quand c'est possible ; légende de 1,1 fois la taille de police).
 #pragma once
 
 #include <QDialog>
@@ -47,12 +47,13 @@ struct ContactSheetSettings {
     static std::optional<ContactSheetSettings> fromXml(const QString& xml, const ContactSheetSettings& current);
 };
 
-// Mise en page d'une page : taille, espacements et case de chaque vignette (sans la légende)
+// Mise en page d'une page : taille, cases, retrait hs × vs de chaque côté d'une case, et cadre boxW × boxH de la
+// vignette, au-dessus de la légende
 struct ContactSheetLayout {
     int width = 0, height = 0;
-    double hs = 0, vs = 0, cellW = 0, cellH = 0, boxH = 0, captionH = 0;
+    double hs = 0, vs = 0, cellW = 0, cellH = 0, boxW = 0, boxH = 0, captionH = 0;
     int perPage = 1;
-    // Coin haut gauche de la case k de la page (d'abord horizontalement ou verticalement)
+    // Coin haut gauche du cadre de la case k de la page (d'abord horizontalement ou verticalement)
     std::pair<double, double> cell(int k) const;
     bool acrossFirst = true;
     int columns = 1, rows = 1;
@@ -60,7 +61,7 @@ struct ContactSheetLayout {
 ContactSheetLayout contactSheetLayout(const ContactSheetSettings& s);
 
 struct ContactSheetSource {
-    QString stem, dir;
+    QString name, stem, dir; // nom du fichier (légende), le même sans extension (calque), dossier
     std::function<bool(img::Document&)> load;
 };
 // Les pages, une par groupe de cases (un dossier commence une page avec « Grouper les images par dossier ») ;

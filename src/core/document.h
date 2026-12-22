@@ -9,6 +9,7 @@
 #include "nativepixels.h"
 #include "channels.h"
 #include "effects.h"
+#include "gps.h"
 #include "layer.h"
 #include "layercomps.h"
 #include "textmetadata.h"
@@ -106,6 +107,7 @@ public:
         bool operator==(const FileInfo&) const = default;
     };
     FileInfo info;
+    GpsRows gps; // Fichier › Informations, Données GPS : lues à l'ouverture, seulement montrées
     TextMetadata textMetadata; // en-têtes FITS et DPX, indépendants de Fichier › Informations
     // Qualité estimée du JPEG à l'ouverture, sur l'échelle 1 à 100 du codeur. Zéro si elle est inconnue.
     int sourceJpegQuality = 0;

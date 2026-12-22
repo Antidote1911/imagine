@@ -75,6 +75,7 @@ struct ExportEncoding {
     bool webpLossless = true;
     bool progressive = false; // JPEG de l’exportation rapide
     img::Document::FileInfo metadata; // vide : aucune métadonnée
+    double dpi = 0; // résolution du document, écrite même sans métadonnées, sauf en WebP (PhotoCraft #10105) ; 0 : celle de l'image
 };
 // Le fichier encodé ; decoded : l'image relue (aperçu)
 QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded = nullptr, QString* error = nullptr);

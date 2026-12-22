@@ -23,7 +23,9 @@ struct PrintSettings {
     double scale = 100;            // Echelle, en %
     bool scaleToFit = false;       // Mise à l'échelle du support
     PrintMarks marks;
+    double border = 0; // Contour : épaisseur en points, à cheval sur le bord de l'image
 };
+inline constexpr double kMaxPrintBorder = 0.15 * 72; // points
 
 struct PrintRect {
     double x = 0, y = 0, w = 0, h = 0;

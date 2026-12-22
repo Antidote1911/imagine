@@ -1,0 +1,511 @@
+#include "gps.h"
+
+#include "pngtext.h"
+#include "translate.h"
+
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+namespace img {
+
+namespace {
+
+using Numbers = std::optional<std::vector<double>>;
+using Text = std::optional<std::string>;
+
+constexpr size_t kMaxText = 200; // caractères gardés par ligne : un fichier hostile peut en porter des mégaoctets
+
+std::string trimmed(std::string_view s)
+{
+    const auto blank = [](char c) { return static_cast<unsigned char>(c) <= ' '; };
+    while (!s.empty() && blank(s.front())) s.remove_prefix(1);
+    while (!s.empty() && blank(s.back())) s.remove_suffix(1);
+    return std::string(s);
+}
+
+std::optional<double> number(const std::string& text)
+{
+    const std::string s = trimmed(text);
+    double v = 0;
+    const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (s.empty() || error != std::errc{} || end != s.data() + s.size() || !std::isfinite(v)) return std::nullopt;
+    return v;
+}
+
+// Décimal court : decimals chiffres au plus, sans zéro final
+std::string shortNumber(double v, int decimals)
+{
+    char buffer[400];
+    std::snprintf(buffer, sizeof buffer, "%.*f", decimals, v);
+    std::string s(buffer);
+    for (char& c : s)
+        if (c == ',') c = '.'; // selon la langue du système
+    if (s.find('.') != std::string::npos) {
+        while (s.back() == '0') s.pop_back();
+        if (s.back() == '.') s.pop_back();
+    }
+    return s == "-0" ? "0" : s;
+}
+
+// Une ligne : ni caractère de commande, ni plus de kMaxText caractères (UTF-8)
+std::string clean(const std::string& text)
+{
+    std::string out;
+    size_t count = 0;
+    for (size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        size_t n = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        n = std::min(n, text.size() - i);
+        const bool control = c < 0x20 || c == 0x7F || (c == 0xC2 && n == 2 && static_cast<unsigned char>(text[i + 1]) < 0xA0);
+        if (!control) {
+            if (++count > kMaxText) break;
+            out.append(text, i, n);
+        }
+        i += n;
+    }
+    return trimmed(out);
+}
+
+std::string unescaped(std::string s)
+{
+    for (const auto& [from, to] : {std::pair{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&amp;", "&"}})
+        for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += 1) s.replace(at, std::strlen(from), to);
+    return s;
+}
+
+// Degrés à partir de degrés, degrés et minutes, ou degrés, minutes et secondes
+std::optional<double> toDegrees(const Numbers& list)
+{
+    if (!list || list->empty() || list->size() > 3 || (*list)[0] < 0) return std::nullopt;
+    double total = (*list)[0], scale = 60;
+    for (size_t i = 1; i < list->size(); ++i, scale *= 60) {
+        if (!((*list)[i] >= 0 && (*list)[i] < 60)) return std::nullopt;
+        total += (*list)[i] / scale;
+    }
+    return total;
+}
+
+std::string dms(double value, const std::string& positive, const std::string& negative)
+{
+    const double a = std::abs(value);
+    double degrees = std::floor(a), minutes = std::floor((a - degrees) * 60), seconds = ((a - degrees) * 60 - minutes) * 60;
+    // L'arrondi des secondes au centième peut passer dans les minutes, puis dans les degrés
+    if (std::round(seconds * 100) >= 6000) seconds = 0, minutes += 1;
+    if (minutes >= 60) minutes = 0, degrees += 1;
+    return shortNumber(degrees, 0) + "° " + shortNumber(minutes, 0) + "' " + shortNumber(seconds, 2) + "\" " + (value < 0 ? negative : positive);
+}
+
+bool digits(std::string_view s)
+{
+    for (char c : s)
+        if (c < '0' || c > '9') return false;
+    return !s.empty();
+}
+
+std::chrono::sys_days dayOf(std::string_view s, bool& ok)
+{
+    using namespace std::chrono;
+    ok = s.size() == 10 && digits(s.substr(0, 4)) && digits(s.substr(5, 2)) && digits(s.substr(8, 2)) && s[4] == s[7] && (s[4] == ':' || s[4] == '-');
+    if (!ok) return {};
+    const auto at = [&](size_t from, size_t n) { return std::atoi(std::string(s.substr(from, n)).c_str()); };
+    const year_month_day d{year{at(0, 4)}, month{static_cast<unsigned>(at(5, 2))}, day{static_cast<unsigned>(at(8, 2))}};
+    ok = d.ok();
+    return ok ? sys_days{d} : sys_days{};
+}
+
+std::string dayText(std::chrono::sys_days t)
+{
+    const std::chrono::year_month_day d{t};
+    char buffer[40];
+    std::snprintf(buffer, sizeof buffer, "%04d-%02u-%02u", static_cast<int>(d.year()), static_cast<unsigned>(d.month()), static_cast<unsigned>(d.day()));
+    return buffer;
+}
+
+// « 2024-05-01T12:30:05+02:00 » : jour et heure, en temps universel si la zone est donnée ; les fractions sont ôtées
+bool isoStamp(const std::string& text, Text& day, Text& time)
+{
+    std::string s = trimmed(text);
+    bool ok = false;
+    std::chrono::sys_seconds t = dayOf(std::string_view(s).substr(0, std::min<size_t>(10, s.size())), ok);
+    if (!ok || s[4] != '-') return false;
+    if (s.size() == 10) {
+        day = dayText(std::chrono::floor<std::chrono::days>(t));
+        return true;
+    }
+    const auto two = [&](size_t at) { return at + 2 <= s.size() && digits(std::string_view(s).substr(at, 2)) ? (s[at] - '0') * 10 + s[at + 1] - '0' : -1; };
+    if ((s[10] != 'T' && s[10] != ' ') || s.size() < 16 || s[13] != ':') return false;
+    const int h = two(11), m = two(14);
+    int sec = 0;
+    size_t at = 16;
+    if (at < s.size() && s[at] == ':') {
+        sec = two(17);
+        at = 19;
+        if (at < s.size() && s[at] == '.') {
+            const size_t from = ++at;
+            while (at < s.size() && s[at] >= '0' && s[at] <= '9') ++at;
+            if (at == from) return false;
+        }
+    }
+    if (h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59) return false;
+    int offset = 0;
+    if (at < s.size() && !(at + 1 == s.size() && s[at] == 'Z')) {
+        const char sign = s[at];
+        const int oh = two(at + 1), om = at + 3 == s.size() ? 0 : s[at + 3] == ':' && s.size() == at + 6 ? two(at + 4) : s.size() == at + 5 ? two(at + 3) : -1;
+        if ((sign != '+' && sign != '-') || oh < 0 || oh > 23 || om < 0 || om > 59) return false;
+        offset = (oh * 60 + om) * (sign == '-' ? -1 : 1);
+    }
+    t += std::chrono::hours{h} + std::chrono::minutes{m - offset} + std::chrono::seconds{sec};
+    const auto date = std::chrono::floor<std::chrono::days>(t);
+    const std::chrono::hh_mm_ss clock{t - date};
+    char buffer[40];
+    std::snprintf(buffer, sizeof buffer, "%02d:%02d:%02d", static_cast<int>(clock.hours().count()), static_cast<int>(clock.minutes().count()),
+                  static_cast<int>(clock.seconds().count()));
+    day = dayText(date);
+    time = buffer;
+    return true;
+}
+
+struct Source {
+    std::span<const uint8_t> tiff;
+    const std::string& xmp;
+    bool little = false;
+    struct Entry {
+        uint16_t type = 0;
+        size_t count = 0, at = 0;
+    };
+    std::array<Entry, 0x1F> rows{};
+
+    Source(std::span<const uint8_t> exif, const std::string& packet) : tiff(exif), xmp(packet)
+    {
+        if (tiff.size() >= 6 && std::memcmp(tiff.data(), "Exif\0\0", 6) == 0) tiff = tiff.subspan(6);
+        if (tiff.size() < 8 || tiff[0] != tiff[1] || (tiff[0] != 'I' && tiff[0] != 'M')) return;
+        little = tiff[0] == 'I';
+        if (u16(2) != 42) return;
+        size_t gps = 0;
+        each(u32(4), [&](uint16_t tag, const Entry& e, size_t at) {
+            if (tag == 0x8825 && e.count == 1) gps = u32(at + 8);
+        });
+        if (gps)
+            each(gps, [&](uint16_t tag, const Entry& e, size_t) {
+                if (tag < rows.size() && !rows[tag].type) rows[tag] = e;
+            });
+    }
+    bool has(size_t at, size_t n) const { return at <= tiff.size() && n <= tiff.size() - at; }
+    uint32_t u16(size_t at) const { return !has(at, 2) ? 0u : little ? tiff[at] | tiff[at + 1] << 8 : tiff[at] << 8 | tiff[at + 1]; }
+    uint32_t u32(size_t at) const { return little ? u16(at) | u16(at + 2) << 16 : u16(at) << 16 | u16(at + 2); }
+    static size_t width(uint16_t type)
+    {
+        switch (type) {
+        case 1: case 2: case 6: case 7: return 1;
+        case 3: case 8: return 2;
+        case 4: case 9: case 11: return 4;
+        case 5: case 10: case 12: return 8;
+        default: return 0;
+        }
+    }
+    template <typename F> void each(size_t ifd, F&& f) const
+    {
+        const size_t n = u16(ifd);
+        for (size_t k = 0; k < n && has(ifd + 2 + k * 12, 12); ++k) {
+            const size_t at = ifd + 2 + k * 12;
+            Entry e{static_cast<uint16_t>(u16(at + 2)), u32(at + 4), 0};
+            const size_t w = width(e.type);
+            if (!w || e.count == 0 || e.count > tiff.size() / w) continue;
+            e.at = e.count * w <= 4 ? at + 8 : u32(at + 8);
+            if (has(e.at, e.count * w)) f(static_cast<uint16_t>(u16(at)), e, at);
+        }
+    }
+
+    Numbers numbers(int tag) const
+    {
+        const Entry& e = rows[static_cast<size_t>(tag)];
+        if (!e.type || e.type == 2 || e.count > 8) return std::nullopt;
+        std::vector<double> out;
+        for (size_t i = 0; i < e.count; ++i) {
+            const size_t at = e.at + i * width(e.type);
+            double v = 0;
+            switch (e.type) {
+            case 1: case 7: v = tiff[at]; break;
+            case 6: v = static_cast<int8_t>(tiff[at]); break;
+            case 3: v = u16(at); break;
+            case 8: v = static_cast<int16_t>(u16(at)); break;
+            case 4: v = u32(at); break;
+            case 9: v = static_cast<int32_t>(u32(at)); break;
+            case 5: v = double(u32(at)) / u32(at + 4); break;
+            case 10: v = double(static_cast<int32_t>(u32(at))) / static_cast<int32_t>(u32(at + 4)); break;
+            default: return std::nullopt;
+            }
+            if (!std::isfinite(v)) return std::nullopt; // dénominateur nul
+            out.push_back(v);
+        }
+        return out;
+    }
+    Text ascii(int tag) const
+    {
+        const Entry& e = rows[static_cast<size_t>(tag)];
+        if (e.type != 2) return std::nullopt;
+        std::string s;
+        for (size_t i = 0; i < e.count; ++i)
+            if (tiff[e.at + i]) s += static_cast<char>(tiff[e.at + i]);
+        s = trimmed(s);
+        return s.empty() ? std::nullopt : Text(s);
+    }
+    // Propriété exif:nom du paquet : attribut ou élément simple
+    Text prop(const std::string& name) const
+    {
+        const std::string key = "exif:" + name;
+        for (size_t at = 0; (at = xmp.find(key, at)) != std::string::npos; at += key.size()) {
+            size_t p = at + key.size();
+            if (at == 0) continue;
+            if (xmp[at - 1] == '<') {
+                const size_t open = xmp.find('>', p), close = open == std::string::npos ? open : xmp.find("</" + key, open);
+                if (p < xmp.size() && (xmp[p] == '>' || xmp[p] <= ' ') && close != std::string::npos) return unescaped(xmp.substr(open + 1, close - open - 1));
+                continue;
+            }
+            if (xmp[at - 1] == '/') continue;
+            while (p < xmp.size() && xmp[p] <= ' ' && xmp[p] >= 0) ++p;
+            if (p >= xmp.size() || xmp[p] != '=') continue;
+            for (++p; p < xmp.size() && xmp[p] <= ' ' && xmp[p] >= 0;) ++p;
+            if (p >= xmp.size() || (xmp[p] != '"' && xmp[p] != '\'')) continue;
+            const size_t end = xmp.find(xmp[p], p + 1);
+            if (end != std::string::npos) return unescaped(xmp.substr(p + 1, end - p - 1));
+        }
+        return std::nullopt;
+    }
+    std::optional<double> one(int tag, const std::string& name) const
+    {
+        if (const Numbers list = numbers(tag)) return list->size() == 1 ? std::optional((*list)[0]) : std::nullopt;
+        const Text text = prop(name);
+        if (!text) return std::nullopt;
+        const size_t slash = text->find('/');
+        if (slash == std::string::npos) return number(*text);
+        const auto a = number(text->substr(0, slash)), b = number(text->substr(slash + 1));
+        return a && b && *b != 0 ? std::optional(*a / *b) : std::nullopt;
+    }
+    char reference(int tag, const std::string& name) const // lettre en capitale ; 0 : aucune
+    {
+        Text text = ascii(tag);
+        if (!text) text = prop(name);
+        const std::string s = text ? trimmed(*text) : std::string();
+        if (s.size() != 1) return 0;
+        const char c = static_cast<char>(s[0] >= 'a' && s[0] <= 'z' ? s[0] - 32 : s[0]);
+        return c >= 'A' && c <= 'Z' ? c : '\0';
+    }
+    std::optional<double> degrees(int tag, int ref, const std::string& name, char positive, char negative, double limit) const
+    {
+        const auto sign = [&](char c) { return c >= 'a' ? c - 32 == positive ? 1 : c - 32 == negative ? -1 : 0 : c == positive ? 1 : c == negative ? -1 : 0; };
+        std::optional<double> v;
+        if (const Text letter = ascii(ref); letter && sign((*letter)[0]))
+            if (const auto d = toDegrees(numbers(tag))) v = *d * sign((*letter)[0]);
+        if (!v)
+            if (const Text text = prop(name)) {
+                std::string s = trimmed(*text);
+                const int k = s.empty() ? 0 : sign(s.back());
+                if (k) {
+                    s.pop_back();
+                    std::vector<double> list;
+                    bool ok = true;
+                    for (size_t from = 0; ok && from <= s.size();) {
+                        const size_t comma = std::min(s.find(',', from), s.size());
+                        const auto n = number(s.substr(from, comma - from));
+                        ok = n.has_value();
+                        if (n) list.push_back(*n);
+                        from = comma + 1;
+                    }
+                    if (ok)
+                        if (const auto d = toDegrees(list)) v = *d * k;
+                }
+            }
+        return v && std::abs(*v) <= limit ? v : std::nullopt;
+    }
+    std::string location(int latRef, const std::string& lat, const std::string& lon) const
+    {
+        const auto a = degrees(latRef + 1, latRef, lat, 'N', 'S', 90), b = degrees(latRef + 3, latRef + 2, lon, 'E', 'W', 180);
+        if (!a || !b) return {};
+        return dms(*a, translate("core", "N"), translate("core", "S")) + ", " + dms(*b, translate("core", "E"), translate("core", "O"));
+    }
+    std::string altitude() const
+    {
+        const auto metres = one(6, "GPSAltitude");
+        if (!metres || !(*metres >= 0 && *metres < 1e9)) return {};
+        const auto ref = rows[5].type ? (numbers(5) && numbers(5)->size() == 1 ? std::optional((*numbers(5))[0]) : std::nullopt) : one(5, "GPSAltitudeRef");
+        return shortNumber(*metres, 2) + " m" + (ref == 1.0 ? " " + translate("core", "sous le niveau de la mer") : "");
+    }
+    std::string direction(int ref, const std::string& name) const
+    {
+        const auto v = one(ref + 1, name);
+        if (!v || !(*v >= 0 && *v <= 360)) return {};
+        const char north = reference(ref, name + "Ref");
+        return shortNumber(*v, 2) + "°" + (north == 'T' ? " " + translate("core", "(nord géographique)") : north == 'M' ? " " + translate("core", "(nord magnétique)") : "");
+    }
+    std::string distance() const
+    {
+        const auto v = one(0x1A, "GPSDestDistance");
+        const char unit = reference(0x19, "GPSDestDistanceRef");
+        if (!v || !(*v >= 0 && *v < 1e12) || (unit != 'K' && unit != 'M' && unit != 'N')) return {};
+        return shortNumber(*v, 3) + " " + (unit == 'K' ? "km" : unit == 'M' ? translate("core", "miles") : translate("core", "milles marins"));
+    }
+    std::string movement() const
+    {
+        const auto v = one(0x0D, "GPSSpeed");
+        const char unit = reference(0x0C, "GPSSpeedRef");
+        std::string out;
+        if (v && *v >= 0 && *v < 1e9 && (unit == 'K' || unit == 'M' || unit == 'N'))
+            out = shortNumber(*v, 2) + " " + (unit == 'K' ? "km/h" : unit == 'M' ? "mph" : translate("core", "nœuds"));
+        const std::string track = direction(0x0E, "GPSTrack");
+        if (track.empty()) return out;
+        return (out.empty() ? out : out + ", ") + arg(translate("core", "cap %1"), track);
+    }
+    std::string stamp() const
+    {
+        Text day, time;
+        if (const Text s = ascii(0x1D)) {
+            bool ok = false;
+            const auto d = dayOf(*s, ok);
+            if (ok) day = dayText(d);
+        }
+        if (const Numbers t = numbers(7); t && t->size() == 3) {
+            const double h = (*t)[0], m = (*t)[1], s = (*t)[2], rounded = std::round(s * 1000) / 1000, limit = s >= 60 ? 61 : 60;
+            if (h == std::floor(h) && h >= 0 && h < 24 && m == std::floor(m) && m >= 0 && m < 60 && s >= 0 && s < limit && rounded < limit) {
+                char buffer[20];
+                std::snprintf(buffer, sizeof buffer, "%02d:%02d:%s", static_cast<int>(h), static_cast<int>(m), rounded < 10 ? "0" : "");
+                time = buffer + shortNumber(rounded, 3);
+            }
+        }
+        if (!day || !time)
+            if (const Text p = prop("GPSTimeStamp")) {
+                Text d, t;
+                if (isoStamp(*p, d, t)) {
+                    if (!day) day = d;
+                    if (!time) time = t;
+                }
+            }
+        return day && time ? *day + " " + *time : day.value_or(time.value_or(""));
+    }
+    // Méthode de traitement et zone : texte de type indéfini, après huit octets qui nomment son codage
+    std::string text(int tag, const std::string& name) const
+    {
+        const Entry& e = rows[static_cast<size_t>(tag)];
+        if (const Text s = ascii(tag)) return *s;
+        if (e.type == 7) {
+            std::string s;
+            bool readable = true;
+            for (size_t i = 0; i < e.count; ++i) {
+                const uint8_t c = tiff[e.at + i];
+                if (!c) continue;
+                readable = readable && c >= 0x20 && c < 0x7F;
+                s += static_cast<char>(c);
+            }
+            for (const char* charset : {"ASCII", "UNICODE", "JIS"})
+                if (s.starts_with(charset)) {
+                    s.erase(0, std::strlen(charset));
+                    break;
+                }
+            s = trimmed(s);
+            if (readable && !s.empty()) return s;
+        }
+        return prop(name).value_or("");
+    }
+    std::string differential() const
+    {
+        const auto v = one(0x1E, "GPSDifferential");
+        return v == 0.0 ? translate("core", "Aucune correction") : v == 1.0 ? translate("core", "Correction appliquée") : std::string();
+    }
+    std::string version() const
+    {
+        std::string out;
+        if (const Numbers list = numbers(0)) {
+            if (list->size() > 4) return {};
+            for (double n : *list) {
+                if (n != std::floor(n) || n < 0 || n > 99) return {};
+                out += (out.empty() ? "" : ".") + shortNumber(n, 0);
+            }
+            return out;
+        }
+        const Text s = prop("GPSVersionID");
+        if (!s || s->size() > 16) return {};
+        for (size_t from = 0; from <= s->size();) {
+            const size_t dot = std::min(s->find('.', from), s->size());
+            if (dot - from > 2 || !digits(std::string_view(*s).substr(from, dot - from))) return {};
+            from = dot + 1;
+        }
+        return *s;
+    }
+};
+
+uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+uint32_t le32(const uint8_t* p) { return uint32_t(p[3]) << 24 | uint32_t(p[2]) << 16 | uint32_t(p[1]) << 8 | p[0]; }
+
+} // namespace
+
+GpsRows readGps(std::span<const uint8_t> exif, const std::string& xmp)
+{
+    const Source s(exif, xmp);
+    GpsRows out{s.location(1, "GPSLatitude", "GPSLongitude"), s.altitude(), s.direction(0x10, "GPSImgDirection"),
+                s.location(0x13, "GPSDestLatitude", "GPSDestLongitude"), s.direction(0x17, "GPSDestBearing"), s.distance(), s.stamp(), s.movement(),
+                s.text(0x1B, "GPSProcessingMethod"), s.text(0x12, "GPSMapDatum"), s.text(0x1C, "GPSAreaInformation"), s.differential(), s.version()};
+    for (std::string& row : out) row = clean(row);
+    return out;
+}
+
+MetadataBlocks metadataBlocks(std::span<const uint8_t> f)
+{
+    MetadataBlocks out;
+    const uint8_t* p = f.data();
+    const auto text = [&](size_t at, size_t n) { return std::string(reinterpret_cast<const char*>(p + at), n); };
+    const auto exif = [&](size_t at, size_t n) {
+        if (out.exif.empty()) out.exif = f.subspan(at, n);
+    };
+    if (f.size() < 12) return out;
+    if (p[0] == 0xFF && p[1] == 0xD8) {
+        static constexpr char kXmp[] = "http://ns.adobe.com/xap/1.0/"; // zéro final compris
+        for (size_t at = 2; at + 4 <= f.size() && p[at] == 0xFF;) {
+            const uint8_t marker = p[at + 1];
+            if (marker == 0xFF) { // octet de remplissage
+                ++at;
+                continue;
+            }
+            if (marker == 0xDA || marker == 0xD9) break;
+            const size_t len = static_cast<size_t>(p[at + 2] << 8 | p[at + 3]);
+            if (len < 2 || at + 2 + len > f.size()) break;
+            if (marker == 0xE1 && len >= 8 && std::memcmp(p + at + 4, "Exif\0\0", 6) == 0) exif(at + 10, len - 8);
+            else if (marker == 0xE1 && len > sizeof kXmp + 2 && out.xmp.empty() && std::memcmp(p + at + 4, kXmp, sizeof kXmp) == 0)
+                out.xmp = text(at + 4 + sizeof kXmp, len - 2 - sizeof kXmp);
+            at += 2 + len;
+        }
+    } else if (std::memcmp(p, "\x89PNG\r\n\x1a\n", 8) == 0) {
+        for (size_t at = 8; f.size() - at >= 12;) {
+            const size_t len = be32(p + at);
+            if (len > f.size() - at - 12) break;
+            if (std::memcmp(p + at + 4, "eXIf", 4) == 0) exif(at + 8, len);
+            at += len + 12;
+        }
+        out.xmp = pngText(std::vector<uint8_t>(f.begin(), f.end()), "XML:com.adobe.xmp").value_or("");
+    } else if (std::memcmp(p, "RIFF", 4) == 0 && std::memcmp(p + 8, "WEBP", 4) == 0) {
+        for (size_t at = 12; at + 8 <= f.size();) {
+            const size_t len = le32(p + at + 4);
+            if (len > f.size() - at - 8) break;
+            if (std::memcmp(p + at, "EXIF", 4) == 0) exif(at + 8, len);
+            else if (std::memcmp(p + at, "XMP ", 4) == 0 && out.xmp.empty()) out.xmp = text(at + 8, len);
+            const size_t next = at + 8 + len + (len & 1);
+            if (next >= f.size()) break;
+            at = next;
+        }
+    } else if (p[0] == p[1] && (p[0] == 'I' || p[0] == 'M')) { // TIFF et fichiers RAW qui en ont la forme
+        exif(0, f.size());
+        const Source t(f, out.xmp);
+        if (t.u16(2) == 42)
+            t.each(t.u32(4), [&](uint16_t tag, const Source::Entry& e, size_t) {
+                if (tag == 700 && Source::width(e.type) == 1 && e.count <= 16u << 20) out.xmp = text(e.at, e.count);
+            });
+    }
+    return out;
+}
+
+} // namespace img

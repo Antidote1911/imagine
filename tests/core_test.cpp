@@ -718,6 +718,53 @@ static void testExif()
     CHECK(readCameraInfo(t).subjectDistance == 0);
 }
 
+// Données GPS (PhotoCraft #13834) : EXIF d'abord, XMP pour ce qui manque
+static void testGps()
+{
+    std::vector<uint8_t> t = {'M', 'M'};
+    const auto u16 = [&](uint32_t v) { t.push_back(uint8_t(v >> 8)), t.push_back(uint8_t(v)); };
+    const auto u32 = [&](uint32_t v) { u16(v >> 16), u16(v & 0xFFFF); };
+    u16(42); u32(8);
+    u16(1); u16(0x8825); u16(4); u32(1); u32(26); u32(0); // répertoire GPS à 26
+    constexpr uint32_t kData = 26 + 2 + 11 * 12 + 4;
+    u16(11);
+    u16(0); u16(1); u32(4); u32(0x02030000);
+    u16(1); u16(2); u32(2); u32(0x4E000000);                 // N
+    u16(2); u16(5); u32(3); u32(kData);
+    u16(3); u16(2); u32(2); u32(0x57000000);                 // W
+    u16(4); u16(5); u32(3); u32(kData + 24);
+    u16(5); u16(1); u32(1); u32(0x01000000);                 // sous le niveau de la mer
+    u16(6); u16(5); u32(1); u32(kData + 48);
+    u16(7); u16(5); u32(3); u32(kData + 56);
+    u16(0x10); u16(2); u32(2); u32(0x54000000);              // T
+    u16(0x11); u16(5); u32(1); u32(kData + 80);
+    u16(0x1D); u16(2); u32(11); u32(kData + 88);
+    u32(0);
+    for (uint32_t v : {45u, 1u, 26u, 1u, 312u, 100u, 12u, 1u, 59u, 1u, 599999u, 10000u, 1234u, 100u, 10u, 1u, 30u, 1u, 55u, 10u, 1805u, 10u}) u32(v);
+    for (char c : std::string("2024:05:01")) t.push_back(uint8_t(c));
+    t.push_back(0);
+    const std::string xmp = "<rdf:Description exif:GPSSpeed=\"25/2\" exif:GPSSpeedRef=\"K\" exif:GPSMapDatum=\"WGS &amp; 84\"><exif:GPSDestLatitude>45,26.052N</exif:GPSDestLatitude>"
+                            "<exif:GPSDestLongitude>12,20.328E</exif:GPSDestLongitude></rdf:Description>";
+    const GpsRows r = readGps(t, xmp);
+    CHECK(r[0] == "45° 26' 3.12\" N, 13° 0' 0\" O"); // 59' 59,9999" passe à 13°
+    CHECK(r[1] == "12.34 m sous le niveau de la mer" && r[2] == "180.5° (nord géographique)");
+    CHECK(r[3] == "45° 26' 3.12\" N, 12° 20' 19.68\" E");
+    CHECK(r[6] == "2024-05-01 10:30:05.5" && r[7] == "12.5 km/h" && r[9] == "WGS & 84" && r[12] == "2.3.0.0");
+    CHECK(r[4].empty() && r[5].empty() && r[8].empty() && r[10].empty() && r[11].empty());
+    // XMP seul : l'heure passe en temps universel ; valeurs hors de leurs bornes ignorées
+    const GpsRows x = readGps({}, "<a exif:GPSTimeStamp='2024-05-01T01:30+02:00' exif:GPSLatitude='91,0N' exif:GPSLongitude='1,0E' exif:GPSImgDirection='361' "
+                                  "exif:GPSDestDistance='1500/1000' exif:GPSDestDistanceRef='N' exif:GPSDifferential='1' exif:GPSVersionID='2.3.0.0'/>");
+    CHECK(x[6] == "2024-04-30 23:30:00" && x[0].empty() && x[2].empty() && x[5] == "1.5 milles marins" && x[11] == "Correction appliquée" && x[12] == "2.3.0.0");
+    // Données tronquées : pas de lecture hors du tampon
+    for (size_t n = 0; n < t.size(); ++n) readGps(std::span(t).first(n), {});
+    // Dans un JPEG, puis gardées dans le fichier d'Imagine
+    std::vector<uint8_t> jpg = {0xFF, 0xD8, 0xFF, 0xE1, uint8_t((t.size() + 8) >> 8), uint8_t(t.size() + 8), 'E', 'x', 'i', 'f', 0, 0};
+    jpg.insert(jpg.end(), t.begin(), t.end());
+    jpg.insert(jpg.end(), {0xFF, 0xD9});
+    const MetadataBlocks blocks = metadataBlocks(jpg);
+    CHECK(blocks.exif.size() == t.size() && readGps(blocks.exif, blocks.xmp)[0] == r[0]);
+}
+
 static void testRawFiles()
 {
     const auto dng = bayerDng();
@@ -5294,6 +5341,36 @@ static void testAbr()
         CHECK(t.shapeDynamics == b.shapeDynamics && t.scattering == b.scattering && t.transfer == b.transfer);
         CHECK(t.colorDynamics == b.colorDynamics && t.smoothing == b.smoothing && t.noise && t.wetEdges && t.buildUp);
     }
+    // Pointes que le moteur ne sait pas peindre : ignorées, avec leur nom (PhotoCraft #25339)
+    {
+        using psd::Descriptor;
+        using psd::Value;
+        const auto preset = [](const char* name, Descriptor tip) {
+            return Value::obj(Descriptor("brushPreset").with("Nm  ", Value::str(name)).with("Brsh", Value::obj(std::move(tip.with("Dmtr", Value::unit("#Pxl", 25))))));
+        };
+        psd::Writer desc;
+        psd::writeVersioned(desc, Descriptor().with("Brsh", Value::listOf({
+            preset("Ronde", Descriptor("computedBrush")),
+            preset("Pointe ronde", Descriptor("dBrush")),
+            preset("Fusain", Descriptor("dTips").with("dtipsType", Value::integer(0)).with("dtipsAirbrushCutoffAngle", Value::integer(15))),
+            preset("Plate", Descriptor("dBrush")),
+            preset("Aquarelle", Descriptor("dTips").with("dtipsType", Value::integer(1))),
+            preset("Crayon usé", Descriptor("dTips").with("dtipsErodibleTipCustomized", Value::boolean(true))),
+            preset("Brume", Descriptor("dTips").with("dtipsAirbrushSplatCount", Value::integer(50))),
+        })));
+        psd::Writer file;
+        file.u16(6);
+        file.u16(2);
+        file.bytes(psd::Bytes{'8', 'B', 'I', 'M', 'd', 'e', 's', 'c'});
+        file.u32(static_cast<uint32_t>(desc.out.size()));
+        file.bytes(desc.out);
+        const auto kept = decode(file.out);
+        CHECK(kept.size() == 1 && kept.front().name == "Ronde" && !report.skipped);
+        using Names = std::vector<std::string>;
+        CHECK((report.unsupportedTips[abr::Report::Bristle] == Names{"Pointe ronde", "Plate"}));
+        CHECK((report.unsupportedTips[abr::Report::Erodible] == Names{"Fusain", "Crayon usé"}));
+        CHECK((report.unsupportedTips[abr::Report::Airbrush] == Names{"Aquarelle", "Brume"}));
+    }
     CHECK(abr::write({}, report).empty());
     presets.front().brush.tip = std::make_shared<BrushTip>(BrushTip{5, 3, {0, 1}});
     CHECK(abr::write(presets, report).empty());
@@ -7003,6 +7080,21 @@ static void testGeometry()
     d = make();
     resizeDocument(d, 1, 1, Resample::Bicubic);
     CHECK(d.width() == 1 && compositeAt(d, 0, 0).a == 255);
+    // Un motif suit l'image : son échelle, de 1 à 1000 %, et sa phase selon chaque axe (PhotoCraft 8ccefb9731)
+    d = make();
+    auto motif = std::make_shared<FillContent>();
+    motif->kind = FillContent::Kind::Pattern;
+    motif->scale = 2, motif->patternX = 10, motif->patternY = 20;
+    motif->patternWidth = motif->patternHeight = 1;
+    motif->patternPixels = {255, 0, 0, 255};
+    d.layer(1).fill = motif;
+    d.layer(1).stroke.emplace().paint = motif;
+    resizeDocument(d, 800, 300, Resample::Bicubic);
+    for (const auto& f : {d.layer(1).fill, d.layer(1).stroke->paint}) CHECK(f && f->scale == 3 && f->patternX == 20 && f->patternY == 20);
+    resizeDocument(d, 8, 3, Resample::Bicubic);
+    CHECK(std::abs(d.layer(1).fill->scale - 0.03f) < 1e-6f && std::abs(d.layer(1).fill->patternX - 0.2f) < 1e-6f);
+    resizeDocument(d, 1, 1, Resample::Bicubic);
+    CHECK(d.layer(1).fill->scale == 0.01f && motif->scale == 2);
     // Proportions modifiées
     d = make();
     resizeDocument(d, 800, 300, Resample::Bicubic);
@@ -12808,6 +12900,13 @@ static void testPrintLayout()
     s.marks.cornerCrop = true;
     l = printLayout(720, 360, 72, 612, 792, s);
     CHECK(l && std::abs(l->image.w - 540) < 1e-9 && std::abs(l->image.x - 36) < 1e-9);
+    // Zone imprimable connue : la moitié du contour y reste ; avec des repères, 36 pt (PhotoCraft #14147)
+    s.border = 10;
+    l = printLayout(720, 360, 72, 612, 792, s, PrintRect{10, 10, 592, 772});
+    CHECK(l && std::abs(l->image.w - 520) < 1e-9 && std::abs(l->image.x - 46) < 1e-9);
+    s.marks.cornerCrop = false;
+    l = printLayout(720, 360, 72, 612, 792, s, PrintRect{10, 10, 592, 772});
+    CHECK(l && std::abs(l->image.w - 582) < 1e-9 && std::abs(l->image.x - 15) < 1e-9);
     // Position manuelle en pouces depuis le coin haut gauche, échelle 50 %
     s = {};
     s.center = false, s.top = 1, s.left = 0.5, s.scale = 50;
@@ -29801,6 +29900,7 @@ int main()
     testXcf();
     testPdn();
     testVanishingPoint();
+    testGps();
     testRawFiles();
     testCameraRaw();
     testRasterCodecs();

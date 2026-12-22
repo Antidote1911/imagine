@@ -18513,9 +18513,9 @@ private slots:
         st.caption = true;
         st.resolution = 72;
         st.fontSize = 200;
-        QCOMPARE(contactSheetLayout(st).captionH, 72 * 1.5);
+        QCOMPARE(contactSheetLayout(st).captionH, 72 * 1.1);
         st.fontSize = 1;
-        QCOMPARE(contactSheetLayout(st).captionH, 4 * 1.5);
+        QCOMPARE(contactSheetLayout(st).captionH, 4 * 1.1);
         ContactSheetDialog dlg(st, false, nullptr);
         auto* font = dlg.findChild<QFontComboBox*>(QStringLiteral("sheetFont"));
         auto* style = dlg.findChild<QComboBox*>(QStringLiteral("sheetFontStyle"));
@@ -18600,19 +18600,23 @@ private slots:
 
     void contactSheet()
     {
-        // Mise en page de PhotoCraft : 8 × 10 pouces à 300 ppp, 5 colonnes, 6 rangées, marges de 1,4 % du petit côté
+        // Mise en page de PhotoCraft (#13699) : 8 × 10 pouces à 300 ppp, 5 colonnes, 6 rangées, cases de 115 × 120 points sans
+        // marge extérieure, retrait de 1 % du petit côté de la case
         ContactSheetSettings st;
         ContactSheetLayout l = contactSheetLayout(st);
         QCOMPARE(l.width, 2400);
         QCOMPARE(l.height, 3000);
-        QCOMPARE(l.hs, 2400 * 0.014);
-        QCOMPARE(l.cellW, (2400 - 6 * l.hs) / 5);
-        QCOMPARE(l.captionH, 12 * 300 / 72.0 * 1.5); // 1,5 fois la taille de police
+        QCOMPARE(l.cellW, 115 * 300 / 72.0);
+        QCOMPARE(l.cellH, 500.0);
+        QCOMPARE(l.hs, l.cellW * 0.01);
+        QCOMPARE(l.boxW, l.cellW * 0.98);
+        QCOMPARE(l.captionH, 12 * 300 / 72.0 * 1.1); // 1,1 fois la taille de police
+        QCOMPARE(l.boxH, l.cellH - 2 * l.vs - l.captionH);
         QCOMPARE(l.perPage, 30);
-        QCOMPARE(l.cell(6).first, l.hs + (l.cellW + l.hs)); // d'abord horizontalement : 2e colonne, 2e rangée
-        QCOMPARE(l.cell(6).second, l.vs + (l.cellH + l.vs));
+        QCOMPARE(l.cell(6).first, l.cellW + l.hs); // d'abord horizontalement : 2e colonne, 2e rangée
+        QCOMPARE(l.cell(6).second, l.cellH + l.vs);
         st.acrossFirst = false;
-        QCOMPARE(contactSheetLayout(st).cell(6).first, l.hs + (l.cellW + l.hs)); // d'abord verticalement : 6 = colonne 1, rangée 0
+        QCOMPARE(contactSheetLayout(st).cell(6).first, l.cellW + l.hs); // d'abord verticalement : 6 = colonne 1, rangée 0
         QCOMPARE(contactSheetLayout(st).cell(6).second, l.vs);
         st.units = 3; // pixels
         st.width = 300;
@@ -18623,7 +18627,8 @@ private slots:
         st.acrossFirst = true;
         l = contactSheetLayout(st);
         QCOMPARE(l.width, 300);
-        QCOMPARE(l.hs, 2.8); // 200 × 1,4 %
+        QCOMPARE(l.cellW, 150.0);
+        QCOMPARE(l.hs, 1.5); // 1 % de 150
         // Trois images : deux pages, vignettes centrées dans leur case, proportions gardées
         QTemporaryDir dir;
         for (const auto& [name, w, h, color] : {std::tuple{"a", 100, 50, Qt::red}, std::tuple{"b", 50, 100, Qt::green}, std::tuple{"c", 80, 80, Qt::blue}}) {
@@ -18641,12 +18646,16 @@ private slots:
         QCOMPARE(page->title(), QStringLiteral("ContactSheet-002"));
         QCOMPARE(page->doc().layerCount(), 2); // Arrière-plan et c
         QCOMPARE(QString::fromStdString(page->doc().layer(1).name), QStringLiteral("c"));
-        const double cellW = (300 - 3 * 2.8) / 2, cellH = 200 - 2 * 2.8;
-        const int side = static_cast<int>(std::lround(std::min(cellW, cellH))); // 80 × 80 agrandi à la case
+        const int side = 147; // 80 × 80 agrandi au cadre
         const img::Rect b = img::contentBounds(page->doc().layer(1));
         QCOMPARE(b.w, side);
         QCOMPARE(b.h, side);
-        QCOMPARE(b.x, static_cast<int>(std::lround(2.8 + (cellW - side) / 2)));
+        QCOMPARE(b.x, 2);
+        // Un masque noir hors de la case (PhotoCraft #13701)
+        const auto& mask = page->doc().layer(1).mask;
+        QVERIFY(mask);
+        QCOMPARE(int(mask->pixels.pixel(148, 100).r), 255);
+        QCOMPARE(int(mask->pixels.pixel(160, 100).r), 0);
         // Aplatie, avec les légendes : un seul calque « Planche contact II », légende en noir sous la vignette
         st.flatten = true;
         st.caption = true;
@@ -18664,7 +18673,15 @@ private slots:
         page = w.currentSession();
         QCOMPARE(page->doc().layerCount(), 7);
         QVERIFY(page->doc().layer(2).text);
-        QCOMPARE(QString::fromStdString(page->doc().layer(2).text->text), QStringLiteral("a"));
+        QCOMPARE(QString::fromStdString(page->doc().layer(2).text->text), QStringLiteral("a.png")); // le nom complet du fichier
+        QVERIFY(!page->doc().layer(2).text->box);
+        // À 12 points, la légende est un texte de paragraphe de la largeur du cadre (PhotoCraft #13700)
+        st.fontSize = 12;
+        w.contactSheet(st);
+        page = w.currentSession();
+        QVERIFY(page->doc().layer(2).text->box);
+        QCOMPARE(page->doc().layer(2).text->boxW, contactSheetLayout(st).boxW);
+        QCOMPARE(page->doc().layer(2).text->boxH, 16.0);
         // Mode et profondeur : la page est en niveaux de gris 16 bits
         st.mode = 0;
         st.depth = 16;
@@ -20227,6 +20244,60 @@ private slots:
         QVERIFY(effect().link);
         QCOMPARE(effect().phaseX, 5.f);
         QCOMPARE(s->render(), before);
+    }
+
+    void patternOverlayDrag()
+    {
+        // PhotoCraft (#14966) : avec l'outil Main, un glisser sur l'image ajoute son trajet à la phase, motif lié ou non
+        MainWindow w;
+        w.resize(1100, 800);
+        w.show();
+        CanvasWidget* canvas = w.newDocument(60, 50, true);
+        Session* s = canvas->session();
+        img::Effect e = img::defaultEffect(img::FxKind::PatternOverlay);
+        e.phaseX = 5, e.phaseY = 3;
+        e.pattern = {"Coin", 8, 8, std::vector<uint8_t>(8 * 8 * 4, 255)};
+        s->editLayers([&](img::Document& d) {
+            const int i = d.addLayer("Forme");
+            d.layer(i).pixels.fillRect({13, 9, 30, 25}, {255, 128, 0, 255});
+            d.layer(i).style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {e}});
+            return true;
+        }, QStringLiteral("Test"));
+        const auto phase = [&] {
+            const auto& fx = s->doc().activeLayer()->style->items[0];
+            return QPointF(fx.phaseX, fx.phaseY);
+        };
+        const auto global = [&](QPointF p) { return canvas->mapToGlobal(canvas->fromDoc(p).toPoint()); };
+        const auto drag = [&](Tool tool, bool accept, bool shadow) {
+            w.setTool(tool);
+            bool seen = false;
+            QTimer::singleShot(20, &w, [&] {
+                auto* dlg = qobject_cast<LayerStyleDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                if (shadow) dlg->showEffect(img::FxKind::DropShadow, false);
+                imagepick::dragAt(dlg, global({20, 20}), global({30, 26}));
+                accept ? dlg->accept() : dlg->reject();
+                seen = true;
+            });
+            w.command(QStringLiteral("layer.layerStyle.patternOverlay"))->trigger();
+            QVERIFY(seen);
+        };
+        const auto near = [&](QPointF p) { return std::abs(phase().x() - p.x()) < 0.7 && std::abs(phase().y() - p.y()) < 0.7; };
+        drag(Tool::Hand, false, false);
+        QCOMPARE(phase(), QPointF(5, 3)); // Annuler rend l'ancienne phase
+        drag(Tool::Brush, true, false);
+        QCOMPARE(phase(), QPointF(5, 3)); // un autre outil ne déplace rien
+        drag(Tool::Hand, true, true);
+        QCOMPARE(phase(), QPointF(5, 3)); // ni une autre page
+        drag(Tool::Hand, true, false);
+        QVERIFY2(near({15, 9}), qPrintable(QStringLiteral("%1 %2").arg(phase().x()).arg(phase().y())));
+        s->editLayers([&](img::Document& d) {
+            e.link = false;
+            d.activeLayer()->style = std::make_shared<const img::LayerStyle>(img::LayerStyle{true, {e}});
+            return true;
+        }, QStringLiteral("Test"));
+        drag(Tool::Hand, true, false);
+        QVERIFY(near({15, 9}));
     }
 
     void layerStyleDialogFreesWidgets()
@@ -36244,6 +36315,37 @@ private slots:
         QCOMPARE(a.pixelColor(3, 3), QColor(0, 255, 255));
         QCOMPARE(QImage(in.filePath(QStringLiteral("a.png"))).pixelColor(3, 3), QColor(255, 0, 0)); // la source n'est pas touchée
 
+        // Numéros de série (PhotoCraft #14875) : un fichier illisible donne le sien au suivant, un fichier absent garde le sien ;
+        // un même nom ne sert pas deux fois
+        {
+            QTemporaryDir mixed;
+            const auto at = [&mixed](const char* name) { return mixed.filePath(QLatin1String(name)); };
+            QFile broken(at("m.png"));
+            QVERIFY(broken.open(QIODevice::WriteOnly) && broken.write("illisible") == 9);
+            broken.close();
+            BatchSettings files = st;
+            files.source = BatchSettings::Source::Files;
+            files.files = {in.filePath(QStringLiteral("a.png")), at("m.png"), in.filePath(QStringLiteral("b.png"))};
+            files.outputDir = at("sortie");
+            files.startSerial = 1;
+            files.logErrors = true;
+            files.logFile = at("erreurs.txt");
+            QCOMPARE(w.runBatch(files, &errors), 2);
+            QCOMPARE(QDir(files.outputDir).entryList(QDir::Files), (QStringList{QStringLiteral("A_01.png"), QStringLiteral("B_02.png")}));
+            files.files[1] = at("absent.png");
+            files.outputDir = at("sortie2");
+            QCOMPARE(w.runBatch(files, &errors), 2);
+            QCOMPARE(QDir(files.outputDir).entryList(QDir::Files), (QStringList{QStringLiteral("A_01.png"), QStringLiteral("B_03.png")}));
+            files.files = {in.filePath(QStringLiteral("a.png")), in.filePath(QStringLiteral("b.png"))};
+            files.naming = {{img::BatchName::Text, "meme"}, {img::BatchName::Extension, {}}};
+            files.outputDir = at("sortie3");
+            w.runBatch(files, &errors);
+            QCOMPARE(errors.size(), 1);
+            QVERIFY(errors[0].contains(QStringLiteral("contient déjà le résultat")));
+            for (CanvasWidget* c : w.findChildren<CanvasWidget*>()) c->session()->markSaved(at("m.png"));
+            w.command(QStringLiteral("file.closeAll"))->trigger();
+        }
+
         // Sans destination : les documents restent ouverts, inversés
         st.destination = BatchSettings::Destination::None;
         QCOMPARE(w.runBatch(st, &errors), 2);
@@ -46696,6 +46798,9 @@ private slots:
             QVERIFY(ok->isEnabled());
             const BatchSettings st = dlg.settings();
             QVERIFY(st.source == BatchSettings::Source::Files && st.dropletPath == dropletPath);
+            // Destination Dossier : vide à l'ouverture, OK attend un dossier (PhotoCraft #15872)
+            dlg.findChild<QComboBox*>(QStringLiteral("batchDestination"))->setCurrentIndex(2);
+            QVERIFY(dlg.settings().outputDir.isEmpty() && !ok->isEnabled());
         }
         BatchSettings st;
         st.dropletPath = dropletPath;
@@ -46726,6 +46831,65 @@ private slots:
         QImage done(QDir(out).filePath(QStringLiteral("rouge.png")));
         QVERIFY(!done.isNull());
         QCOMPARE(done.pixelColor(1, 1), QColor(55, 245, 245));
+    }
+
+    // Fichier › Exporter › Ensembles de données : une image introuvable demande s'il faut continuer (PhotoCraft #13767) ; les
+    // variables d'un calque disparu ne sont pas montrées (#26707)
+    void dataSetsMissingImage()
+    {
+        MainWindow w;
+        w.show();
+        Session* s = w.newDocument(20, 20, false)->session();
+        QTemporaryDir dir;
+        QImage blue(5, 5, QImage::Format_RGB32);
+        blue.fill(Qt::blue);
+        QVERIFY(blue.save(dir.filePath(QStringLiteral("ok.png"))));
+        s->doc().layer(0).pixels.fillRect({0, 0, 10, 10}, {255, 0, 0, 255});
+        s->pixelsChanged(QRect(0, 0, 20, 20));
+        s->commit(QStringLiteral("Rouge"));
+        img::Variables vars;
+        vars.defs = {{"photo", s->doc().layer(0).uid, img::VarKind::Pixels}, {"perdue", 987654321, img::VarKind::Visibility}};
+        for (const char* file : {"ok.png", "absent.png", "ok.png"})
+            vars.dataSets.push_back({"E" + std::to_string(vars.dataSets.size() + 1),
+                                     {{"photo", img::VarKind::Pixels, true, dir.filePath(QLatin1String(file)).toStdString()}, {"perdue", img::VarKind::Visibility, false, {}}}});
+        s->setVariables(vars);
+        {
+            VariablesDialog d(&w, s, VariablesDialog::Page::Define, {});
+            QCOMPARE(d.state().defs.size(), size_t(1));
+            QCOMPARE(d.state().dataSets[0].values.size(), size_t(1));
+            // Description : le texte général, puis celui de la méthode survolée, avec son dessin
+            auto* help = d.findChild<QLabel*>(QStringLiteral("variablesHelp"));
+            auto* picture = d.findChild<QLabel*>(QStringLiteral("variablesHelpPicture"));
+            QVERIFY(help->text().startsWith(QStringLiteral("Avec les variables")) && picture->isHidden());
+            emit d.findChild<QComboBox*>(QStringLiteral("variablesMethod"))->highlighted(1);
+            QVERIFY(help->text().startsWith(QStringLiteral("Remplir")) && !picture->isHidden());
+        }
+        const auto run = [&](QMessageBox::StandardButton answer, const QString& folder) {
+            QTimer timer;
+            int asked = 0;
+            connect(&timer, &QTimer::timeout, &w, [&] {
+                QWidget* modal = QApplication::activeModalWidget();
+                if (auto* box = qobject_cast<QMessageBox*>(modal)) {
+                    ++asked;
+                    QVERIFY(box->text().contains(QStringLiteral("E2")));
+                    box->button(answer)->click();
+                } else if (auto* d = dynamic_cast<ExportDataSetsDialog*>(modal)) {
+                    d->setFolder(folder);
+                    d->setNaming(QStringLiteral("{name}"), false, false, false, false);
+                    d->accept();
+                }
+            });
+            timer.start(10);
+            w.command(QStringLiteral("file.export.dataSetsAsFiles"))->trigger();
+            return asked;
+        };
+        QTRY_VERIFY(w.command(QStringLiteral("file.export.dataSetsAsFiles"))->isEnabled());
+        const QString yes = dir.filePath(QStringLiteral("oui")), no = dir.filePath(QStringLiteral("non"));
+        QVERIFY(QDir().mkpath(yes) && QDir().mkpath(no));
+        QCOMPARE(run(QMessageBox::Yes, yes), 1);
+        QCOMPARE(QDir(yes).entryList(QDir::Files), (QStringList{QStringLiteral("E1.psd"), QStringLiteral("E3.psd")}));
+        QCOMPARE(run(QMessageBox::No, no), 1);
+        QCOMPARE(QDir(no).entryList(QDir::Files), QStringList{QStringLiteral("E1.psd")});
     }
 
     // Fichier › Scripts › Gestionnaire d'événements de script… (PhotoCraft) : un script ou une action lié à un événement
@@ -46760,7 +46924,8 @@ private slots:
             QVERIFY(!dlg.findChild<QPushButton*>(QStringLiteral("scriptEventsAdd"))->isEnabled()); // désactivé : rien à régler
             enabled->setChecked(true);
             auto* event = dlg.findChild<QComboBox*>(QStringLiteral("scriptEvent"));
-            QCOMPARE(event->currentData().toString(), QStringLiteral("openDocument"));
+            QCOMPARE(event->currentData().toString(), QStringLiteral("startApplication")); // la première de la liste (PhotoCraft)
+            event->setCurrentIndex(event->findData(QStringLiteral("openDocument")));
             QVERIFY(!dlg.add()); // pas de script
             dlg.findChild<QLineEdit*>(QStringLiteral("scriptEventScript"))->setText(script);
             QVERIFY(dlg.add());
@@ -49451,6 +49616,41 @@ private slots:
 
     // Copier conserve la marge du rectangle. Coller choisit le cadre à centrer
     // d’après le document, la sélection et la place disponible (PhotoCraft #21540, #12522).
+    // Un dessin SVG du presse-papiers devient des pixels, un par unité : format natif, sinon texte (PhotoCraft #21018)
+    void pasteSvg()
+    {
+        const QByteArray svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#ff0000\"/></svg>";
+        MainWindow w;
+        w.resize(900, 700);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        Session* s = w.newDocument(100, 80, false)->session();
+        const auto put = [&](const QByteArray& native, const QString& text) {
+            auto* data = new QMimeData;
+            if (!native.isEmpty()) data->setData(QStringLiteral("image/svg+xml"), native);
+            if (!text.isEmpty()) data->setText(text);
+            QApplication::clipboard()->setMimeData(data);
+        };
+        QAction* paste = w.command(QStringLiteral("edit.paste"));
+        // Un SVG natif illisible laisse la place au texte ; un texte ordinaire ne se colle pas
+        for (const auto& [native, text] : {std::pair<QByteArray, QString>{svg, {}}, {"<svg", QStringLiteral("\n ") + QString::fromUtf8(svg)}}) {
+            put(native, text);
+            QTRY_VERIFY(paste->isEnabled());
+            const int before = s->doc().layerCount();
+            paste->trigger();
+            QCOMPARE(s->doc().layerCount(), before + 1);
+            const img::Rect b = img::contentBounds(*s->doc().activeLayer());
+            QCOMPARE(b.w, 20);
+            QCOMPARE(b.h, 20);
+            QCOMPARE(s->doc().activeLayer()->pixelAt(b.x + 5, b.y + 5), (img::Rgba8{255, 0, 0, 255}));
+        }
+        const int count = s->doc().layerCount();
+        put({}, QStringLiteral("texte < svg"));
+        paste->trigger();
+        QCOMPARE(s->doc().layerCount(), count);
+        QApplication::clipboard()->clear();
+    }
+
     void pastePlacement()
     {
         MainWindow w;
@@ -50767,6 +50967,13 @@ private slots:
         QVERIFY(w.packageTo(canvas, dir.path(), true));
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("Dossier affiche/ancien.imagine"))));
         QCOMPARE(QDir(dir.path()).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{QStringLiteral("Dossier affiche")});
+        // Un dossier du même nom sans ce document n'est pas remplacé (PhotoCraft)
+        QVERIFY(QFile::rename(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine")), dir.filePath(QStringLiteral("Dossier affiche/autre.imagine"))));
+        QTimer::singleShot(0, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) box->accept();
+        });
+        QVERIFY(!w.packageTo(canvas, dir.path(), true));
+        QVERIFY(QFile::rename(dir.filePath(QStringLiteral("Dossier affiche/autre.imagine")), dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))));
         // Le document assemblé se rouvre
         QVERIFY(w.openFile(dir.filePath(QStringLiteral("Dossier affiche/affiche.imagine"))));
         QCOMPARE(w.currentCanvas()->session()->doc().width(), 40);
@@ -51912,11 +52119,17 @@ private slots:
             QVERIFY(dlg);
             const auto close = qScopeGuard([dlg] { if (dlg->isVisible()) dlg->reject(); });
             QCOMPARE(dlg->windowTitle(), s->title());
-            // Seules Élémentaire et Données brutes sont actives
+            // Seules Élémentaire, Données GPS et Données brutes sont actives
             auto* categories = dlg->findChild<QListWidget*>(QStringLiteral("fileInfoCategories"));
             QCOMPARE(categories->count(), 12);
             QVERIFY(categories->item(0)->flags() & Qt::ItemIsEnabled);
             QVERIFY(!(categories->item(1)->flags() & Qt::ItemIsEnabled));
+            // Données GPS : treize lignes en lecture seule, vides sans données
+            QVERIFY(categories->item(5)->flags() & Qt::ItemIsEnabled);
+            for (int i = 0; i < 13; ++i) {
+                auto* gps = dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoGps%1").arg(i));
+                QVERIFY(gps && gps->isReadOnly() && gps->text().isEmpty());
+            }
             dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoTitle"))->setText(QStringLiteral("Lever de soleil"));
             dlg->findChild<QLineEdit*>(QStringLiteral("fileInfoAuthor"))->setText(QStringLiteral("Élise"));
             dlg->findChild<QPlainTextEdit*>(QStringLiteral("fileInfoDescription"))->setPlainText(QStringLiteral("Vue depuis la colline"));
@@ -52009,6 +52222,30 @@ private slots:
             QCOMPARE(QColor(page.pixel(2, 2)), QColor(Qt::white));
             if (const QString shots = qEnvironmentVariable("IMAGINE_CAPTURES"); !shots.isEmpty())
                 dlg->grab().save(shots + QStringLiteral("/imprimer.png"));
+            // Contour : largeur en millimètres, 3,5 au plus, noir à cheval sur le bord de l'image (PhotoCraft #14147)
+            QTimer::singleShot(0, [&] {
+                auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                QVERIFY(input);
+                QCOMPARE(input->doubleMaximum(), 3.5);
+                input->setDoubleValue(3.5);
+                input->accept();
+            });
+            dlg->findChild<QPushButton*>(QStringLiteral("printBorder"))->click();
+            QVERIFY(std::abs(dlg->options().settings.border - 3.5 / 25.4 * 72) < 1e-6);
+            // Fond : la couleur remplit la feuille autour de l'image (PhotoCraft #14145)
+            PrintOptions tinted = dlg->options();
+            tinted.background = QColor(200, 0, 0);
+            QImage sheet(QSize(200, 200), QImage::Format_ARGB32_Premultiplied);
+            QImage photo(10, 10, QImage::Format_RGB32);
+            photo.fill(Qt::white);
+            tinted.settings.marks = {};
+            QPainter painter(&sheet);
+            paintPrintPage(painter, QSizeF(200, 200), photo, {{50, 50, 100, 100}, 1}, tinted, QString());
+            painter.end();
+            QCOMPARE(QColor(sheet.pixel(5, 5)), QColor(200, 0, 0));
+            QCOMPARE(QColor(sheet.pixel(47, 100)), QColor(Qt::black));
+            QCOMPARE(QColor(sheet.pixel(52, 100)), QColor(Qt::black));
+            QCOMPARE(QColor(sheet.pixel(100, 100)), QColor(Qt::white));
             // Terminé : les réglages sont retenus sans imprimer
             dlg->findChild<QPushButton*>(QStringLiteral("printDone"))->click();
             done = true;
@@ -52018,6 +52255,12 @@ private slots:
         QVERIFY(done);
         QVERIFY(QSettings().value(QStringLiteral("print/scaleToFit")).toBool());
         QVERIFY(QSettings().value(QStringLiteral("print/landscape")).toBool());
+        QVERIFY(QSettings().value(QStringLiteral("print/border")).toDouble() > 9.9);
+        // Imprimer une copie : une imprimante disparue laisse la place à celle par défaut ; une liste vide ne décide de rien
+        QCOMPARE(oneCopyPrinter(QStringLiteral("A"), {QStringLiteral("A"), QStringLiteral("B")}, QStringLiteral("B")), QStringLiteral("A"));
+        QCOMPARE(oneCopyPrinter(QStringLiteral("C"), {QStringLiteral("A"), QStringLiteral("B")}, QStringLiteral("B")), QStringLiteral("B"));
+        QCOMPARE(oneCopyPrinter(QStringLiteral("C"), {}, QString()), QStringLiteral("C"));
+        QCOMPARE(oneCopyPrinter(QString(), {}, QString()), QString::fromLatin1(kPdfPrinter));
         // Impression dans un fichier PDF avec les réglages retenus
         PrintOptions o;
         o.load();
@@ -52069,6 +52312,7 @@ private slots:
         CanvasWidget* canvas = w.newDocument(80, 60, false);
         Session* s = canvas->session();
         s->doc().layer(0).pixels.fillRect({0, 0, 40, 60}, {255, 0, 0, 255}); // moitié gauche rouge, droite transparente
+        s->doc().resolution = 300;
         s->pixelsChanged(QRect(0, 0, 80, 60));
         s->commit(QStringLiteral("Rouge"));
         QSettings().remove(QStringLiteral("exportAs"));
@@ -52090,6 +52334,7 @@ private slots:
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("a.png"))));
             QImage png(dir.filePath(QStringLiteral("a.png")));
             QCOMPARE(png.size(), QSize(40, 30));
+            QCOMPARE(png.dotsPerMeterX(), 11811); // la résolution du document, sans métadonnées (PhotoCraft #10105)
             QCOMPARE(qAlpha(png.pixel(35, 15)), 0);
             QCOMPARE(QColor(png.pixel(5, 15)), QColor(255, 0, 0));
             // JPG : pas de transparence, fond blanc
@@ -52100,6 +52345,7 @@ private slots:
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("b"))));
             QImage jpg(dir.filePath(QStringLiteral("b.jpg")));
             QVERIFY(!jpg.isNull() && QColor(jpg.pixel(35, 15)).lightness() > 240);
+            QCOMPARE(std::lround(jpg.dotsPerMeterX() * 0.0254), 300L);
             // GIF : la moitié transparente reste transparente
             format->setCurrentIndex(format->findData(QStringLiteral("gif")));
             QVERIFY(dlg->exportTo(dir.filePath(QStringLiteral("c.gif"))));

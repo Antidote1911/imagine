@@ -1,6 +1,7 @@
 #include "printdialog.h"
 
 #include "core/document.h"
+#include "colorpicker.h"
 #include "fileinfodialog.h"
 #include "session.h"
 
@@ -13,6 +14,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -55,6 +57,28 @@ QSizeF paperPoints(const PrintOptions& o)
     return o.orientation == QPageLayout::Landscape ? s.transposed() : s;
 }
 
+// Zone que l'imprimante peut couvrir, en points ; rien pour un fichier PDF ou si le pilote ne la donne pas
+std::optional<img::PrintRect> printableArea(const PrintOptions& o)
+{
+    if (o.printer.isEmpty() || o.printer == QLatin1String(kPdfPrinter)) return std::nullopt;
+    static QHash<QString, QMarginsF> known; // l'aperçu la relit à chaque réglage
+    const QSizeF paper = paperPoints(o);
+    const QString key = QStringList{o.printer, o.paper, QString::number(o.orientation)}.join(QLatin1Char('\n'));
+    auto it = known.find(key);
+    if (it == known.end()) {
+        const QPrinterInfo info = QPrinterInfo::printerInfo(o.printer);
+        if (info.isNull()) return std::nullopt;
+        QPrinter printer(info, QPrinter::HighResolution);
+        printer.setPageLayout(QPageLayout(pageSize(o.paper), o.orientation, QMarginsF(), QPageLayout::Point));
+        it = known.insert(key, printer.pageLayout().minimumMargins());
+    }
+    const QMarginsF m = *it;
+    const img::PrintRect r{m.left(), m.top(), paper.width() - m.left() - m.right(), paper.height() - m.top() - m.bottom()};
+    if (!(r.w > 0 && r.h > 0) || m.isNull()) return std::nullopt;
+    // Emulsion vers le bas : la feuille est retournée, sa zone imprimable aussi
+    return o.emulsionDown ? img::PrintRect{paper.width() - r.x - r.w, r.y, r.w, r.h} : r;
+}
+
 // L'image imprimée : l'image fusionnée, ou le rectangle de la sélection
 QImage printImage(Session* s, bool selectionOnly)
 {
@@ -88,6 +112,9 @@ void PrintOptions::load()
     settings.marks.centerCrop = st.value(QStringLiteral("centerCrop"), false).toBool();
     settings.marks.registration = st.value(QStringLiteral("registration"), false).toBool();
     settings.marks.bleed = st.value(QStringLiteral("bleed"), 0.0).toDouble();
+    settings.border = std::clamp(st.value(QStringLiteral("border"), 0.0).toDouble(), 0.0, img::kMaxPrintBorder);
+    background = QColor(st.value(QStringLiteral("background"), QStringLiteral("#ffffff")).toString());
+    if (!background.isValid()) background = Qt::white;
     labels = st.value(QStringLiteral("labels"), false).toBool();
     description = st.value(QStringLiteral("description"), false).toBool();
     emulsionDown = st.value(QStringLiteral("emulsionDown"), false).toBool();
@@ -111,6 +138,8 @@ void PrintOptions::save() const
     st.setValue(QStringLiteral("centerCrop"), settings.marks.centerCrop);
     st.setValue(QStringLiteral("registration"), settings.marks.registration);
     st.setValue(QStringLiteral("bleed"), settings.marks.bleed);
+    st.setValue(QStringLiteral("border"), settings.border);
+    st.setValue(QStringLiteral("background"), background.name());
     st.setValue(QStringLiteral("labels"), labels);
     st.setValue(QStringLiteral("description"), description);
     st.setValue(QStringLiteral("emulsionDown"), emulsionDown);
@@ -121,7 +150,7 @@ void paintPrintPage(QPainter& p, const QSizeF& paper, const QImage& source, cons
                     const QString& label, const QString& description)
 {
     p.save();
-    p.fillRect(QRectF(QPointF(0, 0), paper), Qt::white);
+    p.fillRect(QRectF(QPointF(0, 0), paper), o.background);
     if (o.emulsionDown) { // Emulsion vers le bas : la feuille en miroir, de gauche à droite
         p.translate(paper.width(), 0);
         p.scale(-1, 1);
@@ -131,6 +160,13 @@ void paintPrintPage(QPainter& p, const QSizeF& paper, const QImage& source, cons
     const img::PrintRect& r = layout.image;
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.drawImage(QRectF(r.x, r.y, r.w, r.h), image);
+    if (o.settings.border > 0) { // Contour noir centré sur le bord de l'image, sous les repères (PhotoCraft #14147)
+        QPen frame(Qt::black, o.settings.border);
+        frame.setJoinStyle(Qt::MiterJoin);
+        p.setPen(frame);
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(r.x, r.y, r.w, r.h));
+    }
     QPen pen(Qt::black);
     pen.setWidthF(0.3);
     p.setPen(pen);
@@ -156,7 +192,7 @@ bool printDocument(QWidget* parent, Session* session, const PrintOptions& o, QSt
 {
     const QImage image = printImage(session, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session->doc().resolution, paper.width(), paper.height(), o.settings);
+    const auto layout = img::printLayout(image.width(), image.height(), session->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     const auto fail = [&](const QString& why) {
         if (error) *error = why;
         return false;
@@ -368,9 +404,11 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     fnLayout->addWidget(emulsion_, 0, 0);
     fnLayout->addWidget(negative_, 0, 1);
     auto* background = new QPushButton(tr("Fond…"));
-    background->setEnabled(false);
+    background->setObjectName(QStringLiteral("printBackground"));
+    background_ = o.background;
     auto* border = new QPushButton(tr("Contour…"));
-    border->setEnabled(false);
+    border->setObjectName(QStringLiteral("printBorder"));
+    border_ = o.settings.border;
     auto* bleed = new QPushButton(tr("Fond perdu…"));
     bleed->setObjectName(QStringLiteral("printBleed"));
     bleed_ = o.settings.marks.bleed;
@@ -424,6 +462,19 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
         if (i >= 0) paper_->setCurrentIndex(i);
         (l.orientation() == QPageLayout::Landscape ? landscape_ : portrait_)->setChecked(true);
     });
+    connect(background, &QPushButton::clicked, this, [this] {
+        const QColor c = ColorPickerDialog::getColor(background_, this, tr("Couleur d'arrière-plan"));
+        if (!c.isValid()) return;
+        background_ = QColor(c.red(), c.green(), c.blue());
+        updatePreview();
+    });
+    connect(border, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const double mm = QInputDialog::getDouble(this, tr("Contour"), tr("Largeur (mm) :"), border_ / kCm * 10, 0, 3.5, 2, &ok); // 0,15 pouce au plus
+        if (!ok) return;
+        border_ = std::min(mm / 10 * kCm, img::kMaxPrintBorder);
+        updatePreview();
+    });
     connect(bleed, &QPushButton::clicked, this, [this] {
         bool ok = false;
         const double mm = QInputDialog::getDouble(this, tr("Fond perdu"), tr("Largeur (mm) :"), bleed_ / kCm * 10, 0, 76.2, 2, &ok); // 3 pouces au plus
@@ -434,7 +485,7 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
             const PrintOptions o = options();
             const QImage image = printImage(session_, o.selectionOnly);
             const QSizeF paper = paperPoints(o);
-            return img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings);
+            return img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
         };
         if (!fits(mm)) {
             // Refusé : l'alerte nomme la plus grande largeur acceptée, à deux décimales (PhotoCraft) ; le fond perdu reste
@@ -462,6 +513,7 @@ PrintDialog::PrintDialog(QWidget* parent, Session* session) : QDialog(parent), s
     connect(height_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(1); });
     connect(width_, &QDoubleSpinBox::valueChanged, this, [this] { scaleEdited(2); });
     connect(paper_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
+    connect(printer_, &QComboBox::currentIndexChanged, this, &PrintDialog::updatePreview);
     connect(portrait_, &QRadioButton::toggled, this, &PrintDialog::updatePreview);
     positionChanged();
 }
@@ -479,6 +531,8 @@ PrintOptions PrintDialog::options() const
     o.settings.scale = scale_->value();
     o.settings.scaleToFit = fit_->isChecked();
     o.settings.marks = {cornerCrop_->isChecked(), centerCrop_->isChecked(), registration_->isChecked(), bleed_};
+    o.settings.border = border_;
+    o.background = background_;
     o.labels = labels_->isChecked();
     o.description = description_->isChecked() && description_->isEnabled();
     o.emulsionDown = emulsion_->isChecked();
@@ -513,7 +567,7 @@ QImage PrintDialog::pagePreview() const
     const PrintOptions o = options();
     const QImage image = printImage(session_, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings);
+    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     const double k = std::min(300 / paper.width(), 380 / paper.height());
     QImage page(QSize(int(paper.width() * k), int(paper.height() * k)), QImage::Format_ARGB32_Premultiplied);
     page.fill(Qt::white);
@@ -531,7 +585,7 @@ void PrintDialog::updatePreview()
     const PrintOptions o = options();
     const QImage image = printImage(session_, o.selectionOnly);
     const QSizeF paper = paperPoints(o);
-    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings);
+    const auto layout = img::printLayout(image.width(), image.height(), session_->doc().resolution, paper.width(), paper.height(), o.settings, printableArea(o));
     scale_->setEnabled(!fit_->isChecked());
     height_->setEnabled(!fit_->isChecked());
     width_->setEnabled(!fit_->isChecked());
@@ -577,14 +631,20 @@ bool runPrint(QWidget* parent, Session* session)
     return true;
 }
 
+QString oneCopyPrinter(const QString& kept, const QStringList& available, const QString& defaultPrinter)
+{
+    if (kept == QLatin1String(kPdfPrinter)) return kept;
+    if (!kept.isEmpty() && (available.isEmpty() || available.contains(kept))) return kept;
+    return defaultPrinter.isEmpty() ? QString::fromLatin1(kPdfPrinter) : defaultPrinter;
+}
+
 // Imprimer une copie : les derniers réglages, une copie, sans boîte de dialogue
 bool printOneCopy(QWidget* parent, Session* session)
 {
     PrintOptions o;
     o.load();
     o.copies = 1;
-    if (o.printer.isEmpty()) o.printer = QPrinterInfo::defaultPrinterName();
-    if (o.printer.isEmpty()) o.printer = QString::fromLatin1(kPdfPrinter);
+    o.printer = oneCopyPrinter(o.printer, QPrinterInfo::availablePrinterNames(), QPrinterInfo::defaultPrinterName());
     QString error;
     if (!printDocument(parent, session, o, QString(), &error)) {
         if (!error.isEmpty()) QMessageBox::warning(parent, QObject::tr("Impression impossible"), error);

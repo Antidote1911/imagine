@@ -6,6 +6,7 @@
 
 #include "core/printlayout.h"
 
+#include <QColor>
 #include <QDialog>
 #include <QImage>
 #include <QPageLayout>
@@ -26,6 +27,7 @@ struct PrintOptions {
     QPageLayout::Orientation orientation = QPageLayout::Portrait;
     QString paper = QStringLiteral("A4");                  // nom de QPageSize
     bool labels = false, description = false, emulsionDown = false, negative = false, selectionOnly = false;
+    QColor background = Qt::white; // Fond : couleur de toute la feuille autour de l'image
 
     void load();       // réglages retenus (QSettings « print/… »)
     void save() const;
@@ -61,9 +63,14 @@ private:
     QLabel *resolution_ = nullptr, *preview_ = nullptr, *warning_ = nullptr;
     QCheckBox *cornerCrop_ = nullptr, *centerCrop_ = nullptr, *registration_ = nullptr, *labels_ = nullptr, *description_ = nullptr;
     QCheckBox *emulsion_ = nullptr, *negative_ = nullptr;
-    double bleed_ = 0; // Fond perdu, en points
+    double bleed_ = 0;  // Fond perdu, en points
+    double border_ = 0; // Contour, en points
+    QColor background_ = Qt::white;
     bool syncing_ = false;
 };
 
 bool runPrint(QWidget* parent, Session* session);
+// L'imprimante d'Imprimer une copie : celle retenue, sinon celle par défaut si elle n'est plus dans la liste (vide : la liste ne
+// décide de rien)
+QString oneCopyPrinter(const QString& kept, const QStringList& available, const QString& defaultPrinter);
 bool printOneCopy(QWidget* parent, Session* session);

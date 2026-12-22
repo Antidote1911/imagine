@@ -9,6 +9,7 @@
 #include "pixelkinds.h"
 #include "pixelsource.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -594,6 +595,19 @@ namespace {
 // Une passe globale utilise plusieurs tampons flottants, en plus de la photo ouverte.
 constexpr int64_t previewPixelBudget = 4'000'000;
 
+// Le motif d'un remplissage, d'une forme ou de son contour suit la taille de l'image : son échelle reste de 1 à 1000 %
+// et sa phase, en pixels, suit chaque axe (PhotoCraft 8ccefb9731).
+void resizePattern(std::shared_ptr<const FillContent>& fill, double sx, double sy)
+{
+    if (!fill || fill->kind != FillContent::Kind::Pattern) return;
+    auto f = std::make_shared<FillContent>(*fill);
+    const float scale = f->scale * static_cast<float>((sx + sy) / 2);
+    if (!std::isnan(scale)) f->scale = std::clamp(scale, 0.01f, 10.f);
+    f->patternX = static_cast<float>(f->patternX * sx);
+    f->patternY = static_cast<float>(f->patternY * sy);
+    fill = std::move(f);
+}
+
 void resizeLayers(Document& doc, int width, int height, Resample method, std::optional<Rect> clip, const std::atomic_bool* cancel)
 {
     if (width <= 0 || height <= 0 || (width == doc.width() && height == doc.height())) return;
@@ -628,6 +642,8 @@ void resizeLayers(Document& doc, int width, int height, Resample method, std::op
     for (Layer& l : layers) {
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         if (clip && !l.visible) continue;
+        resizePattern(l.fill, sx, sy);
+        if (l.stroke) resizePattern(l.stroke->paint, sx, sy);
         resize(l, method, true);
         if (cancel && cancel->load(std::memory_order_relaxed)) return;
         throughMask(l, [&](Layer& d) { resize(d, Resample::Bilinear, false); }); // un masque, toujours en bilinéaire

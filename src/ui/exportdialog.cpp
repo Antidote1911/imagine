@@ -595,7 +595,13 @@ QByteArray encodeExport(QImage image, const ExportEncoding& e, QImage* decoded, 
         QImage opaque(image.size(), QImage::Format_RGBA8888_Premultiplied);
         opaque.fill(Qt::white);
         QPainter(&opaque).drawImage(0, 0, image);
+        opaque.setDotsPerMeterX(image.dotsPerMeterX());
+        opaque.setDotsPerMeterY(image.dotsPerMeterY());
         image = opaque;
+    }
+    if (e.dpi > 0 && f != QLatin1String("webp")) {
+        image.setDotsPerMeterX(static_cast<int>(std::lround(e.dpi / 0.0254)));
+        image.setDotsPerMeterY(image.dotsPerMeterX());
     }
     const bool indexed = f == QLatin1String("gif") || (f == QLatin1String("png") && e.smaller);
     img::IccProfilePtr profile = e.profile;
@@ -687,6 +693,7 @@ QByteArray ExportAsDialog::encodedFrom(const Session::LayerAsset& asset, double 
     const QRect target((cw - w) / 2, (ch - h) / 2, w, h);
     const QSize canvas(cw, ch);
     ExportEncoding e;
+    e.dpi = session_->doc().resolution;
     e.layer = asset.layer >= 0;
     e.format = suffix();
     e.transparency = transparency_->isChecked();

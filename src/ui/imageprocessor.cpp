@@ -369,6 +369,7 @@ ProcessorReport processImages(const ImageProcessorSettings& st, const std::vecto
             if (image.isNull()) return false;
             doc.composite(doc.bounds(), image.bits(), image.bytesPerLine());
             ExportEncoding e;
+            e.dpi = doc.resolution;
             e.format = "jpg";
             e.quality = jpegQuality(st.quality);
             e.transparency = false;

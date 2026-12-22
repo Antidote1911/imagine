@@ -19,7 +19,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QEvent>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
@@ -66,6 +69,37 @@ QToolButton* arrow(Qt::ArrowType a, const QString& name, const QString& tip)
     return b;
 }
 
+// Aide des méthodes : une photo de 88 × 44 dans le calque de 48 × 36, au milieu d'une vue de 96 × 52 (PhotoCraft)
+QPixmap methodPicture(img::PixelMethod method, qreal ratio, const QPalette& colors)
+{
+    QPixmap out(QSizeF(QSizeF(96, 52) * ratio).toSize());
+    out.setDevicePixelRatio(ratio);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF layer(24, 8, 48, 36);
+    QSizeF size(88, 44);
+    if (method == img::PixelMethod::Fit) size *= std::min(layer.width() / size.width(), layer.height() / size.height());
+    else if (method == img::PixelMethod::Fill) size *= std::max(layer.width() / size.width(), layer.height() / size.height());
+    else if (method == img::PixelMethod::Conform) size = layer.size();
+    QRectF r(QPointF(), size);
+    r.moveCenter(layer.center());
+    p.fillRect(r, QColor(150, 190, 225));
+    p.save();
+    p.setClipRect(r);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(250, 215, 90));
+    p.drawEllipse(QPointF(r.x() + r.width() * 0.65, r.y() + r.height() * 0.28), r.width() * 0.08, r.height() * 0.16);
+    p.setBrush(QColor(95, 125, 85));
+    const auto at = [&r](double x, double y) { return QPointF(r.x() + r.width() * x, r.y() + r.height() * y); };
+    p.drawPolygon(QPolygonF{at(0, 1), at(0, 0.75), at(0.3, 0.4), at(0.5, 0.7), at(0.7, 0.5), at(1, 0.8), at(1, 1)});
+    p.restore();
+    p.setPen(QPen(colors.color(QPalette::Highlight), 1.5));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(layer);
+    return out;
+}
+
 } // namespace
 
 // ------------------------------------------------------------------------------------------------------ Variables
@@ -78,6 +112,16 @@ VariablesDialog::VariablesDialog(QWidget* parent, Session* session, Page page, s
     setObjectName(QStringLiteral("variablesDialog"));
     setWindowTitle(tr("Variables"));
     state_ = session_->doc().variables;
+    {
+        // Les variables dont le calque n'existe plus restent dehors, avec leurs valeurs (PhotoCraft #26707)
+        std::vector<std::string> gone;
+        std::erase_if(state_.defs, [&](const img::VariableDef& d) {
+            if (layerIndex(session_->doc(), d.layer) >= 0) return false;
+            gone.push_back(d.name);
+            return true;
+        });
+        img::dropValues(state_, gone);
+    }
     cur_ = std::clamp(state_.active, 0, std::max(0, static_cast<int>(state_.dataSets.size()) - 1));
     const img::Document& doc = session_->doc();
     layer_ = doc.activeLayer() ? doc.active() : doc.layerCount() - 1;
@@ -227,6 +271,29 @@ void VariablesDialog::buildDefine(QWidget* page)
     po->addWidget(clip_, 2, 0, 1, 2);
     g->addWidget(pixelOptions_);
     l->addWidget(box);
+    // Description : ce que survole le pointeur, avec un dessin pour les méthodes
+    auto* about = new QGroupBox(tr("Description"));
+    auto* al = new QHBoxLayout(about);
+    helpPicture_ = new QLabel;
+    helpPicture_->setObjectName(QStringLiteral("variablesHelpPicture"));
+    help_ = new QLabel;
+    help_->setObjectName(QStringLiteral("variablesHelp"));
+    help_->setWordWrap(true);
+    help_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    help_->setMinimumHeight(56);
+    al->addWidget(helpPicture_, 0, Qt::AlignTop);
+    al->addWidget(help_, 1);
+    l->addWidget(about);
+    helps_ = {{layerCombo_, tr("Calque : le calque que pilotent les variables ci-dessous.")},
+              {kindBox_[0], tr("Visibilité : affiche ou masque le calque pour chaque ensemble de données.")},
+              {kindBox_[1], tr("Remplacement de texte : change le texte du calque pour chaque ensemble de données.")},
+              {kindBox_[2], tr("Remplacement des pixels : remplace les pixels du calque par ceux d'un fichier image pour chaque ensemble de données.")}};
+    for (QLineEdit* e : kindName_) helps_.insert(e, tr("Nom : le nom de la variable, celui de sa colonne dans un fichier importé."));
+    helps_.insert(method_, QString());
+    for (auto it = helps_.cbegin(); it != helps_.cend(); ++it) it.key()->installEventFilter(this);
+    connect(method_, &QComboBox::highlighted, this, [this](int i) { describe({}, method_->itemData(i).toInt()); });
+    connect(method_, &QComboBox::activated, this, [this](int i) { describe({}, method_->itemData(i).toInt()); });
+    describe({});
     l->addStretch();
 }
 
@@ -351,6 +418,29 @@ void VariablesDialog::buildDataSets(QWidget* page)
     applyRow->addWidget(applyBtn);
     p->addLayout(applyRow);
     l->addWidget(setsPane_, 1);
+}
+
+void VariablesDialog::describe(const QString& text, int method)
+{
+    QString shown = text;
+    switch (method) {
+    case int(img::PixelMethod::Fit): shown = tr("Adapter : met toute l'image à l'échelle dans le calque sans changer ses proportions."); break;
+    case int(img::PixelMethod::Fill): shown = tr("Remplir : met l'image à l'échelle en gardant ses proportions pour couvrir le calque. Des pixels peuvent dépasser de ses bords."); break;
+    case int(img::PixelMethod::AsIs): shown = tr("Tel quel : garde la taille d'origine de l'image, même si elle dépasse du calque."); break;
+    case int(img::PixelMethod::Conform): shown = tr("Conformer : étire l'image à la largeur et à la hauteur exactes du calque."); break;
+    default: break;
+    }
+    if (shown.isEmpty()) shown = tr("Avec les variables, chaque ensemble de données commande la visibilité, le texte ou les pixels de remplacement d'un calque.");
+    help_->setText(shown);
+    helpPicture_->setVisible(method >= 0);
+    if (method >= 0) helpPicture_->setPixmap(methodPicture(static_cast<img::PixelMethod>(method), devicePixelRatioF(), palette()));
+}
+
+bool VariablesDialog::eventFilter(QObject* o, QEvent* e)
+{
+    if (e->type() == QEvent::Enter && helps_.contains(o)) describe(helps_.value(o), o == method_ ? method_->currentData().toInt() : -1);
+    else if (e->type() == QEvent::Leave && helps_.contains(o)) describe({});
+    return QDialog::eventFilter(o, e);
 }
 
 img::VariableDef* VariablesDialog::defOf(VarKind kind)

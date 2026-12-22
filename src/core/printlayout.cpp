@@ -13,10 +13,11 @@ std::optional<PrintLayout> printLayout(int pixelsW, int pixelsH, double dpi, dou
     const double res = std::max(dpi, 1.0);
     const double iw = pixelsW * 72.0 / res, ih = pixelsH * 72.0 / res;
     const bool marks = s.marks.any();
-    // Mise à l'échelle du support : la zone imprimable, moins 36 pt de chaque côté pour les repères
+    // Mise à l'échelle du support : la zone imprimable, moins 36 pt de chaque côté pour les repères, ou la moitié du
+    // contour qui déborde de l'image (PhotoCraft #14147)
     PrintRect box;
     if (printable) {
-        const double inset = marks ? 36 : 0;
+        const double inset = marks ? 36 : std::clamp(s.border, 0.0, kMaxPrintBorder) / 2;
         if (!(printable->w > 2 * inset && printable->h > 2 * inset)) return std::nullopt;
         box = {printable->x + inset, printable->y + inset, printable->w - 2 * inset, printable->h - 2 * inset};
     } else {

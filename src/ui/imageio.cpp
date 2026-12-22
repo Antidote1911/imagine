@@ -643,6 +643,7 @@ QByteArray write(const img::Document& doc, const QString& suffix, const WriteOpt
 QByteArray writeImage(const QImage& image, const img::IccProfilePtr& profile, const QString& suffix, const WriteOptions& options, QString& error)
 {
     img::Document doc = Session::documentFromImage(image);
+    if (image.dotsPerMeterX() != QImage(1, 1, QImage::Format_RGB32).dotsPerMeterX()) doc.resolution = std::round(image.dotsPerMeterX() * 0.0254 * 1000) / 1000;
     if (profile && profile->space() == img::IccSpace::Rgb) doc.color.setProfile(profile);
     if (profile && profile->space() == img::IccSpace::Gray) { // nombres de gris : le fichier reste en gris
         doc.color.format.mode = img::ColorMode::Grayscale;

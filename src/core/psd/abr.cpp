@@ -209,6 +209,26 @@ std::vector<BrushPreset> legacy(Reader& r, int version, const std::string& group
 
 } // namespace
 
+namespace {
+
+// dBrush : pointe à poils ; dTips : érodable ou aérographe, selon dtipsType ou, à défaut, les clés présentes.
+std::optional<Report::Tip> unsupportedTip(const Descriptor& t)
+{
+    if (t.classId == "dBrush") return Report::Bristle;
+    if (t.classId != "dTips") return std::nullopt;
+    if (const auto type = t.number("dtipsType")) {
+        if (static_cast<int64_t>(*type) == 1) return Report::Airbrush;
+        if (static_cast<int64_t>(*type) == 0) return Report::Erodible;
+    }
+    if (t.get("dtipsErodibleTipHeightMap") || t.get("dtipsErodibleTipCustomized")) return Report::Erodible;
+    for (const char* key : {"dtipsAirbrushCutoffAngle", "dtipsAirbrushGranularity", "dtipsAirbrushStreakiness", "dtipsAirbrushSplatSize",
+                            "dtipsAirbrushSplatCount"})
+        if (t.get(key)) return Report::Airbrush;
+    return Report::Erodible;
+}
+
+} // namespace
+
 std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& group, Report& report)
 {
     report = {};
@@ -277,6 +297,10 @@ std::vector<BrushPreset> read(std::span<const uint8_t> data, const std::string& 
             BrushPreset p = basePreset(library);
             p.name = trim(d->text("Nm  ").value_or(""));
             if (p.name.empty()) p.name = "Brush " + std::to_string(i + 1);
+            if (const auto kind = unsupportedTip(*t)) {
+                report.unsupportedTips[*kind].push_back(p.name);
+                continue;
+            }
             if (folders) p.folder = (*folders)[i];
             auto& b = p.brush;
             if (t->classId == "sampledBrush" || t->get("sampledData")) {

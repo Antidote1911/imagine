@@ -159,9 +159,14 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
     destination_->addItems({tr("Sans"), tr("Enregistrer et fermer"), tr("Dossier")});
     destination_->setCurrentIndex(std::clamp(st.value(QStringLiteral("destination"), 0).toInt(), 0, 2));
     dg->addWidget(destination_, 0, 0, 1, 2);
-    outputDir_ = st.value(QStringLiteral("outputDir")).toString();
+    if (!droplet) outputDir_ = st.value(QStringLiteral("outputDir")).toString(); // un droplet demande son dossier (PhotoCraft #15872)
     connect(chooser(dg, 1, outputLabel_, chooseOutput_, "batchChooseOutput"), &QPushButton::clicked, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, tr("Choisir un dossier de destination"), outputDir_);
+        QString start = outputDir_;
+        if (droplet_ && !QFileInfo(start).isDir()) {
+            start = QFileInfo(outputDir_).absolutePath();
+            if (outputDir_.isEmpty() || !QFileInfo(start).isDir()) start = QSettings().value(QStringLiteral("files/lastDir")).toString();
+        }
+        const QString d = QFileDialog::getExistingDirectory(this, droplet_ ? tr("Choisissez un dossier pour la sortie du droplet…") : tr("Choisir un dossier de destination"), start);
         if (d.isEmpty()) return;
         outputDir_ = d;
         updateState();
@@ -260,7 +265,7 @@ BatchDialog::BatchDialog(QWidget* parent, const std::vector<img::ActionSet>& set
         st.setValue(QStringLiteral("inputDir"), s.inputDir);
         st.setValue(QStringLiteral("subfolders"), s.subfolders);
         st.setValue(QStringLiteral("destination"), static_cast<int>(s.destination));
-        if (droplet_) st.setValue(QStringLiteral("outputDir"), s.outputDir); // Traitement par lots : après un traitement réussi (runBatch)
+        // Le dossier de destination du traitement par lots est retenu après un traitement réussi (runBatch)
         QStringList names;
         for (QComboBox* c : parts_) names << c->currentText();
         st.setValue(QStringLiteral("naming"), names);
@@ -301,7 +306,9 @@ void BatchDialog::updateState()
     if (dropletLabel_) dropletLabel_->setText(dropletPath_);
     const bool toFolder = destination_->currentIndex() == 2;
     chooseOutput_->setEnabled(toFolder);
-    outputLabel_->setText(toFolder ? outputDir_ : QString());
+    QString shown = QDir::toNativeSeparators(outputDir_);
+    if (droplet_ && !shown.isEmpty() && !shown.endsWith(QDir::separator())) shown += QDir::separator();
+    outputLabel_->setText(toFolder ? shown : QString());
     overrideSave_->setEnabled(destination_->currentIndex() != 0);
     naming_->setEnabled(toFolder);
     const bool log = errors_->currentIndex() == 1;

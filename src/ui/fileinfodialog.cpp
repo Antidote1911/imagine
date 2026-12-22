@@ -1,5 +1,6 @@
 #include "fileinfodialog.h"
 
+#include "core/heiffile.h"
 #include "core/pngtext.h"
 #include "session.h"
 
@@ -189,6 +190,22 @@ img::Document::FileInfo fileInfoFromFile(const QString& path, const QImage& imag
     return fileInfoFromImage(image);
 }
 
+img::GpsRows gpsFromFile(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 2LL * 1024 * 1024 * 1024) return {};
+    QByteArray copy;
+    const uchar* bytes = f.map(0, f.size());
+    if (!bytes) {
+        copy = f.readAll();
+        bytes = reinterpret_cast<const uchar*>(copy.constData());
+    }
+    const std::span<const uint8_t> file(bytes, static_cast<size_t>(f.size()));
+    if (img::isHeif(file.first(std::min<size_t>(file.size(), 65536)))) return img::readGps(img::heifExif(file), {});
+    const img::MetadataBlocks blocks = img::metadataBlocks(file);
+    return img::readGps(blocks.exif, blocks.xmp);
+}
+
 QByteArray pngWithXmp(const QByteArray& png, const img::Document::FileInfo& info)
 {
     if (info.empty()) return png;
@@ -208,7 +225,8 @@ img::Document::FileInfo copyrightAndContact(const img::Document::FileInfo& info)
     return f;
 }
 
-FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f, const QString& documentName) : QDialog(parent)
+FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f, const QString& documentName, const img::GpsRows& gps)
+    : QDialog(parent)
 {
     setWindowTitle(documentName);
     auto* main = new QVBoxLayout(this);
@@ -221,7 +239,7 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f
                                tr("Historique"),           tr("DICOM"),                       tr("Balises de ressource"), tr("Données brutes")};
     for (const QString& n : names) {
         auto* item = new QListWidgetItem(n, categories);
-        if (n != names.first() && n != names.last()) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+        if (n != names.first() && n != names.last() && n != names[5]) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
     }
     row->addWidget(categories);
     auto* pages = new QStackedWidget;
@@ -264,7 +282,21 @@ FileInfoDialog::FileInfoDialog(QWidget* parent, const img::Document::FileInfo& f
     form->addRow(tr("Mention de copyright :"), copyright_);
     form->addRow(tr("URL des informations de copyright :"), copyrightUrl_);
     pages->addWidget(basic);
-    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(new QWidget);
+    // Données GPS (PhotoCraft #13834) : toutes les lignes, en lecture seule, même sans données dans le fichier
+    auto* gpsPage = new QWidget;
+    auto* gpsForm = new QFormLayout(gpsPage);
+    const QStringList gpsNames = {tr("Position :"), tr("Altitude :"), tr("Direction de l'image :"), tr("Destination :"), tr("Relèvement :"),
+                                  tr("Distance :"), tr("Horodatage (GMT) :"), tr("Déplacement du récepteur :"), tr("Méthode de traitement :"),
+                                  tr("Système géodésique :"), tr("Informations sur la zone :"), tr("Correction différentielle :"), tr("Version des balises :")};
+    for (int i = 0; i < gpsNames.size(); ++i) {
+        if (i == 0 || i == 3) gpsForm->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(i ? tr("Position du sujet") : tr("Position de l'appareil photo"))));
+        if (i == 6) gpsForm->addRow(new QLabel);
+        auto* e = line(gps[static_cast<size_t>(i)], QStringLiteral("fileInfoGps%1").arg(i));
+        e->setReadOnly(true);
+        e->setCursorPosition(0);
+        gpsForm->addRow(gpsNames[i], e);
+    }
+    for (int i = 1; i < names.size() - 1; ++i) pages->addWidget(i == 5 ? gpsPage : new QWidget);
     raw_ = new QPlainTextEdit;
     raw_->setObjectName(QStringLiteral("fileInfoRaw"));
     raw_->setReadOnly(true);
@@ -307,7 +339,7 @@ img::Document::FileInfo FileInfoDialog::info() const
 
 bool runFileInfo(QWidget* parent, Session* session)
 {
-    FileInfoDialog dlg(parent, session->doc().info, session->title());
+    FileInfoDialog dlg(parent, session->doc().info, session->title(), session->doc().gps);
     if (dlg.exec() != QDialog::Accepted) return false;
     session->setFileInfo(dlg.info());
     return true;

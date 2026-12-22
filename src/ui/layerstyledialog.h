@@ -82,6 +82,10 @@ public:
     void showEffect(img::FxKind kind, bool check);
     void showBlendingOptions();
     img::Effect* current(); // l'effet de la page montrée (nullptr : Options de fusion)
+    // Un glisser sur l'image déplace le motif de l'Incrustation de motif montrée, lié ou non au calque ; allowed : l'outil
+    // actif le permet (PhotoCraft #14966). shown reçoit la page montrée à chaque changement
+    void attachPatternDrag(std::function<bool()> allowed, std::function<void(bool pattern)> shown);
+    bool showsPattern() const { return shown_.kind == static_cast<int>(img::FxKind::PatternOverlay); }
 
 private:
     struct Row {
@@ -101,6 +105,7 @@ private:
 
     State state_, start_;
     std::function<void(const State&)> preview_;
+    std::function<void(bool)> patternShown_;
     std::array<img::Effect, static_cast<size_t>(img::FxKind::Count)> stash_{}; // effets absents : leurs réglages
     Row shown_;
     bool loading_ = false;

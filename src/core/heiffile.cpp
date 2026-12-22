@@ -49,7 +49,7 @@ bool isHeif(std::span<const uint8_t> data)
     return false;
 }
 
-CameraInfo heifCameraInfo(std::span<const uint8_t> data)
+std::vector<uint8_t> heifExif(std::span<const uint8_t> data)
 {
     Primary file;
     if (!file.open(data)) return {};
@@ -61,8 +61,11 @@ CameraInfo heifCameraInfo(std::span<const uint8_t> data)
     if (heif_image_handle_get_metadata(file.handle, id, bytes.data()).code != heif_error_Ok) return {};
     const size_t skip = be32(bytes.data());
     if (skip > n - 12) return {};
-    return readCameraInfo(bytes.data() + skip + 4, n - skip - 4);
+    bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(skip + 4));
+    return bytes;
 }
+
+CameraInfo heifCameraInfo(std::span<const uint8_t> data) { return readCameraInfo(heifExif(data)); }
 
 bool decodeHeif(std::span<const uint8_t> data, FlatImage& out, std::string& error)
 {

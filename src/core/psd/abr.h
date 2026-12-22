@@ -3,6 +3,7 @@
 
 #include "../brushpresets.h"
 
+#include <array>
 #include <span>
 
 namespace img::abr {
@@ -13,6 +14,9 @@ constexpr size_t kMaxFileBytes = 512u << 20;
 // Bilan commun à l’import et à l’export. Une pointe introuvable ne devient jamais une forme ronde.
 struct Report {
     size_t skipped = 0;
+    // Pointes à poils, érodables et d’aérographe : les noms des formes ignorées (PhotoCraft #25339).
+    enum Tip { Bristle, Erodible, Airbrush, TipCount };
+    std::array<std::vector<std::string>, TipCount> unsupportedTips{};
     bool texture = false, dual = false, pose = false, reduced = false, unsupportedTool = false;
 };
 

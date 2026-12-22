@@ -29,12 +29,32 @@ void main()
 }
 )";
 
+// Entre deux niveaux de la pyramide, un pixel de l'écran montre la moyenne des 1 à 2 texels de côté qu'il couvre dans le
+// plus fin des deux ; l'interpolation bilinéaire en laisserait de côté (PhotoCraft #24460).
 const char* kTileFragment = R"(
 uniform sampler2D tile;
+uniform highp float side;      // texels d'une tuile
+uniform highp float footprint; // texels couverts par un pixel de l'écran ; 1 au plus : lecture simple
+uniform highp vec2 limit;      // texels occupés de la tuile
 varying highp vec2 uv;
 void main()
 {
-    gl_FragColor = texture2D(tile, uv); // alpha prémultiplié
+    if (footprint <= 1.0) {
+        gl_FragColor = texture2D(tile, uv); // alpha prémultiplié
+        return;
+    }
+    highp vec2 lo = uv * side - vec2(footprint * 0.5);
+    highp vec2 hi = lo + vec2(footprint);
+    highp vec2 first = floor(lo);
+    highp vec4 sum = vec4(0.0);
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 3; ++x) {
+            highp vec2 at = first + vec2(float(x), float(y));
+            highp vec2 part = max(min(hi, at + 1.0) - max(lo, at), 0.0);
+            sum += texture2D(tile, (clamp(at, vec2(0.0), limit - 1.0) + 0.5) / side) * (part.x * part.y);
+        }
+    }
+    gl_FragColor = sum / (footprint * footprint);
 }
 )";
 
@@ -239,6 +259,14 @@ void GlView::paintGL()
         tiles_.setUniformValue("tile", 0);
         glActiveTexture(GL_TEXTURE0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        tiles_.setUniformValue("side", static_cast<float>(img::kTile));
+        double footprint = 0;
+        if (frame.smooth && !frame.tiles.empty()) {
+            const CanvasWidget::TileQuad& q = frame.tiles.front();
+            footprint = std::min(2.0, q.source.width() / (q.target.width() * devicePixelRatioF()));
+            if (footprint < 1.0001) footprint = 0;
+        }
+        tiles_.setUniformValue("footprint", static_cast<float>(footprint));
         const GLint filter = frame.smooth ? GL_LINEAR : GL_NEAREST;
         int first = 6;
         for (const CanvasWidget::TileQuad& q : frame.tiles) {
@@ -260,6 +288,7 @@ void GlView::paintGL()
             t.frame = frame_;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            tiles_.setUniformValue("limit", QVector2D(static_cast<float>(q.source.width()), static_cast<float>(q.source.height())));
             glDrawArrays(GL_TRIANGLES, first, 6);
             first += 6;
         }
