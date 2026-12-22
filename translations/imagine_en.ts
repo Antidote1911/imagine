@@ -19238,6 +19238,26 @@ Do you want to continue?</translation>
         <source>Taille des tuiles que la carte graphique affiche : de grandes tuiles conviennent aux grandes images, de petites aux petites images à nombreux calques.</source>
         <translation>Size of the tiles the graphics card draws: larger tiles suit large images, smaller ones small images with many layers.</translation>
     </message>
+    <message>
+        <source>Couleurs du fond de transparence</source>
+        <translation>Colors to use for the transparency background</translation>
+    </message>
+    <message>
+        <source>Première couleur du fond de transparence</source>
+        <translation>First transparency background color</translation>
+    </message>
+    <message>
+        <source>Deuxième couleur du fond de transparence</source>
+        <translation>Second transparency background color</translation>
+    </message>
+    <message>
+        <source>Couleur des zones de l&apos;image non imprimables</source>
+        <translation>Color to use for out of gamut image areas</translation>
+    </message>
+    <message>
+        <source>Opacité de la couleur des zones non imprimables</source>
+        <translation>Opacity for the out of gamut colored areas</translation>
+    </message>
 </context>
 <context>
     <name>PresetManagerDialog</name>

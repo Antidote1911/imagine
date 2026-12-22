@@ -40683,10 +40683,19 @@ private slots:
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
             auto* colors = dlg->findChild<QComboBox*>(QStringLiteral("checkerColors"));
-            auto* light = dlg->findChild<QLineEdit*>(QStringLiteral("checkerHex0"));
-            auto* dark = dlg->findChild<QLineEdit*>(QStringLiteral("checkerHex1"));
-            QVERIFY(colors && light && dark);
-            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffffcce5ff"));
+            auto* light = dlg->findChild<QToolButton*>(QStringLiteral("checkerSwatch0"));
+            auto* dark = dlg->findChild<QToolButton*>(QStringLiteral("checkerSwatch1"));
+            auto* preview = dlg->findChild<QLabel*>(QStringLiteral("checkerPreview"));
+            QVERIFY(colors && light && dark && preview);
+            QVERIFY(light->toolTip().startsWith(QStringLiteral("Première")) && dark->toolTip().startsWith(QStringLiteral("Deuxième")));
+            // Les couleurs des pastilles, et celles de l'aperçu, par cases de 8 pixels
+            const auto shown = [&] {
+                const auto color = [](QToolButton* b) { return b->styleSheet().section(QLatin1Char(';'), 0, 0).section(QLatin1Char('#'), 1); };
+                const QImage im = preview->pixmap().toImage();
+                const QString pair = color(light) + color(dark);
+                return im.pixelColor(2, 2).name().mid(1) + im.pixelColor(10, 2).name().mid(1) == pair ? pair : QStringLiteral("aperçu différent");
+            };
+            QCOMPARE(shown(), QStringLiteral("ffffffcce5ff"));
             const int custom = Preferences::kCustomCheckerColors;
             QStringList opened;
             const auto choose = [&](std::vector<QColor> answers) {
@@ -40705,31 +40714,37 @@ private slots:
             choose({QColor()});
             QCOMPARE(opened, QStringList{QStringLiteral("#ffffff")});
             QCOMPARE(colors->currentIndex(), 6);
-            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffffcce5ff"));
+            QCOMPARE(shown(), QStringLiteral("ffffffcce5ff"));
             opened.clear();
             choose({QColor(0x10, 0x20, 0x30), QColor()});
             QCOMPARE(opened, (QStringList{QStringLiteral("#ffffff"), QStringLiteral("#cce5ff")}));
             QCOMPARE(colors->currentIndex(), custom);
-            QCOMPARE(light->text() + dark->text(), QStringLiteral("102030cce5ff"));
+            QCOMPARE(shown(), QStringLiteral("102030cce5ff"));
             opened.clear();
             choose({QColor(0x11, 0x22, 0x33), QColor(0x44, 0x55, 0x66)}); // de nouveau : à partir des siennes
             QCOMPARE(opened, (QStringList{QStringLiteral("#102030"), QStringLiteral("#cce5ff")}));
-            QCOMPARE(light->text() + dark->text(), QStringLiteral("112233445566"));
-            // Sur un choix de la liste, la frappe attend sa validation ; une valeur incomplète est rendue
+            QCOMPARE(shown(), QStringLiteral("112233445566"));
+            // Une pastille part du choix de la liste, et passe à « Personnalisé… » (PhotoCraft #25985)
             colors->setCurrentIndex(3);
-            QCOMPARE(dark->text(), QStringLiteral("ffcccc"));
-            dark->selectAll();
-            QTest::keyClicks(dark, QStringLiteral("00ff0"));
-            QTest::keyClick(dark, Qt::Key_Tab);
-            QCOMPARE(colors->currentIndex(), 3);
-            emit dark->editingFinished();
-            QCOMPARE(dark->text(), QStringLiteral("ffcccc"));
-            dark->selectAll();
-            QTest::keyClicks(dark, QStringLiteral("#00ff00"));
-            QCOMPARE(colors->currentIndex(), 3);
-            emit dark->editingFinished();
+            QCOMPARE(shown(), QStringLiteral("ffffffffcccc"));
+            QTimer::singleShot(0, dlg, [] {
+                auto* picker = qobject_cast<ColorPickerDialog*>(QApplication::activeModalWidget());
+                QVERIFY(picker);
+                picker->setColor(QColor(0, 255, 0));
+                picker->accept();
+            });
+            dark->click();
             QCOMPARE(colors->currentIndex(), custom);
-            QCOMPARE(light->text() + dark->text(), QStringLiteral("ffffff00ff00"));
+            QCOMPARE(shown(), QStringLiteral("ffffff00ff00"));
+            // « Aucune » : ni couleurs ni pastilles, l'aperçu blanc ; la taille revenue, les couleurs aussi
+            auto* size = dlg->findChild<QComboBox*>(QStringLiteral("checkerSize"));
+            size->setCurrentIndex(0);
+            QVERIFY(!colors->isEnabled() && !light->isEnabled() && !dark->isEnabled());
+            QVERIFY(light->styleSheet().contains(QLatin1String("transparent")));
+            QCOMPARE(preview->pixmap().toImage().pixelColor(10, 2), QColor(Qt::white));
+            size->setCurrentIndex(2);
+            QVERIFY(colors->isEnabled() && light->isEnabled());
+            QCOMPARE(shown(), QStringLiteral("ffffff00ff00"));
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, edited, 0));

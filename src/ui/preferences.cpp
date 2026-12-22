@@ -904,23 +904,26 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
                              QCoreApplication::translate("Preferences", "Rouge"), QCoreApplication::translate("Preferences", "Orange"), QCoreApplication::translate("Preferences", "Vert"),
                              QCoreApplication::translate("Preferences", "Bleu"), QCoreApplication::translate("Preferences", "Violet"), QCoreApplication::translate("Preferences", "Personnalisé…")});
     checkerColors->setCurrentIndex(prefs.checkerColors);
+    checkerColors->setToolTip(QCoreApplication::translate("Preferences", "Couleurs du fond de transparence"));
     grid->addRow(QCoreApplication::translate("Preferences", "Couleurs de la grille :"), checkerColors);
-    // Les deux couleurs : un clic les change (et passe à « Personnalisé… »), leur champ prend une valeur hexadécimale
+    // Les deux couleurs, qu'un clic change (et passe à « Personnalisé… »), et l'aperçu du damier, sur la même ligne
+    // (PhotoCraft #25985). Avec « Aucune », pas de couleurs à choisir : l'aperçu est blanc
     auto* swatches = new QHBoxLayout;
     auto* preview = new QLabel;
+    preview->setObjectName(QStringLiteral("checkerPreview"));
     QToolButton* swatch[2];
-    QLineEdit* hex[2];
     int lastColors = prefs.checkerColors; // le choix en vigueur, à reprendre si le sélecteur est annulé
-    const auto showChecker = [&prefs, preview, &swatch, &hex, checkerSize, checkerColors] {
+    const auto showChecker = [&prefs, preview, &swatch, checkerSize, checkerColors] {
         Preferences p = prefs;
         p.checkerSize = checkerSize->currentIndex();
         p.checkerColors = checkerColors->currentIndex();
         const Checkerboard c = Checkerboard::from(p);
-        swatch[0]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.light.name()));
-        swatch[1]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.dark.name()));
-        for (int i = 0; i < 2; ++i)
-            if (!hex[i]->isModified()) hex[i]->setText((i ? c.dark : c.light).name().mid(1)); // pas celui où l'on tape
-        QPixmap pm(96, 64);
+        checkerColors->setEnabled(c.cell > 0);
+        for (int i = 0; i < 2; ++i) {
+            swatch[i]->setEnabled(c.cell > 0);
+            swatch[i]->setStyleSheet(QStringLiteral("background:%1;border:1px solid #777;").arg(c.cell > 0 ? (i ? c.dark : c.light).name() : QStringLiteral("transparent")));
+        }
+        QPixmap pm(94, 94);
         QPainter painter(&pm);
         c.paint(painter, pm.rect(), std::max(1, c.cell));
         painter.end();
@@ -929,41 +932,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     for (int i = 0; i < 2; ++i) {
         swatch[i] = new QToolButton;
         swatch[i]->setObjectName(QStringLiteral("checkerSwatch%1").arg(i));
-        swatch[i]->setFixedSize(36, 18);
+        swatch[i]->setFixedSize(42, 42);
+        swatch[i]->setToolTip(i ? QCoreApplication::translate("Preferences", "Deuxième couleur du fond de transparence") : QCoreApplication::translate("Preferences", "Première couleur du fond de transparence"));
         swatches->addWidget(swatch[i]);
-        hex[i] = new QLineEdit;
-        hex[i]->setObjectName(QStringLiteral("checkerHex%1").arg(i));
-        hex[i]->setMaxLength(7);
-        hex[i]->setFixedWidth(70);
-        hex[i]->setToolTip(QCoreApplication::translate("Preferences", "Valeur hexadécimale"));
-        swatches->addWidget(hex[i]);
-        const auto typed = [&hex, i] {
-            const QString text = hex[i]->text().trimmed();
-            const QString digits = text.startsWith(QLatin1Char('#')) ? text.mid(1) : text;
-            return digits.size() == 6 ? QColor::fromString(QLatin1Char('#') + digits) : QColor();
-        };
-        // La frappe se voit aussitôt sur des couleurs personnalisées ; sur un choix de la liste, elle attend sa validation
-        QObject::connect(hex[i], &QLineEdit::textEdited, &dlg, [i, &prefs, checkerColors, showChecker, typed] {
-            const QColor c = typed();
-            if (!c.isValid() || checkerColors->currentIndex() != Preferences::kCustomCheckerColors) return;
-            (i ? prefs.checkerDark : prefs.checkerLight) = c;
-            showChecker();
-        });
-        QObject::connect(hex[i], &QLineEdit::editingFinished, &dlg, [i, &prefs, &hex, &lastColors, checkerColors, showChecker, typed] {
-            if (!hex[i]->isModified()) return;
-            hex[i]->setModified(false);
-            if (const QColor c = typed(); c.isValid()) {
-                Preferences p = prefs;
-                p.checkerColors = checkerColors->currentIndex();
-                const Checkerboard shown = Checkerboard::from(p);
-                if (c != (i ? shown.dark : shown.light)) {
-                    prefs.checkerLight = i ? shown.light : c;
-                    prefs.checkerDark = i ? c : shown.dark;
-                    checkerColors->setCurrentIndex(lastColors = Preferences::kCustomCheckerColors);
-                }
-            }
-            showChecker();
-        });
         QObject::connect(swatch[i], &QToolButton::clicked, &dlg, [i, &prefs, &dlg, &lastColors, checkerColors, showChecker] {
             Preferences p = prefs;
             p.checkerColors = checkerColors->currentIndex();
@@ -977,8 +948,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
         });
     }
     swatches->addStretch();
+    swatches->addWidget(preview);
     grid->addRow(QString(), swatches);
-    grid->addRow(QString(), preview);
     QObject::connect(checkerSize, &QComboBox::currentIndexChanged, &dlg, [showChecker] { showChecker(); });
     QObject::connect(checkerColors, &QComboBox::currentIndexChanged, &dlg, [&lastColors, showChecker](int index) {
         if (index != Preferences::kCustomCheckerColors) lastColors = index;
@@ -1016,6 +987,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::f
     addSliderArrow(gamutOpacity); // PhotoCraft #25997
     gamutOpacity->setObjectName(QStringLiteral("gamutOpacity"));
     gamutOpacity->setSuffix(QStringLiteral(" %"));
+    gamutColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur des zones de l'image non imprimables"));
+    gamutOpacity->setToolTip(QCoreApplication::translate("Preferences", "Opacité de la couleur des zones non imprimables"));
     gamut->addRow(QCoreApplication::translate("Preferences", "Couleur :"), gamutColor);
     gamut->addRow(QCoreApplication::translate("Preferences", "Opacité :"), gamutOpacity);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Paramètres de transparence"), grid),
