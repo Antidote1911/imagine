@@ -49,6 +49,8 @@ Descriptor colorToDesc(const Rgb& c);
 // key : SoCo, GdFl ou PtFl
 std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& d, const Context& c);
 std::optional<FillContent> parseFill(std::string_view key, View data, const Context& c);
+// Dégradé de bruit à plusieurs couleurs : lu comme un dégradé du noir au blanc, faute d'arrêts
+bool variableNoise(const Descriptor& fill);
 std::pair<std::string, Descriptor> fillToDesc(const FillContent& f, Context& c);
 Bytes versionedBytes(const Descriptor& d);
 std::optional<Descriptor> versionedPrefix(View data); // rien si illisible

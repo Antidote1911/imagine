@@ -31363,6 +31363,10 @@ Data points must be set before measurements can be recorded.</translation>
         <source>texte dans une forme enregistré comme texte de paragraphe, dans le cadre de la forme</source>
         <translation>type inside a shape saved as paragraph type, in the shape's bounding box</translation>
     </message>
+    <message>
+        <source>dégradé de bruit montré du noir au blanc ; il est enregistré tel quel tant que le remplissage ne change pas</source>
+        <translation>noise gradient shown from black to white; it is saved unchanged as long as the fill is not edited</translation>
+    </message>
 </context>
 <context>
     <name>dicom::Stack</name>

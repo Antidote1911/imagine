@@ -98,6 +98,21 @@ void sortStops(std::vector<std::pair<float, T>>& stops, std::vector<float>& mids
     if (std::all_of(mids.begin(), mids.end(), [](float v) { return std::abs(v - 0.5f) < 1e-3f; })) mids.clear();
 }
 
+// Un dégradé « Bruit » d'une seule couleur reste lisible ; les autres n'ont pas d'arrêts.
+std::optional<Rgb> constantNoise(const Descriptor& g)
+{
+    if (g.enumValue("GrdF") != "ClNs" || g.enumValue("ClrS") != "RGBC" || g.flag("ShTr", false)) return std::nullopt;
+    const auto *lo = g.list("Mnm "), *hi = g.list("Mxm ");
+    if (!lo || !hi || lo->size() != 4 || hi->size() != 4) return std::nullopt;
+    Rgb c{};
+    for (size_t i = 0; i < 3; ++i) {
+        const Value &a = (*lo)[i], &b = (*hi)[i];
+        if (!a.isNumber() || a.number != b.number || a.number < 0 || a.number > 100) return std::nullopt;
+        c[i] = static_cast<float>(a.number / 100);
+    }
+    return c;
+}
+
 FillContent gradientFrom(const Descriptor& d, const CmykSpace* cmyk, bool* burst = nullptr)
 {
     FillContent f;
@@ -118,22 +133,11 @@ FillContent gradientFrom(const Descriptor& d, const CmykSpace* cmyk, bool* burst
                     f.opacityMidpoints.push_back(num(*s, "Mdpn", 50) / 100);
                 }
         f.smoothness = std::clamp(num(*g, "Intr", 0) / 4096, 0.f, 1.f);
-        // Un dégradé « Bruit » d'une seule couleur reste lisible ; les autres n'ont pas d'arrêts.
-        if (f.stops.empty() && g->enumValue("GrdF") == "ClNs" && g->enumValue("ClrS") == "RGBC" && !g->flag("ShTr", false)) {
-            const auto *lo = g->list("Mnm "), *hi = g->list("Mxm ");
-            if (lo && hi && lo->size() == 4 && hi->size() == 4) {
-                Rgb c{};
-                bool same = true;
-                for (size_t i = 0; i < 3; ++i) {
-                    same &= (*lo)[i].isNumber() && (*lo)[i].number == (*hi)[i].number && (*lo)[i].number >= 0 && (*lo)[i].number <= 100;
-                    c[i] = static_cast<float>((*lo)[i].number / 100);
-                }
-                if (same) {
-                    f.stops = {{0.f, c}, {1.f, c}};
-                    f.midpoints = {0.5f, 0.5f};
-                }
+        if (f.stops.empty())
+            if (const auto c = constantNoise(*g)) {
+                f.stops = {{0.f, *c}, {1.f, *c}};
+                f.midpoints = {0.5f, 0.5f};
             }
-        }
     }
     if (f.stops.empty()) {
         f.stops = {{0.f, {0, 0, 0}}, {1.f, {1, 1, 1}}};
@@ -450,6 +454,13 @@ std::optional<FillContent> fillFromDesc(std::string_view key, const Descriptor& 
         return f;
     }
     return std::nullopt;
+}
+
+bool variableNoise(const Descriptor& fill)
+{
+    const Descriptor* g = fill.obj("Grad");
+    const auto* stops = g ? g->list("Clrs") : nullptr;
+    return g && g->enumValue("GrdF") == "ClNs" && (!stops || stops->empty()) && !constantNoise(*g);
 }
 
 std::optional<FillContent> parseFill(std::string_view key, View data, const Context& c)

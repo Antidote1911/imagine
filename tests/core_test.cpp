@@ -24118,6 +24118,48 @@ static void testPsdUnknownBlocks()
     CHECK(back.layer(1).name == "Renommé" && back.layer(1).opacity == 90);
 }
 
+// Dégradé de bruit : le calque reste un remplissage, et son bloc revient tel quel tant qu'on n'y touche pas (PhotoCraft #6272)
+static void testPsdNoiseFill()
+{
+    using namespace img;
+    const auto noise = [](std::array<int, 4> high) {
+        const auto values = [](std::array<int, 4> v) { return psd::Value::listOf({psd::Value::integer(v[0]), psd::Value::integer(v[1]), psd::Value::integer(v[2]), psd::Value::integer(v[3])}); };
+        psd::Descriptor g("Grdn"), d("null");
+        g.with("GrdF", psd::Value::enumeration("GrdF", "ClNs")).with("ClrS", psd::Value::enumeration("ClrS", "RGBC")).with("ShTr", psd::Value::boolean(false))
+            .with("VctC", psd::Value::boolean(true)).with("RndS", psd::Value::integer(9052369)).with("Smth", psd::Value::integer(2048))
+            .with("Mnm ", values({0, 0, 0, 0})).with("Mxm ", values(high));
+        d.with("Grad", psd::Value::obj(std::move(g))).with("Angl", psd::Value::unit("#Ang", 0)).with("Type", psd::Value::enumeration("GrdT", "Lnr "));
+        psd::Bytes bytes = psd::versionedBytes(d);
+        while (bytes.size() % 4) bytes.push_back(0);
+        return bytes;
+    };
+    Document d(8, 8);
+    d.addLayer("Fond");
+    d.addLayer("Bruit");
+    d.layer(1).fill = std::make_shared<const FillContent>(FillContent{.kind = FillContent::Kind::Gradient, .stops = {{0, {1, 0, 0}}, {1, {0, 0, 1}}}});
+    const auto source = savePsd(d);
+    for (const bool variable : {true, false}) {
+        const psd::Bytes block = noise(variable ? std::array<int, 4>{100, 100, 100, 100} : std::array<int, 4>{0, 0, 0, 100});
+        psd::File f = psd::parseFile(source);
+        for (psd::Block& b : f.layers[1].blocks)
+            if (b.key == "GdFl") b.data = std::make_shared<const psd::Bytes>(block);
+        std::vector<std::string> warnings;
+        Document in = openPsd(psd::writeFile(f), &warnings);
+        CHECK(in.layer(1).fill && in.layer(1).fill->kind == FillContent::Kind::Gradient);
+        CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("bruit") != std::string::npos; }) == variable);
+        in.layer(1).opacity = 128;
+        const auto kept = savePsd(in);
+        const psd::File same = psd::parseFile(kept);
+        CHECK(same.layers[1].block("GdFl") && *same.layers[1].block("GdFl")->data == block);
+        FillContent turned = *in.layer(1).fill;
+        turned.angle = 45;
+        in.layer(1).fill = std::make_shared<const FillContent>(turned);
+        const auto changed = savePsd(in);
+        const psd::File other = psd::parseFile(changed);
+        CHECK(other.layers[1].block("GdFl") && *other.layers[1].block("GdFl")->data != block);
+    }
+}
+
 // Tracés enregistrés : noms hors Mac Roman, ordre des ressources et détourage (#25448).
 static void testPsdPathNames()
 {
@@ -32255,6 +32297,7 @@ int main()
     testPsdLinkedCache();
     testPsdNativeTones();
     testPsdUnknownBlocks();
+    testPsdNoiseFill();
     testPsdPathNames();
     testPsdPreview();
     testPsdKeptMerged();

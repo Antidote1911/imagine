@@ -121,6 +121,12 @@ private:
     void extraChannels(const Bytes& planes, size_t plane, int first);
     void flatPixels(const Bytes& planes, size_t plane);
     void note(const Layer& l, const char* message) { in_.warn(layerNote(l.name, message)); }
+    void noteNoise(const Layer& l, std::string_view key, View data)
+    {
+        if (key != "GdFl") return;
+        if (const auto d = versionedPrefix(data); d && variableNoise(*d))
+            note(l, translate("core", "dégradé de bruit montré du noir au blanc ; il est enregistré tel quel tant que le remplissage ne change pas").c_str());
+    }
 
     Import& in_;
     const Header& h_;
@@ -338,8 +344,9 @@ Layer Reading::layer(const LayerRecord& r)
         if (content && content->data->size() > 4) {
             const std::string key(content->data->begin(), content->data->begin() + 4);
             f = parseFill(key, View(*content->data).subspan(4), in_.ctx);
+            if (f) noteNoise(l, key, View(*content->data).subspan(4));
         }
-        if (!f && fill) f = parseFill(fill->key, *fill->data, in_.ctx);
+        if (!f && fill && (f = parseFill(fill->key, *fill->data, in_.ctx))) noteNoise(l, fill->key, *fill->data);
         std::optional<StrokeInfo> s;
         if (stroke) s = parseStroke(*stroke->data, in_.ctx);
         vectorMask(l, r);
@@ -373,6 +380,7 @@ Layer Reading::layer(const LayerRecord& r)
     if (fill) {
         if (auto f = parseFill(fill->key, *fill->data, in_.ctx)) {
             l.fill = std::make_shared<const FillContent>(std::move(*f));
+            noteNoise(l, fill->key, *fill->data);
         } else {
             note(l, translate("core", "remplissage illisible ; gardé comme des pixels").c_str());
             pixels(l, r);
