@@ -510,7 +510,7 @@ private slots:
             auto* box = qobject_cast<AboutDialog*>(QApplication::activeModalWidget());
             QVERIFY(box);
             const auto close = qScopeGuard([box] { if (box->isVisible()) box->reject(); });
-            QVERIFY(QTest::qWaitForWindowActive(box));
+            QTRY_VERIFY(box->isActiveWindow());
             QCOMPARE(box->objectName(), QStringLiteral("aboutBox"));
             QCOMPARE(box->windowTitle(), QStringLiteral("À propos d'Imagine"));
             auto* butterfly = box->findChild<QLabel*>(QStringLiteral("aboutButterfly"));
@@ -22827,7 +22827,7 @@ private slots:
                 auto* tabs = d->findChild<QTabBar*>("newDocCategories");
                 auto* list = d->findChild<QListWidget*>("newDocPresets");
                 QVERIFY(tabs && list);
-                QVERIFY(QTest::qWaitForWindowActive(d)); // Échap ne passe par le raccourci que dans la fenêtre active
+                QTRY_VERIFY(d->isActiveWindow()); // Échap ne passe par le raccourci que dans la fenêtre active
                 check(d, tabs, list);
             });
             return askNewDocument(nullptr, QStringLiteral("Mon image"), Qt::green, std::nullopt);
@@ -38434,7 +38434,7 @@ private slots:
         // première fois, ses réglages ; un seul calque d'effet, qu'on ne peut pas supprimer
         modal([&](QDialog* dlg) {
             // Toute la fenêtre, l'image entière dans la vue (400 % au plus)
-            QVERIFY(QTest::qWaitForWindowActive(dlg));
+            QTRY_VERIFY(dlg->isActiveWindow());
             QCOMPARE(dlg->geometry(), w.geometry());
             QCOMPARE(dlg->windowTitle(), QStringLiteral("Crayon de couleur (Motif, 400 %)"));
             QCOMPARE(dlg->findChild<QComboBox*>(QStringLiteral("galleryZoom"))->currentText(), QStringLiteral("400 %"));
@@ -38492,7 +38492,7 @@ private slots:
             // Ordre de la pile : Tampon puis Grain
             QVERIFY(state(dlg).indexOf(QStringLiteral("stamp")) < state(dlg).indexOf(QStringLiteral("grain")));
             // Descendre et Monter ; Espace dans la liste : l'œil ; Ctrl+Z et Ctrl+Maj+Z, pas à pas
-            QVERIFY(QTest::qWaitForWindowActive(dlg));
+            QTRY_VERIFY(dlg->isActiveWindow());
             const QString kept = state(dlg);
             const auto button = [dlg](const char* name) { return dlg->findChild<QToolButton*>(QLatin1String(name)); };
             QVERIFY(!button("galleryMoveUp")->isEnabled());
@@ -43643,6 +43643,7 @@ private slots:
             auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dlg);
             const auto close = qScopeGuard([&] { if (dlg->isVisible()) dlg->reject(); });
+            QTRY_VERIFY(dlg->isActiveWindow()); // Suppr est un raccourci ; qWaitForWindowActive se contente de la fenêtre parente
             auto* choice = dlg->findChild<QComboBox*>("galleryPin");
             auto* remove = dlg->findChild<QPushButton*>("galleryRemovePin");
             auto* speed = dlg->findChild<QDoubleSpinBox*>("galleryAmount");

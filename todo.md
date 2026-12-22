@@ -5842,7 +5842,8 @@ Dans les autres cas, la première est la table composite.
 - Galerie de filtres : fermer abandonne le calcul (Échap pendant Découpage sur 24 Mpx : 0,1 s), Ctrl+Espace et Alt+Espace
   zooment. Alt+Espace, souvent pris par le gestionnaire de fenêtres, n’a été essayé que hors écran.
 - Correction : « Calcul… » restait affiché si la vue changeait pendant un calcul (vérifié à l’œil, sans essai automatique).
-- Contrôle : `core_test` et les 28 parties de `ui_test` passent (692 essais). Vérification mémoire à faire.
+- Contrôle : `core_test` et les 28 parties de `ui_test` passent (692 essais). Vérification mémoire : aucune erreur ;
+  un essai envoyait Suppr avant que la boîte soit active, corrigé et rejoué trois fois.
 
 ### PSD et PSB, ce qui reste
 
