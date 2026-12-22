@@ -1,5 +1,12 @@
 #include "scaledslider.h"
 
+#include "icons.h"
+#include <QWidgetAction>
+#include <QSpinBox>
+#include <QMenu>
+#include <QLineEdit>
+#include <QAction>
+
 #include <QMouseEvent>
 #include <QStyleOptionSlider>
 
@@ -107,4 +114,27 @@ void ScaledSlider::mouseReleaseEvent(QMouseEvent* e)
     e->accept();
     setSliderDown(false);
     update();
+}
+
+void addSliderArrow(QSpinBox* field)
+{
+    auto* line = field->findChild<QLineEdit*>();
+    QAction* arrow = line->addAction(icons::get(QStringLiteral("chevron-down")), QLineEdit::TrailingPosition);
+    arrow->setObjectName(QStringLiteral("sliderArrow"));
+    QObject::connect(arrow, &QAction::triggered, field, [field] {
+        auto* menu = new QMenu(field);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto* slider = new QSlider(Qt::Horizontal);
+        slider->setObjectName(QStringLiteral("popupSlider"));
+        slider->setRange(field->minimum(), field->maximum());
+        slider->setValue(field->value());
+        slider->setMinimumWidth(std::max(160, field->width()));
+        slider->setContentsMargins(6, 4, 6, 4);
+        QObject::connect(slider, &QSlider::valueChanged, field, &QSpinBox::setValue);
+        auto* action = new QWidgetAction(menu);
+        action->setDefaultWidget(slider);
+        menu->addAction(action);
+        menu->popup(field->mapToGlobal(QPoint(0, field->height())));
+        slider->setFocus();
+    });
 }

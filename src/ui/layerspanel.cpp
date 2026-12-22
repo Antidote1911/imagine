@@ -27,6 +27,7 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QMimeData>
 #include <QLabel>
 #include <QLineEdit>
@@ -42,6 +43,7 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 
 #include <algorithm>
 #include <functional>
@@ -309,6 +311,23 @@ public:
     LayerDelegate(QObject* parent, Clicked clicked) : QStyledItemDelegate(parent), clicked_(std::move(clicked)) {}
 
     static bool hasMask(const QModelIndex& index) { return !index.data(kMaskRole).isNull(); }
+
+    // Le cadenas de l'arrière-plan est partiel : son info-bulle le dit (PhotoCraft #6740)
+    static QString backgroundLockHint(const QModelIndex& index)
+    {
+        const int locks = index.data(kLockRole).toInt();
+        return locks & (img::LockAll | img::LockPixels)
+                   ? LayersPanel::tr("Déverrouiller l'arrière-plan : la position, la transparence et les pixels sont verrouillés. Le déverrouiller en fait un calque normal.")
+                   : LayersPanel::tr("Déverrouiller l'arrière-plan : la position et la transparence sont verrouillées ; on peut toujours peindre sur ses pixels. Le déverrouiller en fait un calque normal.");
+    }
+    bool helpEvent(QHelpEvent* e, QAbstractItemView* view, const QStyleOptionViewItem& option, const QModelIndex& index) override
+    {
+        if (e->type() == QEvent::ToolTip && index.data(kBackgroundRole).toBool() && e->pos().x() >= option.rect.right() - kLockWidth) {
+            QToolTip::showText(e->globalPos(), backgroundLockHint(index), view);
+            return true;
+        }
+        return QStyledItemDelegate::helpEvent(e, view, option, index);
+    }
     static bool isGroup(const QModelIndex& index) { return index.data(kGroupRole).toInt() != 0; }
     static bool isFrame(const QModelIndex& index) { return index.data(kGroupRole).toInt() == 3; }
     static int clipIndent(const QModelIndex& index)
@@ -2151,8 +2170,11 @@ void LayersPanel::clicked(int row, Click what)
     session_->setActiveLayer(i);
     const img::Layer& l = session_->doc().layer(i);
     switch (what) {
-    case Click::LayerThumb: session_->setEditingMask(false); break;
-    case Click::MaskThumb: session_->setEditingMask(true); break;
+    case Click::LayerThumb:
+    case Click::MaskThumb:
+        session_->setEditingMask(what == Click::MaskThumb);
+        emit thumbnailClicked(i, what == Click::MaskThumb);
+        break;
     // Alt + clic : le masque seul, ou l'image s'il l'était déjà ; Alt + Maj + clic : la surimpression (Photoshop)
     case Click::MaskAlone: session_->setMaskView(session_->maskView() == 1 ? 0 : 1); break;
     case Click::MaskOverlay: session_->setMaskView(session_->maskView() == 2 ? 0 : 2); break;

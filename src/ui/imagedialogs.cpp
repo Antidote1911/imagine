@@ -1,4 +1,5 @@
 #include "imagedialogs.h"
+#include "scaledslider.h"
 #include "newdocdialog.h"
 #include "preferences.h"
 #include "imageio.h"
@@ -722,6 +723,8 @@ std::optional<GroupChoice> askNameModeOpacity(QWidget* parent, const QString& ti
     opacity->setValue(100);
     opacity->setSuffix(QStringLiteral(" %"));
     opacity->setObjectName(QStringLiteral("layerOpacity"));
+    addSliderArrow(opacity); // PhotoCraft #17373, #25807
+    opacity->setToolTip(QCoreApplication::translate("ImageDialogs", "Minimum : 0, maximum : 100"));
     form->addRow(QCoreApplication::translate("ImageDialogs", "Nom :"), nameEdit);
     if (full >= 1) form->addRow(QString(), clip);
     form->addRow(QCoreApplication::translate("ImageDialogs", "Couleur :"), color);
@@ -805,6 +808,15 @@ std::optional<ArtboardChoice> askArtboard(QWidget* parent, const QString& title,
         width->setValue(img::artboardPresets()[static_cast<size_t>(k)].width);
         height->setValue(img::artboardPresets()[static_cast<size_t>(k)].height);
     });
+    // Une autre taille que celle du préréglage : Personnalisé
+    for (QSpinBox* side : {width, height})
+        QObject::connect(side, &QSpinBox::valueChanged, &dlg, [preset, width, height] {
+            const int k = preset->currentData().toInt();
+            if (k < 0) return;
+            const auto& p = img::artboardPresets()[static_cast<size_t>(k)];
+            const bool filling = !width->hasFocus() && !height->hasFocus() && (width->value() == p.width) != (height->value() == p.height);
+            if (!filling && (width->value() != p.width || height->value() != p.height)) preset->setCurrentIndex(0);
+        });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);

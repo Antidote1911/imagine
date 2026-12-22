@@ -185,6 +185,7 @@ void ValueScrub::start()
 {
     active_ = true;
     origin_ = value_ = valueOf(field_);
+    if (const QVariant from = field_->property("scrubStart"); from.isValid()) value_ = from.toDouble();
     QApplication::setOverrideCursor(Qt::SizeHorCursor);
 }
 

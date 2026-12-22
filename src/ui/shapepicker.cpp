@@ -275,7 +275,7 @@ QIcon shapeIcon(const img::Path& path, QSize size)
     return QIcon(QPixmap::fromImage(im));
 }
 
-ShapePicker::ShapePicker(QWidget* parent) : QTreeWidget(parent)
+ShapePicker::ShapePicker(QWidget* parent, bool folded) : QTreeWidget(parent), foldedAtFirst_(folded)
 {
     setHeaderHidden(true);
     setIconSize(QSize(32, 32));
@@ -480,7 +480,7 @@ void ShapePicker::rebuild()
             item->setIcon(0, shapeIcon(s.path, iconSize()));
             item->setData(0, Qt::UserRole, QPoint(static_cast<int>(g), static_cast<int>(i)));
         }
-        group->setExpanded(first ? g == 0 : open.contains(group->text(0)) || g + 1 == groups.size());
+        group->setExpanded(first ? (foldedAtFirst_ ? false : g == 0) : open.contains(group->text(0)) || (!foldedAtFirst_ && g + 1 == groups.size()));
     }
 }
 

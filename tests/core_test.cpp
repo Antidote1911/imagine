@@ -13841,6 +13841,15 @@ static void testLiveShapes()
         CHECK(!img::lineFrameScale(line, 0, 4) && !img::lineFrameScale(tri, 10, 10));
     }
     const LiveShape arrow = img::liveLine({0, 0}, {100, 0}, 4, false, true, 20, 30, 10);
+    {
+        // Sous la taille minimale des pointes : refusé ; au minimum, le trait reste dynamique (PhotoCraft #23414)
+        const auto least = img::lineFrameMinSize(arrow);
+        CHECK(least && least->first >= 1 && least->second > 0);
+        const auto at = img::lineFrameScale(arrow, least->first, least->second);
+        CHECK(at && img::transformLive(arrow, *at));
+        CHECK(!img::lineFrameScale(arrow, least->first * 0.9, 20) && !img::lineFrameScale(arrow, 100, least->second * 0.9));
+        CHECK(img::lineFrameMinSize(line) == std::optional(std::pair{0.0, 0.0}));
+    }
     t = img::transformLive(arrow, {2 * c, 2 * sn, -sn, c, 0, 0}); // ×2 le long du trait, ×1 en travers
     CHECK(t && std::abs(t->arrowLength - 60) < 1e-9 && std::abs(t->weight - 4) < 1e-9 && std::abs(t->arrowWidth - 20) < 1e-9);
     // Taille minimale d'un trait à pointes : 1 px de long, pointes de 0,1 px (#23414)

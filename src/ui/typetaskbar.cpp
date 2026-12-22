@@ -5,6 +5,7 @@
 #include "textrender.h"
 #include "toolstate.h"
 #include "typefields.h"
+#include "valuescrub.h"
 
 #include <QAbstractItemView>
 #include <QBoxLayout>
@@ -59,7 +60,17 @@ TypeTaskBar::TypeTaskBar(ToolState* tools, QWidget* parent) : ContextTaskBar(QSt
     size_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     l->addWidget(size_);
     connect(size_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (syncing_ || v <= 0) return; // 0 : champ vide
+        if (syncing_) return;
+        // Des corps différents : Échap pendant un glissement les rend tous (PhotoCraft)
+        if (!sizesHeld_ && ValueScrub::current() && tools_->mixedText(img::CharPatch::Size)) {
+            sizesHeld_ = true;
+            emit sizesHeld(false);
+            connect(ValueScrub::current(), &ValueScrub::finished, this, [this] { sizesHeld_ = false; }, Qt::SingleShotConnection);
+        }
+        if (v <= 0) { // champ vide
+            if (std::exchange(sizesHeld_, false)) emit sizesHeld(true);
+            return;
+        }
         tools_->setTextSize(v / tools_->textUnits.scale());
         emit changed();
     });
@@ -127,6 +138,7 @@ void TypeTaskBar::refresh()
     }
     size_->setMaximum(1296 * units.scale());
     const double size = tools_->mixedText(img::CharPatch::Size) ? 0 : t.size * units.scale();
+    size_->setProperty("scrubStart", size > 0 ? QVariant() : QVariant(t.size * units.scale())); // champ vide : partir du premier corps
     if ((changedUnit || !size_->hasFocus()) && std::abs(size_->value() - size) > 1e-5) size_->setValue(size);
     const QColor c = QColor::fromRgbF(t.color[0], t.color[1], t.color[2]);
     const QString sheet = QStringLiteral("QToolButton { background: %1; border: 1px solid #222; border-radius: 2px; }").arg(c.name());

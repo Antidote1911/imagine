@@ -25,6 +25,7 @@ signals:
     void familyHovered(const QString& family);
     void changed();       // un réglage du texte a changé (ToolState::text)
     void warpRequested(); // Créer un texte déformé
+    void sizesHeld(bool restore); // début d'un glissement sur des corps différents ; restore : Échap, les rendre
 
 private:
     ToolState* tools_;
@@ -32,5 +33,5 @@ private:
     QDoubleSpinBox* size_ = nullptr;
     QToolButton* color_ = nullptr;
     QToolButton* align_[3] = {};
-    bool syncing_ = false;
+    bool syncing_ = false, sizesHeld_ = false;
 };

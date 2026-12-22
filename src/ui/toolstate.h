@@ -37,6 +37,7 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <utility>
@@ -646,7 +647,9 @@ struct ToolState {
     img::TextContent textDefault = text; // réglages de l'outil, pour un nouveau texte (la couleur est celle de premier plan)
     bool textIsDefault = true;           // text montre textDefault
     // Les réglages des caractères [from, to[ de t (octets) ; ceux de l'outil, au corps size
-    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {});
+    // others : les autres calques de texte choisis ; bottom : le plus bas de tous
+    void showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others = {}, const img::TextContent* bottom = nullptr);
+    std::optional<std::array<double, 4>> textBox; // partie linéaire de la boîte de transformation ouverte sur plusieurs calques
     void showTextDefaults(float size);
     bool mixedText(img::CharPatch::Field f) const { return textMixed.fields & ~textChosen & f; }
     void chooseText(uint32_t fields) { textChosen |= fields; } // CharPatch::Field
@@ -819,5 +822,10 @@ struct ToolState {
             b.pressureSize = pressure; // seul le bouton de la barre d’options pilote la taille sur cet outil
         }
         brushPresets[tool] = preset.name;
+        if (brushPicked) brushPicked();
     }
+    std::function<void()> brushPicked; // une autre forme vient d'être choisie
+
+private:
+    bool keepAllCaps_ = false; // « Tout en capitales » montré pour le calque du bas, sur des calques mélangés
 };

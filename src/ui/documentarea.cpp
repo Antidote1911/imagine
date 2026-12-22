@@ -19,6 +19,11 @@
 #include <cmath>
 #include <functional>
 
+namespace {
+// Grands onglets : la hauteur d'une barre de titre (PhotoCraft, size.bar.tab_large)
+const QString kLargeTabs = QStringLiteral("QTabBar::tab { padding: 9px 14px 9px 16px; }");
+} // namespace
+
 // Page d'onglet : accueille la vue du document quand elle est en onglet
 class DocumentArea::Page : public QWidget {
 public:
@@ -133,6 +138,13 @@ DocumentArea::DocumentArea(QWidget* parent) : QWidget(parent)
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &DocumentArea::closeRequested);
     qApp->installEventFilter(this); // un clic dans une vue la rend active
     showCurrent();
+}
+
+void DocumentArea::setLargeTabs(bool on)
+{
+    if (std::exchange(largeTabs_, on) == on) return;
+    tabs_->tabBar()->setStyleSheet(on ? kLargeTabs : QString());
+    for (auto* p : panes_) p->tabBar()->setStyleSheet(on ? kLargeTabs : QString());
 }
 
 QWidget* DocumentArea::documentAt(int index) const
@@ -373,6 +385,7 @@ void DocumentArea::buildTiles(const std::vector<Group>* preset)
             p->setDocumentMode(true);
             p->setTabsClosable(true);
             p->setObjectName(QStringLiteral("documentFrame"));
+            if (largeTabs_) p->tabBar()->setStyleSheet(kLargeTabs);
             connect(p, &QTabWidget::currentChanged, this, [this, p](int i) {
                 if (!rebuilding_ && i >= 0) activate(p->widget(i));
             });

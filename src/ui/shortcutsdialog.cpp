@@ -50,6 +50,7 @@ namespace {
 
 
 constexpr int kEntryRole = Qt::UserRole + 1; // index de l'entrée ; -1 pour un menu
+constexpr int kPanelRole = Qt::UserRole + 2; // le menu d'un panneau
 
 // Un genre d'ensembles : menus ou raccourcis clavier
 struct SetKind {
@@ -620,12 +621,14 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             items.insert(e.id, item);
             continue;
         }
-        for (const QString& part : e.path.split(QLatin1Char('/'))) {
+        if (!e.panel.isEmpty()) sofar = QStringLiteral("panneau");
+        for (const QString& part : e.panel.isEmpty() ? e.path.split(QLatin1Char('/')) : QStringList{e.panel}) {
             sofar += QLatin1Char('/') + part;
             QTreeWidgetItem*& slot = menus[sofar];
             if (!slot) {
                 slot = parentItem ? new QTreeWidgetItem(parentItem, {part}) : new QTreeWidgetItem(tree, {part});
                 slot->setData(0, kEntryRole, -1);
+                slot->setData(0, kPanelRole, !e.panel.isEmpty());
             }
             parentItem = slot;
         }
@@ -658,7 +661,7 @@ std::optional<std::vector<ShortcutEntry>> askShortcuts(QWidget* parent, std::vec
             auto* item = tree->topLevelItem(i);
             const int e = item->data(0, kEntryRole).toInt();
             const bool tool = e >= 0 && entries[static_cast<size_t>(e)].inTools();
-            if (area != (tool ? 2 : 0)) item->setHidden(true);
+            if (area != (tool ? 2 : item->data(0, kPanelRole).toBool() ? 1 : 0)) item->setHidden(true);
             else any = filterCommands(item, {}, words, cs) || any;
         }
         // Comme dans PhotoCraft, les commandes qui ouvrent un panneau ou un espace restent dans les menus.

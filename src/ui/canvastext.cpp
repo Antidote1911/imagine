@@ -830,9 +830,13 @@ void showLayerTextOptions(ToolState& tools, const img::Document& doc)
 {
     const img::TextContent& t = *doc.activeLayer()->text;
     std::vector<const img::TextContent*> others;
-    for (int i : doc.selectedLayers())
-        if (i != doc.active() && doc.layer(i).text) others.push_back(doc.layer(i).text.get());
-    tools.showText(t, 0, t.text.size(), others);
+    const img::TextContent* bottom = nullptr;
+    for (int i : doc.selectedLayers()) {
+        if (!doc.layer(i).text) continue;
+        if (!bottom) bottom = doc.layer(i).text.get();
+        if (i != doc.active()) others.push_back(doc.layer(i).text.get());
+    }
+    tools.showText(t, 0, t.text.size(), others, bottom);
 }
 
 void CanvasWidget::showTextOptions()
@@ -932,8 +936,9 @@ void CanvasWidget::applyTextOptions(const QString& label)
     const P change = tools_->textChange();
     if (change.fields & P::Size) textSize_ = tools_->text.size;
     if (!textTarget()) return showTextOptions();
-    // Police, style, corps et alignement deviennent aussi ceux de l'outil (PhotoCraft)
-    tools_->keepTextChange(P::Family | P::FontStyle | P::Size);
+    // Les réglages de caractère et l'alignement deviennent aussi ceux de l'outil (PhotoCraft #12463), sauf la couleur :
+    // un nouveau texte prend celle de premier plan
+    tools_->keepTextChange(~(P::Color | P::Sheet));
     if (text_) {
         img::TextContent t = text_->t;
         auto [from, to] = textBytes();
@@ -1134,12 +1139,13 @@ bool CanvasWidget::textStyleKey(QKeyEvent* e)
 
 void CanvasWidget::toggleTextStyle(uint8_t bit)
 {
-    editText([bit](img::TextContent& t, size_t from, size_t to) {
+    editText([this, bit](img::TextContent& t, size_t from, size_t to) {
         if (from == to) from = 0, to = t.text.size();
         // Posé, sauf si tous les caractères l'ont
         bool all = t.styleAt(from).styles & bit;
         for (const img::CharRun& r : t.runs)
             if (r.start > from && r.start < to) all = all && (r.style.styles & bit);
+        tools_->textDefault.styles = static_cast<uint8_t>(all ? tools_->textDefault.styles & ~bit : tools_->textDefault.styles | bit); // et pour le prochain texte (#26425)
         t.restyle(from, to, [&](img::CharStyle& c) {
             if (bit == img::CharStyle::AllCaps) c.styles &= static_cast<uint8_t>(~img::CharStyle::SmallCaps);
             c.styles = static_cast<uint8_t>(all ? c.styles & ~bit : c.styles | bit);

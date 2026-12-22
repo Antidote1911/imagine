@@ -17,6 +17,10 @@ TrackScale trackScaleFor(double min, double max);
 double trackPosition(TrackScale scale, double value, double min, double max);
 double trackValue(TrackScale scale, double position, double min, double max);
 
+class QSpinBox;
+// Flèche au bout d'un champ de pourcentage : elle ouvre un curseur sur la même plage, sans arrêt de tabulation (PhotoCraft)
+void addSliderArrow(QSpinBox* field);
+
 class ScaledSlider : public QSlider {
     Q_OBJECT
 public:

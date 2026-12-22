@@ -36,6 +36,8 @@ public:
     void setRulerUnit(int unit);
     void setSession(Session* s, std::vector<int> components = {}); // et rafraîchit
     void refresh();
+    // Clic sur une vignette du calque : le masque d'un calque de réglage a sa page, son réglage la sienne
+    void showLayerMask(int layer, bool mask);
     void transformStateChanged(); // champs lus seulement pendant une transformation
     void setTransformBox(const std::optional<QRectF>& box); // cadre montré à la place des limites, champs grisés
     // Construit dans host les commandes du calque de réglage index (la boîte du réglage, sans OK ni Annuler)
@@ -95,6 +97,10 @@ private:
     bool textEditing_ = false;
     std::shared_ptr<ToolState> layerText_; // réglages du calque pendant la saisie d’un masque de texte
     int unit_ = 0;
+    const img::Layer* shownLayer() const; // calque dont la page est montrée
+    void onShownLayer(const std::function<void()>& edit);
+    std::optional<uint64_t> maskPage_; // calque de réglage dont la page Masques est demandée
+    std::optional<std::pair<uint64_t, int>> invertTab_; // onglet du Négatif : 0 Réglage, 1 Masque
     std::optional<uint64_t> arrowDefaults_; // trait dont les pointes servent de modèle à l’outil
     QSet<QString> collapsed_;
     QPointer<Session> session_;
@@ -104,6 +110,8 @@ private:
         std::optional<uint64_t> layer;
         bool mask;
         bool multiple;
+        bool combine;           // Combiner les formes est proposé
+        std::optional<int> page; // calque montré au lieu du calque actif ; -1 : aucune propriété
         int path;
         std::vector<int> components;
         bool operator==(const Target&) const = default;

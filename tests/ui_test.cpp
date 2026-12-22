@@ -13189,8 +13189,7 @@ private slots:
         s->setLayerSelection({first, second}, first);
         QCOMPARE(p->field(QStringLiteral("width"))->value(), 20.);
         QCOMPARE(p->field(QStringLiteral("height"))->value(), 20.);
-        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
-        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.mergeShapeComponents")));
+        QVERIFY(!p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite"))); // que des pixels : rien à combiner
         p->field(QStringLiteral("x"))->setValue(10.);
         emit p->field(QStringLiteral("x"))->editingFinished();
         QCOMPARE(img::contentBounds(s->doc().layer(first)).x, 50);
@@ -13203,6 +13202,83 @@ private slots:
         QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.align.leftEdges")));
         s->setActiveLayer(first);
         QVERIFY(!p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
+    }
+
+    // Deux calques : les paires mesurées par PhotoCraft (#25385)
+    void propertiesMixedSelection()
+    {
+        MainWindow w;
+        w.show();
+        auto* s = w.newDocument(400, 300, true)->session();
+        auto* p = w.propertiesPanel();
+        const auto live = img::liveRect(40, 50, 100, 60, {});
+        s->newShapeLayer(img::livePath(live), {255, 0, 0, 255}, QStringLiteral("Rectangle"), {}, {}, true, live);
+        const int shape = s->doc().active();
+        s->addLayer();
+        const int pixels = s->doc().active();
+        s->doc().activeLayer()->pixels.fillRect({200, 200, 40, 20}, {0, 0, 255, 255});
+        s->commit(QStringLiteral("Peindre"));
+        img::TextContent t;
+        t.text = "Titre";
+        t.m = {1, 0, 0, 1, 160, 260};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const int text = s->doc().active();
+        s->setLayerSelection({pixels, text}, text);
+        QCOMPARE(p->kind(), QStringLiteral("Aucune propriété"));
+        QVERIFY(!p->field(QStringLiteral("width")));
+        // Un calque masqué rend la page du calque actif
+        s->doc().layer(pixels).visible = false;
+        p->refresh();
+        QCOMPARE(p->kind(), QStringLiteral("Calque de texte"));
+        s->doc().layer(pixels).visible = true;
+        // La forme dynamique montre sa page, le calque de pixels actif ou non
+        for (const int active : {pixels, shape}) {
+            s->setLayerSelection({shape, pixels}, active);
+            QCOMPARE(p->kind(), QStringLiteral("Calque de forme"));
+            QCOMPARE(p->field(QStringLiteral("width"))->value(), 100.);
+            QVERIFY(p->findChild<QDoubleSpinBox*>(QStringLiteral("liveShapeRadius")));
+            QVERIFY(p->findChild<QToolButton*>(QStringLiteral("layer.combineShapes.unite")));
+        }
+        s->setLayerSelection({shape, pixels}, pixels);
+        const int state = s->history().index();
+        p->field(QStringLiteral("x"))->setValue(70);
+        emit p->field(QStringLiteral("x"))->editingFinished();
+        QCOMPARE(s->history().index(), state + 1);
+        QCOMPARE(img::liveShape(*s->doc().layer(shape).vmask)->rect[0], 70.);
+        QCOMPARE(img::contentBounds(s->doc().layer(pixels)).x, 200);
+        QCOMPARE(s->doc().active(), pixels);
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{shape, pixels}));
+        s->undo();
+        s->redo();
+        QCOMPARE(s->doc().selectedLayers(), (std::vector<int>{shape, pixels}));
+    }
+
+    // Négatif : deux onglets, Réglage et Masque ; les autres réglages montrent leur masque par sa vignette
+    void propertiesAdjustmentMask()
+    {
+        MainWindow w;
+        w.show();
+        auto* s = w.newDocument(200, 100, true)->session();
+        auto* p = w.propertiesPanel();
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Invert}, QStringLiteral("Négatif 1"), QStringLiteral("Négatif"));
+        QCOMPARE(p->kind(), QStringLiteral("Réglage"));
+        QCOMPARE(p->findChild<QLabel*>(QStringLiteral("propertiesName"))->text(), QStringLiteral("Négatif"));
+        auto* tabs = p->findChild<QTabBar*>(QStringLiteral("invertTabs"));
+        QVERIFY(tabs && tabs->currentIndex() == 0);
+        QVERIFY(p->findChild<QLabel*>(QStringLiteral("adjustmentNote")));
+        tabs->setCurrentIndex(1);
+        QVERIFY(p->findChild<QSlider*>(QStringLiteral("maskDensity")) || p->findChild<QToolButton*>(QStringLiteral("maskLoadSelection")));
+        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("adjustDelete")));
+        s->newAdjustmentLayer(img::Adjustment{.kind = img::Adjustment::Kind::Threshold}, QStringLiteral("Seuil 1"), QStringLiteral("Seuil"));
+        const int i = s->doc().active();
+        QVERIFY(s->doc().layer(i).mask);
+        QVERIFY(p->adjustmentEditor());
+        p->showLayerMask(i, true);
+        QCOMPARE(p->kind(), QStringLiteral("Masques"));
+        QVERIFY(p->findChild<QToolButton*>(QStringLiteral("maskLoadSelection")));
+        p->showLayerMask(i, false);
+        QVERIFY(p->adjustmentEditor());
     }
 
     void propertiesPathComponents()
@@ -17720,7 +17796,13 @@ private slots:
                     kind->setCurrentIndex(i);
                     headings.insert(tree->headerItem()->text(0));
                     hints.insert(search->placeholderText());
-                    QCOMPARE(empty->isVisible(), i == 1 || i == 3);
+                    QCOMPARE(empty->isVisible(), i == 3);
+                    if (i != 1) continue;
+                    // Le menu du panneau Calques, et lui seul
+                    QStringList panels;
+                    for (int k = 0; k < tree->topLevelItemCount(); ++k)
+                        if (!tree->topLevelItem(k)->isHidden()) panels << tree->topLevelItem(k)->text(0);
+                    QCOMPARE(panels, QStringList{QStringLiteral("Calques")});
                 }
                 QCOMPARE(headings.size(), 4);
                 QCOMPARE(hints.size(), 4);
@@ -22238,6 +22320,13 @@ private slots:
         w.tools().foreground = QColor(12, 200, 34); // la boîte s'ouvre toujours sur la couleur de premier plan
         whenDialog(QStringLiteral("Contour"), [](QDialog* dlg) {
             QVERIFY(dlg->findChild<QPushButton*>(QStringLiteral("strokeColor"))->styleSheet().contains(QStringLiteral("#0cc822")));
+            // Alt + Annuler : les réglages de départ, sans fermer la boîte
+            auto* cancel = dlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel);
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->value(), 2);
+            QTest::mouseClick(cancel, Qt::LeftButton, Qt::AltModifier);
+            QVERIFY(dlg->isVisible());
+            QCOMPARE(dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->value(), 1);
+            QVERIFY(dlg->findChild<QRadioButton*>(QStringLiteral("strokePosition1"))->isChecked());
             dlg->findChild<QSpinBox*>(QStringLiteral("strokeWidth"))->setValue(1);
             dlg->findChild<QRadioButton*>(QStringLiteral("strokePosition2"))->setChecked(true);
             dlg->accept();
@@ -30627,6 +30716,54 @@ private slots:
         QVERIFY(!p->findChild<CharacterPanel*>() && !p->findChild<ParagraphPanel*>());
     }
 
+    // Plusieurs calques de texte : ce que montrent et changent les options (PhotoCraft #25366, #26425)
+    void textMixedOptions()
+    {
+        using S = img::CharStyle;
+        ToolState tools;
+        img::TextContent low, top;
+        low.text = "Bas";
+        low.styles = S::AllCaps;
+        low.align = img::TextContent::Align::Right;
+        top.text = "Haut";
+        top.styles = S::FauxBold;
+        tools.showText(top, 0, top.text.size(), {&low}, &low);
+        QVERIFY(tools.text.styles & S::AllCaps);
+        QVERIFY(tools.text.styles & S::FauxBold);
+        QCOMPARE(tools.text.align, img::TextContent::Align::Right);
+        // Boîte de transformation étirée : le corps une fois appliquée (#26497)
+        tools.textBox = std::array<double, 4>{2, 0, 0, 2};
+        const float size = top.size;
+        tools.showText(top, 0, top.text.size(), {&low}, &low);
+        QCOMPARE(tools.text.size, size * 2);
+        tools.textBox.reset();
+
+        // Le nom suit le texte, sauf un nom tapé, même égal au texte ; la copie le suit aussi
+        MainWindow w;
+        auto* s = w.newDocument(400, 300, true)->session();
+        img::TextContent t;
+        t.text = "Titre";
+        t.m = {1, 0, 0, 1, 60, 160};
+        s->newTextLayer(t);
+        s->commitText(QStringLiteral("Texte"));
+        const int i = s->doc().active();
+        const auto retype = [&](const char* text) {
+            img::TextContent n = *s->doc().activeLayer()->text;
+            n.text = text;
+            s->setLayerText(s->doc().active(), n);
+            s->commitText(QStringLiteral("Texte"));
+            return QString::fromStdString(s->doc().activeLayer()->name);
+        };
+        QCOMPARE(retype("Autre"), QStringLiteral("Autre"));
+        s->duplicateLayer();
+        QCOMPARE(QString::fromStdString(s->doc().activeLayer()->name), QStringLiteral("Autre copie"));
+        QCOMPARE(retype("Copie neuve"), QStringLiteral("Copie neuve"));
+        s->setActiveLayer(i);
+        s->renameLayer(i, QStringLiteral("Autre"));
+        s->renameLayer(i, QStringLiteral("Nom"));
+        QCOMPARE(retype("Encore"), QStringLiteral("Nom"));
+    }
+
     void textSizeKeepsProperties()
     {
         QSettings().remove(QStringLiteral("taskBar"));
@@ -35808,6 +35945,44 @@ private slots:
             dlg->accept();
         });
         QVERIFY(askPreferences(nullptr, hover, 0));
+        // Interface et Espace de travail : couleur de la zone de travail (#25946), Grands onglets en direct (#26017), et
+        // l'avertissement d'Enregistrer une copie (#25907)
+        {
+            QSettings().remove(QStringLiteral("dialogs/doNotAppendCopySkip"));
+            Preferences look;
+            std::vector<bool> live;
+            int warnings = 0;
+            QTimer::singleShot(0, this, [&] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                auto* canvas = dlg->findChild<QComboBox*>(QStringLiteral("prefsCanvasColor"));
+                QVERIFY(canvas);
+                canvas->setCurrentIndex(1);
+                emit canvas->activated(1);
+                auto* large = dlg->findChild<QCheckBox*>(QStringLiteral("prefsLargeTabs"));
+                large->setChecked(true);
+                auto* copy = dlg->findChild<QCheckBox*>(QStringLiteral("prefsDoNotAppendCopy"));
+                for (int k = 0; k < 2; ++k) {
+                    QTimer::singleShot(0, dlg, [&warnings] {
+                        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                        if (!box || box->objectName() != QStringLiteral("doNotAppendCopyBox")) return;
+                        ++warnings;
+                        box->checkBox()->setChecked(true);
+                        box->button(QMessageBox::Ok)->click();
+                    });
+                    copy->setChecked(true);
+                    QCoreApplication::processEvents();
+                    if (k == 0) copy->setChecked(false);
+                }
+                QVERIFY(!dlg->findChildren<QAction*>(QStringLiteral("sliderArrow")).isEmpty());
+                dlg->accept();
+            });
+            QVERIFY(askPreferences(nullptr, look, 0, [&live](bool on) { live.push_back(on); }));
+            QCOMPARE(live, std::vector<bool>{true});
+            QCOMPARE(warnings, 1);
+            QVERIFY(look.largeTabs && look.doNotAppendCopy);
+            QCOMPARE(look.pasteboard[0], 1);
+        }
         // Réinitialiser toutes les boîtes d'avertissement : après confirmation, les « Ne plus afficher » sont oubliés
         QSettings().setValue(QStringLiteral("symmetry/skipUnsupportedTool"), true);
         QSettings().setValue(QStringLiteral("dialogs/deleteNoteSkip"), true);
@@ -50537,6 +50712,22 @@ private slots:
         w.command(QStringLiteral("edit.search"))->trigger();
         QVERIFY(done);
         QCOMPARE(w.tools().tool, Tool::Brush);
+        // La requête reste à la réouverture, et s'efface quand le document change (PhotoCraft #26538)
+        const auto kept = [&] {
+            QString text;
+            QTimer::singleShot(0, [&] {
+                auto* dlg = qobject_cast<SearchDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dlg);
+                text = dlg->findChild<QLineEdit*>(QStringLiteral("searchField"))->text();
+                dlg->reject();
+            });
+            w.command(QStringLiteral("edit.search"))->trigger();
+            return text;
+        };
+        QCOMPARE(kept(), QStringLiteral("pinceau"));
+        QCOMPARE(kept(), QStringLiteral("pinceau"));
+        w.newDocument(50, 50, true);
+        QCOMPARE(kept(), QString());
     }
 
     void spellAsYouType()

@@ -636,9 +636,16 @@ img::TextContent ToolState::startText()
     return t;
 }
 
-void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others)
+void ToolState::showText(const img::TextContent& t, size_t from, size_t to, const std::vector<const img::TextContent*>& others, const img::TextContent* bottom)
 {
-    const double s = t.shownScale();
+    // Plusieurs calques dans une boîte de transformation modifiée : le corps vu une fois la boîte appliquée (PhotoCraft #26497)
+    const auto scaleOf = [&](const img::TextContent& of) {
+        if (!textBox || others.empty()) return of.shownScale();
+        const auto& b = *textBox;
+        const double k = std::hypot(b[0] * of.m[2] + b[2] * of.m[3], b[1] * of.m[2] + b[3] * of.m[3]);
+        return std::isfinite(k) && k > 1e-3 ? k : of.shownScale();
+    };
+    const double s = scaleOf(t);
     const std::string sheet = text.charStyle;
     text.runs.clear();
     text.firstStyle() = t.styleAt(from);
@@ -652,8 +659,8 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     // Comparer les tailles affichées : les calques choisis peuvent avoir des échelles différentes.
     for (const img::TextContent* other : others) {
         img::CharStyle shown = other->firstStyle();
-        shown.size = static_cast<float>(shown.size * other->shownScale());
-        shown.leading = static_cast<float>(shown.leading * other->shownScale());
+        shown.size = static_cast<float>(shown.size * scaleOf(*other));
+        shown.leading = static_cast<float>(shown.leading * scaleOf(*other));
         textMixed.add(img::CharPatch::between(text, shown));
         textMixed.add(other->mixed(0, other->text.size()));
     }
@@ -663,6 +670,27 @@ void ToolState::showText(const img::TextContent& t, size_t from, size_t to, cons
     text.styles &= static_cast<uint8_t>(~textMixed.styles);
     text.openType &= ~textMixed.openType;
     text.stylisticSets &= ~textMixed.stylisticSets;
+    keepAllCaps_ = false;
+    if (!others.empty()) {
+        using S = img::CharStyle;
+        // Gras, italique et soulignement : enfoncés dès qu'un caractère les a ; un clic les retire partout (PhotoCraft #25366)
+        const auto any = [&](const img::TextContent& of) {
+            for (const auto& r : of.charRuns()) text.styles |= r.style.styles & (S::FauxBold | S::FauxItalic | S::Underline);
+        };
+        any(t);
+        for (const auto* other : others) any(*other);
+        // Tout en capitales et le lissage suivent le calque du bas, hors textes déformés ; l'alignement toujours
+        const img::TextContent& low = bottom ? *bottom : t;
+        if (!t.warped() && std::ranges::none_of(others, [](const auto* o) { return o->warped(); })) {
+            if (low.firstStyle().styles & S::AllCaps) {
+                keepAllCaps_ = textMixed.styles & (S::AllCaps | S::SmallCaps);
+                text.styles |= S::AllCaps;
+            }
+            text.antialias = low.antialias;
+        }
+        text.align = low.align;
+        text.justify = low.justify;
+    }
     textShown = text;
     textChosen = 0;
     resetText = false;
@@ -675,6 +703,7 @@ void ToolState::showTextDefaults(float size)
     text.size = size;
     text.color = {static_cast<float>(foreground.redF()), static_cast<float>(foreground.greenF()), static_cast<float>(foreground.blueF())};
     textMixed = {};
+    keepAllCaps_ = false;
     textShown = text;
     textChosen = 0;
     resetText = false;
@@ -728,6 +757,12 @@ img::CharPatch ToolState::textChange() const
     p.fields |= textChosen;
     if (resetText) p = img::CharPatch::all(text);
     p.value = text;
+    using S = img::CharStyle;
+    // Le bouton était enfoncé pour le calque du bas : sur des calques mélangés, le clic met tout en capitales
+    if (keepAllCaps_ && (p.styles & S::AllCaps) && !(text.styles & (S::AllCaps | S::SmallCaps))) p.value.styles |= S::AllCaps;
+    // L'un exclut l'autre, aussi pour les caractères qui avaient l'autre
+    if (p.styles & p.value.styles & (S::AllCaps | S::SmallCaps)) p.styles |= S::AllCaps | S::SmallCaps;
+    if (p.styles & p.value.styles & (S::Superscript | S::Subscript)) p.styles |= S::Superscript | S::Subscript;
     return p;
 }
 
@@ -763,7 +798,6 @@ void ToolState::keepTextChange(uint32_t fields)
 {
     img::CharPatch p = textChange();
     p.fields &= fields;
-    if (fields != ~0u) p.styles = 0, p.openType = p.stylisticSets = 0;
     p.apply(textDefault);
     if (fields == ~0u) {
         textDefault.takeParagraphChange(textShown, text);

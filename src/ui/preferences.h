@@ -2,6 +2,7 @@
 // dialogue a les pages de Photoshop, dans le même ordre ; les réglages pas encore faits sont grisés.
 #pragma once
 
+#include <functional>
 #include <QRect>
 #include <QString>
 #include <QColor>
@@ -14,6 +15,8 @@ class QWidget;
 
 struct Preferences {
     // Général
+    bool largeTabs = false; // « Grands onglets » des documents
+    bool doNotAppendCopy = false; // Enregistrer une copie propose le nom d'origine, sans « copie »
     bool resetOnQuit = false; // « Réinitialiser les préférences à la fermeture »
     bool autoShowHome = true; // au lancement et après la fermeture du dernier document
     bool shiftKeyForTools = true; // « Utiliser Maj pour changer d'outil »
@@ -121,7 +124,7 @@ struct Preferences {
     // Couleur autour de l'image : 0 par défaut, 1 noir, 2 à 4 gris foncé, moyen, clair, 5 personnalisée ; une par mode
     // d'écran (standard, plein écran avec menus, plein écran), et une pour les documents à plans de travail
     std::array<int, 4> pasteboard{0, 0, 1, 0};
-    std::array<QColor, 4> pasteboardCustom{QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40)};
+    std::array<QColor, 4> pasteboardCustom{QColor(0x60, 0x90, 0xc0), QColor(40, 40, 40), QColor(40, 40, 40), QColor(40, 40, 40)};
     QColor pasteboardColor(int slot) const;
     // Pas de la grille en pixels d'un document de dpi pixels par pouce (pourcentage : du côté extent)
     double gridPixels(double extent, double dpi = 72) const;
@@ -157,6 +160,7 @@ struct Checkerboard {
 // Identifiants des commandes Edition › Préférences, dans l'ordre des pages.
 QStringList preferencePageIds();
 // Ouvre la boîte à la page demandée ; vrai si l'utilisateur a validé (prefs contient alors les réglages).
-bool askPreferences(QWidget* parent, Preferences& prefs, int page);
+// largeTabs : suit « Grands onglets » tant que la boîte est ouverte (PhotoCraft #26017)
+bool askPreferences(QWidget* parent, Preferences& prefs, int page, const std::function<void(bool)>& largeTabs = {});
 // Général › Réinitialiser toutes les boîtes d'avertissement : les « Ne plus afficher » cochés sont oubliés
 void resetWarningDialogs();

@@ -235,6 +235,9 @@ public:
         emit historyChanged();
     }
 
+    // Modifie un calque comme s'il était seul sélectionné, puis rend la sélection, aussi dans l'état d'historique créé
+    void withLayerAlone(int layer, const std::function<void()>& edit);
+
     void setHistoryLimit(int states); // Préférences › Performances › États d'historique
     void undo();
     void redo();
@@ -1107,6 +1110,7 @@ signals:
     void layersChanged(); // pile, calque actif ou propriétés d'un calque
     void gradientSelectionChanged();
     void selectionChanged();
+    void refused(const QString& why); // modification refusée : la barre d'état dit pourquoi
     void quickMaskEmptied(); // sortie avec un masque tout noir après une entrée avec sélection
     void historyChanged();
     void titleChanged();
@@ -1205,8 +1209,13 @@ private:
     int groupCounter_ = 0;
     std::optional<uint64_t> frameBoth_; // le cadre et son contenu partagent une seule ligne dans Calques
     bool editingMask_ = false;
+    // Noms donnés par l'utilisateur aux calques de texte, même égaux au texte : ils restent (PhotoCraft #26495)
+    std::map<uint64_t, std::string> typedNames_;
+    void noteTypedName(const img::Layer& l) { if (l.text) typedNames_[l.uid] = l.name; }
+    bool nameFollowsText(const img::Layer& l) const;
     uint64_t provisionalText_ = 0; // calque dont le nom « Calque N » attend la fin de la saisie
     int insertChannel(img::AlphaChannel channel); // avant la couche temporaire du mode Masque
+    int quickMaskInk_ = -1;    // encre ciblée avant le mode Masque
     int alphaTarget_ = -1;     // couche alpha ciblée (panneau Couches)
     static constexpr uint8_t kAllColors = 0xff; // quel que soit le nombre de couches du mode
     uint8_t colorTarget_ = kAllColors; // couches de couleur ciblées

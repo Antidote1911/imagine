@@ -35,6 +35,9 @@ public:
     int resultCount() const;
     bool runCurrent(); // lance l'entrée choisie et ferme la boîte
 
+signals:
+    void queryChanged(const QString& text);
+
 private:
     void refresh();
     std::vector<SearchEntry> entries_;

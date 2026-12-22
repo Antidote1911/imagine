@@ -63,6 +63,7 @@ SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : 
     main->addWidget(list_, 1);
     resize(560, 460);
     connect(field_, &QLineEdit::textChanged, this, &SearchDialog::refresh);
+    connect(field_, &QLineEdit::textChanged, this, &SearchDialog::queryChanged);
     connect(field_, &QLineEdit::returnPressed, this, &SearchDialog::runCurrent);
     connect(list_, &QListWidget::itemActivated, this, [this] { runCurrent(); });
     // Flèches haut et bas dans le champ : parcourent la liste
@@ -83,7 +84,12 @@ SearchDialog::SearchDialog(QWidget* parent, std::vector<SearchEntry> entries) : 
     refresh();
 }
 
-void SearchDialog::setQuery(const QString& text) { field_->setText(text); }
+void SearchDialog::setQuery(const QString& text)
+{
+    field_->setText(text);
+    field_->selectAll(); // taper remplace la recherche gardée
+}
+
 
 int SearchDialog::resultCount() const { return list_->count(); }
 

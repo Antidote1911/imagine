@@ -43,6 +43,8 @@
 #include "core/fileformat.h"
 #include "core/layermask.h"
 
+#include <QLocale>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QCoreApplication>
 #include <QTime>
@@ -993,6 +995,27 @@ void Session::beforeTargetChange()
     if (previewing()) endPreview(false, {});
 }
 
+void Session::withLayerAlone(int layer, const std::function<void()>& edit)
+{
+    if (layer < 0 || layer >= doc_.layerCount() || isTransforming()) return;
+    const std::vector<int> selected = doc_.selectedLayers();
+    const int active = doc_.activeOrNone();
+    const int count = doc_.layerCount();
+    const bool mask = editingMask_;
+    bool committed = false;
+    const auto watch = connect(this, &Session::historyChanged, this, [&committed] { committed = true; });
+    doc_.setActive(layer);
+    editingMask_ = false;
+    edit();
+    disconnect(watch);
+    if (active < 0 || doc_.layerCount() != count) return;
+    doc_.setActive(active);
+    for (const int i : selected) doc_.setLayerSelected(i, true);
+    editingMask_ = mask && hasMask();
+    if (committed) amendLast();
+    emit layersChanged();
+}
+
 void Session::setActiveLayer(int i, bool reveal)
 {
     if (i == doc_.activeOrNone() || i < 0 || i >= doc_.layerCount()) return;
@@ -1251,7 +1274,10 @@ bool Session::duplicateLayer(const QString& name)
 {
     const size_t n = doc_.selectedBlocks().size();
     if (!doc_.duplicateSelected(copySuffix())) return false;
-    if (n == 1 && !name.isEmpty()) doc_.layer(doc_.active()).name = name.toStdString();
+    if (auto& l = doc_.layer(doc_.active()); n == 1 && !name.isEmpty() && l.name != name.toStdString()) {
+        l.name = name.toStdString();
+        noteTypedName(l);
+    }
     emit layersChanged();
     emit pixelsChanged(docRect());
     commit(n > 1 ? tr("Dupliquer les calques") : tr("Dupliquer le calque"));
@@ -1748,6 +1774,7 @@ void Session::renameLayer(int i, const QString& name)
     if (i < 0 || i >= doc_.layerCount() || name.isEmpty()) return;
     if (doc_.layer(i).name == name.toStdString()) return;
     doc_.layer(i).name = name.toStdString();
+    noteTypedName(doc_.layer(i));
     emit layersChanged();
     commit(tr("Renommer le calque"));
 }
@@ -1760,6 +1787,7 @@ void Session::renameSelectedLayers(const QString& name, bool number, int start, 
     qint64 n = start;
     for (size_t k = selected.size(); k-- > 0; ++n)
         doc_.layer(selected[k]).name = (number ? name + QLatin1Char(' ') + QString::number(n).rightJustified(digits, QLatin1Char('0')) : name).toStdString();
+    for (int i : selected) noteTypedName(doc_.layer(i));
     emit layersChanged();
     commit(tr("Renommer le calque"));
 }
@@ -5356,6 +5384,7 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
         c.plane = doc_.hasSelection() ? img::channelFromSelection(doc_.selection()) : img::LayerMask(c.selectedAreas ? 0 : 255);
         c.fromNothing = !doc_.hasSelection();
         channels.push_back(std::move(c));
+        quickMaskInk_ = doc_.color.format.mode == img::ColorMode::Multichannel ? alphaTarget_ : -1;
         alphaTarget_ = static_cast<int>(channels.size()) - 1;
         colorTarget_ = 0; // les couches de couleur restent affichées : l'image sous le voile rouge
         if (doc_.hasSelection()) {
@@ -5383,8 +5412,10 @@ void Session::toggleQuickMask(const img::AlphaChannel* defaults)
     if (back.empty()) doc_.clearSelection();
     else doc_.setSelection(std::move(back));
     channels.erase(it);
-    alphaTarget_ = -1;
-    colorTarget_ = kAllColors;
+    // Une image multicouche retrouve l'encre ciblée avant le masque (PhotoCraft)
+    alphaTarget_ = std::exchange(quickMaskInk_, -1);
+    if (alphaTarget_ >= static_cast<int>(channels.size()) || doc_.color.format.mode != img::ColorMode::Multichannel) alphaTarget_ = -1;
+    colorTarget_ = alphaTarget_ < 0 ? kAllColors : 0;
     emit selectionChanged();
     emit pixelsChanged(docRect());
     emit layersChanged();
@@ -6638,6 +6669,19 @@ int Session::placeScaleMarker(const img::Rect& bar, img::Rgba8 color, const std:
     return doc_.active();
 }
 
+bool Session::nameFollowsText(const img::Layer& l) const
+{
+    if (!l.text) return false;
+    if (const auto it = typedNames_.find(l.uid); it != typedNames_.end() && it->second == l.name) return false;
+    if (l.text->namedByText(l.name)) return true;
+    // « Titre copie » et « Titre copie 2 » viennent aussi du texte (PhotoCraft #9023)
+    static const QRegularExpression number(QStringLiteral(" \\d+$"));
+    QString root = QString::fromStdString(l.name);
+    const QString copy = QLatin1Char(' ') + tr("copie");
+    if (!root.endsWith(copy)) root.remove(number);
+    return root.endsWith(copy) && l.text->namedByText(root.chopped(copy.size()).toStdString());
+}
+
 void Session::setLayerText(int i, const img::TextContent& t)
 {
     if (i < 0 || i >= doc_.layerCount() || !doc_.layer(i).text) return;
@@ -6645,9 +6689,11 @@ void Session::setLayerText(int i, const img::TextContent& t)
     const img::Rect before = img::contentBounds(l);
     // Le nom suit le texte tant que l'utilisateur ne l'a pas changé, comme dans Photoshop
     // (le nom provisoire d'un texte neuf reste, même quand on tape « Calque 1 »)
-    const bool follow = l.uid != provisionalText_ && l.text->namedByText(l.name);
+    const bool follow = l.uid != provisionalText_ && nameFollowsText(l);
+    if (follow) typedNames_.erase(l.uid);
+    const std::string old = l.text->text;
     l.text = std::make_shared<const img::TextContent>(docText(t, l.text.get()));
-    if (follow) l.name = t.layerName();
+    if (follow && t.text != old) l.name = t.layerName();
     renderTextLayer(l);
     const img::Rect after = img::contentBounds(l);
     emit layersChanged();
@@ -7029,7 +7075,14 @@ bool Session::resizeLine(int i, double length, double thickness)
     const img::LiveShape* live = img::liveShape(*l.vmask);
     const auto size = live ? img::lineFrameSize(*live) : std::nullopt;
     const auto m = live ? img::lineFrameScale(*live, length, thickness) : std::nullopt;
-    if (!size || !m) return false;
+    if (!size || !m) {
+        const auto least = live ? img::lineFrameMinSize(*live) : std::nullopt;
+        if (size && least && length > 0 && thickness > 0 && (length < least->first || thickness < least->second)) {
+            const auto shown = [](double v) { return QLocale().toString(std::ceil(v * 100) / 100, 'f', 2); };
+            emit refused(tr("Un trait à pointes ne peut pas faire moins de %1 px de long ni %2 px d'épaisseur.").arg(shown(least->first), shown(least->second)));
+        }
+        return false;
+    }
     if (std::abs(size->first - length) < 1e-9 && std::abs(size->second - thickness) < 1e-9) return true;
     const img::Affine a{(*m)[0], (*m)[1], (*m)[2], (*m)[3], (*m)[4], (*m)[5]};
     img::mapVectorMask(*l.vmask, [&](double x, double y) { return std::pair{a.a * x + a.c * y + a.tx, a.b * x + a.d * y + a.ty}; });

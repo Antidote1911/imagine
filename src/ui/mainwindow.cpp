@@ -1122,6 +1122,7 @@ void MainWindow::createDocks()
         execContextMenu(tabContextItems(), tabs_->tabBar()->mapToGlobal(pos));
     });
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::currentChanged);
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] { searchQuery_.clear(); });
     connect(area_, &DocumentArea::closeRequested, this, &MainWindow::closeTab);
 
     auto* central = new ads::CDockWidget(dm_, tr("Documents"));
@@ -1212,6 +1213,7 @@ void MainWindow::createDocks()
     connect(propertiesPanel_, &PropertiesPanel::mergeShapesRequested, this, [this] { combineShapes(-1); });
     connect(propertiesPanel_, &PropertiesPanel::editAdjustmentRequested, this, &MainWindow::editAdjustmentLayer);
     connect(propertiesPanel_, &PropertiesPanel::smartInterpolationRequested, this, &MainWindow::setSmartInterpolation);
+    connect(layersPanel_, &LayersPanel::thumbnailClicked, propertiesPanel_, &PropertiesPanel::showLayerMask);
     propertiesPanel_->setAdjustmentEditor([this](QWidget* host, int index) { buildAdjustmentEditor(host, index); });
     // Pipettes des réglages : la vue de l'image active
     imagepick::setSource({[this]() -> QRect {
@@ -1612,11 +1614,18 @@ void MainWindow::createDocks()
     connect(cloneDock, &ads::CDockWidget::visibilityChanged, optionsBar_, &OptionsBar::setCloneSourceVisible);
     dm_->addDockWidgetFloating(cloneDock);
     cloneDock->toggleView(false);
+    const auto cloneShown = [this](bool on) {
+        for (auto* b : optionsBar_->findChildren<QToolButton*>(QStringLiteral("cloneSourceToggle"))) b->setChecked(on);
+    };
+    connect(cloneDock->toggleViewAction(), &QAction::toggled, optionsBar_, cloneShown);
+    cloneShown(!cloneDock->isClosed());
     // Outils prédéfinis : panneau flottant, fermé par défaut
     toolPresetsPanel_ = new ToolPresetList(&tools_, false);
     toolPresetsPanel_->setObjectName(QStringLiteral("toolPresetsPanel"));
     connect(toolPresetsPanel_, &ToolPresetList::chosen, this, &MainWindow::chooseToolPreset);
     connect(toolPresetsPanel_, &ToolPresetList::createRequested, this, &MainWindow::createToolPreset);
+    // Une autre forme : la ligne choisie ne décrit plus l'outil (PhotoCraft #25428)
+    tools_.brushPicked = [this] { toolPresetsPanel_->list()->setCurrentRow(-1); };
     connect(toolPresetsPanel_, &ToolPresetList::resetRequested, this, [this](bool all) { all ? optionsBar_->askResetTools() : optionsBar_->resetTools(false); });
     ads::CDockWidget* presetsDock = dock("toolPresets", tr("Outils prédéfinis"), toolPresetsPanel_);
     dm_->addDockWidgetFloating(presetsDock);
@@ -2222,7 +2231,10 @@ QHash<QString, MainWindow::Handler> MainWindow::handlers()
         {QStringLiteral("file.export.quickExportAsPng"), {[this] { quickExportPng(currentCanvas()); }}},
         {QStringLiteral("file.export.exportPreferences"), {[this] { openPreferences(int(preferencePageIds().indexOf(QStringLiteral("edit.preferences.export")))); }, false}},
         {QStringLiteral("edit.search"), {[this] {
+             // La requête reste d'une ouverture à l'autre, tant qu'on ne change pas de document (PhotoCraft #26538)
              SearchDialog dlg(this, searchEntries());
+             dlg.setQuery(searchQuery_);
+             connect(&dlg, &SearchDialog::queryChanged, this, [this](const QString& text) { searchQuery_ = text; });
              dlg.exec();
          }, false}},
         {QStringLiteral("edit.checkSpelling"), {[this] {
@@ -5722,6 +5734,7 @@ CanvasWidget* MainWindow::addCanvas(Session* session, const CanvasWidget* after)
     connect(canvas, &CanvasWidget::wandFoundNothing, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("wandNoPixels"), QStringLiteral("magicWand/skipNoPixels"));
     });
+    connect(canvas->session(), &Session::refused, this, [this](const QString& why) { statusBar()->showMessage(why, 8000); });
     connect(canvas->session(), &Session::quickMaskEmptied, this, [warnNoPixels] {
         warnNoPixels(QStringLiteral("quickMaskNoPixels"), QStringLiteral("quickMask/skipNoPixels"));
     });
@@ -6376,7 +6389,7 @@ void MainWindow::newDialog()
     auto* canvas = addCanvas(session);
     if (canvas->viewStretch() != 1.) canvas->fitToWindow();
     updateActions();
-    fireScriptEvent(QStringLiteral("newDocument"));
+    if (scriptDepth_ == 0) fireScriptEvent(QStringLiteral("newDocument")); // pas pour un document créé par un script (PhotoCraft #26532)
 }
 
 void MainWindow::openDialog()
@@ -6681,7 +6694,7 @@ bool MainWindow::saveACopy(CanvasWidget* canvas)
     // Les types de Personnaliser les formats de fichier de la boîte Enregistrer ; un format désactivé devient psd
     QString filter, wanted = suffix;
     const QStringList filters = saveformats::dialogFilters(wanted, &filter);
-    const QString start = dir + QLatin1Char('/') + tr("%1 copie").arg(base) + QLatin1Char('.') + wanted;
+    const QString start = dir + QLatin1Char('/') + (prefs_.doNotAppendCopy ? base : tr("%1 copie").arg(base)) + QLatin1Char('.') + wanted;
     QString path = QFileDialog::getSaveFileName(this, tr("Enregistrer une copie"), start, filters.join(QStringLiteral(";;")), &filter);
     if (path.isEmpty()) return false;
     if (QFileInfo(path).suffix().isEmpty()) {
@@ -8255,7 +8268,14 @@ void MainWindow::strokeDialog()
     root->addWidget(blendBox);
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    // Alt + Annuler rend les réglages de départ, mais garde la pastille affichée (PhotoCraft #26646)
+    bindResetButton(&dlg, buttons->button(QDialogButtonBox::Cancel), [=] {
+        width->setValue(1);
+        positions[1]->setChecked(true);
+        selectBlendMode(mode, img::BlendMode::Normal);
+        opacity->setValue(100);
+        preserve->setChecked(false);
+    });
     imagepick::attachPick(&dlg, [this, s, &sampled](QPoint p, Qt::KeyboardModifiers mods) {
         if (mods & Qt::AltModifier) return;
         if (const auto c = s->sampleColor(p, imagepick::sampleSize())) {
@@ -8279,6 +8299,11 @@ void MainWindow::strokeDialog()
     options.mode = usableMode(strokeMode_, s->targetHasTransparency(), true);
     options.preserveTransparency = strokePreserve_;
     s->stroke(strokeWidth_, strokeLocation_, toRgba8(color), options);
+    // La couleur choisie dans la boîte devient celle de premier plan (PhotoCraft #26645)
+    if (color != tools_.foreground) {
+        tools_.foreground = color;
+        colorsChanged();
+    }
 }
 
 void MainWindow::fillDialog()
@@ -9437,6 +9462,26 @@ ContextTaskBar* MainWindow::buildTaskBar(const QString& kind, CanvasWidget* c)
         connect(t, &TypeTaskBar::changed, this, [this] {
             optionsBar_->refresh();
             emit optionsBar_->textOptionsChanged();
+        });
+        connect(t, &TypeTaskBar::sizesHeld, this, [this, c, held = std::make_shared<std::vector<std::pair<uint64_t, img::TextContent>>>()](bool restore) {
+            Session* s = c->session();
+            if (!restore) {
+                held->clear();
+                if (const auto* text = c->editedContent()) held->emplace_back(0, *text);
+                else
+                    for (int i : s->doc().selectedLayers())
+                        if (const auto& l = s->doc().layer(i); l.text) held->emplace_back(l.uid, *l.text);
+                return;
+            }
+            if (c->isEditingText()) {
+                if (!held->empty()) c->editText([&](img::TextContent& to, size_t, size_t) { to = held->front().second; });
+            } else {
+                for (const auto& [uid, text] : *held)
+                    for (int i = 0; i < s->doc().layerCount(); ++i)
+                        if (s->doc().layer(i).uid == uid) s->setLayerText(i, text);
+                s->commitText(tr("Modifier le calque de texte"));
+            }
+            syncTextOptions();
         });
         bar = t;
     } else if (kind == QLatin1String("gradient")) {
@@ -10709,6 +10754,18 @@ void MainWindow::updatePropertiesTransform()
         if (QGuiApplication::mouseButtons() != Qt::NoButton) return; // pendant le glissement, les valeurs d'avant
         box = QPolygonF({t.map(t.box.topLeft()), t.map(t.box.topRight()), t.map(t.box.bottomRight()), t.map(t.box.bottomLeft())}).boundingRect();
     }
+    // Le corps des textes suit la boîte tant qu'elle reste un parallélogramme (PhotoCraft #26497)
+    std::optional<std::array<double, 4>> linear;
+    if (box && !c->session()->loneTextFrame() && t.box.width() > 0 && t.box.height() > 0) {
+        const QPointF a = t.map(t.box.topLeft()), b = t.map(t.box.topRight()), o = t.map(t.box.bottomRight()), d = t.map(t.box.bottomLeft());
+        const QPointF gap = a + o - b - d;
+        const double w = t.box.width(), h = t.box.height();
+        if (std::max(std::abs(gap.x()), std::abs(gap.y())) <= 1e-4 * std::max(w, h)) linear = {(b.x() - a.x()) / w, (b.y() - a.y()) / w, (d.x() - a.x()) / h, (d.y() - a.y()) / h};
+    }
+    if (tools_.textBox != linear) {
+        tools_.textBox = linear;
+        syncTextOptions();
+    }
     propertiesPanel_->setTransformBox(box);
     propertiesPanel_->transformStateChanged();
 }
@@ -11066,7 +11123,15 @@ QMenu* MainWindow::adjustmentLayerMenu()
     // Mêmes groupes que le menu de Photoshop
     const int breaks[] = {6, 13};
     int i = 0;
-    menu->addSeparator();
+    // Trait plus clair entre remplissages et réglages (PhotoCraft #18699)
+    auto* rule = new QWidgetAction(menu);
+    auto* line = new QFrame;
+    line->setObjectName(QStringLiteral("strongSeparator"));
+    line->setFixedHeight(9);
+    line->setStyleSheet(QStringLiteral("#strongSeparator { background: #808080; margin: 4px 0; }"));
+    rule->setDefaultWidget(line);
+    rule->setSeparator(true);
+    menu->addAction(rule);
     for (const AdjustmentLayerKind& k : kAdjustmentLayers) {
         if (i == breaks[0] || i == breaks[1]) menu->addSeparator();
         const img::Adjustment::Kind kind = k.kind;
@@ -14400,7 +14465,9 @@ void MainWindow::openPreferences(int page)
     prefs_.pathColor = tools_.pathColor;
     prefs_.pathWidth = tools_.pathThickness;
     Preferences p = prefs_;
-    if (!askPreferences(this, p, page) || p == prefs_) return;
+    const bool accepted = askPreferences(this, p, page, [this](bool on) { area_->setLargeTabs(on); });
+    area_->setLargeTabs((accepted ? p : prefs_).largeTabs);
+    if (!accepted || p == prefs_) return;
     if (p.pathColor != prefs_.pathColor || p.pathWidth != prefs_.pathWidth) {
         tools_.pathColor = p.pathColor;
         tools_.pathThickness = p.pathWidth;
@@ -14442,6 +14509,8 @@ public:
 void MainWindow::applyPreferences()
 {
     updateGalleryMenus();
+    if (area_) area_->setLargeTabs(prefs_.largeTabs);
+    applyPasteboards();
     if (propertiesPanel_) propertiesPanel_->setRulerUnit(prefs_.rulerUnit);
     if (histogramPanel_) histogramPanel_->setCacheLevels(prefs_.cacheLevels);
     img::History::defaultLimit = prefs_.historyStates;
@@ -14626,6 +14695,20 @@ void MainWindow::applyMenuCustomization()
     }
 }
 
+// Commandes du menu du panneau Calques, dans tous ses états (PhotoCraft, layers_panel_ui::shortcut_rows) : la boîte
+// Raccourcis clavier les range dans « Menus des panneaux »
+static const QStringList& layersPanelCommands()
+{
+    static const QStringList ids = {
+        QStringLiteral("layer.new.layerFromBackground"), QStringLiteral("layer.new.layer"), QStringLiteral("layer.new.group"),
+        QStringLiteral("layer.duplicate"), QStringLiteral("layer.new.groupFromLayers"), QStringLiteral("layer.ungroupLayers"),
+        QStringLiteral("layer.quickExportAsPng"), QStringLiteral("layer.exportAs"), QStringLiteral("layer.mergeLayers"),
+        QStringLiteral("layer.new.artboardFromLayers"), QStringLiteral("layer.mergeVisible"), QStringLiteral("layer.flattenImage"),
+        QStringLiteral("layer.createClippingMask"), QStringLiteral("layer.lockLayers"), QStringLiteral("layer.renameLayer"),
+        QStringLiteral("layer.hideLayers"), QStringLiteral("layer.blendIntoScene"), QStringLiteral("layer.new.artboard")};
+    return ids;
+}
+
 std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
 {
     std::vector<ShortcutEntry> entries;
@@ -14640,6 +14723,7 @@ std::vector<ShortcutEntry> MainWindow::shortcutEntries() const
         entries.back().importNames = {QString::fromUtf8(e.labelEn), QString::fromUtf8(e.labelFr)};
         if (legacyUndo_ && id == "edit.toggleLastState") entries.back().importNames << "Toggle Last State" << QStringLiteral("Basculer vers le dernier état");
         entries.back().shortcutOnly = e.hidden();
+        if (layersPanelCommands().contains(id)) entries.back().panel = tr("Calques");
         entries.back().alternates = alternateKeys_.value(id);
     }
     for (const auto& group : toolGroups())

@@ -7,6 +7,7 @@
 #include "adjustdialogs.h"
 #include "colorpicker.h"
 #include "optionsbar.h"
+#include "scaledslider.h"
 
 #include <QButtonGroup>
 #include <QAbstractItemView>
@@ -174,6 +175,8 @@ Preferences Preferences::load()
     QSettings s;
     Preferences p;
     p.resetOnQuit = s.value(QStringLiteral("prefs/resetOnQuit"), p.resetOnQuit).toBool();
+    p.largeTabs = s.value(QStringLiteral("prefs/largeTabs"), p.largeTabs).toBool();
+    p.doNotAppendCopy = s.value(QStringLiteral("prefs/doNotAppendCopy"), p.doNotAppendCopy).toBool();
     p.autoShowHome = s.value(QStringLiteral("prefs/autoShowHome"), p.autoShowHome).toBool();
     p.showHomeRecentFiles = s.value(QStringLiteral("prefs/showHomeRecentFiles"), p.showHomeRecentFiles).toBool();
     p.autoCollapseIconPanels = s.value(QStringLiteral("prefs/autoCollapseIconPanels"), p.autoCollapseIconPanels).toBool();
@@ -212,7 +215,7 @@ Preferences Preferences::load()
     p.checkerLight = s.value(QStringLiteral("prefs/checkerLight"), p.checkerLight).value<QColor>();
     p.checkerDark = s.value(QStringLiteral("prefs/checkerDark"), p.checkerDark).value<QColor>();
     p.gamutColor = s.value(QStringLiteral("prefs/gamutColor"), p.gamutColor).value<QColor>();
-    p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 0, 100);
+    p.gamutOpacity = std::clamp(s.value(QStringLiteral("prefs/gamutOpacity"), p.gamutOpacity).toInt(), 1, 100);
     p.recentFiles = std::clamp(s.value(QStringLiteral("prefs/recentFiles"), p.recentFiles).toInt(), 0, 100);
     p.lutFolder = s.value(QStringLiteral("prefs/lutFolder"), p.lutFolder).toString();
     p.historyStates = std::clamp(s.value(QStringLiteral("prefs/historyStates"), p.historyStates).toInt(), 1, 1000);
@@ -276,6 +279,8 @@ void Preferences::save() const
 {
     QSettings s;
     s.setValue(QStringLiteral("prefs/resetOnQuit"), resetOnQuit);
+    s.setValue(QStringLiteral("prefs/largeTabs"), largeTabs);
+    s.setValue(QStringLiteral("prefs/doNotAppendCopy"), doNotAppendCopy);
     s.setValue(QStringLiteral("prefs/autoShowHome"), autoShowHome);
     s.setValue(QStringLiteral("prefs/showHomeRecentFiles"), showHomeRecentFiles);
     s.setValue(QStringLiteral("prefs/autoCollapseIconPanels"), autoCollapseIconPanels);
@@ -433,7 +438,7 @@ QStringList preferencePageIds()
     return ids;
 }
 
-bool askPreferences(QWidget* parent, Preferences& prefs, int start)
+bool askPreferences(QWidget* parent, Preferences& prefs, int start, const std::function<void(bool)>& largeTabs)
 {
     QDialog dlg(parent);
     dlg.setWindowTitle(QCoreApplication::translate("Preferences", "Préférences"));
@@ -507,8 +512,30 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     auto* languageNote = new QLabel(QCoreApplication::translate("Preferences", "Les changements prendront effet au prochain lancement d'Imagine."));
     languageNote->setWordWrap(true);
     look->addRow(QString(), languageNote);
+    // Zone de travail : la couleur du mode d'écran standard ; choisir une couleur passe à « Personnalisée » (PhotoCraft #25946)
+    auto* canvasColor = new QComboBox;
+    canvasColor->setObjectName(QStringLiteral("prefsCanvasColor"));
+    canvasColor->addItems({QCoreApplication::translate("Preferences", "Par défaut"), QCoreApplication::translate("Preferences", "Noir"), QCoreApplication::translate("Preferences", "Gris foncé"),
+                           QCoreApplication::translate("Preferences", "Gris moyen"), QCoreApplication::translate("Preferences", "Gris clair"), QCoreApplication::translate("Preferences", "Personnalisée")});
+    canvasColor->insertSeparator(6);
+    canvasColor->addItem(QCoreApplication::translate("Preferences", "Choisir une couleur personnalisée…"));
+    canvasColor->setCurrentIndex(prefs.pasteboard[0]);
+    QObject::connect(canvasColor, &QComboBox::activated, &dlg, [&prefs, &dlg, canvasColor](int i) {
+        if (i > 6) {
+            const QColor c = ColorPickerDialog::getColor(prefs.pasteboardCustom[0], &dlg, QCoreApplication::translate("Preferences", "Sélecteur de couleurs (couleur de la zone de travail)"));
+            if (c.isValid()) {
+                prefs.pasteboardCustom[0] = c;
+                prefs.pasteboard[0] = 5;
+            }
+            canvasColor->setCurrentIndex(prefs.pasteboard[0]);
+        } else prefs.pasteboard[0] = i;
+    });
+    look->addRow(QCoreApplication::translate("Preferences", "Couleur de la zone de travail :"), canvasColor);
+    canvasColor->setToolTip(QCoreApplication::translate("Preferences", "Couleur autour du document en mode d'écran standard."));
+    language->setToolTip(QCoreApplication::translate("Preferences", "Langue des menus, des panneaux et des boîtes de dialogue."));
     auto* homeRecent = check(QCoreApplication::translate("Preferences", "Afficher les fichiers récents sur l'écran d'accueil"), prefs.showHomeRecentFiles);
     homeRecent->setObjectName(QStringLiteral("prefsShowHomeRecentFiles"));
+    homeRecent->setToolTip(QCoreApplication::translate("Preferences", "Montre les fichiers ouverts récemment sur l'écran d'accueil ; Fichier › Ouvrir les fichiers récents les garde dans tous les cas."));
     look->addRow(homeRecent);
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Apparence"), look)}));
 
@@ -522,7 +549,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     openAsTabs->setObjectName(QStringLiteral("prefsOpenAsTabs"));
     workspace->addWidget(openAsTabs);
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer l'ancrage des fenêtres de document flottantes"), true, false));
-    workspace->addWidget(check(QCoreApplication::translate("Preferences", "Grands onglets"), false, false));
+    auto* large = check(QCoreApplication::translate("Preferences", "Grands onglets"), prefs.largeTabs);
+    large->setObjectName(QStringLiteral("prefsLargeTabs"));
+    if (largeTabs) QObject::connect(large, &QCheckBox::toggled, &dlg, largeTabs);
+    workspace->addWidget(large);
     workspace->addWidget(check(QCoreApplication::translate("Preferences", "Activer la barre d'options étroite"), false, false));
     stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Options"), workspace)}));
 
@@ -630,6 +660,22 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     files->addRow(QCoreApplication::translate("Preferences", "Extension de fichier :"), greyedCombo({QCoreApplication::translate("Preferences", "Minuscules")}));
     files->addRow(QCoreApplication::translate("Preferences", "Maximiser la compatibilité PSD :"), maximize);
     files->addRow(QCoreApplication::translate("Preferences", "La liste des fichiers récents contient :"), recent);
+    auto* noCopy = check(QCoreApplication::translate("Preferences", "Ne pas ajouter « copie » au nom du fichier lors de l'enregistrement d'une copie"), prefs.doNotAppendCopy);
+    noCopy->setObjectName(QStringLiteral("prefsDoNotAppendCopy"));
+    files->addRow(noCopy);
+    // Un avertissement, une fois ; la case reste cochée (PhotoCraft #25907)
+    QObject::connect(noCopy, &QCheckBox::toggled, &dlg, [&dlg](bool on) {
+        const QString key = QStringLiteral("dialogs/doNotAppendCopySkip");
+        if (!on || QSettings().value(key).toBool()) return;
+        QMessageBox box(QMessageBox::Warning, QCoreApplication::translate("Preferences", "Préférences"),
+                        QCoreApplication::translate("Preferences", "Enregistrer une copie n'ajoutera plus « copie » au nom de fichier proposé. Si la copie a le même nom et le même dossier qu'un autre document, l'enregistrer peut remplacer ce document par erreur et faire perdre du travail."),
+                        QMessageBox::Ok, &dlg);
+        box.setObjectName(QStringLiteral("doNotAppendCopyBox"));
+        auto* skip = new QCheckBox(QCoreApplication::translate("Preferences", "Ne plus afficher"));
+        box.setCheckBox(skip);
+        box.exec();
+        if (skip->isChecked()) QSettings().setValue(key, true);
+    });
     // Dossier des tables 3D : PhotoCraft le garde dans son fichier de préférences, sans champ
     auto* lutFolder = new QLineEdit(prefs.lutFolder);
     lutFolder->setObjectName(QStringLiteral("prefsLutFolder"));
@@ -749,6 +795,10 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     cacheLevels->setObjectName(QStringLiteral("cacheLevels"));
     cache->addRow(QCoreApplication::translate("Preferences", "Niveaux de cache :"), cacheLevels);
     auto* gpu = check(QCoreApplication::translate("Preferences", "Utiliser le processeur graphique"), prefs.useGpu);
+    // Info-bulles (PhotoCraft #25968)
+    history->setToolTip(QCoreApplication::translate("Preferences", "Nombre d'annulations que chaque document garde dans le panneau Historique. Prend effet aussitôt."));
+    cacheLevels->setToolTip(QCoreApplication::translate("Preferences", "Réduction que le panneau Histogramme peut appliquer à un grand document avant de le compter : plus de niveaux, plus rapide ; moins, plus exact. Prend effet aussitôt."));
+    gpu->setToolTip(QCoreApplication::translate("Preferences", "Dessine la zone de travail avec la carte graphique, sinon avec le processeur. Prend effet au prochain lancement."));
     auto* gpuBox = new QVBoxLayout;
     gpuBox->addWidget(gpu);
     auto* gpuNote = new QLabel(QCoreApplication::translate("Preferences", "Prend effet au prochain lancement d'Imagine."));
@@ -829,7 +879,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     showChecker();
     auto* gamut = new QFormLayout;
     auto* gamutColor = new ColorSwatch(prefs.gamutColor, {});
-    auto* gamutOpacity = spin(0, 100, prefs.gamutOpacity);
+    auto* gamutOpacity = spin(1, 100, prefs.gamutOpacity);
+    addSliderArrow(gamutOpacity); // PhotoCraft #25997
     gamutOpacity->setObjectName(QStringLiteral("gamutOpacity"));
     gamutOpacity->setSuffix(QStringLiteral(" %"));
     gamut->addRow(QCoreApplication::translate("Preferences", "Couleur :"), gamutColor);
@@ -1131,9 +1182,9 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     generator->setObjectName(QStringLiteral("prefGenerator"));
     generator->setToolTip(QCoreApplication::translate("Preferences", "Fichier › Générer › Fichiers d'image : les calques nommés comme des fichiers (« logo.png ») sont exportés"));
     generatorBox->addWidget(generator);
-    stack->addWidget(page({group(QString(), pluginsBox), group(QCoreApplication::translate("Preferences", "Filtres"), filtersBox),
-                           group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions),
-                           group(QCoreApplication::translate("Preferences", "Générateur"), generatorBox)}));
+    // Générateur d'abord, puis le dossier de modules (PhotoCraft #25976)
+    stack->addWidget(page({group(QCoreApplication::translate("Preferences", "Générateur"), generatorBox), group(QCoreApplication::translate("Preferences", "Modules externes supplémentaires"), pluginsBox),
+                           group(QCoreApplication::translate("Preferences", "Filtres"), filtersBox), group(QCoreApplication::translate("Preferences", "Panneaux d'extension"), extensions)}));
 
     // Texte
     auto* typeBox = new QVBoxLayout;
@@ -1314,6 +1365,8 @@ bool askPreferences(QWidget* parent, Preferences& prefs, int start)
     prefs.trackpadRotate = rotate->isChecked();
     prefs.springTools = spring->isChecked();
     prefs.springTimingMs = timing->value();
+    prefs.largeTabs = large->isChecked();
+    prefs.doNotAppendCopy = noCopy->isChecked();
     prefs.wheelZooms = wheel->isChecked();
     prefs.animatedZoom = animated->isChecked();
     prefs.zoomResizesWindows = resizes->isChecked();

@@ -2253,17 +2253,20 @@ QWidget* OptionsBar::shapePage(Tool tool)
         page.customShape->setIconSize({28, 28});
         page.customShape->setPopupMode(QToolButton::InstantPopup);
         auto* shapesMenu = new QMenu(page.customShape);
-        auto* picker = new ShapePicker;
+        auto* picker = new ShapePicker(nullptr, true);
         picker->setObjectName(QStringLiteral("customShapePicker"));
         picker->setMinimumSize(240, 320);
         auto* pick = new QWidgetAction(shapesMenu);
         pick->setDefaultWidget(picker);
         shapesMenu->addAction(pick);
         page.customShape->setMenu(shapesMenu);
-        connect(picker, &ShapePicker::chosen, this, [this, shapesMenu](const img::ShapePreset& shape) {
+        // Un clic choisit la forme et laisse le sélecteur ouvert ; un double-clic, Échap ou un clic ailleurs le ferme
+        connect(picker, &ShapePicker::chosen, this, [this](const img::ShapePreset& shape) {
             tools_->shape.custom = shape;
-            shapesMenu->close();
             refresh();
+        });
+        connect(picker, &QTreeWidget::itemDoubleClicked, shapesMenu, [shapesMenu](QTreeWidgetItem* item) {
+            if (item->data(0, Qt::UserRole).isValid()) shapesMenu->close();
         });
         l->addWidget(page.customShape);
     }

@@ -112,6 +112,7 @@ protected:
 
 signals:
     void isolationChanged(bool on);
+    void thumbnailClicked(int layer, bool mask); // vignette du calque ou de son masque
     void layerHovered(int layer); // −1 : le pointeur a quitté la liste
     void artboardLockClicked();
     void editAdjustment(int layer); // Propriétés du calque de réglage

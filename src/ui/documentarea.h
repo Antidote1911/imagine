@@ -23,6 +23,7 @@ public:
 
     explicit DocumentArea(QWidget* parent = nullptr);
     QTabWidget* tabs() const { return tabs_; }
+    void setLargeTabs(bool on); // Préférences › Espace de travail › Grands onglets
 
     void addDocument(QWidget* view, const QWidget* after = nullptr); // nouvel onglet (juste après « after »), placé selon la disposition, et document actif
     void removeDocument(int index);  // l'onglet et sa vue (supprimée plus tard)
@@ -77,5 +78,5 @@ private:
     std::vector<QTabWidget*> panes_;
     std::vector<QPointer<FloatFrame>> floats_;
     Layout layout_ = Layout::Tabs;
-    bool rebuilding_ = false;
+    bool rebuilding_ = false, largeTabs_ = false;
 };

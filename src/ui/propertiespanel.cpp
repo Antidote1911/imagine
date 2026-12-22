@@ -44,6 +44,7 @@
 #include <QSlider>
 #include <QStandardItemModel>
 #include <QStatusTipEvent>
+#include <QTabBar>
 #include <QToolButton>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -100,6 +101,38 @@ LayerPage layerPage(const Session& s)
     if (!l || l->background || l->artboard || l->adjustment || l->shape || l->fill || l->smart || l->frame || l->vmask || img::frameOf(d, d.active()) >= 0)
         return LayerPage::Other;
     return l->text ? LayerPage::Text : l->group ? LayerPage::Group : LayerPage::Pixels;
+}
+
+// Page de plusieurs calques (PhotoCraft #25385), pour les paires mesurées dans l'application de référence : deux objets
+// dynamiques, un objet dynamique ou un texte avec un calque de pixels n'ont pas de propriétés (-1) ; une forme
+// dynamique avec un calque de pixels montre la page de la forme. Les autres sélections gardent celle du calque actif.
+std::optional<int> mixedPage(const img::Document& d)
+{
+    const auto selected = d.selectedLayers();
+    if (selected.size() != 2) return std::nullopt;
+    int raster = 0, text = 0, smart = 0, live = -1;
+    for (const int i : selected) {
+        const img::Layer& l = d.layer(i);
+        if (!d.shown(i) || l.frame || l.artboard || l.background || l.group || l.adjustment || l.filterLayer) return std::nullopt;
+        if (l.text) ++text;
+        else if (l.smart) ++smart;
+        else if (l.shape && l.vmask && img::liveShape(*l.vmask) && live < 0) live = i;
+        else if (l.shape || l.fill) return std::nullopt;
+        else ++raster;
+    }
+    if (live >= 0) return raster == 1 ? std::optional(live) : std::nullopt;
+    if (smart == 2 || (raster == 1 && smart + text == 1)) return -1;
+    return std::nullopt;
+}
+
+// Les calques de pixels, de texte et les objets dynamiques n'ont rien à combiner
+bool canCombine(const img::Document& d)
+{
+    const auto selected = d.selectedLayers();
+    return selected.size() > 1 && std::any_of(selected.begin(), selected.end(), [&](int i) {
+        const img::Layer& l = d.layer(i);
+        return !l.text && !l.smart && (l.group || l.adjustment || l.fill || l.shape || l.filterLayer);
+    });
 }
 
 // PhotoCraft passe à deux colonnes à 360 points. Laisser aussi la place aux libellés traduits.
@@ -262,7 +295,7 @@ void PropertiesPanel::refresh() { rebuild(); }
 void PropertiesPanel::transformStateChanged()
 {
     if (!session_) return;
-    const img::Layer* l = session_->doc().activeLayer();
+    const img::Layer* l = shownLayer();
     if (!target_.components.empty()) {
         const bool locked = (target_.path == Session::kLayerPath && l && l->positionLocked()) || session_->isTransforming();
         for (const char* name : {"width", "height", "x", "y"})
@@ -285,7 +318,7 @@ void PropertiesPanel::setTransformBox(const std::optional<QRectF>& box)
         if (was) rebuild();
         return;
     }
-    if (target_.components.empty()) updateTransformFields(*box);
+    if (target_.components.empty() && !target_.page) updateTransformFields(*box);
     transformStateChanged();
 }
 
@@ -365,7 +398,8 @@ void PropertiesPanel::rebuild()
     Session* s = session_;
     const img::Layer* l = s ? s->doc().activeLayer() : nullptr;
     // Comme l'inspecteur de PhotoCraft, rattacher l'état du panneau au document, au calque et au masque ciblés.
-    const bool mask = l && s->hasMask() && s->editingMask() && !l->adjustment &&
+    if (maskPage_ && (!l || !l->adjustment || l->uid != *maskPage_ || !s->hasMask())) maskPage_.reset();
+    const bool mask = l && s->hasMask() && s->editingMask() && (!l->adjustment || maskPage_) &&
                       !(l->fill && !l->shape && l->fill->kind == img::FillContent::Kind::Gradient);
     const bool multiple = s && s->doc().selectedLayers().size() > 1;
     // Une forme dynamique conserve ses champs propres. Les tracés de travail et enregistrés
@@ -373,7 +407,9 @@ void PropertiesPanel::rebuild()
     const int path = s && !components_.empty() ? s->activePath() : -1;
     const bool live = path == Session::kLayerPath && l && l->shape && l->vmask && img::liveShape(*l->vmask);
     const auto bounds = path != -1 && !live ? componentBounds(s->pathAt(path), components_) : std::nullopt;
-    const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, multiple,
+    const auto page = s && !mask && !s->editingMask() ? mixedPage(s->doc()) : std::nullopt;
+    const bool combine = s && !mask && page != -1 && canCombine(s->doc());
+    const Target target{s, l ? std::optional(l->uid) : std::nullopt, mask, multiple, combine, page,
                         bounds ? path : -1, bounds ? components_ : std::vector<int>()};
     const bool same = s && target == target_;
     // Les commandes d'un calque de réglage restent tant que le calque a le réglage qu'elles y ont mis (leurs
@@ -418,7 +454,7 @@ void PropertiesPanel::rebuild()
     v->setContentsMargins(5, 0, 5, 4);
     v->setSpacing(0);
     QString kindText, iconName;
-    if (multiple && !mask) {
+    if (combine) {
         auto* row = new QHBoxLayout;
         row->setSpacing(2);
         commandButton(row, "layer.combineShapes.unite", "square-plus");
@@ -437,7 +473,8 @@ void PropertiesPanel::rebuild()
         section(v, tr("Combiner les formes"))->addLayout(row);
     }
     if (bounds) transformSection(v, *bounds);
-    if (!s) {
+    if (page && *page >= 0) l = &s->doc().layer(*page);
+    if (!s || page == -1) {
         kindText = tr("Aucune propriété");
     } else if (mask) {
         kindText = tr("Masques");
@@ -453,7 +490,8 @@ void PropertiesPanel::rebuild()
         iconName = QStringLiteral("frame");
         artboardBody(v);
     } else {
-        if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
+        if (l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Invert) kindText = tr("Réglage"), iconName = adjustmentIcon(l->adjustment->kind);
+        else if (l->adjustment) kindText = QString::fromStdString(l->name), iconName = adjustmentIcon(l->adjustment->kind);
         else if (l->shape) kindText = tr("Calque de forme"), iconName = QStringLiteral("shapes");
         else if (l->fill) kindText = tr("Calque de remplissage"), iconName = QStringLiteral("paint-bucket");
         else if (l->frame) kindText = tr("Cadre"), iconName = QStringLiteral("image");
@@ -476,12 +514,38 @@ void PropertiesPanel::rebuild()
 
 void PropertiesPanel::updateHeader()
 {
-    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
-    const QString name = l && !l->background && !l->adjustment ? QString::fromStdString(l->name) : QString();
+    const img::Layer* l = target_.page == -1 ? nullptr : shownLayer();
+    // Le Négatif n'a pas de paramètres : son en-tête nomme le réglage, pas le calque
+    const bool invert = l && l->adjustment && l->adjustment->kind == img::Adjustment::Kind::Invert && !target_.mask;
+    const QString name = invert                                          ? tr("Négatif")
+                         : l && !l->background && (!l->adjustment || target_.mask) ? QString::fromStdString(l->name)
+                                                                         : QString();
     name_->setText(name);
     name_->setToolTip(name);
     name_->setVisible(!name.isEmpty());
     kind_->setSizePolicy(name.isEmpty() ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Preferred);
+}
+
+const img::Layer* PropertiesPanel::shownLayer() const
+{
+    if (!session_) return nullptr;
+    const auto& d = session_->doc();
+    return target_.page && *target_.page >= 0 && *target_.page < d.layerCount() ? &d.layer(*target_.page) : d.activeLayer();
+}
+
+void PropertiesPanel::onShownLayer(const std::function<void()>& edit)
+{
+    if (!session_) return;
+    if (!target_.page) edit();
+    else if (*target_.page >= 0) session_->withLayerAlone(*target_.page, edit);
+}
+
+void PropertiesPanel::showLayerMask(int layer, bool mask)
+{
+    if (!session_ || layer < 0 || layer >= session_->doc().layerCount()) return;
+    const img::Layer& l = session_->doc().layer(layer);
+    maskPage_ = mask && l.adjustment ? std::optional(l.uid) : std::nullopt;
+    rebuild();
 }
 
 void PropertiesPanel::setRulerUnit(int unit)
@@ -769,17 +833,39 @@ void PropertiesPanel::adjustmentBody(QVBoxLayout* v, int index)
         start_ = std::make_pair(l.uid, *l.adjustment);
         thresholdReset_.reset();
     }
+    const bool invert = l.adjustment->kind == img::Adjustment::Kind::Invert;
+    if (invert) {
+        // Deux pages : le réglage, sans options, et son masque (PhotoCraft)
+        auto* tabs = new QTabBar;
+        tabs->setObjectName(QStringLiteral("invertTabs"));
+        tabs->setAccessibleName(tr("Propriétés du négatif"));
+        tabs->setDrawBase(false);
+        tabs->setExpanding(false);
+        tabs->addTab(tr("Réglage"));
+        tabs->addTab(tr("Masque"));
+        const int tab = invertTab_ && invertTab_->first == l.uid ? invertTab_->second : 0;
+        tabs->setCurrentIndex(tab);
+        connect(tabs, &QTabBar::currentChanged, this, [this, uid = l.uid](int i) {
+            invertTab_ = {uid, i};
+            rebuild();
+        });
+        v->addWidget(tabs);
+    }
+    const bool maskTab = invert && invertTab_ && invertTab_->first == l.uid && invertTab_->second == 1;
     auto* host = new QWidget;
     host->setObjectName(QStringLiteral("adjustmentHost"));
     auto* hl = new QVBoxLayout(host);
     hl->setContentsMargins(0, 0, 0, 0);
     v->addWidget(host);
-    if (adjustmentEditor_) adjustmentEditor_(host, index);
+    if (maskTab) {
+        if (!l.mask && l.vmask) vectorMaskSection(hl);
+        else maskBody(hl);
+    } else if (adjustmentEditor_) adjustmentEditor_(host, index);
     editor_ = host->findChild<AdjustDialog*>();
     editorSession_ = s;
     editorUid_ = l.uid;
-    if (!editor_) {
-        auto* none = new QLabel(l.adjustment->kind == img::Adjustment::Kind::Invert ? tr("Aucune option pour Négatif") : tr("Ce réglage n'a pas de paramètres."));
+    if (!editor_ && !maskTab) {
+        auto* none = new QLabel(invert ? tr("Aucune option pour Négatif") : tr("Ce réglage n'a pas de paramètres."));
         none->setObjectName(QStringLiteral("adjustmentNote"));
         none->setAlignment(Qt::AlignCenter);
         none->setEnabled(false);
@@ -879,7 +965,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
 {
     Session* s = session_;
     const img::Document& d = s->doc();
-    const int index = d.active();
+    const int index = target_.page.value_or(d.active());
     const img::Layer& l = d.layer(index);
     if (l.adjustment) {
         adjustmentBody(v, index);
@@ -926,7 +1012,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
         frameSection(v, frame);
         if (l.frame) return; // le cadre a déjà ses propres dimensions et son contour
     }
-    const img::Rect b = transformBox(*s);
+    const img::Rect b = target_.page ? layerBox(l) : transformBox(*s);
     if (target_.components.empty() && !b.empty()) transformSection(v, QRectF(b.x, b.y, b.w, b.h));
     const bool gradient = l.fill && !l.shape && l.fill->kind == img::FillContent::Kind::Gradient;
     if (!gradient) alignmentSection(v);
@@ -972,7 +1058,7 @@ void PropertiesPanel::layerBody(QVBoxLayout* v)
             quick->add(a, q.id, tr(q.label));
         }
     // Pendant un glissement, conserver les widgets, le focus et le défilement tant que les sections restent identiques.
-    if (const auto page = layerPage(*s); page != LayerPage::Other && target_.components.empty()) {
+    if (const auto page = layerPage(*s); page != LayerPage::Other && target_.components.empty() && !target_.page) {
         refreshLayer_ = [this, page, empty = b.empty(), extent = d.bounds(), dpi = d.resolution, availability = std::move(availability)] {
             if (layerPage(*session_) != page) return false;
             if (unit_ != 0 && (session_->doc().bounds() != extent || session_->doc().resolution != dpi)) return false;
@@ -991,8 +1077,9 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
 {
     Session* s = session_;
     const auto& d = s->doc();
-    const auto* l = d.activeLayer();
+    const auto* l = shownLayer();
     const bool components = !target_.components.empty();
+    const bool several = target_.multiple && !target_.page;
     QVBoxLayout* sec = section(v, tr("Transformer"));
     auto* grid = new QGridLayout;
     const img::LiveShape* live = !components && l && l->shape && l->vmask ? img::liveShape(*l->vmask) : nullptr;
@@ -1033,7 +1120,7 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
     }
     const bool locked = l->positionLocked() || s->isTransforming();
     for (QDoubleSpinBox* f : {w, h, x, y}) f->setEnabled(!locked);
-    if (lineFrame && !target_.multiple) {
+    if (lineFrame && !several) {
         // Trait dynamique (PhotoCraft #13265) : L sa longueur, H son épaisseur, à deux décimales et sans lien ;
         // l'angle, en lecture seule, puis Symétrie axe horizontal et axe vertical
         for (QDoubleSpinBox* f : {w, h}) {
@@ -1064,7 +1151,7 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
         connect(angle, &QDoubleSpinBox::editingFinished, this, [this, angle, uid = l->uid] {
             Session* ss = session_;
             if (!ss || transformBox_ || ss->isTransforming()) return;
-            const auto* layer = ss->doc().activeLayer();
+            const auto* layer = shownLayer();
             if (!layer || layer->uid != uid || layer->positionLocked() || layer->pixelsLocked() || !layer->vmask) return;
             const auto* line = img::liveShape(*layer->vmask);
             const auto frame = line ? img::lineFrameSize(*line) : std::nullopt;
@@ -1079,13 +1166,13 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
                 next.from[k] = centre - half;
                 next.to[k] = centre + half;
             }
-            ss->editLiveShape(ss->doc().active(), next);
+            ss->editLiveShape(target_.page.value_or(ss->doc().active()), next);
         });
         grid->addWidget(new QLabel(tr("Angle")), 2, 0);
         grid->addWidget(angle, 2, 1);
         auto* flips = new QHBoxLayout;
         // Les actions du menu Édition retournent toute la sélection. Ces boutons désignent le trait affiché.
-        const bool canFlip = s->canFlipLine();
+        const bool canFlip = target_.page ? !s->isTransforming() && !l->positionLocked() && !l->pixelsLocked() : s->canFlipLine();
         const auto addFlip = [&](img::Turn turn, const QString& id, const QString& icon, const QString& label) {
             auto* button = new QToolButton;
             button->setObjectName(id);
@@ -1095,7 +1182,7 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
             button->setAccessibleName(label);
             button->setEnabled(canFlip);
             connect(button, &QToolButton::clicked, this, [this, uid = l->uid, turn] {
-                if (session_ && session_->doc().activeLayer() && session_->doc().activeLayer()->uid == uid) session_->flipLine(turn);
+                if (const auto* shown = shownLayer(); shown && shown->uid == uid) onShownLayer([this, turn] { session_->flipLine(turn); });
             });
             flips->addWidget(button);
         };
@@ -1104,8 +1191,8 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
         flips->addStretch(1);
         grid->addLayout(flips, 2, 3, 1, 2);
     }
-    if (lineFrame && !target_.multiple) {
-        const int index = d.active();
+    if (lineFrame && !several) {
+        const int index = target_.page.value_or(d.active());
         const auto resize = [this, w, h, index] {
             Session* ss = session_;
             if (!ss || index >= ss->doc().layerCount()) return;
@@ -1117,17 +1204,24 @@ void PropertiesPanel::transformSection(QVBoxLayout* v, const QRectF& b)
         connect(w, &QDoubleSpinBox::editingFinished, this, resize);
         connect(h, &QDoubleSpinBox::editingFinished, this, resize);
     } else {
-        connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->pixels(), h->pixels(), true); });
-        connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] { applyTransform(w->pixels(), h->pixels(), false); });
+        connect(w, &QDoubleSpinBox::editingFinished, this, [this, w, h] {
+            onShownLayer([this, nw = w->pixels(), nh = h->pixels()] { applyTransform(nw, nh, true); });
+        });
+        connect(h, &QDoubleSpinBox::editingFinished, this, [this, w, h] {
+            onShownLayer([this, nw = w->pixels(), nh = h->pixels()] { applyTransform(nw, nh, false); });
+        });
     }
     const auto move = [this, x, y] {
         Session* ss = session_;
-        if (!ss || ss->isTransforming() || !ss->doc().activeLayer()) return;
-        const img::Rect now = transformBox(*ss);
+        const auto* layer = shownLayer();
+        if (!ss || ss->isTransforming() || !layer) return;
+        const img::Rect now = target_.page ? layerBox(*layer) : transformBox(*ss);
         const int dx = static_cast<int>(std::lround(x->pixels())) - now.x, dy = static_cast<int>(std::lround(y->pixels())) - now.y;
         if (dx == 0 && dy == 0) return;
-        ss->moveActiveLayerBy(dx, dy);
-        ss->commit(tr("Déplacer"));
+        onShownLayer([ss, dx, dy] {
+            ss->moveActiveLayerBy(dx, dy);
+            ss->commit(tr("Déplacer"));
+        });
     };
     connect(x, &QDoubleSpinBox::editingFinished, this, move);
     connect(y, &QDoubleSpinBox::editingFinished, this, move);
@@ -1915,14 +2009,12 @@ void PropertiesPanel::maskSliders(QObject* context, QVBoxLayout* sec, const QStr
 // Densité et contour progressif du masque vectoriel (ou du tracé d'un calque de forme), s'il y en a un
 void PropertiesPanel::vectorMaskSection(QVBoxLayout* v)
 {
-    const img::Layer* l = session_ ? session_->doc().activeLayer() : nullptr;
+    const img::Layer* l = shownLayer();
     if (!l || !l->vmask) return;
     QVBoxLayout* sec = section(v, tr("Masque vectoriel"));
     maskSliders(this, sec, QStringLiteral("vectorMask"), l->vmask->density, l->vmask->feather, true, [this](float d, float f, bool validate) {
-        if (session_) session_->setVectorMaskProperties(d, f, validate);
-    }, [this] {
-        if (session_) session_->commitMaskEdit();
-    });
+        onShownLayer([=, this] { session_->setVectorMaskProperties(d, f, validate); });
+    }, [this] { onShownLayer([this] { session_->commitMaskEdit(); }); });
     refineRow(sec, true);
 }
 

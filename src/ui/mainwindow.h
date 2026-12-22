@@ -382,6 +382,7 @@ public:
 private:
     ContextTaskBar* buildTaskBar(const QString& kind, CanvasWidget* c);
     QPointer<ContextTaskBar> taskBar_; // enfant de la vue en cours, refaite pour une autre vue ou une autre barre
+    QString searchQuery_; // Edition › Rechercher : gardée tant qu'on reste dans le document
     QString taskBarKind_;
     void syncShapeOptions();
     void syncArtboardOptions(); // outil de forme et calque de forme actif : son fond et son contour dans la barre

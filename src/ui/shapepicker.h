@@ -51,7 +51,8 @@ QIcon shapeIcon(const img::Path& path, QSize size);
 class ShapePicker : public QTreeWidget {
     Q_OBJECT
 public:
-    explicit ShapePicker(QWidget* parent = nullptr);
+    // folded : tous les groupes sont fermés au départ (sélecteur de la barre d'options, PhotoCraft)
+    explicit ShapePicker(QWidget* parent = nullptr, bool folded = false);
     void enablePanelActions();
     void fillMenu(QMenu& menu);
     static const img::ShapePreset* presetFromMime(const QMimeData* data);
@@ -72,4 +73,5 @@ private:
     bool moveShape(QModelIndex source, int destination, int before);
     void renameRow(QTreeWidgetItem* item);
     void deleteRow();
+    bool foldedAtFirst_ = false;
 };

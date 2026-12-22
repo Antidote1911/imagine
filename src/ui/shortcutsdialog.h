@@ -27,6 +27,7 @@ struct ShortcutEntry {
     int tool = -1;       // sélection d'un outil (Tool), une lettre de A à Z
     bool held = false;   // commande temporaire du panneau Outils, active tant que la touche est enfoncée
     QStringList importNames{}; // noms originaux et traduits, quelle que soit la langue de la fenêtre
+    QString panel{};             // panneau dont le menu porte la commande : rangée dans « Menus des panneaux »
     bool shortcutOnly = false;
     QStringList alternates{}; // format portable, après le raccourci principal
     QStringList bindings() const;
