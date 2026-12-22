@@ -1,5 +1,6 @@
 #include "brushsettingspanel.h"
 
+#include "brushespanel.h"
 #include "icons.h"
 
 #include "scaledslider.h"
@@ -18,6 +19,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -130,7 +132,27 @@ BrushSettingsPanel::BrushSettingsPanel(ToolState* tools, QWidget* parent) : QWid
     preview_->setObjectName(QStringLiteral("brushSettingsPreview"));
     preview_->setFixedHeight(70);
     preview_->setFrameShape(QFrame::StyledPanel);
-    v->addWidget(preview_);
+    // À côté : la forme prédéfinie choisie prend ces réglages, sur place (PhotoCraft) ; la flèche dit si la choisir rend
+    // aussi les options de la barre de l'outil (#20093)
+    update_ = new QToolButton;
+    update_->setObjectName(QStringLiteral("brushPresetUpdate"));
+    update_->setIcon(icons::get(QStringLiteral("refresh-cw")));
+    update_->setToolTip(tr("Mettre à jour la forme actuelle avec ces réglages"));
+    update_->setAccessibleName(update_->toolTip());
+    update_->setAutoRaise(true);
+    update_->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* updateMenu = new QMenu(update_);
+    updateTool_ = updateMenu->addAction(tr("Inclure les options de l'outil (mode, opacité, flux et pression)"));
+    updateTool_->setObjectName(QStringLiteral("brushPresetUpdateTool"));
+    updateTool_->setCheckable(true);
+    update_->setMenu(updateMenu);
+    connect(update_, &QToolButton::clicked, this, [this] { updatePreset(std::nullopt); });
+    connect(updateTool_, &QAction::triggered, this, [this](bool on) { updatePreset(on); });
+    connect(&BrushLibrary::instance(), &BrushLibrary::changed, this, &BrushSettingsPanel::refresh); // renommée ou supprimée
+    auto* bottom = new QHBoxLayout;
+    bottom->addWidget(preview_, 1);
+    bottom->addWidget(update_);
+    v->addLayout(bottom);
 
     connect(sections_, &QListWidget::currentRowChanged, this, [this](int row) {
         pages_->setCurrentIndex(row);
@@ -183,6 +205,9 @@ void BrushSettingsPanel::refresh()
     }
     enablePage();
     for (const auto& r : readers_) r();
+    const int preset = currentPreset();
+    update_->setEnabled(preset >= 0);
+    updateTool_->setChecked(preset >= 0 && BrushLibrary::instance().at(preset)->capturesToolSettings);
     syncing_ = false;
     updatePreview();
 }
@@ -497,6 +522,14 @@ void BrushSettingsPanel::updatePreview()
         }
     }
     preview_->setPixmap(QPixmap::fromImage(image));
+}
+
+int BrushSettingsPanel::currentPreset() const { return tools_->hasBrush() ? BrushLibrary::instance().indexOf(tools_->brushPreset()) : -1; }
+
+void BrushSettingsPanel::updatePreset(std::optional<bool> toolSettings)
+{
+    BrushLibrary::instance().update(currentPreset(), tools_->activeBrush(), toolSettings);
+    refresh();
 }
 
 void BrushSettingsPanel::fillMenu(QMenu& menu)

@@ -14,12 +14,14 @@
 
 class QCheckBox;
 class QComboBox;
+class QAction;
 class QLabel;
 class QMenu;
 class QListWidget;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
+class QToolButton;
 class ToolState;
 
 class BrushSettingsPanel : public QWidget {
@@ -60,11 +62,15 @@ private:
     void edit(const std::function<void(img::BrushSettings&)>& f);
     void enablePage();
     void updatePreview();
+    int currentPreset() const; // la forme prédéfinie choisie pour l'outil actif, ou -1
+    void updatePreset(std::optional<bool> toolSettings);
 
     ToolState* tools_;
     QListWidget* sections_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     QLabel* preview_ = nullptr;
+    QToolButton* update_ = nullptr; // « Mettre à jour la forme actuelle avec ces réglages »
+    QAction* updateTool_ = nullptr;
     std::vector<std::function<void()>> readers_; // relisent chaque commande
     bool syncing_ = false;
 };

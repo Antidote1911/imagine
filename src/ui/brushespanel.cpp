@@ -621,6 +621,27 @@ void BrushLibrary::remove(int index)
     emit changed();
 }
 
+int BrushLibrary::indexOf(const std::string& name) const
+{
+    const QString text = QString::fromStdString(name);
+    for (int i = 0; !text.isEmpty() && i < count(); ++i)
+        if (QString::fromStdString(at(i)->name).compare(text, Qt::CaseInsensitive) == 0) return i;
+    return -1;
+}
+
+bool BrushLibrary::update(int index, const img::BrushSettings& brush, std::optional<bool> toolSettings)
+{
+    if (index < 0 || index >= count()) return false;
+    Entry& e = all_[static_cast<size_t>(index)];
+    e.preset.brush = brush;
+    e.preset.capturesToolSettings = toolSettings.value_or(e.preset.capturesToolSettings);
+    e.builtin.clear();
+    e.preview = {};
+    save();
+    emit changed();
+    return true;
+}
+
 void BrushLibrary::move(int index, int to)
 {
     if (index < 0 || index >= count() || to < 0 || to >= count() || to == index) return;

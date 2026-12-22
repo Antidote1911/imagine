@@ -42,6 +42,11 @@ public:
     bool rename(int index, const QString& name);
     bool renameGroup(const QStringList& path, const QString& name); // groupe puis éventuels sous-dossiers
     void remove(int index);
+    int indexOf(const std::string& name) const; // sans tenir compte de la casse, ou -1
+    // La forme numéro index prend les réglages brush sur place : son nom, son groupe et son rang restent ; une forme
+    // intégrée devient une forme de l'utilisateur. toolSettings : la choisir rend aussi le mode, l'opacité, le flux et les
+    // boutons de pression ; sans valeur, elle garde son choix (PhotoCraft #20093)
+    bool update(int index, const img::BrushSettings& brush, std::optional<bool> toolSettings = std::nullopt);
     void move(int index, int to);
     void reset(); // pour les tests : les formes intégrées seules
 

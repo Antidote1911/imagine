@@ -46407,6 +46407,58 @@ private slots:
         w.close();
     }
 
+    // Mettre à jour la forme prédéfinie avec ces réglages, et avec les options de l'outil (PhotoCraft #20093)
+    void brushPresetUpdate()
+    {
+        auto& lib = BrushLibrary::instance();
+        lib.reset();
+        MainWindow w;
+        w.newDocument(100, 100, true);
+        w.setTool(Tool::Brush);
+        auto* panel = w.findChild<BrushSettingsPanel*>();
+        auto* brushes = w.findChild<BrushesPanel*>();
+        QVERIFY(panel && brushes);
+        auto* button = panel->findChild<QToolButton*>(QStringLiteral("brushPresetUpdate"));
+        auto* include = panel->findChild<QAction*>(QStringLiteral("brushPresetUpdateTool"));
+        QVERIFY(button && include);
+        w.tools().brushPresets.erase(Tool::Brush);
+        panel->refresh();
+        QVERIFY(!button->isEnabled()); // aucune forme choisie
+        const QString name = QString::fromStdString(lib.at(1)->name), other = QString::fromStdString(lib.at(0)->name);
+        const std::string group = lib.at(1)->group;
+        const int count = lib.count();
+        QVERIFY(brushes->choose(name));
+        panel->refresh();
+        QVERIFY(button->isEnabled() && !include->isChecked());
+        auto& brush = w.tools().brush;
+        brush.scattering.enabled = true;
+        brush.opacity = 0.5f;
+        button->click();
+        QVERIFY(lib.count() == count && lib.at(1)->name == name.toStdString() && lib.at(1)->group == group);
+        QVERIFY(lib.at(1)->brush.scattering.enabled && !lib.at(1)->capturesToolSettings);
+        // Sans les options de l'outil, l'opacité de la barre reste ; avec elles, la choisir rend l'opacité
+        QVERIFY(brushes->choose(other));
+        QVERIFY(!brush.scattering.enabled);
+        brush.opacity = 0.9f;
+        QVERIFY(brushes->choose(name));
+        QVERIFY(brush.scattering.enabled && brush.opacity == 0.9f);
+        brush.opacity = 0.5f;
+        panel->refresh();
+        include->trigger();
+        QVERIFY(include->isChecked() && lib.at(1)->capturesToolSettings);
+        QVERIFY(brushes->choose(other));
+        brush.opacity = 0.9f;
+        QVERIFY(brushes->choose(name));
+        QCOMPARE(brush.opacity, 0.5f);
+        // Une nouvelle mise à jour garde ce choix, et la bibliothèque le retient d'une séance à l'autre
+        brush.opacity = 0.25f;
+        button->click();
+        QVERIFY(lib.at(1)->capturesToolSettings);
+        lib.reload();
+        QVERIFY(lib.count() == count && lib.at(1)->capturesToolSettings && lib.at(1)->brush.opacity == 0.25f && lib.at(1)->brush.scattering.enabled);
+        lib.reset();
+    }
+
     // Panneau Formes : groupe « Formes générales » ; un clic choisit la forme de l'outil actif, sa taille reste pour
     // les formes rondes ; le bouton du bas ouvre Paramètres de forme
     void brushLibraries()

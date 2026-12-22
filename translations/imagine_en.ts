@@ -1855,6 +1855,14 @@
         <source>Copier la texture dans les autres outils</source>
         <translation>Copy Texture to Other Tools</translation>
     </message>
+    <message>
+        <source>Mettre à jour la forme actuelle avec ces réglages</source>
+        <translation>Update the current brush with these settings</translation>
+    </message>
+    <message>
+        <source>Inclure les options de l&apos;outil (mode, opacité, flux et pression)</source>
+        <translation>Include Tool Settings (mode, opacity, flow and pressure)</translation>
+    </message>
 </context>
 <context>
     <name>BrushesPanel</name>
