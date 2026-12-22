@@ -6136,6 +6136,13 @@ du sujet et de suppression de l’arrière-plan (`30d485d89d`). Ces commandes ga
       au-delà de 256 pixels), au lieu d'une croix suivie d'un anneau ; bras autour des très petites pointes (#13602). La fin du
       trait encore en attente dans le lissage et l'arrondi se montre pendant le geste (PhotoCraft, LiveStroke::push). Sur
       6000 × 4000, pointe de 400 pixels et souris à 1000 Hz : retard de peinture de 13 ms au plus au lieu de 214.
+- [x] Sous Wayland, Qt gardait chaque image dessinée jusqu'au rafraîchissement suivant et bloquait la souris pendant
+  ce temps : une image de retard sur le trait (17 ms mesurées dans une vraie session, contre 8 pour PhotoCraft). Plus
+  d'attente à la présentation sous Wayland ; au plus 240 images par seconde pendant un geste (PhotoCraft #4472), la
+  cadence de l'écran sinon (`main.cpp`, `FrameCap`). Mesuré au banc avec une souris à 1000 Hz : même écart curseur-trait
+  que PhotoCraft à Lissage 10 % et 50 %, presque nul à 0 %. Non couvert par un essai automatique (dépend de Wayland).
+- [ ] Un groupe de panneaux trop étroit pour ses onglets se redessine en boucle au repos (bouton « liste des onglets »
+  d'ADS qui apparaît et disparaît) : à corriger dans ADS ou par un correctif de `cmake/patch-qtads.cmake`.
 - [ ] Pinceau mélangeur : fin provisoire du trait pas encore montrée pendant le geste (PhotoCraft, mixer_live.rs).
 - [ ] Préférences › Curseurs : Curseurs de peinture, Autres curseurs et les autres réglages de PhotoCraft restent grisés ou
       absents. Seul l’anneau Normal existe. Libellé français de la corde à vérifier dans Photoshop.

@@ -15,6 +15,67 @@
 #include <QScopeGuard>
 #include <QMessageBox>
 #include <QTimer>
+#include <QElapsedTimer>
+#include <QHash>
+#include <QPointer>
+#include <QScreen>
+#include <QSet>
+#include <algorithm>
+#include <QWidget>
+
+namespace {
+// Sans attente à la présentation, rien ne limite plus le nombre d'images. Pendant un geste (bouton enfoncé) : au plus
+// 240 par seconde et par fenêtre, comme PhotoCraft sans synchronisation verticale (#4472). Le reste du temps : la
+// cadence de l'écran, comme avec l'attente. Une demande trop proche de la précédente est remise à plus tard, jamais
+// perdue.
+class FrameCap : public QObject {
+public:
+    using QObject::QObject;
+    static qint64 gapNs(const QObject* o)
+    {
+        if (QGuiApplication::mouseButtons() != Qt::NoButton) return 4'000'000;
+        const QScreen* screen = static_cast<const QWidget*>(o)->screen();
+        const double rate = screen ? screen->refreshRate() : 60;
+        return static_cast<qint64>(1e9 / std::clamp(rate, 30.0, 240.0));
+    }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() != QEvent::UpdateRequest || replaying_ || !o->isWidgetType()) return false;
+        if (!clock_.isValid()) clock_.start();
+        const qint64 now = clock_.nsecsElapsed();
+        auto it = last_.find(o);
+        if (it == last_.end()) {
+            connect(o, &QObject::destroyed, this, [this, o] { last_.remove(o); pending_.remove(o); });
+            it = last_.insert(o, now - 1'000'000'000);
+        }
+        if (pending_.contains(o)) return true; // déjà remise à plus tard
+        const qint64 wait = gapNs(o) - (now - it.value());
+        if (wait <= 0) {
+            it.value() = now;
+            return false;
+        }
+        pending_.insert(o);
+        QTimer::singleShot(std::chrono::nanoseconds(wait), Qt::PreciseTimer, o, [this, w = QPointer<QObject>(o), o] {
+            pending_.remove(o);
+            if (!w) return;
+            last_[w] = clock_.nsecsElapsed();
+            replaying_ = true;
+            QEvent request(QEvent::UpdateRequest);
+            QCoreApplication::sendEvent(w, &request);
+            replaying_ = false;
+        });
+        return true;
+    }
+
+private:
+    QElapsedTimer clock_;
+    QHash<QObject*, qint64> last_;
+    QSet<QObject*> pending_;
+    bool replaying_ = false;
+};
+}
 
 int main(int argc, char** argv)
 {
@@ -24,8 +85,14 @@ int main(int argc, char** argv)
     format.setRedBufferSize(8);
     format.setGreenBufferSize(8);
     format.setBlueBufferSize(8);
+    // Sans attente à la présentation : sous Wayland, Qt retient sinon chaque image déjà dessinée jusqu'au
+    // rafraîchissement suivant et bloque la souris pendant ce temps, donc un trait a une image de retard de plus.
+    // Le compositeur évite les déchirures et cadence les mises à jour. Ailleurs, l'attente les évite : on la garde.
+    const bool unpaced = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
+    if (unpaced) format.setSwapInterval(0);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
+    if (unpaced && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) app.installEventFilter(new FrameCap(&app));
     // Dans les distributions portables, les modules libheif accompagnent le programme.
     if (!qEnvironmentVariableIsSet("LIBHEIF_PLUGIN_PATH")) {
         const QDir bin(QCoreApplication::applicationDirPath());
