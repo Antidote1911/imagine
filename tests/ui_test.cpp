@@ -32028,6 +32028,12 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         w.newDocument(100, 80, true);
         int asked = 0;
+        // Un raccourci ne part que d'une fenêtre active : elle le redevient un peu après la boîte ou le changement de mode
+        const auto pressF = [&] {
+            w.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&w));
+            QTest::keyClick(&w, Qt::Key_F);
+        };
         const auto answer = [&](QMessageBox::StandardButton button, bool skip) {
             QTimer::singleShot(0, &w, [&, button, skip] {
                 auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
@@ -32053,15 +32059,15 @@ private slots:
         QCOMPARE(asked, 2);
         QCOMPARE(w.screenMode(), 2);
         QVERIFY(QSettings().value(key).toBool());
-        QTest::keyClick(&w, Qt::Key_F);
+        pressF();
         QCOMPARE(w.screenMode(), 0);
         full->trigger(); // plus de question
         QCOMPARE(w.screenMode(), 2);
         w.setScreenMode(0);
         resetWarningDialogs();
         QVERIFY(!QSettings().contains(key));
-        QTest::keyClick(&w, Qt::Key_F);
-        QTest::keyClick(&w, Qt::Key_F);
+        pressF();
+        pressF();
         QCOMPARE(w.screenMode(), 2);
         QCOMPARE(asked, 2);
         w.setScreenMode(0);
